@@ -8,8 +8,9 @@
  * Where the answers go:
  * - "text": returned to the caller only, with every statement's citation status (`citations.ts`). Not stored in a file and not
  *   in the run log (the log has the template, the pack's hash and blocks, and the citation counts).
- *   The chat (`ask`) is the same: the conversation lives in the browser tab; earlier turns come back as selectors, are
- *   checked and capped, and are placed in a data block marked as earlier conversation, never in the system text.
+ *   The chat (`ask`) is the same here: earlier turns come as selectors (from the page, or from the person's own stored
+ *   conversation, `conversations.ts`), are checked and capped, and are placed in a data block marked as earlier
+ *   conversation, never in the system text.
  * - "import-file": `importToDraft` makes a draft (credited to the caller); the file's `source` is set by the server.
  * - "decision": `createDecision` in the selected draft, status proposed, one undo step.
  * An answer that cannot be used is `BmoInvalid` (errors and the text to paste back); nothing is repaired.
@@ -21,6 +22,10 @@
  * reported, into plan options, so the routes, the CLI and the preview plan a run alike. With a known window the plan carries
  * its limits: they replace the budget as the size over which a run is refused, the budget stays the most dp fills by
  * itself, an import's digest is cut to what fits, and the confirm hash covers them. Without one nothing changes.
+ *
+ * A question that needs more than one prompt (Wave 33, `turns.ts`): the plan of an `ask` says what it can be split by
+ * (`Planned.units`) and what one turn loses for size (`splitHintOf`). A part (`part`) and the turn that combines the parts'
+ * answers (`combine`) are planned here too, from selectors only the server makes; a request body with either is refused.
  *
  * What a text prompt holds is decided here, as items for the context pack (`contextPack.ts`): the subject, the decisions
  * about it, scan facts, code excerpts and Markdown doc sections through the file gate, and what was left out and why.
@@ -44,10 +49,12 @@ import { ImportRejected, importToDraft } from "../import/importer.js";
 import { AttachmentStore, attachmentsPath } from "../core/attachments.js";
 import { CommentStore, commentsPath, targetNamesIn, targetsIn } from "../core/comments.js";
 import { rolesFor } from "../core/roles.js";
+import { readIntake } from "../import/intake.js";
 import { readEvidence } from "../import/scan.js";
 import {
   AMBIGUOUS_MAX,
   BMO_ASK_LIMITS,
+  BMO_CONVERSATION_LIMITS,
   type AmbiguousImport,
   type BmoAskInfo,
   type BmoLocalFileRead,
@@ -58,6 +65,7 @@ import {
   type BmoRunLimits,
   type BmoRunResult,
   type BmoSendAsIs,
+  type BmoSplitHint,
   type CommentThread,
   type Decision,
   type Diagram,
@@ -65,23 +73,25 @@ import {
   type ImportFile,
   type Lens,
 } from "../shared/types.js";
-import { asBmoError, BmoError, type Backend } from "./backend.js";
+import { asBmoError, BmoError, estimateTokens, type Backend } from "./backend.js";
+import { answerNames, type CombineInput } from "./citations.js";
 import { limitsFor } from "./contextWindow.js";
 import { loadCorpus, searchHelp, type HelpSection } from "./help.js";
 import { fitInputs, parseHandoffRequest } from "./importTasks.js";
 import { logRun, samplingFor } from "./providerBackend.js";
-import { factLine, OBJECT_FILE_BYTES, objectExcerpts, type ObjectExcerptOptions } from "./codeExcerpts.js";
+import { factLine, OBJECT_FILE_BYTES, OBJECT_FILES, objectExcerpts, type ObjectExcerptOptions } from "./codeExcerpts.js";
 import { importExcerptOptions, importFiles } from "./importChoices.js";
-import { decisionItem, docItems, factItem, fieldLeftOuts, fileItem, NO_HIDDEN, type ContextPack, type LeftOut, type PackItem, type VisibilityRule } from "./contextPack.js";
+import { decisionItem, docItems, factItem, fieldLeftOuts, fileItem, LOCAL_FILE_KEY, NO_HIDDEN, type ContextPack, type LeftOut, type PackItem, type VisibilityRule } from "./contextPack.js";
 import { authorLookupFromFiles, commentItems, MAX_PICKED_THREADS, rolesItem, type AuthorLookup } from "./packComments.js";
 import { attachedFiles, type AttachmentReader, type PickedFile } from "./packAttachments.js";
 import { diagramStickyItems, noteItems, objectStickyItems, objectWords } from "./packNotes.js";
 import { accessPhrase, conditionPhrase, diagramText, objectText, overviewText, parentChain } from "./modelText.js";
 import { fileGate, searchGate } from "./fileGate.js";
 import { keyCodeBlockText } from "./keyCodeProposals.js";
-import { templateFor, type Template, type Variant } from "./prompts.js";
+import { templateFor, TEMPLATES, type BlockName, type Template, type Variant } from "./prompts.js";
 import { buildWithRedaction, canonicalSendAsIs, RedactionScope, withRedaction, type MaskReport } from "./redact.js";
 import { readNotSecret } from "./notSecret.js";
+import { STORED_KEYS, STORED_PART } from "./storedSelectors.js";
 import { estimateCost, effectiveCommand, effectiveModel, runTokenLimit, windowOptionsOf, destination as settingsBase, type BmoSettings, type WindowOptions } from "./settings.js";
 import {
   getTask,
@@ -97,6 +107,7 @@ import {
   type AskInput,
   type AskTurn,
   type ChallengeInput,
+  type Covered,
   type DraftChangesInput,
   type ExplainInput,
   type PackExtras,
@@ -108,7 +119,24 @@ import {
   type TaskId,
 } from "./tasks.js";
 
+export type { CombineInput };
+
 // ------------------------------------------------------------------ selectors
+
+/** One part of a split question (Wave 33): which of its units this prompt is for. Made by the server only (`turns.ts`). */
+export interface PartSelector {
+  /** refs: some of the question's objects. children: some children of its one object. boxes: some boxes of its diagram. */
+  by: "refs" | "children" | "boxes";
+  /** What this part covers, in order (IDs). */
+  ids: string[];
+  /** children only: this part also carries the object's own text, notes and the code no child maps. */
+  rest?: true;
+  /** What the other parts cover (IDs), so the prompt can say so. */
+  others: string[];
+  /** From 1. */
+  index: number;
+  of: number;
+}
 
 /** What a client may say about a task. Everything else (the prompt, the endpoint, the model, the files) is the server's. */
 export interface Selectors {
@@ -131,7 +159,7 @@ export interface Selectors {
   refs?: string[];
   /** ask: earlier turns of the chat, oldest first (at most BMO_ASK_LIMITS.turns). */
   history?: AskTurn[];
-  /** ask: the conversation's ID (`^[a-z0-9-]{1,40}$`, made by the client). Recorded in the run log; never in the prompt. */
+  /** ask: the stored conversation the question belongs to (Wave 33; the route looks it up). Recorded in the run log; never in the prompt. */
   conversation?: string;
   /** explain, ask, challenge: Markdown files under the code root a person picked (at most MAX_DOCS); read through the file gate. */
   docs?: string[];
@@ -153,9 +181,36 @@ export interface Selectors {
    * the choice. Never applies to a value in a hidden path (`.env.example`), under `.dp/` or in a deny-listed name.
    */
   sendAsIs?: BmoSendAsIs;
+  /**
+   * Wave 33, ask: which left-out items must be in this prompt, by the keys the preview gave them (`BmoLeftOut.include`). A key
+   * only names something the question reads anyway: one that names anything else is refused, and the file gate still applies.
+   */
+  include?: string[];
+  /** Wave 33, server only: this prompt is one part of the question. Never taken from a request. */
+  part?: PartSelector;
+  /** Wave 33, server only: this prompt puts the parts' answers together. Never taken from a request, never stored. */
+  combine?: CombineInput;
 }
 
-const SELECTOR_KEYS = ["task", "level", "container", "text", "diagram", "element", "relationship", "lens", "refs", "history", "conversation", "docs", "threads", "localFile", "sendAsIs"] as const;
+/** What a request may send. `part` and `combine` are not here: only the server makes them. */
+const SELECTOR_KEYS = [
+  "task",
+  "level",
+  "container",
+  "text",
+  "diagram",
+  "element",
+  "relationship",
+  "lens",
+  "refs",
+  "history",
+  "conversation",
+  "docs",
+  "threads",
+  "localFile",
+  "sendAsIs",
+  "include",
+] as const;
 /** The most items one run may send as they are (more: send "all"). */
 export const MAX_SEND_AS_IS = 200;
 const THREAD_ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -227,7 +282,54 @@ export function parseSelectors(b: unknown, extra: readonly string[] = []): Selec
     out.localFile = b.localFile;
   }
   if (b.sendAsIs !== undefined) out.sendAsIs = parseSendAsIs(b.sendAsIs);
+  if (b.include !== undefined) {
+    if (task !== "ask") throw new ModelError('"include" is only for the task "ask".');
+    const max = BMO_CONVERSATION_LIMITS.include;
+    if (!Array.isArray(b.include) || !b.include.length || b.include.length > max)
+      throw new ModelError(`"include" must be a list of 1 to ${max} left-out items of the preview (their "include" values).`);
+    for (const k of b.include) if (typeof k !== "string" || !k.trim() || k.length > MAX_SELECTOR) throw new ModelError(`Every entry of "include" must be text (up to ${MAX_SELECTOR} characters).`);
+    out.include = [...new Set(b.include as string[])];
+  }
   return out;
+}
+
+/** The most units one part (or the parts together) may name: a diagram's boxes. */
+const MAX_PART_IDS = 5000;
+
+/** A stored part, checked on its own; `planAsk` checks it against the question (its objects, the model as it is now). */
+function parsePart(v: unknown): PartSelector {
+  const bad = (what: string) => new ModelError(`The stored "part" is not valid: ${what}.`);
+  if (!isObject(v)) throw bad("it must be an object");
+  for (const k of Object.keys(v)) if (![...STORED_PART.must, ...STORED_PART.may].some((x) => x === k)) throw bad(`unknown field "${k}"`);
+  const { by, rest, index, of } = v;
+  if (by !== "refs" && by !== "children" && by !== "boxes") throw bad('"by" must be refs, children or boxes');
+  const ids = (k: "ids" | "others"): string[] => {
+    const l = v[k];
+    if (!Array.isArray(l) || l.length > MAX_PART_IDS || l.some((x) => typeof x !== "string" || !x.trim() || x.length > MAX_SELECTOR)) throw bad(`"${k}" must be a list of IDs`);
+    if (new Set(l).size !== l.length) throw bad(`"${k}" names an ID twice`);
+    return [...(l as string[])];
+  };
+  if (rest !== undefined && (rest !== true || by !== "children")) throw bad('"rest" is only for children, and only true');
+  const n = (x: unknown): x is number => typeof x === "number" && Number.isInteger(x) && x >= 1 && x <= BMO_CONVERSATION_LIMITS.parts;
+  if (!n(index) || !n(of) || index > of) throw bad(`"index" and "of" must be whole numbers from 1 to ${BMO_CONVERSATION_LIMITS.parts}, "index" at most "of"`);
+  const out: PartSelector = { by, ids: ids("ids"), ...(rest ? { rest: true as const } : {}), others: ids("others"), index, of };
+  if (!out.ids.length && !out.rest) throw bad("it covers nothing");
+  return out;
+}
+
+/**
+ * The selectors of a stored turn (Wave 33), checked as strictly as a request: only what a conversation keeps, plus the `part`
+ * the server made. A picked local file, a "send as it is" choice, earlier turns, a conversation ID and `combine` are refused:
+ * they are given anew for every run.
+ */
+export function parseStoredSelectors(v: unknown): Selectors {
+  if (!isObject(v)) throw new ModelError("Stored selectors must be a JSON object.");
+  for (const k of Object.keys(v)) if (!(STORED_KEYS as readonly string[]).includes(k)) throw new ModelError(`Stored selectors have an unknown field "${k.slice(0, 80)}".`);
+  const { part, ...rest } = v;
+  const out = parseSelectors(rest);
+  if (part === undefined) return out;
+  if (out.task !== "ask") throw new ModelError('"part" is only for the task "ask".');
+  return { ...out, part: parsePart(part) };
 }
 
 const SEND_AS_IS_SHAPE = '"sendAsIs" must be "all" or a list of masked items of the preview, {"file", "line", "key"?}';
@@ -343,6 +445,10 @@ export interface Planned {
   ask?: BmoAskInfo;
   /** The context pack these inputs build (undefined when the prompt cannot be built: the preview then says why). */
   pack?: ContextPack;
+  /** The prompt's estimate, with `pack`. */
+  estTokens?: number;
+  /** ask (Wave 33): what the question can be split by, when it has two units or more. */
+  units?: AskUnits;
   /** The diagram and lens the prompt was built from. */
   scope: BmoPreview["scope"];
   /** ask: the conversation's ID, for the run log only. */
@@ -354,6 +460,21 @@ export interface Planned {
   /** The file on the person's computer this plan's pack read (the `localFile` selector); the preview says whether its text
    *  made it into the prompt (`localFileShown`). */
   localFile?: PickedFile;
+}
+
+/** What a question can be split by (Wave 33): its objects, the children of its one object, or the boxes of its diagram. */
+export interface AskUnits {
+  by: PartSelector["by"];
+  /** In the order the parts take them. `alone`: the one object itself, apart from its children (`PartSelector.rest`). */
+  units: Covered[];
+  /** The units an object's material belongs to: itself, or for a line of a diagram the boxes at its ends. */
+  owners(id: string): readonly string[];
+  /** Tokens of what always goes in for some units: their text, with the lines that touch them. */
+  coreTokens(ids: readonly string[]): number;
+  /** What the other blocks of one part may use together (`packBudget`), before the plan lowered it to fit; null: no limit. */
+  room: number | null;
+  /** The most tokens of code in one part by the settings' and the intake's budget, whatever the room. */
+  codeCap: number;
 }
 
 /** The pick of a file on the person's computer (Wave 16b): what the person asked for, and what the pack made of it. */
@@ -388,6 +509,8 @@ export interface PlanOptions {
   variant?: Variant;
   /** help: the help sections to search (default: `loadCorpus()`, dp's own docs). Tests give their own. */
   helpCorpus?: HelpSection[];
+  /** `turns.ts` only (Wave 33), without a budget or a window: read what a split of the question is measured from, more code files than one prompt takes. */
+  measure?: boolean;
 }
 
 /**
@@ -522,8 +645,11 @@ function draftChanges(env: BmoEnv, id: string): DraftChangesInput {
   };
 }
 
-/** The ask task's code excerpts use at most this many tokens (and at most the settings' and the intake's budget): one question, not a whole level. */
-export const ASK_CODE_TOKENS = 24_000;
+/**
+ * How many code files one question opens at most (Wave 33): 24 for one or two objects, 12 more for each further one, and never
+ * more than 200 (their text is read, masked and measured for every preview: about a millisecond each).
+ */
+export const askFiles = (objects: number): number => Math.min(200, Math.max(OBJECT_FILES, 12 * objects));
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -557,6 +683,14 @@ function extrasFor(
     firstFiles?: string[];
     /** How the excerpts are cut (resolve-imports), from the code budget in tokens. */
     excerpts?: (budgetTokens: number) => Pick<ObjectExcerptOptions, "maxFiles" | "maxFileBytes" | "keep">;
+    /** ask (Wave 33): whose code a file is, by object ID, for the splitter. */
+    ownerOf?: (rel: string) => readonly string[];
+    /** ask: how many files are opened at most (`askFiles`), the files that go in whatever the size, and the paths that are another part's. */
+    files?: Pick<ObjectExcerptOptions, "maxFiles" | "must" | "skip">;
+    /** ask: no budget for the code at all (the build a split is measured from). */
+    noCodeCap?: boolean;
+    /** With a small context window: the part of the code's room one file may take (default half). */
+    fileShare?: number;
   },
 ): PackExtras {
   const src = env.view.src;
@@ -565,9 +699,16 @@ function extrasFor(
   // Decisions: every decision record about one of the objects, by number.
   const seen = new Set<string>();
   const decs: Decision[] = [];
-  for (const id of o.ids) for (const d of decisions.decisionsAbout(src.decisions, id)) if (!d.error && !seen.has(d.id) && seen.add(d.id)) decs.push(d);
+  const about = new Map<string, string[]>();
+  for (const id of o.ids)
+    for (const d of decisions.decisionsAbout(src.decisions, id)) {
+      if (d.error) continue;
+      if (!seen.has(d.id) && seen.add(d.id)) decs.push(d);
+      about.set(d.id, [...(about.get(d.id) ?? []), id]);
+    }
   decs.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  if (decs.length) out.decisions = decs.map(decisionItem);
+  if (decs.length) out.decisions = decs.map((d) => ({ ...decisionItem(d), of: about.get(d.id)! }));
+  const ownerOf = o.ownerOf ?? (() => []);
   const paths = [...new Set(o.codePaths.map((p) => trimSlashes(p.replace(/\\/g, "/"))).filter((p) => p && p !== "."))];
   const showsCode = o.sections.includes("code");
   const gate = (o.code && paths.length && showsCode) || (o.docs && (o.terms.length || o.selectedDocs?.length)) ? fileGate(env) : null;
@@ -576,29 +717,42 @@ function extrasFor(
     else if (gate && "problem" in gate) leftOut.push({ what: "code excerpts", reason: `not opened: ${gate.problem}`, block: "code" });
     else if (!env.view.code.hasRoot) leftOut.push({ what: "code excerpts", reason: `not opened: there is no code to read in ${env.view.code.label}`, block: "code" });
     else if (gate) {
-      const cap = Math.min(o.codeCap ?? Infinity, gate.intake.settings.passBudgetTokens, o.codeRoom ?? Infinity);
+      const cap = o.noCodeCap ? Infinity : Math.min(o.codeCap ?? Infinity, gate.intake.settings.passBudgetTokens, o.codeRoom ?? Infinity);
       // In a small context window one file may take half of the room: a longer one is cut there, and not left out whole.
-      const half = cap === o.codeRoom && cap * 2 < OBJECT_FILE_BYTES ? { maxFileBytes: cap * 2 } : {};
+      const oneFile = Math.floor(cap * 4 * (o.fileShare ?? 0.5));
+      const small = cap === o.codeRoom && oneFile < OBJECT_FILE_BYTES;
+      const half = small ? { maxFileBytes: oneFile } : {};
       // Hint paths come from the file listing, but a stored key code path may be hand-edited, or left from code paths that
       // have changed since: each is made a clean relative path first, and only a file under the element's code paths is kept
       // (a path outside the code folder or the code paths, or a folder, is left out).
       const firsts = (o.firstFiles ?? []).map(cleanRel).filter((p): p is string => !!p && pathsCover(o.codePaths, p) && env.view.code.kind(p) === "file");
-      const ex = objectExcerpts(env.view.code, gate.intake, [...new Set([...firsts, ...paths])], { budgetTokens: cap, ignore: gate.ignore, own: gate.own, ...half, ...o.excerpts?.(cap) });
+      const ex = objectExcerpts(env.view.code, gate.intake, [...new Set([...firsts, ...paths])], {
+        budgetTokens: cap,
+        ignore: gate.ignore,
+        own: gate.own,
+        ...half,
+        ...o.files,
+        ...o.excerpts?.(cap),
+      });
       // A file may have further excerpts from later lines: each is an item of its own.
-      out.code = ex.entries.map((e) => (e.sent.first === undefined ? fileItem(e) : { ...fileItem(e), key: `file:${e.sent.path}:${e.sent.first}` }));
-      out.codeCapTokens = cap;
-      for (const l of ex.leftOut)
+      out.code = ex.entries.map((e) => ({ ...fileItem(e), ...(e.sent.first === undefined ? {} : { key: `file:${e.sent.path}:${e.sent.first}` }), of: ownerOf(e.sent.path) }));
+      if (cap !== Infinity) out.codeCapTokens = cap;
+      for (const l of ex.leftOut) {
+        const more = l.path === "(more files)";
+        const closed = l.reason.startsWith("not opened");
         leftOut.push({
-          what: l.path === "(more files)" ? "more files under the code paths" : `the file ${l.path}`,
-          reason: l.reason.startsWith("not opened") ? l.reason : `budget: ${l.reason.replace(/^did not fit in the budget of/, "did not fit in the code budget of")}`,
+          what: more ? "more files under the code paths" : `the file ${l.path}`,
+          reason: closed ? l.reason : `budget: ${l.reason.replace(/^did not fit in the budget of/, "did not fit in the code budget of")}`,
           block: "code",
-          ...(l.reason.startsWith("did not fit") ? { by: "cap" as const } : {}),
+          ...(closed ? {} : { by: l.reason.startsWith("did not fit") ? ("cap" as const) : ("files" as const) }),
+          ...(more ? {} : { key: `file:${l.path}`, of: ownerOf(l.path) }),
         });
+      }
       for (const { sent, unsent } of ex.entries) {
         if (!unsent) continue;
         const lines = unsent.ranges.map(([from, to]) => `${from}-${to}`).join(", ");
         const reason = unsent.after ? `budget: cut after line ${unsent.after}` : "budget: its first lines did not fit in the code budget";
-        leftOut.push({ what: `${sent.path}, lines ${lines}`, reason, block: "code", cut: true });
+        leftOut.push({ what: `${sent.path}, lines ${lines}`, reason, block: "code", cut: true, ...(small ? { small } : {}), key: `file:${sent.path}`, of: ownerOf(sent.path) });
       }
     }
   }
@@ -607,7 +761,8 @@ function extrasFor(
     const ev = readEvidence(env.project.root);
     const under = (p: string) => paths.some((r) => p === r || p.startsWith(`${r}/`));
     const facts = (ev?.facts ?? []).filter((f) => under(f.path)).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    if (facts.length) out.facts = facts.map((f) => factItem(f.id, factLine(f), f.path));
+    if (facts.length) out.facts = facts.filter((f) => !o.files?.skip?.(f.path)).map((f) => ({ ...factItem(f.id, factLine(f), f.path), of: ownerOf(f.path) }));
+    if (!out.facts?.length) delete out.facts;
   }
   if (o.docs && gate && (o.terms.length || o.selectedDocs?.length)) {
     if ("problem" in gate) leftOut.push({ what: "Markdown docs", reason: `not opened: ${gate.problem}`, block: "docs" });
@@ -622,7 +777,7 @@ function extrasFor(
       leftOut.push(...d.leftOut);
     }
   }
-  for (const id of o.fieldsOf ?? []) leftOut.push(...fieldLeftOuts(src.workspace, id, o.sections, o.lensName));
+  for (const id of o.fieldsOf ?? []) leftOut.push(...fieldLeftOuts(src.workspace, id, o.sections, o.lensName).map((l) => ({ ...l, of: [id] })));
   return out;
 }
 
@@ -671,6 +826,8 @@ interface PeopleScope {
   diagram?: string;
   /** ask: the project's roles too. */
   roles?: boolean;
+  /** One part of a split question (Wave 33): whether an object that a sticky note or a placed comment sits on is this part's. A picked thread that is not is left out quietly: another part has it. */
+  part?: (id: string) => boolean;
 }
 
 /** The project's threads as one read of `architecture/comments/` (none when it cannot be read: the comments routes say why). */
@@ -694,24 +851,33 @@ function peopleExtras(env: BmoEnv, scope: PeopleScope, picked: readonly string[]
   const notes = noteItems(ws, scope.noteIds);
   if (notes.length) extras.notes = notes;
   const seen = new Set<string>();
-  const stickies = [...(scope.diagram ? diagramStickyItems(ws, scope.diagram) : []), ...objectStickyItems(ws, scope.stickyOn)].filter((it) => !seen.has(it.key) && seen.add(it.key));
+  const mine = scope.part ?? (() => true);
+  const stickies = [...(scope.diagram ? diagramStickyItems(ws, scope.diagram).filter((it) => (it.ids ?? []).every(mine)) : []), ...objectStickyItems(ws, scope.stickyOn)].filter(
+    (it) => !seen.has(it.key) && seen.add(it.key),
+  );
   if (stickies.length) extras.stickies = stickies;
   const ids = new Set(scope.threadIds);
   const exists = targetsIn(ws);
   const nameOf = targetNamesIn(ws);
   const words = (id: string) => (hidden.ids.has(id) ? "a hidden element" : objectWords(idx, id));
   const authors = env.authors ?? authorLookupFromFiles(env.project.root);
+  const threads = threadsOf(env);
+  const about = (t: CommentThread): boolean =>
+    exists(t.target) &&
+    (t.target.type === "diagram" ? (t.target.id === scope.diagram && (!t.anchor || mine(t.anchor.id))) || (!!t.position && !!t.anchor && ids.has(t.anchor.id)) : ids.has(t.target.id));
   const c = commentItems(
-    threadsOf(env),
+    threads,
     {
-      about: (t) => exists(t.target) && (t.target.type === "diagram" ? t.target.id === scope.diagram || (!!t.position && !!t.anchor && ids.has(t.anchor.id)) : ids.has(t.target.id)),
+      about,
       targetText: (t) => (t.target.type === "diagram" ? `the diagram ${JSON.stringify(nameOf(t.target))} (key ${t.target.id})` : words(t.target.id)),
       placedText: (t) => (t.position ? `Placed on that diagram${t.anchor && (idx.elements.has(t.anchor.id) || idx.relationships.has(t.anchor.id)) ? `, next to ${words(t.anchor.id)}` : ""}.` : null),
     },
     authors,
-    picked,
+    scope.part ? picked.filter((id) => threads.some((t) => t.id === id && about(t))) : picked,
   );
-  if (c.items.length) extras.comments = c.items;
+  // Whose thread it is, for the splitter: its object, or the one a note placed on a diagram sits next to.
+  const on = new Map(threads.map((t) => [t.id, t.target.type === "diagram" ? t.anchor?.id : t.target.id]));
+  if (c.items.length) extras.comments = c.items.map((it) => ({ ...it, of: [on.get(it.id!)].filter((x): x is string => x !== undefined) }));
   if (scope.roles) extras.roles = [rolesItem(rolesFor(env.project.root), authors.signIn)];
   return { extras, pickable: c.pickable };
 }
@@ -775,7 +941,7 @@ function codeRoomOf(template: Template<never>, variant: Variant, sizes: Sizes, f
  * or excerpts, so dp then lowers what it fills up to (`packTokens`) until the prompt fits (Wave 14a). When it does not fit even
  * with no optional block, that smallest prompt is the plan's, and the size check refuses it (`sizeRefusal`).
  */
-function fitPack(task: Task<unknown>, inputs: unknown, ctx: TaskContext, fixedPrompt = false): { context: TaskContext; pack?: ContextPack } {
+function fitPack(task: Task<unknown>, inputs: unknown, ctx: TaskContext, fixedPrompt = false): { context: TaskContext; pack?: ContextPack; estTokens?: number } {
   const at = (context: TaskContext): { context: TaskContext; pack: ContextPack; estTokens: number } | null => {
     try {
       const { pack, estTokens } = buildWithRedaction(context.redaction, () => task.build(inputs, context));
@@ -784,7 +950,8 @@ function fitPack(task: Task<unknown>, inputs: unknown, ctx: TaskContext, fixedPr
       return null;
     }
   };
-  const limit = fixedPrompt ? undefined : ctx.limits?.inputTokens;
+  // A part of a split question is made to fit its limit, also when that is the settings' budget (Wave 33).
+  const limit = fixedPrompt ? undefined : (ctx.limits?.inputTokens ?? ((inputs as { part?: unknown }).part ? ctx.maxInputTokens : undefined));
   let best = at(ctx);
   if (best && limit !== undefined && best.estTokens > limit) {
     let low = 0;
@@ -803,7 +970,7 @@ function fitPack(task: Task<unknown>, inputs: unknown, ctx: TaskContext, fixedPr
       else high = mid;
     }
   }
-  return best ? { context: best.context, pack: best.pack } : { context: ctx };
+  return best ? { context: best.context, pack: best.pack, estTokens: best.estTokens } : { context: ctx };
 }
 
 /**
@@ -837,7 +1004,11 @@ function refillFor(p: Planned): number | null {
   if (!l || !p.pack?.manifest.leftOut.some((x) => x.block === "code" && x.by === "share")) return null;
   const bare = preview(p.task, p.inputs, { ...p.context, packTokens: 0 });
   const room = l.inputTokens - bare.estTokens;
-  return room > 0 ? fillFor(bare.system, room) : null;
+  if (room <= 0) return null;
+  // What the request asked for by key is in the bare prompt, and comes off what dp fills up to once more (`buildPack`).
+  const asked = (p.inputs as { extras?: PackExtras }).extras?.include;
+  const twice = asked?.size ? bare.pack.items.reduce((n, x) => n + (asked.has(x.key) && p.template.shares[x.block] !== undefined ? x.tokens : 0), 0) : 0;
+  return fillFor(bare.system, room + twice);
 }
 
 /** `redaction`: the plan's own; `fresh`: a new one like it, for a task whose inputs are read more than once (`fitInputs`). */
@@ -1083,7 +1254,7 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
       return done({ task, inputs, context: mainContext(), effect, scope: noScope });
     }
     case "ask":
-      return planAsk(env, sel, { ...(passBudgetTokens === undefined ? {} : { passBudgetTokens }), ...sizes, fixedPrompt: !!opts.fixedPrompt, variant, redaction });
+      return planAsk(env, sel, { ...(passBudgetTokens === undefined ? {} : { passBudgetTokens }), ...sizes, fixedPrompt: !!opts.fixedPrompt, variant, redaction, measure: !!opts.measure });
   }
 }
 
@@ -1104,12 +1275,14 @@ function ambiguousImports(code: CodeSource, gate: CodeGate, codePaths: string[])
 /**
  * One referenced element as text: `objectText`, the chain of its parents, and (for a system or container) the
  * relationships of what it contains with objects outside it, since those are often where its connections are recorded.
+ * `alone`: without those: what it contains is in the other parts of a split question (Wave 33).
  */
-function askElementText(src: ModelSource, id: string, sections: readonly string[]): string {
+function askElementText(src: ModelSource, id: string, sections: readonly string[], alone = false): string {
   const idx = buildIndex(src.workspace);
   const chain = parentChain(src.workspace, id);
   const out = [objectText(src.workspace, src.sidecar, id, sections).trimEnd()];
   if (chain) out.push(`Parents (outermost first): ${chain}`);
+  if (alone) return out.join("\n") + "\n";
   const inside = new Set(idx.descendants(id));
   const name = (e: string) => JSON.stringify(idx.elements.get(e)?.name ?? e);
   const lines: string[] = [];
@@ -1157,6 +1330,8 @@ function askTrimmed(pack: ContextPack | undefined, pre: LeftOut[], codeLabel: st
     const m = /code budget of ([\d,]+) tokens/.exec(capped[0]!.reason);
     out.push(`${plural(capped.length, "file")} under the code paths did not fit in the code budget of ${m ? m[1] : "the"} tokens.`);
   }
+  const over = code.filter((l) => l.by === "files");
+  if (over.length) out.push(`${over.some((l) => !l.key) ? "More files" : plural(over.length, "more file")} under the code paths: one question opens only so many.`);
   const shared = (b: string) => all.filter((l) => l.block === b && l.by === "share").length;
   const turns = shared("earlier-conversation");
   if (turns) out.push(`${plural(turns, "earlier turn")} left out to stay within the size limit.`);
@@ -1170,15 +1345,239 @@ function askTrimmed(pack: ContextPack | undefined, pre: LeftOut[], codeLabel: st
   return out;
 }
 
+// ------------------------------------------------------------------ what a question can be split by (Wave 33)
+
+/** Whose code a file is, among some objects: those with the longest code path over it, so a component's folder comes before its container's. */
+function codeOwners(objects: readonly { id: string; paths: readonly string[] }[]): (rel: string) => string[] {
+  const roots = objects.flatMap((o) => o.paths.map((p) => ({ id: o.id, path: trimSlashes(p.replace(/\\/g, "/")) }))).filter((r) => r.path && r.path !== ".");
+  return (rel) => {
+    let length = 0;
+    let ids: string[] = [];
+    for (const r of roots) {
+      if ((rel !== r.path && !rel.startsWith(`${r.path}/`)) || r.path.length < length) continue;
+      if (r.path.length > length) [length, ids] = [r.path.length, []];
+      if (!ids.includes(r.id)) ids.push(r.id);
+    }
+    return ids;
+  };
+}
+
+/** A diagram that shows only some of its boxes in full, and what those are (Wave 33): boxes and the relationships of the lines kept. */
+interface Narrowed {
+  diagram: Diagram;
+  /** Whether an object's notes and comments belong here: one of another part's box or line does not. */
+  has(id: string): boolean;
+  full: ReadonlySet<string>;
+}
+
+/** The boxes a diagram can be split by: the ones in its scope. */
+const ownBoxes = (d: Diagram) => d.nodes.filter((n) => n.inScope && !n.ghost);
+
+/**
+ * The diagram with only the boxes `ids` and the lines that touch them. A box of another part at the other end of a line stays
+ * with its name only; a box outside the scope stays in full where a line reaches it, and one that no line ties to a box in
+ * scope stays in every part, so nothing the diagram shows is in no part.
+ */
+function narrowTo(d: Diagram, ids: readonly string[]): Narrowed {
+  const units = new Set(ownBoxes(d).map((n) => n.id));
+  const keep = new Set(ids);
+  const touched = new Set<string>();
+  const tied = new Set<string>();
+  for (const e of d.edges) {
+    for (const [a, b] of [
+      [e.source, e.target],
+      [e.target, e.source],
+    ] as const) {
+      if (units.has(a)) tied.add(b);
+      if (keep.has(a)) touched.add(b);
+    }
+  }
+  const full = new Set(d.nodes.filter((n) => keep.has(n.id) || (!units.has(n.id) && (touched.has(n.id) || !tied.has(n.id)))).map((n) => n.id));
+  const edges = d.edges.filter((e) => keep.has(e.source) || keep.has(e.target) || (!units.has(e.source) && !units.has(e.target) && (full.has(e.source) || full.has(e.target))));
+  const ends = new Set(edges.flatMap((e) => [e.source, e.target]));
+  const nodes = d.nodes
+    .filter((n) => full.has(n.id) || ends.has(n.id))
+    .map((n) => (full.has(n.id) ? n : { ...n, description: "", technologies: [], characteristics: [], tradeoffs: [], codePaths: [], costTotal: null, filePath: undefined }));
+  const all = new Set([...d.nodes.map((n) => n.id), ...d.edges.flatMap((e) => e.relationshipIds)]);
+  const mine = new Set([...full, ...edges.flatMap((e) => e.relationshipIds)]);
+  return { diagram: { ...d, nodes: nodes as Diagram["nodes"], edges }, has: (id) => mine.has(id) || !all.has(id), full };
+}
+
+/** The question about its objects, about the one object's children, or about the boxes of its diagram; undefined: it cannot be split. */
+function askUnits(
+  src: ModelSource,
+  refs: readonly string[],
+  d: Diagram | null,
+  text: (id: string, alone: boolean) => string,
+  boxes: (ids: readonly string[]) => string,
+  /** What a stored part was made of: one object is left of several that were named, and it stays a named one. */
+  by?: PartSelector["by"],
+): Omit<AskUnits, "room" | "codeCap"> | undefined {
+  const idx = buildIndex(src.workspace);
+  const memo = new Map<string, number>();
+  const size = (id: string, alone: boolean): number => {
+    const key = `${alone}\u0000${id}`;
+    const n = memo.get(key) ?? estimateTokens(text(id, alone));
+    memo.set(key, n);
+    return n;
+  };
+  if (refs.length > 1 || (by === "refs" && refs.length)) {
+    const units = refs.map((id) => ({ id, name: nameOf(src, id) }));
+    const known = new Set(refs);
+    return { by: "refs", units, owners: (id) => (known.has(id) ? [id] : []), coreTokens: (ids) => ids.reduce((n, id) => n + size(id, false), 0) };
+  }
+  if (refs.length === 1) {
+    const one = refs[0]!;
+    const children = idx.elements.has(one) ? idx.childrenOf(one) : [];
+    if (!children.length) return undefined;
+    const units: Covered[] = [{ id: one, name: nameOf(src, one), alone: true }, ...children.map((id) => ({ id, name: nameOf(src, id) }))];
+    const known = new Set([one, ...children]);
+    return { by: "children", units, owners: (id) => (known.has(id) ? [id] : []), coreTokens: (ids) => ids.reduce((n, id) => n + size(id, id === one), 0) };
+  }
+  if (!d) return undefined;
+  const units = ownBoxes(d).map((n) => ({ id: n.id, name: n.name }));
+  if (units.length < 2) return undefined;
+  const known = new Set(units.map((u) => u.id));
+  const owners = new Map<string, string[]>(units.map((u) => [u.id, [u.id]]));
+  for (const e of d.edges) for (const r of e.relationshipIds) owners.set(r, [...new Set([...(owners.get(r) ?? []), ...[e.source, e.target].filter((x) => known.has(x))])]);
+  return { by: "boxes", units, owners: (id) => owners.get(id) ?? [], coreTokens: (ids) => estimateTokens(boxes(ids)) };
+}
+
+/** An object's name as the chat lists it: a relationship by its ends and its label. */
+function nameOf(src: ModelSource, id: string): string {
+  const idx = buildIndex(src.workspace);
+  const el = idx.elements.get(id);
+  if (el) return el.name;
+  const r = idx.relationships.get(id);
+  if (!r) return id;
+  const s = relationshipSummary(r);
+  const name = (e: string) => idx.elements.get(e)?.name ?? e;
+  return `${name(s.sourceId)} → ${name(s.destinationId)}${s.description ? `: ${s.description}` : ""}`;
+}
+
+/** The objects a question names that this version of the model still has. */
+export function refsLeft(env: BmoEnv, refs: readonly string[]): string[] {
+  const idx = buildIndex(env.view.src.workspace);
+  return refs.filter((id) => idx.elements.has(id) || idx.relationships.has(id));
+}
+
+/**
+ * What a stored part covers, checked against the question as it is now. A child or a box that is gone makes the plan of turns old,
+ * and so does a new one: no part would cover it, and nobody would say so.
+ */
+function partCovers(p: PartSelector, u: Pick<AskUnits, "by" | "units"> | undefined): { covers: Covered[]; others: Covered[] } {
+  const old = (what: string) => new ModelError(`${what} The model changed since this question was split: plan the turns again.`);
+  if (!u || u.by !== p.by) throw old("This question cannot be split the way it was.");
+  const byId = new Map(u.units.map((x) => [x.id, x]));
+  const alone = u.units.find((x) => x.alone);
+  const ids = [...(p.rest && alone ? [alone.id] : []), ...p.ids];
+  const gone = ids.find((id) => !byId.has(id) || (byId.get(id)!.alone && !p.rest));
+  if (gone !== undefined) throw old(`This part of the question covers "${gone}", which the question no longer has.`);
+  const known = new Set([...ids, ...p.others]);
+  const added = u.units.find((x) => !known.has(x.id));
+  if (added) throw old(`No part of this question covers "${added.name}", which is new.`);
+  return { covers: [...new Set(ids)].map((id) => byId.get(id)!), others: p.others.filter((id) => byId.has(id) && !ids.includes(id)).map((id) => byId.get(id)!) };
+}
+
+/**
+ * In a small context window one file takes at most this much of a part's room for code. Less than half, the share in one turn: with the
+ * line numbers and the title two files cut to half each are over the room, so a part would hold one.
+ */
+export const PART_FILE_SHARE = 0.4;
+
+const NARROW_INCLUDE = "Ask again with fewer of the items that were left out, or shorten the question.";
+const NARROW_COMBINE = "Read the parts' answers as they are: each one stands on its own.";
+const NARROW_PART: Record<PartSelector["by"], string> = {
+  refs: "Name a smaller object, such as one component of it, pick a lens that shows less, or shorten the question.",
+  children: "Name one component of it instead, pick a lens that shows less, or shorten the question.",
+  boxes: "Name the objects you mean in the question, so the diagram is not sent, pick a lens that shows less, or shorten the question.",
+};
+
+/**
+ * What one turn of a question loses for its size, when it could be split (Wave 33), or null. "needed": it is refused as too
+ * large, or an object the person named is left out. "offered": material of its objects (or boxes) is left out that a part has room
+ * for. Docs, roles and earlier turns do not count (every part would carry the same ones), nor does an item that is too large
+ * for any part's share. Reads only the plan: nothing is built for it.
+ */
+export function splitHintOf(p: Planned): BmoSplitHint | null {
+  const u = p.units;
+  if (!u || !p.pack || p.template.id !== "ask") return null;
+  const hint = (level: BmoSplitHint["level"], reason: string): BmoSplitHint => ({ level, units: u.units.length, reason });
+  const lost = p.pack.manifest.leftOut.filter((l) => l.by);
+  const objects = lost.filter((l) => l.block === "objects").length;
+  if (objects) return hint("needed", `${plural(objects, "object")} you named ${objects === 1 ? "does" : "do"} not fit in one turn`);
+  if (p.estTokens !== undefined && sizeRefusal(p.task, p.estTokens, p.context)) return hint("needed", "it does not fit in one turn");
+  const { shares } = TEMPLATES["ask-part"];
+  const fits = (l: LeftOut) => u.room === null || l.tokens === undefined || l.tokens <= (shares[l.block!] ?? 1) * u.room;
+  const mine = lost.filter((l) => (l.of ?? []).some((id) => u.owners(id).length) && fits(l));
+  if (!eachFits(p, u)) return null;
+  const counts = SPLIT_WORDS.flatMap(([block, one, many]) => {
+    const n = mine.filter((l) => l.block === block).length;
+    return n ? [plural(n, one, many)] : [];
+  });
+  if (counts.length) return hint("offered", `${counts.length > 1 ? `${counts.slice(0, -1).join(", ")} and ${counts[counts.length - 1]}` : counts[0]} left out for size`);
+  const small = p.pack.manifest.leftOut.filter((l) => l.small && (l.of ?? []).some((id) => u.owners(id).length)).length;
+  return small ? hint("offered", `${plural(small, "file")} cut short for size`) : null;
+}
+
+/** Whether every unit's own text fits in a turn of its own, beside the fixed text and the question: a split that would be refused is not offered. */
+function eachFits(p: Planned, u: AskUnits): boolean {
+  const limit = p.context.limits?.inputTokens;
+  if (limit === undefined) return true;
+  const room = limit - estimateTokens(TEMPLATES["ask-part"].system(p.context.variant ?? "direct")) - estimateTokens((p.inputs as AskInput).question) - PART_LEAST;
+  const ids = u.units.map((x) => x.id);
+  return u.coreTokens(ids) <= room || ids.every((id) => u.coreTokens([id]) <= room);
+}
+/** The manifest, the lens and the part block of the smallest part, in tokens. */
+const PART_LEAST = 200;
+
+const SPLIT_WORDS: readonly [BlockName, string, string?][] = [
+  ["code", "file"],
+  ["decisions", "decision"],
+  ["notes", "note"],
+  ["stickies", "sticky note"],
+  ["comments", "comment thread"],
+  ["attached-files", "attached file"],
+  ["facts", "scan fact"],
+];
+
+export const questionTooLong = (chars: number): string => `The question has ${chars} characters; at most ${BMO_ASK_LIMITS.questionChars}. Shorten it or ask in parts.`;
+
+/** The turn that puts the parts' answers together (Wave 33): the question and the parts' statements, nothing of the model. */
+function planCombine(env: BmoEnv, sel: Selectors, question: string, combine: CombineInput, full: TaskContext, fixedPrompt?: boolean): Planned {
+  const src = env.view.src;
+  const task = getTask("ask") as Task<unknown>;
+  const idx = buildIndex(src.workspace);
+  const { names, decisions: named } = answerNames(combine.parts, {
+    objectName: (id) => (idx.elements.has(id) || idx.relationships.has(id) ? nameOf(src, id) : undefined),
+    decisionTitle: (id) => src.decisions.find((d) => d.id === id && !d.error)?.title,
+  });
+  const inputs: AskInput = { question, lens: { name: ARCHITECT.name, sections: [] }, objects: [], history: [], combine: { parts: combine.parts, names, decisions: named } };
+  return {
+    task,
+    template: templateFor("ask", sel),
+    inputs,
+    effect: EFFECT.ask,
+    ...fitPack(task, inputs, { ...full, narrow: NARROW_COMBINE }, fixedPrompt),
+    scope: { diagram: null, lens: null },
+    ...(sel.conversation ? { conversation: sel.conversation } : {}),
+  };
+}
+
 /**
  * The ask task: the question, the objects referred to (each with its neighbourhood), the context when none is,
  * decisions, scan facts and code excerpts of those objects (code when the lens shows it), doc sections that mention
  * them, and the earlier turns. The pack keeps each block within its share of the size limit (`packTokens`, else
  * `maxInputTokens`, minus the system text): the turns kept are the newest, unbroken (from the newest turn that does not fit, every older turn
  * goes too), then the last-ranked excerpts go; the preview says what went, and the manifest names each turn left out.
- * `passBudgetTokens`: the settings' budget, which (with the intake's and ASK_CODE_TOKENS) caps the excerpts.
+ * `passBudgetTokens`: the settings' budget, which (with the intake's and the block's share) caps the excerpts.
+ *
+ * A part of a split question (`sel.part`, Wave 33) is the same plan with fewer subjects: some of the objects, some children of
+ * the one object, or some boxes of the diagram, each with its own notes, comments, decisions and code. What belongs to
+ * another part is left out quietly, a picked thread too; the docs a person picked go with every part (they belong to the
+ * question), docs that dp finds follow the part's own objects.
  */
-export function planAsk(env: BmoEnv, sel: Selectors, opts: Sizes & Pick<PlanOptions, "passBudgetTokens" | "fixedPrompt" | "variant"> & { redaction?: RedactionScope } = {}): Planned {
+export function planAsk(env: BmoEnv, sel: Selectors, opts: Sizes & Pick<PlanOptions, "passBudgetTokens" | "fixedPrompt" | "variant" | "measure"> & { redaction?: RedactionScope } = {}): Planned {
   const L = BMO_ASK_LIMITS;
   const task = getTask("ask") as Task<unknown>;
   const { passBudgetTokens } = opts;
@@ -1193,38 +1592,40 @@ export function planAsk(env: BmoEnv, sel: Selectors, opts: Sizes & Pick<PlanOpti
   };
   const question = (sel.text ?? "").trim();
   if (!question) throw new ModelError('Type a question ("text").');
-  if (question.length > L.questionChars) throw new ModelError(`The question has ${question.length} characters; at most ${L.questionChars}. Shorten it or ask in parts.`);
+  if (question.length > L.questionChars) throw new ModelError(questionTooLong(question.length));
   for (const k of ["element", "relationship", "container", "level"] as const) {
     if (sel[k] !== undefined) throw new ModelError(`"${k}" is not used by "ask": refer to objects with "refs".`);
   }
+  if (sel.combine) return planCombine(env, sel, question, sel.combine, full, opts.fixedPrompt);
   const src = env.view.src;
   const lens = sel.lens ? lensOf(src, sel.lens) : ARCHITECT;
   const sections = lens.visibleSections;
   const idx = buildIndex(src.workspace);
-  const refs = sel.refs ?? [];
-  const objects: BmoAskInfo["objects"] = [];
-  const texts: string[] = [];
-  const codePaths: string[] = [];
-  for (const id of refs) {
-    if (idx.elements.has(id)) {
-      const s = elementSummary(idx, id);
-      objects.push({ id, name: s.name, kind: idx.kindOf(id) });
-      texts.push(askElementText(src, id, sections));
-      codePaths.push(...s.codePaths);
-    } else if (idx.relationships.has(id)) {
-      const s = relationshipSummary(idx.relationships.get(id)!);
-      const name = (e: string) => idx.elements.get(e)?.name ?? e;
-      objects.push({ id, name: `${name(s.sourceId)} → ${name(s.destinationId)}${s.description ? `: ${s.description}` : ""}`, kind: "relationship" });
-      texts.push(askRelationshipText(src, id, sections));
-      codePaths.push(...s.codePaths);
-    } else throw new ModelError(`There is no element or relationship "${id}" in this version of the model.`);
-  }
+  // A part of a question about several objects needs its own ones only (`partCovers`): another part's may be gone by now.
+  const refs = sel.part?.by === "refs" ? refsLeft(env, sel.refs ?? []) : (sel.refs ?? []);
+  for (const id of refs) if (!idx.elements.has(id) && !idx.relationships.has(id)) throw new ModelError(`There is no element or relationship "${id}" in this version of the model.`);
   const d = sel.diagram ? diagramFor(env, sel.diagram) : null;
+  const shown = { sections, showTechnology: lens.showTechnology, showDescriptions: lens.showDescriptions };
+  const text = (id: string, alone: boolean) => (idx.elements.has(id) ? askElementText(src, id, sections, alone) : askRelationshipText(src, id, sections));
+  const split = askUnits(src, refs, d, text, (ids) => diagramText(narrowTo(d!, ids).diagram, shown, src.workspace), sel.part?.by);
+  const part = sel.part ? { by: sel.part.by, ...partCovers(sel.part, split) } : null;
+  // The objects this prompt is about: the ones referred to, or a part's.
+  const subjects = !refs.length ? [] : part ? part.covers.map((c) => c.id) : refs;
+  const own = new Set(subjects);
+  const objects: BmoAskInfo["objects"] = subjects.map((id) => ({ id, name: nameOf(src, id), kind: idx.elements.has(id) ? idx.kindOf(id) : "relationship" }));
+  const narrowed =
+    part && d && !refs.length
+      ? narrowTo(
+          d,
+          part.covers.map((c) => c.id),
+        )
+      : null;
+  const dia = narrowed?.diagram ?? d;
   let ctxText: string | undefined;
   let kind: BmoAskInfo["context"] = "objects";
   if (!objects.length) {
-    if (d) {
-      ctxText = diagramText(d, { sections, showTechnology: lens.showTechnology, showDescriptions: lens.showDescriptions }, src.workspace);
+    if (dia) {
+      ctxText = diagramText(dia, shown, src.workspace);
       kind = "diagram";
     } else {
       ctxText = overviewText(src.workspace);
@@ -1233,49 +1634,72 @@ export function planAsk(env: BmoEnv, sel: Selectors, opts: Sizes & Pick<PlanOpti
   }
   const viewing = objects.length && d ? `The person is looking at the diagram ${JSON.stringify(d.title)} (key ${d.key}).` : undefined;
   // Decisions, facts and docs are about the objects referred to; with none, about the diagram's boxes.
-  const about = refs.length ? refs : d ? diagramIds(d) : [];
-  const codeCap = Math.min(ASK_CODE_TOKENS, passBudgetTokens ?? Infinity);
+  const about = refs.length ? subjects : dia ? diagramIds(dia).filter((id) => !narrowed || narrowed.has(id)) : [];
+  // Whose code a file is: the closest of the objects the question can be split by. A part leaves the files of the others alone.
+  const pathsOf = (id: string): string[] => (idx.elements.has(id) ? elementSummary(idx, id).codePaths : relationshipSummary(idx.relationships.get(id)!).codePaths);
+  const ownerOf = codeOwners((refs.length ? (split?.units.map((u) => u.id) ?? refs) : []).map((id) => ({ id, paths: pathsOf(id) })));
+  const skip = part
+    ? {
+        skip: (rel: string) => {
+          const of = ownerOf(rel);
+          return of.length > 0 && !of.some((id) => own.has(id));
+        },
+      }
+    : {};
+  const codePaths = subjects.flatMap(pathsOf);
+  // A left-out file asked for by key: only a file under the code paths of these objects. The gate still decides whether it is opened.
+  const roots = codePaths.map((p) => trimSlashes(p.replace(/\\/g, "/"))).filter((p) => p && p !== ".");
+  const askedFiles = (sel.include ?? [])
+    .filter((k) => k.startsWith("file:"))
+    .map((k) => k.slice("file:".length))
+    .filter((p) => cleanRel(p) === p && pathsCover(roots, p) && !skip.skip?.(p) && env.view.code.kind(p) === "file");
   const extras = extrasFor(env, {
     ids: about,
-    fieldsOf: refs,
+    fieldsOf: subjects,
     codePaths,
-    terms: termsOf(
-      src,
-      about.filter((id) => refs.includes(id) || idx.elements.has(id)),
-    ),
+    terms: termsOf(src, refs.length ? subjects : elementsOf(src, about)),
     sections,
     lensName: lens.name,
     code: true,
     facts: true,
     docs: true,
-    codeCap,
+    ...(passBudgetTokens === undefined ? {} : { codeCap: passBudgetTokens }),
     codeRoom: codeRoomOf(templateFor("ask", sel), full.variant!, full, opts.fixedPrompt),
+    ownerOf,
+    files: { maxFiles: opts.measure ? Math.min(1000, 2 * OBJECT_FILES * subjects.length) : askFiles(subjects.length), ...(askedFiles.length ? { must: askedFiles } : {}), ...skip },
+    ...(opts.measure ? { noCodeCap: true } : {}),
+    ...(part ? { fileShare: PART_FILE_SHARE } : {}),
     ...(sel.docs ? { selectedDocs: sel.docs } : {}),
   });
-  if (!refs.length && d) extras.leftOut = [...(extras.leftOut ?? []), ...flowLeftOut(d)];
+  if (!refs.length && dia) extras.leftOut = [...(extras.leftOut ?? []), ...flowLeftOut(dia)];
   // Notes, sticky notes and threads of the objects referred to; with none, of the diagram; and the roles (who can do what here).
   const peopleScope: PeopleScope = refs.length
-    ? { noteIds: refs, stickyOn: refs, threadIds: refs, roles: true }
-    : d
-      ? { ...diagramPeople(d), roles: true }
+    ? { noteIds: subjects, stickyOn: subjects, threadIds: subjects, roles: true, ...(part ? { part: (id: string) => own.has(id) } : {}) }
+    : dia
+      ? { ...diagramPeople(dia), roles: true, ...(narrowed ? { part: narrowed.has } : {}) }
       : { noteIds: [], stickyOn: [], threadIds: [], roles: true };
+  if (narrowed) peopleScope.noteIds = peopleScope.noteIds.filter((id) => narrowed.has(id));
   const people = peopleExtras(env, peopleScope, sel.threads);
   Object.assign(extras, people.extras);
   // The files attached to the objects referred to (with none, to the diagram and its objects), and to what the extras hold;
   // with the file on the person's computer they picked, when they did (Wave 16b).
   const local: LocalState = sel.localFile !== undefined ? { want: sel.localFile } : {};
-  Object.assign(extras, withAttached(env, extras, refs.length ? refs : peopleScope.noteIds, refs.length ? undefined : d?.key, local));
+  Object.assign(extras, withAttached(env, extras, refs.length ? subjects : peopleScope.noteIds, refs.length ? undefined : d?.key, local));
+  extras.include = includeOf(sel.include ?? [], extras, subjects, !!part);
   const given = sel.history ?? [];
   const inputs: AskInput = {
     question,
     lens: { name: lens.name, sections },
-    objects: texts,
+    objects: subjects.map((id) => text(id, !!part?.covers.find((c) => c.id === id)?.alone)),
+    objectIds: subjects,
     ...(ctxText !== undefined ? { context: ctxText } : {}),
     ...(viewing ? { viewing } : {}),
     history: [...given],
     extras,
+    ...(part ? { part: { index: sel.part!.index, of: sel.part!.of, covers: part.covers, others: part.others } } : {}),
   };
-  const { context, pack } = fitPack(task, inputs, full, opts.fixedPrompt);
+  const narrow = part ? NARROW_PART[part.by] : extras.include.size ? NARROW_INCLUDE : null;
+  const { context, pack, estTokens } = fitPack(task, inputs, narrow ? { ...full, narrow } : full, opts.fixedPrompt);
   const droppedTurns = pack ? pack.manifest.leftOut.filter((l) => l.block === "earlier-conversation").length : 0;
   const ask: BmoAskInfo = { objects, context: kind, history: { sent: given.length - droppedTurns, given: given.length }, trimmed: askTrimmed(pack, extras.leftOut ?? [], env.view.code.label) };
   return {
@@ -1286,11 +1710,42 @@ export function planAsk(env: BmoEnv, sel: Selectors, opts: Sizes & Pick<PlanOpti
     effect: EFFECT.ask,
     ask,
     ...(pack ? { pack } : {}),
+    ...(estTokens === undefined ? {} : { estTokens }),
+    ...(split
+      ? {
+          units: {
+            ...split,
+            room: packBudget(TEMPLATES["ask-part"].system(full.variant!), full),
+            codeCap: Math.min(passBudgetTokens ?? Infinity, readIntake(env.project.root).intake.settings.passBudgetTokens),
+          },
+        }
+      : {}),
     scope: { diagram: d ? { key: d.key, title: d.title } : null, lens: { id: lens.id, name: lens.name } },
     ...(sel.conversation ? { conversation: sel.conversation } : {}),
     pickableThreads: people.pickable,
     ...localFields(env, local),
   };
+}
+
+/**
+ * The keys of `include` that hold here (Wave 33). A key must name something this question offers to the pack anyway: an object it
+ * is about, one of its notes, decisions, comments, facts or docs, or a code file of its objects that the gate opened. Anything
+ * else is refused in words, a file picked on this computer too (it is for one run, and a stored turn keeps the keys). In a part
+ * (`quiet`) a key of another part is left alone.
+ */
+function includeOf(keys: readonly string[], x: PackExtras, subjects: readonly string[], quiet: boolean): Set<string> {
+  const known = new Set(subjects.map((id) => `object:${id}`));
+  for (const list of [x.decisions, x.notes, x.stickies, x.comments, x.attachedFiles, x.roles, x.facts, x.code, x.docs])
+    for (const it of list ?? []) if (!it.key.startsWith(LOCAL_FILE_KEY)) known.add(it.key);
+  if (!quiet)
+    for (const k of keys) {
+      if (known.has(k)) continue;
+      const closed = x.leftOut?.find((l) => l.key === k && l.reason.startsWith("not opened"));
+      throw new ModelError(
+        `"include": ${closed ? `${closed.what} is ${closed.reason}` : `"${k.slice(0, 120)}" is not something this question reads. Use what the preview lists as left out for size`}.`,
+      );
+    }
+  return new Set(keys.filter((k) => known.has(k)));
 }
 
 // ------------------------------------------------------------------ preview and run
@@ -1369,6 +1824,7 @@ export function previewOf(plan: Planned, s: BmoSettings, dest: Destination): Bmo
   const m = maskReportOf(plan, p);
   const choice = sendAsIsOf(plan);
   const problem = plan.context.redaction?.notSecretProblem;
+  const split = splitHintOf(plan);
   return {
     task: p.task,
     output: p.output,
@@ -1397,6 +1853,7 @@ export function previewOf(plan: Planned, s: BmoSettings, dest: Destination): Bmo
     notMasked: m.notMasked,
     ...(choice ? { sendAsIs: choice } : {}),
     ...(problem ? { notSecretProblem: problem } : {}),
+    ...(split ? { split } : {}),
   };
 }
 

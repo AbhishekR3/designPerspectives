@@ -6,7 +6,8 @@
  * Per output:
  * - text: the citation check that ran in the task's `validate` (`citations.ts`): cites accepted, forged (pointing at
  *   something not sent), misquoted, malformed; statements held back; an expected fact counts as cited when an accepted
- *   cite points at it (`citeKeys`); a forbidden ref is hit by any cite that names it, accepted or not;
+ *   cite points at it (`citeKeys`); a forbidden ref is hit by any cite that names it, accepted or not; an accepted cite of a
+ *   part's statement (the combine turn, Wave 33) also points at what that statement cites;
  * - import file: the file is applied in memory as `importToDraft` applies it (`Project.dryEdit`, nothing written), and each
  *   object and relationship it creates or changes gets the level its import draft's review would give (`subjectIn`,
  *   `reviewLevel`: the ids the importer writes, its code paths, the import-edge check between components with mapped
@@ -41,7 +42,7 @@ import type { Destination } from "./runTask.js";
 import { extractJson, type DescribeInput, type TaskResult } from "./tasks.js";
 
 /** The canned answers a case may ship: a good one, and bad ones that each change one thing (the scorer's own test). */
-export const CANNED_KINDS = ["good", "forged-cite", "missing-fact", "missing-unknown", "truncated", "cut-off"] as const;
+export const CANNED_KINDS = ["good", "forged-cite", "missing-fact", "missing-unknown", "truncated", "cut-off", "bad-answer-cite"] as const;
 export type CannedKind = (typeof CANNED_KINDS)[number];
 export type AnswerKind = "model" | CannedKind;
 
@@ -167,7 +168,9 @@ function textParts(reply: Reply): Parts {
     const all = [...a.shown, ...a.heldBack].sort((x, y) => x.index - y.index);
     for (const s of all)
       for (const c of s.cites) {
-        const keys = citeKeys(c);
+        // A cite of a part's statement (the combine turn) also reaches what that statement cites: the original object or file.
+        const behind = c.target?.to === "answer" ? c.target.cites.filter((x) => x.ok).flatMap(citeKeys) : [];
+        const keys = [...citeKeys(c), ...behind];
         for (const k of keys) out.touched.add(k);
         const why = citeFailure(c);
         if (why === null) {
@@ -438,6 +441,8 @@ export function cannedVerdict(kind: CannedKind, s: CaseScore): string | null {
       return want(s.reply === "not-json", `the reply is ${s.reply}, not not-json`);
     case "cut-off":
       return want(s.reply === "cut-off", `the reply is ${s.reply}, not cut-off`);
+    case "bad-answer-cite":
+      return want(s.cites.forged > 0, "no cite of a statement that was not sent was found") ?? others("cites", "the bad cite was found");
   }
 }
 

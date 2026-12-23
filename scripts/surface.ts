@@ -23,6 +23,9 @@
  *   and the accepted copy `.dp/roles-accepted.json`), the keys of one role, the permission names a file may grant (project),
  *   a person holds directly (hub) and a file may not name yet (reserved), and the presets (id: permissions, default lens).
  *   Permissions keep the order of PROJECT_PERMISSIONS: it is the order a role file is written in.
+ * - `conversationFile`: a stored BMO conversation (Wave 33, CONVERSATION_FILE in src/assistant/conversations.ts, which its strict
+ *   parser reads too): where it is, the fields each object must or may have, and the values of its fixed fields. Later versions
+ *   read these files, and one with a field they do not know is not shown.
  * - `exitCodes`: `dp check` (CHECK_EXIT in src/cli.ts), `dp roles accept` (ROLES_EXIT), `dp bmo eval` (BMO_EVAL_EXIT) and `dp export html` (EXPORT_EXIT in src/export/exportHtml.ts).
  * - `importSchemaVersion`: IMPORT_SCHEMA_VERSION (src/import/schema.ts).
  * - `dpPropertyKeys`: DP_PROPERTY_KEYS (src/core/modelEdits.ts).
@@ -40,6 +43,7 @@ import { fileURLToPath } from "node:url";
 import type { Command } from "commander";
 import * as prettier from "prettier";
 import { BMO_EVAL_EXIT, CHECK_EXIT, CONTEXT_EXIT, FIND_EXIT, program, ROLES_EXIT } from "../src/cli.js";
+import { CONVERSATION_FILE } from "../src/assistant/conversations.js";
 import { EXPORT_EXIT } from "../src/export/exportHtml.js";
 import { DP_PROPERTY_KEYS } from "../src/core/modelEdits.js";
 import { TRACE_ELEMENT_ATTRIBUTE } from "../src/core/traces.js";
@@ -94,6 +98,12 @@ export interface SurfaceRoleFiles {
   permissions: { project: string[]; hub: string[]; reserved: string[] };
   presets: Record<string, { permissions: string[]; defaultLens: string }>;
 }
+export interface SurfaceConversationFile {
+  path: string;
+  version: number;
+  objects: Record<string, { must: string[]; may: string[] }>;
+  values: Record<string, string[]>;
+}
 export interface Surface {
   commands: SurfaceCommand[];
   routes: SurfaceRoute[];
@@ -101,6 +111,7 @@ export interface Surface {
   actions: string[];
   roles: Record<string, SurfaceRole>;
   roleFiles: SurfaceRoleFiles;
+  conversationFile: SurfaceConversationFile;
   exitCodes: Record<string, Record<string, number>>;
   importSchemaVersion: number;
   dpPropertyKeys: string[];
@@ -210,6 +221,17 @@ function roleFiles(): SurfaceRoleFiles {
   };
 }
 
+/** The file of a stored BMO conversation, from the lists its parser reads. */
+function conversationFile(): SurfaceConversationFile {
+  const { path: at, version, objects, values } = CONVERSATION_FILE;
+  return {
+    path: at,
+    version,
+    objects: Object.fromEntries(Object.entries(objects).map(([k, o]) => [k, { must: [...o.must].sort(byText), may: [...o.may].sort(byText) }])),
+    values: Object.fromEntries(Object.entries(values).map(([k, v]) => [k, [...v].sort(byText)])),
+  };
+}
+
 // ---------------------------------------------------------------- the surface
 
 /** A seam for tests/unit/guards.test.ts: a different command tree, or a hook that adds a route to the single-project app, to show the guard notices. */
@@ -227,6 +249,7 @@ export async function buildSurface(inputs: BuildInputs = {}): Promise<Surface> {
     actions: [...ACTIONS].sort(byText),
     roles: roleActions(),
     roleFiles: roleFiles(),
+    conversationFile: conversationFile(),
     exitCodes: {
       check: { ...CHECK_EXIT },
       "roles accept": { ...ROLES_EXIT },
@@ -297,10 +320,19 @@ export function surfaceLines(s: Surface): string[] {
       for (const x of p.permissions ?? []) lines.push(`role file preset ${id}: ${x}`);
     }
   } else if (rf === null) lines.push("roleFiles = null");
+  const cf = s.conversationFile as SurfaceConversationFile | undefined;
+  if (cf) {
+    lines.push(`conversation file: ${cf.path}, version ${cf.version}`);
+    for (const [what, o] of Object.entries(cf.objects ?? {})) {
+      for (const k of o.must) lines.push(`conversation file ${what}: ${k}`);
+      for (const k of o.may) lines.push(`conversation file ${what}: ${k} (may be there)`);
+    }
+    for (const [what, list] of Object.entries(cf.values ?? {})) for (const v of list) lines.push(`conversation file ${what} ${v}`);
+  }
   for (const k of s.dpPropertyKeys ?? []) lines.push(`dp property ${k}`);
   for (const k of s.traceAttributes ?? []) lines.push(`trace attribute ${k}`);
   // Anything else at the top level (importSchemaVersion, a key a later wave adds) as one line per key.
-  const listed = new Set(["commands", "routes", "hubRoutes", "actions", "roles", "roleFiles", "exitCodes", "dpPropertyKeys", "traceAttributes"]);
+  const listed = new Set(["commands", "routes", "hubRoutes", "actions", "roles", "roleFiles", "conversationFile", "exitCodes", "dpPropertyKeys", "traceAttributes"]);
   for (const [k, v] of Object.entries(s)) if (!listed.has(k)) lines.push(`${k} = ${show(v)}`);
   return lines;
 }

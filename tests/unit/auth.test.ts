@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { addUser, hashPassword, parseUsers, readUsers, removeUser, setPassword, usersPath, UsersError, verifyPassword, writeUsers } from "../../src/core/users.js";
+import { addUser, ensureGitignored, hashPassword, parseUsers, readUsers, removeUser, setPassword, usersPath, UsersError, verifyPassword, writeUsers } from "../../src/core/users.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { Project } from "../../src/core/project.js";
 import { createApp } from "../../src/server/app.js";
@@ -914,6 +914,25 @@ describe("dp users", () => {
     const r = dp(undefined, "users", "init", present);
     expect(r.stdout).not.toContain(".gitignore");
     expect(fs.readFileSync(path.join(present, ".gitignore"), "utf-8")).toBe("/.dp\n");
+  });
+
+  it("a .gitignore that is a link is left alone: it can lead out of the project", () => {
+    const dir = tmpDir();
+    const outside = path.join(tmpDir(), "notes.txt");
+    fs.writeFileSync(outside, "mine\n");
+    fs.symlinkSync(outside, path.join(dir, ".gitignore"));
+    expect(ensureGitignored(dir)).toBe("none");
+    expect(fs.readFileSync(outside, "utf-8")).toBe("mine\n");
+  });
+
+  it("remove says where stored conversations were looked for when the users file is a separate one", () => {
+    const dir = demoDir();
+    const file = path.join(tmpDir(), "users.json");
+    expect(dp(undefined, "users", "add", "ann", "--role", "architect", dir, "--users", file).status).toBe(0);
+    expect(dp(undefined, "users", "add", "eve", "--role", "viewer", dir, "--users", file).status).toBe(0);
+    const r = dp(undefined, "users", "remove", "eve", dir, "--users", file);
+    expect(r.stdout).toContain("For another project with this users file, give its folder as [path].");
+    expect(r.stdout).toContain(path.basename(dir));
   });
 
   it("add, passwd, remove and list", async () => {

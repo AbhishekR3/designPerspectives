@@ -69,6 +69,7 @@ import {
   type EvalFixture,
 } from "./assistant/eval.js";
 import { cannedVerdict, reportJson, reportMarkdown, type CaseScore } from "./assistant/evalScore.js";
+import { removeConversationsOfPerson } from "./assistant/conversations.js";
 import { BMO_HANDOFF_INSTRUCTION, bmoHandoffDir, handoffBackendAt, openBmoHandoffDir, readHandoffResultAt, readManifestAt, writeBmoHandoff } from "./assistant/handoffBackend.js";
 import { HANDOFF_TASKS, writeImportHandoff } from "./assistant/importTasks.js";
 import { BMO_HANDOFF_FOLDER } from "./assistant/prompts.js";
@@ -1433,7 +1434,10 @@ function bmoCommands(p: Command): void {
           err(`Preview hash: ${pv.hash}`);
           // A prompt over its limit is never written, sent or given to a program, so it is said before --yes-send is asked for.
           const tooLarge = sizeRefusal(plan.task, pv.estTokens, plan.context);
-          if (tooLarge) die(`${tooLarge.message} Nothing was sent.`);
+          // The turns of a split question are previewed and confirmed one by one, which only the app does (Wave 33).
+          const split = pv.split ? `This question can be split into turns in the app (dp serve): in one turn, ${pv.split.reason}.` : "";
+          if (tooLarge) die(`${tooLarge.message} ${split ? `${split} ` : ""}Nothing was sent.`);
+          if (split) err(split);
           const runDeps = { env, settings, dpDir: path.join(project.root, ".dp"), who: gitUserName(project.dir) ?? null };
           let result;
           if (handoff && o.readResult) {
@@ -1879,14 +1883,20 @@ function usersCommands(p: Command): void {
 
   users
     .command("remove")
-    .description("Remove a user (not the last one who can manage a project or the hub). Signs that user out.")
+    .description("Remove a user (not the last one who can manage a project or the hub) and their stored BMO conversations. Signs that user out.")
     .argument("<name>", "User name.")
     .argument("[path]", "Project folder.", ".")
     .addOption(fileOpt())
     .action((name: string, dir: string, o: { users?: string }) =>
       run(() => {
-        const gone = removeUser(fileOf(dir, o), name, scopesOf(dir));
+        const file = fileOf(dir, o);
+        const gone = removeUser(file, name, scopesOf(dir));
         console.log(`Removed ${gone.name} (${gone.role}).`);
+        const places = servedProjects(dir).map((p) => ({ name: p.id ?? p.root, root: p.root }));
+        const failed = removeConversationsOfPerson(places, gone, file);
+        // A users file of its own can serve projects this command does not know of.
+        if (o.users) console.log(`Their stored BMO conversations were removed in: ${places.map((p) => p.root).join(", ")}. For another project with this users file, give its folder as [path].`);
+        for (const f of failed) console.error(`The BMO conversations of ${gone.name} in ${f.project} could not be deleted: ${f.why}`);
       }),
     );
 

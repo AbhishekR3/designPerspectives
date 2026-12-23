@@ -370,13 +370,14 @@ describe("the CLI and the routes make the same change", () => {
     expect(bytes(b)).toBe(bytes(a));
   });
 
-  it("adding a person gives the same entry (the generated password differs, so only it is masked)", async () => {
+  it("adding a person gives the same entry (the generated password and the account ID differ, so only they are masked)", async () => {
     const { a, b } = twins();
     expect(dp("users", "add", "kim", a, "--role", "engineer").status).toBe(0);
     const arch = await new Client(b).as("architect");
     await ok(arch.post("/api/people", { name: "kim", role: "engineer" }));
-    const mask = (dir: string) => readUsers(usersPath(dir))!.map((u) => ({ ...u, password: u.name === "kim" ? "<hash>" : u.password }));
+    const mask = (dir: string) => readUsers(usersPath(dir))!.map((u) => (u.name === "kim" ? { ...u, password: "<hash>", id: u.id && /^[0-9a-f]{32}$/.test(u.id) ? "<id>" : u.id } : u));
     expect(mask(b)).toEqual(mask(a));
+    expect(mask(a).find((u) => u.name === "kim")).toHaveProperty("id", "<id>");
     expect(readUsers(usersPath(a))!.find((u) => u.name === "kim")).not.toHaveProperty("hub");
   });
 

@@ -1,0 +1,43 @@
+{
+  "statements": [
+    {
+      "text": "The Payments Service publishes one event per payment state change to Payment Events.",
+      "cites": [
+        {
+          "kind": "answer",
+          "ref": "1.2"
+        }
+      ]
+    },
+    {
+      "text": "That topic carries payments held for review to other services.",
+      "cites": [
+        {
+          "kind": "answer",
+          "ref": "1.3"
+        }
+      ]
+    },
+    {
+      "text": "The Notification Service turns those events into e-mails and other messages.",
+      "cites": [
+        {
+          "kind": "answer",
+          "ref": "2.1"
+        }
+      ]
+    },
+    {
+      "text": "A comment says that held and failed payments are the ones e-mailed.",
+      "cites": [
+        {
+          "kind": "answer",
+          "ref": "2.3"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    "Neither part says what happens to the message if sending fails, or whether it is retried."
+  ]
+}

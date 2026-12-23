@@ -5,6 +5,7 @@
  *
  * Cases ship in `demo/bmo-eval/` (never copied into a person's project):
  *   cases/<task>/<id>.json             the selectors of the run and what a good answer cites, lists and must not touch
+ *   answers/<task>/<id>/<reply>.json   the fixed reply of one part, for a case that is a turn of a split question (`turn`)
  *   answers/<task>/<id>/<kind>.txt     canned answers, exactly as a backend returns them (`cut-off` has no file)
  *
  * Every run builds a fixture first: the demo model, its decisions, its sample draft and sample code in a new temporary
@@ -13,6 +14,10 @@
  * prompt bytes; only the destination in the confirm hash differs. Prompts hold paths relative to the fixture only.
  * The model's context window (Wave 14a) does not change a prompt either: with a known one a case that is over it is refused
  * before anything is sent (its row says `too-large`), the reply is capped as in a run, and the confirm hash covers it.
+ *
+ * A case may carry `turn` (Wave 33): it is then the turn that combines the parts of a split question. The parts are fixed
+ * in the case, with their replies, so the prompt and the combined hash are known before anything is sent. Each part is
+ * planned and its reply checked as in a real run; a reply that no longer passes makes the case unusable.
  *
  * A case may carry `files`: text laid over the sample code for that case only, never written to disk (`CaseCode`).
  *
@@ -39,17 +44,18 @@ import { DEMO_DIR, initProject, NotFound, Project } from "../core/project.js";
 import { atomicWrite, isObj, stableJson } from "../core/util.js";
 import { scanProject } from "../import/importStatus.js";
 import { readEvidence, type Evidence } from "../import/scan.js";
-import type { ChangeSet } from "../shared/types.js";
+import { BMO_CONVERSATION_LIMITS, type ChangeSet } from "../shared/types.js";
 import { BmoError, type Backend, type BmoResult } from "./backend.js";
+import { citeKeys, type CombineInput } from "./citations.js";
 import { CANNED_KINDS, makeReport, readsAsJson, reportJson, scoreCase, type AnswerKind, type CannedKind, type CaseScore, type EvalReport, type Reply } from "./evalScore.js";
 import { ownFolderTest } from "./fileGate.js";
 import type { HelpSection } from "./help.js";
 import { HANDOFF_FILES, MANIFEST_FILE, readManifestAt, writeHandoffAt } from "./handoffBackend.js";
 import { allStickies } from "./packNotes.js";
 import { cutOffError, logRun, samplingFor } from "./providerBackend.js";
-import { parseSelectors, planHashOf, planTask, type BmoEnv, type Destination, type Planned, type Selectors } from "./runTask.js";
+import { parseSelectors, planHashOf, planTask, type BmoEnv, type Destination, type PartSelector, type Planned, type PlanOptions, type Selectors } from "./runTask.js";
 import { DEFAULT_SETTINGS, windowOptionsOf, type BmoSettings } from "./settings.js";
-import { preview, runTask, TASK_IDS, type Preview, type TaskId } from "./tasks.js";
+import { preview, runTask, sizeRefusal, TASK_IDS, type Preview, type TaskId } from "./tasks.js";
 
 export { CANNED_KINDS, type CannedKind };
 
@@ -96,6 +102,17 @@ export interface ExpectedUnknown {
   terms: string[];
 }
 
+/** One part of a fixed split, as the splitter would describe it; `index`, `of` and `others` come from the list. */
+export interface EvalPart extends Pick<PartSelector, "by" | "ids" | "rest"> {
+  /** The part's raw reply: `answers/<task>/<id>/<reply>.json`. */
+  reply: string;
+}
+
+/** Which turn of a split question a case is: so far only the one that combines the parts. */
+export interface EvalTurn {
+  combine: EvalPart[];
+}
+
 export interface EvalCase {
   /** `<task>/<id>`. */
   key: string;
@@ -115,6 +132,10 @@ export interface EvalCase {
   canned: CannedKind[];
   /** Files laid over the fixture's sample code for this case only: path (under `sample_code/`) to text. Missing when there is none. */
   files?: Record<string, string>;
+  /** Missing when the case is one question in one turn. */
+  turn?: EvalTurn;
+  /** The texts of the parts' replies by their names, read by `loadCases`. */
+  replies?: Record<string, string>;
 }
 
 /** A case file or a filter that cannot be used; the message says which and why. */
@@ -151,7 +172,7 @@ export function parseCase(text: string, rel: string): EvalCase {
     for (const k of Object.keys(o)) if (!keys.includes(k)) bad(`unknown field "${at}${k}" (allowed: ${keys.join(", ")})`);
     for (const k of keys) if (!(k in o)) bad(`"${at}${k}" is required`);
   };
-  const { files: laid, ...required } = v;
+  const { files: laid, turn: fixed, ...required } = v;
   only(required, CASE_KEYS, "");
   const files = laid === undefined ? undefined : caseFiles(laid, bad);
   const parts = rel.split("/");
@@ -197,6 +218,9 @@ export function parseCase(text: string, rel: string): EvalCase {
   const canned = v.canned as CannedKind[];
   if (new Set(canned).size !== canned.length) bad('"canned" lists a kind twice');
   if (!canned.includes("good")) bad('"canned" must list "good"');
+  const turn = fixed === undefined ? undefined : caseTurn(fixed, bad);
+  if (turn && v.task !== "ask") bad('"turn" is only for the task "ask"');
+  if (!turn && canned.includes("bad-answer-cite")) bad('"bad-answer-cite" is only for a case with a "turn"');
   const { task: _task, ...selectors } = sel;
   void _task;
   return {
@@ -209,7 +233,36 @@ export function parseCase(text: string, rel: string): EvalCase {
     expect: { facts, unknowns, forbidden },
     canned: CANNED_KINDS.filter((k) => canned.includes(k)),
     ...(files ? { files } : {}),
+    ...(turn ? { turn } : {}),
   };
+}
+
+const PART_KEYS = ["by", "ids", "rest", "reply"];
+
+function caseTurn(v: unknown, bad: (m: string) => never): EvalTurn {
+  if (!isObj(v) || Object.keys(v).join() !== "combine") return bad('"turn" must be {"combine": [parts]}');
+  const max = BMO_CONVERSATION_LIMITS.parts;
+  const list = v.combine;
+  if (!Array.isArray(list) || list.length < 2 || list.length > max) return bad(`"turn.combine" must list 2 to ${max} parts`);
+  const parts = list.map((p: unknown, i): EvalPart => {
+    const at = `turn.combine[${i}]`;
+    if (!isObj(p)) return bad(`"${at}" must be an object`);
+    for (const k of Object.keys(p)) if (!PART_KEYS.includes(k)) bad(`unknown field "${at}.${k}" (allowed: ${PART_KEYS.join(", ")})`);
+    const { by, ids, rest, reply } = p;
+    if (by !== "refs" && by !== "children" && by !== "boxes") return bad(`"${at}.by" must be refs, children or boxes`);
+    if (rest !== undefined && (rest !== true || by !== "children")) bad(`"${at}.rest" is only for children, and only true`);
+    if (!Array.isArray(ids) || (!ids.length && rest !== true) || ids.some((x) => typeof x !== "string" || !x.trim())) return bad(`"${at}.ids" must be a list of IDs`);
+    // A plain name, so the reply is always in the case's own answer folder.
+    if (typeof reply !== "string" || !CASE_ID.test(reply)) return bad(`"${at}.reply" must be a file name without ".json": lower-case letters, digits and dashes`);
+    // Every entry was checked to be a string above.
+    return { by, ids: ids as string[], ...(rest === true ? { rest } : {}), reply };
+  });
+  if (new Set(parts.map((p) => p.by)).size > 1) bad('"turn.combine": every part must have the same "by"');
+  const ids = parts.flatMap((p) => p.ids);
+  if (new Set(ids).size !== ids.length) bad('"turn.combine" names an ID twice');
+  if (parts.filter((p) => p.rest).length > 1) bad('"turn.combine": only one part may have "rest"');
+  if (new Set(parts.map((p) => p.reply)).size !== parts.length) bad('"turn.combine" names a reply file twice');
+  return { combine: parts };
 }
 
 /** A path a case may lay over the sample code: a clean relative path under `sample_code/`, no dot name, no control character. */
@@ -277,6 +330,20 @@ class CaseCode implements CodeSource {
   }
 }
 
+/** The case with the texts of its parts' replies, when it has a `turn`. */
+function withReplies(dir: string, c: EvalCase): EvalCase {
+  if (!c.turn) return c;
+  const replies: Record<string, string> = {};
+  for (const { reply } of c.turn.combine) {
+    try {
+      replies[reply] = fs.readFileSync(path.join(dir, "answers", c.task, c.id, `${reply}.json`), "utf-8");
+    } catch {
+      throw new EvalError(`${c.key}.json: there is no part reply answers/${c.key}/${reply}.json`);
+    }
+  }
+  return { ...c, replies };
+}
+
 /**
  * Every case under `<dir>/cases/`, sorted by key; `only.task` keeps one task's cases, `only.case` one case (`task/id`, or
  * an id unique across tasks). Throws EvalError listing every file that cannot be used, or for a filter that matches nothing.
@@ -300,7 +367,7 @@ export function loadCases(dir: string = CASES_DIR, only: { task?: string; case?:
         continue;
       }
       try {
-        cases.push(parseCase(fs.readFileSync(path.join(root, rel), "utf-8"), rel));
+        cases.push(withReplies(dir, parseCase(fs.readFileSync(path.join(root, rel), "utf-8"), rel)));
       } catch (e) {
         if (!(e instanceof EvalError)) throw e;
         problems.push(e.message);
@@ -420,6 +487,8 @@ function expectationProblems(fx: EvalFixture, b: Omit<BuiltCase, "confirmHash">)
     const ix = prompt.pack.index;
     const inPack = (r: string): boolean => {
       const [kind, id] = split(r);
+      // The combine turn holds the parts' statements only: an object or a file is there when one of them cites it.
+      if (ix.answers) return [...ix.answers.values()].some((a) => a.cites.some((x) => x.ok && citeKeys(x).includes(r)));
       if (kind === "model") return ix.objects.has(id);
       if (kind === "note") return ix.notes.has(id);
       if (kind === "file") return ix.files.some((f) => f.path === id);
@@ -445,6 +514,54 @@ function expectationProblems(fx: EvalFixture, b: Omit<BuiltCase, "confirmHash">)
     if (c.expect.unknowns.length) out.push("a decision has no unknowns: expect.unknowns must be empty");
   }
   return out;
+}
+
+/**
+ * The parts of a case's `turn`, answered: each planned as the splitter plans it, and its fixed reply checked as a run checks
+ * one. A statement that is held back, or a cite that no longer holds, means the reply is older than the prompt. The parts are
+ * built without a context window: their replies are fixed, so their material may not change with the model. Throws EvalError.
+ */
+function answeredParts(env: BmoEnv, c: EvalCase, turn: EvalTurn): CombineInput["parts"] {
+  const question: Selectors = { task: c.task, ...c.selectors };
+  const opts: PlanOptions = { passBudgetTokens: EVAL_BUDGET_TOKENS, variant: "direct", fixedPrompt: true };
+  const units = planTask(env, question, opts).units;
+  if (!units) throw new EvalError('"turn": this question cannot be split into turns');
+  const alone = units.units.find((u) => u.alone)?.id;
+  const covered = turn.combine.map((p) => [...(p.rest && alone !== undefined ? [alone] : []), ...p.ids]);
+  const all = covered.flat();
+  if (all.length !== units.units.length || units.units.some((u) => !all.includes(u.id)))
+    throw new EvalError(`"turn": the parts must cover each of these once: ${units.units.map((u) => u.id).join(", ")}`);
+  const names = new Map(units.units.map((u) => [u.id, u.name]));
+  return turn.combine.map((p, n) => {
+    const at = `part ${n + 1} (${p.reply}.json)`;
+    const mine = covered[n]!; // one entry per part
+    const part: PartSelector = {
+      by: p.by,
+      ids: p.ids,
+      ...(p.rest ? { rest: p.rest } : {}),
+      others: units.units.map((u) => u.id).filter((id) => !mine.includes(id)),
+      index: n + 1,
+      of: turn.combine.length,
+    };
+    const plan = planTask(env, { ...question, part }, opts);
+    const prompt = preview(plan.task, plan.inputs, plan.context);
+    const tooLarge = sizeRefusal(plan.task, prompt.estTokens, plan.context);
+    if (tooLarge) throw new EvalError(`${at}: ${tooLarge.message}`);
+    const reply = c.replies?.[p.reply];
+    if (reply === undefined) throw new EvalError(`${at}: the reply was not read (load the case with loadCases)`);
+    const stale = (why: string): never => {
+      throw new EvalError(`${at}: the fixed reply no longer passes for this part's prompt, so the case is stale: ${why}`);
+    };
+    const out = plan.task.validate(reply, plan.context, plan.inputs, prompt);
+    if (!out.ok) return stale(out.errors[0]?.message ?? "it is not a usable answer");
+    if (out.output !== "text") return stale("it is not a text answer");
+    const held = out.answer.heldBack[0];
+    if (held) return stale(`a statement is held back (${held.status}): ${JSON.stringify(held.text)}`);
+    const failed = out.answer.shown.flatMap((s) => s.cites).find((x) => !x.ok);
+    if (failed) return stale(`the cite of ${failed.kind} ${JSON.stringify(failed.ref)} does not hold (${failed.problem ?? "no reason given"})`);
+    // Each covered ID is a unit: the lengths and the members were compared above.
+    return { index: n + 1, covers: mine.map((id) => ({ id, name: names.get(id)! })), answer: out.answer };
+  });
 }
 
 /**
@@ -479,9 +596,10 @@ export function buildCases(
         problems.push(`${c.key}: ${missing.join("; ")}`);
         continue;
       }
+      const combine = c.turn ? { parts: answeredParts(env, c, c.turn) } : undefined;
       const plan = planTask(
         env,
-        { task: c.task, ...s },
+        { task: c.task, ...s, ...(combine ? { combine } : {}) },
         {
           passBudgetTokens: EVAL_BUDGET_TOKENS,
           variant: "direct",
@@ -499,7 +617,8 @@ export function buildCases(
       }
       built.push({ ...b, confirmHash: planHashOf(plan, prompt.hash, dest) });
     } catch (e) {
-      if (e instanceof BmoError || e instanceof ModelError || e instanceof NotFound) problems.push(`${c.key}: the prompt cannot be built: ${e.message}`);
+      if (e instanceof EvalError) problems.push(`${c.key}: ${e.message}`);
+      else if (e instanceof BmoError || e instanceof ModelError || e instanceof NotFound) problems.push(`${c.key}: the prompt cannot be built: ${e.message}`);
       else throw e;
     }
   }
@@ -508,8 +627,11 @@ export function buildCases(
 
 /** One hash over every case's key and confirm hash: what `--yes-send` must be given (all 40 hex digits). */
 export function combinedHash(built: BuiltCase[]): string {
-  // A case's own files are hashed with it (a prompt holds only a part of them); a case without any keeps its two-part row.
-  const rows = [...built].sort((a, b) => (a.c.key < b.c.key ? -1 : a.c.key > b.c.key ? 1 : 0)).map((b) => [b.c.key, b.confirmHash, ...(b.c.files ? [stableJson(b.c.files)] : [])]);
+  // A case's own files are hashed with it (a prompt holds only a part of them), and so are a turn's parts and their replies
+  // (the prompt drops the quotes of their cites). A case with neither keeps its two-part row.
+  const rows = [...built]
+    .sort((a, b) => (a.c.key < b.c.key ? -1 : a.c.key > b.c.key ? 1 : 0))
+    .map((b) => [b.c.key, b.confirmHash, ...(b.c.files ? [stableJson(b.c.files)] : []), ...(b.c.turn ? [stableJson({ turn: b.c.turn, replies: b.c.replies })] : [])]);
   return createHash("sha1")
     .update(`dp-bmo-eval\u0000${EVAL_FORMAT}\u0000${JSON.stringify(rows)}`, "utf-8")
     .digest("hex");

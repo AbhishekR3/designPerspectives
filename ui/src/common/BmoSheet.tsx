@@ -4,7 +4,7 @@
  * says why instead (and points to the handoff for the tasks that have one).
  */
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useId, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Modal } from "../panels/formParts";
 import { keyCodeLabel } from "../panels/keyCodeText";
 import { BmoLocalFilePick } from "./BmoLocalFile";
@@ -21,6 +21,8 @@ import {
   type BmoRunResult,
   type BmoSendAsIs,
   type BmoStatus,
+  BMO_CONVERSATION_LIMITS,
+  type BmoLeftOut,
 } from "../types";
 import { BmoAnswer } from "./BmoAnswer";
 import { MarkdownInline } from "./Markdown";
@@ -648,7 +650,7 @@ const itemText = (i: BmoMaskedItem) => `${i.file}:${i.line}${i.key ? ` · ${i.ke
  * Wave 25a (COD-03): the values hidden in the prompt, each by where it is and its kind, never the value, with a choice to send
  * one or all as they are. A choice changes the prompt, so the preview is built again (its hash covers the choice).
  */
-export function MaskedValues({ preview, onChange }: { preview: BmoPreview; onChange(choice: BmoSendAsIs | undefined): void }) {
+export function MaskedValues({ preview, onChange, noAll }: { preview: BmoPreview; onChange(choice: BmoSendAsIs | undefined): void; /** Why "send all" is not offered here. */ noAll?: string }) {
   const masked = preview.masked ?? [];
   const sentAsIs = preview.sentAsIs ?? [];
   const notMasked = preview.notMasked ?? [];
@@ -669,7 +671,12 @@ export function MaskedValues({ preview, onChange }: { preview: BmoPreview; onCha
       {rows.length > 0 && (
         <>
           <p className="muted small">Each is hidden in the prompt. The values are never listed here.{choosable ? " Tick one to send it as it is; the preview is then built again." : ""}</p>
-          {choosable && (
+          {choosable && noAll && (
+            <p className="muted small" data-testid="bmo-turns-no-all">
+              {noAll}
+            </p>
+          )}
+          {choosable && !noAll && (
             <label className="check">
               <input type="checkbox" checked={all} onChange={(e) => onChange(e.target.checked ? "all" : undefined)} data-testid="bmo-send-all-as-is" />
               Send all as they are{someNever ? " (those always hidden stay hidden)" : ""}
@@ -723,10 +730,68 @@ export function MaskedValues({ preview, onChange }: { preview: BmoPreview; onCha
   );
 }
 
+/** Asking the same question again with items that were left out for their size (Wave 33, the chat only). */
+export interface AskAgainWith {
+  /** The keys already asked for. */
+  included: readonly string[];
+  onInclude(key: string): void;
+  /** A run or a plan goes on: it waits. */
+  busy?: boolean;
+}
+
+/** "Ask again with <what> included": only for an item that was left out for its size. */
+export function IncludeButton({ item, askAgain }: { item: BmoLeftOut; askAgain: AskAgainWith }) {
+  const fullId = useId();
+  const key = item.include;
+  if (key === undefined || askAgain.included.includes(key)) return null;
+  const full = askAgain.included.length >= BMO_CONVERSATION_LIMITS.include;
+  return (
+    <>
+      <button
+        type="button"
+        className="ghost tiny bmo-include"
+        aria-disabled={full || askAgain.busy || undefined}
+        aria-describedby={full ? fullId : undefined}
+        onClick={() => !full && !askAgain.busy && askAgain.onInclude(key)}
+        data-testid="bmo-turns-include"
+      >
+        Ask again with {item.what} included
+      </button>
+      {full && (
+        <span id={fullId} className="muted">
+          {" "}
+          At most {BMO_CONVERSATION_LIMITS.include} left-out items can be included.
+        </span>
+      )}
+    </>
+  );
+}
+
+export function LeftOutList({ leftOut, askAgain, testId = "bmo-left-out" }: { leftOut: readonly BmoLeftOut[]; askAgain?: AskAgainWith; testId?: string }) {
+  if (!leftOut.length) return null;
+  return (
+    <details data-testid={testId}>
+      <summary>Left out: {leftOut.length}</summary>
+      <ul>
+        {leftOut.map((l, i) => (
+          <li key={i}>
+            {l.what} — {l.reason}
+            {askAgain && (
+              <>
+                {" "}
+                <IncludeButton item={l} askAgain={askAgain} />
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 /** What built the prompt: the template, the diagram and lens it was built from, and what the context pack left out. Small, and shared with the chat. */
-export function PreviewMeta({ preview }: { preview: BmoPreview }) {
+export function PreviewMeta({ preview, askAgain }: { preview: BmoPreview; askAgain?: AskAgainWith }) {
   const { diagram, lens } = preview.scope;
-  const left = preview.pack.leftOut;
   return (
     <div className="small muted bmo-preview-meta" data-testid="bmo-preview-meta">
       <p data-testid="bmo-template">
@@ -735,18 +800,7 @@ export function PreviewMeta({ preview }: { preview: BmoPreview }) {
           {" · "}Diagram: {diagram ? `“${diagram.title}”` : "none"} · Lens: {lens ? lens.name : "none"}
         </span>
       </p>
-      {left.length > 0 && (
-        <details data-testid="bmo-left-out">
-          <summary>Left out: {left.length}</summary>
-          <ul>
-            {left.map((l, i) => (
-              <li key={i}>
-                {l.what} — {l.reason}
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
+      <LeftOutList leftOut={preview.pack.leftOut} askAgain={askAgain} />
     </div>
   );
 }

@@ -9,6 +9,7 @@
  *   at most `codeCapTokens`); an unused share does not pass on. Items go in first-fit in the order given (their
  *   rank), whole: an item is never cut here, and each item that does not fit is named in the manifest. A block with
  *   no share is a required core block: it is never dropped (a prompt over the size limit is refused by `runTask`).
+ *   Items the request asked for by key (`include`, Wave 33) go in before the shares are filled and use none of them.
  * - Redaction: every item is redacted (`redactText`) before it is measured, and the same text goes into the block
  *   and into the cite index. The assembled block must need no further redaction, or the prompt is refused, so the
  *   index always equals what was sent.
@@ -30,7 +31,7 @@ import { buildIndex, getProps, TAG_PREFIX } from "../core/modelEdits.js";
 import type { Workspace } from "../core/workspace.js";
 import { ATTACHMENT_HASH_RE, type BmoPackInfo, type Decision, type DecisionLink, type Section } from "../shared/types.js";
 import { BmoError, estimateTokens } from "./backend.js";
-import type { CiteFile, CiteIndex, Matchable } from "./citations.js";
+import type { CiteAnswer, CiteFile, CiteIndex, Matchable } from "./citations.js";
 import type { ObjectExcerpt, Sent } from "./codeExcerpts.js";
 import { dataBlock, type Block, type BlockName, type Template } from "./prompts.js";
 import { MASK } from "../shared/secretFields.js";
@@ -48,9 +49,10 @@ export const NO_HIDDEN: VisibilityRule = { ids: new Set<string>(), paths: [] };
 
 /**
  * What an item is (the cite index reads each kind its own way). `attachments`: the list of attached files, one numbered line
- * each (`listed` says which file each line is); `attachment`: the contents of one attached text file (Wave 16a).
+ * each (`listed` says which file each line is); `attachment`: the contents of one attached text file (Wave 16a). `answer`: one
+ * statement of an earlier part's answer (the combine turn, Wave 33).
  */
-export type PackItemKind = "model" | "file" | "doc" | "decision" | "fact" | "note" | "sticky" | "comment" | "attachments" | "attachment" | "help" | "plain";
+export type PackItemKind = "model" | "file" | "doc" | "decision" | "fact" | "note" | "sticky" | "comment" | "attachments" | "attachment" | "help" | "answer" | "plain";
 
 /** One file of the attached-files list: line `n` of the list ("n. ...") is `listed[n - 1]`. */
 export interface ListedAttachment {
@@ -95,6 +97,14 @@ export interface PackItem {
   listed?: readonly ListedAttachment[];
   /** model: the object IDs the item is about (the visibility rule's ID check). */
   ids?: readonly string[];
+  /** Wave 33: the objects the item belongs to when `ids` is not that (a file: whose code it is), for the splitter of a question. */
+  of?: readonly string[];
+  /** Its place in line for the block's share, lower first (default 0, then the order given); it is placed in the order given all the same. */
+  rank?: number;
+  /** Wave 33: what the manifest counts it under when it is left out ("statement" + "of part 2": one line for all of them, not one for each). */
+  group?: { one: string; of: string };
+  /** answer: which statement it is, how it was rated and what it cited. */
+  answer?: Omit<CiteAnswer, "text">;
   /** file, doc: what the preview lists. */
   sent?: Sent;
   /** Typed by the person (the question, earlier turns): placed as written, never filtered line by line. */
@@ -123,7 +133,10 @@ export interface PackBlockInput {
   separate?: boolean;
 }
 
-/** One thing left out of a pack, and why. `block` and `cut` are for the caller's own summaries; only `what` and `reason` are shown. */
+/** How the key of a file picked on the person's computer starts (`PackItem.key`): it is read for one run and never stored. */
+export const LOCAL_FILE_KEY = "attachment:local:";
+
+/** One thing left out of a pack, and why. Only `what` and `reason` are in the prompt; the rest is for the caller's own summaries and the splitter. */
 export interface LeftOut {
   what: string;
   /** Starts with one of: "budget", "lens", "not opened", "left out on purpose", "not carried yet". */
@@ -131,8 +144,16 @@ export interface LeftOut {
   block?: BlockName;
   /** The item was sent, cut: this names the part after the cut. */
   cut?: boolean;
-  /** A budget drop: "share" (the block's share of the size limit) or "cap" (the code cap). */
-  by?: "share" | "cap";
+  /** With `cut`: cut there only because the context window is small, so more of it goes in when less is asked for at once (Wave 33). */
+  small?: boolean;
+  /** A drop for size: "share" (the block's share of the size limit), "cap" (the code cap) or "files" (over the number of code files one prompt opens). */
+  by?: "share" | "cap" | "files";
+  /** Wave 33: the item's key (`PackItem.key`), where `include` can bring it back whole. */
+  key?: string;
+  /** Wave 33: the objects it belongs to, for the splitter of a question. */
+  of?: readonly string[];
+  /** Wave 33: what it would have taken, for an item the pack measured. */
+  tokens?: number;
 }
 
 export interface PackInput {
@@ -145,6 +166,14 @@ export interface PackInput {
   codeCapTokens?: number | null;
   /** A block whose first item always goes in, whatever its share: what the task is about (Wave 14a, a small context window). */
   keepFirst?: BlockName;
+  /** Wave 33: the keys of items that always go in. Set (also empty) only for a request that may ask for them: then `info.leftOut` says which left-out items it can. */
+  include?: ReadonlySet<string>;
+  /** Wave 33: the keys of items the prompt makes no sense without (the best statement of every part): they always go in, or the prompt is too large. */
+  must?: ReadonlySet<string>;
+  /** Wave 33: names a statement may use that need a cite although nothing here is about them (what the parts' answers named). */
+  names?: readonly Matchable[];
+  /** Wave 33: decision numbers named the same way. */
+  namedDecisions?: ReadonlySet<string>;
   hidden?: VisibilityRule;
   /** What the caller already left out (files not opened, sections the lens hides, fields left out on purpose). */
   leftOut?: LeftOut[];
@@ -171,6 +200,8 @@ export interface ContextPack {
   hash: string;
   /** The keys of the items placed, `head:<block>` for a block's head line, and `manifest` (Wave 25a: which masked items the prompt holds). */
   placed: string[];
+  /** The items placed with what each takes and belongs to (Wave 33: what the splitter counts). */
+  items: { key: string; block: BlockName; tokens: number; of: readonly string[] }[];
 }
 
 // ------------------------------------------------------------------ the fields an object's panels show (screen parity, COD-11)
@@ -594,7 +625,7 @@ interface Placed {
 }
 
 /** The cite index of the placed items (see `CiteIndex`): from the redacted text exactly as sent. */
-function indexOf(placed: Placed[], ws: Workspace | undefined): CiteIndex {
+function indexOf(placed: Placed[], ws: Workspace | undefined, i: Pick<PackInput, "names" | "namedDecisions">): CiteIndex {
   const idx: CiteIndex = {
     objects: new Map(),
     notes: new Map(),
@@ -675,8 +706,15 @@ function indexOf(placed: Placed[], ws: Workspace | undefined): CiteIndex {
       const hash = ATTACHMENT_HASH_RE.test(item.id) ? item.id : at?.hash;
       idx.attachments!.set(item.id, { name, ...(hash ? { hash } : {}), line: at?.line ?? "", content: { first, lines } });
       for (const l of lines) addNumbers(idx.numbers, l);
+    } else if (item.kind === "answer" && item.answer && red.trim()) {
+      // One line: "2.3 (cited): the statement". Its own number is a cite's ref, not a number of the material.
+      const text = red.trimEnd().slice(red.indexOf(": ") + 2);
+      (idx.answers ??= new Map()).set(`${item.answer.part}.${item.answer.statement}`, { ...item.answer, text });
+      addNumbers(idx.numbers, text);
     }
   }
+  for (const x of i.names ?? []) addName(x);
+  if (i.namedDecisions?.size) idx.namedDecisions = i.namedDecisions;
   if (m) {
     for (const id of [...objectTexts.keys()].sort(cmp)) {
       const text = objectTexts.get(id)!.join("\n");
@@ -751,7 +789,7 @@ export function buildPack(i: PackInput): ContextPack {
   for (const b of i.blocks) if (!order.has(b.name)) throw new Error(`The template ${t.id} has no block "${b.name}".`);
   if (new Set(i.blocks.map((b) => b.name)).size !== i.blocks.length) throw new Error(`A block is given twice for the template ${t.id}.`);
   const blocks = [...i.blocks].sort((a, b) => order.get(a.name)! - order.get(b.name)!);
-  const total = i.totalTokens === null ? null : Math.max(0, Math.floor(i.totalTokens));
+  const all = i.totalTokens === null ? null : Math.max(0, Math.floor(i.totalTokens));
   const leftOut: LeftOut[] = [];
   // What the caller left out is never named when it is about something hidden.
   for (const l of i.leftOut ?? []) if (!mentionsHidden(l.what, hidden)) leftOut.push(l);
@@ -769,6 +807,27 @@ export function buildPack(i: PackInput): ContextPack {
     tokens: number;
     budget: number | null;
   }[] = [];
+  const itemsPlaced: ContextPack["items"] = [];
+  // Every block's visible items first, redacted and measured: what was asked for by key comes off the total before the shares are taken.
+  const measured = new Map<BlockName, (Placed & { tokens: number })[]>();
+  let asked = 0;
+  const forced = (key: string): boolean => !!i.include?.has(key) || !!i.must?.has(key);
+  for (const b of blocks) {
+    const joiner = b.joiner ?? "\n";
+    // Visibility first: a hidden item is not measured, not placed and not named.
+    const visible = b.items
+      .filter((it) => !isHiddenPath(it.path, hidden) && !(it.ids ?? []).some((id) => hidden.ids.has(id)))
+      .map((it) => (it.kind === "file" || it.kind === "doc" || it.kind === "help" || it.typed ? it : { ...it, text: withoutHidden(it.text, hidden) }));
+    const red = visible.map((it) => {
+      const r = redacted(b.name, it.text, it);
+      return { item: it, red: r.text, redactions: r.count + (it.premasked ?? 0), tokens: estimateTokens(r.text + joiner) };
+    });
+    measured.set(b.name, red);
+    if (t.shares[b.name] !== undefined) for (const x of red) if (forced(x.item.key)) asked += x.tokens;
+  }
+  const total = all === null ? null : Math.max(0, all - asked);
+  /** The items left out that the manifest counts instead of listing. */
+  const counted = new Map<string, { line: LeftOut; one: string; of: string; n: number }>();
   for (const b of blocks) {
     const share = t.shares[b.name];
     const required = share === undefined;
@@ -783,15 +842,8 @@ export function buildPack(i: PackInput): ContextPack {
       }
     }
     const joiner = b.joiner ?? "\n";
-    // Visibility first: a hidden item is not measured, not placed and not named.
-    const visible = b.items
-      .filter((it) => !isHiddenPath(it.path, hidden) && !(it.ids ?? []).some((id) => hidden.ids.has(id)))
-      .map((it) => (it.kind === "file" || it.kind === "doc" || it.kind === "help" || it.typed ? it : { ...it, text: withoutHidden(it.text, hidden) }));
-    const red = visible.map((it) => {
-      const r = redacted(b.name, it.text, it);
-      return { item: it, red: r.text, redactions: r.count + (it.premasked ?? 0), tokens: estimateTokens(r.text + joiner) };
-    });
-    const rank = b.rankFrom === "end" ? [...red.keys()].reverse() : [...red.keys()];
+    const red = measured.get(b.name)!;
+    const rank = b.rankFrom === "end" ? [...red.keys()].reverse() : [...red.keys()].sort((x, y) => (red[x]!.item.rank ?? 0) - (red[y]!.item.rank ?? 0) || x - y);
     const keep = new Set<number>();
     let used = 0;
     let full = false;
@@ -800,7 +852,7 @@ export function buildPack(i: PackInput): ContextPack {
     for (const n of rank) {
       const x = red[n]!;
       const low = x.item.lowRank !== undefined;
-      if (budget === null) {
+      if (budget === null || forced(x.item.key)) {
         keep.add(n);
       } else if ((b.name === i.keepFirst && n === rank[0]) || (!full && !(low && dropped) && used + x.tokens <= budget)) {
         keep.add(n);
@@ -809,8 +861,16 @@ export function buildPack(i: PackInput): ContextPack {
         // A tail block stops at the first item that does not fit (no gap between the items kept).
         if (b.rankFrom === "end") full = true;
         dropped = true;
-        leftOut.push({
-          what: x.item.what,
+        const g = x.item.group;
+        const same = g && counted.get(`${b.name}\u0000${g.of}`);
+        if (same) {
+          same.n++;
+          same.line.what = `${same.n} ${same.one}s ${same.of}`;
+          same.line.tokens = (same.line.tokens ?? 0) + x.tokens;
+          continue;
+        }
+        const line: LeftOut = {
+          what: g ? `1 ${g.one} ${g.of}` : x.item.what,
           reason:
             by === "cap"
               ? `budget: did not fit in the code budget of ${fmt(budget)} tokens`
@@ -819,12 +879,18 @@ export function buildPack(i: PackInput): ContextPack {
                 : "budget: left out to stay within the size limit",
           block: b.name,
           by,
-        });
+          ...(g ? {} : { key: x.item.key }),
+          of: x.item.of ?? x.item.ids ?? [],
+          tokens: x.tokens,
+        };
+        leftOut.push(line);
+        if (g) counted.set(`${b.name}\u0000${g.of}`, { line, ...g, n: 1 });
       }
     }
     const placed = red.filter((_, n) => keep.has(n));
     if (!placed.length) continue;
     placedAll.push(...placed);
+    itemsPlaced.push(...placed.map((p) => ({ key: p.item.key, block: b.name, tokens: p.tokens, of: p.item.of ?? p.item.ids ?? [] })));
     placedKeys.push(...placed.map((p) => p.item.key));
     if (b.separate) {
       const parts = placed.map((p) => ({ name: blockLabel(p.item.label ?? b.name), content: p.red, redactions: p.redactions }));
@@ -864,11 +930,14 @@ export function buildPack(i: PackInput): ContextPack {
     .update(out.map((b) => b.text).join("\n\n"), "utf-8")
     .digest("hex");
   const manifestTokens = estimateTokens(manifest.text);
-  const shownLeftOut = leftOut.map((l) => ({ what: l.what, reason: l.reason }));
+  // Only a drop for size can be asked for by key, and only where a request may do so. Earlier turns have no key a request can use,
+  // and a file picked for one run has none a stored turn could use later.
+  const askable = (l: LeftOut): boolean => !!i.include && !!l.key && (!!l.by || !!l.cut) && l.block !== "earlier-conversation" && !l.key.startsWith(LOCAL_FILE_KEY);
+  const shownLeftOut = leftOut.map((l) => ({ what: l.what, reason: l.reason, ...(askable(l) ? { include: l.key! } : {}) }));
   return {
     blocks: out,
     attachments: placedAll.filter((p) => p.item.sent).map((p) => p.item.sent!),
-    index: indexOf(placedAll, i.workspace),
+    index: indexOf(placedAll, i.workspace, i),
     manifest: { included: [{ block: "manifest", items: 1, tokens: manifestTokens, budget: null }, ...included], leftOut },
     info: {
       hash,
@@ -877,5 +946,6 @@ export function buildPack(i: PackInput): ContextPack {
     },
     hash,
     placed: placedKeys,
+    items: itemsPlaced,
   };
 }

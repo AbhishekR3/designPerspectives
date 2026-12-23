@@ -6,12 +6,13 @@
  * - resolving: `resolveMentions` turns every "[...]" in a message into the object it means: the one picked from the
  *   list (remembered by ID, so two objects with the same name stay apart), else the one object with exactly that name;
  *   otherwise the token is reported as ambiguous or unknown, so the chat can warn before anything is sent;
- * - `historyToSend`: the latest earlier turns that fit the server's limits;
+ * - `historyText`, `historyToSend`: an answer as an earlier turn, and the latest earlier turns that fit the server's limits,
+ *   re-exported from `src/shared/bmoHistory.ts`;
  * - `markdownBlocks` / `inlineMarkdown`: the small Markdown subset BMO's answers use, re-exported from
  *   `src/shared/markdown.ts`; `Markdown.tsx` renders it with React elements (never as HTML).
  */
 
-import type { BmoCheckedCite, BmoCitedAnswer, BmoTurn, ElementSummary, Relationship } from "../../../src/shared/types.js";
+import type { BmoCheckedCite, BmoCitedAnswer, ElementSummary, Relationship } from "../../../src/shared/types.js";
 
 export interface MentionTarget {
   id: string;
@@ -157,20 +158,8 @@ export function resolveMentions(text: string, picks: MentionPick[], targets: Men
 /** The picks whose token is still in the text (the others were edited away). */
 export const keepPicks = (text: string, picks: MentionPick[]): MentionPick[] => picks.filter((p) => text.includes(`[${p.token}]`));
 
-/** The latest earlier turns that fit the limits: at most `turns`, each cut to `turnChars`, `historyChars` together. */
-export function historyToSend(turns: BmoTurn[], limits: { turns: number; turnChars: number; historyChars: number }): BmoTurn[] {
-  const out: BmoTurn[] = [];
-  let total = 0;
-  for (let i = turns.length - 1; i >= 0 && out.length < limits.turns; i--) {
-    let text = turns[i]!.text.trim();
-    if (!text) continue;
-    if (text.length > limits.turnChars) text = `${text.slice(0, limits.turnChars - 1)}…`;
-    if (total + text.length > limits.historyChars) break;
-    total += text.length;
-    out.unshift({ role: turns[i]!.role, text });
-  }
-  return out;
-}
+// What goes back to BMO as earlier turns is shared with the server, which takes them from a stored conversation (Wave 33).
+export { historyText, historyToSend } from "../../../src/shared/bmoHistory.js";
 
 // ------------------------------------------------------------------ simple Markdown, as data
 
@@ -197,15 +186,6 @@ export function chipLabel(c: BmoCheckedCite): string {
   if (t?.to === "sticky") return `[sticky: ${t.id}]`;
   if (t?.to === "comment") return `[comment: ${t.id}]`;
   if (t?.to === "attachment") return `[attachment: ${t.name}${t.from !== undefined ? `:${t.from === t.to_ ? t.from : `${t.from}-${t.to_}`}` : ""}]`;
+  if (t?.to === "answer") return `[answer ${t.part}.${t.statement}]`;
   return `[${c.kind}: ${c.ref.replace(/\s+/g, " ").trim()}]`;
-}
-
-/** What goes back to BMO as an earlier turn of its own: the shown statements (one per line), then its questions as "BMO asked: …". Held-back claims never go back. */
-export function historyText(answer: BmoCitedAnswer): string {
-  const lines = answer.shown.map((s) => s.text.replace(/\s+/g, " ").trim()).filter(Boolean);
-  for (const u of answer.unknowns) {
-    const q = u.replace(/\s+/g, " ").trim();
-    if (q) lines.push(`BMO asked: ${q}`);
-  }
-  return lines.join("\n");
 }

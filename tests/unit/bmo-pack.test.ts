@@ -8,7 +8,7 @@ import { estimateTokens } from "../../src/assistant/backend.js";
 import { checkCite } from "../../src/assistant/citations.js";
 import { buildPack, CORE_FIELDS, modelItem, NO_HIDDEN, NOT_CARRIED_YET, PACK_FIELDS, plainItem, type ContextPack, type PackItem } from "../../src/assistant/contextPack.js";
 import { TEMPLATES } from "../../src/assistant/prompts.js";
-import { ASK_CODE_TOKENS, planAsk, planTask, type BmoEnv, type Planned, type Selectors } from "../../src/assistant/runTask.js";
+import { planAsk, planTask, type BmoEnv, type Planned, type Selectors } from "../../src/assistant/runTask.js";
 import { preview } from "../../src/assistant/tasks.js";
 import { DiskCode } from "../../src/core/codeFiles.js";
 import { Drafts } from "../../src/core/drafts.js";
@@ -211,8 +211,22 @@ describe("budget shares", () => {
       roles: 0.05,
     });
     expect(TEMPLATES.challenge.shares).toEqual({ decisions: 0.15, notes: 0.1, stickies: 0.05, comments: 0.1, "attached-files": 0.1, docs: 0.1 });
-    // No template's shares add up to more than the whole budget.
-    for (const t of Object.values(TEMPLATES))
+    // Wave 33: a part of a split question is made to fit and lowered to its limit in every case (`fitPack`), so its shares are wide.
+    expect(TEMPLATES["ask-part"].shares).toEqual({
+      "earlier-conversation": 0.1,
+      decisions: 0.3,
+      notes: 0.3,
+      stickies: 0.2,
+      comments: 0.3,
+      "attached-files": 0.2,
+      facts: 0.05,
+      code: 0.7,
+      docs: 0.1,
+      roles: 0.05,
+    });
+    expect(TEMPLATES["ask-combine"].shares).toEqual({ "earlier answers from BMO, not verified": 0.85, "open-questions": 0.1 });
+    // No other template's shares add up to more than the whole budget.
+    for (const t of Object.values(TEMPLATES).filter((x) => x.id !== "ask-part"))
       expect(
         Object.values(t.shares as Record<string, number>).reduce((a, b) => a + b, 0),
         t.id,
@@ -362,9 +376,13 @@ describe("the ask code cap", () => {
     expect(none.manifest.included.find((b) => b.block === "code")!.budget).toBe(200);
   });
 
-  it("a planned ask caps its code at ASK_CODE_TOKENS", () => {
-    const pack = packOf(planAsk(env(), ASK(), { maxInputTokens: 1_000_000 }));
-    expect(pack.manifest.included.find((b) => b.block === "code")!.budget).toBe(ASK_CODE_TOKENS);
+  it("a planned ask caps its code as an explain does: by the block's share, the settings' budget and the intake's, with no limit of its own (Wave 33)", () => {
+    const budget = (o: Parameters<typeof planAsk>[2]) => packOf(planAsk(env(), ASK(), o)).manifest.included.find((b) => b.block === "code")!.budget;
+    const system = estimateTokens(TEMPLATES.ask.system("direct"));
+    expect(budget({ maxInputTokens: 150_000 })).toBe(Math.floor(0.2 * (150_000 - system - 20)));
+    expect(budget({ maxInputTokens: 150_000, passBudgetTokens: 9_000 })).toBe(9_000);
+    // The intake's own budget (100,000 unless a person changed it) holds whatever the limit is.
+    expect(budget({ maxInputTokens: 1_000_000 })).toBe(100_000);
   });
 
   it("the explain templates hold no hard-coded token number: their budget follows the limit given", () => {

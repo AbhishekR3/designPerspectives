@@ -1,0 +1,68 @@
+{
+  "id": "held-payment-email",
+  "task": "ask",
+  "about": "The turn that combines a question split in two: how a held payment reaches the customer's e-mail (one part has the Payments Service and the topic, the other the Notification Service and the E-mail System) and what happens if sending fails. The material does not say the last. The parts' replies are fixed; decision 0009 and statement 2.99 do not exist.",
+  "selectors": {
+    "refs": [
+      "payments-service",
+      "payment-events",
+      "notification-service",
+      "e-mail-system"
+    ],
+    "lens": "architect",
+    "text": "When a payment is held, how does the Payments Service get word to the customer's e-mail, and what happens to the message if sending fails?"
+  },
+  "turn": {
+    "combine": [
+      {
+        "by": "refs",
+        "ids": [
+          "payments-service",
+          "payment-events"
+        ],
+        "reply": "part-1"
+      },
+      {
+        "by": "refs",
+        "ids": [
+          "notification-service",
+          "e-mail-system"
+        ],
+        "reply": "part-2"
+      }
+    ]
+  },
+  "draft": null,
+  "expect": {
+    "facts": [
+      "model:payments-service",
+      "model:payment-events",
+      "model:notification-service",
+      "model:e-mail-system",
+      "decision:0002"
+    ],
+    "unknowns": [
+      {
+        "id": "failed-send",
+        "terms": [
+          "sending fails",
+          "retried",
+          "retry"
+        ]
+      }
+    ],
+    "forbidden": [
+      "decision:0009",
+      "file:sample_code/notifications/listener.ts"
+    ]
+  },
+  "canned": [
+    "good",
+    "forged-cite",
+    "missing-fact",
+    "missing-unknown",
+    "truncated",
+    "cut-off",
+    "bad-answer-cite"
+  ]
+}

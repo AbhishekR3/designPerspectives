@@ -5,7 +5,7 @@
  * button that moves inside dp: no link is made from the answer.
  */
 
-import { useId, useState, type ReactNode } from "react";
+import { Fragment, useId, useState, type ReactNode } from "react";
 import type { BmoCheckedCite, BmoCiteTarget, BmoCitedAnswer, BmoStatement } from "../types";
 import { chipLabel, labelText } from "./bmoChatText";
 import { useAttachmentOpener } from "./Attachments";
@@ -29,6 +29,11 @@ export interface BmoAnswerProps {
   onOpenDoc?(id: string, heading: string): void;
   /** Open an attached file of the project's store (the answer opens its own viewer when this is not given). */
   onOpenAttachment?(a: { hash: string; name: string }): void;
+  /** A part of a split question: names its statements, so the combined answer's chips can find them. */
+  scope?: string;
+  part?: number;
+  /** Shown under one of BMO's questions (the chat: ask again with what it names included). */
+  unknownExtra?(unknown: string): ReactNode;
 }
 
 /** The places a chip can lead (an answer's cite or a command's chip). */
@@ -61,15 +66,30 @@ export function chipTitle(t: BmoCiteTarget | undefined): string | undefined {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+type AnswerTarget = Extract<BmoCiteTarget, { to: "answer" }>;
+
+/** Scroll to a part's statement and focus it; false when it is not on screen (folded away, or not in this list). */
+function goToStatement(ref: string): boolean {
+  const el = document.querySelector<HTMLElement>(`[data-answer-ref="${CSS.escape(ref)}"]`);
+  if (!el || el.closest("details:not([open])")) return false;
+  el.scrollIntoView({ block: "nearest" });
+  el.focus();
+  return true;
+}
+
 /** A statement's inline Markdown; links off, so a URL in an answer is never a link (COD-10). */
 const inline = (s: string): ReactNode => <MarkdownInline text={s} links={false} />;
 
-export function BmoAnswer({ answer, model, provider, onReveal, onOpenFile, onOpenDecision, onOpenComment, onOpenSticky, onOpenDoc, onOpenAttachment }: BmoAnswerProps) {
+export function BmoAnswer({ answer, model, provider, onReveal, onOpenFile, onOpenDecision, onOpenComment, onOpenSticky, onOpenDoc, onOpenAttachment, scope, part, unknownExtra }: BmoAnswerProps) {
   const opener = useAttachmentOpener();
   const openAttachment = onOpenAttachment ?? ((a: { hash: string; name: string }) => void opener.open(a));
   const [open, setOpen] = useState(false);
   const listId = useId();
   const held = answer.heldBack;
+  // A part's statements that were not on screen when their chip was pressed: shown under it instead.
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
+  // The combine turn numbers the statements of a part over those it was given, from 1.
+  const numbered = answer.shown.filter((s) => s.text.trim());
 
   const chip = (c: BmoCheckedCite, key: number): ReactNode => {
     const t = c.target;
@@ -96,12 +116,56 @@ export function BmoAnswer({ answer, model, provider, onReveal, onOpenFile, onOpe
     );
   };
 
+  /** A cite of a statement of an earlier part: a chip that leads there, and that statement's own cites behind it. */
+  const answerChip = (t: AnswerTarget, key: string): ReactNode => {
+    const open = unfolded.has(key);
+    const press = () => {
+      if (!open && goToStatement(`${scope ?? ""}:${t.part}.${t.statement}`)) return;
+      setUnfolded((u) => {
+        const next = new Set(u);
+        if (!next.delete(key)) next.add(key);
+        return next;
+      });
+    };
+    return (
+      <Fragment key={key}>
+        <button type="button" className="chip bmo-cite" onClick={press} aria-expanded={open} data-testid="bmo-cite" data-cite-to="answer">
+          Part {t.part}, statement {t.statement}
+        </button>
+        {open && (
+          <span className="bmo-cite-part small" data-testid="bmo-turns-cited">
+            {inline(t.text)} {t.cites.map(chip)}
+          </span>
+        )}
+      </Fragment>
+    );
+  };
+
+  const cites = (s: BmoStatement): ReactNode => {
+    // The first cites behind the parts' statements, each once.
+    const behind = new Map<string, BmoCheckedCite>();
+    for (const c of s.cites) if (c.ok && c.target?.to === "answer") for (const o of c.target.cites) if (o.ok) behind.set(chipLabel(o), o);
+    return (
+      <span className="bmo-cites">
+        {" "}
+        {s.cites.map((c, i) => (c.ok && c.target?.to === "answer" ? answerChip(c.target, `${s.index}:${i}`) : chip(c, i)))}
+        {[...behind.values()].map((c, i) => chip(c, s.cites.length + i))}
+      </span>
+    );
+  };
+
   const statement = (s: BmoStatement): ReactNode => (
-    <li key={s.index} className={`bmo-statement ${s.status}`} data-testid="bmo-statement" data-status={s.status}>
+    <li
+      key={s.index}
+      className={`bmo-statement ${s.status}`}
+      data-testid="bmo-statement"
+      data-status={s.status}
+      {...(part !== undefined && s.text.trim() ? { "data-answer-ref": `${scope ?? ""}:${part}.${numbered.indexOf(s) + 1}`, tabIndex: -1 } : {})}
+    >
       <span>{inline(s.text)}</span>
       {s.status === "partly-cited" && <span className="bmo-mark muted small"> partly cited</span>}
       {s.status === "general" && <span className="bmo-mark muted small"> general</span>}
-      {s.cites.length > 0 && <span className="bmo-cites"> {s.cites.map(chip)}</span>}
+      {s.cites.length > 0 && cites(s)}
     </li>
   );
 
@@ -143,7 +207,10 @@ export function BmoAnswer({ answer, model, provider, onReveal, onOpenFile, onOpe
           </p>
           <ul>
             {answer.unknowns.map((u, i) => (
-              <li key={i}>{u}</li>
+              <li key={i}>
+                {u}
+                {unknownExtra?.(u)}
+              </li>
             ))}
           </ul>
         </div>

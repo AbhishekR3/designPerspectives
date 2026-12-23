@@ -13,6 +13,12 @@
  *   POST /api/bmo/handoff/result {task, ...selectors, reply?}: rebuilds the prompt, checks the folder's manifest was
  *                            written for it, then checks the answer (result.json, or the pasted `reply`) exactly as /run
  *                            checks a direct one: the same BmoRunResult, or 422 with the problems and the paste-back text
+ *   preview, run, handoff and handoff/result also take, for the task ask, `conversation`: "new" or the ID of one of the caller's
+ *                            stored conversations, and `turn`: the number of a stored turn, whose selectors then count (only
+ *                            `sendAsIs` and `localFile` may be added, and `again: true` to ask an answered part once more). The
+ *                            answer is stored there; the result's `conversation` says where, or why not (Wave 33,
+ *                            bmoConversations.ts, which has the routes under /api/bmo/conversations: list, open, plan the
+ *                            turns of a question, plan the rest again, delete)
  *   GET  /api/bmo/not-secret the project's "not a secret" list (Wave 25a: `<project>/.dp/bmo-not-secret.json`, key names
  *                            and paths only); PUT {entries} replaces it, with the hub permission `bmo.settings`
  *   POST /api/bmo/test       {route?: "direct" | "handoff" | "command"}: Test per route (Wave 25a), `bmo.settings`; a BmoRouteTest
@@ -36,6 +42,7 @@
  * The model's context window (Wave 14a, COD-09): a preview and a run plan with the window the settings give or, for a direct run
  * on Ollama with none typed, the one Ollama reports. It is asked again for each (nothing is kept), so a window that changed, or
  * that could be read only once, is a stale preview (409). A prompt over it is refused as too large (413) before anything is sent.
+ * Every 413 carries `suggestedWindow` (Wave 33): the window to try when the model's own server said the prompt is too long, else null.
  *
  * Every preview lists the values masked in the prompt (`masked`: file, line, key, kind; never the value), and those let
  * through (`sentAsIs`, `notMasked`); the selector `sendAsIs` ("all", or masked items) sends some as they are, and the hash
@@ -57,6 +64,11 @@
  * - BMO's handoff (Wave 25a) needs `bmo.run` and "Use an LLM" on, not the direct route; the import tasks keep the Import
  *   page's handoff (`/api/import/handoff`), so they are refused here. Writing the folder is refused on a read-only server,
  *   as the import handoff is; reading an answer back is not (it writes only the run log, like /run).
+ * - A stored conversation (Wave 33) is its owner's alone: no permission opens another person's. Storing one is not a change of the
+ *   project, so a read-only server does it too.
+ * - A handoff of a conversation is tagged (handoffBackend.ts): an answer whose field `dp` names another prompt is refused (409),
+ *   and with sign-in on, where others write in the same folder, so is a result.json without one. Writing the files waits for no
+ *   command run (409 while one goes on). Once such an answer was taken, the files are removed: the folder is everyone's.
  * - A file on the person's computer (Wave 16b, the `localFile` selector of explain, ask and challenge): read for that one
  *   run only where dp runs on this computer and the request came from it (openLocal.ts), and with sign-in on only for a
  *   holder of the hub permission `bmo.settings` (the file is read with the rights of the account that runs dp); 403
@@ -76,6 +88,7 @@ import { acceptCommand, commandAcceptance, forgetCommand, savingAccepts } from "
 import {
   BMO_HANDOFF_INSTRUCTION,
   bmoHandoffDir,
+  clearBmoHandoff,
   handoffBackendAt,
   handoffPrompt,
   openBmoHandoffDir,
@@ -83,6 +96,9 @@ import {
   pastedBackendAt,
   readHandoffResultAt,
   readManifestAt,
+  TAG_FIELD,
+  tagOf,
+  takeTag,
   writeBmoHandoff,
 } from "../../assistant/handoffBackend.js";
 import { HANDOFF_TASKS } from "../../assistant/importTasks.js";
@@ -95,7 +111,6 @@ import {
   destinationOf,
   EFFECT,
   maskReportOf,
-  parseSelectors,
   planHashOf,
   planOptionsOf,
   planTask,
@@ -105,6 +120,7 @@ import {
   taskList,
   type BmoEnv,
   type Planned,
+  type PlanOptions,
   type Selectors,
 } from "../../assistant/runTask.js";
 import { testDirectRoute } from "../../assistant/connectionTest.js";
@@ -126,12 +142,27 @@ import {
 } from "../../assistant/settings.js";
 import { MAX_ANSWER_BYTES, preview, sizeRefusal } from "../../assistant/tasks.js";
 import { ModelError } from "../../core/modelEdits.js";
-import type { BmoNotSecretList, BmoPreview, BmoRouteTest, BmoRunFailure, BmoRunResult, BmoRuntime, BmoStaleFailure, BmoSettingsData, BmoStatus, HandoffOffer } from "../../shared/types.js";
+import type {
+  BmoNotSecretList,
+  BmoPreview,
+  BmoRouteTest,
+  BmoRunFailure,
+  BmoRunResult,
+  BmoRuntime,
+  BmoStaleFailure,
+  BmoSettingsData,
+  BmoStatus,
+  BmoTooLongFailure,
+  HandoffOffer,
+} from "../../shared/types.js";
 import type { CredentialStore } from "../../core/credentials.js";
+import { logError } from "../../core/logContext.js";
+import type { Obj } from "../../core/util.js";
 import { authorLookupOf } from "../../assistant/packComments.js";
 import { PICK_NOT_HERE, PICK_SIGN_IN, readPickedFile } from "../../assistant/packAttachments.js";
 import { decide, heldHub, READ_ONLY_SERVER, type Who } from "../auth.js";
 import { canOpenHere } from "../openLocal.js";
+import { chatsOf, registerBmoConversations, turnRef, type Asked } from "./bmoConversations.js";
 import { whoOf, type HubCtx } from "./hub.js";
 import { HttpError, objBody, type Ctx } from "../routeContext.js";
 
@@ -471,13 +502,16 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     }
   };
 
+  /** The stored conversations of whoever asks (Wave 33), and the turn a request is about. */
+  const chats = chatsOf(ctx);
+
   /**
-   * Everything before a prompt is built: the selectors, then the settings gate, then the draft rights, then (Wave 14a) the
-   * model's context window, asked of the local runtime when it is not in the settings. `handoff`: for BMO's handoff (the
-   * handoff variant; no direct route needed; not an import task; `write`: refused on a read-only server).
+   * Everything between the selectors and the prompt: the settings gate, then the refusals and the draft rights for these
+   * selectors (the ones a stored turn has, when the request named one), then (Wave 14a) the model's context window, asked of
+   * the local runtime when it is not in the settings. `handoff`: for BMO's handoff (the handoff variant; no direct route
+   * needed; not an import task; `write`: refused on a read-only server).
    */
-  const prepare = async (c: Context, body: unknown, extra: readonly string[], handoff?: { write: boolean }): Promise<{ selectors: Selectors; s: BmoSettings; plan: Planned }> => {
-    const selectors = parseSelectors(body, extra);
+  const ready = async (c: Context, selectors: Selectors, handoff?: { write: boolean }): Promise<{ s: BmoSettings; options: PlanOptions }> => {
     const { s, problem } = settings();
     const g = gate(c, s, problem, !!handoff);
     if (!g.ok) throw new HttpError(g.status, g.reason);
@@ -503,8 +537,14 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     // The budget caps the digest and what dp fills up to; a prompt over what the window leaves (without one: over
     // runTokenLimit(budget), settings.ts) is refused as too large.
     // The command backend gets the handoff variant: the program may write result.json in the folder it runs in.
-    const plan = planTask(env(c), selectors, planOptionsOf(s, { reported, handoff: !!handoff, command }));
-    return { selectors, s, plan };
+    return { s, options: planOptionsOf(s, { reported, handoff: !!handoff, command }) };
+  };
+
+  /** The plan of a request: its selectors, or those of the stored turn it names, then `ready`. `extra`: fields the route reads itself. */
+  const prepare = async (c: Context, body: Obj, extra: readonly string[], handoff?: { write: boolean }): Promise<{ asked: Asked; s: BmoSettings; plan: Planned }> => {
+    const asked = chats.asked(c, body, extra);
+    const { s, options } = await ready(c, asked.selectors, handoff);
+    return { asked, s, plan: planTask(env(c), asked.selectors, options) };
   };
 
   /** The run goes through the command backend: the settings say so, LLM use is on, and no backend is plugged in (tests). */
@@ -533,16 +573,27 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
   const fail = (c: Context, e: unknown): Response => {
     if (e instanceof StalePreview) return c.json({ detail: e.message, stale: true } satisfies BmoStaleFailure, 409);
     if (e instanceof BmoInvalid) return c.json({ detail: e.message, errors: e.errors, pasteBack: e.pasteBack, warnings: e.warnings } satisfies BmoRunFailure, 422);
+    if (e instanceof BmoError && e.kind === "too-large") return c.json({ detail: e.message, suggestedWindow: e.tooLarge?.suggestedWindow ?? null } satisfies BmoTooLongFailure, 413);
     if (e instanceof BmoError) return c.json({ detail: e.message }, KIND_STATUS[e.kind] as 409);
     throw e;
+  };
+
+  /** Empty the handoff folder after the answer of a conversation was taken: the person's question and answer are private, the folder is not. */
+  const clearFolder = (hash: string, tag?: string): void => {
+    if (ctx.readOnly) return; // it changes no file of the project
+    try {
+      clearBmoHandoff(project.root, hash, tag);
+    } catch (e) {
+      logError("designPerspectives: the files of a BMO handoff could not be removed:", e);
+    }
   };
 
   app.post("/api/bmo/preview", async (c) => {
     const b = await objBody(c);
     const route = routeOf(b);
-    const { s, plan } = await prepare(c, b, ["route"], route === "handoff" ? { write: true } : undefined);
+    const { asked, s, plan } = await prepare(c, b, ["route"], route === "handoff" ? { write: true } : undefined);
     try {
-      return c.json(previewOf(plan, s, route === "handoff" ? handoffDest(s) : destinationOf(s, ctx.bmoBackend)) satisfies BmoPreview);
+      return c.json({ ...previewOf(plan, s, route === "handoff" ? handoffDest(s) : destinationOf(s, ctx.bmoBackend)), ...turnRef(asked) } satisfies BmoPreview);
     } catch (e) {
       return fail(c, asBmoError(e));
     }
@@ -553,7 +604,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     const b = await objBody(c);
     const hash = b.hash;
     if (typeof hash !== "string" || !hash) throw new HttpError(422, '"hash" is required: preview the task with "route": "handoff" first and send the hash it returned.');
-    const { s, plan } = await prepare(c, b, ["hash"], { write: true });
+    const { asked, s, plan } = await prepare(c, b, ["hash"], { write: true });
     try {
       const built = preview(plan.task, plan.inputs, plan.context);
       if (hash !== planHashOf(plan, built.hash, handoffDest(s))) throw new StalePreview();
@@ -561,10 +612,12 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       // The answer to a prompt over the run size would be refused when it comes back, so it is not written.
       const tooLarge = sizeRefusal(plan.task, built.estTokens, plan.context);
       if (tooLarge) throw tooLarge;
-      const manifest = writeBmoHandoff(project.root, plan.task, built, { template: built.template });
+      const how = { template: built.template, ...(asked.chat ? { tag: tagOf(built.hash, asked.chat.owner) } : {}) };
+      // A command that runs now works in the same folder: its prompt and its answer are not written over.
+      const manifest = await withCommandLock(project.root, () => Promise.resolve(writeBmoHandoff(project.root, plan.task, built, how)));
       const offer: HandoffOffer = {
         ...manifest,
-        prompt: handoffPrompt(plan.task, built, { template: built.template, folder: BMO_HANDOFF_FOLDER }),
+        prompt: handoffPrompt(plan.task, built, { ...how, folder: BMO_HANDOFF_FOLDER }),
         folder: BMO_HANDOFF_FOLDER,
         instruction: BMO_HANDOFF_INSTRUCTION,
         estTokens: built.estTokens,
@@ -580,16 +633,23 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     const b = await objBody(c);
     const reply = b.reply;
     if (reply !== undefined && typeof reply !== "string") throw new HttpError(422, '"reply" must be text: the answer as the agent or chat app wrote it.');
-    if (typeof reply === "string" && Buffer.byteLength(reply, "utf-8") > MAX_ANSWER_BYTES) return c.json({ detail: `The reply is over ${MAX_ANSWER_BYTES} bytes.` }, 413);
-    const { s, plan } = await prepare(c, b, ["reply"], { write: false });
+    if (typeof reply === "string" && Buffer.byteLength(reply, "utf-8") > MAX_ANSWER_BYTES)
+      return c.json({ detail: `The reply is over ${MAX_ANSWER_BYTES} bytes.`, suggestedWindow: null } satisfies BmoTooLongFailure, 413);
+    let release = () => {};
     try {
+      release = chats.reserve(c, b);
+      const { asked, s, plan } = await prepare(c, b, ["reply"], { write: false });
       const dir = openBmoHandoffDir(project.root, false);
       const manifest = dir ? readManifestAt(dir) : null;
       if (!dir || !manifest) throw new BmoError("off", `No BMO handoff has been written yet: write the files first (${BMO_HANDOFF_FOLDER}/).`);
       const built = preview(plan.task, plan.inputs, plan.context);
-      if (manifest.hash !== built.hash) return c.json({ detail: "The answer was written for another prompt: write the files again.", stale: true } satisfies BmoStaleFailure, 409);
+      const tag = asked.chat ? tagOf(built.hash, asked.chat.owner) : undefined;
+      // The same prompt written for another person, or outside a conversation, is not this one's either.
+      if (manifest.hash !== built.hash || manifest.tag !== tag)
+        return c.json({ detail: "The answer was written for another prompt: write the files again.", stale: true } satisfies BmoStaleFailure, 409);
       // No answer yet is not a run (nothing is logged): the person's agent has not written it.
-      if (reply === undefined && !readHandoffResultAt(dir)) {
+      const file = reply === undefined ? readHandoffResultAt(dir) : null;
+      if (reply === undefined && !file) {
         throw new BmoError("off", `There is no result yet. Give ${BMO_HANDOFF_FOLDER}/prompt.md to your agent or chat app and let it write ${BMO_HANDOFF_FOLDER}/result.json, or paste its reply.`);
       }
       // A pasted reply is checked for one JSON answer first (cut off, no JSON, invalid JSON ...), in words the person can paste back.
@@ -612,18 +672,38 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
         json = pc.json;
         notes = pc.notes;
       }
+      // Which prompt the answer says it is for (the field of a conversation's handoff), taken out before the answer is checked.
+      const w = who(c);
+      const tagged = tag === undefined ? ({ tag: "none", text: "" } as const) : takeTag(json ?? file!.raw, tag);
+      const from = json === undefined ? "The answer in result.json" : "This reply";
+      if (tagged.tag === "wrong")
+        return c.json(
+          {
+            detail: `${from} is for another prompt (its "${TAG_FIELD}" is not this prompt's). Give this prompt to your agent, or write the files again.`,
+            stale: true,
+            otherPrompt: true,
+          } satisfies BmoStaleFailure,
+          409,
+        );
+      if (tagged.tag === "none" && json === undefined && w.loginRequired && tag !== undefined)
+        throw new HttpError(
+          409,
+          `${from} does not say which prompt it is for, and other people of this project use the same folder. Ask your agent to add "${TAG_FIELD}": "${tag}" at the top level of its answer, or paste its reply.`,
+        );
+      if (tagged.tag === "right") json = tagged.text;
       const backend = json === undefined ? handoffBackendAt(dir, BMO_HANDOFF_FOLDER) : pastedBackendAt(dir, json);
       const dest = destinationOf(s, backend);
-      const w = who(c);
-      const result = await runBmo(
-        { env: env(c), settings: s, backend, dest, dpDir, who: w.user?.name ?? null, author: w.user?.name, signal: c.req.raw.signal },
-        plan,
-        // The manifest's hash is the prompt's (checked just above): the files written are what was previewed.
-        planHashOf(plan, built.hash, dest),
+      // The manifest's hash is the prompt's (checked just above): the files written are what was previewed.
+      const confirmed = planHashOf(plan, built.hash, dest);
+      const result = await chats.storing(c, asked, plan, { hash: confirmed, dest }, () =>
+        runBmo({ env: env(c), settings: s, backend, dest, dpDir, who: w.user?.name ?? null, author: w.user?.name, signal: c.req.raw.signal }, plan, confirmed),
       );
+      if (asked.chat) clearFolder(built.hash, tag);
       return c.json((notes.length ? { ...result, pasteNotes: notes } : result) satisfies BmoRunResult);
     } catch (e) {
       return fail(c, e);
+    } finally {
+      release();
     }
   });
 
@@ -631,17 +711,37 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     const b = await objBody(c);
     const hash = b.hash;
     if (typeof hash !== "string" || !hash) throw new HttpError(422, '"hash" is required: preview the task first and send the hash it returned.');
-    const { s, plan } = await prepare(c, b, ["hash"]);
+    let release = () => {};
+    let clear = () => {};
     try {
+      release = chats.reserve(c, b);
+      const { asked, s, plan } = await prepare(c, b, ["hash"]);
       const w = who(c);
-      const result = await runBmo(
-        { env: env(c), settings: s, backend: backendFor(s, plan), dest: destinationOf(s, ctx.bmoBackend), dpDir, who: w.user?.name ?? null, author: w.user?.name, signal: c.req.raw.signal },
-        plan,
-        hash,
+      const dest = destinationOf(s, ctx.bmoBackend);
+      // The command backend writes the prompt's files in the handoff folder, as the handoff does; nobody needs them after the run.
+      if (asked.chat && commandRoute(s))
+        clear = () => {
+          let hash: string;
+          try {
+            ({ hash } = preview(plan.task, plan.inputs, plan.context));
+          } catch {
+            return; // a prompt that cannot be built was not written either; the run says why
+          }
+          clearFolder(hash);
+        };
+      const result = await chats.storing(c, asked, plan, { hash, dest }, () =>
+        runBmo({ env: env(c), settings: s, backend: backendFor(s, plan), dest, dpDir, who: w.user?.name ?? null, author: w.user?.name, signal: c.req.raw.signal }, plan, hash),
       );
+      clear();
       return c.json(result satisfies BmoRunResult);
     } catch (e) {
+      // Another run goes on in the folder, or nothing was written: the files there are not this run's.
+      if (!(e instanceof StalePreview) && !(e instanceof BmoError && e.kind === "busy")) clear();
       return fail(c, e);
+    } finally {
+      release();
     }
   });
+
+  registerBmoConversations(app, ctx, chats, { ready, env, routeOf, fail });
 }

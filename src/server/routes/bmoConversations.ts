@@ -1,0 +1,524 @@
+/**
+ * Stored conversations with BMO over the API (Wave 33, COD-08, COD-09): the person's own list, a question split into turns, and
+ * what `/api/bmo/preview`, `/run`, `/handoff` and `/handoff/result` (bmo.ts) do with the fields `conversation` and `turn`.
+ *
+ *   GET    /api/bmo/conversations           the caller's own, newest first; a BmoConversationList
+ *   GET    /api/bmo/conversations/:id       one of them; a BmoConversation, or 404
+ *   POST   /api/bmo/conversations           {task: "ask", ...selectors, conversation?, route?}: plans the turns of a question and
+ *                                           stores them, in a new conversation or at the end of one; 201 with the BmoConversation
+ *   POST   /api/bmo/conversations/:id/plan  {route?}: plans again what no answered part of the last split covers (another context
+ *                                           window, or objects that came or went); the parts that have an answer keep it, and
+ *                                           with nothing left they are all there is; a BmoConversation
+ *   DELETE /api/bmo/conversations/:id       {ok: true}, or 404
+ *
+ * - **Whose.** Every read and write goes through a store made for the caller's own account (`ownerOf`), in the project's own
+ *   `.dp/`. No request names an owner: an ID that is not the caller's is answered as one that does not exist.
+ * - **A question** (`conversation` without `turn`): the selectors are the request's, the earlier turns are the stored ones (a
+ *   request that brings its own is refused). It is stored with its answer, after the run; a preview stores nothing.
+ * - **A turn** (`conversation` with `turn`): the selectors are the stored ones. The request may add what is for one run only: a
+ *   "send as it is" choice and a file on the person's computer. Everything after that (the rights, the prompt, the hash) is as
+ *   for any other request, on the selectors found here. `again: true` asks a turn of a split once more that has an answer the
+ *   person cannot use, while nothing rests on it (`canAskAgain`): the new answer takes the old one's place.
+ * - **One sender.** A turn is taken before anything is read for its run and given back at the end (`reserve`), so a second tab
+ *   is refused before a second prompt goes out. A plan takes the turns it replaces in the same way.
+ * - **After the run** the answer is always given to the person; `conversation` in the result says where it was stored, or why not.
+ *   What a "send as it is" choice let through is taken out before anything is written (`answerToStore`).
+ */
+
+import type { Context, Hono } from "hono";
+import { BmoError } from "../../assistant/backend.js";
+import {
+  answerToStore,
+  ConversationStore,
+  earlierTurns,
+  fullProblem,
+  leftOutToStore,
+  NOT_STORED_AS_IS,
+  ownerOf,
+  publicConversation,
+  reserveTurn,
+  textToStore,
+  type StoredConversation,
+  type StoredTurn,
+} from "../../assistant/conversations.js";
+import { BmoInvalid, parseSelectors, questionTooLong, StalePreview, type BmoEnv, type Planned, type PlanOptions, type Selectors } from "../../assistant/runTask.js";
+import { planSplitInSteps, type SplitPlan } from "../../assistant/turns.js";
+import { logError } from "../../core/logContext.js";
+import type { Obj } from "../../core/util.js";
+import {
+  BMO_ASK_LIMITS,
+  type BmoConversation,
+  type BmoConversationList,
+  type BmoDestination,
+  type BmoRunResult,
+  type BmoStoredTurn,
+  type BmoTurnProblem,
+  type BmoTurnRef,
+} from "../../shared/types.js";
+import { SIGN_IN, type Who } from "../auth.js";
+import { HttpError, objBody, type Ctx } from "../routeContext.js";
+
+const PATH = "/api/bmo/conversations";
+const NO_CONVERSATION = "There is no such conversation.";
+const DELETED = "The conversation was deleted meanwhile.";
+const ACCOUNT_CHANGED = "Your account changed while BMO answered, so the answer is not stored.";
+const CHANGED = "The conversation changed meanwhile. Open it again.";
+/** The value of `conversation` for a question that starts one. */
+const NEW = "new";
+/** How long the turns of a question are planned at most. */
+const PLAN_MS = 10_000;
+/** How long after planning a request is looked at once more, to see whether the person gave it up meanwhile. */
+const GIVEN_UP_MS = 20;
+
+/** The conversation a request belongs to, in the caller's own store. */
+interface Chat {
+  store: ConversationStore;
+  owner: string;
+  /** Null: a new one, made when its first answer is stored. */
+  id: string | null;
+  /** The stored turn asked for; null: a new question. */
+  turn: StoredTurn | null;
+  /** What the run of that turn rests on (`restsOn`), as it was when the run began. */
+  rests: string;
+  /** The model version of the request (`X-DP-Model`). */
+  version: string;
+}
+
+/** The selectors a request comes down to, whether it brought them or named a stored turn. */
+export interface Asked {
+  selectors: Selectors;
+  chat: Chat | null;
+}
+
+/** What the routes of bmo.ts and those below share. */
+export interface Chats {
+  /** The caller's own store in this project (in a hub too: never the hub's `.dp/`). */
+  storeFor(c: Context): { store: ConversationStore; owner: string };
+  /** Take the turn a run is for, before anything of it is read (nothing to take without a stored conversation). Gives the release; `BmoError` "busy" when it is taken. */
+  reserve(c: Context, b: Obj): () => void;
+  /** The selectors of a request body; `extra`: fields the route reads itself. */
+  asked(c: Context, b: Obj, extra: readonly string[]): Asked;
+  /** Run a request; when it belongs to a conversation, store its answer, or what went wrong with a stored turn. */
+  storing(c: Context, asked: Asked, plan: Planned, made: { hash: string; dest: BmoDestination }, run: () => Promise<BmoRunResult>): Promise<BmoRunResult>;
+}
+
+/** The stored turn a preview is about, for its answer. */
+export function turnRef({ chat }: Asked): { turn?: BmoTurnRef } {
+  if (!chat?.turn || chat.id === null) return {};
+  const { n, kind, split } = chat.turn;
+  return { turn: { conversation: chat.id, n, kind, ...(split?.index !== undefined ? { part: { index: split.index, of: split.of } } : {}) } };
+}
+
+// ------------------------------------------------------------------ the turns of a split
+
+/** A model version as a sentence names it. */
+const versionWords = (ref: string): string => (ref === "main" ? "the main model" : ref.startsWith("draft:") ? `the draft ${ref.slice(6)}` : `the git version ${ref.replace(/^ref:/, "")}`);
+
+const onVersion = (turn: StoredTurn, version: string): void => {
+  if (turn.version !== undefined && turn.version !== version) throw new HttpError(409, `This turn was planned on ${versionWords(turn.version)}. Switch to it, or ask the question again.`);
+};
+
+/** The turns of a turn's split. */
+const splitOf = (conv: StoredConversation, turn: StoredTurn): StoredTurn[] => conv.turns.filter((t) => t.split && t.split.group === turn.split?.group);
+
+/**
+ * A turn of a split that has its answer can be asked again while nothing rests on that answer: a part until the answers were put
+ * together, the turn that combines them until another question follows.
+ */
+const canAskAgain = (conv: StoredConversation, turn: StoredTurn): boolean =>
+  turn.kind === "combine" ? conv.turns.at(-1)!.n === turn.n : turn.kind === "part" && splitOf(conv, turn).some((t) => t.kind === "combine" && t.state === "waiting");
+
+/**
+ * The other turns of a split that a run of this one rests on, each with the time of its answer: the parts for the turn that
+ * combines them, that turn for a part asked again. When this changed while the run went on, its answer is for something else.
+ */
+const restsOn = (conv: StoredConversation, turn: StoredTurn): string =>
+  turn.kind === "combine" || turn.state === "answered"
+    ? splitOf(conv, turn)
+        .filter((t) => t.kind !== turn.kind)
+        .map((t) => `${t.n} ${t.at ?? ""}`)
+        .join()
+    : "";
+
+/** What there is to plan again of a conversation's last split. */
+interface Split {
+  group: number;
+  /** What the parts were made of: the question without a part. */
+  question: Selectors;
+  /** The parts that have their answer, and those that wait for one. */
+  answered: StoredTurn[];
+  waiting: StoredTurn[];
+  /** Every turn of it: the ones that wait are replaced, the others get new numbers. */
+  turns: StoredTurn[];
+}
+
+/** The last split of a conversation, when what waits of it can be planned again; 409 says why it cannot. */
+function splitToPlan(conv: StoredConversation, version: string): Split {
+  const group = conv.turns.findLast((t) => t.split)?.split!.group;
+  const turns = conv.turns.filter((t) => group !== undefined && t.split?.group === group);
+  const parts = turns.filter((t) => t.kind === "part");
+  const waiting = parts.filter((t) => t.state === "waiting");
+  if (group === undefined || !waiting.length) throw new HttpError(409, "No part of a question waits for an answer in this conversation, so there is nothing to plan again.");
+  if (conv.turns.at(-1)!.n !== turns.at(-1)!.n) throw new HttpError(409, "Another question follows the parts that wait, so they are not planned again. Ask their question again instead.");
+  onVersion(waiting[0]!, version);
+  const { part: _part, ...question } = waiting[0]!.selectors;
+  return { group, question, answered: parts.filter((t) => t.state === "answered"), waiting, turns };
+}
+
+/** What a part covers: the IDs `planSplit` takes. The object itself (`rest`) is the question's one object. */
+const unitsOf = ({ selectors: { part, refs } }: StoredTurn): string[] => [...(part!.rest ? (refs ?? []) : []), ...part!.ids];
+
+/**
+ * The turns of a split, from number `group` on: the parts that have an answer (`kept`, numbered again), the parts planned now,
+ * and the turn that combines them when there are two or more.
+ */
+function turnsOf(plan: SplitPlan, o: { group: number; kept?: StoredTurn[]; version: string }): StoredTurn[] {
+  const kept = o.kept ?? [];
+  const of = kept.length + plan.parts.length;
+  // What the parts cover together is what a kept one is told about the others when it is asked again.
+  const all = [...kept.flatMap(unitsOf), ...plan.parts.flatMap((p) => p.covers.map((u) => u.id))];
+  const place = (index: number) => ({ n: o.group + index - 1, split: { group: o.group, index, of } });
+  const turns: StoredTurn[] = [
+    ...kept.map((t, i): StoredTurn => {
+      const { n, split } = place(i + 1);
+      const own = new Set(unitsOf(t));
+      return { ...t, n, split: { ...t.split, ...split }, selectors: { ...t.selectors, part: { ...t.selectors.part!, others: all.filter((id) => !own.has(id)), index: split.index, of } } };
+    }),
+    ...plan.parts.map((p, i): StoredTurn => {
+      const { n, split } = place(kept.length + i + 1);
+      const covers = p.covers.map((u) => ({ id: u.id, name: textToStore(u.name) }));
+      return {
+        n,
+        kind: "part",
+        state: "waiting",
+        selectors: p.selectors,
+        split: { ...split, covers, ...(p.short ? { short: true as const } : {}) },
+        estTokens: p.estTokens,
+        version: o.version,
+      };
+    }),
+  ];
+  if (of > 1) turns.push({ n: o.group + of, kind: "combine", state: "waiting", selectors: plan.question, split: { group: o.group, of }, version: o.version });
+  return turns;
+}
+
+const nextN = (conv: StoredConversation): number => (conv.turns.at(-1)?.n ?? 0) + 1;
+
+// ------------------------------------------------------------------ a request's conversation
+
+export function chatsOf(ctx: Ctx): Chats {
+  const ownerNow = (w: Who): string | null => ownerOf({ loginRequired: w.loginRequired, user: w.user ? ctx.auth.entryOf(w.user.name) : null, usersFile: ctx.auth.file });
+
+  const storeFor: Chats["storeFor"] = (c) => {
+    const owner = ownerNow(ctx.who(c));
+    if (owner === null) throw new HttpError(401, SIGN_IN);
+    return { store: new ConversationStore({ projectRoot: ctx.project.root, owner, readOnly: ctx.readOnly }), owner };
+  };
+
+  const conversationOf = (store: ConversationStore, id: string): StoredConversation => {
+    const conv = store.get(id);
+    if (!conv) throw new HttpError(404, NO_CONVERSATION);
+    return conv;
+  };
+
+  /** A new question: the request's own selectors and, in a stored conversation, its earlier turns. */
+  const newQuestion = (c: Context, b: Obj, extra: readonly string[]): Asked => {
+    if (b.conversation === undefined) return { selectors: parseSelectors(b, extra), chat: null };
+    if (typeof b.conversation !== "string") throw new HttpError(422, `"conversation" must be "${NEW}" or the ID of one of your conversations.`);
+    // The ID is looked up and never judged by its form: a wrong one is answered like one that is not there.
+    const { conversation: _new, ...selectors } = parseSelectors({ ...b, conversation: NEW }, extra);
+    if (selectors.history) throw new HttpError(422, '"history" is not taken with "conversation": the earlier turns are the stored ones.');
+    const chat = { ...storeFor(c), turn: null, rests: "", version: ctx.sel().ref };
+    if (b.conversation === NEW) return { selectors, chat: { ...chat, id: null } };
+    const conv = conversationOf(chat.store, b.conversation);
+    const full = fullProblem(conv);
+    if (full) throw new HttpError(422, full);
+    const history = earlierTurns(conv);
+    return { selectors: { ...selectors, conversation: conv.id, ...(history.length ? { history } : {}) }, chat: { ...chat, id: conv.id } };
+  };
+
+  /** A stored turn: its own selectors, with what the request may add for this one run. */
+  const storedTurn = (c: Context, b: Obj, extra: readonly string[]): Asked => {
+    const allowed = ["conversation", "turn", "again", "task", "sendAsIs", "localFile", ...extra];
+    for (const k of Object.keys(b)) {
+      if (!allowed.includes(k)) throw new HttpError(422, `"${k}" is not taken with "turn": the question and what it is about are the stored turn's. Send only: ${allowed.join(", ")}.`);
+    }
+    if (typeof b.conversation !== "string" || b.conversation === NEW) throw new HttpError(422, '"turn" is a turn of a stored conversation: send its ID as "conversation".');
+    if (typeof b.turn !== "number" || !Number.isInteger(b.turn) || b.turn < 1) throw new HttpError(422, '"turn" must be the number of a turn of the conversation.');
+    if (b.again !== undefined && b.again !== true) throw new HttpError(422, '"again" is true, or left out.');
+    const { store, owner } = storeFor(c);
+    const conv = conversationOf(store, b.conversation);
+    const turn = conv.turns.find((t) => t.n === b.turn);
+    if (!turn) throw new HttpError(404, `There is no turn ${b.turn} in this conversation. Open it again: its turns may have been planned anew.`);
+    if (b.task !== undefined && b.task !== turn.selectors.task) throw new HttpError(422, `"task" is the stored turn's, "${turn.selectors.task}" (it may be left out).`);
+    const { part, ...kept } = turn.selectors;
+    const selectors: Selectors = { ...parseSelectors({ ...kept, sendAsIs: b.sendAsIs, localFile: b.localFile }), ...(part ? { part } : {}), conversation: conv.id };
+    if (turn.kind !== "ask" && selectors.sendAsIs === "all")
+      throw new HttpError(422, '"sendAsIs": "all" is not taken for a part of a question: its answer has to be stored for the turns after it. Choose the masked items one by one.');
+    if (turn.kind === "combine" && selectors.localFile !== undefined) throw new HttpError(422, '"localFile" is not taken here: this turn puts the answers of the parts together and reads no file.');
+    if (turn.state === "answered") {
+      if (!b.again) throw new HttpError(409, "This turn has its answer already. Open the conversation again to see it.");
+      if (!canAskAgain(conv, turn))
+        throw new HttpError(409, "A part can be asked again until the answers of the parts are put together, and the combined answer until another question follows. Ask the question again instead.");
+    }
+    const version = ctx.sel().ref;
+    onVersion(turn, version);
+    if (turn.kind === "combine") {
+      const parts = splitOf(conv, turn).filter((t) => t.kind === "part");
+      if (!parts.length || parts.some((p) => !p.answer)) throw new HttpError(409, "This turn puts the answers of the parts together, and not every part has its answer yet.");
+      selectors.combine = { parts: parts.map((p) => ({ index: p.split!.index!, covers: p.split!.covers ?? [], answer: p.answer! })) };
+    } else {
+      const history = earlierTurns(conv, turn.n);
+      if (history.length) selectors.history = history;
+    }
+    return { selectors, chat: { store, owner, id: conv.id, turn, rests: restsOn(conv, turn), version } };
+  };
+
+  /** Store the answer of a run. It never throws: the answer is there, and paid for. */
+  const keep = (c: Context, chat: Chat, asked: Selectors, plan: Planned, made: { hash: string; dest: BmoDestination }, result: BmoRunResult & { output: "text" }): BmoStoredTurn => {
+    const no = (reason: string): BmoStoredTurn => ({ stored: false, reason });
+    try {
+      const sent = plan.context.redaction?.sentValues() ?? { values: [], complete: true };
+      const answer = answerToStore(result.answer, sent);
+      if (!answer) return no(NOT_STORED_AS_IS);
+      // The account may have been removed, with its conversations, while the model wrote.
+      if (ownerNow(ctx.who(c)) !== chat.owner) return no(ACCOUNT_CHANGED);
+      const clean = (s: string) => textToStore(s, sent);
+      const how = {
+        state: "answered" as const,
+        answer,
+        at: new Date().toISOString(),
+        hash: made.hash,
+        template: result.answer.template,
+        provider: made.dest.provider,
+        model: result.model,
+        version: chat.version,
+        limits: plan.context.limits ?? null,
+        // A key with such a value in it names nothing once it is masked, so that item cannot be asked for again.
+        leftOut: leftOutToStore(plan.pack?.info.leftOut ?? []).map((l) => ({
+          what: clean(l.what),
+          reason: clean(l.reason),
+          ...(l.include !== undefined && clean(l.include) === l.include ? { include: l.include } : {}),
+        })),
+      };
+      const text = clean(asked.text ?? "");
+      const question = (n: number): StoredTurn => ({ n, kind: "ask", selectors: { ...asked, text }, ...how });
+      if (chat.id === null) {
+        const { id } = chat.store.create({ task: asked.task, title: text, version: chat.version, turns: [question(1)] });
+        return { stored: true, conversation: id, turn: 1 };
+      }
+      const { turn } = chat;
+      let n = turn?.n ?? 0;
+      const next = chat.store.update(chat.id, (conv) => {
+        if (!turn) {
+          n = nextN(conv);
+          return { ...conv, version: chat.version, turns: [...conv.turns, question(n)] };
+        }
+        const was = conv.turns.find((t) => t.n === n);
+        // In this dp the turn itself is taken (`reserve`): another dp on the same folder can have changed it, or a turn it rests on was answered.
+        if (
+          was?.state !== turn.state ||
+          was.at !== turn.at ||
+          was.kind !== turn.kind ||
+          was.split?.of !== turn.split?.of ||
+          restsOn(conv, turn) !== chat.rests ||
+          (was.state === "answered" && !canAskAgain(conv, was))
+        )
+          throw new BmoError("refused", CHANGED);
+        const { problem: _problem, split, ...rest } = was;
+        const covers = split?.covers?.map((u) => ({ id: u.id, name: clean(u.name) }));
+        const answered: StoredTurn = { ...rest, ...(split ? { split: { ...split, ...(covers ? { covers } : {}) } } : {}), ...how };
+        return { ...conv, version: chat.version, turns: conv.turns.map((t) => (t === was ? answered : t)) };
+      });
+      return next ? { stored: true, conversation: chat.id, turn: n } : no(DELETED);
+    } catch (e) {
+      if (e instanceof BmoError) return no(e.message);
+      logError("designPerspectives: the answer of a BMO conversation could not be stored:", e);
+      return no("dp could not store the answer. See the server log.");
+    }
+  };
+
+  /** Note on a stored turn that its last try gave no answer: the kind of the error and the window to try, never its text. */
+  const noteProblem = ({ store, id, turn }: Chat, e: unknown): void => {
+    const kind = e instanceof BmoInvalid ? "invalid" : e instanceof BmoError ? e.kind : null;
+    // A prompt that is not the one shown, or another run in the way: nothing was tried.
+    if (!turn || id === null || kind === null || kind === "busy" || e instanceof StalePreview) return;
+    const suggestedWindow = e instanceof BmoError ? e.tooLarge?.suggestedWindow : undefined;
+    const problem: BmoTurnProblem = { kind, at: new Date().toISOString(), ...(suggestedWindow !== undefined ? { suggestedWindow } : {}) };
+    try {
+      store.update(id, (conv) => ({ ...conv, turns: conv.turns.map((t) => (t.n === turn.n && t.state === "waiting" ? { ...t, problem } : t)) }));
+    } catch {
+      // The person sees the error itself; the note is for the next time the conversation is opened.
+    }
+  };
+
+  return {
+    storeFor,
+    reserve(c, b) {
+      if (typeof b.conversation !== "string" || b.conversation === NEW) return () => {};
+      return reserveTurn(ctx.project.root, storeFor(c).owner, b.conversation, typeof b.turn === "number" ? b.turn : "next");
+    },
+    asked: (c, b, extra) => (b.turn === undefined ? newQuestion(c, b, extra) : storedTurn(c, b, extra)),
+    async storing(c, { selectors, chat }, plan, made, run) {
+      if (!chat) return run();
+      let result: BmoRunResult;
+      try {
+        result = await run();
+      } catch (e) {
+        // The person's own Cancel (or a closed tab) says nothing about the model.
+        if (!c.req.raw.signal.aborted) noteProblem(chat, e);
+        throw e;
+      }
+      return result.output === "text" ? { ...result, conversation: keep(c, chat, selectors, plan, made, result) } : result;
+    },
+  };
+}
+
+// ------------------------------------------------------------------ the routes
+
+/** What bmo.ts gives the routes below: the same checks, options and errors as for a preview. */
+export interface Planning {
+  /** The settings gate, the rights and the refusals of a route for these selectors, then the options a prompt is planned with. */
+  ready(c: Context, selectors: Selectors, handoff?: { write: boolean }): Promise<{ options: PlanOptions }>;
+  env(c: Context): BmoEnv;
+  routeOf(b: Obj): "handoff" | undefined;
+  /** An error as the answer of a BMO route; one that is none of BMO's is thrown again. */
+  fail(c: Context, e: unknown): Response;
+}
+
+export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: Planning): void {
+  /** A route's handler: private to the person, so no browser or proxy keeps its answer, a refusal included. */
+  const own =
+    (status: 200 | 201, answer: (c: Context) => BmoConversation | BmoConversationList | { ok: true } | Promise<BmoConversation>) =>
+    async (c: Context): Promise<Response> => {
+      c.header("Cache-Control", "no-store");
+      try {
+        return c.json(await answer(c), status);
+      } catch (e) {
+        return p.fail(c, e);
+      }
+    };
+  const idOf = (c: Context): string => c.req.param("id") ?? "";
+
+  /** A plan is being made: every part is built, some of them more than once, so one at a time in a project. */
+  let planning = false;
+
+  /**
+   * Plan the turns of a question (`handoff`: for the person's own agent). Others are answered between two prompts, and a request
+   * that was given up meanwhile stops there: nothing of it is stored.
+   */
+  const plan = async (c: Context, selectors: Selectors, handoff: boolean, o: { answered?: string[]; first?: number } = {}): Promise<SplitPlan> => {
+    const { signal } = c.req.raw; // read before the planning: the server watches the connection from then on
+    const { options } = await p.ready(c, selectors, handoff ? { write: true } : undefined);
+    const pause = async (ms: number) => {
+      await new Promise((r) => setTimeout(r, ms));
+      if (signal.aborted) throw new BmoError("refused", "The planning was cancelled, so nothing was stored.");
+    };
+    if (planning) throw new BmoError("busy", "The turns of another question are being planned in this project. Try again in a few seconds.");
+    planning = true;
+    try {
+      const made = await planSplitInSteps(p.env(c), selectors, options, { ...o, deadline: Date.now() + PLAN_MS }, () => pause(0));
+      // A connection closed during the last prompt is only noticed a moment later.
+      await pause(GIVEN_UP_MS);
+      return made;
+    } finally {
+      planning = false;
+    }
+  };
+
+  /** Refuse before the turns are planned, which takes a while, what could not be stored after it. */
+  const canStore = (store: ConversationStore): void => {
+    const why = store.problem();
+    if (why) throw new BmoError("refused", why);
+  };
+
+  app.get(
+    PATH,
+    own(200, (c) => {
+      const { store } = chats.storeFor(c);
+      return { ...store.list(), problem: store.problem() };
+    }),
+  );
+
+  app.get(
+    `${PATH}/:id`,
+    own(200, (c) => {
+      const conv = chats.storeFor(c).store.get(idOf(c));
+      if (!conv) throw new HttpError(404, NO_CONVERSATION);
+      return publicConversation(conv);
+    }),
+  );
+
+  app.delete(
+    `${PATH}/:id`,
+    own(200, (c) => {
+      if (!chats.storeFor(c).store.delete(idOf(c))) throw new HttpError(404, NO_CONVERSATION);
+      return { ok: true };
+    }),
+  );
+
+  app.post(
+    PATH,
+    own(201, async (c) => {
+      const b = await objBody(c);
+      const handoff = p.routeOf(b) === "handoff";
+      if (b.task !== "ask") throw new HttpError(422, 'Only a question can be split into turns: "task" must be "ask".');
+      if (b.turn !== undefined) throw new HttpError(422, 'Unknown field "turn": turns are planned for a question, not for a stored turn.');
+      for (const k of ["sendAsIs", "localFile"]) if (b[k] !== undefined) throw new HttpError(422, `"${k}" is for one run and is not kept: give it with the preview of the turn it is for.`);
+      const release = chats.reserve(c, b);
+      try {
+        const asked = chats.asked(c, { ...b, conversation: b.conversation ?? NEW }, ["route"]);
+        const { store, owner, id, version } = asked.chat!;
+        canStore(store);
+        // What is planned is what is stored: the question is masked before, not after.
+        const typed = asked.selectors.text ?? "";
+        if (typed.length > BMO_ASK_LIMITS.questionChars) throw new HttpError(422, questionTooLong(typed.length)); // before the work of masking it
+        const text = textToStore(typed);
+        const question: Selectors = { ...asked.selectors, text };
+        const made = await plan(c, question, handoff);
+        // The account may have been removed, with its conversations, while the turns were planned.
+        if (chats.storeFor(c).owner !== owner) throw new HttpError(401, SIGN_IN);
+        const conv =
+          id === null
+            ? store.create({ task: "ask", title: text, version, turns: turnsOf(made, { group: 1, version }) })
+            : store.update(id, (was) => ({ ...was, version, turns: [...was.turns, ...turnsOf(made, { group: nextN(was), version })] }));
+        if (!conv) throw new HttpError(404, NO_CONVERSATION);
+        return publicConversation(conv);
+      } finally {
+        release();
+      }
+    }),
+  );
+
+  app.post(
+    `${PATH}/:id/plan`,
+    own(200, async (c) => {
+      const b = await objBody(c);
+      for (const k of Object.keys(b)) if (k !== "route") throw new HttpError(422, `Unknown field "${k}"; send only "route" ("handoff", or left out for a direct run).`);
+      const handoff = p.routeOf(b) === "handoff";
+      const { store, owner } = chats.storeFor(c);
+      const id = idOf(c);
+      const version = ctx.sel().ref;
+      const conv = store.get(id);
+      if (!conv) throw new HttpError(404, NO_CONVERSATION);
+      const split = splitToPlan(conv, version);
+      const held: (() => void)[] = [];
+      try {
+        // No turn of the split is being sent (a part may be asked again), nor a question after it, and none can be until this is done.
+        for (const n of [...split.turns.map((t) => t.n), "next" as const]) held.push(reserveTurn(ctx.project.root, owner, id, n));
+        const history = earlierTurns(conv, split.group);
+        const made = await plan(c, { ...split.question, ...(history.length ? { history } : {}) }, handoff, { answered: split.answered.flatMap(unitsOf), first: split.answered.length + 1 });
+        if (!made.parts.length && !split.answered.length) throw new BmoError("refused", "Nothing of this question is left to ask about.");
+        const next = store.update(id, (was) => {
+          const now = splitToPlan(was, version);
+          if (JSON.stringify(now.waiting) !== JSON.stringify(split.waiting)) throw new HttpError(409, CHANGED);
+          return { ...was, version, turns: [...was.turns.filter((t) => t.n < now.group), ...turnsOf(made, { group: now.group, kept: now.answered, version })] };
+        });
+        if (!next) throw new HttpError(404, NO_CONVERSATION);
+        return publicConversation(next);
+      } finally {
+        for (const release of held) release();
+      }
+    }),
+  );
+}

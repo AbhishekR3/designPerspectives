@@ -17,7 +17,7 @@ Understanding an existing system is a conversation, not one question about one s
 
 ## What exists today [Fact]
 
-- **BMO chat** (COD-09): ask about named objects; every message is previewed (the exact prompt and its hash) and sent only when confirmed (COD-03). The 24,000-token code cap on a chat message is removed by Wave 33.
+- **BMO chat** (COD-09): ask about named objects; every message is previewed (the exact prompt and its hash) and sent only when confirmed (COD-03). A chat message has no fixed cap on code since Wave 33a.
 - **Turns and sizes come from Wave 33.** A scope that does not fit the model's window is split into further turns there; the run limit follows the window (typed, read from a local runtime or from the shipped table), not a fixed 32,000 tokens.
 - **Import tasks** work one C4 level at a time, with a scan that decides what it can without a model (`src/import/scan.ts`, `analysis.ts`).
 - **The checklist** (REC-05) already holds BMO's questions from an import (`checklist.ts` `addFromImport`).

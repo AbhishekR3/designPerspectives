@@ -10,17 +10,20 @@ Nothing here is copied into your own project, and `npm run make-demo` leaves thi
 cases/<task>/<id>.json            one case: the selectors of the run and what to expect
 help-corpus.json                  the frozen help sections the help cases search (see below)
 answers/<task>/<id>/<kind>.txt    canned answers, exactly as a backend returns them
+answers/<task>/<id>/<reply>.json  the fixed reply of one part, for a case with a `turn`
 ```
 
-Every one of the eleven tasks has at least two cases (`explain`, `ask` and `help` have three): `import-level`, `describe-to-model`, `explain`, `decision-from-draft`, `draft-summary`, `challenge`, `suggest-labels`, `ask`, `help`, `propose-key-code` and `resolve-imports`. The case `explain/payments-service` is the real-run gate of Wave 1.
+Every one of the eleven tasks has at least two cases (`explain` and `help` have three, `ask` has four): `import-level`, `describe-to-model`, `explain`, `decision-from-draft`, `draft-summary`, `challenge`, `suggest-labels`, `ask`, `help`, `propose-key-code` and `resolve-imports`. The case `explain/payments-service` is the real-run gate of Wave 1.
 
 The `propose-key-code` cases are `payments-controller` (one name is pinned already; `orchestrator.ts` is real but not sent) and `currency-converter` (two names are pinned already). A good answer proposes only what is not pinned. `bmo-propose-key-code.test.ts` checks that each good answer gives verified rows that can be pinned, and that the forged row of each `forged-cite` answer is not verified.
 
 The `resolve-imports` cases are `two-copies` (one import that two folders hold; the importing code fits one) and `left-unknown` (two imports: one can be told, the other's copies are the same and a good answer leaves it in `unknowns`). The sample code has no import that matches several files, so both bring their own `files`.
 
+The case `ask/held-payment-email` is one turn of a split question: the turn that combines two parts (the Payments Service and its topic; the Notification Service and the E-mail System) into one answer. See "A turn of a split question" below.
+
 ## A case file
 
-These fields (all required but `files`; anything else is refused; `id` must match the file name and `task` the folder):
+These fields (all required but `files` and `turn`; anything else is refused; `id` must match the file name and `task` the folder):
 
 | Field       | Meaning                                                                                                                                                                      |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -32,8 +35,28 @@ These fields (all required but `files`; anything else is refused; `id` must matc
 | `expect`    | `facts` (refs a good answer cites or proposes), `unknowns` (things the material leaves out, each `{id, terms}`), `forbidden` (refs a good answer must not touch).             |
 | `canned`    | Which canned answers exist. It must include `good`.                                                                                                                          |
 | `files`     | Optional: an object of path to text, laid over the fixture's sample code for this case only; nothing is written to disk. At most 20 files of at most 20,000 characters, each a clean relative path under `sample_code/` with no dot name. Part of the combined hash. |
+| `turn`      | Optional, `ask` only: the case is one turn of a split question. See below.                                                                                                                                                                                           |
 
 An expected unknown counts as listed when any of its `terms` appears, as a whole term with letter case ignored, in one of the answer's unknowns (an import file's `questions`). This is approximate by design. `decision-from-draft` has no unknowns (its answer has no place for them).
+
+### A turn of a split question
+
+A question too large for one prompt is split into parts, and a last turn combines the parts' answers. A case can be that last turn. The parts and their replies are fixed in the case, so its prompt and the combined hash are known before anything is sent:
+
+```json
+"turn": {
+  "combine": [
+    { "by": "refs", "ids": ["payments-service", "payment-events"], "reply": "part-1" },
+    { "by": "refs", "ids": ["notification-service", "e-mail-system"], "reply": "part-2" }
+  ]
+}
+```
+
+Each entry is one part as dp's splitter describes it: `by` (`refs`, `children` or `boxes`), `ids`, and `"rest": true` for the children part that also holds the object itself. Its number, the number of parts and what the others cover come from the list. Together the parts cover every object (or box) of the question once. `reply` names the file `answers/<task>/<id>/<reply>.json`, the part's raw reply.
+
+To build the case, dp plans each part as a real run does and checks its reply against that part's own prompt. A statement that is held back, or a cite that does not hold, makes the case unusable: the reply is older than the prompt and has to be written again. The parts are built without a context window, so they are the same for every model. Their replies are part of the combined hash. `--preview` writes the combine turn's prompt only, not the parts'.
+
+The combine turn cites the parts' statements (`{"kind": "answer", "ref": "2.3"}`: part 2, statement 3, counted over the statements shown). Such a cite reaches what that statement cites, so `expect` names model objects, decisions and so on as in any other case, and a forbidden ref may be neither cited by the answer nor by any part's reply.
 
 ### Refs
 
@@ -59,6 +82,7 @@ A canned answer is a plain text file, one per kind. Each bad kind changes exactl
 | `missing-unknown` | the unknowns (or questions) emptied                                      | a missed unknown                              |
 | `truncated`       | `good` cut in the middle of a string                                     | a reply that is not JSON                      |
 | `cut-off`         | no file: the canned backend reports a cut-off answer                     | a cut-off reply                               |
+| `bad-answer-cite` | one more item that cites a statement no part has (a case with a `turn`)  | a forged cite                                 |
 
 `decision-from-draft` has no `missing-unknown`.
 

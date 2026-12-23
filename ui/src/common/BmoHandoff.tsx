@@ -18,6 +18,8 @@ interface Failure {
   errors: FieldError[];
   pasteBack: string | null;
   stale: boolean;
+  /** The answer is for another prompt; the preview still stands. */
+  otherPrompt: boolean;
   /** Set when a pasted reply had no usable JSON in it (cut-off, prose-wrapped, not-json ...). */
   problem: string | null;
 }
@@ -29,6 +31,7 @@ const failureOf = (e: unknown): Failure => {
     errors: Array.isArray(data?.errors) ? (data!.errors as FieldError[]) : [],
     pasteBack: typeof data?.pasteBack === "string" ? data.pasteBack : null,
     stale: e instanceof ApiError && e.status === 409 && data?.stale === true,
+    otherPrompt: data?.otherPrompt === true,
     problem: typeof data?.problem === "string" ? data.problem : null,
   };
 };
@@ -106,6 +109,11 @@ export function BmoHandoffSteps({
   };
   return (
     <div className="bmo-handoff" data-testid={t("handoff")}>
+      {request.turn !== undefined && preview.turn?.part && preview.turn.part.of > 1 && (
+        <p className="muted small" data-testid="bmo-turns-one-at-a-time">
+          Several turns: write, answer and read one at a time.
+        </p>
+      )}
       <div className="row wrap">
         <button
           className={offer ? undefined : "primary"}
@@ -142,7 +150,8 @@ export function BmoHandoffSteps({
                 <CopyButton text={offer.prompt} label="Copy the prompt" testId={t("copy-prompt")} />
               </div>
               <div className="row wrap">
-                <button className="primary" onClick={() => void read()} disabled={busy !== null} aria-busy={busy === "read"} data-testid={t("handoff-read")}>
+                {/* Not `disabled`, as above: after an answer that does not pass, the keyboard is still here. */}
+                <button className="primary" onClick={() => busy === null && void read()} aria-disabled={busy !== null || undefined} aria-busy={busy === "read"} data-testid={t("handoff-read")}>
                   Read the answer
                 </button>
               </div>
@@ -174,7 +183,7 @@ export function BmoHandoffSteps({
                 data-testid={t("paste")}
               />
             </label>
-            <button onClick={() => void read()} disabled={busy !== null || (app === "agent" && !pasted.trim())} data-testid={t("paste-check")}>
+            <button onClick={() => busy === null && void read()} disabled={app === "agent" && !pasted.trim()} aria-disabled={busy !== null || undefined} data-testid={t("paste-check")}>
               Check
             </button>
           </details>
@@ -203,7 +212,7 @@ export function BmoHandoffSteps({
               ))}
             </ul>
           )}
-          {failure.stale && (
+          {failure.stale && !failure.otherPrompt && (
             <p className="muted small">
               The model or the code changed since the preview.{" "}
               <button className="ghost small" onClick={onPreviewAgain} data-testid={t("handoff-preview-again")}>
