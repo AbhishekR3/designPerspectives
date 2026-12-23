@@ -9,14 +9,15 @@
  *   `MergeOn.resolve` says which object that is.
  * - Relationships are the same by source, target and description (letter case and outer white space ignored). Each half of a `via`
  *   relationship counts on its own, as the importer writes two: a half that is there already is not written again.
- * - Whatever names an object that no part proposes and the model does not have is left out (an earlier part was asked again since).
+ * - Whatever names an object that no part proposes and the model does not have is left out (an earlier part was asked again since), and
+ *   so is a relationship between an object and what is inside it (its end was a candidate, which has no place yet).
  * - Flows and decisions are the same by title, and name the relationships as they are called in the merged file.
  *
  * Pure: it reads the model and changes nothing. The caller checks the result (`checkImport`), as any import file.
  */
 
 import { buildIndex, type Index } from "../core/modelEdits.js";
-import { lineBreaksAsSpaces } from "../core/util.js";
+import { lineBreaksAsSpaces, trimSlashes } from "../core/util.js";
 import type { Workspace } from "../core/workspace.js";
 import type { FieldError, ImportDecision, ImportEvidence, ImportFile, ImportFlow, ImportObject, ImportRelationship } from "../shared/types.js";
 import { planRelationships, resolveRelRef, type PlannedRel } from "./checks.js";
@@ -158,7 +159,8 @@ class Merger {
   addObjects({ index, file }: MergePart): void {
     const { objects: ids } = this.#names(index);
     for (const given of file.objects) {
-      const o: ImportObject = { ...given, ...(given.parent === undefined ? {} : { parent: ids.get(given.parent) ?? given.parent }) };
+      const o: ImportObject = { ...given, ...(given.parent === undefined ? {} : { parent: this.#called(given.parent, index) }) };
+      this.#keepName(o, index);
       const kept = this.#byId.get(o.id) ?? this.#sameName(o, index);
       const what = `"${kept?.value.id ?? o.id}"`;
       if (!kept) {
@@ -192,11 +194,26 @@ class Merger {
     }
   }
 
+  /** Another object the parts before this one gave, with the same name in the same place. */
+  #twin(o: ImportObject): KeptObject | undefined {
+    const place = (x: ImportObject) => JSON.stringify([x.type, x.parent ?? null, x.name.trim()]);
+    return this.#objects.find((k) => k.value.id !== o.id && place(k.value) === place(o));
+  }
+
+  /** An object of the model that a part gives a name another part's object has: a file with both would be refused, so it keeps the name it has. */
+  #keepName(o: ImportObject, part: number): void {
+    const now = this.#idx.elements.get(o.id)?.name;
+    if (now === undefined || now.trim() === o.name.trim() || this.#byId.has(o.id)) return;
+    const twin = this.#twin(o);
+    if (!twin) return;
+    this.#warn(`Part ${part} gives "${o.id}" the name ${quoted(o.name)}, which "${twin.value.id}" of part ${twin.from.get("name")} has: "${o.id}" keeps its name, ${quoted(now)}.`);
+    o.name = now;
+  }
+
   /** An object of an earlier part with the same name in the same place, under another ID: a file with both would be refused. */
   #sameName(o: ImportObject, part: number): KeptObject | undefined {
     if (this.#idx.elements.has(o.id)) return undefined;
-    const place = (x: ImportObject) => JSON.stringify([x.type, x.parent ?? null, x.name.trim()]);
-    const twin = this.#objects.find((k) => place(k.value) === place(o));
+    const twin = this.#twin(o);
     if (twin)
       this.#warn(`Part ${part} calls the ${o.type} ${quoted(o.name)} "${o.id}", part ${twin.from.get("type")} "${twin.value.id}": they are taken as one object, "${twin.value.id}".`, twin, "id");
     return twin;
@@ -204,6 +221,31 @@ class Merger {
 
   #known(id: string): boolean {
     return this.#byId.has(id) || this.#idx.elements.has(id);
+  }
+
+  /** What an ID of part `part` is called in the merged file: a part can also name the object of another part, which became one with a third's. */
+  #called(id: string, part: number): string {
+    const own = this.#names(part).objects.get(id);
+    if (own !== undefined || this.#known(id)) return own ?? id;
+    for (const { objects } of this.#renamed.values()) if (objects.has(id)) return objects.get(id)!;
+    return id;
+  }
+
+  /** Two objects of different parts that map the same code: perhaps one thing under two names. dp cannot tell, so it says so. */
+  sayShared(): void {
+    const first = new Map<string, KeptObject>();
+    for (const k of this.#objects)
+      for (const p of k.value.codePaths ?? []) {
+        const at = `${k.value.type}\u0000${trimSlashes(p.trim())}`;
+        const was = first.get(at);
+        if (!was) first.set(at, k);
+        else if (was !== k && was.from.get("type") !== k.from.get("type"))
+          this.#warn(
+            `"${was.value.id}" (part ${was.from.get("type")}) and "${k.value.id}" (part ${k.from.get("type")}) both have the code path ${quoted(p)}. Both are kept; they may be one ${k.value.type}.`,
+            k,
+            "codePaths",
+          );
+      }
   }
 
   /** Objects whose parent no part proposes and the model does not have, and then what was inside them. */
@@ -223,7 +265,7 @@ class Merger {
 
   /** What an end is in the merged file, or why it is nothing. */
   #end(end: string, part: number): { id: string } | { why: string } {
-    const id = this.#names(part).objects.get(end) ?? end;
+    const id = this.#called(end, part);
     if (this.#known(id)) return { id };
     if (isCandidateId(end)) {
       this.#proposed ??= this.#objects.map((k) => k.value);
@@ -283,6 +325,7 @@ class Merger {
           );
         else if (r.id !== undefined && kept.value.via === undefined) byId.set((kept.value.id = r.id), kept);
         if (r.via === undefined && kept.value.via === undefined) this.#join(kept, r, ["technologies", "kind", "codePaths", "confidence"], index, what);
+        else this.#sayLost(kept, r, index, mine[i]!);
         this.#joinEvidence(kept, r.evidence, i ? `the relationship from "${r.via}" to "${r.target}"` : what);
       }
       const left = mine.filter((_, i) => !there[i]);
@@ -302,6 +345,17 @@ class Merger {
     }
   }
 
+  /** A half of a `via` relationship cannot take what the other one says: its fields are those of both halves. */
+  #sayLost(kept: KeptRel, r: ImportRelationship, part: number, l: Leg): void {
+    for (const f of ["technologies", "kind", "codePaths"] as const)
+      if (!isEmpty(r[f]) && !same(kept.value[f], r[f]))
+        this.#warn(
+          `Parts ${kept.part} and ${part} both have the relationship ${quoted(l.description)} from "${l.source}" to "${l.target}", one of them as a half of one with "via": "${f}" of part ${part}, ${quoted(r[f])}, is left out.`,
+          kept,
+          f,
+        );
+  }
+
   /** A relationship with its ends as they are called in the merged file, or why it cannot be in it. */
   #withEnds(r: ImportRelationship, part: number): ImportRelationship | { why: string } {
     const ends = { source: this.#end(r.source, part), target: this.#end(r.target, part), ...(r.via === undefined ? {} : { via: this.#end(r.via, part) }) };
@@ -309,7 +363,24 @@ class Merger {
     if (lost && "why" in lost) return lost;
     const out: ImportRelationship = { ...structuredClone(r), ...Object.fromEntries(Object.entries(ends).map(([k, e]) => [k, (e as { id: string }).id])) };
     if (new Set([out.source, out.target, out.via ?? ""]).size < 3) return { why: `two of its ends are the same object, "${out.source === out.target ? out.source : out.via}"` };
+    for (const { source: a, target: b } of legsOf(out))
+      for (const [inner, outer] of [
+        [a, b],
+        [b, a],
+      ] as const)
+        if (this.#isInside(inner, outer)) return { why: `"${outer}" contains "${inner}", and an element has no relationship with what is inside it` };
     return out;
+  }
+
+  /** Whether an object lies in another one, as the merged file places it. A candidate that was named as an end had no place yet. */
+  #isInside(id: string, outer: string): boolean {
+    const seen = new Set([id]);
+    for (let at: string | null | undefined = id; ; seen.add(at)) {
+      const o = this.#byId.get(at);
+      at = o ? o.value.parent : this.#idx.parentOf(at);
+      if (at === outer) return true;
+      if (at === undefined || at === null || seen.has(at)) return false;
+    }
   }
 
   /** One half of a `via` relationship whose other half is there already. */
@@ -444,6 +515,7 @@ export function mergeParts(parts: readonly MergePart[], on: MergeOn): { file: Im
   const m = new Merger(on);
   for (const p of inOrder) m.addObjects(p);
   m.dropOrphans();
+  m.sayShared();
   for (const p of inOrder) m.addRelationships(p);
   return m.result(inOrder);
 }

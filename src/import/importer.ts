@@ -256,13 +256,22 @@ export function applyImport(
   const idx0 = buildIndex(ws);
   const planned = planRelationships(file, idx0);
   const actual = new Map<string, string>();
+  const reserved = new Set(planned.flatMap((p) => p.explicitId ?? []));
   for (const p of planned) {
     const out: LedgerEntry = {};
     const label = `${p.source} → ${p.target}`;
     if (!p.match) {
       const theirs = op(p.pointer, () => relFields(p, norm, true));
       const id = op(p.pointer, () => {
-        const rid = createRelationship(ws, { sourceId: p.source, destinationId: p.target, description: p.description, technology: theirs.technologies, kind: p.kind ?? null, id: p.explicitId });
+        const rid = createRelationship(ws, {
+          sourceId: p.source,
+          destinationId: p.target,
+          description: p.description,
+          technology: theirs.technologies,
+          kind: p.kind ?? null,
+          id: p.explicitId,
+          reserved,
+        });
         if (theirs.codePaths !== undefined) updateRelationship(ws, rid, { codePaths: theirs.codePaths });
         return rid;
       });

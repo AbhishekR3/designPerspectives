@@ -184,7 +184,7 @@ const covers = (codePath: string, rel: string): boolean => {
   return c !== "" && (rel === c || rel.startsWith(c + "/"));
 };
 /** Two paths are the same, or one is inside the other. */
-const related = (a: string, b: string): boolean => covers(a, b) || covers(b, a);
+export const related = (a: string, b: string): boolean => covers(a, b) || covers(b, a);
 /** The folder of a path, "" at the top. "/" is the top too: a path of a changed evidence file can be absolute, and a walk up has to end. */
 const dirOf = (rel: string): string => {
   const d = path.posix.dirname(rel);

@@ -369,6 +369,17 @@ describe("the answer of a part", () => {
     expect(await errors(importFile("c2", [serviceObject("accounts", { id: other })]))).toMatch(/\/objects\/0/);
   });
 
+  it("C3: is refused when it joins the container and a candidate inside it, which would refuse the draft of all parts later", async () => {
+    const env = envOf(shopDir());
+    const split = planSplit(env, C3, optionsOf(WINDOW));
+    const { selectors, covers } = split.parts[0]!;
+    const other = split.parts[1]!.covers[0]!.id;
+    const own = folderObject(covers[0]!.id.split("/").at(-1)!);
+    const file = (source: string) => importFile("c3", [own], [{ source, target: other, description: "Hands over to" }]);
+    await expect(answer(env, selectors, file("orders"))).rejects.toMatchObject({ errors: [{ pointer: "/relationships/0", message: expect.stringContaining("one contains the other") }] });
+    expect((await answer(env, selectors, file(own.id))).kept).toHaveLength(1);
+  });
+
   it("answers of earlier parts that no longer fit the model are refused in words, before anything is sent", () => {
     const env = envOf(shopDir());
     const split = planSplit(env, C2, optionsOf(WINDOW));
@@ -405,6 +416,19 @@ describe("what a candidate became", () => {
     const objects = [whole, folderObject("approval", { name: "Sign-off" }), folderObject("booking", { codePaths: [] })];
     expect(FOLDERS.slice(0, 3).map((f) => resolve(componentOf(f), objects))).toEqual(["approval-component", "booking-component", "all"]);
     expect(FOLDERS.slice(0, 3).map((f) => sure(componentOf(f), objects))).toEqual(["approval-component", "booking-component", null]);
+  });
+
+  it("C3: two folders with the same last name: the component of one is never the other's", () => {
+    const [a, b] = ["services/orders/src/api", "services/orders/lib/api"];
+    const files = Object.fromEntries([a, b].flatMap((d) => ["index", "routes", "types"].map((f) => [`${d}/${f}.ts`, `export const ${f} = 1;\n`])));
+    const env = envOf(shopDir({ files }));
+    const units = new LevelUnits(levelSetup(env.project, env.disk, { level: "c3", container: "orders" }));
+    expect(units.units.map((u) => u.id)).toEqual(expect.arrayContaining([`c3:${a}`, `c3:${b}`]));
+    const { resolve, sure } = resolver(units, env.project.workspace);
+    const other = folderObject("api", { id: "lib-api", name: "API", codePaths: [b] });
+    expect([sure(`c3:${a}`, [other]), resolve(`c3:${a}`, [other]), resolve(`c3:${b}`, [other])]).toEqual([null, null, "lib-api"]);
+    // By its name when it says nothing of its folder.
+    expect(resolve(`c3:${a}`, [other, folderObject("api", { id: "src-api", name: "api", codePaths: [] })])).toBe("src-api");
   });
 
   it("C2: the package's and the Dockerfile's candidate are both the one container on that folder; the model's own containers count", () => {

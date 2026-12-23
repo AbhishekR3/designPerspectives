@@ -402,6 +402,16 @@ describe("the draft of some of the parts", () => {
     expect(await open(c, id)).not.toHaveProperty("draft");
   });
 
+  it("a folder that is gone since is left out of what names it, with a warning; the draft is made", async () => {
+    const { c, dir } = start();
+    const { id } = await split(c);
+    await sendAll(c, id);
+    fs.renameSync(path.join(dir, "services", "accounts"), path.join(dir, "services", "customers"));
+    const made = await draft(c, id);
+    expect(made.warnings.map((w) => w.message)).toContain('The code path "services/accounts" of "accounts-service" is left out: it is no longer in the code folder.');
+    expect((await drawn(c, made.draftId)).names).toEqual(SERVICES.map(title).sort());
+  });
+
   it("without the scan it is still made: only the candidates cannot be looked up, and that is said", async () => {
     const { c, dir } = start();
     const { id } = await split(c);

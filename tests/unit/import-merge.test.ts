@@ -2,6 +2,8 @@
 
 import { describe, expect, it } from "vitest";
 import { checkImport } from "../../src/import/checks.js";
+import { applyImport } from "../../src/import/importer.js";
+import { emptyLedger } from "../../src/import/lastImport.js";
 import { mergeParts, type MergeOn } from "../../src/import/mergeParts.js";
 import { MAX_OBJECTS, parseImportFile } from "../../src/import/schema.js";
 import { createElement, createRelationship } from "../../src/core/modelEdits.js";
@@ -90,6 +92,27 @@ describe("objects", () => {
     expect(messages(r)).toEqual([expect.stringContaining('they are taken as one object, "orders-service"')]);
   });
 
+  it("a part that gives an object of the model the name of another part's object: it keeps the name it has, and the file is one the import takes", () => {
+    const web = serviceObject("orders", { id: "web-app", name: "Orders" });
+    const r = merge(importFile("c2", [orders]), importFile("c2", [web]));
+    expect(r.file.objects.map((o) => [o.id, o.name])).toEqual([
+      ["orders-service", "Orders"],
+      ["web-app", "Web App"],
+    ]);
+    expect(messages(r)[0]).toBe('Part 2 gives "web-app" the name "Orders", which "orders-service" of part 1 has: "web-app" keeps its name, "Web App".');
+    expect(checkImport(r.file, { workspace: shop(), sidecar: emptySidecar() }, null).errors).toEqual([]);
+    // The other way round it is one object: the model's.
+    expect(merge(importFile("c2", [web]), importFile("c2", [orders])).file.objects.map((o) => o.id)).toEqual(["web-app"]);
+  });
+
+  it("two objects of different parts with one code path: both stay, and a warning says they may be one", () => {
+    const r = merge(importFile("c2", [orders]), importFile("c2", [serviceObject("orders", { id: "order-api", name: "Order API", codePaths: ["services/orders/"] })]));
+    expect(r.file.objects).toHaveLength(2);
+    expect(r.warnings).toEqual([
+      { pointer: "/objects/1/codePaths", message: '"orders-service" (part 1) and "order-api" (part 2) both have the code path "services/orders/". Both are kept; they may be one container.' },
+    ]);
+  });
+
   it("an object whose parent is nowhere is left out, and what was inside it too", () => {
     const lost: ImportObject = { ...orders, parent: "warehouse" };
     const r = merge(importFile("c2", [lost, stock, { ...serviceObject("inner"), parent: "orders-service" }], [rel("stock-service", "orders-service", "Tells")]));
@@ -137,6 +160,50 @@ describe("relationships", () => {
     ]);
   });
 
+  it("a candidate that becomes something inside the other end: the relationship is left out and named, and the rest is taken", () => {
+    const r = merge(
+      importFile(
+        "c2",
+        [orders],
+        [rel("shop", "c2:stock", "Holds"), rel("orders-service", "c2:stock", "Reserves goods in"), rel("customer", "web-app", "Pays with", { via: "c2:stock", viaDescription: "Shows" })],
+      ),
+      importFile("c2", [stock], [rel("stock-service", "shop", "Belongs to")]),
+    );
+    expect(ends(r.file)).toEqual(["orders-service>stock-service: Reserves goods in", "customer>web-app: Pays with"]);
+    expect(messages(r)).toEqual([
+      'The relationship "Holds" from "shop" to "c2:stock" (part 1) is left out: "shop" contains "stock-service", and an element has no relationship with what is inside it.',
+      expect.stringMatching(/"Belongs to".*\(part 2\) is left out: "shop" contains "stock-service"/),
+    ]);
+    expect(checkImport(r.file, { workspace: shop(), sidecar: emptySidecar() }, null).errors).toEqual([]);
+  });
+
+  it("a third part names an object by the ID another part gave it, which the first part's name for it replaced", () => {
+    const cache = serviceObject("cache");
+    const inCache = serviceObject("warmer", { id: "warmer", type: "component", parent: "cache-service", codePaths: ["services/cache/warm"] });
+    const r = merge(importFile("c2", [{ ...cache, id: "shared-cache" }]), importFile("c2", [cache]), importFile("c2", [orders, inCache], [rel("orders-service", "cache-service", "Keeps prices in")]));
+    expect(r.file.objects.map((o) => [o.id, o.parent])).toEqual([
+      ["shared-cache", "shop"],
+      ["orders-service", "shop"],
+      ["warmer", "shared-cache"],
+    ]);
+    expect(ends(r.file)).toEqual(["orders-service>shared-cache: Keeps prices in"]);
+    expect(messages(r)).toEqual([expect.stringContaining('they are taken as one object, "shared-cache"')]);
+  });
+
+  it("an ID one part asks for is not taken by the relationship of another part that has none", () => {
+    const r = merge(
+      importFile("c2", [orders], [rel("orders-service", "c2:stock", "Reserves goods in")]),
+      importFile("c2", [stock], [rel("orders-service", "stock-service", "Books goods in", { id: "orders-service--stock-service" })]),
+    );
+    const ws = shop();
+    applyImport(ws, emptySidecar(), [], r.file, emptyLedger());
+    const made = ws.model.softwareSystems[0]!.containers!.flatMap((c) => c.relationships).map((x) => [x.id, x.description]);
+    expect(made).toEqual([
+      ["orders-service--stock-service-2", "Reserves goods in"],
+      ["orders-service--stock-service", "Books goods in"],
+    ]);
+  });
+
   it("the same line seen from both sides is one relationship, whatever each side called the end", () => {
     const r = merge(
       importFile("c2", [orders], [rel("orders-service", "c2:stock", "Reserves goods in", { technologies: ["HTTPS"] })]),
@@ -163,6 +230,17 @@ describe("relationships", () => {
     expect(ends(r.file)).toEqual(["orders-service>events-service: Publishes orders to", "events-service>stock-service: Delivers orders to"]);
     expect(r.file.relationships.every((x) => x.via === undefined)).toBe(true);
     expect(checkImport(r.file, { workspace: shop(), sidecar: emptySidecar() }, null).errors).toEqual([]);
+  });
+
+  it("what a half of a `via` relationship says besides its label is named when it is left out", () => {
+    const queue = serviceObject("events", { archType: "queue" });
+    const r = merge(
+      importFile("c2", [orders, queue], [rel("orders-service", "events-service", "Publishes orders to", { technologies: ["Kafka"] })]),
+      importFile("c2", [stock], [rel("orders-service", "stock-service", "Publishes orders to", { via: "events-service", viaDescription: "Delivers orders to", technologies: ["AMQP"] })]),
+    );
+    expect(messages(r)).toEqual([
+      'Parts 1 and 2 both have the relationship "Publishes orders to" from "orders-service" to "events-service", one of them as a half of one with "via": "technologies" of part 2, "AMQP", is left out.',
+    ]);
   });
 
   it("an end that nothing is any more, and two ends that are one object, are left out with a warning", () => {

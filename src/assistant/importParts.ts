@@ -20,15 +20,17 @@
  */
 
 import path from "node:path";
+import { cleanRel, type CodeSource } from "../core/codeFiles.js";
 import { buildIndex, ModelError, slugify } from "../core/modelEdits.js";
 import { joinLines, trimSlashes } from "../core/util.js";
 import type { Workspace } from "../core/workspace.js";
-import { analyse, defaultState, snapshotModel, type Candidate, type ModelObject, type ModelSnapshot } from "../import/analysis.js";
+import { analyse, defaultState, related, snapshotModel, type Candidate, type ModelObject, type ModelSnapshot } from "../import/analysis.js";
 import { checkImport, KIND_OF, type ModelView } from "../import/checks.js";
 import { applyImport } from "../import/importer.js";
 import { emptyLedger } from "../import/lastImport.js";
 import { mergeParts, type MergeOn, type MergePart } from "../import/mergeParts.js";
-import type { BmoPartProposal, BmoSplitHint, FieldError, ImportFile, ImportObject } from "../shared/types.js";
+import { pointer } from "../import/schema.js";
+import type { BmoPartProposal, BmoSplitHint, FieldError, ImportFile, ImportObject, ImportRelationship } from "../shared/types.js";
 import { estimateTokens } from "./backend.js";
 import { DIGEST_FILE_BYTES, ENTRY, factLine, type DigestScope } from "./codeExcerpts.js";
 import type { LevelSetup } from "./importTasks.js";
@@ -135,6 +137,11 @@ export class LevelUnits {
     return (this.folders.get(id) ?? []).filter((d) => this.#byFolder.get(d)!.size === 1 || this.#names.get(id) === d);
   }
 
+  /** Whether a folder is that of another candidate than `id`. */
+  isAnothers(folder: string, id: string): boolean {
+    return [...(this.#byFolder.get(folder) ?? [])].some((other) => other !== id);
+  }
+
   /** Whose a file is: of the candidates whose facts name it, else of the closest folder above it that is a candidate's. */
   #ownerOf(rel: string): Owner {
     let owner = this.#owners.get(rel);
@@ -217,7 +224,11 @@ export class LevelUnits {
     const sources = new Map<string, string[]>();
     for (const f of evidence.facts) {
       if (f.kind !== "source-file" || !inside(f.path)) continue;
-      for (const u of of(this.#ownerOf(f.path))) sources.set(u, [...(sources.get(u) ?? []), f.path]);
+      for (const u of of(this.#ownerOf(f.path))) {
+        const list = sources.get(u);
+        if (list) list.push(f.path);
+        else sources.set(u, [f.path]);
+      }
     }
     const shallow = (a: string, b: string): number => a.split("/").length - b.split("/").length || cmp(a, b);
     for (const [id, s] of sizes) {
@@ -375,6 +386,8 @@ interface Known {
  * Finds the object a candidate became, in the model with the objects the parts propose. An object that has the candidate's name, or
  * maps a folder of its own (`ownFolders`), is taken before what the analysis would take (`matchedBy`: also a folder
  * above or below), so two candidates with neighbouring folders are not taken for one object. `sure`: only the first of the two.
+ * At C3 a candidate is its folder, and folders often have the same last name ("api"): a component that maps the folder of another
+ * candidate is not taken for its name.
  */
 export function resolver(level: LevelUnits, ws: Workspace): { resolve: Resolve; sure: Resolve } {
   const { setup } = level;
@@ -401,6 +414,7 @@ export function resolver(level: LevelUnits, ws: Workspace): { resolve: Resolve; 
     }
     return (last = { objects, all: [...byId.values()], analysed: null });
   };
+  const mapsAnother = (o: Known, id: string): boolean => o.codePaths.some((p) => level.isAnothers(trimSlashes(p), id));
   const sure: Resolve = (id, objects) => {
     const { all } = together(objects);
     const key = id.slice(id.indexOf(":") + 1);
@@ -408,7 +422,7 @@ export function resolver(level: LevelUnits, ws: Workspace): { resolve: Resolve; 
     const named = (o: Known): boolean => (setup.level === "c3" ? [slugify(posix.basename(key)), slugify(key)].includes(slugify(o.name)) : slugify(o.id) === key || slugify(o.name) === key);
     const maps = (o: Known): boolean => o.codePaths.some((p) => dirs.includes(trimSlashes(p)));
     // A component is its folder first (many have the same name, such as "api"), a container its name.
-    const [first, then] = setup.level === "c3" ? [maps, named] : [named, maps];
+    const [first, then] = setup.level === "c3" ? [maps, (o: Known) => named(o) && !mapsAnother(o, id)] : [named, maps];
     return (all.find(first) ?? all.find(then))?.id ?? null;
   };
   return {
@@ -417,6 +431,8 @@ export function resolver(level: LevelUnits, ws: Workspace): { resolve: Resolve; 
       const found = sure(id, objects);
       if (found !== null) return found;
       const t = together(objects);
+      // The analysis also goes by the name, which `sure` did with more care: at C3 only a folder above or below is left to find.
+      if (setup.level === "c3") return t.all.find((o) => o.codePaths.some((p) => related(p, id.slice(id.indexOf(":") + 1))))?.id ?? null;
       t.analysed ??= new Map(candidatesOf(setup, { elements: t.all, relationships: [] }, []).map((c) => [c.id, c.matchedBy ?? null]));
       return t.analysed.get(id) ?? null;
     },
@@ -467,7 +483,7 @@ export function importPart(u: ImportUnits, part: PartSelector, covers: Covered[]
   const merged = earlier.length ? mergeParts(earlier, { workspace: model.workspace, resolve }).file : null;
   const objects = merged?.objects ?? [];
   const waiting = labels ? [] : others.filter((c) => c.id === oneLine(c.id, MAX_REF) && sure(c.id, objects) === null);
-  const plan: ImportPartPlan = { covers, model: checkedOn(model, merged, { labels, stand: waiting.map((c) => c.id) }) };
+  const plan: ImportPartPlan = { covers, model: checkedOn(model, merged, { labels, stand: waiting.map((c) => c.id), inside: level?.setup.container?.id }) };
   if (labels) return plan;
   // The candidates this part covers, and what they are in the model or in a part before.
   const own = new Set(covers.flatMap((c) => [c.id, ...[resolve(c.id, objects)].filter((id) => id !== null)]));
@@ -492,7 +508,7 @@ export function importPart(u: ImportUnits, part: PartSelector, covers: Covered[]
 }
 
 /** The model with the merged answers applied, and a stand-in for each candidate that may be an end; a copy, never stored. */
-function checkedOn(model: ModelView, merged: ImportFile | null, o: { labels: boolean; stand: readonly string[] }): ModelView {
+function checkedOn(model: ModelView, merged: ImportFile | null, o: { labels: boolean; stand: readonly string[]; inside?: string }): ModelView {
   if (!merged && !o.stand.length) return model;
   const copy = { workspace: structuredClone(model.workspace), sidecar: structuredClone(model.sidecar), decisions: structuredClone(model.decisions ?? []) };
   if (merged) {
@@ -504,8 +520,11 @@ function checkedOn(model: ModelView, merged: ImportFile | null, o: { labels: boo
       );
     applyImport(copy.workspace, copy.sidecar, copy.decisions, merged, emptyLedger(), { replaceDescriptions: o.labels });
   }
-  // A person can be an end of any relationship and the parent of nothing, which is all a candidate may be here.
-  copy.workspace.model.people.push(...o.stand.map((id) => ({ id, name: id, relationships: [] })));
+  // A candidate may be an end of a relationship and the parent of nothing, as a component is. At C3 its container is known, so an answer
+  // that joins the two is refused here; at C2 the system is not, and a person has no place at all.
+  const stand = o.stand.map((id) => ({ id, name: id, relationships: [] }));
+  if (o.inside === undefined) copy.workspace.model.people.push(...stand);
+  else (buildIndex(copy.workspace).el(o.inside).components ??= []).push(...stand);
   return copy;
 }
 
@@ -535,6 +554,34 @@ export function labelsStillWanted(file: ImportFile, ws: Workspace): { file: Impo
     return false;
   });
   return { file: { ...file, relationships }, warnings };
+}
+
+/**
+ * The file without the code paths that are gone: a folder can be moved after the part that named it was answered, and one such path
+ * would refuse the draft of all parts. Each is said in a warning. `code`: null, or without a folder, checks nothing (as `checkImport`).
+ */
+export function withoutGonePaths(file: ImportFile, code: CodeSource | null): { file: ImportFile; warnings: FieldError[] } {
+  const warnings: FieldError[] = [];
+  if (!code?.hasRoot) return { file, warnings };
+  const keep = <T extends ImportObject | ImportRelationship>(x: T, at: string, what: string): T => {
+    const codePaths = x.codePaths?.filter((p) => {
+      const clean = cleanRel(p);
+      if (!clean || clean === "." || code.kind(clean)) return true;
+      warnings.push({ pointer: pointer(at, "codePaths"), message: `The code path ${JSON.stringify(p)} of ${what} is left out: it is no longer in ${code.label}.` });
+      return false;
+    });
+    if (!codePaths || codePaths.length === x.codePaths!.length) return x;
+    const { codePaths: _gone, ...rest } = x;
+    return (codePaths.length ? { ...x, codePaths } : rest) as T;
+  };
+  return {
+    file: {
+      ...file,
+      objects: file.objects.map((o, i) => keep(o, pointer("/objects", i), `"${o.id}"`)),
+      relationships: file.relationships.map((r, i) => keep(r, pointer("/relationships", i), `the relationship from "${r.source}" to "${r.target}"`)),
+    },
+    warnings,
+  };
 }
 
 /** A part's answer in short, for the page. */
