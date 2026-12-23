@@ -14,6 +14,7 @@ import { plural } from "../common/plural";
 import { CodePicker } from "../panels/CodePickers";
 import { keyCodeLabel, linePin, sameEntry } from "../panels/keyCodeText";
 import type { CodeSearchResult, FilledField, InterviewFileRef, InterviewFilesAnswer, InterviewOption, InterviewTicks, InterviewValue, KeyCodeEntry } from "../types";
+import { PROPOSED } from "./interviewBmoText";
 import { blankRow, FILES_MAX, homePathText, problemUnder, sameText, TYPED, valueLines, type RowValue } from "./interviewText";
 
 type Of<K extends FilledField["kind"]> = Extract<FilledField, { kind: K }>;
@@ -34,8 +35,8 @@ export interface FieldProps {
   problems: Readonly<Record<string, string>>;
   /** Options that came with a later scan than the stored answer. */
   fresh?: ReadonlySet<string>;
-  /** The card is about something only BMO found: the value in the field at first is BMO's, not dp's. */
-  byBmo?: boolean;
+  /** Whose text the field starts with (`proposedBy`); absent: dp's. */
+  from?: keyof typeof PROPOSED;
   onOpenFile: OpenFile;
 }
 type Props<K extends FilledField["kind"]> = Omit<FieldProps, "field"> & { field: Of<K> };
@@ -122,7 +123,7 @@ const describedBy = (...ids: (string | false | undefined)[]): string | undefined
 
 // ---------------------------------------------------------------- text
 
-function TextInput({ field: f, value, onChange, of, problems, byBmo, onOpenFile }: Props<"text">) {
+function TextInput({ field: f, value, onChange, of, problems, from = "dp", onOpenFile }: Props<"text">) {
   const id = useId();
   const v = value as string;
   const problem = problems[f.key];
@@ -149,16 +150,10 @@ function TextInput({ field: f, value, onChange, of, problems, byBmo, onOpenFile 
       {proposed !== null && (
         <p className="iv-offer small">
           <span className="muted">
-            {byBmo ? "BMO suggests" : "dp proposes"} “{proposed}”
+            {PROPOSED[from].line} “{proposed}”
           </span>
-          <button
-            type="button"
-            className="tiny"
-            onClick={() => onChange(proposed)}
-            aria-label={byBmo ? `Use this: what BMO suggests for ${nameOf(f.label, of)}` : `Use it: what dp proposes for ${nameOf(f.label, of)}`}
-            data-testid={`iv-proposed-${f.key}`}
-          >
-            {byBmo ? "Use this" : "Use it"}
+          <button type="button" className="tiny" onClick={() => onChange(proposed)} aria-label={`${PROPOSED[from].name} ${nameOf(f.label, of)}`} data-testid={`iv-proposed-${f.key}`}>
+            {PROPOSED[from].button}
           </button>
         </p>
       )}

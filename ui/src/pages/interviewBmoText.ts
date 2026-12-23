@@ -25,7 +25,8 @@ import {
 } from "../../../src/shared/types.js";
 import { readBmoId } from "../../../src/shared/interviewIds.js";
 import type { PartsOf } from "../common/importPartsText.js";
-import { choiceOf, fieldValue, isLeft, keyCodeText, sameText, sameValue, type CardDraft } from "./interviewText.js";
+import { sameEntry } from "../panels/keyCodeText.js";
+import { choiceOf, fieldValue, isLeft, keyCodeText, sameText, withField, withPending, type CardDraft } from "./interviewText.js";
 
 export const FILLED_TEXT = "Filled in. Not saved yet.";
 /** The two ways to say that dp stands behind none of it. */
@@ -106,18 +107,48 @@ export function hintPlaces(all: readonly PlacedSuggestion[], choice: string | nu
   };
 }
 
+/** What it says of its field, piece by piece (a file is one): whether a value of the field has it. */
+function piecesOf(p: PlacedSuggestion): ((now: InterviewValue) => boolean)[] {
+  const { value } = p.s;
+  const id = p.option?.id;
+  if (id !== undefined) return [(now) => (typeof now === "string" ? now === id : (now as InterviewTicks).yes.includes(id))];
+  if (typeof value === "string") return [(now) => sameText(now as string, value)];
+  return (value as KeyCodeEntry[]).map((e) => (now) => (now as KeyCodeEntry[]).some((x) => sameEntry(x, e)));
+}
+
 /** The answer on screen says it already, so its line goes. */
 export function heldBy(draft: Pick<CardDraft, "choice" | "values">, p: PlacedSuggestion): boolean {
   if (p.choice && draft.choice !== p.choice.key) return false;
   if (!p.field) return true;
   const now = fieldValue(p.field, draft.values);
-  if (p.option) return p.field.kind === "ticks" ? (now as InterviewTicks).yes.includes(p.option.id) : now === p.option.id;
-  return typeof p.s.value === "string" ? sameText(now as string, p.s.value) : sameValue(p.field, now, p.s.value as KeyCodeEntry[]);
+  return piecesOf(p).every((has) => has(now));
 }
 
 /**
+ * Something a button of BMO's put here stands on the screen and is not stored, so a move asks before it takes the place of the
+ * answer. `used`: what the buttons were pressed for. A text the person wrote over it is theirs.
+ */
+export function holdsBmo(draft: CardDraft, base: CardDraft, used: readonly PlacedSuggestion[]): boolean {
+  return used.some((p) => {
+    const picked = p.choice !== null && draft.choice === p.choice.key;
+    if (picked && base.choice !== draft.choice) return true;
+    // A field of another answer is not on the screen, and no save sends it.
+    if (!p.field || (!p.own && !picked)) return false;
+    const [now, was] = [fieldValue(p.field, draft.values), fieldValue(p.field, base.values)];
+    return piecesOf(p).some((has) => has(now) && !has(was));
+  });
+}
+
+type FileList = Extract<FilledField, { kind: "keyCode" }>;
+/** The files of a list, with the one that is picked and not added yet: the person has it. */
+const filesIn = (f: FileList, draft: CardDraft): KeyCodeEntry[] => fieldValue(f, withPending({ choices: [], fields: [f] }, draft).values) as KeyCodeEntry[];
+/** A press on its button puts something in: files join a list that can be full. */
+export const hasRoom = (draft: CardDraft, p: PlacedSuggestion): boolean => p.field?.kind !== "keyCode" || filesIn(p.field, draft).length < p.field.max;
+
+/**
  * The card's draft after a press on the button: the answer the suggestion belongs to is picked, the field holds BMO's value, and
- * nothing is saved. `row`: on a page of rows what is filled in is an answer, as what is typed there is: the first one.
+ * nothing is saved. A tick and files join what is there, and such a list is BMO's (`filled`) only where there was none. `row`: on a
+ * page of rows what is filled in is an answer, as what is typed there is: the first one.
  */
 export function takeHint(card: Pick<FilledCard, "choices" | "fields">, draft: CardDraft, p: PlacedSuggestion, row = false): CardDraft {
   const none = draft.choice === null || draft.choice === DONT_KNOW;
@@ -132,8 +163,13 @@ export function takeHint(card: Pick<FilledCard, "choices" | "fields">, draft: Ca
     const id = p.option.id;
     return put({ yes: yes.includes(id) ? yes : [...yes, id], no: no.filter((x) => x !== id) });
   }
-  const v = p.s.value as string | KeyCodeEntry[];
-  return { ...put(v), filled: { ...draft.filled, [p.field.key]: v } };
+  const { key } = p.field;
+  const asBmo = (d: CardDraft): CardDraft => ({ ...d, filled: { ...draft.filled, [key]: d.values[key]! } });
+  if (p.field.kind !== "keyCode") return asBmo(put(p.s.value as string));
+  const has = filesIn(p.field, draft);
+  const more = (p.s.value as KeyCodeEntry[]).filter((e) => !has.some((x) => sameEntry(x, e)));
+  const joined = withField(next, key, [...has, ...more.slice(0, Math.max(0, p.field.max - has.length))], "");
+  return has.length === 0 ? asBmo(joined) : joined;
 }
 
 /** The line: `BMO suggests “Payments”`. */
@@ -165,6 +201,15 @@ export const isBmoCard = (c: Pick<InterviewCard, "basis">): boolean => c.basis =
 export const isCheckCard = (id: string): boolean => readBmoId(id)?.kind === "check";
 /** The words on a card of BMO's, or null for one of dp's. */
 export const bmoPill = (c: Pick<InterviewCard, "basis" | "id">): string | null => (!isBmoCard(c) ? null : isCheckCard(c.id) ? "BMO asks" : "BMO suggests");
+
+/** Whose text a field starts with: dp's, BMO's, or what a person wrote at the question on the checklist before. */
+export const proposedBy = (c: Pick<InterviewCard, "basis" | "id">): keyof typeof PROPOSED => (isCheckCard(c.id) ? "before" : isBmoCard(c) ? "bmo" : "dp");
+/** `read`: above the text where nothing can be changed; `line`: beside it, once the field says something else; `name`: of the button that brings it back. */
+export const PROPOSED = {
+  dp: { read: "dp would write this:", line: "dp proposes", button: "Use it", name: "Use it: what dp proposes for" },
+  bmo: { read: "BMO suggests this:", line: "BMO suggests", button: "Use this", name: "Use this: what BMO suggests for" },
+  before: { read: "Written before:", line: "Written before:", button: "Use this", name: "Use this: what was written before for" },
+} as const;
 
 /** A page with something of BMO's on it, in the words of its cards; null: nothing. */
 export function pageMark(section: Pick<InterviewSection, "cards">, page: InterviewPage, hints: ReadonlyMap<string, CardHints>): string | null {
@@ -225,15 +270,15 @@ export function askMode(status: Pick<BmoStatus, "enabled" | "route" | "fake" | "
 export const runText = (run: InterviewBmo["runs"][string], when: string): string => `BMO's last answer: ${when}${run.model ? ` (${run.model})` : ""}${run.by ? `, asked by ${run.by}` : ""}.`;
 
 /**
- * The problems of a reply for a person who does not see where they stand: the name of the field, and one line for the same problem in
- * several places. The full places are in the text to copy.
+ * The problems of a reply for a person who does not see where they stand: the name of the field (null: the reply as a whole), and one
+ * line for the same problem in several places. The full places are in the text to copy.
  */
 export function problemLines(items: readonly FieldError[]): { field: string | null; message: string; times: number }[] {
   const out = new Map<string, { field: string | null; message: string; times: number }>();
   for (const { pointer, message } of items) {
-    // "/objects/3/technologies/0" is about the field "technologies"; "/objects/3" is about a whole thing.
+    // "/objects/3/technologies/0" is about "technologies", "/objects/3" about "objects".
     const names = pointer.split("/").filter((x) => x && !/^\d+$/.test(x));
-    const field = names.length > 1 ? names.at(-1)! : null;
+    const field = names.at(-1) ?? null;
     const key = JSON.stringify([field, message]);
     const seen = out.get(key);
     if (seen) seen.times++;

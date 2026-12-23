@@ -27,6 +27,7 @@ export function SectionPage({ v, gone, build }: { v: View; gone: boolean; build:
   const head = useHeadFocus();
   const box = useRef<HTMLElement>(null);
   const ask = useRef<HTMLButtonElement>(null);
+  const [unsaved, setUnsaved] = useState(false);
   // After the heading took the focus: who asked for BMO on a question's page comes for its button.
   useEffect(() => {
     if (!toAsk.current) return;
@@ -89,8 +90,8 @@ export function SectionPage({ v, gone, build }: { v: View; gone: boolean; build:
           ) : (
             <>
               <BuildPanel v={v} {...build} />
-              <ContextBox v={v} />
-              {askable(section) && v.state.can.import && <AskBmo v={v} build={build} button={ask} />}
+              <ContextBox v={v} onDirty={setUnsaved} />
+              {askable(section) && v.state.can.import && <AskBmo v={v} build={build} button={ask} unsaved={unsaved} />}
             </>
           )}
           {section.groups.map((g) => {
@@ -177,7 +178,7 @@ interface ContextDraft {
 const differs = (a: ContextDraft, b: ContextDraft) => a.text.trim() !== b.text.trim() || JSON.stringify(a.files) !== JSON.stringify(b.files);
 
 /** Text and files about the whole part: for the reader and for BMO, never proof of an item. */
-function ContextBox({ v }: { v: View }) {
+function ContextBox({ v, onDirty }: { v: View; /** It holds something that is not saved, or does not any more. */ onDirty(dirty: boolean): void }) {
   const { iv, section, busy, locked } = v;
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
@@ -192,6 +193,7 @@ function ContextBox({ v }: { v: View }) {
     if (!differs(draft, seen)) setDraft(base);
   }
   const dirty = !locked && differs(draft, base);
+  useEffect(() => onDirty(dirty), [onDirty, dirty]);
   const at = `context:${section.id}`;
   const failed = iv.failed?.at === at ? iv.failed : null;
   const change = (d: ContextDraft) => {

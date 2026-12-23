@@ -3,11 +3,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
+import { DiskCode } from "../../src/core/codeFiles.js";
+import { ownFolderTest } from "../../src/core/codeView.js";
 import { acceptedPath, presetRoles, rolesPath, serializeRoles } from "../../src/core/roles.js";
+import { scanProject } from "../../src/import/importStatus.js";
 import { createApp } from "../../src/server/app.js";
 import type { ChecklistItem, ImportFile, InterviewCard } from "../../src/shared/types.js";
 import { api, callAs, expect, ROLE_USERS, signIn, sizeTo, test, type Server } from "./fixtures.js";
-import { answered, answersOf, at, brought, cardOf, interview, openAt, part, row, scanned, STRIPE, type Said } from "./interviewHelpers.js";
+import { answered, answersOf, at, brought, cardOf, interview, openAt, opened, part, row, scanned, STRIPE, type Said } from "./interviewHelpers.js";
 
 test.use({ project: "empty" });
 
@@ -47,31 +50,45 @@ const C2: ImportFile = {
     { source: "api", target: "orders-db", description: "Keeps the orders in" },
   ],
 };
+/** The parts of api, and where to start reading one. */
+const C3: ImportFile = {
+  schemaVersion: 1,
+  level: "c3",
+  objects: [
+    { id: "orders", type: "component", parent: "api", name: "orders", codePaths: ["api/src/orders"], keyCode: [{ path: "api/src/orders/index.ts", name: "orders" }] },
+    { id: "payments", type: "component", parent: "api", name: "payments", codePaths: ["api/src/payments"] },
+  ],
+  relationships: [],
+};
 
 const SYSTEM: Said = ["about:name", "set", { name: "Shop" }];
 const USED: Said = [STRIPE, "yes"];
 
-/** A POST from the test itself: signed in as `by`, else through an app of its own on the folder, so that a read-only server has the answer too. */
-async function post(server: Server, url: string, body: object, by?: string): Promise<any> {
+/** A change from the test itself: signed in as `by`, else through an app of its own on the folder, so that a read-only server has the answer too. */
+async function post(server: Server, url: string, body: object, by?: string, method = "POST"): Promise<any> {
   if (by) {
-    const r = await callAs(server, by, "POST", url, { body });
+    const r = await callAs(server, by, method, url, { body });
     expect(r.status, JSON.stringify(r.json)).toBe(200);
     return r.json;
   }
-  const r = await createApp(server.root).request(`/api${url}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const r = await createApp(server.root).request(`/api${url}`, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const text = await r.text();
   expect(r.status, text).toBe(200);
   return JSON.parse(text);
 }
 /** BMO's answer on the cards, the way a person brings it: dp writes the prompt for a chat app, and the reply is pasted. */
-async function bmoSaid(server: Server, file: ImportFile, by?: string): Promise<void> {
-  await post(server, "/import/handoff", { task: "import-level", level: file.level, chat: true }, by);
+async function bmoSaid(server: Server, file: ImportFile, by?: string, container?: string): Promise<void> {
+  await post(server, "/import/handoff", { task: "import-level", level: file.level, ...(container ? { container } : {}), chat: true }, by);
   const { cards } = await post(server, "/import/handoff/result", { text: JSON.stringify(file), into: "cards" }, by);
   expect(cards).toMatchObject({ stored: true });
 }
 
 const draftsOf = async (server: Server): Promise<unknown[]> => (await api(server, "/state")).drafts;
 const checklist = async (server: Server): Promise<ChecklistItem[]> => (await api(server, "/checklist")).items;
+/** A person answered the question on the checklist, and it was opened again: the text stays there. */
+async function writtenBefore(server: Server, item: string, by?: string): Promise<void> {
+  for (const body of [{ status: "done", answer: "Card and invoice" }, { status: "open" }]) await post(server, `/checklist/${item}`, body, by, "PATCH");
+}
 const byBmo = async (server: Server, section: string): Promise<InterviewCard[]> => (await part(server, section)).cards.filter((c) => c.basis === "bmo");
 /** The buttons that fill something of BMO's in. */
 const takes = (page: Page) => page.getByRole("button", { name: /: what BMO suggests for / });
@@ -191,6 +208,137 @@ test("another name and another direction pick the answer they belong to, and wai
   await expect(page.getByTestId("iv-field-label")).toHaveValue("Pushes new prices to");
   await page.getByTestId("iv-save").click();
   await expect.poll(async () => (await cardOf(server, line))!.answer).toMatchObject({ choice: "turn", values: { label: "Pushes new prices to" }, taken: { label: "bmo" } });
+});
+
+test("on an answered question a move asks before what a button filled in takes the answer's place, and text a person typed is saved on the way", async ({ page, server }) => {
+  test.setTimeout(60_000);
+  scanned(server.root);
+  answered(server.root, SYSTEM, USED);
+  brought(server.root, "c1");
+  const line = "c2:line:web>api";
+  answered(server.root, ["c2:api", "yes"], ["c2:web", "yes"], [line, "yes", { label: "Reads books from" }]);
+  await bmoSaid(server, C2);
+  const mine = { choice: "yes", values: { label: "Reads books from" } };
+
+  await openAt(page, `c2|${line}`);
+  await at(page, line);
+  await page.getByRole("button", { name: /^Use this direction: what BMO suggests for / }).click();
+  await page.getByTestId("iv-next").click();
+  await expect(page.getByTestId("dialog")).toContainText("not saved");
+  await page.getByTestId("dialog-cancel").click();
+  await expect(page.getByTestId("iv-choice-turn")).toHaveAttribute("aria-pressed", "true");
+  expect((await cardOf(server, line))!.answer).toMatchObject(mine);
+  // An arrow is the same move, and to leave means that the person's answer stays.
+  await page.getByTestId("iv-choice-turn").focus();
+  await page.keyboard.press("ArrowRight");
+  await page.getByTestId("dialog-confirm").click();
+  await expect(page.locator(`[data-testid="iv-card"][data-card="${line}"]`)).toHaveCount(0);
+  expect((await cardOf(server, line))!.answer).toMatchObject(mine);
+
+  // A name of BMO's asks as well.
+  await openAt(page, "c2|c2:api");
+  await at(page, "c2:api");
+  await page.getByRole("button", { name: /^Use this name: / }).click();
+  await page.getByTestId("iv-previous").click();
+  await page.getByTestId("dialog-confirm").click();
+  expect((await cardOf(server, "c2:api"))!.answer).toMatchObject({ choice: "yes" });
+
+  // The person's own words on an answered question go with the move, as they did.
+  await openAt(page, `c2|${line}`);
+  await at(page, line);
+  await page.getByTestId("iv-field-label").fill("Asks for books");
+  await page.getByTestId("iv-next").click();
+  await expect.poll(async () => (await cardOf(server, line))!.answer).toMatchObject({ choice: "yes", values: { label: "Asks for books" } });
+  await expect(page.getByTestId("dialog")).toHaveCount(0);
+});
+
+test("the second click of a double click on Use this direction saves nothing", async ({ page, server }) => {
+  scanned(server.root);
+  answered(server.root, SYSTEM, USED);
+  brought(server.root, "c1");
+  await bmoSaid(server, C2);
+  const line = "c2:line:web>api";
+  await openAt(page, `c2|${line}`);
+  await at(page, line);
+  const button = page.getByRole("button", { name: /^Use this direction: what BMO suggests for / });
+  await button.scrollIntoViewIfNeeded();
+  const box = (await button.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  let saves = 0;
+  page.on("request", (r) => void (r.method() === "PUT" && saves++));
+  await page.mouse.click(x, y);
+  // BMO's line goes with the first click, so the answer itself is under the pointer now.
+  await expect(page.getByTestId("iv-choice-turn")).toHaveAttribute("aria-pressed", "true");
+  expect(await page.evaluate(([a, b]) => document.elementFromPoint(a!, b!)?.closest("button")?.dataset.testid, [x, y])).toBe("iv-choice-turn");
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
+  await expect(page.getByTestId("iv-aloud")).toHaveText(FILLED);
+  // Answers are saved one after another, so a save that was sent is seen once the next one is in.
+  await page.getByTestId("iv-save").click();
+  await expect.poll(async () => (await cardOf(server, line))!.answer).toMatchObject({ choice: "turn" });
+  expect(saves).toBe(1);
+});
+
+test("asked again: BMO's words that a person approved are still in the field, and still BMO's after the save", async ({ page, server }) => {
+  scanned(server.root);
+  answered(server.root, SYSTEM, USED);
+  brought(server.root, "c1");
+  await bmoSaid(server, C2);
+  await openAt(page, "c2|c2:api");
+  await at(page, "c2:api");
+  await page.getByRole("button", { name: /^Use this name: / }).click();
+  await page.getByTestId("iv-save").click();
+  const answer = async () => (await cardOf(server, "c2:api"))!.answer;
+  await expect.poll(answer).toMatchObject({ choice: "rename", values: { name: "Orders API" }, taken: { name: "bmo" } });
+  const { at: first } = (await answer())!;
+
+  const manifest = path.join(server.root, "api", "package.json");
+  fs.writeFileSync(manifest, fs.readFileSync(manifest, "utf-8").replace("The HTTP API of the shop.", "Takes the orders of the shop."));
+  const { main, drafts } = opened(server.root);
+  const code = new DiskCode(server.root);
+  scanProject(main, drafts, code, ownFolderTest(main, code));
+  expect((await cardOf(server, "c2:api"))!.state).toBe("changed");
+
+  await page.reload();
+  await openAt(page, "c2|c2:api");
+  await at(page, "c2:api");
+  // dp's own old text gives way to its new one.
+  await expect(page.getByTestId("iv-field-description")).toHaveValue("Takes the orders of the shop.");
+  await page.getByTestId("iv-choice-rename").click();
+  const fields = page.getByTestId("iv-choice-fields");
+  await expect(fields.getByTestId("iv-field-name")).toHaveValue("Orders API");
+  await expect(fields.getByTestId("iv-from-bmo-name")).toHaveText("from BMO");
+  await fields.getByTestId("iv-save").click();
+  await expect.poll(async () => (await answer())!.at).not.toBe(first);
+  expect(await answer()).toMatchObject({ choice: "rename", values: { name: "Orders API" }, taken: { name: "bmo" } });
+});
+
+test("Use these files adds BMO's files to those a person picked", async ({ page, server }) => {
+  test.setTimeout(60_000);
+  scanned(server.root);
+  answered(server.root, SYSTEM, USED);
+  brought(server.root, "c1");
+  answered(server.root, ["c2:api", "yes"], ["c2:web", "yes"]);
+  brought(server.root, "c2");
+  answered(server.root, ["c3:ask:choose", "set", { containers: { yes: ["el:api"], no: ["el:web"] } }]);
+  answered(server.root, ...(await part(server, "c3:api")).cards.filter((c) => /^c3:api\/src\/(orders|payments)$/.test(c.id)).map((c): Said => [c.id, c.choices[0]!.key]));
+  await bmoSaid(server, C3, undefined, "api");
+  const files = (await part(server, "c3:api")).cards.find((c) => /orders~files$/.test(c.id))!;
+  await openAt(page, "c3:api|rows:files");
+  const orders = row(page, files.id);
+  await page.getByTestId(`iv-answer-${files.id}`).selectOption("set");
+  await orders.getByTestId("iv-file-pick").selectOption("api/src/orders/store.ts");
+  // Picked and not added yet: it is one of the person's too.
+  await orders.getByRole("button", { name: /^Use these files: / }).click();
+  await expect(orders.getByRole("list", { name: "Chosen" }).locator(".key-code-chip")).toHaveText(["api/src/orders/store.ts", "api/src/orders/index.ts: orders"]);
+  await expect(orders.getByTestId("iv-hint-code")).toHaveCount(0);
+  await expect(page.getByTestId("iv-aloud")).toHaveText(FILLED);
+  // The list is not BMO's any more.
+  await expect(page.getByTestId(`iv-unsaved-${files.id}`)).toHaveText("not saved");
+  await page.getByTestId("iv-save").click();
+  const stored = async () => (await cardOf(server, files.id))!.answer;
+  await expect.poll(stored).toMatchObject({ choice: "set", values: { code: [{ path: "api/src/orders/store.ts" }, { path: "api/src/orders/index.ts", name: "orders" }] } });
+  expect((await stored())!.taken?.code).toBeUndefined();
 });
 
 // ---------------------------------------------------------------- several at once
@@ -333,6 +481,23 @@ test("BMO's questions are the last part, and an answer goes onto the checklist a
   expect(fs.readFileSync(path.join(server.root, "architecture", "import", "interview.json"), "utf-8")).not.toMatch(/check:|Card and invoice/);
 });
 
+test("a text a person wrote at a question of BMO's is not called BMO's when the question is open again", async ({ page, server }) => {
+  scanned(server.root);
+  answered(server.root, SYSTEM);
+  await bmoSaid(server, C1);
+  const { id } = (await checklist(server)).find((i) => /payment methods/.test(i.text))!;
+  await writtenBefore(server, id);
+  await openAt(page, "bmo|rows:bmo");
+  const methods = row(page, `check:${id}`);
+  const field = methods.getByTestId("iv-field-text");
+  await expect(field).toHaveValue("Card and invoice");
+  await field.fill("Cash");
+  await expect(methods).toContainText("Written before: “Card and invoice”");
+  await expect(methods).not.toContainText("BMO suggests");
+  await methods.getByRole("button", { name: "Use this: what was written before for My answer" }).click();
+  await expect(field).toHaveValue("Card and invoice");
+});
+
 // ---------------------------------------------------------------- asking
 
 test("through a chat app: the prompt, a reply that cannot be read, the reply on the cards, and the way to the first suggestion", async ({ page, server }) => {
@@ -394,6 +559,118 @@ test("through a chat app: the prompt, a reply that cannot be read, the reply on 
   await expect(page.getByTestId("iv-ask-link")).toHaveCount(0);
   expect(await answersOf(server)).toEqual(before);
   expect(await draftsOf(server)).toEqual([]);
+});
+
+/** The steps for a chat app, open at the part. */
+async function chatSteps(page: Page, section = "c1"): Promise<void> {
+  await openAt(page, section);
+  await page.getByTestId("iv-ask").click();
+  await page.getByTestId("iv-own-chat").check();
+}
+/** Away to a question, by the button a person uses. */
+async function toQuestion(page: Page): Promise<void> {
+  await page.getByTestId("iv-first-open").click();
+  await expect(page.getByTestId("iv-card")).toBeVisible();
+}
+const back = async (page: Page, section = "c1") => {
+  await page.getByTestId(`iv-part-${section}`).click();
+  await expect(page.getByTestId("iv-section")).toBeVisible();
+};
+
+test("a reply that was pasted, why it was refused and what came of it are still there after a look at a question", async ({ page, server }) => {
+  test.setTimeout(60_000);
+  scanned(server.root);
+  answered(server.root, SYSTEM);
+  await post(server, "/import/handoff", { task: "import-level", level: "c1", chat: true });
+  await chatSteps(page);
+  // The prompt was written before this visit.
+  await page.getByTestId("iv-own-have").locator("summary").click();
+  await page.getByTestId("iv-own-reply").fill("Sure! I will look at it.");
+  await toQuestion(page);
+  await back(page);
+  await expect(page.getByTestId("iv-own-reply")).toBeVisible();
+  await expect(page.getByTestId("iv-own-reply")).toHaveValue("Sure! I will look at it.");
+
+  await page.getByTestId("iv-own-cards").click();
+  await expect(page.getByTestId("iv-own-paste-problem")).toBeVisible();
+  await toQuestion(page);
+  await back(page);
+  await expect(page.getByTestId("iv-own-paste-problem")).toBeVisible();
+  await expect(page.getByTestId("iv-own-reply")).toHaveValue("Sure! I will look at it.");
+
+  await page.getByTestId("iv-own-reply").fill(JSON.stringify(C1));
+  await page.getByTestId("iv-own-cards").click();
+  const made = page.getByTestId("bmo-cards");
+  await expect(made).toContainText("BMO made");
+  const said = await made.innerText();
+  await toQuestion(page);
+  await back(page);
+  await expect(page.getByTestId("iv-question")).toBeFocused();
+  expect(await made.innerText()).toBe(said);
+  await expect(page.getByTestId("iv-own")).toHaveCount(0);
+  // Asked again: what came of the last time is over.
+  await page.getByTestId("iv-ask").click();
+  await expect(made).toHaveCount(0);
+  await expect(page.getByTestId("iv-own-reply")).toHaveValue("");
+});
+
+test("an answer that is read while the person is at a question is on the part's page when they come back, also when they come back first", async ({ page, server }) => {
+  test.setTimeout(60_000);
+  scanned(server.root);
+  answered(server.root, SYSTEM);
+  let go: () => void = () => undefined;
+  let open = Promise.resolve();
+  const wait = () => (open = new Promise<void>((done) => (go = done)));
+  await page.route("**/api/import/handoff/result", async (route) => {
+    await open;
+    await route.continue();
+  });
+  await chatSteps(page);
+  await page.getByTestId("iv-own-write").click();
+  await page.getByTestId("iv-own-reply").fill("Not JSON");
+
+  // A refusal, while the person is away.
+  wait();
+  await page.getByTestId("iv-own-cards").click();
+  await toQuestion(page);
+  const refused = page.waitForResponse("**/api/import/handoff/result");
+  go();
+  await refused;
+  await back(page);
+  await expect(page.getByTestId("iv-own-paste-problem")).toBeVisible();
+
+  // The person is back before it is read: the page says that it still is, then what came of it.
+  await page.getByTestId("iv-own-reply").fill(JSON.stringify(C1));
+  wait();
+  await page.getByTestId("iv-own-cards").click();
+  await toQuestion(page);
+  await back(page);
+  await expect(page.getByTestId("iv-own-cards")).toHaveText("Reading…");
+  go();
+  await expect(page.getByTestId("bmo-cards")).toHaveAttribute("data-stored", "true");
+  await expect(page.getByTestId("iv-own")).toHaveCount(0);
+  await expect(page.getByTestId("bmo-cards-first")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(takes(page).first()).toBeVisible();
+});
+
+test("text above the buttons that is not saved: a line says that BMO does not get it", async ({ page, server }) => {
+  scanned(server.root);
+  answered(server.root, SYSTEM);
+  await openAt(page, "c1");
+  const line = page.getByTestId("iv-ask-unsaved");
+  const ask = page.getByTestId("iv-ask");
+  await expect(ask).toBeVisible();
+  await expect(line).toHaveCount(0);
+  await page.getByTestId("iv-context-text").fill("Another firm runs the warehouse.");
+  await expect(line).toHaveText("The text above is not saved, so BMO does not get it.");
+  await expect(ask).toHaveAccessibleDescription("BMO's suggestions appear next to dp's. You decide on each one. No draft is made. The text above is not saved, so BMO does not get it.");
+  await ask.click();
+  await expect(page.getByTestId("iv-own")).toBeVisible();
+  await expect(line).toBeVisible();
+  await page.getByTestId("iv-context-save").click();
+  await expect(line).toHaveCount(0);
+  await expect(ask).toHaveAccessibleDescription("BMO's suggestions appear next to dp's. You decide on each one. No draft is made.");
 });
 
 test("the list of the questions says where BMO suggests something", async ({ page, server }) => {
@@ -474,6 +751,8 @@ test.describe("a viewer", () => {
     scanned(server.root);
     answered(server.root, SYSTEM);
     await bmoSaid(server, C1, "architect");
+    const asked = (await callAs(server, "architect", "GET", "/checklist")).json.items.find((i: ChecklistItem) => /payment methods/.test(i.text));
+    await writtenBefore(server, asked.id, "architect");
     await signIn(page, "viewer");
     await openAt(page, `c1|${STRIPE}`);
     await at(page, STRIPE);
@@ -492,6 +771,9 @@ test.describe("a viewer", () => {
     await openAt(page, "bmo|rows:bmo");
     await expect(page.getByTestId("iv-readonly")).toHaveText("Answering these needs the checklist permission.");
     await expect(rows).toContainText("Which payment methods does the shop take?");
+    await expect(row(page, `check:${asked.id}`)).toContainText("Not answered yet. Written before:");
+    await expect(rows).toContainText("Card and invoice");
+    await expect(rows).not.toContainText("BMO suggests this:");
     await expect(rows.locator("select, input, textarea")).toHaveCount(0);
   });
 });
@@ -573,6 +855,8 @@ test("at 320 px nothing of BMO's makes the page scroll sideways", async ({ page,
     await openAt(page, place);
     await expect(page.locator("[data-testid='iv-card'], [data-testid='iv-rows'], [data-testid='iv-section']")).toBeVisible();
     if (place === "c1") {
+      await page.getByTestId("iv-context-text").fill("Another firm runs the warehouse.");
+      await expect(page.getByTestId("iv-ask-unsaved")).toBeVisible();
       await page.getByTestId("iv-ask").click();
       await page.getByTestId("iv-own-chat").check();
       await page.getByTestId("iv-own-write").click();

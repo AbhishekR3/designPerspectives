@@ -1,6 +1,6 @@
 /** One question of the guided import (COD-17) on a page of its own: the proposal, the answers with their keys, a note and files. */
 
-import { useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState, type MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import { Icon } from "../common/icons";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
@@ -9,7 +9,7 @@ import { DONT_KNOW, type FilledCard, type FilledField, type InterviewPage, type 
 import { interviewPath } from "./importRoute";
 import { ChoicePicture } from "./InterviewPicture";
 import { GroupPanel } from "./InterviewGroup";
-import { cardLabel, FILLED_TEXT, isBmoCard, NO_HINTS, takeHint, type PlacedSuggestion } from "./interviewBmoText";
+import { cardLabel, FILLED_TEXT, holdsBmo, isBmoCard, NO_HINTS, takeHint, type PlacedSuggestion } from "./interviewBmoText";
 import {
   Alarm,
   Aloud,
@@ -63,10 +63,15 @@ import {
   optionsText,
   proposalText,
   withField,
+  withoutAnswer,
   type CardDraft,
 } from "./interviewText";
 
 const NO_PROBLEMS: Readonly<Record<string, string>> = {};
+/** The second click of a double click does nothing: the first one can have moved this button under the pointer. */
+const firstClick = (run: () => void) => (e: MouseEvent) => {
+  if (e.detail < 2) run();
+};
 
 export function CardView({ v, page, at, card }: { v: View; page: InterviewPage; at: number; card: FilledCard }) {
   const { iv, section, busy, locked } = v;
@@ -82,6 +87,8 @@ export function CardView({ v, page, at, card }: { v: View; page: InterviewPage; 
   const [told, tell] = useTold();
   /** What a button of BMO's did. */
   const [said, say] = useTold();
+  /** What the buttons of BMO's were pressed for. */
+  const [used, setUsed] = useState<readonly PlacedSuggestion[]>([]);
   /** What was asked of the server last: "Try again" asks the same again. */
   const [tried, setTried] = useState<"answer" | "remove">("answer");
   // The card was read again (after a save, or because someone else answered it): what is typed here and not saved stays.
@@ -128,6 +135,7 @@ export function CardView({ v, page, at, card }: { v: View; page: InterviewPage; 
   const take = (p: PlacedSuggestion) => {
     flushSync(() => {
       change(takeHint(card, draft, p));
+      setUsed((x) => [...x, p]);
       say(FILLED_TEXT);
     });
     if (focusHint(p.choice && !p.own ? (box.current?.querySelector(".iv-choice-fields") ?? null) : box.current, p)) return;
@@ -184,7 +192,16 @@ export function CardView({ v, page, at, card }: { v: View; page: InterviewPage; 
       answers: 1,
       said: "Your answer is taken away.",
       on: box,
-      settle: (now) => settle(now, draft),
+      // What was not saved is no part of the answer, so it stays here, in a question that is open now.
+      settle: (now) => {
+        const c = now.cards.find((x) => x.id === card.id);
+        if (!c) return true;
+        const [typing, left, stored] = [latest.current !== draft, withoutAnswer(card, latest.current, base), draftOf(c)];
+        const keeps = hasUnsaved(cardIn(now, c), left, stored);
+        flushSync(() => setDraft(keeps ? left : stored));
+        // Who typed after the press stays in that field.
+        return !(keeps && typing);
+      },
       next: () => head.current?.focus(),
       refused,
     });
@@ -209,8 +226,9 @@ export function CardView({ v, page, at, card }: { v: View; page: InterviewPage; 
       const i = now.pages.findIndex((p) => p.id === page.id);
       void v.go(interviewPath(now.id, pageAt(now, (i < 0 ? at : i) + d)), { replace: true });
     };
-    // Changed text on an answered question is saved on the way; an open one asks, because it has no answer to save it with.
-    if (unsaved && settled && draft.choice !== null && !busy) store(draft, to);
+    // Changed text on an answered question is saved on the way. An open one asks, because it has no answer to save it with, and so
+    // does what a button of BMO's filled in: only a save the person asks for puts that in the place of their answer.
+    if (unsaved && settled && draft.choice !== null && !busy && !holdsBmo(draft, base, used)) store(draft, to);
     else to(section);
   };
   useKeys(v.keys, {
@@ -237,7 +255,7 @@ export function CardView({ v, page, at, card }: { v: View; page: InterviewPage; 
     <CardFields card={card} fields={list} draft={draft} problems={problems} hints={(key) => place.field(key, of)} marks onTake={take} onField={setField} onOpenFile={v.onOpenFile} />
   );
   const saveButton = canSave && (
-    <button type="button" className="primary" onClick={() => submit(draft)} aria-disabled={busy || undefined} aria-busy={iv.busy === "save"} data-testid="iv-save">
+    <button type="button" className="primary" onClick={firstClick(() => submit(draft))} aria-disabled={busy || undefined} aria-busy={iv.busy === "save"} data-testid="iv-save">
       Save and go on
     </button>
   );
@@ -281,7 +299,7 @@ export function CardView({ v, page, at, card }: { v: View; page: InterviewPage; 
                   className={`iv-choice${draft.choice === c.key ? " on" : ""}`}
                   aria-pressed={draft.choice === c.key}
                   aria-disabled={busy || undefined}
-                  onClick={() => choose(c.key)}
+                  onClick={firstClick(() => choose(c.key))}
                   data-choice={c.key}
                   data-testid={`iv-choice-${c.key}`}
                 >
@@ -305,7 +323,7 @@ export function CardView({ v, page, at, card }: { v: View; page: InterviewPage; 
                 className={`iv-choice iv-unknown${draft.choice === DONT_KNOW ? " on" : ""}`}
                 aria-pressed={draft.choice === DONT_KNOW}
                 aria-disabled={busy || undefined}
-                onClick={() => choose(DONT_KNOW)}
+                onClick={firstClick(() => choose(DONT_KNOW))}
                 data-testid="iv-choice-dont-know"
               >
                 <kbd aria-hidden="true">0</kbd>

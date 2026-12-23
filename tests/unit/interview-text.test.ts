@@ -65,6 +65,7 @@ import {
   valueLines,
   waitingText,
   withField,
+  withoutAnswer,
   withoutCard,
   withPending,
   wouldText,
@@ -519,6 +520,21 @@ describe("a card's draft", () => {
     const d = draftOf({ state: "changed", answer: answer("yes", { values: { d: "dp's old words", who: "Ann" }, taken: { d: "scan" } }) });
     expect(d).toEqual({ choice: null, values: { who: "Ann" }, note: "", files: [] });
     expect(fieldValue(withFields.fields[0]!, d.values)).toBe("dp's words");
+    // BMO's words that a person approved are nobody else's to replace.
+    expect(draftOf({ state: "changed", answer: answer("yes", { values: { d: "BMO's words" }, taken: { d: "bmo" } }) }).values).toEqual({ d: "BMO's words" });
+  });
+
+  it("withoutAnswer: what was not saved stays once the answer is taken away, and nothing of the answer does", () => {
+    const base = draftOf({ state: "answered", answer: answer("yes", { values: { d: "stored", who: "Ann" }, note: "old", files: [{ code: "a.ts" }] }) });
+    expect(withoutAnswer(withFields, base, base)).toEqual(NONE);
+    expect(withoutAnswer(withFields, { ...base, values: { d: "mine", who: " Ann " } }, base)).toEqual({ ...NONE, values: { d: "mine" } });
+    // Text of another answer that was picked and not saved.
+    expect(withoutAnswer(withFields, { ...base, choice: "no", note: "new" }, base)).toEqual({ ...NONE, note: "new" });
+    expect(withoutAnswer(withFields, { ...base, files: [{ code: "a.ts" }, { code: "b.ts" }] }, base)).toEqual({ ...NONE, files: [{ code: "a.ts" }, { code: "b.ts" }] });
+    // An emptied field is no text.
+    expect(withoutAnswer(withFields, { ...base, note: " " }, base).note.trim()).toBe("");
+    const filled = { ...base, choice: "no", picked: "no", values: { d: "of BMO", who: "Ann" }, filled: { d: "of BMO" }, pending: { who: "B" } };
+    expect(withoutAnswer(withFields, filled, base)).toEqual({ ...NONE, values: { d: "of BMO" }, filled: { d: "of BMO" }, pending: { who: "B" } });
   });
 
   it("hasUnsaved: text, ticks, a note or a file; not a choice, not spaces, not dp's value typed again", () => {

@@ -360,13 +360,14 @@ export interface CardDraft {
 
 /**
  * What a card starts with: the stored answer. One that has to be given again has no choice, and a value that was dp's own text
- * (`taken`) gives way to what dp proposes now; what the person typed stays.
+ * (`taken`) gives way to what dp proposes now. What the person typed stays, and so do the words of BMO's they approved: BMO
+ * does not suggest again what is stored.
  */
 export function draftOf(card: Pick<FilledCard, "answer" | "state">): CardDraft {
   const a = card.answer;
   if (!a) return { choice: null, values: {}, note: "", files: [] };
   const again = card.state === "changed";
-  const values = Object.fromEntries(Object.entries(a.values ?? {}).filter(([k]) => !again || !a.taken?.[k]));
+  const values = Object.fromEntries(Object.entries(a.values ?? {}).filter(([k]) => !again || a.taken?.[k] !== "scan"));
   return { choice: again ? null : a.choice, values, note: a.note ?? "", files: a.files ?? [] };
 }
 
@@ -430,6 +431,23 @@ export function hasUnsaved(card: Pick<FilledCard, "choices" | "fields">, draft: 
     const f = fields.get(k);
     return !!f && !sameValue(f, fieldValue(f, values), fieldValue(f, base.values));
   });
+}
+
+/** What is left of a draft once the stored answer (`base`) is taken away: what was not saved, and no answer. */
+export function withoutAnswer(card: Pick<FilledCard, "choices" | "fields">, draft: CardDraft, base: CardDraft): CardDraft {
+  const fields = allFields(card);
+  const mine = Object.entries(draft.values).filter(([k]) => {
+    const f = fields.get(k);
+    return !!f && !sameValue(f, fieldValue(f, draft.values), fieldValue(f, base.values));
+  });
+  return {
+    ...draft,
+    choice: null,
+    picked: undefined,
+    values: Object.fromEntries(mine),
+    note: draft.note.trim() === base.note.trim() ? "" : draft.note,
+    files: JSON.stringify(draft.files) === JSON.stringify(base.files) ? [] : draft.files,
+  };
 }
 
 /** Another answer, or text that is not saved: what a save of this card would change. */

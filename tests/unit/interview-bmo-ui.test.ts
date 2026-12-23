@@ -20,6 +20,8 @@ import {
   hintPlaces,
   hintRead,
   hintsByCard,
+  hasRoom,
+  holdsBmo,
   NO_HINTS,
   NO_LLM,
   notesOf,
@@ -27,6 +29,8 @@ import {
   partsOf,
   placed,
   problemLines,
+  PROPOSED,
+  proposedBy,
   runText,
   takeHint,
   type AskMode,
@@ -252,7 +256,7 @@ describe("a press on the button", () => {
     expect([hasUnsaved(line, back, NONE), fromBmo(line, back)]).toEqual([false, false]);
   });
 
-  it("a tick is added to the others, a pick replaces the one before, files fill the list", () => {
+  it("a tick is added to the others, a pick replaces the one before, files fill the empty list", () => {
     const some = { ...NONE, choice: "parts", values: { parts: { yes: ["web"], no: ["api"] } } };
     const ticked = takeHint(uses, some, only(uses, TICK));
     expect([ticked.values.parts, heldBy(ticked, only(uses, TICK)), ticked.filled]).toEqual([{ yes: ["web", "api"], no: [] }, true, undefined]);
@@ -261,6 +265,68 @@ describe("a press on the button", () => {
     expect([picked.values.who, heldBy(picked, only(webhook, PICK))]).toEqual(["s2", true]);
     const listed = takeHint(files, NONE, only(files, FILES));
     expect([listed.choice, listed.values.code, heldBy(listed, only(files, FILES))]).toEqual(["set", CODE, true]);
+  });
+
+  it("files join the ones the person has, up to the most the field takes, and only a list that was empty is BMO's", () => {
+    const p = only(files, FILES);
+    const has = (...code: KeyCodeEntry[]): CardDraft => ({ ...NONE, choice: "set", values: { code } });
+    const mine = { path: "src/orders/mine.ts" };
+    const joined = takeHint(files, has(mine), p);
+    expect([joined.values.code, heldBy(joined, p), joined.filled, fromBmo(files, joined)]).toEqual([[mine, ...CODE], true, undefined, false]);
+    expect(answerOf(files, { ...joined, choice: "set" })).not.toHaveProperty("filled");
+    // One that is there already stays as the person has it.
+    const noted = { ...CODE[0]!, note: "Start here" };
+    expect(takeHint(files, has(noted), p).values.code).toEqual([noted, CODE[1]]);
+    // Picked in the list and not added yet: the person has it too.
+    const picked = takeHint(files, withField({ ...NONE, choice: "set" }, "code", undefined, mine.path), p);
+    expect([picked.values.code, picked.pending, picked.filled]).toEqual([[mine, ...CODE], undefined, undefined]);
+    // The field takes five.
+    const four = ["1", "2", "3", "4"].map((n) => ({ path: `src/orders/${n}.ts` }));
+    const full = takeHint(files, has(...four), p);
+    expect([full.values.code, heldBy(full, p), hasRoom(has(...four), p), hasRoom(full, p)]).toEqual([[...four, CODE[0]], false, true, false]);
+    expect(takeHint(files, full, p).values.code).toEqual(full.values.code);
+    expect(hasRoom(withField(has(...four), "code", undefined, mine.path), p)).toBe(false);
+    expect([hasRoom(NONE, p), hasRoom(NONE, only(described, DESCRIPTION)), hasRoom(NONE, only(uses, TICK))]).toEqual([true, true, true]);
+  });
+});
+
+describe("what a move asks about on an answered question", () => {
+  const asks = (c: FilledCard, base: CardDraft, s: InterviewSuggestion, after: (d: CardDraft) => CardDraft = (d) => d) => {
+    const p = only(c, s);
+    return holdsBmo(after(takeHint(c, base, p)), base, [p]);
+  };
+  it("everything a button put there, until it is stored or the person writes over it", () => {
+    const yes: CardDraft = { ...NONE, choice: "yes" };
+    expect(asks(line, yes, TURN)).toBe(true);
+    expect(asks(renamed, yes, NAME)).toBe(true);
+    expect(asks(described, yes, DESCRIPTION)).toBe(true);
+    expect(asks(uses, { ...NONE, choice: "all" }, TICK)).toBe(true);
+    expect(asks(webhook, { ...NONE, choice: "system", values: { who: "s1" } }, PICK)).toBe(true);
+    // Also where the answer it belongs to was the stored one already.
+    const some: CardDraft = { ...NONE, choice: "parts", values: { parts: { yes: ["web"], no: ["api"] } } };
+    expect(asks(uses, some, TICK)).toBe(true);
+    const listed: CardDraft = { ...NONE, choice: "set", values: { code: [{ path: "src/orders/mine.ts" }] } };
+    expect(asks(files, listed, FILES)).toBe(true);
+    // One of BMO's files taken out again: the other one is still BMO's.
+    expect(asks(files, listed, FILES, (d) => ({ ...d, values: { code: (d.values.code as KeyCodeEntry[]).slice(0, 2) } }))).toBe(true);
+
+    expect(holdsBmo(yes, yes, [])).toBe(false);
+    // Stored: nothing is left to lose.
+    const p = only(line, TURN);
+    const turned = takeHint(line, yes, p);
+    expect(holdsBmo(turned, turned, [p])).toBe(false);
+  });
+
+  it("not what the person wrote, picked or unticked after it: that is saved on the way", () => {
+    const yes: CardDraft = { ...NONE, choice: "yes" };
+    expect(asks(described, yes, DESCRIPTION, (d) => withField(d, "description", "My own words"))).toBe(false);
+    expect(asks(line, yes, TURN, (d) => ({ ...d, choice: "no" }))).toBe(false);
+    expect(asks(renamed, yes, NAME, (d) => ({ ...d, choice: "no" }))).toBe(false);
+    const some: CardDraft = { ...NONE, choice: "parts", values: { parts: { yes: ["web"], no: ["api"] } } };
+    expect(asks(uses, some, TICK, (d) => withField(d, "parts", { yes: ["web"], no: ["api"] }))).toBe(false);
+    // BMO's words for the other direction stay in a field that this answer writes too.
+    const both = card(line.id, { choices: line.choices, fields: [text("label", "Calls", { required: true })] });
+    expect(asks(both, yes, suggestion({ card: both.id, choice: "turn", field: "label", value: "Pushes prices to" }), (d) => ({ ...d, choice: "yes" }))).toBe(true);
   });
 });
 
@@ -317,13 +383,23 @@ describe("nothing of BMO counts before a person puts it there", () => {
     expect(groupDraft(described, takeHint(described, NONE, only(described, DESCRIPTION)))).toMatchObject({ choice: "yes", filled: { description: DESCRIPTION.value } });
   });
 
-  it("what is stored as BMO's text and has to be answered again gives way to dp's proposal, as dp's own text does", () => {
+  it("asked again: the words of BMO's that a person approved stay, and dp's own old text gives way to its new one", () => {
     const again = card("x", {
       state: "changed",
-      fields: [text("description", "New")],
-      answer: { choice: "yes", by: null, at: "2026-01-01T00:00:00Z", values: { description: "Of BMO" }, taken: { description: "bmo" } },
+      fields: [text("description", "New"), text("technology", "Node.js 22")],
+      answer: {
+        choice: "yes",
+        by: null,
+        at: "2026-01-01T00:00:00Z",
+        values: { description: "Of BMO", technology: "Node.js 20" },
+        taken: { description: "bmo", technology: "scan" },
+      },
     });
-    expect(draftOf(again)).toEqual(NONE);
+    const base = draftOf(again);
+    expect(base).toEqual({ ...NONE, values: { description: "Of BMO" } });
+    // They are what is stored, so nothing is unsaved, and nothing is said to be filled in now: the server knows whose they are.
+    expect(hasUnsaved(again, base, base)).toBe(false);
+    expect(answerOf(again, { ...base, choice: "yes" })).toEqual({ choice: "yes", values: { description: "Of BMO", technology: "Node.js 22" }, of: again.of });
   });
 });
 
@@ -345,6 +421,16 @@ describe("the words that keep BMO's part apart", () => {
     expect(bmoPill(card(bmoObjectId("c1", "sap"), { basis: "bmo" }))).toBe("BMO suggests");
     expect(bmoPill(card(checkCardId("k-1"), { basis: "bmo" }))).toBe("BMO asks");
     expect(bmoPill(card("c1:self"))).toBe(null);
+  });
+
+  it("the text a field starts with is dp's, BMO's, or what a person wrote at a question of BMO's before", () => {
+    expect([card("c1:self"), card(bmoObjectId("c1", "sap"), { basis: "bmo" }), card(checkCardId("k-1"), { basis: "bmo" })].map(proposedBy)).toEqual(["dp", "bmo", "before"]);
+    expect(Object.values(PROPOSED).map((w) => [w.read, w.line, w.button, w.name])).toEqual([
+      ["dp would write this:", "dp proposes", "Use it", "Use it: what dp proposes for"],
+      ["BMO suggests this:", "BMO suggests", "Use this", "Use this: what BMO suggests for"],
+      ["Written before:", "Written before:", "Use this", "Use this: what was written before for"],
+    ]);
+    for (const w of Object.values(PROPOSED)) expect(w.name.startsWith(w.button)).toBe(true);
   });
 
   it("F12: every page that holds something of BMO's is marked in the list, an answered one too", () => {
@@ -464,14 +550,25 @@ describe("the problems of a refused reply", () => {
         { pointer: "/objects/6/archType", message: kinds },
         { pointer: "/objects/7/archType", message: kinds },
         { pointer: "/objects/2/technologies/1", message: "Is empty." },
-        { pointer: "/objects/3", message: "Has no name." },
+        { pointer: "/objects/3", message: "Must be an object." },
         { pointer: "", message: "Not valid JSON." },
       ]),
     ).toEqual([
       { field: "archType", message: kinds, times: 2 },
       { field: "technologies", message: "Is empty.", times: 1 },
-      { field: null, message: "Has no name.", times: 1 },
+      { field: "objects", message: "Must be an object.", times: 1 },
       { field: null, message: "Not valid JSON.", times: 1 },
+    ]);
+    // The same problem of two fields at the top is two problems.
+    const list = "Must be a list.";
+    expect(
+      problemLines([
+        { pointer: "/objects", message: list },
+        { pointer: "/relationships", message: list },
+      ]),
+    ).toEqual([
+      { field: "objects", message: list, times: 1 },
+      { field: "relationships", message: list, times: 1 },
     ]);
     expect(problemLines([])).toEqual([]);
   });

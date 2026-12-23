@@ -12,6 +12,8 @@ import {
   type FilledCard,
   type FilledField,
   type HandoffOffer,
+  type ImportCardsResult,
+  type ImportDraftResult,
   type InterviewFileRef,
   type InterviewPage,
   type InterviewResponse,
@@ -20,6 +22,7 @@ import {
   type InterviewSection,
   type InterviewValue,
 } from "../types";
+import type { Problems } from "./ImportBringIn";
 import type { InterviewPageProps } from "./ImportInterview";
 import { interviewPath } from "./importRoute";
 import {
@@ -27,6 +30,7 @@ import {
   askable,
   bmoPill,
   cardLabel,
+  hasRoom,
   heldBy,
   hintButton,
   hintLine,
@@ -39,6 +43,8 @@ import {
   PATHS_SHOWN,
   placed,
   POINTS_TITLE,
+  PROPOSED,
+  proposedBy,
   type CardHints,
   type PlacedSuggestion,
 } from "./interviewBmoText";
@@ -89,11 +95,32 @@ export interface ViewSave {
   refused?(failed: InterviewFailure): void;
 }
 
-/** What the page keeps for the way through the person's own agent, while they go on answering: by what BMO is asked. */
-export interface KeptPrompt {
-  prompt: HandoffOffer;
-  chat: boolean;
+/** The way through the person's own agent or chat app, as far as they went it: by what BMO is asked. */
+export interface OwnAsk {
+  /** Written in this visit, and whether it is for a chat app. */
+  prompt: { offer: HandoffOffer; chat: boolean } | null;
   reply: string;
+  busy: "write" | "cards" | "draft" | null;
+  /** Why the last try did not work. */
+  problems: Problems | null;
+}
+/** What came of BMO's last answer: on the page of its part until BMO is asked about that part again. */
+export interface AskResult {
+  /** What was asked, where the answer came through the person's own agent: the steps for it are over. */
+  own: string | null;
+  made: ImportCardsResult | null;
+  draft: ImportDraftResult | null;
+}
+/** Both are the page's: a person goes on with the questions while BMO works, and nothing they brought or were told is lost. */
+export interface Asks {
+  own: ReadonlyMap<string, OwnAsk>;
+  /** By part. */
+  results: ReadonlyMap<string, AskResult>;
+  /** Null: it is over. */
+  change(key: string, now: Partial<OwnAsk> | null): void;
+  end(section: string, result: AskResult | null): void;
+  /** The questions are read again after an answer: the way to the first suggestion waits for them. */
+  read: RefObject<Promise<void>>;
 }
 
 /** What the page gives its views. */
@@ -106,7 +133,7 @@ export interface View {
   hints: ReadonlyMap<string, CardHints>;
   /** The person asked for BMO on a question's page: the button on the part's own page takes the focus. */
   toAsk: RefObject<boolean>;
-  prompts: RefObject<Map<string, KeptPrompt>>;
+  asks: Asks;
   data: InterviewResponse;
   section: InterviewSection;
   /** Nothing can be answered here: the role, the server, or the part itself. */
@@ -394,10 +421,13 @@ export function Hints({
         <div key={i} className="iv-offer iv-hint-line small" data-testid={`iv-hint-${p.s.field ?? p.s.choice}`}>
           <span>
             {under === "field" ? hintLine(p) : hintRead(p, under === "answer")} <HintBasis p={p} onOpenFile={onOpenFile} />
+            {!hasRoom(draft, p) && <span className="muted"> The list is full.</span>}
           </span>
-          <button type="button" className="tiny" onClick={() => onTake(p)} aria-label={hintName(p, of)}>
-            {hintButton(p)}
-          </button>
+          {hasRoom(draft, p) && (
+            <button type="button" className="tiny" onClick={() => onTake(p)} aria-label={hintName(p, of)}>
+              {hintButton(p)}
+            </button>
+          )}
         </div>
       ),
   );
@@ -504,6 +534,7 @@ export function ReadAnswer({ card, onOpenFile }: { card: FilledCard; onOpenFile:
   // What only BMO found has its fields on the first answer: a reader sees what it would write, as the others do.
   const values = a ? (a.choice === DONT_KNOW ? [] : fieldsWith(card, a.choice)) : isBmoCard(card) ? fieldsWith(card, card.choices[0]?.key ?? null) : card.fields;
   const label = a ? choiceLabel(card, a.choice) : null;
+  const { read } = PROPOSED[proposedBy(card)];
   return (
     <div className="iv-read" data-testid="iv-read">
       {label && (
@@ -515,7 +546,7 @@ export function ReadAnswer({ card, onOpenFile }: { card: FilledCard; onOpenFile:
       {!a && card.state !== "inModel" && (
         <p className="muted">
           Not answered yet.
-          {values.some((f) => proposalText({ fields: [f] })) && (isBmoCard(card) ? " BMO suggests this:" : " dp would write this:")}
+          {values.some((f) => proposalText({ fields: [f] })) && ` ${read}`}
         </p>
       )}
       {values.map((f) => (
@@ -575,7 +606,7 @@ export function CardFields({
         of={of}
         problems={problems}
         fresh={f.kind === "ticks" ? newOptions(f, stored?.[f.key]) : undefined}
-        byBmo={isBmoCard(card)}
+        from={proposedBy(card)}
         onOpenFile={onOpenFile}
       />
       {mark(f) && (

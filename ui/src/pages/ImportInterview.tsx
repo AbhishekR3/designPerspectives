@@ -18,10 +18,11 @@ import { dialogOpen } from "../panels/formParts";
 import type { AppState, InterviewSection } from "../types";
 import { needsText } from "./importPermissions";
 import { interviewPath, type ImportRoute } from "./importRoute";
+import { useAsks } from "./InterviewBmo";
 import { hintsByCard, NEEDS_CHECKLIST } from "./interviewBmoText";
 import { CardView } from "./InterviewCard";
 import type { OpenFile } from "./InterviewFields";
-import { keepFocus, targetOf, useHeadFocus, type KeptPrompt, type KeyMap, type View } from "./InterviewParts";
+import { keepFocus, targetOf, useHeadFocus, type KeyMap, type View } from "./InterviewParts";
 import { RowsPage } from "./InterviewRows";
 import { heldMoves, runSave } from "./interviewSave";
 import { SectionPage, type BuildHooks } from "./InterviewSection";
@@ -52,7 +53,7 @@ export function ImportInterview({ state, route, go, refresh, onOpenDraft, checkl
   const { status: bmo } = useBmoStatus();
   const hints = useMemo(() => hintsByCard(data?.bmo), [data]);
   const toAsk = useRef(false);
-  const prompts = useRef(new Map<string, KeptPrompt>());
+  const asks = useAsks();
   useEffect(() => root.current?.focus({ preventScroll: true }), []);
 
   const mayAnswer = state.can.import;
@@ -149,7 +150,7 @@ export function ImportInterview({ state, route, go, refresh, onOpenDraft, checkl
       bmo,
       hints,
       toAsk,
-      prompts,
+      asks,
       data,
       section,
       locked: (checks ? !state.can.checklist : !mayAnswer || data.problem !== null) || section.state !== "open",

@@ -6,7 +6,7 @@ import { appearsInIndex } from "../../src/shared/appearsIn";
 import { conditionText, lineFilterFlags, type LineFilter } from "../../src/shared/conditions";
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import { useDismiss } from "./common/useDismiss";
-import { confirmMove, mayMove, move, setPlaceSource, versionKey, type Place } from "./common/unsavedRegistry";
+import { confirmMove, leaves, mayMove, move, placeOf, setPlaceSource, versionKey, type Place } from "./common/unsavedRegistry";
 import { useElementSize, useInsetVars } from "./canvas/coveredEdges";
 import { COLOUR_KEY, PALETTE_KEY, storage } from "./preferences";
 import { draftActions, diagramActions, useElementActions } from "./selectionActions";
@@ -550,20 +550,20 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const [reviewFocus, setReviewFocus] = useState<string | null>(null);
   /**
    * From the import page or a BMO result: open an import draft with its changes shown, at the diagram that holds what it adds. The
-   * page closes with the button that was pressed, so the focus goes to the review, which is what comes next.
+   * page closes with the button that was pressed, so the focus goes to the review, which is what comes next. Which diagram it is, is
+   * asked first: what is typed until the answer is there is asked about too, and a person who went elsewhere stays there.
    */
-  const openImportDraft = (id: string) =>
-    void move({ version: versionKey(`draft:${id}`, "base"), page: null, selection: null }, () => {
-      void api
-        .draftChanges(id)
-        .then(draftDiagram, () => null)
-        .then((key) => {
-          setPage(null, { replace: true });
-          if (!rightOpen) toggleRight();
-          setReviewFocus(id);
-          return switchVersion(`draft:${id}`, "base", { key });
-        });
+  const openImportDraft = async (id: string) => {
+    const from = placeOf(window.location.href);
+    const key = await api.draftChanges(id).then(draftDiagram, () => null);
+    if (leaves(from, placeOf(window.location.href)).length > 0) return;
+    await move({ version: versionKey(`draft:${id}`, "base"), page: null, selection: null }, () => {
+      setPage(null, { replace: true });
+      if (!rightOpen) toggleRight();
+      setReviewFocus(id);
+      void switchVersion(`draft:${id}`, "base", { key });
     });
+  };
   /** From the decisions page: show an element or relationship (by its source) on its diagram. */
   const revealFromPage = (id: string) => {
     const rel = state?.relationships.find((r) => r.id === id);
