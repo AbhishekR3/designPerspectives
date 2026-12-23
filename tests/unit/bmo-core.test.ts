@@ -515,7 +515,7 @@ const TEMPLATE_HASHES: Record<string, string> = {
   "propose-key-code@1": "73f869473f578a31ed749558b385de0d6de1ad1f",
   "resolve-imports@1": "79ebc305f5d30cb66b12e089705fc6dac9ee4763",
   "ask-part@1": "37ded77680f436b41c7625f60bec5974b6f29bfb",
-  "ask-combine@1": "469426a9d0719cdfa5b0acf339cea3ace4522e83",
+  "ask-combine@1": "7670a09a2dd6a0322e98b923e0ad9bcec8244efa",
 };
 
 function systemHash(id: (typeof TEMPLATE_IDS)[number]): string {
