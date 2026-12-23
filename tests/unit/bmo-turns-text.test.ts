@@ -2,7 +2,19 @@
 
 import { describe, expect, it } from "vitest";
 import type { BmoConversationTurn } from "../../src/shared/types.js";
-import { blocksOf, canAskAgain, canPlanRest, namedLeftOut, nextOfSplit, planTitle, stateWords, tooManyRefs, turnTitle, type SplitBlockData } from "../../ui/src/common/bmoTurnsText.js";
+import {
+  blocksOf,
+  canAskAgain,
+  canPlanRest,
+  namedLeftOut,
+  nextOfSplit,
+  planRestPressing,
+  planTitle,
+  stateWords,
+  tooManyRefs,
+  turnTitle,
+  type SplitBlockData,
+} from "../../ui/src/common/bmoTurnsText.js";
 
 const turn = (n: number, kind: BmoConversationTurn["kind"], state: BmoConversationTurn["state"], more: Partial<BmoConversationTurn> = {}): BmoConversationTurn => ({
   n,
@@ -21,20 +33,33 @@ describe("the turns of a conversation", () => {
     expect(blocksOf({ turns }).map((b) => b.kind)).toEqual(["ask", "split"]);
     const b = splitOf(turns);
     expect(nextOfSplit(b)!.n).toBe(3);
-    expect(canAskAgain(b, b.parts[0]!)).toBe(true);
+    expect(canAskAgain({ turns }, b, b.parts[0]!)).toBe(true);
     expect(planTitle(b)).toBe("This needs 2 turns, and one turn that combines the answers");
     expect(stateWords(b, b.combine!)).toBe("waiting until every part has its answer");
     expect(turnTitle(b.parts[1]!)).toBe("Part 2 of 2");
-    const done = splitOf(turns.map((t) => ({ ...t, state: "answered" as const })));
+    const answered = turns.map((t) => ({ ...t, state: "answered" as const }));
+    const done = splitOf(answered);
     expect(nextOfSplit(done)).toBeNull();
-    expect(canAskAgain(done, done.parts[0]!)).toBe(false);
+    expect(canAskAgain({ turns: answered }, done, done.parts[0]!)).toBe(false);
   });
 
-  it("offer to plan the rest again only for a part too long for the model, with nothing after it", () => {
+  it("ask the combined answer again only while no turn follows it", () => {
+    const answered = turns.map((t) => ({ ...t, state: "answered" as const }));
+    const done = splitOf(answered);
+    expect(canAskAgain({ turns: answered }, done, done.combine!)).toBe(true);
+    expect(canAskAgain({ turns: [...answered, turn(5, "ask", "answered")] }, done, done.combine!)).toBe(false);
+    expect(canAskAgain({ turns }, splitOf(turns), splitOf(turns).combine!)).toBe(false);
+  });
+
+  it("offer to plan the rest again while a part of the last split waits, and press it only after a failure", () => {
     const long = turns.map((t) => (t.n === 3 ? { ...t, problem: { kind: "too-large", at: "" } } : t));
-    expect(canPlanRest({ turns: long }, splitOf(long))).toBe(true);
-    expect(canPlanRest({ turns }, splitOf(turns))).toBe(false);
-    expect(canPlanRest({ turns: [...long, turn(5, "ask", "answered")] }, splitOf(long))).toBe(false);
+    expect(canPlanRest({ turns }, splitOf(turns))).toBe(true);
+    expect(canPlanRest({ turns: [...turns, turn(5, "ask", "answered")] }, splitOf(turns))).toBe(false);
+    const parts = turns.map((t) => (t.kind === "part" ? { ...t, state: "answered" as const } : t));
+    expect(canPlanRest({ turns: parts }, splitOf(parts))).toBe(false);
+    expect(planRestPressing(splitOf(turns), false)).toBe(false);
+    expect(planRestPressing(splitOf(turns), true)).toBe(true);
+    expect(planRestPressing(splitOf(long), false)).toBe(true);
   });
 
   it("call a split of one part by no number", () => {
@@ -56,6 +81,11 @@ describe("what a question of BMO's names", () => {
     expect(names("What does Ledger.ts do?")).toEqual(["file:src/pay/ledger.ts"]);
     expect(names("Who calls the api application?")).toEqual(["object:api"]);
     expect(names("What is in myledger.tsx or card.ts?")).toEqual([]);
+  });
+
+  it("is offered once for items asked for by the same key", () => {
+    const twice = [...leftOut, { what: "the comments of an object", reason: "size", include: "object:api" }];
+    expect(namedLeftOut("Who calls the api application?", twice, () => "API Application").map((l) => l.include)).toEqual(["object:api"]);
   });
 });
 

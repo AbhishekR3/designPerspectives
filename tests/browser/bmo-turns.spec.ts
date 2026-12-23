@@ -2,7 +2,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import { BmoError, type BmoRequest } from "../../src/assistant/backend.js";
 import { citedAnswer } from "../../src/assistant/fakeBackend.js";
 import { EARLIER_ANSWERS } from "../../src/assistant/prompts.js";
@@ -128,6 +128,7 @@ test("a question too large for one prompt is planned, run turn by turn and put t
 
   const combined = page.getByTestId("bmo-chat-message").last();
   await expect(combined).toContainText("Combined answer");
+  await expect(combined.getByTestId("bmo-turns-again")).toHaveText("Combine the answers again");
   const chip = combined.locator('[data-cite-to="answer"]').first();
   await expect(chip).toHaveText("Part 1, statement 1");
   // The parts are folded, so the chip shows the statement under itself; unfolded, it goes there.
@@ -227,11 +228,18 @@ test("a part with no usable statement is asked again; a prompt too long for the 
   await page.getByTestId("bmo-chat-send").click();
   await expect(page.getByTestId("bmo-chat-error")).toContainText("A context window of 6,144 tokens may fit this model.");
   await expect(rows(page).nth(1)).toContainText("could not be answered: too long for the model");
+  await expect(nextButton(page)).toBeFocused();
+  await input(page).pressSequentially("ab");
+  await expect(input(page)).toBeFocused();
+  await expect(input(page)).toHaveValue("ab");
+  await input(page).fill("");
   // The person types the smaller window; dp changes no setting.
   useWindow(server, 6144);
   next.mode = "good";
+  await expect(page.getByTestId("bmo-turns-plan-rest")).not.toHaveClass(/ghost/);
   await page.getByTestId("bmo-turns-plan-rest").press("Enter");
-  await expect(page.getByTestId("bmo-turns-plan-rest")).toHaveCount(0);
+  // Still offered while a part waits, but no longer the thing to do.
+  await expect(page.getByTestId("bmo-turns-plan-rest")).toHaveClass(/ghost/);
   await expect(rows(page).first()).toContainText("answered");
   expect(await rows(page).count()).toBeGreaterThan(4);
   await runNext(page, server);
@@ -290,4 +298,128 @@ test("an answer with every value sent as it is stays in this tab, and says so", 
   expect(calls(server)).toBe(1);
   await page.getByTestId("bmo-conv-toggle").click();
   await expect(page.getByTestId("bmo-conv-empty")).toBeVisible();
+});
+
+/** Hold the requests to a route until `release`; each is then answered by `answer`. */
+async function hold(page: Page, url: string, answer: (route: Route) => Promise<void>): Promise<() => Promise<void>> {
+  let open!: () => void;
+  const held = new Promise<void>((r) => (open = r));
+  await page.route(url, async (route) => {
+    await held;
+    await answer(route);
+  });
+  return async () => {
+    const answered = page.waitForResponse(url);
+    open();
+    await answered;
+    // Time for what a late result would wrongly do.
+    await page.waitForTimeout(400);
+    await page.unroute(url);
+  };
+}
+const failed = (route: Route) => route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ detail: "The preview failed." }) });
+
+test("a preview or an open that ends after New changes nothing", async ({ page, server }) => {
+  useWindow(server, 8192);
+  await openChat(page);
+  await plan(page);
+  const preview = await hold(page, "**/api/bmo/preview", failed);
+  await nextButton(page).press("Enter");
+  await page.getByTestId("bmo-chat-clear").click();
+  await preview();
+  await expect(page.getByTestId("bmo-chat-message")).toHaveCount(0);
+  await expect(page.getByTestId("bmo-turns-plan")).toHaveCount(0);
+  await expect(page.getByTestId("bmo-chat-error")).toHaveCount(0);
+  await expect(input(page)).toBeFocused();
+
+  // While a conversation is read to be opened, Enter previews nothing.
+  await page.reload();
+  await openChat(page);
+  const read = await hold(page, "**/api/bmo/conversations/*", (route) => route.continue());
+  await page.getByTestId("bmo-conv-last-open").click();
+  await input(page).fill("What calls it?");
+  await input(page).press("Enter");
+  await expect(page.getByTestId("bmo-chat-submit")).toHaveAttribute("aria-disabled", "true");
+  await read();
+  await expect(page.getByTestId("bmo-turns-plan")).toBeVisible();
+  await expect(card(page)).toHaveCount(0);
+  expect(calls(server)).toBe(0);
+});
+
+test("a part of a diagram's question names the diagram it was asked on", async ({ page, server }) => {
+  useWindow(server, 8192);
+  await openChat(page);
+  await ask(page, "How does this work?");
+  await page.getByTestId("bmo-turns-plan-turns").click();
+  await expect(page.getByTestId("bmo-turns-plan")).toBeVisible();
+  const asked = await page.locator(".bmo-chat-about").textContent();
+  await openDiagram(page, "components-payments-service");
+  await expect(page.locator(".bmo-chat-about")).not.toHaveText(asked!);
+  await nextButton(page).click();
+  await expect(page.getByTestId("bmo-chat-preview-context")).toHaveText(`No object referred to: only this part's boxes of the diagram ${asked!.replace(/^about /, "")} are sent.`);
+});
+
+test("a turn's preview shows while the box holds a command", async ({ page, server }) => {
+  useWindow(server, 8192);
+  await openChat(page);
+  await plan(page);
+  await input(page).fill("/find payments");
+  await nextButton(page).click();
+  await expect(heading(page)).toBeFocused();
+  await expect(card(page)).toBeVisible();
+  await expect(input(page)).toHaveValue("/find payments");
+});
+
+test("the rest is planned again after the model changed, or from the card of a turn that is too large", async ({ page, server }) => {
+  useWindow(server, 8192);
+  await openChat(page);
+  await plan(page);
+  const again = page.getByTestId("bmo-turns-plan-rest");
+  await expect(again).toHaveClass(/ghost/);
+
+  useWindow(server, 3072);
+  await nextButton(page).click();
+  await expect(card(page)).toBeVisible();
+  await expect(again).not.toHaveClass(/ghost/);
+  useWindow(server, 8192);
+  await page.getByTestId("bmo-turns-card-plan-rest").click();
+  await expect(card(page)).toHaveCount(0);
+  await expect(again).toHaveClass(/ghost/);
+  await expect(nextButton(page)).toBeFocused();
+
+  expect((await fetch(`${server.url}api/elements/sign-in-controller`, { method: "DELETE" })).ok).toBe(true);
+  await nextButton(page).click();
+  await expect(page.getByTestId("bmo-chat-error")).toContainText("plan the turns again");
+  await expect(again).not.toHaveClass(/ghost/);
+  await again.click();
+  await expect(page.getByTestId("bmo-chat-error")).toHaveCount(0);
+  await expect(page.getByTestId("bmo-turns-plan")).not.toContainText("Sign In Controller");
+  await runNext(page, server);
+  expect(calls(server)).toBe(1);
+});
+
+test("an answer that could not be read back once is not shown twice, and a failed question keeps the focus in the box", async ({ page }) => {
+  await openChat(page);
+  next.mode = "too-long";
+  await ask(page, "How does [Sign In Controller] work?");
+  await page.getByTestId("bmo-chat-send").click();
+  await expect(page.getByTestId("bmo-chat-error")).toBeVisible();
+  await expect(input(page)).toBeFocused();
+
+  next.mode = "good";
+  await page.route("**/api/bmo/conversations/*", failed, { times: 1 });
+  await input(page).press("Enter");
+  await page.getByTestId("bmo-chat-send").click();
+  const messages = page.getByTestId("bmo-chat-message");
+  await expect(page.getByTestId("bmo-statement")).toHaveCount(1);
+  await expect(messages).toHaveCount(2);
+  // Opened again, the chat reads the stored turn: the tab's copy gives way to it.
+  const read = page.waitForResponse("**/api/bmo/conversations/*");
+  await page.getByTestId("bmo-chat-close").click();
+  await page.getByTestId("bmo-menu").click();
+  await page.getByTestId("bmo-ask").click();
+  await read;
+  await expect(page.locator(".bmo-turns-block")).toHaveCount(1);
+  await expect(messages).toHaveCount(2);
+  await expect(page.getByTestId("bmo-statement")).toHaveCount(1);
 });

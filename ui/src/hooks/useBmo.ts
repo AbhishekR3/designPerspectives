@@ -56,6 +56,8 @@ export interface BmoChatMessage {
   title?: string;
   /** Why the server did not store this answer: it stays in this tab only. */
   notStored?: string;
+  /** A stored turn this tab could not read back: left out once the loaded one has this hash, with an answer newer than `before`. */
+  local?: { hash: string; before?: string };
   /** A fixed command's result (computed, no LLM); such messages never go back to BMO as history. */
   command?: BmoCommandResult;
   computed?: boolean;
@@ -65,6 +67,8 @@ export interface BmoChatMessage {
 export interface BmoTurnExtra {
   answer: BmoCitedAnswer;
   meta: string;
+  /** The stored turn's `at`: another answer to the same prompt has another one. */
+  at: string;
 }
 
 /**
@@ -83,6 +87,12 @@ export function useBmoChatLog() {
   const [fresh, setFresh] = useState(false);
   const seq = useRef(0);
   const last = useRef(0);
+  // Read by late results: which conversation is shown now, and how often it was left for another one.
+  const shown = useRef<string | null>(null);
+  const left = useRef(0);
+  const isShown = useCallback((v: string) => shown.current === v, []);
+  const era = useCallback(() => left.current, []);
+  const tag = useCallback((n: number, local: BmoChatMessage["local"]) => setMessages((ms) => ms.map((m) => (m.id === n ? { ...m, local } : m))), []);
   const add = useCallback((m: Omit<BmoChatMessage, "id" | "after">): number => {
     const n = ++seq.current;
     setMessages((ms) => [...ms, { ...m, id: n, after: last.current }]);
@@ -91,14 +101,19 @@ export function useBmoChatLog() {
   const remove = useCallback((n: number) => setMessages((ms) => ms.filter((m) => m.id !== n)), []);
   const setConversation = useCallback((c: BmoConversation) => {
     last.current = c.turns.at(-1)?.n ?? 0;
+    shown.current = c.id;
     setId(c.id);
     setConversationState(c);
   }, []);
-  const keepId = useCallback((v: string) => setId(v), []);
+  const keepId = useCallback((v: string) => {
+    shown.current = v;
+    setId(v);
+  }, []);
   const setExtra = useCallback((hash: string, e: BmoTurnExtra) => setExtras((m) => new Map(m).set(hash, e)), []);
   /** Drop the stored conversation (deleted or gone), keeping what only this tab has. */
   const forget = useCallback(() => {
     last.current = 0;
+    shown.current = null;
     setId(null);
     setConversationState(null);
     setMessages((ms) => ms.map((m) => ({ ...m, after: 0 })));
@@ -106,13 +121,15 @@ export function useBmoChatLog() {
   /** Start empty: another conversation is about to be opened, or a new one. */
   const clear = useCallback(() => {
     last.current = 0;
+    shown.current = null;
+    left.current++;
     setId(null);
     setConversationState(null);
     setMessages([]);
     setExtras(new Map());
     setFresh(true);
   }, []);
-  return { messages, add, remove, id, keepId, conversation, setConversation, forget, clear, extras, setExtra, fresh };
+  return { messages, add, remove, tag, id, keepId, conversation, setConversation, forget, clear, isShown, era, extras, setExtra, fresh };
 }
 export type BmoChatLog = ReturnType<typeof useBmoChatLog>;
 

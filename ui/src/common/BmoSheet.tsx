@@ -735,6 +735,8 @@ export interface AskAgainWith {
   /** The keys already asked for. */
   included: readonly string[];
   onInclude(key: string): void;
+  /** A run or a plan goes on: it waits. */
+  busy?: boolean;
 }
 
 /** "Ask again with <what> included": only for an item that was left out for its size. */
@@ -744,7 +746,13 @@ export function IncludeButton({ item, askAgain }: { item: BmoLeftOut; askAgain: 
   const full = askAgain.included.length >= BMO_CONVERSATION_LIMITS.include;
   return (
     <>
-      <button type="button" className="ghost tiny bmo-include" aria-disabled={full || undefined} onClick={() => !full && askAgain.onInclude(key)} data-testid="bmo-turns-include">
+      <button
+        type="button"
+        className="ghost tiny bmo-include"
+        aria-disabled={full || askAgain.busy || undefined}
+        onClick={() => !full && !askAgain.busy && askAgain.onInclude(key)}
+        data-testid="bmo-turns-include"
+      >
         Ask again with {item.what} included
       </button>
       {full && <span className="muted"> At most {BMO_CONVERSATION_LIMITS.include} left-out items can be included.</span>}

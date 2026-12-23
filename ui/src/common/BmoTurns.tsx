@@ -10,7 +10,7 @@ import type { BmoTurnExtra } from "../hooks/useBmo";
 import { BmoAnswer, type ChipHandlers } from "./BmoAnswer";
 import { IncludeButton, LeftOutList, type AskAgainWith } from "./BmoSheet";
 import { BMO_CONVERSATION_LIMITS } from "../types";
-import { blocksOf, canAskAgain, canPlanRest, namedLeftOut, nextOfSplit, planTitle, stateWords, turnTitle, type SplitBlockData } from "./bmoTurnsText";
+import { blocksOf, canAskAgain, canPlanRest, namedLeftOut, nextOfSplit, planRestPressing, planTitle, stateWords, turnTitle, type SplitBlockData } from "./bmoTurnsText";
 import { confirmDialog } from "./dialogs";
 import { plural } from "./plural";
 import { useDismiss } from "./useDismiss";
@@ -52,6 +52,8 @@ export interface TurnLogProps {
   askAgain(turn: BmoConversationTurn): AskAgainWith;
   onPreviewTurn(turn: BmoConversationTurn, again?: true): void;
   onPlanRest(): void;
+  /** The split (its group) whose last turn preview failed or was too large. */
+  unfit: number | null;
   /** What only this tab has and belongs after the turns up to number `n`. */
   after(from: number, to: number): ReactNode;
 }
@@ -111,12 +113,14 @@ function SplitLog({ block, ...p }: { block: SplitBlockData } & TurnLogProps) {
 }
 
 function TurnAnswer({ turn, block, title, ...p }: { turn: BmoConversationTurn; block?: SplitBlockData; title?: string } & TurnLogProps) {
-  const extra = turn.hash ? p.extras.get(turn.hash) : undefined;
+  const known = turn.hash ? p.extras.get(turn.hash) : undefined;
+  // The same prompt asked again, here or in another tab, has the same hash and another answer.
+  const extra = known && known.at === turn.at ? known : undefined;
   const answer = extra?.answer ?? turn.answer;
   if (!answer) return null;
   const leftOut = turn.leftOut ?? [];
   const askAgain = p.askAgain(turn);
-  const again = !!block && canAskAgain(block, turn);
+  const again = !!block && canAskAgain(p.conversation, block, turn);
   const nothing = answer.shown.length === 0;
   const meta = extra?.meta ?? turn.model;
   return (
@@ -157,7 +161,7 @@ function TurnAnswer({ turn, block, title, ...p }: { turn: BmoConversationTurn; b
             onClick={() => !p.busy && p.onPreviewTurn(turn, true)}
             data-testid="bmo-turns-again"
           >
-            Ask this part again
+            {turn.kind === "combine" ? "Combine the answers again" : "Ask this part again"}
           </button>
         </div>
       )}
@@ -224,7 +228,13 @@ function PlanCard({ block, ...p }: { block: SplitBlockData } & TurnLogProps) {
           {label}
         </button>
         {rest && (
-          <button type="button" className="small" aria-disabled={p.busy || undefined} onClick={() => !p.busy && p.onPlanRest()} data-testid="bmo-turns-plan-rest">
+          <button
+            type="button"
+            className={planRestPressing(block, p.unfit === block.group) ? "small" : "ghost small"}
+            aria-disabled={p.busy || undefined}
+            onClick={() => !p.busy && p.onPlanRest()}
+            data-testid="bmo-turns-plan-rest"
+          >
             Plan the rest again
           </button>
         )}
