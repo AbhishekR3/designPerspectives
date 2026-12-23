@@ -23,6 +23,7 @@ import {
   type InterviewCardState,
   type InterviewCounts,
   type InterviewDropped,
+  type InterviewEnd,
   type InterviewField,
   type InterviewLevel,
   type InterviewOption,
@@ -116,7 +117,7 @@ export interface InterviewInputs {
 // ---------------------------------------------------------------- what a card would write
 
 /** An end of a line, a parent, or the thing a value goes to: the own system, something on main, or what a card adds. */
-export type EndRef = "own" | `el:${string}` | `card:${string}`;
+export type EndRef = InterviewEnd;
 
 /**
  * What an answer to a card would write, in dp's own terms: the build (fromInterview.ts) writes from it, and `InterviewCard.of` is

@@ -2524,6 +2524,19 @@ export interface HandoffOffer extends HandoffManifest {
   estTokens: number;
   /** Wave 33, an import or labels asked in one prompt: it leaves something out for its size that parts would hold. */
   split?: BmoSplitHint;
+  /** Wave 15b, a level of an import: what of the guided import is in the prompt. */
+  told?: HandoffTold;
+}
+
+/** What of the guided import a prompt holds, for the person who copies it: whole sentences, shown as they are (Wave 15b). */
+export interface HandoffTold {
+  /**
+   * What BMO is told: "BMO is told 3 of your answers, what you wrote about the project and docs/plan.md." What there is none of is
+   * left out; with nothing at all "BMO is told nothing you typed yet."
+   */
+  text: string;
+  /** One sentence for each file a person named that is not in the prompt ("notes.md is on this computer, so it is not in the prompt. Your agent can open it itself."). Never a path on a person's computer, only the name. */
+  notSent: string[];
 }
 
 /** What `GET /api/import` says about an import draft. */
@@ -2652,6 +2665,34 @@ export interface InterviewChoice<O extends InterviewOptions = InterviewOptions> 
 /** A file named as context: a path in the code folder, or a path on a person's computer (stored text only, never opened by the interview). */
 export type InterviewFileRef = { code: string } | { local: string; name: string };
 
+/** An end of a line as an answer stores it: our own system, something on main, or what a card adds (a row or a ticked file: its key behind `#`). */
+export type InterviewEnd = "own" | `el:${string}` | `card:${string}`;
+
+/**
+ * What a build needs of something BMO found, besides the values of the answer (name, description, label, technology), since
+ * bmo-suggestions.json is not in git (Wave 15b). Everything in it was on the card (`InterviewCard.codePaths`, `saw`): what the page
+ * does not show is not stored here and not written.
+ */
+export type InterviewFromBmo = (
+  | {
+      kind: "object";
+      type: ImportObjectType;
+      /** BMO's name for it, as it stands in the question. The one to write is the value `name`. */
+      name: string;
+      external?: true;
+      codePaths?: string[];
+    }
+  | {
+      kind: "line";
+      /** What the ends were when the card was shown. A name BMO uses can be another thing on main later. */
+      from: InterviewEnd;
+      to: InterviewEnd;
+    }
+) & {
+  /** What BMO points to, as the card's `saw` lists it: at most 8. */
+  cites?: Exclude<ImportEvidence, { kind: "user" }>[];
+};
+
 export interface InterviewAnswer {
   choice: string;
   /** Every value the page showed for this answer, prefills included. The values of the `about:` cards that have a place in intake.json are only there. */
@@ -2664,6 +2705,8 @@ export interface InterviewAnswer {
   of?: string;
   /** Answered through "Approve all of these". */
   all?: true;
+  /** Only on the "yes" of a `bmo:` card, and set by the server only. Any other answer to one holds the choice alone: what BMO proposed and nobody wants stays out of git. */
+  bmo?: InterviewFromBmo;
   by: string | null;
   at: string;
 }
@@ -2685,7 +2728,7 @@ export interface InterviewCard<O extends InterviewOptions = InterviewOptions> {
   why: string;
   /** The name the question is about, as it stands in `question`, for a page that wants it bold. */
   name?: string;
-  /** What dp saw, at most 8, with file and line. */
+  /** What dp saw, at most 8, with file and line. On a `bmo:` card: what BMO points to, which dp did not check. */
   saw: { text: string; path?: string; line?: number }[];
   basis: "computed" | "approximate" | "heuristic" | "standing" | "person" | "bmo";
   /** At most 4. The first is dp's proposal. */
@@ -2703,8 +2746,10 @@ export interface InterviewCard<O extends InterviewOptions = InterviewOptions> {
   answer?: InterviewAnswer;
   /** The element or relationship on main (`inModel`). */
   modelId?: string;
-  /** 15b: answered through the checklist. */
+  /** A `check:` card: answered through the checklist (`readBmoId` gives the item). */
   via?: "checklist";
+  /** Something BMO found (`bmo:<section>:object:…`): every file and folder of the code that "yes" links to it. The page shows each of them. */
+  codePaths?: string[];
 }
 
 /** A card with every list in its place (`filledCard`): what the page shows and what a save is checked against. */
@@ -2737,8 +2782,9 @@ export interface InterviewCounts {
 }
 
 export interface InterviewSection {
-  /** `about`, `c1`, `c2`, `c3` (which containers to look inside) or `c3:<container ID>`. */
+  /** `about`, `c1`, `c2`, `c3` (which containers to look inside), `c3:<container ID>`, or `bmo` (BMO's questions, from the checklist). */
   id: string;
+  /** null: `about` and `bmo`, which no draft is made of. */
   level: InterviewLevel | null;
   container?: { id: string; name: string };
   title: string;
@@ -2788,6 +2834,41 @@ export interface InterviewRejected {
   by: string | null;
 }
 
+/**
+ * What BMO proposes for one place of a card. It is worked out on every read and never approved, saved or built until a person takes it
+ * (Wave 15b). There is one for a card, choice and field, and for a list of ticks one for each option.
+ */
+export interface InterviewSuggestion {
+  card: string;
+  /** The choice it belongs to, when that is not the answer the card stands on ("rename", "turn", "parts"). Without it: a field of the card as it stands. */
+  choice?: string;
+  /** Left out: BMO suggests the choice itself ("turn"). */
+  field?: string;
+  /** Left out with `field`. A text, an option of a pick or a list of ticks to take (`tick`: the option's ID), or files to open first. */
+  value?: string | { tick: string } | KeyCodeEntry[];
+  /** BMO says itself that it is not sure. */
+  unsure?: true;
+  /** What BMO points to: at most 3, and only files that are open now. */
+  cites: { path: string; line?: number }[];
+}
+
+/** Files BMO counts to the thing of a card beyond the card's own folder. No card takes them: text only. */
+export interface InterviewAlso {
+  card: string;
+  paths: string[];
+}
+
+/** What is there of BMO in the guided import (Wave 15b). */
+export interface InterviewBmo {
+  /** In the order of the cards, then of their fields. */
+  suggestions: InterviewSuggestion[];
+  also: InterviewAlso[];
+  /** The newest answer for each section ("c1", "c2", "c3:<container ID>") and for "labels". `old`: BMO answered before the last scan. */
+  runs: Record<string, { at: string; by: string | null; model: string | null; old: boolean }>;
+  /** Whole sentences, shown as they are: singular and plural are right, and what there is none of is not named. `section`: a section's ID, or "" for all of them. */
+  notes: { section: string; text: string }[];
+}
+
 /** `GET /api/import/interview`. */
 export interface InterviewResponse {
   /** null before the first scan, and when dp cannot make the questions from it (`problem` says so). */
@@ -2800,9 +2881,11 @@ export interface InterviewResponse {
   resume: { section: string; page: string } | null;
   context: Record<string, InterviewContext>;
   dropped: InterviewDropped[];
+  /** Left out while there is nothing of BMO. */
+  bmo?: InterviewBmo;
 }
 
-/** One answer of `InterviewSave`. `by`, `at`, `taken` and `all` are set by the server; sending them is an unknown key. */
+/** One answer of `InterviewSave`. `by`, `at`, `taken`, `all` and `bmo` are set by the server; sending them is an unknown key. */
 export interface InterviewAnswerInput {
   choice: string;
   values?: Record<string, InterviewValue>;
@@ -2810,6 +2893,11 @@ export interface InterviewAnswerInput {
   files?: InterviewFileRef[];
   /** The card's `of` as the page showed it. A stale one is refused. */
   of: string;
+  /**
+   * The fields (and "note") that a "Use this" of BMO's filled and the person left as they were. The server cannot always tell: the
+   * suggestion can be gone when the answer comes. It can only make a text count for less (`taken`), so it is safe to take from a page.
+   */
+  filled?: string[];
 }
 
 /** The body of `PUT /api/import/interview/answers`: what is given is merged by ID, null removes. */
@@ -2853,6 +2941,34 @@ export interface InterviewDraftOpen {
   detail: string;
   draftId: string;
   title: string;
+}
+
+/**
+ * What became of an answer of BMO's that was asked for the cards (`into: "cards"`, Wave 15b). No draft is made.
+ * `stored: false`: dp does not keep it, and `proposal` is there to read once.
+ */
+export type BmoCardsMade =
+  | {
+      stored: true;
+      section: string;
+      /** The result in whole sentences ("BMO made 3 suggestions and found 1 thing more."), with a form of its own for nothing new. */
+      text: string;
+      /** Suggestions for dp's own cards, and cards for what only BMO found. */
+      suggestions: number;
+      extras: number;
+      /** Questions and assumptions added to the checklist. */
+      questionsAdded: number;
+      /** The first page with something of this answer, or null when there is none. */
+      first: { section: string; page: string } | null;
+      warnings: FieldError[];
+    }
+  | { stored: false; section: string; reason: string; proposal: BmoPartProposal };
+
+/** `POST /api/import/handoff/result` with `into: "cards"`, and `POST /api/bmo/conversations/:id/cards`. */
+export interface ImportCardsResult {
+  cards: BmoCardsMade;
+  /** As in `ImportDraftResult`. */
+  pasteNotes?: string[];
 }
 
 /** `GET /api/import/interview/files?card=`: for the card's key code field. */
@@ -3531,7 +3647,7 @@ export interface BmoLeftOut {
   include?: string;
 }
 
-/** `POST /api/bmo/run`: text goes to the caller only (stored only as a turn of their own conversation, Wave 33); an import file becomes a draft, a part of one is kept in the conversation and makes no draft; a decision is written into the selected draft as proposed.
+/** `POST /api/bmo/run`: text goes to the caller only (stored only as a turn of their own conversation, Wave 33); an import file becomes a draft, or suggestions on the cards of the guided import when it was asked for them (Wave 15b); a part of one is kept in the conversation and makes no draft; a decision is written into the selected draft as proposed.
  *  For text, `text` is the shown statements as Markdown (for Copy) and `answer` the checked statements. */
 export type BmoRunResult = BmoRunInfo &
   (
@@ -3546,6 +3662,7 @@ export type BmoRunResult = BmoRunInfo &
       }
     | ({ output: "import-file" } & ImportDraftResult)
     | { output: "import-part"; proposal: BmoPartProposal }
+    | ({ output: "import-cards" } & BmoCardsMade)
     | { output: "decision"; decision: { id: string; file: string; title: string } }
   );
 

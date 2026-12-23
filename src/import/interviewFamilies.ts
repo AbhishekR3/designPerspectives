@@ -28,6 +28,7 @@ import type {
 import { languageName, languageOf } from "../core/fileTypes.js";
 import { slugify, splitTech } from "../core/modelEdits.js";
 import { trimEndSlashes } from "../core/util.js";
+import { bmoLineId, bmoObjectId, checkCardId } from "../shared/interviewIds.js";
 import { SCAN_ECOSYSTEMS } from "../shared/types.js";
 import { rowsOf, standing, type StandingQuestion } from "./interviewBank.js";
 import { OUTSIDE_GROUP, TEXTS } from "./interviewTexts.js";
@@ -1454,6 +1455,20 @@ export const cardIds = {
   label: (relationship: string) => `rel:${relationship}~label`,
   standing: (level: InterviewLevel, key: string, container = "") => (level === "c3" ? `c3:ask:${container}:${key}` : `${level}:ask:${key}`),
 } as const;
+
+/**
+ * Writes the ID of a card that comes from BMO (Wave 15b): what BMO found and dp did not, and a question of BMO's on the checklist.
+ * `readBmoId` reads each back, and gives null for one a name leaves nothing of: such a thing gets no card.
+ */
+export const bmoIds = {
+  /** `section`: `c1`, `c2` or `c3:<container ID>`. `name`: BMO's name for the thing. */
+  object: (section: string, name: string) => bmoObjectId(section, nameSlug(name)),
+  /** An end: the model ID of a thing on main, `own` for our own system, and for any other the name BMO gives it, as in the ID of its own card. */
+  line: (section: string, from: string, to: string) => bmoLineId(section, nameSlug(from), nameSlug(to)),
+  /** `item`: the ID of the checklist item. */
+  check: checkCardId,
+} as const;
+export { readBmoId, type BmoCardId } from "../shared/interviewIds.js";
 
 export interface CardRef {
   family: CardFamily;
