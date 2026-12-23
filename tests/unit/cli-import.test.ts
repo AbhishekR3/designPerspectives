@@ -8,6 +8,7 @@ import { initProject } from "../../src/core/project.js";
 import type { ImportFile } from "../../src/shared/types.js";
 import { demoDir, tmpDir } from "./helpers.js";
 import { sampleImport } from "./importFixture.js";
+import { shopDir, writeAll } from "./importPartsFixture.js";
 
 const tsx = path.resolve("node_modules", ".bin", "tsx");
 const dp = (...args: string[]) => spawnSync(tsx, ["src/cli.ts", ...args], { encoding: "utf-8" });
@@ -105,6 +106,29 @@ describe("dp scan", () => {
     expect(bad.status).toBe(1);
     expect(bad.stderr).toMatch(/intake/);
     expect(dp("scan", tmpDir()).status).toBe(2);
+  });
+
+  it("with --prompt says when the level can be asked in parts, because its one prompt leaves something out for size", () => {
+    const dir = shopDir({ scan: false });
+    const prompt = (...more: string[]) => {
+      const r = dp("scan", dir, "--prompt", "--level", "c2", ...more);
+      expect(r.status, r.stderr).toBe(0);
+      return r.stdout;
+    };
+    const windowOf = (handoff: number) => writeAll(dir, { ".dp/bmo.json": JSON.stringify({ enabled: true, contextWindows: { handoff } }) });
+    const PARTS = /This can be asked in parts in the app/;
+
+    windowOf(20_000);
+    expect(prompt()).toMatch(/^This can be asked in parts in the app \(dp serve, the Import page\): in this one prompt, \d+ .+ left out for size\.$/m);
+    expect(JSON.parse(prompt("--json")).handoff.split).toEqual({
+      level: expect.stringMatching(/^(needed|offered)$/),
+      units: expect.any(Number),
+      reason: expect.stringMatching(/left out for size$/),
+    });
+
+    windowOf(200_000);
+    expect(prompt()).not.toMatch(PARTS);
+    expect(JSON.parse(prompt("--json")).handoff).not.toHaveProperty("split");
   });
 
   it("dp check --strict still passes on the demo after a scan", () => {

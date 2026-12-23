@@ -54,26 +54,32 @@ const labelling = (req: BmoRequest): string =>
 
 test.use({ project: "empty", bmoFake: { answers: { "import-level": answer, "suggest-labels": labelling } } });
 
+function write(server: Server, rel: string, text: string): void {
+  fs.mkdirSync(path.dirname(path.join(server.root, rel)), { recursive: true });
+  fs.writeFileSync(path.join(server.root, rel), text);
+}
+
+function writeService(server: Server, s: string): void {
+  write(server, `services/${s}/Dockerfile`, 'FROM node:22-alpine\nCMD ["node", "src/server.js"]\n');
+  write(server, `services/${s}/package.json`, `${JSON.stringify({ name: s, private: true, main: "src/server.ts" })}\n`);
+  const body = Array.from({ length: 80 }, (_, n) => `export function ${s}Step${n}(order: string): string {\n  return order + "-${n}";\n}\n`).join("");
+  write(server, `services/${s}/src/server.ts`, `export const app = "${s}";\n${body}`);
+}
+
+function scan(server: Server): void {
+  const project = new Project(server.root);
+  scanProject(project, new Drafts(project), new DiskCode(project.codeRoot));
+}
+
 /** A shop with too much code for one prompt in this window: twelve services, written into the server's empty project and scanned. */
 function useShop(server: Server, window = 20_000): void {
-  const write = (rel: string, text: string) => {
-    fs.mkdirSync(path.dirname(path.join(server.root, rel)), { recursive: true });
-    fs.writeFileSync(path.join(server.root, rel), text);
-  };
-  write("README.md", "# Shop\n\nSells things online.\n");
-  write("docker-compose.yml", `services:\n${SERVICES.map((s, i) => `  ${s}:\n    build: ./services/${s}\n    ports: ["${4100 + i}:80"]\n`).join("")}`);
-  for (const s of SERVICES) {
-    write(`services/${s}/Dockerfile`, 'FROM node:22-alpine\nCMD ["node", "src/server.js"]\n');
-    write(`services/${s}/package.json`, `${JSON.stringify({ name: s, private: true, main: "src/server.ts" })}\n`);
-    const body = Array.from({ length: 80 }, (_, n) => `export function ${s}Step${n}(order: string): string {\n  return order + "-${n}";\n}\n`).join("");
-    write(`services/${s}/src/server.ts`, `export const app = "${s}";\n${body}`);
-  }
-  const project = new Project(server.root);
-  project.edit((ws) => {
+  write(server, "README.md", "# Shop\n\nSells things online.\n");
+  write(server, "docker-compose.yml", `services:\n${SERVICES.map((s, i) => `  ${s}:\n    build: ./services/${s}\n    ports: ["${4100 + i}:80"]\n`).join("")}`);
+  for (const s of SERVICES) writeService(server, s);
+  new Project(server.root).edit((ws) => {
     createElement(ws, { kind: "softwareSystem", name: "Shop" });
   });
-  const disk = new DiskCode(project.codeRoot);
-  scanProject(project, new Drafts(project), disk);
+  scan(server);
   fs.mkdirSync(path.join(server.root, ".dp"), { recursive: true });
   fs.writeFileSync(
     path.join(server.root, ".dp", "bmo.json"),
@@ -178,6 +184,17 @@ test("a C2 import in parts: offer, plan, preview and send, reload, draft of some
   await expect(card(page).getByTestId("import-result")).toBeVisible();
   await expect(page.getByTestId("parts-draft-made")).toContainText(`from ${parts} of ${parts} parts`);
 
+  // Every part has its answer: planning again finds nothing new, until a scan does.
+  const again = page.getByTestId("parts-plan-again");
+  await again.click();
+  await expect(page.getByTestId("parts-error")).toContainText("nothing new has come");
+  writeService(server, "wishlist");
+  scan(server);
+  await again.click();
+  await expect(rows(page)).toHaveCount(parts + 1);
+  await expect(rows(page).nth(parts)).toContainText("Covers services/wishlist, wishlist");
+  await expect(page.locator('[data-focus="next"]')).toBeFocused();
+
   // The chat lists questions only.
   await page.getByTestId("import-close").click();
   await page.getByTestId("bmo-menu").click();
@@ -227,8 +244,45 @@ test("a part goes through your own agent: write the files, paste the answer; it 
     { width: 640, height: 360 },
   ]) {
     await page.setViewportSize(size);
-    expect(await page.locator(".import-body").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    // Polled: the page takes the new size a moment after the window has it.
+    await expect.poll(() => page.locator(".import-body").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   }
+});
+
+test("the keyboard is not lost or moved away: a closed preview, a sent part, the last import deleted", async ({ page, server }) => {
+  useShop(server);
+  await openImport(page);
+  const parts = await plan(page);
+
+  // A preview closed with nothing sent gives the keyboard back to its button, not to the first part.
+  const third = rows(page).nth(2).getByTestId("parts-preview");
+  await third.press("Enter");
+  await expect(heading(page)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(third).toBeFocused();
+
+  // Send goes away with the preview: the line about the kept answer takes the keyboard, and the ends have names.
+  await page.locator('[data-focus="next"]').press("Enter");
+  await expect(heading(page)).toBeFocused();
+  await page.getByTestId("bmo-send").press("Enter");
+  await expect(page.getByTestId("bmo-part-kept")).toBeFocused();
+  await expect(sheet(page).getByTestId("bmo-proposal-relationship").first()).toContainText(/Accounts →.*Baskets:/);
+  await page.keyboard.press("Escape");
+  await expect(page.locator('[data-focus="next"]')).toHaveText("Preview part 2");
+  await expect(page.locator('[data-focus="next"]')).toBeFocused();
+
+  const again = page.getByRole("button", { name: `Ask this part again: Part 1 of ${parts}` });
+  await again.press("Enter");
+  await expect(heading(page)).toBeFocused();
+  await page.getByTestId("bmo-cancel").press("Enter");
+  await expect(again).toBeFocused();
+
+  // With the last import the list and the card are gone.
+  await page.getByTestId("parts-delete").press("Enter");
+  await confirmDialog(page);
+  await expect(page.getByTestId("parts-removed")).toHaveText('Deleted "Import C2".');
+  await expect(page.getByTestId("parts-removed")).toBeFocused();
 });
 
 test("planning can be cancelled", async ({ page, server }) => {
@@ -241,6 +295,7 @@ test("planning can be cancelled", async ({ page, server }) => {
   });
   await page.getByTestId("bmo-split").click();
   await expect(page.getByTestId("parts-cancel")).toBeFocused();
+  await expect(page.getByTestId("parts-cancel")).toHaveAccessibleDescription(/Planning the parts/);
   await page.getByTestId("parts-cancel").press("Enter");
   await expect(page.getByTestId("parts-error")).toHaveText("Planning was cancelled. Nothing was stored.");
   await expect(card(page)).toHaveCount(0);

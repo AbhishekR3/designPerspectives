@@ -4,13 +4,13 @@
  * with no LLM. What is shown comes from the server's conversation; nothing here sends a prompt.
  */
 
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useCallback, useEffect, useId, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { api, ApiError } from "../api";
 import { llmMode } from "../common/bmoConnect";
 import { BmoProposal } from "../common/BmoProposal";
 import { BmoSheet } from "../common/BmoSheet";
 import { confirmDialog } from "../common/dialogs";
-import { answeredCount, asksToPlanAgain, draftLabel, endName, inParts, isPartsOf, outdatedWords, partStateWords, partTitle, type PartsOf } from "../common/importPartsText";
+import { answeredCount, asksToPlanAgain, draftLabel, endName, inParts, isPartsOf, outdatedWords, partStateWords, partTitle, sendsParts, type PartsOf } from "../common/importPartsText";
 import { errorMessage, notify } from "../common/notify";
 import { plural } from "../common/plural";
 import { useBmoConversations } from "../hooks/useBmo";
@@ -73,6 +73,7 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
   const [drafting, setDrafting] = useState(false);
   const [made, setMade] = useState<ImportDraftResult | null>(null);
   const [problems, setProblems] = useState<Problems | null>(null);
+  const [removed, setRemoved] = useState<string | null>(null);
   // Every open, delete and plan takes the next number: what an older one brings back changes nothing. Leaving the page too.
   const latest = useRef(0);
   const abort = useRef<AbortController | null>(null);
@@ -86,18 +87,31 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
   const root = useRef<HTMLDivElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const listHeading = useRef<HTMLHeadingElement>(null);
-  const focusOn = useRef<"cancel" | "next" | "card" | "list" | null>(null);
+  const removedNote = useRef<HTMLParagraphElement>(null);
+  const focusOn = useRef<"cancel" | "next" | "card" | "list" | "removed" | null>(null);
+  // Set when the open sheet brought an answer back; a sheet closed without one gives the keyboard back to its button.
+  const answeredNow = useRef(false);
+  const planningId = useId();
   useEffect(() => {
     const want = focusOn.current;
     if (!want || sheet) return;
     const at = (id: string) => root.current?.querySelector<HTMLElement>(`[data-focus="${id}"]`);
-    const to = want === "cancel" ? cancel.current : want === "list" ? (listHeading.current ?? root.current) : want === "card" ? at("card") : (at("next") ?? at("draft"));
+    const to =
+      want === "cancel"
+        ? cancel.current
+        : want === "removed"
+          ? removedNote.current
+          : want === "list"
+            ? (listHeading.current ?? root.current)
+            : want === "card"
+              ? at("card")
+              : (at("next") ?? at("draft"));
     if (!to) return;
     to.focus();
     focusOn.current = null;
   });
 
-  const direct = !!bmo?.canRun.ok;
+  const direct = !!bmo && sendsParts(bmo);
   const set = bmo ? llmMode(bmo) : null;
   const route: Route = chosen === "handoff" || !direct ? "handoff" : (chosen ?? (set === "handoff" ? "handoff" : "direct"));
   const noSend = refusal(state, bmo, "send", route);
@@ -108,6 +122,7 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
     setMade(null);
     setProblems(null);
     setDrafting(false);
+    setRemoved(null);
   };
 
   /** Read a conversation and show it, unless the person has moved on meanwhile. */
@@ -145,10 +160,14 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
         setConv(null);
       }
     } catch (e) {
+      // The import is still there, and the keyboard is still on its Delete button.
       notify.error(errorMessage(e));
+      return void conversations.reload();
     }
     await conversations.reload();
-    window.setTimeout(() => (listHeading.current ?? root.current)?.focus(), 0);
+    // The row and, with the last import, the list are gone: a line that says so takes the keyboard.
+    focusOn.current = "removed";
+    setRemoved(c.title);
   };
 
   /** Plan new parts, or (`again`) what the open import still waits for. Nothing is sent by it. */
@@ -182,9 +201,11 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
   };
   useImperativeHandle(ref, () => ({ plan: (by) => void runPlan(by, null) }));
 
-  /** The card is read again before the sheet goes, so the keyboard lands on the part that is next now. */
+  /** The card is read again before the sheet goes, so after an answer the keyboard lands on the part that is next now. */
   const closeSheet = async () => {
-    focusOn.current = "next";
+    // Cancelled, or an answered part asked again: the keyboard goes back to the button that opened the sheet.
+    if (answeredNow.current && !sheet?.again) focusOn.current = "next";
+    answeredNow.current = false;
     void conversations.reload();
     if (conv) await read(conv.id);
     setSheet(null);
@@ -214,12 +235,11 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
   const elementName = (id: string) => state.elements.find((e) => e.id === id)?.name;
   const nameOf = (id: string) => endName(conv?.turns ?? [], id, elementName);
   const stored = list?.conversations ?? [];
-  const nothing = !stored.length && !conv && !planning && !error && !list?.problem && !conversations.error;
+  const nothing = !stored.length && !conv && !planning && !error && !removed && !list?.problem && !conversations.error;
   const answered = conv ? answeredCount(conv.turns) : 0;
   const total = conv?.turns.length ?? 0;
   const next = conv?.turns.find((t) => t.state === "waiting");
   const suggested = conv?.turns.map((t) => t.problem?.suggestedWindow).find((w) => w !== undefined);
-  const planAgain = !!conv && (!!next || (error !== null && asksToPlanAgain(error)) || (problems !== null && asksToPlanAgain(problems.detail)));
   const draft = conv?.draft;
   const planAgainButton = (className: string, press: () => void) => (
     <button type="button" className={className} aria-disabled={planning || undefined} onClick={press} data-testid="parts-plan-again">
@@ -278,12 +298,18 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
           )}
         </>
       )}
+      {removed && (
+        <p className="muted small" ref={removedNote} tabIndex={-1} data-testid="parts-removed">
+          Deleted "{removed}".
+        </p>
+      )}
       {planning && (
         <div className="row wrap">
-          <p role="status" className="small" data-testid="parts-planning">
+          <p role="status" id={planningId} className="small" data-testid="parts-planning">
             <span className="spinner" aria-hidden="true" /> Planning the parts. This can take up to half a minute; nothing is sent.
           </p>
-          <button type="button" ref={cancel} onClick={() => abort.current?.abort()} data-testid="parts-cancel">
+          {/* The keyboard comes here, so the button says what it cancels: a status that appears with its text may not be read. */}
+          <button type="button" ref={cancel} aria-describedby={planningId} onClick={() => abort.current?.abort()} data-testid="parts-cancel">
             Cancel
           </button>
         </div>
@@ -397,7 +423,8 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
                 {draftLabel(answered, total, !!draft)}
               </button>
             )}
-            {planAgain && !noSend && planAgainButton("ghost small", () => void runPlan(route, conv.id))}
+            {/* With every part answered too: a new scan can bring what no part covers, and the server says when there is nothing. */}
+            {!noSend && planAgainButton("ghost small", () => void runPlan(route, conv.id))}
           </div>
           {problems && <ProblemsView problems={problems} testId="parts-problems" />}
           {made && <ResultNotice result={made} onOpenDraft={onOpenDraft} onOpenChecklist={onOpenChecklist} />}
@@ -410,6 +437,7 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
           request={{ task: of.task, conversation: conv.id, turn: sheet.turn.n, ...(sheet.again ? { again: true as const } : {}) }}
           route={route}
           endName={nameOf}
+          onDone={() => (answeredNow.current = true)}
           onClose={() => void closeSheet()}
           refusedActions={(detail) =>
             asksToPlanAgain(detail) &&

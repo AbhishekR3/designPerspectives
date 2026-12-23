@@ -3,7 +3,7 @@
  * words of a part, what a part's relationship ends are called, and what the card may do.
  */
 
-import type { BmoConversationSummary, BmoConversationTurn, BmoSplitHint } from "../../../src/shared/types.js";
+import type { BmoConversationSummary, BmoConversationTurn, BmoSplitHint, BmoStatus } from "../../../src/shared/types.js";
 import { problemWords } from "./bmoTurnsText.js";
 
 /** What the page shows parts of: a level (at C3 one container), or the relationship labels. */
@@ -11,6 +11,9 @@ export type PartsOf = { task: "import-level"; level: "c2" | "c3"; container?: st
 
 export const isPartsOf = (c: Pick<BmoConversationSummary, "task" | "about">, of: PartsOf): boolean =>
   c.task === of.task && (of.task === "suggest-labels" || (c.about?.level === of.level && c.about?.container === of.container));
+
+/** dp may send a part itself. The command backend makes no import file, so the server refuses a part there: it goes by handoff. */
+export const sendsParts = (bmo: Pick<BmoStatus, "canRun" | "backend" | "fake">): boolean => bmo.canRun.ok && (bmo.fake || bmo.backend !== "command");
 
 export const answeredCount = (turns: readonly Pick<BmoConversationTurn, "state">[]): number => turns.filter((t) => t.state === "answered").length;
 

@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { BmoConversationTurn } from "../../src/shared/types.js";
-import { answeredCount, asksToPlanAgain, draftLabel, endName, inParts, isPartsOf, outdatedWords, partStateWords, partTitle, splitReason } from "../../ui/src/common/importPartsText.js";
+import { answeredCount, asksToPlanAgain, draftLabel, endName, inParts, isPartsOf, outdatedWords, partStateWords, partTitle, sendsParts, splitReason } from "../../ui/src/common/importPartsText.js";
 
 const turn = (n: number, more: Partial<BmoConversationTurn> = {}): BmoConversationTurn => ({ n, kind: "part", state: "waiting", question: "", split: { group: 1, index: n, of: 3 }, ...more });
 
@@ -14,6 +14,14 @@ describe("the Import page's parts", () => {
     expect(isPartsOf(c3, { task: "import-level", level: "c2" })).toBe(false);
     expect(isPartsOf({ task: "suggest-labels" }, { task: "suggest-labels" })).toBe(true);
     expect(isPartsOf({ task: "ask" }, { task: "suggest-labels" })).toBe(false);
+  });
+
+  it("offers to send a part only where the server takes one: not through the person's own program", () => {
+    const canRun = { ok: true };
+    expect(sendsParts({ canRun, backend: "direct", fake: false })).toBe(true);
+    expect(sendsParts({ canRun, backend: "command", fake: false })).toBe(false);
+    expect(sendsParts({ canRun, backend: "command", fake: true })).toBe(true);
+    expect(sendsParts({ canRun: { ok: false }, backend: "direct", fake: false })).toBe(false);
   });
 
   it("names a part, its state and what the draft button does", () => {

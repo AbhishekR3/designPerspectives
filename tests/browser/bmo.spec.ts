@@ -231,6 +231,8 @@ test.describe("the command backend", () => {
     await expect(page.getByTestId("bmo-preview-command")).toContainText("no shell");
     await page.getByTestId("bmo-send").click();
     await expect(page.getByTestId("bmo-statement")).toContainText(EXPLAIN);
+    // Send went away with the preview: the keyboard is in the dialog, not behind it.
+    await expect(page.getByTestId("bmo-sheet")).toBeFocused();
   });
   // Wave 25b security review: a command a cloned folder brings in .dp/bmo.json is shown as it is and not run until accepted here.
   test("a command written to the folder is shown read-only, not run, until it is accepted", async ({ page, server }) => {

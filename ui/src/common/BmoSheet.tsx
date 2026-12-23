@@ -141,11 +141,11 @@ export function BmoSheet({
     }
   }, [phase]);
 
-  // The preview arrives after the dialog opened, and takes the focused Close button away with it. The focus goes to the dialog,
-  // not to Send: a held or repeated Enter must never send a prompt that nobody has read (COD-03).
+  // The preview arrives after the dialog opened, and takes the focused Close button away with it; Send and the run go away too.
+  // The focus goes to the dialog, not to Send: a held or repeated Enter must never send a prompt that nobody has read (COD-03).
   const actions = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (phase.name === "preview" && document.activeElement === document.body) actions.current?.closest<HTMLElement>('[role="dialog"]')?.focus();
+    if (document.activeElement === document.body) actions.current?.closest<HTMLElement>('[role="dialog"]')?.focus();
   }, [phase]);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const previewHash = phase.name === "preview" && !phase.cancelled ? phase.preview.hash : null;
@@ -578,6 +578,8 @@ function ImportChoices({ imports, onOpenFile }: { imports: ImportChoice[]; onOpe
   );
 }
 
+const focusHere = (el: HTMLElement | null) => el?.focus();
+
 function ResultView({
   result,
   endName,
@@ -662,14 +664,18 @@ function ResultView({
       )}
       {result.output === "import-part" && (
         <div data-testid="bmo-part-result">
+          {/* Takes the keyboard from the Send button that went away, so what came of it is read. */}
           {result.conversation?.stored === false ? (
-            <p className="warn-note" data-testid="bmo-part-not-stored">
+            <p className="warn-note" tabIndex={-1} ref={focusHere} data-testid="bmo-part-not-stored">
               This answer is not stored, so it cannot go into a draft: {result.conversation.reason}
             </p>
           ) : (
-            <p>The answer to this part is kept. No draft is made yet: make it from the parts on the Import page.</p>
+            <p tabIndex={-1} ref={focusHere} data-testid="bmo-part-kept">
+              The answer to this part is kept. No draft is made yet: make it from the parts on the Import page.
+            </p>
           )}
-          <BmoProposal proposal={result.proposal} nameOf={endName ?? ((id) => id)} />
+          {/* The card has not read this answer yet, so its own objects name the ends first. */}
+          <BmoProposal proposal={result.proposal} nameOf={(id) => result.proposal.objects.find((o) => o.id === id)?.name ?? endName?.(id) ?? id} />
         </div>
       )}
       {result.output === "decision" && (

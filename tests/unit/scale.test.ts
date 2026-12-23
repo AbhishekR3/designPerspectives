@@ -26,9 +26,12 @@ import { stableJson } from "../../src/core/util.js";
 import { destinationOf, planOptionsOf, planTask, previewOf } from "../../src/assistant/runTask.js";
 import { parseSettings } from "../../src/assistant/settings.js";
 import { planSplit } from "../../src/assistant/turns.js";
+import { levelSetup } from "../../src/assistant/importTasks.js";
+import { mergedImport } from "../../src/assistant/importParts.js";
 import { createApp } from "../../src/server/app.js";
 import { createHubApp } from "../../src/server/hub.js";
 import { Client, client } from "./helpers.js";
+import { envOf, importFile, serviceObject, shopDir } from "./importPartsFixture.js";
 import { CODE_SIZE, hashFolder, largeCodeTree, scaleFactor, SIZE_L, SIZE_M, writeLargeProject } from "./largeModel.js";
 
 /**
@@ -72,6 +75,9 @@ const BASE_BUDGET = {
   // Wave 33a, same machine, 2026-12-22, three runs: the split of a question that names 50 components of model M, each with a
   // folder of 25 files, in a window of 32,000 tokens (14 turns). 4x, not 3x: dp itself gives up at 10 s, so this must stay well under.
   planSplit: 6_000, // measured 1,479 to 1,486 ms
+  // Wave 33b, same machine, 2026-12-22, one run each when written: about 10x, so only a change of the order of the work fails.
+  planParts: 11_000, // measured 1,104 ms: the parts of C2 of a scan with 200 services (400 candidates) in a window of 64,000 tokens (8 parts)
+  mergeParts: 3_000, // measured 312 ms: 20 parts with 1,000 containers and 2,000 lines between them, every target a candidate of the scan
 };
 const BUDGET = Object.fromEntries(Object.entries(BASE_BUDGET).map(([k, v]) => [k, v * scaleFactor])) as typeof BASE_BUDGET;
 const TIMEOUT = 120_000;
@@ -433,5 +439,47 @@ describe("a question that names 50 objects of model M, with their code (Wave 33a
     // The code folder was part of what was measured.
     const first = planTask(env, plan.parts[0]!.selectors, planOptionsOf(settings));
     expect(previewOf(first, settings, destinationOf(settings, null)).files.length).toBeGreaterThan(0);
+  });
+});
+
+describe("an import in parts of a shop of many services (Wave 33b)", () => {
+  const services = (n: number): string[] => Array.from({ length: n }, (_, i) => `svc${String(i).padStart(4, "0")}`);
+
+  it("plans the C2 parts of a scan with 200 services, each candidate in one part", { timeout: TIMEOUT }, async () => {
+    const env = envOf(shopDir({ services: [...services(199), "orders"], entry: 2000, folder: 1000 }));
+    const settings = parseSettings({ enabled: true, backend: "direct", provider: "ollama", model: "m", contextWindows: { "ollama/m": 64_000 } }).settings!;
+
+    const plan = await timedBest("plan the parts of 200 services", BUDGET.planParts, () => planSplit(env, { task: "import-level", level: "c2" }, planOptionsOf(settings)));
+    expect(plan.parts.length).toBeGreaterThan(1);
+    const covered = plan.parts.flatMap((p) => p.covers.map((u) => u.id));
+    expect(covered).toHaveLength(400); // the package and the Dockerfile of each service
+    expect(new Set(covered).size).toBe(400);
+    expect(plan.parts.filter((p) => p.short)).toEqual([]);
+  });
+
+  it("merges 20 parts with 1,000 objects and 2,000 relationships between them", { timeout: TIMEOUT }, async () => {
+    const names = services(1000);
+    const env = envOf(shopDir({ services: names, entry: 100 }));
+    const setup = levelSetup(env.project, env.disk, { level: "c2" });
+    // Each service asks two others that a later part proposes (the last parts: an earlier one), named as the scan's candidates.
+    const parts = Array.from({ length: 20 }, (_, p) => {
+      const mine = names.slice(p * 50, (p + 1) * 50);
+      const lines = mine.flatMap((s, i) => [50, 100].map((d) => ({ source: `${s}-service`, target: `c2:${names[(p * 50 + i + d) % 1000]}`, description: "Asks" })));
+      return {
+        index: p + 1,
+        file: importFile(
+          "c2",
+          mine.map((s) => serviceObject(s)),
+          lines,
+        ),
+      };
+    });
+
+    const { file, warnings } = await timedBest("merge 20 parts", BUDGET.mergeParts, () => mergedImport(parts, env.project.workspace, setup));
+    expect(warnings).toEqual([]);
+    expect(file.objects).toHaveLength(1000);
+    expect(file.relationships).toHaveLength(2000);
+    const ids = new Set(file.objects.map((o) => o.id));
+    expect(file.relationships.filter((r) => !ids.has(r.source) || !ids.has(r.target))).toEqual([]);
   });
 });
