@@ -621,11 +621,14 @@ export const HELD_BACK: ReadonlySet<BmoStatementStatus> = new Set<BmoStatementSt
 
 /**
  * A statement whose cites all hold, by what they point at (Wave 33): one that rests on earlier statements only is as good as the
- * best of them, so with none of them cited in full it is at most partly cited.
+ * best of them. With general remarks only there is no source behind it at all: it is general itself, or held back as one without a
+ * citation when it names something of the material.
  */
-function ratedBy(cites: readonly BmoCheckedCite[], idx: CiteIndex): BmoStatementStatus {
+function ratedBy(cites: readonly BmoCheckedCite[], refs: readonly string[], idx: CiteIndex): BmoStatementStatus {
   const earlier = cites.flatMap((c) => (c.target?.to === "answer" ? [idx.answers?.get(`${c.target.part}.${c.target.statement}`)?.status] : []));
-  return earlier.length === cites.length && !earlier.includes("cited") ? "partly-cited" : "cited";
+  if (earlier.length < cites.length || earlier.includes("cited")) return "cited";
+  if (earlier.includes("partly-cited")) return "partly-cited";
+  return refs.length > 0 ? "no-citation" : "general";
 }
 
 /**
@@ -644,7 +647,7 @@ export function verifyAnswer(a: CitedAnswerInput, idx: CiteIndex, opts: VerifyOp
     const cites = (Array.isArray(s.cites) ? s.cites : []).map((c) => checkCite(c, idx, opts));
     const refs = refersTo(text, idx);
     const valid = cites.filter((c) => c.ok).length;
-    const status: BmoStatementStatus = cites.length > 0 ? (valid === cites.length ? ratedBy(cites, idx) : valid > 0 ? "partly-cited" : "bad-cite") : refs.length > 0 ? "no-citation" : "general";
+    const status: BmoStatementStatus = cites.length > 0 ? (valid === cites.length ? ratedBy(cites, refs, idx) : valid > 0 ? "partly-cited" : "bad-cite") : refs.length > 0 ? "no-citation" : "general";
     (HELD_BACK.has(status) ? heldBack : shown).push({ index, text, status, cites, refersTo: refs });
   });
   const unknowns = a.unknowns.map((u) => u.trim()).filter(Boolean);

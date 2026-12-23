@@ -579,10 +579,10 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
   };
 
   /** Empty the handoff folder after the answer of a conversation was taken: the person's question and answer are private, the folder is not. */
-  const clearFolder = (hash: string): void => {
+  const clearFolder = (hash: string, tag?: string): void => {
     if (ctx.readOnly) return; // it changes no file of the project
     try {
-      clearBmoHandoff(project.root, hash);
+      clearBmoHandoff(project.root, hash, tag);
     } catch (e) {
       logError("designPerspectives: the files of a BMO handoff could not be removed:", e);
     }
@@ -612,7 +612,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       // The answer to a prompt over the run size would be refused when it comes back, so it is not written.
       const tooLarge = sizeRefusal(plan.task, built.estTokens, plan.context);
       if (tooLarge) throw tooLarge;
-      const how = { template: built.template, ...(asked.chat ? { tag: true } : {}) };
+      const how = { template: built.template, ...(asked.chat ? { tag: tagOf(built.hash, asked.chat.owner) } : {}) };
       // A command that runs now works in the same folder: its prompt and its answer are not written over.
       const manifest = await withCommandLock(project.root, () => Promise.resolve(writeBmoHandoff(project.root, plan.task, built, how)));
       const offer: HandoffOffer = {
@@ -643,7 +643,10 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       const manifest = dir ? readManifestAt(dir) : null;
       if (!dir || !manifest) throw new BmoError("off", `No BMO handoff has been written yet: write the files first (${BMO_HANDOFF_FOLDER}/).`);
       const built = preview(plan.task, plan.inputs, plan.context);
-      if (manifest.hash !== built.hash) return c.json({ detail: "The answer was written for another prompt: write the files again.", stale: true } satisfies BmoStaleFailure, 409);
+      const tag = asked.chat ? tagOf(built.hash, asked.chat.owner) : undefined;
+      // The same prompt written for another person, or outside a conversation, is not this one's either.
+      if (manifest.hash !== built.hash || manifest.tag !== tag)
+        return c.json({ detail: "The answer was written for another prompt: write the files again.", stale: true } satisfies BmoStaleFailure, 409);
       // No answer yet is not a run (nothing is logged): the person's agent has not written it.
       const file = reply === undefined ? readHandoffResultAt(dir) : null;
       if (reply === undefined && !file) {
@@ -671,17 +674,17 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       }
       // Which prompt the answer says it is for (the field of a conversation's handoff), taken out before the answer is checked.
       const w = who(c);
-      const tagged = takeTag(json ?? file!.raw, built.hash);
+      const tagged = tag === undefined ? ({ tag: "none", text: "" } as const) : takeTag(json ?? file!.raw, tag);
       const from = json === undefined ? "The answer in result.json" : "This reply";
       if (tagged.tag === "wrong")
         return c.json(
           { detail: `${from} is for another prompt (its "${TAG_FIELD}" is not this prompt's). Give this prompt to your agent, or write the files again.`, stale: true } satisfies BmoStaleFailure,
           409,
         );
-      if (tagged.tag === "none" && json === undefined && w.loginRequired && (asked.chat || manifest.tag))
+      if (tagged.tag === "none" && json === undefined && w.loginRequired && tag !== undefined)
         throw new HttpError(
           409,
-          `${from} does not say which prompt it is for, and other people of this project use the same folder. Ask your agent to add "${TAG_FIELD}": "${tagOf(built.hash)}" at the top level of its answer, or paste its reply.`,
+          `${from} does not say which prompt it is for, and other people of this project use the same folder. Ask your agent to add "${TAG_FIELD}": "${tag}" at the top level of its answer, or paste its reply.`,
         );
       if (tagged.tag === "right") json = tagged.text;
       const backend = json === undefined ? handoffBackendAt(dir, BMO_HANDOFF_FOLDER) : pastedBackendAt(dir, json);
@@ -691,7 +694,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       const result = await chats.storing(c, asked, plan, { hash: confirmed, dest }, () =>
         runBmo({ env: env(c), settings: s, backend, dest, dpDir, who: w.user?.name ?? null, author: w.user?.name, signal: c.req.raw.signal }, plan, confirmed),
       );
-      if (asked.chat) clearFolder(built.hash);
+      if (asked.chat) clearFolder(built.hash, tag);
       return c.json((notes.length ? { ...result, pasteNotes: notes } : result) satisfies BmoRunResult);
     } catch (e) {
       return fail(c, e);

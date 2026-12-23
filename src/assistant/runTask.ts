@@ -1527,6 +1527,8 @@ const SPLIT_WORDS: readonly [BlockName, string, string?][] = [
   ["facts", "scan fact"],
 ];
 
+export const questionTooLong = (chars: number): string => `The question has ${chars} characters; at most ${BMO_ASK_LIMITS.questionChars}. Shorten it or ask in parts.`;
+
 /** The turn that puts the parts' answers together (Wave 33): the question and the parts' statements, nothing of the model. */
 function planCombine(env: BmoEnv, sel: Selectors, question: string, combine: CombineInput, full: TaskContext, fixedPrompt?: boolean): Planned {
   const src = env.view.src;
@@ -1576,7 +1578,7 @@ export function planAsk(env: BmoEnv, sel: Selectors, opts: Sizes & Pick<PlanOpti
   };
   const question = (sel.text ?? "").trim();
   if (!question) throw new ModelError('Type a question ("text").');
-  if (question.length > L.questionChars) throw new ModelError(`The question has ${question.length} characters; at most ${L.questionChars}. Shorten it or ask in parts.`);
+  if (question.length > L.questionChars) throw new ModelError(questionTooLong(question.length));
   for (const k of ["element", "relationship", "container", "level"] as const) {
     if (sel[k] !== undefined) throw new ModelError(`"${k}" is not used by "ask": refer to objects with "refs".`);
   }

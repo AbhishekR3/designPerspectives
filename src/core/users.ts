@@ -658,12 +658,15 @@ const IGNORES_DP = /^\/?\.dp(\/|\/\*\*?)?$/;
 
 /**
  * Make sure git does not pick up `<root>/.dp/`: append `.dp/` to `<root>/.gitignore` unless a line
- * already ignores it. The file is created only when `root` is in a git work tree.
- * Returns what was done: "present", "added", "created" or "none" (no .gitignore and no git work tree).
+ * already ignores it. The file is created only when `root` is in a git work tree. One that is a link (or no
+ * plain file) is left alone: it can lead out of the project, and git does not follow it either.
+ * Returns what was done: "present", "added", "created" or "none" (no .gitignore and no git work tree, or a link).
  */
 export function ensureGitignored(root: string): "present" | "added" | "created" | "none" {
   const gi = path.join(path.resolve(root), ".gitignore");
-  if (fs.existsSync(gi)) {
+  const there = fs.lstatSync(gi, { throwIfNoEntry: false });
+  if (there && !there.isFile()) return "none";
+  if (there) {
     const text = fs.readFileSync(gi, "utf-8");
     if (text.split(/\r?\n/).some((l) => IGNORES_DP.test(l.trim()))) return "present";
     fs.writeFileSync(gi, `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}.dp/\n`, "utf-8");

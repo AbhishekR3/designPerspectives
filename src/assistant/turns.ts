@@ -246,7 +246,7 @@ export function planSplit(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: Spl
   }
 }
 
-/** `planSplit` for a server: `between` is awaited after every prompt that was built, so others are answered while a large model is planned. It may throw to stop. */
+/** `planSplit` for a server: `between` is awaited after every step of it, so others are answered while a large model is planned. It may throw to stop. */
 export async function planSplitInSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOptions, between: () => Promise<void>): Promise<SplitPlan> {
   const steps = planSteps(env, sel, opts, o);
   for (;;) {
@@ -256,7 +256,7 @@ export async function planSplitInSteps(env: BmoEnv, sel: Selectors, opts: PlanOp
   }
 }
 
-/** The planning itself; it yields after each prompt it built. */
+/** The planning itself; it yields after each prompt it built and each grouping of the units. */
 function* planSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOptions): Generator<undefined, SplitPlan, undefined> {
   if (sel.task !== "ask" || sel.part || sel.combine) throw new BmoError("refused", "Only a question can be split into turns, and a part of one cannot be split again.");
   const inTime = () => {
@@ -303,7 +303,10 @@ function* planSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOpti
   // A group is a run of the units, so its two ends name it.
   const size = (g: readonly string[]): Size => {
     const key = `${g[0]}\u0000${g[g.length - 1]}`;
-    const s = memo.get(key) ?? sizeOf(g, u, m);
+    const known = memo.get(key);
+    if (known) return known;
+    inTime();
+    const s = sizeOf(g, u, m);
     memo.set(key, s);
     return s;
   };
@@ -311,6 +314,7 @@ function* planSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOpti
   const most = BMO_CONVERSATION_LIMITS.parts;
   let parts: { ids: readonly string[]; estTokens: number; short: boolean }[] = [];
   let queue: (readonly string[])[] = groups(ids, size);
+  yield;
   /** The parts are as many as they may be, so what does not fit is left out of them and listed. */
   let full = false;
   while (queue.length) {
@@ -319,6 +323,7 @@ function* planSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOpti
       const wide: string[][] | null = full ? null : spread(ids, size, most - (first - 1));
       if (!wide) throw new BmoError("too-large", TOO_MANY(planned, u.by));
       [full, parts, queue] = [true, [], wide];
+      yield;
     }
     const g = queue.shift()!;
     // Built with the widest numbers a part can have, so the real ones never make it larger.

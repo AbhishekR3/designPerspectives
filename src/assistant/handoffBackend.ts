@@ -34,6 +34,7 @@
  * Once the answer of such a turn was taken, `clearBmoHandoff` empties the folder: the conversation is private, the folder is not.
  */
 
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { atomicWrite, isObj, stableJson } from "../core/util.js";
@@ -93,26 +94,30 @@ export function writeBmoHandoff<I>(projectDir: string, task: Task<I>, built: Bui
 }
 
 /**
- * Remove the files of BMO's handoff folder when they are still those of the prompt with this hash: a prompt someone else wrote
- * there meanwhile stays. The manifest goes last, so an interrupted removal can be done again.
+ * Remove the files of BMO's handoff folder when they are still those of the prompt with this hash and tag: a prompt someone else
+ * wrote there meanwhile stays. The manifest goes last, so an interrupted removal can be done again.
  */
-export function clearBmoHandoff(projectDir: string, hash: string): void {
+export function clearBmoHandoff(projectDir: string, hash: string, tag?: string): void {
   const dir = openBmoHandoffDir(projectDir, false);
-  if (!dir || readManifestAt(dir)?.hash !== hash) return;
+  const manifest = dir ? readManifestAt(dir) : null;
+  if (!dir || !manifest || manifest.hash !== hash || manifest.tag !== tag) return;
   for (const name of [...HANDOFF_FILES.filter((n) => n !== MANIFEST_FILE), MANIFEST_FILE]) fs.rmSync(path.join(dir, name), { force: true });
 }
 
-/** The tag of a prompt: enough of its hash to tell it from every other one in a project. */
+/**
+ * The tag of a prompt in a person's conversation: enough of a hash to tell it from every other one in a project. It covers whose
+ * conversation it is (`ownerOf`, conversations.ts), so two people who ask the very same question do not take each other's answer.
+ */
 const TAG_CHARS = 12;
-export const tagOf = (hash: string): string => hash.slice(0, TAG_CHARS);
+export const tagOf = (hash: string, owner: string): string => createHash("sha256").update(`dp-handoff\u0000${hash}\u0000${owner}`, "utf-8").digest("hex").slice(0, TAG_CHARS);
 /** The field of an answer that holds the tag. */
 export const TAG_FIELD = "dp";
 
 /**
- * The tag in an answer to the prompt with this hash, and the answer without it (as it came when it has none, or is no JSON
+ * Whether an answer names the prompt with this tag, and the answer without the field (as it came when it has none, or is no JSON
  * object: the task's own check then says what is wrong).
  */
-export function takeTag(raw: string, hash: string): { text: string; tag: "right" | "wrong" | "none" } {
+export function takeTag(raw: string, wanted: string): { text: string; tag: "right" | "wrong" | "none" } {
   let v: unknown;
   try {
     v = JSON.parse(extractJson(raw));
@@ -121,7 +126,7 @@ export function takeTag(raw: string, hash: string): { text: string; tag: "right"
   }
   if (!isObj(v) || !Object.hasOwn(v, TAG_FIELD)) return { text: raw, tag: "none" };
   const { [TAG_FIELD]: tag, ...answer } = v;
-  return { text: JSON.stringify(answer), tag: tag === tagOf(hash) ? "right" : "wrong" };
+  return { text: JSON.stringify(answer), tag: tag === wanted ? "right" : "wrong" };
 }
 
 /** What prompt.md asks for besides the answer itself when the prompt is tagged. */
@@ -152,8 +157,8 @@ export interface HandoffOptions {
   template?: string;
   /** The folder `prompt.md` names (relative to the project or the folder holding `.dp/`); default HANDOFF_FOLDER. */
   folder?: string;
-  /** Ask for the prompt's tag in the answer (`takeTag`): a turn of a stored conversation. */
-  tag?: boolean;
+  /** Ask for this tag (`tagOf`) in the answer: a turn of a stored conversation. */
+  tag?: string;
   /** Keep `result.json` when the folder was written for the same prompt before (same hash): the evaluation's preview, written again. */
   keepResult?: boolean;
 }
@@ -174,7 +179,7 @@ export function handoffPrompt<I>(task: Task<I>, built: BuiltPrompt, opts: Handof
     "",
     resultSection(task.output),
     "",
-    ...(opts.tag ? [tagSection(tagOf(promptHash(built.system, built.user))), ""] : []),
+    ...(opts.tag ? [tagSection(opts.tag), ""] : []),
     "If you cannot write files (a chat app in a browser or on a desktop), reply with the same JSON as one fenced ```json block and nothing else: no text before or after it, and the whole answer in that one block.",
     "",
     "## Instructions",
@@ -207,7 +212,7 @@ function writeFolder<I>(dir: string, task: Task<I>, built: BuiltPrompt, opts: Ha
   const hash = promptHash(built.system, built.user);
   files.set("prompt.md", handoffPrompt(task, built, opts));
   const schema = built.schema ?? answerSchema(task.output);
-  if (schema) files.set("schema.json", stableJson(opts.tag ? withTag(schema, tagOf(hash)) : schema));
+  if (schema) files.set("schema.json", stableJson(opts.tag ? withTag(schema, opts.tag) : schema));
   for (const [name, text] of Object.entries(built.handoffFiles ?? {})) {
     if (!(HANDOFF_FILES as readonly string[]).includes(name) || name === RESULT_FILE || name === MANIFEST_FILE || name === "prompt.md" || name === "schema.json") {
       throw new BmoError("refused", `The handoff cannot write "${name}".`);
@@ -220,7 +225,7 @@ function writeFolder<I>(dir: string, task: Task<I>, built: BuiltPrompt, opts: Ha
     ...(opts.template ? { template: opts.template } : {}),
     output: task.output,
     hash,
-    ...(opts.tag ? { tag: tagOf(hash) } : {}),
+    ...(opts.tag ? { tag: opts.tag } : {}),
     files: [...files.keys(), MANIFEST_FILE].sort(),
   };
   const keep = opts.keepResult === true && readManifestAt(dir)?.hash === manifest.hash;

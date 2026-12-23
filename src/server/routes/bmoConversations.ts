@@ -38,11 +38,20 @@ import {
   type StoredConversation,
   type StoredTurn,
 } from "../../assistant/conversations.js";
-import { BmoInvalid, parseSelectors, StalePreview, type BmoEnv, type Planned, type PlanOptions, type Selectors } from "../../assistant/runTask.js";
+import { BmoInvalid, parseSelectors, questionTooLong, StalePreview, type BmoEnv, type Planned, type PlanOptions, type Selectors } from "../../assistant/runTask.js";
 import { planSplitInSteps, type SplitPlan } from "../../assistant/turns.js";
 import { logError } from "../../core/logContext.js";
 import type { Obj } from "../../core/util.js";
-import type { BmoConversation, BmoConversationList, BmoDestination, BmoRunResult, BmoStoredTurn, BmoTurnProblem, BmoTurnRef } from "../../shared/types.js";
+import {
+  BMO_ASK_LIMITS,
+  type BmoConversation,
+  type BmoConversationList,
+  type BmoDestination,
+  type BmoRunResult,
+  type BmoStoredTurn,
+  type BmoTurnProblem,
+  type BmoTurnRef,
+} from "../../shared/types.js";
 import { SIGN_IN, type Who } from "../auth.js";
 import { HttpError, objBody, type Ctx } from "../routeContext.js";
 
@@ -437,12 +446,16 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
       const release = chats.reserve(c, b);
       try {
         const asked = chats.asked(c, { ...b, conversation: b.conversation ?? NEW }, ["route"]);
-        const { store, id, version } = asked.chat!;
+        const { store, owner, id, version } = asked.chat!;
         canStore(store);
         // What is planned is what is stored: the question is masked before, not after.
-        const text = textToStore(asked.selectors.text ?? "");
+        const typed = asked.selectors.text ?? "";
+        if (typed.length > BMO_ASK_LIMITS.questionChars) throw new HttpError(422, questionTooLong(typed.length)); // before the work of masking it
+        const text = textToStore(typed);
         const question: Selectors = { ...asked.selectors, text };
         const made = await plan(c, question, handoff);
+        // The account may have been removed, with its conversations, while the turns were planned.
+        if (chats.storeFor(c).owner !== owner) throw new HttpError(401, SIGN_IN);
         const conv =
           id === null
             ? store.create({ task: "ask", title: text, version, turns: turnsOf(made, { group: 1, question, version }) })

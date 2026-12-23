@@ -416,6 +416,12 @@ describe("too long for the model", () => {
     await refused(c.post(`${LIST}/${id}/plan`, {}), 409, /Another question follows/);
   });
 
+  it("a question that is too long is refused before anything is done with it", async () => {
+    const { c } = await start();
+    await refused(c.post(LIST, { ...WIDE, text: "x".repeat(4001) }), 422, "The question has 4001 characters; at most 4000. Shorten it or ask in parts.");
+    expect((await ok(c.get(LIST))).conversations).toEqual([]);
+  });
+
   it("a question that no split helps is refused, and nothing is stored", async () => {
     const { c } = await start(1024);
     await refused(c.post(LIST, SMALL), 413, /"API Application" does not fit in a turn of its own/, { suggestedWindow: null });
@@ -519,6 +525,16 @@ describe("while an answer is on its way", () => {
     expect((await ok(c.get(LIST))).conversations).toEqual([]);
   });
 
+  it("a split planned for an account that was removed meanwhile is not stored", async () => {
+    const { c, dir } = await start(8192, { users: true });
+    const eng = await c.as("engineer");
+    const arch = await c.as("architect");
+    const plan = eng.post(LIST, WIDE);
+    await ok(arch.delete("/api/people/engineer"));
+    expect((await plan).status).toBe(401);
+    expect(textUnder(dir, ".dp", "bmo", "conversations")).not.toContain(QUESTION);
+  });
+
   it("a conversation deleted meanwhile stays deleted, and the person still gets the answer", async () => {
     const backend = held();
     const { c, dir } = await start(8192, { bmoBackend: backend });
@@ -608,6 +624,32 @@ describe("whose conversation", () => {
     }
     expect((await open(mine, conversation.conversation)).turns).toHaveLength(1);
   });
+
+  it("in a hub a run the person gave up is stopped too", async () => {
+    const dir = tmpDir();
+    copyDemoHub(dir);
+    let arrived!: (s: AbortSignal | undefined) => void;
+    const signal = new Promise<AbortSignal | undefined>((r) => (arrived = r));
+    const backend: Backend = {
+      id: "waits",
+      run: (req) =>
+        new Promise((_, reject) => {
+          req.signal?.addEventListener("abort", () => reject(new BmoError("backend", "stopped")));
+          arrived(req.signal);
+        }),
+    };
+    const { app } = createHubApp(dir, { bmoBackend: backend });
+    const c = new Client("", {}, app).header("X-DP-Project", "payments");
+    const body = { task: "ask", text: "Is this small?", lens: "architect" };
+    const { hash } = await preview(c, body);
+    const stop = new AbortController();
+    const headers = { "Content-Type": "application/json", "X-DP-Project": "payments" };
+    const run = app.request("/api/bmo/run", { method: "POST", headers, body: JSON.stringify({ ...body, hash }), signal: stop.signal });
+    expect((await signal)!.aborted).toBe(false);
+    stop.abort();
+    expect((await run).status).toBe(502);
+    expect((await signal)!.aborted).toBe(true);
+  });
 });
 
 describe("a turn handed to the person's own agent", () => {
@@ -676,6 +718,22 @@ describe("a turn handed to the person's own agent", () => {
     expect(files(team.dir)).toContain("result.json");
     expect((await ok(read(eng, { ...NEW, reply: ANSWER }))).conversation).toMatchObject({ stored: true });
     expect(files(team.dir)).toEqual([]);
+  });
+
+  it("two people with the very same question do not take each other's answer", async () => {
+    const { c, dir } = await start(8192, { users: [...ROLE_USERS, { name: "engineer2", role: "engineer" }] });
+    const [one, two] = [await c.as("engineer"), await c.as("engineer2")];
+    const first = await write(one, dir, NEW);
+    const { hash } = manifest(dir);
+    const second = await write(two, dir, NEW);
+    expect(manifest(dir).hash).toBe(hash);
+    expect(second).not.toBe(first);
+    result(dir, tagged(ANSWER, second));
+    await refused(read(one, NEW), 409, /was written for another prompt/, { stale: true });
+    // Nor is it taken by a request outside a conversation.
+    await refused(read(two, SMALL), 409, /was written for another prompt/, { stale: true });
+    expect((await ok(one.get(LIST))).conversations).toEqual([]);
+    expect((await ok(read(two, NEW))).conversation).toMatchObject({ stored: true });
   });
 
   it("goes part by part: each its own prompt, the combine turn with its own schema", async () => {

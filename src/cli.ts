@@ -1893,7 +1893,10 @@ function usersCommands(p: Command): void {
         const gone = removeUser(file, name, scopesOf(dir));
         console.log(`Removed ${gone.name} (${gone.role}).`);
         const places = servedProjects(dir).map((p) => ({ name: p.id ?? p.root, root: p.root }));
-        for (const f of removeConversationsOfPerson(places, gone, file)) console.error(`The BMO conversations of ${gone.name} in ${f.project} could not be deleted: ${f.why}`);
+        const failed = removeConversationsOfPerson(places, gone, file);
+        // A users file of its own can serve projects this command does not know of.
+        if (o.users) console.log(`Their stored BMO conversations were removed in: ${places.map((p) => p.root).join(", ")}. For another project with this users file, give its folder as [path].`);
+        for (const f of failed) console.error(`The BMO conversations of ${gone.name} in ${f.project} could not be deleted: ${f.why}`);
       }),
     );
 

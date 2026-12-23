@@ -41,7 +41,7 @@ import type {
   KeyCodeProposal,
 } from "../shared/types.js";
 import { asBmoError, BmoError, estimateTokens, promptHash, type Backend } from "./backend.js";
-import { answerLines, namesOf, verifyAnswer, type CombineInput, type Matchable } from "./citations.js";
+import { answerLines, namesOf, squashSpace, verifyAnswer, type CombineInput, type Matchable } from "./citations.js";
 import type { Digest, Sent } from "./codeExcerpts.js";
 import { tooLargeText, type TooLarge } from "./contextWindow.js";
 import { buildPack, modelItem, NO_HIDDEN, plainItem, type ContextPack, type LeftOut, type PackBlockInput, type PackItem, type VisibilityRule } from "./contextPack.js";
@@ -913,7 +913,7 @@ function buildCombine(question: string, c: AskCombine, ctx: TaskContext): BuiltP
     p.answer.unknowns
       .filter((u) => u.trim())
       .map((u, n) => ({
-        ...plainItem(`open:${p.index}.${n + 1}`, `an open question of part ${p.index}`, `- part ${p.index}: ${joinLines(u).trim()}`),
+        ...plainItem(`open:${p.index}.${n + 1}`, `an open question of part ${p.index}`, `- part ${p.index}: ${squashSpace(u)}`),
         group: { one: "open question", of: `of part ${p.index}` },
       })),
   );

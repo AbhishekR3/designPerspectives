@@ -516,6 +516,7 @@ describe("the turn that puts the answers together", () => {
     const a = answerOf(plan, [
       { text: "Sign In Controller handles the sign-in.", cites: [{ kind: "answer", ref: "1.1", quote: "lets people sign in" }] },
       { text: "Small parts help here.", cites: [{ kind: "answer", ref: "1.2" }] },
+      { text: "Sign In Controller is small enough.", cites: [{ kind: "answer", ref: "1.2" }] },
       { text: "It is all quick.", cites: [{ kind: "answer", ref: "9.9" }] },
       { text: "It is all safe.", cites: [{ kind: "answer", ref: "1.1", quote: "words that are not there" }] },
       { text: "Sign In Controller is written well." },
@@ -523,11 +524,13 @@ describe("the turn that puts the answers together", () => {
     ]);
     expect(a.shown.map((s) => [s.text, s.status])).toEqual([
       ["Sign In Controller handles the sign-in.", "cited"],
-      // What a general statement says is not known to be so: the statement built on it is no better.
-      ["Small parts help here.", "partly-cited"],
+      // A general statement has no source, so the statement built on it is no better.
+      ["Small parts help here.", "general"],
     ]);
     expect(a.shown[0]!.cites[0]!.target).toMatchObject({ to: "answer", part: 1, statement: 1 });
     expect(a.heldBack.map((s) => [s.text, s.status])).toEqual([
+      // It names an object, and nothing behind its cite says anything about it.
+      ["Sign In Controller is small enough.", "no-citation"],
       ["It is all quick.", "bad-cite"],
       ["It is all safe.", "bad-cite"],
       ["Sign In Controller is written well.", "no-citation"],

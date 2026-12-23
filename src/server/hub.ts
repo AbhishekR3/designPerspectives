@@ -880,7 +880,8 @@ export function createHubApp(dir: string, opts: ServerOptions = {}): { app: Hono
     const entry = hub.entries().find((e) => e.id === id)!;
     if (id !== CATALOG_ID && auth.canSee(c.get("dpWho")?.user?.name, id, entry.root)) hub.syncCatalog([id]);
     // `duplex` is required with a stream body (and missing from the DOM types).
-    const init = { method: req.method, headers: req.headers, body, ...(upload && body ? { duplex: "half" } : {}) } as RequestInit;
+    // The signal goes on too, so a run or a plan the person gave up stops in a hub as it does for one project.
+    const init = { method: req.method, headers: req.headers, body, signal: req.signal, ...(upload && body ? { duplex: "half" } : {}) } as RequestInit;
     // Made before the mark: a request that cannot be passed on (`new Request` refuses TRACE, CONNECT and TRACK) never
     // reaches the project's app, so the hub's own line must still be written.
     const forwarded = new Request(req.url, init);
