@@ -687,6 +687,8 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
         {m.notStored && (
           <p className="muted small" data-testid="bmo-turns-not-stored">
             Not stored: {m.notStored}
+            {/* The earlier turns of the next question are the stored ones; without a store they are this tab's own. */}
+            {storable && " BMO does not see this question or its answer when you ask the next one."}
           </p>
         )}
       </ChatMessage>

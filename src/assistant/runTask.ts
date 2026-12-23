@@ -81,7 +81,7 @@ import { fitInputs, parseHandoffRequest } from "./importTasks.js";
 import { logRun, samplingFor } from "./providerBackend.js";
 import { factLine, OBJECT_FILE_BYTES, OBJECT_FILES, objectExcerpts, type ObjectExcerptOptions } from "./codeExcerpts.js";
 import { importExcerptOptions, importFiles } from "./importChoices.js";
-import { decisionItem, docItems, factItem, fieldLeftOuts, fileItem, NO_HIDDEN, type ContextPack, type LeftOut, type PackItem, type VisibilityRule } from "./contextPack.js";
+import { decisionItem, docItems, factItem, fieldLeftOuts, fileItem, LOCAL_FILE_KEY, NO_HIDDEN, type ContextPack, type LeftOut, type PackItem, type VisibilityRule } from "./contextPack.js";
 import { authorLookupFromFiles, commentItems, MAX_PICKED_THREADS, rolesItem, type AuthorLookup } from "./packComments.js";
 import { attachedFiles, type AttachmentReader, type PickedFile } from "./packAttachments.js";
 import { diagramStickyItems, noteItems, objectStickyItems, objectWords } from "./packNotes.js";
@@ -1730,11 +1730,13 @@ export function planAsk(env: BmoEnv, sel: Selectors, opts: Sizes & Pick<PlanOpti
 /**
  * The keys of `include` that hold here (Wave 33). A key must name something this question offers to the pack anyway: an object it
  * is about, one of its notes, decisions, comments, facts or docs, or a code file of its objects that the gate opened. Anything
- * else is refused in words. In a part (`quiet`) a key of another part is left alone.
+ * else is refused in words, a file picked on this computer too (it is for one run, and a stored turn keeps the keys). In a part
+ * (`quiet`) a key of another part is left alone.
  */
 function includeOf(keys: readonly string[], x: PackExtras, subjects: readonly string[], quiet: boolean): Set<string> {
   const known = new Set(subjects.map((id) => `object:${id}`));
-  for (const list of [x.decisions, x.notes, x.stickies, x.comments, x.attachedFiles, x.roles, x.facts, x.code, x.docs]) for (const it of list ?? []) known.add(it.key);
+  for (const list of [x.decisions, x.notes, x.stickies, x.comments, x.attachedFiles, x.roles, x.facts, x.code, x.docs])
+    for (const it of list ?? []) if (!it.key.startsWith(LOCAL_FILE_KEY)) known.add(it.key);
   if (!quiet)
     for (const k of keys) {
       if (known.has(k)) continue;

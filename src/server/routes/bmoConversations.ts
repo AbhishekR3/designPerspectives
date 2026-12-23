@@ -365,7 +365,8 @@ export function chatsOf(ctx: Ctx): Chats {
       try {
         result = await run();
       } catch (e) {
-        noteProblem(chat, e);
+        // The person's own Cancel (or a closed tab) says nothing about the model.
+        if (!c.req.raw.signal.aborted) noteProblem(chat, e);
         throw e;
       }
       return result.output === "text" ? { ...result, conversation: keep(c, chat, selectors, plan, made, result) } : result;
