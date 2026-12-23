@@ -2350,6 +2350,8 @@ export interface HandoffManifest {
   output: BmoTaskOutput;
   /** sha1 over the system and user text. */
   hash: string;
+  /** Wave 33, a turn of a stored conversation: what the answer's field `dp` must say, so an answer to another prompt is told apart. */
+  tag?: string;
   files: string[];
 }
 
@@ -2889,6 +2891,8 @@ export interface BmoConversationList {
   conversations: BmoConversationSummary[];
   /** Files in the caller's folder that dp did not write on this computer, or cannot read: they are not shown. */
   skipped: number;
+  /** Why nothing can be stored or read here (dp's key file or the folder cannot be used), in words; null: it can. */
+  problem: string | null;
 }
 
 /** What storing the answer of a run did. `stored: false` with the reason: the answer is shown all the same. */

@@ -992,6 +992,111 @@
       ]
     }
   ],
+  "conversationFile": {
+    "objects": {
+      "answer": {
+        "may": [],
+        "must": ["counts", "heldBack", "shown", "template", "unknowns"]
+      },
+      "answer.counts": {
+        "may": [],
+        "must": ["cited", "general", "heldBack", "partly", "total"]
+      },
+      "cite": {
+        "may": ["lines", "problem", "target"],
+        "must": ["kind", "ok", "ref"]
+      },
+      "conversation": {
+        "may": [],
+        "must": ["created", "id", "task", "title", "turns", "updated", "version"]
+      },
+      "file": {
+        "may": [],
+        "must": ["conversation", "seal", "v"]
+      },
+      "leftOut": {
+        "may": ["include"],
+        "must": ["reason", "what"]
+      },
+      "limits": {
+        "may": [],
+        "must": ["inputTokens", "replyTokens", "spareTokens", "window"]
+      },
+      "limits.window": {
+        "may": [],
+        "must": ["source", "tokens"]
+      },
+      "problem": {
+        "may": ["suggestedWindow"],
+        "must": ["at", "kind"]
+      },
+      "selectors": {
+        "may": ["diagram", "docs", "include", "lens", "part", "refs", "text", "threads"],
+        "must": ["task"]
+      },
+      "selectors.part": {
+        "may": ["rest"],
+        "must": ["by", "ids", "index", "of", "others"]
+      },
+      "split": {
+        "may": ["covers", "index", "short"],
+        "must": ["group", "of"]
+      },
+      "split.covers": {
+        "may": [],
+        "must": ["id", "name"]
+      },
+      "statement": {
+        "may": [],
+        "must": ["cites", "index", "refersTo", "status", "text"]
+      },
+      "target:answer": {
+        "may": [],
+        "must": ["cites", "part", "statement", "text", "to"]
+      },
+      "target:attachment": {
+        "may": ["from", "hash", "to_"],
+        "must": ["name", "to"]
+      },
+      "target:comment": {
+        "may": [],
+        "must": ["id", "to"]
+      },
+      "target:decision": {
+        "may": [],
+        "must": ["id", "title", "to"]
+      },
+      "target:doc": {
+        "may": [],
+        "must": ["heading", "id", "to"]
+      },
+      "target:file": {
+        "may": [],
+        "must": ["from", "path", "to", "to_"]
+      },
+      "target:object": {
+        "may": [],
+        "must": ["id", "kind", "name", "to"]
+      },
+      "target:sticky": {
+        "may": [],
+        "must": ["diagram", "id", "to"]
+      },
+      "turn": {
+        "may": ["answer", "at", "estTokens", "hash", "leftOut", "limits", "model", "problem", "provider", "split", "template", "version"],
+        "must": ["kind", "n", "selectors", "state"]
+      }
+    },
+    "path": ".dp/bmo/conversations/<owner>/<id>.json",
+    "values": {
+      "citeKind": ["answer", "attachment", "comment", "decision", "doc", "fact", "file", "model", "note", "sticky"],
+      "statementStatus": ["bad-cite", "cited", "general", "no-citation", "partly-cited"],
+      "turnKind": ["ask", "combine", "part"],
+      "turnState": ["answered", "waiting"],
+      "windowSource": ["reported", "table", "typed"]
+    },
+    "version": 1
+  },
   "dpPropertyKeys": [
     "dp.archType",
     "dp.attachments",
@@ -1275,6 +1380,31 @@
       "method": "POST",
       "path": "/api/bmo/command/accept",
       "permission": "bmo.settings"
+    },
+    {
+      "method": "GET",
+      "path": "/api/bmo/conversations",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/bmo/conversations",
+      "permission": "bmo.run"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/bmo/conversations/:id",
+      "permission": "bmo.run"
+    },
+    {
+      "method": "GET",
+      "path": "/api/bmo/conversations/:id",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/bmo/conversations/:id/plan",
+      "permission": "bmo.run"
     },
     {
       "method": "POST",

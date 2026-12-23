@@ -50,6 +50,7 @@ import {
 import { BmoError } from "./backend.js";
 import { redactText, type SentValues } from "./redact.js";
 import { parseStoredSelectors, type Selectors } from "./runTask.js";
+import { STORED_KEYS, STORED_PART } from "./storedSelectors.js";
 import { TASK_IDS } from "./tasks.js";
 
 export type { SentValues };
@@ -222,6 +223,61 @@ function keyForWriting(dir: string): Buffer {
   return made;
 }
 
+// ------------------------------------------------------------------ what a file holds
+
+/** The fields of one object of the file: `must` be there, `may` be there; any other makes the file unreadable. */
+interface Shape {
+  must: readonly string[];
+  may: readonly string[];
+}
+
+/**
+ * What a conversation's file holds, object by object. The strict parser below takes its fields and values from here, and so does
+ * the public-surface snapshot (scripts/surface.ts), so a changed field cannot go unseen: later versions of dp read these files.
+ */
+export const CONVERSATION_FILE = {
+  path: `${REL}/<owner>/<id>.json`,
+  version: 1,
+  objects: {
+    file: { must: ["seal", "v", "conversation"], may: [] },
+    conversation: { must: ["id", "title", "task", "version", "created", "updated", "turns"], may: [] },
+    turn: {
+      must: ["n", "kind", "state", "selectors"],
+      may: ["split", "estTokens", "answer", "at", "hash", "template", "provider", "model", "version", "limits", "leftOut", "problem"],
+    },
+    selectors: { must: ["task"], may: STORED_KEYS.filter((k) => k !== "task") },
+    "selectors.part": STORED_PART,
+    split: { must: ["group", "of"], may: ["index", "covers", "short"] },
+    "split.covers": { must: ["id", "name"], may: [] },
+    problem: { must: ["kind", "at"], may: ["suggestedWindow"] },
+    leftOut: { must: ["what", "reason"], may: ["include"] },
+    limits: { must: ["window", "inputTokens", "replyTokens", "spareTokens"], may: [] },
+    "limits.window": { must: ["tokens", "source"], may: [] },
+    answer: { must: ["template", "shown", "heldBack", "unknowns", "counts"], may: [] },
+    "answer.counts": { must: ["total", "cited", "partly", "general", "heldBack"], may: [] },
+    statement: { must: ["index", "text", "status", "cites", "refersTo"], may: [] },
+    cite: { must: ["kind", "ref", "ok"], may: ["lines", "problem", "target"] },
+    "target:object": { must: ["to", "id", "name", "kind"], may: [] },
+    "target:file": { must: ["to", "path", "from", "to_"], may: [] },
+    "target:doc": { must: ["to", "id", "heading"], may: [] },
+    "target:decision": { must: ["to", "id", "title"], may: [] },
+    "target:comment": { must: ["to", "id"], may: [] },
+    "target:sticky": { must: ["to", "id", "diagram"], may: [] },
+    "target:attachment": { must: ["to", "name"], may: ["hash", "from", "to_"] },
+    "target:answer": { must: ["to", "part", "statement", "text", "cites"], may: [] },
+  },
+  values: {
+    turnKind: ["ask", "part", "combine"],
+    turnState: ["waiting", "answered"],
+    windowSource: ["typed", "reported", "table"],
+    citeKind: ["model", "file", "decision", "note", "doc", "fact", "sticky", "comment", "attachment", "answer"],
+    statementStatus: ["cited", "partly-cited", "general", "no-citation", "bad-cite"],
+  },
+} as const satisfies { path: string; version: number; objects: Record<string, Shape>; values: Record<string, readonly string[]> };
+
+const HOLDS = CONVERSATION_FILE.objects;
+const VALUES = CONVERSATION_FILE.values;
+
 // ------------------------------------------------------------------ one file
 
 /** The start of a file, up to the bytes the seal covers. */
@@ -232,7 +288,7 @@ const sealOf = (key: Buffer, owner: string, id: string, rest: Buffer): Buffer =>
   crypto.createHmac("sha256", key).update(`dp-bmo-conversation\u0000${owner}\u0000${id}\u0000`, "utf-8").update(rest).digest();
 
 function sealed(key: Buffer, owner: string, c: StoredConversation): Buffer {
-  const rest = Buffer.from(`${JSON.stringify({ v: 1, conversation: c }).slice(1)}\n`, "utf-8");
+  const rest = Buffer.from(`${JSON.stringify({ v: CONVERSATION_FILE.version, conversation: c }).slice(1)}\n`, "utf-8");
   return Buffer.concat([Buffer.from(`{"seal":"${sealOf(key, owner, c.id, rest).toString("hex")}",`, "utf-8"), rest]);
 }
 
@@ -241,8 +297,8 @@ function unsealed(key: Buffer, owner: string, id: string, bytes: Buffer): Stored
   const seal = HEAD_RE.exec(bytes.subarray(0, HEAD_BYTES).toString("latin1"))?.[1];
   if (!seal || !crypto.timingSafeEqual(Buffer.from(seal, "hex"), sealOf(key, owner, id, bytes.subarray(HEAD_BYTES)))) return null;
   try {
-    const doc = fields(JSON.parse(bytes.toString("utf-8")), ["seal", "v", "conversation"]);
-    if (doc.v !== 1) return null;
+    const doc = fields(JSON.parse(bytes.toString("utf-8")), HOLDS.file);
+    if (doc.v !== CONVERSATION_FILE.version) return null;
     const c = readConversation(doc.conversation);
     return c.id === id ? c : null;
   } catch {
@@ -257,8 +313,8 @@ const TEXT_MAX = 200_000;
 const LIST_MAX = 5000;
 const ISO_RE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
 
-/** `v` as an object with every field of `must`, perhaps those of `may`, and no other. */
-function fields(v: unknown, must: readonly string[], may: readonly string[] = []): Obj {
+/** `v` as an object with every field that must be there, perhaps those that may be, and no other. */
+function fields(v: unknown, { must, may }: Shape): Obj {
   if (!isObj(v)) throw new NotStored("not an object");
   for (const k of Object.keys(v)) if (!must.includes(k) && !may.includes(k)) throw new NotStored(`unknown field ${k}`);
   for (const k of must) if (!Object.hasOwn(v, k)) throw new NotStored(`no ${k}`);
@@ -291,49 +347,45 @@ const orNull =
   (v: unknown): T | null =>
     v === null ? null : read(v);
 
-const CITE_KINDS = ["model", "file", "decision", "note", "doc", "fact", "sticky", "comment", "attachment", "answer"] as const;
-const STATUSES = ["cited", "partly-cited", "general", "no-citation", "bad-cite"] as const;
-const COUNTS = ["total", "cited", "partly", "general", "heldBack"] as const;
-
 /** `depth`: a statement of an earlier part brings its own cites, which bring none (a cite of a cite is not made by any template). */
 function readCite(v: unknown, depth = 0): BmoCheckedCite {
-  const o = fields(v, ["kind", "ref", "ok"], ["lines", "problem", "target"]);
+  const o = fields(v, HOLDS.cite);
   if (typeof o.ok !== "boolean") throw new NotStored("ok");
-  return { kind: oneOf(o.kind, CITE_KINDS), ref: text(o.ref), ...opt(o, "lines", text), ok: o.ok, ...opt(o, "problem", text), ...opt(o, "target", (t) => readTarget(t, depth)) };
+  return { kind: oneOf(o.kind, VALUES.citeKind), ref: text(o.ref), ...opt(o, "lines", text), ok: o.ok, ...opt(o, "problem", text), ...opt(o, "target", (t) => readTarget(t, depth)) };
 }
 
 function readTarget(v: unknown, depth: number): BmoCiteTarget {
   const to = isObj(v) ? v.to : undefined;
   switch (to) {
     case "object": {
-      const o = fields(v, ["to", "id", "name", "kind"]);
+      const o = fields(v, HOLDS["target:object"]);
       return { to, id: text(o.id), name: text(o.name), kind: text(o.kind) };
     }
     case "file": {
-      const o = fields(v, ["to", "path", "from", "to_"]);
+      const o = fields(v, HOLDS["target:file"]);
       return { to, path: text(o.path), from: whole(o.from), to_: whole(o.to_) };
     }
     case "doc": {
-      const o = fields(v, ["to", "id", "heading"]);
+      const o = fields(v, HOLDS["target:doc"]);
       return { to, id: text(o.id), heading: text(o.heading) };
     }
     case "decision": {
-      const o = fields(v, ["to", "id", "title"]);
+      const o = fields(v, HOLDS["target:decision"]);
       return { to, id: text(o.id), title: text(o.title) };
     }
     case "comment":
-      return { to, id: text(fields(v, ["to", "id"]).id) };
+      return { to, id: text(fields(v, HOLDS["target:comment"]).id) };
     case "sticky": {
-      const o = fields(v, ["to", "id", "diagram"]);
+      const o = fields(v, HOLDS["target:sticky"]);
       return { to, id: text(o.id), diagram: text(o.diagram) };
     }
     case "attachment": {
-      const o = fields(v, ["to", "name"], ["hash", "from", "to_"]);
+      const o = fields(v, HOLDS["target:attachment"]);
       return { to, name: text(o.name), ...opt(o, "hash", (h) => matching(h, /^[0-9a-f]{64}$/)), ...opt(o, "from", whole), ...opt(o, "to_", whole) };
     }
     case "answer": {
       if (depth > 0) throw new NotStored("a cite in a cite");
-      const o = fields(v, ["to", "part", "statement", "text", "cites"]);
+      const o = fields(v, HOLDS["target:answer"]);
       return { to, part: whole(o.part), statement: whole(o.statement), text: text(o.text), cites: list(o.cites, (c) => readCite(c, depth + 1)) };
     }
     default:
@@ -342,13 +394,13 @@ function readTarget(v: unknown, depth: number): BmoCiteTarget {
 }
 
 function readStatement(v: unknown): BmoStatement {
-  const o = fields(v, ["index", "text", "status", "cites", "refersTo"]);
-  return { index: whole(o.index), text: text(o.text), status: oneOf(o.status, STATUSES), cites: list(o.cites, (c) => readCite(c)), refersTo: list(o.refersTo, (x) => text(x)) };
+  const o = fields(v, HOLDS.statement);
+  return { index: whole(o.index), text: text(o.text), status: oneOf(o.status, VALUES.statementStatus), cites: list(o.cites, (c) => readCite(c)), refersTo: list(o.refersTo, (x) => text(x)) };
 }
 
 function readAnswer(v: unknown): BmoCitedAnswer {
-  const o = fields(v, ["template", "shown", "heldBack", "unknowns", "counts"]);
-  const n = fields(o.counts, COUNTS);
+  const o = fields(v, HOLDS.answer);
+  const n = fields(o.counts, HOLDS["answer.counts"]);
   return {
     template: text(o.template, 200),
     shown: list(o.shown, readStatement),
@@ -359,10 +411,10 @@ function readAnswer(v: unknown): BmoCitedAnswer {
 }
 
 function readLimits(v: unknown): BmoRunLimits {
-  const o = fields(v, ["window", "inputTokens", "replyTokens", "spareTokens"]);
-  const w = fields(o.window, ["tokens", "source"]);
+  const o = fields(v, HOLDS.limits);
+  const w = fields(o.window, HOLDS["limits.window"]);
   return {
-    window: { tokens: whole(w.tokens), source: oneOf(w.source, ["typed", "reported", "table"] as const) },
+    window: { tokens: whole(w.tokens), source: oneOf(w.source, VALUES.windowSource) },
     inputTokens: whole(o.inputTokens),
     replyTokens: whole(o.replyTokens),
     spareTokens: whole(o.spareTokens),
@@ -370,34 +422,32 @@ function readLimits(v: unknown): BmoRunLimits {
 }
 
 function readLeftOut(v: unknown): BmoLeftOut {
-  const o = fields(v, ["what", "reason"], ["include"]);
+  const o = fields(v, HOLDS.leftOut);
   return { what: text(o.what), reason: text(o.reason), ...opt(o, "include", text) };
 }
 
 function readProblem(v: unknown): BmoTurnProblem {
-  const o = fields(v, ["kind", "at"], ["suggestedWindow"]);
+  const o = fields(v, HOLDS.problem);
   return { kind: matching(o.kind, /^[a-z-]{1,40}$/), at: matching(o.at, ISO_RE), ...opt(o, "suggestedWindow", (x) => whole(x, 1)) };
 }
 
 function readSplit(v: unknown): NonNullable<StoredTurn["split"]> {
-  const o = fields(v, ["group", "of"], ["index", "covers", "short"]);
+  const o = fields(v, HOLDS.split);
   if (o.short !== undefined && o.short !== true) throw new NotStored("short");
   const covers = (x: unknown) => {
-    const c = fields(x, ["id", "name"]);
+    const c = fields(x, HOLDS["split.covers"]);
     return { id: text(c.id), name: text(c.name) };
   };
   return { group: whole(o.group, 1), ...opt(o, "index", (x) => whole(x, 1)), of: whole(o.of, 1), ...opt(o, "covers", (x) => list(x, covers)), ...(o.short ? { short: true as const } : {}) };
 }
 
-const TURN_MAY = ["split", "estTokens", "answer", "at", "hash", "template", "provider", "model", "version", "limits", "leftOut", "problem"] as const;
-
 function readTurn(v: unknown): StoredTurn {
-  const o = fields(v, ["n", "kind", "state", "selectors"], TURN_MAY);
-  const state = oneOf(o.state, ["waiting", "answered"] as const);
+  const o = fields(v, HOLDS.turn);
+  const state = oneOf(o.state, VALUES.turnState);
   if ((state === "answered") !== (o.answer !== undefined)) throw new NotStored("an answered turn has an answer, a waiting one has none");
   return {
     n: whole(o.n, 1),
-    kind: oneOf(o.kind, ["ask", "part", "combine"] as const),
+    kind: oneOf(o.kind, VALUES.turnKind),
     state,
     selectors: parseStoredSelectors(o.selectors),
     ...opt(o, "split", readSplit),
@@ -424,7 +474,7 @@ function readTurn(v: unknown): StoredTurn {
 }
 
 function readConversation(v: unknown): StoredConversation {
-  const o = fields(v, ["id", "title", "task", "version", "created", "updated", "turns"]);
+  const o = fields(v, HOLDS.conversation);
   const turns = list(o.turns, readTurn, LIMITS.turns);
   if (turns.some((t, i) => i > 0 && t.n <= turns[i - 1]!.n)) throw new NotStored("the turns are not in order");
   return {
@@ -438,12 +488,10 @@ function readConversation(v: unknown): StoredConversation {
   };
 }
 
-/** The selectors that are kept: never a picked local file, a "send as it is" choice, the earlier turns or a combine turn's answers. */
-const KEPT_SELECTORS = ["task", "text", "refs", "diagram", "lens", "docs", "threads", "include", "part"] as const satisfies readonly (keyof Selectors)[];
-
-/** A turn as it is written: only what is kept of its selectors, and its question masked. */
+/** A turn as it is written: only what is kept of its selectors (never a picked local file, a "send as it is" choice, the earlier
+ *  turns or a combine turn's answers), and its question masked. */
 function turnToWrite(t: StoredTurn): StoredTurn {
-  const kept = Object.fromEntries(KEPT_SELECTORS.filter((k) => t.selectors[k] !== undefined).map((k) => [k, t.selectors[k]])) as unknown as Selectors;
+  const kept = Object.fromEntries(STORED_KEYS.filter((k) => t.selectors[k] !== undefined).map((k) => [k, t.selectors[k]])) as unknown as Selectors;
   return { ...t, selectors: kept.text === undefined ? kept : { ...kept, text: masked(kept.text) } };
 }
 
@@ -523,8 +571,8 @@ export class ConversationStore {
     return { all: all.sort(newestFirst), skipped: names.length - all.length };
   }
 
-  /** The owner's conversations, newest first (empty when `problem` says why). */
-  list(): BmoConversationList {
+  /** The owner's conversations, newest first (empty when `problem` says why; the route puts the two together). */
+  list(): Omit<BmoConversationList, "problem"> {
     const { all, skipped } = this.#all();
     return { conversations: all.map(summaryOf), skipped };
   }

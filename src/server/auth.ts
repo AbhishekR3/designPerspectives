@@ -269,6 +269,11 @@ export const ROUTE_RULES: Record<string, Action> = {
   "POST /api/bmo/run": "bmo.run",
   "POST /api/bmo/handoff": "bmo.run",
   "POST /api/bmo/handoff/result": "bmo.run",
+  // routes/bmoConversations.ts (Wave 33): the person's own stored conversations. The routes only ever look in the caller's own
+  // folder; like a run they change nothing of the project, so a read-only server allows them. Reading them is a GET (project access)
+  "POST /api/bmo/conversations": "bmo.run",
+  "POST /api/bmo/conversations/:id/plan": "bmo.run",
+  "DELETE /api/bmo/conversations/:id": "bmo.run",
   // routes/people.ts: accounts, passwords and hub permissions are the hub permission `hub.admin`; a person's role in this
   // project is `people.manage` (the handler also asks for `hub.admin` when the change touches a role everywhere in a hub
   // or the hub permissions); the role definitions of this project are `people.manage`
@@ -600,6 +605,16 @@ export class Auth {
     if (id === NO_ACCESS) return null;
     const def = rolesFor(root).find((r) => r.id === id);
     return def && def.permissions.includes("open") ? def : null;
+  }
+
+  /**
+   * The users-file entry of a signed-in name, read live: the session keeps only the name and the role, not the account's ID
+   * (whose BMO conversations are whose, assistant/conversations.ts). Null for no such account, and while the users file cannot
+   * be read. It holds the password hash: for the server's own use, never for an answer.
+   */
+  entryOf(name: string): UserEntry | null {
+    this.refresh();
+    return this.broken ? null : (this.users.get(name.toLowerCase()) ?? null);
   }
 
   /** Middleware for a project's app (after `authenticate`): the request acts with the user's role in that project and

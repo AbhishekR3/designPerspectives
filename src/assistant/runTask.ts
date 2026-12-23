@@ -91,6 +91,7 @@ import { keyCodeBlockText } from "./keyCodeProposals.js";
 import { templateFor, TEMPLATES, type BlockName, type Template, type Variant } from "./prompts.js";
 import { buildWithRedaction, canonicalSendAsIs, RedactionScope, withRedaction, type MaskReport } from "./redact.js";
 import { readNotSecret } from "./notSecret.js";
+import { STORED_KEYS, STORED_PART } from "./storedSelectors.js";
 import { estimateCost, effectiveCommand, effectiveModel, runTokenLimit, windowOptionsOf, destination as settingsBase, type BmoSettings, type WindowOptions } from "./settings.js";
 import {
   getTask,
@@ -158,7 +159,7 @@ export interface Selectors {
   refs?: string[];
   /** ask: earlier turns of the chat, oldest first (at most BMO_ASK_LIMITS.turns). */
   history?: AskTurn[];
-  /** ask: the conversation's ID (`^[a-z0-9-]{1,40}$`, made by the client). Recorded in the run log; never in the prompt. */
+  /** ask: the stored conversation the question belongs to (Wave 33; the route looks it up). Recorded in the run log; never in the prompt. */
   conversation?: string;
   /** explain, ask, challenge: Markdown files under the code root a person picked (at most MAX_DOCS); read through the file gate. */
   docs?: string[];
@@ -210,8 +211,6 @@ const SELECTOR_KEYS = [
   "sendAsIs",
   "include",
 ] as const;
-/** What is kept of a turn's selectors in a stored conversation (Wave 33). A picked local file and a "send as it is" choice are for one run. */
-const STORED_KEYS = ["task", "text", "refs", "diagram", "lens", "docs", "threads", "include", "part"] as const;
 /** The most items one run may send as they are (more: send "all"). */
 export const MAX_SEND_AS_IS = 200;
 const THREAD_ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -301,7 +300,7 @@ const MAX_PART_IDS = 5000;
 function parsePart(v: unknown): PartSelector {
   const bad = (what: string) => new ModelError(`The stored "part" is not valid: ${what}.`);
   if (!isObject(v)) throw bad("it must be an object");
-  for (const k of Object.keys(v)) if (!["by", "ids", "rest", "others", "index", "of"].includes(k)) throw bad(`unknown field "${k}"`);
+  for (const k of Object.keys(v)) if (![...STORED_PART.must, ...STORED_PART.may].some((x) => x === k)) throw bad(`unknown field "${k}"`);
   const { by, rest, index, of } = v;
   if (by !== "refs" && by !== "children" && by !== "boxes") throw bad('"by" must be refs, children or boxes');
   const ids = (k: "ids" | "others"): string[] => {

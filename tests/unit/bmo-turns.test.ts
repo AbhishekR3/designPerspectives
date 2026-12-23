@@ -10,7 +10,7 @@ import { CITED_TEXT_SCHEMA, COMBINE_SCHEMA, EARLIER_ANSWERS, TEMPLATES, type Tem
 import { askFiles, destinationOf, parseSelectors, parseStoredSelectors, planOptionsOf, planTask, previewOf, type BmoEnv, type Planned, type Selectors } from "../../src/assistant/runTask.js";
 import { parseSettings, type BmoSettings } from "../../src/assistant/settings.js";
 import { answerSchema } from "../../src/assistant/tasks.js";
-import { packUnits, planSplit, splitHint } from "../../src/assistant/turns.js";
+import { packUnits, planSplit, planSplitInSteps, splitHint } from "../../src/assistant/turns.js";
 import { DiskCode } from "../../src/core/codeFiles.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { buildIndex, ModelError } from "../../src/core/modelEdits.js";
@@ -445,6 +445,23 @@ describe("part and combine are made by the server", () => {
   });
 });
 
+describe("planning in steps", () => {
+  it("gives the same parts as in one go, with a pause after every prompt; what the pause throws stops it", async () => {
+    const o = { deadline: Date.now() + 60_000 };
+    let pauses = 0;
+    const plan = await planSplitInSteps(demo, REFS, optionsOf(8192), o, async () => void pauses++);
+    expect(plan).toEqual(planSplit(demo, REFS, optionsOf(8192)));
+    // The one turn, the measuring build, and every part once at least.
+    expect(pauses).toBeGreaterThanOrEqual(2 + plan.parts.length);
+    let seen = 0;
+    const stopped = planSplitInSteps(demo, REFS, optionsOf(8192), o, async () => {
+      if (++seen === 2) throw new BmoError("refused", "stop");
+    });
+    await expect(stopped).rejects.toThrow("stop");
+    expect(seen).toBe(2);
+  });
+});
+
 // ------------------------------------------------------------------ putting the answers together
 
 /** What dp makes of this answer to a planned prompt. */
@@ -517,6 +534,15 @@ describe("the turn that puts the answers together", () => {
       // The material itself was not sent to this turn.
       ["It reads the accounts.", "bad-cite"],
     ]);
+  });
+
+  it("a part that gave no statement to use is named as missing, and only that one", () => {
+    const c = combined();
+    const said = "No statement of its answer could be used: say that this is missing.";
+    expect(block(planOf(c).pv.user, "part")).not.toContain(said);
+    Object.assign(c.parts[1]!.answer, { heldBack: c.parts[1]!.answer.shown, shown: [] });
+    const lines = block(planOf(c).pv.user, "part")!.split("\n");
+    expect(lines.filter((l) => l.includes(said))).toEqual([expect.stringMatching(/^- part 2: /)]);
   });
 
   it("with no statement to use it is refused in words", () => {

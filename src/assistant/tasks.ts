@@ -873,11 +873,14 @@ export function partText(p: AskPart): string {
   );
 }
 
-/** The part block of the combine turn: what each part covered. */
-function partsText(parts: AskCombine["parts"]): string {
+/** The part block of the combine turn: what each part covered, and which part gave nothing to use (`usable`: the parts that did). */
+function partsText(parts: AskCombine["parts"], usable: ReadonlySet<number>): string {
   const names = (c: { id: string; name: string }[]) => c.map((x) => `${JSON.stringify(x.name.replace(/\s+/g, " ").trim().slice(0, 100))} (${x.id})`).join(", ");
   return (
-    [`dp wrote this block. The question was split into ${parts.length} parts, each answered on its own. They covered:`, ...parts.map((p) => `- part ${p.index}: ${names(p.covers)}`)].join("\n") + "\n"
+    [
+      `dp wrote this block. The question was split into ${parts.length} parts, each answered on its own. They covered:`,
+      ...parts.map((p) => `- part ${p.index}: ${names(p.covers)}${usable.has(p.index) ? "" : ". No statement of its answer could be used: say that this is missing."}`),
+    ].join("\n") + "\n"
   );
 }
 
@@ -915,7 +918,10 @@ function buildCombine(question: string, c: AskCombine, ctx: TaskContext): BuiltP
       })),
   );
   if (open.length) blocks.push({ name: "open-questions", items: open, joiner: "\n" });
-  blocks.push(one("part", plainItem("part", "the part block", partsText(c.parts))), one("question", { ...plainItem("question", "the question", question.trim() + "\n"), typed: true }));
+  blocks.push(
+    one("part", plainItem("part", "the part block", partsText(c.parts, new Set(lines.map((l) => l.part))))),
+    one("question", { ...plainItem("question", "the question", question.trim() + "\n"), typed: true }),
+  );
   // An answer put together without a part would leave its objects out without a word: the best statement of each always goes in.
   const best = new Map<number, (typeof lines)[number]>();
   for (const l of lines) if (l.rank < (best.get(l.part)?.rank ?? Infinity)) best.set(l.part, l);

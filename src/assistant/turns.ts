@@ -239,6 +239,25 @@ function kept(sel: Selectors): Selectors {
  * BMO_CONVERSATION_LIMITS.parts parts even without their material; and what `planTask` throws for the question itself.
  */
 export function planSplit(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOptions = {}): SplitPlan {
+  const steps = planSteps(env, sel, opts, o);
+  for (;;) {
+    const s = steps.next();
+    if (s.done) return s.value;
+  }
+}
+
+/** `planSplit` for a server: `between` is awaited after every prompt that was built, so others are answered while a large model is planned. It may throw to stop. */
+export async function planSplitInSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOptions, between: () => Promise<void>): Promise<SplitPlan> {
+  const steps = planSteps(env, sel, opts, o);
+  for (;;) {
+    const s = steps.next();
+    if (s.done) return s.value;
+    await between();
+  }
+}
+
+/** The planning itself; it yields after each prompt it built. */
+function* planSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOptions): Generator<undefined, SplitPlan, undefined> {
   if (sel.task !== "ask" || sel.part || sel.combine) throw new BmoError("refused", "Only a question can be split into turns, and a part of one cannot be split again.");
   const inTime = () => {
     if (o.deadline !== undefined && Date.now() > o.deadline)
@@ -250,6 +269,7 @@ export function planSplit(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: Spl
   const first = o.first ?? 1;
   inTime();
   const one = planTask(env, { ...question, ...history }, opts);
+  yield;
   const u = one.units;
   if (!u) throw new BmoError("refused", "This question cannot be split into turns: it names no two objects, no object with parts of its own, and no diagram with several boxes is in view.");
   if (!o.only && !splitHintOf(one)) throw new BmoError("refused", "This question fits in one turn with all of its material, so there is nothing to split.");
@@ -276,6 +296,7 @@ export function planSplit(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: Spl
 
   // One build of every unit with nothing left out for size: what each unit takes, block by block.
   const all = plan(ids, 1, 1, { ...(opts.variant ? { variant: opts.variant } : {}), measure: true });
+  yield;
   if (!all.pack) throw new BmoError("refused", "The question could not be measured for a split.");
   const m = measure(all.pack, u, one, TEMPLATES["ask-part"].system(opts.variant ?? "direct"));
   const memo = new Map<string, Size>();
@@ -302,6 +323,7 @@ export function planSplit(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: Spl
     const g = queue.shift()!;
     // Built with the widest numbers a part can have, so the real ones never make it larger.
     const p = plan(g, most, most, opts);
+    yield;
     const est = p.estTokens;
     const tooLarge = est === undefined ? null : sizeRefusal(p.task, est, p.context);
     const short = loses(p, u, m.room);

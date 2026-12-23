@@ -1434,7 +1434,10 @@ function bmoCommands(p: Command): void {
           err(`Preview hash: ${pv.hash}`);
           // A prompt over its limit is never written, sent or given to a program, so it is said before --yes-send is asked for.
           const tooLarge = sizeRefusal(plan.task, pv.estTokens, plan.context);
-          if (tooLarge) die(`${tooLarge.message} Nothing was sent.`);
+          // The turns of a split question are previewed and confirmed one by one, which only the app does (Wave 33).
+          const split = pv.split ? `This question can be split into turns in the app (dp serve): in one turn, ${pv.split.reason}.` : "";
+          if (tooLarge) die(`${tooLarge.message} ${split ? `${split} ` : ""}Nothing was sent.`);
+          if (split) err(split);
           const runDeps = { env, settings, dpDir: path.join(project.root, ".dp"), who: gitUserName(project.dir) ?? null };
           let result;
           if (handoff && o.readResult) {
