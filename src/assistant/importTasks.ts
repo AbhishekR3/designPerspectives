@@ -16,21 +16,34 @@ import type { Drafts } from "../core/drafts.js";
 import { buildIndex, CODE_KEY, getJson, ModelError } from "../core/modelEdits.js";
 import type { Project } from "../core/project.js";
 import { atomicWrite, isObj, stableJson } from "../core/util.js";
-import { importDir, readIntake } from "../import/intake.js";
+import { importDir, readIntake, type Intake } from "../import/intake.js";
 import { readReview } from "../import/review.js";
-import { readEvidence } from "../import/scan.js";
+import { readEvidence, type Evidence } from "../import/scan.js";
 import type { HandoffOffer } from "../shared/types.js";
 import { BmoError } from "./backend.js";
-import { buildDigest } from "./codeExcerpts.js";
+import { buildDigest, type DigestScope } from "./codeExcerpts.js";
 import { limitsFor } from "./contextWindow.js";
 import { fileGate } from "./fileGate.js";
+import { importHintOf, importUnits } from "./importParts.js";
 import { handoffPrompt, readHandoffResult, readManifest, writeHandoff } from "./handoffBackend.js";
 import { modelText, unlabelledRelationships } from "./modelText.js";
 import { readNotSecret } from "./notSecret.js";
 import { HANDOFF_FOLDER } from "./prompts.js";
 import { RedactionScope, withRedaction } from "./redact.js";
 import { windowOptionsOf, type BmoSettings } from "./settings.js";
-import { getTask, preview, sizeRefusal, type DescribeInput, type FeedbackNote, type ImportLevelInput, type SuggestLabelsInput, type Task, type TaskContext, type TaskResult } from "./tasks.js";
+import {
+  getTask,
+  preview,
+  sizeRefusal,
+  type DescribeInput,
+  type FeedbackNote,
+  type ImportLevelInput,
+  type ImportPartText,
+  type SuggestLabelsInput,
+  type Task,
+  type TaskContext,
+  type TaskResult,
+} from "./tasks.js";
 
 /** The tasks that make an import file; the only ones the import handoff offers. */
 export const HANDOFF_TASKS = ["import-level", "describe-to-model", "suggest-labels"] as const;
@@ -110,17 +123,21 @@ function taskContext(project: Project, code: CodeSource): TaskContext {
   return { model: { workspace: project.workspace, sidecar: project.sidecar, decisions: project.decisions }, code, variant: "handoff" };
 }
 
-/**
- * The inputs of the requested task, from the project as it is now. A ModelError says what is missing (a scan, a container).
- * `maxDigestTokens`: the most the digest may be (a direct run's budget from the BMO settings, or what the model's context
- * window leaves for it); the digest is cut at the lower of it and the intake's budget.
- */
-export function buildInputs(project: Project, drafts: Drafts, code: CodeSource, req: HandoffRequest, opts: { maxDigestTokens?: number } = {}): ImportLevelInput | DescribeInput | SuggestLabelsInput {
+/** What the digest of a level is made from: the scan, the intake, what BMO may not open and, at C3, the container. */
+export interface LevelSetup {
+  level: "c1" | "c2" | "c3";
+  evidence: Evidence;
+  intake: Intake;
+  ignore: string[];
+  /** Whether a path lies in the project's own folders. */
+  own: (rel: string) => boolean;
+  container?: { id: string; name: string; codePaths: string[] };
+}
+
+/** The setup of a level, from the project as it is now. A ModelError says what is missing (a scan, a container) or cannot be read. */
+export function levelSetup(project: Project, code: CodeSource, req: Pick<HandoffRequest, "level" | "container">): LevelSetup {
   project.reloadIfChanged();
   const ws = project.workspace;
-  const summary = (root?: string) => modelText(ws, project.sidecar, root ? { root } : {});
-  if (req.task === "describe-to-model") return { text: req.text ?? "", modelSummary: summary() };
-  if (req.task === "suggest-labels") return { relationships: unlabelledRelationships(ws) };
   const level = req.level!;
   const evidence = readEvidence(project.root);
   if (!evidence) throw new ModelError("Scan the code first: BMO's prompt is built from the scan.");
@@ -141,8 +158,44 @@ export function buildInputs(project: Project, drafts: Drafts, code: CodeSource, 
     }
     container = { id: req.container, name: idx.el(req.container).name, codePaths: getJson<string>(idx.el(req.container), CODE_KEY).map(String) };
   }
+  return { level, evidence, intake, ignore, own: files.own, ...(container ? { container } : {}) };
+}
+
+/** One part of a level, or of the labels (Wave 33, `importParts.ts`). */
+export interface InputPart {
+  /** import-level: what of the level the part reads, and the blocks dp writes about it. */
+  scope?: DigestScope;
+  text?: ImportPartText;
+  /** suggest-labels: the relationships it asks about. */
+  only?: ReadonlySet<string>;
+}
+
+/**
+ * The inputs of the requested task, from the project as it is now. A ModelError says what is missing (`levelSetup`).
+ * `maxDigestTokens`: the most the digest may be (a direct run's budget from the BMO settings, or what the model's context
+ * window leaves for it); the digest is cut at the lower of it and the intake's budget. `setup`: the level's, when the caller
+ * read it already.
+ */
+export function buildInputs(
+  project: Project,
+  drafts: Drafts,
+  code: CodeSource,
+  req: HandoffRequest,
+  opts: { maxDigestTokens?: number; setup?: LevelSetup; part?: InputPart } = {},
+): ImportLevelInput | DescribeInput | SuggestLabelsInput {
+  const { part } = opts;
+  const setup = req.task === "import-level" ? (opts.setup ?? levelSetup(project, code, req)) : null;
+  if (!setup) project.reloadIfChanged();
+  const ws = project.workspace;
+  const summary = (root?: string) => modelText(ws, project.sidecar, root ? { root } : {});
+  if (!setup) {
+    if (req.task === "describe-to-model") return { text: req.text ?? "", modelSummary: summary() };
+    const all = unlabelledRelationships(ws);
+    return part?.only ? { relationships: all.filter((r) => part.only!.has(r.id)), part: true } : { relationships: all };
+  }
+  const { level, evidence, intake, ignore, own, container } = setup;
   const budgetTokens = Math.min(intake.settings.passBudgetTokens, opts.maxDigestTokens ?? Infinity);
-  const digest = buildDigest(evidence, code, intake, { level, budgetTokens, ignore, own: files.own, ...(container ? { container } : {}) });
+  const digest = buildDigest(evidence, code, intake, { level, budgetTokens, ignore, own, ...(container ? { container } : {}), ...(part?.scope ? { scope: part.scope } : {}) });
   return {
     level,
     digest,
@@ -151,6 +204,7 @@ export function buildInputs(project: Project, drafts: Drafts, code: CodeSource, 
     modelSummary: summary(container?.id),
     ignore,
     ...(container ? { container: { id: container.id, name: container.name } } : {}),
+    ...(part?.text ? { part: part.text } : {}),
   };
 }
 
@@ -171,14 +225,15 @@ export function fitInputs(
   drafts: Drafts,
   code: CodeSource,
   req: HandoffRequest,
-  o: { maxDigestTokens?: number; inputTokens?: number; fresh: () => RedactionScope; context: (redaction: RedactionScope) => TaskContext },
+  o: { maxDigestTokens?: number; inputTokens?: number; setup?: LevelSetup; part?: InputPart; fresh: () => RedactionScope; context: (redaction: RedactionScope) => TaskContext },
 ): { inputs: ReturnType<typeof buildInputs>; redaction: RedactionScope } {
   const task = getTask(req.task) as Task<unknown>;
   const limit = o.inputTokens;
   let max = limit === undefined ? o.maxDigestTokens : Math.min(limit, o.maxDigestTokens ?? Infinity);
   for (let pass = 1; ; pass++) {
     const redaction = o.fresh();
-    const inputs = withRedaction(redaction, () => buildInputs(project, drafts, code, req, max === undefined ? {} : { maxDigestTokens: max }));
+    const given = { ...(o.setup ? { setup: o.setup } : {}), ...(o.part ? { part: o.part } : {}), ...(max === undefined ? {} : { maxDigestTokens: max }) };
+    const inputs = withRedaction(redaction, () => buildInputs(project, drafts, code, req, given));
     const digest = "digest" in inputs ? inputs.digest : undefined;
     if (limit === undefined || !digest || pass === MAX_DIGEST_PASSES || max === 0) return { inputs, redaction };
     let estTokens: number;
@@ -197,6 +252,7 @@ export function fitInputs(
  * Build the prompt for the handoff variant and write the handoff folder; returns what the page shows ("Copy prompt") and what the
  * CLI prints. `settings`: the BMO settings (`requireLlmOn` returns them). With a context window typed for the handoff the digest
  * is cut to fit it, and a prompt that is still over it is refused (a ModelError, nothing is written); without one there is no limit.
+ * `split`: what the prompt loses for its size, when the parts of the level or the list would hold it (Wave 33).
  */
 export function writeImportHandoff(project: Project, drafts: Drafts, code: CodeSource, req: HandoffRequest, settings?: BmoSettings): HandoffOffer {
   const task = getTask(req.task) as Task<unknown>;
@@ -208,7 +264,8 @@ export function writeImportHandoff(project: Project, drafts: Drafts, code: CodeS
   const limits = w?.window ? limitsFor(w.window, { task: task.maxOutputTokens, ...w.replyCaps }) : null;
   const sizes: Pick<TaskContext, "limits" | "maxInputTokens"> = limits ? { limits, maxInputTokens: limits.inputTokens } : {};
   const context = (redaction: RedactionScope): TaskContext => ({ ...taskContext(project, code), ...sizes, redaction });
-  const { inputs, redaction } = fitInputs(project, drafts, code, req, { ...(limits ? { inputTokens: limits.inputTokens } : {}), fresh, context });
+  const setup = req.task === "import-level" ? levelSetup(project, code, req) : undefined;
+  const { inputs, redaction } = fitInputs(project, drafts, code, req, { ...(setup ? { setup } : {}), ...(limits ? { inputTokens: limits.inputTokens } : {}), fresh, context });
   let built;
   try {
     built = preview(task, inputs, context(redaction));
@@ -224,7 +281,16 @@ export function writeImportHandoff(project: Project, drafts: Drafts, code: CodeS
   // The description is what a person typed: kept by the server so the draft made from the result can check the notes against it.
   if (req.task === "describe-to-model") atomicWrite(descriptionPath(project.root), req.text ?? "");
   else fs.rmSync(descriptionPath(project.root), { force: true });
-  return { ...manifest, prompt: handoffPrompt(task, built, { template: built.template }), folder: HANDOFF_FOLDER, instruction: HANDOFF_INSTRUCTION, estTokens: built.estTokens };
+  const units = setup ? importUnits({ setup }) : req.task === "suggest-labels" ? importUnits({ labels: (inputs as SuggestLabelsInput).relationships }) : null;
+  const split = units && importHintOf({ task, inputs, context: context(redaction), importUnits: units }, built.estTokens);
+  return {
+    ...manifest,
+    prompt: handoffPrompt(task, built, { template: built.template }),
+    folder: HANDOFF_FOLDER,
+    instruction: HANDOFF_INSTRUCTION,
+    estTokens: built.estTokens,
+    ...(split ? { split } : {}),
+  };
 }
 
 interface StoredRequest extends Omit<HandoffRequest, "text"> {

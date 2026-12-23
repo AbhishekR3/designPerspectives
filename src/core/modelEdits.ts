@@ -1656,6 +1656,8 @@ export interface NewRelationship {
   kind?: string | null;
   /** Use this ID instead of `<source>--<destination>` (see `isCleanId`, pair form); refused when taken. */
   id?: string | null;
+  /** IDs that relationships made after this one ask for: one made from the ends does not take them. */
+  reserved?: ReadonlySet<string>;
 }
 
 export function createRelationship(ws: Workspace, spec: NewRelationship): string {
@@ -1671,7 +1673,7 @@ export function createRelationship(ws: Workspace, spec: NewRelationship): string
   if (!description) description = unique("Uses", existing, " ");
   else if (existing.has(description)) throw new ModelError(`A relationship "${description}" already exists between these two elements.`);
 
-  const taken = new Set([...idx.relationships.keys(), ...idx.elements.keys()]);
+  const taken = new Set([...idx.relationships.keys(), ...idx.elements.keys(), ...(spec.reserved ?? [])]);
   const relId = spec.id ? checkExplicitId(idx, spec.id, true) : unique(`${sourceId}--${destinationId}`, taken);
   const rel: Relationship = {
     id: relId,

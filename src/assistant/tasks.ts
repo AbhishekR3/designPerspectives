@@ -47,9 +47,10 @@ import { tooLargeText, type TooLarge } from "./contextWindow.js";
 import { buildPack, modelItem, NO_HIDDEN, plainItem, type ContextPack, type LeftOut, type PackBlockInput, type PackItem, type VisibilityRule } from "./contextPack.js";
 import { choicesFrom, importsBlockText } from "./importChoices.js";
 import { proposalsFrom } from "./keyCodeProposals.js";
-import { changesText, type LabelCandidate } from "./modelText.js";
+import { changesText, labelText, type LabelCandidate } from "./modelText.js";
 import { ATTACHED_FILES_HEAD } from "./packAttachments.js";
 import {
+  BMO_HANDOFF_FOLDER,
   CITE_KINDS,
   CITED_TEXT_SCHEMA,
   DECISION_FIELDS,
@@ -57,6 +58,7 @@ import {
   EARLIER_ANSWERS,
   intakeText,
   PROMPT_VERSION,
+  suggestLabelsSystem,
   TEMPLATES,
   templateRef,
   userText,
@@ -180,6 +182,14 @@ export interface ImportLevelInput {
   container?: { id: string; name: string };
   /** The import ignore list (shown to a handoff agent as must-not-open). */
   ignore?: string[];
+  /** Wave 33: one part of the level (`import-level-part`); the digest is then the part's. */
+  part?: ImportPartText;
+}
+
+/** The two blocks dp writes for one part of a level (`importParts.ts`): what the part covers, and what the other parts have. */
+export interface ImportPartText {
+  covers: string;
+  others: string;
 }
 
 export interface DescribeInput {
@@ -273,6 +283,8 @@ export interface SuggestLabelsInput {
   relationships: LabelCandidate[];
   /** Optional excerpts of the ends' code (a digest). */
   digest?: Digest;
+  /** Wave 33: these are one part of the list; its handoff is BMO's own. */
+  part?: true;
 }
 
 /** One earlier turn of a chat, as the person saw it (their message, or BMO's answer). Plain text typed or shown, never instructions. */
@@ -614,7 +626,7 @@ const importLevel: Task<ImportLevelInput> = {
     if (i.digest.level !== i.level) throw new BmoError("refused", `The evidence digest is for ${i.digest.level.toUpperCase()}, not ${i.level.toUpperCase()}.`);
     const variant = ctx.variant ?? "direct";
     const mustNotOpen = [...i.intake.mustNotOpen, ...i.intake.scope.exclude, ...(i.ignore ?? []).filter((g) => !g.includes(":"))];
-    const t = TEMPLATES["import-level"];
+    const t = importLevel.templateOf(i) as (typeof TEMPLATES)["import-level"];
     const blocks: PackBlockInput[] = [
       one("intake", plainItem("intake", "the intake", intakeText(i.intake))),
       ...(i.container ? [one("container", plainItem("container", "the container", `Container for this turn: ${i.container.id} ${JSON.stringify(i.container.name)}\n`))] : []),
@@ -624,11 +636,13 @@ const importLevel: Task<ImportLevelInput> = {
         ? [one("must-not-open", plainItem("must-not-open", "the must-not-open list", mustNotOpen.length ? mustNotOpen.map((g) => `- ${g}`).join("\n") + "\n" : "(none beyond the fixed rules)\n"))]
         : []),
       one("evidence-digest", plainItem("evidence-digest", "the evidence digest", i.digest.text)),
+      ...(i.part ? [one("other-parts", plainItem("other-parts", "the block about the other parts", i.part.others)), one("part", plainItem("part", "the part block", i.part.covers))] : []),
     ];
     const b = built(t, t.system(variant, i.level), ctx, blocks);
     // The digest's excerpts are what the preview lists (the digest is one item of the pack).
     b.attachments = i.digest.attachments;
-    if (variant === "handoff")
+    // A part goes through BMO's own handoff, whose prompt holds everything.
+    if (variant === "handoff" && !i.part)
       b.handoffFiles = {
         "evidence-digest.md": b.pack.blocks[b.pack.blocks.length - 1]!.text.split("\n").slice(1, -1).join("\n") + "\n",
         "intake.json": stableJson(redactValue(intakeData(i.intake))),
@@ -636,7 +650,7 @@ const importLevel: Task<ImportLevelInput> = {
       };
     return b;
   },
-  templateOf: () => TEMPLATES["import-level"],
+  templateOf: (i) => TEMPLATES[i.part ? "import-level-part" : "import-level"],
   validate(raw, ctx, i) {
     return validateImport("import-level", raw, ctx, (file, err, warn) => {
       if (file.level !== i.level) err("/level", `This turn is ${i.level.toUpperCase()}: "level" must be "${i.level}".`);
@@ -689,24 +703,12 @@ const suggestLabels: Task<SuggestLabelsInput> = {
   maxOutputTokens: 16_000,
   build(i, ctx) {
     if (!i.relationships.length) throw new BmoError("refused", 'There are no relationships with an empty or "Uses" label.');
-    const end = (e: LabelCandidate["source"]) =>
-      `${e.kind} ${e.id} ${JSON.stringify(e.name)}${e.technologies.length ? ` [${e.technologies.join(", ")}]` : ""}${e.codePaths.length ? ` code: ${e.codePaths.join(", ")}` : ""}`;
-    const list = i.relationships
-      .map((r) =>
-        [
-          `- id: ${r.id}`,
-          `  source: ${end(r.source)}`,
-          `  target: ${end(r.target)}`,
-          `  current label: ${JSON.stringify(r.description)}`,
-          ...(r.technologies.length ? [`  technology: ${r.technologies.join(", ")}`] : []),
-          ...(r.codePaths.length ? [`  code: ${r.codePaths.join(", ")}`] : []),
-        ].join("\n"),
-      )
-      .join("\n");
+    const list = i.relationships.map(labelText).join("\n");
     const t = TEMPLATES["suggest-labels"];
     const blocks: PackBlockInput[] = [one("relationships", modelItem("relationships", "the relationships", list + "\n"))];
     if (i.digest) blocks.push(one("evidence-digest", plainItem("evidence-digest", "the evidence digest", i.digest.text)));
-    const b = built(t, t.system(ctx.variant ?? "direct"), ctx, blocks);
+    const variant = ctx.variant ?? "direct";
+    const b = built(t, i.part ? suggestLabelsSystem(variant, BMO_HANDOFF_FOLDER) : t.system(variant), ctx, blocks);
     b.attachments = i.digest?.attachments ?? [];
     return b;
   },

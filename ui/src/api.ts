@@ -503,9 +503,11 @@ export const api = {
   bmoConversations: () => request<BmoConversationList>("GET", "/bmo/conversations"),
   bmoConversation: (id: string) => request<BmoConversation>("GET", `/bmo/conversations/${enc(id)}`),
   /** Plan the turns of a question and store them; nothing is sent. */
-  bmoPlanTurns: (body: { task: "ask" } & Record<string, unknown>, signal?: AbortSignal) => request<BmoConversation>("POST", "/bmo/conversations", body, { signal }),
+  bmoPlanTurns: (body: { task: "ask" | "import-level" | "suggest-labels" } & Record<string, unknown>, signal?: AbortSignal) => request<BmoConversation>("POST", "/bmo/conversations", body, { signal }),
   /** Plan what still waits of the last split again. */
   bmoPlanRest: (id: string, body: { route?: "handoff" }, signal?: AbortSignal) => request<BmoConversation>("POST", `/bmo/conversations/${enc(id)}/plan`, body, { signal }),
+  /** Wave 33b: one draft of the answers the parts of an import have (no LLM). */
+  bmoMakeDraft: (id: string) => request<ImportDraftResult>("POST", `/bmo/conversations/${enc(id)}/draft`, {}),
   bmoDeleteConversation: (id: string) => request<{ ok: true }>("DELETE", `/bmo/conversations/${enc(id)}`),
   /** `project`: the project whose list this is (a hub's settings page picks one; null = the hub itself, undefined = the current one). */
   bmoNotSecret: (project?: string | null) => request<BmoNotSecretList>("GET", "/bmo/not-secret", undefined, { project }),

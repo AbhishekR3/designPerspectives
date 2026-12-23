@@ -13,6 +13,9 @@
  * is cut at the budget (tokens ≈ bytes ÷ 4): files that do not fit are listed under "Left out", with the
  * reason. At C3 the digest is for one container: only facts and files under its code paths.
  *
+ * A level asked in parts (Wave 33, `importParts.ts`): `scope` keeps the facts, files and import lines of one part, in the same
+ * order, with the files the part must hold right after the manifests.
+ *
  * Deterministic: the same evidence, code, intake and options give the same text.
  */
 
@@ -42,6 +45,18 @@ export interface Sent {
 export interface LeftOut {
   path: string;
   reason: string;
+  /** It was left out for its size (and not because a rule closed it). */
+  bySize?: true;
+}
+
+/** What of a level one part of it reads (Wave 33, `importParts.ts`): the rest is another part's, and not listed as left out. */
+export interface DigestScope {
+  fact(f: Fact): boolean;
+  file(rel: string): boolean;
+  /** An import line between two component folders. */
+  edge(from: string, to: string): boolean;
+  /** Files read right after the manifests, before those that only fill the room. */
+  first: readonly string[];
 }
 
 export interface DigestOptions {
@@ -54,9 +69,14 @@ export interface DigestOptions {
   ignore?: string[];
   /** Whether a path lies in the project's own folders, which are never read (`ownFolderTest` in fileGate.ts). */
   own?: (rel: string) => boolean;
-  /** Bytes of one file that are included at most (default 24,000); the rest of the file is cut. */
+  /** Bytes of one file that are included at most (default DIGEST_FILE_BYTES); the rest of the file is cut. */
   maxFileBytes?: number;
+  /** One part of the level. */
+  scope?: DigestScope;
 }
+
+/** Bytes of one file in a digest at most, when the caller gives no other number. */
+export const DIGEST_FILE_BYTES = 24_000;
 
 export interface Digest {
   level: "c1" | "c2" | "c3";
@@ -67,10 +87,12 @@ export interface Digest {
   budgetTokens: number;
   /** Facts written / facts for the level that did not fit. */
   facts: { shown: number; leftOut: number };
+  /** C3: import lines between component folders, in the same way. */
+  edges: { shown: number; leftOut: number };
 }
 
 const LEVEL_TITLE = { c1: "C1, system context", c2: "C2, containers", c3: "C3, components" } as const;
-const ENTRY = /^(main|index|app|server|cli|__main__|manage|wsgi|asgi|handler|lambda_function|program|bootstrap|start)\.[a-z]+$/i;
+export const ENTRY = /^(main|index|app|server|cli|__main__|manage|wsgi|asgi|handler|lambda_function|program|bootstrap|start)\.[a-z]+$/i;
 const README = /^readme(\.[a-z]+)?$/i;
 const MAX_LEFT_OUT_LINES = 60;
 
@@ -106,16 +128,18 @@ function cutLines(text: string, max: number): { lines: string[]; total: number }
 export function buildDigest(evidence: Evidence, code: CodeSource, intake: Pick<Intake, "mustNotOpen" | "scope">, opts: DigestOptions): Digest {
   const level = opts.level;
   const budgetBytes = Math.max(0, Math.floor(opts.budgetTokens * 4));
-  const maxFile = opts.maxFileBytes ?? 24_000;
+  const maxFile = opts.maxFileBytes ?? DIGEST_FILE_BYTES;
   const gate = selectFiles(code, intake, opts.ignore ?? [], opts.own);
   const roots = level === "c3" ? (opts.container?.codePaths ?? []).map(trimSlashes).map((p) => (p === "." ? "" : p)) : [];
   const inScope = (rel: string) => level !== "c3" || roots.some((r) => r === "" || rel === r || rel.startsWith(`${r}/`));
 
   // ---- facts
-  const facts = evidence.facts.filter((f) => {
+  const { scope } = opts;
+  const all = evidence.facts.filter((f) => {
     if (level === "c3") return (f.level === "c3" || f.level === "c2") && inScope(f.path);
     return f.level === level;
   });
+  const facts = scope ? all.filter((f) => scope.fact(f)) : all;
   const head: string[] = [`# Evidence digest: ${LEVEL_TITLE[level]}`];
   if (level === "c3") {
     if (opts.container) head.push(`Container: ${opts.container.id} ${JSON.stringify(opts.container.name)}; code paths: ${roots.length ? roots.join(", ") : "(none mapped)"}`);
@@ -133,9 +157,11 @@ export function buildDigest(evidence: Evidence, code: CodeSource, intake: Pick<I
   if (na.length) head.push(`Languages whose imports dp does not read: ${na.map(([k, n]) => `${k} ${n}`).join(", ")}.`);
   head.push("", `## Scan facts (${facts.length}); cite one as {"kind": "scan", "fact": "<id>"}`);
   const factLines = facts.map(factLine);
+  let edgeLines = 0;
   if (level === "c3") {
-    const dirs = new Set(facts.filter((x) => x.kind === "component-dir").map((x) => x.path));
-    const edges = evidence.imports.filter(([a, b]) => dirs.has(a) && dirs.has(b));
+    const dirs = new Set(all.filter((x) => x.kind === "component-dir").map((x) => x.path));
+    const edges = evidence.imports.filter(([a, b]) => dirs.has(a) && dirs.has(b) && (!scope || scope.edge(a, b)));
+    edgeLines = edges.length;
     if (edges.length) factLines.push("", "## Imports between component folders (from -> to: number of file imports)", ...edges.map(([a, b, n]) => `- ${a} -> ${b}: ${n}`));
   }
   // Facts take at most half the budget; the rest is for file excerpts.
@@ -149,13 +175,14 @@ export function buildDigest(evidence: Evidence, code: CodeSource, intake: Pick<I
   }
   const factsLeft = factLines.length - keptFacts.length;
   const factsShown = Math.min(keptFacts.length, facts.length);
+  const edgesShown = Math.max(0, keptFacts.length - (factLines.length - edgeLines));
   if (factsLeft) keptFacts.push(`- (${factsLeft} more lines of facts did not fit in the budget)`);
 
   // ---- ranked files
   const ranked: string[] = [];
   const seen = new Set<string>();
   const push = (rel: string) => {
-    if (seen.has(rel) || !inScope(rel)) return;
+    if (seen.has(rel) || !inScope(rel) || (scope && !scope.file(rel))) return;
     seen.add(rel);
     ranked.push(rel);
   };
@@ -168,6 +195,7 @@ export function buildDigest(evidence: Evidence, code: CodeSource, intake: Pick<I
     .filter((p) => README.test(posix.basename(p)) && (level === "c3" ? roots.includes(dirOf(p)) : dirOf(p) === ""))
     .sort(cmp);
   readmes.forEach(push);
+  scope?.first.forEach(push);
   // 2. entry points, shallow first.
   sources
     .filter((p) => ENTRY.test(posix.basename(p)))
@@ -217,7 +245,7 @@ export function buildDigest(evidence: Evidence, code: CodeSource, intake: Pick<I
     const block = `\n${title}\n\`\`\`\n${body}\n\`\`\``;
     const add = bytesOf(block) + 1 + (included.length ? 0 : 80);
     if (used + add > budgetBytes) {
-      leftOut.push({ path: rel, reason: budgetNote });
+      leftOut.push({ path: rel, reason: budgetNote, bySize: true });
       continue;
     }
     const excerpt = lines.join("\n");
@@ -228,7 +256,7 @@ export function buildDigest(evidence: Evidence, code: CodeSource, intake: Pick<I
   let text = assemble();
   while (bytesOf(text) > budgetBytes && included.length) {
     const last = included.pop()!;
-    leftOut.push({ path: last.sent.path, reason: budgetNote });
+    leftOut.push({ path: last.sent.path, reason: budgetNote, bySize: true });
     text = assemble();
   }
   return {
@@ -239,6 +267,7 @@ export function buildDigest(evidence: Evidence, code: CodeSource, intake: Pick<I
     estTokens: estimateTokens(text),
     budgetTokens: opts.budgetTokens,
     facts: { shown: factsShown, leftOut: facts.length - factsShown },
+    edges: { shown: edgesShown, leftOut: edgeLines - edgesShown },
   };
 }
 

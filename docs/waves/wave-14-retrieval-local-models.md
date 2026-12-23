@@ -6,7 +6,7 @@
 | **Branch**      | `feat/w14a-local-runtimes` and, later, `feat/w14b-word-index`, each from `main` after its predecessors are merged                                                                                                                                                                                                                                                                                                                             |
 | **Size**        | M in all: 14a S–M (steps 2 and 4a), 14b M (steps 3 and 4b). The file stays until both parts are built; write "14a built" in the README table in between                                                                                                                                                                                                                                                                                       |
 | **Release**     | **14a: 0.10.0 (with Waves 5, 33 and 15; runs before Wave 33 and Wave 15). 14b: 0.13.0 (with Waves 13, 22, 20; runs before Wave 22 and Wave 20)**                                                                                                                                                                                                                                                                                              |
-| **Depends on**  | **14a:** Wave 1 only (settings, the BMO sheet, packs). **14b:** Wave 1 (packs), Wave 2 (the BM25 module built for help search); Wave 5's code search, file gate and definition patterns are reused (Wave 5 is merged by then). Code is split into chunks the same way for every language (no language modules exist). [Wave 33](wave-33-bmo-in-pieces.md) (turns and window-driven splitting) builds on 14a's window                          |
+| **Depends on**  | **14a:** Wave 1 only (settings, the BMO sheet, packs). **14b:** Wave 1 (packs), Wave 2 (the BM25 module built for help search); Wave 5's code search, file gate and definition patterns are reused (Wave 5 is merged by then). Code is split into chunks the same way for every language (no language modules exist). [Wave 33](wave-33-review.md) (turns and window-driven splitting) builds on 14a's window                          |
 | **Owner items** | 16, 15 ([README.md](README.md#where-each-item-went))                                                                                                                                                                                                                                                                                                                                                                                          |
 
 Read [README.md](README.md) first: its rules, agents and checks apply to this wave.
@@ -202,12 +202,12 @@ dp's own work is scanning files, import graphs, metrics, diffs and layout. That 
 
 ## Context window rule
 
-One rule, shared with [Wave 33](wave-33-bmo-in-pieces.md) (which builds the turns on it) and Wave 22 (the digest budget).
+One rule, shared with [Wave 33](wave-33-review.md) (which builds the turns on it) and Wave 22 (the digest budget).
 
 1. **Where the number comes from, in this order:** the value the person typed for the model; else the value read from a local runtime that reports it (checked against a real server before it is trusted, manual test plan U27); else a small table of known model ids shipped with dp (it goes stale and needs upkeep each release); else "limit not set" and a warning. A typed value always wins.
 2. **One window per model.** It counts input plus reply. The reply reserve is a stated number (shown in the settings and the preview); the output cap and the headroom are shares of the window.
 3. **When the window is known**, the digest budget is the smaller of the person's setting and (window − reply reserve − the measured fixed text − 10%). The pass budget (`runTokenLimit`) stays as a ceiling. The fixed 32,000-token headroom is only the fallback when no window is known. A known window replaces the fixed 150,000-token budget refusal.
-4. **A run whose estimated size is above the window is split into turns that fit** (Wave 33); it is refused only when one piece cannot be split. The refusal names the window, the estimate and what to narrow. The estimate is approximate and the message says so.
+4. **A run whose estimated size is above the window is split into turns that fit** (Wave 33: chat questions, imports of C2 and C3, label suggestions); any other run is refused, as is one piece that cannot be split. The refusal names the window, the estimate and what to narrow. The estimate is approximate and the message says so.
 5. **No window known: no window limit.** The sheet shows "limit not set" beside the estimate, and the budget refusal of COD-08 stays. dp never claims a limit it does not know.
 6. **If a provider still refuses a request as too long**, dp says so and suggests a lower window for that model.
 7. **The window is part of the preview hash**, so what was shown is what is sent (COD-03).
@@ -263,7 +263,7 @@ Built on `feat/w14a-local-runtimes` from `dfe7d7a`; merged as PR #64 (`8ea764b`,
 - A lower window is suggested only in the message text. After **Check**, the settings page says when the typed window is above the one Ollama reports.
 - A window typed for a model or a command that is no longer chosen can only be removed by choosing it again or by editing `.dp/bmo.json`; at most 50 are kept.
 - The preview hash covers the provider, host and model, as before this wave, and not the path of the address: two gateways on one host that differ only in the path have the same hash.
-- The chat's 24,000-token code cap and 10-object limit stay until Wave 33.
+- The chat's 24,000-token code cap and 10-object limit were left to Wave 33, which removed them.
 
 ### Notes for the release entry
 
@@ -340,7 +340,7 @@ Part A (**14a**) and Part B (**14b**) are two runs on two branches in two releas
 - CUDA or MPS code in dp.
 - Models running in the browser on WebGPU.
 - Database servers.
-- Splitting runs into turns and conversations ([Wave 33](wave-33-bmo-in-pieces.md)).
+- Splitting runs into turns and conversations ([Wave 33](wave-33-review.md)).
 
 ## Start prompt
 

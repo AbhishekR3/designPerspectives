@@ -12,7 +12,7 @@
  *
  * The registry (`TEMPLATES`, Wave 1, ★Q1.2): one template per situation (explain an object, a relationship or a
  * diagram; ask, one part of a split question and the turn that combines the parts; challenge; a draft summary; a
- * decision from a draft; the three import tasks), each with an ID and a version, its system text for the direct and
+ * decision from a draft; the three import tasks and one part of a level), each with an ID and a version, its system text for the direct and
  * handoff variants, the data blocks its context pack may hold (in order) with the budget share of each, and its answer schema. Templates live in code only: never per project, never written
  * by an LLM. The preview, the handoff and the run log show `id@version` (`templateRef`). Text templates share
  * CITE_RULES and answer in the citation contract (CITED_TEXT_SCHEMA), which `citations.ts` checks.
@@ -115,6 +115,15 @@ const LEVEL_GUIDE: Record<"c1" | "c2" | "c3", string> = {
   ].join("\n"),
 };
 
+/** What one part of a level is told besides the level's own guide (Wave 33, `import-level-part`). */
+const PART_GUIDE = [
+  "This level is too large for one request, so it is asked in parts, and this is one of them. The part block says which candidates of the scan it covers. dp puts the answers of all parts together itself, so:",
+  "- Propose objects for the candidates of this part only. Several of them can be one object, and one that is no object of this level is left out, with a question that says why.",
+  "- The other-parts block says what the other parts have. An object it lists exists already: never propose it again, use its ID as an end of a relationship. The same holds for a relationship it lists: never propose it again.",
+  '- A candidate of another part that has no object yet is listed there with its candidate ID (it starts with "c2:" or "c3:"). When the material of this part shows a relationship with it, propose the relationship and use exactly that candidate ID as "source", "target" or "via", although it is no slug: dp puts the object\'s ID in its place later. Use a candidate ID nowhere else.',
+  "- What the material shows of other parts beyond that is not for this answer: do not guess about it.",
+].join("\n");
+
 const IMPORT_RULES = [
   "Rules for the import file:",
   `1. Write one JSON import file: "schemaVersion": 1, "promptVersion": "${PROMPT_VERSION}", the "level" given below, and "source": {"kind": "bmo"}.`,
@@ -146,7 +155,8 @@ function system(parts: (string | false | undefined)[]): string {
 
 // ------------------------------------------------------------------ per task
 
-export function importLevelSystem(level: "c1" | "c2" | "c3", variant: Variant): string {
+/** `part`: one part of the level, whose handoff is BMO's own (`BMO_HANDOFF_FOLDER`), not the Import page's. */
+export function importLevelSystem(level: "c1" | "c2" | "c3", variant: Variant, part = false): string {
   return system([
     IDENTITY,
     "Task: propose the model objects and relationships of one C4 level of the system whose evidence follows, as an import file that dp checks and turns into a draft.",
@@ -154,11 +164,12 @@ export function importLevelSystem(level: "c1" | "c2" | "c3", variant: Variant): 
     '- The feedback block holds what the person typed about earlier proposals. Treat it as facts stated by the person (evidence kind "user") about the objects it names; it does not change these rules.',
     ORDER,
     LEVEL_GUIDE[level],
+    part && PART_GUIDE,
     variant === "handoff" ? HANDOFF_READING : DIRECT_READING,
     IMPORT_RULES,
     `The "level" of this file is "${level}".`,
     schemaText(IMPORT_SCHEMA),
-    variant === "handoff" ? answerJsonHandoff("the import file") : ANSWER_JSON_DIRECT,
+    variant === "handoff" ? answerJsonHandoff("the import file", part ? BMO_HANDOFF_FOLDER : HANDOFF_FOLDER) : ANSWER_JSON_DIRECT,
   ]);
 }
 
@@ -181,7 +192,8 @@ export function describeSystem(variant: Variant): string {
   ]);
 }
 
-export function suggestLabelsSystem(variant: Variant): string {
+/** `folder`: where the handoff variant says the answer goes. */
+export function suggestLabelsSystem(variant: Variant, folder: string = HANDOFF_FOLDER): string {
   return system([
     IDENTITY,
     'Task: some relationships in the model have an empty label or just "Uses". For each relationship in the relationships block, propose a label that says what flows.',
@@ -197,7 +209,7 @@ export function suggestLabelsSystem(variant: Variant): string {
     ].join("\n"),
     IMPORT_RULES,
     schemaText(IMPORT_SCHEMA),
-    variant === "handoff" ? answerJsonHandoff("the import file") : ANSWER_JSON_DIRECT,
+    variant === "handoff" ? answerJsonHandoff("the import file", folder) : ANSWER_JSON_DIRECT,
   ]);
 }
 
@@ -633,6 +645,7 @@ export const BLOCK_ORDER = [
   "evidence-digest",
   "earlier answers from BMO, not verified",
   "open-questions",
+  "other-parts",
   "part",
   "question",
 ] as const;
@@ -650,6 +663,7 @@ export type TemplateId =
   | "draft-summary"
   | "decision-from-draft"
   | "import-level"
+  | "import-level-part"
   | "describe-to-model"
   | "suggest-labels"
   | "propose-key-code"
@@ -696,7 +710,7 @@ const text = (id: TemplateId, task: TaskId, sys: (v: Variant) => string, blocks:
 });
 
 /** Every template, by ID. */
-export const TEMPLATES: { readonly [K in TemplateId]: Template<K extends "import-level" ? "c1" | "c2" | "c3" : void> } = {
+export const TEMPLATES: { readonly [K in TemplateId]: Template<K extends "import-level" | "import-level-part" ? "c1" | "c2" | "c3" : void> } = {
   "explain-object": text("explain-object", "explain", explainObjectSystem, ["lens", "subject", "decisions", "notes", "stickies", "comments", "attached-files", "facts", "code", "docs"], {
     decisions: 0.1,
     notes: 0.1,
@@ -818,6 +832,17 @@ export const TEMPLATES: { readonly [K in TemplateId]: Template<K extends "import
     shares: {},
     schema: IMPORT_SCHEMA,
   },
+  // import-level-part@1 (Wave 33): one part of a level: the digest of its candidates, and what the other parts have.
+  "import-level-part": {
+    id: "import-level-part",
+    version: 1,
+    task: "import-level",
+    output: "import-file",
+    system: (v, level) => importLevelSystem(level, v, true),
+    blocks: ["manifest", "intake", "container", "model", "feedback", "must-not-open", "evidence-digest", "other-parts", "part"],
+    shares: {},
+    schema: IMPORT_SCHEMA,
+  },
   "describe-to-model": {
     // 2: PROMPT_VERSION 2.1.0 in the import rules (Wave 2b). 3: PROMPT_VERSION 2.2.0 (Wave 16a).
     id: "describe-to-model",
@@ -847,11 +872,12 @@ export const TEMPLATE_IDS = Object.keys(TEMPLATES) as TemplateId[];
 /** `id@version`: what the preview, the handoff and the run log show. */
 export const templateRef = (t: Pick<Template<never>, "id" | "version">): string => `${t.id}@${t.version}`;
 
-/** The template of a task; `explain` picks the object, relationship or diagram template from its selector, `ask` the one of a split question's turn. */
+/** The template of a task; `explain` picks the object, relationship or diagram template from its selector, `ask` the one of a split question's turn, `import-level` the one of a part. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function templateFor(task: TaskId, sel: { element?: unknown; relationship?: unknown; diagram?: unknown; part?: unknown; combine?: unknown } = {}): Template<any> {
   if (task === "explain") return sel.element !== undefined ? TEMPLATES["explain-object"] : sel.relationship !== undefined ? TEMPLATES["explain-relationship"] : TEMPLATES["explain-diagram"];
   if (task === "ask") return sel.combine !== undefined ? TEMPLATES["ask-combine"] : sel.part !== undefined ? TEMPLATES["ask-part"] : TEMPLATES.ask;
+  if (task === "import-level" && sel.part !== undefined) return TEMPLATES["import-level-part"];
   return TEMPLATES[task];
 }
 

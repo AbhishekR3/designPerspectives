@@ -3,7 +3,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "../api";
 import { errorMessage } from "../common/notify";
-import type { BmoSendAsIs, BmoCitedAnswer, BmoCommandResult, BmoConversation, BmoConversationList, BmoPreview, BmoRunResult, BmoStatus, BmoTaskId, BmoTurn, FieldError } from "../types";
+import type {
+  BmoSendAsIs,
+  BmoCitedAnswer,
+  BmoCommandResult,
+  BmoConversation,
+  BmoConversationList,
+  BmoConversationSummary,
+  BmoPreview,
+  BmoRunResult,
+  BmoStatus,
+  BmoTaskId,
+  BmoTurn,
+  FieldError,
+} from "../types";
 
 /** What a BMO task is asked to work on: only these selectors are sent; the server builds the prompt and picks the model. */
 export interface BmoRequest {
@@ -133,9 +146,10 @@ export function useBmoChatLog() {
 }
 export type BmoChatLog = ReturnType<typeof useBmoChatLog>;
 
-/** The person's own stored conversations of this project; null until read (or when they cannot be read). */
-export function useBmoConversations() {
-  const [list, setList] = useState<BmoConversationList | null>(null);
+/** The person's own stored conversations of this project that `keep` takes; null until read (or when they cannot be read). */
+export function useBmoConversations(keep: (c: BmoConversationSummary) => boolean) {
+  const [all, setList] = useState<BmoConversationList | null>(null);
+  const list = useMemo(() => all && { ...all, conversations: all.conversations.filter(keep) }, [all, keep]);
   const [error, setError] = useState<string | null>(null);
   const reload = useCallback(async () => {
     try {

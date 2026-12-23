@@ -120,7 +120,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 
 ## A4 - 01
 
-- Status: Partly built. The copy button (one line for the agent, Wave 25a), the paste box, the single-block prompt, the size against a chat app limit and the remembered chat app (Wave 25b) are built. Not built: the numbered parts are [Wave 33](waves/wave-33-bmo-in-pieces.md); the smaller import for chat-only users has no wave.
+- Status: Partly built. The copy button (one line for the agent, Wave 25a), the paste box, the single-block prompt, the size against a chat app limit and the remembered chat app (Wave 25b) are built. The numbered parts are built (Wave 33: chat questions, imports of C2 and C3, label suggestions). Not built: the smaller import for chat-only users, which has no wave.
 - Feature Information: Make it comfortable to use a paid LLM app (the Claude or OpenAI app or web page) as the model behind dp, with the person as the go-between and the text moved back and forth with as little effort as possible. Parts: one copy button for one block with the size shown against a limit the person can set; a prompt that asks for the answer in a single fenced block; a large prompt split into numbered parts that each fit; a paste box that checks the reply at once and says exactly what is wrong, so the person can paste that message back to the chat; dp remembers the chat app the person uses so the instructions match it; a smaller import for chat-only users (paste the digest, get the import file back in one reply). The limit shown against the copy button is the context window of the model (a typed value wins, else a local runtime reports it, else a short shipped table, else "limit not set").
 - Feature Value to this tool: Many people pay for an LLM app but not for API credits. They can use their own subscription with dp.
 - Current Implementation: The file route works for agents that can read and write files, for every task, the chat included (Wave 25a). Built in Wave 25b for chat apps that cannot read files:
@@ -128,7 +128,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
   - The chat app limit (`dp.bmoChatLimit`) and the remembered kind of chat app, a coding agent or a chat app (`dp.bmoChatApp`), are kept in this browser; the size of the copy block is shown against the limit.
   - An import handoff writes `prompt.md`, `evidence-digest.md`, `schema.json`, `intake.json` and `feedback.json` to `architecture/import/handoff/` and expects `result.json` back; any other task writes to `architecture/import/handoff/bmo/`. The person gives their agent one line, which a button copies: "Read `architecture/import/handoff/prompt.md` and follow it; write the result to `architecture/import/handoff/result.json`." That assumes an agent that can read and write files.
   - A result is refused if its manifest hash does not match the prompt that was shown.
-  - A chat question is split into numbered parts on every route (built, Wave 33a). Not built: an import in parts (Wave 33, part b); the smaller import for chat-only users (no wave).
+  - A chat question, an import of C2 or C3 and the label suggestions are split into numbered parts, sent directly or through the handoff and paste box (built, Wave 33). Not built: the smaller import for chat-only users (no wave).
 
   Comparison [interpretation]:
 
@@ -145,7 +145,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Technical Notes:
   - Size: M.
   - Links: COD-02, COD-03, COD-08; entry A2.
-  - Context limits (COD-08, COD-16): built (Wave 14a) are one window per model and, when it is known, the refusal of a prompt that does not fit and the smaller of the chat app limit and the window in the paste box. Built (Wave 33a): a chat question that does not fit is split into previewed turns. Planned (Wave 33, part b): the same for import levels C2 and C3 and for label suggestions.
+  - Context limits (COD-08, COD-16): built (Wave 14a) are one window per model and, when it is known, the refusal of a prompt that does not fit and the smaller of the chat app limit and the window in the paste box. Built (Wave 33): a chat question, an import of C2 or C3 or the label suggestions that do not fit are split into previewed parts.
   - Open: whether the file route and the chat route share one prompt (the paste route shares the file route's prompt); how to keep a long import interview going across several replies.
 - Non-Technical Notes: People should be comfortable using their own subscription. A chat app's size limit is not known to dp, so it is the number the person types.
 

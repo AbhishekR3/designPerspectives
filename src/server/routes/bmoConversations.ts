@@ -1,14 +1,18 @@
 /**
- * Stored conversations with BMO over the API (Wave 33, COD-08, COD-09): the person's own list, a question split into turns, and
- * what `/api/bmo/preview`, `/run`, `/handoff` and `/handoff/result` (bmo.ts) do with the fields `conversation` and `turn`.
+ * Stored conversations with BMO over the API (Wave 33, COD-08, COD-09, COD-16): the person's own list, a question split into turns,
+ * an import split into parts, and what `/api/bmo/preview`, `/run`, `/handoff` and `/handoff/result` (bmo.ts) do with the fields `conversation` and `turn`.
  *
  *   GET    /api/bmo/conversations           the caller's own, newest first; a BmoConversationList
  *   GET    /api/bmo/conversations/:id       one of them; a BmoConversation, or 404
  *   POST   /api/bmo/conversations           {task: "ask", ...selectors, conversation?, route?}: plans the turns of a question and
  *                                           stores them, in a new conversation or at the end of one; 201 with the BmoConversation
+ *                                           {task: "import-level", level: "c2" | "c3", container?, route?} or {task:
+ *                                           "suggest-labels", route?}: plans the parts of an import, always in a new conversation
  *   POST   /api/bmo/conversations/:id/plan  {route?}: plans again what no answered part of the last split covers (another context
  *                                           window, or objects that came or went); the parts that have an answer keep it, and
  *                                           with nothing left they are all there is; a BmoConversation
+ *   POST   /api/bmo/conversations/:id/draft {}: puts the answers the parts of an import have together (`mergeParts`, no LLM) and
+ *                                           makes one draft of them; an ImportDraftResult, or 422 when they do not fit the model
  *   DELETE /api/bmo/conversations/:id       {ok: true}, or 404
  *
  * - **Whose.** Every read and write goes through a store made for the caller's own account (`ownerOf`), in the project's own
@@ -21,6 +25,10 @@
  *   person cannot use, while nothing rests on it (`canAskAgain`): the new answer takes the old one's place.
  * - **One sender.** A turn is taken before anything is read for its run and given back at the end (`reserve`), so a second tab
  *   is refused before a second prompt goes out. A plan takes the turns it replaces in the same way.
+ * - **An import in parts** is always about the main model, whatever version is shown. A part makes no draft: its checked file is kept
+ *   in its turn. It can be asked again at any time; later parts that were made with its old answer are then `outdated`, and still
+ *   count. There is no turn that combines them. A part needs what an import in one request needs (`bmo.run` and `draft.create`,
+ *   through BMO's handoff `import` too), before anything is sent.
  * - **After the run** the answer is always given to the person; `conversation` in the result says where it was stored, or why not.
  *   What a "send as it is" choice let through is taken out before anything is written (`answerToStore`).
  */
@@ -32,7 +40,10 @@ import {
   ConversationStore,
   earlierTurns,
   fullProblem,
+  importToStore,
+  isImportTurn,
   leftOutToStore,
+  noRoomFor,
   NOT_STORED_AS_IS,
   ownerOf,
   publicConversation,
@@ -40,20 +51,32 @@ import {
   textToStore,
   type StoredConversation,
   type StoredTurn,
+  type TurnAt,
 } from "../../assistant/conversations.js";
-import { BmoInvalid, parseSelectors, questionTooLong, StalePreview, type BmoEnv, type Planned, type PlanOptions, type Selectors } from "../../assistant/runTask.js";
-import { planSplitInSteps, type SplitPlan } from "../../assistant/turns.js";
+import { labelsStillWanted, mergedImport, withoutGonePaths } from "../../assistant/importParts.js";
+import { levelSetup } from "../../assistant/importTasks.js";
+import { templateRef } from "../../assistant/prompts.js";
+import { BmoInvalid, makeImportDraft, parseSelectors, questionTooLong, StalePreview, type BmoEnv, type Planned, type PlanOptions, type RunDeps, type Selectors } from "../../assistant/runTask.js";
+import type { ImportLevelInput } from "../../assistant/tasks.js";
+import { planSplitInSteps, type SplitOptions, type SplitPlan } from "../../assistant/turns.js";
+import { withoutOwnFolders } from "../../core/codeView.js";
 import { logError } from "../../core/logContext.js";
+import { ModelError } from "../../core/modelEdits.js";
 import type { Obj } from "../../core/util.js";
+import { ImportRejected } from "../../import/importer.js";
 import {
   BMO_ASK_LIMITS,
   type BmoConversation,
   type BmoConversationList,
   type BmoDestination,
+  type BmoLeftOut,
   type BmoRunResult,
   type BmoStoredTurn,
   type BmoTurnProblem,
   type BmoTurnRef,
+  type FieldError,
+  type ImportDraftResult,
+  type ImportFile,
 } from "../../shared/types.js";
 import { SIGN_IN, type Who } from "../auth.js";
 import { HttpError, objBody, type Ctx } from "../routeContext.js";
@@ -67,6 +90,8 @@ const CHANGED = "The conversation changed meanwhile. Open it again.";
 const NEW = "new";
 /** How long the turns of a question are planned at most. */
 const PLAN_MS = 10_000;
+/** The same for the parts of an import: its files are all read and masked about twice (seconds for a few thousand of them). */
+const PLAN_IMPORT_MS = 30_000;
 /** How long after planning a request is looked at once more, to see whether the person gave it up meanwhile. */
 const GIVEN_UP_MS = 20;
 
@@ -80,6 +105,8 @@ interface Chat {
   turn: StoredTurn | null;
   /** What the run of that turn rests on (`restsOn`), as it was when the run began. */
   rests: string;
+  /** A part of an import: the earlier parts its prompt was made with. They may change while it runs; it is outdated then. */
+  madeWith?: TurnAt[];
   /** The model version of the request (`X-DP-Model`). */
   version: string;
 }
@@ -98,8 +125,14 @@ export interface Chats {
   reserve(c: Context, b: Obj): () => void;
   /** The selectors of a request body; `extra`: fields the route reads itself. */
   asked(c: Context, b: Obj, extra: readonly string[]): Asked;
-  /** Run a request; when it belongs to a conversation, store its answer, or what went wrong with a stored turn. */
-  storing(c: Context, asked: Asked, plan: Planned, made: { hash: string; dest: BmoDestination }, run: () => Promise<BmoRunResult>): Promise<BmoRunResult>;
+  /** Run a request; when it belongs to a conversation, store its answer, or what went wrong with a stored turn. `run` is given what takes the file of a part of an import. */
+  storing(
+    c: Context,
+    asked: Asked,
+    plan: Planned,
+    made: { hash: string; dest: BmoDestination },
+    run: (onImportPart: NonNullable<RunDeps["onImportPart"]>) => Promise<BmoRunResult>,
+  ): Promise<BmoRunResult>;
 }
 
 /** The stored turn a preview is about, for its answer. */
@@ -115,6 +148,7 @@ export function turnRef({ chat }: Asked): { turn?: BmoTurnRef } {
 const versionWords = (ref: string): string => (ref === "main" ? "the main model" : ref.startsWith("draft:") ? `the draft ${ref.slice(6)}` : `the git version ${ref.replace(/^ref:/, "")}`);
 
 const onVersion = (turn: StoredTurn, version: string): void => {
+  if (isImportTurn(turn)) return; // about the main model, whatever is shown
   if (turn.version !== undefined && turn.version !== version) throw new HttpError(409, `This turn was planned on ${versionWords(turn.version)}. Switch to it, or ask the question again.`);
 };
 
@@ -123,10 +157,10 @@ const splitOf = (conv: StoredConversation, turn: StoredTurn): StoredTurn[] => co
 
 /**
  * A turn of a split that has its answer can be asked again while nothing rests on that answer: a part until the answers were put
- * together, the turn that combines them until another question follows.
+ * together, the turn that combines them until another question follows. A part of an import always can.
  */
 const canAskAgain = (conv: StoredConversation, turn: StoredTurn): boolean =>
-  turn.kind === "combine" ? conv.turns.at(-1)!.n === turn.n : turn.kind === "part" && splitOf(conv, turn).some((t) => t.kind === "combine" && t.state === "waiting");
+  isImportTurn(turn) || (turn.kind === "combine" ? conv.turns.at(-1)!.n === turn.n : turn.kind === "part" && splitOf(conv, turn).some((t) => t.kind === "combine" && t.state === "waiting"));
 
 /**
  * The other turns of a split that a run of this one rests on, each with the time of its answer: the parts for the turn that
@@ -148,6 +182,7 @@ interface Split {
   /** The parts that have their answer, and those that wait for one. */
   answered: StoredTurn[];
   waiting: StoredTurn[];
+  draft?: StoredConversation["draft"];
   /** Every turn of it: the ones that wait are replaced, the others get new numbers. */
   turns: StoredTurn[];
 }
@@ -158,12 +193,18 @@ function splitToPlan(conv: StoredConversation, version: string): Split {
   const turns = conv.turns.filter((t) => group !== undefined && t.split?.group === group);
   const parts = turns.filter((t) => t.kind === "part");
   const waiting = parts.filter((t) => t.state === "waiting");
-  if (group === undefined || !waiting.length) throw new HttpError(409, "No part of a question waits for an answer in this conversation, so there is nothing to plan again.");
+  // What the parts of an import no longer cover is only known once its candidates are looked at (a scan since, a changed ignore list).
+  const imports = parts.length > 0 && isImportTurn(parts[0]!);
+  if (group === undefined || (!waiting.length && !imports)) throw new HttpError(409, "No part of a question waits for an answer in this conversation, so there is nothing to plan again.");
   if (conv.turns.at(-1)!.n !== turns.at(-1)!.n) throw new HttpError(409, "Another question follows the parts that wait, so they are not planned again. Ask their question again instead.");
-  onVersion(waiting[0]!, version);
-  const { part: _part, ...question } = waiting[0]!.selectors;
-  return { group, question, answered: parts.filter((t) => t.state === "answered"), waiting, turns };
+  const first = waiting[0] ?? parts[0]!;
+  onVersion(first, version);
+  const { part: _part, ...question } = first.selectors;
+  return { group, question, answered: parts.filter((t) => t.state === "answered"), waiting, turns, ...(conv.draft ? { draft: conv.draft } : {}) };
 }
+
+/** Whether an import file changes anything of a model. */
+const proposes = (f: ImportFile): boolean => [f.objects, f.relationships, f.flows, f.decisions].some((list) => !!list?.length);
 
 /** What a part covers: the IDs `planSplit` takes. The object itself (`rest`) is the question's one object. */
 const unitsOf = ({ selectors: { part, refs } }: StoredTurn): string[] => [...(part!.rest ? (refs ?? []) : []), ...part!.ids];
@@ -202,6 +243,48 @@ function turnsOf(plan: SplitPlan, o: { group: number; kept?: StoredTurn[]; versi
   return turns;
 }
 
+/**
+ * The turns of an import: the parts that have an answer (numbered again, without what left the scan or the list since), then the
+ * parts planned now. What the other parts cover is not stored with each of them, as a long list would be there twenty times.
+ */
+function importTurns(plan: SplitPlan, was: { answered: StoredTurn[]; draft?: StoredConversation["draft"] }): Pick<StoredConversation, "turns" | "draft"> {
+  const of = was.answered.length + plan.parts.length;
+  const place = (n: number) => ({ group: 1, index: n, of });
+  const left = new Set(plan.units?.map((u) => u.id));
+  const now = new Map(was.answered.map((t, i) => [t.n, i + 1]));
+  const kept = was.answered.map((t, i): StoredTurn => {
+    const { part, ...rest } = t.selectors;
+    return {
+      ...t,
+      n: i + 1,
+      split: { ...t.split, ...place(i + 1), covers: (t.split?.covers ?? []).filter((u) => left.has(u.id)) },
+      selectors: { ...rest, part: { ...part!, ids: part!.ids.filter((id) => left.has(id)), others: [], index: i + 1, of } },
+      // An answer rests on earlier parts that have one, and all of these are kept.
+      ...(t.rests ? { rests: t.rests.flatMap((r) => (now.has(r.n) ? [{ n: now.get(r.n)!, at: r.at }] : [])) } : {}),
+    };
+  });
+  const planned = plan.parts.map((p, i): StoredTurn => {
+    const n = kept.length + i + 1;
+    const { part, ...rest } = p.selectors;
+    return {
+      n,
+      kind: "part",
+      state: "waiting",
+      selectors: { ...rest, part: { ...part!, others: [] } },
+      split: { ...place(n), covers: p.covers.map((u) => ({ id: u.id, name: textToStore(u.name) })), ...(p.short ? { short: true as const } : {}) },
+      estTokens: p.estTokens,
+      version: "main",
+    };
+  });
+  return {
+    turns: [...kept, ...planned],
+    ...(was.draft ? { draft: { ...was.draft, parts: was.draft.parts.flatMap((n) => now.get(n) ?? []) } } : {}),
+  };
+}
+
+/** What a digest left out for its size, or did not open, as a turn keeps it. */
+const digestLeftOut = (plan: Planned): BmoLeftOut[] => ((plan.inputs as Partial<ImportLevelInput>).digest?.leftOut ?? []).map((l) => ({ what: l.path, reason: l.reason }));
+
 const nextN = (conv: StoredConversation): number => (conv.turns.at(-1)?.n ?? 0) + 1;
 
 // ------------------------------------------------------------------ a request's conversation
@@ -224,6 +307,7 @@ export function chatsOf(ctx: Ctx): Chats {
   /** A new question: the request's own selectors and, in a stored conversation, its earlier turns. */
   const newQuestion = (c: Context, b: Obj, extra: readonly string[]): Asked => {
     if (b.conversation === undefined) return { selectors: parseSelectors(b, extra), chat: null };
+    if (b.task === "import-level" || b.task === "suggest-labels") throw new HttpError(422, 'A part of an import is asked with "conversation" and "turn": the number of the stored part.');
     if (typeof b.conversation !== "string") throw new HttpError(422, `"conversation" must be "${NEW}" or the ID of one of your conversations.`);
     // The ID is looked up and never judged by its form: a wrong one is answered like one that is not there.
     const { conversation: _new, ...selectors } = parseSelectors({ ...b, conversation: NEW }, extra);
@@ -235,6 +319,18 @@ export function chatsOf(ctx: Ctx): Chats {
     if (full) throw new HttpError(422, full);
     const history = earlierTurns(conv);
     return { selectors: { ...selectors, conversation: conv.id, ...(history.length ? { history } : {}) }, chat: { ...chat, id: conv.id } };
+  };
+
+  /** Adds to the selectors of a part of an import what the other parts cover and the answers the earlier ones have; gives the earlier ones. */
+  const importPartOf = (conv: StoredConversation, turn: StoredTurn, selectors: Selectors): TurnAt[] => {
+    const full = noRoomFor(conv, turn);
+    if (full) throw new HttpError(422, full);
+    const parts = splitOf(conv, turn).filter((t) => t.kind === "part");
+    selectors.part = { ...selectors.part!, others: parts.filter((t) => t.n !== turn.n).flatMap((t) => t.selectors.part!.ids) };
+    const earlier = parts.filter((t) => t.split!.index! < turn.split!.index! && t.file);
+    if (earlier.length) selectors.earlier = earlier.map((t) => ({ index: t.split!.index!, file: t.file! }));
+    // The labels of one part say nothing of another's: only a level is asked with what the parts before it proposed.
+    return turn.selectors.task === "import-level" ? earlier.map((t) => ({ n: t.n, at: t.at! })) : [];
   };
 
   /** A stored turn: its own selectors, with what the request may add for this one run. */
@@ -251,16 +347,21 @@ export function chatsOf(ctx: Ctx): Chats {
     const turn = conv.turns.find((t) => t.n === b.turn);
     if (!turn) throw new HttpError(404, `There is no turn ${b.turn} in this conversation. Open it again: its turns may have been planned anew.`);
     if (b.task !== undefined && b.task !== turn.selectors.task) throw new HttpError(422, `"task" is the stored turn's, "${turn.selectors.task}" (it may be left out).`);
+    const imports = isImportTurn(turn);
     const { part, ...kept } = turn.selectors;
     const selectors: Selectors = { ...parseSelectors({ ...kept, sendAsIs: b.sendAsIs, localFile: b.localFile }), ...(part ? { part } : {}), conversation: conv.id };
     if (turn.kind !== "ask" && selectors.sendAsIs === "all")
-      throw new HttpError(422, '"sendAsIs": "all" is not taken for a part of a question: its answer has to be stored for the turns after it. Choose the masked items one by one.');
+      throw new HttpError(
+        422,
+        `"sendAsIs": "all" is not taken for a part of ${imports ? "an import: its answer has to be stored for the draft" : "a question: its answer has to be stored for the turns after it"}. Choose the masked items one by one.`,
+      );
     if (turn.kind === "combine" && selectors.localFile !== undefined) throw new HttpError(422, '"localFile" is not taken here: this turn puts the answers of the parts together and reads no file.');
     if (turn.state === "answered") {
       if (!b.again) throw new HttpError(409, "This turn has its answer already. Open the conversation again to see it.");
       if (!canAskAgain(conv, turn))
         throw new HttpError(409, "A part can be asked again until the answers of the parts are put together, and the combined answer until another question follows. Ask the question again instead.");
     }
+    if (imports) return { selectors, chat: { store, owner, id: conv.id, turn, rests: "", version: "main", madeWith: importPartOf(conv, turn, selectors) } };
     const version = ctx.sel().ref;
     onVersion(turn, version);
     if (turn.kind === "combine") {
@@ -275,27 +376,43 @@ export function chatsOf(ctx: Ctx): Chats {
   };
 
   /** Store the answer of a run. It never throws: the answer is there, and paid for. */
-  const keep = (c: Context, chat: Chat, asked: Selectors, plan: Planned, made: { hash: string; dest: BmoDestination }, result: BmoRunResult & { output: "text" }): BmoStoredTurn => {
+  const keep = (
+    c: Context,
+    chat: Chat,
+    asked: Selectors,
+    plan: Planned,
+    made: { hash: string; dest: BmoDestination },
+    result: BmoRunResult & { output: "text" | "import-part" },
+    part: Parameters<NonNullable<RunDeps["onImportPart"]>> | null,
+  ): BmoStoredTurn => {
     const no = (reason: string): BmoStoredTurn => ({ stored: false, reason });
     try {
       const sent = plan.context.redaction?.sentValues() ?? { values: [], complete: true };
-      const answer = answerToStore(result.answer, sent);
-      if (!answer) return no(NOT_STORED_AS_IS);
+      let given: Pick<StoredTurn, "answer" | "file" | "warnings" | "rests">;
+      if (result.output === "text") {
+        const answer = answerToStore(result.answer, sent);
+        if (!answer) return no(NOT_STORED_AS_IS);
+        given = { answer };
+      } else {
+        const file = importToStore(part![0], part![1], sent);
+        if ("why" in file) return no(file.why);
+        given = { ...file, rests: chat.madeWith ?? [] };
+      }
       // The account may have been removed, with its conversations, while the model wrote.
       if (ownerNow(ctx.who(c)) !== chat.owner) return no(ACCOUNT_CHANGED);
       const clean = (s: string) => textToStore(s, sent);
       const how = {
         state: "answered" as const,
-        answer,
+        ...given,
         at: new Date().toISOString(),
         hash: made.hash,
-        template: result.answer.template,
+        template: templateRef(plan.template),
         provider: made.dest.provider,
         model: result.model,
         version: chat.version,
         limits: plan.context.limits ?? null,
         // A key with such a value in it names nothing once it is masked, so that item cannot be asked for again.
-        leftOut: leftOutToStore(plan.pack?.info.leftOut ?? []).map((l) => ({
+        leftOut: leftOutToStore(plan.pack?.info.leftOut ?? digestLeftOut(plan)).map((l) => ({
           what: clean(l.what),
           reason: clean(l.reason),
           ...(l.include !== undefined && clean(l.include) === l.include ? { include: l.include } : {}),
@@ -325,7 +442,7 @@ export function chatsOf(ctx: Ctx): Chats {
           (was.state === "answered" && !canAskAgain(conv, was))
         )
           throw new BmoError("refused", CHANGED);
-        const { problem: _problem, split, ...rest } = was;
+        const { problem: _problem, split, ...rest } = was; // what the old answer of a turn asked again had is written over by `how`
         const covers = split?.covers?.map((u) => ({ id: u.id, name: clean(u.name) }));
         const answered: StoredTurn = { ...rest, ...(split ? { split: { ...split, ...(covers ? { covers } : {}) } } : {}), ...how };
         return { ...conv, version: chat.version, turns: conv.turns.map((t) => (t === was ? answered : t)) };
@@ -360,16 +477,18 @@ export function chatsOf(ctx: Ctx): Chats {
     },
     asked: (c, b, extra) => (b.turn === undefined ? newQuestion(c, b, extra) : storedTurn(c, b, extra)),
     async storing(c, { selectors, chat }, plan, made, run) {
-      if (!chat) return run();
+      let part: Parameters<NonNullable<RunDeps["onImportPart"]>> | null = null;
+      const take: NonNullable<RunDeps["onImportPart"]> = (...given) => (part = given);
+      if (!chat) return run(take);
       let result: BmoRunResult;
       try {
-        result = await run();
+        result = await run(take);
       } catch (e) {
         // The person's own Cancel (or a closed tab) says nothing about the model.
         if (!c.req.raw.signal.aborted) noteProblem(chat, e);
         throw e;
       }
-      return result.output === "text" ? { ...result, conversation: keep(c, chat, selectors, plan, made, result) } : result;
+      return result.output === "text" || result.output === "import-part" ? { ...result, conversation: keep(c, chat, selectors, plan, made, result, part) } : result;
     },
   };
 }
@@ -378,8 +497,10 @@ export function chatsOf(ctx: Ctx): Chats {
 
 /** What bmo.ts gives the routes below: the same checks, options and errors as for a preview. */
 export interface Planning {
-  /** The settings gate, the rights and the refusals of a route for these selectors, then the options a prompt is planned with. */
-  ready(c: Context, selectors: Selectors, handoff?: { write: boolean }): Promise<{ options: PlanOptions }>;
+  /** The settings gate, the rights and the refusals of a route for these selectors, then the options a prompt is planned with. `parts`: they are planned as parts now. */
+  ready(c: Context, selectors: Selectors, handoff?: { write: boolean; parts?: boolean }): Promise<{ options: PlanOptions }>;
+  /** 403 unless the person may run BMO here and make a draft; no LLM is called, so "Use an LLM" does not count. */
+  mayDraft(c: Context): void;
   env(c: Context): BmoEnv;
   routeOf(b: Obj): "handoff" | undefined;
   /** An error as the answer of a BMO route; one that is none of BMO's is thrown again. */
@@ -389,12 +510,13 @@ export interface Planning {
 export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: Planning): void {
   /** A route's handler: private to the person, so no browser or proxy keeps its answer, a refusal included. */
   const own =
-    (status: 200 | 201, answer: (c: Context) => BmoConversation | BmoConversationList | { ok: true } | Promise<BmoConversation>) =>
+    (status: 200 | 201, answer: (c: Context) => BmoConversation | BmoConversationList | { ok: true } | Promise<BmoConversation | ImportDraftResult>) =>
     async (c: Context): Promise<Response> => {
       c.header("Cache-Control", "no-store");
       try {
         return c.json(await answer(c), status);
       } catch (e) {
+        if (e instanceof ImportRejected) return c.json({ detail: e.message, errors: e.errors, warnings: e.warnings }, 422);
         return p.fail(c, e);
       }
     };
@@ -407,17 +529,17 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
    * Plan the turns of a question (`handoff`: for the person's own agent). Others are answered between two prompts, and a request
    * that was given up meanwhile stops there: nothing of it is stored.
    */
-  const plan = async (c: Context, selectors: Selectors, handoff: boolean, o: { answered?: string[]; first?: number } = {}): Promise<SplitPlan> => {
+  const plan = async (c: Context, selectors: Selectors, handoff: boolean, o: Omit<SplitOptions, "deadline"> = {}): Promise<SplitPlan> => {
     const { signal } = c.req.raw; // read before the planning: the server watches the connection from then on
-    const { options } = await p.ready(c, selectors, handoff ? { write: true } : undefined);
+    const { options } = await p.ready(c, selectors, handoff ? { write: true, parts: true } : undefined);
     const pause = async (ms: number) => {
       await new Promise((r) => setTimeout(r, ms));
       if (signal.aborted) throw new BmoError("refused", "The planning was cancelled, so nothing was stored.");
     };
-    if (planning) throw new BmoError("busy", "The turns of another question are being planned in this project. Try again in a few seconds.");
+    if (planning) throw new BmoError("busy", "The turns of another question or import are being planned in this project. Try again in a few seconds.");
     planning = true;
     try {
-      const made = await planSplitInSteps(p.env(c), selectors, options, { ...o, deadline: Date.now() + PLAN_MS }, () => pause(0));
+      const made = await planSplitInSteps(p.env(c), selectors, options, { ...o, deadline: Date.now() + (selectors.task === "ask" ? PLAN_MS : PLAN_IMPORT_MS) }, () => pause(0));
       // A connection closed during the last prompt is only noticed a moment later.
       await pause(GIVEN_UP_MS);
       return made;
@@ -457,12 +579,32 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
     }),
   );
 
+  /** Plan an import in parts and store it as a conversation of its own. */
+  const newImport = async (c: Context, b: Obj, handoff: boolean): Promise<BmoConversation> => {
+    const { task } = b;
+    const allowed = ["task", "route", ...(task === "import-level" ? ["level", "container"] : [])];
+    for (const k of Object.keys(b)) if (!allowed.includes(k)) throw new HttpError(422, `"${k}" is not taken for "${String(task)}" in parts. Send only: ${allowed.join(", ")}.`);
+    const { route: _route, ...given } = b;
+    const selectors = parseSelectors(given);
+    if (task === "import-level" && selectors.level !== "c2" && selectors.level !== "c3")
+      throw new HttpError(422, 'Only C2 and C3 are asked in parts: "level" must be c2, or c3 with the "container". C1 is asked in one request.');
+    if (selectors.level === "c2" && selectors.container !== undefined) throw new HttpError(422, '"container" is only for c3.');
+    const { store, owner } = chats.storeFor(c);
+    canStore(store);
+    const made = await plan(c, selectors, handoff);
+    if (chats.storeFor(c).owner !== owner) throw new HttpError(401, SIGN_IN);
+    const name = ctx.project.workspace.model.softwareSystems.flatMap((s) => s.containers ?? []).find((x) => x.id === selectors.container)?.name;
+    const title = selectors.level === undefined ? "Relationship labels" : `Import ${selectors.level.toUpperCase()}${selectors.container === undefined ? "" : `: ${name ?? selectors.container}`}`;
+    return publicConversation(store.create({ task: selectors.task, title, version: "main", ...importTurns(made, { answered: [] }) }));
+  };
+
   app.post(
     PATH,
     own(201, async (c) => {
       const b = await objBody(c);
       const handoff = p.routeOf(b) === "handoff";
-      if (b.task !== "ask") throw new HttpError(422, 'Only a question can be split into turns: "task" must be "ask".');
+      if (b.task === "import-level" || b.task === "suggest-labels") return newImport(c, b, handoff);
+      if (b.task !== "ask") throw new HttpError(422, 'Only a question can be split into turns, and an import into parts: "task" must be "ask", "import-level" or "suggest-labels".');
       if (b.turn !== undefined) throw new HttpError(422, 'Unknown field "turn": turns are planned for a question, not for a stored turn.');
       for (const k of ["sendAsIs", "localFile"]) if (b[k] !== undefined) throw new HttpError(422, `"${k}" is for one run and is not kept: give it with the preview of the turn it is for.`);
       const release = chats.reserve(c, b);
@@ -507,11 +649,19 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
         // No turn of the split is being sent (a part may be asked again), nor a question after it, and none can be until this is done.
         for (const n of [...split.turns.map((t) => t.n), "next" as const]) held.push(reserveTurn(ctx.project.root, owner, id, n));
         const history = earlierTurns(conv, split.group);
-        const made = await plan(c, { ...split.question, ...(history.length ? { history } : {}) }, handoff, { answered: split.answered.flatMap(unitsOf), first: split.answered.length + 1 });
-        if (!made.parts.length && !split.answered.length) throw new BmoError("refused", "Nothing of this question is left to ask about.");
+        const imports = split.question.task !== "ask";
+        const kept = split.answered;
+        const made = await plan(c, { ...split.question, ...(history.length ? { history } : {}) }, handoff, {
+          // An import with no answer yet is planned as a new one: it may fit in one request by now.
+          ...(imports && !kept.length ? {} : { answered: kept.flatMap(unitsOf), restAnswered: kept.some((t) => t.selectors.part!.rest) }),
+          first: kept.length + 1,
+        });
+        if (!made.parts.length && !kept.length) throw new BmoError("refused", "Nothing of this question is left to ask about.");
+        if (!made.parts.length && !split.waiting.length) throw new HttpError(409, "Every part has its answer and nothing new has come, so there is nothing to plan again.");
         const next = store.update(id, (was) => {
           const now = splitToPlan(was, version);
-          if (JSON.stringify(now.waiting) !== JSON.stringify(split.waiting)) throw new HttpError(409, CHANGED);
+          if (JSON.stringify(now.waiting) !== JSON.stringify(split.waiting) || (imports && JSON.stringify(now.answered) !== JSON.stringify(kept))) throw new HttpError(409, CHANGED);
+          if (imports) return { ...was, ...importTurns(made, now) };
           return { ...was, version, turns: [...was.turns.filter((t) => t.n < now.group), ...turnsOf(made, { group: now.group, kept: now.answered, version })] };
         });
         if (!next) throw new HttpError(404, NO_CONVERSATION);
@@ -521,4 +671,91 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
       }
     }),
   );
+
+  app.post(
+    `${PATH}/:id/draft`,
+    own(200, async (c) => {
+      for (const k of Object.keys(await objBody(c))) throw new HttpError(422, `Unknown field "${k}"; send an empty object: the draft is made from the answers of the conversation.`);
+      p.mayDraft(c);
+      const { store, owner } = chats.storeFor(c);
+      const id = idOf(c);
+      const conv = store.get(id);
+      if (!conv) throw new HttpError(404, NO_CONVERSATION);
+      if (!conv.turns.some(isImportTurn)) throw new HttpError(409, "This conversation holds a question: a draft is made from the parts of an import.");
+      const held: (() => void)[] = [];
+      try {
+        // A part whose answer is on its way would be missing from the draft without a word.
+        for (const t of conv.turns) held.push(reserveTurn(ctx.project.root, owner, id, t.n));
+        return draftOf(c, store, conv);
+      } finally {
+        for (const release of held) release();
+      }
+    }),
+  );
+
+  /** One draft of the answers the parts have (no LLM), and a note of it in the conversation. */
+  const draftOf = (c: Context, store: ConversationStore, conv: StoredConversation): ImportDraftResult => {
+    const answered = conv.turns.filter((t) => t.file);
+    if (!answered.length) throw new HttpError(409, "No part of this import has an answer yet, so there is nothing to make a draft of.");
+    const { task, level, container } = answered[0]!.selectors;
+    const { project, drafts, disk } = ctx;
+    const merged = (() => {
+      const notes: FieldError[] = [];
+      let setup = null;
+      if (task === "import-level") {
+        try {
+          setup = levelSetup(project, disk, { level: level!, ...(container === undefined ? {} : { container }) });
+        } catch (e) {
+          if (!(e instanceof ModelError)) throw e;
+          // The draft can be made without the scan: only an end that is still a candidate cannot be looked up.
+          notes.push({ pointer: "", message: `dp could not look up the candidates of the scan: ${e.message}` });
+        }
+      }
+      project.reloadIfChanged();
+      const { file, warnings } = mergedImport(
+        answered.map((t) => ({ index: t.split!.index!, file: t.file! })),
+        project.workspace,
+        setup,
+      );
+      if (task !== "suggest-labels") {
+        const there = withoutGonePaths(file, withoutOwnFolders(project, disk));
+        const all = [...notes, ...warnings, ...there.warnings];
+        // An answer may hold only questions, which the checklist gets. A draft with no change in it is not one to report as ready.
+        if (!proposes(there.file)) {
+          if (answered.some((t) => proposes(t.file!)))
+            throw new ImportRejected([{ pointer: "", message: "Nothing that the parts propose fits the model as it is now, so there is nothing to make a draft of. The warnings say why." }], all);
+          if (!there.file.questions?.length && !there.file.assumptions?.length) throw new HttpError(409, "The answers of the parts propose nothing, so there is nothing to make a draft of.");
+        }
+        return { file: there.file, warnings: all };
+      }
+      const labels = labelsStillWanted(file, project.workspace);
+      if (!labels.file.relationships.length) throw new HttpError(409, "None of these relationships needs a label any more, so there is nothing to make a draft of.");
+      return { file: labels.file, warnings: [...warnings, ...labels.warnings] };
+    })();
+    const same = (of: (t: StoredTurn) => string | null | undefined): string | null => {
+      const all = new Set(answered.map((t) => of(t) ?? null));
+      return all.size === 1 ? [...all][0]! : null;
+    };
+    const used = answered.map((t) => t.split!.index!);
+    let made: ImportDraftResult;
+    try {
+      made = makeImportDraft({ project, drafts, disk }, merged.file, {
+        task,
+        level,
+        parts: { of: conv.turns.length, used },
+        backend: same((t) => t.provider),
+        model: same((t) => t.model),
+        author: ctx.who(c).user?.name,
+      });
+    } catch (e) {
+      throw e instanceof ImportRejected ? new ImportRejected(e.errors, [...merged.warnings, ...e.warnings]) : e;
+    }
+    try {
+      store.update(conv.id, (was) => ({ ...was, draft: { id: made.draftId, at: new Date().toISOString(), parts: used } }));
+    } catch (e) {
+      // The draft is made; a conversation that cannot be written must not hide it.
+      logError("designPerspectives: the draft of a BMO conversation could not be noted in it:", e);
+    }
+    return { ...made, warnings: [...merged.warnings, ...made.warnings] };
+  };
 }

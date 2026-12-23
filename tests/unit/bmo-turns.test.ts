@@ -442,7 +442,7 @@ describe("part and combine are made by the server", () => {
       { extra: 1 },
     ];
     for (const b of bad) expect(() => parseStoredSelectors({ task: "ask", text: "x", part: { ...PART, ...b } }), JSON.stringify(b)).toThrow(/The stored "part" is not valid/);
-    expect(() => parseStoredSelectors({ task: "explain", diagram: "landscape", part: PART })).toThrow(/only for the task "ask"/);
+    expect(() => parseStoredSelectors({ task: "explain", diagram: "landscape", part: PART })).toThrow(/only for the tasks ask, import-level, suggest-labels/);
     expect(parseStoredSelectors({ task: "ask", text: "x", part: { ...PART, by: "children", ids: [], rest: true } }).part).toMatchObject({ rest: true, ids: [] });
   });
 });

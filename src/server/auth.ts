@@ -273,6 +273,8 @@ export const ROUTE_RULES: Record<string, Action> = {
   // folder; like a run they change nothing of the project, so a read-only server allows them. Reading them is a GET (project access)
   "POST /api/bmo/conversations": "bmo.run",
   "POST /api/bmo/conversations/:id/plan": "bmo.run",
+  // Makes a draft of the answers an import in parts has; the handler asks for `bmo.run` too.
+  "POST /api/bmo/conversations/:id/draft": "draft.create",
   "DELETE /api/bmo/conversations/:id": "bmo.run",
   // routes/people.ts: accounts, passwords and hub permissions are the hub permission `hub.admin`; a person's role in this
   // project is `people.manage` (the handler also asks for `hub.admin` when the change touches a role everywhere in a hub

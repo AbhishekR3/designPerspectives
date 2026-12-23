@@ -159,7 +159,11 @@ export function objectText(ws: Workspace, sc: Sidecar | null, id: string, sectio
     for (const r of rels) {
       const other = r.sourceId === id ? r.destinationId : r.sourceId;
       const dir = r.sourceId === id ? "->" : "<-";
-      out.push(`- ${r.id} ${dir} ${other} ${q(idx.elements.get(other)?.name ?? other)} ${q(r.description || "")}`);
+      const cond = conditionPhrase(conditionOf(r));
+      const acc = accessOf(r);
+      out.push(
+        `- ${r.id} ${dir} ${other} ${q(idx.elements.get(other)?.name ?? other)} ${q(r.description || "")}${cond ? ` when ${cond}` : ""}${acc.length ? ` (data: ${acc.map(accessPhrase).join("; ")})` : ""}`,
+      );
     }
   }
   if (sc?.tagGroups.length && tags.length) out.push(`Tag groups: ${sc.tagGroups.map((g) => g.name).join(", ")}`);
@@ -267,6 +271,20 @@ export function unlabelledRelationships(ws: Workspace): LabelCandidate[] {
     out.push({ id: r.id, description: d, technologies: splitTech(r.technology), codePaths: getJson<string>(r, CODE_KEY), source: end(r.sourceId), target: end(r.destinationId) });
   }
   return out;
+}
+
+/** One relationship as the `suggest-labels` prompt lists it. */
+export function labelText(r: LabelCandidate): string {
+  const end = (e: LabelEnd) =>
+    `${e.kind} ${e.id} ${JSON.stringify(e.name)}${e.technologies.length ? ` [${e.technologies.join(", ")}]` : ""}${e.codePaths.length ? ` code: ${e.codePaths.join(", ")}` : ""}`;
+  return [
+    `- id: ${r.id}`,
+    `  source: ${end(r.source)}`,
+    `  target: ${end(r.target)}`,
+    `  current label: ${JSON.stringify(r.description)}`,
+    ...(r.technologies.length ? [`  technology: ${r.technologies.join(", ")}`] : []),
+    ...(r.codePaths.length ? [`  code: ${r.codePaths.join(", ")}`] : []),
+  ].join("\n");
 }
 
 export interface LabelEnd {

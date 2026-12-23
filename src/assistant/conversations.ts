@@ -18,6 +18,9 @@
  * - **Never stored**: a prompt, a cite's quoted text, a picked local file, a "send as it is" choice, a provider's error text.
  *   `answerToStore` takes the values such a choice let through out of the answer; the question and the title are masked on every
  *   write. The parser refuses a cite with a quote, so an answer that did not go through `answerToStore` is not written.
+ * - **A part of an import** (or of the relationship labels) keeps its checked import file in place of an answer, whole: a value
+ *   cannot be taken out of it, as the draft is made from it. `importToStore` refuses a file that holds one a "send as it is" choice
+ *   let through, or anything that looks like a secret. `rests` says which earlier answers it was made with.
  *
  * Synchronous on purpose: within one process a read, the change and the write are never interleaved with another request's.
  */
@@ -37,27 +40,44 @@ import {
   type BmoCiteTarget,
   type BmoCitedAnswer,
   type BmoConversation,
+  type BmoConversationDraft,
   type BmoConversationList,
   type BmoConversationSummary,
   type BmoConversationTurn,
+  type BmoImportAbout,
   type BmoLeftOut,
   type BmoRunLimits,
   type BmoStatement,
   type BmoTaskId,
   type BmoTurn,
   type BmoTurnProblem,
+  type FieldError,
+  type ImportFile,
 } from "../shared/types.js";
+import { parseImportFile } from "../import/schema.js";
 import { BmoError } from "./backend.js";
+import { proposalOf } from "./importParts.js";
 import { redactText, type SentValues } from "./redact.js";
 import { parseStoredSelectors, type Selectors } from "./runTask.js";
 import { STORED_KEYS, STORED_PART } from "./storedSelectors.js";
-import { TASK_IDS } from "./tasks.js";
+import { TASK_IDS, TASKS } from "./tasks.js";
 
 export type { SentValues };
 
 /** A turn as it is stored: the public one, with the selectors the server builds its prompt from in place of their public parts. */
-export interface StoredTurn extends Omit<BmoConversationTurn, "question" | "refs" | "diagram" | "lens" | "include"> {
+export interface StoredTurn extends Omit<BmoConversationTurn, "question" | "refs" | "diagram" | "lens" | "include" | "proposal" | "outdated"> {
   selectors: Selectors;
+  /** An answered part of an import: its checked import file, and what the checks said of it. */
+  file?: ImportFile;
+  warnings?: FieldError[];
+  /** The earlier parts that file was made with: their numbers, and when each was answered. */
+  rests?: TurnAt[];
+}
+
+/** A turn with the time of its answer. */
+export interface TurnAt {
+  n: number;
+  at: string;
 }
 
 export interface StoredConversation {
@@ -69,12 +89,20 @@ export interface StoredConversation {
   created: string;
   updated: string;
   turns: StoredTurn[];
+  /** An import in parts: the last draft made from it. */
+  draft?: BmoConversationDraft;
 }
+
+/** Whether a stored turn is a part of an import (or of the relationship labels) and not of a question. */
+export const isImportTurn = (t: Pick<StoredTurn, "selectors">): boolean => t.selectors.task !== "ask";
 
 /** The key's file, next to dp's key file. */
 export const CONVERSATION_KEY_FILE = "bmo-conversations.key";
 /** What the person is told when a run's answer cannot be stored because of a "send as it is" choice (`answerToStore` gave null). */
 export const NOT_STORED_AS_IS = "This run sent a value as it is that dp cannot take out of the answer with certainty, so the answer is shown but not stored.";
+/** The same for a part of an import, whose file is kept as it is or not at all. */
+export const FILE_NOT_STORED =
+  "The answer holds a value that this run sent as it is, or something that looks like a secret, so it is shown but not stored. Ask the part again without sending that value.";
 
 const LIMITS = BMO_CONVERSATION_LIMITS;
 /** The owner of every conversation while sign-in is off. */
@@ -242,11 +270,15 @@ export const CONVERSATION_FILE = {
   version: 1,
   objects: {
     file: { must: ["seal", "v", "conversation"], may: [] },
-    conversation: { must: ["id", "title", "task", "version", "created", "updated", "turns"], may: [] },
+    conversation: { must: ["id", "title", "task", "version", "created", "updated", "turns"], may: ["draft"] },
+    draft: { must: ["id", "at", "parts"], may: [] },
     turn: {
       must: ["n", "kind", "state", "selectors"],
-      may: ["split", "estTokens", "answer", "at", "hash", "template", "provider", "model", "version", "limits", "leftOut", "problem"],
+      // `file` is an import file, as `IMPORT_SCHEMA` has it.
+      may: ["split", "estTokens", "answer", "file", "warnings", "rests", "at", "hash", "template", "provider", "model", "version", "limits", "leftOut", "problem"],
     },
+    warning: { must: ["pointer", "message"], may: [] },
+    rest: { must: ["n", "at"], may: [] },
     selectors: { must: ["task"], may: STORED_KEYS.filter((k) => k !== "task") },
     "selectors.part": STORED_PART,
     split: { must: ["group", "of"], may: ["index", "covers", "short"] },
@@ -443,18 +475,48 @@ function readSplit(v: unknown): NonNullable<StoredTurn["split"]> {
   return { group: whole(o.group, 1), ...opt(o, "index", (x) => whole(x, 1)), of: whole(o.of, 1), ...opt(o, "covers", (x) => list(x, covers)), ...(o.short ? { short: true as const } : {}) };
 }
 
+/** An import file, by the same strict parser as one a person brings. */
+function readFile(v: unknown): ImportFile {
+  const { file } = parseImportFile(JSON.stringify(v));
+  if (!file) throw new NotStored("not an import file");
+  return file;
+}
+
+function readWarning(v: unknown): FieldError {
+  const o = fields(v, HOLDS.warning);
+  return { pointer: text(o.pointer), message: text(o.message) };
+}
+
+function readRest(v: unknown): TurnAt {
+  const o = fields(v, HOLDS.rest);
+  return { n: whole(o.n, 1), at: matching(o.at, ISO_RE) };
+}
+
+function readDraft(v: unknown): BmoConversationDraft {
+  const o = fields(v, HOLDS.draft);
+  return { id: text(o.id, 200), at: matching(o.at, ISO_RE), parts: list(o.parts, (x) => whole(x, 1), LIMITS.parts) };
+}
+
 function readTurn(v: unknown): StoredTurn {
   const o = fields(v, HOLDS.turn);
   const state = oneOf(o.state, VALUES.turnState);
-  if ((state === "answered") !== (o.answer !== undefined)) throw new NotStored("an answered turn has an answer, a waiting one has none");
+  const selectors = parseStoredSelectors(o.selectors);
+  const imports = isImportTurn({ selectors });
+  if (imports && !selectors.part) throw new NotStored("an import is stored in parts only");
+  const has = imports ? o.file : o.answer;
+  if ((state === "answered") !== (has !== undefined)) throw new NotStored("an answered turn has an answer, a waiting one has none");
+  if ((imports ? o.answer : (o.file ?? o.warnings ?? o.rests)) !== undefined) throw new NotStored("the answer of another task");
   return {
     n: whole(o.n, 1),
     kind: oneOf(o.kind, VALUES.turnKind),
     state,
-    selectors: parseStoredSelectors(o.selectors),
+    selectors,
     ...opt(o, "split", readSplit),
     ...opt(o, "estTokens", whole),
     ...opt(o, "answer", readAnswer),
+    ...opt(o, "file", readFile),
+    ...opt(o, "warnings", (x) => list(x, readWarning)),
+    ...opt(o, "rests", (x) => list(x, readRest, LIMITS.parts)),
     ...opt(o, "at", (x) => matching(x, ISO_RE)),
     ...opt(o, "hash", (x) => matching(x, /^[0-9a-f]{1,128}$/)),
     ...opt(o, "template", (x) => text(x, 200)),
@@ -487,6 +549,7 @@ function readConversation(v: unknown): StoredConversation {
     created: matching(o.created, ISO_RE),
     updated: matching(o.updated, ISO_RE),
     turns,
+    ...opt(o, "draft", readDraft),
   };
 }
 
@@ -630,7 +693,7 @@ export class ConversationStore {
     if (c.turns.length > LIMITS.turns) throw new BmoError("refused", `This conversation has ${LIMITS.turns} turns, the most dp keeps in one. Start a new conversation.`);
     let kept: StoredConversation;
     try {
-      const raw = { id: c.id, title: titleOf(c.title), task: c.task, version: c.version, created: c.created, updated: c.updated, turns: c.turns.map(turnToWrite) };
+      const raw = { id: c.id, title: titleOf(c.title), task: c.task, version: c.version, created: c.created, updated: c.updated, turns: c.turns.map(turnToWrite), draft: c.draft };
       kept = readConversation(JSON.parse(JSON.stringify(raw)));
     } catch {
       // Not written: `list` would skip it. A cite with its quote ends here too (an answer that did not go through `answerToStore`).
@@ -672,6 +735,17 @@ export class ConversationStore {
 
 // ------------------------------------------------------------------ what is shown
 
+/** What an import in parts is about, and the last draft made from it. */
+function importOf(c: StoredConversation): { about?: BmoImportAbout; draft?: BmoConversationDraft } {
+  const first = c.turns[0];
+  if (!first || !isImportTurn(first)) return {};
+  const { level, container } = first.selectors;
+  return { about: { ...(level === "c2" || level === "c3" ? { level } : {}), ...(container !== undefined ? { container } : {}) }, ...(c.draft ? { draft: c.draft } : {}) };
+}
+
+/** Whether an earlier part that this one was made with was answered again since, or has no answer any more. */
+const isOutdated = (t: StoredTurn, turns: readonly StoredTurn[]): boolean => !!t.rests?.some((r) => turns.find((x) => x.n === r.n)?.at !== r.at);
+
 const summaryOf = (c: StoredConversation): BmoConversationSummary => ({
   id: c.id,
   title: c.title,
@@ -681,6 +755,7 @@ const summaryOf = (c: StoredConversation): BmoConversationSummary => ({
   updated: c.updated,
   turns: c.turns.length,
   waiting: c.turns.filter((t) => t.state === "waiting").length,
+  ...importOf(c),
 });
 
 /** The first turn waiting for an answer whose turn it is: a combine turn only once every part of its split is answered. */
@@ -716,6 +791,8 @@ export function publicConversation(c: StoredConversation): BmoConversation {
         ...(s.include ? { include: s.include } : {}),
         ...(t.estTokens !== undefined ? { estTokens: t.estTokens } : {}),
         ...(t.answer ? { answer: t.answer } : {}),
+        ...(t.file ? { proposal: proposalOf(t.file, t.warnings ?? []) } : {}),
+        ...(isOutdated(t, c.turns) ? { outdated: true as const } : {}),
         ...(t.at !== undefined ? { at: t.at } : {}),
         ...(t.hash !== undefined ? { hash: t.hash } : {}),
         ...(t.template !== undefined ? { template: t.template } : {}),
@@ -728,6 +805,7 @@ export function publicConversation(c: StoredConversation): BmoConversation {
       };
     }),
     next: nextOf(c.turns),
+    ...importOf(c),
   };
 }
 
@@ -868,6 +946,22 @@ export function answerToStore(answer: BmoCitedAnswer, sent: SentValues): BmoCite
   };
 }
 
+/**
+ * The checked file of a part of an import as it may be stored, or why it may not. It is kept whole or not at all: with a part of a
+ * value masked it would make another draft than the one the person saw.
+ */
+export function importToStore(file: ImportFile, warnings: readonly FieldError[], sent: SentValues): { file: ImportFile; warnings: FieldError[] } | { why: string } {
+  if (!sent.complete) return { why: NOT_STORED_AS_IS };
+  const find = finderOf(sent.values);
+  const holds = (v: unknown): boolean => {
+    if (typeof v === "string") return (!!find && v.search(find) >= 0) || masked(v) !== v;
+    if (Array.isArray(v)) return v.some(holds);
+    return isObj(v) && Object.entries(v).some(([k, x]) => holds(k) || holds(x));
+  };
+  if (holds(file)) return { why: FILE_NOT_STORED };
+  return { file, warnings: warnings.map((w) => ({ pointer: textToStore(w.pointer, sent), message: textToStore(w.message, sent) })) };
+}
+
 // ------------------------------------------------------------------ titles and earlier turns
 
 /** Of the items a prompt left out, what is stored with its answer: the first ones, then how many more there were. */
@@ -879,8 +973,17 @@ export function leftOutToStore(leftOut: readonly BmoLeftOut[]): BmoLeftOut[] {
 /** Why a conversation takes no further question, or null. Asked before the run: an answer that is paid for should find room. */
 export function fullProblem(c: StoredConversation): string | null {
   const next = "Start a new conversation for the next question.";
+  if (c.turns.some(isImportTurn)) return "This conversation holds the parts of an import, so it takes no question. Start a new conversation for it.";
   if (c.turns.length >= LIMITS.turns) return `This conversation has ${LIMITS.turns} turns, the most dp keeps in one. ${next}`;
   return Buffer.byteLength(JSON.stringify(c)) > LIMITS.fullBytes ? `This conversation is full: dp keeps at most ${LIMITS.bytes / 1_000_000} MB in one, and the next answers need room. ${next}` : null;
+}
+
+/** Why a part of an import is not sent: its answer might find no room. What it has now is replaced, so it does not count. */
+export function noRoomFor(c: StoredConversation, turn: StoredTurn): string | null {
+  const { file: _file, warnings: _warnings, ...without } = turn;
+  const now = Buffer.byteLength(JSON.stringify({ ...c, turns: c.turns.map((t) => (t.n === turn.n ? without : t)) }));
+  if (now + TASKS[turn.selectors.task].maxOutputTokens * 4 <= LIMITS.bytes) return null;
+  return `This conversation has no room for another answer: dp keeps at most ${LIMITS.bytes / 1_000_000} MB in one. Make the draft from the parts you have, apply it, and import the rest after that.`;
 }
 
 /** The title of a conversation that starts with `question`: its first words on one line, masked before they are cut (a cut secret is not recognised). */

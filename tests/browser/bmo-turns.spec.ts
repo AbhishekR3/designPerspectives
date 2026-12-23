@@ -385,7 +385,7 @@ test("the list of conversations closes when the keyboard leaves it, fits a low w
   await page.route("**/api/bmo/conversations", (route) =>
     route.fulfill({
       json: {
-        conversations: Array.from({ length: 12 }, (_, i) => ({ id: `c${i}`, title: `Conversation ${i}`, updated: "2026-01-01T00:00:00.000Z", turns: 1, waiting: 0 })),
+        conversations: Array.from({ length: 12 }, (_, i) => ({ id: `c${i}`, task: "ask", title: `Conversation ${i}`, updated: "2026-01-01T00:00:00.000Z", turns: 1, waiting: 0 })),
         skipped: 0,
         problem: null,
       },

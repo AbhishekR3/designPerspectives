@@ -26,6 +26,8 @@
  * A question that needs more than one prompt (Wave 33, `turns.ts`): the plan of an `ask` says what it can be split by
  * (`Planned.units`) and what one turn loses for size (`splitHintOf`). A part (`part`) and the turn that combines the parts'
  * answers (`combine`) are planned here too, from selectors only the server makes; a request body with either is refused.
+ * An import of a level and a list of labels are split in the same way (`Planned.importUnits`, `importParts.ts`). A part of one makes
+ * no draft: its checked file is given to the caller (`RunDeps.onImportPart`), which keeps it until the draft is made of all parts.
  *
  * What a text prompt holds is decided here, as items for the context pack (`contextPack.ts`): the subject, the decisions
  * about it, scan facts, code excerpts and Markdown doc sections through the file gate, and what was left out and why.
@@ -34,6 +36,7 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { cleanRel, filesOf, type CodeGate, type CodeSource } from "../core/codeFiles.js";
+import { withoutOwnFolders } from "../core/codeView.js";
 import { ImportReader } from "../core/importReader.js";
 import { diagramOf, diffModels } from "../core/diff.js";
 import * as decisions from "../core/decisions.js";
@@ -70,6 +73,7 @@ import {
   type Decision,
   type Diagram,
   type FieldError,
+  type ImportDraftResult,
   type ImportFile,
   type Lens,
 } from "../shared/types.js";
@@ -77,7 +81,8 @@ import { asBmoError, BmoError, estimateTokens, type Backend } from "./backend.js
 import { answerNames, type CombineInput } from "./citations.js";
 import { limitsFor } from "./contextWindow.js";
 import { loadCorpus, searchHelp, type HelpSection } from "./help.js";
-import { fitInputs, parseHandoffRequest } from "./importTasks.js";
+import { importHintOf, importPart, importUnits, proposalOf, type EarlierPart, type ImportPartPlan, type ImportUnits } from "./importParts.js";
+import { fitInputs, levelSetup, parseHandoffRequest, type InputPart } from "./importTasks.js";
 import { logRun, samplingFor } from "./providerBackend.js";
 import { factLine, OBJECT_FILE_BYTES, OBJECT_FILES, objectExcerpts, type ObjectExcerptOptions } from "./codeExcerpts.js";
 import { importExcerptOptions, importFiles } from "./importChoices.js";
@@ -85,7 +90,7 @@ import { decisionItem, docItems, factItem, fieldLeftOuts, fileItem, LOCAL_FILE_K
 import { authorLookupFromFiles, commentItems, MAX_PICKED_THREADS, rolesItem, type AuthorLookup } from "./packComments.js";
 import { attachedFiles, type AttachmentReader, type PickedFile } from "./packAttachments.js";
 import { diagramStickyItems, noteItems, objectStickyItems, objectWords } from "./packNotes.js";
-import { accessPhrase, conditionPhrase, diagramText, objectText, overviewText, parentChain } from "./modelText.js";
+import { accessPhrase, conditionPhrase, diagramText, objectText, overviewText, parentChain, unlabelledRelationships } from "./modelText.js";
 import { fileGate, searchGate } from "./fileGate.js";
 import { keyCodeBlockText } from "./keyCodeProposals.js";
 import { templateFor, TEMPLATES, type BlockName, type Template, type Variant } from "./prompts.js";
@@ -123,13 +128,16 @@ export type { CombineInput };
 
 // ------------------------------------------------------------------ selectors
 
-/** One part of a split question (Wave 33): which of its units this prompt is for. Made by the server only (`turns.ts`). */
+/** One part of a split question or import (Wave 33): which of its units this prompt is for. Made by the server only (`turns.ts`). */
 export interface PartSelector {
-  /** refs: some of the question's objects. children: some children of its one object. boxes: some boxes of its diagram. */
-  by: "refs" | "children" | "boxes";
+  /**
+   * refs: some of the question's objects. children: some children of its one object. boxes: some boxes of its diagram.
+   * candidates: some candidates of the level (import-level). relationships: some of those to label (suggest-labels).
+   */
+  by: "refs" | "children" | "boxes" | "candidates" | "relationships";
   /** What this part covers, in order (IDs). */
   ids: string[];
-  /** children only: this part also carries the object's own text, notes and the code no child maps. */
+  /** children: this part also carries the object's own text, notes and the code no child maps. candidates: also what belongs to no candidate. */
   rest?: true;
   /** What the other parts cover (IDs), so the prompt can say so. */
   others: string[];
@@ -190,9 +198,11 @@ export interface Selectors {
   part?: PartSelector;
   /** Wave 33, server only: this prompt puts the parts' answers together. Never taken from a request, never stored. */
   combine?: CombineInput;
+  /** Wave 33, server only, a part of an import: the answers of the parts before it. Never taken from a request, never stored with it. */
+  earlier?: EarlierPart[];
 }
 
-/** What a request may send. `part` and `combine` are not here: only the server makes them. */
+/** What a request may send. `part`, `combine` and `earlier` are not here: only the server makes them. */
 const SELECTOR_KEYS = [
   "task",
   "level",
@@ -296,24 +306,29 @@ export function parseSelectors(b: unknown, extra: readonly string[] = []): Selec
 /** The most units one part (or the parts together) may name: a diagram's boxes. */
 const MAX_PART_IDS = 5000;
 
-/** A stored part, checked on its own; `planAsk` checks it against the question (its objects, the model as it is now). */
-function parsePart(v: unknown): PartSelector {
+/** What the parts of a task are made of; the other tasks have no parts. */
+const PARTS_BY: Partial<Record<TaskId, readonly PartSelector["by"][]>> = { ask: ["refs", "children", "boxes"], "import-level": ["candidates"], "suggest-labels": ["relationships"] };
+
+/** A stored part, checked on its own; the plan checks it against the question or the level as it is now (`partCovers`). */
+function parsePart(v: unknown, task: TaskId): PartSelector {
   const bad = (what: string) => new ModelError(`The stored "part" is not valid: ${what}.`);
   if (!isObject(v)) throw bad("it must be an object");
   for (const k of Object.keys(v)) if (![...STORED_PART.must, ...STORED_PART.may].some((x) => x === k)) throw bad(`unknown field "${k}"`);
   const { by, rest, index, of } = v;
-  if (by !== "refs" && by !== "children" && by !== "boxes") throw bad('"by" must be refs, children or boxes');
+  const kinds = PARTS_BY[task] ?? [];
+  if (!kinds.includes(by as PartSelector["by"])) throw bad(`"by" must be ${kinds.join(", ")}`);
   const ids = (k: "ids" | "others"): string[] => {
     const l = v[k];
     if (!Array.isArray(l) || l.length > MAX_PART_IDS || l.some((x) => typeof x !== "string" || !x.trim() || x.length > MAX_SELECTOR)) throw bad(`"${k}" must be a list of IDs`);
     if (new Set(l).size !== l.length) throw bad(`"${k}" names an ID twice`);
     return [...(l as string[])];
   };
-  if (rest !== undefined && (rest !== true || by !== "children")) throw bad('"rest" is only for children, and only true');
+  if (rest !== undefined && (rest !== true || (by !== "children" && by !== "candidates"))) throw bad('"rest" is only for children and candidates, and only true');
   const n = (x: unknown): x is number => typeof x === "number" && Number.isInteger(x) && x >= 1 && x <= BMO_CONVERSATION_LIMITS.parts;
   if (!n(index) || !n(of) || index > of) throw bad(`"index" and "of" must be whole numbers from 1 to ${BMO_CONVERSATION_LIMITS.parts}, "index" at most "of"`);
-  const out: PartSelector = { by, ids: ids("ids"), ...(rest ? { rest: true as const } : {}), others: ids("others"), index, of };
-  if (!out.ids.length && !out.rest) throw bad("it covers nothing");
+  const out: PartSelector = { by: by as PartSelector["by"], ids: ids("ids"), ...(rest ? { rest: true as const } : {}), others: ids("others"), index, of };
+  // A part of an import that has its answer keeps it when what it was about left the scan.
+  if (!out.ids.length && !out.rest && task === "ask") throw bad("it covers nothing");
   return out;
 }
 
@@ -328,8 +343,8 @@ export function parseStoredSelectors(v: unknown): Selectors {
   const { part, ...rest } = v;
   const out = parseSelectors(rest);
   if (part === undefined) return out;
-  if (out.task !== "ask") throw new ModelError('"part" is only for the task "ask".');
-  return { ...out, part: parsePart(part) };
+  if (!PARTS_BY[out.task]) throw new ModelError(`"part" is only for the tasks ${Object.keys(PARTS_BY).join(", ")}.`);
+  return { ...out, part: parsePart(part, out.task) };
 }
 
 const SEND_AS_IS_SHAPE = '"sendAsIs" must be "all" or a list of masked items of the preview, {"file", "line", "key"?}';
@@ -449,6 +464,12 @@ export interface Planned {
   estTokens?: number;
   /** ask (Wave 33): what the question can be split by, when it has two units or more. */
   units?: AskUnits;
+  /** import-level (C2, C3) and suggest-labels (Wave 33): what it can be split by. */
+  importUnits?: ImportUnits;
+  /** import-level, suggest-labels: this is one part, and its answer makes no draft. */
+  importPart?: ImportPartPlan;
+  /** import-level: the settings' budget for the digest (the intake has its own). */
+  digestCap?: number;
   /** The diagram and lens the prompt was built from. */
   scope: BmoPreview["scope"];
   /** ask: the conversation's ID, for the run log only. */
@@ -511,6 +532,8 @@ export interface PlanOptions {
   helpCorpus?: HelpSection[];
   /** `turns.ts` only (Wave 33), without a budget or a window: read what a split of the question is measured from, more code files than one prompt takes. */
   measure?: boolean;
+  /** `turns.ts` only (Wave 33): the units of the import being split, so the scan is read once for all of its parts. */
+  importUnits?: ImportUnits;
 }
 
 /**
@@ -1021,7 +1044,7 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
   const sizes = sizesOf(task, opts);
   const mainContext = (r: RedactionScope = redaction): TaskContext => ({
     model: { workspace: env.project.workspace, sidecar: env.project.sidecar, decisions: env.project.decisions },
-    code: env.disk,
+    code: withoutOwnFolders(env.project, env.disk),
     variant,
     ...sizes,
     redaction: r,
@@ -1056,13 +1079,30 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
         ...(sel.container ? { container: sel.container } : {}),
         ...(sel.text !== undefined ? { text: sel.text } : {}),
       });
+      const setup = opts.importUnits?.level?.setup ?? (req.task === "import-level" ? levelSetup(env.project, env.disk, req) : undefined);
+      if (!setup) env.project.reloadIfChanged();
+      const units = opts.importUnits ?? (setup ? importUnits({ setup }) : req.task === "suggest-labels" ? importUnits({ labels: unlabelledRelationships(env.project.workspace) }) : null);
+      const part = sel.part ? planImportPart(sel.part, units, sel.earlier ?? [], mainContext().model) : null;
+      const context = (r: RedactionScope): TaskContext => ({ ...mainContext(r), ...(part ? { model: part.plan.model } : {}) });
       const fit = fitInputs(env.project, env.drafts, env.disk, req, {
         ...(passBudgetTokens === undefined ? {} : { maxDigestTokens: passBudgetTokens }),
         ...(sizes.limits && !opts.fixedPrompt ? { inputTokens: sizes.limits.inputTokens } : {}),
+        ...(setup ? { setup } : {}),
+        ...(part ? { part: part.inputs } : {}),
         fresh,
-        context: mainContext,
+        context,
       });
-      return done({ task, inputs: fit.inputs, context: mainContext(fit.redaction), effect, scope: noScope });
+      return done({
+        task,
+        inputs: fit.inputs,
+        context: context(fit.redaction),
+        effect,
+        scope: noScope,
+        ...(units ? { importUnits: units } : {}),
+        ...(part ? { importPart: part.plan } : {}),
+        ...(passBudgetTokens === undefined ? {} : { digestCap: passBudgetTokens }),
+        ...(sel.conversation ? { conversation: sel.conversation } : {}),
+      });
     }
     case "explain": {
       const given = [sel.diagram, sel.element, sel.relationship].filter((x) => x !== undefined).length;
@@ -1461,21 +1501,37 @@ export function refsLeft(env: BmoEnv, refs: readonly string[]): string[] {
   return refs.filter((id) => idx.elements.has(id) || idx.relationships.has(id));
 }
 
+/** One part of an import (Wave 33): what it is told and checked against, and what of the level or the list it reads. */
+function planImportPart(p: PartSelector, units: ImportUnits | null, earlier: readonly EarlierPart[], model: TaskContext["model"]): { plan: ImportPartPlan; inputs: InputPart } {
+  const { covers, others } = partCovers(p, units ?? undefined);
+  if (!covers.length && !p.rest) throw new ModelError("Everything this part was about has left the scan or the list since, so there is nothing to ask again. Its answer still counts.");
+  const plan = importPart(units!, p, covers, others, earlier, model);
+  const ids = covers.map((c) => c.id);
+  return { plan, inputs: plan.text ? { scope: units!.level!.scopeOf(ids, p.rest === true), text: plan.text } : { only: new Set(ids) } };
+}
+
+/** How the refusals of `partCovers` name what was split, and what changed since. */
+const SPLIT_OF: Partial<Record<PartSelector["by"], { it: string; changed: string }>> = {
+  candidates: { it: "level", changed: "The scan, the ignore list or the container changed since this level was split" },
+  relationships: { it: "list of relationships", changed: "The model changed since these relationships were split" },
+};
+
 /**
- * What a stored part covers, checked against the question as it is now. A child or a box that is gone makes the plan of turns old,
- * and so does a new one: no part would cover it, and nobody would say so.
+ * What a stored part covers, checked against the question (the level, the list) as it is now. A child, a box or a candidate that is
+ * gone makes the plan of turns old, and so does a new one: no part would cover it, and nobody would say so.
  */
 function partCovers(p: PartSelector, u: Pick<AskUnits, "by" | "units"> | undefined): { covers: Covered[]; others: Covered[] } {
-  const old = (what: string) => new ModelError(`${what} The model changed since this question was split: plan the turns again.`);
-  if (!u || u.by !== p.by) throw old("This question cannot be split the way it was.");
+  const { it, changed } = SPLIT_OF[p.by] ?? { it: "question", changed: "The model changed since this question was split" };
+  const old = (what: string) => new ModelError(`${what} ${changed}: plan the turns again.`);
+  if (!u || u.by !== p.by) throw old(`This ${it} cannot be split the way it was.`);
   const byId = new Map(u.units.map((x) => [x.id, x]));
   const alone = u.units.find((x) => x.alone);
   const ids = [...(p.rest && alone ? [alone.id] : []), ...p.ids];
   const gone = ids.find((id) => !byId.has(id) || (byId.get(id)!.alone && !p.rest));
-  if (gone !== undefined) throw old(`This part of the question covers "${gone}", which the question no longer has.`);
+  if (gone !== undefined) throw old(`This part of the ${it} covers "${gone}", which the ${it} no longer has.`);
   const known = new Set([...ids, ...p.others]);
   const added = u.units.find((x) => !known.has(x.id));
-  if (added) throw old(`No part of this question covers "${added.name}", which is new.`);
+  if (added) throw old(`No part of this ${it} covers "${added.name}", which is new.`);
   return { covers: [...new Set(ids)].map((id) => byId.get(id)!), others: p.others.filter((id) => byId.has(id) && !ids.includes(id)).map((id) => byId.get(id)!) };
 }
 
@@ -1487,7 +1543,7 @@ export const PART_FILE_SHARE = 0.4;
 
 const NARROW_INCLUDE = "Ask again with fewer of the items that were left out, or shorten the question.";
 const NARROW_COMBINE = "Read the parts' answers as they are: each one stands on its own.";
-const NARROW_PART: Record<PartSelector["by"], string> = {
+const NARROW_PART: Partial<Record<PartSelector["by"], string>> = {
   refs: "Name a smaller object, such as one component of it, pick a lens that shows less, or shorten the question.",
   children: "Name one component of it instead, pick a lens that shows less, or shorten the question.",
   boxes: "Name the objects you mean in the question, so the diagram is not sent, pick a lens that shows less, or shorten the question.",
@@ -1497,9 +1553,11 @@ const NARROW_PART: Record<PartSelector["by"], string> = {
  * What one turn of a question loses for its size, when it could be split (Wave 33), or null. "needed": it is refused as too
  * large, or an object the person named is left out. "offered": material of its objects (or boxes) is left out that a part has room
  * for. Docs, roles and earlier turns do not count (every part would carry the same ones), nor does an item that is too large
- * for any part's share. Reads only the plan: nothing is built for it.
+ * for any part's share. Reads only the plan: nothing is built for it. An import has its own rules (`importHintOf`): `estTokens` is
+ * its prompt's estimate, which its plan does not carry.
  */
-export function splitHintOf(p: Planned): BmoSplitHint | null {
+export function splitHintOf(p: Planned, estTokens = p.estTokens): BmoSplitHint | null {
+  if (p.importUnits) return estTokens === undefined ? null : importHintOf(p, estTokens);
   const u = p.units;
   if (!u || !p.pack || p.template.id !== "ask") return null;
   const hint = (level: BmoSplitHint["level"], reason: string): BmoSplitHint => ({ level, units: u.units.length, reason });
@@ -1698,7 +1756,7 @@ export function planAsk(env: BmoEnv, sel: Selectors, opts: Sizes & Pick<PlanOpti
     extras,
     ...(part ? { part: { index: sel.part!.index, of: sel.part!.of, covers: part.covers, others: part.others } } : {}),
   };
-  const narrow = part ? NARROW_PART[part.by] : extras.include.size ? NARROW_INCLUDE : null;
+  const narrow = part ? NARROW_PART[part.by]! : extras.include.size ? NARROW_INCLUDE : null;
   const { context, pack, estTokens } = fitPack(task, inputs, narrow ? { ...full, narrow } : full, opts.fixedPrompt);
   const droppedTurns = pack ? pack.manifest.leftOut.filter((l) => l.block === "earlier-conversation").length : 0;
   const ask: BmoAskInfo = { objects, context: kind, history: { sent: given.length - droppedTurns, given: given.length }, trimmed: askTrimmed(pack, extras.leftOut ?? [], env.view.code.label) };
@@ -1793,7 +1851,8 @@ export const planHashOf = (plan: Planned, promptHash: string, dest: Destination)
 
 /**
  * What a built prompt of `plan` masked and let through (Wave 25a), from its redaction; refused (`BmoError` "refused", 422)
- * when an item of the "send as it is" choice is not a masked item of this prompt, or is one of a hidden path.
+ * when an item of the "send as it is" choice is not a masked item of this prompt, or is one of a hidden path; for a part of an
+ * import also when dp could not keep the value out of the stored answer.
  */
 export function maskReportOf(plan: Planned, p: { pack: ContextPack; attachments: readonly { path: string; first?: number; lines: number }[] }): MaskReport {
   const scope = plan.context.redaction;
@@ -1807,6 +1866,12 @@ export function maskReportOf(plan: Planned, p: { pack: ContextPack; attachments:
       `"sendAsIs" names ${r.unknown.length === 1 ? "an item" : `${r.unknown.length} items`} that ${r.unknown.length === 1 ? "is" : "are"} not masked in this prompt (first: ${u.file} line ${u.line}${u.key ? ` key ${u.key}` : ""}). Pick from the preview's masked items.`,
     );
   }
+  // The file of a part of an import is kept whole or not at all: refused here, before the answer is paid for.
+  if (plan.importPart && !scope.sentValues().complete)
+    throw new BmoError(
+      "refused",
+      "dp cannot tell one of the values you want to send as it is from the text around it, so it could not keep it out of the stored answer, and the answer of this part has to be stored for the draft. Leave that item masked.",
+    );
   return r;
 }
 
@@ -1824,7 +1889,7 @@ export function previewOf(plan: Planned, s: BmoSettings, dest: Destination): Bmo
   const m = maskReportOf(plan, p);
   const choice = sendAsIsOf(plan);
   const problem = plan.context.redaction?.notSecretProblem;
-  const split = splitHintOf(plan);
+  const split = splitHintOf(plan, p.estTokens);
   return {
     task: p.task,
     output: p.output,
@@ -1891,6 +1956,8 @@ export interface RunDeps {
   who: string | null;
   /** Credit for a draft an import file makes (default: the Drafts' author). */
   author?: string | null;
+  /** Takes the checked file of a part of an import (`Planned.importPart`), which makes no draft of its own (Wave 33). */
+  onImportPart?: (file: ImportFile, warnings: FieldError[]) => void;
   signal?: AbortSignal;
 }
 
@@ -1907,26 +1974,36 @@ const IMPORT_TITLE: Record<string, string> = {
   "suggest-labels": "BMO: relationship labels",
 };
 
-function makeImportDraft(
-  deps: RunDeps,
-  plan: Planned,
-  file: ImportFile,
-  model: string | null,
-): { draftId: string; report: NonNullable<ReturnType<typeof importToDraft>>["report"]; warnings: FieldError[]; checklistAdded: number } {
-  const { env } = deps;
-  const level = (plan.inputs as { level?: string }).level;
-  const base = plan.task.id === "import-level" ? `BMO: import ${(level ?? "").toUpperCase()}` : (IMPORT_TITLE[plan.task.id] ?? "BMO import");
+/** What an import file is made into a draft with, besides the file: the task that asked for it and who answered. */
+export interface ImportDraftFrom {
+  task: TaskId;
+  level?: string | undefined;
+  /** describe-to-model: the description, for the check of the notes. */
+  text?: string;
+  /** The answer was asked in parts: which of them the draft holds. */
+  parts?: { of: number; used: number[] };
+  backend: string | null;
+  model: string | null;
+  author?: string | null | undefined;
+}
+
+/** The draft of an import file that a task gave: the title, the description and the options are the task's, never the file's. */
+export function makeImportDraft(env: Pick<BmoEnv, "project" | "drafts" | "disk">, file: ImportFile, o: ImportDraftFrom): ImportDraftResult {
+  const task = getTask(o.task);
+  const base = task.id === "import-level" ? `BMO: import ${(o.level ?? "").toUpperCase()}` : (IMPORT_TITLE[task.id] ?? "BMO import");
   // Where the answer came from is set by the server, whatever the answer says about itself.
-  const stamped: ImportFile = { ...file, source: { kind: "bmo", backend: deps.backend.id, ...(model ? { model } : {}) } };
+  const stamped: ImportFile = { ...file, source: { kind: "bmo", ...(o.backend ? { backend: o.backend } : {}), ...(o.model ? { model: o.model } : {}) } };
+  const { parts } = o;
+  const which = !parts ? "" : parts.used.length === parts.of ? ` in ${parts.of} parts` : `, from ${plural(parts.used.length, "part")} of ${parts.of} (${parts.used.join(", ")})`;
   env.project.reloadIfChanged();
   const r = importToDraft(env.drafts, stamped, {
     title: freeTitle(env.drafts, base),
-    description: `Proposed by BMO (${plan.task.id}, prompt ${plan.task.promptVersion}). Review each item before accepting it.`,
-    author: deps.author,
+    description: `Proposed by BMO (${task.id}, prompt ${task.promptVersion})${which}. Review each item before accepting it.`,
+    author: o.author,
     code: env.disk,
-    ...(plan.task.id === "describe-to-model" ? { sourceText: (plan.inputs as { text: string }).text } : {}),
+    ...(task.id === "describe-to-model" ? { sourceText: o.text ?? "" } : {}),
     // Suggested labels replace the current ones (COD-02); the draft's review is the approval. Chosen here by the task, never by the file.
-    ...(plan.task.id === "suggest-labels" ? { replaceDescriptions: true } : {}),
+    ...(task.id === "suggest-labels" ? { replaceDescriptions: true } : {}),
   });
   return { draftId: r.draftId, report: r.report, warnings: r.warnings, checklistAdded: r.checklistAdded };
 }
@@ -1997,8 +2074,14 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
     let result: BmoRunResult;
     if (res.output === "text")
       result = { output: "text", text: res.text, answer: res.answer, ...(res.proposals ? { proposals: res.proposals } : {}), ...(res.imports ? { imports: res.imports } : {}), ...info };
-    else if (res.output === "import-file") result = { output: "import-file", ...makeImportDraft(deps, plan, res.file, info.model), ...info };
-    else {
+    else if (res.output === "import-file" && plan.importPart) {
+      deps.onImportPart?.(res.file, res.warnings);
+      result = { output: "import-part", proposal: proposalOf(res.file, res.warnings), ...info };
+    } else if (res.output === "import-file") {
+      const { level, text } = plan.inputs as { level?: string; text?: string };
+      const from: ImportDraftFrom = { task: plan.task.id, level, ...(text === undefined ? {} : { text }), backend: deps.backend.id, model: info.model, author: deps.author };
+      result = { output: "import-file", ...makeImportDraft(deps.env, res.file, from), ...info };
+    } else {
       const id = plan.draftId!;
       const taken = deps.env.drafts.decisionNumbers(); // above main's and every open draft's numbers
       const made = deps.env.drafts.get(id).edit((_ws, _sc, decs) => {

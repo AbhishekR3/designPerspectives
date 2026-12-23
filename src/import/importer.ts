@@ -31,6 +31,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { checklistPath, ChecklistStore } from "../core/checklist.js";
 import { DiskCode, type CodeSource } from "../core/codeFiles.js";
+import { withoutOwnFolders } from "../core/codeView.js";
 import { createDecision, today } from "../core/decisions.js";
 import type { Drafts } from "../core/drafts.js";
 import { createFlow, listFlows, updateFlow } from "../core/flows.js";
@@ -256,13 +257,22 @@ export function applyImport(
   const idx0 = buildIndex(ws);
   const planned = planRelationships(file, idx0);
   const actual = new Map<string, string>();
+  const reserved = new Set(planned.flatMap((p) => p.explicitId ?? []));
   for (const p of planned) {
     const out: LedgerEntry = {};
     const label = `${p.source} → ${p.target}`;
     if (!p.match) {
       const theirs = op(p.pointer, () => relFields(p, norm, true));
       const id = op(p.pointer, () => {
-        const rid = createRelationship(ws, { sourceId: p.source, destinationId: p.target, description: p.description, technology: theirs.technologies, kind: p.kind ?? null, id: p.explicitId });
+        const rid = createRelationship(ws, {
+          sourceId: p.source,
+          destinationId: p.target,
+          description: p.description,
+          technology: theirs.technologies,
+          kind: p.kind ?? null,
+          id: p.explicitId,
+          reserved,
+        });
         if (theirs.codePaths !== undefined) updateRelationship(ws, rid, { codePaths: theirs.codePaths });
         return rid;
       });
@@ -367,7 +377,7 @@ function notInImport(idx: Index, file: ImportFile, ledger: Ledger, written: Ledg
 export function importToDraft(drafts: Drafts, file: ImportFile, opts: ImportOptions): ImportResult {
   const main = drafts.main;
   main.reloadIfChanged();
-  const check = checkImport(file, main, opts.code ?? new DiskCode(main.codeRoot));
+  const check = checkImport(file, main, withoutOwnFolders(main, opts.code ?? new DiskCode(main.codeRoot)));
   if (check.errors.length) throw new ImportRejected(check.errors, check.warnings);
   const ledger = settleLedger(main.dir, (id) => fs.existsSync(path.join(drafts.dir, id, WORKSPACE_FILE)));
   const date = opts.date ?? today();

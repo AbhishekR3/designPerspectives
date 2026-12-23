@@ -10,6 +10,9 @@ import {
   CONVERSATION_KEY_FILE,
   ConversationStore,
   earlierTurns,
+  fullProblem,
+  importToStore,
+  noRoomFor,
   ownerOf,
   publicConversation,
   removeConversationsOf,
@@ -21,8 +24,9 @@ import {
 } from "../../src/assistant/conversations.js";
 import { buildWithRedaction, redactItem, RedactionScope, type SentValues } from "../../src/assistant/redact.js";
 import { addUser, changeUser, initUsers, parseUsers, readUsers, removeUser, setPassword, usersPath, writeUsers, type UserEntry } from "../../src/core/users.js";
-import { BMO_ASK_LIMITS, BMO_CONVERSATION_LIMITS, type BmoCheckedCite, type BmoCitedAnswer } from "../../src/shared/types.js";
+import { BMO_ASK_LIMITS, BMO_CONVERSATION_LIMITS, type BmoCheckedCite, type BmoCitedAnswer, type ImportFile } from "../../src/shared/types.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
+import { importFile, serviceObject } from "./importPartsFixture.js";
 import { Client, client, demoDir, ok, ROLE_USERS, TEST_HASH, tmpDir, writeTestUsers } from "./helpers.js";
 
 const MASK = "•••";
@@ -469,6 +473,103 @@ describe("a value sent as it is", () => {
     const a = answer("", { shown: [{ index: 0, text: "It sets API_KEY=abc123-xyz first.", status: "cited", cites: [c], refersTo: [] }] });
     const kept = answerToStore(a, NOTHING)!;
     expect(kept.shown[0]).toEqual({ index: 0, text: `It sets API_KEY=${MASK} first.`, status: "cited", cites: [c], refersTo: [] });
+  });
+});
+
+describe("a part of an import", () => {
+  const AT = "2026-12-22T10:00:00.000Z";
+  const FILE = importFile("c2", [serviceObject("orders")], [{ source: "orders-service", target: "c2:stock", description: "Reserves goods in" }], { questions: ["Who owns it?"] });
+  const part = (n: number, file?: ImportFile, more: Partial<StoredTurn> = {}): StoredTurn => ({
+    n,
+    kind: "part",
+    state: file ? "answered" : "waiting",
+    selectors: { task: "import-level", level: "c2", part: { by: "candidates", ids: [`c2:s${n}`], others: [], index: n, of: 3 } },
+    split: { group: 1, index: n, of: 3, covers: [{ id: `c2:s${n}`, name: `s${n}` }] },
+    ...(file
+      ? {
+          file,
+          warnings: [{ pointer: "/objects/0", message: "Look at it." }],
+          rests: [],
+          at: AT,
+          hash: "0".repeat(40),
+          template: "import-level-part@1",
+          provider: "ollama",
+          model: "m",
+          version: "main",
+          limits: null,
+        }
+      : {}),
+    ...more,
+  });
+  const IMPORT = (turns: StoredTurn[]) => ({ task: "import-level" as const, title: "Import C2", version: "main", turns });
+
+  it("keeps its checked file whole, and shows what it proposed and never the file", () => {
+    const s = store();
+    const made = s.create(IMPORT([part(1, FILE), part(2)]));
+    expect(s.get(made.id)!.turns[0]!.file).toEqual(FILE);
+    expect(mode(fileOf(A, made.id))).toBe(0o600);
+    const shown = publicConversation(s.update(made.id, (c) => ({ ...c, draft: { id: "bmo-import-c2", at: AT, parts: [1] } }))!);
+    expect(shown).toMatchObject({ next: 2, about: { level: "c2" }, draft: { id: "bmo-import-c2", at: AT, parts: [1] } });
+    expect(shown.turns[0]!.proposal).toEqual({
+      objects: [{ id: "orders-service", name: "Orders", type: "container" }],
+      relationships: [{ source: "orders-service", target: "c2:stock", description: "Reserves goods in" }],
+      questions: ["Who owns it?"],
+      warnings: [{ pointer: "/objects/0", message: "Look at it." }],
+    });
+    expect(JSON.stringify(shown)).not.toMatch(/"(file|rests|selectors|codePaths|evidence)"/);
+    expect(s.list().conversations[0]).toMatchObject({ about: { level: "c2" }, draft: { id: "bmo-import-c2" }, waiting: 1 });
+  });
+
+  it("is outdated when an earlier part it was made with has another answer since, or none any more", () => {
+    const later = "2026-12-22T11:00:00.000Z";
+    const shown = (first: StoredTurn) => publicConversation(store().create(IMPORT([first, part(2, FILE, { rests: [{ n: 1, at: AT }] })]))).turns[1]!.outdated;
+    expect([shown(part(1, FILE)), shown(part(1, FILE, { at: later })), shown(part(1))]).toEqual([undefined, true, true]);
+  });
+
+  it("writes nothing it would not read back: a file of another shape, an answer in the wrong place, an import that is no part", () => {
+    const { part: _part, ...whole } = part(1, FILE).selectors;
+    for (const [why, turn] of Object.entries({
+      "no file": { ...part(1, FILE), file: undefined },
+      "a file while it waits": { ...part(1), file: FILE },
+      "a file with a field that is none": part(1, { ...FILE, extra: 1 } as ImportFile),
+      "an answer to a question": { ...part(1, FILE), answer: answer("x") },
+      "a level in one request": { ...part(1, FILE), selectors: whole },
+      "a question with a file": { ...ask(1, "Why?", answer("x")), file: FILE },
+      "a question that rests on parts": { ...ask(1, "Why?", answer("x")), rests: [{ n: 1, at: AT }] },
+      "a time that is none": part(1, FILE, { rests: [{ n: 1, at: "yesterday" }] }),
+    }))
+      expect(() => store().create(IMPORT([turn as StoredTurn])), why).toThrow(BmoError);
+    expect(store().list().conversations).toEqual([]);
+  });
+
+  it("is not kept when it holds a value that was sent as it is, wherever that stands, and never with it masked", () => {
+    const sent: SentValues = { values: ["hunter2-part-value"], complete: true };
+    const holding = (f: Partial<ImportFile>) => importToStore({ ...FILE, ...f }, [], sent);
+    for (const f of [
+      { questions: ["Is hunter2-part-value right?"] },
+      { objects: [serviceObject("orders", { tags: { "hunter2-part-value": "x" } })] },
+      { objects: [serviceObject("orders", { evidence: [{ kind: "file", path: "a.ts", text: "x = 'hunter2-part-value'" }] })] },
+    ])
+      expect(holding(f)).toEqual({ why: expect.stringMatching(/shown but not stored/) });
+    expect(holding({})).toEqual({ file: FILE, warnings: [] });
+    expect(importToStore(FILE, [{ pointer: "", message: "hunter2-part-value is odd." }], sent)).toMatchObject({ warnings: [{ message: `${MASK} is odd.` }] });
+    expect(importToStore(FILE, [], { values: [], complete: false })).toEqual({ why: expect.stringMatching(/not stored/) });
+  });
+
+  it("is refused before it is sent when its answer might find no room; the answer it has now does not count", () => {
+    const big = importFile(
+      "c2",
+      [],
+      Array.from({ length: 500 }, (_, i) => ({ source: "a", target: "b", description: `Tells ${i} ${"x".repeat(900)}` })),
+    );
+    const conv = (...turns: StoredTurn[]) => ({ ...IMPORT(turns), id: "x", created: AT, updated: AT }) as StoredConversation;
+    const size = Buffer.byteLength(JSON.stringify(big));
+    const fill = Array.from({ length: Math.ceil(BMO_CONVERSATION_LIMITS.bytes / size) }, (_, i) => part(i + 1, big));
+    const full = conv(...fill, part(fill.length + 1));
+    expect(noRoomFor(full, full.turns.at(-1)!)).toMatch(/^This conversation has no room for another answer.*Make the draft from the parts you have/);
+    const some = conv(part(1, big), part(2));
+    expect([noRoomFor(some, some.turns[0]!), noRoomFor(some, some.turns[1]!)]).toEqual([null, null]);
+    expect(fullProblem(some)).toMatch(/holds the parts of an import, so it takes no question/);
   });
 });
 

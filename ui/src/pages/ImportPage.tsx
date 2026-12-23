@@ -4,7 +4,7 @@
  * import file, or BMO). Nothing here changes the main model: every way ends as a draft that is reviewed first.
  */
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError } from "../api";
 import { BmoSheet } from "../common/BmoSheet";
 import { Icon } from "../common/icons";
@@ -14,6 +14,7 @@ import type { ChecklistApi } from "../hooks/useChecklist";
 import { CODE_COVERAGE, type Analysis, type AppState, type ImportDraftResult, type ImportOverview, type LevelAnalysis, type ScanLevel } from "../types";
 import { HandoffPanel, PastePanel, ResultNotice, type HandoffRequest } from "./ImportBringIn";
 import { ImportIntake } from "./ImportIntake";
+import { ImportParts, SplitByAgent, type ImportPartsHandle } from "./ImportParts";
 import { canFinalizeImport } from "./importPermissions";
 
 const LEVEL_NAME: Record<ScanLevel, string> = { c1: "C1 System context", c2: "C2 Containers", c3: "C3 Components", c4: "C4 Code" };
@@ -102,13 +103,17 @@ export function ImportPage({ state, refresh, onClose, onOpenDraft, checklist, on
     };
   }, [state.version]);
 
-  /** A draft was made: show what happened, and let the sidebar and the overview know. */
-  const drafted = (r: ImportDraftResult) => {
-    setMade(r);
+  /** A draft was made: let the sidebar and the overview know. */
+  const changed = () => {
     void checklist.reload();
     void refresh().catch(() => undefined);
     void load();
   };
+  const drafted = (r: ImportDraftResult) => {
+    setMade(r);
+    changed();
+  };
+  const parts = { state, bmo, onChanged: changed, onOpenDraft, onOpenChecklist };
   /** Run a route that answers with the overview (scan, ignore, finalize). */
   const act = async (fn: () => Promise<ImportOverview>): Promise<boolean> => {
     try {
@@ -174,7 +179,7 @@ export function ImportPage({ state, refresh, onClose, onOpenDraft, checklist, on
             </Section>
 
             <Section id="bring" title="Bring in a level" intro="Pick a level. It becomes a draft you review item by item; nothing reaches the main model until you apply it.">
-              <BringIn state={state} bmoUsable={!!bmo?.canRun.ok} example={example} disabled={!canImport} onDraft={drafted} onOpenDraft={onOpenDraft} />
+              <BringIn parts={parts} state={state} bmoUsable={!!bmo?.canRun.ok} example={example} disabled={!canImport} onDraft={drafted} onOpenDraft={onOpenDraft} />
               {made && <ResultNotice result={made} onOpenDraft={onOpenDraft} onOpenChecklist={onOpenChecklist} />}
             </Section>
 
@@ -183,7 +188,7 @@ export function ImportPage({ state, refresh, onClose, onOpenDraft, checklist, on
             </Section>
 
             <Section id="labels" title="Better labels" intro="Connections with no label, or only “Uses”, say little. BMO can suggest what flows.">
-              <Labels disabled={!canImport} onDraft={drafted} onOpenDraft={onOpenDraft} />
+              <Labels parts={parts} disabled={!canImport} onDraft={drafted} onOpenDraft={onOpenDraft} />
             </Section>
 
             <Section id="drafts" title="Import drafts">
@@ -496,8 +501,10 @@ function Candidates({ overview, analysis, canIgnore, act }: { overview: ImportOv
 // ---------------------------------------------------------------- 4. bring in a level
 
 type Tab = "handoff" | "paste" | "bmo";
+type PartsProps = Omit<Parameters<typeof ImportParts>[0], "of" | "ref">;
 
 function BringIn({
+  parts,
   state,
   bmoUsable,
   example,
@@ -505,6 +512,7 @@ function BringIn({
   onDraft,
   onOpenDraft,
 }: {
+  parts: PartsProps;
   state: AppState;
   bmoUsable: boolean;
   example: string | null;
@@ -520,6 +528,9 @@ function BringIn({
   const needsContainer = level === "c3";
   const chosen = container || containers[0]?.id || "";
   const request: HandoffRequest = { task: "import-level", level, ...(needsContainer && chosen ? { container: chosen } : {}) };
+  const partsRef = useRef<ImportPartsHandle>(null);
+  // C1 is asked in one request; C3 needs its container.
+  const splitOf = level === "c1" || (needsContainer && !chosen) ? null : { task: "import-level" as const, level, ...(needsContainer ? { container: chosen } : {}) };
   const tabs: { id: Tab; label: string }[] = [
     { id: "handoff", label: "Use your own coding agent" },
     { id: "paste", label: "Paste an import file" },
@@ -558,7 +569,12 @@ function BringIn({
         ))}
       </div>
       <div role="tabpanel" className="import-panel">
-        {tab === "handoff" && <HandoffPanel request={request} label="Write the prompt" disabled={disabled || (needsContainer && !chosen)} onDraft={onDraft} idPrefix="bring" />}
+        {tab === "handoff" && (
+          <>
+            <HandoffPanel request={request} label="Write the prompt" disabled={disabled || (needsContainer && !chosen)} onDraft={onDraft} idPrefix="bring" />
+            {splitOf && <SplitByAgent disabled={disabled} onSplit={() => partsRef.current?.plan("handoff")} />}
+          </>
+        )}
         {tab === "paste" && <PastePanel example={example} disabled={disabled} onDraft={onDraft} />}
         {tab === "bmo" && (
           <div data-testid="bmo-panel">
@@ -577,8 +593,18 @@ function BringIn({
           handoffNote="Use the “Use your own coding agent” tab instead: BMO writes the prompt and you run it yourself."
           onOpenDraft={onOpenDraft}
           onDone={(r) => r.output === "import-file" && onDraft(r)}
+          onSplit={
+            splitOf
+              ? (route) => {
+                  setSheet(false);
+                  partsRef.current?.plan(route);
+                }
+              : undefined
+          }
         />
       )}
+      {/* Keyed: another level, container or version shown starts with nothing open. */}
+      {splitOf && <ImportParts key={`${level} ${splitOf.container ?? ""} ${state.model.ref}`} ref={partsRef} of={splitOf} {...parts} />}
     </div>
   );
 }
@@ -629,8 +655,13 @@ function Describe({ disabled, onDraft, onOpenDraft }: { disabled: boolean; onDra
   );
 }
 
-function Labels({ disabled, onDraft, onOpenDraft }: { disabled: boolean; onDraft(r: ImportDraftResult): void; onOpenDraft(id: string): void }) {
+function Labels({ parts, disabled, onDraft, onOpenDraft }: { parts: PartsProps; disabled: boolean; onDraft(r: ImportDraftResult): void; onOpenDraft(id: string): void }) {
   const [sheet, setSheet] = useState(false);
+  const partsRef = useRef<ImportPartsHandle>(null);
+  const split = (route: "direct" | "handoff") => {
+    setSheet(false);
+    partsRef.current?.plan(route);
+  };
   return (
     <div data-testid="labels">
       <div className="row wrap">
@@ -641,6 +672,7 @@ function Labels({ disabled, onDraft, onOpenDraft }: { disabled: boolean; onDraft
       <details className="import-details">
         <summary>Use your own coding agent instead</summary>
         <HandoffPanel request={{ task: "suggest-labels" }} label="Write the prompt" disabled={disabled} onDraft={onDraft} idPrefix="labels" />
+        <SplitByAgent disabled={disabled} onSplit={() => split("handoff")} />
       </details>
       {sheet && (
         <BmoSheet
@@ -650,8 +682,10 @@ function Labels({ disabled, onDraft, onOpenDraft }: { disabled: boolean; onDraft
           handoffNote="You can still use your own coding agent: open “Use your own coding agent instead” on this page."
           onOpenDraft={onOpenDraft}
           onDone={(r) => r.output === "import-file" && onDraft(r)}
+          onSplit={split}
         />
       )}
+      <ImportParts key={parts.state.model.ref} ref={partsRef} of={{ task: "suggest-labels" }} {...parts} />
     </div>
   );
 }

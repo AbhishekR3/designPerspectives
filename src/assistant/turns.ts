@@ -1,6 +1,7 @@
 /**
  * The splitter (Wave 33, COD-16): a request that needs more material than one prompt holds is planned as several, each made
- * of whole units, never of a cut item. This file has the chat question; `packUnits` is generic.
+ * of whole units, never of a cut item. `packed` is the loop that makes the parts, for every kind of request; this file has the
+ * chat question too, and `importParts.ts` the units and sizes of an import (a level, a list of labels).
  *
  * - The units of a question (`Planned.units`, runTask.ts): its objects when it names two or more (`refs`); the one object it
  *   names and that object's children (`children`: the object itself is the first unit, with its own text, notes and the code
@@ -15,7 +16,8 @@
  *   is still placed, and the parts that leave material out for their size say so (`short`). Only units that do not fit even
  *   without their material are refused.
  * - There can be one part only: "ask" keeps each kind of material in a small share of the room, "ask-part" does not, so a
- *   question that loses an object in one turn may fit whole in one part. Then there is nothing to combine.
+ *   question that loses an object in one turn may fit whole in one part. Then there is nothing to combine. An import that comes to
+ *   one part is refused: its one request does the same.
  *
  * The parts' selectors are what a conversation stores (`parseStoredSelectors`): the earlier turns, a "send as it is" choice and
  * a picked local file are given anew with each preview, so they are not in them.
@@ -26,8 +28,9 @@ import { BmoError, estimateTokens } from "./backend.js";
 import { tooLargeText } from "./contextWindow.js";
 import type { ContextPack, LeftOut } from "./contextPack.js";
 import { TEMPLATES, type BlockName } from "./prompts.js";
+import { importHintOf, measureImport } from "./importParts.js";
 import { askFiles, PART_FILE_SHARE, planTask, refsLeft, splitHintOf, type AskUnits, type BmoEnv, type PartSelector, type Planned, type PlanOptions, type Selectors } from "./runTask.js";
-import { partText, sizeRefusal } from "./tasks.js";
+import { partText, preview, sizeRefusal, type ImportLevelInput } from "./tasks.js";
 
 /**
  * Units into groups of at most `capacity` tokens, in the order given, each group as full as its next unit allows. A unit is
@@ -52,16 +55,18 @@ function groupWhile(ids: readonly string[], fits: (ids: string[]) => boolean): s
   return out;
 }
 
-/** Whether this request, planned as one turn (`plan`), can be split and gains by it. Null for a part, a combine turn and every other task. */
+/** Whether this question, planned as one turn (`plan`), can be split and gains by it. Null for a part, a combine turn and every other task. */
 export function splitHint(_env: BmoEnv, sel: Selectors, _opts: PlanOptions, plan: Planned): BmoSplitHint | null {
   return sel.task === "ask" && !sel.part && !sel.combine ? splitHintOf(plan) : null;
 }
 
 export interface SplitPlan {
-  /** `short`: the part still leaves out material of its units for its size (its preview lists it). */
+  /** `short`: the part still leaves out material of its units for its size (its preview lists it; an import: main files), or has more to answer than one reply holds. */
   parts: { selectors: Selectors; covers: { id: string; name: string }[]; estTokens: number; short?: true }[];
   /** The question the parts were made from, without objects that are gone (what the turn that combines the answers is stored with). */
   question: Selectors;
+  /** An import: every unit there is now, in order, those of the parts that keep their answer too. */
+  units?: { id: string; name: string }[];
 }
 
 export interface SplitOptions {
@@ -70,6 +75,8 @@ export interface SplitOptions {
    * has now is planned, a new one too; there may be none left, and then no parts.
    */
   answered?: string[];
+  /** An import: a part that has its answer carries what belongs to no unit (`PartSelector.rest`), so no other does. */
+  restAnswered?: boolean;
   /** The number of the first part planned (default 1), when parts before it are kept. */
   first?: number;
   /** When to stop planning (ms since the epoch): a refusal in words instead of a server that hangs. */
@@ -137,7 +144,7 @@ function measure(pack: ContextPack, u: AskUnits, one: Planned, system: string): 
 const cutFile = (code: number): number => Math.ceil(code * PART_FILE_SHARE * 1.2);
 
 /** What a group of units takes in one part. */
-interface Size {
+export interface Size {
   tokens: number;
   /** It fits with all its material. */
   fits: boolean;
@@ -231,12 +238,77 @@ function halves(ids: readonly string[], tokens: (ids: readonly string[]) => numb
 const TOO_MANY = (n: number, by: PartSelector["by"]): string =>
   `This question would need more than ${BMO_CONVERSATION_LIMITS.parts} turns (${n} were planned). ${by === "refs" ? "Name fewer objects" : "Name the objects you mean in the question"}, pick a lens that shows less, or use a model with a larger context window.`;
 
+/** A request as `packed` splits it. */
+interface Splitting {
+  /** The units to place, in order. */
+  ids: readonly string[];
+  /** The first grouping, where it is not worked out from the sizes: one part that has no unit. */
+  groups?: readonly (readonly string[])[];
+  size(ids: readonly string[]): Size;
+  /**
+   * One part as it would be sent. `est`: its prompt, undefined when it cannot be built. `loses`: it leaves out material that a
+   * smaller part has room for. `short`: what the part is marked with when it is kept as it is (default: `loses`).
+   */
+  build(ids: readonly string[]): { est: number | undefined; tooLarge: BmoError | null; loses: boolean; short?: boolean };
+  /** The number of the first part. */
+  first: number;
+  nameOf(id: string): string;
+  tooMany(planned: number): string;
+  /** Why it stops when a part of one unit cannot be built. */
+  failed: string;
+}
+
+/**
+ * The parts of a request: as few as fit, evened out, each built as it will be sent, and halved when it is refused or loses
+ * material of its units. It yields after the grouping and after each prompt it built.
+ */
+function* packed(s: Splitting): Generator<undefined, { ids: readonly string[]; estTokens: number; short: boolean }[], undefined> {
+  const { ids, first } = s;
+  const memo = new Map<string, Size>();
+  // A group is a run of the units, so its two ends name it.
+  const size = (g: readonly string[]): Size => {
+    const key = `${g[0]}\u0000${g[g.length - 1]}`;
+    let known = memo.get(key);
+    if (!known) memo.set(key, (known = s.size(g)));
+    return known;
+  };
+  const most = BMO_CONVERSATION_LIMITS.parts;
+  let parts: { ids: readonly string[]; estTokens: number; short: boolean }[] = [];
+  let queue: (readonly string[])[] = s.groups ? [...s.groups] : groups(ids, size);
+  yield;
+  /** The parts are as many as they may be, so what does not fit is left out of them and listed. */
+  let full = false;
+  while (queue.length) {
+    const planned = parts.length + queue.length;
+    if (first - 1 + planned > most) {
+      const wide: string[][] | null = full ? null : spread(ids, size, most - (first - 1));
+      if (!wide) throw new BmoError("too-large", s.tooMany(planned));
+      [full, parts, queue] = [true, [], wide];
+      yield;
+    }
+    const g = queue.shift()!;
+    const { est, tooLarge, loses, short = loses } = s.build(g);
+    yield;
+    if (g.length > 1 && (est === undefined || tooLarge || (loses && !full))) {
+      queue.unshift(...halves(g, (x) => size(x).tokens));
+      continue;
+    }
+    if (est === undefined) throw new BmoError("refused", s.failed);
+    if (tooLarge?.tooLarge && tooLarge.tooLarge.limit !== null) {
+      const x = tooLarge.tooLarge;
+      throw new BmoError("too-large", `"${s.nameOf(g[0]!)}" does not fit in a turn of its own. ${tooLargeText({ ...x, limit: x.limit! })}`, { tooLarge: x });
+    }
+    parts.push({ ids: g, estTokens: est, short });
+  }
+  return parts;
+}
+
 const ONE_LEFT = "Only one object of this question is left to ask about, so there is nothing to split. Ask the question again.";
 
 /** The selectors a part is made from: what a conversation keeps of the question's. */
 function kept(sel: Selectors): Selectors {
   const out: Selectors = { task: sel.task };
-  for (const k of ["text", "refs", "diagram", "lens", "docs", "threads", "include"] as const) if (sel[k] !== undefined) Object.assign(out, { [k]: sel[k] });
+  for (const k of ["level", "container", "text", "refs", "diagram", "lens", "docs", "threads", "include"] as const) if (sel[k] !== undefined) Object.assign(out, { [k]: sel[k] });
   return out;
 }
 
@@ -264,8 +336,15 @@ export async function planSplitInSteps(env: BmoEnv, sel: Selectors, opts: PlanOp
 }
 
 /** The planning itself; it yields after each prompt it built and each grouping of the units. */
-function* planSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOptions): Generator<undefined, SplitPlan, undefined> {
-  if (sel.task !== "ask" || sel.part || sel.combine) throw new BmoError("refused", "Only a question can be split into turns, and a part of one cannot be split again.");
+function planSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOptions): Generator<undefined, SplitPlan, undefined> {
+  if (!sel.part && !sel.combine) {
+    if (sel.task === "ask") return askSteps(env, sel, opts, o);
+    if (sel.task === "import-level" || sel.task === "suggest-labels") return importSteps(env, sel, opts, o);
+  }
+  throw new BmoError("refused", "Only a question can be split into turns, and an import or a list of labels into parts; a part of one cannot be split again.");
+}
+
+function* askSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOptions): Generator<undefined, SplitPlan, undefined> {
   const inTime = () => {
     if (o.deadline !== undefined && Date.now() > o.deadline)
       throw new BmoError("refused", "Planning the turns took too long. Name fewer objects in the question, or ask about a smaller part of the model.");
@@ -318,53 +397,26 @@ function* planSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOpti
   yield;
   if (!all.pack) throw new BmoError("refused", "The question could not be measured for a split.");
   const m = measure(all.pack, u, one, TEMPLATES["ask-part"].system(opts.variant ?? "direct"));
-  const memo = new Map<string, Size>();
-  // A group is a run of the units, so its two ends name it.
-  const size = (g: readonly string[]): Size => {
-    const key = `${g[0]}\u0000${g[g.length - 1]}`;
-    const known = memo.get(key);
-    if (known) return known;
-    inTime();
-    const s = sizeOf(g, u, m);
-    memo.set(key, s);
-    return s;
-  };
-
-  const most = BMO_CONVERSATION_LIMITS.parts;
-  let parts: { ids: readonly string[]; estTokens: number; short: boolean }[] = [];
-  let queue: (readonly string[])[] = groups(ids, size);
-  yield;
-  /** The parts are as many as they may be, so what does not fit is left out of them and listed. */
-  let full = false;
-  while (queue.length) {
-    const planned = parts.length + queue.length;
-    if (first - 1 + planned > most) {
-      const wide: string[][] | null = full ? null : spread(ids, size, most - (first - 1));
-      if (!wide) throw new BmoError("too-large", TOO_MANY(planned, u.by));
-      [full, parts, queue] = [true, [], wide];
-      yield;
-    }
-    const g = queue.shift()!;
-    // Built with the widest numbers a part can have, so the real ones never make it larger.
-    const p = plan(g, most, most, opts);
-    yield;
-    const est = p.estTokens;
-    const tooLarge = est === undefined ? null : sizeRefusal(p.task, est, p.context);
-    const short = loses(p, u, m.room);
-    if (g.length > 1 && (est === undefined || tooLarge || (short && !full))) {
-      queue.unshift(...halves(g, (x) => size(x).tokens));
-      continue;
-    }
-    if (est === undefined) throw new BmoError("refused", "A part of the question could not be built.");
-    if (tooLarge?.tooLarge && tooLarge.tooLarge.limit !== null) {
-      const x = tooLarge.tooLarge;
-      const name = u.units.find((c) => c.id === g[0])!.name;
-      throw new BmoError("too-large", `"${name}" does not fit in a turn of its own. ${tooLargeText({ ...x, limit: x.limit! })}`, { tooLarge: x });
-    }
-    parts.push({ ids: g, estTokens: est, short });
-  }
-  const of = first - 1 + parts.length;
   const nameOf = new Map(u.units.map((x) => [x.id, x.name]));
+  const most = BMO_CONVERSATION_LIMITS.parts;
+  const parts = yield* packed({
+    ids,
+    size: (g) => {
+      inTime();
+      return sizeOf(g, u, m);
+    },
+    build: (g) => {
+      // Built with the widest numbers a part can have, so the real ones never make it larger.
+      const p = plan(g, most, most, opts);
+      const est = p.estTokens;
+      return { est, tooLarge: est === undefined ? null : sizeRefusal(p.task, est, p.context), loses: loses(p, u, m.room) };
+    },
+    first,
+    nameOf: (id) => nameOf.get(id)!,
+    tooMany: (n) => TOO_MANY(n, u.by),
+    failed: "A part of the question could not be built.",
+  });
+  const of = first - 1 + parts.length;
   return {
     question,
     parts: parts.map((p, n) => ({
@@ -381,3 +433,93 @@ const loses = (p: Planned, u: AskUnits, room: number): boolean =>
   !!p.pack?.manifest.leftOut.some(
     (l) => l.by && (l.block === "code" || (l.of ?? []).some((id) => u.owners(id).length)) && (l.tokens === undefined || l.tokens <= Math.floor((SHARES[l.block!] ?? 1) * room)),
   );
+
+// ------------------------------------------------------------------ an import
+
+/** The words for a level and for a list of labels. */
+const IMPORT_WORDS = {
+  candidates: {
+    fits: "This level fits in one request, so there is nothing to split.",
+    many: "Leave more folders out in the intake, choose a smaller container (C3), or use a model with a larger context window.",
+    slow: "Leave more folders out in the intake, or choose a smaller container (C3).",
+  },
+  relationships: {
+    fits: "These relationships fit in one request, so there is nothing to split.",
+    many: "Give some of the relationships a label yourself first, or use a model with a larger context window.",
+    slow: "Give some of the relationships a label yourself first.",
+  },
+} as const;
+
+/** Whether a part of a level has anything of the code to show. */
+function hasMaterial(p: Planned): boolean {
+  const { facts, edges, attachments } = (p.inputs as ImportLevelInput).digest;
+  return facts.shown + facts.leftOut + edges.shown + attachments.length > 0;
+}
+
+/** The parts of a level or of a list of labels. Their answers are put together by dp, so there is no turn that combines them, and no part alone. */
+function* importSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOptions): Generator<undefined, SplitPlan, undefined> {
+  const question = kept(sel);
+  const one = planTask(env, question, opts);
+  yield;
+  const u = one.importUnits;
+  if (!u) throw new BmoError("refused", "C1 is asked in one request: only C2, C3 and the relationship labels are split into parts.");
+  const words = IMPORT_WORDS[u.level ? "candidates" : "relationships"];
+  const inTime = () => {
+    if (o.deadline !== undefined && Date.now() > o.deadline) throw new BmoError("refused", `Planning the parts took too long. ${words.slow}`);
+  };
+  const covered = o.answered ? new Set(o.answered) : null;
+  const all = u.units.map((x) => x.id);
+  const units = u.units.map(({ id, name }) => ({ id, name }));
+  const ids = all.filter((id) => !covered?.has(id));
+  // Every candidate has its answer or has left. What belongs to none (a README) is still to be asked about when no answered part had it.
+  const restOnly =
+    !!covered &&
+    !ids.length &&
+    !!u.level &&
+    !o.restAnswered &&
+    hasMaterial(planTask(env, { ...question, part: { by: u.by, ids: [], rest: true, others: all, index: 1, of: 1 } }, { ...opts, importUnits: u }));
+  if (covered && !ids.length && !restOnly) return { parts: [], question, units };
+  const { estTokens } = preview(one.task, one.inputs, one.context);
+  yield;
+  if (!covered && !importHintOf(one, estTokens)) throw sizeRefusal(one.task, estTokens, one.context) ?? new BmoError("refused", words.fits);
+
+  const m = measureImport(one, estTokens, u);
+  const carriesRest = (g: readonly string[]): boolean => !!u.level && !o.restAnswered && g[0] === ids[0];
+  const partOf = (g: readonly string[], index: number, of: number): PartSelector => {
+    const own = new Set(g);
+    return { by: u.by, ids: [...g], ...(carriesRest(g) ? { rest: true as const } : {}), others: all.filter((id) => !own.has(id)), index, of };
+  };
+  const nameOf = new Map(u.units.map((x) => [x.id, x.name]));
+  const most = BMO_CONVERSATION_LIMITS.parts;
+  const first = o.first ?? 1;
+  const parts = yield* packed({
+    ids,
+    ...(restOnly ? { groups: [[]] } : {}),
+    size: (g) => {
+      inTime();
+      return m.size(g, carriesRest(g));
+    },
+    build: (g) => {
+      inTime();
+      const p = planTask(env, { ...question, part: partOf(g, most, most) }, { ...opts, importUnits: u });
+      const est = preview(p.task, p.inputs, p.context).estTokens;
+      return { est, tooLarge: sizeRefusal(p.task, est, p.context), loses: m.loses(p, g, carriesRest(g)), short: m.short(p, g, carriesRest(g)) };
+    },
+    first,
+    nameOf: (id) => nameOf.get(id) ?? "What belongs to no candidate",
+    tooMany: (n) => `This would need more than ${most} parts (${n} were planned). ${words.many}`,
+    failed: "A part could not be built.",
+  });
+  if (!covered && parts.length < 2) throw new BmoError("refused", words.fits);
+  const of = first - 1 + parts.length;
+  return {
+    question,
+    units,
+    parts: parts.map((p, n) => ({
+      selectors: { ...question, part: partOf(p.ids, first + n, of) },
+      covers: p.ids.map((id) => ({ id, name: nameOf.get(id)! })),
+      estTokens: p.estTokens,
+      ...(p.short ? { short: true as const } : {}),
+    })),
+  };
+}

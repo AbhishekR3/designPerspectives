@@ -16,15 +16,27 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { api, ApiError } from "../api";
 import { useBmoConversations, useBmoStatus, type BmoChatLog, type BmoChatMessage, type BmoRequest } from "../hooks/useBmo";
-import { BMO_ASK_LIMITS, NEEDS_LLM, type AppState, type BmoConversation, type BmoConversationTurn, type BmoPreview, type BmoRunResult, type BmoSendAsIs, type Diagram, type Lens } from "../types";
+import {
+  BMO_ASK_LIMITS,
+  NEEDS_LLM,
+  type AppState,
+  type BmoConversation,
+  type BmoConversationSummary,
+  type BmoConversationTurn,
+  type BmoPreview,
+  type BmoRunResult,
+  type BmoSendAsIs,
+  type Diagram,
+  type Lens,
+} from "../types";
 import { llmMode } from "./bmoConnect";
 import { isTooLarge } from "./RequestSize";
 import { ConnectLlm } from "./ConnectLlm";
 import { BmoAnswer } from "./BmoAnswer";
 import { Explainer, type AskAgainWith } from "./BmoSheet";
-import { CommandResult, noRepeat, PreviewCard } from "./BmoPreviewCard";
+import { CommandResult, PreviewCard } from "./BmoPreviewCard";
 import { ChatMessage, ConversationMenu, RefChips, TurnLog } from "./BmoTurns";
-import { blocksOf, canPlanRest, tooManyRefs, turnTitle } from "./bmoTurnsText";
+import { blocksOf, canPlanRest, noRepeat, tooManyRefs, turnTitle } from "./bmoTurnsText";
 import { Markdown } from "./Markdown";
 import { activeMention, historyText, historyToSend, insertMention, keepPicks, mentionTargets, resolveMentions, suggestMentions, type MentionPick, type MentionTarget } from "./bmoChatText";
 import { errorMessage, notify } from "./notify";
@@ -92,6 +104,8 @@ interface Choices {
 }
 const NO_CHOICES: Choices = { of: "", localPick: null, include: [] };
 
+/** The chat shows questions only: the imports in parts are on the Import page. */
+const isAsk = (c: BmoConversationSummary) => c.task === "ask";
 const isAbort = (e: unknown) => e instanceof DOMException && e.name === "AbortError";
 const statusOf = (e: unknown): number | null => (e instanceof ApiError ? e.status : null);
 const GONE = "There is no such conversation.";
@@ -104,7 +118,7 @@ const usageText = (r: BmoRunResult): string => {
 
 export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile, onOpenDecision, onOpenComment, onOpenSticky, onOpenDoc, onAskHelp, onClose }: Props) {
   const { status, error: statusError } = useBmoStatus();
-  const conversations = useBmoConversations();
+  const conversations = useBmoConversations(isAsk);
   const { conversation } = log;
   // Wave 25a: with your own agent or chat app chosen, each message goes through the handoff steps instead of a direct send.
   const [, chose] = useState(0);

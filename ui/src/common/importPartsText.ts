@@ -1,0 +1,70 @@
+/**
+ * The rules of the Import page's parts (Wave 33b) as pure functions: which stored conversations belong to what the page shows, the
+ * words of a part, what a part's relationship ends are called, and what the card may do.
+ */
+
+import type { BmoConversationSummary, BmoConversationTurn, BmoSplitHint, BmoStatus } from "../../../src/shared/types.js";
+import { problemWords } from "./bmoTurnsText.js";
+
+/** What the page shows parts of: a level (at C3 one container), or the relationship labels. */
+export type PartsOf = { task: "import-level"; level: "c2" | "c3"; container?: string } | { task: "suggest-labels" };
+
+export const isPartsOf = (c: Pick<BmoConversationSummary, "task" | "about">, of: PartsOf): boolean =>
+  c.task === of.task && (of.task === "suggest-labels" || (c.about?.level === of.level && c.about?.container === of.container));
+
+/** dp may send a part itself. The command backend makes no import file, so the server refuses a part there: it goes by handoff. */
+export const sendsParts = (bmo: Pick<BmoStatus, "canRun" | "backend" | "fake">): boolean => bmo.canRun.ok && (bmo.fake || bmo.backend !== "command");
+
+export const answeredCount = (turns: readonly Pick<BmoConversationTurn, "state">[]): number => turns.filter((t) => t.state === "answered").length;
+
+export function partTitle(t: Pick<BmoConversationTurn, "n" | "split">): string {
+  return `Part ${t.split?.index ?? t.n} of ${t.split?.of ?? t.n}`;
+}
+
+/** What a part covers, in words; null for a list the server did not give. */
+export function coversWords(t: Pick<BmoConversationTurn, "split" | "state">): string | null {
+  const covers = t.split?.covers;
+  if (!covers) return null;
+  if (covers.length) return `Covers ${covers.map((c) => c.name).join(", ")}`;
+  return t.state === "answered" ? "Covers none of the candidates the scan has now. Its answer counts." : "Covers what belongs to no candidate, such as a README.";
+}
+
+export function partStateWords(t: Pick<BmoConversationTurn, "state" | "problem">): string {
+  if (t.state === "answered") return "answered";
+  return t.problem ? `could not be answered: ${problemWords(t.problem)}` : "waiting";
+}
+
+/** Why an answered part no longer matches: the earlier parts answered after it (the server only says that one was). */
+export function outdatedWords(turns: readonly BmoConversationTurn[], t: BmoConversationTurn): string | null {
+  if (!t.outdated) return null;
+  const since = turns.filter((x) => x.n < t.n && x.at !== undefined && t.at !== undefined && x.at > t.at).map((x) => x.split?.index ?? x.n);
+  const who = since.length === 1 ? `Part ${since[0]} was` : since.length ? `Parts ${since.join(", ")} were` : "An earlier part was";
+  return `${who} asked again since. Ask this part again, or keep it.`;
+}
+
+/** What an end of a proposed relationship is called: a proposed object, a candidate a part covers, an object of the model, else the ID. */
+export function endName(turns: readonly Pick<BmoConversationTurn, "proposal" | "split">[], id: string, modelName: (id: string) => string | undefined = () => undefined): string {
+  for (const t of turns) {
+    const made = t.proposal?.objects.find((o) => o.id === id);
+    if (made) return made.name;
+  }
+  for (const t of turns) {
+    const unit = t.split?.covers?.find((c) => c.id === id);
+    if (unit) return unit.name;
+  }
+  return modelName(id) ?? id;
+}
+
+/** "Make the draft", or with how many of the parts when some are missing; "another" once one was made. */
+export function draftLabel(answered: number, total: number, made: boolean): string {
+  const base = made ? "Make another draft" : "Make the draft";
+  return answered < total ? `${base} from ${answered} of ${total} parts` : base;
+}
+
+export const splitReason = (hint: BmoSplitHint): string => hint.reason.replace(/\.$/, "").replace(/^./, (c) => c.toUpperCase());
+
+/** The server speaks of turns where this page says parts. */
+export const inParts = (detail: string): string => detail.replace(/plan the turns again/gi, "plan the parts again");
+
+/** The server's refusal asks for a new plan. */
+export const asksToPlanAgain = (detail: string): boolean => /plan the (turns|parts) again/i.test(detail);

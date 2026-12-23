@@ -7,7 +7,7 @@
 import type { PartSelector, Selectors } from "./runTask.js";
 
 /** The selectors that are kept. A picked local file and a "send as it is" choice are for one run; the earlier turns and the parts' answers are read from the conversation. */
-export const STORED_KEYS = ["task", "text", "refs", "diagram", "lens", "docs", "threads", "include", "part"] as const satisfies readonly (keyof Selectors)[];
+export const STORED_KEYS = ["task", "level", "container", "text", "refs", "diagram", "lens", "docs", "threads", "include", "part"] as const satisfies readonly (keyof Selectors)[];
 
 /** The fields of a stored part. */
 export const STORED_PART = { must: ["by", "ids", "others", "index", "of"], may: ["rest"] } as const satisfies Record<"must" | "may", readonly (keyof PartSelector)[]>;

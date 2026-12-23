@@ -614,6 +614,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-20 | Changed (Wave 27, built before Wave 5): the 1 MB refusal gives the file's size in bytes and says to edit it outside dp, when opening, when saving in a draft and for a file from a git version (which was shown cut off). The code level and BMO still read the first 1 MB. The allow-list stays with Wave 5. |
 | 2026-12-21 | Changed (Wave 5a): the project's own `architecture/` folder and BMO's hand-off folder are not code: the tree, the viewer, the code diagram, search, key code, BMO, the import digest, the import scan, open-local and the coding plan's progress check skip them, by real path, on disk, in a draft and at a git version (owner's answer). The read allow-list stays not built, now named Wave 5b; the entries a person adds will count on this machine only (owner's answer). |
 | 2026-12-22 | Changed (Wave 5b): the read allow-list is built. Built in: `.github/` at the top of the code folder and five file names (the CI file, two example settings files, `.dockerignore`, `.editorconfig`). A person with `people.manage` adds up to 50 entries per project, and they count only on the computer that saved them (owner's answer). What checks the model or writes a file for git goes by the built-in list alone (owner's answer). A hidden path is read only under its own real name, read-only and masked, in the code viewer too; a never-list no project can change. A hub's users file is never code. |
+| 2026-12-22 | Changed (Wave 33b): the check and the review of an import file skip the project's own folders too; a code path or evidence there reads as missing. |
 
 ## SEC-03 - A referenced local file opens in the system's default app, with limits
 
@@ -822,6 +823,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-18    | Changed (owner's answer to OQ-COD-1, found by the Wave 30 evaluation): BMO's suggested labels replace a relationship's current description when a person accepts the item; every other import keeps the `not-empty` rule. Not built (Wave 2, part 2b). |
 | 2026-12-22 | Changed (Wave 5b): the scan reads imports with the one pattern table, so every language with import patterns gives lines between components; `evidence.json` is version 2 (the version of the patterns, the imports that match several files), and a version 1 file says to scan again; project files of Maven, Gradle, Cargo, Bundler, Composer and .NET are read; the scan says when source folders lie deeper than `componentDepth` allows. |
 | 2026-12-22 | Changed (owner's answer to OQ-COD-3): a folder that only leads to one other folder (tests and data aside) and holds no source file does not count toward `componentDepth`; the version in `evidence.json` goes up, so an older scan says to scan again. |
+| 2026-12-22 | Changed (Wave 33b): a C2 or C3 level and the label suggestions can be asked in parts; dp merges the answers by fixed rules into one draft (the first value wins, each difference is a warning), also from some of the parts. |
 
 ## COD-03 - What an import file cannot vouch for itself, and what the import and BMO code will not read or keep
 
@@ -835,6 +837,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-21 | Changed (Wave 5a): text that dp prints to a terminal and that a model, the code or a hand-edited file can write is shown with control characters and direction marks as spaces (`terminalSafe`, `terminalLine`; `--json` exact); BMO's file gate refuses every file when the intake or the ignore file is there but cannot be read; the own folders are never read (SEC-02). |
 | 2026-12-22 | Changed (Wave 5b): "no import found" counts against a proposed relationship only when dp could have found one; a hidden path is opened only where the allow-list covers it (SEC-02); password values in CI files are masked in more forms. |
 | 2026-12-22 | Changed (owner's answer to OQ-COD-2): a data item, or any other object in a text that is JSON as a whole, named like a secret is a name and no secret, unless the text holds a value it could be about; the value of an object that names a secret is masked wherever it stands in the object (before, it got through when another member stood between them). |
+| 2026-12-22 | Changed (Wave 33b): the answer to a part of an import is stored whole, or not at all when it holds what looks like a secret or a value sent as it is. |
 
 ## COD-04 - Backtracking from a step: data, code, functions and history
 
@@ -892,6 +895,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-19 | Changed (security review of Wave 25b): a command in `.dp/bmo.json` runs only once it was accepted on this machine for that folder (`dp bmo set --accept-command`, the settings page's accept, or a command typed and saved here); one a cloned or copied folder brings is no route. |
 | 2026-12-22 | Changed (Wave 14a): the context window is built, and a known window replaces the pass-budget refusal (which stays while no window is known); the direct backend includes a server that speaks the OpenAI chat API; the one call made before a confirmation (Ollama's model window, the model's name only) is named; the hash also covers the keep-alive and the window's limits. The window's details moved to the new entry COD-16. |
 | 2026-12-22    | Changed (Wave 33a): turns are built for chat questions, so a question too large for one prompt is split instead of refused; a too-long reply from a provider carries the window to try. |
+| 2026-12-22 | Changed (Wave 33b): imports of C2 and C3 and label suggestions are split into parts instead of refused; a part's handoff uses BMO's own routes and folder and needs `draft.create` and `import` too. |
 
 ## COD-09 - BMO chat: questions about named objects, every message previewed
 
@@ -906,6 +910,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-18 | Built (Wave 1): the preview names the diagram, the lens and the template; the answer is cited statements. The chat by handoff stays in Wave 25. |
 | 2026-12-22 | Changed (Wave 14a): what dp fills a message up to follows the model's context window; the chat app limit is shown as the smaller of the typed number and what the window leaves; the 24,000-token code cap and the 10-object limit stay until Wave 33 (the entry had said there was no cap on code). |
 | 2026-12-22    | Changed (Wave 33a): the 24,000-token code cap is removed (with no window known only the run budget and the intake's budget limit code, "limit not set") and up to 50 objects may be named (was 10); a large question is split into turns, each previewed; conversations are stored, private to the person, the newest 50 per person and project, with secrets masked (before: the answer was not stored and a reload lost the chat). Owner's answers: stored and private as stated; one turn stays the default with an offer to split, and the plan comes first only when one turn would be refused or would lose an object the person named; with no known window both old fixed limits go. |
+| 2026-12-22 | Changed (Wave 33b): an import in parts is stored as a conversation of its own, counted in the 50; the chat lists questions only. |
 
 ## COD-10 - BMO works without an LLM [planned, not built]
 
@@ -921,6 +926,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-22 | Changed (Wave 5b): BMO's task `resolve-imports@1` is built: which file an import means when it matches several; dp checks each row and only shows it. |
 | 2026-12-22 | Changed (Wave 14a): a server that speaks the OpenAI chat API gets temperature 0 and a seed; an evaluation case over the context window is not sent and counts as `too-large`. |
 | 2026-12-22 | Changed (Wave 33a): the templates `ask-part@1` and `ask-combine@1` are new; the combining turn cites the parts' statements with the cite kind `answer`. |
+| 2026-12-22 | Changed (Wave 33b): the template `import-level-part@1` is new; merging the parts calls no LLM; an evaluation case can be the last part of a level. |
 
 ## COD-11 - BMO can reach everything the UI shows [planned, not built]
 
@@ -1082,6 +1088,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14 | Added as a new entry: rounds (Wave 20), digests (Wave 22, from PRO-19 N13) and long prompts in numbered parts for chat apps. |
 | 2026-12-15 | Changed: each part of a long prompt is previewed; the turn mechanism is built in Wave 33.                                    |
 | 2026-12-22 | Changed (Wave 33a): turns and numbered parts are built for chat questions; import levels and label suggestions in parts are part b of Wave 33.                              |
+| 2026-12-22 | Changed (Wave 33b): import levels C2 and C3 and label suggestions in parts are built, merged into one draft. |
 
 ## MOD-16 - Adding an object needs only its structure; missing fields are warnings
 
@@ -1150,6 +1157,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | ---------- | ------ |
 | 2026-12-22 | Added as a new entry and built (Wave 14a), from the owner's answers on local runtimes and the context window rule of the wave: the `openai-compatible` provider, one context window per model, Ollama's settings against silent cutting, the runtime's report of window and GPU share. |
 | 2026-12-22 | Changed (Wave 33a): a chat question over the limit can be split into turns, and a turn refused as too long by the server stays open with the lower window shown. |
+| 2026-12-22 | Changed (Wave 33b): an import or a label list over the limit can be asked in parts, which are also offered when material would be left out or the reply would be too long. |
 
 ## Answered questions and where they went
 

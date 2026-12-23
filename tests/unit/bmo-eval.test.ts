@@ -14,8 +14,11 @@ import {
   parseCase,
   runEval,
   type BuiltCase,
+  type EvalAfter,
   type EvalCase,
+  type EvalCombine,
   type EvalFixture,
+  type EvalPart,
 } from "../../src/assistant/eval.js";
 import { cannedVerdict, reportJson, reportMarkdown, type EvalReport } from "../../src/assistant/evalScore.js";
 import { TASK_IDS } from "../../src/assistant/tasks.js";
@@ -135,7 +138,7 @@ describe("the shipped cases", () => {
 
   it("turn: read with its parts' replies, and parsed as strictly as the rest", () => {
     const c = combine();
-    expect(c.turn!.combine.map((p) => p.reply)).toEqual(["part-1", "part-2"]);
+    expect((c.turn as EvalCombine).combine.map((p) => p.reply)).toEqual(["part-1", "part-2"]);
     expect(Object.keys(c.replies!)).toEqual(["part-1", "part-2"]);
     const raw = rawCombine();
     const [one, two] = raw.turn.combine as [object, object];
@@ -165,7 +168,7 @@ describe("the shipped cases", () => {
     expect(withReply(reply.replace('"Channel Router"', '"Channel Switch"'))).toMatch(/stale: the cite of model "notification-service" does not hold/);
     expect(withReply("not JSON")).toMatch(/part 2 \(part-2.json\): .*stale/);
     expect(problemsOf({ replies: {} })).toMatch(/part 1 \(part-1.json\): the reply was not read/);
-    const [one, two] = c.turn!.combine;
+    const [one, two] = (c.turn as EvalCombine).combine;
     expect(problemsOf({ turn: { combine: [one!, { ...two!, ids: ["notification-service"] }] } })).toMatch(/must cover each of these once/);
   });
 
@@ -176,6 +179,47 @@ describe("the shipped cases", () => {
     const [b] = buildCases(fx, [changed], DEST).built;
     expect(b!.confirmHash).toBe(a!.confirmHash);
     expect(combinedHash([b!])).not.toBe(combinedHash([a!]));
+  });
+
+  const AFTER = "import-level/c2-last-part";
+  const last = () => cases.find((c) => c.key === AFTER)!;
+
+  it("turn of an import: the part after fixed ones, parsed as strictly; its prompt is that part's and says what the first proposed", () => {
+    const c = last();
+    const raw = JSON.parse(fs.readFileSync(file(c), "utf-8")) as { turn: EvalAfter } & Record<string, unknown>;
+    const parse =
+      (turn: unknown, over: object = {}) =>
+      () =>
+        parseCase(JSON.stringify({ ...raw, turn, ...over }), `${AFTER}.json`);
+    const { after, ids } = raw.turn;
+    const [first] = after as [EvalPart];
+    expect(parse(raw.turn)).not.toThrow();
+    expect(parse({ after })).toThrow(/"turn" must be/);
+    expect(parse({ after: [], ids })).toThrow(/1 to/);
+    expect(parse({ after, ids: [] })).toThrow(/"turn.ids"/);
+    expect(parse({ after: [{ ...first, by: "refs" }], ids })).toThrow(/must be one of candidates/);
+    expect(parse({ after: [{ by: "candidates", ids: first.ids, reply: first.reply }], ids })).toThrow(/"rest": true/);
+    expect(parse(raw.turn, { canned: ["good", "bad-answer-cite"] })).toThrow(/bad-answer-cite/);
+    expect(() => parseCase(JSON.stringify({ ...raw, id: "payments-service", task: "explain", selectors: { element: "payments-service" } }), "explain/payments-service.json")).toThrow(
+      /only for the tasks/,
+    );
+    const b = built.find((x) => x.c.key === AFTER)!;
+    expect(b.prompt.template).toMatch(/^import-level-part@/);
+    expect(b.prompt.user).toContain("This is part 2 of 2.");
+    expect(b.prompt.user).toContain('- container "API Application" (api-application)');
+  });
+
+  it("turn of an import: a fixed reply that no longer passes, adds an object to the model, or parts that miss a candidate, make the case unusable", () => {
+    const c = last();
+    const turn = c.turn as EvalAfter;
+    const problemsOf = (over: Partial<EvalCase>) => buildCases(fx, [{ ...c, ...over }], DEST).problems.join("\n");
+    const reply = c.replies!["part-1"]!;
+    expect(problemsOf({ replies: { "part-1": "not JSON" } })).toMatch(/part 1 \(part-1.json\): .*stale/);
+    expect(problemsOf({ replies: { "part-1": reply.replace('"id": "api-application"', '"id": "new-api"').replace('"name": "API Application"', '"name": "New API"') } })).toMatch(
+      /proposes "new-api", which the model does not have/,
+    );
+    expect(problemsOf({ replies: {} })).toMatch(/the reply was not read/);
+    expect(problemsOf({ turn: { ...turn, ids: ["c2:broker"] } })).toMatch(/must cover each of these once: c2:api/);
   });
 
   it("two canned runs in two fixtures give identical report bytes", async () => {

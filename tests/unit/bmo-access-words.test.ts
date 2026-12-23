@@ -1,7 +1,7 @@
 /** Wave 4: the words BMO uses for data access letters, conditions on lines and variant flows: PACK_FIELDS entries, the relationship text, the model text's relationship list, diagram lines and flow header, and the two new canned eval cases. */
 import { describe, expect, it } from "vitest";
 import { buildCases, CASES_DIR, cannedBackend, loadCases, makeFixture, runEval } from "../../src/assistant/eval.js";
-import { diagramText, accessPhrase, modelText } from "../../src/assistant/modelText.js";
+import { diagramText, accessPhrase, modelText, objectText } from "../../src/assistant/modelText.js";
 import { PACK_FIELDS, type ContextPack } from "../../src/assistant/contextPack.js";
 import { planTask, relationshipText, type BmoEnv } from "../../src/assistant/runTask.js";
 import { DiskCode } from "../../src/core/codeFiles.js";
@@ -106,6 +106,17 @@ describe("relationshipText words", () => {
     expect(await cond({ flag: "beta" })).toBe('Condition: "beta"');
     expect(await cond({ text: "only at night" })).toBe('Condition: "only at night"');
     expect(await cond(null)).toBeUndefined();
+  });
+});
+
+describe("objectText", () => {
+  it("an object's own lines say when each is used and what data it accesses, from both ends", () => {
+    const { workspace, sidecar } = new Project(demoDir());
+    const when = '"Checks fraud risk using" when "instant-low-value = off; always on for payments of £30 or more"';
+    expect(objectText(workspace, sidecar, "payment-orchestrator").split("\n")).toContain(`- payment-orchestrator--fraud-check-client -> fraud-check-client "Fraud Check Client" ${when}`);
+    expect(objectText(workspace, sidecar, "fraud-check-client")).toContain(when);
+    expect(lineOf(objectText(workspace, sidecar, "event-publisher"), "- event-publisher--payment-events ")).toMatch(/ \(data: creates "payment\.outcomes"\)$/);
+    expect(lineOf(objectText(workspace, sidecar, "payment-orchestrator"), "- payment-orchestrator--payment-validator ")).toMatch(/ "Validates the payment using"$/);
   });
 });
 

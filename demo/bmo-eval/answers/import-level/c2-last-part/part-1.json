@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "promptVersion": "2.0.0",
+  "level": "c2",
+  "source": {
+    "kind": "bmo"
+  },
+  "objects": [
+    {
+      "id": "api-application",
+      "type": "container",
+      "name": "API Application",
+      "parent": "internet-banking-system",
+      "codePaths": [
+        "sample_code/api"
+      ],
+      "evidence": [
+        {
+          "kind": "file",
+          "path": "sample_code/docker-compose.yml",
+          "lines": [
+            2,
+            3
+          ],
+          "text": "api:\n    build: ./api"
+        },
+        {
+          "kind": "file",
+          "path": "sample_code/api/Dockerfile",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "FROM python:3.12-slim"
+        }
+      ],
+      "confidence": "high"
+    }
+  ],
+  "relationships": [],
+  "questions": [
+    "The compose file runs PostgreSQL (postgres:16) for the API Application, but the model's Database is an Oracle schema: which one is right?",
+    "The compose file starts a Redis cache for the API Application: is it a container of its own?"
+  ]
+}
