@@ -69,7 +69,8 @@ export function ReferencePage({ mode, onClose, readOnly = false, at, onAt, onOpe
   const [kind, setKind] = useState<ReferenceKind | "">("");
   const [entry, setEntry] = useState<ReferenceEntry | null>(null);
   const [entryError, setEntryError] = useState<string | null>(null);
-  const [editing, setEditing] = useState<"edit" | "new" | null>(null);
+  /** The form that is open: for a new note, or for this one, whatever the address shows by the time it is saved. */
+  const [editing, setEditing] = useState<ReferenceEntry | "new" | null>(null);
   const [busy, setBusy] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
 
@@ -99,23 +100,46 @@ export function ReferencePage({ mode, onClose, readOnly = false, at, onAt, onOpe
   }, [slug, scope, hub, list]);
 
   // A note reached by its address (a link of another page, Back, Forward) takes the focus at its heading once it is there; one picked
-  // in the list leaves the focus in the list, and is read out.
+  // in the list leaves the focus in the list, and its title is read out.
+  const root = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
+  const [said, setSaid] = useState("");
   const here = useRef<string | null>(null);
   const focusNext = useRef(false);
+  const picked = useRef(false);
+  const hadEntry = useRef(false);
+  const shownAt = useRef(at);
   useEffect(() => {
+    // Back, Forward or a link: the address says what is shown, and that is no form (one with something typed was asked about).
+    if (shownAt.current !== at) setEditing(null);
+    shownAt.current = at;
     focusNext.current = at !== null && here.current !== at;
     here.current = null;
   }, [at]);
   useEffect(() => {
-    if (!entry || !focusNext.current) return;
-    focusNext.current = false;
-    title.current?.focus();
+    if (!entry) {
+      // Back on the list: what had the focus is gone with the note. When the page has just opened, the app sees to the focus.
+      if (hadEntry.current && shownAt.current === null && document.activeElement === document.body) heading.current?.focus();
+      return;
+    }
+    hadEntry.current = true;
+    if (focusNext.current) title.current?.focus();
+    else if (picked.current) setSaid(`${entry.title} is shown.`);
+    focusNext.current = picked.current = false;
   }, [entry]);
   const pick = (next: string) => {
     if (next === at) return;
     here.current = next;
+    picked.current = true;
+    setSaid("");
     onAt(next);
+  };
+  /** Close the form: the focus goes back to the button that opened it, once that is there again. */
+  const closeEditor = () => {
+    const from = editing === "new" ? "reference-new" : "reference-edit";
+    setEditing(null);
+    window.setTimeout(() => document.activeElement === document.body && root.current?.querySelector<HTMLElement>(`[data-testid="${from}"]`)?.focus(), 0);
   };
 
   const canEdit = !readOnly && !!list && (hub ? list.canEditHub : list.canEdit);
@@ -142,9 +166,10 @@ export function ReferencePage({ mode, onClose, readOnly = false, at, onAt, onOpe
   };
 
   const save = async (input: ReferenceEntryInput): Promise<string | null> => {
+    if (!editing) return null;
     try {
       const saved =
-        editing === "new" ? await (hub ? api.addHubReference(input) : api.addReference(input)) : await (hub ? api.updateHubReference(entry!.slug, input) : api.updateReference(entry!.slug, input));
+        editing === "new" ? await (hub ? api.addHubReference(input) : api.addReference(input)) : await (hub ? api.updateHubReference(editing.slug, input) : api.updateReference(editing.slug, input));
       setEditing(null);
       onAt(noteAt(saved), { saved: true });
       // The form is gone with its Save button: the focus goes to the note.
@@ -162,6 +187,8 @@ export function ReferencePage({ mode, onClose, readOnly = false, at, onAt, onOpe
       const r = await (hub ? api.addHubReferenceStarters() : api.addReferenceStarters());
       setList(r);
       notify.success(`Added ${r.starters.added - before} starter ${r.starters.added - before === 1 ? "entry" : "entries"}.`);
+      // The button is gone.
+      heading.current?.focus();
     });
 
   const remove = async () => {
@@ -170,6 +197,8 @@ export function ReferencePage({ mode, onClose, readOnly = false, at, onAt, onOpe
     if (!yes) return;
     if (await run(() => (hub ? api.deleteHubReference(entry.slug) : api.deleteReference(entry.slug)))) {
       onAt(null, { saved: true, replace: true });
+      setSaid("The note is deleted.");
+      heading.current?.focus();
       await load();
     }
   };
@@ -178,6 +207,8 @@ export function ReferencePage({ mode, onClose, readOnly = false, at, onAt, onOpe
     if (!entry) return;
     void run(async () => {
       onAt(noteAt(await api.copyReferenceFromHub(entry.slug)), { saved: true });
+      // The button is gone: the focus goes to the note, which is the project's now.
+      focusNext.current = true;
       await load();
     });
   };
@@ -210,14 +241,14 @@ export function ReferencePage({ mode, onClose, readOnly = false, at, onAt, onOpe
   const empty = !!list && total === 0 && !(list.unreadable?.length ?? 0);
 
   return (
-    <div className={`page ref-page${hub ? " ref-page-hub" : ""}`} data-testid="reference-page">
+    <div ref={root} className={`page ref-page${hub ? " ref-page-hub" : ""}`} data-testid="reference-page">
       <header className="page-head">
         {!hub && (
           <button className="ghost" onClick={onClose} title="Back to the diagram" data-testid="reference-close">
             <Icon name="back" size={14} /> Diagram
           </button>
         )}
-        <h1>
+        <h1 ref={heading} tabIndex={-1}>
           Reference notes <span className="muted">{total}</span>
         </h1>
         <span className="muted small page-sub">{hub ? "Shared by every project in this hub" : "Patterns and anti-patterns"}</span>
@@ -229,7 +260,13 @@ export function ReferencePage({ mode, onClose, readOnly = false, at, onAt, onOpe
                 Add starter entries ({starterLeft})
               </button>
             )}
-            <button className="primary" onClick={() => setEditing("new")} disabled={busy} data-testid="reference-new">
+            <button
+              className="primary"
+              onClick={() => setEditing("new")}
+              disabled={busy || editing !== null}
+              title={editing === null ? undefined : "Save or cancel the note that is open first"}
+              data-testid="reference-new"
+            >
               <Icon name="plus" size={14} /> New note
             </button>
           </>
@@ -276,8 +313,15 @@ export function ReferencePage({ mode, onClose, readOnly = false, at, onAt, onOpe
             {list && total > 0 && shown.length === 0 && <li className="empty-note pad">No note matches.</li>}
           </ul>
         </aside>
-        <section className="dec-detail" aria-live="polite">
-          {entryError && <p className="error-text">{entryError}</p>}
+        <section className="dec-detail">
+          <p className="visually-hidden" role="status" data-testid="reference-said">
+            {said}
+          </p>
+          {entryError && (
+            <p className="error-text" role="alert">
+              {entryError}
+            </p>
+          )}
           {empty && !editing && (
             <div className="empty-start" data-testid="reference-empty">
               <h2>No reference notes yet</h2>
@@ -296,16 +340,14 @@ export function ReferencePage({ mode, onClose, readOnly = false, at, onAt, onOpe
               <p className="muted">Pick a note on the left to read it.</p>
             </div>
           )}
-          {editing && (
-            <ReferenceEditor key={editing === "new" ? "new" : entry?.slug} entry={editing === "edit" ? entry : null} onSave={save} onClose={() => setEditing(null)} escapeRef={editorEscape} />
-          )}
+          {editing && <ReferenceEditor key={editing === "new" ? "new" : editing.slug} entry={editing === "new" ? null : editing} onSave={save} onClose={closeEditor} escapeRef={editorEscape} />}
           {!editing && entry && (
             <EntryView
               e={entry}
               canEdit={canEdit}
               hubPage={hub}
               busy={busy}
-              onEdit={() => setEditing("edit")}
+              onEdit={() => setEditing(entry)}
               onDelete={() => void remove()}
               onCopy={copyToProject}
               projectCanEdit={!hub && !readOnly && !!list?.canEdit}
@@ -321,7 +363,7 @@ export function ReferencePage({ mode, onClose, readOnly = false, at, onAt, onOpe
 
 function ListRow({ e, on, hubPage, onSelect }: { e: ReferenceSummary; on: boolean; hubPage: boolean; onSelect(): void }) {
   return (
-    <button className={`dec-item ref-item${on ? " on" : ""}${e.overridden ? " ref-dim" : ""}`} onClick={onSelect} data-testid={`reference-${e.scope}-${e.slug}`}>
+    <button className={`dec-item ref-item${on ? " on" : ""}${e.overridden ? " ref-dim" : ""}`} onClick={onSelect} aria-current={on ? "true" : undefined} data-testid={`reference-${e.scope}-${e.slug}`}>
       <span className="dec-item-top">
         <span className="dec-item-title">{e.title}</span>
         <span className="grow" />

@@ -116,6 +116,37 @@ export function usePage(keyRef: RefObject<string | null>) {
   return { page, setPage };
 }
 
+/** Whether the page over the diagram lies over the middle of an element. */
+function underPage(e: Element): boolean {
+  const r = e.getBoundingClientRect();
+  return !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest(".page");
+}
+
+/**
+ * The focus when a page over the diagram opens and closes. The page covers the bar with the button that opened it, and some forty
+ * more places to tab through: the focus goes to the page's heading, unless the page put it somewhere itself. When the page closes,
+ * what had the focus is gone with it: the focus goes to the page's button in the bar (`data-page`: the pages a button is the way to).
+ */
+export function usePageFocus(page: string | null): void {
+  const name = page?.split("/")[0] ?? null;
+  const before = useRef(name);
+  useEffect(() => {
+    const was = before.current;
+    before.current = name;
+    if (name === was) return;
+    const at = document.activeElement;
+    const lost = !at || at === document.body;
+    if (name === null) {
+      if (lost) document.querySelector<HTMLElement>(`[data-page~="${CSS.escape(was!)}"]`)?.focus();
+      return;
+    }
+    const heading = document.querySelector<HTMLElement>(".page h1");
+    if (!heading || at?.closest(".page") || !(lost || underPage(at!))) return;
+    heading.tabIndex = -1;
+    heading.focus();
+  }, [name]);
+}
+
 /**
  * The system testing mode (`t=1`). Entering it is a new history entry, so Back leaves it. Unlike a page it stays on when
  * another diagram opens.

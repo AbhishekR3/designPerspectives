@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { canSwitch, DEFAULT_RULES, RULE_IDS, ruleDef, ruleState, type RuleParam, type RulesSettings } from "../../src/shared/rules.js";
 import type { Finding, FindingsResponse, ReferenceListResponse, ReferenceSummary } from "../../src/shared/types.js";
 import {
+  changedText,
   CHECKLIST_ONLY,
   CHECKLIST_RULES_LISTED,
   chooseSeverity,
@@ -131,6 +132,18 @@ describe("the words", () => {
     expect(whyText(DEFAULT_RULES, "data/check-skipped")).toBe(`On and off with “${ruleTitle("data/sensitive-delete")}”.`);
     expect(whyText(DEFAULT_RULES, "connection/missing-end")).toBe(ruleDef("connection/missing-end").fixed);
     expect(whyText(DEFAULT_RULES, "unmapped")).toBe(ruleDef("unmapped").checklistOnly);
+  });
+
+  it("say what an undo changed: a preset, a rule, a severity or a limit, and nothing where only the storage differs", () => {
+    expect(changedText(DEFAULT_RULES, off)).toBe("C4 basics is off.");
+    expect(changedText(off, DEFAULT_RULES)).toBe("C4 basics is on.");
+    expect(changedText(DEFAULT_RULES, withRule("labels", { off: true }))).toBe("Every line says what flows: off.");
+    expect(changedText(withRule("labels", { off: true, severity: "error" }), DEFAULT_RULES)).toBe("Every line says what flows: on, Warning.");
+    expect(changedText(withRule("structure/bottleneck", { params: { dependents: 7 } }), DEFAULT_RULES)).toBe("Bottleneck candidates: Lines from 4.");
+    expect(changedText(DEFAULT_RULES, { ...DEFAULT_RULES })).toBeNull();
+    expect(changedText(DEFAULT_RULES, withRule("labels", { off: false }))).toBeNull();
+    const many: RulesSettings = { presets: DEFAULT_RULES.presets, overrides: Object.fromEntries(["people", "containers", "flows", "scan"].map((r) => [r, { off: false }])) };
+    expect(changedText(DEFAULT_RULES, many)).toBe("Several rules changed.");
   });
 
   it("say why a severity cannot be chosen", () => {

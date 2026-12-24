@@ -7,12 +7,11 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import { isRuleId, ruleDef } from "../../../src/shared/rules";
-import { SEVERITY_COLOR, SEVERITY_PLURAL, SEVERITY_WORD, groupFindings, toLookAt, withKept, type Listed, type RuleBlock } from "./findingsText";
+import { SEVERITY_COLOR, SEVERITY_PLURAL, SEVERITY_WORD, groupFindings, leftText, withKept, type Listed, type RuleBlock } from "./findingsText";
 import { ruleTitle } from "./rulesText";
 import { confirmDialog } from "./dialogs";
 import { Icon } from "./icons";
 import { isExport } from "../exportMode";
-import { plural } from "./plural";
 import { useUnsavedGuard } from "./useUnsavedGuard";
 import type { GuardScope } from "./unsavedRegistry";
 import { ACK_REASON_MAX, type Finding, type FindingEvidence, type FindingsResponse, type ObjectTarget, type StaleAcknowledgement } from "../types";
@@ -295,8 +294,7 @@ export function FindingsList(p: FindingsListProps) {
     const row = rows[Math.min(done.index, rows.length - 1)];
     const to = row?.querySelector<HTMLElement>("[data-act]") ?? section?.querySelector<HTMLElement>("[data-heading]") ?? p.fallbackFocus.current;
     to?.focus();
-    const left = toLookAt(latest.current);
-    setSaid(`${done.what} ${left === 0 ? "No finding is left" : `${plural(left, "finding")} ${left === 1 ? "is" : "are"} left`} to look at.`);
+    setSaid(`${done.what} ${leftText(latest.current)}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each action
   }, [done]);
 

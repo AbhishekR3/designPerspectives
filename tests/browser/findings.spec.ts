@@ -103,7 +103,7 @@ test.describe("the demo", () => {
     await expect(page.getByTestId("findings-group-info")).toContainText("Mainframe Banking System");
     await expect(page.getByTestId("findings-group-acknowledged")).toHaveCount(0);
     await expect.poll(() => stored(server.root).includes("dp.acks")).toBe(false);
-    await expect(page.getByTestId("findings-said")).toHaveText("Acknowledgement cleared. No finding is left to look at.");
+    await expect(page.getByTestId("findings-said")).toHaveText("Acknowledgement cleared. No finding is left to look at, 1 other is open.");
     expect(await focusInPage(page)).toBe(true);
     // A suggestion has no number on the button.
     await expect(page.getByTestId("findings-btn").locator(".comments-count")).toHaveCount(0);
@@ -118,6 +118,29 @@ test.describe("the demo", () => {
     // Escape closes the page.
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("findings-page")).toHaveCount(0);
+  });
+});
+
+test.describe("the focus", () => {
+  test("goes to a page over the diagram when it opens, since the page covers the bar, and back to its button when it closes", async ({ page }) => {
+    await openDiagram(page, "landscape");
+    for (const [button, title] of [
+      ["findings-btn", "Findings"],
+      ["reference-btn", /^Reference notes/],
+      ["metrics-btn", "Metrics"],
+    ] as const) {
+      await page.getByTestId(button).press("Enter");
+      await expect(page.getByRole("heading", { level: 1, name: title })).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId(button)).toBeFocused();
+    }
+    // Rules has no button of its own: it is reached from Findings.
+    await page.getByTestId("findings-btn").press("Enter");
+    await page.getByTestId("findings-rules").press("Enter");
+    await expect(page.getByRole("heading", { level: 1, name: "Rules" })).toBeFocused();
+    await page.getByTestId("rules-close").press("Enter");
+    await expect(page.getByTestId("rules-page")).toHaveCount(0);
+    await expect(page.getByTestId("findings-btn")).toBeFocused();
   });
 });
 
