@@ -521,6 +521,64 @@ describe("failures", () => {
     expect(e.run.json().errors[0].message).toMatch(/empty/);
   });
 
+  it("takes what the paste box takes: a sentence before and after the JSON is ignored, for every kind of answer", async () => {
+    const around = (reply: string): string[] => [
+      `${reply}\n\nLet me know if you want more detail.`,
+      `Here it is:\n${reply}\nI hope it helps.`,
+      `Here it is:\n\`\`\`json\n${reply}\n\`\`\`\nI hope it helps.`,
+    ];
+    for (const n of [0, 1, 2]) {
+      const { c } = app({ answers: Object.fromEntries(Object.entries(answers()).map(([task, reply]) => [task, around(reply as string)[n]!])) });
+      await ok(c.post("/api/import/scan"));
+      const { on } = await draftWithChange(c);
+      const runs = [
+        await previewRun(c, BODY.explain!),
+        await previewRun(c, { ...BODY["import-level"]!, into: "cards" }),
+        await previewRun(c, BODY["import-level"]!),
+        await previewRun(on, BODY["decision-from-draft"]!),
+      ];
+      expect(runs.map(({ run }) => [run.status, run.json().output ?? run.json()])).toEqual(["text", "import-cards", "import-file", "decision"].map((output) => [200, output]));
+    }
+  });
+
+  it("a list in a code block before the answer is not taken for the answer", async () => {
+    const { c } = app({ answers: { "import-level": `I read these:\n\`\`\`json\n["compose.yml", "README.md"]\n\`\`\`\n${json(c2File())}` } });
+    await ok(c.post("/api/import/scan"));
+    const { run } = await previewRun(c, BODY["import-level"]!);
+    expect([run.status, run.json().output]).toEqual([200, "import-file"]);
+  });
+
+  it("a reply with no usable JSON says so in the words of the paste box, with nothing about a chat app; an answer with other faults does not", async () => {
+    const good = json(c2File());
+    const cut = good.slice(0, 200);
+    const said: [reply: string, problem: string, text: string][] = [
+      [cut, "cut-off", "The reply looks cut off: it ends inside a string at line 1."],
+      ["I am sorry, but I cannot do that.", "prose-wrapped", "There is no JSON answer in this reply: it is text only. dp needs the answer as a JSON object."],
+      ['{\n  "schemaVersion": 1,,\n}', "not-json", 'The JSON in the reply is not valid: line 2, column 22 ("schemaVersion": 1,,).'],
+      [`[${good}]`, "not-json", "The reply is a list, and dp needs the answer as one JSON object, not a list."],
+      ["  ", "empty", "The reply is empty."],
+    ];
+    for (const [reply, problem, problemText] of said) {
+      const { dir, c } = app({ answers: answers({ "import-level": reply, explain: reply }) });
+      await ok(c.post("/api/import/scan"));
+      for (const body of [BODY["import-level"]!, { ...BODY["import-level"]!, into: "cards" }]) {
+        const { run } = await previewRun(c, body);
+        expect([run.status, run.json()], problem).toEqual([422, expect.objectContaining({ problem, problemText })]);
+        // What was there before stays: the validator's own words and the text to copy.
+        expect(run.json().detail).toMatch(/^The answer could not be used: 1 problem\. First: /);
+        expect(run.json().pasteBack).toContain("dp could not use your answer (task import-level");
+      }
+      expect((await previewRun(c, BODY.explain!)).run.json()).toMatchObject({ problem, problemText: problemText.replace("the answer as", "the statements and unknowns as") });
+      expect((await ok(c.get("/api/state"))).drafts).toEqual([]);
+      expect(runLog(dir).map((l) => l.json.outcome)).toEqual(["invalid", "invalid", "invalid"]);
+    }
+    const faulty = app({ answers: answers({ "import-level": json({ ...c2File(), level: "c1" }) }) });
+    await ok(faulty.c.post("/api/import/scan"));
+    const { run } = await previewRun(faulty.c, BODY["import-level"]!);
+    expect(run.status).toBe(422);
+    expect(Object.keys(run.json()).sort()).toEqual(["detail", "errors", "pasteBack", "warnings"]);
+  });
+
   it("backend errors map to statuses, and are logged", async () => {
     const kinds: [BmoError["kind"], number][] = [
       ["backend", 502],

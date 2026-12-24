@@ -11,7 +11,8 @@
  *   The chat (`ask`) is the same here: earlier turns come as selectors (from the page, or from the person's own stored
  *   conversation, `conversations.ts`), are checked and capped, and are placed in a data block marked as earlier
  *   conversation, never in the system text.
- * - "import-file": `importToDraft` makes a draft (credited to the caller); the file's `source` is set by the server.
+ * - "import-file": `importToDraft` makes a draft (credited to the caller); the file's `source` is set by the server. With
+ *   `RunDeps.onImportFile` (Wave 15b, the cards of the guided import) no draft is made: the caller takes the checked file.
  * - "decision": `createDecision` in the selected draft, status proposed, one undo step.
  * An answer that cannot be used is `BmoInvalid` (errors and the text to paste back); nothing is repaired.
  *
@@ -44,6 +45,7 @@ import type { Drafts } from "../core/drafts.js";
 import { logError } from "../core/logContext.js";
 import { keyCodeHints } from "../core/keyCode.js";
 import { buildIndex, elementSummary, ModelError, pathsCover, relationshipSummary } from "../core/modelEdits.js";
+import { extOf, PICK_TEXT } from "../core/openTypes.js";
 import { isHidden, LOCAL_PATH_MAX, realLoose, trimSlashes, withRealpathMemo } from "../core/util.js";
 import { NotFound, ownFolders, type ModelSource, type Project } from "../core/project.js";
 import { checkProject, diffMarkdown } from "../core/cliReports.js";
@@ -53,6 +55,7 @@ import { AttachmentStore, attachmentsPath } from "../core/attachments.js";
 import { CommentStore, commentsPath, targetNamesIn, targetsIn } from "../core/comments.js";
 import { rolesFor } from "../core/roles.js";
 import { readIntake } from "../import/intake.js";
+import type { InterviewForPrompt } from "../import/interviewPrompt.js";
 import { readEvidence } from "../import/scan.js";
 import {
   AMBIGUOUS_MAX,
@@ -60,11 +63,13 @@ import {
   BMO_CONVERSATION_LIMITS,
   type AmbiguousImport,
   type BmoAskInfo,
+  type BmoCardsMade,
   type BmoLocalFileRead,
   type BmoPickableLocalFile,
   type BmoPickableThread,
   type BmoDestination,
   type BmoPreview,
+  type BmoRunFailure,
   type BmoRunLimits,
   type BmoRunResult,
   type BmoSendAsIs,
@@ -82,13 +87,14 @@ import { answerNames, type CombineInput } from "./citations.js";
 import { limitsFor } from "./contextWindow.js";
 import { loadCorpus, searchHelp, type HelpSection } from "./help.js";
 import { importHintOf, importPart, importUnits, proposalOf, type EarlierPart, type ImportPartPlan, type ImportUnits } from "./importParts.js";
-import { fitInputs, levelSetup, parseHandoffRequest, type InputPart } from "./importTasks.js";
+import { digestCapOf, fitInputs, interviewFor, levelSetup, parseHandoffRequest, type InputPart, type Told } from "./importTasks.js";
 import { logRun, samplingFor } from "./providerBackend.js";
 import { factLine, OBJECT_FILE_BYTES, OBJECT_FILES, objectExcerpts, type ObjectExcerptOptions } from "./codeExcerpts.js";
 import { importExcerptOptions, importFiles } from "./importChoices.js";
 import { decisionItem, docItems, factItem, fieldLeftOuts, fileItem, LOCAL_FILE_KEY, NO_HIDDEN, type ContextPack, type LeftOut, type PackItem, type VisibilityRule } from "./contextPack.js";
 import { authorLookupFromFiles, commentItems, MAX_PICKED_THREADS, rolesItem, type AuthorLookup } from "./packComments.js";
-import { attachedFiles, type AttachmentReader, type PickedFile } from "./packAttachments.js";
+import { attachedFiles, localFileName, PICK_DIRECT_ONLY, PICK_NOT_ATTACHED, PICK_NOT_HERE, type AttachmentReader, type PickedFile } from "./packAttachments.js";
+import { checkPaste, replyProblemText, type PasteCheck } from "./pasteCheck.js";
 import { diagramStickyItems, noteItems, objectStickyItems, objectWords } from "./packNotes.js";
 import { accessPhrase, conditionPhrase, diagramText, objectText, overviewText, parentChain, unlabelledRelationships } from "./modelText.js";
 import { fileGate, searchGate } from "./fileGate.js";
@@ -118,6 +124,7 @@ import {
   type PackExtras,
   type ProposeKeyCodeInput,
   type HelpInput,
+  type ImportLevelInput,
   type Task,
   type ResolveImportsInput,
   type TaskContext,
@@ -181,6 +188,8 @@ export interface Selectors {
    * Wave 16b (item 10), explain, ask, challenge: a file on the person's computer to read for this one run, by its path exactly
    * as a local attachment of the scope stores it (one of the preview's `pickableLocalFiles`). Allowed only where the server
    * lets BMO read a file on this computer (BmoEnv `readLocal`); its text goes in the attached-files block, so the hash covers it.
+   * import-level and its parts (Wave 15b): one of the files on a computer that the guided import names, on a direct run only; its
+   * text goes in the person-context block.
    */
   localFile?: string;
   /**
@@ -286,7 +295,8 @@ export function parseSelectors(b: unknown, extra: readonly string[] = []): Selec
     out.threads = threads;
   }
   if (b.localFile !== undefined) {
-    if (task !== "explain" && task !== "ask" && task !== "challenge") throw new ModelError('"localFile" is only for the tasks "explain", "ask" and "challenge".');
+    if (task !== "explain" && task !== "ask" && task !== "challenge" && task !== "import-level")
+      throw new ModelError('"localFile" is only for the tasks "explain", "ask", "challenge" and "import-level".');
     if (typeof b.localFile !== "string" || !b.localFile || b.localFile.length > LOCAL_PATH_MAX)
       throw new ModelError(`"localFile" must be the path of a file on your computer as it is attached (text up to ${LOCAL_PATH_MAX} characters).`);
     out.localFile = b.localFile;
@@ -468,8 +478,12 @@ export interface Planned {
   importUnits?: ImportUnits;
   /** import-level, suggest-labels: this is one part, and its answer makes no draft. */
   importPart?: ImportPartPlan;
-  /** import-level: the settings' budget for the digest (the intake has its own). */
+  /** import-level: the settings' budget for the digest (the intake has its own), less what people wrote and the files they named take (`digestCapOf`). */
   digestCap?: number;
+  /** import-level: what the prompt is told of the guided import, masked (Wave 15b). `problem`: the answers cannot be read, so the prompt has none. */
+  interview?: InterviewForPrompt;
+  /** import-level, suggest-labels (Wave 15b): the answer goes onto the cards, for everyone in the project. Set by the route; not in the hash. */
+  cards?: true;
   /** The diagram and lens the prompt was built from. */
   scope: BmoPreview["scope"];
   /** ask: the conversation's ID, for the run log only. */
@@ -505,6 +519,14 @@ interface LocalState {
   read?: PickedFile;
 }
 
+/** The file on the person's computer a level is asked with (Wave 15b): one that the guided import names, on a direct run only. */
+function pickForImport(env: BmoEnv, variant: Variant, i: InterviewForPrompt, path: string): NonNullable<Told["picked"]> {
+  if (variant !== "direct") throw new ModelError(PICK_DIRECT_ONLY);
+  if (!i.local.some((f) => f.path === path)) throw new ModelError(PICK_NOT_ATTACHED);
+  if (!env.readLocal) throw new ModelError(PICK_NOT_HERE);
+  return { path, name: localFileName(path), ...env.readLocal(path) };
+}
+
 /** A plan's fields for the pick: the files a person may pick (only where reading one is allowed) and the one read. */
 const localFields = (env: BmoEnv, l: LocalState): Pick<Planned, "pickableLocalFiles" | "localFile"> => ({
   ...(env.readLocal && l.pickable?.length ? { pickableLocalFiles: l.pickable } : {}),
@@ -534,6 +556,11 @@ export interface PlanOptions {
   measure?: boolean;
   /** `turns.ts` only (Wave 33): the units of the import being split, so the scan is read once for all of its parts. */
   importUnits?: ImportUnits;
+  /**
+   * import-level (Wave 15b): what the prompt is told of the guided import, in place of what is stored now. For the parts of one level
+   * (all are told the same), for the reply to a written prompt (what that prompt was told, `readTold`), and for the evaluation.
+   */
+  interview?: InterviewForPrompt;
 }
 
 /**
@@ -1091,17 +1118,34 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
       });
       const setup = opts.importUnits?.level?.setup ?? (req.task === "import-level" ? levelSetup(env.project, env.disk, req) : undefined);
       if (!setup) env.project.reloadIfChanged();
+      // The reply to a written prompt: what people said no to since was still asked about.
+      else if (!opts.importUnits && opts.interview?.rejected) setup.rejected = opts.interview.rejected;
       const units = opts.importUnits ?? (setup ? importUnits({ setup }) : req.task === "suggest-labels" ? importUnits({ labels: unlabelledRelationships(env.project.workspace) }) : null);
       const part = sel.part ? planImportPart(sel.part, units, sel.earlier ?? [], mainContext().model) : null;
       const context = (r: RedactionScope): TaskContext => ({ ...mainContext(r), ...(part ? { model: part.plan.model } : {}) });
+      const inputTokens = sizes.limits && !opts.fixedPrompt ? sizes.limits.inputTokens : undefined;
+      let told: Told | undefined;
+      let digestCap = passBudgetTokens;
+      const local: LocalState = {};
+      if (setup) {
+        // Once, before the first build: every pass, and every part of a level, is told the same.
+        const interview = opts.interview ?? { ...interviewFor(env.project, env.drafts, req), rejected: setup.rejected };
+        const picked = sel.localFile === undefined ? undefined : pickForImport(env, variant, interview, sel.localFile);
+        told = { interview, ...(picked ? { picked } : {}) };
+        if (inputTokens === undefined) digestCap = digestCapOf({ setup, told, budget: passBudgetTokens, variant, sizes });
+        if (variant === "direct") local.pickable = interview.local.filter((f) => PICK_TEXT.includes(extOf(f.path)));
+      }
       const fit = fitInputs(env.project, env.drafts, env.disk, req, {
-        ...(passBudgetTokens === undefined ? {} : { maxDigestTokens: passBudgetTokens }),
-        ...(sizes.limits && !opts.fixedPrompt ? { inputTokens: sizes.limits.inputTokens } : {}),
+        ...(digestCap === undefined ? {} : { maxDigestTokens: digestCap }),
+        ...(inputTokens === undefined ? {} : { inputTokens }),
         ...(setup ? { setup } : {}),
+        ...(told ? { told } : {}),
         ...(part ? { part: part.inputs } : {}),
         fresh,
         context,
       });
+      const { picked } = (fit.inputs as ImportLevelInput).personContext ?? {};
+      if (picked) local.read = picked;
       return done({
         task,
         inputs: fit.inputs,
@@ -1110,7 +1154,9 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
         scope: noScope,
         ...(units ? { importUnits: units } : {}),
         ...(part ? { importPart: part.plan } : {}),
-        ...(passBudgetTokens === undefined ? {} : { digestCap: passBudgetTokens }),
+        ...(digestCap === undefined ? {} : { digestCap }),
+        ...(told ? { interview: told.interview } : {}),
+        ...localFields(env, local),
         ...(sel.conversation ? { conversation: sel.conversation } : {}),
       });
     }
@@ -1862,7 +1908,7 @@ export const planHashOf = (plan: Planned, promptHash: string, dest: Destination)
 /**
  * What a built prompt of `plan` masked and let through (Wave 25a), from its redaction; refused (`BmoError` "refused", 422)
  * when an item of the "send as it is" choice is not a masked item of this prompt, or is one of a hidden path; for a part of an
- * import also when dp could not keep the value out of the stored answer.
+ * import, and for an answer that goes onto the cards, also when dp could not keep the value out of the stored answer.
  */
 export function maskReportOf(plan: Planned, p: { pack: ContextPack; attachments: readonly { path: string; first?: number; lines: number }[] }): MaskReport {
   const scope = plan.context.redaction;
@@ -1882,14 +1928,24 @@ export function maskReportOf(plan: Planned, p: { pack: ContextPack; attachments:
       "refused",
       "dp cannot tell one of the values you want to send as it is from the text around it, so it could not keep it out of the stored answer, and the answer of this part has to be stored for the draft. Leave that item masked.",
     );
+  if (plan.cards && !scope.sentValues().complete)
+    throw new BmoError(
+      "refused",
+      `What BMO answers here is added to the questions of the guided import, and everyone in the project can open them, so dp has to keep the values you send as they are out of it. ${
+        scope.sendAsIs === "all"
+          ? "It cannot do that for all of them at once. Pick the items one by one, or leave them masked."
+          : "It cannot tell one of them from the text around it. Leave that item masked."
+      }`,
+    );
   return r;
 }
 
 /** What the preview says of the picked file: whether its text is in the prompt (its item was placed), and why not. */
-function localFileShown(f: PickedFile, placed: readonly string[]): BmoLocalFileRead {
+function localFileShown(f: PickedFile, placed: readonly string[], task: TaskId): BmoLocalFileRead {
   const shown = { path: f.path, name: f.name, bytes: f.bytes, redactions: f.redactions };
   if (f.key !== null && placed.includes(f.key)) return { ...shown, sent: true };
-  const why = f.key === null ? "dp could not check it for secrets" : "it does not fit in this prompt's share for attached files";
+  const why =
+    f.key === null ? "dp could not check it for secrets" : `it does not fit in this prompt's share for ${task === "import-level" ? "what people wrote and the files they named" : "attached files"}`;
   return { ...shown, sent: false, notSent: why };
 }
 
@@ -1922,7 +1978,7 @@ export function previewOf(plan: Planned, s: BmoSettings, dest: Destination): Bmo
     ...(plan.ask ? { ask: plan.ask } : {}),
     ...(plan.pickableThreads ? { pickableThreads: plan.pickableThreads } : {}),
     ...(plan.pickableLocalFiles ? { pickableLocalFiles: plan.pickableLocalFiles } : {}),
-    ...(plan.localFile ? { localFile: localFileShown(plan.localFile, p.pack.placed) } : {}),
+    ...(plan.localFile ? { localFile: localFileShown(plan.localFile, p.pack.placed, plan.task.id) } : {}),
     masked: m.masked,
     sentAsIs: m.sentAsIs,
     notMasked: m.notMasked,
@@ -1932,12 +1988,16 @@ export function previewOf(plan: Planned, s: BmoSettings, dest: Destination): Bmo
   };
 }
 
-/** The answer was not usable: what is wrong, by JSON pointer, and the text to paste back to BMO. */
+/**
+ * The answer was not usable: what is wrong, by JSON pointer, and the text to paste back to BMO. `reply`: the reply has no JSON answer
+ * that dp can read, in the words of the paste box.
+ */
 export class BmoInvalid extends Error {
   constructor(
     readonly errors: FieldError[],
     readonly pasteBack: string,
     readonly warnings: FieldError[] = [],
+    readonly reply: Pick<BmoRunFailure, "problem" | "problemText"> = {},
   ) {
     super(
       `The answer could not be used: ${errors.length} problem${errors.length === 1 ? "" : "s"}.${errors[0] ? ` First: ${errors[0].pointer ? `${errors[0].pointer}: ` : ""}${errors[0].message}` : ""}`,
@@ -1968,6 +2028,8 @@ export interface RunDeps {
   author?: string | null;
   /** Takes the checked file of a part of an import (`Planned.importPart`), which makes no draft of its own (Wave 33). */
   onImportPart?: (file: ImportFile, warnings: FieldError[]) => void;
+  /** Takes the checked file of a whole import task instead of making a draft (Wave 15b). */
+  onImportFile?: (file: ImportFile, warnings: FieldError[]) => BmoCardsMade;
   signal?: AbortSignal;
 }
 
@@ -2066,8 +2128,20 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
   };
 
   let outcome;
+  let read: PasteCheck | null = null;
+  const backend: Backend = {
+    id: deps.backend.id,
+    run: async (req) => {
+      const r = await deps.backend.run(req);
+      // The answer to a handoff goes back to the agent that wrote it, with every problem; one that was pasted was looked at before.
+      if (deps.backend.id === "handoff") return r;
+      read = checkPaste(typeof r?.text === "string" ? r.text : "", { output: plan.task.output });
+      // What the paste box takes, a run takes too: a sentence behind the JSON is no reason to lose the answer.
+      return read.ok && read.json.startsWith("{") ? { ...r, text: read.json } : r;
+    },
+  };
   try {
-    outcome = await runTask(plan.task, plan.inputs, plan.context, deps.backend, p.hash, deps.signal ? { signal: deps.signal } : {});
+    outcome = await runTask(plan.task, plan.inputs, plan.context, backend, p.hash, deps.signal ? { signal: deps.signal } : {});
   } catch (e) {
     const err = asBmoError(e);
     log(err.kind, { error: err.message });
@@ -2078,7 +2152,8 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
   const res = outcome.result;
   if (!res.ok) {
     log("invalid", { ...(usage ? { usage } : {}), error: `The answer had ${res.errors.length} problem${res.errors.length === 1 ? "" : "s"}.` });
-    throw new BmoInvalid(res.errors, res.pasteBack);
+    const pc = read as PasteCheck | null;
+    throw new BmoInvalid(res.errors, res.pasteBack, [], pc && !pc.ok ? { problem: pc.problem, problemText: replyProblemText(pc) } : {});
   }
   try {
     let result: BmoRunResult;
@@ -2087,7 +2162,8 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
     else if (res.output === "import-file" && plan.importPart) {
       deps.onImportPart?.(res.file, res.warnings);
       result = { output: "import-part", proposal: proposalOf(res.file, res.warnings), ...info };
-    } else if (res.output === "import-file") {
+    } else if (res.output === "import-file" && deps.onImportFile) result = { output: "import-cards", ...deps.onImportFile(res.file, res.warnings), ...info };
+    else if (res.output === "import-file") {
       const { level, text } = plan.inputs as { level?: string; text?: string };
       const from: ImportDraftFrom = { task: plan.task.id, level, ...(text === undefined ? {} : { text }), backend: deps.backend.id, model: info.model, author: deps.author };
       result = { output: "import-file", ...makeImportDraft(deps.env, res.file, from), ...info };

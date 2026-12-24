@@ -2,7 +2,8 @@
 
 import { describe, expect, it } from "vitest";
 import { citedAnswer } from "../../src/assistant/fakeBackend.js";
-import { checkPaste, pasteProblemBack, PASTE_WRAPPED_NOTE } from "../../src/assistant/pasteCheck.js";
+import { checkPaste, pasteProblemBack, PASTE_WRAPPED_NOTE, replyProblemText } from "../../src/assistant/pasteCheck.js";
+import { pasteExpected } from "../../src/assistant/importTasks.js";
 import { MAX_ANSWER_BYTES } from "../../src/assistant/tasks.js";
 import { client, demoDir, ok } from "./helpers.js";
 
@@ -54,6 +55,49 @@ describe("checkPaste", () => {
     expect(s.message).toContain("it ends inside a string at line 3");
   });
 
+  it("cut off, where the answer can be asked for in parts: that comes first (Wave 15b); what fits in one prompt has no parts", () => {
+    const message = (req: Parameters<typeof pasteExpected>[0]): string => {
+      const r = checkPaste('{"schemaVersion": 1, "objects": [', pasteExpected(req));
+      if (r.ok) throw new Error("expected a problem");
+      expect(r.problem).toBe("cut-off");
+      return r.message;
+    };
+    const again = 'to the chat app: "Your reply was cut off. Send the whole answer again as one fenced ```json block, nothing else."';
+    const cut = "Your reply looks cut off: it ends at line 1 with brackets still open.";
+    expect(message({ task: "import-level", split: true })).toBe(`${cut} Ask for this level in parts instead. Or say ${again}`);
+    expect(message({ task: "suggest-labels", split: true })).toBe(`${cut} Ask for the labels in parts instead. Or say ${again}`);
+    for (const req of [{ task: "import-level" }, { task: "suggest-labels" }, { task: "describe-to-model" }, null] as const) expect(message(req)).toBe(`${cut} Say ${again}`);
+  });
+
+  it("a reply over several lines, with no fence: the objects inside it are never taken for the answer, whether it is cut off or has an error", () => {
+    const level = { output: "import-file", parts: "level" } as const;
+    const file = JSON.stringify(
+      {
+        schemaVersion: 1,
+        level: "c2",
+        objects: [
+          { id: "api", type: "container", name: "API" },
+          { id: "web", type: "container", name: "Web" },
+        ],
+        relationships: [],
+      },
+      null,
+      2,
+    );
+    expect(checkPaste(file, level)).toEqual({ ok: true, json: file, notes: [] });
+    for (const [text, line] of [
+      [file.slice(0, file.indexOf('"web"')), 11],
+      [`Here you go:\n${file.slice(0, file.indexOf('"web"'))}`, 12],
+    ] as const) {
+      const cut = checkPaste(text, level);
+      expect(cut).toMatchObject({ ok: false, problem: "cut-off", message: expect.stringContaining(`it ends at line ${line} with brackets still open. Ask for this level in parts instead.`) });
+    }
+    const wrong = checkPaste(file.replace('"relationships": []', '"relationships": [],'), level);
+    expect(wrong).toMatchObject({ ok: false, problem: "not-json", message: expect.stringContaining("line 17") });
+    // Something that is no answer can stand before it.
+    expect(checkPaste(`{"id": <the slug>}\n${file}`, level)).toMatchObject({ ok: true, json: file });
+  });
+
   it("no JSON in prose", () => {
     const r = fail("Sure! Here is my answer: the API is great.");
     expect(r.problem).toBe("prose-wrapped");
@@ -102,6 +146,19 @@ describe("checkPaste", () => {
 
   it("too large", () => {
     expect(fail("{" + " ".repeat(MAX_ANSWER_BYTES) + "}").problem).toBe("too-large");
+  });
+
+  it("the same for a reply nobody pasted: no chat app to say something to, and the person did not write it", () => {
+    const of = (text: string): string => {
+      const r = checkPaste(text, { output: "import-file" });
+      return r.ok ? "" : replyProblemText(r);
+    };
+    expect(of('{"schemaVersion": 1, "objects": [')).toBe("The reply looks cut off: it ends at line 1 with brackets still open.");
+    expect(of("```json\n{}\n```\nor\n```json\n{}\n```")).toBe("The reply has 2 separate JSON blocks, and dp cannot tell which one is the answer.");
+    expect(of(" ")).toBe("The reply is empty.");
+    expect(of("x".repeat(3 * 1024 * 1024))).toMatch(/^The reply is over \d+ KB, more than dp reads\.$/);
+    // A line of the reply is quoted as it is.
+    expect(of('{"a": Your reply, Say to the chat app: "no"}')).toBe('The JSON in the reply is not valid: line 1, column 7 ({"a": Your reply, Say to the chat app: "no"}).');
   });
 
   it("every failure message ends with a sentence to paste back to the chat app", () => {

@@ -47,6 +47,9 @@ export function conditionPhrase(c: Condition | null | undefined): string {
   return text ? q(text) : "";
 }
 
+/** How many elements are only named beside a part of the model. */
+const BESIDE_MAX = 60;
+
 /** The model (or a part of it) as text: elements nested by parent, then relationships, then tag groups. */
 export function modelText(ws: Workspace, sc: Sidecar | null, scope: ModelScope = {}): string {
   const idx = buildIndex(ws);
@@ -73,6 +76,16 @@ export function modelText(ws: Workspace, sc: Sidecar | null, scope: ModelScope =
   };
   for (const el of [...ws.model.people, ...ws.model.softwareSystems]) writeEl(el.id, 0);
   if (!n) out.push("- (none)");
+  if (keep) {
+    // Without these lines a reader takes the list above for the whole model, and asks about what is in it.
+    const beside = [...(idx.parentOf(scope.root!) ? idx.childrenOf(idx.parentOf(scope.root!)!) : []), ...[...ws.model.people, ...ws.model.softwareSystems].map((e) => e.id)];
+    const others = [...new Set(beside)].filter((id) => kinds.has(idx.kindOf(id)) && !keep!.has(id));
+    if (others.length) {
+      out.push("", `Also in the model, with no relationship with ${scope.root}:`);
+      for (const id of others.slice(0, BESIDE_MAX)) out.push(`- ${KIND_LABEL[idx.kindOf(id)]} ${id} ${q(idx.el(id).name)}${idx.el(id).description ? `: ${oneLine(idx.el(id).description, 160)}` : ""}`);
+      if (others.length > BESIDE_MAX) out.push(`- (${others.length - BESIDE_MAX} more)`);
+    }
+  }
 
   out.push("", "Relationships (ID: source -> target, what flows [technology]):");
   let m = 0;

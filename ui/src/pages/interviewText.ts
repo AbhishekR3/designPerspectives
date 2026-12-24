@@ -33,6 +33,10 @@ import { keyCodeLabel, sameEntry } from "../panels/keyCodeText.js";
 
 /** The label of the answer every card takes too (the server's `DONT_KNOW_LABEL`; a test keeps them the same). */
 export const DONT_KNOW_LABEL = "I don't know";
+/** The part about the system as a whole: no level, so BMO is not asked about it. */
+export const ABOUT_SECTION = "about";
+/** The part with BMO's questions: they are items of the checklist, and no draft is made of it. */
+export const BMO_SECTION = "bmo";
 /** Limits of the server (`INTERVIEW_LIMITS`; a test keeps them the same). */
 export const NOTE_MAX = 2_000;
 export const CONTEXT_MAX = 5_000;
@@ -117,17 +121,32 @@ export function nextOpen(section: Pick<InterviewSection, "pages" | "cards">, pag
 
 /**
  * The part to go on with after a part's draft reached the main model: the next open one with something left, else one before it,
- * else the same one again (its draft can bring new questions, but they never hold back the next level).
+ * else the same one again (its draft can bring new questions, but they never hold back the next level). BMO's questions come last.
  */
 export function nextSection(sections: readonly InterviewSection[], after: string): InterviewSection | null {
   const i = sections.findIndex((s) => s.id === after);
-  return i < 0 ? null : ([...sections.slice(i + 1), ...sections.slice(0, i + 1)].find((s) => s.state === "open" && s.counts.left > 0) ?? null);
+  if (i < 0) return null;
+  const open = [...sections.slice(i + 1), ...sections.slice(0, i + 1)].filter((s) => s.state === "open" && s.counts.left > 0);
+  return open.find((s) => s.id !== BMO_SECTION) ?? open[0] ?? null;
 }
 
 /** "Go on with the containers (C2)": the words of the link after a draft is applied. */
-export function goOnText(s: Pick<InterviewSection, "level" | "container" | "title">): string {
+export function goOnText(s: Pick<InterviewSection, "level" | "container" | "title"> & { id?: string }): string {
+  if (s.id === BMO_SECTION) return "Go on with BMO's questions";
   if (s.container) return `Go on with the parts of ${s.container.name} (C3)`;
   return s.level === "c2" ? "Go on with the containers (C2)" : s.level === "c3" ? "Go on with the components (C3)" : `Go on with ${s.title}`;
+}
+
+/**
+ * Where the page of BMO's questions leads, and the words of the link: to answers that wait for their draft first, where the person
+ * can make one (`may`), else to the next part with something left.
+ */
+export function afterBmo(sections: readonly InterviewSection[], may: boolean): { to: InterviewSection; text: string } | null {
+  const waits = may ? sections.find(canBuild) : undefined;
+  const to = waits ?? nextSection(sections, BMO_SECTION);
+  if (!to || to.id === BMO_SECTION) return null;
+  const { container, title, ready, counts } = to;
+  return { to, text: waits && counts.left === 0 ? `Build the draft of ${container ? `the parts of ${container.name}` : title} (${plural(ready, "answer")} ready)` : goOnText(to) };
 }
 
 // ---------------------------------------------------------------- counts in words
@@ -174,11 +193,17 @@ export const buildText = (s: Pick<InterviewSection, "level">, sections: readonly
   }`;
 
 const SUMMARY_NAMES = { about: "About", c1: "C1", c2: "C2", c3: "C3" } as const;
-/** "23 questions waiting: About 4, C1 12, C2 7" on the Import page; "7 questions waiting in C3" where only one level has any. */
+/**
+ * "23 questions waiting: About 4, C1 12, C2 7" on the Import page; "7 questions waiting in C3" where only one level has any. What
+ * is in no level are BMO's own questions.
+ */
 export function waitingText(s: InterviewSummary): string {
   if (s.questions === 0) return "Every question dp has now is answered.";
-  const left = (Object.keys(SUMMARY_NAMES) as (keyof typeof SUMMARY_NAMES)[]).filter((k) => s.levels[k].left > 0);
-  const where = left.length === 0 ? "" : left.length === 1 ? ` in ${SUMMARY_NAMES[left[0]!]}` : `: ${left.map((k) => `${SUMMARY_NAMES[k]} ${s.levels[k].left}`).join(", ")}`;
+  const left = (Object.keys(SUMMARY_NAMES) as (keyof typeof SUMMARY_NAMES)[]).flatMap((k) => (s.levels[k].left > 0 ? [{ name: SUMMARY_NAMES[k] as string, n: s.levels[k].left }] : []));
+  const bmo = s.questions - left.reduce((n, l) => n + l.n, 0);
+  if (bmo > 0 && left.length === 0) return `${plural(bmo, "question")} from BMO waiting`;
+  if (bmo > 0) left.push({ name: "BMO", n: bmo });
+  const where = left.length === 0 ? "" : left.length === 1 ? ` in ${left[0]!.name}` : `: ${left.map((l) => `${l.name} ${l.n}`).join(", ")}`;
   return `${plural(s.questions, "question")} waiting${where}`;
 }
 
@@ -202,7 +227,7 @@ export function savedText(answers: number, before: number, now: number): string 
 /** "6 found, 4 not answered" beside a group's title; "6 questions" where they are not about something the scan found. */
 export function groupText(cards: readonly Pick<FilledCard, "state" | "basis">[]): string {
   const left = cards.filter(isLeft).length;
-  const found = cards.some((c) => c.basis !== "standing" && c.basis !== "person");
+  const found = cards.some((c) => c.basis !== "standing" && c.basis !== "person" && c.basis !== "bmo");
   return `${found ? `${cards.length} found` : plural(cards.length, "question")}, ${left === 0 ? "all answered" : `${left} not answered`}`;
 }
 
@@ -318,8 +343,10 @@ export function valueLines(f: FilledField, v: InterviewValue): string[] {
   if (isTicks(c)) return c.yes.map((id) => optionLabel(f.kind === "ticks" ? f.options : undefined, id));
   if (f.kind === "each") return f.items.map((i) => `${i.label}: ${optionLabel(f.options, (c as RowValue)[i.id] ?? f.value)}`);
   if (f.kind === "rows") return (c as RowValue[]).map((r) => f.columns.flatMap((k) => (r[k.key] ? [columnText(k, r[k.key]!)] : [])).join(", "));
-  return (c as KeyCodeEntry[]).map(keyCodeLabel);
+  return (c as KeyCodeEntry[]).map(keyCodeText);
 }
+/** A file to open first, with the note that is stored with it. */
+export const keyCodeText = (e: KeyCodeEntry): string => `${keyCodeLabel(e)}${e.note ? `, “${e.note}”` : ""}`;
 const columnText = (c: InterviewColumn<InterviewOption[]>, v: string): string => (c.options ? optionLabel(c.options, v) : v);
 /** The same in short, for a list of questions: a row is what it names, or the two ends of a line. */
 function shortLines(f: FilledField, v: InterviewValue): string[] {
@@ -339,17 +366,22 @@ export interface CardDraft {
   files: readonly InterviewFileRef[];
   /** Typed or picked for a field and not added to it yet ("add your own", "One of its files"), by field. It counts as part of the answer. */
   pending?: Readonly<Record<string, string>>;
+  /** What a "Use this" of BMO's put into a field, by field. The answer names the field (`InterviewAnswerInput.filled`) while the person leaves it so. */
+  filled?: Readonly<Record<string, InterviewValue>>;
+  /** The answer a button of BMO's picked ("Use this direction"). Nothing is saved by that button, so the choice alone is unsaved work here. */
+  picked?: string;
 }
 
 /**
  * What a card starts with: the stored answer. One that has to be given again has no choice, and a value that was dp's own text
- * (`taken`) gives way to what dp proposes now; what the person typed stays.
+ * (`taken`) gives way to what dp proposes now. What the person typed stays, and so do the words of BMO's they approved: BMO
+ * does not suggest again what is stored.
  */
 export function draftOf(card: Pick<FilledCard, "answer" | "state">): CardDraft {
   const a = card.answer;
   if (!a) return { choice: null, values: {}, note: "", files: [] };
   const again = card.state === "changed";
-  const values = Object.fromEntries(Object.entries(a.values ?? {}).filter(([k]) => !again || !a.taken?.[k]));
+  const values = Object.fromEntries(Object.entries(a.values ?? {}).filter(([k]) => !again || a.taken?.[k] !== "scan"));
   return { choice: again ? null : a.choice, values, note: a.note ?? "", files: a.files ?? [] };
 }
 
@@ -395,7 +427,7 @@ export function withPending<T extends CardDraft>(card: Pick<FilledCard, "choices
 }
 
 /** Two values say the same. The order in which boxes were ticked says nothing. */
-function sameValue(f: FilledField, a: InterviewValue, b: InterviewValue): boolean {
+export function sameValue(f: FilledField, a: InterviewValue, b: InterviewValue): boolean {
   const flat = (v: InterviewValue): string => {
     const c = cleanValue(f, v);
     return JSON.stringify(isTicks(c) ? [...c.yes].sort() : c);
@@ -403,8 +435,9 @@ function sameValue(f: FilledField, a: InterviewValue, b: InterviewValue): boolea
   return flat(a) === flat(b);
 }
 
-/** Text, ticks, a note or a file that differ from `base`: what a move would lose. A choice alone is no text. */
+/** Text, ticks, a note or a file that differ from `base`: what a move would lose. A choice alone is no text, unless BMO's button picked it. */
 export function hasUnsaved(card: Pick<FilledCard, "choices" | "fields">, draft: CardDraft, base: CardDraft): boolean {
+  if (draft.picked !== undefined && draft.choice === draft.picked && draft.choice !== base.choice) return true;
   if (draft.note.trim() !== base.note.trim() || JSON.stringify(draft.files) !== JSON.stringify(base.files)) return true;
   const fields = allFields(card);
   const { values } = withPending(card, draft);
@@ -412,6 +445,23 @@ export function hasUnsaved(card: Pick<FilledCard, "choices" | "fields">, draft: 
     const f = fields.get(k);
     return !!f && !sameValue(f, fieldValue(f, values), fieldValue(f, base.values));
   });
+}
+
+/** What is left of a draft once the stored answer (`base`) is taken away: what was not saved, and no answer. */
+export function withoutAnswer(card: Pick<FilledCard, "choices" | "fields">, draft: CardDraft, base: CardDraft): CardDraft {
+  const fields = allFields(card);
+  const mine = Object.entries(draft.values).filter(([k]) => {
+    const f = fields.get(k);
+    return !!f && !sameValue(f, fieldValue(f, draft.values), fieldValue(f, base.values));
+  });
+  return {
+    ...draft,
+    choice: null,
+    picked: undefined,
+    values: Object.fromEntries(mine),
+    note: draft.note.trim() === base.note.trim() ? "" : draft.note,
+    files: JSON.stringify(draft.files) === JSON.stringify(base.files) ? [] : draft.files,
+  };
 }
 
 /** Another answer, or text that is not saved: what a save of this card would change. */
@@ -432,22 +482,40 @@ export function missing(card: Pick<FilledCard, "choices" | "fields">, draft: Car
   return asked.find((f) => f.required && isEmptyValue(f, fieldValue(f, values))) ?? null;
 }
 
+/** The field still holds what a button of BMO's put there. */
+export const isFilled = (f: FilledField, draft: Pick<CardDraft, "values" | "filled">): boolean =>
+  !!draft.filled && Object.hasOwn(draft.filled, f.key) && sameValue(f, fieldValue(f, draft.values), draft.filled[f.key]!);
+/** The answer on screen holds something a button of BMO's put there, and is not saved. */
+export const fromBmo = (card: Pick<FilledCard, "choices" | "fields">, draft: CardDraft): boolean =>
+  (draft.picked !== undefined && draft.picked === draft.choice) || fieldsWith(card, draft.choice).some((f) => isFilled(f, draft));
+
+/** Whose words a field holds, where they are BMO's: put there by a button and not saved, or stored and left as they are. */
+export function bmoWords(card: Pick<FilledCard, "answer">, f: FilledField, draft: Pick<CardDraft, "values" | "filled">): "filled" | "stored" | null {
+  if (isFilled(f, draft)) return "filled";
+  const was = card.answer?.taken?.[f.key] === "bmo" ? card.answer.values?.[f.key] : undefined;
+  return was !== undefined && sameValue(f, was, fieldValue(f, draft.values)) ? "stored" : null;
+}
+
 /** The body for one card. "I don't know" takes no values; every other answer sends each value the page shows, dp's own too. */
 export function answerOf(card: FilledCard, draft: CardDraft & { choice: string }): InterviewAnswerInput {
   const all = withPending(card, draft).values;
-  const values = draft.choice === DONT_KNOW ? [] : fieldsWith(card, draft.choice).map((f) => [f.key, cleanValue(f, fieldValue(f, all))] as const);
+  const fields = draft.choice === DONT_KNOW ? [] : fieldsWith(card, draft.choice);
+  const values = fields.map((f) => [f.key, cleanValue(f, fieldValue(f, all))] as const);
+  // Only texts and files can be somebody's own words; a tick is a tick. The server marks what is left here as BMO's.
+  const filled = [...new Set(fields.flatMap((f) => ((f.kind === "text" || f.kind === "keyCode") && isFilled(f, { values: all, filled: draft.filled }) ? [f.key] : [])))];
   return {
     choice: draft.choice,
     ...(values.length ? { values: Object.fromEntries(values) } : {}),
     ...(draft.note.trim() ? { note: draft.note.trim() } : {}),
     ...(draft.files.length ? { files: [...draft.files] } : {}),
     of: card.of,
+    ...(filled.length ? { filled } : {}),
   };
 }
 
-/** The cards "Approve all of these" takes, and how many of the open ones it leaves. */
+/** The cards "Approve all of these" takes, and how many of the open ones it leaves. Never one of BMO's. */
 export function approvable(cards: readonly FilledCard[]): { take: FilledCard[]; own: number } {
-  const take = cards.filter((c) => c.state === "open" && c.backed && c.choices.length > 0 && !missing(c, { choice: c.choices[0]!.key, values: {}, note: "", files: [] }));
+  const take = cards.filter((c) => c.state === "open" && c.backed && c.basis !== "bmo" && c.choices.length > 0 && !missing(c, { choice: c.choices[0]!.key, values: {}, note: "", files: [] }));
   return { take, own: cards.filter(isLeft).length - take.length };
 }
 
@@ -539,6 +607,10 @@ export const pageWords = (cards: readonly FilledCard[], rows: boolean): string =
 
 /** What dp would write for a card, in short: for the list beside "Approve all of these". A field with a choice per item is a list of its own. */
 export const proposalText = (card: Pick<FilledCard, "fields">): string => card.fields.flatMap((f) => (f.kind === "each" ? [] : valueLines(f, prefillOf(f)))).join(" · ");
+
+/** Whether what stands in the card's own fields is still dp's proposal: not on an answered question, and not above words of BMO's. */
+export const dpWould = (card: Pick<FilledCard, "answer" | "fields" | "state">, draft: Pick<CardDraft, "values" | "filled">): boolean =>
+  isLeft(card) && proposalText(card) !== "" && !card.fields.some((f) => bmoWords(card, f, draft));
 
 /** The same for a list of open cards, where one that dp would leave out, or has nothing to write for, says which answer it would take. */
 export const wouldText = (card: Pick<FilledCard, "fields" | "backed" | "choices" | "name">): string =>
@@ -753,8 +825,12 @@ export function interviewKey(e: KeyPress, s: KeyState): KeyResult {
   return pass;
 }
 
-/** The line under the answers. Enter is left out where it does nothing. `fields`: one is open where Enter alone does not save (`enterKept`). */
-export function keysText(enter: EnterDoes, choices: number, fields = false): string {
+/**
+ * The line under the answers. Enter is left out where it does nothing. `fields`: one is open where Enter alone does not save
+ * (`enterKept`). `area`: the focus is in a text of several lines, which has Enter, the digits and the arrows for itself.
+ */
+export function keysText(enter: EnterDoes, choices: number, fields = false, area = false): string {
+  if (area) return enter === "first" ? "Ctrl/Cmd+Enter: save as the first answer" : enter === "save" ? "Ctrl/Cmd+Enter: save" : "";
   const n = Math.min(choices, 4);
   return [
     ...(enter === "first" ? ["Enter: first answer"] : enter === "save" ? ["Enter: save"] : enter === "next" ? ["Enter: go on"] : []),

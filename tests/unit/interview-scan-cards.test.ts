@@ -100,6 +100,46 @@ describe("Kubernetes workloads and their images", () => {
     expect(cards(apart).sort()).toEqual(["c2:shared:app", "c2:shared:image:acme/app"]);
   });
 
+  it("a service that builds an image and the one that runs it are asked about once, and the part with the code would stay", () => {
+    // By name the job stands before the service.
+    const two = [service("web", 3, { folder: "services/web", image: "acme/web" }), service("cleanup", 9, { image: "acme/web" })];
+    const i = c2([files("services/web/a.ts"), ...two]);
+    const shared = i.card("c2:shared:image:acme/web");
+    expect(shared.question).toBe("web and cleanup run from the same code. Are they one container?");
+    expect(valueIn(shared, "one.keep")).toBe("card:c2:web");
+    // Read in another order, it is the same question.
+    expect(c2([files("services/web/a.ts"), ...two.reverse()]).card("c2:shared:image:acme/web")).toEqual(shared);
+    i.say("c2:shared:image:acme/web", "one", { keep: "card:c2:web" });
+    expect(i.ids("c2")).toContain("c2:web");
+    expect(i.ids("c2")).not.toContain("c2:cleanup");
+  });
+
+  it("the part with the code would stay also when it runs in a cluster too", () => {
+    const image = "acme/web";
+    const jobs = workload("cleanup", K8S, "kind=CronJob", image);
+    for (const pieces of [
+      [service("web", 3, { folder: "services/web", image }), workload("web", K8S, "kind=Deployment", image), jobs],
+      [service("web", 3, { folder: "services/web", image }), service("cleanup", 9, { image }), workload("web", K8S, "kind=Deployment", image)],
+    ]) {
+      const i = c2([files("services/web/a.ts"), ...pieces]);
+      expect(valueIn(i.card("c2:shared:image:acme/web"), "one.keep")).toBe(i.ids("c2").includes("c2:services/web") ? "card:c2:services/web" : "card:c2:web");
+    }
+  });
+
+  it("an image is known without its tag, so services built from two folders under one image name share nothing", () => {
+    const built = [service("api", 3, { folder: "api", image: "acme/shop" }), service("web", 7, { folder: "web", image: "acme/shop" })];
+    const cards = (more: Piece[]) => c2([files("api/a.ts", "web/a.ts"), ...built, ...more]);
+    expect(cards([]).ids("c2")).toEqual(expect.arrayContaining(["c2:api", "c2:web"]));
+    expect(
+      cards([])
+        .ids("c2")
+        .filter((id) => id.startsWith("c2:shared:")),
+    ).toEqual([]);
+    // Those that only run it are still asked about, without the two.
+    const jobs = cards([service("hourly", 11, { image: "acme/shop" }), service("nightly", 15, { image: "acme/shop" })]);
+    expect(jobs.card("c2:shared:image:acme/shop").question).toBe("hourly and nightly run from the same code. Are they one container?");
+  });
+
   it("only databases in the cluster: the code itself is asked about, as with a compose file", () => {
     const only = (image?: string) => c2([files("a.ts", "b.ts"), workload("db", K8S, "kind=StatefulSet", image)]).ids("c2");
     expect(only("postgres")).toContain("c2:ask:root");

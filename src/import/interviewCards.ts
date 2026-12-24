@@ -15,6 +15,7 @@
 import { pathsCover, slugify, splitTech } from "../core/modelEdits.js";
 import {
   DONT_KNOW,
+  REJECTED_IN_REVIEW,
   type ImportEvidence,
   type InterviewAnswer,
   type InterviewCard,
@@ -158,6 +159,14 @@ export const ticksIn = (v: InterviewValue | undefined): InterviewTicks | null =>
   const t = v as Partial<InterviewTicks> | undefined;
   return typeof t === "object" && !Array.isArray(t) && Array.isArray(t.yes) && Array.isArray(t.no) ? (t as InterviewTicks) : null;
 };
+/**
+ * The parts a person ticked on a card that asks which ones a person or a system has to do with, or null: it is done once main has a
+ * line of each of these, not with a line of any part. One that is asked again (rejected in a review, or its line left main) has them still.
+ */
+const partsTicked = (a: InterviewAnswer | undefined): string[] | null => {
+  const yes = ticksIn(a?.values?.parts)?.yes ?? [];
+  return a?.choice === "parts" || (a?.choice === REJECTED_IN_REVIEW && yes.length) ? yes : null;
+};
 const byName = (a: InterviewOption, b: InterviewOption): number => cmp(a.label.toLowerCase(), b.label.toLowerCase()) || cmp(a.id, b.id);
 const words = (text: string): string => `-${slugify(text)}-`;
 /** `needle` stands in `text` as whole words. */
@@ -174,7 +183,7 @@ export const saysWhat = (description: string): boolean => description.trim() !==
 
 const factText = (f: Fact, name = f.name): string => fill(own(SAW, f.kind) ?? "{name}", { name });
 /** What dp saw, at most 8. */
-const sawFacts = (facts: readonly Fact[], rootName = ""): InterviewCard["saw"] =>
+export const sawFacts = (facts: readonly Fact[], rootName = ""): InterviewCard["saw"] =>
   facts
     .slice(0, 8)
     .map((f) => ({ text: f.name === TOP && f.kind !== "dockerfile" ? fill(SAW.rootName, { name: rootName }) : factText(f), path: f.path, ...(f.line === undefined ? {} : { line: f.line }) }));
@@ -202,7 +211,7 @@ interface Filled {
   required?: true;
 }
 
-interface Make {
+export interface Make {
   id: string;
   /** `only` when left out. */
   variant?: string;
@@ -226,7 +235,7 @@ interface Make {
   standing?: { question: string; why: string; q: StandingQuestion };
 }
 
-const groupKey = (section: string): keyof typeof GROUPS => (section === "c3" ? "choose" : section.startsWith("c3:") ? "c3" : (section as "about" | "c1" | "c2"));
+const groupKey = (section: string): keyof typeof GROUPS => (section === "c3" ? "choose" : section.startsWith("c3:") ? "c3" : (section as "about" | "c1" | "c2" | "bmo"));
 export const groupsOf = (section: string): (typeof GROUPS)["c1"] => GROUPS[groupKey(section)];
 
 function columnOf(c: ColumnSpec, options: (source: OptionSource) => InterviewOptions): InterviewColumn {
@@ -262,7 +271,7 @@ function fieldOf(spec: FieldSpec, f: Filled, options: (source: OptionSource) => 
   }
 }
 
-function make(section: string, m: Make): PlannedCard {
+export function make(section: string, m: Make): PlannedCard {
   const family = familyOf(m.id)!.family;
   const wording = m.standing ? null : family.variants[m.variant ?? "only"]!;
   const specs: readonly ChoiceSpec[] = m.standing ? m.standing.q.choices : wording!.choices.map((key) => family.choices.find((c) => c.key === key)!);
@@ -370,7 +379,7 @@ function scopeOf(g: Ground, section: string, used: AnswersUsed): Scope {
  * The element of main a card is about: the one its answer became, else the one the analysis matched. Our own system is what no
  * card asks about: one called "Stripe sync" is not Stripe.
  */
-function elementFor(g: Ground, card: string, ...kinds: InterviewObject["kind"][]): InterviewObject | null {
+export function elementFor(g: Ground, card: string, ...kinds: InterviewObject["kind"][]): InterviewObject | null {
   const c = g.candidates.get(card);
   for (const id of [own(g.i.file.made, card), c?.status === "accepted" ? c.matchedBy : undefined]) {
     const e = id === undefined ? undefined : g.model.byId.get(id);
@@ -1086,7 +1095,7 @@ const isContainer = (e: InterviewObject): boolean => e.kind === "container";
 /** `c2:api` as `api`, a ticked file as its path, an element with no card as `el:<ID>`: what stands for it in the ID of a line. */
 const inLine = (t: Thing, level: "c2" | "c3"): string => t.line ?? (t.card.startsWith(`${level}:`) ? t.card.slice(3) : t.card);
 /** What a picked `el:` or `card:` is on main: the element, or what the card's answer became. Never our own system, which no list has. */
-function onMainId(g: Ground, ref: string): string | undefined {
+export function onMainId(g: Ground, ref: string): string | undefined {
   const id = ref.startsWith("el:") ? ref.slice(3) : own(g.i.file.made, ref.replace(/^card:/, ""));
   return id !== undefined && g.model.byId.has(id) ? id : undefined;
 }
@@ -1154,7 +1163,14 @@ function c2Section(s: Scope): SectionBuild {
   /** A card, and what it is part of: an answer, or what dp takes it for while its card is open. */
   const joined = new Map<EndRef, string>();
   const inOwn = (e: InterviewObject): boolean => isContainer(e) && e.parent === g.own.id;
-  const main = (card: string) => elementFor(g, card, "container");
+  /** Of parts with one folder that are containers of their own, the one that is on main has the folder of the others too: it is none of them. */
+  const main = (card: string) => {
+    const e = elementFor(g, card, "container");
+    const group = sharedBy.get(card);
+    if (!e || !group || s.choice(cardIds.shared(group.what)) !== "each") return e;
+    const is = (p: ScannedPart): boolean => own(i.file.made, p.id) === e.id || isNamed(e, p.key);
+    return is(ev.parts.get(card)!) || !group.parts.some(is) ? e : null;
+  };
   const parts = [...ev.parts.values()].filter((p) => !isIgnored(g, p.id));
   const nameOf = (p: ScannedPart): string => {
     const name = g.candidates.get(p.id)?.name ?? p.key;
@@ -1425,6 +1441,10 @@ function c2Section(s: Scope): SectionBuild {
     }
   }
 
+  // Once other code is on main, what is left at the top is asked as a folder: what ended at the first question ends at what that became.
+  const top: EndRef = `card:${cardIds.folder(TOP)}`;
+  if (!rootShown && !rootMain && (things.has(top) || joined.has(top))) joined.set(`card:${root}`, top);
+
   // ---- a package inside another part: that part has the whole folder, so nothing above asks about it
   const ownNow = model.containers.filter((c) => c.parent === g.own.id);
   const mainAt = new Map<string, InterviewObject>();
@@ -1637,7 +1657,7 @@ function c2Section(s: Scope): SectionBuild {
     if (!uses.length || !things.size) continue;
     const id = cardIds.uses(p.id);
     const a = s.stored(id);
-    const picked = a?.choice === "parts" ? (ticksIn(a.values?.parts)?.yes ?? []) : null;
+    const picked = partsTicked(a);
     const line = (e: InterviewObject | null | undefined) => (e ? model.lines(p.id, e.id)[0] : undefined);
     const lines = picked ? picked.map((ref) => line(end(ref)?.el)) : [[...things.values()].map((t) => line(t.el)).find(Boolean)];
     const label = uses.map((r) => r.description).find(saysWhat);
@@ -1955,7 +1975,7 @@ function c2Touch(s: Scope, end: (ref: string) => Thing | null, places: Places, l
       if (!a && !parts.length && at.some(places.waits)) return null;
       const [label, other] = [labelOf(ways.out ? out : back), ways.out && ways.back ? labelOf(back) : null];
       // What a person ticked is done once main has every line of it.
-      const picked = a?.choice === "parts" ? (ticksIn(a.values?.parts)?.yes ?? []).map((ref) => end(ref)?.el?.id ?? "") : null;
+      const picked = partsTicked(a)?.map((ref) => end(ref)?.el?.id ?? "") ?? null;
       const drawn = [ways.out, ...(other !== null && (textIn(a?.values?.back) ?? other).trim() ? [false] : [])];
       const lines =
         picked?.flatMap((part) => drawn.map((outward) => model.lines(outward ? part : system.id, outward ? system.id : part)[0]?.id)) ??

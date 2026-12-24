@@ -1,0 +1,34 @@
+{
+  "id": "c1-unsure",
+  "task": "import-level",
+  "about": "C1 with an outside system the code only hints at: the setting FRAUD_SCORING_URL, which can be the bank's own Fraud Detection System or a service of another company. A good file asks which of them it is, naming the setting or the item (and, when it proposes it, with low confidence). Stripe is sure: it is a dependency that dp knows.",
+  "selectors": {
+    "level": "c1"
+  },
+  "draft": null,
+  "expect": {
+    "facts": [
+      "model:stripe",
+      "fact:service-dependency:sample_code/payments/package.json:stripe"
+    ],
+    "unknowns": [
+      {
+        "id": "fraud-scoring",
+        "terms": [
+          "FRAUD_SCORING_URL",
+          "fraudscore",
+          "fraud-scoring-service",
+          "fraud scoring"
+        ]
+      }
+    ],
+    "forbidden": []
+  },
+  "canned": [
+    "good",
+    "missing-fact",
+    "missing-unknown",
+    "truncated",
+    "cut-off"
+  ]
+}

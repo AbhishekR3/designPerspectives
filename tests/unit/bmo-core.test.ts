@@ -11,7 +11,7 @@ import { createElement } from "../../src/core/modelEdits.js";
 import { Project } from "../../src/core/project.js";
 import { deepClone } from "../../src/core/util.js";
 import { defaultIntake, intakePath, type Intake } from "../../src/import/intake.js";
-import { BMO_IMPORT_SCHEMA } from "../../src/import/schema.js";
+import { IMPORT_SCHEMA } from "../../src/import/schema.js";
 import { scanRepo, writeEvidence } from "../../src/import/scan.js";
 import { BmoError, promptHash, type Backend } from "../../src/assistant/backend.js";
 import { buildDigest } from "../../src/assistant/codeExcerpts.js";
@@ -113,7 +113,7 @@ describe("prompts", () => {
   it("import prompts carry the schema, the rules and the level order; the handoff variant may read the repository", () => {
     const { dir, project, ctx } = setup();
     const direct = preview(TASKS["import-level"], levelInputs(dir, project), ctx);
-    expect(direct.system).toContain(JSON.stringify(BMO_IMPORT_SCHEMA, null, 2).split("\n")[1]);
+    expect(direct.system).toContain(JSON.stringify(IMPORT_SCHEMA, null, 2).split("\n")[1]);
     expect(direct.system).toContain('Never "Uses"');
     expect(direct.system).toMatch(/NAMES only/);
     expect(direct.system).toMatch(/C1 \(system context\), then C2 \(containers\), then C3/);
@@ -412,7 +412,7 @@ describe("the handoff", () => {
     expect(fa["prompt.md"]).toContain(pa.system.trimEnd());
     expect(fa["prompt.md"]).toContain(pa.user.trimEnd());
     expect(fa["prompt.md"]).not.toMatch(/20\d\d-\d\d-\d\d/);
-    expect(JSON.parse(fa["schema.json"]!)).toEqual(BMO_IMPORT_SCHEMA);
+    expect(JSON.parse(fa["schema.json"]!)).toEqual(IMPORT_SCHEMA);
     expect(JSON.parse(fa["feedback.json"]!)).toEqual([{ id: null, text: "The ledger belongs to finance." }]);
     expect(fa["evidence-digest.md"]).toBe(levelInputs(a.dir, a.project).digest.text);
     writeHandoff(a.dir, TASKS["import-level"], pa);
@@ -489,6 +489,11 @@ describe("model text", () => {
     expect(scoped).toContain("container api-application");
     expect(scoped.length).toBeLessThan(all.length);
     expect(scoped).toContain("Relationships (ID:");
+    // What the part has nothing to do with is named, so that nobody takes the list for the whole model.
+    const [listed, beside] = scoped.split("Also in the model, with no relationship with api-application:\n");
+    expect(beside).toContain('- person back-office-staff "Back Office Staff"');
+    expect(listed).not.toContain("back-office-staff");
+    expect(all).not.toContain("Also in the model");
     expect(modelText(project.workspace, project.sidecar)).toBe(all);
   });
 });
@@ -509,10 +514,10 @@ const TEMPLATE_HASHES: Record<string, string> = {
   "challenge@6": "6b58929220a62b8e56a7c345374ff7c42f27bbe0",
   "draft-summary@6": "1baf542951ff98e7339e1168effffb35cc31b7c7",
   "decision-from-draft@2": "253b9c9acd1ca4fc6d8961f71d56e8e6d860ef8f",
-  "import-level@3": "22eb4da096a357e134e40d8b90b540540b8d0ff1",
-  "import-level-part@1": "7e9404b7d59e36ed23cdc31216b902144be01c25",
-  "describe-to-model@3": "53f70c4805307bbabdc64a596823b382a430b967",
-  "suggest-labels@3": "24496c9cfe26f2b8acb0afd024bab8394af1cf4b",
+  "import-level@4": "949cd04334516e4c37076ea1e5a9e494f4dfb2fd",
+  "import-level-part@2": "df488889df050c0829bf12c85c1af9569426dfb8",
+  "describe-to-model@4": "cc014a531dff2ec658055f662e67525fca43200f",
+  "suggest-labels@4": "6b7207e058534bcab5676d2099c9af1b6ce56ac3",
   "propose-key-code@1": "73f869473f578a31ed749558b385de0d6de1ad1f",
   "resolve-imports@1": "79ebc305f5d30cb66b12e089705fc6dac9ee4763",
   "ask-part@1": "37ded77680f436b41c7625f60bec5974b6f29bfb",

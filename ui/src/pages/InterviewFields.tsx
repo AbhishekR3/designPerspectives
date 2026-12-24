@@ -14,7 +14,13 @@ import { plural } from "../common/plural";
 import { CodePicker } from "../panels/CodePickers";
 import { keyCodeLabel, linePin, sameEntry } from "../panels/keyCodeText";
 import type { CodeSearchResult, FilledField, InterviewFileRef, InterviewFilesAnswer, InterviewOption, InterviewTicks, InterviewValue, KeyCodeEntry } from "../types";
+import { PROPOSED } from "./interviewBmoText";
 import { blankRow, FILES_MAX, homePathText, problemUnder, sameText, TYPED, valueLines, type RowValue } from "./interviewText";
+
+/** The second click of a double click does nothing: the first one can have moved this button under the pointer. */
+export const firstClick = (run: () => void) => (e: MouseEvent) => {
+  if (e.detail < 2) run();
+};
 
 type Of<K extends FilledField["kind"]> = Extract<FilledField, { kind: K }>;
 export type OpenFile = (path: string, lines?: { from: number; to: number }) => void;
@@ -34,6 +40,8 @@ export interface FieldProps {
   problems: Readonly<Record<string, string>>;
   /** Options that came with a later scan than the stored answer. */
   fresh?: ReadonlySet<string>;
+  /** Whose text the field starts with (`proposedBy`); absent: dp's. */
+  from?: keyof typeof PROPOSED;
   onOpenFile: OpenFile;
 }
 type Props<K extends FilledField["kind"]> = Omit<FieldProps, "field"> & { field: Of<K> };
@@ -66,11 +74,14 @@ export function FieldView(p: FieldProps) {
 }
 
 /** A value as text, where nothing can be changed. */
-export function FieldText({ field, value }: { field: FilledField; value: InterviewValue }) {
+export function FieldText({ field, value, byBmo = false }: { field: FilledField; value: InterviewValue; /** It is BMO's text, that a person approved. */ byBmo?: boolean }) {
   const lines = valueLines(field, value);
   return (
     <div className="iv-field" data-testid={`iv-value-${field.key}`}>
-      <span className="muted small">{field.label}</span>
+      <span className="muted small">
+        {field.label}
+        {byBmo && " (from BMO)"}
+      </span>
       {lines.length === 0 ? (
         <span className="muted">Nothing</span>
       ) : lines.length === 1 ? (
@@ -117,7 +128,7 @@ const describedBy = (...ids: (string | false | undefined)[]): string | undefined
 
 // ---------------------------------------------------------------- text
 
-function TextInput({ field: f, value, onChange, of, problems, onOpenFile }: Props<"text">) {
+function TextInput({ field: f, value, onChange, of, problems, from = "dp", onOpenFile }: Props<"text">) {
   const id = useId();
   const v = value as string;
   const problem = problems[f.key];
@@ -143,9 +154,18 @@ function TextInput({ field: f, value, onChange, of, problems, onOpenFile }: Prop
       <Problem id={`${id}-p`} text={problem} />
       {proposed !== null && (
         <p className="iv-offer small">
-          <span className="muted">dp proposes “{proposed}”</span>
-          <button type="button" className="tiny" onClick={() => onChange(proposed)} aria-label={`Use it: what dp proposes for ${nameOf(f.label, of)}`} data-testid={`iv-proposed-${f.key}`}>
-            Use it
+          <span className="muted" id={`${id}-o`}>
+            {PROPOSED[from].line} “{proposed}”
+          </span>
+          <button
+            type="button"
+            className="tiny"
+            onClick={firstClick(() => onChange(proposed))}
+            aria-label={`${PROPOSED[from].name} ${nameOf(f.label, of)}`}
+            aria-describedby={`${id}-o`}
+            data-testid={`iv-proposed-${f.key}`}
+          >
+            {PROPOSED[from].button}
           </button>
         </p>
       )}
@@ -154,7 +174,7 @@ function TextInput({ field: f, value, onChange, of, problems, onOpenFile }: Prop
           <span>
             “{o.text}”{o.path && <> · {<PathLink path={o.path} line={o.line} onOpenFile={onOpenFile} />}</>}
           </span>
-          <button type="button" className="tiny" onClick={() => onChange(o.text)} aria-label={`Use this: “${o.text}” for ${nameOf(f.label, of)}`}>
+          <button type="button" className="tiny" onClick={firstClick(() => onChange(o.text))} aria-label={`Use this: “${o.text}” for ${nameOf(f.label, of)}`}>
             Use this
           </button>
         </p>
@@ -344,7 +364,7 @@ function TicksInput({ field: f, value, onChange, pending, of, problems, fresh = 
   };
   const box = (o: InterviewOption) => (
     <label key={o.id} className="check iv-tick">
-      <input type="checkbox" checked={on.has(o.id)} onChange={() => toggle(o.id)} data-testid={`iv-tick-${o.id}`} />
+      <input type="checkbox" checked={on.has(o.id)} onChange={() => toggle(o.id)} data-option={o.id} data-testid={`iv-tick-${o.id}`} />
       <span>
         {o.label}
         {fresh.has(o.id) && <span className="pill-badge">new</span>}
@@ -627,6 +647,7 @@ function KeyCodeInput({ field: f, value, onChange, pending, card, of, problems, 
               <button type="button" className="tiny" onClick={() => onChange(entries.filter((_, k) => k !== i))} aria-label={`Remove ${keyCodeLabel(e)}`}>
                 Remove
               </button>
+              {e.note && <span className="muted small">{e.note}</span>}
               <Problem id={`${id}-${i}-p`} text={problemUnder(problems, `${f.key}/${i}`)} />
             </li>
           ))}

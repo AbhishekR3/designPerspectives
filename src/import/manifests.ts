@@ -629,6 +629,9 @@ const allDev = (groups: string[]): boolean => groups.length > 0 && groups.every(
 /** `group: :test`, `groups: [...]` and `:group => :test` behind a gem's name. */
 const GEM_GROUP = /(?:(?<![A-Za-z0-9_])groups?:|:groups?\s{0,5}=>)\s{0,5}(\[[^\]]{0,200}\]|[:"'][A-Za-z0-9_]{1,60})/;
 
+/** A line that opens a block with no `do`; `x = if …` opens one too. */
+const RUBY_BLOCK = /^(?:[A-Za-z0-9_@$.]{1,100}\s{0,5}(?:\|\|)?=\s{0,5})?(?:if|unless|case|begin|while|until|def|class|module)(?![A-Za-z0-9_])/;
+
 /** The gems a `Gemfile` names with `gem "x"`; those of a `group :development, :test do` block or with such a `group:` as dev. */
 export function readGemfile(text: string): ManifestDep[] {
   const out: ManifestDep[] = [];
@@ -645,7 +648,7 @@ export function readGemfile(text: string): ManifestDep[] {
       if (blocks.pop()) inDev--;
       return;
     }
-    if (/(?<![A-Za-z0-9_])do(?:\s{0,5}\|[^|]{0,60}\|)?$/.test(line) || (/^(?:if|unless|case|begin|def)(?![A-Za-z0-9_])/.test(line) && !/(?<![A-Za-z0-9_])end$/.test(line))) {
+    if (/(?<![A-Za-z0-9_])do(?:\s{0,5}\|[^|]{0,60}\|)?$/.test(line) || (RUBY_BLOCK.test(line) && !/(?<![A-Za-z0-9_])end$/.test(line))) {
       const dev = /^group[ \t(]/.test(line) && allDev(gemGroups(line));
       blocks.push(dev);
       if (dev) inDev++;

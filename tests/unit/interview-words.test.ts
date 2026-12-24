@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { analysisTable } from "../../src/import/importStatus.js";
 import { STANDING } from "../../src/import/interviewBank.js";
-import { cardIds, familyOf, fileKey, rowKey, type FamilyKey } from "../../src/import/interviewFamilies.js";
+import { bmoIds, cardIds, familyOf, fileKey, rowKey, type FamilyKey } from "../../src/import/interviewFamilies.js";
 import { cardWords, leftWords } from "../../src/shared/interviewWords.js";
 import { SCAN_ECOSYSTEMS, type Analysis } from "../../src/shared/types.js";
 
@@ -100,10 +100,19 @@ const SAYS: Readonly<Record<FamilyKey, readonly (readonly [id: string, words: st
     [cardIds.standing("c2", "calls"), "question about C2"],
     [cardIds.standing("c3", "entry", "booking"), "question about the parts of booking"],
   ],
+  "bmo:object": [
+    [bmoIds.object("c1", "Partner bank"), "BMO: partner-bank"],
+    [bmoIds.object("c3:shop:api", "Склад"), "BMO: склад"],
+  ],
+  "bmo:line": [
+    [bmoIds.line("c2", "api", "Audit log"), "BMO: the line from api to audit-log"],
+    [bmoIds.line("c1", "own", "Partner bank"), "BMO: the line from the system to partner-bank"],
+  ],
+  "check:": [[bmoIds.check("i-7"), "a question from BMO"]],
 };
 
 /** What only an ID has: the level or the kind in front, and the marks between its pieces. */
-const RAW = /(^|\s)(c[123]|about|el|rel|card|ask|dep|var|host|system):|#|~(owner|about|files|label)/;
+const RAW = /(^|\s)(c[123]|about|el|rel|card|ask|dep|var|host|system|bmo|check|object):|#|~(owner|about|files|label)/;
 
 describe("what an answer without a question is about", () => {
   it.each(Object.entries(SAYS))("%s is said in words, never as an ID", (key, list) => {
@@ -129,7 +138,7 @@ describe("what an answer without a question is about", () => {
   });
 
   it("says so of an ID it does not know", () => {
-    for (const id of ["", "c1:", "c1:x", "c1:new:thing", "c2:new:thing", "about:weather", "about:constructor", "bmo:1", "c2:line:api"])
+    for (const id of ["", "c1:", "c1:x", "c1:new:thing", "c2:new:thing", "about:weather", "about:constructor", "bmo:1", "bmo:c2:line:api", "check:", "c2:line:api"])
       expect(cardWords(id), id).toBe("something dp does not know any more");
   });
 });

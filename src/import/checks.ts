@@ -14,7 +14,7 @@
 
 import { END_FILES_MAX, filesBehind } from "../core/codeMap.js";
 import { cleanRel, type CodeGate, type CodeSource } from "../core/codeFiles.js";
-import { checkKeyCode, keyCodeListText } from "../core/keyCode.js";
+import { checkKeyCode, keyCodeListText, proposedText } from "../core/keyCode.js";
 import {
   buildIndex,
   CATALOG_KEY,
@@ -293,7 +293,7 @@ export function checkImport(file: ImportFile, model: ModelView, code: CodeSource
     }
     const lost = new Map<KeyCodeEntry, KeyCodeCheck>();
     for (const c of checkKeyCode(code, gate, { codePaths, keyCode: fresh })) if (c.status !== "ok" && c.status !== "moved") lost.set(c.entry, c);
-    for (const [x, c] of lost) warn(pointer(at, entries.indexOf(x)), `Left out of the key code: ${keyCodeListText([x])}. ${c.text}`);
+    for (const [x, c] of lost) warn(pointer(at, entries.indexOf(x)), `Left out of the key code: ${keyCodeListText([x])}. ${proposedText(c)}`);
     if (lost.size) o.keyCode = entries.filter((x) => !lost.has(x));
   });
 
@@ -475,6 +475,8 @@ function importEdges(file: ImportFile, idx: Index, code: CodeSource, planned: Pl
     warn(at, `The code of "${nameOf(a)}" imports the code of "${nameOf(b)}" (${found.size} import${found.size === 1 ? "" : "s"}), but there is no relationship from "${nameOf(a)}" to "${nameOf(b)}".`);
   }
 }
+/** The warning above: the code has imports and the file no line for them. In the guided import dp asks about these lines itself. */
+export const isMissingLine = (w: FieldError): boolean => w.message.startsWith('The code of "') && w.message.includes(', but there is no relationship from "');
 
 // ------------------------------------------------------------------ containers the scan found
 

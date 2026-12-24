@@ -198,6 +198,13 @@ describe("Gemfile and composer.json", () => {
       { name: "sentry-ruby", line: 4 },
     ]);
   });
+  it("a block that opens behind a value ends with its own end, not with that of the group around it", () => {
+    const deps = readGemfile('group :test do\n  version = if ENV["NEXT"]\n    "2"\n  else\n    "1"\n  end\n  gem "rspec", version\nend\nx ||= begin\n  1\nend\ngem "stripe"\n');
+    expect(deps).toEqual([
+      { name: "rspec", line: 7, dev: true },
+      { name: "stripe", line: 12 },
+    ]);
+  });
   it("reads require and require-dev, not PHP and its extensions", () => {
     const text = '{\n  "require": { "php": ">=8", "ext-json": "*", "lib-curl": "*",\n    "stripe/stripe-php": "^10" },\n  "require-dev": {\n    "sentry\\/sentry": "4" }\n}';
     expect(readComposerJson(text)).toEqual([

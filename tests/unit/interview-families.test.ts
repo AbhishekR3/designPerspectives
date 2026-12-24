@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { containerOf } from "../../src/import/analysis.js";
 import { FLOOR, STANDING, standingFor, type Met, type Need } from "../../src/import/interviewBank.js";
-import { cardIds, choiceOf, familyOf, FAMILIES, fill, GROUPS, standingOf } from "../../src/import/interviewFamilies.js";
+import { bmoIds, cardIds, choiceOf, familyOf, FAMILIES, fill, GROUPS, onChecklist, standingOf, writesDraft } from "../../src/import/interviewFamilies.js";
 import { evidenceIndex, pathIndex, sharedMark } from "../../src/import/interviewGround.js";
 import { cardWords } from "../../src/shared/interviewWords.js";
 import { HUB_PERMISSIONS, PROJECT_PERMISSIONS } from "../../src/shared/permissions.js";
@@ -61,7 +61,7 @@ describe("the table of families", () => {
         ).toEqual([]);
         expect(w.choices.length).toBeLessThanOrEqual(4);
       }
-      const groups = f.level === null ? GROUPS.about : f.level === "any" ? [...GROUPS.c1, ...GROUPS.c2, ...GROUPS.c3] : f.key === "c3:choose" ? GROUPS.choose : GROUPS[f.level];
+      const groups = f.level === null ? [...GROUPS.about, ...GROUPS.bmo] : f.level === "any" ? [...GROUPS.c1, ...GROUPS.c2, ...GROUPS.c3] : f.key === "c3:choose" ? GROUPS.choose : GROUPS[f.level];
       expect(groups.map((g) => g.id)).toContain(f.group);
     }
   });
@@ -867,9 +867,38 @@ describe("the folders dp left out", () => {
   });
 });
 
+describe("the families of what comes from BMO", () => {
+  const object = bmoIds.object("c3:shop--api", "Audit log");
+  const between = bmoIds.line("c2", "api", "Audit log");
+  const check = bmoIds.check("i-1");
+
+  it("are read back with their parts", () => {
+    const read = (id: string) => ((r) => r && [r.family.key, r.parts])(familyOf(id));
+    expect(read(object)).toEqual(["bmo:object", { section: "c3:shop--api", slug: "audit-log" }]);
+    expect(read(between)).toEqual(["bmo:line", { section: "c2", from: "api", to: "audit-log" }]);
+    expect(read(check)).toEqual(["check:", { item: "i-1" }]);
+  });
+
+  it("write a draft only with yes, are held against nothing, and leave an unknown one on the checklist, but for what is on it", () => {
+    expect([object, between, check].map((id) => writesDraft(id, "yes"))).toEqual([true, true, false]);
+    expect([object, between, check].map((id) => writesDraft(id, "no"))).toEqual([false, false, false]);
+    expect([object, between, check].map(onChecklist)).toEqual([true, true, false]);
+    for (const id of [object, between, check]) {
+      const { compare, backed, basis, choices } = familyOf(id)!.family;
+      expect([compare, backed, basis, choices.some((c) => c.rejects)]).toEqual(["never", "never", "bmo", false]);
+    }
+  });
+
+  it("stand in the last group of each level, which is one page", () => {
+    for (const level of ["c1", "c2", "c3"] as const) expect(GROUPS[level].at(-1)).toMatchObject({ id: "bmo", title: "BMO found these too", rows: true });
+    for (const step of ["about", "choose"] as const) expect(GROUPS[step].map((g) => g.id)).not.toContain("bmo");
+  });
+});
+
 describe("a card ID that nobody made", () => {
   it("is of no family", () => {
-    for (const id of ["bmo:x", "check:y", "c4:z", "c1:", "about:none", "c1:ask:nope", "constructor"]) expect(familyOf(id), id).toBeNull();
+    for (const id of ["bmo:x", "bmo:c4:object:x", "bmo:c2:object:", "bmo:c2:line:a", "bmo:c2:object:x~about", "check:", "c4:z", "c1:", "about:none", "c1:ask:nope", "constructor"])
+      expect(familyOf(id), id).toBeNull();
     expect(familyOf(cardIds.partLine("api", "system:A > B"))!.parts).toEqual({ from: "api", to: "system:A > B" });
   });
 });

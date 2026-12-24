@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "promptVersion": "2.3.0",
+  "level": "c2",
+  "source": {
+    "kind": "bmo"
+  },
+  "objects": [
+    {
+      "id": "payments-service",
+      "type": "container",
+      "name": "Payments Service",
+      "parent": "internet-banking-system",
+      "technologies": [
+        "TypeScript",
+        "Node.js"
+      ],
+      "codePaths": [
+        "sample_code/payments"
+      ],
+      "evidence": [
+        {
+          "kind": "file",
+          "path": "sample_code/docker-compose.yml",
+          "lines": [
+            12,
+            13
+          ],
+          "text": "payments-service:\n    build: ./payments"
+        },
+        {
+          "kind": "scan",
+          "fact": "package-entry:sample_code/payments/package.json:payments-service"
+        }
+      ],
+      "confidence": "high"
+    }
+  ],
+  "relationships": [],
+  "questions": [
+    "package.json lists stripe and twilio as dependencies of the Payments Service, but nothing shows what is sent to them: should they be systems?"
+  ],
+  "assumptions": [
+    "The folders in the compose file are the source roots of the containers."
+  ]
+}

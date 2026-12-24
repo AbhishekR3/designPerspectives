@@ -462,6 +462,8 @@ function* importSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOp
   const one = planTask(env, question, opts);
   yield;
   const u = one.importUnits;
+  // Read once, so every part is told the same and is measured with it.
+  const partOpts: PlanOptions = { ...opts, ...(u ? { importUnits: u } : {}), ...(one.interview ? { interview: one.interview } : {}) };
   if (!u) throw new BmoError("refused", "C1 is asked in one request: only C2, C3 and the relationship labels are split into parts.");
   const words = IMPORT_WORDS[u.level ? "candidates" : "relationships"];
   const inTime = () => {
@@ -473,11 +475,7 @@ function* importSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOp
   const ids = all.filter((id) => !covered?.has(id));
   // Every candidate has its answer or has left. What belongs to none (a README) is still to be asked about when no answered part had it.
   const restOnly =
-    !!covered &&
-    !ids.length &&
-    !!u.level &&
-    !o.restAnswered &&
-    hasMaterial(planTask(env, { ...question, part: { by: u.by, ids: [], rest: true, others: all, index: 1, of: 1 } }, { ...opts, importUnits: u }));
+    !!covered && !ids.length && !!u.level && !o.restAnswered && hasMaterial(planTask(env, { ...question, part: { by: u.by, ids: [], rest: true, others: all, index: 1, of: 1 } }, partOpts));
   if (covered && !ids.length && !restOnly) return { parts: [], question, units };
   const { estTokens } = preview(one.task, one.inputs, one.context);
   yield;
@@ -501,7 +499,7 @@ function* importSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOp
     },
     build: (g) => {
       inTime();
-      const p = planTask(env, { ...question, part: partOf(g, most, most) }, { ...opts, importUnits: u });
+      const p = planTask(env, { ...question, part: partOf(g, most, most) }, partOpts);
       const est = preview(p.task, p.inputs, p.context).estTokens;
       return { est, tooLarge: sizeRefusal(p.task, est, p.context), loses: m.loses(p, g, carriesRest(g)), short: m.short(p, g, carriesRest(g)) };
     },

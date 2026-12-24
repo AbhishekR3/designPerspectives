@@ -19,6 +19,10 @@
  *                            answer is stored there; the result's `conversation` says where, or why not (Wave 33,
  *                            bmoConversations.ts, which has the routes under /api/bmo/conversations: list, open, plan the
  *                            turns of a question or the parts of an import, plan the rest again, make the draft of the parts, delete)
+ *   preview, run, handoff and handoff/result also take `into: "cards"` (Wave 15b, bmoCards.ts), for import-level and suggest-labels
+ *                            and for a stored part of one: the answer goes onto the cards of the guided import, and no draft is
+ *                            made. A direct run then answers with the output "import-cards"; a part is kept in its conversation
+ *                            as before, and its answers go onto the cards with POST /api/bmo/conversations/:id/cards
  *   GET  /api/bmo/not-secret the project's "not a secret" list (Wave 25a: `<project>/.dp/bmo-not-secret.json`, key names
  *                            and paths only); PUT {entries} replaces it, with the hub permission `bmo.settings`
  *   POST /api/bmo/test       {route?: "direct" | "handoff" | "command"}: Test per route (Wave 25a), `bmo.settings`; a BmoRouteTest
@@ -56,6 +60,8 @@
  *   `ask` (the chat) takes the question, the IDs it refers to and the earlier turns as selectors; the server builds the prompt from them.
  * - A task that makes a draft (describe-to-model, import-level, suggest-labels) needs the right to create one
  *   (`decide("draft.create")`, not on a read-only server); the refusal points to the handoff text instead.
+ *   With `into: "cards"` it makes none, and stores suggestions that everyone in the project sees: that needs `import` in place of
+ *   `draft.create` (never on a read-only server), the preview included. "Send as it is" for everything at once is not taken then.
  * - decision-from-draft writes into the draft the request selects (`X-DP-Model: draft:<id>`), so it needs the right to edit
  *   that draft (`decide("edit")`: `draft.edit` for one's own, `draft.edit.any` for anyone's).
  * - Until a settings file of before Wave 26 has been moved into the roles (`migrateAllowedRoles`: a read-only server
@@ -70,7 +76,7 @@
  * - A handoff of a conversation is tagged (handoffBackend.ts): an answer whose field `dp` names another prompt is refused (409),
  *   and with sign-in on, where others write in the same folder, so is a result.json without one. Writing the files waits for no
  *   command run (409 while one goes on). Once such an answer was taken, the files are removed: the folder is everyone's.
- * - A file on the person's computer (Wave 16b, the `localFile` selector of explain, ask and challenge): read for that one
+ * - A file on the person's computer (Wave 16b, the `localFile` selector of explain, ask and challenge; since Wave 15b of a level of an import too): read for that one
  *   run only where dp runs on this computer and the request came from it (openLocal.ts), and with sign-in on only for a
  *   holder of the hub permission `bmo.settings` (the file is read with the rights of the account that runs dp); 403
  *   otherwise. It must be one of the scope's text files on the person's computer (packAttachments.ts `readPickedFile`).
@@ -98,6 +104,7 @@ import {
   pastedBackendAt,
   readHandoffResultAt,
   readManifestAt,
+  readTold,
   TAG_FIELD,
   tagOf,
   takeTag,
@@ -105,7 +112,7 @@ import {
 } from "../../assistant/handoffBackend.js";
 import { HANDOFF_TASKS } from "../../assistant/importTasks.js";
 import { checkPaste, pasteProblemBack } from "../../assistant/pasteCheck.js";
-import { BMO_HANDOFF_FOLDER, PROMPT_VERSION } from "../../assistant/prompts.js";
+import { BMO_HANDOFF_FOLDER, PROMPT_VERSION, templateRef } from "../../assistant/prompts.js";
 import type { Fetch } from "../../core/util.js";
 import { directBackend, directFetchOf } from "../../assistant/providerBackend.js";
 import {
@@ -123,6 +130,7 @@ import {
   type BmoEnv,
   type Planned,
   type PlanOptions,
+  type RunDeps,
   type Selectors,
 } from "../../assistant/runTask.js";
 import { testDirectRoute } from "../../assistant/connectionTest.js";
@@ -145,6 +153,7 @@ import {
 import { MAX_ANSWER_BYTES, preview, sizeRefusal } from "../../assistant/tasks.js";
 import { ModelError } from "../../core/modelEdits.js";
 import type {
+  BmoDestination,
   BmoNotSecretList,
   BmoPreview,
   BmoRouteTest,
@@ -167,6 +176,7 @@ import { canOpenHere } from "../openLocal.js";
 import { chatsOf, registerBmoConversations, turnRef, type Asked } from "./bmoConversations.js";
 import { whoOf, type HubCtx } from "./hub.js";
 import { HttpError, objBody, type Ctx } from "../routeContext.js";
+import { intoCards, needCards, needCardsTask, putOnCards } from "./bmoCards.js";
 
 /** A read-only server and the command backend: the run writes the prompt's files in the project before the program starts. */
 const COMMAND_READ_ONLY = `${READ_ONLY_SERVER} BMO's command backend writes the prompt's files in the project folder before it runs the command.`;
@@ -489,11 +499,14 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     };
   };
 
-  /** Rights beyond `bmo.run` that this task needs (see the file header); throws 403 / 422. */
-  const needRights = (c: Context, selectors: Selectors): void => {
+  /** Rights beyond `bmo.run` that this task needs (see the file header); throws 403 / 422. `cards`: the answer goes onto the cards. */
+  const needRights = (c: Context, selectors: Selectors, cards: boolean): void => {
     const effect = EFFECT[selectors.task];
     const w = who(c);
-    if (effect === "new-draft") {
+    if (cards) {
+      const why = decide("import", w, "main");
+      if (why) throw new HttpError(403, `${why} The answer would be stored for the questions of the guided import.`);
+    } else if (effect === "new-draft") {
       const why = decide("draft.create", w, "main");
       if (why) throw new HttpError(403, `${why} This task makes a draft. ${HANDOFF_HINT}`);
     } else if (effect === "edit-draft") {
@@ -512,11 +525,13 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
    * selectors (the ones a stored turn has, when the request named one), then (Wave 14a) the model's context window, asked of
    * the local runtime when it is not in the settings. `handoff`: for BMO's handoff (the handoff variant; no direct route
    * needed; no import task but a part of one, which `parts` says is being planned; `write`: refused on a read-only server).
+   * `cards`: the answer goes onto the cards of the guided import.
    */
-  const ready = async (c: Context, selectors: Selectors, handoff?: { write: boolean; parts?: boolean }): Promise<{ s: BmoSettings; options: PlanOptions }> => {
+  const ready = async (c: Context, selectors: Selectors, handoff?: { write: boolean; parts?: boolean }, cards = false): Promise<{ s: BmoSettings; options: PlanOptions }> => {
     const { s, problem } = settings();
     const g = gate(c, s, problem, !!handoff);
     if (!g.ok) throw new HttpError(g.status, g.reason);
+    if (cards) needCardsTask(selectors.task);
     if (selectors.localFile !== undefined) {
       const why = localReadRefusal(c);
       if (why) throw new HttpError(403, why);
@@ -535,7 +550,15 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
         if (why) throw new HttpError(403, `${why} The handoff of an import needs it.`);
       }
     }
-    needRights(c, selectors);
+    needRights(c, selectors, cards);
+    if (cards) {
+      if (selectors.sendAsIs === "all")
+        throw new HttpError(
+          422,
+          '"sendAsIs": "all" is not taken for an answer that is added to the questions of the guided import: everyone in the project can open them, so dp has to keep those values out of it. Choose the masked items one by one.',
+        );
+      needCards(ctx);
+    }
     // Read for this request and never kept: the run asks again, and another answer is another hash. It never throws. A handoff
     // goes to the person's own agent and a plugged-in backend (tests) is no Ollama, so neither asks.
     const reported = handoff || ctx.bmoBackend ? null : await reportedWindow(s, { fetch: directFetchOf(ctx.fetch) });
@@ -547,9 +570,15 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
 
   /** The plan of a request: its selectors, or those of the stored turn it names, then `ready`. `extra`: fields the route reads itself. */
   const prepare = async (c: Context, body: Obj, extra: readonly string[], handoff?: { write: boolean }): Promise<{ asked: Asked; s: BmoSettings; plan: Planned }> => {
-    const asked = chats.asked(c, body, extra);
-    const { s, options } = await ready(c, asked.selectors, handoff);
-    return { asked, s, plan: planTask(env(c), asked.selectors, options) };
+    const cards = intoCards(body);
+    const asked = chats.asked(c, body, [...extra, "into"]);
+    const { s, options } = await ready(c, asked.selectors, handoff, cards);
+    // The reply to a written prompt is read against what that prompt was told: the person may have answered more questions of the
+    // guided import since. The prompt's hash says whether it is the same one.
+    const told = handoff && !handoff.write ? readTold(project.root) : null;
+    const plan = planTask(env(c), asked.selectors, { ...options, ...(told ? { interview: told } : {}) });
+    if (cards) plan.cards = true;
+    return { asked, s, plan };
   };
 
   /** The run goes through the command backend: the settings say so, LLM use is on, and no backend is plugged in (tests). */
@@ -574,10 +603,19 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     return directBackend(s, ctx.credentials, { fetch: doFetch });
   };
 
+  /** Takes the checked answer of a run that was asked for the cards. */
+  const onCards =
+    (c: Context, { task, level, container }: Selectors, plan: Planned, dest: BmoDestination): NonNullable<RunDeps["onImportFile"]> =>
+    (file, warnings) => {
+      needCardsTask(task); // `ready` asked before
+      const from = { template: templateRef(plan.template), backend: dest.provider, model: dest.model };
+      return putOnCards(ctx, c, { task, ...(level ? { level } : {}), ...(container ? { container } : {}), ...from }, file, warnings, plan.context.redaction?.sentValues());
+    };
+
   /** BmoError and a refused build as JSON answers with the right status. */
   const fail = (c: Context, e: unknown): Response => {
     if (e instanceof StalePreview) return c.json({ detail: e.message, stale: true } satisfies BmoStaleFailure, 409);
-    if (e instanceof BmoInvalid) return c.json({ detail: e.message, errors: e.errors, pasteBack: e.pasteBack, warnings: e.warnings } satisfies BmoRunFailure, 422);
+    if (e instanceof BmoInvalid) return c.json({ detail: e.message, errors: e.errors, pasteBack: e.pasteBack, warnings: e.warnings, ...e.reply } satisfies BmoRunFailure, 422);
     if (e instanceof BmoError && e.kind === "too-large") return c.json({ detail: e.message, suggestedWindow: e.tooLarge?.suggestedWindow ?? null } satisfies BmoTooLongFailure, 413);
     if (e instanceof BmoError) return c.json({ detail: e.message }, KIND_STATUS[e.kind] as 409);
     throw e;
@@ -739,7 +777,22 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
           clearFolder(hash);
         };
       const result = await chats.storing(c, asked, plan, { hash, dest }, (onImportPart) =>
-        runBmo({ env: env(c), settings: s, backend: backendFor(s, plan), dest, dpDir, who: w.user?.name ?? null, author: w.user?.name, signal: c.req.raw.signal, onImportPart }, plan, hash),
+        runBmo(
+          {
+            env: env(c),
+            settings: s,
+            backend: backendFor(s, plan),
+            dest,
+            dpDir,
+            who: w.user?.name ?? null,
+            author: w.user?.name,
+            signal: c.req.raw.signal,
+            onImportPart,
+            ...(plan.cards ? { onImportFile: onCards(c, asked.selectors, plan, dest) } : {}),
+          },
+          plan,
+          hash,
+        ),
       );
       clear();
       return c.json(result satisfies BmoRunResult);
@@ -752,11 +805,11 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     }
   });
 
-  const mayDraft = (c: Context): void => {
+  const mayUse = (c: Context, right: "draft.create" | "import"): void => {
     const w = who(c);
-    const why = decide("bmo.run", w, "main") ?? legacyRefusal(settings().s, w, ctx.projectId) ?? decide("draft.create", w, "main");
+    const why = decide("bmo.run", w, "main") ?? legacyRefusal(settings().s, w, ctx.projectId) ?? decide(right, w, "main");
     if (why) throw new HttpError(403, why);
   };
 
-  registerBmoConversations(app, ctx, chats, { ready, mayDraft, env, routeOf, fail });
+  registerBmoConversations(app, ctx, chats, { ready, mayUse, env, routeOf, fail });
 }

@@ -29,10 +29,11 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { getJson, getProps, OWNER_KEY, ARCH_KEY, CODE_KEY, KIND_KEY, splitTech, storedKeyCode, TAG_PREFIX, buildIndex } from "../core/modelEdits.js";
+import { getJson, getProps, OWNER_KEY, ARCH_KEY, CODE_KEY, KIND_KEY, splitTech, storedKeyCode, TAG_PREFIX, buildIndex, ModelError } from "../core/modelEdits.js";
 import { atomicWrite, isObj, stableJson } from "../core/util.js";
 import type { Element, Kind, Relationship, Workspace } from "../core/workspace.js";
 import type { KeyCodeEntry } from "../shared/types.js";
+import { leavesProject } from "./intake.js";
 
 export const IMPORT_DIR = "import";
 export const LEDGER_FILE = "ledger.json";
@@ -70,9 +71,25 @@ export const importFilePath = (modelDir: string, draftId: string): string => pat
 /** The description a person typed for a describe-to-model draft: written by the server, never part of the import file the model wrote. */
 export const sourceTextPath = (modelDir: string, draftId: string): string => path.join(importDir(modelDir), FILES_DIR, `${draftId}.source.txt`);
 
+/**
+ * The first of the import's own folders that is really outside the project, or null. A repository can hold a link there that leads
+ * into another project of the hub: a draft would write its files there, and discarding one would delete some (`leavesProject`).
+ */
+export function linkedOut(modelDir: string): string | null {
+  const name = ["", PENDING_DIR, REVIEWS_DIR, FILES_DIR].find((d) => leavesProject(path.join(importDir(modelDir), d || LEDGER_FILE)));
+  return name === undefined ? null : name || LEDGER_FILE;
+}
+
+/** Refuse to write a draft's import files through such a link. */
+export function refuseLinkedOut(modelDir: string): void {
+  const out = linkedOut(modelDir);
+  if (out) throw new ModelError(`architecture/import/${out} leads out of the project through a link, so dp writes nothing there. Remove the link, then try again.`);
+}
+
 /** Forget an import draft's review state and, unless `keepFile` (a fully applied draft: the file is the
  *  record of what was proposed), its import file. */
 export function dropReview(modelDir: string, draftId: string, opts: { keepFile?: boolean } = {}): void {
+  if (linkedOut(modelDir)) return;
   fs.rmSync(reviewPath(modelDir, draftId), { force: true });
   if (!opts.keepFile) {
     fs.rmSync(importFilePath(modelDir, draftId), { force: true });
@@ -167,6 +184,7 @@ export function writePending(modelDir: string, draftId: string, l: Ledger): void
 
 /** Forget an import draft's pending ledger (the draft was discarded). */
 export function dropPending(modelDir: string, draftId: string): void {
+  if (linkedOut(modelDir)) return;
   fs.rmSync(pendingPath(modelDir, draftId), { force: true });
 }
 
@@ -177,7 +195,7 @@ export function dropPending(modelDir: string, draftId: string): void {
  */
 export function foldApplied(modelDir: string, main: Workspace, draftId: string, opts: { keepPending?: boolean } = {}): void {
   const pfile = pendingPath(modelDir, draftId);
-  if (!fs.existsSync(pfile)) return;
+  if (!fs.existsSync(pfile) || linkedOut(modelDir)) return;
   const pending = readLedger(pfile);
   const file = ledgerPath(modelDir);
   const ledger = readLedger(file);

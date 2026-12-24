@@ -56,5 +56,14 @@ Four kinds of check guard the work that later waves must not break. The unit che
   - the page's pure rules: `interview-text.test.ts`, `interview-save.test.ts`, `import-route.test.ts`, `import-review-text.test.ts`, `draft-diagram.test.ts`, `start-choice.test.ts`.
 
   Fixtures: `interviewPlanFixture.ts` (evidence and models by hand), `interviewDraftFixture.ts` (plans by hand, for the build) and `interviewWalkFixture.ts` (a project on disk, interviewed as a person does it). `unit/scale.test.ts` has a budget for the plan of a large repository. Browser tests: `browser/interview.spec.ts`, `interview-saves.spec.ts` (both use `interviewHelpers.ts`) and `start-step.spec.ts`.
+- **BMO in the guided import (Wave 15b).** Unit tests, in `unit/`:
+  - where each part of an answer stands: `interview-suggest.test.ts`, `interview-bmo-extras.test.ts` (what only BMO found), `interview-bmo-questions.test.ts` (its questions, answered on the checklist), `interview-bmo-ids.test.ts`, `interview-bmo-taken.test.ts` (whose text it is after a person took it), `interview-bmo-throws.test.ts` (an answer dp cannot show: dp's own questions go on);
+  - what happens later: `interview-review-closed.test.ts` (files closed after BMO answered), `interview-review-questions.test.ts` (BMO's questions that name closed files), `interview-review-renamed.test.ts` (a part on main under another name), `interview-review-typed-name.test.ts` (a part approved under a typed name), `interview-review-remembered.test.ts` (a line to a package that became a known system), `interview-review-rejection.test.ts` (an item rejected in the review and accepted after all);
+  - what is kept and who may: `interview-bmo-file.test.ts` (the sealed file), `bmo-import-file-hook.test.ts`, `interview-bmo-api.test.ts` (all ways to the questions, `into: "cards"`), `interview-bmo-export.test.ts`, `import-links.test.ts` (links in `architecture/import/`);
+  - what holds for every repository: `interview-bmo-absent.test.ts` (without BMO nothing changes, byte for byte), `interview-bmo-random.test.ts` and `interview-bmo-walk.test.ts` (answers at random from a seed);
+  - what of the guided import reaches a prompt: `interview-prompt.test.ts` and `person-context.test.ts`;
+  - the page's pure rules: `interview-bmo-ui.test.ts`.
+
+  Fixture: `interviewBmoFixture.ts`. `unit/scale.test.ts` has a budget for a large repository with an answer of BMO for every section. Browser tests: `browser/interview-bmo.spec.ts`, and one case in `import-parts.spec.ts` (the parts added to the questions). BMO's answers in them are written by hand: no test calls a model.
 
 Fixtures are excluded from Prettier (`config/prettierignore`) and from line-ending conversion (`.gitattributes`), so their bytes stay as written.

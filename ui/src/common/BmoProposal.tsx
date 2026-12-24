@@ -5,7 +5,8 @@ import { plural } from "./plural";
 
 const TYPE_WORDS: Record<string, string> = { softwareSystem: "software system" };
 
-export function BmoProposal({ proposal, nameOf }: { proposal: BmoPartProposal; nameOf(id: string): string }) {
+/** `pointers`: where in BMO's file a warning stands. Without that file in hand it says nothing to a person. */
+export function BmoProposal({ proposal, nameOf, pointers = true }: { proposal: BmoPartProposal; nameOf(id: string): string; pointers?: boolean }) {
   const { objects, relationships, questions, warnings } = proposal;
   return (
     <details className="small bmo-proposal" open data-testid="bmo-proposal-short">
@@ -49,7 +50,7 @@ export function BmoProposal({ proposal, nameOf }: { proposal: BmoPartProposal; n
           <ul data-testid="bmo-proposal-warnings">
             {warnings.map((w, i) => (
               <li key={i}>
-                {w.pointer && <code>{w.pointer}</code>} {w.message}
+                {pointers && w.pointer && <code>{w.pointer}</code>} {w.message}
               </li>
             ))}
           </ul>

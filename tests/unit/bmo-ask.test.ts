@@ -138,7 +138,10 @@ describe("what a question sends", () => {
     expect(blockNames(pv.user)).toEqual(["manifest", "lens", "objects", "code", "roles", "question"]);
     expect(block(pv.user, "code")).toContain("### sample_code/api/sign_in.py");
     expect(block(pv.user, "code")).toContain("•••");
-    expect(pv.files.reduce((n: number, f: any) => n + f.redactions, 0)).toBeGreaterThan(0);
+    const hidden = pv.files.reduce((n: number, f: any) => n + f.redactions, 0);
+    expect(hidden).toBeGreaterThan(0);
+    // The preview's count of hidden values has those of the files too.
+    expect(pv.redactions).toBe(hidden);
     // A lens that does not show code (the built-in Overview lens is gone, Wave 26: a project lens instead).
     await ok(c.post("/api/lenses", { name: "No code", visibleSections: ["technology", "details"] }));
     const noCode = await ok(c.post("/api/bmo/preview", ASK({ lens: "no-code" })));

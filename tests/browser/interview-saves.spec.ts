@@ -4,6 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Page } from "@playwright/test";
+import { DiskCode } from "../../src/core/codeFiles.js";
+import { buildInterviewDraft } from "../../src/import/interviewBuild.js";
 import { api, expect, node, openAdvanced, sizeTo, test, type Server } from "./fixtures.js";
 import { ACME, answered, answersOf, at, at0, brought, cardOf, COMPANY, FIRST, interview, openAt, opened, PACKAGES, part, question, REPO, row, scanned, STRIPE } from "./interviewHelpers.js";
 
@@ -135,6 +137,23 @@ test("one press makes one draft, however often the key is pressed", async ({ pag
   expect((await api(server, "/state")).drafts).toHaveLength(1);
 });
 
+test("text typed while the draft is built stays whole, with the focus in it", async ({ page, server }) => {
+  scanned(server.root);
+  answered(server.root, ...FIRST);
+  await openAt(page, "c1");
+  const go = await hold(page, BUILDS);
+  await page.getByTestId("iv-build-run").click();
+  await expect(page.getByTestId("iv-build-run")).toHaveText("Building…");
+  const box = page.getByTestId("iv-context-text");
+  await box.click();
+  await page.keyboard.type("Ask Marta");
+  go();
+  await expect(page.getByTestId("iv-built")).toBeVisible();
+  await page.keyboard.type(" about it, she knows the warehouse");
+  await expect(box).toHaveValue("Ask Marta about it, she knows the warehouse");
+  await expect(box).toBeFocused();
+});
+
 test("a build that is refused because its answers wait says which ones wait, and for what", async ({ page, server }) => {
   scanned(server.root);
   answered(server.root, ...FIRST);
@@ -164,6 +183,100 @@ test("a draft that is made after the person left is in both lists of drafts", as
 });
 
 // ---------------------------------------------------------------- after a refusal
+
+test("what is typed while the draft is opened is asked about, and a person who went to a question stays there", async ({ page, server }) => {
+  scanned(server.root);
+  answered(server.root, ...FIRST);
+  const { main, drafts } = opened(server.root);
+  buildInterviewDraft(main, drafts, new DiskCode(server.root), { section: "c1", by: "Ann", now: new Date().toISOString() });
+  await openAt(page, "c1");
+  const text = page.getByTestId("iv-context-text");
+  // Which diagram the draft opens at.
+  const CHANGES = "**/api/changes*";
+  // What is there at the press is asked about at once, before anything is read.
+  let reads = 0;
+  page.on("request", (r) => void (/\/api\/changes/.test(r.url()) && reads++));
+  await text.fill("Typed before");
+  await page.getByTestId("iv-open-draft").click();
+  await expect(page.getByTestId("dialog")).toContainText("The context is not saved.");
+  await page.getByTestId("dialog-cancel").click();
+  await expect(text).toHaveValue("Typed before");
+  expect(reads).toBe(0);
+  await text.fill("");
+
+  let release = await hold(page, CHANGES);
+  await page.getByTestId("iv-open-draft").click();
+  await text.fill("Typed while the draft was on its way");
+  release();
+  await expect(page.getByTestId("dialog")).toContainText("The context is not saved.");
+  await page.getByTestId("dialog-cancel").click();
+  await expect(text).toHaveValue("Typed while the draft was on its way");
+  await page.getByTestId("iv-context-save").click();
+  await expect(page.getByTestId("iv-said")).toHaveText("The context is saved.");
+
+  await page.unroute(CHANGES);
+  release = await hold(page, CHANGES);
+  await page.getByTestId("iv-open-draft").click();
+  await page.getByTestId("iv-part-about").click();
+  await expect(page.locator('[data-testid="iv-section"][data-section="about"]')).toBeVisible();
+  const read = page.waitForResponse(CHANGES);
+  release();
+  await read;
+  // Nothing comes after it, so there is nothing to wait for but the time a move would take.
+  await page.waitForTimeout(500);
+  await expect(page.locator('[data-testid="iv-section"][data-section="about"]')).toBeVisible();
+  expect(page.url()).not.toContain("m=draft");
+
+  await page.getByTestId("iv-part-c1").click();
+  await page.getByTestId("iv-open-draft").click();
+  await expect(page.getByTestId("interview-page")).toHaveCount(0);
+  expect(page.url()).toContain("m=draft");
+});
+
+test("Take my answer away leaves what was not saved: the text and the note stay, in a question that is open now", async ({ page, server }) => {
+  scanned(server.root);
+  answered(server.root, FIRST[0]!, [STRIPE, "yes", { description: "Handles our payments" }]);
+  await openAt(page, `c1|${STRIPE}`);
+  await at(page, STRIPE);
+  const description = page.getByTestId("iv-field-description");
+  await description.fill("My own long sentence about Stripe");
+  await page.getByTestId("iv-note-fold").locator("summary").click();
+  await page.getByTestId("iv-note").fill("A note I typed");
+  await page.getByTestId("iv-remove").click();
+  await expect(page.getByTestId("iv-said")).toHaveText("Your answer is taken away.");
+  expect(await answerOf(server, STRIPE)).toBeUndefined();
+  await expect(question(page, STRIPE)).toHaveAttribute("data-state", "open");
+  await expect(description).toHaveValue("My own long sentence about Stripe");
+  await expect(page.getByTestId("iv-note")).toHaveValue("A note I typed");
+  // What was part of the answer went with it.
+  await expect(page.getByTestId("iv-choice-yes")).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator(".iv-typed")).toHaveText("Pick an answer to save what you typed.");
+  await expect(page.getByTestId("iv-question")).toBeFocused();
+  await page.getByTestId("iv-next").click();
+  await expect(page.getByTestId("dialog")).toContainText("not saved");
+  await page.getByTestId("dialog-cancel").click();
+  await page.getByTestId("iv-choice-yes").click();
+  await expect.poll(() => answerOf(server, STRIPE)).toMatchObject({ choice: "yes", values: { description: "My own long sentence about Stripe" }, note: "A note I typed" });
+});
+
+test("what is typed while an answer is taken away stays, with the focus in it, and is no answer", async ({ page, server }) => {
+  scanned(server.root);
+  answered(server.root, FIRST[0]!, [STRIPE, "yes", { description: "Handles our payments" }]);
+  await openAt(page, `c1|${STRIPE}`);
+  await at(page, STRIPE);
+  await page.getByTestId("iv-note-fold").locator("summary").click();
+  const release = await hold(page, SAVES);
+  await page.getByTestId("iv-remove").click();
+  await saving(page);
+  await page.getByTestId("iv-note").fill("Ask Ann about this");
+  release();
+  await expect(page.getByTestId("iv-said")).toHaveText("Your answer is taken away.");
+  await expect(page.getByTestId("iv-note")).toHaveValue("Ask Ann about this");
+  await expect(page.getByTestId("iv-note")).toBeFocused();
+  // The answer's own text is gone, so dp's proposal is there again.
+  await expect(page.getByTestId("iv-field-description")).toHaveValue("Payments service");
+  await expect(page.getByTestId("iv-choice-yes")).toHaveAttribute("aria-pressed", "false");
+});
 
 test("Try again asks for the same thing again: taking an answer away, and approving a page of rows", async ({ page, server }) => {
   scanned(server.root);

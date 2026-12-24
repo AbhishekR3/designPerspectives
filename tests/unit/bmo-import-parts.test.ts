@@ -62,7 +62,7 @@ const outside = (user: string): string => user.replace(/<<<DATA name="[^"]+" fen
 const C2: Selectors = { task: "import-level", level: "c2" };
 const C3: Selectors = { task: "import-level", level: "c3", container: "orders" };
 const LABELS: Selectors = { task: "suggest-labels" };
-const WINDOW = 20_000;
+const WINDOW = 20_300;
 
 const digestOf = (p: Planned) => (p.inputs as ImportLevelInput).digest;
 const coveredBy = (s: SplitPlan): string[] => s.parts.flatMap((p) => p.covers.map((c) => c.id));
@@ -137,10 +137,10 @@ describe("the parts of a level", () => {
     // Compose services with nothing but their lines in one file: only facts, and too many of them.
     const many = Array.from({ length: 150 }, (_, i) => `worker-with-a-rather-long-name-${String(i).padStart(3, "0")}`);
     const facts = envOf(shopDir({ services: [], files: { "docker-compose.yml": `services:\n${many.map((s) => `  ${s}:\n    image: registry.example.test/team/${s}:1\n`).join("")}` } }));
-    expect(show(facts, C2, 14_000).pv.split).toEqual({ level: "needed", units: 150, reason: expect.stringMatching(/^\d+ scan facts left out for size$/) });
-    const split = planSplit(facts, C2, optionsOf(14_000));
+    expect(show(facts, C2, 15_000).pv.split).toEqual({ level: "needed", units: 150, reason: expect.stringMatching(/^\d+ scan facts left out for size$/) });
+    const split = planSplit(facts, C2, optionsOf(15_000));
     expect(coveredBy(split)).toEqual(unitsOf(facts, C2));
-    for (const p of split.parts) expect(digestOf(show(facts, p.selectors, 14_000).plan).facts.leftOut).toBe(0);
+    for (const p of split.parts) expect(digestOf(show(facts, p.selectors, 15_000).plan).facts.leftOut).toBe(0);
   });
 
   it("the refusals: a level that fits, C1, a part again, and the prompt no part of which could be sent", () => {
@@ -250,7 +250,7 @@ describe("the prompt of a part", () => {
     const env = envOf(shopDir());
     const { parts } = planSplit(env, C2, optionsOf(WINDOW));
     const { plan, pv } = show(env, parts[1]!.selectors, WINDOW);
-    expect([templateRef(plan.template), pv.template]).toEqual(["import-level-part@1", "import-level-part@1"]);
+    expect([templateRef(plan.template), pv.template]).toEqual(["import-level-part@2", "import-level-part@2"]);
     expect(pv.system).not.toBe(show(env, C2, WINDOW).pv.system);
     expect([...pv.user.matchAll(/<<<DATA name="([^"]+)"/g)].map((m) => m[1]).slice(-2)).toEqual(["other-parts", "part"]);
     const own = block(pv.user, "part")!;
@@ -304,7 +304,7 @@ describe("the prompt of a part", () => {
   it("a level asked in one request keeps its template, and a part never goes into a client's selectors", () => {
     const env = envOf(shopDir());
     const { plan, pv } = show(env, C2, WINDOW);
-    expect([pv.template, plan.importPart]).toEqual(["import-level@3", undefined]);
+    expect([pv.template, plan.importPart]).toEqual(["import-level@4", undefined]);
     expect(block(pv.user, "part")).toBeUndefined();
     const { selectors } = planSplit(env, C2, optionsOf(WINDOW)).parts[0]!;
     expect(() => parseSelectors(selectors)).toThrow(/part/);
@@ -479,6 +479,50 @@ describe("what a candidate became", () => {
     expect(ids).toEqual(expect.arrayContaining(both));
     const checkout = serviceObject("checkout", { name: "Checkout", evidence: [fact("serverless-function", "createOrder"), fact("serverless-function", "cancelOrder")] });
     expect(both.map((id) => resolve(id, [checkout]))).toEqual(["checkout-service", "checkout-service"]);
+  });
+
+  it("C2: a job that runs from the image or the folder of a service, called otherwise, is the object that cites what runs it", () => {
+    const workload = (kind: string, name: string) =>
+      `apiVersion: v1\nkind: ${kind}\nmetadata:\n  name: ${name}\nspec:\n  template:\n    spec:\n      containers:\n        - name: ${name}\n          image: shop/payments:1.8\n`;
+    const image = shopWith("c2", { "k8s/payments.yaml": workload("Deployment", "payments"), "k8s/refunds.yaml": workload("CronJob", "nightly-refunds") });
+    const folder = shopWith("c2", {
+      "docker-compose.yml": "services:\n  payments:\n    build: ./services/payments\n  nightly-refunds:\n    build: ./services/payments\n    command: refunds\n  db:\n    image: postgres:16\n",
+    });
+    const job = "c2:nightly-refunds";
+    const payments = serviceObject("payments", { name: "Payment Service", evidence: [] });
+    for (const { sure, resolve, ids, fact } of [image, folder]) {
+      expect(ids).toEqual(expect.arrayContaining(["c2:services-payments", job]));
+      const cites = [fact(ids.includes("c2:db") ? "compose-service" : "k8s-workload", "nightly-refunds")];
+      const refunds = serviceObject("payments", { id: "refund-job", name: "Refund job", evidence: cites });
+      expect([sure(job, [payments, refunds]), resolve(job, [payments, refunds])]).toEqual(["refund-job", "refund-job"]);
+      expect(sure("c2:services-payments", [payments, refunds])).toBe("payments-service");
+      // Nothing else has the service's folder: then this is the service, which cites its job too.
+      expect([sure("c2:services-payments", [refunds]), sure(job, [refunds])]).toEqual(["refund-job", null]);
+      // Two that could be it; one that cites the service too; one with the folder of a service that has nothing to do with the job.
+      expect(sure(job, [payments, refunds, { ...refunds, id: "other", name: "Other job" }])).toBeNull();
+      expect(sure(job, [payments, { ...refunds, evidence: [...cites, { kind: "file", path: "services/payments/package.json" }] }])).toBeNull();
+      expect(sure(job, [payments, { ...refunds, codePaths: ["services/orders"] }])).toBeNull();
+      // What was found without its folder is found as before.
+      const plain = { ...refunds, id: "plain", name: "Plain job", codePaths: ["jobs"] };
+      expect(sure(job, [payments, refunds, plain])).toBe("plain");
+    }
+    // A worker of a service that cites the database it uses is not the database.
+    const worker = serviceObject("payments", { id: "worker", name: "Payment Worker", evidence: [folder.fact("datastore", "db")] });
+    expect([folder.sure("c2:db", [payments, worker]), folder.resolve("c2:db", [payments, worker])]).toEqual([null, null]);
+  });
+
+  it("C2: a service and its job built from one folder, both called otherwise, are told apart by what each cites, whichever stands first", () => {
+    const { sure, fact } = shopWith("c2", {
+      "docker-compose.yml": "services:\n  till:\n    build: ./tools/till\n  nightly-count:\n    build: ./tools/till\n    command: count\n",
+      "tools/till/main.ts": "export const open = true;\n",
+    });
+    const on = (id: string, service: string) => serviceObject(id, { id, name: `The ${id}`, codePaths: ["tools/till"], evidence: [fact("compose-service", service)] });
+    const [desk, job] = [on("desk", "till"), on("counting", "nightly-count")];
+    for (const objects of [
+      [desk, job],
+      [job, desk],
+    ])
+      expect(["c2:till", "c2:nightly-count"].map((id) => sure(id, objects))).toEqual(["desk", "counting"]);
   });
 
   it("C3: the component with the folder's name comes before one that only cites the folder", () => {

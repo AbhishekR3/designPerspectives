@@ -14,6 +14,7 @@
  * nothing here writes what a linked copy has from the shared catalog, or a value a person emptied.
  */
 
+import { thingWords } from "../shared/interviewWords.js";
 import { numberedFrom, pathsCover, splitTech, unique } from "../core/modelEdits.js";
 import {
   DONT_KNOW,
@@ -36,7 +37,8 @@ import {
 import { CATALOG_FIELDS, isUses, KIND_OF } from "./checks.js";
 import type { CardProposal, InterviewInputs, InterviewObject, InterviewPlan, InterviewRel } from "./interview.js";
 import { READ_LABELS, rowsOf, STORE_LABELS, type StandingQuestion } from "./interviewBank.js";
-import { familyOf, fileKey, fill, idFrom, languagesOf, NAME_CHARS, nameSlug, rowCard, rowIn, standingOf, typedThings, writesDraft, type TypedThing } from "./interviewFamilies.js";
+import { cardIds, familyOf, fileKey, fill, idFrom, languagesOf, NAME_CHARS, nameSlug, rowCard, rowIn, standingOf, typedThings, writesDraft, type TypedThing } from "./interviewFamilies.js";
+import { saidNo } from "./interviewBmoCards.js";
 import { fileTitles } from "./interviewGround.js";
 import { TEXTS } from "./interviewTexts.js";
 import { archTypeOf, storeType } from "./knownServices.js";
@@ -157,6 +159,9 @@ interface Source {
   typed?: readonly string[];
 }
 
+/** The code in the top folder, which has no name of its own. */
+const isTop = (card: string): boolean => card === cardIds.root || familyOf(card)?.parts.folder === ".";
+
 /** The answers behind one entry: the evidence it cites, and the seed of its review item. */
 class Basis {
   readonly #cards = new Set<string>();
@@ -178,7 +183,9 @@ class Basis {
       (e.kind === "scan" ? this.#facts : this.#files).set(key, e);
       if (!this.#cites.has(key)) this.#cites.set(key, [s.card]);
     }
-    for (const t of [...(s.typed ?? []), s.answer?.note ?? ""]) {
+    // A note that repeats what dp or BMO said is no word of the person's.
+    const own = s.answer?.taken?.note === undefined ? (s.answer?.note ?? "") : "";
+    for (const t of [...(s.typed ?? []), own]) {
       const note = t.trim().slice(0, MAX_STRING);
       // A shorter one can verify nothing: it would only add a check that fails.
       if (squash(note).length >= MIN_USER_NOTE) this.#typed.add(note);
@@ -407,17 +414,19 @@ class Build {
     }
     if (!ref.startsWith("card:")) return null;
     const card = ref.slice(5);
+    if (saidNo(this.i.file, card)) return null;
     const here = this.#made.get(card);
     if (here !== undefined) return here;
     const c = this.#cards.get(card);
     // A card about a line that is on main has the thing at its other end in `made` alone: the system somebody typed as a caller.
     for (const id of [c?.state === "inModel" ? c.modelId : undefined, this.i.file.made[card]]) if (id !== undefined && this.#main.has(id)) return id;
     // A thing dp found is still open, and a person typed its name in a row: the page shows the two as one, and the row makes it.
-    const o = c && c.state !== "answered" ? this.#proposal(c).object : undefined;
+    // Not the code in the top folder: dp proposes the system's name for it, which says nothing of what it is.
+    const o = c && c.state !== "answered" && !isTop(card) ? this.#proposal(c).object : undefined;
     return (o && this.#rowNamed.get(nameKey(o.type, o.name))) ?? null;
   }
 
-  /** The words for something that is not there. */
+  /** The words for something that is not there, to begin a sentence with. */
   #refName(ref: string): string {
     if (ref === "own") return this.plan.own.name || "The system";
     const id = ref.slice(ref.indexOf(":") + 1);
@@ -425,7 +434,11 @@ class Build {
     const parts = familyOf(id)?.parts ?? {};
     const by = this.#cards.get(rowCard(id) ?? "");
     const typed = by?.answer && typedThings(by.id, by.answer).find((t) => t.key === id)?.name;
-    return typed ?? rowIn(id) ?? this.#cards.get(id)?.name ?? this.plan.proposals.get(id)?.object?.name ?? parts.system ?? parts.folder ?? parts.key ?? id;
+    // The name dp proposes for the code in the top folder is that of the system, and would read as the system here.
+    const name = typed ?? rowIn(id) ?? this.#cards.get(id)?.name ?? (isTop(id) ? undefined : (this.plan.proposals.get(id)?.object?.name ?? parts.system ?? parts.folder ?? parts.key ?? parts.slug));
+    if (name !== undefined) return name;
+    const words = thingWords(id);
+    return words.charAt(0).toUpperCase() + words.slice(1);
   }
 
   #idOrHold(ref: string, card: string): string | null {
@@ -750,6 +763,9 @@ class Build {
         if (a.choice === "one") one("component");
         else this.#typed(c, a);
         return;
+      case "bmo:object":
+        if (o) one(o.type);
+        return;
       case "standing":
         this.#standingObjects(c, a, standingOf(c.id)!);
     }
@@ -918,6 +934,17 @@ class Build {
         this.#wanted.push({ card: c, from, to, label, technologies: p.line.technologies, source });
         return;
       }
+      case "bmo:line":
+        if (p.line)
+          this.#wanted.push({
+            card: c,
+            from: p.line.from,
+            to: p.line.to,
+            label,
+            technologies: splitTech(textOf(c, "technology")),
+            source: { ...source, typed: typedIn(a, "label", "technology") },
+          });
+        return;
       case "c2:uses":
         for (const part of ticksOf(c, "parts")) this.#wanted.push({ card: c, from: `el:${parts.person!}`, to: part, label, source });
         return;
@@ -965,9 +992,17 @@ class Build {
     return isUses(label) ? this.#hold(card, TEXTS.notUses) : label.trim();
   }
 
+  /** Whether the card that made the thing at an end asks about it again: that one says that the thing is gone. */
+  #askedAgain(ref: string): boolean {
+    const again = (card: string): boolean => this.#cards.get(card)?.state === "changed";
+    return ref.startsWith("card:") ? again(ref.slice(5)) : Object.entries(this.i.file.made).some(([card, id]) => `el:${id}` === ref && again(card));
+  }
+
   #line(w: Wanted): void {
-    // Gone with the thing it went to: the card of that one says so.
-    if (this.#built(w.source) && [w.from, w.to].some((x) => this.#idOf(x) === null) && this.#drawn(this.#onceAt(w.from), this.#onceAt(w.to), w.label.trim()).length) return;
+    const gone = [w.from, w.to].filter((x) => this.#idOf(x) === null);
+    // Gone with the thing it went to. A line of dp's has no card without that one; the card of a line of BMO's stays, and has to say so.
+    const quiet = familyOf(w.card.id)!.family.key !== "bmo:line" || gone.every((x) => this.#askedAgain(x));
+    if (quiet && gone.length && this.#built(w.source) && this.#drawn(this.#onceAt(w.from), this.#onceAt(w.to), w.label.trim()).length) return;
     const source = this.#idOrHold(w.from, w.card.id);
     const target = source === null ? null : this.#idOrHold(w.to, w.card.id);
     if (source === null || target === null) return;

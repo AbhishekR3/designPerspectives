@@ -5,11 +5,12 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { api, ApiError } from "../api";
+import { api, ApiError, type HandoffPart } from "../api";
 import { CopyButton } from "../common/CopyButton";
 import { splitReason } from "../common/importPartsText";
 import { errorMessage } from "../common/notify";
-import type { FieldError, HandoffOffer, ImportCheck, ImportDraftResult, ImportReport } from "../types";
+import { problemLines } from "./interviewBmoText";
+import type { FieldError, HandoffOffer, HandoffTold, ImportCheck, ImportDraftResult, ImportReport } from "../types";
 
 /** The text to send back when the server gave none (an import file that was refused): every problem, then the ask. */
 export const errorsText = (errors: FieldError[]): string =>
@@ -22,6 +23,8 @@ export interface Problems {
   pasteBack: string | null;
   /** Set when a pasted reply was not usable JSON at all (cut-off, prose-wrapped ...). */
   problem?: string | null;
+  /** It was cut off, and what was asked for has parts. */
+  split?: true;
 }
 
 /** What a refused call tells: the sentence, the problems by field, and the text for the agent. */
@@ -34,33 +37,42 @@ export function problemsOf(e: unknown): Problems {
     warnings: Array.isArray(data?.warnings) ? (data!.warnings as FieldError[]) : [],
     pasteBack: typeof data?.pasteBack === "string" ? data.pasteBack : errors.length ? errorsText(errors) : null,
     problem: typeof data?.problem === "string" ? data.problem : null,
+    ...(data?.split === true ? { split: true as const } : {}),
   };
 }
 
-/** `pointers`: where each stands in the import file. Without a file in hand it says nothing to a person. */
+/** `pointers`: where each stands in the import file. Without a file in hand it says nothing to a person: only the field is named. */
 const FieldList = ({ items, testId, tone, pointers = true }: { items: FieldError[]; testId: string; tone: "error" | "warning"; pointers?: boolean }) =>
   items.length === 0 ? null : (
     <ul className={`field-problems ${tone}`} data-testid={testId}>
-      {items.map((e, i) => (
-        <li key={i}>
-          {pointers && e.pointer && <code>{e.pointer}</code>} {e.message}
-        </li>
-      ))}
+      {pointers
+        ? items.map((e, i) => (
+            <li key={i}>
+              {e.pointer && <code>{e.pointer}</code>} {e.message}
+            </li>
+          ))
+        : problemLines(items).map((p, i) => (
+            <li key={i}>
+              {p.field && <code>{p.field}</code>} {p.message}
+              {p.times > 1 ? ` (in ${p.times} places)` : ""}
+            </li>
+          ))}
     </ul>
   );
 
-export function ProblemsView({ problems, testId }: { problems: Problems; testId: string }) {
+/** `plain`: for the guided import, where nobody sees the file: no places in it, and its own words for the button. */
+export function ProblemsView({ problems, testId, plain = false }: { problems: Problems; testId: string; plain?: boolean }) {
   return (
     <div className="problems" data-testid={testId} data-problem={problems.problem ?? undefined}>
       <p className="error-text" role="alert" data-testid={`${testId}-detail`}>
         {problems.detail}
       </p>
-      <FieldList items={problems.errors} tone="error" testId={`${testId}-errors`} />
-      <FieldList items={problems.warnings} tone="warning" testId={`${testId}-warnings`} />
+      <FieldList items={problems.errors} tone="error" testId={`${testId}-errors`} pointers={!plain} />
+      <FieldList items={problems.warnings} tone="warning" testId={`${testId}-warnings`} pointers={!plain} />
       {problems.pasteBack && (
         <div className="row">
-          <CopyButton text={problems.pasteBack} label="Copy these errors back to BMO" testId={`${testId}-copy`} />
-          <span className="muted small">Paste them to your agent; it sends a corrected file.</span>
+          <CopyButton text={problems.pasteBack} label={plain ? "Copy these problems" : "Copy these errors back to BMO"} testId={`${testId}-copy`} />
+          <span className="muted small">{plain ? "Paste them to your agent or chat app. It writes the answer again." : "Paste them to your agent; it sends a corrected file."}</span>
         </div>
       )}
     </div>
@@ -75,12 +87,18 @@ export function ResultNotice({
   onOpenDraft,
   onOpenChecklist,
   pointers,
+  part,
+  live = true,
 }: {
   result: ImportDraftResult;
   onOpenDraft(id: string): void;
   onOpenChecklist?(): void;
   /** False where dp wrote the import file itself (the guided import): the person never sees it. */
   pointers?: boolean;
+  /** The part of the guided import it is of. */
+  part?: string;
+  /** False inside a status region of the page: one in another may be read out twice. */
+  live?: boolean;
 }) {
   const r: ImportReport = result.report;
   const list = (title: string, names: string[], id: string) =>
@@ -97,9 +115,9 @@ export function ResultNotice({
       </details>
     );
   return (
-    <div className="import-result" role="status" data-testid="import-result">
+    <div className="import-result" role={live ? "status" : undefined} data-testid="import-result">
       <p>
-        <strong>The draft is ready.</strong> Nothing is in the main model until you review it and apply it.
+        <strong>{part ? `${part}: the draft is ready.` : "The draft is ready."}</strong> Nothing is in the main model until you review it and apply it.
       </p>
       {result.pasteNotes?.map((n, i) => (
         <p key={i} className="muted small" data-testid="import-paste-note">
@@ -156,7 +174,21 @@ export function ResultNotice({
 
 // ---------------------------------------------------------------- the handoff
 
-export type HandoffRequest = { task: "import-level" | "describe-to-model" | "suggest-labels"; level?: "c1" | "c2" | "c3"; container?: string; text?: string };
+export type HandoffRequest = HandoffPart & { text?: string };
+
+/** What of the guided import is in the prompt, and what is not: whole sentences of the server. */
+export function ToldView({ told }: { told: HandoffTold }) {
+  return (
+    <div className="small" data-testid="handoff-told">
+      <p>{told.text}</p>
+      {told.notSent.map((x, i) => (
+        <p key={i} className="muted">
+          {x}
+        </p>
+      ))}
+    </div>
+  );
+}
 
 /** Write the prompt and files for the person's own coding agent, then read the result back. */
 export function HandoffPanel({ request, label, disabled, onDraft, idPrefix }: { request: HandoffRequest; label: string; disabled: boolean; onDraft(r: ImportDraftResult): void; idPrefix: string }) {
@@ -189,7 +221,8 @@ export function HandoffPanel({ request, label, disabled, onDraft, idPrefix }: { 
     setBusy("read");
     setProblems(null);
     try {
-      onDraft(await api.importHandoffResult(pasted.trim() ? pasted : undefined));
+      const { task, level, container } = request;
+      onDraft(await api.importHandoffResult({ task, level, container }, pasted.trim() ? pasted : undefined));
     } catch (e) {
       setProblems(problemsOf(e));
     } finally {
@@ -206,6 +239,7 @@ export function HandoffPanel({ request, label, disabled, onDraft, idPrefix }: { 
       </div>
       {offer && (
         <div className="handoff-offer" data-testid={t("handoff-offer")}>
+          {offer.told && <ToldView told={offer.told} />}
           {offer.split && (
             <p className="small" data-testid={t("handoff-split")}>
               {splitReason(offer.split)}. “Split into parts” below asks about all of it, in {offer.split.level === "needed" ? "smaller prompts" : "several prompts"}.

@@ -1,7 +1,7 @@
 /** What a build of the import interview does where main was changed by hand after a draft (COD-17, Wave 15a): a technology taken off a line stays off, key code that does not fit waits with its reason, and what a linked copy has from the shared catalog is neither asked for nor offered as a draft. */
 
 import { describe, expect, it } from "vitest";
-import { linkCatalog, updateElement, updateRelationship } from "../../src/core/modelEdits.js";
+import { createElement, createRelationship, deleteRelationship, linkCatalog, updateElement, updateRelationship } from "../../src/core/modelEdits.js";
 import { cardsToBuild, importFileFrom } from "../../src/import/fromInterview.js";
 import { InterviewBuildRefused } from "../../src/import/interviewBuild.js";
 import { fill } from "../../src/import/interviewFamilies.js";
@@ -179,6 +179,64 @@ describe("several questions about the key code of one thing", () => {
     pick(pick(one, start, "api/a.py"), rules, "api/a.py");
     put(one.dir, { "api/a.py": null });
     expect(refused(one, "c3:api").body.held).toMatchObject([{ card: start }, { card: rules }]);
+  });
+});
+
+describe("the parts a person ticked, when the line of one is deleted by hand", () => {
+  /** Two parts on main, and an outside system or a person that has to do with our system. The card asks which parts. */
+  function asks(kind: "system" | "person") {
+    const w = new Walk(tmpDir(), SMALL, {
+      model: (ws) => {
+        const parentId = createElement(ws, { kind: "softwareSystem", name: "Shop" });
+        const other = kind === "system" ? createElement(ws, { kind: "softwareSystem", name: "Bank", external: true }) : createElement(ws, { kind: "person", name: "Clerk" });
+        for (const name of ["API", "Site"]) createElement(ws, { kind: "container", name, parentId });
+        createRelationship(ws, { ...(kind === "system" ? { sourceId: parentId, destinationId: other } : { sourceId: other, destinationId: parentId }), description: "Pays through" });
+      },
+    }).begin({ depth: "c2" });
+    const [other, api, site] = [kind === "system" ? "Bank" : "Clerk", "API", "Site"].map((name) => w.element(name).id) as [string, string, string];
+    const ends = (part: string) => (kind === "system" ? { sourceId: part, destinationId: other } : { sourceId: other, destinationId: part });
+    const card = `c2:${kind === "system" ? "touch" : "uses"}:${other}`;
+    const say = (): Walk => w.say(card, "parts", { parts: { yes: [`el:${api}`], no: [`el:${site}`] }, label: "Pays through" });
+    const lineOf = (part: string) =>
+      w
+        .elements()
+        .flatMap((e) => e.relationships ?? [])
+        .filter((r) => r.sourceId === ends(part).sourceId && r.destinationId === ends(part).destinationId);
+    return { w, card, say, api, site, lineOf, draw: (part: string) => w.edit((ws) => createRelationship(ws, { ...ends(part), description: "Looks things up in" })) };
+  }
+
+  it.each(["system", "person"] as const)("the question says so and takes the answer again, also when another part has a line to the same %s", (kind) => {
+    for (const another of [false, true]) {
+      const { w, card, say, api, site, lineOf, draw } = asks(kind);
+      say().bring("c2");
+      expect(w.card(card).state).toBe("inModel");
+      if (another) draw(site);
+      expect(w.card(card).state).toBe("inModel");
+      w.edit((ws) => deleteRelationship(ws, lineOf(api)[0]!.id));
+      const asked = w.card(card);
+      expect(asked, `${another}`).toMatchObject({ state: "changed", answer: { choice: "parts" } });
+      expect(asked.note).toMatch(/API/);
+      expect(asked.note).toMatch(/is not there any more/);
+      say().bring("c2");
+      expect(lineOf(api)).toHaveLength(1);
+      expect(w.card(card).state).toBe("inModel");
+    }
+  });
+
+  it.each(["system", "person"] as const)("a line rejected in the review is asked about again too (%s)", (kind) => {
+    const { w, card, say, site, draw } = asks(kind);
+    const { draftId } = say().build("c2");
+    w.reject(draftId, Object.entries(w.review(draftId)).find(([, i]) => i.cards?.includes(card))![0]);
+    w.drafts.remove(draftId);
+    draw(site);
+    expect(w.card(card)).toMatchObject({ state: "changed", note: TEXTS.rejectedInReview });
+  });
+
+  it("without an answer, one line of any part is enough", () => {
+    const { w, card, site, draw } = asks("person");
+    expect(w.card(card).state).toBe("open");
+    draw(site);
+    expect(w.card(card).state).toBe("inModel");
   });
 });
 

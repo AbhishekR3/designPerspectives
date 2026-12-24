@@ -70,10 +70,10 @@ import {
   type ReviewRule,
   type ReviewState,
 } from "../shared/types.js";
-import { ensureImportGitignore, readIntake } from "./intake.js";
+import { ensureImportGitignore, OUTSIDE, readIntake } from "./intake.js";
 import { family } from "./interviewFamilies.js";
 import { interviewPath, readInterview, takenIntake } from "./interviewState.js";
-import { importDir, importFilePath, pendingPath, reviewPath, sourceTextPath } from "./lastImport.js";
+import { importDir, importFilePath, linkedOut, pendingPath, refuseLinkedOut, reviewPath, sourceTextPath } from "./lastImport.js";
 import { readEvidence, type Evidence, type Fact } from "./scan.js";
 
 export const REVIEW_SCHEMA_VERSION = 1;
@@ -306,7 +306,14 @@ export function reviewLevel(
       if (hit) {
         check({ rule: "text-found", ok: true, path: rel, line: hit.line, note: `"${hit.needle}"` });
         partly = true;
-      } else check({ rule: "text-found", ok: false, path: rel, ...(e.lines ? { line: first } : {}), note: `Neither the name nor the quoted text is in ${e.lines ? "the cited lines" : "the file"}.` });
+      } else
+        check({
+          rule: "text-found",
+          ok: false,
+          path: rel,
+          ...(e.lines ? { line: first } : {}),
+          note: `Neither the ${item.kind === "relationship" ? "label" : "name"} nor the quoted text is in ${e.lines ? "the cited lines" : "the file"}.`,
+        });
     }
   }
 
@@ -443,13 +450,14 @@ function cleanCheck(v: unknown): ReviewCheck | null {
 /** The review state of an import draft, or null when it has none (not an import draft). Throws a ModelError when the file cannot be read as one. */
 export function readReview(modelDir: string, draftId: string): ReviewState | null {
   const file = reviewPath(modelDir, draftId);
+  const bad = (why: string) => new ModelError(`The review of draft "${draftId}" (${path.basename(file)}) cannot be read: ${why}.`);
   let text: string;
   try {
     text = fs.readFileSync(file, "utf-8");
   } catch {
     return null;
   }
-  const bad = (why: string) => new ModelError(`The review of draft "${draftId}" (${path.basename(file)}) cannot be read: ${why}.`);
+  if (linkedOut(modelDir)) throw bad(OUTSIDE);
   let data: unknown;
   try {
     data = JSON.parse(text);
@@ -520,11 +528,13 @@ export function reviewText(s: ReviewState): string {
 }
 
 function writeReview(modelDir: string, draftId: string, s: ReviewState): void {
+  refuseLinkedOut(modelDir);
   atomicWrite(reviewPath(modelDir, draftId), reviewText(s));
 }
 
 /** The import file an import draft was made from, or null. */
 export function readImportFile(modelDir: string, draftId: string): ImportFile | null {
+  if (linkedOut(modelDir)) return null;
   try {
     return JSON.parse(fs.readFileSync(importFilePath(modelDir, draftId), "utf-8")) as ImportFile;
   } catch {
@@ -775,6 +785,7 @@ const slugOf = (s: string): string =>
 export function rebuildReview(drafts: Drafts, draftId: string, opts: ReviewOptions = {}): ReviewState {
   drafts.info(draftId);
   const dir = drafts.main.dir;
+  refuseLinkedOut(dir);
   const file = readImportFile(dir, draftId);
   if (!file) throw new ModelError(`The import file of draft "${draftId}" is missing, so its review cannot be made again.`);
   const view = viewOf(drafts, draftId);

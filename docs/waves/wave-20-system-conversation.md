@@ -21,7 +21,7 @@ Understanding an existing system is a conversation, not one question about one s
 - **Turns and sizes come from Wave 33.** A scope that does not fit the model's window is split into further turns there; the run limit follows the window (typed, read from a local runtime or from the shipped table), not a fixed 32,000 tokens.
 - **Import tasks** work one C4 level at a time, with a scan that decides what it can without a model (`src/import/scan.ts`, `analysis.ts`).
 - **The checklist** (REC-05) already holds BMO's questions from an import (`checklist.ts` `addFromImport`).
-- **The guided import** (Wave 15a, built, COD-17) is the interview without an LLM: plain questions, then approve or correct what dp found, one draft per level. Its answers and the person's context are in `architecture/import/interview.json` (`src/import/interviewState.ts`). BMO's cards (15b) are planned.
+- **The guided import** (Wave 15, built, COD-17) is an interview that needs no LLM: plain questions, then approve or correct what dp found, one draft per level. Its answers and the person's context are in `architecture/import/interview.json` (`src/import/interviewState.ts`). BMO can add suggestions to the questions and ask its own; the prompt block `person-context` (`src/assistant/personContext.ts`) takes plain texts and files, so this wave can use it.
 - **Answers a person types** reach BMO as user text inside data blocks, never in system text (`prompts.ts`, `tests/unit/bmo-core.test.ts:89`).
 
 ## Design [Proposal]

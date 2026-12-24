@@ -22,6 +22,12 @@
  * The last two take a card, never a path: where they may look is what the plan says of that card, so no request widens it. They
  * read through the same gate as code search, and a file it closes is left out of every answer and every count, as if it were
  * not there. No GET writes anything.
+ *
+ * The Import page's own prompt (Wave 15b): `POST /api/import/handoff` takes `chat: true`, for a chat app that cannot open files. `POST
+ * /api/import/handoff/result` takes `into: "cards"`: the answer goes onto the interview's cards as BMO's suggestions, no draft is made,
+ * and an ImportCardsResult says what came of it (bmoCards.ts). Both need `import` and nothing more, as before. dp keeps one prompt, and
+ * an answer is checked against it: `for: {task, level?, container?}` says which part the person is looking at, and a 409 names the part
+ * of the last prompt when that is another one. Without it nothing is compared.
  */
 
 import fs from "node:fs";
@@ -29,7 +35,20 @@ import os from "node:os";
 import path from "node:path";
 import type { Context, Hono } from "hono";
 import { gitUserName } from "../../core/git.js";
-import { parseHandoffRequest, readHandoffDescription, readRequest, writeImportHandoff, checkHandoffResult } from "../../assistant/importTasks.js";
+import {
+  answerOfAnother,
+  parseAnswerFor,
+  parseHandoffRequest,
+  partWords,
+  pasteExpected,
+  readHandoffDescription,
+  readRequest,
+  samePart,
+  writeImportHandoff,
+  checkHandoffResult,
+  type HandoffTask,
+} from "../../assistant/importTasks.js";
+import { readManifest } from "../../assistant/handoffBackend.js";
 import type { CodeGate, CodeSource } from "../../core/codeFiles.js";
 import { cleanRel } from "../../core/codeFiles.js";
 import { noCodeToSearch, pathsOf, searchCode, searchQuery } from "../../core/codeSearch.js";
@@ -37,7 +56,7 @@ import { ownFolderTest, withoutOwnFolders } from "../../core/codeView.js";
 import { KEY_CODE_HINTS_MAX, keyCodeHints } from "../../core/keyCode.js";
 import { withRealpathMemo } from "../../core/util.js";
 import { projectCodeGate, searchGate } from "../../assistant/fileGate.js";
-import { checkPaste, pasteProblemBack } from "../../assistant/pasteCheck.js";
+import { checkPaste, pasteProblemBack, type PasteExpected } from "../../assistant/pasteCheck.js";
 import { PROMPT_VERSION } from "../../assistant/prompts.js";
 import { requireLlmOn } from "../../assistant/settings.js";
 import { pasteBackText } from "../../assistant/tasks.js";
@@ -49,6 +68,7 @@ import {
   buildOverview,
   changeIgnore,
   FinalizeRefused,
+  giveBackAnswers,
   interviewResponse,
   InterviewRefused,
   loadInterview,
@@ -70,8 +90,10 @@ import { ModelError } from "../../core/modelEdits.js";
 import { DEMO_DIR } from "../../core/project.js";
 import type {
   AcceptAllResult,
+  BmoRunFailure,
   CodeSearchResult,
   FieldError,
+  ImportCardsResult,
   ImportDraftResult,
   ImportExample,
   ImportFile,
@@ -89,6 +111,7 @@ import type {
 import { decide } from "../auth.js";
 import { canOpenHere } from "../openLocal.js";
 import { body, HttpError, needStr, objBody, optStr, type Ctx } from "../routeContext.js";
+import { intoCards, needCards, needCardsTask, putOnCards } from "./bmoCards.js";
 
 const ITEM_ACTIONS = ["verify", "accept", "reject", "pending", "feedback"] as const;
 const DECISION_OF: Record<string, ReviewDecision> = { accept: "accepted", reject: "rejected", pending: "pending" };
@@ -142,15 +165,21 @@ export function registerImport(app: Hono, ctx: Ctx): void {
     }
   };
 
-  /** Make the draft from a parsed import file; `title` null: a free default. */
-  const makeDraft = (c: Context, file: ImportFile, title: string | null, description: string, sourceText?: string): ImportDraftResult => {
+  /**
+   * Make the draft from a parsed import file; `title` null: a free default. `from`: the file is the answer to a handoff of this
+   * task. It is then handled as the answer of a direct run (`makeImportDraft` in runTask.ts): the draft says that BMO made it,
+   * whatever the answer says of itself, and suggested labels replace the ones that are there (COD-02).
+   */
+  const makeDraft = (c: Context, given: ImportFile, title: string | null, description: string, sourceText?: string, from?: { task: HandoffTask }): ImportDraftResult => {
     project.reloadIfChanged();
+    const file: ImportFile = from ? { ...given, source: { kind: "bmo", backend: "handoff" } } : given;
     const extra = containerWarnings(file);
     const r = importToDraft(drafts, file, {
       title: title?.trim() || freeTitle(`Import ${file.level === "all" ? "(all levels)" : file.level.toUpperCase()}`),
       description,
       author: author(c),
       ...(sourceText ? { sourceText } : {}),
+      ...(from?.task === "suggest-labels" ? { replaceDescriptions: true } : {}),
     });
     return { draftId: r.draftId, report: r.report, warnings: [...r.warnings, ...extra], checklistAdded: r.checklistAdded };
   };
@@ -212,10 +241,13 @@ export function registerImport(app: Hono, ctx: Ctx): void {
 
   // ---------------------------------------------------------------- the guided interview (COD-17)
 
-  /** The plan as it is now. `X-DP-Model` can name a draft: then only that one was read again, and the plan is about main. */
-  const interview = () => {
+  /**
+   * The plan as it is now. `X-DP-Model` can name a draft: then only that one was read again, and the plan is about main. `bmo: false`:
+   * without what BMO suggests and found.
+   */
+  const interview = (o?: { bmo: false }) => {
     project.reloadIfChanged();
-    return loadInterview(project, drafts);
+    return loadInterview(project, drafts, o);
   };
 
   app.get("/api/import/interview", (c) => c.json(interviewResponse(interview()) satisfies InterviewResponse));
@@ -260,7 +292,8 @@ export function registerImport(app: Hono, ctx: Ctx): void {
    */
   const keyCodeCard = (c: Context): { card: string; field: KeyCodeField; source: CodeSource; gate: CodeGate; mains: Map<string, string> } => {
     const id = c.req.query("card") ?? "";
-    const { plan, inputs } = interview();
+    // Only dp's own cards ask for files. What only BMO found shows its files and asks for none, so what BMO said is not worked out here.
+    const { plan, inputs } = interview({ bmo: false });
     if (!plan) throw new HttpError(404, TEXTS.noScan);
     const card = plan.sections.flatMap((s) => s.cards).find((x) => x.id === id);
     if (!card) throw new HttpError(404, TEXTS.noSuchCard);
@@ -341,25 +374,55 @@ export function registerImport(app: Hono, ctx: Ctx): void {
 
   app.post("/api/import/handoff/result", async (c) => {
     const b = await objBody(c);
+    const cards = intoCards(b);
+    const here = b.for === undefined ? null : parseAnswerFor(b.for);
+    const asked = readRequest(project.root);
+    // dp keeps one prompt. Checked against another part than the one it was written for, a right answer is refused, or lands there.
+    if (here && asked && !samePart(here, asked)) {
+      project.reloadIfChanged();
+      const last = `The last prompt dp wrote was for ${partWords(asked, project.workspace)}.`;
+      if (b.text !== undefined && b.text !== null) throw new HttpError(409, `${last} Press “Write the prompt” here, then paste this answer again.`);
+      // Writing one here removes the file of the person's agent, which is that part's answer.
+      throw new HttpError(409, `${last} Add its answer there. Then press “Write the prompt” here, and give the new prompt to your agent.`);
+    }
+    if (cards && asked) {
+      needCardsTask(asked.task);
+      needCards(ctx);
+    }
     const text = b.text === undefined || b.text === null ? undefined : needStr(b, "text");
     let json = text;
     let notes: string[] = [];
     if (text !== undefined) {
-      const pc = checkPaste(text, { output: "import-file" });
+      // Only who may run BMO has the button that asks for a level in parts.
+      const expected: PasteExpected = decide("bmo.run", ctx.who(c), "main") === null ? pasteExpected(asked) : { output: "import-file" };
+      const pc = checkPaste(text, expected);
       if (!pc.ok)
         return refuse(c, pc.message, {
           errors: [{ pointer: "", message: pc.message }],
-          pasteBack: pasteProblemBack(readRequest(project.root)?.task ?? "import-level", PROMPT_VERSION, pc.message),
+          pasteBack: pasteProblemBack(asked?.task ?? "import-level", PROMPT_VERSION, pc.message),
           problem: pc.problem,
-        });
+          ...(pc.problem === "cut-off" && expected.parts ? { split: true } : {}),
+        } satisfies Omit<BmoRunFailure, "detail">);
       json = pc.json;
       notes = pc.notes;
+      // Right, but for another part: the agent that wrote it has nothing to correct.
+      project.reloadIfChanged();
+      const other = here && asked && answerOfAnother(json, asked, project.workspace);
+      if (other) throw new HttpError(409, `This answer is for ${partWords(other, project.workspace)}, not for ${partWords(asked, project.workspace)}. Paste it in that part instead.`);
     }
-    const { task, result } = checkHandoffResult(project, drafts, disk, json);
+    const { task, request, result } = checkHandoffResult(project, drafts, disk, json);
     if (!result.ok) return refuse(c, `The result was refused: ${result.errors.length} problem${result.errors.length === 1 ? "" : "s"}.`, { errors: result.errors, pasteBack: result.pasteBack });
     if (result.output !== "import-file") throw new ModelError("This handoff does not make an import file.");
+    if (cards) {
+      needCardsTask(task);
+      const { level, container } = request;
+      const run = { task, ...(level ? { level } : {}), ...(container ? { container } : {}), template: readManifest(project.root)?.template ?? "", backend: "handoff", model: null };
+      // dp sent nothing here, so it let no value through either.
+      return c.json({ cards: putOnCards(ctx, c, run, result.file, result.warnings), ...(notes.length ? { pasteNotes: notes } : {}) } satisfies ImportCardsResult);
+    }
     try {
-      const made = makeDraft(c, result.file, optStr(b, "title"), optStr(b, "description") ?? "", task === "describe-to-model" ? readHandoffDescription(project.root) : undefined);
+      const said = task === "describe-to-model" ? readHandoffDescription(project.root) : undefined;
+      const made = makeDraft(c, result.file, optStr(b, "title"), optStr(b, "description") ?? "", said, { task });
       return c.json(notes.length ? { ...made, pasteNotes: notes } : made);
     } catch (e) {
       if (e instanceof ImportRejected) return rejected(c, e, { pasteBack: pasteBackText(task, e.errors) });
@@ -384,15 +447,17 @@ export function registerImport(app: Hono, ctx: Ctx): void {
     return review;
   };
 
-  /** Rejecting an item of an interview's draft writes interview.json, so an unreadable one refuses the rejection before anything changes. */
-  const needOpenInterview = (id: string): void => {
-    let review: ReviewState | null;
+  const reviewItems = (id: string): ReviewState["items"] => {
     try {
-      review = readReview(drafts.main.dir, id);
+      return readReview(drafts.main.dir, id)?.items ?? {};
     } catch {
-      return; // setDecision says what is wrong with the review
+      return {}; // setDecision says what is wrong with the review
     }
-    if (!review || !Object.values(review.items).some((i) => i.cards?.length)) return;
+  };
+
+  /** Rejecting an item of an interview's draft writes interview.json, so an unreadable one refuses the rejection before anything changes. */
+  const needOpenInterview = (items: ReviewState["items"]): void => {
+    if (!Object.values(items).some((i) => i.cards?.length)) return;
     const { problem } = readInterview(project.root);
     if (problem) throw new HttpError(422, problem);
   };
@@ -411,12 +476,19 @@ export function registerImport(app: Hono, ctx: Ctx): void {
     const id = draftOf();
     if (action === "verify") return c.json({ review: verifyAgain(drafts, id, key), reverted: [], alsoRejected: [] } satisfies ReviewActionResult);
     if (action === "feedback") return c.json({ review: setFeedback(drafts, id, key, optStr(b, "text") ?? ""), reverted: [], alsoRejected: [] } satisfies ReviewActionResult);
-    if (action === "reject") needOpenInterview(id);
-    const r = setDecision(drafts, id, key, DECISION_OF[action]!, by(c));
-    if (action === "reject") {
+    const decision = DECISION_OF[action]!;
+    const before = reviewItems(id);
+    if (decision === "rejected") needOpenInterview(before);
+    const r = setDecision(drafts, id, key, decision, by(c));
+    if (decision === "rejected") {
       // Whoever rejects, with `import` or without: otherwise the next build of the interview would bring the item back, accepted.
       const cards = cardsOf(r.review, [key, ...r.alsoRejected]);
       if (cards.length) reopenCards(project, cards, by(c), now());
+    } else if (before[key]?.decision === "rejected") {
+      // One answer can be behind several items. While one of them is rejected, so is the answer.
+      const still = new Set(Object.values(r.review.items).flatMap((i) => (i.decision === "rejected" ? (i.cards ?? []) : [])));
+      const cards = cardsOf(r.review, [key]).filter((card) => !still.has(card));
+      if (cards.length) giveBackAnswers(project, cards);
     }
     return c.json({ review: r.review, reverted: r.reverted, alsoRejected: r.alsoRejected } satisfies ReviewActionResult);
   });

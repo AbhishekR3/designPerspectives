@@ -62,6 +62,7 @@ import type {
   FindResponse,
   HelpSearchResponse,
   HandoffOffer,
+  ImportCardsResult,
   ImportCheck,
   NotesResponse,
   Sticky,
@@ -124,6 +125,13 @@ export function setContext(model: string, compare: string | null): void {
 let project: string | null = null;
 export function setProject(id: string | null): void {
   project = id;
+}
+
+/** What a prompt for the person's own agent is about. */
+export interface HandoffPart {
+  task: "import-level" | "describe-to-model" | "suggest-labels";
+  level?: "c1" | "c2" | "c3";
+  container?: string;
 }
 
 /** An error from the server; `conflicts` is set when applying a draft was refused; `data` is the whole JSON answer (import and BMO refusals carry `errors`, `pasteBack`, `unmet`). */
@@ -476,9 +484,14 @@ export const api = {
   importIntake: (intake: unknown) => request<ImportOverview>("PUT", "/import/intake", intake),
   importCheck: (text: string) => request<ImportCheck>("POST", "/import/check", { text }),
   importFile: (text: string, title?: string) => request<ImportDraftResult>("POST", "/import/file", { text, ...(title ? { title } : {}) }),
-  importHandoff: (body: { task: "import-level" | "describe-to-model" | "suggest-labels"; level?: "c1" | "c2" | "c3"; container?: string; text?: string }) =>
-    request<HandoffOffer>("POST", "/import/handoff", body),
-  importHandoffResult: (text?: string) => request<ImportDraftResult>("POST", "/import/handoff/result", text === undefined ? {} : { text }),
+  /** `chat`: for a chat app that cannot open files. `main`: the guided import, which is about the main model whatever version is shown. */
+  importHandoff: (body: HandoffPart & { text?: string; chat?: true }, main = false) => request<HandoffOffer>("POST", "/import/handoff", body, { main }),
+  /** `part`: what the answer is about. The server refuses it when the last prompt it wrote was about something else. */
+  importHandoffResult: (part: HandoffPart, text?: string, main = false) =>
+    request<ImportDraftResult>("POST", "/import/handoff/result", { ...(text === undefined ? {} : { text }), for: part }, { main }),
+  /** The same answer, beside the questions of the guided import: no draft is made. */
+  importHandoffCards: (part: HandoffPart, text?: string) =>
+    request<ImportCardsResult>("POST", "/import/handoff/result", { ...(text === undefined ? {} : { text }), into: "cards", for: part }, { main: true }),
   importIgnore: (path: string, remove = false) => request<ImportOverview>("POST", "/import/ignore", { path, ...(remove ? { remove: true } : {}) }),
   importLevel: (level: ScanLevel, final: boolean) => request<ImportOverview>("POST", `/import/levels/${level}`, { final }),
   // The guided import (COD-17): always about the main model. The files and the search are for the card's own key code field.
@@ -509,21 +522,26 @@ export const api = {
   find: (q: string) => request<FindResponse>("GET", `/find?q=${enc(q)}`),
   context: (target: string, opts: { for?: "explain" | "review" | "code"; code?: boolean } = {}) =>
     request<ContextResponse>("GET", `/context?target=${enc(target)}${opts.for ? `&for=${opts.for}` : ""}${opts.code ? "&code=1" : ""}&format=json`),
-  bmoPreview: (body: { task: BmoTaskId } & Record<string, unknown>, signal?: AbortSignal) => request<BmoPreview>("POST", "/bmo/preview", body, { signal }),
-  bmoRun: (body: { task: BmoTaskId; hash: string } & Record<string, unknown>, signal?: AbortSignal) => request<BmoRunResult>("POST", "/bmo/run", body, { signal }),
+  // `into`: for the cards of the guided import, which is about the main model whatever version is shown.
+  bmoPreview: (body: { task: BmoTaskId; into?: "cards" } & Record<string, unknown>, signal?: AbortSignal) => request<BmoPreview>("POST", "/bmo/preview", body, { signal, main: !!body.into }),
+  bmoRun: (body: { task: BmoTaskId; hash: string; into?: "cards" } & Record<string, unknown>, signal?: AbortSignal) => request<BmoRunResult>("POST", "/bmo/run", body, { signal, main: !!body.into }),
   /** Wave 25a: write the previewed prompt for the person's own agent or chat app (the preview was made with route "handoff"). */
-  bmoHandoff: (body: { task: BmoTaskId; hash: string } & Record<string, unknown>) => request<HandoffOffer>("POST", "/bmo/handoff", body),
+  bmoHandoff: (body: { task: BmoTaskId; hash: string; into?: "cards" } & Record<string, unknown>) => request<HandoffOffer>("POST", "/bmo/handoff", body, { main: !!body.into }),
   /** Read the answer back (result.json, or a pasted `reply`); checked as a direct answer is. */
-  bmoHandoffResult: (body: { task: BmoTaskId } & Record<string, unknown>) => request<BmoRunResult>("POST", "/bmo/handoff/result", body),
+  bmoHandoffResult: (body: { task: BmoTaskId; into?: "cards" } & Record<string, unknown>) => request<BmoRunResult>("POST", "/bmo/handoff/result", body, { main: !!body.into }),
   /** Wave 33: the person's own stored conversations. */
   bmoConversations: () => request<BmoConversationList>("GET", "/bmo/conversations"),
   bmoConversation: (id: string) => request<BmoConversation>("GET", `/bmo/conversations/${enc(id)}`),
   /** Plan the turns of a question and store them; nothing is sent. */
-  bmoPlanTurns: (body: { task: "ask" | "import-level" | "suggest-labels" } & Record<string, unknown>, signal?: AbortSignal) => request<BmoConversation>("POST", "/bmo/conversations", body, { signal }),
+  bmoPlanTurns: (body: { task: "ask" | "import-level" | "suggest-labels"; into?: "cards" } & Record<string, unknown>, signal?: AbortSignal) =>
+    request<BmoConversation>("POST", "/bmo/conversations", body, { signal, main: !!body.into }),
   /** Plan what still waits of the last split again. */
-  bmoPlanRest: (id: string, body: { route?: "handoff" }, signal?: AbortSignal) => request<BmoConversation>("POST", `/bmo/conversations/${enc(id)}/plan`, body, { signal }),
+  bmoPlanRest: (id: string, body: { route?: "handoff"; into?: "cards" }, signal?: AbortSignal) =>
+    request<BmoConversation>("POST", `/bmo/conversations/${enc(id)}/plan`, body, { signal, main: !!body.into }),
   /** Wave 33b: one draft of the answers the parts of an import have (no LLM). */
   bmoMakeDraft: (id: string) => request<ImportDraftResult>("POST", `/bmo/conversations/${enc(id)}/draft`, {}),
+  /** The same answers onto the cards of the guided import, where everyone in the project sees them. */
+  bmoPutOnCards: (id: string) => request<ImportCardsResult>("POST", `/bmo/conversations/${enc(id)}/cards`, {}, { main: true }),
   bmoDeleteConversation: (id: string) => request<{ ok: true }>("DELETE", `/bmo/conversations/${enc(id)}`),
   /** `project`: the project whose list this is (a hub's settings page picks one; null = the hub itself, undefined = the current one). */
   bmoNotSecret: (project?: string | null) => request<BmoNotSecretList>("GET", "/bmo/not-secret", undefined, { project }),

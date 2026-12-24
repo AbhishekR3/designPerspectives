@@ -8,22 +8,25 @@
  * `InterviewSection` (a part's own page). Each move puts the focus on the new question, so a keyboard alone is enough.
  */
 
-import { useCallback, useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Icon } from "../common/icons";
+import { useBmoStatus } from "../hooks/useBmo";
 import type { ChecklistApi } from "../hooks/useChecklist";
 import { useInterview } from "../hooks/useInterview";
 import { dialogOpen } from "../panels/formParts";
 import type { AppState, InterviewSection } from "../types";
 import { needsText } from "./importPermissions";
 import { interviewPath, type ImportRoute } from "./importRoute";
+import { useAsks } from "./InterviewBmo";
+import { hintsByCard, NEEDS_CHECKLIST } from "./interviewBmoText";
 import { CardView } from "./InterviewCard";
 import type { OpenFile } from "./InterviewFields";
 import { keepFocus, targetOf, useHeadFocus, type KeyMap, type View } from "./InterviewParts";
 import { RowsPage } from "./InterviewRows";
 import { heldMoves, runSave } from "./interviewSave";
 import { SectionPage, type BuildHooks } from "./InterviewSection";
-import { canGrow, cardNames, cardsOf, cardsText, doneOf, growText, interviewKey, placeIn, savedText, sectionWords, standingText, startOf } from "./interviewText";
+import { BMO_SECTION, canGrow, cardNames, cardsOf, cardsText, doneOf, growText, interviewKey, placeIn, savedText, sectionWords, standingText, startOf } from "./interviewText";
 
 export interface InterviewPageProps {
   state: AppState;
@@ -47,12 +50,18 @@ export function ImportInterview({ state, route, go, refresh, onOpenDraft, checkl
   const keys = useRef<KeyMap | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const [moves] = useState(heldMoves);
+  const { status: bmo } = useBmoStatus();
+  const hints = useMemo(() => hintsByCard(data?.bmo), [data]);
+  const toAsk = useRef(false);
+  const asks = useAsks();
   useEffect(() => root.current?.focus({ preventScroll: true }), []);
 
   const mayAnswer = state.can.import;
   const busy = iv.busy !== null;
   const place = data?.sections && route.section !== null ? placeIn(data.sections, route.section, route.page) : null;
   const section = place?.section ?? null;
+  // BMO's questions are items of the checklist, with the permission of the checklist.
+  const checks = section?.id === BMO_SECTION;
 
   // The bare address opens where the person left off.
   useEffect(() => {
@@ -137,9 +146,14 @@ export function ImportInterview({ state, route, go, refresh, onOpenDraft, checkl
   const view: View | null = data &&
     section && {
       iv,
+      state,
+      bmo,
+      hints,
+      toAsk,
+      asks,
       data,
       section,
-      locked: !mayAnswer || data.problem !== null || section.state !== "open",
+      locked: (checks ? !state.can.checklist : !mayAnswer || data.problem !== null) || section.state !== "open",
       busy,
       go: walk,
       hold: moves.hold,
@@ -167,11 +181,13 @@ export function ImportInterview({ state, route, go, refresh, onOpenDraft, checkl
           </button>
         </p>
       )}
-      {!mayAnswer && data && (
+      {data && (checks ? !state.can.checklist : !mayAnswer) && (
         <p className="muted small iv-note" data-testid="iv-readonly">
           {state.readOnlyServer
             ? "This server is read-only: answers and drafts are refused."
-            : `Your role cannot ${data.sections === null ? "scan or " : ""}answer here.${needsText(state, "import")}${data.sections === null ? "" : " You can read the answers so far."}`}
+            : checks
+              ? NEEDS_CHECKLIST
+              : `Your role cannot ${data.sections === null ? "scan or " : ""}answer here.${needsText(state, "import")}${data.sections === null ? "" : " You can read the answers so far."}`}
         </p>
       )}
       {data?.problem && (
@@ -219,6 +235,7 @@ export function ImportInterview({ state, route, go, refresh, onOpenDraft, checkl
                 gone={place.gone}
                 build={{
                   onOpenChecklist,
+                  onCards: () => void checklist.reload(),
                   onBuilt: () => {
                     void checklist.reload();
                     void refresh().catch(() => undefined);

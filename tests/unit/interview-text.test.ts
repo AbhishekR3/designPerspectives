@@ -5,8 +5,10 @@ import { DONT_KNOW_LABEL as SERVER_DONT_KNOW } from "../../src/import/interviewF
 import { INTERVIEW_LIMITS } from "../../src/import/interviewState.js";
 import { TEXTS } from "../../src/import/interviewTexts.js";
 import { DONT_KNOW, type FilledCard, type FilledField, type InterviewAnswer, type InterviewPage, type InterviewSection, type InterviewSummary } from "../../src/shared/types.js";
+import { canBuildDraft } from "../../ui/src/pages/importPermissions.js";
 import {
   addBackAnswer,
+  afterBmo,
   answerOf,
   approvable,
   buildText,
@@ -65,6 +67,7 @@ import {
   valueLines,
   waitingText,
   withField,
+  withoutAnswer,
   withoutCard,
   withPending,
   wouldText,
@@ -193,6 +196,36 @@ describe("where an address leads", () => {
     expect(nextSection([done("c1"), done("c2"), open("c3:jobs")], "c3:jobs")?.id).toBe("c3:jobs");
     expect(nextSection([done("c1"), done("c2")], "c2")).toBeNull();
     expect(nextSection([open("c1")], "gone")).toBeNull();
+  });
+
+  it("BMO's questions lead to the answers that wait for their draft, else to the next part with something left", () => {
+    const part = (id: string, more: Partial<InterviewSection> = {}, open = true) => section([open ? card(`${id}:x`) : answered(`${id}:x`)], { id, ...more });
+    const c1 = part("c1");
+    const c2 = (more: Partial<InterviewSection>, open: boolean) => part("c2", { level: "c2", title: "Containers", ...more }, open);
+    const c3 = (more: Partial<InterviewSection>) => part("c3:api", { level: "c3", title: "Inside API", container: { id: "api", name: "API" }, ...more }, false);
+    const bmo = part("bmo", { level: null, title: "Questions from BMO" });
+    const leads = (may: boolean, ...sections: InterviewSection[]) => {
+      const next = afterBmo([...sections, bmo], may);
+      return next && [next.to.id, next.text];
+    };
+    expect(leads(true, c1, c2({ ready: 1 }, true))).toEqual(["c2", "Go on with the containers (C2)"]);
+    expect(leads(true, c1, c2({ ready: 1 }, false))).toEqual(["c2", "Build the draft of Containers (1 answer ready)"]);
+    expect(leads(true, c1, c3({ ready: 2 }))).toEqual(["c3:api", "Build the draft of the parts of API (2 answers ready)"]);
+    expect(leads(true, c1, c2({ ready: 2, draft: { draftId: "d", title: "D" } }, false))).toEqual(["c1", "Go on with People and systems"]);
+    expect(leads(true, c1, c2({ ready: 2, blocked: "Name the system first." }, false))).toEqual(["c1", "Go on with People and systems"]);
+    expect(leads(false, c1, c2({ ready: 2 }, false))).toEqual(["c1", "Go on with People and systems"]);
+    expect(leads(false, part("c1", {}, false), c2({ ready: 2 }, false))).toBeNull();
+    expect(leads(true, part("c1", {}, false))).toBeNull();
+  });
+
+  it("a draft of the answers is offered to who may import, make a draft and change it", () => {
+    const may = (over: { import?: boolean; createDraft?: boolean }, ...permissions: Parameters<typeof canBuildDraft>[0]["permissions"]) =>
+      canBuildDraft({ can: { import: true, createDraft: true, ...over } as Parameters<typeof canBuildDraft>[0]["can"], permissions });
+    expect(may({}, "draft.edit")).toBe(true);
+    expect(may({}, "draft.edit.any")).toBe(true);
+    expect(may({})).toBe(false);
+    expect(may({ import: false }, "draft.edit")).toBe(false);
+    expect(may({ createDraft: false }, "draft.edit")).toBe(false);
   });
 
   it("goOnText names the level or the container", () => {
@@ -519,6 +552,21 @@ describe("a card's draft", () => {
     const d = draftOf({ state: "changed", answer: answer("yes", { values: { d: "dp's old words", who: "Ann" }, taken: { d: "scan" } }) });
     expect(d).toEqual({ choice: null, values: { who: "Ann" }, note: "", files: [] });
     expect(fieldValue(withFields.fields[0]!, d.values)).toBe("dp's words");
+    // BMO's words that a person approved are nobody else's to replace.
+    expect(draftOf({ state: "changed", answer: answer("yes", { values: { d: "BMO's words" }, taken: { d: "bmo" } }) }).values).toEqual({ d: "BMO's words" });
+  });
+
+  it("withoutAnswer: what was not saved stays once the answer is taken away, and nothing of the answer does", () => {
+    const base = draftOf({ state: "answered", answer: answer("yes", { values: { d: "stored", who: "Ann" }, note: "old", files: [{ code: "a.ts" }] }) });
+    expect(withoutAnswer(withFields, base, base)).toEqual(NONE);
+    expect(withoutAnswer(withFields, { ...base, values: { d: "mine", who: " Ann " } }, base)).toEqual({ ...NONE, values: { d: "mine" } });
+    // Text of another answer that was picked and not saved.
+    expect(withoutAnswer(withFields, { ...base, choice: "no", note: "new" }, base)).toEqual({ ...NONE, note: "new" });
+    expect(withoutAnswer(withFields, { ...base, files: [{ code: "a.ts" }, { code: "b.ts" }] }, base)).toEqual({ ...NONE, files: [{ code: "a.ts" }, { code: "b.ts" }] });
+    // An emptied field is no text.
+    expect(withoutAnswer(withFields, { ...base, note: " " }, base).note.trim()).toBe("");
+    const filled = { ...base, choice: "no", picked: "no", values: { d: "of BMO", who: "Ann" }, filled: { d: "of BMO" }, pending: { who: "B" } };
+    expect(withoutAnswer(withFields, filled, base)).toEqual({ ...NONE, values: { d: "of BMO" }, filled: { d: "of BMO" }, pending: { who: "B" } });
   });
 
   it("hasUnsaved: text, ticks, a note or a file; not a choice, not spaces, not dp's value typed again", () => {
@@ -861,6 +909,10 @@ describe("enterDoes", () => {
     // In a list, a tick or a large text box Enter alone does not save.
     expect(keysText("save", 2, true)).toBe("Enter: save · Ctrl/Cmd+Enter: save from any field · 1 to 2: pick · 0: I don't know · ← →: other questions");
     expect(keysText("next", 2, true)).not.toMatch(/Ctrl/);
+    // In a text of several lines Enter, the digits and the arrows belong to the text.
+    expect(keysText("first", 4, true, true)).toBe("Ctrl/Cmd+Enter: save as the first answer");
+    expect(keysText("save", 4, true, true)).toBe("Ctrl/Cmd+Enter: save");
+    expect([keysText("next", 4, true, true), keysText(null, 4, true, true)]).toEqual(["", ""]);
   });
 });
 

@@ -4,8 +4,8 @@
  * pure; importStatus.ts has the save that puts them together (`saveInterview`).
  *
  * A save is all or nothing: one value that does not hold and nothing of the body is stored. What a card offers comes from the plan
- * of this moment, so an answer to something the page no longer shows is refused, not guessed at. `by`, `at`, `taken` and `all` are
- * only ever set here.
+ * of this moment, so an answer to something the page no longer shows is refused, not guessed at. `by`, `at`, `taken`, `all`, `bmo`
+ * and `was` are only ever set here.
  */
 
 import fs from "node:fs";
@@ -16,6 +16,7 @@ import { cleanKeyCode, ModelError, slugify } from "../core/modelEdits.js";
 import { atomicWrite, isHidden, isObj, lineBreaksAsSpaces, localPathProblem, stableJson, trimEndSlashes } from "../core/util.js";
 import {
   DONT_KNOW,
+  IMPORT_OBJECT_TYPES,
   REJECTED_IN_REVIEW,
   type CommentTarget,
   type FieldError,
@@ -26,10 +27,13 @@ import {
   type InterviewCard,
   type InterviewColumn,
   type InterviewContext,
+  type InterviewEnd,
   type InterviewFileRef,
+  type InterviewFromBmo,
   type InterviewOption,
   type InterviewSave,
   type InterviewSection,
+  type InterviewSuggestion,
   type InterviewTicks,
   type InterviewValue,
   type KeyCodeEntry,
@@ -38,10 +42,11 @@ import { filledCard, picksNow } from "../shared/interviewOptions.js";
 import { isUses } from "./checks.js";
 import { compileGlob } from "./globs.js";
 import { importDir, intakeData, intakeErrorText, notJson, parseIntake, unreadableFile, type Intake } from "./intake.js";
-import type { InterviewPlan } from "./interview.js";
-import { cardIds, endsProblem, familyOf, fieldsAsked, fill, LIST_CHARS, onChecklist, OTHER_CATEGORY, ROWS_MAX, standingOf } from "./interviewFamilies.js";
+import type { InterviewModel, InterviewPlan } from "./interview.js";
+import { CITES_MAX, fromBmo } from "./interviewBmoCards.js";
+import { BMO_SECTION, cardIds, endsProblem, familyOf, fieldsAsked, fill, isFromBmo, LIST_CHARS, NAME_CHARS, onChecklist, OTHER_CATEGORY, ROWS_MAX, standingOf } from "./interviewFamilies.js";
 import { TEXTS } from "./interviewTexts.js";
-import { pointer } from "./schema.js";
+import { MAX_EVIDENCE_TEXT, MAX_STRING, pointer } from "./schema.js";
 
 export interface InterviewFile {
   schemaVersion: 1;
@@ -77,6 +82,10 @@ const OPTION_CHARS = INTERVIEW_LIMITS.cardId + 10;
 const PERSON_CHARS = 1_000;
 const TIME_CHARS = 100;
 const ROW_KEYS = 20;
+/** Code paths of one thing: the limit of an import file. */
+const CODE_PATHS = 200;
+/** Fields one answer can name in `filled`: no card has as many. */
+const FILLED_KEYS = 20;
 
 type Problem = { path: string; message: string };
 
@@ -169,20 +178,74 @@ function shapeOfFile(s: Shape, v: unknown, at: string): InterviewFileRef | null 
 
 const shapeOfFiles = (s: Shape, v: unknown, at: string) => s.list(v, at, INTERVIEW_LIMITS.files, (x, xat) => shapeOfFile(s, x, xat));
 
+/** One place BMO points to. Never what a person said: BMO cannot say that for them. */
+function shapeOfCite(s: Shape, v: unknown, at: string): NonNullable<InterviewFromBmo["cites"]>[number] | null {
+  if (!isObj(v)) return s.err(at, "must be an object");
+  if (v.kind === "scan") {
+    s.object(v, at, ["kind", "fact"]);
+    const fact = s.text(v.fact, `${at}.fact`, MAX_STRING);
+    return fact === null ? null : { kind: "scan", fact };
+  }
+  if (v.kind !== "file") return s.err(`${at}.kind`, 'must be "file" or "scan"');
+  s.object(v, at, ["kind", "path", "lines", "text"]);
+  const path = s.text(v.path, `${at}.path`, INTERVIEW_LIMITS.path);
+  const text = v.text === undefined ? undefined : s.text(v.text, `${at}.text`, MAX_EVIDENCE_TEXT, true);
+  const lines = v.lines;
+  if (lines !== undefined && !(Array.isArray(lines) && lines.length === 2 && lines.every((n) => Number.isInteger(n) && (n as number) >= 1)))
+    return s.err(`${at}.lines`, "must be two whole numbers from 1");
+  return path === null || text === null ? null : { kind: "file", path, ...(lines ? { lines: lines as [number, number] } : {}), ...(text === undefined ? {} : { text }) };
+}
+
+/** What an answer took from BMO, besides its values. */
+function shapeOfBmo(s: Shape, v: unknown, at: string): InterviewFromBmo | null {
+  if (!isObj(v)) return s.err(at, "must be an object");
+  const cites = v.cites === undefined ? undefined : s.list(v.cites, `${at}.cites`, CITES_MAX, (x, xat) => shapeOfCite(s, x, xat));
+  const pointed = cites ? { cites } : {};
+  if (v.kind === "line") {
+    s.object(v, at, ["kind", "from", "to", "cites"]);
+    const end = (x: unknown, xat: string): InterviewEnd | null => {
+      const t = s.text(x, xat, OPTION_CHARS);
+      return t === null || t === "own" || /^(el|card):./s.test(t) ? (t as InterviewEnd | null) : s.err(xat, 'must be "own", or start with "el:" or "card:"');
+    };
+    const [from, to] = [end(v.from, `${at}.from`), end(v.to, `${at}.to`)];
+    return from === null || to === null ? null : { kind: "line", from, to, ...pointed };
+  }
+  if (v.kind !== "object") return s.err(`${at}.kind`, 'must be "object" or "line"');
+  s.object(v, at, ["kind", "type", "name", "external", "codePaths", "cites"]);
+  const type = IMPORT_OBJECT_TYPES.find((t) => t === v.type) ?? s.err(`${at}.type`, `must be one of ${IMPORT_OBJECT_TYPES.join(", ")}`);
+  const name = s.text(v.name, `${at}.name`, NAME_CHARS);
+  if (v.external !== undefined && v.external !== true) s.err(`${at}.external`, "must be true, or left out");
+  const codePaths = v.codePaths === undefined ? undefined : s.list(v.codePaths, `${at}.codePaths`, CODE_PATHS, (x, xat) => s.text(x, xat, INTERVIEW_LIMITS.path));
+  return type === null || name === null ? null : { kind: "object", type, name, ...(v.external ? { external: true } : {}), ...(codePaths ? { codePaths } : {}), ...pointed };
+}
+
+/** What was chosen, by whom and when. */
+function shapeOfGiven(s: Shape, o: Record<string, unknown>, at: string): NonNullable<InterviewAnswer["was"]> {
+  const out: ReturnType<typeof shapeOfGiven> = { choice: s.text(o.choice, `${at}.choice`, KEY_CHARS) ?? "", by: s.person(o.by, `${at}.by`), at: s.text(o.at, `${at}.at`, TIME_CHARS) ?? "" };
+  if (o.all === true) out.all = true;
+  else if (o.all !== undefined) s.err(`${at}.all`, "must be true, or left out");
+  return out;
+}
+
 function shapeOfAnswer(s: Shape, v: unknown, at: string): InterviewAnswer | null {
   const before = s.errors.length;
-  const o = s.object(v, at, ["choice", "values", "taken", "note", "files", "of", "all", "by", "at"]);
+  const o = s.object(v, at, ["choice", "values", "taken", "note", "files", "of", "all", "bmo", "was", "by", "at"]);
   if (!o) return null;
-  const out: InterviewAnswer = { choice: s.text(o.choice, `${at}.choice`, KEY_CHARS) ?? "", by: s.person(o.by, `${at}.by`), at: s.text(o.at, `${at}.at`, TIME_CHARS) ?? "" };
+  const out: InterviewAnswer = shapeOfGiven(s, o, at);
   if (o.values !== undefined) out.values = s.map(o.values, `${at}.values`, KEY_CHARS, KEY_CHARS, (x, xat) => shapeOfValue(s, x, xat)) ?? {};
   if (o.taken !== undefined)
     out.taken = s.map(o.taken, `${at}.taken`, KEY_CHARS, KEY_CHARS, (x, xat): "scan" | "bmo" | null => (x === "scan" || x === "bmo" ? x : s.err(xat, 'must be "scan" or "bmo"'))) ?? {};
   if (o.note !== undefined) out.note = s.text(o.note, `${at}.note`, INTERVIEW_LIMITS.note) ?? "";
   if (o.files !== undefined) out.files = shapeOfFiles(s, o.files, `${at}.files`) ?? [];
   if (o.of !== undefined) out.of = s.text(o.of, `${at}.of`, KEY_CHARS) ?? "";
-  if (o.all !== undefined) {
-    if (o.all === true) out.all = true;
-    else s.err(`${at}.all`, "must be true, or left out");
+  if (o.bmo !== undefined) {
+    const bmo = shapeOfBmo(s, o.bmo, `${at}.bmo`);
+    if (bmo) out.bmo = bmo;
+  }
+  if (o.was === null) out.was = null;
+  else if (o.was !== undefined) {
+    const was = s.object(o.was, `${at}.was`, ["choice", "by", "at", "all"]);
+    if (was) out.was = shapeOfGiven(s, was, `${at}.was`);
   }
   return s.errors.length === before ? out : null;
 }
@@ -233,6 +296,14 @@ const valueData = (v: InterviewValue): unknown =>
 
 const fileData = (f: InterviewFileRef): unknown => ("code" in f ? { code: f.code } : { local: f.local, name: f.name });
 
+const bmoData = (b: InterviewFromBmo): unknown => ({
+  kind: b.kind,
+  ...(b.kind === "line" ? { from: b.from, to: b.to } : { type: b.type, name: b.name, ...(b.external ? { external: true } : {}), ...(b.codePaths?.length ? { codePaths: b.codePaths } : {}) }),
+  ...(b.cites?.length
+    ? { cites: b.cites.map((c) => (c.kind === "scan" ? { kind: c.kind, fact: c.fact } : { kind: c.kind, path: c.path, ...(c.lines ? { lines: c.lines } : {}), ...(c.text ? { text: c.text } : {}) })) }
+    : {}),
+});
+
 const answerData = (a: InterviewAnswer): Record<string, unknown> => ({
   choice: a.choice,
   ...(a.values && Object.keys(a.values).length ? { values: sorted(a.values, valueData) } : {}),
@@ -241,6 +312,9 @@ const answerData = (a: InterviewAnswer): Record<string, unknown> => ({
   ...(a.files?.length ? { files: a.files.map(fileData) } : {}),
   ...(a.of ? { of: a.of } : {}),
   ...(a.all ? { all: true } : {}),
+  // What BMO proposed and nobody wants stays out of git, whoever put it into the file.
+  ...(a.bmo && (a.choice === "yes" || a.choice === REJECTED_IN_REVIEW) ? { bmo: bmoData(a.bmo) } : {}),
+  ...(a.was !== undefined && a.choice === REJECTED_IN_REVIEW ? { was: a.was && { choice: a.was.choice, by: a.was.by, at: a.was.at, ...(a.was.all ? { all: true } : {}) } } : {}),
   by: a.by,
   at: a.at,
 });
@@ -368,13 +442,17 @@ export function parseSave(body: unknown): { save: InterviewSave; errors: FieldEr
   if (body.answers !== undefined)
     save.answers = map(body.answers, "/answers", (x, at): InterviewAnswerInput | null | undefined => {
       if (x === null) return null;
-      if (!object(x, at, ["choice", "values", "note", "files", "of"])) return undefined;
+      if (!object(x, at, ["choice", "values", "note", "files", "of", "filled"])) return undefined;
       const input: InterviewAnswerInput = { choice: text(x.choice, pointer(at, "choice"), KEY_CHARS), of: text(x.of, pointer(at, "of"), KEY_CHARS) };
       // What a value has to be is known only once its field is: `mergeInterview`.
       if (isObj(x.values)) input.values = x.values as Record<string, InterviewValue>;
       else if (x.values !== undefined) err(pointer(at, "values"), "This must be an object.");
       if (x.note !== undefined) input.note = text(x.note, pointer(at, "note"), INTERVIEW_LIMITS.note);
       if (x.files !== undefined) input.files = files(x.files, pointer(at, "files"));
+      if (x.filled !== undefined) {
+        if (!strings(x.filled) || x.filled.length > FILLED_KEYS || x.filled.some((k) => k.length > KEY_CHARS)) err(pointer(at, "filled"), `This must be a list of at most ${FILLED_KEYS} field names.`);
+        else input.filled = x.filled;
+      }
       return input;
     });
   if (body.approve !== undefined) save.approve = map(body.approve, "/approve", (x, at) => text(x, at, KEY_CHARS));
@@ -407,6 +485,8 @@ export interface MergeInput {
   code?: () => CodeLook | { problem: string };
   /** The home folder of the account dp runs as: a path below it is stored with `~/`. Left out: paths are stored as typed. */
   home?: string;
+  /** What BMO suggests now (`InterviewBmo.suggestions`): a text that is one of them is BMO's, not typed (`taken`). */
+  suggestions?: readonly InterviewSuggestion[];
 }
 
 /** A package a person described to have it known in every scan: the next one finds `system` by it. */
@@ -452,6 +532,13 @@ type Err = (at: string, message: string) => void;
 
 const squash = (s: string): string => s.replace(/\s+/g, " ").trim().toLowerCase();
 const same = (a: string, b: string): boolean => squash(a) === squash(b);
+/** One value says the same as another: a text whatever its spaces and letter case, key code whatever its order. */
+function sameValue(a: InterviewSuggestion["value"] | InterviewValue, b: InterviewValue): boolean {
+  if (typeof a === "string" || typeof b === "string") return typeof a === "string" && typeof b === "string" && same(a, b);
+  if (!Array.isArray(a) || !Array.isArray(b)) return false;
+  const pins = (list: readonly unknown[]): string => JSON.stringify(list.map((x) => ((e) => `${e.path}\u0000${e.name ?? ""}`)(x as KeyCodeEntry)).sort(cmp));
+  return pins(a) === pins(b);
+}
 const linesOf = (text: string): string[] => [...new Set(text.split(/\r?\n/).map((l) => l.trim()))].filter(Boolean);
 const tickedIn = (v: InterviewValue | undefined, id: string): boolean => v !== undefined && typeof v !== "string" && isTicks(v) && v.yes.includes(id);
 const textIn = (v: InterviewValue | undefined): string => (typeof v === "string" ? v : "");
@@ -557,7 +644,7 @@ class Values {
 
   /**
    * The value of a field, whole: what the page left out comes from the prefill. undefined: there is none. `taken`: the text is
-   * dp's own, the prefill or an offer.
+   * the card's own, the prefill or an offer.
    */
   field(f: FilledField, given: unknown, at: string, err: Err, card: string): { value?: InterviewValue; taken?: true } {
     const missing = (): Record<string, never> => {
@@ -865,10 +952,48 @@ export function mergeInterview(file: InterviewFile, save: InterviewSave, m: Merg
   /** Why a card takes no answer now, or null. */
   const shut = (at: { card: InterviewCard; section: InterviewSection } | undefined): string | null => {
     if (!at) return TEXTS.noSuchCard;
-    const { state, waiting, level } = at.section;
+    const { id, state, waiting, level } = at.section;
+    if (id === BMO_SECTION) return TEXTS.onChecklist;
     if (state === "final") return fill(TEXTS.levelFinal, { level: (level ?? "").toUpperCase() });
     if (state !== "open") return waiting ?? TEXTS.noSuchCard;
     return at.card.state === "inModel" ? TEXTS.changeInModel : null;
+  };
+
+  /** What BMO suggests for a card now. */
+  const suggested = new Map<string, InterviewSuggestion[]>();
+  for (const x of m.suggestions ?? []) suggested.set(x.card, [...(suggested.get(x.card) ?? []), x]);
+
+  /**
+   * Whose text a value is, when no person typed it: dp's (a prefill or an offer; that comes first), or BMO's: one it suggests now,
+   * one this answer took from it before (its file can be gone or replaced by now), or one the page says it filled in. The last can
+   * only make a text count for less, so a page may say it.
+   */
+  const takenFrom = (
+    card: InterviewCard,
+    f: FilledField,
+    value: InterviewValue,
+    ofCard: boolean,
+    stored: InterviewAnswer | undefined,
+    input: Pick<InterviewAnswerInput, "filled">,
+  ): "scan" | "bmo" | null => {
+    if ((f.kind !== "text" && f.kind !== "keyCode") || value === "") return null;
+    const found = isFromBmo(familyOf(card.id)?.family.key);
+    if (ofCard && !found) return "scan";
+    // Such a card proposes nothing of dp's. Once it is answered its fields hold that answer, and only `taken` tells whose text it is.
+    const proposed = ofCard && !stored?.bmo;
+    const before = stored?.taken?.[f.key] === "bmo" && stored.values?.[f.key] !== undefined && sameValue(stored.values[f.key]!, value);
+    const now = suggested.get(card.id)?.some((x) => x.field === f.key && sameValue(x.value, value));
+    const named = f.key === "name" && stored?.bmo?.kind === "object" && sameValue(stored.bmo.name, value);
+    return proposed || before || now || named || input.filled?.includes(f.key) ? "bmo" : null;
+  };
+
+  /** The note repeats what BMO says of this card. */
+  const isNoteOfBmo = (card: InterviewCard, note: string, stored: InterviewAnswer | undefined, input: Pick<InterviewAnswerInput, "filled">): boolean => {
+    if (input.filled?.includes("note") || (stored?.taken?.note === "bmo" && same(stored.note ?? "", note))) return true;
+    if (suggested.get(card.id)?.some((x) => sameValue(x.value, note))) return true;
+    if (!isFromBmo(familyOf(card.id)?.family.key)) return false;
+    if (stored?.bmo) return Object.entries(stored.values ?? {}).some(([k, v]) => stored.taken?.[k] === "bmo" && sameValue(v, note));
+    return card.choices.flatMap((c) => c.fields ?? []).some((f) => f.kind === "text" && f.value !== undefined && same(f.value, note));
   };
 
   /** Checks one answer and puts it in place. With an error nothing changes. */
@@ -896,14 +1021,23 @@ export function mergeInterview(file: InterviewFile, save: InterviewSave, m: Merg
       for (const k of Object.keys(given)) if (!fields.some((f) => f.key === k)) no(pointer(vat, k), `"${k}" is not known here.`);
       for (const f of fields) {
         const v = check.field(f, own(given, f.key), pointer(vat, f.key), no, card.id);
-        if (v.value !== undefined) values[f.key] = v.value;
-        if (v.taken) taken[f.key] = "scan";
+        if (v.value === undefined) continue;
+        values[f.key] = v.value;
+        const whose = takenFrom(there.card, f, v.value, v.taken === true, stored, input);
+        if (whose) taken[f.key] = whose;
       }
       if (!choice.fields?.length) Object.assign(values, noneOf(card));
     }
     const note = check.prose(input.note, pointer(at, "note"), no);
     const files = check.files(input.files, pointer(at, "files"), no);
+    const bmo = input.choice === "yes" ? fromBmo(card.id, m.plan.proposals.get(card.id)) : null;
+    if (bmo) {
+      for (const t of bmo.kind === "object" ? [bmo.name, ...(bmo.codePaths ?? [])] : []) check.secret(t, at, no);
+      // A quote is only a help to look: one that holds a value nobody may commit goes without a word.
+      if (bmo.cites) bmo.cites = bmo.cites.filter((c) => secretIn(c.kind === "file" ? `${c.path}\n${c.text ?? ""}` : c.fact) === null);
+    }
     if (!ok) return;
+    if (note && isNoteOfBmo(there.card, note, stored, input)) taken.note = "bmo";
 
     // ---- what goes to the intake
     const next = structuredClone(intake);
@@ -916,6 +1050,7 @@ export function mergeInterview(file: InterviewFile, save: InterviewSave, m: Merg
         const was = stillTaken(card.id, stored, intake) ? stored!.taken![place.value] : undefined;
         delete taken[place.value];
         if (was) taken[place.value] = was;
+        else if (input.filled?.includes(place.value)) taken[place.value] = "bmo";
       }
       for (const k of inIntake) delete values[k];
     } else if (stillTaken(card.id, stored, intake)) place!.set(next, "");
@@ -939,9 +1074,11 @@ export function mergeInterview(file: InterviewFile, save: InterviewSave, m: Merg
     if (note) made.note = note;
     if (files.length) made.files = files;
     // The cards of step 1 are held against nothing, and the standing questions have the same mark always.
-    if (familyOf(card.id)?.family.level !== null && card.of !== "-") made.of = card.of;
+    // Nor is what BMO found: its card is made from the answer, which has what the card showed. Any other answer than "yes" holds the choice alone.
+    if (familyOf(card.id)?.family.level !== null && card.of !== "-" && !isFromBmo(familyOf(card.id)?.family.key)) made.of = card.of;
     else if (place && taken[place.value]) made.of = textMark(place.get(next));
     if (all) made.all = true;
+    if (bmo) made.bmo = bmo;
     if (moved) intake = next;
     closed.push(...closing);
     if (is) known.push(is);
@@ -970,6 +1107,10 @@ export function mergeInterview(file: InterviewFile, save: InterviewSave, m: Merg
   for (const [id, input] of Object.entries(save.answers ?? {})) {
     const at = pointer("/answers", id);
     const there = cards.get(id);
+    if (familyOf(id)?.family.key === "check:") {
+      err(at, TEXTS.onChecklist);
+      continue;
+    }
     if (input === null && !there) {
       takeAway(id);
       continue;
@@ -992,8 +1133,8 @@ export function mergeInterview(file: InterviewFile, save: InterviewSave, m: Merg
   }
   for (const [id, given] of Object.entries(save.context ?? {})) {
     const at = pointer("/context", id);
-    if (given && !m.plan.sections.some((s) => s.id === id)) {
-      err(at, TEXTS.noSuchCard);
+    if (given && (id === BMO_SECTION || !m.plan.sections.some((s) => s.id === id))) {
+      err(at, id === BMO_SECTION ? TEXTS.bmoNoContext : TEXTS.noSuchCard);
       continue;
     }
     const text = check.prose(given?.text, pointer(at, "text"), err);
@@ -1025,18 +1166,24 @@ export function mergeInterview(file: InterviewFile, save: InterviewSave, m: Merg
 /**
  * The answers after a scan that knows a package by what a person said of it ("know this package in every scan"). Its question gives
  * way to the one about the system, which has its answer already. What they said next, of the line and in words, moves to the cards of
- * the system. An answer that somebody gave there stays. `plan`: made from that scan.
+ * the system. Where somebody gave an answer there, the newer one stays. A line only BMO found that ends at the package ends at the
+ * system, unless what the package became is on main: that is the end then, whatever it is called by now. `plan` and `model`: made from
+ * that scan.
  */
-export function movedToSystems(file: InterviewFile, plan: InterviewPlan): InterviewFile {
+export function movedToSystems(file: InterviewFile, plan: InterviewPlan, model: InterviewModel): InterviewFile {
   const cards = new Map(plan.sections.flatMap((s) => s.cards.map((c) => [c.id, c] as const)));
   const answers = new Map(Object.entries(file.answers));
+  const onMain = new Set(model.elements.map((e) => e.id));
+  const ends = new Map<string, InterviewEnd>();
   for (const [id, a] of Object.entries(file.answers)) {
     const system = cards.has(id) ? undefined : knownBy(id, a)?.system;
     if (!system) continue;
     const to = cardIds.system(system);
+    if (cards.has(to) && !onMain.has(own(file.made, id) ?? "")) ends.set(`card:${id}`, `card:${to}`);
     const [line, about] = [answers.get(cardIds.line(id)), answers.get(cardIds.about(id))];
     const asked = cards.get(cardIds.line(to));
-    if (asked && line && !answers.has(asked.id)) {
+    const given = asked && answers.get(asked.id);
+    if (asked && line && (!given || given.at < line.at)) {
       answers.set(asked.id, { ...line, of: asked.of });
       answers.delete(cardIds.line(id));
     }
@@ -1053,32 +1200,68 @@ export function movedToSystems(file: InterviewFile, plan: InterviewPlan): Interv
     if (there?.choice !== "yes" || !description || (textIn(there.values?.description) && there.taken?.description !== "scan")) continue;
     // Whose text it is goes with it: dp's own words do not become the person's by moving.
     const { description: _scan, ...others } = there.taken ?? {};
-    const taken = { ...others, ...(from ? { description: from } : {}) };
+    const note = !there.note && about!.note ? about!.note : undefined;
+    const taken = { ...others, ...(from ? { description: from } : {}), ...(note !== undefined && about!.taken?.note ? { note: about!.taken.note } : {}) };
     const { taken: _taken, ...rest } = there;
     answers.set(to, {
       ...rest,
       values: { ...there.values, description },
       ...(Object.keys(taken).length ? { taken } : {}),
-      ...(!there.note && about!.note ? { note: about!.note } : {}),
+      ...(note !== undefined ? { note } : {}),
       ...(!there.files && about!.files ? { files: about!.files } : {}),
     });
     answers.delete(cardIds.about(id));
   }
+  for (const [id, a] of answers) {
+    if (a.bmo?.kind !== "line") continue;
+    const { from, to } = a.bmo;
+    if (ends.has(from) || ends.has(to)) answers.set(id, { ...a, bmo: { ...a.bmo, from: ends.get(from) ?? from, to: ends.get(to) ?? to } });
+  }
   return { ...file, answers: record(answers) };
 }
+
+/** The cards with this answer now: that of a package can be with its system since a scan (`movedToSystems`), and a review made before has the old ID. */
+function nowAt(answers: ReadonlyMap<string, InterviewAnswer>, id: string): string[] {
+  const ref = familyOf(id);
+  const on = ref?.family.key === "c1:~line" ? cardIds.line : ref?.family.key === "~about" ? cardIds.about : null;
+  const system = on && knownBy(ref!.parts.object!, answers.get(ref!.parts.object!))?.system;
+  const moved = system ? on(cardIds.system(system)) : id;
+  return moved === id || !answers.has(moved) ? [id] : answers.has(id) ? [id, moved] : [moved];
+}
+
+/** These cards, and what dp answered itself for a package known in every scan: that is rejected with it, or the next scan would bring it back. */
+const withTwins = (answers: ReadonlyMap<string, InterviewAnswer>, cards: readonly string[]): Set<string> =>
+  new Set([...cards.flatMap((id) => nowAt(answers, id)), ...cards.flatMap((id) => ((k) => (k && twinOf(answers, k)?.id) ?? [])(knownBy(id, answers.get(id))))]);
 
 /** The answers with these cards set to "rejected in the review": no card offers that choice, so each is asked again and never built. */
 export function withRejected(file: InterviewFile, cards: readonly string[], who: string | null, now: string): InterviewFile {
   const answers = new Map(Object.entries(file.answers));
-  // What dp answered itself for a package known in every scan is rejected with it, or the next scan would bring it back.
-  const twins = cards.flatMap((id) => ((k) => (k && twinOf(answers, k)?.id) ?? [])(knownBy(id, answers.get(id))));
-  for (const id of new Set([...cards, ...twins])) {
+  for (const id of withTwins(answers, cards)) {
     if (!id || id.length > INTERVIEW_LIMITS.cardId) continue; // from a review file: such a card cannot be stored, so it has no answer either
-    const was = answers.get(id);
-    if (was?.choice === REJECTED_IN_REVIEW) continue;
+    const given = answers.get(id);
+    // Rejected twice, the first answer is still the one that was given.
+    if (given?.choice === REJECTED_IN_REVIEW) continue;
+    const no = { choice: REJECTED_IN_REVIEW, by: who, at: now };
+    if (!given) {
+      answers.set(id, { ...no, was: null });
+      continue;
+    }
     // What was typed stays, so the page can show it again.
-    const { all: _all, ...rest } = was ?? { by: null, at: "" };
-    answers.set(id, { ...rest, choice: REJECTED_IN_REVIEW, by: who, at: now });
+    const { choice, by, at, all, ...rest } = given;
+    answers.set(id, { ...rest, ...no, was: { choice, by, at, ...(all ? { all } : {}) } });
+  }
+  return { ...file, answers: record(answers) };
+}
+
+/** The answers with those back that a review rejected on these cards: what a person accepts after all is as it was. One given since then stays. */
+export function withoutRejection(file: InterviewFile, cards: readonly string[]): InterviewFile {
+  const answers = new Map(Object.entries(file.answers));
+  for (const id of withTwins(answers, cards)) {
+    const a = answers.get(id);
+    if (a?.choice !== REJECTED_IN_REVIEW || a.was === undefined) continue;
+    const { was, all: _all, ...rest } = a;
+    if (was) answers.set(id, { ...rest, ...was });
+    else answers.delete(id);
   }
   return { ...file, answers: record(answers) };
 }

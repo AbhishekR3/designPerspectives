@@ -1,27 +1,43 @@
 /** The own page of a part of the guided import (COD-17): how far it is, what to know besides, the draft, and every question of it. */
 
-import { useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { cardWords } from "../../../src/shared/interviewWords";
 import { plural } from "../common/plural";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import type { InterviewBuildResult, InterviewFileRef } from "../types";
 import { ResultNotice } from "./ImportBringIn";
+import { canBuildDraft } from "./importPermissions";
 import { interviewPath } from "./importRoute";
+import { AskBmo } from "./InterviewBmo";
+import { askable, CHECK_END, notesOf } from "./interviewBmoText";
 import { FileRefs } from "./InterviewFields";
 import { GroupPanel, PageList } from "./InterviewGroup";
-import { NO_DRAFTS, Refused, showRefused, useHeadFocus, useKeys, when, type View } from "./InterviewParts";
-import { buildText, byWhom, canBuild, cardNames, CONTEXT_MAX, endText, goOnText, nextOpen, nextSection } from "./interviewText";
+import { AskLater, focusFree, NO_DRAFTS, Refused, showRefused, useHeadFocus, useKeys, when, type View } from "./InterviewParts";
+import { afterBmo, BMO_SECTION, buildText, byWhom, canBuild, cardNames, CONTEXT_MAX, endText, goOnText, nextOpen, nextSection } from "./interviewText";
 
 export interface BuildHooks {
   onBuilt(): void;
+  /** BMO's answer is beside the questions, and what it asks is on the checklist. */
+  onCards(): void;
   onOpenChecklist(): void;
 }
 
 export function SectionPage({ v, gone, build }: { v: View; gone: boolean; build: BuildHooks }) {
-  const { data, section, go } = v;
+  const { data, section, go, toAsk } = v;
   const head = useHeadFocus();
   const box = useRef<HTMLElement>(null);
+  const ask = useRef<HTMLButtonElement>(null);
+  const [unsaved, setUnsaved] = useState(false);
+  const saveContext = useRef<ContextSave>(() => undefined);
+  // After the heading took the focus: who asked for BMO on a question's page comes for its button.
+  useEffect(() => {
+    if (!toAsk.current) return;
+    ask.current?.focus();
+    ask.current?.scrollIntoView({ block: "center" });
+    toAsk.current = false;
+  }, [toAsk]);
+  const notes = notesOf(data.bmo, section.id);
   useKeys(v.keys, { state: { view: "section", locked: v.locked, choices: 0, enter: null }, act: () => undefined });
   const open = nextOpen(section, null);
   const asked = section.state === "open" || section.state === "final";
@@ -39,6 +55,13 @@ export function SectionPage({ v, gone, build }: { v: View; gone: boolean; build:
         <p className="warn-note" role="alert" data-testid="iv-gone">
           That question is not in the list any more.
         </p>
+      )}
+      {notes.length > 0 && (
+        <ul className="warn-note stack small" aria-label="About BMO's answers" data-testid="iv-bmo-notes">
+          {notes.map((n, i) => (
+            <li key={i}>{n}</li>
+          ))}
+        </ul>
       )}
       {section.state !== "open" && (
         <p data-testid="iv-why-not">
@@ -64,8 +87,16 @@ export function SectionPage({ v, gone, build }: { v: View; gone: boolean; build:
               </button>
             </div>
           )}
-          <BuildPanel v={v} {...build} />
-          <ContextBox v={v} />
+          {section.id === BMO_SECTION ? (
+            <CheckEnd v={v} />
+          ) : (
+            <>
+              <BuildPanel v={v} {...build} />
+              <AskLater v={v} />
+              <ContextBox v={v} onDirty={setUnsaved} save={saveContext} />
+              {askable(section) && v.state.can.import && <AskBmo v={v} build={build} button={ask} unsaved={unsaved} onSave={(next) => saveContext.current(next)} />}
+            </>
+          )}
           {section.groups.map((g) => {
             const pages = section.pages.filter((p) => p.group === g.id);
             if (pages.length === 0) return null;
@@ -124,14 +155,35 @@ export function SectionPage({ v, gone, build }: { v: View; gone: boolean; build:
   );
 }
 
+/** The end of BMO's own part: its questions are items of the checklist, so no draft is made of them and dp keeps no text about them here. */
+function CheckEnd({ v }: { v: View }) {
+  const { state, data, section, go } = v;
+  const next = afterBmo(data.sections!, canBuildDraft(state));
+  return (
+    <div className="iv-group" data-testid="iv-check-end">
+      <p className="muted small">{CHECK_END}</p>
+      {next && (
+        <div className="row">
+          <button type="button" className={section.counts.left === 0 ? "primary" : undefined} onClick={() => void go(interviewPath(next.to.id, nextOpen(next.to, null)))} data-testid="iv-go-next">
+            {next.text}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 interface ContextDraft {
   text: string;
   files: InterviewFileRef[];
 }
 const differs = (a: ContextDraft, b: ContextDraft) => a.text.trim() !== b.text.trim() || JSON.stringify(a.files) !== JSON.stringify(b.files);
 
+/** Save the box. `next`: once it is stored, where the page is still the same. */
+type ContextSave = (next?: () => void) => void;
+
 /** Text and files about the whole part: for the reader and for BMO, never proof of an item. */
-function ContextBox({ v }: { v: View }) {
+function ContextBox({ v, onDirty, save }: { v: View; /** It holds something that is not saved, or does not any more. */ onDirty(dirty: boolean): void; save: RefObject<ContextSave> }) {
   const { iv, section, busy, locked } = v;
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
@@ -146,6 +198,7 @@ function ContextBox({ v }: { v: View }) {
     if (!differs(draft, seen)) setDraft(base);
   }
   const dirty = !locked && differs(draft, base);
+  useEffect(() => onDirty(dirty), [onDirty, dirty]);
   const at = `context:${section.id}`;
   const failed = iv.failed?.at === at ? iv.failed : null;
   const change = (d: ContextDraft) => {
@@ -163,7 +216,7 @@ function ContextBox({ v }: { v: View }) {
         <p className="muted small">{byWhom("Written", stored!.by, when(stored!.at))}</p>
       </div>
     );
-  const store = () => {
+  const store: ContextSave = (next) => {
     if (busy || !dirty) return;
     const text = draft.text.trim();
     v.save({
@@ -178,9 +231,11 @@ function ContextBox({ v }: { v: View }) {
         if (latest.current === draft) flushSync(() => setDraft({ text: now?.text ?? "", files: now?.files ?? [] }));
         return true;
       },
+      next,
       refused: () => showRefused(box.current),
     });
   };
+  save.current = store;
   return (
     <div className="iv-group" ref={box} data-testid="iv-context">
       <label className="field" htmlFor={id}>
@@ -204,9 +259,9 @@ function ContextBox({ v }: { v: View }) {
         {draft.text.length.toLocaleString("en-US")} of {CONTEXT_MAX.toLocaleString("en-US")} characters. Saved in the project and committed with it. dp never uses it as proof of anything.
       </p>
       <FileRefs files={draft.files} onChange={(files) => change({ ...draft, files })} onOpenFile={v.onOpenFile} />
-      {failed && <Refused failed={failed} onRetry={store} />}
+      {failed && <Refused failed={failed} onRetry={() => store()} />}
       <div className="row">
-        <button type="button" onClick={store} aria-disabled={busy || !dirty || undefined} data-testid="iv-context-save">
+        <button type="button" onClick={() => store()} aria-disabled={busy || !dirty || undefined} data-testid="iv-context-save">
           Save
         </button>
       </div>
@@ -278,7 +333,7 @@ function BuildPanel({ v, onBuilt, onOpenChecklist }: { v: View } & BuildHooks) {
     onBuilt();
     // The button is gone now: the focus goes to what came of it.
     flushSync(() => setBuilt(r));
-    box.current?.focus();
+    if (focusFree()) box.current?.focus();
   };
   return (
     <div className="iv-group" data-testid="iv-build">
@@ -362,7 +417,7 @@ function Built({ built, cardLink }: { built: InterviewBuildResult; cardLink(card
         "Answers that are not in the draft",
         built.held.map((h) => (
           <>
-            {cardLink(h.card)}: {h.why}
+            {cardLink(h.card)} <span className="muted">{h.why}</span>
           </>
         )),
         true,

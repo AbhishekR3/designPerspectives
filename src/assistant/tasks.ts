@@ -23,7 +23,8 @@ import type { CodeGate, CodeSource } from "../core/codeFiles.js";
 import { buildIndex, elementSummary } from "../core/modelEdits.js";
 import { intakeData, type Intake } from "../import/intake.js";
 import { checkImport, type ModelView } from "../import/checks.js";
-import { parseImportFile, pointer, schemaErrors, BMO_IMPORT_SCHEMA } from "../import/schema.js";
+import { interviewData, type InterviewForPrompt } from "../import/interviewPrompt.js";
+import { parseImportFile, pointer, schemaErrors, IMPORT_SCHEMA } from "../import/schema.js";
 import { joinLines, stableJson } from "../core/util.js";
 
 import type {
@@ -48,7 +49,7 @@ import { buildPack, modelItem, NO_HIDDEN, plainItem, type ContextPack, type Left
 import { choicesFrom, importsBlockText } from "./importChoices.js";
 import { proposalsFrom } from "./keyCodeProposals.js";
 import { changesText, labelText, type LabelCandidate } from "./modelText.js";
-import { ATTACHED_FILES_HEAD } from "./packAttachments.js";
+import { ATTACHED_FILES_HEAD, type PickedFile } from "./packAttachments.js";
 import {
   BMO_HANDOFF_FOLDER,
   CITE_KINDS,
@@ -57,6 +58,7 @@ import {
   DECISION_SCHEMA,
   EARLIER_ANSWERS,
   intakeText,
+  jsonText,
   PROMPT_VERSION,
   suggestLabelsSystem,
   TEMPLATES,
@@ -170,6 +172,8 @@ export interface Task<I> {
 export interface FeedbackNote {
   id: string | null;
   text: string;
+  /** An answer of the guided import (Wave 15b): `id` is the ID of the question, which holds names from the repository, and `text` is made of JSON strings (`interviewForPrompt`). */
+  interview?: true;
 }
 
 export interface ImportLevelInput {
@@ -178,6 +182,10 @@ export interface ImportLevelInput {
   digest: Digest;
   intake: Intake;
   feedback: FeedbackNote[];
+  /** The guided import's answers for this level, masked (Wave 15b): they follow the feedback. */
+  interview?: InterviewForPrompt;
+  /** What people wrote in general and the files they named (`personContext`), what of it is left out, and the file they picked for this run. */
+  personContext?: { items: PackItem[]; leftOut: LeftOut[]; picked?: PickedFile };
   /** `modelText` of the current model, so IDs stay stable. */
   modelSummary: string;
   /** C3: the container whose components are proposed. */
@@ -372,6 +380,8 @@ export type TaskId = keyof TaskInputs;
 export const MAX_DESCRIPTION_BYTES = 60 * 1024;
 /** Characters of a text answer's statements (shown and held back together) that are read, at most. */
 export const MAX_TEXT_ANSWER = 100_000;
+/** The file beside the written prompt of one part of a level that keeps what the prompt was told of the guided import (Wave 15b). */
+export const TOLD_FILE = "answers.json";
 /** Answers longer than this are not read (an import file is at most 2 MB). */
 export const MAX_ANSWER_BYTES = 2 * 1024 * 1024 + 64 * 1024;
 
@@ -452,8 +462,12 @@ function built(template: Template<any>, system: string, ctx: TaskContext, blocks
 /** One block of one item (the core blocks of most tasks). */
 const one = (name: PackBlockInput["name"], item: PackItem): PackBlockInput => ({ name, items: [item] });
 
-const feedbackText = (notes: FeedbackNote[]): string =>
-  notes.length ? notes.map((n) => `- ${n.id ? `about ${n.id}` : "about the whole draft"}: ${n.text.replace(/\s+/g, " ").trim()}`).join("\n") + "\n" : "(no feedback yet)\n";
+/** `more`: how many answers of the guided import are not in the notes. */
+const feedbackText = (notes: FeedbackNote[], more = 0): string => {
+  const lines = notes.map((n) => `- ${n.id ? `about ${n.interview ? jsonText(n.id) : n.id}` : "about the whole draft"}: ${n.text.replace(/\s+/g, " ").trim()}`);
+  if (more) lines.push(more === 1 ? "1 more answer is not listed." : `${more} more answers are not listed.`);
+  return lines.length ? lines.join("\n") + "\n" : "(no feedback yet)\n";
+};
 
 /** The text to copy back to BMO: what was wrong, by JSON pointer, and what to send again. */
 export function pasteBackText(taskId: TaskId, errors: FieldError[]): string {
@@ -604,14 +618,19 @@ function textValidate<I>(task: Task<I>): Task<I>["validate"] {
   return (raw, ctx, inputs, b) => validateCited(task.id, raw, ctx, b ?? buildWithRedaction(ctx.redaction, () => task.build(inputs, ctx)));
 }
 
-const levelKinds: Record<"c1" | "c2" | "c3", ImportObjectType[]> = { c1: ["person", "system"], c2: ["container"], c3: ["component"] };
+/** What an answer about a level can propose. */
+export const levelKinds: Record<"c1" | "c2" | "c3", ImportObjectType[]> = { c1: ["person", "system"], c2: ["container"], c3: ["component"] };
+
+const UNPROVEN = "has no evidence; it will be unverified and needs an explicit accept.";
+/** Whether it is the warning below, which is about the review of a draft: in the guided import a person says yes to each thing. */
+export const isUnproven = (w: FieldError): boolean => w.message.endsWith(UNPROVEN);
 
 function evidenceRules(file: ImportFile, warn: (p: string, m: string) => void): void {
   file.objects.forEach((o, i) => {
-    if (!o.evidence?.length) warn(pointer(pointer("/objects", i), "evidence"), `"${o.id}" has no evidence; it will be unverified and needs an explicit accept.`);
+    if (!o.evidence?.length) warn(pointer(pointer("/objects", i), "evidence"), `"${o.id}" ${UNPROVEN}`);
   });
   file.relationships.forEach((r, i) => {
-    if (!r.evidence?.length) warn(pointer(pointer("/relationships", i), "evidence"), `"${r.source}" -> "${r.target}" has no evidence; it will be unverified and needs an explicit accept.`);
+    if (!r.evidence?.length) warn(pointer(pointer("/relationships", i), "evidence"), `"${r.source}" -> "${r.target}" ${UNPROVEN}`);
   });
 }
 
@@ -629,26 +648,32 @@ const importLevel: Task<ImportLevelInput> = {
     const variant = ctx.variant ?? "direct";
     const mustNotOpen = [...i.intake.mustNotOpen, ...i.intake.scope.exclude, ...(i.ignore ?? []).filter((g) => !g.includes(":"))];
     const t = importLevel.templateOf(i) as (typeof TEMPLATES)["import-level"];
+    const feedback = [...i.feedback, ...(i.interview?.notes ?? [])];
+    const people = i.personContext;
     const blocks: PackBlockInput[] = [
       one("intake", plainItem("intake", "the intake", intakeText(i.intake))),
       ...(i.container ? [one("container", plainItem("container", "the container", `Container for this turn: ${i.container.id} ${JSON.stringify(i.container.name)}\n`))] : []),
       one("model", modelItem("model", "the model", i.modelSummary)),
-      one("feedback", plainItem("feedback", "the feedback", feedbackText(i.feedback))),
+      one("feedback", plainItem("feedback", "the feedback", feedbackText(feedback, i.interview?.more))),
+      ...(people?.items.length ? [{ name: "person-context" as const, items: people.items, joiner: "\n\n" }] : []),
       ...(variant === "handoff"
         ? [one("must-not-open", plainItem("must-not-open", "the must-not-open list", mustNotOpen.length ? mustNotOpen.map((g) => `- ${g}`).join("\n") + "\n" : "(none beyond the fixed rules)\n"))]
         : []),
-      one("evidence-digest", plainItem("evidence-digest", "the evidence digest", i.digest.text)),
+      one("evidence-digest", { ...plainItem("evidence-digest", "the evidence digest", i.digest.text), premasked: i.digest.attachments.reduce((n, a) => n + a.redactions, 0) }),
       ...(i.part ? [one("other-parts", plainItem("other-parts", "the block about the other parts", i.part.others)), one("part", plainItem("part", "the part block", i.part.covers))] : []),
     ];
-    const b = built(t, t.system(variant, i.level), ctx, blocks);
-    // The digest's excerpts are what the preview lists (the digest is one item of the pack).
-    b.attachments = i.digest.attachments;
-    // A part goes through BMO's own handoff, whose prompt holds everything.
-    if (variant === "handoff" && !i.part)
+    const b = built(t, t.system(variant, i.level), ctx, blocks, people?.leftOut.length ? { extras: { leftOut: people.leftOut } } : {});
+    // The digest is one item of the pack, so its excerpts are added here to what the preview lists.
+    b.attachments = [...i.digest.attachments, ...b.attachments];
+    // A part goes through BMO's own handoff, whose prompt holds everything. What it was told is kept beside it: the prompt is built
+    // again when the reply is read, and by then the person may have answered more questions.
+    if (variant === "handoff" && i.part) {
+      if (i.interview) b.handoffFiles = { [TOLD_FILE]: stableJson(interviewData({ ...i.interview, feedback: redactValue(i.feedback) })) };
+    } else if (variant === "handoff")
       b.handoffFiles = {
         "evidence-digest.md": b.pack.blocks[b.pack.blocks.length - 1]!.text.split("\n").slice(1, -1).join("\n") + "\n",
         "intake.json": stableJson(redactValue(intakeData(i.intake))),
-        "feedback.json": stableJson(redactValue(i.feedback.map((n) => ({ id: n.id, text: n.text })))),
+        "feedback.json": stableJson(redactValue(feedback.map((n) => ({ id: n.id, text: n.text })))),
       };
     return b;
   },
@@ -1101,7 +1126,7 @@ export function getTask(id: string): Task<TaskInputs[TaskId]> {
 
 /** The JSON Schema an answer must follow (handed to backends that enforce one; the handoff writes it as schema.json), unless the built prompt has its own (`BuiltPrompt.schema`). */
 export function answerSchema(output: TaskOutput): object | undefined {
-  return output === "import-file" ? BMO_IMPORT_SCHEMA : output === "decision" ? DECISION_SCHEMA : CITED_TEXT_SCHEMA;
+  return output === "import-file" ? IMPORT_SCHEMA : output === "decision" ? DECISION_SCHEMA : CITED_TEXT_SCHEMA;
 }
 
 // ------------------------------------------------------------------ the size of a prompt

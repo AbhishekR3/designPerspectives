@@ -6,6 +6,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { client, Client, ok, ROLE_USERS, tmpDir, type TestUser } from "./helpers.js";
 import { createApp } from "../../src/server/app.js";
+import { gitUserName } from "../../src/core/git.js";
 import { initProject } from "../../src/core/project.js";
 import { presetRoles, saveRoles, type RoleDef } from "../../src/core/roles.js";
 import { ONE_LINE_BAD } from "../../src/core/util.js";
@@ -707,7 +708,7 @@ describe("a folder closed after the scan", () => {
     await ok(c.put("/api/import/intake", { system: { name: "Shop" }, ...CLOSED }));
     expect((await ok(c.get(PAGE))).dropped).toEqual([]);
     await ok(c.post("/api/import/scan"));
-    expect((await ok(c.get(PAGE))).dropped).toEqual([{ id: card.id, choice: "dont-know", by: null, at: expect.any(String) }]);
+    expect((await ok(c.get(PAGE))).dropped).toEqual([{ id: card.id, choice: "dont-know", by: gitUserName(dir), at: expect.any(String) }]);
     expect(stored()).toEqual([card.id]);
     expect((await ok(save(c, { [card.id]: null }))).dropped).toEqual([]);
     expect(stored()).toEqual([]);

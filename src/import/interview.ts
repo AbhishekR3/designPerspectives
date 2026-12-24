@@ -16,6 +16,7 @@ import {
   DONT_KNOW,
   REJECTED_IN_REVIEW,
   type Analysis,
+  type ChecklistItem,
   type ImportEvidence,
   type ImportObjectType,
   type InterviewAnswer,
@@ -23,7 +24,9 @@ import {
   type InterviewCardState,
   type InterviewCounts,
   type InterviewDropped,
+  type InterviewEnd,
   type InterviewField,
+  type InterviewFromBmo,
   type InterviewLevel,
   type InterviewOption,
   type InterviewOptions,
@@ -39,9 +42,11 @@ import {
 import { snapshotModel, type InterviewOutcome, type ModelObject, type ModelRel } from "./analysis.js";
 import { DEPTHS, type Intake } from "./intake.js";
 import { cardsToBuild } from "./fromInterview.js";
+import { bmoCards, checkCards, fromBmo } from "./interviewBmoCards.js";
 import { standingFor } from "./interviewBank.js";
 import { buildSection, callerOf, containersWithCode, groupsOf, inOrder, markOf, standingCard, ticksIn, type PlannedCard, type SectionBuild } from "./interviewCards.js";
 import {
+  BMO_SECTION,
   cardIds,
   choiceOf,
   endsProblem,
@@ -49,6 +54,8 @@ import {
   fieldsAsked,
   fill,
   GROUP_PAGE_OVER,
+  PEOPLE,
+  OTHER_SYSTEMS,
   rowCard,
   rowIn,
   standingOf,
@@ -57,7 +64,7 @@ import {
   type FamilyKey,
   type OptionSource,
 } from "./interviewFamilies.js";
-import { cmp, dirOf, evidenceIndex, groundOf, isNamed, partKey, sharedMark, TOP, type EvidenceIndex, type Ground } from "./interviewGround.js";
+import { cmp, dirOf, evidenceIndex, goneName, groundOf, isNamed, partKey, sharedMark, TOP, type EvidenceIndex, type Ground } from "./interviewGround.js";
 import type { InterviewFile } from "./interviewState.js";
 import type { Ledger } from "./lastImport.js";
 import { SECTION_TITLES, TEXTS } from "./interviewTexts.js";
@@ -111,12 +118,29 @@ export interface InterviewInputs {
   openDrafts: Readonly<Record<string, { draftId: string; title: string }>>;
   /** What imports put on main so far (ledger.json), so that a build tells what a person deleted from what never got there. Left out: nothing is known of it. */
   ledger?: Ledger;
+  /**
+   * What is there of BMO (Wave 15b): by section ID, what only BMO found and nobody has answered yet, and BMO's questions and
+   * assumptions on the checklist, in its order. dp's own cards, lists, groups and pages are the same with it and without it.
+   */
+  bmo?: { found: Readonly<Record<string, readonly BmoFound[]>>; questions: readonly ChecklistItem[] };
+}
+
+/** Something only BMO found, as `suggest` (assistant/interviewSuggest.ts) hands it over. The plan makes the card. One that is answered is made from its answer (`InterviewAnswer.bmo`) and is not in here. */
+export interface BmoFound {
+  /** `bmoIds.object` or `bmoIds.line`: one that `readBmoId` reads. */
+  id: string;
+  bmo: InterviewFromBmo;
+  /** BMO's values for the fields of "yes": `name`, `description` and `technology` of an object, `label` and `technology` of a line. */
+  values: Readonly<Record<string, string>>;
+  unsure?: true;
+  /** Of a line: what its ends are called in the question. */
+  ends?: { from: string; to: string };
 }
 
 // ---------------------------------------------------------------- what a card would write
 
 /** An end of a line, a parent, or the thing a value goes to: the own system, something on main, or what a card adds. */
-export type EndRef = "own" | `el:${string}` | `card:${string}`;
+export type EndRef = InterviewEnd;
 
 /**
  * What an answer to a card would write, in dp's own terms: the build (fromInterview.ts) writes from it, and `InterviewCard.of` is
@@ -174,7 +198,7 @@ export function interviewModel(ws: Workspace): InterviewModel {
   };
 }
 
-/** Rules in contract-v2.md, "Our own system": what a person said, then the name, then the only one there is. */
+/** Which system of main is ours: what a person said, then the one with our name, then the only one there is. */
 export function ownSystem(model: InterviewModel, intake: Intake, file: InterviewFile): OwnSystem {
   const ours = model.elements.filter((e) => isSystem(e) && !e.external).sort((a, b) => cmp(a.id, b.id));
   const name = intake.system.name.trim();
@@ -192,28 +216,97 @@ export function ownSystem(model: InterviewModel, intake: Intake, file: Interview
   return ours.length === 1 ? is(ours[0]!) : { id: null, name, sure: false };
 }
 
-export function planInterview(i: InterviewInputs): InterviewPlan {
+/** The plan, the answers it was made with, and the ones of them to be asked again, with the reason. */
+function settled(i: InterviewInputs): { plan: InterviewPlan; answers: InterviewFile["answers"]; undone: ReadonlyMap<string, string> } {
   const undone = new Map<string, string>();
+  let { answers } = i.file;
   let now = planned(i);
   // An answer whose thing left the model since is read as one rejected in a review: asked again, with nothing resting on it.
   while ([...now.undone.keys()].some((id) => !undone.has(id))) {
     for (const [card, note] of now.undone) undone.set(card, note);
-    const answers = Object.fromEntries(Object.entries(i.file.answers).map(([id, a]) => [id, undone.has(id) ? { ...a, choice: REJECTED_IN_REVIEW } : a]));
+    answers = Object.fromEntries(Object.entries(i.file.answers).map(([id, a]) => [id, undone.has(id) ? { ...a, choice: REJECTED_IN_REVIEW } : a]));
     now = planned({ ...i, file: { ...i.file, answers } });
   }
+  return { plan: now.plan, answers, undone };
+}
+
+export function planInterview(i: InterviewInputs): InterviewPlan {
+  const { undone, ...now } = settled(i);
   if (!undone.size) return now.plan;
-  const sections = now.plan.sections.map((s) => ({
-    ...s,
-    cards: s.cards.map((c) => (undone.has(c.id) && c.state === "changed" ? { ...c, note: undone.get(c.id)!, answer: answerNow(c, i.file.answers[c.id]!, s.lists, now.plan.listedAs.get(s.id)!) } : c)),
-  }));
-  return { ...now.plan, sections };
+  const again = (s: InterviewSection, c: InterviewCard): InterviewCard => {
+    const note = c.state === "changed" ? undone.get(c.id) : undefined;
+    if (note === undefined) return c;
+    // Their choice as it was. What is BMO's in it stays as the card shows it (`finished`), without what was closed since.
+    const { bmo: _bmo, ...answer } = answerNow(c, i.file.answers[c.id]!, s.lists, now.plan.listedAs.get(s.id)!);
+    return { ...c, note, answer: { ...answer, ...(c.answer?.bmo ? { bmo: c.answer.bmo } : {}) } };
+  };
+  return { ...now.plan, sections: now.plan.sections.map((s) => ({ ...s, cards: s.cards.map((c) => again(s, c)) })) };
+}
+
+/**
+ * What each question that waits for an answer would open: the answer that opens the most, by family. `about:users` opens its people,
+ * a question about packages those of its packages, and a part dp would leave out by itself the questions about its lines.
+ */
+const OPENED_BY: Partial<Record<FamilyKey, (card: InterviewCard) => Pick<InterviewAnswer, "choice" | "values">>> = {
+  "about:users": () => ({ choice: "set", values: { who: { yes: [...Object.keys(PEOPLE), OTHER_SYSTEMS], no: [] } } }),
+  "c1:system": () => ({ choice: "yes" }),
+  "c1:host": () => ({ choice: "system" }),
+  "c1:var": () => ({ choice: "system" }),
+  "c1:dep": () => ({ choice: "system" }),
+  "c1:deps": (card) => ({
+    choice: "some",
+    values: { items: { yes: card.choices.flatMap((c) => c.fields ?? []).flatMap((f) => (f.kind === "ticks" && Array.isArray(f.options) ? f.options.map((o) => o.id) : [])), no: [] } },
+  }),
+  "c2:shared": () => ({ choice: "each" }),
+  "c2:part": () => ({ choice: "yes" }),
+  "c2:root": () => ({ choice: "one" }),
+  "c2:folder": () => ({ choice: "own" }),
+  "c2:from": () => ({ choice: "yes" }),
+  "c3:layers": () => ({ choice: "apart" }),
+  "c3:part": () => ({ choice: "yes" }),
+};
+/** A package opens the question what it talks to, and that one the line to it. */
+const ROUNDS = 3;
+
+/**
+ * The cards of a section that open only after another answer (the line of a host that is not a thing yet, the parts of an unanswered
+ * `c2:shared`), with their proposals, by section ID: what BMO says about one of them waits for it and is nothing dp did not find.
+ */
+export function laterCards(i: InterviewInputs): ReadonlyMap<string, readonly PlannedCard[]> {
+  const { bmo: _bmo, ...dps } = i;
+  const { plan, answers } = settled(dps);
+  const sections = plan.sections.filter((s) => s.state === "open");
+  const levels = sections.filter((s) => s.level && s.id !== "c3").map((s) => s.id);
+  const seen = new Set(plan.sections.flatMap((s) => s.cards.map((c) => c.id)));
+  const out = new Map<string, PlannedCard[]>();
+  let given = answers;
+  /** Asked, and nobody has said what it is. */
+  let waiting: Pick<InterviewCard, "id" | "fields" | "choices">[] = sections.flatMap((s) => s.cards.filter((c) => isLeft(c) || c.state === "unknown"));
+  for (let n = 0; n < ROUNDS && waiting.length; n++) {
+    const more = waiting.flatMap((c) => {
+      const opened = OPENED_BY[familyOf(c.id)!.family.key]?.(c as InterviewCard);
+      return opened ? [[c.id, { ...opened, by: null, at: "" }] as const] : [];
+    });
+    if (!more.length) break;
+    given = { ...given, ...Object.fromEntries(more) };
+    const g = groundOf({ ...dps, file: { ...i.file, answers: given } }, plan.own);
+    waiting = [];
+    for (const id of levels)
+      for (const p of buildSection(id, g, "stored").cards) {
+        if (seen.has(p.card.id)) continue;
+        seen.add(p.card.id);
+        out.set(id, [...(out.get(id) ?? []), p]);
+        waiting.push(p.card);
+      }
+  }
+  return out;
 }
 
 /** The plan, and the cards whose answer has to be given again (`InterviewBuild.undone`), as far as the answers say. */
 function planned(i: InterviewInputs): { plan: InterviewPlan; undone: ReadonlyMap<string, string> } {
   const system = ownSystem(i.model, i.intake, i.file);
   const g = groundOf(i, system);
-  const parts = [aboutPart(g), c1Part(g), c2Part(g), ...c3Parts(g)];
+  const parts = [aboutPart(g), c1Part(g), c2Part(g), ...c3Parts(g), ...bmoPart(g)];
   const sections = parts.map((p) => p.section);
   const cards = new Set(sections.flatMap((s) => s.cards.map((c) => c.id)));
   const plan: InterviewPlan = {
@@ -222,7 +315,8 @@ function planned(i: InterviewInputs): { plan: InterviewPlan; undone: ReadonlyMap
     proposals: new Map(parts.flatMap((p) => p.cards.flatMap((c) => (c.proposal ? [[c.card.id, c.proposal] as const] : [])))),
     listedAs: new Map(parts.map((p) => [p.section.id, p.listedAs])),
     rescan: rescanOf(i),
-    resume: resumeOf(sections),
+    // BMO's questions hold nothing up, so they are named only when dp's own are done.
+    resume: resumeOf(sections.filter((s) => s.id !== BMO_SECTION)) ?? resumeOf(sections.filter((s) => s.id === BMO_SECTION)),
     dropped: droppedOf(g, cards),
   };
   const undone = new Map<string, string>();
@@ -252,15 +346,6 @@ export function answerNow(card: Pick<InterviewCard, "id" | "fields" | "choices">
   if (!choice || !a.values) return a;
   const values = picksNow(fieldsAsked(card, choice), a.values, lists, listedAs);
   return values === a.values ? a : { ...a, values };
-}
-
-/** The name of an option that is gone: the one it has on main, where it only left the list, else as well as its ID tells it. */
-function goneName(ref: string, { elements }: InterviewModel): string {
-  const there = ref.startsWith("el:") ? elements.find((e) => e.id === ref.slice(3)) : undefined;
-  if (there) return there.name;
-  const id = ref.replace(/^card:/, "");
-  const parts = familyOf(id)?.parts ?? {};
-  return rowIn(id) ?? parts.system ?? parts.host ?? parts.variable ?? parts.folder ?? parts.key ?? parts.name ?? ref.replace(/^(el|card):/, "");
 }
 
 /** What is wrong with the values of an answer today: a picked thing that is gone, or is what the card itself makes by now, or a required value that is empty. null: nothing. */
@@ -348,7 +433,13 @@ function finished(p: PlannedCard, i: InterviewInputs, lists: InterviewLists, bui
   // Nothing dp proposes stands on these two: the person types it all.
   const of = family.key === "standing" || family.key === "c1:callers" ? "-" : markOf(p);
   const stored = answerAt(i, id);
-  const a = stored && answerNow(p.card, stored, lists, build.listedAs);
+  let a = stored && answerNow(p.card, stored, lists, build.listedAs);
+  if (a?.bmo) {
+    // The page gets of it what the card shows: a path that was closed since stays in the file.
+    const { bmo: _bmo, ...rest } = a;
+    const shown = fromBmo(id, p.proposal);
+    a = { ...rest, ...(shown ? { bmo: shown } : {}) };
+  }
   const { state, note } = judged(p, of, a, lists, build, i.model);
   const closed = state === "inModel" ? { choices: [], fields: [], backed: false } : {};
   return { ...p.card, ...closed, of, state, ...(note === undefined ? {} : { note }), ...(a ? { answer: a } : {}), ...(p.onMain?.id === undefined ? {} : { modelId: p.onMain.id }) };
@@ -356,7 +447,7 @@ function finished(p: PlannedCard, i: InterviewInputs, lists: InterviewLists, bui
 
 // ---------------------------------------------------------------- pages and counts
 
-const isLeft = (c: Pick<InterviewCard, "state">): boolean => c.state === "open" || c.state === "changed";
+export const isLeft = (c: Pick<InterviewCard, "state">): boolean => c.state === "open" || c.state === "changed";
 
 const NO_COUNTS: InterviewCounts = { total: 0, answered: 0, unknown: 0, left: 0, standing: 0, cards: { total: 0, left: 0 } };
 
@@ -435,6 +526,9 @@ function asked(g: Ground, head: Head, state: Pick<InterviewSection, "state" | "w
   const lists = (of: Parameters<typeof listsNamed>[0]): Record<string, InterviewOption[]> => Object.fromEntries(listsNamed(of).map((name) => [name, build.lists.all(name as OptionSource)]));
   const all = lists(planned.map((p) => p.card));
   const cards = inOrder(id, planned).map((p) => finished(p, i, all, build));
+  // Last, and after everything of dp's is worked out: nothing of it changes with what BMO found.
+  const found = level && (level !== "c3" || container) ? inOrder(id, bmoCards(id, g, build, state.state === "open")) : [];
+  cards.push(...found.map((p) => finished(p, i, all, build)));
   const byId = new Map(cards.map((c) => [c.id, c]));
   const pages = pagesOf(id, cards, rows);
   const used = new Set(pages.map((p) => p.group));
@@ -451,9 +545,22 @@ function asked(g: Ground, head: Head, state: Pick<InterviewSection, "state" | "w
       ready: 0, // `readyOf`
       ...draftOf(g, id),
     },
-    cards: planned,
+    cards: [...planned, ...found],
     listedAs: build.listedAs,
   };
+}
+
+/** BMO's questions, from the checklist, where their answers are too. None: no section. */
+function bmoPart(g: Ground): Part[] {
+  const cards = checkCards(g.i.bmo?.questions ?? []);
+  if (!cards.length) return [];
+  const [group] = groupsOf(BMO_SECTION);
+  const pages = pagesOf(BMO_SECTION, cards, new Set([group!.id]));
+  // They stand on one page, but each of them is a question somebody asked: a person counts those.
+  const each = cards.map((c): InterviewPage => ({ id: c.id, title: c.question, group: group!.id, rows: false, cards: [c.id] }));
+  const counts = countsOf(each, new Map(cards.map((c) => [c.id, c])), 0);
+  const groups = [{ id: group!.id, step: group!.step, title: group!.title }];
+  return [{ section: { id: BMO_SECTION, level: null, title: SECTION_TITLES.bmo, state: "open", groups, pages, cards, lists: {}, counts, ready: 0 }, cards: [], listedAs: (ref) => ref }];
 }
 
 const aboutPart = (g: Ground): Part => asked(g, { id: "about", level: null, title: SECTION_TITLES.about }, { state: "open" });
@@ -493,6 +600,7 @@ function containerAt(g: Ground, id: string): string | undefined {
 /** Containers with a stored answer inside: they keep their section, ticked or not. */
 function startedInside(g: Ground): Set<string> {
   const out = new Set<string>();
+  for (const section of g.bmoAnswered.keys()) if (section.startsWith("c3:")) out.add(section.slice(3));
   for (const id of Object.keys(g.i.file.answers)) {
     if (!id.startsWith("c3:") || id === cardIds.choose) continue;
     const home = containerAt(g, id);
@@ -745,9 +853,10 @@ export const noQuestions = (): InterviewSummary => ({ questions: 0, levels: { ab
 
 /** `ImportOverview.interview` and `rejected`. */
 export function interviewSummary(plan: InterviewPlan, i: InterviewInputs, problem: string | null): { interview: InterviewSummary; rejected: InterviewRejected[] } {
+  // BMO's questions are no part of step 1, though they have no level either.
   const sum = (level: InterviewLevel | null): InterviewCounts =>
     plan.sections
-      .filter((s) => s.level === level)
+      .filter((s) => s.level === level && s.id !== BMO_SECTION)
       .reduce<InterviewCounts>(
         (n, { counts: c }) => ({
           total: n.total + c.total,

@@ -48,7 +48,7 @@ describe("the Import page's parts", () => {
     expect(draftLabel(1, 2, true)).toBe("Make another draft from 1 of 2 parts");
   });
 
-  it("says what a part covers, also one with no candidate", () => {
+  it("says what a part covers, also one with nothing of the scan", () => {
     const covering = (covers: { id: string; name: string }[] | undefined, state: "waiting" | "answered" = "waiting") =>
       coversWords({ state, split: { group: 1, index: 1, of: 2, ...(covers ? { covers } : {}) } });
     expect(
@@ -57,8 +57,8 @@ describe("the Import page's parts", () => {
         { id: "c2:b", name: "b" },
       ]),
     ).toBe("Covers a, b");
-    expect(covering([])).toBe("Covers what belongs to no candidate, such as a README.");
-    expect(covering([], "answered")).toBe("Covers none of the candidates the scan has now. Its answer counts.");
+    expect(covering([])).toBe("Covers what belongs to nothing dp found, such as a README.");
+    expect(covering([], "answered")).toBe("Covers nothing that the scan finds now. Its answer counts.");
     expect(covering(undefined)).toBeNull();
   });
 

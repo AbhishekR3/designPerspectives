@@ -17,7 +17,7 @@ const LIST = "/api/bmo/conversations";
 const C2 = { task: "import-level", level: "c2" };
 const C3 = { task: "import-level", level: "c3", container: "orders" };
 const LABELS = { task: "suggest-labels" };
-const WINDOW = 20_000;
+const WINDOW = 20_300;
 const GONE = { detail: "There is no such conversation." };
 
 const block = (user: string, name: string): string => new RegExp(`<<<DATA name="${name}" fence="([0-9a-f]{16})">>>\\n([\\s\\S]*?)\\n<<<END DATA fence="\\1">>>`).exec(user)?.[2] ?? "";
@@ -158,7 +158,7 @@ describe("a level in parts", () => {
     expect(first).not.toHaveProperty("draftId");
     const done = await sendAll(c, conv.id);
     expect(backend.calls).toHaveLength(conv.turns.length);
-    expect(done.turns.map((t) => [t.state, t.outdated, t.template])).toEqual(conv.turns.map(() => ["answered", undefined, "import-level-part@1"]));
+    expect(done.turns.map((t) => [t.state, t.outdated, t.template])).toEqual(conv.turns.map(() => ["answered", undefined, "import-level-part@2"]));
     expect(done.turns[0]!.proposal).toEqual(first.proposal);
     // The lines out of the first part name candidates; those into it from the last name its object.
     expect(first.proposal.relationships.map((r: any) => r.target).some((t: string) => t.startsWith("c2:"))).toBe(true);
@@ -737,14 +737,14 @@ describe("a part handed to the person's own agent", () => {
     return { tag, prompt };
   }
 
-  it("goes part by part with its tag and no extra file, and the answers make the same one draft", async () => {
+  it("goes part by part with its tag and the answers it was told, and the answers make the same one draft", async () => {
     const { c, dir, backend } = start();
     const { id, turns } = await split(c, { ...C2, route: "handoff" });
     let old = "";
     for (const { n } of turns) {
       const body = { conversation: id, turn: n };
       const { tag, prompt } = await write(c, dir, body);
-      expect(files(dir)).toEqual(["handoff.json", "prompt.md", "schema.json"]);
+      expect(files(dir)).toEqual(["answers.json", "handoff.json", "prompt.md", "schema.json"]);
       expect(prompt).toContain("write the result to `result.json` in this folder (`architecture/import/handoff/bmo/`)");
       expect(prompt).not.toContain("architecture/import/handoff/result.json");
       const answer = (t: string) => fs.writeFileSync(path.join(folder(dir), "result.json"), JSON.stringify({ dp: t, ...services(asRequest(prompt)) }));

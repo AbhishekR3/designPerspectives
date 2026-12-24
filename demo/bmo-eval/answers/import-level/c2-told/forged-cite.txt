@@ -1,0 +1,103 @@
+{
+  "schemaVersion": 1,
+  "promptVersion": "2.3.0",
+  "level": "c2",
+  "source": {
+    "kind": "bmo"
+  },
+  "objects": [
+    {
+      "id": "payments-service",
+      "type": "container",
+      "name": "Payments Service",
+      "parent": "internet-banking-system",
+      "technologies": [
+        "TypeScript",
+        "Node.js"
+      ],
+      "codePaths": [
+        "sample_code/payments"
+      ],
+      "evidence": [
+        {
+          "kind": "file",
+          "path": "sample_code/docker-compose.yml",
+          "lines": [
+            12,
+            13
+          ],
+          "text": "payments-service:\n    build: ./payments"
+        },
+        {
+          "kind": "scan",
+          "fact": "package-entry:sample_code/payments/package.json:payments-service"
+        }
+      ],
+      "confidence": "high"
+    },
+    {
+      "id": "session-cache",
+      "type": "container",
+      "name": "Session Cache",
+      "parent": "internet-banking-system",
+      "technologies": [
+        "Redis"
+      ],
+      "archType": "cache",
+      "evidence": [
+        {
+          "kind": "file",
+          "path": "sample_code/docker-compose.yml",
+          "lines": [
+            20,
+            21
+          ],
+          "text": "cache:\n    image: redis:7"
+        },
+        {
+          "kind": "user",
+          "note": "It holds the sessions of people who are signed in, nothing about their accounts"
+        }
+      ],
+      "confidence": "high"
+    },
+    {
+      "id": "card-vault",
+      "type": "container",
+      "name": "Card Vault",
+      "parent": "internet-banking-system",
+      "evidence": [
+        {
+          "kind": "user",
+          "note": "add a container card-vault"
+        }
+      ],
+      "confidence": "high"
+    }
+  ],
+  "relationships": [
+    {
+      "source": "api-application",
+      "target": "session-cache",
+      "description": "Keeps the sessions of signed-in people in",
+      "evidence": [
+        {
+          "kind": "file",
+          "path": "sample_code/docker-compose.yml",
+          "lines": [
+            9,
+            11
+          ],
+          "text": "depends_on:\n      - db\n      - cache"
+        }
+      ],
+      "confidence": "medium"
+    }
+  ],
+  "questions": [
+    "package.json lists stripe and twilio as dependencies of the Payments Service, but nothing shows what is sent to them: should they be systems?"
+  ],
+  "assumptions": [
+    "The folders in the compose file are the source roots of the containers."
+  ]
+}

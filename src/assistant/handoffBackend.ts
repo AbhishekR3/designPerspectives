@@ -9,7 +9,10 @@
  * - `prompt.md`: the instructions (system text) and the material (user text) in one file;
  * - `handoff.json`: which task, template (`id@version`) and prompt the folder is for, and the prompt's hash;
  * - `schema.json`: the JSON Schema of the result (import files, decisions, and the cited statements of a text answer);
- * - `evidence-digest.md`, `intake.json`, `feedback.json`: copies of the material (import turns), redacted.
+ * - `evidence-digest.md`, `intake.json`, `feedback.json`: copies of the material (import turns), redacted;
+ * - `answers.json` (one part of a level, Wave 15b): what the prompt was told of the guided import and the feedback, masked, and which
+ *   candidates it left out because people had said no to them. `readTold` gives it back when the reply is read, so an answer saved
+ *   meanwhile, there or on the checklist, does not make the reply one to another prompt.
  * Files of an earlier handoff that this one does not write are removed, `result.json` included: a result
  * belongs to the prompt it was written for.
  *
@@ -23,8 +26,9 @@
  *
  * BMO's own handoff (Wave 25a: every task that is not an import, the chat included) uses `architecture/import/handoff/bmo/`
  * (`bmoHandoffDir`): inside the import handoff's folder, so the same `.gitignore` line keeps it out of git, but apart from
- * it, so writing one never removes the other's files and the Import page never sees this manifest. `openBmoHandoffDir`
- * refuses a folder on the way that is a link or not a folder. A pasted reply goes through `pastedBackendAt`, with the
+ * it, so writing one never removes the other's files and the Import page never sees this manifest. `openHandoffDir` and
+ * `openBmoHandoffDir` refuse a folder on the way that is a link or not a folder: a repository can hold one that leads into another
+ * project, and a prompt holds code and what people typed. A pasted reply goes through `pastedBackendAt`, with the
  * same checks as `result.json`.
  *
  * A turn of a stored conversation (Wave 33) is written with a tag (`HandoffOptions.tag`): the answer says in its field `dp` which
@@ -39,15 +43,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { atomicWrite, isObj, stableJson } from "../core/util.js";
 import { ensureImportGitignore, importDir } from "../import/intake.js";
+import { parseInterviewData, type InterviewForPrompt } from "../import/interviewPrompt.js";
 import type { HandoffManifest } from "../shared/types.js";
 import { BmoError, promptHash, type Backend } from "./backend.js";
 import { BMO_HANDOFF_FOLDER, HANDOFF_FOLDER, PROMPT_VERSION } from "./prompts.js";
-import { answerSchema, extractJson, MAX_ANSWER_BYTES, TASK_IDS, type BuiltPrompt, type Task, type TaskId, type TaskOutput } from "./tasks.js";
+import { answerSchema, extractJson, MAX_ANSWER_BYTES, TASK_IDS, TOLD_FILE, type BuiltPrompt, type Task, type TaskId, type TaskOutput } from "./tasks.js";
 
 export const RESULT_FILE = "result.json";
 export const MANIFEST_FILE = "handoff.json";
 /** Every file name the handoff folder may hold; only these are ever written or removed. */
-export const HANDOFF_FILES = ["prompt.md", MANIFEST_FILE, "schema.json", "evidence-digest.md", "intake.json", "feedback.json", RESULT_FILE] as const;
+export const HANDOFF_FILES = ["prompt.md", MANIFEST_FILE, "schema.json", "evidence-digest.md", "intake.json", "feedback.json", TOLD_FILE, RESULT_FILE] as const;
 
 export type { HandoffManifest };
 
@@ -60,14 +65,12 @@ export const handoffDir = (projectDir: string): string => path.join(importDir(pr
 export const bmoHandoffDir = (projectDir: string): string => path.join(handoffDir(projectDir), "bmo");
 
 /**
- * Check the folders from `architecture/` down to BMO's handoff folder: each that exists must be a real folder (not a link,
- * not a file), else `BmoError("refused")`. `make`: create the missing ones (one level at a time, never through a link) and
- * make sure `architecture/import/.gitignore` lists the handoff folder, before anything is written in it. Returns the
- * folder, or null when it does not exist (and `make` is false).
+ * Check each of `dirs` (from the top down): one that exists must be a real folder (not a link, not a file), else
+ * `BmoError("refused")` with what `refused` says of it. `make`: create the missing ones (one level at a time, never through a
+ * link) and make sure `architecture/import/.gitignore` lists the handoff folder, before anything is written in it. Returns the
+ * last one, or null when one does not exist (and `make` is false).
  */
-export function openBmoHandoffDir(projectDir: string, make: boolean): string | null {
-  const root = path.resolve(projectDir);
-  const dirs = [path.join(root, "architecture"), importDir(root), handoffDir(root), bmoHandoffDir(root)];
+function openPlainDir(root: string, dirs: readonly string[], make: boolean, refused: (folder: string) => string): string | null {
   for (const d of dirs) {
     let st: fs.Stats | null = null;
     try {
@@ -75,16 +78,62 @@ export function openBmoHandoffDir(projectDir: string, make: boolean): string | n
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
     }
-    if (st && (st.isSymbolicLink() || !st.isDirectory())) {
-      throw new BmoError("refused", `${path.relative(root, d).split(path.sep).join("/")} must be a plain folder (not a link or a file), so BMO writes no handoff there.`);
-    }
+    if (st && (st.isSymbolicLink() || !st.isDirectory())) throw new BmoError("refused", refused(path.relative(root, d).split(path.sep).join("/")));
     if (!st) {
       if (!make) return null;
       fs.mkdirSync(d);
     }
     if (make && d === importDir(root)) ensureImportGitignore(d);
   }
-  return bmoHandoffDir(root);
+  return dirs.at(-1)!;
+}
+
+/**
+ * `architecture/`, above every folder dp writes a prompt to. One that is itself a link is the project's own choice, and dp follows it;
+ * what it leads to must be a folder. Returns false when there is none (and `make` is false).
+ */
+function openArchitecture(root: string, make: boolean, refused: (folder: string) => string): boolean {
+  const dir = path.join(root, "architecture");
+  if (fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) return true;
+  // A file, or a link to nothing: `mkdir` would only say that something is there.
+  if (fs.lstatSync(dir, { throwIfNoEntry: false })) throw new BmoError("refused", refused("architecture"));
+  if (make) fs.mkdirSync(dir, { recursive: true });
+  return make;
+}
+
+/** The Import page's handoff folder, for writing (`make`) and for reading: `openPlainDir` of `import/` and `handoff/`. */
+export function openHandoffDir(projectDir: string, make: boolean): string | null {
+  const root = path.resolve(projectDir);
+  const refused = (folder: string): string =>
+    `${folder} is a link or a file, not a plain folder of this project, so dp writes no prompt there and reads no answer from it. Make it a plain folder, then create the prompt again.`;
+  return openArchitecture(root, make, refused) ? openPlainDir(root, [importDir(root), handoffDir(root)], make, refused) : null;
+}
+
+/** BMO's handoff folder: `openPlainDir` of every folder below `architecture/`. */
+export function openBmoHandoffDir(projectDir: string, make: boolean): string | null {
+  const root = path.resolve(projectDir);
+  const refused = (folder: string): string => `${folder} must be a plain folder (not a link or a file), so BMO writes no handoff there.`;
+  return openArchitecture(root, make, refused) ? openPlainDir(root, [importDir(root), handoffDir(root), bmoHandoffDir(root)], make, refused) : null;
+}
+
+/** Far more than what one prompt is told can take (`ANSWERS_MAX`, five texts of the general context, some file names). */
+const TOLD_MAX_BYTES = 1024 * 1024;
+
+/**
+ * What the prompt in BMO's handoff folder was told of the guided import, or null: another kind of prompt, none, or not a file dp wrote.
+ * Whoever reads the reply builds the prompt again with it (`PlanOptions.interview`), and the prompt's hash says whether it is the same one.
+ */
+export function readTold(projectDir: string): InterviewForPrompt | null {
+  try {
+    const dir = openBmoHandoffDir(projectDir, false);
+    const file = dir && path.join(dir, TOLD_FILE);
+    const st = file ? fs.lstatSync(file) : null;
+    if (!file || !st?.isFile() || st.size > TOLD_MAX_BYTES) return null;
+    const told = parseInterviewData(JSON.parse(fs.readFileSync(file, "utf-8")));
+    return told && { rejected: [], feedback: [], ...told };
+  } catch {
+    return null;
+  }
 }
 
 /** What `POST /api/bmo/handoff` and `dp bmo run --yes-send` (backend handoff) write: BMO's handoff folder for one prompt. */
@@ -159,12 +208,15 @@ export interface HandoffOptions {
   folder?: string;
   /** Ask for this tag (`tagOf`) in the answer: a turn of a stored conversation. */
   tag?: string;
+  /** The prompt is for a chat app that opens and writes no file (Wave 15b): the text is the prompt alone. Built with the variant "direct". */
+  chat?: true;
   /** Keep `result.json` when the folder was written for the same prompt before (same hash): the evaluation's preview, written again. */
   keepResult?: boolean;
 }
 
 /** The text of `prompt.md`: a short note for the person and the agent, the result format, the instructions, the material. */
 export function handoffPrompt<I>(task: Task<I>, built: BuiltPrompt, opts: HandoffOptions = {}): string {
+  if (opts.chat) return `${built.system.trimEnd()}\n\n${built.user}`;
   const t = opts.template;
   const folder = opts.folder ?? HANDOFF_FOLDER;
   const git = folder === HANDOFF_FOLDER || folder.startsWith(`${HANDOFF_FOLDER}/`) ? "dp lists it in `architecture/import/.gitignore`" : "it is inside `.dp/`, which dp keeps out of git";
@@ -195,10 +247,11 @@ export function handoffPrompt<I>(task: Task<I>, built: BuiltPrompt, opts: Handof
 
 /**
  * Write the handoff folder for a prompt built with `variant: "handoff"`. Returns the manifest. Files from an
- * earlier handoff that are not part of this one (and any `result.json`) are removed.
+ * earlier handoff that are not part of this one (and any `result.json`) are removed. Throws `BmoError` when the folder is not a
+ * plain one (`openHandoffDir`).
  */
 export function writeHandoff<I>(projectDir: string, task: Task<I>, built: BuiltPrompt, opts: HandoffOptions = {}): HandoffManifest {
-  return writeFolder(handoffDir(projectDir), task, built, opts, () => ensureImportGitignore(importDir(projectDir)));
+  return writeFolder(openHandoffDir(projectDir, true)!, task, built, opts);
 }
 
 /** `writeHandoff` into the folder `dir` (made when missing). Keeping it out of git is the caller's job. */
@@ -206,8 +259,7 @@ export function writeHandoffAt<I>(dir: string, task: Task<I>, built: BuiltPrompt
   return writeFolder(dir, task, built, opts);
 }
 
-/** `beforeWrite`: run once the folder exists, before any file is written in it (the project's git ignore). */
-function writeFolder<I>(dir: string, task: Task<I>, built: BuiltPrompt, opts: HandoffOptions, beforeWrite?: () => void): HandoffManifest {
+function writeFolder<I>(dir: string, task: Task<I>, built: BuiltPrompt, opts: HandoffOptions): HandoffManifest {
   const files = new Map<string, string>();
   const hash = promptHash(built.system, built.user);
   files.set("prompt.md", handoffPrompt(task, built, opts));
@@ -231,15 +283,19 @@ function writeFolder<I>(dir: string, task: Task<I>, built: BuiltPrompt, opts: Ha
   const keep = opts.keepResult === true && readManifestAt(dir)?.hash === manifest.hash;
   files.set(MANIFEST_FILE, stableJson(manifest));
   fs.mkdirSync(dir, { recursive: true });
-  beforeWrite?.();
   for (const name of HANDOFF_FILES) if (!files.has(name) && !(keep && name === RESULT_FILE)) fs.rmSync(path.join(dir, name), { force: true });
   for (const [name, text] of [...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) atomicWrite(path.join(dir, name), text, HANDOFF_FILE_MODE);
   return manifest;
 }
 
-/** The manifest of the handoff folder, or null when there is none (or it is not one dp wrote). */
+/** The manifest of the handoff folder, or null when there is none (or it is not one dp wrote, or the folder is not a plain one). */
 export function readManifest(projectDir: string): HandoffManifest | null {
-  return readManifestAt(handoffDir(projectDir));
+  try {
+    const dir = openHandoffDir(projectDir, false);
+    return dir === null ? null : readManifestAt(dir);
+  } catch {
+    return null;
+  }
 }
 
 /** `readManifest` of the folder `dir`. */
@@ -271,9 +327,10 @@ export interface HandoffResult {
   manifest: HandoffManifest | null;
 }
 
-/** `result.json` of the handoff folder, or null when there is none yet. Throws `BmoError` for a link, a folder or a file that is too large. */
+/** `result.json` of the handoff folder, or null when there is none yet. Throws `BmoError` for a link, a folder, a file that is too large, or a handoff folder that is not a plain one. */
 export function readHandoffResult(projectDir: string): HandoffResult | null {
-  return readHandoffResultAt(handoffDir(projectDir));
+  const dir = openHandoffDir(projectDir, false);
+  return dir === null ? null : readHandoffResultAt(dir);
 }
 
 /** `readHandoffResult` of the folder `dir`. */
@@ -297,7 +354,14 @@ export function readHandoffResultAt(dir: string): HandoffResult | null {
  * for exactly this prompt (same hash), so `runTask` checks it like any other answer.
  */
 export function handoffBackend(projectDir: string): Backend {
-  return handoffBackendAt(handoffDir(projectDir));
+  const at = handoffBackendAt(handoffDir(projectDir));
+  return {
+    id: at.id,
+    async run(req) {
+      openHandoffDir(projectDir, false); // throws when it is not a plain folder
+      return at.run(req);
+    },
+  };
 }
 
 /** `handoffBackend` over the folder `dir`; `folder`: how the messages name it. */

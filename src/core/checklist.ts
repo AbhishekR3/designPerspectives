@@ -345,6 +345,13 @@ export class ChecklistStore {
     return structuredClone(this.files.records().sort(byAdded));
   }
 
+  /** BMO's questions and assumptions, in the order of the list: the cards of the guided import ask them (COD-17). */
+  fromBmo(): ChecklistItem[] {
+    this.files.load();
+    const items = this.files.records().filter((i) => i.source === "bmo" && (i.kind === "question" || i.kind === "assumption"));
+    return structuredClone(items.sort(byAdded));
+  }
+
   /** The item files that could not be read (shown by the API; dp does not write over them). */
   problems(): UnreadableFile[] {
     this.files.load();
@@ -473,9 +480,10 @@ export class ChecklistStore {
   /**
    * The questions and assumptions of an import file, as open items under BMO_SECTION. A text that is already on
    * the checklist (same words, see `sameText`) is not added again. Returns how many were added; never throws for
-   * the cap (an import must not fail because the checklist is full): what does not fit is left out.
+   * the cap (an import must not fail because the checklist is full): what does not fit is left out. `draftId` null: BMO answered
+   * for the cards of the guided import, and no draft was made.
    */
-  addFromImport(draftId: string, questions: readonly string[], assumptions: readonly string[]): number {
+  addFromImport(draftId: string | null, questions: readonly string[], assumptions: readonly string[]): number {
     this.files.load();
     this.files.refuse();
     const at = this.time();
@@ -495,7 +503,8 @@ export class ChecklistStore {
     pick("question", questions);
     pick("assumption", assumptions);
     const ids = this.files.freshIds(take.length, at);
-    take.forEach(({ kind, text }, n) => this.files.put({ id: ids[n]!, kind, section: BMO_SECTION, text, status: "open", source: "bmo", draft: draftId, author: "BMO", at }));
+    const draft = draftId === null ? {} : { draft: draftId };
+    take.forEach(({ kind, text }, n) => this.files.put({ id: ids[n]!, kind, section: BMO_SECTION, text, status: "open", source: "bmo", ...draft, author: "BMO", at }));
     return take.length;
   }
 
@@ -589,20 +598,33 @@ const FROM_INTERVIEW = "interview:";
 /**
  * The answered items as notes for BMO's next turn: the item (labelled as such) and what the person answered. Not those of the
  * interview: their questions hold names from the repository (a folder's path), also of a folder that was closed since, and the
- * prompt takes what stands here as said by the person.
+ * prompt takes what stands here as said by the person. The item's own text is a JSON string: BMO wrote it from the repository, and a
+ * quote in it must not end it and go on as the person's words. `quote` makes that string: a prompt masks the text first, since a
+ * value whose quote is escaped is not found after. `closed`: whether a text names a path that is closed now. A question of BMO's that
+ * does stays on the checklist, for a person to answer, and is only counted here (`leftOut`), with its answer.
  */
-export function answerNotes(root: string): { id: string | null; text: string }[] {
+export function answerNotes(
+  root: string,
+  quote: (text: string) => string = JSON.stringify,
+  closed: (text: string) => boolean = () => false,
+): { notes: { id: string | null; text: string }[]; leftOut: number } {
   const items = readItems(root);
   const label: Record<ChecklistKind, string> = { task: "Note on the checklist item", question: "Answer to the question", assumption: "Correction of the assumption" };
-  const out: { id: string | null; text: string }[] = [];
+  const notes: { id: string | null; text: string }[] = [];
+  let leftOut = 0;
   for (const i of items) {
     if (i.starter?.startsWith(FROM_INTERVIEW)) continue;
     const id = i.target && i.target.type !== "diagram" ? i.target.id : null;
-    if (i.answer) out.push({ id, text: `${label[i.kind]} "${i.text}": ${i.answer}` });
+    const item = quote(i.text);
+    const add = (text: string): void => {
+      if (i.source === "bmo" && closed(i.text)) leftOut++;
+      else notes.push({ id, text });
+    };
+    if (i.answer) add(`${label[i.kind]} ${item}: ${i.answer}`);
     // Not typed by the person, so never evidence; still worth telling BMO so it neither asks again nor doubts it.
-    else if (i.kind === "assumption" && i.status === "done") out.push({ id, text: `The person confirmed the assumption "${i.text}".` });
-    else if (i.kind === "assumption" && i.status === "wrong") out.push({ id, text: `The person marked the assumption "${i.text}" as wrong: it does not hold.` });
-    else if (i.kind === "question" && i.status === "skipped") out.push({ id, text: `The person does not know the answer to "${i.text}"; do not ask it again.` });
+    else if (i.kind === "assumption" && i.status === "done") add(`The person confirmed the assumption ${item}.`);
+    else if (i.kind === "assumption" && i.status === "wrong") add(`The person marked the assumption ${item} as wrong: it does not hold.`);
+    else if (i.kind === "question" && i.status === "skipped") add(`The person does not know the answer to ${item}; do not ask it again.`);
   }
-  return out;
+  return { notes, leftOut };
 }

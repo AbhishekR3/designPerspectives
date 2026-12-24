@@ -4,6 +4,7 @@
  * is made again on each look at the page and each save. Pure: no file is read. The cards are in interviewCards.ts.
  */
 
+import { thingWords } from "../shared/interviewWords.js";
 import { sha1 } from "../core/codeFiles.js";
 import { isTestFile } from "../core/codeReader.js";
 import { languageName, languageOf } from "../core/fileTypes.js";
@@ -12,8 +13,9 @@ import { trimEndSlashes } from "../core/util.js";
 import type { AnalysisCandidate, ComposePart, EvidenceAdditions, ImportLineExample, InterviewOffer, KnownService, ReadmeText, ScanPackage } from "../shared/types.js";
 import type { ModelObject } from "./analysis.js";
 import type { CardProposal, EndRef, InterviewInputs, InterviewModel, InterviewObject, InterviewRel, OwnSystem } from "./interview.js";
-import { cardIds, NAME_CHARS, nameSlug, readsBack, type FamilyKey } from "./interviewFamilies.js";
+import { cardIds, familyOf, NAME_CHARS, nameSlug, readBmoId, readsBack, rowIn, type FamilyKey } from "./interviewFamilies.js";
 import { INFRA_CATEGORIES, matchService, serviceNamed, storeType } from "./knownServices.js";
+import { isFactOpen, openPaths } from "./openOnly.js";
 import { ownersOf, type OwnerMatch } from "./ownerRules.js";
 import { additionsOf, type Evidence, type Fact } from "./scan.js";
 
@@ -177,7 +179,7 @@ export interface ScannedPart {
 export interface SharedCode {
   /** The folder, or `image:<image>`. */
   what: string;
-  /** The parts, sorted by ID. */
+  /** The parts, sorted by ID; the ones that build the image the others run come first, as they have the code. */
   parts: ScannedPart[];
 }
 
@@ -206,7 +208,7 @@ export const partKey = (name: string): string => (name === TOP ? "root" : slugif
 const STARTED_BY = ["dockerfile", "package-entry", "python-script", "serverless-function"];
 const WEAK = new Set(["dockerfile", "package-entry"]);
 
-function push<K, V>(map: Map<K, V[]>, key: K, value: V): void {
+export function push<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   const list = map.get(key);
   if (list) list.push(value);
   else map.set(key, [value]);
@@ -221,15 +223,20 @@ function sharedCode(parts: Iterable<ScannedPart>, runs: ReadonlyMap<string, stri
   const [folders, images] = [new Map<string, ScannedPart[]>(), new Map<string, ScannedPart[]>()];
   for (const p of parts) {
     if (p.service && p.folder !== null) push(folders, p.folder, p);
-    const image = runs.get(p.id) ?? (p.service && p.folder === null ? p.image : null);
+    const image = runs.get(p.id) ?? (p.service ? p.image : null);
     if (image && !p.facts.some((f) => f.kind === "datastore" || f.kind === "queue") && !isInfra(matchService("image", image))) push(images, image, p);
   }
   const groups: SharedCode[] = [...folders].flatMap(([what, list]) => (list.length > 1 ? [{ what, parts: list }] : []));
-  for (const [image, list] of [...images].sort((a, b) => cmp(a[0], b[0]))) {
+  for (const [image, all] of [...images].sort((a, b) => cmp(a[0], b[0]))) {
+    // An image stands here without its tag, so services built from several folders can have one name for theirs: then they share nothing.
+    const builds = all.filter((p) => p.folder !== null && !runs.has(p.id));
+    const others = all.filter((p) => !builds.includes(p));
+    const list = new Set(builds.map((p) => p.folder)).size === 1 ? [...builds, ...others] : others;
     const wider = groups.filter((g) => g.parts.length < list.length && g.parts.every((p) => list.includes(p)));
     for (const g of wider) groups.splice(groups.indexOf(g), 1);
     const free = list.filter((p) => !groups.some((g) => g.parts.includes(p)));
-    if (free.length > 1) groups.push({ what: `image:${image}`, parts: free });
+    // The parts with the code first: dp offers the first as the one to keep.
+    if (free.length > 1) groups.push({ what: `image:${image}`, parts: [...free.filter((p) => p.folder !== null), ...free.filter((p) => p.folder === null)] });
   }
   return groups.sort((a, b) => cmp(a.what, b.what));
 }
@@ -332,6 +339,18 @@ export function modelIndex(model: InterviewModel): ModelIndex {
   };
 }
 
+/** The name of a picked thing that is gone: the one it has on main, where it only left the list, else as well as its ID tells it. */
+export function goneName(ref: string, { elements }: InterviewModel): string {
+  const there = ref.startsWith("el:") ? elements.find((e) => e.id === ref.slice(3)) : undefined;
+  if (there) return there.name;
+  const id = ref.replace(/^card:/, "");
+  const card = familyOf(id);
+  const parts = card?.parts ?? {};
+  const name = rowIn(id) ?? parts.system ?? parts.host ?? parts.variable ?? parts.folder ?? parts.key ?? parts.name ?? parts.slug;
+  if (name !== undefined && name !== TOP) return name;
+  return card ? thingWords(id) : id.replace(/^el:/, "");
+}
+
 /** An element has this name, or an ID made of it. */
 export const isNamed = (e: Pick<ModelObject, "id" | "name">, name: string): boolean => {
   const s = nameSlug(name);
@@ -356,6 +375,12 @@ export interface Ground {
   inside: ReadonlyMap<string, Inside>;
   /** Elements of main that stored answers are about by their own ID (`el:shop~about`). They keep it, whatever made them. */
   byOwnId: ReadonlySet<string>;
+  /** The cards of what BMO found that have an answer, by section, sorted. */
+  bmoAnswered: ReadonlyMap<string, readonly string[]>;
+  /** Of the paths an answer of BMO's names, the ones the intake leaves open now (`openPaths`). */
+  open: ReturnType<typeof openPaths>;
+  /** A fact of the scan by its ID, "closed" when the intake closes its path, null when no scan has it. */
+  fact(id: string): Fact | "closed" | null;
 }
 
 /** What lies in one container of the main model. */
@@ -393,6 +418,17 @@ function insideOf(ev: EvidenceIndex, imports: Evidence["imports"], model: ModelI
 
 const idsNamed = (card: string): string[] => [...card.matchAll(/(?:^|[:>])el:([^>~]+)/g)].map((m) => m[1]!);
 
+/** By section, the cards of what BMO found that somebody answered. */
+function bmoAnswered(file: InterviewInputs["file"]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const id of Object.keys(file.answers)) {
+    const bmo = id.startsWith("bmo:") ? readBmoId(id) : null;
+    if (bmo && bmo.kind !== "check") push(out, bmo.section, id);
+  }
+  for (const ids of out.values()) ids.sort(cmp);
+  return out;
+}
+
 /** Remembers what a look-up gave: a card is made up to three times for one plan. */
 function remember<T>(make: (key: string) => T): (key: string) => T {
   const known = new Map<string, { value: T }>();
@@ -408,6 +444,8 @@ export function groundOf(i: InterviewInputs, own: OwnSystem): Ground {
   const service = remember((system) => serviceNamed(system, i.intake.services));
   const model = modelIndex(i.model);
   const ofImage = remember((image) => matchService("image", image, i.intake.services));
+  const factsOf = remember((of) => new Map((of === "open" ? i.open : i.evidence).facts.map((f) => [f.id, f] as const)));
+  const rule = remember(() => openPaths(i.intake, i.ignore));
   return {
     i,
     own,
@@ -423,6 +461,12 @@ export function groundOf(i: InterviewInputs, own: OwnSystem): Ground {
     inside: insideOf(ev, i.open.imports, model),
     owner: remember((folder) => (ev.more.ownerRules.length ? ownersOf(ev.more.ownerRules, folder) : null)),
     byOwnId: new Set(Object.keys(i.file.answers).flatMap(idsNamed)),
+    bmoAnswered: bmoAnswered(i.file),
+    open: { file: (rel) => rule("").file(rel), folder: (rel) => rule("").folder(rel) },
+    fact: (id) => {
+      const f = factsOf("open").get(id);
+      return f && isFactOpen(rule(""), f) ? f : factsOf("all").has(id) ? "closed" : null;
+    },
   };
 }
 

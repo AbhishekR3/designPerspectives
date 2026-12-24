@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { DiskCode } from "../../src/core/codeFiles.js";
 import { Project } from "../../src/core/project.js";
-import { checkImport } from "../../src/import/checks.js";
+import { checkImport, isMissingLine } from "../../src/import/checks.js";
 import { IMPORT_SCHEMA, MAX_FILE_BYTES, MAX_OBJECTS, parseImportFile } from "../../src/import/schema.js";
 import { secretLike } from "../../src/shared/secretFields.js";
 import { KEY_CODE_MAX, type FieldError, type ImportFile } from "../../src/shared/types.js";
@@ -325,6 +325,8 @@ describe("checkImport", () => {
         message: 'The code of "Ledger Orchestrator" imports the code of "Ledger Validator" (1 import), but there is no relationship from "Ledger Orchestrator" to "Ledger Validator".',
       },
     ]);
+    // The guided import asks about such lines itself, and leaves these warnings out by this.
+    expect(r.warnings.map(isMissingLine)).toEqual([false, true]);
   });
 
   it("warns about evidence files that are missing, and about code paths when there is no code folder", () => {

@@ -492,7 +492,7 @@ describe("a part of an import", () => {
           rests: [],
           at: AT,
           hash: "0".repeat(40),
-          template: "import-level-part@1",
+          template: "import-level-part@2",
           provider: "ollama",
           model: "m",
           version: "main",

@@ -91,6 +91,7 @@ const KEY_COMPOUND = /^(api|secret|private|access|signing|encryption|auth|master
  * is: the trace masking shares it.
  */
 export function isSecretName(name: string): boolean {
+  if (name.length < 3) return false; // no word for a secret is shorter, and a long text can hold a great many such names
   if (SECRET_FIELD.test(name)) return true;
   if (name.length > 120) return false;
   const words = name

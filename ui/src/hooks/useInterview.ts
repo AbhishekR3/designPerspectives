@@ -9,7 +9,9 @@ import { api, ApiError } from "../api";
 import { errorMessage } from "../common/notify";
 import { unsavedMessages } from "../common/unsavedRegistry";
 import type { Done } from "../pages/interviewSave";
+import { checklistChange } from "../pages/interviewBmoText";
 import { withoutCard } from "../pages/interviewText";
+import { readBmoId } from "../../../src/shared/interviewIds";
 import type { FieldError, InterviewBuildResult, InterviewResponse, InterviewSave, InterviewSaveResult } from "../types";
 
 /** A refused save, scan or build: the server's sentence, and the problems by field. */
@@ -49,6 +51,29 @@ function failureOf(e: unknown, at: string): InterviewFailure {
     ...(typeof data?.draftId === "string" ? { draftId: data.draftId } : {}),
   };
 }
+
+/**
+ * Answers to BMO's questions are changes of the checklist: one request for each. The first one that is refused says which card it
+ * was; the ones before it are stored, and the page reads what is there now.
+ */
+async function saveChecks(answers: NonNullable<InterviewSave["answers"]>): Promise<InterviewSaveResult> {
+  for (const [card, a] of Object.entries(answers)) {
+    const id = readBmoId(card);
+    if (id?.kind !== "check") continue;
+    try {
+      await api.checklistPatch(id.item, checklistChange(a));
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      throw new ApiError(e.message, e.status, e.conflicts, { ...e.data, errors: [{ pointer: `/answers/${card}`, message: e.message }] });
+    }
+  }
+  return { ...(await api.interview()), skipped: [], notes: [] };
+}
+/** All of them stand on one page, which holds no other kind. */
+const onlyChecks = (body: InterviewSave): boolean => {
+  const ids = Object.keys(body.answers ?? {});
+  return ids.length > 0 && ids.every((id) => readBmoId(id)?.kind === "check");
+};
 
 /** `version`: the model's; the plan follows the main model, so it is read again when that changes. */
 export function useInterview(version: string): InterviewApi {
@@ -127,7 +152,7 @@ export function useInterview(version: string): InterviewApi {
       change(
         "save",
         at,
-        () => api.interviewSave(body),
+        () => (onlyChecks(body) ? saveChecks(body.answers!) : api.interviewSave(body)),
         (r) => r,
       ),
     [change],

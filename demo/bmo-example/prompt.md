@@ -2,7 +2,7 @@
 
 Read this file and follow it; write the result to `result.json` in this folder (`architecture/import/handoff/bmo/`).
 
-This file was written by designPerspectives (dp) for the task `explain`, template `explain-object@6`, prompt version 2.2.0. It has three parts: the result to write, the instructions, and the material in fenced data blocks. Run it in your own coding agent, then load the result in dp. This folder (`architecture/import/handoff/bmo/`) can hold excerpts of your code, so it is not committed to git: dp lists it in `architecture/import/.gitignore`.
+This file was written by designPerspectives (dp) for the task `explain`, template `explain-object@6`, prompt version 2.3.0. It has three parts: the result to write, the instructions, and the material in fenced data blocks. Run it in your own coding agent, then load the result in dp. This folder (`architecture/import/handoff/bmo/`) can hold excerpts of your code, so it is not committed to git: dp lists it in `architecture/import/.gitignore`.
 
 ## The result
 

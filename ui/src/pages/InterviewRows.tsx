@@ -11,24 +11,33 @@ import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import type { InterviewFailure } from "../hooks/useInterview";
 import { DONT_KNOW, type FieldError, type FilledCard, type InterviewPage, type InterviewSection, type InterviewValue } from "../types";
 import { interviewPath } from "./importRoute";
+import { FILLED_TEXT, isBmoCard, isCheckCard, NO_HINTS, TAKES_DPS_ROWS, takeHint, takesDpsTexts, type CardHints, type PlacedSuggestion } from "./interviewBmoText";
 import type { OpenFile } from "./InterviewFields";
 import {
   Alarm,
+  Aloud,
+  AlsoFiles,
+  BmoPill,
   CardFields,
   focusField,
+  focusHint,
   Foot,
   goOn,
+  Hints,
+  ItsFiles,
   NO_DRAFTS,
   NoteAndFiles,
   pageAt,
   Position,
   Question,
   ReadAnswer,
+  ReadHints,
   Refused,
   Saw,
   SawLine,
   showRefused,
   useHeadFocus,
+  useHints,
   useKeys,
   useTold,
   when,
@@ -44,6 +53,7 @@ import {
   draftOf,
   fieldProblems,
   firstProblem,
+  fromBmo,
   hasFields,
   isLeft,
   ofCard,
@@ -68,6 +78,8 @@ export function RowsPage({ v, page, at, cards, row }: { v: View; page: Interview
   latest.current = drafts;
   const [wrong, setWrong] = useState(NO_WRONG);
   const [told, tell] = useTold();
+  /** What a button of BMO's did. */
+  const [said, say] = useTold();
   /** What was sent last: "Try again" sends the same again. */
   const [tried, setTried] = useState<"mine" | "all">("mine");
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(row ? [row] : []));
@@ -85,6 +97,7 @@ export function RowsPage({ v, page, at, cards, row }: { v: View; page: Interview
       setDrafts(NO_DRAFTS);
       setWrong(NO_WRONG);
       tell(null);
+      say(null);
       clearFailed();
     },
   });
@@ -112,6 +125,7 @@ export function RowsPage({ v, page, at, cards, row }: { v: View; page: Interview
     (card: string, d: CardDraft) => {
       setDrafts((x) => ({ ...x, [card]: d }));
       tell(null);
+      say(null);
       setWrong((x) => {
         if (!x[card]) return x;
         const { [card]: _, ...rest } = x;
@@ -120,8 +134,9 @@ export function RowsPage({ v, page, at, cards, row }: { v: View; page: Interview
       // What the server said of this row is over; what it said of the others stands.
       clearFailed(card);
     },
-    [clearFailed, tell],
+    [clearFailed, tell, say],
   );
+  const filledIn = useCallback(() => say(FILLED_TEXT), [say]);
   const toggle = useCallback((card: string) => {
     setOpen((x) => {
       const next = new Set(x);
@@ -152,6 +167,7 @@ export function RowsPage({ v, page, at, cards, row }: { v: View; page: Interview
     if (b.count === 0) return;
     setTried(which);
     tell(null);
+    say(null);
     const sent = drafts;
     v.save({
       body: b.body,
@@ -187,6 +203,8 @@ export function RowsPage({ v, page, at, cards, row }: { v: View; page: Interview
     act: (a) => (a.do === "save" ? send("mine") : a.do === "previous" || a.do === "next" ? step(a.do === "next" ? 1 : -1) : undefined),
   });
   const own = ownAnswerText(all.own);
+  const dps = takesDpsTexts(all.body.approve, v.hints);
+  const suggested = cards.find((c) => (v.hints.get(c.id)?.list.length ?? 0) > 0);
   /** Once every row is in the model there is nothing to save here. */
   const canAnswer = !locked && cards.some((c) => c.state !== "inModel");
   // Which ones "Approve all of these" takes, where it leaves some out.
@@ -194,7 +212,7 @@ export function RowsPage({ v, page, at, cards, row }: { v: View; page: Interview
 
   return (
     <article className="iv-card iv-wide" ref={box} data-testid="iv-rows" data-page={page.id}>
-      <Position id={`${id}-p`} section={section} page={page} at={at} />
+      <Position id={`${id}-p`} v={v} page={page} at={at} />
       <h2 className="iv-question" tabIndex={-1} ref={head} aria-describedby={`${id}-p`} data-testid="iv-question">
         {page.title}
       </h2>
@@ -203,7 +221,7 @@ export function RowsPage({ v, page, at, cards, row }: { v: View; page: Interview
           {rowsText(cards)}
         </span>
         {!locked && all.count > mine.count && (
-          <button type="button" onClick={() => send("all")} aria-disabled={busy || undefined} data-testid="iv-approve-all">
+          <button type="button" onClick={() => send("all")} aria-disabled={busy || undefined} aria-describedby={dps ? `${id}-d` : undefined} data-testid="iv-approve-all">
             Approve all of these ({all.count})
           </button>
         )}
@@ -217,8 +235,18 @@ export function RowsPage({ v, page, at, cards, row }: { v: View; page: Interview
             Go to the first open one
           </button>
         )}
+        {suggested && cards[0] !== suggested && (
+          <button type="button" className="link" onClick={() => focusName(suggested.id)} data-testid="iv-first-hint">
+            Go to BMO's first suggestion
+          </button>
+        )}
       </div>
       {!locked && all.count > mine.count && own && <p className="muted small">{own}</p>}
+      {!locked && all.count > mine.count && dps && (
+        <p className="muted small" id={`${id}-d`} data-testid="iv-takes-dps">
+          {TAKES_DPS_ROWS}
+        </p>
+      )}
       <ul className="iv-table" aria-label={page.title}>
         {cards.map((c) => (
           <Row
@@ -227,16 +255,19 @@ export function RowsPage({ v, page, at, cards, row }: { v: View; page: Interview
             name={names.get(c.id)!}
             draft={drafts[c.id] ?? null}
             locked={locked}
+            hints={v.hints.get(c.id) ?? NO_HINTS}
             errors={failed?.errors ?? NO_ERRORS}
             wrong={wrong[c.id] ?? null}
             taken={taken !== null && Object.hasOwn(taken, c.id)}
             open={open.has(c.id)}
             onToggle={toggle}
             onDraft={setDraft}
+            onFilled={filledIn}
             onOpenFile={v.onOpenFile}
           />
         ))}
       </ul>
+      <Aloud told={said} />
       <Alarm told={told} />
       {failed && (
         <Refused
@@ -271,12 +302,14 @@ const Row = memo(function Row({
   name,
   draft,
   locked,
+  hints,
   errors,
   wrong,
   taken,
   open,
   onToggle,
   onDraft,
+  onFilled,
   onOpenFile,
 }: {
   card: FilledCard;
@@ -284,6 +317,7 @@ const Row = memo(function Row({
   /** What the person changed in this row; null: nothing. */
   draft: CardDraft | null;
   locked: boolean;
+  hints: CardHints;
   errors: readonly FieldError[];
   wrong: Record<string, string> | null;
   /** One of those "Approve all of these" takes. */
@@ -291,9 +325,12 @@ const Row = memo(function Row({
   open: boolean;
   onToggle(card: string): void;
   onDraft(card: string, d: CardDraft): void;
+  /** A button of BMO's filled something in. */
+  onFilled(): void;
   onOpenFile: OpenFile;
 }) {
   const id = useId();
+  const row = useRef<HTMLLIElement>(null);
   const base = useMemo(() => draftOf(card), [card]);
   const problems = useMemo(() => ({ ...fieldProblems(errors, card.id), ...wrong }), [errors, card.id, wrong]);
   const d = draft ?? base;
@@ -304,21 +341,60 @@ const Row = memo(function Row({
   // What is typed, ticked or picked is an answer: the first one, until the person picks another.
   const setField = (key: string, x: InterviewValue | undefined, pending?: string) =>
     set({ ...withField(d, key, x, pending), choice: d.choice === null || d.choice === DONT_KNOW ? (card.choices[0]?.key ?? null) : d.choice });
+  const place = useHints(card, hints, d.choice);
+  /** As what is typed: the row holds an answer now, and the person saves it. */
+  const take = (p: PlacedSuggestion) => {
+    flushSync(() => {
+      set(takeHint(card, d, p, true));
+      onFilled();
+    });
+    if (!focusHint(row.current, p)) row.current?.querySelector<HTMLElement>("[data-row-answer]")?.focus();
+  };
+  const byBmo = isBmoCard(card);
+  // A question of BMO's holds only its answer: no lines, no files, no note.
+  const check = isCheckCard(card.id);
+  // On BMO's own cards the fields of the first answer are open from the start: what a "yes" would write is in view before it is given.
+  const first = byBmo && (d.choice === null || d.choice === card.choices[0]?.key) ? (card.choices[0] ?? null) : null;
+  const fields = (of: typeof choice) => (
+    <CardFields
+      card={card}
+      fields={of ? (of.fields ?? []) : card.fields}
+      draft={d}
+      problems={problems}
+      of={name}
+      hints={(key) => place.field(key, of?.key ?? null)}
+      onTake={take}
+      onField={setField}
+      onOpenFile={onOpenFile}
+    />
+  );
   const saw = card.saw[0];
+  /** What only BMO found is asked before the fields, with what BMO says of it itself. */
+  const asks = byBmo && !check && (
+    <div className="iv-td-asks" id={`${id}-q`}>
+      {name !== card.question && (
+        <p>
+          <Question card={card} />
+        </p>
+      )}
+      {card.why && <p className="muted small">{card.why}</p>}
+    </div>
+  );
   const whole = problems[""] ?? ofCard(errors, card.id).find((e) => !e.pointer.includes("/values/"))?.message;
   return (
-    <li className={`iv-tr${readOnly ? " read" : changed ? " changed" : ""}`} data-card={card.id} data-state={card.state} data-testid={`iv-tr-${card.id}`}>
+    <li ref={row} className={`iv-tr${readOnly ? " read" : changed ? " changed" : ""}`} data-card={card.id} data-state={card.state} data-testid={`iv-tr-${card.id}`}>
       <div className="iv-td-name">
         <strong tabIndex={-1} data-row-name id={`${id}-n`}>
           {name}
         </strong>
         {changed && (
           <span className="pill-badge warn iv-pill" data-testid={`iv-unsaved-${card.id}`}>
-            not saved
+            {fromBmo(card, d) ? "from BMO, not saved" : "not saved"}
           </span>
         )}
+        <BmoPill card={card} id={`${id}-b`} />
         {taken && <span className="pill-badge iv-pill">backed by the code</span>}
-        {saw && !open && (
+        {saw && !open && !byBmo && (
           <span className="muted small">
             <SawLine saw={saw} onOpenFile={onOpenFile} />
           </span>
@@ -327,12 +403,16 @@ const Row = memo(function Row({
       </div>
       {readOnly ? (
         <div className="iv-td-fields">
+          {asks}
           <ReadAnswer card={card} onOpenFile={onOpenFile} />
+          <ReadHints card={card} hints={hints} onOpenFile={onOpenFile} />
         </div>
       ) : (
         <>
           <div className="iv-td-fields">
-            <CardFields card={card} fields={card.fields} draft={d} problems={problems} of={name} onField={setField} onOpenFile={onOpenFile} />
+            {asks}
+            {fields(first)}
+            <Hints list={place.answers} draft={d} of={name} under="answers" onTake={take} onOpenFile={onOpenFile} />
           </div>
           <label className="field iv-td-answer">
             <span>Answer</span>
@@ -341,15 +421,15 @@ const Row = memo(function Row({
               onChange={(e) => set({ ...d, choice: e.target.value || null })}
               aria-label={`Answer, ${name}`}
               aria-invalid={whole ? true : undefined}
-              aria-describedby={whole ? `${id}-w` : undefined}
+              aria-describedby={[byBmo && `${id}-b`, asks && `${id}-q`, whole && `${id}-w`].filter(Boolean).join(" ") || undefined}
               data-row-answer
               data-testid={`iv-answer-${card.id}`}
             >
               <option value="">Not answered</option>
-              {/* The same "…" as on a question's own page: this answer asks for more. The label of the only answer there is ("Save") is a button's. */}
+              {/* The same "…" as on a question's own page: this answer asks for more. The label of the only answer there is ("Save") is a button's, but a "No" to what BMO found stays a "No". */}
               {card.choices.map((c) => (
                 <option key={c.key} value={c.key}>
-                  {card.choices.length === 1 ? "As written here" : hasFields(c) && d.choice !== c.key ? `${c.label}…` : c.label}
+                  {card.choices.length === 1 && c.key !== "no" ? "As written here" : hasFields(c) && d.choice !== c.key ? `${c.label}…` : c.label}
                 </option>
               ))}
               <option value={DONT_KNOW}>{DONT_KNOW_LABEL}</option>
@@ -362,24 +442,28 @@ const Row = memo(function Row({
           </label>
         </>
       )}
-      <button type="button" className="tiny iv-td-more" aria-expanded={open} aria-label={`Details, ${name}`} onClick={() => onToggle(card.id)} data-testid={`iv-details-${card.id}`}>
-        Details
-      </button>
-      {!readOnly && hasFields(choice) && (
-        <div className="iv-fields iv-td-wide">
-          <CardFields card={card} fields={choice!.fields!} draft={d} problems={problems} of={name} onField={setField} onOpenFile={onOpenFile} />
+      {!check && (
+        <button type="button" className="tiny iv-td-more" aria-expanded={open} aria-label={`Details, ${name}`} onClick={() => onToggle(card.id)} data-testid={`iv-details-${card.id}`}>
+          Details
+        </button>
+      )}
+      {!readOnly && !first && hasFields(choice) && <div className="iv-fields iv-td-wide">{fields(choice)}</div>}
+      {byBmo && !check && (!!card.codePaths?.length || card.saw.length > 0) && (
+        <div className="iv-td-wide iv-its" data-testid={`iv-its-${card.id}`}>
+          <ItsFiles card={card} />
+          <Saw card={card} onOpenFile={onOpenFile} />
         </div>
       )}
-      {open && (
+      {open && !check && (
         <div className="iv-td-wide iv-more" data-testid={`iv-more-${card.id}`}>
-          {name !== card.question && (
+          {!byBmo && name !== card.question && (
             <p>
               <Question card={card} />
             </p>
           )}
-          {card.basis === "bmo" && <span className="pill-badge iv-pill">BMO suggests</span>}
-          {card.why && <p className="muted small">{card.why}</p>}
-          <Saw card={card} onOpenFile={onOpenFile} />
+          {!byBmo && card.why && <p className="muted small">{card.why}</p>}
+          {!byBmo && <Saw card={card} onOpenFile={onOpenFile} />}
+          <AlsoFiles hints={hints} />
           {!readOnly && <NoteAndFiles draft={d} onChange={set} onOpenFile={onOpenFile} of={name} />}
           {!readOnly && card.answer && card.state !== "changed" && <p className="muted small">{byWhom("Answered", card.answer.by, when(card.answer.at))}</p>}
         </div>

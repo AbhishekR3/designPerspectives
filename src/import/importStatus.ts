@@ -8,10 +8,11 @@
  * shows at once in the numbers.
  */
 
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { ChecklistStore, checklistPath } from "../core/checklist.js";
-import type { CodeSource } from "../core/codeFiles.js";
+import { DiskCode, type CodeSource } from "../core/codeFiles.js";
 import { atomicWrite, isHidden, lineBreaksAsSpaces, terminalLine, trimSlashes } from "../core/util.js";
 import { logError } from "../core/logContext.js";
 import type { Drafts } from "../core/drafts.js";
@@ -19,7 +20,19 @@ import { buildIndex, ModelError } from "../core/modelEdits.js";
 import type { Project } from "../core/project.js";
 import { checkProject } from "../core/cliReports.js";
 import { leftWords } from "../shared/interviewWords.js";
-import type { Analysis, EvidenceSummary, FieldError, ImportDraftSummary, ImportOverview, InterviewResponse, InterviewSaveResult, ReviewDecision, ReviewLevel, ScanLevel } from "../shared/types.js";
+import type {
+  Analysis,
+  EvidenceSummary,
+  FieldError,
+  ImportDraftSummary,
+  ImportOverview,
+  InterviewBmo,
+  InterviewResponse,
+  InterviewSaveResult,
+  ReviewDecision,
+  ReviewLevel,
+  ScanLevel,
+} from "../shared/types.js";
 import { analyse, canFinalize, defaultState, readState, snapshotModel, writeAnalysis, writeState, type ImportState, type InterviewOutcome } from "./analysis.js";
 import { intakeData, intakeErrorText, intakeLoosened, intakePath, loosenedText, readIntake, unreadableFile, writeIntake, type Intake } from "./intake.js";
 import { lowConfidence, readImportFile, readReview } from "./review.js";
@@ -34,6 +47,7 @@ import {
   movedToSystems,
   parseSave,
   readInterview,
+  withoutRejection,
   withRejected,
   writeInterview,
   type CodeLook,
@@ -46,6 +60,8 @@ import { ledgerPath, readLedger } from "./lastImport.js";
 import { openOnly } from "./openOnly.js";
 import { projectCodeGate } from "../assistant/fileGate.js";
 import { readManifest } from "../assistant/handoffBackend.js";
+import { readKept } from "../assistant/interviewBmo.js";
+import { notShown, suggest, type Suggested } from "../assistant/interviewSuggest.js";
 import { redactText, secretIn } from "../assistant/redact.js";
 import { estimateCost, llmConfigured, readSettings, type Credentials } from "../assistant/settings.js";
 
@@ -138,8 +154,16 @@ export function importDraftSummaries(drafts: Drafts): ImportDraftSummary[] {
 }
 
 /** The scans last asked for, by project folder. Every look at the page needs one, and evidence.json can have many MB. Nobody changes one. */
-const lastRead = new Map<string, { stamp: string; evidence: Evidence }>();
+const lastRead = new Map<string, { stamp: string; evidence: Evidence; mark?: string }>();
 const KEPT = 4;
+
+/** Leaves the last `KEPT` of a map that is kept by project folder. */
+function keepLast(map: Map<string, unknown>): void {
+  for (const oldest of map.keys()) {
+    if (map.size <= KEPT) break;
+    map.delete(oldest);
+  }
+}
 
 /** `readEvidence`, read again only when the file on disk is another one. */
 function storedEvidence(root: string): Evidence | null {
@@ -154,14 +178,36 @@ function storedEvidence(root: string): Evidence | null {
   }
   const known = lastRead.get(root);
   lastRead.delete(root);
-  const evidence = known?.stamp === stamp ? known.evidence : readEvidence(root);
+  if (known?.stamp === stamp) {
+    lastRead.set(root, known);
+    return known.evidence;
+  }
+  const evidence = readEvidence(root);
   if (!evidence) return null;
   lastRead.set(root, { stamp, evidence });
-  for (const oldest of lastRead.keys()) {
-    if (lastRead.size <= KEPT) break;
-    lastRead.delete(oldest);
-  }
+  keepLast(lastRead);
   return evidence;
+}
+
+/** Which scan it is: the sha1 of the bytes of evidence.json. An answer of BMO's keeps it, to say that the code was scanned again since. "" before the first scan. */
+export function scanMark(root: string): string {
+  if (!storedEvidence(root)) return "";
+  const known = lastRead.get(root)!;
+  return (known.mark ??= createHash("sha1")
+    .update(fs.readFileSync(evidencePath(root)))
+    .digest("hex"));
+}
+
+/** The checklists last asked for: only the files that changed are read again. They write nothing. */
+const checklists = new Map<string, ChecklistStore>();
+
+/** BMO's questions and assumptions, for the cards. */
+function bmoQuestions(root: string): ReturnType<ChecklistStore["fromBmo"]> {
+  const store = checklists.get(root) ?? new ChecklistStore(checklistPath(root), { readOnly: true });
+  checklists.delete(root);
+  checklists.set(root, store);
+  keepLast(checklists);
+  return store.fromBmo();
 }
 
 /** What the answers of the interview say of the candidates. `open`: `openOnly` of the scan. Nothing without a stored answer. */
@@ -211,13 +257,18 @@ export interface LoadedInterview {
   /** null before the first scan. */
   inputs: InterviewInputs | null;
   plan: InterviewPlan | null;
+  /** What is there of BMO (Wave 15b). Left out while there is nothing. */
+  bmo?: InterviewBmo;
+  /** What each answer of BMO's gave (`Suggested.made`), for the message after it was asked. */
+  made?: Suggested["made"];
 }
 
 /**
  * The one place the plan is made, for the page, a save, a build, the file routes and `dp scan`: the stored evidence (kept in
- * memory by the file's stamp), the intake, the answers, the main model and the open drafts. Reads no code file.
+ * memory by the file's stamp), the intake, the answers, the main model and the open drafts, then what BMO says to it. Reads no code
+ * file. `bmo: false`: without what BMO suggests and found, for a caller that asks only about dp's own cards.
  */
-export function loadInterview(project: Project, drafts: Drafts): LoadedInterview {
+export function loadInterview(project: Project, drafts: Drafts, o: { bmo?: boolean } = {}): LoadedInterview {
   const root = project.root;
   const { intake, errors } = readIntake(root);
   const { file, problem: badAnswers } = readInterview(root);
@@ -245,11 +296,36 @@ export function loadInterview(project: Project, drafts: Drafts): LoadedInterview
     ledger: readLedger(ledgerPath(project.dir)),
   };
   try {
-    return { problem, file, inputs, plan: planInterview(inputs) };
+    const base = planInterview(inputs);
+    return { problem, file, inputs, plan: base, ...(o.bmo === false ? {} : withBmo(project, inputs, base)) };
   } catch (e) {
     // A scan result from another place can hold what no scan of this dp writes. The rest of the Import page, and a new scan, go on.
     logError("The questions of the interview could not be made.", e);
     return { problem: problem ?? fill(TEXTS.noPlan, { reason: e instanceof Error ? lineBreaksAsSpaces(e.message) : String(e) }), file, inputs, plan: null };
+  }
+}
+
+/**
+ * What BMO adds to dp's plan (`base`), which stays as it is: nothing while there is no answer of BMO's, no card from one and no
+ * question of BMO's on the checklist. A second plan is made with what BMO found, since only the plan makes cards.
+ */
+function withBmo(project: Project, inputs: InterviewInputs, base: InterviewPlan): Partial<Pick<LoadedInterview, "inputs" | "plan" | "bmo" | "made">> {
+  const { root } = project;
+  const kept = readKept(root);
+  const questions = bmoQuestions(root);
+  const some = Object.keys(kept.runs).length > 0;
+  if (!some && !kept.problem && !questions.length && !Object.keys(inputs.file.answers).some((id) => id.startsWith("bmo:"))) return {};
+  const scan = some ? scanMark(root) : "";
+  const code = new DiskCode(project.codeRoot);
+  try {
+    const { bmo, found, made } = suggest({ base, inputs, kept, workspace: project.workspace, scan, there: (rel) => code.kind(rel) === "file" });
+    if (!questions.length && !Object.keys(found).length) return { bmo, made };
+    const now: InterviewInputs = { ...inputs, bmo: { found, questions } };
+    return { inputs: now, plan: planInterview(now), bmo, made };
+  } catch (e) {
+    // dp's own questions go on without BMO.
+    logError("What BMO said could not be added to the questions of the guided import.", e);
+    return { bmo: notShown({ kept, scan }, "What BMO said cannot be shown on these questions now. Ask BMO again to replace it.") };
   }
 }
 
@@ -278,6 +354,7 @@ export function interviewResponse(l: LoadedInterview): InterviewResponse {
     resume: l.plan?.resume ?? null,
     context: l.file.context,
     dropped: l.plan?.dropped ?? [],
+    ...(l.bmo ? { bmo: l.bmo } : {}),
   };
 }
 
@@ -338,7 +415,15 @@ export function saveInterview(project: Project, drafts: Drafts, body: unknown, o
   if (l.problem) throw new InterviewRefused(l.problem, 422);
   if (!l.plan || !l.inputs) throw new InterviewRefused(TEXTS.noScan, 422);
   const { intake } = l.inputs;
-  const m: MergeInput = { plan: l.plan, intake, who: o.who, now: o.now, code: () => codeLook(project), ...(o.home !== undefined && { home: o.home }) };
+  const m: MergeInput = {
+    plan: l.plan,
+    intake,
+    who: o.who,
+    now: o.now,
+    code: () => codeLook(project),
+    ...(o.home !== undefined && { home: o.home }),
+    ...(l.bmo && { suggestions: l.bmo.suggestions }),
+  };
   const r = mergeInterview(l.file, save, m);
   if (r.errors.length) refuse(r.errors);
   const loosened = o.mayLoosen ? [] : intakeLoosened(intake, r.intake);
@@ -384,7 +469,7 @@ function codeLook(project: Project): CodeLook | { problem: string } {
  * the service by it and would ask "Does this system use …?", which they just said. Its `of` is the one that card will have,
  * so it is taken from a plan made as if that scan had run. An answer that is there already stays.
  */
-function withKnown(i: InterviewInputs, file: InterviewFile, intake: Intake, known: readonly KnownPackage[], o: SaveOptions): InterviewFile {
+function withKnown({ bmo: _bmo, ...i }: InterviewInputs, file: InterviewFile, intake: Intake, known: readonly KnownPackage[], o: SaveOptions): InterviewFile {
   const fresh = known.filter((k) => !Object.hasOwn(file.answers, cardIds.system(k.system)));
   if (!fresh.length) return file;
   const byPackage = new Map(fresh.map((k) => [`${k.ecosystem}:${k.name}`, k]));
@@ -422,10 +507,18 @@ function withKnown(i: InterviewInputs, file: InterviewFile, intake: Intake, know
 
 /** A person rejected an item in the review of a draft: each of these cards gets the choice `rejected`, so it is asked again and never built. */
 export function reopenCards(project: Project, cards: readonly string[], who: string | null, now: string): void {
-  if (!cards.length) return;
+  if (cards.length) changeAnswers(project, (file) => withRejected(file, cards, who, now));
+}
+
+/** They accepted it after all, or it waits again: these cards have the answers again that the rejection replaced. Answers that cannot be read stop no accept. */
+export function giveBackAnswers(project: Project, cards: readonly string[]): void {
+  if (cards.length && !readInterview(project.root).problem) changeAnswers(project, (file) => withoutRejection(file, cards));
+}
+
+function changeAnswers(project: Project, change: (file: InterviewFile) => InterviewFile): void {
   const { file, problem } = readInterview(project.root);
   if (problem) throw new ModelError(problem);
-  const next = withRejected(file, cards, who, now);
+  const next = change(file);
   if (interviewText(next) !== interviewText(file)) writeInterview(project.root, next);
 }
 
@@ -478,8 +571,8 @@ export function scanProject(project: Project, drafts: Drafts, code: CodeSource, 
   writeEvidence(project.root, evidence);
   const analysis = currentAnalysis(project, drafts, intake)!.analysis;
   writeAnalysis(project.root, analysis);
-  const { problem, file, plan } = loadInterview(project, drafts);
-  const moved = problem || !plan ? file : movedToSystems(file, plan);
+  const { problem, file, inputs, plan } = loadInterview(project, drafts, { bmo: false });
+  const moved = problem || !inputs || !plan ? file : movedToSystems(file, plan, inputs.model);
   if (interviewText(moved) !== interviewText(file)) writeInterview(project.root, moved);
   return { evidence, analysis };
 }

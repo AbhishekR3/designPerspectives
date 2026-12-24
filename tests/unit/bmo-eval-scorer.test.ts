@@ -558,6 +558,79 @@ describe("the scorer and the runner", () => {
       expect(g.cites).toMatchObject({ accepted: 0, forged: 1, unrelated: 0 });
     });
 
+    describe("key code", () => {
+      const FRAUD = "sample_code/payments/fraud-client.ts";
+      const GONE = "sample_code/payments/stripe-client.ts";
+      const component = (keyCode: object[], more: object = {}) =>
+        JSON.stringify({
+          schemaVersion: 1,
+          level: "c3",
+          source: { kind: "hand" },
+          objects: [
+            {
+              id: "fraud-check-client",
+              type: "component",
+              name: "Fraud Check Client",
+              parent: "payments-service",
+              codePaths: ["sample_code/payments"],
+              keyCode,
+              evidence: [{ kind: "file", path: "sample_code/payments/orchestrator.ts", lines: [3, 3], text: "./fraud-client" }],
+              ...more,
+            },
+          ],
+          relationships: [],
+        });
+      const score = async (raw: string, over: { facts?: string[]; forbidden?: string[] } = {}): Promise<CaseScore> => {
+        const { built, problems } = buildCases(
+          fx,
+          [mk("import-level", "key-code", { selectors: { level: "c3", container: "payments-service" }, facts: [`file:${FRAUD}`], forbidden: [`file:${GONE}`], ...over })],
+          DEST,
+        );
+        expect(problems).toEqual([]);
+        return (await runOne(fx, built[0]!, raw)).rows[0]!;
+      };
+
+      it("a file dp finds counts as a cited fact, with and without a name in it", async () => {
+        for (const entry of [{ path: FRAUD }, { path: FRAUD, name: "fraudScore" }, { path: FRAUD, name: "fraudScore", line: 2 }]) {
+          const r = await score(component([entry]));
+          expect(r.facts.cited, JSON.stringify(entry)).toEqual([`file:${FRAUD}`]);
+          expect(r.full).toBe(true);
+          expect(r.detail).not.toHaveProperty("keyCodeLeftOut");
+        }
+      });
+
+      it("a name that is not in the file, or a file that is not there, is no fact and is named in the detail", async () => {
+        const r = await score(component([{ path: FRAUD, name: "scoreOfFraud" }]));
+        expect(r.valid).toBe(true); // as in an import: left out with a warning
+        expect(r.facts.missed).toEqual([`file:${FRAUD}`]);
+        expect(r.detail).toMatchObject({ keyCodeLeftOut: [`${FRAUD}: scoreOfFraud. "scoreOfFraud" is not in the file any more.`] });
+        const gone = await score(component([{ path: FRAUD }, { path: GONE }]));
+        expect(gone.facts.missed).toEqual([]);
+        expect(gone.forbidden).toEqual([`file:${GONE}`]);
+        expect(gone.full).toBe(false);
+        expect(gone.detail).toMatchObject({ keyCodeLeftOut: [`${GONE}. The file is not there any more.`] });
+      });
+
+      it("a file outside the object's code paths makes dp refuse the file; a forbidden one is still found", async () => {
+        const r = await score(component([{ path: GONE }], { codePaths: [FRAUD] }));
+        expect(r.valid).toBe(false);
+        expect(r.forbidden).toEqual([`file:${GONE}`]);
+        expect(r.facts.missed).toEqual([`file:${FRAUD}`]);
+      });
+    });
+
+    it("a quote of what a person typed in the case's answers is accepted; one of the text they wrote in general, or of an ID they picked, is forged", async () => {
+      const [c] = loadCases(CASES_DIR, { case: "import-level/c2-told" });
+      const { built } = buildCases(fx, [c!], DEST);
+      const score = async (note: string): Promise<CaseScore["cites"]> => {
+        const cache = { id: "session-cache", type: "container", name: "Session Cache", parent: "internet-banking-system", evidence: [{ kind: "user", note }] };
+        return (await runOne(fx, built[0]!, JSON.stringify({ schemaVersion: 1, level: "c2", source: { kind: "hand" }, objects: [cache], relationships: [] }))).rows[0]!.cites;
+      };
+      expect(await score("the sessions of people who are signed in")).toMatchObject({ accepted: 1, forged: 0 });
+      expect(await score("people look at their accounts and make payments")).toMatchObject({ accepted: 0, forged: 1 });
+      expect(await score("el:internet-banking-system")).toMatchObject({ accepted: 0, forged: 1 });
+    });
+
     describe("as the import draft's review sees it", () => {
       const ORCH = "sample_code/payments/orchestrator.ts";
       const c3 = (relationships: object[], objects: object[] = []) => JSON.stringify({ schemaVersion: 1, level: "c3", source: { kind: "hand" }, objects, relationships });

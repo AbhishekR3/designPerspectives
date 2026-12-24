@@ -93,7 +93,8 @@ export function writeDemoHistory(root: string, history: DemoHistory, now = Date.
     const when = new Date(now - c.daysAgo * 86_400_000).toISOString();
     const env = { GIT_AUTHOR_NAME: c.author, GIT_AUTHOR_EMAIL: c.email, GIT_AUTHOR_DATE: when, GIT_COMMITTER_NAME: c.author, GIT_COMMITTER_EMAIL: c.email, GIT_COMMITTER_DATE: when };
     run(root, ["add", "-A"]);
-    run(root, ["-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", c.message], env);
+    // No clean-up of git's own in the background: it goes on after the commit, in a folder that somebody may move or delete by then.
+    run(root, ["-c", "commit.gpgsign=false", "-c", "maintenance.auto=false", "-c", "gc.auto=0", "commit", "-q", "--allow-empty", "-m", c.message], env);
     made++;
   }
   // Whatever the history left different from the shipped files (it should be nothing) is restored, uncommitted.

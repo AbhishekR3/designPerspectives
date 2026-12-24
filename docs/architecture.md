@@ -117,6 +117,7 @@ flowchart LR
   routes --> dr
   routes --> misc
   imp --> edits
+  imp --> bmo
   bmo --> imp
   routes -. types .-> shared
 ```
@@ -137,7 +138,7 @@ One sentence each, from CLAUDE.md:
 - **core/users.ts, roles.ts, shared/permissions.ts**: the users file (who holds which role, hub permissions, the last-manager guard), each project's role definitions (`architecture/roles.json` and the accepted copy `.dp/roles-accepted.json`), and the permission names and presets. `shared/roleWords.ts` holds the plain-word wording and diffs of roles and access that the People and permissions page (`ui/src/pages/PeoplePage.tsx`), History and `dp diff` share.
 - **server/routes/**: thin routes, one `register<Area>` each (`readModel`, `drafts`, `model`, `sidecar`, `code`, `decisions`, `traces`, `testing`, `comments`, `checklist`, `notices`, `hub`, `import`, `bmo`, `ui`).
 - **server/interceptProxy.ts, testSession.ts**: System Testing; an intercept point is a listener on 127.0.0.1 that forwards HTTP/1.1 calls to a target, with one session per project.
-- **import/**: brings a codebase into the model one C4 level at a time; scan, intake, analysis, the guided import (`interview*.ts`: questions computed from the scan, the model and the stored answers, no LLM; `fromInterview.ts`: answers to an import file), checks, importer, review; review data stays in `architecture/import/`, never in the model.
+- **import/**: brings a codebase into the model one C4 level at a time; scan, intake, analysis, the guided import (`interview*.ts`: questions computed from the scan, the model and the stored answers, no LLM; `fromInterview.ts`: answers to an import file; what BMO suggests is added beside dp's questions by `assistant/interviewSuggest.ts` and changes none of them), checks, importer, review; review data stays in `architecture/import/`, never in the model.
 - **assistant/**: the optional BMO assistant; the server builds every prompt and chooses every file; backends are handoff (writes a file, calls no model) and provider (Claude API, OpenAI API, Ollama and OpenAI-compatible servers, with plain `fetch`); each model has one context window that limits a run (COD-16).
 - **shared/types.ts**: the API contract, re-exported by `ui/src/types.ts`; also `decisionAlerts.ts`, `secretFields.ts`.
 
@@ -173,7 +174,7 @@ Points from the sources: an edit is refused if it adds a validation error; error
 - The built UI is committed in `static/` with fixed file names (`index.html`, `assets/app.js`, `app.css`, `diagram-layout.js`). After UI changes, rebuild and commit `static/`; CI fails if the build changes it.
 - Data on disk: `architecture/workspace.json` (Structurizr workspace, stable key order, readable slug IDs, unknown fields kept) and `designperspectives.json` (the sidecar). Anything else per object goes in `dp.*` properties inside the workspace. Exceptions: `comments/` and `checklist/` (one file per thread or item), decisions as Markdown files, and `import/` review data.
 - Requests choose the model version with the `X-DP-Model` header (`main`, `draft:<id>`, `ref:<git ref>`) and the comparison with `X-DP-Compare`.
-- Code import and BMO output end as proposals: a draft, never a direct change to the main model.
+- Code import and BMO output end as proposals: a draft, or suggestions beside the questions of the guided import, never a direct change to the main model.
 - Everything is TypeScript; no other language.
 - After changing model, ops or demo code, run `npm run make-demo` and commit `demo/`; after adding tests run `npm run test:list` and commit `tests/TESTS.csv`.
 - Branch from `main`; do not commit directly to `main`.

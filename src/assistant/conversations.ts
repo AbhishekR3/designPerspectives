@@ -30,7 +30,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { keyDir as defaultKeyDir } from "../core/credentials.js";
 import { ensureGitignored, type UserEntry } from "../core/users.js";
-import { atomicWrite, createExclusive, isObj, realLoose, terminalLine, type Obj } from "../core/util.js";
+import { atomicWrite, isObj, realLoose, terminalLine, type Obj } from "../core/util.js";
 import { historyText, historyToSend } from "../shared/bmoHistory.js";
 import { MASK } from "../shared/secretFields.js";
 import {
@@ -57,12 +57,13 @@ import {
 import { parseImportFile } from "../import/schema.js";
 import { BmoError } from "./backend.js";
 import { proposalOf } from "./importParts.js";
+import { codeOf, CONVERSATION_KEY_FILE, isMissing, isSealed, keyForWriting, readKey, readPlain, sealed, StoreProblem, type KeyWords } from "./localKey.js";
 import { redactText, type SentValues } from "./redact.js";
 import { parseStoredSelectors, type Selectors } from "./runTask.js";
 import { STORED_KEYS, STORED_PART } from "./storedSelectors.js";
 import { TASK_IDS, TASKS } from "./tasks.js";
 
-export type { SentValues };
+export { CONVERSATION_KEY_FILE, type SentValues };
 
 /** A turn as it is stored: the public one, with the selectors the server builds its prompt from in place of their public parts. */
 export interface StoredTurn extends Omit<BmoConversationTurn, "question" | "refs" | "diagram" | "lens" | "include" | "proposal" | "outdated"> {
@@ -96,8 +97,6 @@ export interface StoredConversation {
 /** Whether a stored turn is a part of an import (or of the relationship labels) and not of a question. */
 export const isImportTurn = (t: Pick<StoredTurn, "selectors">): boolean => t.selectors.task !== "ask";
 
-/** The key's file, next to dp's key file. */
-export const CONVERSATION_KEY_FILE = "bmo-conversations.key";
 /** What the person is told when a run's answer cannot be stored because of a "send as it is" choice (`answerToStore` gave null). */
 export const NOT_STORED_AS_IS = "This run sent a value as it is that dp cannot take out of the answer with certainty, so the answer is shown but not stored.";
 /** The same for a part of an import, whose file is kept as it is or not at all. */
@@ -135,12 +134,6 @@ export function ownerOf(o: { loginRequired: boolean; user: UserEntry | null; use
 }
 
 // ------------------------------------------------------------------ folders and the key
-
-/** Why nothing can be stored or read here, in words that name no path outside the project. */
-class StoreProblem extends Error {}
-
-const isMissing = (e: unknown): boolean => (e as NodeJS.ErrnoException).code === "ENOENT";
-const codeOf = (e: unknown): string => (e as NodeJS.ErrnoException).code ?? "error";
 
 /**
  * The owner's folder, each level from the project down checked to be a real folder (not a link, not a file). `make`: create the
@@ -187,71 +180,8 @@ function ignoreAll(dir: string): void {
   atomicWrite(file, "*\n", 0o600);
 }
 
-const KEY_BYTES = 32;
-const KEY_NAME = `${CONVERSATION_KEY_FILE} (next to dp's key file)`;
-
-/** Reads at most `max` bytes of a plain file through one handle, never through a link; null when there is no such file. `check`: refuses it by its facts. */
-function readPlain(file: string, max: number, check?: (st: fs.Stats) => void): Buffer | "link" | "not a file" | "too large" | null {
-  let fd: number;
-  try {
-    // O_NONBLOCK: a pipe planted under the name does not hold the server.
-    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
-  } catch (e) {
-    if (isMissing(e)) return null;
-    if (codeOf(e) === "ELOOP") return "link";
-    throw e;
-  }
-  try {
-    const st = fs.fstatSync(fd);
-    if (!st.isFile()) return "not a file";
-    check?.(st);
-    if (st.size > max) return "too large";
-    const buf = Buffer.alloc(st.size + 1);
-    let n = 0;
-    for (let got = -1; n < buf.length && got !== 0; n += got) got = fs.readSync(fd, buf, n, buf.length - n, null);
-    return n > st.size ? "too large" : buf.subarray(0, n); // it grew while it was read
-  } finally {
-    fs.closeSync(fd);
-  }
-}
-
-/** The key, or null when there is none yet. StoreProblem when the file cannot be used: it is then never written over. */
-function readKey(dir: string): Buffer | null {
-  const uid = typeof process.getuid === "function" ? process.getuid() : undefined;
-  let got: ReturnType<typeof readPlain>;
-  try {
-    got = readPlain(path.join(dir, CONVERSATION_KEY_FILE), 1024, (st) => {
-      if (st.mode & 0o077) throw new StoreProblem(`${KEY_NAME} can be read or written by other accounts, so dp does not use it and BMO conversations are not stored. Run \`chmod 600\` on it.`);
-      if (typeof uid === "number" && st.uid !== uid) throw new StoreProblem(`${KEY_NAME} belongs to another account, so dp does not use it and BMO conversations are not stored.`);
-    });
-  } catch (e) {
-    if (e instanceof StoreProblem) throw e;
-    throw new StoreProblem(`dp cannot read ${KEY_NAME}: ${codeOf(e)}. BMO conversations are not stored.`);
-  }
-  if (got === null) return null;
-  if (got === "link" || got === "not a file") throw new StoreProblem(`${KEY_NAME} is not a plain file that dp made, so BMO conversations are not stored.`);
-  const text = got === "too large" ? "" : got.toString("utf-8").replace(/\r?\n$/, "");
-  const key = Buffer.from(text, "base64");
-  if (key.length !== KEY_BYTES || key.toString("base64") !== text)
-    throw new StoreProblem(`${KEY_NAME} is damaged, so BMO conversations are not stored. Remove it to start again (the conversations stored so far are then not shown).`);
-  return key;
-}
-
-/** The key, made now when there is none. */
-function keyForWriting(dir: string): Buffer {
-  const have = readKey(dir);
-  if (have) return have;
-  try {
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    fs.chmodSync(dir, 0o700); // this one folder only, never its parents
-    createExclusive(path.join(dir, CONVERSATION_KEY_FILE), crypto.randomBytes(KEY_BYTES).toString("base64") + "\n", 0o600);
-  } catch (e) {
-    if (codeOf(e) !== "EEXIST") throw new StoreProblem(`dp cannot create ${KEY_NAME}: ${codeOf(e)}. BMO conversations are not stored.`);
-  }
-  const made = readKey(dir); // another dp's, when it was first
-  if (!made) throw new StoreProblem(`dp cannot create ${KEY_NAME}. BMO conversations are not stored.`);
-  return made;
-}
+/** How the messages about the key end here. */
+const WORDS: KeyWords = { not: "BMO conversations are not stored", gone: "the conversations stored so far are then not shown" };
 
 // ------------------------------------------------------------------ what a file holds
 
@@ -314,22 +244,13 @@ const VALUES = CONVERSATION_FILE.values;
 
 // ------------------------------------------------------------------ one file
 
-/** The start of a file, up to the bytes the seal covers. */
-const HEAD_RE = /^\{"seal":"([0-9a-f]{64})",$/;
-const HEAD_BYTES = '{"seal":"",'.length + 64;
+const purposeOf = (owner: string, id: string): string => `dp-bmo-conversation\u0000${owner}\u0000${id}\u0000`;
 
-const sealOf = (key: Buffer, owner: string, id: string, rest: Buffer): Buffer =>
-  crypto.createHmac("sha256", key).update(`dp-bmo-conversation\u0000${owner}\u0000${id}\u0000`, "utf-8").update(rest).digest();
-
-function sealed(key: Buffer, owner: string, c: StoredConversation): Buffer {
-  const rest = Buffer.from(`${JSON.stringify({ v: CONVERSATION_FILE.version, conversation: c }).slice(1)}\n`, "utf-8");
-  return Buffer.concat([Buffer.from(`{"seal":"${sealOf(key, owner, c.id, rest).toString("hex")}",`, "utf-8"), rest]);
-}
+const sealedFile = (key: Buffer, owner: string, c: StoredConversation): Buffer => sealed(key, purposeOf(owner, c.id), `${JSON.stringify({ v: CONVERSATION_FILE.version, conversation: c })}\n`);
 
 /** The conversation in a file's bytes, or null: another seal, or not what dp writes. */
 function unsealed(key: Buffer, owner: string, id: string, bytes: Buffer): StoredConversation | null {
-  const seal = HEAD_RE.exec(bytes.subarray(0, HEAD_BYTES).toString("latin1"))?.[1];
-  if (!seal || !crypto.timingSafeEqual(Buffer.from(seal, "hex"), sealOf(key, owner, id, bytes.subarray(HEAD_BYTES)))) return null;
+  if (!isSealed(key, purposeOf(owner, id), bytes)) return null;
   try {
     const doc = fields(JSON.parse(bytes.toString("utf-8")), HOLDS.file);
     if (doc.v !== CONVERSATION_FILE.version) return null;
@@ -590,7 +511,7 @@ export class ConversationStore {
 
   /** The owner's folder and the key; `dir` null: nothing is stored yet. StoreProblem when either cannot be used. */
   #open(): { dir: string | null; key: Buffer | null } {
-    return { dir: openFolder(this.#root, this.#owner, false), key: readKey(this.#keys()) };
+    return { dir: openFolder(this.#root, this.#owner, false), key: readKey(this.#keys(), WORDS) };
   }
 
   /** Why nothing can be stored or read here (the key file cannot be used, a linked folder), in words; null when it can. */
@@ -700,8 +621,8 @@ export class ConversationStore {
       throw new BmoError("refused", "dp could not store this conversation: it holds something that dp does not keep.");
     }
     try {
-      const key = keyForWriting(this.#keys());
-      const bytes = sealed(key, this.#owner, kept);
+      const key = keyForWriting(this.#keys(), WORDS);
+      const bytes = sealedFile(key, this.#owner, kept);
       if (bytes.length > LIMITS.bytes) throw new BmoError("refused", `This conversation would be larger than ${LIMITS.bytes / 1_000_000} MB, the most dp keeps in one. Start a new conversation.`);
       const first = openFolder(this.#root, this.#owner, false) === null;
       const dir = openFolder(this.#root, this.#owner, true)!;
