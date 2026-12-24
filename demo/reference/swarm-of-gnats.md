@@ -2,7 +2,7 @@
 kind: anti-pattern
 tags: [events, granularity]
 characteristics: [maintainability, performance]
-rules: []
+rules: [runtime/unread-topic]
 sources: ["Fundamentals of Software Architecture (2nd ed.), Richards and Ford, pp. 246-249"]
 check: true
 ---

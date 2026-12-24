@@ -60,6 +60,12 @@ export const SHARED_ID = "Two objects of the model share an ID, so dp cannot tel
 /** Why nothing about decisions is known when their folder is there and cannot be listed. */
 export const DECISIONS_UNLISTED = "dp cannot list the folder of the decisions, so nothing they say was checked.";
 
+/** What decision files that cannot be read leave open. */
+export function decisionsUnread(files: readonly string[]): string {
+  const [one, shown] = [files.length === 1, files.slice(0, 3).map((f) => `"${f}"`)];
+  return `${one ? "A decision file" : `${files.length} decision files`} cannot be read, so what ${one ? "it says" : "they say"} was not checked: ${shown.join(", ")}${files.length > 3 ? ` and ${files.length - 3} more` : ""}.`;
+}
+
 /** The result of a check that did not run, with why: a sentence for people, with no absolute path. */
 export const notRun = (rules: readonly RuleId[], reason: string): ProducerResult => ({ rules, found: [], notRun: [{ rules, reason }] });
 

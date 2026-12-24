@@ -100,6 +100,22 @@ describe("dp check --preset", () => {
     expect(files(dir)).toEqual(before);
   });
 
+  it("says as a note what a preset asked for could not judge, and nothing of dp's own checks", () => {
+    const dir = demoDir({ withSampleRecords: true });
+    const notes = (...options: string[]): string[] => {
+      const r = dp("check", dir, "--strict", ...options);
+      expect(r.status, r.stdout).toBe(0);
+      return r.stdout.split("\n").filter((l) => l.startsWith("i Not checked"));
+    };
+    // The demo has two lines at its queue that say nothing about data. That its code was never scanned is no note here: the Findings page has it.
+    expect(notes("--preset", "event-driven")).toEqual([
+      expect.stringMatching(
+        /^i Not checked, "Events do not go round in a loop": 2 lines between a container and a queue have no data letters, .*: API Application → Event Stream, Event Stream → Data Warehouse\. /,
+      ),
+    ]);
+    expect(notes()).toEqual([]);
+  });
+
   it("--json lists every finding, also past what one answer of the server holds", () => {
     const n = FINDINGS_PER_RULE + 20;
     const r = JSON.parse(dp("check", bare(n), "--json").stdout);

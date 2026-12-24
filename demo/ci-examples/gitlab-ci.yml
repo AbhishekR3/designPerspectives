@@ -14,6 +14,8 @@ architecture:
     # The package of one release, so every run uses the same version. To update, change the version in the link (twice).
     - npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.10.0/designperspectives-0.10.0.tgz
     - git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+    # `dp check` fails on problems only. From 0.11.0 on, `dp check --fail-on warn` fails on warnings too (an acknowledged one never
+    # counts), and `--preset structure` also runs the rules of that preset here. Which rules a project runs by itself is set on its Rules page.
     - dp check
     - dp diff --base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --out dp-diff.md
     - >

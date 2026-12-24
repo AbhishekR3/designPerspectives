@@ -129,7 +129,8 @@
           "dp.tag.Risk": "Medium",
           "dp.tag.Lifecycle": "Live",
           "dp.tag.Tier": "Tier 1",
-          "dp.tag.Hosting": "Cloud"
+          "dp.tag.Hosting": "Cloud",
+          "dp.acks": "[{\"finding\": \"structure/cycle:98eb64348f-ef1b81853b\", \"reason\": \"Meant to be so. The mainframe sends us the month-end statements as files, and the payment network and the push service answer in formats that are fixed. Each system can be changed and released without the others as long as those formats stay.\", \"by\": \"Sam (architect)\", \"date\": \"2026-12-10\"}]"
         },
         "relationships": [
           {

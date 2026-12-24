@@ -237,7 +237,7 @@ describe("the parts of a question", () => {
     const refs = [...buildIndex(demo.view.src.workspace).elements.keys()].slice(0, 40);
     const sel: Selectors = { task: "ask", text: QUESTION, refs };
     // Just wide enough for all 40 in two turns, with the manifest every turn carries.
-    const WINDOW = 16_500;
+    const WINDOW = 16_600;
     const whole = planSplit(demo, sel, optionsOf(WINDOW)).parts;
     expect(coveredIds(whole)).toEqual(refs);
     expect(whole.length).toBeGreaterThan(2);

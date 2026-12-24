@@ -187,7 +187,7 @@ describe("what changed", () => {
     expect(said('{"presets":[]}', '{"presets":["c4-basics","from-newer"]}')).toEqual(['Preset "C4 basics" | On or off: Off → On', 'Preset "from-newer" | On or off: Off → On']);
     expect(said("", over('"labels":{"off":true,"severity":"error"}'))).toEqual([`${LINES} | On or off: On → Off`, `${LINES} | How serious: Warning → Problem`]);
     expect(said(over('"labels":{"severity":"info"}'), "")).toEqual([`${LINES} | How serious: Suggestion → Warning`]);
-    expect(said("", over('"structure/bottleneck":{"params":{"dependents":6}}'))).toEqual(['Rule "Bottleneck candidates" | Lines from: 4 → 6']);
+    expect(said("", over('"structure/bottleneck":{"params":{"dependents":6}}'))).toEqual(['Rule "Bottleneck candidates" | Others with a line to it, from: 4 → 6']);
     expect(said("", over('"people":{"off":false}'))).toEqual(['Rule "The model has people" | On or off: Off → On']);
   });
 

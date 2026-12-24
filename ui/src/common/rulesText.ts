@@ -25,6 +25,7 @@ import {
 } from "../../../src/shared/rules.js";
 import type { FindingClass, FindingSeverity, FindingsResponse, ReferenceListResponse, ReferenceSummary } from "../../../src/shared/types.js";
 import { openFindings, SEVERITY_WORD } from "./findingsText.js";
+import { plural } from "./plural.js";
 
 // ------------------------------------------------------------------ the address
 
@@ -104,7 +105,11 @@ export function whyText(settings: RulesSettings, rule: RuleId): string {
   if (def.fixed) return def.fixed;
   if (def.follows) return `On and off with “${ruleTitle(def.follows)}”.`;
   if (st.why === "always") return "One of dp's own checks: on until it is switched off.";
-  if (st.why === "preset") return `On with ${titles(st.presets)}.`;
+  if (st.why === "preset") {
+    // A rule of two presets stays on while one of them is.
+    const others = all.filter((p) => !st.presets.includes(p));
+    return `On with ${titles(st.presets)}.${others.length ? ` It is in ${titles(others)} too, which ${others.length === 1 ? "is" : "are"} off.` : ""}`;
+  }
   if (st.why === "alone") return all.length ? `This rule alone is switched on: ${titles(all)} ${all.length === 1 ? "is" : "are"} off.` : "Switched on.";
   if (st.why === "switched-off") return st.presets.length ? `This rule alone is switched off: ${titles(st.presets)} ${st.presets.length === 1 ? "is" : "are"} on.` : "Switched off.";
   return all.length ? `Off: ${titles(all)} ${all.length === 1 ? "is" : "are"} off.` : "Off until it is switched on. The checklist checks it either way.";
@@ -123,6 +128,43 @@ export function keptText(settings: RulesSettings, preset: PresetId): string | nu
   return n === 1 ? "1 of its rules has a change of its own. Switching the preset keeps it." : `${n} of its rules have changes of their own. Switching the preset keeps them.`;
 }
 
+/** The presets that are on, by name; one that this dp does not know is named by `otherNotChecked`. */
+export function presetsOnText(settings: RulesSettings): string {
+  const on = PRESET_IDS.filter((p) => settings.presets.includes(p)).map((p) => presetDef(p).title);
+  return on.length ? `On now: ${on.join(", ")}.` : "None is on now.";
+}
+
+/** The other presets a rule is in, or null: beside a rule that can be on although the preset around it is off. */
+export function alsoInText(rule: RuleId, preset: PresetId): string | null {
+  const others = presetsOf(rule).filter((p) => p !== preset);
+  return others.length ? `also in ${others.map((p) => presetDef(p).title).join(", ")}` : null;
+}
+
+/** What stays on when a preset is switched off, because another preset has it too; null when nothing does. */
+export function staysText(settings: RulesSettings, preset: PresetId): string | null {
+  const after: RulesSettings = { ...settings, presets: settings.presets.filter((p) => p !== preset) };
+  const said = presetDef(preset)
+    .rules.map((r) => ({ title: ruleTitle(r), st: ruleState(after, r) }))
+    .filter(({ st }) => st.why === "preset")
+    .map(({ title, st }) => `“${title}” stays on with ${quoted(st.presets.map((p) => presetDef(p).title))}.`);
+  return said.length ? said.join(" ") : null;
+}
+
+/** How many rules of a preset are on, where its own switch does not say it: off, or not all of them; null when all are on with it. */
+export function rulesOnText(settings: RulesSettings, preset: PresetId): string | null {
+  const { rules } = presetDef(preset);
+  const on = rules.filter((r) => ruleState(settings, r).on).length;
+  if (on === rules.length && settings.presets.includes(preset)) return null;
+  return on ? `${on} of ${rules.length} rules on` : plural(rules.length, "rule");
+}
+
+/** What the rules of a preset that are on found, together. A rule that could not be checked never reads as a clean one. */
+export function presetFoundText(counts: ReadonlyMap<string, RuleCount>, settings: RulesSettings, preset: PresetId): string {
+  const on = presetDef(preset).rules.filter((r) => ruleState(settings, r).on);
+  const open = on.reduce((n, r) => n + (counts.get(r)?.open ?? 0), 0);
+  return `${plural(open, "open finding")}${on.some((r) => counts.get(r)?.notChecked.length) ? ", not all checked" : ""}`;
+}
+
 /**
  * What differs between two states of the settings, read out when the page did not make the change itself: undo and redo, or a change
  * from elsewhere. A rule that only follows its preset is left out. Null: nothing.
@@ -139,7 +181,7 @@ export function changedText(before: RulesSettings, after: RulesSettings): string
     const parts = [
       ...(was.on !== is.on ? [is.on ? "on" : "off"] : []),
       ...(was.severity !== is.severity ? [SEVERITY_WORD[is.severity]] : []),
-      ...(ruleDef(rule).params ?? []).filter((p) => !same(was.params[p.id]!, is.params[p.id]!)).map((p) => `${p.label} ${limitWords(p, is.params[p.id]!)}`),
+      ...(ruleDef(rule).params ?? []).filter((p) => !same(was.params[p.id]!, is.params[p.id]!)).map((p) => limitSaid(p, is.params[p.id]!)),
     ];
     if (parts.length) said.push(`${ruleDef(rule).title}: ${parts.join(", ")}.`);
   }
@@ -171,10 +213,14 @@ export const limitText = (value: RuleParamValue): string => (Array.isArray(value
 /** A limit's value to read. */
 export const limitWords = (p: RuleParam, value: RuleParamValue): string => limitText(value) || (p.kind === "tagGroup" ? "None chosen" : "None");
 
-/** What a limit takes, for its hint. */
-export function limitRange(p: RuleParam): string {
+/** A limit with its value, read out: a number goes on from its label ("Lines, from 5"), a choice or a list stands after it. */
+export const limitSaid = (p: RuleParam, value: RuleParamValue): string => `${p.label}${p.kind === "number" ? "" : ":"} ${limitWords(p, value)}`;
+
+/** What a limit takes, for its hint. `groups`: how many tag groups there are to choose from. */
+export function limitRange(p: RuleParam, groups: number): string {
   if (p.kind === "number") return `From ${p.min} to ${p.max}. dp's own: ${p.default}.`;
-  return p.kind === "list" ? "Words, with commas between them." : "";
+  if (p.kind === "list") return `Words, with commas between them. dp's own: ${limitWords(p, [...p.default])}.`;
+  return groups ? "" : "This model has no tag group yet: make one with “New tag group” in the sidebar.";
 }
 
 /** What was typed as a value, or why it is none. */

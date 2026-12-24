@@ -292,10 +292,12 @@ describe("drafts", () => {
     expect(now.compare).toMatchObject({ against: "main", title: "Main model as it is now", summary: changes.summary });
     expect((await ok(c.get(`/api/drafts/${st.drafts[0].id}/apply-preview`))).conflicts).toEqual([]);
     const res = checkProject(new Project(dir));
-    // Only a note, in main and in the draft: the masking decision links to a file on the reader's own computer.
+    // Only notes, in main and in the draft: the masking decision links to a file on the reader's own computer, and some containers have no decision.
     expect(res.errors).toEqual([]);
     expect(res.warnings).toEqual([]);
-    expect(res.infos.every((i) => i.includes("~/specs/data-masking-review.pdf"))).toBe(true);
+    expect(
+      res.infos.filter((i) => !i.includes("~/specs/data-masking-review.pdf") && !i.includes("no decision behind them") && !i.includes('Switched off in this project: "Lines follow the layers".')),
+    ).toEqual([]);
   });
 
   it("a draft compared with main as it is now shows what main changed after the draft started, as well as the draft's own changes", async () => {

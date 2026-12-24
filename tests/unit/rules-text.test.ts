@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { canSwitch, DEFAULT_RULES, RULE_IDS, ruleDef, ruleState, type RuleParam, type RulesSettings } from "../../src/shared/rules.js";
 import type { Finding, FindingsResponse, ReferenceListResponse, ReferenceSummary } from "../../src/shared/types.js";
 import {
+  alsoInText,
   changedText,
   CHECKLIST_ONLY,
   CHECKLIST_RULES_LISTED,
@@ -12,6 +13,8 @@ import {
   countText,
   isChanged,
   keptText,
+  limitRange,
+  limitSaid,
   limitWords,
   NO_COUNT,
   notesOfRule,
@@ -19,14 +22,18 @@ import {
   otherNotChecked,
   OWN_RULES,
   PRESET_RULES,
+  presetFoundText,
+  presetsOnText,
   readLimit,
   ruleOfPage,
   rulesOfNote,
+  rulesOnText,
   rulesPage,
   ruleTitle,
   setLimit,
   severityReason,
   startersHelp,
+  staysText,
   stillChecking,
   switchRule,
   whyText,
@@ -139,7 +146,7 @@ describe("the words", () => {
     expect(changedText(off, DEFAULT_RULES)).toBe("C4 basics is on.");
     expect(changedText(DEFAULT_RULES, withRule("labels", { off: true }))).toBe("Every line says what flows: off.");
     expect(changedText(withRule("labels", { off: true, severity: "error" }), DEFAULT_RULES)).toBe("Every line says what flows: on, Warning.");
-    expect(changedText(withRule("structure/bottleneck", { params: { dependents: 7 } }), DEFAULT_RULES)).toBe("Bottleneck candidates: Lines from 4.");
+    expect(changedText(withRule("structure/bottleneck", { params: { dependents: 7 } }), DEFAULT_RULES)).toBe("Bottleneck candidates: Others with a line to it, from 4.");
     expect(changedText(DEFAULT_RULES, { ...DEFAULT_RULES })).toBeNull();
     expect(changedText(DEFAULT_RULES, withRule("labels", { off: false }))).toBeNull();
     const many: RulesSettings = { presets: DEFAULT_RULES.presets, overrides: Object.fromEntries(["people", "containers", "flows", "scan"].map((r) => [r, { off: false }])) };
@@ -156,6 +163,48 @@ describe("the words", () => {
     expect(ruleTitle("labels")).toBe("Every line says what flows");
     expect(ruleTitle("a/newer-rule")).toBe("a/newer-rule");
     expect(ruleTitle("constructor")).toBe("constructor");
+  });
+});
+
+describe("a preset", () => {
+  const SHARED = "data/shared-database";
+  const presets = (...on: string[]): RulesSettings => ({ presets: on, overrides: {} });
+
+  it("is named when it is on, and says how many of its rules are where its switch does not", () => {
+    expect(presetsOnText(DEFAULT_RULES)).toBe("On now: C4 basics.");
+    expect(presetsOnText(presets("c4-basics", "data", "a-newer-one"))).toBe("On now: C4 basics, Data.");
+    expect(presetsOnText(off)).toBe("None is on now.");
+    expect(rulesOnText(presets("data"), "data")).toBeNull();
+    expect(rulesOnText(off, "data")).toBe("3 rules");
+    expect(rulesOnText(presets("microservices"), "data")).toBe("1 of 3 rules on");
+    expect(rulesOnText(withRule(SHARED, { off: true }, ["data"]), "data")).toBe("2 of 3 rules on");
+    // All of them on one by one: the switch says off, so it is said.
+    const each: RulesSettings = { presets: [], overrides: { "runtime/event-loop": { off: false }, "runtime/unread-topic": { off: false } } };
+    expect(rulesOnText(each, "event-driven")).toBe("2 of 2 rules on");
+  });
+
+  it("shares a rule with another one: the rule is on while one of them is, and each says so", () => {
+    expect(alsoInText(SHARED, "data")).toBe("also in Microservices");
+    expect(alsoInText("labels", "c4-basics")).toBeNull();
+    expect(whyText(presets("microservices"), SHARED)).toBe("On with “Microservices”. It is in “Data” too, which is off.");
+    expect(whyText(presets("data", "microservices"), SHARED)).toBe("On with “Data” and “Microservices”.");
+    expect(whyText(off, SHARED)).toBe("Off: “Data” and “Microservices” are off.");
+    expect(staysText(presets("data", "microservices"), "data")).toBe("“A database belongs to one container” stays on with “Microservices”.");
+    expect(staysText(presets("data"), "data")).toBeNull();
+    expect(staysText(withRule(SHARED, { off: true }, ["data", "microservices"]), "data")).toBeNull();
+  });
+
+  it("counts what its rules that are on found, and never reads as clean when one could not be checked", () => {
+    const count = (open: number, notChecked: string[] = []) => ({ open, acknowledged: 0, stale: 0, notChecked });
+    const counts = new Map([
+      ["data/several-writers", count(2)],
+      [SHARED, count(1)],
+      ["data/sensitive-readers", count(0, ["No letters."])],
+    ]);
+    expect(presetFoundText(counts, presets("data"), "data")).toBe("3 open findings, not all checked");
+    expect(presetFoundText(counts, presets("microservices"), "microservices")).toBe("1 open finding");
+    expect(presetFoundText(counts, withRule("data/sensitive-readers", { off: true }, ["data"]), "data")).toBe("3 open findings");
+    expect(presetFoundText(new Map(), presets("data"), "data")).toBe("0 open findings");
   });
 });
 
@@ -177,6 +226,16 @@ describe("a limit", () => {
     expect(limitWords(words, [])).toBe("None");
     expect(limitWords(group, "")).toBe("None chosen");
     expect(setLimit(words, ["Manager"])).toEqual({ params: { names: null } });
+    expect(limitSaid(dependents, 4)).toBe("Others with a line to it, from 4");
+    expect(limitSaid(words, ["A", "B"])).toBe("Names: A, B");
+    expect(limitSaid(group, "")).toBe("Layers: None chosen");
+  });
+
+  it("says what it takes: dp's own value, and where a tag group is made when there is none", () => {
+    expect(limitRange(dependents, 0)).toBe("From 2 to 1000. dp's own: 4.");
+    expect(limitRange(words, 0)).toBe("Words, with commas between them. dp's own: Manager.");
+    expect(limitRange(group, 2)).toBe("");
+    expect(limitRange(group, 0)).toBe("This model has no tag group yet: make one with “New tag group” in the sidebar.");
   });
 });
 

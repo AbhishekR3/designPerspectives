@@ -22,12 +22,12 @@ import { projectRefs, type RefSources } from "./attachmentRefs.js";
 import { CommentStore, commentsPath, targetNamesIn, targetsIn } from "./comments.js";
 import { ReferenceStore, referencePath } from "./reference.js";
 import { usedRoles } from "./roles.js";
-import { firstNames } from "./rules/context.js";
+import { accessFacts, firstNames } from "./rules/context.js";
 import { readRules } from "./rules/settings.js";
 import type { Project } from "./project.js";
 import { conditionText } from "../shared/conditions.js";
 import { accessListText } from "../shared/dataAccess.js";
-import { DEFAULT_PRESETS, presetDef, RULE_IDS, ruleDef, ruleState, type PresetId, type RuleId, type RulesSettings } from "../shared/rules.js";
+import { CHOSEN_RULES, DEFAULT_PRESETS, isRuleId, presetDef, RULE_IDS, ruleDef, ruleState, type PresetId, type RuleId, type RulesSettings } from "../shared/rules.js";
 import type {
   AttachmentRef,
   ChangeSet,
@@ -86,6 +86,8 @@ export interface CheckOptions {
   presets?: readonly PresetId[];
   /** Rules to leave out of this check, as if they were switched off: for a caller that says the same by itself. */
   leaveOut?: readonly RuleId[];
+  /** Rules whose findings get no line in `errors`, `warnings` and `infos`: for a caller that words them itself, from `findings`. */
+  noLines?: readonly RuleId[];
 }
 
 /** `~/x` with the home folder; an absolute path as it is. */
@@ -142,7 +144,7 @@ export function projectErrors(main: Project, drafts = new Drafts(main)): string[
  *
  * The info lines, in order: presets and rules of the project's settings that this dp does not know; those it switched off or made less serious; key code that moved or was not checked; no role of an accepted roles file holds `attach`; with
  * `localLinks`, `local:` links whose file is not on this computer; the findings that are only suggestions (a stage that names
- * an element that is gone, bottleneck candidates); stale acknowledgements; and with `comments` the comment counts, always last.
+ * an element that is gone, bottleneck candidates); what a rule of a preset somebody switched on could not judge; stale acknowledgements; and with `comments` the comment counts, always last.
  */
 export function checkProject(main: Project, opts: CheckOptions = {}): CheckResult {
   const drafts = new Drafts(main);
@@ -167,6 +169,7 @@ export function checkProject(main: Project, opts: CheckOptions = {}): CheckResul
     decisionsDir: main.decisionsDir,
     index,
     rules,
+    tagGroups: main.sidecar.tagGroups,
     code: { source, own: ownFolderTest(main, source), folder: opts.noFolderPath ? undefined : main.codeRoot },
     keyCode: opts.keyCode,
     scan: { root: main.root },
@@ -174,19 +177,21 @@ export function checkProject(main: Project, opts: CheckOptions = {}): CheckResul
     checklist: { open: () => new ChecklistStore(checklistPath(main.root), { readOnly: true }) },
     review: { root: main.root, modelDir: main.dir, draftIds: drafts.ids() },
   });
+  const lines = (severity: FindingSeverity): string[] => checkLines(opts.noLines ? run.items.filter((i) => !opts.noLines?.some((r) => r === i.finding.rule)) : run.items, severity);
   const infos = [
     ...unknownSettings(rules).map((n) => n.reason),
     ...quietedLines(main, opts),
     ...run.notes,
     ...attachRoleInfos(main),
     ...(opts.localLinks ? localLinkInfos(main) : []),
-    ...checkLines(run.items, "info"),
+    ...lines("info"),
+    ...notCheckedLines(run),
     ...staleLines(main.workspace, index, run),
   ];
   const result: CheckResult = {
-    errors: [...modelErrors, ...checkLines(run.items, "error")],
+    errors: [...modelErrors, ...lines("error")],
     modelErrors,
-    warnings: checkLines(run.items, "warning"),
+    warnings: lines("warning"),
     infos,
     findings: run.items.map((i) => i.finding),
     acknowledged: run.items.filter((i) => i.finding.acknowledged).length,
@@ -209,6 +214,16 @@ function refSourcesOf(main: Project, drafts: Drafts, comments: CommentStore | nu
   }
   return { problem: "The comments or the reference notes cannot be read, so dp does not know which stored files they use." };
 }
+
+/**
+ * An info line for each thing that a rule of a preset could not judge: somebody switched that preset on to know about it, so no line at
+ * all would read as "nothing found". What dp's own rules could not check is on the Findings page and in `--json`, as it always was.
+ */
+const notCheckedLines = (run: ComputedFindings): string[] =>
+  run.notChecked.flatMap(({ rules, reason }) => {
+    const asked = rules.filter((r): r is RuleId => isRuleId(r) && CHOSEN_RULES.includes(r));
+    return asked.length ? [`Not checked, ${firstNames(asked.map((r) => `"${ruleDef(r).title}"`))}: ${reason}`] : [];
+  });
 
 /** One info line per acknowledgement that stands for no finding: it is gone, or it is about something else. */
 const staleLines = (ws: Workspace, idx: Index | null, run: ComputedFindings): string[] =>
@@ -306,7 +321,7 @@ export function dataAccessWarnings(idx: Index, opts: { maxSteps?: number } = {})
 
 /** The data access checks of `dp check` (`dataAccess` in findingChecks.ts) as lines, acknowledged or not. They have no info lines. */
 export function dataAccessChecks(idx: Index, opts: { maxSteps?: number } = {}): { warnings: string[]; infos: string[] } {
-  return { warnings: linesOf(dataAccess(idx, opts).found), infos: [] };
+  return { warnings: linesOf(dataAccess(idx, accessFacts(idx, opts)).found), infos: [] };
 }
 
 /** Decisions' `local:` links whose file is not on this computer (CLI only: it looks at paths outside the project). */

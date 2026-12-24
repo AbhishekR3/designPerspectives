@@ -57,6 +57,7 @@ import { rolesFor } from "../core/roles.js";
 import { readIntake } from "../import/intake.js";
 import type { InterviewForPrompt } from "../import/interviewPrompt.js";
 import { readEvidence } from "../import/scan.js";
+import { CHOSEN_RULES } from "../shared/rules.js";
 import { saysNothing } from "../shared/text.js";
 import {
   AMBIGUOUS_MAX,
@@ -80,6 +81,7 @@ import {
   type Decision,
   type Diagram,
   type FieldError,
+  type Finding,
   type ImportDraftResult,
   type ImportFile,
   type Lens,
@@ -683,30 +685,42 @@ const MAX_LINTS = 60;
 /**
  * The lint lines of the `challenge` task: model problems that touch the diagram, then the computable checks (`diagramLints`). Those
  * are all a draft has, so they say what is empty on every version, and the rules that say the same are left out of `dp check` here:
- * nothing is said twice.
+ * nothing is said twice. A line of `dp check` touches the diagram when it names one of its boxes in quotes. The rules of the presets a
+ * team chose say many findings in one line, without quotes, so each of those is asked what it is about, and told by its title.
  */
 function challengeLints(env: BmoEnv, d: Diagram): string[] {
   // checkProject reads the main model, its drafts and the code mapping; another version has only its own load errors.
-  let check: Pick<CheckResult, "errors" | "modelErrors" | "warnings">;
+  let check: Pick<CheckResult, "errors" | "modelErrors" | "warnings" | "findings">;
   if (env.view.ref === "main") {
     // The key-code lines come with the same gate as BMO's excerpts: a closed file is never named as missing or found.
     const gate = searchGate(env);
-    check = checkProject(env.project, { noFolderPath: true, leaveOut: ["descriptions", "technology", "labels"], keyCode: "problem" in gate ? gate : { source: env.view.code, gate } });
+    // The names of sensitive items can be secrets, so a context pack leaves them out (`dp.sensitive`); so does this.
+    const leaveOut = ["descriptions", "technology", "labels", "security/unencrypted-sensitive"] as const;
+    check = checkProject(env.project, { noFolderPath: true, leaveOut, noLines: CHOSEN_RULES, keyCode: "problem" in gate ? gate : { source: env.view.code, gate } });
   } else {
     const errors = [...env.view.src.loadErrors];
-    check = { errors, modelErrors: errors, warnings: [] };
+    check = { errors, modelErrors: errors, warnings: [], findings: [] };
   }
   const names = d.nodes.map((n) => `"${n.name}"`);
   const touches = (w: string) => names.some((n) => w.includes(n));
   // A finding a team made a "Problem" is about one thing, as a warning is: only what touches the diagram is told.
   const raised = check.errors.slice(check.modelErrors.length);
-  const all = [
+  const [boxes, lines] = [new Set(d.nodes.map((n) => n.id)), new Set(d.edges.flatMap((e) => e.relationshipIds))];
+  const isHere = ({ target, evidence }: Finding): boolean =>
+    (target.type === "relationship" ? lines.has(target.id) : target.type === "diagram" ? target.id === d.key : target.type === "element" && boxes.has(target.id)) ||
+    evidence.some((e) => e.element !== undefined && boxes.has(e.element));
+  const chosen = (severity: Finding["severity"]): string[] =>
+    check.findings.filter((f) => f.severity === severity && !f.acknowledged && CHOSEN_RULES.some((r) => r === f.rule) && isHere(f)).map((f) => f.title);
+  const found = [
     ...check.modelErrors.map((e) => `Model problem: ${e}`),
-    ...raised.filter(touches).map((e) => `Problem: ${e}`),
-    ...check.warnings.filter(touches).map((w) => `Warning: ${w}`),
-    ...diagramLints(d),
+    ...[...raised.filter(touches), ...chosen("error")].map((e) => `Problem: ${e}`),
+    ...[...check.warnings.filter(touches), ...chosen("warning")].map((w) => `Warning: ${w}`),
   ];
-  return all.length > MAX_LINTS ? [...all.slice(0, MAX_LINTS), `(and ${all.length - MAX_LINTS} more)`] : all;
+  const ofDiagram = diagramLints(d);
+  const cut = (list: string[], most: number): string[] => (list.length > most ? [...list.slice(0, most), `(and ${list.length - most} more)`] : list);
+  // Neither of the two pushes the other one out: each has half the room, and what the other one leaves of its half.
+  const half = MAX_LINTS / 2;
+  return [...cut(found, Math.max(half, MAX_LINTS - ofDiagram.length)), ...cut(ofDiagram, Math.max(half, MAX_LINTS - found.length))];
 }
 
 /** The changes of a draft against the main model it was made from: what the changes panel shows, and the same as Markdown. */

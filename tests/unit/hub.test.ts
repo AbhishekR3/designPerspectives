@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { program } from "../../src/cli.js";
 import { checkHub, checkHubFolder, copyDemoHub, createHubApp, HubError, initHub } from "../../src/server/hub.js";
 import { initProject } from "../../src/core/project.js";
@@ -439,6 +439,38 @@ describe("hub", () => {
     // A project that cannot load shows on its card instead of breaking the hub.
     const broken = await ok(hubClient(demo, null).get("/api/home"));
     expect(broken.projects.find((p: any) => p.id === "payments").error).toBeTruthy();
+  });
+
+  it("a project that dp stops in while it reads it gives a card that says so, and no path of the computer; the others have theirs", async () => {
+    const dir = demoHub();
+    const c = hubClient(dir, null);
+    const drafts = path.join(dir, "payments", "architecture", "drafts");
+    fs.rmSync(drafts, { recursive: true, force: true });
+    const good = await ok(c.get("/api/home"));
+    expect(good.projects.map((p: any) => p.error)).toEqual(good.projects.map(() => null));
+
+    fs.writeFileSync(drafts, "A file, where dp keeps a folder.\n");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const r = await c.get("/api/home");
+    const notices = await c.get("/api/home/notices");
+    const logged = log.mock.calls.map((args) => String(args[0]));
+    log.mockRestore();
+    expect([r.status, notices.status]).toEqual([200, 200]);
+    const SAID = "dp stopped while it read this project. The server log says why.";
+    const home = r.json();
+    expect(home.projects.find((p: any) => p.id === "payments")).toMatchObject({ error: SAID });
+    expect(home.attention.filter((a: any) => a.project === "payments")).toMatchObject([{ kind: "errors", severity: "error", text: SAID }]);
+    const others = (h: any) => h.projects.filter((p: any) => p.id !== "payments");
+    expect(others(home)).toEqual(others(good));
+    expect(others(home).length).toBeGreaterThan(1);
+    for (const at of [dir, fs.realpathSync(dir)]) for (const text of [r.text, notices.text]) expect(text).not.toContain(at);
+    expect(logged).toEqual([expect.stringContaining('could not read the project "payments"')]);
+
+    // A model that cannot be loaded still says that, and what is wrong with it.
+    fs.rmSync(drafts);
+    fs.writeFileSync(path.join(dir, "payments", "architecture", "workspace.json"), "{");
+    const broken = await ok(hubClient(dir, null).get("/api/home"));
+    expect(broken.attention.filter((a: any) => a.project === "payments")).toMatchObject([{ text: expect.stringMatching(/^The model cannot be loaded: /) as string }]);
   });
 
   it("a project in a single-project server is untouched by hub features", async () => {

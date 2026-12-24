@@ -1,12 +1,14 @@
-/** The Rules page in the browser (Wave 8a, MOD-20): switches, how serious a rule is, limits, acknowledging in place, what cannot be changed, addresses and focus, the unsaved limit, the search and the static export. */
+/** The Rules page in the browser (Wave 8, MOD-20): presets and their switches, a rule of two presets, how serious a rule is, limits (a number, a tag group, a list), acknowledging in place, a line that breaks a rule, what cannot be changed, addresses and focus, the unsaved limit, the search and the static export. */
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
+import { DEMO_DIR } from "../../src/core/project.js";
+import { PRESET_IDS } from "../../src/shared/rules.js";
 import { atomicWrite } from "../../src/core/util.js";
 import { dumpWorkspace, readWorkspace } from "../../src/core/workspace.js";
-import { api, callAs, confirmDialog, expect, openDiagram, ROLE_USERS, signIn, sizeTo, test, type Server } from "./fixtures.js";
+import { api, callAs, confirmDialog, expect, node, openDiagram, ROLE_USERS, signIn, sizeTo, test, waitUntil, type Server } from "./fixtures.js";
 import { openSite, test as exported, watch } from "./exportSite.js";
 
 // The demo as it ships: without its checklist a decision cites an assumption that is gone, which would be a finding of its own.
@@ -18,8 +20,12 @@ const LIMIT = `rule-limit-${BOTTLENECK}-dependents`;
 const wsPath = (root: string) => path.join(root, "architecture", "workspace.json");
 const sidecarPath = (folder: string) => path.join(folder, "designperspectives.json");
 const architecture = (server: Server) => path.join(server.root, "architecture");
-/** The rules as they are stored: undefined until something was changed. */
+/** The rules as they are stored. */
 const stored = (server: Server, folder = architecture(server)) => JSON.parse(fs.readFileSync(sidecarPath(folder), "utf-8")).rules;
+/** Those the demo comes with: "Structure" is on, the rule about layers is off, and the one about names has a list of its own. */
+const SHIPPED = JSON.parse(fs.readFileSync(sidecarPath(DEMO_DIR), "utf-8")).rules as { presets: string[]; overrides: Record<string, unknown> };
+/** The demo's rules with these rules changed, and nothing else. */
+const shippedWith = (overrides: Record<string, unknown>) => ({ ...SHIPPED, overrides: { ...SHIPPED.overrides, ...overrides } });
 
 /** Empty the description of a component, as a person who edits the file does: one open finding of "C4 basics". */
 function dropDescription(root: string): void {
@@ -67,15 +73,15 @@ test.describe("switches", () => {
     await expect(rule).toBeChecked();
     await expect(page.getByTestId("preset-count-c4-basics")).toHaveText("1 open finding");
     await expect(page.getByTestId("rule-count-descriptions")).toHaveText("1 open");
-    expect(stored(server)).toBeUndefined();
+    expect(stored(server)).toEqual(SHIPPED);
 
-    // The preset off: its rules go with it.
+    // The preset off: its rules go with it, and stay in sight.
     await preset.press("Space");
     await expect(said(page)).toHaveText("C4 basics is off.");
     await expect(preset).not.toBeChecked();
     await expect(rule).not.toBeChecked();
     await expect(page.getByTestId("rule-count-descriptions")).toHaveCount(0);
-    expect(stored(server)).toEqual({ presets: [] });
+    expect(stored(server)).toEqual({ ...SHIPPED, presets: ["structure"] });
     expect((await api(server, "/findings")).findings.filter((f: { rule: string }) => f.rule === "descriptions")).toEqual([]);
 
     // One rule of it on by itself.
@@ -84,7 +90,7 @@ test.describe("switches", () => {
     await expect(rule).toBeChecked();
     await expect(preset).not.toBeChecked();
     await expect(page.getByTestId("rule-count-descriptions")).toHaveText("1 open");
-    expect(stored(server)).toEqual({ presets: [], overrides: { descriptions: { off: false } } });
+    expect(stored(server)).toEqual({ ...shippedWith({ descriptions: { off: false } }), presets: ["structure"] });
     await page.getByTestId("rule-fold-descriptions").click();
     await expect(page.getByTestId("rule-why-descriptions")).toHaveText("This rule alone is switched on: “C4 basics” is off.");
 
@@ -96,7 +102,7 @@ test.describe("switches", () => {
     await expect(preset).toBeFocused();
     await page.keyboard.press("ControlOrMeta+z");
     await expect(preset).not.toBeChecked();
-    expect(stored(server)).toEqual({ presets: [], overrides: { descriptions: { off: false } } });
+    expect(stored(server)).toEqual({ ...shippedWith({ descriptions: { off: false } }), presets: ["structure"] });
   });
 
   test("a check of the checklist is off until it is switched on, and one that is always on has no check box", async ({ page, server }) => {
@@ -108,10 +114,103 @@ test.describe("switches", () => {
     await expect(page.getByTestId("rule-count-scan")).toHaveCount(0);
     await rule.click();
     await expect(page.getByTestId("rule-count-scan")).toHaveText("1 open");
-    expect(stored(server).overrides).toEqual({ scan: { off: false } });
+    expect(stored(server)).toEqual(shippedWith({ scan: { off: false } }));
     // It is no empty field, so it is in the number.
     await page.getByTestId("rules-close").click();
     await expect(page.getByTestId("findings-btn")).toHaveAttribute("aria-label", "Findings: 1 to look at");
+  });
+});
+
+test.describe("presets that are off", () => {
+  test("are folded and named by what they are for; one that is switched on shows its rules and what they found, and off again finds nothing", async ({ page, server }) => {
+    await openRules(page);
+    await expect(page.getByTestId("presets-on")).toHaveText("On now: C4 basics, Structure.");
+    const fold = page.getByTestId("preset-fold-security-basics");
+    const facing = page.getByTestId("rule-security/external-facing");
+    await expect(page.getByTestId("preset-fold-structure")).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByTestId("preset-count-structure")).toHaveText("7 of 8 rules on, 3 open findings");
+    await expect(fold).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByTestId("preset-count-security-basics")).toHaveText("2 rules");
+    await expect(page.getByTestId("preset-security-basics")).toContainText("Where the outside gets in");
+    await expect(facing).toBeHidden();
+
+    const preset = page.getByRole("checkbox", { name: "Security basics" });
+    await preset.press("Space");
+    await expect(said(page)).toHaveText("Security basics is on.");
+    await expect(counted(page)).toHaveText(/^Security basics: [1-9]\d* open findings/);
+    await expect(preset).toBeFocused();
+    await expect(page.getByTestId("presets-on")).toHaveText("On now: C4 basics, Structure, Security basics.");
+    await expect(fold).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByTestId("rule-count-security/external-facing")).toHaveText(/^[1-9]\d* open$/);
+    expect(stored(server)).toEqual({ ...SHIPPED, presets: ["c4-basics", "structure", "security-basics"] });
+    await page.getByTestId("rule-fold-security/external-facing").press("Enter");
+    await page.getByTestId("rule-list-security/external-facing").press("Enter");
+    await expect(facing.getByTestId("findings-group-info")).toContainText('"Web Application" faces the outside');
+
+    // Off again: nothing is found, and its rules stay where they were.
+    await preset.press("Space");
+    await expect(said(page)).toHaveText("Security basics is off.");
+    await expect(page.getByTestId("rule-count-security/external-facing")).toHaveCount(0);
+    await expect(facing).toBeVisible();
+    await expect(facing.getByTestId("findings")).toBeHidden();
+    expect(stored(server)).toEqual(SHIPPED);
+    expect((await api(server, "/findings")).findings.filter((f: { rule: string }) => f.rule.startsWith("security/"))).toEqual([]);
+    await fold.press("Enter");
+    await expect(facing).toBeHidden();
+  });
+
+  test("a preset and dp's own checks of the same word are regions with names of their own", async ({ page }) => {
+    await openRules(page);
+    const rules = page.getByTestId("rules-page");
+    for (const word of ["Structure", "Data"]) {
+      await expect(rules.getByRole("region", { name: word, exact: true })).toHaveCount(1);
+      await expect(rules.getByRole("region", { name: `dp's own checks ${word}`, exact: true })).toHaveCount(1);
+    }
+  });
+
+  test("an address opens the preset its rule is in, and a rule that could not be checked is never counted as clean", async ({ page }) => {
+    await openRules(page, "runtime/event-loop");
+    await expect(headingOf(page, "runtime/event-loop")).toBeFocused();
+    await expect(headingOf(page, "runtime/event-loop")).toBeInViewport();
+    await expect(page.getByTestId("preset-fold-event-driven")).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByTestId("preset-fold-data")).toHaveAttribute("aria-expanded", "false");
+    await page.getByRole("checkbox", { name: "Event-driven" }).click();
+    // The demo's lines to the event stream have no data letters: why is said at the rule, without opening a list.
+    await expect(page.getByTestId("rule-not-checked-runtime/event-loop")).toContainText("have no data letters");
+    await expect(page.getByTestId("preset-count-event-driven")).toHaveText(/, not all checked$/);
+    await expect(counted(page)).toHaveText(/^Event-driven: .*, not all checked\.$/);
+  });
+
+  test("a rule of two presets is on while one of them is: each says so, and it has one switch", async ({ page, server }) => {
+    const SHARED = "data/shared-database";
+    await openRules(page);
+    await page.getByRole("checkbox", { name: "Microservices" }).click();
+    await expect(counted(page)).toHaveText(/^Microservices: /);
+    // "Data" is off, and what is on above the switch just pressed opens nothing: it would move away from under the pointer.
+    const data = page.getByRole("checkbox", { name: "Data", exact: true });
+    await expect(data).not.toBeChecked();
+    await expect(page.getByTestId("preset-fold-data")).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByTestId("preset-count-data")).toHaveText(/^1 of 3 rules on/);
+    const elsewhere = page.getByTestId(`rule-elsewhere-${SHARED}`);
+    await expect(elsewhere).toContainText(/^On/);
+    await expect(elsewhere).toContainText("shown under Data");
+    await expect(elsewhere.getByRole("checkbox")).toHaveCount(0);
+
+    await elsewhere.getByRole("button", { name: "A database belongs to one container" }).click();
+    await expect(headingOf(page, SHARED)).toBeFocused();
+    await expect(page.getByTestId(`rule-${SHARED}`)).toContainText("also in Microservices");
+    const why = page.getByTestId(`rule-why-${SHARED}`);
+    await expect(why).toHaveText("On with “Microservices”. It is in “Data” too, which is off.");
+    await data.click();
+    await expect(why).toHaveText("On with “Data” and “Microservices”.");
+    await data.click();
+    await expect(said(page)).toHaveText("Data is off. “A database belongs to one container” stays on with “Microservices”.");
+    await expect(page.getByTestId(`rule-on-${SHARED}`)).toBeChecked();
+
+    await page.getByTestId(`rule-on-${SHARED}`).click();
+    await expect(why).toHaveText("This rule alone is switched off: “Microservices” is on.");
+    await expect(elsewhere).toContainText(/^Off/);
+    expect(stored(server)).toEqual({ presets: ["c4-basics", "structure", "microservices"], overrides: { ...SHIPPED.overrides, [SHARED]: { off: true } } });
   });
 });
 
@@ -141,11 +240,11 @@ test.describe("what is read out", () => {
     const limit = page.getByTestId(LIMIT);
     await limit.fill("1000");
     await limit.press("Enter");
-    await expect(said(page)).toHaveText("Saved: Lines from 1000.");
+    await expect(said(page)).toHaveText("Saved: Others with a line to it, from 1000.");
     await expect(counted(page)).toHaveText("Bottleneck candidates: Nothing found.");
     await preset.focus();
     await page.keyboard.press("ControlOrMeta+z");
-    await expect(said(page)).toHaveText("Bottleneck candidates: Lines from 4.");
+    await expect(said(page)).toHaveText("Bottleneck candidates: Others with a line to it, from 4.");
   });
 
   test("a button that goes leaves the focus on the page: Back to the default after an undo, and Retry once it worked", async ({ page }) => {
@@ -196,6 +295,8 @@ test.describe("while the findings are on their way", () => {
     const findings = await holdFindings(page);
     const first = page.getByTestId("rule-count-scan");
     const second = page.getByTestId("rule-count-descriptions");
+    // The rules of a preset that is off are folded.
+    await page.getByTestId("preset-fold-c4-basics").click();
     await page.getByRole("checkbox", { name: "The code was scanned" }).click();
     await expect(first).toHaveText("Checking…");
     await expect.poll(findings.waiting).toBe(1);
@@ -236,7 +337,7 @@ test.describe("how serious, and the limits", () => {
     await expect(page.getByTestId("rule-default-descriptions")).toHaveCount(0);
     await severity.selectOption("error");
     await expect(said(page)).toHaveText(/^Everything has a description: Problem\. A problem fails dp check and cannot be acknowledged/);
-    expect(stored(server).overrides).toEqual({ descriptions: { severity: "error" } });
+    expect(stored(server)).toEqual(shippedWith({ descriptions: { severity: "error" } }));
 
     await page.getByTestId("rule-list-descriptions").click();
     const list = page.getByTestId("rule-descriptions").getByTestId("findings-group-error");
@@ -249,7 +350,7 @@ test.describe("how serious, and the limits", () => {
     await expect(page.getByTestId("rule-default-descriptions")).toHaveCount(0);
     await expect(page.getByTestId("rule-fold-descriptions")).toBeFocused();
     await expect(list).toHaveCount(0);
-    expect(stored(server)?.overrides ?? {}).toEqual({});
+    expect(stored(server)).toEqual(SHIPPED);
 
     // Its number is on the button while it is a problem.
     await severity.selectOption("error");
@@ -260,7 +361,7 @@ test.describe("how serious, and the limits", () => {
 
   test("a limit is refused at its field and stays there; one that fits is saved on Enter or on leaving it, and the findings follow", async ({ page, server }) => {
     await openRules(page, BOTTLENECK);
-    const limit = page.getByLabel("Lines from");
+    const limit = page.getByLabel("Others with a line to it, from");
     const problem = page.getByTestId(`${LIMIT}-problem`);
     await expect(limit).toHaveValue("4");
     await expect(page.getByTestId(`rule-count-${BOTTLENECK}`)).toHaveText("1 acknowledged");
@@ -274,21 +375,21 @@ test.describe("how serious, and the limits", () => {
     await expect(limit).toHaveAttribute("aria-invalid", "true");
     await expect(limit).toHaveValue("1");
     await expect(limit).toBeFocused();
-    expect(stored(server)).toBeUndefined();
+    expect(stored(server)).toEqual(SHIPPED);
 
     await limit.fill("2");
     await limit.press("Enter");
-    await expect(said(page)).toHaveText("Saved: Lines from 2.");
+    await expect(said(page)).toHaveText("Saved: Others with a line to it, from 2.");
     await expect(problem).toHaveCount(0);
     await expect(page.getByTestId(`rule-count-${BOTTLENECK}`)).toHaveText(/^\d+ open, 1 acknowledged$/);
-    expect(stored(server).overrides).toEqual({ [BOTTLENECK]: { params: { dependents: 2 } } });
+    expect(stored(server)).toEqual(shippedWith({ [BOTTLENECK]: { params: { dependents: 2 } } }));
 
     // Leaving the field saves too; dp's own value leaves nothing stored.
     await limit.fill("4");
     await page.getByTestId(`rule-fold-${BOTTLENECK}`).focus();
-    await expect(said(page)).toHaveText("Saved: Lines from 4.");
+    await expect(said(page)).toHaveText("Saved: Others with a line to it, from 4.");
     await expect(page.getByTestId(`rule-count-${BOTTLENECK}`)).toHaveText("1 acknowledged");
-    expect(stored(server)?.overrides ?? {}).toEqual({});
+    expect(stored(server)).toEqual(SHIPPED);
   });
 
   test("what the server refuses of a limit is said at the field too, and not as a message elsewhere", async ({ page }) => {
@@ -305,6 +406,131 @@ test.describe("how serious, and the limits", () => {
   });
 });
 
+test.describe("a limit that is a tag group", () => {
+  const LAYERS = "structure/layers";
+  const GROUP = `rule-limit-${LAYERS}-group`;
+  const count = (page: Page) => page.getByTestId(`rule-count-${LAYERS}`);
+
+  test("is chosen from the model's groups by keyboard, follows a new name, and is none when the group is deleted; undo brings it back", async ({ page, server }) => {
+    await openRules(page, LAYERS);
+    const group = page.getByRole("combobox", { name: "Tag group of the layers" });
+    await expect(group.locator("option")).toHaveText(["None chosen", "Risk", "Lifecycle", "Tier", "Hosting"]);
+    await page.getByRole("checkbox", { name: "Lines follow the layers" }).press("Space");
+    // On, and nothing chosen: not checked is not clean, and why is said there.
+    await expect(count(page)).toHaveText("Not checked");
+    await expect(page.getByTestId(`rule-not-checked-${LAYERS}`)).toContainText("No tag group is chosen for the layers");
+
+    await group.focus();
+    await page.keyboard.type("Ti");
+    await expect(said(page)).toHaveText("Saved: Tag group of the layers: Tier.");
+    await expect(count(page)).toHaveText(/^[1-9]\d* open/);
+    await expect(group).toBeFocused();
+    expect(stored(server).overrides[LAYERS]).toEqual({ params: { group: "Tier" } });
+
+    await page.getByTestId("taggroup-Tier").click();
+    await page.getByRole("dialog").getByRole("textbox").first().fill("Layer");
+    await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+    await expect(group).toHaveValue("Layer");
+    await expect(count(page)).toHaveText(/^[1-9]\d* open/);
+
+    await page.getByRole("button", { name: "Delete Layer" }).click();
+    await confirmDialog(page);
+    await expect(said(page)).toHaveText("Lines follow the layers: Tag group of the layers: None chosen.");
+    await expect(group).toHaveValue("");
+    await expect(group.locator("option")).toHaveText(["None chosen", "Risk", "Lifecycle", "Hosting"]);
+    await expect(count(page)).toHaveText("Not checked");
+    expect(stored(server).overrides[LAYERS]).toBeUndefined();
+
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(group).toHaveValue("Layer");
+    await expect(count(page)).toHaveText(/^[1-9]\d* open/);
+  });
+
+  test("a name no group has is shown as that; one that is refused is said at the field, and Escape takes it back", async ({ page, server }) => {
+    writeRules(server, { ...SHIPPED, overrides: { ...SHIPPED.overrides, [LAYERS]: { params: { group: "Gone" } } } });
+    await page.reload();
+    await openRules(page, LAYERS);
+    const group = page.getByTestId(GROUP);
+    await expect(group.locator("option:checked")).toHaveText("Gone (not in this model)");
+    await expect(page.getByTestId(`rule-not-checked-${LAYERS}`)).toContainText('"Gone", is not one of this model');
+
+    // Deleted by someone else since this page was loaded.
+    expect((await fetch(`${server.url}api/tag-groups/Risk`, { method: "DELETE" })).ok).toBe(true);
+    await group.selectOption("Risk");
+    await expect(page.getByTestId(`${GROUP}-problem`)).toHaveText('No tag group named "Risk".');
+    await expect(group).toHaveAttribute("aria-invalid", "true");
+    await expect(group.locator("option:checked")).toHaveText("Risk (not in this model)");
+    await group.press("Escape");
+    await expect(page.getByTestId(`${GROUP}-problem`)).toHaveCount(0);
+    await expect(group).toHaveValue("Gone");
+    await expect(page.getByTestId("rules-page")).toBeVisible();
+    expect(stored(server).overrides[LAYERS]).toEqual({ params: { group: "Gone" } });
+  });
+
+  test.describe("in a model with no tag groups", () => {
+    test.use({ project: "empty" });
+    test("says where one is made", async ({ page }) => {
+      await openRules(page, LAYERS);
+      const group = page.getByTestId(GROUP);
+      await expect(group.locator("option")).toHaveText(["None chosen"]);
+      await expect(group).toHaveAccessibleDescription(/This model has no tag group yet: make one with “New tag group” in the sidebar\.$/);
+      await expect(page.getByTestId("new-tag-group")).toBeVisible();
+    });
+  });
+});
+
+test.describe("a limit that is a list", () => {
+  const NAMES = "structure/entity-trap";
+  const WORDS = `rule-limit-${NAMES}-words`;
+
+  test("is tidied and saved on Enter, refused at its field, taken back by Escape, and put back to dp's own", async ({ page, server }) => {
+    await openRules(page, NAMES);
+    const words = page.getByRole("textbox", { name: "Endings" });
+    const problem = page.getByTestId(`${WORDS}-problem`);
+    const count = page.getByTestId(`rule-count-${NAMES}`);
+    const own = "Manager, Supervisor, Handler, Engine, Processor";
+    await expect(words).toHaveValue(own);
+    await expect(words).toHaveAccessibleDescription(/Words, with commas between them\. dp's own: Manager, Supervisor, Controller, Handler, Engine, Processor\.$/);
+    await expect(count).toHaveText("Nothing found");
+
+    await words.fill(`${own}, Controller,, controller `);
+    await words.press("Enter");
+    await expect(said(page)).toHaveText(`Saved: Endings: ${own}, Controller.`);
+    await expect(counted(page)).toHaveText(/^Names that say what a box does: [1-9]\d* open\.$/);
+    await expect(words).toHaveValue(`${own}, Controller`);
+    await expect(words).toBeFocused();
+    const saved = { params: { words: [...own.split(", "), "Controller"] } };
+    expect(stored(server).overrides[NAMES]).toEqual(saved);
+
+    await words.fill(`Manager, ${"x".repeat(61)}`);
+    await words.press("Enter");
+    await expect(problem).toHaveText('An entry of "Endings" can be at most 60 characters.');
+    await expect(words).toHaveAttribute("aria-invalid", "true");
+    await expect(words).toBeFocused();
+    await words.press("Escape");
+    await expect(problem).toHaveCount(0);
+    await expect(words).toHaveValue(`${own}, Controller`);
+    await expect(page.getByTestId("rules-page")).toBeVisible();
+    // Left with Tab, one too many is refused as well.
+    await words.fill(Array.from({ length: 51 }, (_, i) => `w${i}`).join(","));
+    await words.press("Tab");
+    await expect(problem).toHaveText('"Endings" can have at most 50 entries; this one has 51.');
+    await words.press("Escape");
+    expect(stored(server).overrides[NAMES]).toEqual(saved);
+
+    await page.getByTestId(`rule-default-${NAMES}`).press("Enter");
+    await expect(said(page)).toHaveText("Names that say what a box does is back to dp's own settings.");
+    await expect(counted(page)).toHaveText(/^Names that say what a box does: [1-9]\d* open\.$/);
+    await expect(words).toHaveValue("Manager, Supervisor, Controller, Handler, Engine, Processor");
+    await expect(page.getByTestId(`rule-fold-${NAMES}`)).toBeFocused();
+    expect(stored(server).overrides[NAMES]).toBeUndefined();
+
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(words).toHaveValue(`${own}, Controller`);
+    await expect(said(page)).toHaveText(`Names that say what a box does: Endings: ${own}, Controller.`);
+  });
+});
+
 test.describe("saving a limit", () => {
   test("Ctrl/Cmd+S saves the field as leaving it does; what does not fit is named with what to do about it", async ({ page, server }) => {
     await openRules(page, BOTTLENECK);
@@ -312,10 +538,10 @@ test.describe("saving a limit", () => {
     await limit.fill("5");
     await expect(limit).toHaveAttribute("data-unsaved", "true");
     await limit.press("ControlOrMeta+s");
-    await expect(said(page)).toHaveText("Saved: Lines from 5.");
+    await expect(said(page)).toHaveText("Saved: Others with a line to it, from 5.");
     await expect(limit).toBeFocused();
     await expect(limit).not.toHaveAttribute("data-unsaved", "true");
-    expect(stored(server).overrides).toEqual({ [BOTTLENECK]: { params: { dependents: 5 } } });
+    expect(stored(server)).toEqual(shippedWith({ [BOTTLENECK]: { params: { dependents: 5 } } }));
     await expect(page.locator("[data-testid^=toast-]")).toHaveCount(0);
 
     await limit.fill("1");
@@ -325,7 +551,7 @@ test.describe("saving a limit", () => {
     // From elsewhere on the page: there is no Save button to point at.
     await page.getByTestId(`rule-fold-${BOTTLENECK}`).focus();
     await page.keyboard.press("ControlOrMeta+s");
-    await expect(page.getByTestId("toast-info")).toHaveText("The limit “Lines from” is not saved. Correct it, or press Escape in its field.");
+    await expect(page.getByTestId("toast-info")).toHaveText("The limit “Others with a line to it, from” is not saved. Correct it, or press Escape in its field.");
   });
 
   test("what is typed while a limit is being saved is saved after it once the field is left", async ({ page, server }) => {
@@ -349,11 +575,11 @@ test.describe("saving a limit", () => {
     await page.getByTestId(`rule-fold-${BOTTLENECK}`).focus();
     expect(sent).toHaveLength(1);
     go();
-    await expect(said(page)).toHaveText("Saved: Lines from 30.");
+    await expect(said(page)).toHaveText("Saved: Others with a line to it, from 30.");
     await expect(limit).toHaveValue("30");
     await expect(limit).not.toHaveAttribute("data-unsaved", "true");
     expect(sent).toHaveLength(2);
-    expect(stored(server).overrides).toEqual({ [BOTTLENECK]: { params: { dependents: 30 } } });
+    expect(stored(server)).toEqual(shippedWith({ [BOTTLENECK]: { params: { dependents: 30 } } }));
   });
 });
 
@@ -386,10 +612,55 @@ test.describe("findings on the page", () => {
     await page.getByTestId("finding-reason").fill("It is going away.");
     await page.getByTestId("finding-save").click();
     await expect(rule.getByTestId("findings-group-acknowledged")).toContainText("It is going away.");
-    await expect(rule.getByTestId("findings-said")).toHaveText("Acknowledged. No finding is left to look at.");
+    await expect(rule.getByTestId("findings-said")).toHaveText("Acknowledged. No finding is left to look at, 3 others are open.");
     await expect(page.getByTestId("rule-count-descriptions")).toHaveText("1 acknowledged");
     expect(fs.readFileSync(wsPath(server.root), "utf-8")).toContain("It is going away.");
     expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="rules-page"]'))).toBe(true);
+  });
+
+  test("a line that breaks a rule is saved, counted and opened from its finding; acknowledged it leaves the number, and goes with the line", async ({ page, server }) => {
+    // Steps 4 and 5 of stop 26 of the demo's tour.
+    await openDiagram(page, "containers-internet-banking-system");
+    const button = page.getByTestId("findings-btn");
+    await expect(button).toHaveAttribute("aria-label", "Findings");
+    const from = node(page, "single-page-application");
+    await from.hover();
+    const dot = (await from.locator(".connect-handle.h-r").boundingBox())!;
+    const to = (await node(page, "database").boundingBox())!;
+    await page.mouse.move(dot.x + dot.width / 2, dot.y + dot.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
+    await page.mouse.up();
+    const line = await waitUntil(async () => (await api(server, "/state")).relationships.find((r: any) => r.sourceId === "single-page-application" && r.destinationId === "database"));
+    await expect(button).toHaveAttribute("aria-label", "Findings: 1 to look at");
+
+    await button.click();
+    const finding = page.locator('[data-rule="structure/frontend-database"]');
+    await expect(finding).toContainText('The line "Single-Page Application → Database" goes from a front end straight to a database');
+    // The two empty fields of the new line are warnings beside it, and not in the number.
+    await expect(page.getByTestId("findings-empty-fields")).toContainText("2 warnings are empty fields");
+    await finding.getByTestId(`finding-target-${line.id}`).click();
+    await expect(page).toHaveURL(/#\/d\/containers-internet-banking-system/);
+    await expect(page.getByTestId("edge-panel")).toContainText("Single-Page Application → Database");
+
+    await button.click();
+    await finding.getByRole("button", { name: /^Acknowledge/ }).click();
+    await page.getByTestId("finding-reason").fill("Only until the service is there.");
+    await page.getByTestId("finding-save").click();
+    await expect(page.getByTestId("findings-group-acknowledged")).toContainText("Only until the service is there.");
+    await expect(button).toHaveAttribute("aria-label", "Findings");
+
+    await finding.getByTestId(`finding-target-${line.id}`).click();
+    await page.getByTestId(`edge-${line.id}`).click();
+    await expect(page.getByTestId(`rf__edge-${line.id}`)).toHaveClass(/selected/);
+    await page.keyboard.press("Delete");
+    await confirmDialog(page);
+    await waitUntil(async () => !(await api(server, "/state")).relationships.some((r: any) => r.id === line.id));
+    await button.click();
+    await expect(page.getByTestId("findings-group-acknowledged")).toBeVisible();
+    await expect(finding).toHaveCount(0);
+    await expect(page.getByTestId("findings-group-stale")).toHaveCount(0);
+    expect(fs.readFileSync(wsPath(server.root), "utf-8")).not.toContain("Only until the service is there.");
   });
 
   test("a preset this version of dp does not know is named here and on the Findings page, though it is about no rule", async ({ page, server }) => {
@@ -463,7 +734,7 @@ test.describe("addresses, focus and the search", () => {
     await limit.fill("1");
     await limit.press("Enter");
     const keep = async () => {
-      await expect(dialog).toContainText("The limit “Lines from” is not saved.");
+      await expect(dialog).toContainText("The limit “Others with a line to it, from” is not saved.");
       await page.getByTestId("dialog-cancel").click();
       await expect(dialog).toHaveCount(0);
       await expect(page.getByTestId("rules-page")).toBeVisible();
@@ -487,23 +758,29 @@ test.describe("addresses, focus and the search", () => {
 
     await limit.fill("1");
     await page.getByTestId("rules-close").click();
-    await expect(dialog).toContainText("The limit “Lines from” is not saved.");
+    await expect(dialog).toContainText("The limit “Others with a line to it, from” is not saved.");
     await confirmDialog(page);
     await expect(page.getByTestId("rules-page")).toHaveCount(0);
-    expect(stored(server)).toBeUndefined();
+    expect(stored(server)).toEqual(SHIPPED);
   });
 
   test("the search finds the page by what it is about", async ({ page }) => {
     await openDiagram(page, "landscape");
     await page.keyboard.press("ControlOrMeta+k");
-    await page.getByTestId("search-input").fill("c4 basics");
-    await expect(page.getByTestId("result-page-rules")).toBeVisible();
+    for (const preset of ["microservices", "security basics", "c4 basics"]) {
+      await page.getByTestId("search-input").fill(preset);
+      await expect(page.getByTestId("result-page-rules"), preset).toBeVisible();
+    }
     await page.getByTestId("search-input").press("Enter");
     await expect(page.getByTestId("rules-page")).toBeVisible();
   });
 
-  test("at 900 px and 700 px the page fits and scrolls to its end, and what is pressed on it is at least 24 px high", async ({ page }) => {
+  test("at 900 px and 700 px the page fits and scrolls to its end, and what is pressed on it is at least 24 px high", async ({ page, server }) => {
+    // Every preset on: all its rules in sight, and the one that is shown under another preset.
+    writeRules(server, { presets: PRESET_IDS });
+    await page.reload();
     await openRules(page, BOTTLENECK);
+    await expect(page.getByTestId("rule-elsewhere-data/shared-database")).toBeVisible();
     for (const width of [900, 700]) {
       await sizeTo(page, width, 800);
       expect(await page.getByTestId("rules-page").evaluate((e) => e.scrollWidth - e.clientWidth), `${width}`).toBeLessThanOrEqual(1);
@@ -526,7 +803,7 @@ async function expectNoChange(page: Page, why: RegExp): Promise<void> {
   await expect(page.getByTestId("rule-on-descriptions")).toHaveText("On");
   await expect(page.getByTestId("rule-on-scan")).toHaveText("Off");
   await expect(page.getByTestId("preset-on-c4-basics")).toHaveText("On");
-  await expect(page.getByTestId(LIMIT)).toContainText("Lines from: 4.");
+  await expect(page.getByTestId(LIMIT)).toContainText("Others with a line to it, from 4.");
   await page.getByTestId("rule-fold-descriptions").click();
   await expect(page.getByTestId("rule-severity-descriptions")).toContainText("Warning.");
   await page.getByTestId(`rule-list-${BOTTLENECK}`).click();
@@ -550,7 +827,7 @@ test.describe("a person without the permission edit", () => {
     await openRules(page, BOTTLENECK);
     await expectNoChange(page, /^You can read the rules here/);
     expect((await callAs(server, "viewer", "PATCH", "/rules-settings", { body: { presets: { "c4-basics": false } } })).status).toBe(403);
-    expect(stored(server)).toBeUndefined();
+    expect(stored(server)).toEqual(SHIPPED);
   });
 });
 
@@ -582,15 +859,15 @@ test.describe("another version", () => {
     await page.getByTestId("findings-rules").click();
     await page.getByRole("checkbox", { name: "C4 basics" }).click();
     await expect(said(page)).toHaveText("C4 basics is off.");
-    expect(stored(server)).toBeUndefined();
+    expect(stored(server)).toEqual(SHIPPED);
     const drafts = path.join(architecture(server), "drafts");
-    expect(stored(server, path.join(drafts, fs.readdirSync(drafts)[0]!))).toEqual({ presets: [] });
+    expect(stored(server, path.join(drafts, fs.readdirSync(drafts)[0]!))).toEqual({ ...SHIPPED, presets: ["structure"] });
 
     await page.getByTestId("rules-close").click();
     await page.getByTestId("draft-apply").click();
     await expect(page.getByRole("dialog").getByTestId("change-list")).toContainText("C4 basics");
     await page.getByTestId("apply-confirm").click();
-    await expect.poll(() => stored(server)).toEqual({ presets: [] });
+    await expect.poll(() => stored(server)).toEqual({ ...SHIPPED, presets: ["structure"] });
   });
 });
 

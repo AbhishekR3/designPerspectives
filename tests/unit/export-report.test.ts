@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { secretIn } from "../../src/assistant/redact.js";
 import { formatReport, readAnswers } from "../../src/export/exportReport.js";
 import type { FindingsResponse, MetricsResponse } from "../../src/shared/types.js";
 import { filesWith, PLANT, richProject, runExport, smallProject, stateOf } from "./exportFixture.js";
@@ -295,6 +296,31 @@ describe("findings in an export", () => {
     expect(f.target).toEqual({ type: "diagram", id: key });
     await ok(c.post("/api/findings/acknowledge", { finding: f.id, reason: "A real order." }));
     expect(heading((await runExport(dir)).report, "Acknowledgements").examples[0]).toMatch(/^Place an order: .*A real order\.$/);
+  });
+
+  it("lists the findings about security, and hides one that names a value which looks like a secret only at its start", async () => {
+    const { dir, c, ids } = await smallProject();
+    await ok(c.patch("/api/rules-settings", { presets: { "security-basics": true } }));
+    const SECRET = "ENV DB_PASSWORD hunter2hunter2";
+    const listed = async (item: string) => {
+      await ok(c.patch(`/api/relationships/${ids.r3}`, { technology: "HTTP", sensitive: [{ item, level: "restricted" }] }));
+      const { report } = await runExport(dir);
+      return { report, rows: heading(report, "Findings about security and sensitive data").examples };
+    };
+    const { findings } = (await ok(c.get("/api/findings"))) as FindingsResponse;
+    expect(findings.map((f) => f.rule)).not.toContain("security/unencrypted-sensitive");
+    expect((await listed("card numbers")).rows).toEqual([expect.stringContaining('"card numbers" goes over HTTP')]);
+
+    const { report, rows } = await listed(SECRET);
+    const title = ((await ok(c.get("/api/findings"))) as FindingsResponse).findings.find((f) => f.rule === "security/unencrypted-sensitive")!.title;
+    expect(title).toContain(SECRET);
+    expect([secretIn(SECRET) !== null, secretIn(title)]).toEqual([true, null]);
+    expect(rows).toEqual(["(hidden: it looks like a secret)"]);
+    for (const text of [JSON.stringify(report), formatReport(report)]) expect(text).not.toContain("hunter2");
+    // Quotes of its own do not take it apart.
+    const quoted = await listed('ENV DB_PASSWORD "hunter2hunter2"');
+    expect(quoted.rows).toEqual(["(hidden: it looks like a secret)"]);
+    expect(formatReport(quoted.report)).not.toContain("hunter2");
   });
 
   it("--without findings leaves out the answer and the acknowledgements", async () => {

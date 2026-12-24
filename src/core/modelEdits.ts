@@ -582,12 +582,7 @@ export function elementLinks(el: Element): { label: string; url: string }[] {
 
 export function splitTech(value: unknown): string[] {
   const items = Array.isArray(value) ? value : str(value).split(",");
-  const out: string[] = [];
-  for (const t0 of items) {
-    const t = str(t0).trim();
-    if (t && !out.includes(t)) out.push(t);
-  }
-  return out;
+  return [...new Set(items.map((t) => str(t).trim()).filter(Boolean))];
 }
 
 export function joinTech(value: unknown): string | null {

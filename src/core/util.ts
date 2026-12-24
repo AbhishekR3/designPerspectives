@@ -273,7 +273,11 @@ export function isHidden(rel: string): boolean {
 
 export function str(v: unknown): string {
   if (v === null || v === undefined) return "";
-  return String(v);
+  try {
+    return String(v);
+  } catch {
+    return ""; // an object whose "toString" is no function, which a file edited by hand can hold
+  }
 }
 
 /** Each run of white space that holds a line feed becomes one space; other runs stay. The same result as replacing the pattern "white space, line feed, white space" (each part any length), in linear time. */

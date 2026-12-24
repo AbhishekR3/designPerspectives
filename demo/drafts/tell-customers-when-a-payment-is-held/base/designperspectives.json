@@ -173,5 +173,27 @@
     "landscape": {
       "lineTechnology": false
     }
+  },
+  "rules": {
+    "presets": [
+      "c4-basics",
+      "structure"
+    ],
+    "overrides": {
+      "structure/entity-trap": {
+        "params": {
+          "words": [
+            "Manager",
+            "Supervisor",
+            "Handler",
+            "Engine",
+            "Processor"
+          ]
+        }
+      },
+      "structure/layers": {
+        "off": true
+      }
+    }
   }
 }

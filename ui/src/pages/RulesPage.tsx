@@ -25,8 +25,8 @@ import { FindingsList } from "../common/Findings";
 import { SEVERITIES, SEVERITY_COLOR, SEVERITY_WORD } from "../common/findingsText";
 import { Icon } from "../common/icons";
 import { notify } from "../common/notify";
-import { plural } from "../common/plural";
 import {
+  alsoInText,
   changedText,
   CHECKLIST_ONLY,
   CHECKLIST_RULES_LISTED,
@@ -37,22 +37,26 @@ import {
   isChanged,
   keptText,
   limitRange,
+  limitSaid,
   limitText,
-  limitWords,
   NO_COUNT,
   ofRule,
   otherNotChecked,
   OWN_RULES,
   PRESET_RULES,
+  presetFoundText,
+  presetsOnText,
   PROBLEM_NOTE,
   readLimit,
   ruleOfPage,
+  rulesOnText,
   rulesPage,
   ruleTitle,
   sameLimit,
   setLimit,
   severityReason,
   startersHelp,
+  staysText,
   stillChecking,
   switchRule,
   whyText,
@@ -121,6 +125,14 @@ export function RulesPage({ state, findings, can, page, onPage, mutate, onClose,
   const root = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [opened, setOpened] = useState<ReadonlySet<RuleId>>(new Set());
+  /** The presets a person opened or closed, or an address opened. */
+  const [folds, setFolds] = useState<Partial<Record<PresetId, boolean>>>({});
+  /**
+   * Those that show their rules unless a person folds them: they were on, or a rule of theirs was switched on by itself, since the
+   * page opened. Switched off, they stay open, so that nothing goes from under the pointer or the focus. A rule that is on with
+   * another preset opens nothing: that would move the switch just pressed.
+   */
+  const used = useRef(new Set<PresetId>());
   const [said, setSaid] = useState("");
   /** What a rule or a preset found is read out too, once it is known: after it was switched on or given another limit. */
   const [counted, setCounted] = useState("");
@@ -152,12 +164,20 @@ export function RulesPage({ state, findings, can, page, onPage, mutate, onClose,
     written.current = next;
     onPage(next);
   };
+  const [going, setGoing] = useState<{ rule: RuleId } | null>(null);
   const goTo = useCallback((rule: RuleId) => {
     setOpened((o) => new Set(o).add(rule));
-    const el = root.current?.querySelector<HTMLElement>(`[data-rule-heading="${CSS.escape(rule)}"]`);
+    const preset = PRESET_RULES.find((p) => p.rules.some((r) => r.id === rule && !r.under))?.id;
+    if (preset) setFolds((f) => ({ ...f, [preset]: true }));
+    setGoing({ rule });
+  }, []);
+  // Once its preset is open: what is folded away takes no focus.
+  useEffect(() => {
+    if (!going) return;
+    const el = root.current?.querySelector<HTMLElement>(`[data-rule-heading="${CSS.escape(going.rule)}"]`);
     el?.scrollIntoView({ block: "start" });
     el?.focus({ preventScroll: true });
-  }, []);
+  }, [going]);
   const arrived = useRef(false);
   useEffect(() => {
     const own = written.current === page;
@@ -201,7 +221,7 @@ export function RulesPage({ state, findings, can, page, onPage, mutate, onClose,
     if (!("rule" in awaited ? ruleState(settings, awaited.rule).on : settings.presets.includes(awaited.preset))) return;
     setAwaited(null);
     if ("rule" in awaited) setCounted(`${ruleTitle(awaited.rule)}: ${countText(counts.get(awaited.rule) ?? NO_COUNT)}.`);
-    else setCounted(`${presetDef(awaited.preset).title}: ${plural(openIn(counts, settings, awaited.preset), "open finding")}.`);
+    else setCounted(`${presetDef(awaited.preset).title}: ${presetFoundText(counts, settings, awaited.preset)}.`);
   }, [awaited, counts, error, findings.askedWith, settings]);
   // Retry goes with its message when it worked, so the focus goes to the head of the page.
   useEffect(() => {
@@ -251,7 +271,7 @@ export function RulesPage({ state, findings, can, page, onPage, mutate, onClose,
       );
       if (refused !== null) return refused;
       if (!ok) return "Not saved.";
-      setSaid(`Saved: ${p.label} ${limitWords(p, value)}.`);
+      setSaid(`Saved: ${limitSaid(p, value)}.`);
       if (ruleState(settings, rule).on) setAwaited({ rule });
       return null;
     },
@@ -260,8 +280,10 @@ export function RulesPage({ state, findings, can, page, onPage, mutate, onClose,
   };
 
   const switchPreset = async (id: PresetId, on: boolean) => {
-    const kept = keptText(settings, id);
-    if ((await save(() => api.changeRules({ presets: { [id]: on } }), `${presetDef(id).title} is ${on ? "on" : "off"}.${kept ? ` ${kept}` : ""}`)) && on) setAwaited({ preset: id });
+    const what = [`${presetDef(id).title} is ${on ? "on" : "off"}.`, on ? null : staysText(settings, id), keptText(settings, id)].filter(Boolean).join(" ");
+    if (!(await save(() => api.changeRules({ presets: { [id]: on } }), what)) || !on) return;
+    setFolds((f) => ({ ...f, [id]: true }));
+    setAwaited({ preset: id });
   };
 
   return (
@@ -326,22 +348,35 @@ export function RulesPage({ state, findings, can, page, onPage, mutate, onClose,
 
         <section aria-labelledby="rules-presets">
           <h2 id="rules-presets">Presets</h2>
-          <p className="muted">A preset switches its rules on together.</p>
+          <p className="muted">
+            A preset switches its rules on together. <span data-testid="presets-on">{presetsOnText(settings)}</span>
+          </p>
           {PRESET_RULES.map(({ id, rules }) => {
             const def = presetDef(id);
             const on = settings.presets.includes(id);
             const kept = keptText(settings, id);
             const running = rules.filter((r) => ruleState(settings, r.id).on);
+            if (on || running.some((r) => ruleState(settings, r.id).why === "alone")) used.current.add(id);
+            const open = folds[id] ?? used.current.has(id);
             const checking = !counts || running.some((r) => isChecking(ctx, r.id));
-            const open = counts ? openIn(counts, settings, id) : 0;
+            const found = !running.length || (error && checking) ? null : checking ? "Checking…" : presetFoundText(counts, settings, id);
             return (
               <section key={id} className="preset" aria-labelledby={`preset-${id}`} data-testid={`preset-${id}`}>
                 <div className="rule-head">
                   <Switch on={on} name={def.title} can={can} onChange={(v) => void switchPreset(id, v)} testId={`preset-on-${id}`} />
-                  <h3 id={`preset-${id}`}>{def.title}</h3>
-                  <span className="grow" />
-                  <span className="muted small" data-testid={`preset-count-${id}`}>
-                    {running.length === 0 ? "" : checking ? (error ? "" : "Checking…") : plural(open, "open finding")}
+                  <h3 id={`preset-${id}`}>
+                    <button
+                      className="ghost fold"
+                      aria-expanded={open}
+                      aria-controls={open ? `preset-rules-${id}` : undefined}
+                      onClick={() => setFolds((f) => ({ ...f, [id]: !open }))}
+                      data-testid={`preset-fold-${id}`}
+                    >
+                      <Icon name="chevron" size={12} className="fold-mark" /> {def.title}
+                    </button>
+                  </h3>
+                  <span className="muted small rule-stands" data-testid={`preset-count-${id}`}>
+                    {[rulesOnText(settings, id), found].filter(Boolean).join(", ")}
                   </span>
                 </div>
                 <p>{def.description}</p>
@@ -350,8 +385,8 @@ export function RulesPage({ state, findings, can, page, onPage, mutate, onClose,
                     {kept}
                   </p>
                 )}
-                <ul className="rule-list" role="list">
-                  {rules.map((r) => (r.under ? <Elsewhere key={r.id} id={r.id} under={r.under} ctx={ctx} /> : <Rule key={r.id} id={r.id} level={4} ctx={ctx} />))}
+                <ul id={`preset-rules-${id}`} className="rule-list" role="list" hidden={!open}>
+                  {rules.map((r) => (r.under ? <Elsewhere key={r.id} id={r.id} under={r.under} ctx={ctx} /> : <Rule key={r.id} id={r.id} level={4} preset={id} ctx={ctx} />))}
                 </ul>
               </section>
             );
@@ -361,8 +396,9 @@ export function RulesPage({ state, findings, can, page, onPage, mutate, onClose,
         <section aria-labelledby="rules-own">
           <h2 id="rules-own">dp&apos;s own checks</h2>
           <p className="muted">On in every project until they are switched off.</p>
+          {/* Named with "dp's own checks" too: a preset above is called "Structure" or "Data" as well. */}
           {OWN_RULES.map((g) => (
-            <section key={g.category} aria-labelledby={`rules-own-${g.category}`}>
+            <section key={g.category} aria-labelledby={`rules-own rules-own-${g.category}`}>
               <h3 id={`rules-own-${g.category}`}>{g.label}</h3>
               <ul className="rule-list" role="list">
                 {g.rules.map((r) => (
@@ -395,10 +431,6 @@ export function RulesPage({ state, findings, can, page, onPage, mutate, onClose,
   );
 }
 
-/** The open findings of the rules of a preset that are on. */
-const openIn = (counts: Map<string, RuleCount>, settings: RulesSettings, preset: PresetId): number =>
-  presetDef(preset).rules.reduce((n, r) => n + (ruleState(settings, r).on ? (counts.get(r)?.open ?? 0) : 0), 0);
-
 /** Switched on, or given another limit, and the findings on screen are from before that. */
 const isChecking = (ctx: Ctx, rule: RuleId): boolean => stillChecking(ctx.findings.askedWith, ctx.settings, rule);
 
@@ -418,19 +450,39 @@ function Switch({ on, name, can, onChange, testId }: { on: boolean; name: string
   );
 }
 
-/** A rule that a preset above shows already. */
+/** What a rule that is on found, and how serious that is. */
+function Stands({ id, ctx, testId }: { id: RuleId; ctx: Ctx; testId?: string }) {
+  const st = ruleState(ctx.settings, id);
+  if (!st.on) return null;
+  return (
+    <span className="rule-stands">
+      <span className="muted small" data-testid={testId}>
+        {isChecking(ctx, id) ? (ctx.findings.error ? "" : "Checking…") : countText(ctx.counts?.get(id) ?? NO_COUNT)}
+      </span>
+      <Severity severity={st.severity} />
+    </span>
+  );
+}
+
+/** A rule that a preset above shows already: where it stands, and the way to it. It has one switch, up there. */
 function Elsewhere({ id, under, ctx }: { id: RuleId; under: PresetId; ctx: Ctx }) {
   return (
-    <li className="rule rule-elsewhere">
-      <button className="link" onClick={() => ctx.show(id)}>
-        {ruleTitle(id)}
-      </button>{" "}
-      <span className="muted small">in {presetDef(under).title}</span>
+    <li className="rule" data-testid={`rule-elsewhere-${id}`}>
+      <div className="rule-head">
+        <span className="rule-switch muted small">{ruleState(ctx.settings, id).on ? "On" : "Off"}</span>
+        <span className="rule-title rule-elsewhere">
+          <button className="link" onClick={() => ctx.show(id)}>
+            {ruleTitle(id)}
+          </button>{" "}
+          <span className="muted small">shown under {presetDef(under).title}</span>
+        </span>
+        <Stands id={id} ctx={ctx} />
+      </div>
     </li>
   );
 }
 
-function Rule({ id, level, ctx }: { id: RuleId; level: 3 | 4; ctx: Ctx }) {
+function Rule({ id, level, preset, ctx }: { id: RuleId; level: 3 | 4; preset?: PresetId; ctx: Ctx }) {
   const def = ruleDef(id);
   const st = ruleState(ctx.settings, id);
   const uid = useId();
@@ -448,7 +500,7 @@ function Rule({ id, level, ctx }: { id: RuleId; level: 3 | 4; ctx: Ctx }) {
     heading.current?.querySelector("button")?.focus();
   });
   const Title = `h${level}` as "h3" | "h4";
-  const count = ctx.counts?.get(id) ?? NO_COUNT;
+  const also = preset && alsoInText(id, preset);
   return (
     <li className="rule" data-testid={`rule-${id}`}>
       <div className="rule-head">
@@ -464,14 +516,8 @@ function Rule({ id, level, ctx }: { id: RuleId; level: 3 | 4; ctx: Ctx }) {
             <Icon name="chevron" size={12} className="fold-mark" /> {def.title}
           </button>
         </Title>
-        {st.on && (
-          <span className="rule-stands">
-            <span className="muted small" data-testid={`rule-count-${id}`}>
-              {isChecking(ctx, id) ? (ctx.findings.error ? "" : "Checking…") : countText(count)}
-            </span>
-            <Severity severity={st.severity} />
-          </span>
-        )}
+        {also && <span className="muted small">{also}</span>}
+        <Stands id={id} ctx={ctx} testId={`rule-count-${id}`} />
       </div>
       <div id={`${uid}-body`} className="rule-body" hidden={!open} onFocus={(e) => (inBody.current = !e.target.closest(".findings"))} onBlur={() => (inBody.current = false)}>
         {seen.current && <Body id={id} level={level} ctx={ctx} heading={heading} />}
@@ -500,7 +546,7 @@ function Body({ id, level, ctx, heading }: { id: RuleId; level: 3 | 4; ctx: Ctx;
   const wasListed = useRef(false);
   if (listed) wasListed.current = true;
   const list = useMemo(() => (data ? ofRule(data, id) : null), [data, id]);
-  const anything = count.open + count.acknowledged + count.stale + count.notChecked.length > 0;
+  const anything = count.open + count.acknowledged + count.stale > 0;
   return (
     <>
       <p>
@@ -509,6 +555,16 @@ function Body({ id, level, ctx, heading }: { id: RuleId; level: 3 | 4; ctx: Ctx;
       <dl className="rule-facts">
         <dt>On or off</dt>
         <dd data-testid={`rule-why-${id}`}>{whyText(ctx.settings, id)}</dd>
+        {st.on && !isChecking(ctx, id) && count.notChecked.length > 0 && (
+          <>
+            <dt>{anything ? "Not all checked" : "Not checked"}</dt>
+            <dd data-testid={`rule-not-checked-${id}`}>
+              {count.notChecked.map((reason, i) => (
+                <p key={i}>{reason}</p>
+              ))}
+            </dd>
+          </>
+        )}
         <dt id={`${uid}-severity`}>How serious</dt>
         <dd>
           {ctx.can && canChangeSeverity(id) ? (
@@ -569,7 +625,7 @@ function Body({ id, level, ctx, heading }: { id: RuleId; level: 3 | 4; ctx: Ctx;
         {ctx.can && isChanged(ctx.settings, id) && (
           <button
             className="small"
-            onClick={() => void ctx.change(id, null, `${def.title} is back to dp's own settings.`)}
+            onClick={() => void ctx.change(id, null, `${def.title} is back to dp's own settings.`, true)}
             aria-label={`Back to the default: ${def.title}`}
             data-testid={`rule-default-${id}`}
           >
@@ -682,7 +738,7 @@ function Limit({
   if (!can)
     return (
       <p data-testid={testId}>
-        {p.label}: {limitWords(p, value)}. <span className="muted small">{p.hint}</span>
+        {limitSaid(p, value)}. <span className="muted small">{p.hint}</span>
       </p>
     );
 
@@ -715,7 +771,7 @@ function Limit({
     busy.current = false;
   };
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === "Enter" && text !== null) {
+    if (e.key === "Enter" && text !== null && p.kind !== "tagGroup") {
       e.preventDefault();
       void save(text);
     } else if (e.key === "Escape" && text !== null) {
@@ -738,9 +794,16 @@ function Limit({
             setText(e.target.value);
             void save(e.target.value);
           }}
+          onKeyDown={onKey}
         >
           <option value="">None chosen</option>
-          {shown !== "" && !tagGroups.includes(shown) && <option value={shown}>{shown} (not in this model)</option>}
+          {[...new Set([shown, text ?? ""])]
+            .filter((g) => g !== "" && !tagGroups.includes(g))
+            .map((g) => (
+              <option key={g} value={g}>
+                {g} (not in this model)
+              </option>
+            ))}
           {tagGroups.map((g) => (
             <option key={g} value={g}>
               {g}
@@ -760,7 +823,7 @@ function Limit({
         />
       )}
       <span id={`${id}-hint`} className="muted small">
-        {p.hint} {limitRange(p)}
+        {p.hint} {limitRange(p, tagGroups.length)}
       </span>
       {problem && (
         <span id={`${id}-problem`} className="error-text small" role="alert" data-testid={`${testId}-problem`}>

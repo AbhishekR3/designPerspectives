@@ -1,9 +1,14 @@
-/** What the rules of src/core/rules/ get to look at, and the words they share (MOD-20, Wave 8). Imports core and shared code only. */
+/** What the rules of src/core/rules/ get to look at, and the words they share (MOD-20, Wave 8). Imports core and shared code, and the list of known services (src/import/knownServices.ts), which imports nothing but shared code. */
 
 import { lineName, type LineGroup, type StateOf } from "../findings.js";
-import type { Index } from "../modelEdits.js";
-import type { Workspace } from "../workspace.js";
-import type { Decision } from "../../shared/types.js";
+import { measureModel, NO_METRICS, type MeasuredModel } from "../metrics.js";
+import { ACCESS_KEY, accessOf, ARCH_KEY, ARCH_TYPES, CATALOG_KEY, DATA_KEY, getJson, getProps, splitTech, type Index } from "../modelEdits.js";
+import type { Relationship, Workspace } from "../workspace.js";
+import { storeType } from "../../import/knownServices.js";
+import { accessCheck, accessWords, type AccessCheck, type AccessColumn, type AccessElement, type AccessEntry } from "../../shared/dataAccess.js";
+import { kindOfLine } from "../../shared/lineKinds.js";
+import type { RuleId } from "../../shared/rules.js";
+import type { DataAsset, Decision, FindingEvidence, TagGroup } from "../../shared/types.js";
 
 /** Something to look at, or why it is not looked at: a sentence for people, with no absolute path. */
 export type OrProblem<T> = T | { problem: string };
@@ -29,8 +34,63 @@ export interface RuleContext {
   /** Why an empty list of decisions says nothing here (an export can leave them out). */
   noDecisions?: string;
   review: OrProblem<ReviewFiles>;
+  /** The tag groups of the version, each with its values in order. */
+  tagGroups: readonly TagGroup[];
+  /** The coupling figures (metrics.ts) and who is behind them, worked out once, when the first rule asks. Needs `index`. */
+  metrics: () => MeasuredModel;
+  /** What the lines say about data, worked out once, when the first check asks; null when no line names any. Needs `index`. */
+  access: () => AccessFacts | null;
+  /** The same for a rule that looks at what holds data too: with no letters on any line it has the data that the elements list, and no entry. Needs `index`. */
+  held: () => AccessFacts;
   /** Whether a rule is on, and its limits. */
   state: StateOf;
+}
+
+/** What the data access checks read (src/core/findingChecks.ts, data.ts), from one walk of the people. */
+export interface AccessFacts extends AccessCheck {
+  elements: readonly AccessElement[];
+}
+
+/**
+ * The lines' data letters, as the Data access page has them, without the hub's catalog, which a check cannot see. Null when no line
+ * names data: a large model without any stays fast. `reads`: also who can read sensitive data, which only the rule about it needs.
+ * `always`: also when no line names data.
+ * Reads only the fields that say something about data, so another one that a hand edit broke stops nothing here.
+ */
+export function accessFacts(idx: Index, opts: { maxSteps?: number; reads?: boolean; always?: boolean } = {}): AccessFacts | null {
+  const lines = [...idx.relationships.values()].map((r) => ({
+    id: r.id,
+    sourceId: r.sourceId,
+    destinationId: r.destinationId,
+    dataAccess: r.properties?.[ACCESS_KEY] === undefined ? [] : accessOf(r),
+  }));
+  if (!opts.always && !lines.some((r) => r.dataAccess.length)) return null;
+  const elements = [...idx.elements].map(([id, el]): AccessElement => ({
+    id,
+    kind: idx.kindOf(id),
+    name: el.name,
+    parentId: idx.parentOf(id),
+    external: idx.isExternal(id),
+    catalogId: el.properties?.[CATALOG_KEY] ?? "",
+    data: getJson<DataAsset>(el, DATA_KEY),
+  }));
+  return { ...accessCheck(elements, lines, null, opts), elements };
+}
+
+const NO_DATA: AccessFacts = { ...accessCheck([], [], null), elements: [] };
+const NOT_MEASURED: MeasuredModel = { ...NO_METRICS, neighbours: () => ({ dependents: [], dependsOn: [] }) };
+
+/** What the rules get to look at, with the figures and the data access worked out when a rule first asks for them. */
+export function ruleContext(given: Omit<RuleContext, "metrics" | "access" | "held">): RuleContext {
+  const { index } = given;
+  const access = once(() => (index ? accessFacts(index, { reads: given.state("data/sensitive-readers").on }) : null));
+  return { ...given, metrics: once(() => (index ? measureModel(index) : NOT_MEASURED)), access, held: once(() => access() ?? (index && accessFacts(index, { always: true })) ?? NO_DATA) };
+}
+
+/** `make`, called at most once, when its result is first asked for. */
+function once<T>(make: () => T): () => T {
+  let made: { value: T } | null = null;
+  return () => (made ??= { value: make() }).value;
 }
 
 /** Names a text shows before it counts the rest. */
@@ -55,3 +115,180 @@ export function namesOf(idx: Index, ids: readonly string[]): string {
 export const oneLine = (says: (n: number) => string): LineGroup<string> => ({
   lines: (open) => [`${says(open.length)}: ${firstNames(open)}.${open.length > SHOWN ? " The Findings page and `dp check --json` list them all." : ""}`],
 });
+
+/** A limit of a rule that is a number: the team's, or dp's own. */
+export function limitOf(ctx: Pick<RuleContext, "state">, rule: RuleId, param: string): number {
+  const value = ctx.state(rule).params[param];
+  if (typeof value !== "number") throw new Error(`The rule "${rule}" has no number "${param}" in the table.`);
+  return value;
+}
+
+/** Rows of evidence one list of a finding shows before it counts the rest. */
+export const LISTED = 20;
+
+/** The first rows of a list, and how many more there are. */
+export const listed = (rows: readonly FindingEvidence[], most = LISTED): FindingEvidence[] => (rows.length > most ? [...rows.slice(0, most), { fact: `and ${rows.length - most} more` }] : [...rows]);
+
+/** The container an element is or is directly in; null for a person, a software system and what is not in the model. */
+export function containerOf(idx: Index, id: string): string | null {
+  const kind = idx.elements.has(id) ? idx.kindOf(id) : null;
+  return kind === "container" ? id : kind === "component" ? idx.parentOf(id) : null;
+}
+
+/** The name of an element; its ID when it is not in the model. */
+export const nameIn = (idx: Index, id: string): string => idx.elements.get(id)?.name ?? id;
+
+/** Whether an element, or the container a component is in, is a copy of an entry of the hub's catalog: who else uses it is not in this model. */
+export const isLinked = (idx: Index, id: string): boolean => [id, containerOf(idx, id) ?? id].some((x) => !!idx.elements.get(x)?.properties?.[CATALOG_KEY]);
+
+/** Whether the first element is inside the second. */
+export function isInside(idx: Index, id: string, outer: string): boolean {
+  let at = idx.parentOf(id);
+  while (at !== null && at !== outer) at = idx.parentOf(at);
+  return at !== null;
+}
+
+// ------------------------------------------------------------------ boxes and data, for data.ts, runtime.ts and security.ts
+
+/**
+ * The box an end of a line stands for where containers are compared: the container it is or is in, or a software system that has no
+ * containers. Null for a person, for a system with containers (which of them is meant is not said, and their own lines say it),
+ * and for what is not in the model.
+ */
+export function boxOf(idx: Index, id: string): string | null {
+  if (!idx.elements.has(id)) return null;
+  return containerOf(idx, id) ?? (isWholeSystem(idx, id) || idx.kindOf(id) !== "softwareSystem" ? null : id);
+}
+
+/** Whether it is a software system whose containers the model has: a line to it does not say which of them it leads to. */
+export const isWholeSystem = (idx: Index, id: string): boolean => idx.elements.has(id) && idx.kindOf(id) === "softwareSystem" && idx.childrenOf(id).length > 0;
+
+/** "3 containers", "1 software system", or "4 containers and software systems" when there are both. */
+export function countBoxes(idx: Index, boxes: readonly string[]): string {
+  const systems = boxes.filter((id) => idx.kindOf(id) === "softwareSystem").length;
+  if (!systems) return plural(boxes.length, "container");
+  return systems === boxes.length ? plural(systems, "software system") : `${boxes.length} containers and software systems`;
+}
+
+/** The element with this symbol (`dp.archType`) that an end of a line is about: itself, or the container that a component is in. A system stands only for itself: what is inside it has symbols of its own. */
+export function withSymbol(idx: Index, id: string, symbol: string): string | null {
+  const has = (x: string | null): x is string => x !== null && idx.elements.get(x)?.properties?.[ARCH_KEY] === symbol;
+  if (has(id)) return id;
+  const container = containerOf(idx, id);
+  return has(container) ? container : null;
+}
+
+/** The symbols that say what a box is, with their labels: not the plain box. */
+export const SYMBOLS: ReadonlyMap<string, string> = new Map(ARCH_TYPES.filter(([id]) => id !== "box"));
+
+/** The symbol of an element; "" for none, the plain box, and one dp does not know. */
+export function symbolOf(idx: Index, id: string): string {
+  const own: unknown = getProps(idx.el(id))[ARCH_KEY];
+  return typeof own === "string" && SYMBOLS.has(own) ? own : "";
+}
+
+/** Whether the first technology of an element is the name of a queue or a message broker. */
+export const namesQueue = (idx: Index, id: string): boolean => storeType(splitTech(idx.el(id).technology).slice(0, 1)) === "queue";
+
+/** Whether the first technology of an element is the name of a database. */
+export function namesDatabase(idx: Index, id: string): boolean {
+  const [technology] = splitTech(idx.el(id).technology);
+  if (technology === undefined) return false;
+  return (storeType([technology]) ?? (kindOfLine("", [technology]) === "db-connection" ? "database" : "")) === "database";
+}
+
+/** Sorts IDs as the model has their elements, in place. */
+export function modelOrder(idx: Index): (ids: string[]) => string[] {
+  const place = new Map([...idx.elements.keys()].map((id, i) => [id, i]));
+  return (ids) => ids.sort((a, b) => (place.get(a) ?? place.size) - (place.get(b) ?? place.size));
+}
+
+/** `key` of each item, with the items that have it, in the order they come; an item whose key is null is left out. */
+export function groupBy<T>(items: Iterable<T>, key: (item: T) => string | null): Map<string, T[]> {
+  const out = new Map<string, T[]>();
+  for (const item of items) {
+    const k = key(item);
+    if (k === null) continue;
+    const list = out.get(k);
+    if (list) list.push(item);
+    else out.set(k, [item]);
+  }
+  return out;
+}
+
+/** The data that the elements of the model hold, or that lines say they hold: by element in the model's order, each one's as it lists it. */
+export function dataInOrder(idx: Index, facts: AccessFacts): AccessColumn[] {
+  const of = groupBy(facts.columns, (c) => c.holderId);
+  return [...idx.elements.keys()].flatMap((id) => of.get(id) ?? []);
+}
+
+/** The shortest way from `start` over nodes of `members` back to it, `start` first and not again at the end. */
+export function wayRound(next: ReadonlyMap<string, ReadonlySet<string>>, members: ReadonlySet<string>, start: string): string[] {
+  const cameFrom = new Map<string, string>();
+  const queue = [start];
+  for (const at of queue) {
+    for (const to of next.get(at) ?? []) {
+      if (to === start) {
+        const way = [at];
+        for (let back = cameFrom.get(at); back !== undefined; back = cameFrom.get(back)) way.push(back);
+        return way.reverse();
+      }
+      if (!members.has(to) || cameFrom.has(to)) continue;
+      cameFrom.set(to, at);
+      queue.push(to);
+    }
+  }
+  return [start]; // it leads to itself
+}
+
+/** The label of a line as evidence shows it; one that is no text, which only a file edited by hand holds, is not shown. */
+export function labelOf(r: Pick<Relationship, "description">): string {
+  const label = typeof r.description === "string" ? r.description.trim() : "";
+  return label ? `"${label}"` : "with no label";
+}
+
+/** Characters of a technology that a text shows before it is cut: a real name is far shorter. */
+const TECHNOLOGY_SHOWN = 120;
+
+/** Technologies as a text shows them, "HTTPS, JSON": cut, because a file can hold any length and a finding is made for each piece of data. */
+export function technologyText(technologies: readonly string[]): string {
+  let out = "";
+  for (const t of technologies) {
+    out += (out && ", ") + t.slice(0, TECHNOLOGY_SHOWN + 1);
+    if (out.length > TECHNOLOGY_SHOWN) return `${out.slice(0, TECHNOLOGY_SHOWN).replace(/[\uD800-\uDBFF]$/, "")}…`; // never half a character
+  }
+  return out;
+}
+
+/** `answer`, worked out once for each key. */
+export function remembered<T>(answer: (key: string) => T): (key: string) => T {
+  const known = new Map<string, T>();
+  return (key) => {
+    if (!known.has(key)) known.set(key, answer(key));
+    return known.get(key) as T;
+  };
+}
+
+/** An entry that changes the data: C, U or D, an old write included. */
+export const isWrite = (e: Pick<AccessEntry, "ops">): boolean => /[CUD]/.test(e.ops);
+
+/** What one box does with a piece of data over all its lines: the letters somebody chose, and whether there is an old write, whose letters nobody chose. */
+export class Letters {
+  private chosen = "";
+  private old = false;
+
+  add(e: Pick<AccessEntry, "ops" | "legacy">): void {
+    if (!e.legacy) this.chosen += e.ops;
+    else {
+      this.old = true;
+      if (e.ops.includes("R")) this.chosen += "R";
+    }
+  }
+
+  /** "creates and updates it", "writes it (an old write: choose its letters)"; `what` in place of "it". */
+  words(what = "it"): string {
+    const says = this.chosen ? `${accessWords(this.chosen)} ${what}` : "";
+    if (!this.old) return says;
+    return `${says ? `${says}, and ` : ""}writes ${what} (an old write: choose its letters)`;
+  }
+}

@@ -26,6 +26,7 @@ import type { DemoHistory } from "../src/demo/demoHistory.js";
 import * as decisions from "../src/core/decisions.js";
 import { addSticky } from "../src/core/stickies.js";
 import { acknowledgeFinding } from "../src/core/acknowledgements.js";
+import { changeRules } from "../src/core/rules/settings.js";
 import { findingId } from "../src/core/ackData.js";
 import { AttachmentStore, ATTACHMENTS_DIR } from "../src/core/attachments.js";
 import { attachTo } from "../src/core/attachmentRefs.js";
@@ -36,6 +37,7 @@ import { REFERENCE_STARTERS } from "../src/core/referenceStarters.js";
 import { writeDemoHub } from "./make-demo-hub.js";
 import { buildBmoExample } from "./make-demo-bmo.js";
 import { readTree, writeTree } from "./write-folder.js";
+import type { RulesChange } from "../src/shared/rules.js";
 import type { Decision } from "../src/shared/types.js";
 import { dumpWorkspace, emptyWorkspace, parseWorkspace, type Workspace } from "../src/core/workspace.js";
 
@@ -1092,10 +1094,18 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
   // The runbook the sticky note above points to, attached to the Payments Service (Wave 16a): the real edit, with a fixed who and when.
   if (files) attachTo(ws, { type: "element", id: DEMO_RUNBOOK.on }, { add: [{ hash: files.runbook.hash, name: files.runbook.name }] }, files.opts(DEMO_RUNBOOK));
 
-  // The one finding dp has about this model (the mainframe as a bottleneck candidate) was seen and answered (Wave 6): the real edit,
-  // with a fixed who and when. tests/unit/findings-demo.test.ts checks that dp still makes this finding, and no other.
-  const mainframeTarget = { type: "element", id: mainframe } as const;
-  acknowledgeFinding(ws, ops.buildIndex(ws), mainframeTarget, { finding: findingId("structure/bottleneck", mainframeTarget, []), ...DEMO_ACK });
+  // The rules this team runs (Wave 8): the preset "Structure" beside the one that is on by default, one rule off and one with a list of its own.
+  changeRules(sc, DEMO_RULES);
+
+  // Two findings were seen and answered (Waves 6 and 8): the mainframe as a bottleneck candidate, and the loop of four systems. The real edit,
+  // with a fixed who and when. tests/unit/findings-demo.test.ts checks that dp still finds both, and what else it finds.
+  for (const [rule, id, facts, ack] of [
+    ["structure/bottleneck", mainframe, [], DEMO_ACK],
+    ["structure/cycle", ibs, ["system"], DEMO_LOOP_ACK],
+  ] as const) {
+    const target = { type: "element", id } as const;
+    acknowledgeFinding(ws, ops.buildIndex(ws), target, { finding: findingId(rule, target, facts), ...ack });
+  }
 
   // The variant pair: variant B of "Make a payment" skips the synchronous fraud score.
   const keyB = flows.makeVariant(ws, sc, key3, { label: "B" });
@@ -1409,6 +1419,24 @@ const DEMO_ACK = {
   by: "Sam (architect)",
   date: "2026-11-12",
 };
+/** The demo's acknowledged loop. */
+const DEMO_LOOP_ACK = {
+  reason:
+    "Meant to be so. The mainframe sends us the month-end statements as files, and the payment network and the push service answer in formats that are fixed. Each system can be changed and released without the others as long as those formats stay.",
+  by: "Sam (architect)",
+  date: "2026-12-10",
+};
+/**
+ * The demo's rules. No tag group stands for layers here, so that rule is off. The example code is a web framework's, which calls its classes
+ * controllers, so that ending is no hint.
+ */
+const DEMO_RULES = {
+  presets: { structure: true },
+  overrides: {
+    "structure/layers": { off: true },
+    "structure/entity-trap": { params: { words: ["Manager", "Supervisor", "Handler", "Engine", "Processor"] } },
+  },
+} satisfies RulesChange;
 /** The runbook attached to the Payments Service. Its one secret-looking line is made up and works nowhere: BMO masks it. */
 const DEMO_RUNBOOK = { name: "payments-runbook.md", on: "payments-service", by: "Alex (payments engineer)", at: Date.parse("2026-11-12T14:00:00Z") };
 const DEMO_RUNBOOK_TEXT = `# Payments Service runbook

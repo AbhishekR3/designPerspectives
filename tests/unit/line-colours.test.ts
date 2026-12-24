@@ -1,6 +1,8 @@
 /** The colours a diagram has by itself (ui/src/lineColours.ts): lines by connection kind or technology, a pipeline's own hue, summary lines, and the legend. */
 import { describe, expect, test } from "vitest";
-import { CONNECTION_LOOK, PIPELINE_HUES, autoLine, kindOfLine, lineLegend, pipelineColor, relationshipKinds, stageAccent } from "../../ui/src/lineColours.js";
+import { CONNECTION_LOOK, PIPELINE_HUES, autoLine, lineLegend, pipelineColor, relationshipKinds, stageAccent } from "../../ui/src/lineColours.js";
+import { CONNECTOR_KINDS } from "../../src/core/modelEdits.js";
+import { kindOfLine, LINE_KINDS } from "../../src/shared/lineKinds.js";
 import type { Diagram } from "../../src/shared/types.js";
 
 const landscape = {
@@ -17,6 +19,13 @@ const edge = (over: Record<string, unknown> = {}) =>
     relationshipIds: ["r1"],
     ...over,
   }) as never;
+
+describe("the kinds of a line", () => {
+  test("are the ones an edit takes, each with a colour", () => {
+    expect([...LINE_KINDS]).toEqual(CONNECTOR_KINDS.map(([id]) => id));
+    expect(Object.keys(CONNECTION_LOOK).sort()).toEqual([...LINE_KINDS].sort());
+  });
+});
 
 describe("kindOfLine", () => {
   test("a kind that is set wins over the technology", () => {

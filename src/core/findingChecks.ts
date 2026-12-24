@@ -34,6 +34,7 @@ import {
   brokenConnections,
   CONNECTION_RULES,
   DECISIONS_UNLISTED,
+  decisionsUnread,
   endsAsEvidence,
   finish,
   inGroup,
@@ -49,20 +50,20 @@ import {
   type Found,
   type LineGroup,
   type ProducerResult,
-  type StateOf,
 } from "./findings.js";
 import { STEP_DATA_PROPERTY, stepSamples } from "./flows.js";
 import { checkKeyCodes, keyCodeEntriesOf, type KeyCodeBudget, type KeyCodeCheckInput } from "./keyCode.js";
-import { ACCESS_KEY, accessOf, CODE_KEY, DATA_KEY, elementSummary, EXAMPLE_KEY, getJson, KEY_CODE_KEY, relationshipSummary, STAGES_KEY, storedCodePaths, type Index } from "./modelEdits.js";
-import { runRules, type OrProblem, type ReviewFiles } from "./rules/index.js";
+import { ACCESS_KEY, CODE_KEY, DATA_KEY, EXAMPLE_KEY, getJson, KEY_CODE_KEY, SENSITIVE_KEY, STAGES_KEY, storedCodePaths, type Index } from "./modelEdits.js";
+import { accessFacts, ruleContext, type AccessFacts } from "./rules/context.js";
+import { runRules, type OrProblem, type ReviewFiles, type RuleContext } from "./rules/index.js";
 import { isObj, sha1, str } from "./util.js";
 import type { Workspace } from "./workspace.js";
 import { unmappedCode } from "../import/unmappedCode.js";
-import { accessCheck, accessWords, type AccessColumn, type AccessEntry } from "../shared/dataAccess.js";
+import { accessWords, type AccessColumn, type AccessEntry } from "../shared/dataAccess.js";
 import type { RuleId, RulesSettings } from "../shared/rules.js";
 import { SAMPLE_MAX } from "../shared/samples.js";
 import { trimNewlines, trimSample } from "../shared/text.js";
-import { KEY_CODE_RULES, type AttachmentFile, type AttachmentType, type Decision, type FindingEvidence, type KeyCodeCheck, type ObjectTarget } from "../shared/types.js";
+import { KEY_CODE_RULES, type AttachmentFile, type AttachmentType, type Decision, type FindingEvidence, type KeyCodeCheck, type ObjectTarget, type TagGroup } from "../shared/types.js";
 
 // ------------------------------------------------------------------ what a caller gives
 
@@ -80,6 +81,8 @@ export interface FindingsInput {
   index: Index | null;
   /** Which rules are on, how serious each is and its limits: `readRules` (src/core/rules/settings.ts) of the version's sidecar. */
   rules: RulesSettings;
+  /** The tag groups of the version's sidecar, for the rule about layers. */
+  tagGroups: readonly TagGroup[];
   /** Element IDs the reader may not see (Wave 19); empty until then. */
   hidden?: ReadonlySet<string>;
   /**
@@ -148,13 +151,14 @@ export function computeFindings(input: FindingsInput): ComputedFindings {
   const notes: string[] = [];
   const state = statesOf(input.rules);
   const review = input.review ?? { problem: "The files of the code import are not looked at here." };
-  const results = [...runChecks(ownChecks(input, state, notes), state), ...runRules({ workspace, index, decisions, decisionsDir, noDecisions, review, state })];
+  const ctx = ruleContext({ workspace, index, decisions, decisionsDir, noDecisions, review, tagGroups: input.tagGroups, state });
+  const results = [...runChecks(ownChecks(input, ctx, notes), state), ...runRules(ctx)];
   if (index) results.push(unreadLists(index, workspace));
   return { ...finish(results, { workspace, index, hidden: input.hidden, settings: input.rules }), notes };
 }
 
 /** The checks that are not in src/core/rules/, in the order `dp check` prints what they find. `notes`: gets the lines that are no findings. */
-export function ownChecks(input: FindingsInput, state: StateOf, notes: string[]): Check[] {
+export function ownChecks(input: FindingsInput, { state, access }: RuleContext, notes: string[]): Check[] {
   const { workspace, index } = input;
   const { dependents } = state("structure/bottleneck").params;
   return [
@@ -165,7 +169,7 @@ export function ownChecks(input: FindingsInput, state: StateOf, notes: string[])
     }),
     withIndex(index, ["decision/about-gone"], (idx) => decisionSubjects(input, idx)),
     withIndex(index, ["code/unmapped"], (idx) => unmapped(input, idx)),
-    withIndex(index, DATA_RULES, (idx) => dataAccess(idx)),
+    withIndex(index, DATA_RULES, (idx) => dataAccess(idx, access())),
     withIndex(index, ["sample/too-long"], (idx) => longSamples(idx, workspace)),
     { rules: DECISION_RULES, run: () => decisionReferences(input) },
     { rules: FILE_RULES, run: () => storedFiles(input) },
@@ -185,7 +189,22 @@ const LISTS: readonly { key: string; what: string; rules: readonly RuleId[] }[] 
   { key: CODE_KEY, what: "code paths", rules: ["code/path-hidden", "code/path-own-folder", "code/path-missing", "code/unmapped", "code-paths", ...Object.values(KEY_CODE_RULES)] },
   { key: KEY_CODE_KEY, what: "key code", rules: Object.values(KEY_CODE_RULES) },
   { key: STAGES_KEY, what: "stages", rules: ["connection/stage-element", "sample/too-long"] },
-  ...[DATA_KEY, ACCESS_KEY].map((key) => ({ key, what: "data", rules: ["data/sensitive-delete", "data/nobody-creates", "data/not-listed"] as const })),
+  ...[DATA_KEY, ACCESS_KEY].map((key) => ({
+    key,
+    what: "data",
+    rules: [
+      "data/sensitive-delete",
+      "data/nobody-creates",
+      "data/not-listed",
+      "data/several-writers",
+      "data/shared-database",
+      "data/sensitive-readers",
+      "runtime/event-loop",
+      "runtime/unread-topic",
+      "security/unencrypted-sensitive",
+    ] as const,
+  })),
+  { key: SENSITIVE_KEY, what: "sensitive items", rules: ["security/unencrypted-sensitive"] },
 ];
 
 /** Every reader takes a value that cannot be read for an empty one, so this says which rules saw less than is stored. */
@@ -382,12 +401,8 @@ const decisionFact = (d: Decision): FindingEvidence => ({ fact: `Decision ${d.id
 /** What a decision that cannot be read says is not known, so no acknowledgement about decisions is stale while there is one. */
 function unreadDecisions(input: FindingsInput, rules: readonly RuleId[]): NotRun {
   if (input.decisionsDir !== undefined && decisionsUnlisted(input.decisionsDir)) return [{ rules, reason: DECISIONS_UNLISTED }];
-  const files = input.decisions.filter((d) => d.error !== undefined).map((d) => `"${d.file}"`);
-  if (!files.length) return [];
-  const shown = files.length > 3 ? `${files.slice(0, 3).join(", ")} and ${files.length - 3} more` : files.join(", ");
-  return [
-    { rules, reason: `${files.length === 1 ? "A decision file" : `${files.length} decision files`} cannot be read, so what ${files.length === 1 ? "it says" : "they say"} was not checked: ${shown}.` },
-  ];
+  const files = input.decisions.flatMap((d) => (d.error === undefined ? [] : [d.file]));
+  return files.length ? [{ rules, reason: decisionsUnread(files) }] : [];
 }
 
 function decisionSubjects(input: FindingsInput, idx: Index): ProducerResult {
@@ -510,11 +525,9 @@ const byHolderAndData = (a: Pick<AccessColumn, "holderName" | "holderId" | "asse
  * clean one). The other two read only the entries. Nothing is built when no line names any data, so a large model without data
  * access stays fast.
  */
-export function dataAccess(idx: Index, opts: { maxSteps?: number } = {}): ProducerResult {
-  const lines = [...idx.relationships.values()];
-  if (!lines.some((r) => r.properties?.[ACCESS_KEY] !== undefined && accessOf(r).length)) return { rules: DATA_RULES, found: [] };
-  const elements = [...idx.elements.keys()].map((id) => elementSummary(idx, id));
-  const m = accessCheck(elements, lines.map(relationshipSummary), null, { maxSteps: opts.maxSteps });
+export function dataAccess(idx: Index, facts: AccessFacts | null = accessFacts(idx)): ProducerResult {
+  if (!facts) return { rules: DATA_RULES, found: [] };
+  const { elements, ...m } = facts;
   const nameOf = (id: string): string => m.names.get(id) ?? id;
   const columns = [...m.columns].sort(byHolderAndData);
   const found: Found[] = [];

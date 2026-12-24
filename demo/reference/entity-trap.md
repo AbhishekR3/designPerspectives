@@ -2,7 +2,7 @@
 kind: anti-pattern
 tags: [components, modularity]
 characteristics: [maintainability, modularity]
-rules: []
+rules: [structure/entity-trap]
 sources: ["Fundamentals of Software Architecture (2nd ed.), Richards and Ford, pp. 115-116 (Ch. 8, Component-Based Thinking)"]
 check: true
 ---

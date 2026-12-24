@@ -125,7 +125,11 @@ export function registerFindings(app: Hono, ctx: Ctx): void {
       /* two objects share an ID: a model problem, shown with the model */
     }
     const decisionsDir = src instanceof Project ? src.decisionsDir : undefined;
-    return { workspace, index, run: computeFindings({ workspace, decisions, decisionsDir, index, rules: readRules(src.sidecar), hidden: hiddenFor(c), ...inputs(first) }) };
+    return {
+      workspace,
+      index,
+      run: computeFindings({ workspace, decisions, decisionsDir, index, rules: readRules(src.sidecar), tagGroups: src.sidecar.tagGroups, hidden: hiddenFor(c), ...inputs(first) }),
+    };
   };
 
   const answer = (c: Context, first?: string) => {

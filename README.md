@@ -69,11 +69,11 @@ _A decision that is still open: which company should check payments for fraud._
 
 ### See what needs a look
 
-The app lists what is wrong or risky, such as a link to a code file that is gone. It also says what it could not check. If something is fine as it is, say why: it no longer counts as open, and your reason stays.
+The app lists what is wrong or risky, such as a web page that goes straight to a database. Your team chooses the checks. The app also says what it could not check. If something is fine, say why: your reason stays.
 
-![The Findings page. One finding is marked as a suggestion: "Many parts depend on Mainframe Banking System". It names the four parts with a line to it and lists what the app could not see. Below, a person called Sam has answered that this is known, and why. At the end, a short list called "Not checked".](docs/images/findings.png)
+![The Findings page. A warning says that a line goes from the web page "Single-Page Application" straight to the "Database". It explains why that is risky, what to do instead, and has the buttons Acknowledge and a link to the rule. Below are suggestions, such as "No decision is about Event Stream".](docs/images/findings.png)
 
-_When this old system stops, four other parts may stop too. Sam has said why the bank accepts that._
+_A line from the bank's web page to its database: the app says why that is risky, and never stops you from saving._
 
 ### See which parts lean on each other
 

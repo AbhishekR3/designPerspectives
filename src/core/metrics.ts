@@ -130,6 +130,18 @@ const MEASURED: Partial<Record<RefLevel, MetricLevel>> = { landscape: "system", 
 
 export type ModelMetrics = Pick<MetricsResponse, "levels" | "examples">;
 
+/** The figures with who is behind them. Not for an answer of the API: `modelMetrics` is. */
+export interface MeasuredModel extends ModelMetrics {
+  /** The boxes counted in the Ca (`dependents`) and the Ce (`dependsOn`) of an element, in the order of the model. */
+  neighbours: (id: string) => { dependents: string[]; dependsOn: string[] };
+}
+
+/** The figures of a model, as the API answers them: `measureModel` without who is behind them. */
+export function modelMetrics(idx: Index, opts: { hidden?: ReadonlySet<string> } = {}): ModelMetrics {
+  const { levels, examples } = measureModel(idx, opts);
+  return { levels, examples };
+}
+
 /**
  * The figures of every software system, container and component. `hidden`: elements that a person may not see (Wave 19), with what
  * is inside them: they have no figures, and a line with such an end counts for nobody, so no figure tells of it.
@@ -137,7 +149,7 @@ export type ModelMetrics = Pick<MetricsResponse, "levels" | "examples">;
  * A line with an end that is not in the model counts nowhere. A line from an element to itself, which dp refuses to make but a file
  * can hold, is a cycle of one. The work grows with the elements and the lines: each line is looked at on the few diagrams that can draw it.
  */
-export function modelMetrics(idx: Index, opts: { hidden?: ReadonlySet<string> } = {}): ModelMetrics {
+export function measureModel(idx: Index, opts: { hidden?: ReadonlySet<string> } = {}): MeasuredModel {
   const hidden = opts.hidden ?? NONE;
   const shown = (id: string): boolean => idx.elements.has(id) && !(hidden.size && idx.ancestors(id).some((a) => hidden.has(a)));
   const person = (id: string): boolean => idx.kindOf(id) === "person";
@@ -200,12 +212,12 @@ export function modelMetrics(idx: Index, opts: { hidden?: ReadonlySet<string> } 
     const top = best[level];
     if (ca && ce && (!top || ca + ce > top.ca + top.ce)) best[level] = row;
   }
-  const example = (row: MetricRow | undefined): MetricExample | null => {
-    if (!row) return null;
-    const graph = graphs.get(homeKey(idx, row.id))!;
-    return { id: row.id, dependents: inOrder(graph.into.get(row.id)), dependsOn: inOrder(graph.outOf.get(row.id)) };
+  const neighbours: MeasuredModel["neighbours"] = (id) => {
+    const graph = idx.elements.has(id) ? graphs.get(homeKey(idx, id)) : undefined;
+    return { dependents: inOrder(graph?.into.get(id)), dependsOn: inOrder(graph?.outOf.get(id)) };
   };
-  return { levels, examples: { system: example(best.system), container: example(best.container), component: example(best.component) } };
+  const example = (row: MetricRow | undefined): MetricExample | null => (row ? { id: row.id, ...neighbours(row.id) } : null);
+  return { neighbours, levels, examples: { system: example(best.system), container: example(best.container), component: example(best.component) } };
 }
 
 /** The elements of `now` whose figures are others in `then`, in the order of `now`: a cycle counts as another one when it has other members. */
@@ -238,7 +250,8 @@ export function changedFigures(now: ModelMetrics, then: ModelMetrics): { id: str
   });
 }
 
-const EMPTY: ModelMetrics = {
+/** The figures of a model that cannot be measured. */
+export const NO_METRICS: ModelMetrics = {
   levels: { system: { lines: 0, rows: [], cycles: [] }, container: { lines: 0, rows: [], cycles: [] }, component: { lines: 0, rows: [], cycles: [] } },
   examples: { system: null, container: null, component: null },
 };
@@ -260,7 +273,7 @@ export function metricsResponse(
     }
   };
   const now = measure(shown);
-  if (typeof now === "string") return { ...EMPTY, before: null, problem: `The model cannot be measured until this is fixed: ${now}` };
+  if (typeof now === "string") return { ...NO_METRICS, before: null, problem: `The model cannot be measured until this is fixed: ${now}` };
   if (!compared) return { ...now, before: null };
   const then = measure(compared);
   if (typeof then === "string") return { ...now, before: null, problem: `The version compared with cannot be measured: ${then}` };

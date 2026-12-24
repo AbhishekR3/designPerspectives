@@ -10,13 +10,11 @@ import type { Sidecar } from "../designPerspectivesFile.js";
 import { ModelError } from "../modelEdits.js";
 import { isSeverity, paramsOf, storeRules, takeApart } from "../rulesData.js";
 import { isObj, ONE_LINE_BAD, type Obj } from "../util.js";
-import { canChangeSeverity, canSwitch, fittingParam, isPresetId, isRuleId, ruleDef, type RuleId, type RuleParam, type RuleParamValue } from "../../shared/rules.js";
+import { canChangeSeverity, canSwitch, fittingParam, isPresetId, isRuleId, RULE_WORD_MAX, RULE_WORDS_MAX, ruleDef, type RuleId, type RuleParam, type RuleParamValue } from "../../shared/rules.js";
 
 export { readRules } from "../rulesData.js";
 
-/** Most entries of a limit that is a list of words, and the most characters of one. */
-export const RULE_WORDS_MAX = 50;
-export const RULE_WORD_MAX = 60;
+export { RULE_WORD_MAX, RULE_WORDS_MAX } from "../../shared/rules.js";
 
 /**
  * Change the rules settings. `change` is a `RulesChange` as a client sent it, so every part of it is checked, and nothing is

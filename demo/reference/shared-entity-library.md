@@ -2,7 +2,7 @@
 kind: anti-pattern
 tags: [data, coupling]
 characteristics: [deployability, maintainability]
-rules: []
+rules: [data/shared-database]
 sources: ["Fundamentals of Software Architecture (2nd ed.), Richards and Ford, pp. 216-218"]
 check: true
 ---

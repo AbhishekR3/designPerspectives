@@ -2,7 +2,7 @@
 kind: anti-pattern
 tags: [services, granularity]
 characteristics: [maintainability, performance]
-rules: []
+rules: [structure/too-many-services, runtime/chatty-pair, runtime/long-chain]
 sources: ["Fundamentals of Software Architecture (2nd ed.), Richards and Ford, pp. 351-352"]
 check: true
 ---

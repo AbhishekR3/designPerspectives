@@ -42,9 +42,9 @@ describe("saveShortcutAction", () => {
   });
 
   it("says what to do about a field that has no Save button", () => {
-    expect(saveShortcutAction({ ...none, dirtyMessages: ["The limit “Lines from” is not saved.", "B"], fix: "Correct it, or press Escape in its field." })).toEqual({
+    expect(saveShortcutAction({ ...none, dirtyMessages: ["The limit “Others with a line to it, from” is not saved.", "B"], fix: "Correct it, or press Escape in its field." })).toEqual({
       kind: "info",
-      message: "The limit “Lines from” is not saved. Correct it, or press Escape in its field. (and 1 more)",
+      message: "The limit “Others with a line to it, from” is not saved. Correct it, or press Escape in its field. (and 1 more)",
     });
   });
 

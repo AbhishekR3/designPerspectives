@@ -257,8 +257,10 @@ describe("renames and copies", () => {
     const still = [PROJECT, element("atm"), diagram("flow-sign-in"), relationship("atm--mainframe-banking-system")];
     for (const t of [...holders, ...still]) acknowledgeFinding(ws, buildIndex(ws), t, { finding: ack(t).finding, reason: `See "${SYS}", which is fine.`, date: DATE });
 
+    /** The demo's own acknowledgement on that system, of the loop it is in. */
+    const loop = (id: string) => findingId("structure/cycle", element(id), ["system"]);
     updateElement(ws, sc, SYS, { name: "Online Banking" });
-    expect(readAcks(buildIndex(ws).el(SYS))[0]!.finding).toBe(ack(element(SYS)).finding);
+    expect(readAcks(buildIndex(ws).el(SYS)).map((a) => a.finding)).toEqual([loop(SYS), ack(element(SYS)).finding]);
 
     const now = reslugElement(ws, sc, SYS, "Online Banking");
     expect(now).toBe("online-banking");
@@ -267,7 +269,7 @@ describe("renames and copies", () => {
       Object.values(ws.views)
         .flatMap((l) => (Array.isArray(l) ? (l as { key: string }[]) : []))
         .find((v) => v.key === key) as { properties?: Record<string, string> };
-    expect(readAcks(idx.el(now)).map((a) => a.finding)).toEqual([ack(element(now)).finding]);
+    expect(readAcks(idx.el(now)).map((a) => a.finding)).toEqual([loop(now), ack(element(now)).finding]);
     expect(readAcks(idx.rel(`${now}--${MAINFRAME}`)).map((a) => a.finding)).toEqual([ack(relationship(`${now}--${MAINFRAME}`)).finding]);
     for (const p of ["containers", "context"]) expect(readAcks(view(`${p}-${now}`)).map((a) => a.finding)).toEqual([ack(diagram(`${p}-${now}`)).finding]);
     expect(readAcks(ws).map((a) => a.finding)).toEqual([ack(PROJECT).finding]);
@@ -297,8 +299,8 @@ describe("renames and copies", () => {
     const variant = makeVariant(ws, sc, "flow-sign-in", { label: "B", group: "Sign in", sourceLabel: "A" });
     expect(ws.views.dynamicViews.find((v) => v.key === variant)!.properties?.[ACKS_KEY]).toBeUndefined();
     expect(readAcks(buildIndex(ws).el("atm"))).toHaveLength(1);
-    // The five above and the demo's own, on the mainframe.
-    expect(dumpWorkspace(ws).split(ACKS_KEY)).toHaveLength(7);
+    // The five above and the demo's own two.
+    expect(dumpWorkspace(ws).split(ACKS_KEY)).toHaveLength(8);
     withoutProperties(ws, [ACKS_KEY]);
     expect(dumpWorkspace(ws)).not.toContain(ACKS_KEY);
   });

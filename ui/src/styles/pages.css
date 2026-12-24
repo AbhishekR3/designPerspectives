@@ -2893,6 +2893,10 @@ button.fold[aria-expanded="false"] .fold-mark {
 .rule-text {
   padding: var(--space-1) 0;
 }
+/* A rule that another preset shows: the way to it, as high as anything one presses. */
+.rule-elsewhere .link {
+  min-height: 24px;
+}
 /* Reached by an address: said where one is, also after a click. */
 .rule-title:focus > .fold,
 .rule-text:focus {
