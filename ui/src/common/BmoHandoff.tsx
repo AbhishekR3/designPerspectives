@@ -43,10 +43,11 @@ export const handoffBody = (request: BmoRequest): BmoRequest => {
 };
 
 /**
- * What a person has at the steps, by the hash of the preview they belong to: kept by the sheet or the chat while the person
- * looks at the other way to an LLM. By hash, because the steps stand on the other way's preview for a moment on the way back.
+ * The replies pasted at the steps, by the hash of the preview they are for: kept by the sheet or the chat while the person looks
+ * at the other way to an LLM. Never the files written for a preview: the folder holds the last prompt written, which can be
+ * another one by then, so they are written again.
  */
-export type KeptSteps = Map<string, { offer: HandoffOffer | null; pasted: string }>;
+export type KeptReplies = Map<string, string>;
 
 export function BmoHandoffSteps({
   request,
@@ -64,28 +65,29 @@ export function BmoHandoffSteps({
   idPrefix?: string;
   /** The id of the "too large" message, which says why nothing is written. */
   overId?: string;
-  kept?: RefObject<KeptSteps>;
+  kept?: RefObject<KeptReplies>;
 }) {
-  const earlier = kept?.current.get(preview.hash);
-  const [offer, setOffer] = useState<HandoffOffer | null>(earlier?.offer ?? null);
+  const earlier = kept?.current.get(preview.hash) ?? "";
+  const [offer, setOffer] = useState<HandoffOffer | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
-  const [pasted, setPasted] = useState(earlier?.pasted ?? "");
+  const [pasted, setPasted] = useState(earlier);
   const [busy, setBusy] = useState<"write" | "read" | null>(null);
   const [app, setApp] = useChatApp();
   // A ref, not state: two pastes in one tick must not both start a read.
   const reading = useRef(false);
   const t = (s: string) => (idPrefix === "bmo" ? `bmo-${s}` : `${idPrefix}-${s}`);
-  // A new preview (another choice, another question): the files written before were for the old one. One seen before brings its own back.
+  // A new preview (another choice, another question): the files written before were for the old one. A reply pasted for it earlier comes back.
   const [of, setOf] = useState(preview.hash);
   if (of !== preview.hash) {
     setOf(preview.hash);
-    setOffer(earlier?.offer ?? null);
+    setOffer(null);
     setFailure(null);
-    setPasted(earlier?.pasted ?? "");
+    setPasted(earlier);
   }
   useEffect(() => {
-    kept?.current.set(of, { offer, pasted });
-  }, [kept, of, offer, pasted]);
+    if (pasted.trim()) kept?.current.set(of, pasted);
+    else kept?.current.delete(of);
+  }, [kept, of, pasted]);
 
   const tooLarge = isTooLarge(preview);
   const write = async () => {
@@ -108,12 +110,12 @@ export function BmoHandoffSteps({
     setBusy("read");
     setFailure(null);
     try {
-      onResult(
-        await api.bmoHandoffResult({
-          ...handoffBody(request),
-          ...(text.trim() || app === "chat" ? { reply: text } : {}),
-        }),
-      );
+      const result = await api.bmoHandoffResult({
+        ...handoffBody(request),
+        ...(text.trim() || app === "chat" ? { reply: text } : {}),
+      });
+      kept?.current.delete(of); // answered: the same prompt asked again starts with an empty box
+      onResult(result);
     } catch (e) {
       setFailure(failureOf(e));
     } finally {

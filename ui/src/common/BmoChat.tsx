@@ -31,7 +31,7 @@ import {
 } from "../types";
 import { llmMode } from "./bmoConnect";
 import { isTooLarge } from "./RequestSize";
-import type { KeptSteps } from "./BmoHandoff";
+import type { KeptReplies } from "./BmoHandoff";
 import { ConnectedLlm, ConnectLlm } from "./ConnectLlm";
 import { BmoAnswer } from "./BmoAnswer";
 import { Explainer, type AskAgainWith } from "./BmoSheet";
@@ -99,11 +99,13 @@ type Target =
 /** The choices made for one run; they belong to one question or turn (`of`), and another starts without them. */
 interface Choices {
   of: string;
+  /** Made for the person's own agent. What was let through for one way to an LLM is not let through for the other, also when the way is switched outside the chat. */
+  own: boolean;
   asIs?: BmoSendAsIs;
   localPick: string | null;
   include: string[];
 }
-const NO_CHOICES: Choices = { of: "", localPick: null, include: [] };
+const NO_CHOICES: Choices = { of: "", own: false, localPick: null, include: [] };
 
 /** The chat shows questions only: the imports in parts are on the Import page. */
 const isAsk = (c: BmoConversationSummary) => c.task === "ask";
@@ -173,8 +175,8 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
   const storable = !conversations.list?.problem;
 
   const choicesOf = !target ? `text ${diagram?.key ?? ""} ${text}` : target.kind === "turn" ? `turn ${target.conversation} ${target.n} ${target.again ?? ""}` : `again ${target.question}`;
-  const mine = choices.of === choicesOf ? choices : NO_CHOICES;
-  const choose = (c: Partial<Choices>) => setChoices({ ...mine, ...c, of: choicesOf });
+  const mine = useMemo<Choices>(() => (choices.of !== choicesOf ? NO_CHOICES : choices.own === handoff ? choices : { ...choices, asIs: undefined, localPick: null }), [choices, choicesOf, handoff]);
+  const choose = (c: Partial<Choices>) => setChoices({ ...mine, ...c, own: handoff, of: choicesOf });
 
   const body: BmoRequest = useMemo(() => {
     const run = {
@@ -370,7 +372,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
     choose({ asIs: c });
     askPreview();
   };
-  const keptSteps = useRef<KeptSteps>(new Map());
+  const keptReplies = useRef<KeptReplies>(new Map());
   /** Another way to the LLM: what was let through for one is not let through for the other, and a preview on screen is built again. */
   const rerouted = () => {
     chose((n) => n + 1);
@@ -867,7 +869,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
               onSendAsIs={chooseAsIs}
               localPick={mine.localPick}
               onPickLocal={chooseLocal}
-              handoff={handoff ? { request: previewShown.body, onResult: (r) => takeHandoff(previewShown, r), onPreviewAgain: preview, kept: keptSteps } : undefined}
+              handoff={handoff ? { request: previewShown.body, onResult: (r) => takeHandoff(previewShown, r), onPreviewAgain: preview, kept: keptReplies } : undefined}
               title={target?.kind === "turn" ? target.title : target || mine.include.length ? "Ask again" : undefined}
               headingRef={heading}
               askAgain={previewAskAgain}

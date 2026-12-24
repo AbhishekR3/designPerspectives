@@ -99,7 +99,8 @@ export function AskBmo({ v, build, button, unsaved, onSave }: { v: View; build: 
   const press = (w: AskWhat) => {
     if (mode.how === "off") return;
     asks.end(section.id, null);
-    setPressed(true);
+    // The steps of the own agent are no sheet: the choice can change in another tab while they are open.
+    setPressed(mode.how === "sheet");
     setAsked(mode.how === "own" && asked && keyOf(asked) === keyOf(w) ? null : w);
   };
   const reload = () => {
@@ -216,6 +217,7 @@ export function AskBmo({ v, build, button, unsaved, onSave }: { v: View; build: 
           request={{ ...asked, into: "cards" }}
           permissions={state.permissions}
           onClose={() => setAsked(null)}
+          onRerouted={() => (setPressed(false), rerouted((n) => n + 1))}
           onSplit={inParts(asked) ? (route) => split(asked, route) : undefined}
           onDone={(r) => r.output === "import-cards" && took({ own: null, about: aboutOf(asked), made: { cards: r }, draft: null })}
           onGoTo={goTo}

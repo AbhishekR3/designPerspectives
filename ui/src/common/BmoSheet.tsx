@@ -28,7 +28,7 @@ import {
 import { BmoAnswer } from "./BmoAnswer";
 import { BmoCardsResult } from "./BmoCards";
 import { MarkdownInline } from "./Markdown";
-import { BmoHandoffSteps, type KeptSteps } from "./BmoHandoff";
+import { BmoHandoffSteps, type KeptReplies } from "./BmoHandoff";
 import { BmoProposal } from "./BmoProposal";
 import { noRepeat } from "./bmoTurnsText";
 import { inParts, lostText, splitReason } from "./importPartsText";
@@ -79,6 +79,8 @@ interface Props {
   refusedActions?(detail: string): ReactNode;
   /** An answer for the questions of the guided import: to the first of them. The sheet closes first. */
   onGoTo?(section: string, page: string): void;
+  /** The person took the other way to an LLM, and the page has steps of its own for it (the guided import): the page draws again. */
+  onRerouted?(): void;
 }
 
 export function BmoSheet({
@@ -104,6 +106,7 @@ export function BmoSheet({
   endName,
   refusedActions,
   onGoTo,
+  onRerouted,
 }: Props) {
   const { status, error: statusError } = useBmoStatus();
   // Wave 25a: how this sheet reaches an LLM. "connect": none is chosen on this machine yet (the Connect an LLM card first).
@@ -136,7 +139,7 @@ export function BmoSheet({
     }),
     [request, picked, localPick, handoff, asIs],
   );
-  const keptSteps = useRef<KeptSteps>(new Map());
+  const keptReplies = useRef<KeptReplies>(new Map());
   const [result, setResult] = useState<BmoRunResult | null>(null);
   const { phase: runPhase, send, cancel, previewAgain } = useBmoRun(sent, !!status && (mode === "direct" || mode === "handoff"));
   // Showing the preview again starts without a "send as it is" choice (the hash covers it, and the items may have changed).
@@ -193,7 +196,7 @@ export function BmoSheet({
       {statusError && <p className="error-text">Could not read the BMO status: {statusError}</p>}
       {status && blocked && <Explainer status={status} reason={blocked} permissions={permissions} handoffNote={handoffNote} />}
       {status && !blocked && !route && phase.name !== "running" && phase.name !== "done" && (
-        <ConnectedLlm status={status} makesImport={status.tasks.find((t) => t.id === request.task)?.output === "import-file"} onChange={rerouted} />
+        <ConnectedLlm status={status} makesImport={status.tasks.find((t) => t.id === request.task)?.output === "import-file"} onChange={onRerouted ?? rerouted} />
       )}
       {status && mode === "connect" && (
         <div data-testid="bmo-explainer">
@@ -332,7 +335,7 @@ export function BmoSheet({
       )}
 
       {handoff && runPhase.name === "preview" && (phase.name === "preview" || notKept) && !(needed && over) && (
-        <BmoHandoffSteps request={sent} preview={runPhase.preview} onResult={setResult} onPreviewAgain={againClear} overId="bmo-too-large" kept={keptSteps} />
+        <BmoHandoffSteps request={sent} preview={runPhase.preview} onResult={setResult} onPreviewAgain={againClear} overId="bmo-too-large" kept={keptReplies} />
       )}
 
       <div className="modal-actions" ref={actions}>

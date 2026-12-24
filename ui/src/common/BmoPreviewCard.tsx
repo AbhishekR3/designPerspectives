@@ -4,7 +4,7 @@ import type { Ref, RefObject } from "react";
 import type { BmoRequest } from "../hooks/useBmo";
 import type { BmoCommandResult, BmoPreview, BmoRunResult, BmoSendAsIs } from "../types";
 import { chipAction, chipTitle, type ChipHandlers } from "./BmoAnswer";
-import { BmoHandoffSteps, type KeptSteps } from "./BmoHandoff";
+import { BmoHandoffSteps, type KeptReplies } from "./BmoHandoff";
 import { BmoLocalFilePick } from "./BmoLocalFile";
 import { CommandShown, destinationText, kb, MaskedValues, PreviewMeta, type AskAgainWith } from "./BmoSheet";
 import { plural } from "./plural";
@@ -76,7 +76,7 @@ export function PreviewCard({
   localPick: string | null;
   onPickLocal(path: string | null): void;
   /** Your own agent or chat app: the handoff steps replace Send. */
-  handoff?: { request: BmoRequest; onResult(r: BmoRunResult): void; onPreviewAgain(): void; kept?: RefObject<KeptSteps> };
+  handoff?: { request: BmoRequest; onResult(r: BmoRunResult): void; onPreviewAgain(): void; kept?: RefObject<KeptReplies> };
   /** A stored turn: what it is called. Focus goes to this heading, never to Send. */
   title?: string;
   headingRef?: Ref<HTMLHeadingElement>;

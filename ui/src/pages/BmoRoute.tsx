@@ -58,7 +58,8 @@ export function BmoRoute({ status, projects = [] }: { status: BmoStatus; project
         >
           Ask again
         </button>
-        {connected && connectChoice() !== "handoff" && (
+        {/* The steps for the own agent need `bmo.run` too. In a hub the status knows no project's role. */}
+        {connected && (inHub || status.canRun.ok) && connectChoice() !== "handoff" && (
           <button
             onClick={() => {
               switchTo("own");

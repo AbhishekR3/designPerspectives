@@ -742,6 +742,13 @@ test("the own agent chosen in this browser while the project has an LLM: a line 
   await swap.click();
   // The steps are back with what was typed there.
   await expect(page.getByTestId("iv-own-reply")).toHaveValue("What my agent said");
+  // There and back inside the sheet: the page's own steps take its place, and it asks for nothing that is refused.
+  await swap.click();
+  await expect(sheet.getByTestId("bmo-send")).toBeVisible();
+  await sheet.getByTestId("bmo-connected-switch").click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByTestId("iv-own-reply")).toHaveValue("What my agent said");
+  expect(server.outgoing).toEqual([]);
 });
 
 test("an answer with questions only: the result says so, and leads to BMO's first question", async ({ page, server }) => {

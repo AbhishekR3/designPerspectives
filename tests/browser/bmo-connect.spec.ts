@@ -435,6 +435,9 @@ test.describe("the own agent chosen in this browser, and an LLM connected for th
     await swap(page).click();
     await expect(page.getByTestId("bmo-send")).toBeVisible();
     await swap(page).click();
+    // The files are written again (the folder holds the last prompt only); the reply is still there.
+    await expect(page.getByTestId("bmo-handoff-offer")).toHaveCount(0);
+    await page.getByTestId("bmo-handoff-write").click();
     await expect(reply).toHaveValue("A long reply of my chat app");
     // The stand-in for the provider refuses the call: the run fails.
     await swap(page).click();
@@ -456,6 +459,61 @@ test.describe("the own agent chosen in this browser, and an LLM connected for th
     await expect(page.getByTestId("bmo-route-line")).toContainText("In this browser you chose your own agent or chat app instead.");
     await backAndExplain(page);
     await expect(page.getByTestId("bmo-handoff-write")).toBeVisible();
+  });
+
+  test("files written for another preview are not offered: a value that was unticked is not in what the agent is pointed to", async ({ page, server }) => {
+    fs.appendFileSync(path.join(server.root, "sample_code", "api", "sign_in.py"), '\nDB_PASSWORD = "hunter2hunter2"\n');
+    await page.evaluate((k) => window.localStorage.setItem(k, "handoff"), CHOICE);
+    await openDiagram(page, "components-api-application");
+    await node(page, "sign-in-controller").click();
+    if (await page.getByTestId("panel-open").isVisible()) await page.getByTestId("panel-open").click();
+    await page.getByTestId("explain-element").click();
+    const box = page.getByTestId("bmo-masked-item").filter({ hasText: "DB_PASSWORD" }).getByTestId("bmo-send-as-is");
+    const written = () => fs.readFileSync(path.join(server.root, "architecture", "import", "handoff", "bmo", "prompt.md"), "utf-8");
+    await page.getByTestId("bmo-handoff-write").click();
+    await expect(page.getByTestId("bmo-handoff-offer")).toBeVisible();
+    await box.click();
+    await expect(box).toBeChecked();
+    await expect(page.getByTestId("bmo-handoff-offer")).toHaveCount(0);
+    await page.getByTestId("bmo-handoff-write").click();
+    await expect(page.getByTestId("bmo-handoff-offer")).toBeVisible();
+    expect(written()).toContain("hunter2hunter2");
+    await box.click();
+    await expect(box).not.toBeChecked();
+    await expect(page.getByTestId("bmo-prompt-user")).not.toContainText("hunter2hunter2");
+    await expect(page.getByTestId("bmo-handoff-offer")).toHaveCount(0);
+    await page.getByTestId("bmo-handoff-write").click();
+    await expect(page.getByTestId("bmo-handoff-offer")).toBeVisible();
+    expect(written()).not.toContain("hunter2hunter2");
+  });
+
+  test("the chat: a value let through for the own agent is hidden again when the way was switched in a sheet over the chat", async ({ page, server }) => {
+    fs.appendFileSync(path.join(server.root, "sample_code", "api", "sign_in.py"), '\nDB_PASSWORD = "hunter2hunter2"\n');
+    await connect(server);
+    await page.evaluate((k) => window.localStorage.setItem(k, "handoff"), CHOICE);
+    await openDiagram(page, "components-api-application");
+    await page.getByTestId("bmo-menu").click();
+    await page.getByTestId("bmo-ask").click();
+    const chat = page.getByTestId("bmo-chat");
+    const input = page.getByTestId("bmo-chat-input");
+    await input.fill("How does [Sign In Controller] work?");
+    await input.press("Enter");
+    const box = chat.getByTestId("bmo-masked-item").filter({ hasText: "DB_PASSWORD" }).getByTestId("bmo-send-as-is");
+    await box.click();
+    await expect(box).toBeChecked();
+    await node(page, "sign-in-controller").click();
+    if (await page.getByTestId("panel-open").isVisible()) await page.getByTestId("panel-open").click();
+    await page.getByTestId("explain-element").click();
+    const sheet = page.getByTestId("bmo-sheet");
+    await sheet.getByTestId("bmo-connected-switch").click();
+    await expect(sheet.getByTestId("bmo-send")).toBeVisible();
+    await sheet.getByTestId("bmo-cancel").click();
+    await input.click();
+    await input.press("Enter");
+    await expect(page.getByTestId("bmo-chat-send")).toBeVisible();
+    await expect(box).not.toBeChecked();
+    await expect(chat).not.toContainText("hunter2hunter2");
+    expect(server.outgoing).toEqual([]);
   });
 
   test("a value let through for the own agent is hidden again in the preview for the LLM", async ({ page, server }) => {
