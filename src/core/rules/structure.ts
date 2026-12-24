@@ -30,6 +30,7 @@ import {
   remembered,
   SYMBOLS,
   symbolOf,
+  technologyText,
   type RuleContext,
 } from "./context.js";
 
@@ -490,7 +491,7 @@ function withoutDecision(ctx: RuleContext, idx: Index): ProducerResult {
       title: `No decision is about "${nameOf(idx, id)}"`,
       detail:
         "Nor is one about a part of it, or about a line at one of them. Write down why it runs on its own and why with this technology, or name it in the decision that says so. Only proposed and accepted decisions count.",
-      evidence: [{ element: id, fact: "no decision is about it" }],
+      evidence: [{ element: id, fact: `technology: ${technologyText(splitTech(idx.el(id).technology)) || "not said"}` }],
       line: inGroup(undecidedLine, nameOf(idx, id)),
     }));
   return { rules, found, ...(unread.length ? { notRun: [{ rules, reason: decisionsUnread(unread) }] } : {}) };

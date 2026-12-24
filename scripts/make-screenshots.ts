@@ -63,8 +63,8 @@ interface Shot {
   /** The lens the diagram is shown in. */
   lens?: string;
   open: (at: Places) => string;
-  /** What to do on the page before the picture. */
-  stage?: (page: Page) => Promise<void>;
+  /** What to do on the page before the picture. What it gives back runs after the picture, so that a change to the demo is not on the next one. */
+  stage?: (page: Page) => Promise<void | (() => Promise<void>)>;
   /** The part of the window to keep (default: all of it). */
   clip?: { x: number; y: number; width: number; height: number };
 }
@@ -159,6 +159,19 @@ const SHOTS: Record<string, Shot> = {
     size: { width: 1000, height: 650 },
     prefs: FOLDED,
     open: (at) => `${at.bank}#/d/landscape?p=findings`,
+    // The line that stop 26 of the demo's tour draws: a web page straight to a database.
+    stage: async (page) => {
+      const call = (method: string, url: string, body: object) =>
+        page.evaluate(async (c) => fetch(c.url, { method: c.method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(c.body) }).then(async (r) => r.json()), {
+          method,
+          url,
+          body,
+        });
+      await call("POST", "/api/relationships", { sourceId: "single-page-application", destinationId: "database", description: "Reads the account names from", technology: "HTTPS" });
+      await page.reload();
+      await settle(page, 1800);
+      return async () => void (await call("POST", "/api/undo", {}));
+    },
   },
   metrics: {
     size: { width: 1000, height: 650 },
@@ -205,10 +218,11 @@ async function take(browser: Browser, name: string, shot: Shot, at: Places): Pro
   page.setDefaultTimeout(8000);
   await page.goto(shot.open(at));
   await settle(page, 1800);
-  await shot.stage?.(page);
+  const undo = await shot.stage?.(page);
   const file = path.join(OUT, `${name}.png`);
   await page.screenshot({ path: file, ...(shot.clip ? { clip: shot.clip } : {}) });
   console.log(`${path.relative(process.cwd(), file)}  ${Math.round(fs.statSync(file).size / 1024)} KB`);
+  await undo?.();
   await context.close();
 }
 
