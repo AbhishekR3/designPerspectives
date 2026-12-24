@@ -5,7 +5,23 @@ import { getJson, SENSITIVE_KEY, DATA_KEY, splitTech, TAG_PREFIX, type Index } f
 import { isObj, str } from "../util.js";
 import type { Element, Relationship } from "../workspace.js";
 import type { RuleId } from "../../shared/rules.js";
-import { boxOf, containerOf, firstNames, groupBy, isWholeSystem, labelOf, listed, modelOrder, namesOf, oneLine, plural, technologyText, type AccessFacts, type RuleContext } from "./context.js";
+import {
+  boxOf,
+  containerOf,
+  firstNames,
+  groupBy,
+  isWholeSystem,
+  labelOf,
+  listed,
+  modelOrder,
+  namesOf,
+  oneLine,
+  plural,
+  remembered,
+  technologyText,
+  type AccessFacts,
+  type RuleContext,
+} from "./context.js";
 
 const nameIn = (idx: Index, id: string): string => idx.elements.get(id)?.name ?? id;
 
@@ -76,10 +92,19 @@ const wordsOf = (text: string): string[] =>
 /** Words that say that something is encrypted on the way: "HTTP over TLS" and "HTTPS (HTTP/2)" are, although they name HTTP too. */
 const ENCRYPTED: ReadonlySet<string> = new Set(["https", "tls", "mtls", "ssl", "dtls", "wss", "sftp", "ftps", "ssh", "ldaps", "amqps", "mqtts", "ipsec", "vpn", "encrypted"]);
 const NOT: ReadonlySet<string> = new Set(["no", "non", "not", "without"]);
-const isEncrypted = (words: readonly string[]): boolean => words.some((w, i) => ENCRYPTED.has(w) && !NOT.has(words[i - 1] ?? ""));
+const OFF: ReadonlySet<string> = new Set(["off", "disabled", "none"]);
+/** "not over TLS", "without any TLS", "TLS disabled" say the opposite. */
+const isDenied = (words: readonly string[], i: number): boolean => NOT.has(words[i - 1] ?? "") || NOT.has(words[i - 2] ?? "") || OFF.has(words[i + 1] ?? "");
+const isEncrypted = (words: readonly string[]): boolean => words.some((w, i) => ENCRYPTED.has(w) && !isDenied(words, i));
+/** "HTTP or HTTPS", "HTTPS or HTTP": the words from `i` up to `end` are one of two choices, and the other one encrypts. */
+const isChoice = (words: readonly string[], i: number, end: number): boolean =>
+  (words[end] === "or" && ENCRYPTED.has(words[end + 1] ?? "")) || (words[i - 1] === "or" && ENCRYPTED.has(words[i - 2] ?? ""));
 /** What carries everything on a line when it is one of its technologies: "HTTP" and "TLS 1.3" side by side are HTTP over TLS. */
 const CHANNELS: ReadonlySet<string> = new Set(["tls", "mtls", "ssl", "dtls", "ssh", "ipsec", "vpn"]);
-const isChannel = (technology: string): boolean => CHANNELS.has(wordsOf(technology)[0] ?? "");
+const isChannel = (technology: string): boolean => {
+  const words = wordsOf(technology);
+  return CHANNELS.has(words[0] ?? "") && !isDenied(words, 0);
+};
 
 /** Finds the first name of a list in a technology, compared word by word; a name of several words has to be there as a run of words. */
 function finder(names: readonly string[]): (technology: string) => string | null {
@@ -93,7 +118,7 @@ function finder(names: readonly string[]): (technology: string) => string | null
     for (const [i, word] of words.entries()) {
       const hit = byFirst.get(word)?.find((n) => n.words.every((w, k) => words[i + k] === w));
       // A team can name what it does not trust: "TLS 1.0".
-      if (hit && (!encrypted || isEncrypted(hit.words))) return hit.name;
+      if (hit && (!encrypted || isEncrypted(hit.words) || isChoice(words, i, i + hit.words.length))) return hit.name;
     }
     return null;
   };
@@ -136,18 +161,10 @@ function unencrypted(idx: Index, facts: AccessFacts | null, limits: { technologi
   const silent: string[] = [];
   /** Lines without data letters over something that does not encrypt, at a box with sensitive data. */
   const open: string[] = [];
-  const holds = new Map<string, boolean>();
-  /** Whether an end of a line, or its container, has sensitive data of its own. */
-  const isSensitive = (id: string): boolean => {
-    let known = holds.get(id);
-    if (known === undefined) {
-      const el = idx.elements.get(id);
-      const container = containerOf(idx, id);
-      known = el !== undefined && (sensitiveIn(el).length > 0 || (container !== null && container !== id && isSensitive(container)));
-      holds.set(id, known);
-    }
-    return known;
-  };
+  const hasOwn = remembered((id) => sensitiveIn(idx.el(id)).length > 0);
+  const hasInside = remembered((id) => hasOwn(id) || idx.childrenOf(id).some((c) => hasOwn(c) || idx.childrenOf(c).some(hasOwn)));
+  /** Whether there is sensitive data at an end of a line: its own, that of something inside it, or that of the container it is in. */
+  const isSensitive = (id: string): boolean => idx.elements.has(id) && (hasInside(id) || hasOwn(containerOf(idx, id) ?? id));
 
   for (const r of idx.relationships.values()) {
     const target = { type: "relationship", id: r.id } as const;

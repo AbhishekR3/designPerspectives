@@ -289,7 +289,7 @@ export const RULES = {
     severity: "info",
     class: "computed",
     means: "People can read sensitive data, on their own line or through what they can reach.",
-    explain: "Go through the list and ask of each whether they need it. The Data access page shows the way each one takes.",
+    explain: "Go through the list and ask of each whether they need it. The Data access page shows the way each one takes. As there, a way of more than six lines is not followed.",
   },
 
   // ---- samples. Target: the relationship or the flow. Key facts: "sample" for a relationship's own; "stage" and the stage's ID;
@@ -564,7 +564,8 @@ export const RULES = {
     severity: "warning",
     class: "approximate",
     means: "Sensitive data goes over a technology that does not encrypt, or is on something tagged as unencrypted.",
-    explain: "Anybody on the way can read it. Use the encrypted one (HTTPS, SFTP), or say why it is safe here. The technology is read by its name: “HTTP” counts, “HTTPS” and “HTTP over TLS” do not.",
+    explain:
+      "Anybody on the way can read it. Use the encrypted one (HTTPS, SFTP), or say why it is safe here. The technology is read by its name: “HTTP” and “HTTP or HTTPS” count, “HTTPS” and “HTTP over TLS” do not.",
     params: [
       { id: "technologies", kind: "list", label: "Technologies that do not encrypt", hint: "Compared word by word, so HTTP is not HTTPS.", default: ["HTTP", "FTP", "Telnet"] },
       { id: "tags", kind: "list", label: "Tags that say so", hint: "A tag of an element or a line, or the value of a tag group.", default: ["Unencrypted"] },

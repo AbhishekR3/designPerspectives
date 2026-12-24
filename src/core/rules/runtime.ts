@@ -26,6 +26,7 @@ import {
   namesQueue,
   oneLine,
   plural,
+  remembered,
   symbolOf,
   technologyText,
   withSymbol,
@@ -276,44 +277,45 @@ interface Topic {
   key: string;
   holderId: string;
   name: string;
+  /** Whether the element lists it; one that only lines name is not told from another of its name in the same container. */
+  isListed: boolean;
   /** What each line says about it, with the element whose letters they are. */
   uses: { by: string; ops: string; legacy: boolean }[];
 }
+
+/** A topic by its name within a container, whichever part of it holds the topic. */
+const inContainer = (idx: Index, { holderId, name }: Pick<Topic, "holderId" | "name">): string => accessColumnKey(containerOf(idx, holderId) ?? holderId, name);
 
 const isQueue = (idx: Index, id: string): boolean => withSymbol(idx, id, "queue") !== null;
 
 /**
  * The topics in the model's order, each holder's as it lists them. Of data that neither end of a line lists the Data access page takes
  * the end the line points to for the holder; between a queue and something else it is the queue, whichever way the line points. A line
- * to a part of a queue may name a topic that the queue lists, or the other way round: that is the one topic, not a second one.
+ * to a part of a queue may name a topic that the queue lists, or the other way round: that is the one topic, not a second one. So are
+ * those that only lines name, at the queue and at its parts.
  */
 function topicsOf(idx: Index, facts: AccessFacts | null): Topic[] {
   if (!facts) return [];
   const topics = new Map<string, Topic>();
+  const unlisted = new Set(facts.columns.filter((c) => c.group === "not-listed").map((c) => c.key));
   const topic = (holderId: string, name: string): Topic => {
     const key = accessColumnKey(holderId, name);
-    const t = topics.get(key) ?? { key, holderId, name, uses: [] };
+    const t = topics.get(key) ?? { key, holderId, name, isListed: !unlisted.has(key), uses: [] };
     topics.set(key, t);
     return t;
   };
   for (const c of dataInOrder(idx, facts)) if (c.kind === "topic" || isQueue(idx, c.holderId)) topic(c.holderId, c.asset);
-  const unlisted = new Set(facts.columns.filter((c) => c.group === "not-listed").map((c) => c.key));
-  /** The topics that something lists, by their container and their name. */
-  const listedIn = groupBy(
-    [...topics.values()].filter((t) => !unlisted.has(t.key)),
-    (t) => accessColumnKey(containerOf(idx, t.holderId) ?? t.holderId, t.name),
-  );
-  /** The topic that an unlisted one is: what its container lists under the name, else the only part of the container that does. */
+  const byName = groupBy(topics.values(), (t) => inContainer(idx, t));
+  /**
+   * The topic that an unlisted one is: what its container lists under the name, else the only part of the container that does, else,
+   * when nothing there lists it, the first one that a line names. Undefined when several parts list it.
+   */
   const sameTopic = (holderId: string, name: string): Topic | undefined => {
-    const container = containerOf(idx, holderId) ?? holderId;
-    const same = listedIn.get(accessColumnKey(container, name)) ?? [];
-    return same.find((t) => t.holderId === container) ?? (same.length === 1 ? same[0] : undefined);
+    const same = byName.get(inContainer(idx, { holderId, name })) ?? [];
+    const known = same.filter((t) => t.isListed);
+    return known.find((t) => t.holderId === containerOf(idx, holderId)) ?? (known.length > 1 ? undefined : (known[0] ?? same[0]));
   };
-  for (const key of unlisted) {
-    const t = topics.get(key);
-    const same = t && sameTopic(t.holderId, t.name);
-    if (same) topics.set(key, same);
-  }
+  for (const [key, t] of topics) if (!t.isListed) topics.set(key, sameTopic(t.holderId, t.name) ?? t);
   for (const { columnKey, holderId, actingId, asset, ops, legacy } of facts.entries) {
     const known = topics.get(columnKey);
     if (known) known.uses.push({ by: actingId, ops, legacy });
@@ -330,9 +332,10 @@ function topicsOf(idx: Index, facts: AccessFacts | null): Topic[] {
 function unclearQueues(idx: Index, facts: AccessFacts | null): string[] {
   const maybe = new Set([...idx.elements.keys()].filter((id) => idx.kindOf(id) === "container" && !symbolOf(idx, id) && namesQueue(idx, id)));
   if (!maybe.size) return [];
-  const hides = new Set(facts?.columns.flatMap((c) => (c.kind === "topic" ? [] : [containerOf(idx, c.holderId) ?? c.holderId])));
-  for (const r of withoutLetters(idx, facts)) for (const id of [r.sourceId, r.destinationId]) hides.add(containerOf(idx, id) ?? id);
-  return [...maybe].filter((id) => hides.has(id));
+  const holds = groupBy(facts?.columns ?? [], (c) => containerOf(idx, c.holderId) ?? c.holderId);
+  const silent = new Set(withoutLetters(idx, facts).flatMap((r) => [r.sourceId, r.destinationId].map((id) => containerOf(idx, id) ?? id)));
+  // All it holds is called a topic: those are looked at.
+  return [...maybe].filter((id) => holds.get(id)?.some((c) => c.kind !== "topic") ?? silent.has(id));
 }
 
 /** `unclearQueues` as a reason why a rule about topics did not see everything. */
@@ -473,8 +476,14 @@ function eventLoops(idx: Index, facts: AccessFacts | null): ProducerResult {
   }
 
   // A line between a queue and a container that has no letters: nobody can tell which way the events go.
+  const holding = new Set([...topics.values()].map((t) => containerOf(idx, t.holderId) ?? t.holderId));
+  const queueAt = remembered((end) => {
+    const container = containerOf(idx, end);
+    // One that has no symbol is a queue all the same when it has the technology of one and holds topics.
+    return withSymbol(idx, end, "queue") ?? (container !== null && holding.has(container) && !symbolOf(idx, container) && namesQueue(idx, container) ? container : null);
+  });
   const atQueue = (end: string, other: string): boolean => {
-    const queue = withSymbol(idx, end, "queue");
+    const queue = queueAt(end);
     return queue !== null && other !== queue && !isInside(idx, other, queue) && (boxOf(idx, other) !== null || isWholeSystem(idx, other));
   };
   const silent = withoutLetters(idx, facts).filter((r) => atQueue(r.sourceId, r.destinationId) || atQueue(r.destinationId, r.sourceId));
@@ -498,11 +507,24 @@ const unreadLine = oneLine((n) => `Nothing reads ${plural(n, "topic")} that some
 
 /**
  * Topics that something writes to (C, U) and nothing reads (R), whoever that would be: a person and a whole system read too. Not told
- * when the reader may be there all the same: a line at the holder has no letters, or the holder is external or a linked catalog copy.
+ * when the reader may be there all the same: a line at the holder has no letters, the holder is external or a linked catalog copy, or
+ * something reads a topic of that name at another place of the same queue.
  */
 function unreadTopics(idx: Index, facts: AccessFacts | null): ProducerResult {
   const rule = "runtime/unread-topic";
-  const unread = topicsOf(idx, facts).filter((t) => t.uses.some(isSent) && !t.uses.some(isRead));
+  const topics = topicsOf(idx, facts);
+  const readHere = new Map<string, { listed: boolean; unlisted: boolean }>();
+  for (const t of topics) {
+    if (!t.uses.some(isRead)) continue;
+    const at = readHere.get(inContainer(idx, t)) ?? { listed: false, unlisted: false };
+    readHere.set(inContainer(idx, t), at);
+    at[t.isListed ? "listed" : "unlisted"] = true;
+  }
+  /** Two that a part lists each are two topics; one that only a line names may be either. */
+  const isReadBeside = (t: Topic): boolean => {
+    const at = readHere.get(inContainer(idx, t));
+    return at !== undefined && (at.unlisted || !t.isListed);
+  };
   const reasons = unclearQueueReasons(idx, facts);
   /** The elements with a line from outside that has no letters, at the element itself or at a component in it. */
   const silent = { itself: new Set<string>(), inside: new Set<string>() };
@@ -521,8 +543,11 @@ function unreadTopics(idx: Index, facts: AccessFacts | null): ProducerResult {
   const found: Found[] = [];
   const skipped: FindingKey[] = [];
   const unsure: string[] = [];
+  const beside: string[] = [];
   const inOrder = modelOrder(idx);
-  for (const t of unread) {
+  for (const t of topics) {
+    // What nothing is known to write is no finding; a line without letters may be the writer as well as the reader.
+    if (t.uses.some(isRead) || !(t.uses.some(isSent) || mayBeRead(t.holderId))) continue;
     const key: FindingKey = { rule, target: { type: "element", id: t.holderId }, facts: [t.name] };
     const holder = nameIn(idx, t.holderId);
     if (idx.isExternal(t.holderId) || idx.elements.get(t.holderId)?.properties?.[CATALOG_KEY]) {
@@ -532,6 +557,11 @@ function unreadTopics(idx: Index, facts: AccessFacts | null): ProducerResult {
     if (mayBeRead(t.holderId)) {
       skipped.push(key);
       unsure.push(`"${t.name}" of "${holder}"`);
+      continue;
+    }
+    if (isReadBeside(t)) {
+      skipped.push(key);
+      beside.push(`"${t.name}" of "${holder}"`);
       continue;
     }
     const by = new Map<string, Letters>();
@@ -551,6 +581,10 @@ function unreadTopics(idx: Index, facts: AccessFacts | null): ProducerResult {
       line: inGroup(unreadLine, `"${t.name}" of ${holder}`),
     });
   }
+  if (beside.length)
+    reasons.unshift(
+      `Nothing seems to read ${plural(beside.length, "topic")}, but something reads one of that name at another part of the same queue, and the model does not say whether it is the same: ${firstNames(beside)}. Draw both lines at the part that holds the topic.`,
+    );
   if (unsure.length)
     reasons.unshift(
       `Nothing seems to read ${plural(unsure.length, "topic")}, but a line at ${unsure.length === 1 ? "its holder" : "their holders"} has no data letters and may be the reader: ${firstNames(unsure)}. Choose the letters on those lines.`,

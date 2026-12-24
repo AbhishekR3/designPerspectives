@@ -44,12 +44,15 @@ function besides(idx: Index, systems: Iterable<string>, boxes: Iterable<string>,
   return [...systems].filter((id) => !known.has(id));
 }
 
-/** What a rule about data letters says of a model that has none: nothing, unless something holds data (`sensitive`: data marked so). */
-function noLetters(idx: Index, rule: RuleId, sensitive = false): ProducerResult {
-  const holds = [...idx.elements.values()].some((el) => getJson<unknown>(el, DATA_KEY).some((x) => isObj(x) && (!sensitive || !!x.sensitive)));
-  const reason = `No line of the model has data letters, so dp does not know who ${sensitive ? "can read the sensitive data" : "writes the data"} in it. Choose them in the Data access section of a line.`;
-  return { rules: [rule], found: [], notRun: holds ? [{ rules: [rule], reason }] : [] };
+/** What a rule about data letters says of a model that has none (`matters`: there is something the letters could tell it). */
+function noLetters(rule: RuleId, matters: boolean, who: string): ProducerResult {
+  const reason = `dp finds no data letters on the lines of the model, so it does not know who ${who} in it. Choose them in the Data access section of a line.`;
+  return { rules: [rule], found: [], notRun: matters ? [{ rules: [rule], reason }] : [] };
 }
+
+/** The elements that hold data that `counts`. */
+const holdersOf = (idx: Index, counts: (asset: Record<string, unknown>) => boolean): string[] =>
+  [...idx.elements].flatMap(([id, el]) => (getJson<unknown>(el, DATA_KEY).some((x) => isObj(x) && counts(x)) ? [id] : []));
 
 /** Who has lines without letters to a holder of data. */
 interface Silent {
@@ -59,25 +62,26 @@ interface Silent {
 }
 
 /**
- * The boxes with a line to a holder of data (or to a component of it) that has no letters, per holder: nobody can tell what they do
- * with its data. A line out of the holder brings data to somebody, so it hides no writer.
+ * The boxes with a line to a holder of data that has no letters, per holder: nobody can tell what they do with its data. For a container
+ * a line to one of its components is one too, and for a component a line to its container. A line out of the holder brings data to
+ * somebody, so it hides no writer, and what the container of the holder does itself is its own.
  */
-function silentAt(idx: Index, facts: AccessFacts): (holder: string) => Silent {
+function silentAt(idx: Index, facts: AccessFacts | null): (holder: string) => Silent {
+  /** By the end of the line, as it is drawn. */
   const at = new Map<string, Set<string>>();
-  const lettered = new Set(facts.entries.map((e) => e.relationshipId));
+  const lettered = new Set(facts?.entries.map((e) => e.relationshipId));
   for (const r of idx.relationships.values()) {
     if (lettered.has(r.id) || !idx.elements.has(r.sourceId)) continue;
     const who = boxOf(idx, r.sourceId) ?? (isWholeSystem(idx, r.sourceId) ? r.sourceId : null);
     if (who === null) continue;
-    for (const holder of new Set([r.destinationId, containerOf(idx, r.destinationId)])) {
-      if (holder === null || holder === who || isInside(idx, r.sourceId, holder)) continue;
-      const list = at.get(holder);
-      if (list) list.add(who);
-      else at.set(holder, new Set([who]));
-    }
+    const list = at.get(r.destinationId);
+    if (list) list.add(who);
+    else at.set(r.destinationId, new Set([who]));
   }
   return remembered((holder) => {
-    const all = [...(at.get(holder) ?? [])];
+    const container = containerOf(idx, holder);
+    const ends = container === holder ? [holder, ...idx.childrenOf(holder)] : container === null ? [holder] : [holder, container];
+    const all = [...new Set(ends.flatMap((end) => [...(at.get(end) ?? [])]))].filter((id) => id !== holder && id !== container);
     const boxes = all.filter((id) => !isWholeSystem(idx, id));
     const systems = all.filter((id) => isWholeSystem(idx, id));
     return { boxes: new Set(boxes), systems: new Set(besides(idx, systems, boxes, holder)) };
@@ -119,7 +123,11 @@ function onlyStores(idx: Index, holder: string): boolean | null {
  */
 function severalWriters(idx: Index, facts: AccessFacts | null, from: number): ProducerResult {
   const rule = "data/several-writers";
-  if (!facts) return noLetters(idx, rule);
+  if (!facts) {
+    const silentOf = silentAt(idx, facts);
+    const mayHaveSeveral = (id: string): boolean => onlyStores(idx, id) !== false && mostWriters(idx, silentOf(id), [], []) >= from;
+    return noLetters(rule, holdersOf(idx, (x) => x.kind !== "topic").some(mayHaveSeveral), "writes the data");
+  }
   const found: Found[] = [];
   const skipped: FindingKey[] = [];
   const unsure: string[] = [];
@@ -151,7 +159,13 @@ function severalWriters(idx: Index, facts: AccessFacts | null, from: number): Pr
     const whole = besides(idx, systems, by.keys(), c.holderId);
     const known = by.size + whole.length;
     if (stores === null) {
-      if (known < from) continue;
+      if (known < from) {
+        if (known && mostWriters(idx, silentOf(c.holderId), by.keys(), whole) >= from) {
+          skipped.push(key);
+          silent.push(`"${c.asset}" of "${c.holderName}"`);
+        }
+        continue;
+      }
       skipped.push(key);
       unclear.add(c.holderId);
       continue;
@@ -313,7 +327,8 @@ const readersLine = oneLine((n) => `People can read ${plural(n, "piece")} of sen
 /** Who can read each piece of sensitive data, as `data/sensitive-delete` (findingChecks.ts) has it for deleting: from the same walks of the people. */
 function sensitiveReaders(idx: Index, facts: AccessFacts | null): ProducerResult {
   const rule = "data/sensitive-readers";
-  if (!facts) return noLetters(idx, rule, true);
+  const hasPeople = [...idx.elements.keys()].some((id) => idx.kindOf(id) === "person");
+  if (!facts) return noLetters(rule, hasPeople && holdersOf(idx, (x) => !!x.sensitive).length > 0, "can read the sensitive data");
   if (facts.readsSkipped) {
     const { people, elements, lines } = facts.readsSkipped;
     const n = (x: number): string => x.toLocaleString("en-US");
@@ -323,20 +338,25 @@ function sensitiveReaders(idx: Index, facts: AccessFacts | null): ProducerResult
   const found: Found[] = [];
   const skipped: FindingKey[] = [];
   const reads = new Map(facts.reads.map((r) => [r.columnKey, r]));
-  /** Everything with a line from outside it that has no letters, whichever way the line goes: somebody may read what it holds over that line. */
-  const quiet = new Set<string>();
+  /** What has a line to something else that has no letters, whichever way the line goes: somebody may read what it holds over that line. `inside`: one at a component of the container. */
+  const quiet = { itself: new Set<string>(), inside: new Set<string>() };
   const lettered = new Set(facts.entries.map((e) => e.relationshipId));
   for (const r of idx.relationships.values()) {
     if (lettered.has(r.id)) continue;
     for (const [end, other] of [
       [r.sourceId, r.destinationId],
       [r.destinationId, r.sourceId],
-    ] as const)
-      for (const id of [end, containerOf(idx, end)]) if (id !== null && other !== id && idx.elements.has(other) && !isInside(idx, other, id)) quiet.add(id);
+    ] as const) {
+      if (!hasPeople || !idx.elements.has(other)) continue;
+      if (!isInside(idx, other, end)) quiet.itself.add(end);
+      const container = containerOf(idx, end);
+      if (container !== null && container !== other && !isInside(idx, other, container)) quiet.inside.add(container);
+    }
   }
+  const isQuiet = (holder: string): boolean => quiet.itself.has(holder) || quiet.inside.has(holder) || quiet.itself.has(containerOf(idx, holder) ?? holder);
   const silent = new Set<string>();
   for (const c of dataInOrder(idx, facts)) {
-    if (c.sensitive && quiet.has(c.holderId)) silent.add(c.holderId);
+    if (c.sensitive && isQuiet(c.holderId)) silent.add(c.holderId);
     const key: FindingKey = { rule, target: { type: "element", id: c.holderId }, facts: [c.asset] };
     // Whether it is sensitive is in the catalog, which is not looked at here.
     if (c.group === "shared-unavailable") skipped.push(key);
