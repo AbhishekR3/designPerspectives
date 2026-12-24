@@ -8,7 +8,7 @@ It is for everyone who works with the software, whether or not they write code.
 
 ![A diagram of a bank's internet banking: labelled boxes for the apps, services and databases, joined by lines that say what one part does with another. One box, "Payments Service", is chosen, and a panel at the right shows its description, technology, owner and tags. A note on the diagram asks a question.](docs/images/overview.png)
 
-_The demo that comes with the app: the internet banking of a made-up bank. Each box is a part. The panel at the right says what the chosen part does and which team owns it. A colleague has put a question on the diagram. Select a picture to see it larger._
+_The demo that comes with the app: a made-up bank. Each box is a part. The panel at the right says what the chosen part does and which team owns it. Select a picture to see it larger._
 
 ## What it is
 
@@ -41,7 +41,7 @@ A **lens** shows the same boxes with the colours and details that matter to one 
 | --- | --- |
 | ![Five boxes of the bank in the Operations lens. Each is red and marked Tier 1. At the edges are parts of two orange ones; the left one is marked Tier 2.](docs/images/lens-operations.png) | ![The same five boxes in the Finance lens, each marked with its cost a month. The API Application, 1,210 dollars, and the Database, 4,580 dollars, are orange. The cheaper ones are yellow.](docs/images/lens-finance.png) |
 
-_The same boxes, twice. Tier 1 marks the parts that must never stop. The amounts are the cost a month._
+_Tier 1 marks the parts that must never stop. The amounts are the cost a month._
 
 ### Follow what happens, step by step
 
@@ -53,7 +53,7 @@ _A payment at step 4 of 16._
 
 ### Try a change before anyone builds it
 
-A **draft** is a copy in which you change what you like. It shows what is new, what is different and what goes away. When your team agrees, you apply it. If not, you throw it away.
+A **draft** is a copy in which you change what you like. It shows what is new, different or gone. When your team agrees, you apply it. If not, you throw it away.
 
 ![A draft called "Tell customers when a payment is held". A new box, "Held Payment Notifier", is green and marked Added. The box "Payments Service" is orange and marked Changed. The other boxes are faded.](docs/images/draft.png)
 
@@ -69,15 +69,23 @@ _A decision that is still open: which company should check payments for fraud._
 
 ### See what needs a look
 
-The app checks the model and lists what is wrong or risky, such as a link to a code file that is gone, or a part that many others need. It also says what it could not check. If something is fine as it is, say why: it no longer counts as open, and your reason stays for the next person.
+The app lists what is wrong or risky, such as a link to a code file that is gone. It also says what it could not check. If something is fine as it is, say why: it no longer counts as open, and your reason stays.
 
 ![The Findings page. One finding is marked as a suggestion: "Many parts depend on Mainframe Banking System". It names the four parts with a line to it and lists what the app could not see. Below, a person called Sam has answered that this is known, and why. At the end, a short list called "Not checked".](docs/images/findings.png)
 
 _When this old system stops, four other parts may stop too. Sam has said why the bank accepts that._
 
+### See which parts lean on each other
+
+The app counts how many others need each part, and how many it needs. It also finds parts that need each other in a circle. The page says how each number is worked out.
+
+![A table of ten systems: how many others need each one, how many it needs, and which are in a cycle](docs/images/metrics.png)
+
+_Five others need the old mainframe. The app counts only what your team has drawn._
+
 ### Start from the code you have
 
-The app reads your code, shows what it found and asks you about the rest, one question at a time. Some questions are for people who know the business, and "I don't know" is an answer too. Your answers become a draft that you check. This needs no AI.
+The app reads your code, shows what it found and asks you about the rest, one question at a time. "I don't know" is an answer too. Your answers become a draft that you check. This needs no AI.
 
 ![The app asks "Does this system use Stripe (payments)?" and shows the file and line where it saw the name. The answers are: Yes, add it; Yes, under another name; Not used; It is part of our system; I don't know.](docs/images/import.png)
 
@@ -95,7 +103,7 @@ _An example answer. The label after a statement takes you to that part of the di
 
 A web browser on a computer is enough if a colleague has the app. They can:
 
-- **Send you a read-only copy.** It is a folder: open the file `index.html` in it. You can look at everything in it, and you cannot break anything.
+- **Send you a read-only copy.** It is a folder: open the file `index.html` in it. You can look at everything and break nothing.
 - **Run the app for the team,** and send you the address and a sign-in. Then you can also leave comments.
 
 Nobody has it yet? Send this page to a developer and ask: _"Please install this, run the demo and send me the read-only copy."_
@@ -127,7 +135,7 @@ Your browser opens the made-up bank. It is your own copy, so change what you lik
 
 ## Good to know
 
-- **Your information stays with you.** The model is text files in your project's folder, so your team can store it together with the code. There is no online service behind it and nothing to sign up for.
+- **Your information stays with you.** The model is text files in your project's folder, so your team can store it together with the code. There is no online service behind it.
 - **Nothing goes to an AI** unless you connect one and say so. The app shows you the exact text first, with values that look like passwords hidden.
 - **A lens is not a lock.** Everyone who can open a project can read all of it, costs and notes included.
 - **It is not live editing.** Share the files the way your team shares its code, or run the app on one computer for the team. If two people change the same thing at once, the last one counts.
