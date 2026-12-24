@@ -14,6 +14,7 @@ import {
   labelOf,
   listed,
   modelOrder,
+  nameIn,
   namesOf,
   oneLine,
   plural,
@@ -22,8 +23,6 @@ import {
   type AccessFacts,
   type RuleContext,
 } from "./context.js";
-
-const nameIn = (idx: Index, id: string): string => idx.elements.get(id)?.name ?? id;
 
 // ------------------------------------------------------------------ what faces the outside
 
@@ -81,44 +80,97 @@ function externalFacing(idx: Index): ProducerResult {
 /** Characters of a technology that are read: no name is as long, and a file can hold any length. */
 const TECHNOLOGY_READ = 1_000;
 
+/** A slash between two names, "HTTP/HTTPS": both are used. One before a version, "HTTP/2", is not. */
+const NAME_SLASH = /(?<=\p{L})\/(?=\p{L})/gu;
+
 /** The words of a text: runs of letters and digits, case ignored. "HTTP/2" has the word "http", "JSON/HTTPS" has not. */
 const wordsOf = (text: string): string[] =>
   text
     .slice(0, TECHNOLOGY_READ)
     .toLowerCase()
+    .replace(NAME_SLASH, " and ")
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
 
 /** Words that say that something is encrypted on the way: "HTTP over TLS" and "HTTPS (HTTP/2)" are, although they name HTTP too. */
 const ENCRYPTED: ReadonlySet<string> = new Set(["https", "tls", "mtls", "ssl", "dtls", "wss", "sftp", "ftps", "ssh", "ldaps", "amqps", "mqtts", "ipsec", "vpn", "encrypted"]);
-const NOT: ReadonlySet<string> = new Set(["no", "non", "not", "without"]);
-const OFF: ReadonlySet<string> = new Set(["off", "disabled", "none"]);
-/** "not over TLS", "without any TLS", "TLS disabled" say the opposite. */
-const isDenied = (words: readonly string[], i: number): boolean => NOT.has(words[i - 1] ?? "") || NOT.has(words[i - 2] ?? "") || OFF.has(words[i + 1] ?? "");
-const isEncrypted = (words: readonly string[]): boolean => words.some((w, i) => ENCRYPTED.has(w) && !isDenied(words, i));
-/** "HTTP or HTTPS", "HTTPS or HTTP": the words from `i` up to `end` are one of two choices, and the other one encrypts. */
-const isChoice = (words: readonly string[], i: number, end: number): boolean =>
-  (words[end] === "or" && ENCRYPTED.has(words[end + 1] ?? "")) || (words[i - 1] === "or" && ENCRYPTED.has(words[i - 2] ?? ""));
-/** What carries everything on a line when it is one of its technologies: "HTTP" and "TLS 1.3" side by side are HTTP over TLS. */
+/** Those that carry everything on a line when they are one of its technologies: "HTTP" and "TLS 1.3" side by side are HTTP over TLS. */
 const CHANNELS: ReadonlySet<string> = new Set(["tls", "mtls", "ssl", "dtls", "ssh", "ipsec", "vpn"]);
+/** The protocols that have an encrypted twin, by that twin: "HTTP and HTTPS" are two ways, "MQTT and WSS" can be one over the other. */
+const TWIN_OF: ReadonlyMap<string, string> = new Map([
+  ["https", "http"],
+  ["wss", "ws"],
+  ["ftps", "ftp"],
+  ["sftp", "ftp"],
+  ["ldaps", "ldap"],
+  ["amqps", "amqp"],
+  ["mqtts", "mqtt"],
+]);
+
+const NOT: ReadonlySet<string> = new Set(["no", "non", "not", "without"]);
+/** What may stand between the "not" and the name: "not over TLS", "without any TLS". In "over non-blocking TLS" the "non" is about something else. */
+const BETWEEN: ReadonlySet<string> = new Set(["any", "over", "using", "via", "with", "plain"]);
+const OFF: ReadonlySet<string> = new Set(["off", "disabled", "none", "optional"]);
+const ON: ReadonlySet<string> = new Set(["on", "yet", "used", "enabled", "enforced", "required", "supported", "configured"]);
+/** Whether the words before the name at `i` say that it is not used: "not HTTP", "without any TLS". */
+const isDenied = (words: readonly string[], i: number): boolean => NOT.has(words[i - 1] ?? "") || (BETWEEN.has(words[i - 1] ?? "") && NOT.has(words[i - 2] ?? ""));
+/** Whether the words after it do: "TLS disabled", "TLS not enabled". */
+const isOff = (words: readonly string[], i: number): boolean => OFF.has(words[i + 1] ?? "") || (words[i + 1] === "not" && ON.has(words[i + 2] ?? ""));
+const encryptsAt = (words: readonly string[], i: number): boolean => ENCRYPTED.has(words[i] ?? "") && words[i - 1] !== "optional" && !isDenied(words, i) && !isOff(words, i);
+const isEncrypted = (words: readonly string[]): boolean => words.some((_, i) => encryptsAt(words, i));
+
+/** "HTTP or HTTPS", "HTTPS and plain HTTP", "HTTP (HTTPS)": the words from `i` up to `end` are one of two ways, and the other one encrypts. */
+function isChoice(words: readonly string[], i: number, end: number): boolean {
+  const isTwin = (other: string | undefined): boolean => TWIN_OF.get(other ?? "") === words[i];
+  const joins = (word: string | undefined, other: string | undefined): boolean => (word === "or" && ENCRYPTED.has(other ?? "")) || (word === "and" && isTwin(other));
+  let after = end;
+  while (/^\d+$/.test(words[after] ?? "")) after++; // the version, as in "HTTP/1.1 or HTTPS"
+  const before = words[i - 1] === "plain" ? i - 2 : i - 1;
+  return isTwin(words[after]) || joins(words[after], words[after + 1]) || joins(words[before], words[before - 1]);
+}
+
 const isChannel = (technology: string): boolean => {
   const words = wordsOf(technology);
-  return CHANNELS.has(words[0] ?? "") && !isDenied(words, 0);
+  return CHANNELS.has(words[0] ?? "") && encryptsAt(words, 0);
 };
 
-/** Finds the first name of a list in a technology, compared word by word; a name of several words has to be there as a run of words. */
+/** A place in the names of a list, word by word: the words that can come next, and the name that ends here. */
+interface NameAt {
+  next: Map<string, NameAt>;
+  name: string | null;
+  /** Whether the name itself says that it encrypts: a team can list what it does not trust, such as "TLS 1.0". */
+  encrypts: boolean;
+}
+const nameAt = (): NameAt => ({ next: new Map(), name: null, encrypts: false });
+
+/**
+ * Finds a name of a list in a technology, compared word by word; a name of several words has to be there as a run of words. The names
+ * are walked together, so many long ones that begin alike cost no more than one.
+ */
 function finder(names: readonly string[]): (technology: string) => string | null {
-  const byFirst = groupBy(
-    names.map((name) => ({ name: name.trim(), words: wordsOf(name) })),
-    (n) => n.words[0] ?? null,
-  );
+  const root = nameAt();
+  for (const name of names) {
+    const words = wordsOf(name);
+    let at = root;
+    for (const word of words) {
+      const next = at.next.get(word) ?? nameAt();
+      at.next.set(word, next);
+      at = next;
+    }
+    if (at === root) continue;
+    at.name ??= name.trim();
+    at.encrypts = isEncrypted(words);
+  }
   return (technology) => {
     const words = wordsOf(technology);
     const encrypted = isEncrypted(words);
-    for (const [i, word] of words.entries()) {
-      const hit = byFirst.get(word)?.find((n) => n.words.every((w, k) => words[i + k] === w));
-      // A team can name what it does not trust: "TLS 1.0".
-      if (hit && (!encrypted || isEncrypted(hit.words) || isChoice(words, i, i + hit.words.length))) return hit.name;
+    for (const i of words.keys()) {
+      if (isDenied(words, i)) continue;
+      let at = root.next.get(words[i] ?? "");
+      for (let end = i + 1; at; end++) {
+        if (at.name !== null && (!encrypted || at.encrypts || isChoice(words, i, end))) return at.name;
+        at = at.next.get(words[end] ?? "");
+      }
     }
     return null;
   };

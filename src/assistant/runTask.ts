@@ -711,13 +711,16 @@ function challengeLints(env: BmoEnv, d: Diagram): string[] {
     evidence.some((e) => e.element !== undefined && boxes.has(e.element));
   const chosen = (severity: Finding["severity"]): string[] =>
     check.findings.filter((f) => f.severity === severity && !f.acknowledged && CHOSEN_RULES.some((r) => r === f.rule) && isHere(f)).map((f) => f.title);
-  const all = [
+  const found = [
     ...check.modelErrors.map((e) => `Model problem: ${e}`),
     ...[...raised.filter(touches), ...chosen("error")].map((e) => `Problem: ${e}`),
     ...[...check.warnings.filter(touches), ...chosen("warning")].map((w) => `Warning: ${w}`),
-    ...diagramLints(d),
   ];
-  return all.length > MAX_LINTS ? [...all.slice(0, MAX_LINTS), `(and ${all.length - MAX_LINTS} more)`] : all;
+  const ofDiagram = diagramLints(d);
+  const cut = (list: string[], most: number): string[] => (list.length > most ? [...list.slice(0, most), `(and ${list.length - most} more)`] : list);
+  // Neither of the two pushes the other one out: each has half the room, and what the other one leaves of its half.
+  const half = MAX_LINTS / 2;
+  return [...cut(found, Math.max(half, MAX_LINTS - ofDiagram.length)), ...cut(ofDiagram, Math.max(half, MAX_LINTS - found.length))];
 }
 
 /** The changes of a draft against the main model it was made from: what the changes panel shows, and the same as Markdown. */

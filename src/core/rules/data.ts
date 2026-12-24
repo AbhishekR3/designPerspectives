@@ -15,6 +15,7 @@ import {
   firstNames,
   groupBy,
   isInside,
+  isLinked,
   isWholeSystem,
   isWrite,
   Letters,
@@ -22,6 +23,7 @@ import {
   LISTED,
   listed,
   modelOrder,
+  nameIn,
   namesDatabase,
   namesOf,
   oneLine,
@@ -32,8 +34,6 @@ import {
   type AccessFacts,
   type RuleContext,
 } from "./context.js";
-
-const nameIn = (idx: Index, id: string): string => idx.elements.get(id)?.name ?? id;
 
 /**
  * The whole systems of `systems` that none of `boxes` is in, nor the holder of the data: each stands for one more container, and
@@ -54,17 +54,26 @@ function noLetters(rule: RuleId, matters: boolean, who: string): ProducerResult 
 const holdersOf = (idx: Index, counts: (asset: Record<string, unknown>) => boolean): string[] =>
   [...idx.elements].flatMap(([id, el]) => (getJson<unknown>(el, DATA_KEY).some((x) => isObj(x) && counts(x)) ? [id] : []));
 
-/** Who has lines without letters to a holder of data. */
+/** Who has lines without letters to a holder of data: how many, and whether one is among them. */
 interface Silent {
-  boxes: ReadonlySet<string>;
+  boxes: { count: number; has: (id: string) => boolean };
   /** The whole systems that none of `boxes` is in, nor the holder: each stands for one more container. */
-  systems: ReadonlySet<string>;
+  systems: { count: number; has: (id: string) => boolean };
+}
+
+/** Who has such a line to one place. `tops`: the systems that its boxes and the holder are in, none of which is in `systems`. */
+interface SilentPart {
+  boxes: Set<string>;
+  systems: Set<string>;
+  tops: Set<string>;
 }
 
 /**
  * The boxes with a line to a holder of data that has no letters, per holder: nobody can tell what they do with its data. For a container
  * a line to one of its components is one too, and for a component a line to its container. A line out of the holder brings data to
  * somebody, so it hides no writer, and what the container of the holder does itself is its own.
+ *
+ * What a component has from its container is kept once and never copied: a container can have many lines and many components with data.
  */
 function silentAt(idx: Index, facts: AccessFacts | null): (holder: string) => Silent {
   /** By the end of the line, as it is drawn. */
@@ -78,13 +87,33 @@ function silentAt(idx: Index, facts: AccessFacts | null): (holder: string) => Si
     if (list) list.add(who);
     else at.set(r.destinationId, new Set([who]));
   }
+  const partOf = (holder: string, ends: readonly string[]): SilentPart => {
+    const part: SilentPart = { boxes: new Set(), systems: new Set(), tops: new Set([idx.top(holder)]) };
+    const container = containerOf(idx, holder);
+    for (const id of ends.flatMap((end) => [...(at.get(end) ?? [])])) {
+      if (id === holder || id === container) continue;
+      if (isWholeSystem(idx, id)) part.systems.add(id);
+      else {
+        part.boxes.add(id);
+        part.tops.add(idx.top(id));
+      }
+    }
+    for (const id of part.tops) part.systems.delete(id);
+    return part;
+  };
+  const atContainer = remembered((container) => partOf(container, [container]));
+  const none: SilentPart = { boxes: new Set(), systems: new Set(), tops: new Set() };
   return remembered((holder) => {
     const container = containerOf(idx, holder);
-    const ends = container === holder ? [holder, ...idx.childrenOf(holder)] : container === null ? [holder] : [holder, container];
-    const all = [...new Set(ends.flatMap((end) => [...(at.get(end) ?? [])]))].filter((id) => id !== holder && id !== container);
-    const boxes = all.filter((id) => !isWholeSystem(idx, id));
-    const systems = all.filter((id) => isWholeSystem(idx, id));
-    return { boxes: new Set(boxes), systems: new Set(besides(idx, systems, boxes, holder)) };
+    const own = partOf(holder, container === holder ? [holder, ...idx.childrenOf(holder)] : [holder]);
+    const shared = container === null || container === holder ? none : atContainer(container);
+    const boxes = [...own.boxes].filter((id) => !shared.boxes.has(id)).length;
+    const systems = [...own.systems].filter((id) => !shared.systems.has(id) && !shared.tops.has(id)).length;
+    const said = [...own.tops].filter((id) => shared.systems.has(id)).length;
+    return {
+      boxes: { count: shared.boxes.size + boxes, has: (id) => own.boxes.has(id) || shared.boxes.has(id) },
+      systems: { count: shared.systems.size - said + systems, has: (id) => (own.systems.has(id) || shared.systems.has(id)) && !own.tops.has(id) && !shared.tops.has(id) },
+    };
   });
 }
 
@@ -92,9 +121,9 @@ function silentAt(idx: Index, facts: AccessFacts | null): (holder: string) => Si
 function mostWriters(idx: Index, quiet: Silent, by: Iterable<string>, more: readonly string[]): number {
   const writers = [...by];
   const inside = new Set(writers.map((id) => idx.top(id)));
-  const boxes = quiet.boxes.size + writers.filter((id) => !quiet.boxes.has(id)).length;
+  const boxes = quiet.boxes.count + writers.filter((id) => !quiet.boxes.has(id)).length;
   const known = [...inside].filter((id) => quiet.systems.has(id)).length;
-  return boxes + quiet.systems.size - known + more.filter((id) => !quiet.systems.has(id)).length;
+  return boxes + quiet.systems.count - known + more.filter((id) => !quiet.systems.has(id)).length;
 }
 
 // ------------------------------------------------------------------ several writers
@@ -160,7 +189,7 @@ function severalWriters(idx: Index, facts: AccessFacts | null, from: number): Pr
     const known = by.size + whole.length;
     if (stores === null) {
       if (known < from) {
-        if (known && mostWriters(idx, silentOf(c.holderId), by.keys(), whole) >= from) {
+        if (mostWriters(idx, silentOf(c.holderId), by.keys(), whole) >= from) {
           skipped.push(key);
           silent.push(`"${c.asset}" of "${c.holderName}"`);
         }
@@ -174,7 +203,7 @@ function severalWriters(idx: Index, facts: AccessFacts | null, from: number): Pr
       if (mostWriters(idx, silentOf(c.holderId), by.keys(), whole) >= from) {
         skipped.push(key);
         (known >= from ? unsure : silent).push(`"${c.asset}" of "${c.holderName}"`);
-      } else if (by.size && (c.holderExternal || c.holderLinked)) skipped.push(key);
+      } else if (by.size && (c.holderExternal || isLinked(idx, c.holderId))) skipped.push(key);
       continue;
     }
     const writers = inOrder([...by.keys()]);

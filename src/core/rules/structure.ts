@@ -9,7 +9,7 @@
 
 import { decisionsUnlisted } from "../decisions.js";
 import { DECISIONS_UNLISTED, decisionsUnread, inGroup, lineName, notRun, withIndex, type Check, type Found, type ProducerResult } from "../findings.js";
-import { coupling, type CouplingGraph } from "../metrics.js";
+import { coupling } from "../metrics.js";
 import { elementTags, splitTech, type Index } from "../modelEdits.js";
 import type { Relationship } from "../workspace.js";
 import { ruleDef, type RuleId } from "../../shared/rules.js";
@@ -32,6 +32,7 @@ import {
   symbolOf,
   technologyText,
   type RuleContext,
+  wayRound,
 } from "./context.js";
 
 /** An element's name; its ID when a file edited by hand holds an empty one. */
@@ -69,25 +70,6 @@ const pairKey = (from: string, to: string): string => `${from}\u0000${to}`;
 
 /** Each member of some loops with the number of its loop: a box is in one loop of a graph at most. */
 const loopNumbers = (loops: readonly (readonly string[])[]): Map<string, number> => new Map(loops.flatMap((members, i) => members.map((id): [string, number] => [id, i])));
-
-/** The shortest way over the lines from `start` back to it, within one loop. */
-function shortestWalk(outOf: CouplingGraph["outOf"], members: ReadonlySet<string>, start: string): string[] {
-  const cameFrom = new Map<string, string>();
-  const queue = [start];
-  for (const at of queue) {
-    for (const to of outOf.get(at) ?? []) {
-      if (to === start) {
-        const walk = [at];
-        for (let back = cameFrom.get(at); back !== undefined; back = cameFrom.get(back)) walk.push(back);
-        return walk.reverse();
-      }
-      if (!members.has(to) || cameFrom.has(to)) continue;
-      cameFrom.set(to, at);
-      queue.push(to);
-    }
-  }
-  return [start]; // a line to itself
-}
 
 /** How many of the edges go from each box on the ways of the loops to the next one. */
 function countSteps(edges: readonly Edge[], loops: readonly Loop[]): (from: string, to: string) => number {
@@ -187,7 +169,7 @@ function cycles(idx: Index): ProducerResult {
     const byFirst = new Map(here.map((members) => [members[0] ?? "", members]));
     const made = inOrder([...byFirst.keys()]).map((target): Loop => {
       const members = byFirst.get(target) ?? [];
-      const walk = shortestWalk(graph.outOf, new Set(members), target);
+      const walk = wayRound(graph.outOf, new Set(members), target);
       const onWalk = new Set(walk);
       return { target, walk, others: members.filter((id) => !onWalk.has(id)), level, lifted: level !== "component" && members.some((id) => idx.childrenOf(id).length > 0) };
     });
@@ -218,7 +200,8 @@ function layers(ctx: RuleContext, idx: Index): ProducerResult {
   const group = ctx.tagGroups.find((g) => g.name === chosen);
   if (!group) return notRun(rules, `The tag group of the layers, "${chosen}", is not one of this model, so no line was checked against them. Choose one on the Rules page.`);
 
-  const values = group.values.map((v) => v.name);
+  /** The place of each value; the first one of a name that is there twice. */
+  const places = new Map(group.values.map((v, i): [string, number] => [v.name, i]).reverse());
   const known = new Map<string, Layer | null>();
   /** The layer of an element: its own value, else the one of what it is inside of. A value the group does not have is no layer. */
   const layerOf = (id: string): Layer | null => {
@@ -229,8 +212,8 @@ function layers(ctx: RuleContext, idx: Index): ProducerResult {
     const parent = idx.parentOf(id);
     let layer: Layer | null = null;
     if (value) {
-      const at = values.indexOf(value);
-      if (at >= 0) layer = { at, value, own: true };
+      const at = places.get(value);
+      if (at !== undefined) layer = { at, value, own: true };
     } else if (parent !== null) {
       const above = layerOf(parent);
       layer = above && { ...above, own: false };

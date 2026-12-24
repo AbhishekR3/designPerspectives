@@ -1,4 +1,4 @@
-/** What the rules of src/core/rules/ get to look at, and the words they share (MOD-20, Wave 8). Imports core and shared code only. */
+/** What the rules of src/core/rules/ get to look at, and the words they share (MOD-20, Wave 8). Imports core and shared code, and the list of known services (src/import/knownServices.ts), which imports nothing but shared code. */
 
 import { lineName, type LineGroup, type StateOf } from "../findings.js";
 import { measureModel, NO_METRICS, type MeasuredModel } from "../metrics.js";
@@ -40,6 +40,8 @@ export interface RuleContext {
   metrics: () => MeasuredModel;
   /** What the lines say about data, worked out once, when the first check asks; null when no line names any. Needs `index`. */
   access: () => AccessFacts | null;
+  /** The same for a rule that looks at what holds data too: with no letters on any line it has the data that the elements list, and no entry. Needs `index`. */
+  held: () => AccessFacts;
   /** Whether a rule is on, and its limits. */
   state: StateOf;
 }
@@ -52,16 +54,17 @@ export interface AccessFacts extends AccessCheck {
 /**
  * The lines' data letters, as the Data access page has them, without the hub's catalog, which a check cannot see. Null when no line
  * names data: a large model without any stays fast. `reads`: also who can read sensitive data, which only the rule about it needs.
+ * `always`: also when no line names data.
  * Reads only the fields that say something about data, so another one that a hand edit broke stops nothing here.
  */
-export function accessFacts(idx: Index, opts: { maxSteps?: number; reads?: boolean } = {}): AccessFacts | null {
+export function accessFacts(idx: Index, opts: { maxSteps?: number; reads?: boolean; always?: boolean } = {}): AccessFacts | null {
   const lines = [...idx.relationships.values()].map((r) => ({
     id: r.id,
     sourceId: r.sourceId,
     destinationId: r.destinationId,
     dataAccess: r.properties?.[ACCESS_KEY] === undefined ? [] : accessOf(r),
   }));
-  if (!lines.some((r) => r.dataAccess.length)) return null;
+  if (!opts.always && !lines.some((r) => r.dataAccess.length)) return null;
   const elements = [...idx.elements].map(([id, el]): AccessElement => ({
     id,
     kind: idx.kindOf(id),
@@ -74,12 +77,14 @@ export function accessFacts(idx: Index, opts: { maxSteps?: number; reads?: boole
   return { ...accessCheck(elements, lines, null, opts), elements };
 }
 
+const NO_DATA: AccessFacts = { ...accessCheck([], [], null), elements: [] };
 const NOT_MEASURED: MeasuredModel = { ...NO_METRICS, neighbours: () => ({ dependents: [], dependsOn: [] }) };
 
 /** What the rules get to look at, with the figures and the data access worked out when a rule first asks for them. */
-export function ruleContext(given: Omit<RuleContext, "metrics" | "access">): RuleContext {
+export function ruleContext(given: Omit<RuleContext, "metrics" | "access" | "held">): RuleContext {
   const { index } = given;
-  return { ...given, metrics: once(() => (index ? measureModel(index) : NOT_MEASURED)), access: once(() => (index ? accessFacts(index, { reads: given.state("data/sensitive-readers").on }) : null)) };
+  const access = once(() => (index ? accessFacts(index, { reads: given.state("data/sensitive-readers").on }) : null));
+  return { ...given, metrics: once(() => (index ? measureModel(index) : NOT_MEASURED)), access, held: once(() => access() ?? (index && accessFacts(index, { always: true })) ?? NO_DATA) };
 }
 
 /** `make`, called at most once, when its result is first asked for. */
@@ -129,6 +134,12 @@ export function containerOf(idx: Index, id: string): string | null {
   const kind = idx.elements.has(id) ? idx.kindOf(id) : null;
   return kind === "container" ? id : kind === "component" ? idx.parentOf(id) : null;
 }
+
+/** The name of an element; its ID when it is not in the model. */
+export const nameIn = (idx: Index, id: string): string => idx.elements.get(id)?.name ?? id;
+
+/** Whether an element, or the container a component is in, is a copy of an entry of the hub's catalog: who else uses it is not in this model. */
+export const isLinked = (idx: Index, id: string): boolean => [id, containerOf(idx, id) ?? id].some((x) => !!idx.elements.get(x)?.properties?.[CATALOG_KEY]);
 
 /** Whether the first element is inside the second. */
 export function isInside(idx: Index, id: string, outer: string): boolean {
@@ -209,6 +220,25 @@ export function groupBy<T>(items: Iterable<T>, key: (item: T) => string | null):
 export function dataInOrder(idx: Index, facts: AccessFacts): AccessColumn[] {
   const of = groupBy(facts.columns, (c) => c.holderId);
   return [...idx.elements.keys()].flatMap((id) => of.get(id) ?? []);
+}
+
+/** The shortest way from `start` over nodes of `members` back to it, `start` first and not again at the end. */
+export function wayRound(next: ReadonlyMap<string, ReadonlySet<string>>, members: ReadonlySet<string>, start: string): string[] {
+  const cameFrom = new Map<string, string>();
+  const queue = [start];
+  for (const at of queue) {
+    for (const to of next.get(at) ?? []) {
+      if (to === start) {
+        const way = [at];
+        for (let back = cameFrom.get(at); back !== undefined; back = cameFrom.get(back)) way.push(back);
+        return way.reverse();
+      }
+      if (!members.has(to) || cameFrom.has(to)) continue;
+      cameFrom.set(to, at);
+      queue.push(to);
+    }
+  }
+  return [start]; // it leads to itself
 }
 
 /** The label of a line as evidence shows it; one that is no text, which only a file edited by hand holds, is not shown. */

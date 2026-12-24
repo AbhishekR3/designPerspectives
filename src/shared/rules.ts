@@ -808,7 +808,7 @@ export const RULE_WORD_MAX = 60;
 export function fittingParam(p: RuleParam, v: unknown): RuleParamValue | undefined {
   if (p.kind === "number") return typeof v === "number" && Number.isInteger(v) && v >= p.min && v <= p.max ? v : undefined;
   if (p.kind === "tagGroup") return typeof v === "string" ? v : undefined;
-  return Array.isArray(v) && v.length <= RULE_WORDS_MAX && v.every((x) => typeof x === "string" && x.length <= RULE_WORD_MAX) ? [...(v as string[])] : undefined;
+  return Array.isArray(v) && v.length <= RULE_WORDS_MAX && v.every((x) => typeof x === "string" && [...x].length <= RULE_WORD_MAX) ? [...(v as string[])] : undefined;
 }
 
 /** Whether a team may choose how serious a rule is: not for a guess, which stays a suggestion (Q8.5), nor for a fixed one. */

@@ -13,6 +13,7 @@ import { NO_CODE } from "./codeFiles.js";
 import type { Drafts } from "./drafts.js";
 import { logFor } from "./git.js";
 import { listFlows } from "./flows.js";
+import { logError } from "./logContext.js";
 import { buildIndex, CATALOG_KEY, getProps } from "./modelEdits.js";
 import { checkProject } from "./cliReports.js";
 import { noticeScope } from "./notices.js";
@@ -46,6 +47,8 @@ interface Texts {
 }
 interface CardResult {
   card: ProjectCard;
+  /** What the home page says of a project whose card could not be made. */
+  problem?: string;
   decisions: DecisionSummary[];
   texts: Texts;
   project: Project | null;
@@ -78,10 +81,14 @@ export function thumbnail(project: Project): Thumb | null {
     const p = n.position ?? { x: (i % cols) * 280, y: Math.floor(i / cols) * 180 };
     return { id: n.id, x: p.x, y: p.y, w, h, kind: n.kind, external: n.external };
   });
-  const minX = Math.min(...raw.map((b) => b.x));
-  const minY = Math.min(...raw.map((b) => b.y));
-  const maxX = Math.max(...raw.map((b) => b.x + b.w));
-  const maxY = Math.max(...raw.map((b) => b.y + b.h));
+  // Not Math.min(...all of them): that throws for a landscape of a hundred thousand boxes.
+  let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const b of raw) {
+    minX = Math.min(minX, b.x);
+    minY = Math.min(minY, b.y);
+    maxX = Math.max(maxX, b.x + b.w);
+    maxY = Math.max(maxY, b.y + b.h);
+  }
   const pad = 8;
   // Capped, so a landscape of three boxes still looks like a small picture of a diagram.
   const s = Math.min((THUMB_W - 2 * pad) / Math.max(1, maxX - minX), (THUMB_H - 2 * pad) / Math.max(1, maxY - minY), 0.3);
@@ -125,15 +132,28 @@ function importStamp(modelDir: string): string {
 
 const NO_TEXTS: Texts = { errors: [], findings: { titles: [], keyCodeUnchecked: false }, drafts: [] };
 
-/** A project's card, cached until its model, its drafts or its code import change, and its decision summaries. */
+/** A project's card and its decision summaries. One that cannot be made is a card that says so: the other projects of the hub stay readable. */
 export function projectCard(p: HomeProject): CardResult {
+  try {
+    return readCard(p);
+  } catch (e) {
+    // Everybody who can open the project reads the card, and the message can name a path of this computer.
+    logError(`The home page could not read the project "${p.id}":`, e);
+    const problem = "dp stopped while it read this project. The server log says why.";
+    return { card: errorCard(p, problem), problem, decisions: [], texts: NO_TEXTS, project: null };
+  }
+}
+
+/** The card, cached until the model, the drafts or the code import of the project change. */
+function readCard(p: HomeProject): CardResult {
   let project: Project;
   let drafts: Drafts;
   try {
     ({ project, drafts } = p.load());
     project.reloadIfChanged();
   } catch (e) {
-    return { card: errorCard(p, (e as Error).message), decisions: [], texts: NO_TEXTS, project: null };
+    const { message } = e as Error;
+    return { card: errorCard(p, message), problem: `The model cannot be loaded: ${message}`, decisions: [], texts: NO_TEXTS, project: null };
   }
   const draftList = drafts.list();
   const key = `${project.revision}|${draftList.map((d) => `${d.id}:${d.behind}`).join(",")}|${importStamp(project.dir)}`;
@@ -157,12 +177,7 @@ export function projectCard(p: HomeProject): CardResult {
   } catch {
     /* duplicate IDs: reported as an error below */
   }
-  let check: ReturnType<typeof checkProject>;
-  try {
-    check = checkProject(project);
-  } catch (e) {
-    return { card: errorCard(p, `The checks of the model stopped: ${(e as Error).message}`), decisions: [], texts: NO_TEXTS, project: null }; // the other projects of the hub stay readable
-  }
+  const check = checkProject(project);
   // The same number as the Findings button and the bell. The problems of the model have their own item, so nothing is counted twice.
   const open = check.findings.filter((f) => !f.acknowledged && inTheNumber(f));
   // The item names one: a problem before a warning.
@@ -231,10 +246,10 @@ export function homeSummary(
   const decisions: HomeSummary["decisions"] = [];
 
   for (const p of projects) {
-    const { card, decisions: decs, texts, project } = projectCard(p);
+    const { card, problem, decisions: decs, texts, project } = projectCard(p);
     cards.push(card);
-    if (card.error || !project) {
-      attention.push({ kind: "errors", severity: "error", project: p.id, text: `The model cannot be loaded: ${card.error}`, target: null });
+    if (problem !== undefined || !project) {
+      attention.push({ kind: "errors", severity: "error", project: p.id, text: problem ?? "", target: null });
       continue;
     }
     if (texts.errors.length) {

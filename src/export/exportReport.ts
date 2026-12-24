@@ -307,6 +307,9 @@ function shown(value: string): string {
   return one.length > 60 ? `${one.slice(0, 57)}...` : one;
 }
 
+/** A finding's title in the same way. It names data and technologies in quotes, and each of them is looked at by itself too: a value can look like one only at its start. */
+const shownTitle = (title: string): string => (title.split('"').some((part) => secretIn(part)) ? "(hidden: it looks like a secret)" : shown(title));
+
 const EMAIL = /[^\s@<>()]+@[^\s@<>()]+\.[a-z]{2,}/i;
 
 function list(heading: string, items: string[], note: string): MayNotLeave {
@@ -414,7 +417,7 @@ export function buildReport(input: ReportInput): ExportReport {
     return [`${about}: ${f.acknowledged.by ? `${shown(f.acknowledged.by)}: ` : ""}${shown(f.acknowledged.reason)}`];
   });
   // What a stranger would look for first: all of it can be read from the model too, but here it is a list.
-  const aboutSecurity = (findings?.findings ?? []).filter((f) => isRuleId(f.rule) && (ruleDef(f.rule).category === "security" || f.rule === "data/sensitive-readers")).map((f) => shown(f.title));
+  const aboutSecurity = (findings?.findings ?? []).filter((f) => isRuleId(f.rule) && (ruleDef(f.rule).category === "security" || f.rule === "data/sensitive-readers")).map((f) => shownTitle(f.title));
   const mayNotLeave = [
     list("Acknowledgements", acknowledgements, "Leave them out with --without findings."),
     list("Findings about security and sensitive data", aboutSecurity, "Leave them out with --without findings."),

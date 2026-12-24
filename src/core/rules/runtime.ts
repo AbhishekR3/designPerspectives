@@ -3,10 +3,10 @@
 import { inGroup, lineName, withIndex, type Check, type FindingKey, type Found, type ProducerResult } from "../findings.js";
 import { listFlows } from "../flows.js";
 import { coupling } from "../metrics.js";
-import { CATALOG_KEY, CONNECTOR_KINDS, KIND_KEY, splitTech, type Index } from "../modelEdits.js";
+import { CONNECTOR_KINDS, KIND_KEY, splitTech, type Index } from "../modelEdits.js";
 import { str } from "../util.js";
 import type { Relationship, Workspace } from "../workspace.js";
-import { accessColumnKey } from "../../shared/dataAccess.js";
+import { accessColumnKey, type AccessEntry } from "../../shared/dataAccess.js";
 import { kindOfLine, type LineKind } from "../../shared/lineKinds.js";
 import type { Flow } from "../../shared/types.js";
 import {
@@ -16,12 +16,14 @@ import {
   firstNames,
   groupBy,
   isInside,
+  isLinked,
   isWholeSystem,
   labelOf,
   Letters,
   limitOf,
   listed,
   modelOrder,
+  nameIn,
   namesOf,
   namesQueue,
   oneLine,
@@ -29,12 +31,11 @@ import {
   remembered,
   symbolOf,
   technologyText,
+  wayRound,
   withSymbol,
   type AccessFacts,
   type RuleContext,
 } from "./context.js";
-
-const nameIn = (idx: Index, id: string): string => idx.elements.get(id)?.name ?? id;
 
 /** The element, when it is a software system whose containers are in the model. */
 const wholeSystem = (idx: Index, id: string): string | null => (isWholeSystem(idx, id) ? id : null);
@@ -104,7 +105,9 @@ function chattyPairs(idx: Index, from: number): ProducerResult {
     }
     for (const [key, n] of whole) {
       const [a = "", b = ""] = JSON.parse(key) as string[];
-      if (n >= from) unsure.add(`${nameIn(idx, a)} and ${nameIn(idx, b)}`);
+      const [sa, sb] = [idx.top(a), idx.top(b)];
+      // What stops at the systems of both may be theirs as well.
+      if (n + (sa === a ? 0 : at(sa, b)) + (sb === b ? 0 : at(a, sb)) >= from) unsure.add(`${nameIn(idx, a)} and ${nameIn(idx, b)}`);
     }
   }
   const reason = `Lines stop at a whole software system, and the model does not say at which of its containers, so dp cannot tell whether ${from} or more go between two containers there: ${firstNames([...unsure])}. Draw the lines at the container.`;
@@ -294,33 +297,42 @@ const isQueue = (idx: Index, id: string): boolean => withSymbol(idx, id, "queue"
  * to a part of a queue may name a topic that the queue lists, or the other way round: that is the one topic, not a second one. So are
  * those that only lines name, at the queue and at its parts.
  */
-function topicsOf(idx: Index, facts: AccessFacts | null): Topic[] {
-  if (!facts) return [];
+function topicsOf(idx: Index, facts: AccessFacts): Topic[] {
   const topics = new Map<string, Topic>();
-  const unlisted = new Set(facts.columns.filter((c) => c.group === "not-listed").map((c) => c.key));
+  const groupOf = new Map(facts.columns.map((c) => [c.key, c.group]));
   const topic = (holderId: string, name: string): Topic => {
     const key = accessColumnKey(holderId, name);
-    const t = topics.get(key) ?? { key, holderId, name, isListed: !unlisted.has(key), uses: [] };
+    const t = topics.get(key) ?? { key, holderId, name, isListed: groupOf.get(key) === "listed", uses: [] };
     topics.set(key, t);
     return t;
   };
   for (const c of dataInOrder(idx, facts)) if (c.kind === "topic" || isQueue(idx, c.holderId)) topic(c.holderId, c.asset);
+  /**
+   * The topic a line is about, by its key, and what the line says of it. Data that the other end of a queue holds is a topic of the queue
+   * when neither end lists it. A copy from the hub's catalog may list it there, which is not seen here: what it reads is taken for the
+   * topic of that name, and what the queue writes to it for data of its own.
+   */
+  const useOf = (e: AccessEntry): { key: string; by: string; ops: string; legacy: boolean } | null => {
+    if (topics.has(e.columnKey)) return { key: e.columnKey, by: e.actingId, ops: e.ops, legacy: e.legacy };
+    const group = groupOf.get(e.columnKey);
+    if (group === "listed" || !isQueue(idx, e.actingId)) return null;
+    const ops = group === "not-listed" ? e.ops : e.ops.replace(/[^R]/g, "");
+    return ops ? { key: topic(e.actingId, e.asset).key, by: e.holderId, ops, legacy: e.legacy } : null;
+  };
+  const uses = facts.entries.map(useOf);
   const byName = groupBy(topics.values(), (t) => inContainer(idx, t));
   /**
    * The topic that an unlisted one is: what its container lists under the name, else the only part of the container that does, else,
    * when nothing there lists it, the first one that a line names. Undefined when several parts list it.
    */
-  const sameTopic = (holderId: string, name: string): Topic | undefined => {
-    const same = byName.get(inContainer(idx, { holderId, name })) ?? [];
+  const oneOf = remembered((at) => {
+    const same = byName.get(at) ?? [];
+    const container = same[0] ? containerOf(idx, same[0].holderId) : null;
     const known = same.filter((t) => t.isListed);
-    return known.find((t) => t.holderId === containerOf(idx, holderId)) ?? (known.length > 1 ? undefined : (known[0] ?? same[0]));
-  };
-  for (const [key, t] of topics) if (!t.isListed) topics.set(key, sameTopic(t.holderId, t.name) ?? t);
-  for (const { columnKey, holderId, actingId, asset, ops, legacy } of facts.entries) {
-    const known = topics.get(columnKey);
-    if (known) known.uses.push({ by: actingId, ops, legacy });
-    else if (unlisted.has(columnKey) && isQueue(idx, actingId)) (sameTopic(actingId, asset) ?? topic(actingId, asset)).uses.push({ by: holderId, ops, legacy });
-  }
+    return known.find((t) => t.holderId === container) ?? (known.length > 1 ? undefined : (known[0] ?? same[0]));
+  });
+  for (const [key, t] of topics) if (!t.isListed) topics.set(key, oneOf(inContainer(idx, t)) ?? t);
+  for (const use of uses) if (use) topics.get(use.key)?.uses.push({ by: use.by, ops: use.ops, legacy: use.legacy });
   const of = groupBy(new Set(topics.values()), (t) => t.holderId);
   return [...idx.elements.keys()].flatMap((id) => of.get(id) ?? []);
 }
@@ -329,17 +341,17 @@ function topicsOf(idx: Index, facts: AccessFacts | null): Topic[] {
  * The containers that are a queue by their technology only, where that hides topics: they hold data that is not called a topic, or have
  * a line without letters.
  */
-function unclearQueues(idx: Index, facts: AccessFacts | null): string[] {
+function unclearQueues(idx: Index, facts: AccessFacts): string[] {
   const maybe = new Set([...idx.elements.keys()].filter((id) => idx.kindOf(id) === "container" && !symbolOf(idx, id) && namesQueue(idx, id)));
   if (!maybe.size) return [];
-  const holds = groupBy(facts?.columns ?? [], (c) => containerOf(idx, c.holderId) ?? c.holderId);
+  const holds = groupBy(facts.columns, (c) => containerOf(idx, c.holderId) ?? c.holderId);
   const silent = new Set(withoutLetters(idx, facts).flatMap((r) => [r.sourceId, r.destinationId].map((id) => containerOf(idx, id) ?? id)));
   // All it holds is called a topic: those are looked at.
   return [...maybe].filter((id) => holds.get(id)?.some((c) => c.kind !== "topic") ?? silent.has(id));
 }
 
 /** `unclearQueues` as a reason why a rule about topics did not see everything. */
-function unclearQueueReasons(idx: Index, facts: AccessFacts | null): string[] {
+function unclearQueueReasons(idx: Index, facts: AccessFacts): string[] {
   const queues = unclearQueues(idx, facts);
   if (!queues.length) return [];
   return [
@@ -348,8 +360,8 @@ function unclearQueueReasons(idx: Index, facts: AccessFacts | null): string[] {
 }
 
 /** The lines that name no data. */
-function withoutLetters(idx: Index, facts: AccessFacts | null): Relationship[] {
-  const lettered = new Set(facts?.entries.map((e) => e.relationshipId));
+function withoutLetters(idx: Index, facts: AccessFacts): Relationship[] {
+  const lettered = new Set(facts.entries.map((e) => e.relationshipId));
   return [...idx.relationships.values()].filter((r) => !lettered.has(r.id));
 }
 
@@ -358,28 +370,6 @@ function withoutLetters(idx: Index, facts: AccessFacts | null): Relationship[] {
 const isRead = (u: { ops: string }): boolean => u.ops.includes("R");
 /** Sends something to the topic. Taking events out of it (D alone) sends nothing. */
 const isSent = (u: { ops: string }): boolean => /[CU]/.test(u.ops);
-
-/** The shortest way from a node back to itself over nodes of `members`, the node first and not again at the end. */
-function wayRound(start: string, members: ReadonlySet<string>, next: ReadonlyMap<string, ReadonlySet<string>>): string[] {
-  const cameFrom = new Map<string, string>();
-  const queue = [start];
-  for (const node of queue) {
-    for (const to of next.get(node) ?? []) {
-      if (to === start) {
-        const way = [node];
-        for (let at = node; at !== start;) {
-          at = cameFrom.get(at) ?? start;
-          way.push(at);
-        }
-        return way.reverse();
-      }
-      if (!members.has(to) || cameFrom.has(to)) continue;
-      cameFrom.set(to, node);
-      queue.push(to);
-    }
-  }
-  return [start];
-}
 
 /**
  * The whole systems whose own lines read or write topics, where events would go round if those lines were of the container that has the
@@ -398,8 +388,12 @@ function loopsOverSystems(idx: Index, topics: ReadonlyMap<string, Topic>, found:
       if (isSent(u)) edges.push([`box ${box}`, node]);
     }
   }
-  const open = coupling(edges).cycles.filter((c) => c.some((m) => topics.has(m) && !found.has(m)));
-  return modelOrder(idx)([...whole].filter((id) => open.some((c) => c.includes(`box ${id}`))));
+  const open = new Set(
+    coupling(edges)
+      .cycles.filter((c) => c.some((m) => topics.has(m) && !found.has(m)))
+      .flat(),
+  );
+  return modelOrder(idx)([...whole].filter((id) => open.has(`box ${id}`)));
 }
 
 /** Containers on the way round that the text names before it counts the rest. */
@@ -409,7 +403,7 @@ const LOOP_NAMES = 3;
  * Loops of events: topics and containers that each lead to every other one, where a container leads to what it writes (C, U) and a topic
  * to who reads it (R). Each loop is found once, at its first topic, with the shortest way round from there.
  */
-function eventLoops(idx: Index, facts: AccessFacts | null): ProducerResult {
+function eventLoops(idx: Index, facts: AccessFacts): ProducerResult {
   const rule = "runtime/event-loop";
   const topics = new Map(topicsOf(idx, facts).map((t) => [`topic ${t.key}`, t]));
   const edges: [string, string][] = [];
@@ -436,7 +430,7 @@ function eventLoops(idx: Index, facts: AccessFacts | null): ProducerResult {
     const members = loopOf.get(node);
     if (!members || done.has(members)) continue;
     done.add(members);
-    const way = wayRound(node, new Set(members), outOf);
+    const way = wayRound(outOf, new Set(members), node);
     /** Topic, box, topic, box: each box reads the topic before it and writes the one after it, the last one the first topic. */
     const hops = way.flatMap((m, i) => {
       const reads = topics.get(m);
@@ -510,7 +504,7 @@ const unreadLine = oneLine((n) => `Nothing reads ${plural(n, "topic")} that some
  * when the reader may be there all the same: a line at the holder has no letters, the holder is external or a linked catalog copy, or
  * something reads a topic of that name at another place of the same queue.
  */
-function unreadTopics(idx: Index, facts: AccessFacts | null): ProducerResult {
+function unreadTopics(idx: Index, facts: AccessFacts): ProducerResult {
   const rule = "runtime/unread-topic";
   const topics = topicsOf(idx, facts);
   const readHere = new Map<string, { listed: boolean; unlisted: boolean }>();
@@ -550,7 +544,7 @@ function unreadTopics(idx: Index, facts: AccessFacts | null): ProducerResult {
     if (t.uses.some(isRead) || !(t.uses.some(isSent) || mayBeRead(t.holderId))) continue;
     const key: FindingKey = { rule, target: { type: "element", id: t.holderId }, facts: [t.name] };
     const holder = nameIn(idx, t.holderId);
-    if (idx.isExternal(t.holderId) || idx.elements.get(t.holderId)?.properties?.[CATALOG_KEY]) {
+    if (idx.isExternal(t.holderId) || isLinked(idx, t.holderId)) {
       skipped.push(key);
       continue;
     }
@@ -596,7 +590,7 @@ export function runtimeChecks(ctx: RuleContext): Check[] {
   return [
     withIndex(ctx.index, ["runtime/chatty-pair"], (idx) => chattyPairs(idx, limitOf(ctx, "runtime/chatty-pair", "from"))),
     withIndex(ctx.index, ["runtime/long-chain"], (idx) => longChains(ctx.workspace, idx, limitOf(ctx, "runtime/long-chain", "from"))),
-    withIndex(ctx.index, ["runtime/event-loop"], (idx) => eventLoops(idx, ctx.access())),
-    withIndex(ctx.index, ["runtime/unread-topic"], (idx) => unreadTopics(idx, ctx.access())),
+    withIndex(ctx.index, ["runtime/event-loop"], (idx) => eventLoops(idx, ctx.held())),
+    withIndex(ctx.index, ["runtime/unread-topic"], (idx) => unreadTopics(idx, ctx.held())),
   ];
 }
