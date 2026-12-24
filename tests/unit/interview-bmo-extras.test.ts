@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { createElement, deleteElement } from "../../src/core/modelEdits.js";
 import { ChecklistStore, checklistPath } from "../../src/core/checklist.js";
 import { changeIgnore } from "../../src/import/importStatus.js";
+import { readEvidence } from "../../src/import/scan.js";
 import { laterCards, planInterview } from "../../src/import/interview.js";
 import { InterviewBuildRefused } from "../../src/import/interviewBuild.js";
 import { bmoIds, cardIds, familyOf } from "../../src/import/interviewFamilies.js";
@@ -534,6 +535,21 @@ describe("closed and gone paths (S8)", () => {
       const r = w.build("c2");
       expect(w.importFile(r.draftId).objects.find((o) => o.name === "Old site")!.codePaths, entry).toEqual(["tools"]);
       expect(JSON.stringify(w.importFile(r.draftId)), entry).not.toMatch(/legacy\/|Only legacy/);
+    }
+  });
+
+  it("nor what it points to in the scan: a fact is closed with its file or folder, by the intake and by the ignore list", () => {
+    for (const close of [(w: BmoWalk) => void w.say("about:closed", "yes", { globs: "legacy/**" }), (w: BmoWalk) => changeIgnore(w.main, "legacy", false)]) {
+      const w = made();
+      const { facts } = readEvidence(w.dir)!;
+      const cite = (path: string) => ({ kind: "scan" as const, fact: facts.find((f) => f.path === path)!.id });
+      const [both, one] = [thing("c2", "container", "Both", { cites: [cite("legacy/old.js"), cite("tools/run.js")] }), thing("c2", "container", "One", { cites: [cite("legacy/old.js")] })];
+      w.found = { c2: [both, one] };
+      expect(w.card(both.id).saw.map((s) => s.path)).toEqual(["legacy/old.js", "tools/run.js"]);
+      expect(w.find(one.id)).toBeDefined();
+      close(w);
+      expect(w.card(both.id).saw.map((s) => s.path)).toEqual(["tools/run.js"]);
+      expect(w.find(one.id)).toBeUndefined();
     }
   });
 

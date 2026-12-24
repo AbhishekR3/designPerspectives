@@ -15,7 +15,7 @@ import type { ModelObject } from "./analysis.js";
 import type { CardProposal, EndRef, InterviewInputs, InterviewModel, InterviewObject, InterviewRel, OwnSystem } from "./interview.js";
 import { cardIds, familyOf, NAME_CHARS, nameSlug, readBmoId, readsBack, rowIn, type FamilyKey } from "./interviewFamilies.js";
 import { INFRA_CATEGORIES, matchService, serviceNamed, storeType } from "./knownServices.js";
-import { openPaths } from "./openOnly.js";
+import { isFactOpen, openPaths } from "./openOnly.js";
 import { ownersOf, type OwnerMatch } from "./ownerRules.js";
 import { additionsOf, type Evidence, type Fact } from "./scan.js";
 
@@ -463,7 +463,10 @@ export function groundOf(i: InterviewInputs, own: OwnSystem): Ground {
     byOwnId: new Set(Object.keys(i.file.answers).flatMap(idsNamed)),
     bmoAnswered: bmoAnswered(i.file),
     open: { file: (rel) => rule("").file(rel), folder: (rel) => rule("").folder(rel) },
-    fact: (id) => factsOf("open").get(id) ?? (factsOf("all").has(id) ? "closed" : null),
+    fact: (id) => {
+      const f = factsOf("open").get(id);
+      return f && isFactOpen(rule(""), f) ? f : factsOf("all").has(id) ? "closed" : null;
+    },
   };
 }
 

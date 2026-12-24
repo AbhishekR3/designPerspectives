@@ -20,7 +20,7 @@ import type { BmoPreview, InterviewAnswer, InterviewEnd, InterviewLevel, Intervi
 import { tmpDir } from "./helpers.js";
 import { envOf, shopDir } from "./importPartsFixture.js";
 import { SHOP_CODE } from "./interviewDraftFixture.js";
-import { container, dockerfile, folders, imports, Interview, modelOf, service, system, uses, type Options, type Piece } from "./interviewPlanFixture.js";
+import { container, dockerfile, folders, host, imports, Interview, modelOf, service, system, uses, type Options, type Piece } from "./interviewPlanFixture.js";
 import { Chance, randomFrom, Walk } from "./interviewWalkFixture.js";
 
 // ---------------------------------------------------------------- helpers
@@ -377,6 +377,26 @@ describe("what stays out", () => {
     }
     // The ID of a candidate stands on that list too, and is no path.
     expect(make([], ["c3:api/billing"]).more).toBe(0);
+  });
+
+  it("nor when an end is a part or a system that dp found in a closed folder only: its ID has a name from there", () => {
+    const make = (section: InterviewLevel, globs: string[], ignore: string[] = []) => {
+      const i = new Interview([...API, dockerfile("legacy-vault", "legacy/vault/Dockerfile"), host("vault.acme.example", "legacy/a.ts")], { ...onMain(), inputs: { ignore } });
+      drawn(i, "bmo:c2:line:db>old", "card:c2:db", "card:c2:legacy-vault");
+      drawn(i, "bmo:c2:line:db>api", "card:c2:db", "el:api");
+      drawn(i, "bmo:c1:line:stripe>old", "card:c1:system:Stripe", "card:c1:host:vault.acme.example");
+      drawn(i, "bmo:c1:line:stripe>shop", "card:c1:system:Stripe", "own");
+      i.intake.mustNotOpen = globs;
+      return told(i, section);
+    };
+    expect(make("c2", [])).toMatchObject({ notes: [{ id: "bmo:c2:line:db>api" }, { id: "bmo:c2:line:db>old", text: expect.stringContaining('to "card:c2:legacy-vault"') }], more: 0 });
+    expect(make("c1", [])).toMatchObject({ notes: [{ id: "bmo:c1:line:stripe>old", text: expect.stringContaining("vault.acme.example") }, { id: "bmo:c1:line:stripe>shop" }], more: 0 });
+    for (const closed of [[["legacy/**"]], [[], ["legacy"]]] as [string[], string[]?][]) {
+      const [parts, systems] = [make("c2", ...closed), make("c1", ...closed)];
+      expect(parts, JSON.stringify(closed)).toMatchObject({ notes: [{ id: "bmo:c2:line:db>api" }], more: 1 });
+      expect(systems, JSON.stringify(closed)).toMatchObject({ notes: [{ id: "bmo:c1:line:stripe>shop" }], more: 1 });
+      expect(JSON.stringify([parts, systems])).not.toMatch(/vault/);
+    }
   });
 
   it("the ends of a line are masked and counted as what is typed is: a folder can look like a secret, or have a very long name", () => {

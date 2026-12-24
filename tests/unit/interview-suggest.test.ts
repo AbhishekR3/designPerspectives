@@ -865,6 +865,15 @@ describe("a path that was closed after BMO answered", () => {
     expect(asked(c2({ inputs: { ignore: ["c2:secret"] } }), "c2", said)).toEqual(open);
   });
 
+  it("closes a fact of the scan with it, by the intake and by the ignore list: a find that rests on that alone is gone", () => {
+    const i = c2();
+    const f = i.inputs().evidence.facts.find((x) => x.path.includes("/"))!;
+    const facts: Said = { objects: [part("Vault", { evidence: [scanFact(f.id)] })] };
+    const dir = f.path.slice(0, f.path.lastIndexOf("/"));
+    expect(found(asked(c2(), "c2", facts))).toEqual(["bmo:c2:object:vault"]);
+    for (const o of [closed(`${dir}/**`), { inputs: { ignore: [dir] } }]) expect(found(asked(c2(o), "c2", facts)), dir).toEqual([]);
+  });
+
   it("is key code no more", () => {
     const o: Options = { model: modelOf(shop, container("api", ["api"], { name: "API" }), component("orders", "api", ["api/src/orders"], { name: "Orders" })) };
     const keyCode = [{ path: "api/src/orders/a.ts" }, { path: "api/src/orders/keys.ts" }];

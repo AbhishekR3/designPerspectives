@@ -34,7 +34,7 @@ import {
   TEXT_CHARS,
   typedThings,
 } from "../import/interviewFamilies.js";
-import { openPaths } from "../import/openOnly.js";
+import { isFactOpen, openPaths } from "../import/openOnly.js";
 import type { Fact } from "../import/scan.js";
 import { optionsOf } from "../shared/interviewOptions.js";
 import {
@@ -227,7 +227,10 @@ class Cards {
     this.byId = new Map(elements.map((e) => [e.id, e]));
     this.#relationships = new Map(relationships.map((r) => [r.id, r]));
     for (const r of relationships) this.#lines.set(pair(r.source, r.target), [...this.between(r.source, r.target), r]);
-    this.#facts = new Map<string, Fact | null>([...i.inputs.evidence.facts.map((f) => [f.id, null] as const), ...i.inputs.open.facts.map((f) => [f.id, f] as const)]);
+    this.#facts = new Map<string, Fact | null>([
+      ...i.inputs.evidence.facts.map((f) => [f.id, null] as const),
+      ...i.inputs.open.facts.map((f) => [f.id, isFactOpen(this.#open, f) ? f : null] as const),
+    ]);
     let n = 0;
     for (const section of i.base.sections) for (const card of section.cards) this.#cards.set(card.id, { card, section, n: n++ });
   }

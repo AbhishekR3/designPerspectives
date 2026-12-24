@@ -7,7 +7,7 @@
 import path from "node:path";
 import { compileGlob, globCouldMatchUnder, globMatches } from "./globs.js";
 import type { Intake } from "./intake.js";
-import type { Evidence } from "./scan.js";
+import type { Evidence, Fact } from "./scan.js";
 
 /** No path on a disk is longer. A glob is held against every folder of a path, so a crafted one could take long: it counts as closed. */
 const PATH_MAX = 4096;
@@ -31,6 +31,9 @@ export function openPaths(intake: Pick<Intake, "mustNotOpen" | "scope">, ignore:
   // An entry with a colon is the ID of a candidate ("c2:redis").
   return pathRule([...intake.mustNotOpen, ...intake.scope.exclude, ...ignore.filter((x) => !x.includes(":"))], intake.scope.include);
 }
+
+/** The same for the place of a fact of the scan: only its component folders are folders. */
+export const isFactOpen = (rule: ReturnType<typeof openPaths>, f: Pick<Fact, "kind" | "path">): boolean => (f.kind === "component-dir" ? rule.folder(f.path) : rule.file(f.path));
 
 function pathRule(closes: readonly string[], includes: readonly string[]): ReturnType<typeof openPaths> {
   const closed = closes.map((g) => compileGlob(g));

@@ -93,8 +93,9 @@ export function interviewForPrompt(l: LoadedInterview, section: string): Intervi
     if (note === null || add(card.id, note)) refs.push(...(answer.files ?? []));
   }
   const rule = l.inputs ? openPaths(l.inputs.intake, l.inputs.ignore) : null;
+  const asked = new Set(l.plan?.sections.flatMap((s) => s.cards.map((c) => c.id)));
   for (const { card, answer } of said(section)) {
-    if (rule && !isOpen(card, answer, rule)) more++;
+    if (rule && !(isOpen(card, answer, rule) && endsOf(answer).every((end) => isThere(end, asked)))) more++;
     else if (add(card.id, answerText(card, answer))) refs.push(...(answer.files ?? []));
   }
 
@@ -123,7 +124,8 @@ function answerText(card: InterviewCard, a: InterviewAnswer): string {
   const words = unfilledWords(card, a.choice);
   const out = [...(words.question ? [`asked (${words.question})`] : []), `answer ${a.choice}${words.answer ? ` (${words.answer})` : ""}`];
   // The ID of BMO's line has the names of an earlier answer, which nobody who reads this has seen.
-  if (a.bmo?.kind === "line") out.push(`from ${quoted(a.bmo.from)}`, `to ${quoted(a.bmo.to)}`);
+  const [from, to] = endsOf(a);
+  if (from !== undefined && to !== undefined) out.push(`from ${quoted(from)}`, `to ${quoted(to)}`);
   const choice = card.choices.find((c) => c.key === a.choice);
   for (const f of choice ? fieldsAsked(card, choice) : []) {
     const v = own(a.values, f.key);
@@ -193,7 +195,7 @@ const same = (a: readonly string[], b: readonly string[]): boolean => {
 /** Whether the intake leaves open every path that the ID of the card and the values of its answer name. Free text is what a person chose to say. */
 function isOpen(card: InterviewCard, a: InterviewAnswer, rule: Rule): boolean {
   // `folder` for what can be either: with a scope of its own, a folder counts as open when something below it can be.
-  if ([card.id, ...(a.bmo?.kind === "line" ? [a.bmo.from, a.bmo.to] : [])].flatMap(pathsOf).some((p) => !rule.folder(p))) return false;
+  if ([card.id, ...endsOf(a)].flatMap(pathsOf).some((p) => !rule.folder(p))) return false;
   const choice = card.choices.find((c) => c.key === a.choice);
   return (choice ? fieldsAsked(card, choice) : []).every((f) => {
     const v = own(a.values, f.key);
@@ -216,6 +218,19 @@ function isOpen(card: InterviewCard, a: InterviewAnswer, rule: Rule): boolean {
       );
     return true;
   });
+}
+
+/** The two ends of a line that only BMO found. */
+const endsOf = (a: InterviewAnswer): string[] => (a.bmo?.kind === "line" ? [a.bmo.from, a.bmo.to] : []);
+
+/**
+ * Whether dp still asks about the thing at an end, or the ID itself names its folder, which `isOpen` judges. Else what the thing was
+ * found in can be closed since, and an ID as `card:c2:<name>` has a name that came from there.
+ */
+function isThere(end: string, asked: ReadonlySet<string>): boolean {
+  if (!end.startsWith("card:") || pathsOf(end).length) return true;
+  const ref = end.slice(5);
+  return asked.has(rowCard(ref) ?? ref);
 }
 
 /** The folders and files in the ID of a card or of an option (`card:<card ID>`, or the key of a row or a ticked file behind it). */
