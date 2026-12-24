@@ -4,8 +4,8 @@
  * `openOnly`, so a path the intake closes now never shows. So the files and sizes are counted from the open `source-file` facts,
  * never from `files.total`, `files.byLanguage` or `files.notAnalysable`, which stay as scanned.
  *
- * The evidence can come from a cloned repository, so nothing here trusts it: a path may be absolute, very deep or very long, and
- * the work is n log n in the facts and import lines whatever they say.
+ * The evidence can come from a cloned repository, so nothing here trusts it: a path may be absolute, very deep or very long. The
+ * work is n log n in the facts and import lines, but for the walks up the folders of a path, which have a limit in all (`WALK_MAX`).
  */
 
 import path from "node:path";
@@ -37,8 +37,19 @@ const NO_FOLDER = "\u0000";
 /** No path of a scan is longer. */
 const PATH_MAX = 4_096;
 
-/** What the nearest folder that has an answer says, walking up from a folder (itself first); `top` when none has one. Each folder is walked once. */
-function nearest<T>(answer: (folder: string) => T | undefined, top: T): (folder: string) => T {
+/**
+ * What the walks up may cost in all: each folder's characters, and `FOLDER_COST` for keeping it. 200,000 folders with paths of 60
+ * characters cost less than half of it. A file made to stall dp, with thousands of paths that are thousands of folders deep, is
+ * given up after about a second instead of minutes.
+ */
+const WALK_MAX = 500_000_000;
+const FOLDER_COST = 200;
+
+/** The evidence holds more folders than dp walks. */
+export class TooManyFolders extends Error {}
+
+/** What the nearest folder that has an answer says, walking up from a folder (itself first); `top` when none has one. Each folder is walked once, and `spend` is told of it. */
+function nearest<T>(answer: (folder: string) => T | undefined, top: T, spend: (folder: string) => void): (folder: string) => T {
   const known = new Map<string, { is: T }>();
   return (folder) => {
     const passed: string[] = [];
@@ -46,6 +57,7 @@ function nearest<T>(answer: (folder: string) => T | undefined, top: T): (folder:
     for (let at = folder; !found; at = dirOf(at)) {
       found = known.get(at);
       if (found) break;
+      spend(at);
       passed.push(at);
       const own = answer(at);
       if (own !== undefined) found = { is: own };
@@ -98,7 +110,7 @@ const cyclesBy = (graph: CouplingGraph): Map<string, string[]> =>
     }),
   );
 
-/** `maxFileBytes`: the intake's limit for a file, over which the scan did not read it. */
+/** `maxFileBytes`: the intake's limit for a file, over which the scan did not read it. Throws `TooManyFolders`. */
 export function scanMetrics(open: Evidence, maxFileBytes = Infinity): ScanFigures {
   const additions = additionsOf(open);
   const roots = new Set(additions.inputs.roots.map(folderOf));
@@ -106,18 +118,23 @@ export function scanMetrics(open: Evidence, maxFileBytes = Infinity): ScanFigure
   const facts = open.facts.filter((f) => f.path.length <= PATH_MAX);
   const folders = new Set(facts.filter((f) => f.kind === "component-dir").map((f) => f.path));
 
+  let left = WALK_MAX;
+  const spend = (folder: string): void => {
+    left -= folder.length + FOLDER_COST;
+    if (left < 0) throw new TooManyFolders();
+  };
   /** The nearest root at or above a folder. */
-  const rootOf = nearest<string | null>((d) => (roots.has(d) ? d : undefined), null);
-  const addedBack = nearest<boolean>((d) => (addBack.has(d) ? true : undefined), false);
+  const rootOf = nearest<string | null>((d) => (roots.has(d) ? d : undefined), null, spend);
+  const addedBack = nearest<boolean>((d) => (addBack.has(d) ? true : undefined), false, spend);
   /** The listed folder that holds the files of a folder, by the rule of the scan: none past a root, or past a name the scan leaves out. */
-  const ownerOf = nearest<string | null>((d) => (folders.has(d) ? d : roots.has(d) || (skippedName(d) !== null && !addedBack(d)) ? null : undefined), null);
+  const ownerOf = nearest<string | null>((d) => (folders.has(d) ? d : roots.has(d) || (skippedName(d) !== null && !addedBack(d)) ? null : undefined), null, spend);
 
   // ---- the container candidates: the folder of each one's code, where it is known
   const c2 = facts.filter((f) => f.level === "c2");
   const builtFrom = new Map(additions.composeParts.flatMap((p) => (p.folder === undefined ? [] : [[`${p.path}\u0000${p.name}`, folderOf(p.folder)] as const])));
   const homeOf = (f: Fact): string | undefined => (COMPOSE_KINDS.has(f.kind) ? builtFrom.get(`${f.path}\u0000${f.name}`) : CODE_ANYWHERE.has(f.kind) ? undefined : dirOf(f.path));
   const homes = new Set(c2.flatMap((f) => homeOf(f) ?? []));
-  const homeAt = nearest<string | null>((d) => (homes.has(d) ? d : undefined), null);
+  const homeAt = nearest<string | null>((d) => (homes.has(d) ? d : undefined), null, spend);
   /** Those with a source file somewhere in them. */
   const homesWithCode = new Set<string>();
   const seeCode = (dir: string): void => {

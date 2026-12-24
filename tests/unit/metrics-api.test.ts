@@ -199,6 +199,17 @@ describe("GET /api/metrics/scan", () => {
     expect(r.containers).toEqual([]);
   });
 
+  it("gives a sentence and no figures for a scan file made to stall dp", async () => {
+    const { c, importFile } = await scanned();
+    const evidence = JSON.parse(fs.readFileSync(importFile("evidence.json"), "utf-8"));
+    const like = evidence.facts.find((f: { kind: string }) => f.kind === "source-file");
+    for (let i = 0; i < 1_000; i++) evidence.facts.push({ ...like, id: `source-file:${i}`, path: `${i}/${"a/".repeat(2_000)}x.ts` });
+    fs.writeFileSync(importFile("evidence.json"), JSON.stringify(evidence));
+    const r = await scanOf(c);
+    expect(r.problem).toContain("more folders than dp works through");
+    noFigures(r);
+  });
+
   it("says the scan is stale once the intake changed, and not after a new scan", async () => {
     const { c, importFile } = await scanned();
     fs.writeFileSync(importFile("intake.json"), JSON.stringify({ schemaVersion: 1, settings: { secondsPerItem: 99 } }));

@@ -60,7 +60,7 @@ import {
 import { TEXTS } from "./interviewTexts.js";
 import { ledgerPath, readLedger } from "./lastImport.js";
 import { openOnly } from "./openOnly.js";
-import { scanMetrics } from "./scanMetrics.js";
+import { scanMetrics, TooManyFolders } from "./scanMetrics.js";
 import { projectCodeGate } from "../assistant/fileGate.js";
 import { readManifest } from "../assistant/handoffBackend.js";
 import { readKept } from "../assistant/interviewBmo.js";
@@ -248,6 +248,8 @@ const NO_FIGURES = {
   intakeErrors: "The intake has problems, so dp cannot tell which folders are closed and shows no figures of the scan: {errors}.",
 };
 
+const TOO_MANY_FOLDERS = "architecture/import/evidence.json names more folders than dp works through, so there are no figures of the scan. Scan the code again.";
+
 export const NO_SCAN_METRICS: ScanMetricsResponse = { scan: null, containers: [], outside: { files: 0, bytes: 0 }, withoutCode: [], ambiguousImports: 0, importsNotRead: {} };
 
 /** `GET /api/metrics/scan`: the figures of the stored scan, without what the intake closes now. */
@@ -266,7 +268,12 @@ export function currentScanMetrics(root: string): ScanMetricsResponse {
   const problem = intakeProblem(root, errors, NO_FIGURES);
   if (problem) return { ...NO_SCAN_METRICS, scan, problem };
   const open = openOnly(evidence, intake);
-  return { scan: { ...scan, cut: SCAN_CUTS.filter((kind) => open.limits.some((l) => l.kind === kind)) }, ...scanMetrics(open, intake.settings.maxFileBytes) };
+  try {
+    return { scan: { ...scan, cut: SCAN_CUTS.filter((kind) => open.limits.some((l) => l.kind === kind)) }, ...scanMetrics(open, intake.settings.maxFileBytes) };
+  } catch (e) {
+    if (e instanceof TooManyFolders) return { ...NO_SCAN_METRICS, scan, problem: TOO_MANY_FOLDERS };
+    throw e;
+  }
 }
 
 // ---------------------------------------------------------------- the interview (COD-17)

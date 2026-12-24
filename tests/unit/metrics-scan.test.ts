@@ -7,7 +7,7 @@ import { DiskCode } from "../../src/core/codeFiles.js";
 import { defaultIntake } from "../../src/import/intake.js";
 import { openOnly } from "../../src/import/openOnly.js";
 import { scanRepo, type Evidence } from "../../src/import/scan.js";
-import { scanMetrics } from "../../src/import/scanMetrics.js";
+import { scanMetrics, TooManyFolders } from "../../src/import/scanMetrics.js";
 import { tmpDir } from "./helpers.js";
 import { scaleFactor } from "./largeModel.js";
 
@@ -261,5 +261,15 @@ describe("evidence from a file nobody checked", () => {
     // The two files of the ring and the five odd ones of a path that dp can read; the one that is too long is not there.
     expect(counted).toBe(7);
     expect(JSON.stringify(out)).not.toContain(deep(3_000));
+  });
+
+  it("gives up on thousands of paths that are thousands of folders deep, and not on a large scan", () => {
+    const at = (facts: Evidence["facts"]): Evidence => ({ ...ring(2), facts, imports: [], inputs: { base: "", roots: ["."], addBack: [] } });
+    const t = performance.now();
+    expect(() => scanMetrics(at(Array.from({ length: 3_000 }, (_, i) => file(`${i}/${deep(2_000)}/x.ts`))))).toThrow(TooManyFolders);
+    expect(performance.now() - t).toBeLessThan(3_000 * scaleFactor);
+    // 100,000 files in as many folders, eight deep, with the names of a real codebase.
+    const large = Array.from({ length: 100_000 }, (_, i) => file(`services/region-${i % 10}/team-${i % 100}/service-${i % 1_000}/src/main/feature-${i % 10_000}/part-${i}/x.ts`));
+    expect(scanMetrics(at(large)).containers[0]!.files).toBe(100_000);
   });
 });
