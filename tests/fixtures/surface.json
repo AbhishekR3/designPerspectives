@@ -2031,6 +2031,11 @@
     },
     {
       "method": "GET",
+      "path": "/api/metrics",
+      "permission": "open"
+    },
+    {
+      "method": "GET",
       "path": "/api/notes",
       "permission": "open"
     },
