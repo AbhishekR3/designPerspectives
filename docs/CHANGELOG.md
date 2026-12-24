@@ -38,7 +38,7 @@ This file follows [Semantic Versioning](https://semver.org). Every version is `#
 - Security: the files in `architecture/import/` are no longer read or written through a link that leads out of the project (COD-03).
 - Security: the code viewer, the code tree, the code diagram and the import checks no longer show or read the project's own `architecture/` and `.dp/` folders or BMO's hand-off folder when the code folder holds them (SEC-02).
 - Security: a secret behind another key on the same line, or anywhere in an object that names it, is masked in prompts (COD-03).
-- **Security: secrets in a file with Windows line ends are masked like in any other file.** Before, many went to the LLM as they were, such as the values of a Kubernetes Secret and passwords of several words. The preview showed them in clear. If you sent such a file to an LLM, change the secrets in it (COD-03).
+- **Security: secrets in a file with Windows line ends are masked like in any other file.** Before, many went to the LLM whole or in part, such as the values of a Kubernetes Secret and passwords of several words; the preview showed them. If you sent such a file to an LLM, change the secrets in it (COD-03).
 - Security: a secret is also masked on a line of its own under a nested key, in a list, in quotes over several lines, and behind a `\` (COD-03).
 - Security: text that `dp check`, `dp find`, `dp help`, `dp context`, `dp plan`, `dp import`, `dp scan` and `dp bmo run` print shows control and direction characters as spaces (COD-03).
 - A table, topic or field that is only named like a secret, such as `credentials`, no longer stops an export or an import, and `className` or `span` is no longer masked (COD-03).
