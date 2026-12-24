@@ -167,7 +167,7 @@ describe("the testing session of a removed project", () => {
 });
 
 describe("a copy of a project", () => {
-  it("copies the model only: no comments, drafts, checklist, import review, .dp, .git or role definitions", async () => {
+  it("copies the model and the files attached to it: no comments, drafts, checklist, import review, .dp, .git or role definitions", async () => {
     const dir = newHub();
     const src = path.join(dir, "demo");
     customRoles(src);
@@ -188,7 +188,13 @@ describe("a copy of a project", () => {
     await ok(c.post("/api/hub/projects", { id: "copy", name: "Copy", template: "copy", from: "demo" }));
     const dst = path.join(dir, "copy");
     expect(fs.readdirSync(dst).sort()).toEqual(["architecture"]);
-    expect(fs.readdirSync(path.join(dst, "architecture")).sort()).toEqual(["decisions", "designperspectives.json", "workspace.json"]);
+    expect(fs.readdirSync(path.join(dst, "architecture")).sort()).toEqual(["attachments", "decisions", "designperspectives.json", "workspace.json"]);
+    // Of the attached files only those the model names; the demo also has one that only a comment has.
+    const files = (d: string) => fs.readdirSync(path.join(d, "architecture", "attachments")).sort();
+    const model = fs.readFileSync(path.join(src, "architecture", "workspace.json"), "utf-8");
+    expect(files(dst)).toEqual(files(src).filter((f) => model.includes(f.slice(0, 64))));
+    expect(files(dst).length).toBeGreaterThan(0);
+    expect(files(dst).length).toBeLessThan(files(src).length);
     const same = (rel: string) => expect(fs.readFileSync(path.join(dst, rel), "utf-8")).toBe(fs.readFileSync(path.join(src, rel), "utf-8"));
     // The copy is written as any edit writes it: the same model, byte for byte when the source was written that way too.
     const a = await ok(on(c, "copy").get("/api/state"));
