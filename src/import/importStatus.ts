@@ -32,6 +32,7 @@ import type {
   ReviewDecision,
   ReviewLevel,
   ScanLevel,
+  ScanMetricsResponse,
 } from "../shared/types.js";
 import { analyse, canFinalize, defaultState, readState, snapshotModel, writeAnalysis, writeState, type ImportState, type InterviewOutcome } from "./analysis.js";
 import { intakeData, intakeErrorText, intakeLoosened, intakePath, loosenedText, readIntake, unreadableFile, writeIntake, type Intake } from "./intake.js";
@@ -58,6 +59,7 @@ import {
 import { TEXTS } from "./interviewTexts.js";
 import { ledgerPath, readLedger } from "./lastImport.js";
 import { openOnly } from "./openOnly.js";
+import { scanMetrics } from "./scanMetrics.js";
 import { projectCodeGate } from "../assistant/fileGate.js";
 import { readManifest } from "../assistant/handoffBackend.js";
 import { readKept } from "../assistant/interviewBmo.js";
@@ -231,6 +233,38 @@ export function currentAnalysis(project: Project, drafts: Drafts, intake: Intake
   return evidence && { evidence, analysis: analysed(project, drafts, evidence, intake, readInterview(project.root).file).analysis };
 }
 
+// ---------------------------------------------------------------- the figures of the scan (COD-12)
+
+/** Why the intake cannot be relied on, in the words given: it is there and cannot be read, or it has errors. Null when it can. */
+function intakeProblem(root: string, errors: ReturnType<typeof readIntake>["errors"], words: { unreadable: string; intakeErrors: string }): string | null {
+  const unreadable = unreadableFile(intakePath(root));
+  if (unreadable) return fill(words.unreadable, { file: "intake.json", reason: unreadable });
+  return errors.length ? fill(words.intakeErrors, { errors: intakeErrorText(errors) }) : null;
+}
+
+const NO_FIGURES = {
+  unreadable: "architecture/import/{file} cannot be read, so dp cannot tell which folders are closed and shows no figures of the scan: {reason}. Fix or remove that file.",
+  intakeErrors: "The intake has problems, so dp cannot tell which folders are closed and shows no figures of the scan: {errors}.",
+};
+
+export const NO_SCAN_METRICS: ScanMetricsResponse = { scan: null, containers: [], outside: { files: 0, bytes: 0 }, withoutCode: [], ambiguousImports: 0, importsNotRead: {} };
+
+/** `GET /api/metrics/scan`: the figures of the stored scan, without what the intake closes now. */
+export function currentScanMetrics(root: string): ScanMetricsResponse {
+  const evidence = storedEvidence(root);
+  if (!evidence) return NO_SCAN_METRICS;
+  const scan = {
+    date: fs.statSync(evidencePath(root)).mtime.toISOString().slice(0, 10),
+    // Evidence without the lists of a later scan names no container roots: only a new scan gives figures.
+    stale: isStale(evidence) || evidence.inputs === undefined,
+  };
+  const { intake, errors } = readIntake(root);
+  // What such an intake closes is not known, so nothing of the scan is shown (COD-03).
+  const problem = intakeProblem(root, errors, NO_FIGURES);
+  if (problem) return { ...NO_SCAN_METRICS, scan, problem };
+  return { scan, ...scanMetrics(openOnly(evidence, intake)) };
+}
+
 // ---------------------------------------------------------------- the interview (COD-17)
 
 /** Where the BMO settings and the credentials are: the hub's in a hub, else the project's. */
@@ -272,12 +306,8 @@ export function loadInterview(project: Project, drafts: Drafts, o: { bmo?: boole
   const root = project.root;
   const { intake, errors } = readIntake(root);
   const { file, problem: badAnswers } = readInterview(root);
-  const badIntake = unreadableFile(intakePath(root));
-  const problem =
-    badAnswers ??
-    (badIntake ? fill(TEXTS.unreadable, { file: "intake.json", reason: badIntake }) : null) ??
-    // What an intake with problems closes is not known, so nothing is written on top of it.
-    (errors.length ? fill(TEXTS.intakeErrors, { errors: intakeErrorText(errors) }) : null);
+  // What an intake with problems closes is not known, so nothing is written on top of it.
+  const problem = badAnswers ?? intakeProblem(root, errors, TEXTS);
   const evidence = storedEvidence(root);
   if (!evidence) return { problem, file, inputs: null, plan: null };
   const onMain = containersOnMain(project).flat();

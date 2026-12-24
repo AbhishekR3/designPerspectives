@@ -233,6 +233,12 @@ export const COMPONENT_SKIP_DIRS: ReadonlySet<string> = new Set([
 ]);
 /** `com/example/shop` is a package name, no example. */
 const PACKAGE_STARTS = new Set(["com", "org", "net", "io"]);
+/** What the `detail` of a `source-file` fact says: the size (null when it gives none) and the language ID ("" when it gives none). */
+export function sourceDetail(detail: string | undefined): { bytes: number | null; language: string } {
+  const [, bytes, language = ""] = /^(\d+) bytes(?:; (.+))?/.exec(detail ?? "") ?? [];
+  return { bytes: bytes === undefined ? null : Number(bytes), language };
+}
+
 /** The name of a folder itself, when that keeps it out of the components, or null. */
 export function skippedName(folder: string): string | null {
   const name = posix.basename(folder);
@@ -1358,7 +1364,7 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
 
   // ---- C4 and C3
   const parsedSources = sources.filter((s) => s.parsed);
-  for (const s of sources) add({ level: "c4", kind: "source-file", name: posix.basename(s.rel), path: s.rel, detail: `${s.bytes} bytes; ${s.lang}` });
+  for (const s of sources) add({ level: "c4", kind: "source-file", name: posix.basename(s.rel), path: s.rel, detail: `${s.bytes} bytes; ${s.lang}` }); // read by `sourceDetail`
 
   const containerRoots = options.containerRoots?.length ? [...new Set(options.containerRoots.map(asFolder))] : [...roots];
   let fallback = false;

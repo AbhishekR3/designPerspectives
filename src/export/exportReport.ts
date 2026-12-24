@@ -22,7 +22,7 @@ import type { Project } from "../core/project.js";
 import { allViews, type Element, type Relationship as WsRelationship } from "../core/workspace.js";
 import { buildIndex } from "../core/modelEdits.js";
 import { isObj } from "../core/util.js";
-import type { AppState, AttachmentRef, ChecklistResponse, CommentList, Decision, ExportData, ExportMeta, FindingsResponse, ReferenceListResponse } from "../shared/types.js";
+import type { AppState, AttachmentRef, ChecklistResponse, CommentList, Decision, ExportData, ExportMeta, FindingsResponse, MetricsResponse, ReferenceListResponse } from "../shared/types.js";
 import { localPathsInExtra } from "./snapshot.js";
 import { EXISTS_NOW, EXPORT_WITH, type ExportChoices, type WithName, type WithoutName } from "./options.js";
 
@@ -68,6 +68,8 @@ export interface ExportReport {
     attachments: number;
     /** Null when the checklist is not in the export (no `--with checklist`). */
     checklistItems: number | null;
+    /** The elements with figures on the Metrics page; null when it is not in the export (no `--with metrics`). */
+    measuredElements: number | null;
   };
   mayNotLeave: MayNotLeave[];
   audience: { role: string | null; lines: string[] };
@@ -331,6 +333,7 @@ const WITH_WORDS: Record<WithName, string> = {
   checklist: "the checklist (add with --with checklist)",
   "import-review": "the import review data (add with --with import-review: not available yet)",
   "bmo-runs": "the assistant's runs (add with --with bmo-runs: not available yet)",
+  metrics: "the Metrics page: the figures of the model (add with --with metrics)",
 };
 
 export const NEVER_EXPORTED = ["the .dp/ folder (settings, sessions, testing state, the assistant's settings)", "credentials", "users and role assignments", "drafts", "sign-in data"];
@@ -343,6 +346,7 @@ export function buildReport(input: ReportInput): ExportReport {
   const checklist = answers.get("/checklist") as ChecklistResponse | undefined;
   const reference = answers.get("/reference") as ReferenceListResponse | undefined;
   const decisions = (answers.get("/decisions") as Decision[] | undefined) ?? [];
+  const metrics = answers.get("/metrics") as MetricsResponse | undefined;
   const meta = input.meta;
 
   const byKind = new Map<string, number>();
@@ -461,6 +465,7 @@ export function buildReport(input: ReportInput): ExportReport {
       referenceNotes: reference?.entries.length ?? 0,
       attachments: attached.length,
       checklistItems: input.choices.with.has("checklist") ? (checklist?.items.length ?? 0) : null,
+      measuredElements: metrics ? Object.values(metrics.levels).reduce((n, l) => n + l.rows.length, 0) : null,
     },
     mayNotLeave,
     audience,
@@ -502,6 +507,7 @@ export function formatReport(r: ExportReport): string {
   line(`  Reference notes: ${c.referenceNotes}`);
   line(`  Attached files: ${c.attachments}${c.attachments ? " (listed by name; the files themselves are not in the export)" : ""}`);
   if (c.checklistItems !== null) line(`  Checklist items: ${c.checklistItems}`);
+  if (c.measuredElements !== null) line(`  Metrics: the figures of ${plural(c.measuredElements, "element")}`);
   line();
   line("Commonly should not leave the team");
   for (const m of r.mayNotLeave) {

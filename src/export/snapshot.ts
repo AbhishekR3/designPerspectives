@@ -8,7 +8,7 @@
  * cannot fetch):
  *
  *   data/index.js         window.__DP_EXPORT__ = {"format":1,"meta":…,"answers":{"/me","/hub","/state","/catalog",
- *                         "/comments","/checklist","/decisions","/notes","/findings","/reference"},
+ *                         "/comments","/checklist","/decisions","/notes","/findings","/metrics","/reference"},
  *                         "lazy":{"/diagrams/<key>":"data/d-<hex>.js","/reference/<slug>":"data/d-<hex>.js",…}};
  *   data/d-<hex16>.js     window.__DP_EXPORT__.answers["/diagrams/<key>"] = …;   one per diagram and flow, and one
  *                         per reference note ("/reference/<slug>"), where <hex16> is the first 16 hex digits of the
@@ -28,6 +28,9 @@
  * Findings (Wave 6): computed over the copy, with what needs code, stored files, a scan or the checklist marked as not
  * checked. No acknowledgement is listed as stale: a `--without` choice can make one look so. `--without findings` leaves
  * the answer out (and materialise.ts takes the acknowledgements out of the model).
+ *
+ * Metrics (Wave 7): the `/metrics` answer (the figures of the model) only with `--with metrics`. `/metrics/scan`, the figures of
+ * the code scan, is never asked for.
  *
  * Attached files (Wave 16a): the answers list them as the server sends them (`attachments` of the elements,
  * relationships, diagrams and flows, decisions, comment threads and replies), by name, type, size, who and when; the
@@ -60,6 +63,7 @@ import type {
   ExportMeta,
   HubInfo,
   MeResponse,
+  MetricsResponse,
   NotesResponse,
   Permissions,
   ReferenceEntry,
@@ -69,8 +73,8 @@ import type {
 export type { ExportMeta } from "../shared/types.js";
 
 /** The paths of the small answers, in the order `data/index.js` lists them. `/reference` is there only when the project has
- *  reference notes (the page then shows its Reference notes button). */
-export const SNAPSHOT_PATHS = ["/me", "/hub", "/state", "/catalog", "/comments", "/checklist", "/decisions", "/notes", "/findings", "/reference"] as const;
+ *  reference notes (the page then shows its Reference notes button), `/metrics` only with `--with metrics`. */
+export const SNAPSHOT_PATHS = ["/me", "/hub", "/state", "/catalog", "/comments", "/checklist", "/decisions", "/notes", "/findings", "/metrics", "/reference"] as const;
 
 export const INDEX_FILE = "data/index.js";
 
@@ -155,6 +159,14 @@ const FINDINGS: Clean<FindingsResponse> = {
   findings: "keep",
   stale: () => [],
   notChecked: "keep",
+};
+
+/** `/metrics`: the figures of the model on disk; nothing is compared with it. `problem` says why there are none. */
+const METRICS: Clean<MetricsResponse> = {
+  levels: "keep",
+  examples: "keep",
+  before: () => null,
+  problem: "keep",
 };
 
 /** `/reference`: the project's own notes; nothing can be changed and there is no hub (a hub's notes are never exported). */
@@ -295,6 +307,8 @@ export interface SnapshotOptions {
   localPaths?: "keep" | "name";
   /** False (`--without findings`): no `/findings` answer, so the page offers no findings. */
   findings?: boolean;
+  /** True (`--with metrics`): the `/metrics` answer, so the page offers the figures of the model. */
+  metrics?: boolean;
 }
 
 /**
@@ -336,6 +350,7 @@ export async function buildSnapshot(dir: string, meta: ExportMeta, opts: Snapsho
   answers["/decisions"] = opts.localPaths === "name" ? decisions.map((d) => extraNameOnly(d.links?.length ? { ...d, links: d.links.map(nameOnly) } : d)) : decisions;
   answers["/notes"] = await need<NotesResponse>("/notes");
   if (opts.findings !== false) answers["/findings"] = clean(FINDINGS, await need<FindingsResponse>("/findings"), meta, "/api/findings");
+  if (opts.metrics) answers["/metrics"] = clean(METRICS, await need<MetricsResponse>("/metrics"), meta, "/api/metrics");
   const reference = clean(REFERENCE_LIST, await need<ReferenceListResponse>("/reference"), meta, "/api/reference");
   if (reference.entries.length || reference.unreadable?.length) answers["/reference"] = reference;
 

@@ -1504,6 +1504,8 @@ export interface ScanMetricsResponse {
   /** Null: there is no scan yet. `date` (YYYY-MM-DD) is that of the file on this computer, since the scan writes none. */
   scan: { date: string; stale: boolean } | null;
   containers: ScanContainerMetrics[];
+  /** Source files that lie in none of these containers, so no figure counts them. */
+  outside: ScanSize;
   /** Container candidates with no source files here, such as the image of a database. */
   withoutCode: string[];
   /** Imports that match several files, so no edge was counted. */

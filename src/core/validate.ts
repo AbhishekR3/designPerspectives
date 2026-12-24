@@ -29,6 +29,7 @@ import { BUILTIN_LENSES, LEVELS, type Sidecar } from "./designPerspectivesFile.j
 import { readStickies, STICKIES_KEY, stickyProblems } from "./stickyData.js";
 import { allViews, VIEW_LISTS, type Workspace } from "./workspace.js";
 import type { Decision } from "../shared/types.js";
+import { isMetricFigure, METRIC_FIGURES, METRIC_OVERLAY } from "../shared/metricFigures.js";
 
 function counts<T>(items: T[], key: (t: T) => string = String): Map<string, number> {
   const m = new Map<string, number>();
@@ -194,11 +195,13 @@ function modelErrors(ws: Workspace, sidecar: Sidecar): string[] {
     if (builtin) out.push(`The lens ID "${builtin.id}" is reserved for the built-in ${builtin.name} lens.`);
     const bad = lens.visibleLevels.filter((lv) => !(LEVELS as readonly string[]).includes(lv));
     if (bad.length) out.push(`Lens "${lens.name}" has unknown levels: ${bad.join(", ")}.`);
-    // Default overlay: a tag group name, "@cost", "@tech", "@findings" or "@char:<characteristic>".
+    // Default overlay: a tag group name, "@cost", "@tech", "@findings", "@char:<characteristic>" or "@metric:<figure>".
     const ov = lens.defaultOverlay;
     if (!ov || ov === "@cost" || ov === "@tech" || ov === "@findings") continue;
     if (ov.startsWith("@char:")) {
       if (!charNames.has(ov.slice(6))) out.push(`Lens "${lens.name}" uses characteristic "${ov.slice(6)}", which is not defined.`);
+    } else if (ov.startsWith(METRIC_OVERLAY)) {
+      if (!isMetricFigure(ov.slice(METRIC_OVERLAY.length))) out.push(`Lens "${lens.name}" uses "${ov}", which is no figure: use ${METRIC_FIGURES.map((f) => METRIC_OVERLAY + f).join(", ")}.`);
     } else if (!groups.has(ov)) out.push(`Lens "${lens.name}" uses tag group "${ov}", which is not defined.`);
   }
   return out;
