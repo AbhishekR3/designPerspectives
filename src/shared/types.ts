@@ -1521,7 +1521,7 @@ export interface ScanMetricsResponse {
   withoutCode: string[];
   /** Imports that match several files, so no edge was counted; as the scan counted them. */
   ambiguousImports: number;
-  /** Source files whose imports dp does not read, by language. */
+  /** Source files whose imports dp did not read, by the language's name: it reads none of that language, or not this file's. */
   importsNotRead: Record<string, number>;
   /** Why there are no figures although there is a scan. */
   problem?: string;

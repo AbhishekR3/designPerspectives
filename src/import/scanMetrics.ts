@@ -111,7 +111,7 @@ export function scanMetrics(open: Evidence, maxFileBytes = Infinity): ScanFigure
   const ofRoot = new Map<string, { all: Tally; elsewhere: Tally }>();
   const ofFolder = new Map<string, Tally>();
   const outside = tally();
-  /** Files whose imports are not read, by language ID: dp reads none of that language, or could not read this one's. */
+  /** Files whose imports are not read, by language: dp reads none of that language, or could not read this one's. */
   const importsNotRead = new Map<string, number>();
   const unread = new Set([
     ...open.notParsed.filter((n) => n.reason.startsWith(IMPORTS_NOT_READ)).map((n) => n.path),
@@ -124,7 +124,7 @@ export function scanMetrics(open: Evidence, maxFileBytes = Infinity): ScanFigure
     const size = bytes ?? 0;
     const name = language && languageName(language);
     const read = readsImports(f.path) && !unread.has(f.path) && size <= maxFileBytes;
-    if (language && !read) importsNotRead.set(language, (importsNotRead.get(language) ?? 0) + 1);
+    if (name && !read) importsNotRead.set(name, (importsNotRead.get(name) ?? 0) + 1);
     const root = rootOf(dir);
     if (root === null) {
       count(outside, size, name, read);

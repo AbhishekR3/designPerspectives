@@ -546,8 +546,8 @@ test.describe("cited answers (Wave 1)", () => {
   test("the preview names the template as id@version", async ({ page }) => {
     await openOrchestratorExplain(page);
     await expect(page.getByTestId("bmo-template")).toContainText("explain-object@6");
-    // Nothing of this box is left out: attachments are carried since Wave 16a (they were "not carried yet"), so the list is not shown.
-    await expect(page.getByTestId("bmo-left-out")).toHaveCount(0);
+    // Nothing of this box is left out but what no pack carries yet: the coupling figures (Wave 7, until Wave 11).
+    await expect(page.getByTestId("bmo-left-out")).toContainText("coupling figures");
   });
 
   test("the label, the statuses and the general mark", async ({ page }) => {

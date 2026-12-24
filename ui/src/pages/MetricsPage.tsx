@@ -401,7 +401,7 @@ function HowCalculated({ data, level, nameOf }: { data: MetricsResponse; level: 
 
 /** The figures of a folder or a container root, as four cells. */
 function ScanCells({ at, names }: { at: ScanCoupling; names(ids: string[]): string }) {
-  const none = at.ca === null ? "dp does not read the imports of these files" : undefined;
+  const none = at.ca === null ? "Nothing could be counted: no imports were read here, or no file is in a listed folder" : undefined;
   return (
     <>
       <td className="num" title={none}>
@@ -495,7 +495,12 @@ function ScanTab({ state, onOpenFindings, onOpenImport }: { state: AppState; onO
           </p>
           {notRead && (
             <p className="small" data-testid="metrics-not-read">
-              "—": dp does not read the imports of these languages: {notRead}.
+              Source files whose imports dp did not read: {notRead}.
+            </p>
+          )}
+          {data.containers.some((c) => c.ca === null || c.folders.some((f) => f.ca === null)) && (
+            <p className="muted small" data-testid="metrics-scan-none">
+              "—" means that nothing could be counted: dp read no imports there, or, for a container, none of its files is in a listed folder.
             </p>
           )}
           {data.containers.length === 0 ? (

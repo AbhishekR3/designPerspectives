@@ -90,7 +90,10 @@ export const cycleText = (size: number): string => (size === 0 ? "" : size === 1
 /** ", was 4" after a figure that was another one in the version compared with; "" otherwise. */
 export function wasText(figure: MetricFigureId, row: MetricRow, size: number, was: MetricBefore | null | undefined): string {
   if (!was) return "";
-  if (figure === "cycle") return was.cycle === size ? "" : `, was ${was.cycle ? cycleText(was.cycle).toLowerCase() : "in none"}`;
+  if (figure === "cycle") {
+    if (was.otherCycle) return ", was in another one";
+    return was.cycle === size ? "" : `, was ${was.cycle ? cycleText(was.cycle).toLowerCase() : "in none"}`;
+  }
   if (figure === "instability") return instabilityText(was.instability) === instabilityText(row.instability) ? "" : `, was ${instabilityText(was.instability)}`;
   return was[figure] === row[figure] ? "" : `, was ${was[figure]}`;
 }
@@ -143,23 +146,6 @@ export const languagesText = (languages: readonly LanguageCount[]): string => la
 /** How many members of a cycle show before the rest are asked for. */
 export const MEMBERS_SHOWN = 20;
 
-/** The names of the language IDs the scan counts (src/core/languagePacks, which the page does not carry); another ID is its own name. */
-const LANGUAGE_NAMES: Record<string, string> = {
-  c: "C",
-  cpp: "C++",
-  csharp: "C#",
-  go: "Go",
-  java: "Java",
-  javascript: "JavaScript",
-  kotlin: "Kotlin",
-  php: "PHP",
-  python: "Python",
-  ruby: "Ruby",
-  rust: "Rust",
-  scala: "Scala",
-  swift: "Swift",
-  typescript: "TypeScript",
-};
-export const notReadText = (notRead: Record<string, number>): string => languagesText(Object.entries(notRead).map(([id, files]) => ({ language: LANGUAGE_NAMES[id] ?? id, files })));
+export const notReadText = (notRead: Record<string, number>): string => languagesText(Object.entries(notRead).map(([language, files]) => ({ language, files })));
 export const sizeText = (bytes: number): string =>
   bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;

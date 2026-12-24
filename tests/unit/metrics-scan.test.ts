@@ -121,7 +121,7 @@ describe("scanMetrics of several containers", () => {
     expect(roots.get("ios")).toMatchObject({ files: 2, ca: null, ce: null, instability: null, cycle: [] });
     expect(folder("ios", "ios/views")).toMatchObject({ ca: null, ce: null, instability: null });
     expect(roots.get("api/plugin")).toMatchObject({ ca: 0, ce: 0, instability: null });
-    expect(out.importsNotRead).toEqual({ swift: 2 });
+    expect(out.importsNotRead).toEqual({ Swift: 2 });
   });
 
   it("gives null, not 0, where every file was too large to read, or its imports could not be read", () => {
@@ -137,7 +137,7 @@ describe("scanMetrics of several containers", () => {
       const root = r.containers.find((c) => c.root === "web")!;
       expect(root).toMatchObject(web);
       expect(root.folders[0]).toMatchObject(web);
-      expect(r.importsNotRead).toEqual({ swift: 2, typescript: 2 });
+      expect(r.importsNotRead).toEqual({ Swift: 2, TypeScript: 2 });
     }
   });
 
@@ -154,10 +154,10 @@ describe("scanMetrics of several containers", () => {
 
   it("counts a file whose imports could not be read, once, and not other notes about a file", () => {
     const noted = (reason: string) => ({ ...evidence, notParsed: [...evidence.notParsed, { path: "web/pages/p1.ts", reason }] });
-    expect(scanMetrics(noted("imports not read: too large")).importsNotRead).toEqual({ swift: 2, typescript: 1 });
-    expect(scanMetrics(noted("too large to read")).importsNotRead).toEqual({ swift: 2 });
+    expect(scanMetrics(noted("imports not read: too large")).importsNotRead).toEqual({ Swift: 2, TypeScript: 1 });
+    expect(scanMetrics(noted("too large to read")).importsNotRead).toEqual({ Swift: 2 });
     const closed = { ...defaultIntake(), mustNotOpen: ["web"] };
-    expect(scanMetrics(openOnly(noted("imports not read: too large"), closed)).importsNotRead).toEqual({ swift: 2 });
+    expect(scanMetrics(openOnly(noted("imports not read: too large"), closed)).importsNotRead).toEqual({ Swift: 2 });
   });
 
   it("names a database image as without code, and not a service that is built from a folder", () => {

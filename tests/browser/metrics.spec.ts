@@ -62,7 +62,7 @@ const SCAN: ScanMetricsResponse = {
   withoutCode: ["db", "cache"],
   outside: { files: 20, bytes: 12288 },
   ambiguousImports: 2,
-  importsNotRead: { swift: 12 },
+  importsNotRead: { Swift: 12 },
 };
 
 const stubScan = async (page: Page, answer: ScanMetricsResponse): Promise<void> => {
@@ -161,6 +161,7 @@ test("the scan tab shows containers, folders and why a figure is missing", async
   await expect(page.getByTestId("scan-folder-services/api/src/auth")).toContainText("services/api/src/users and 23 more");
   await expect(page.getByTestId("scan-elsewhere-services/api")).toContainText("Files in no listed folder");
   await expect(page.getByTestId("metrics-not-read")).toContainText("Swift 12");
+  await expect(page.getByTestId("metrics-scan-none")).toBeVisible();
   await expect(page.getByTestId("metrics-without-code")).toContainText("db, cache");
   await expect(page.getByTestId("metrics-outside")).toContainText("20 source files (12 KB) lie in none of these containers");
   const fold = page.getByTestId("scan-fold-services/api");
