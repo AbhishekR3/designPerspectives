@@ -87,7 +87,7 @@ const BASE_BUDGET = {
   // Wave 15a, same machine, 2026-12-23, three runs with other programs running beside them: the import interview about a repository of
   // 100 services with six folders each. A save makes the plan before and after, and both are what a person waits for at every answer.
   // Measured again the same day with the machine busier (load 12 to 18), 15 runs, each time in 15a's code and in 15b's: a plan takes 142 to
-  // 201 ms and a save 431 to 499 ms in both. The two budgets are 3x the least of those, since the first ones failed there without a change.
+  // 201 ms and a save 431 to 499 ms in both. The two budgets are 3x the least of those, since the save failed its first one (570 ms) there without a change.
   interviewPlan: 430, // measured 63 to 77 ms when written: 1,500 cards, half of the containers deleted by hand
   interviewSave: 1_300, // measured 186 to 194 ms when written: one answer beside those 1,500 cards (68 to 80 ms for C2 approved at once)
   interviewBuild: 390, // measured 106 to 129 ms: the draft of C2 with 100 containers and their lines
