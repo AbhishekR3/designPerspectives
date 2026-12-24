@@ -417,9 +417,12 @@ describe("C2: the parts", () => {
   });
 
   it("takes the one that points to the service for the service, also behind one that points to nothing", () => {
-    const i = new Interview([service("booking", 2, { folder: "app" }), service("nightly", 6, { folder: "app" })], { model: modelOf(shop) }).say("c2:shared:app", "each");
-    const front = part("Front end", { codePaths: ["app"], evidence: [inFile("compose.yml", 2)] });
-    const silent = part("Background jobs", { codePaths: ["app"] });
+    const i = new Interview([service("booking", 2, { folder: "booking" }), service("nightly", 6, { folder: "booking" }), dockerfile("booking", "booking/Dockerfile")], { model: modelOf(shop) }).say(
+      "c2:shared:booking",
+      "each",
+    );
+    const front = part("Front end", { codePaths: ["booking"], evidence: [inFile("compose.yml", 2)] });
+    const silent = part("Background jobs", { codePaths: ["booking"] });
     for (const objects of [
       [front, silent],
       [silent, front],
