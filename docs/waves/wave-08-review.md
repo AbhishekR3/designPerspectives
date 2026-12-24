@@ -5,7 +5,7 @@
 | **Wave**      | 8, rules and presets (decision MOD-20, new; MOD-16 built; changes to MOD-17, MOD-19, REC-05, REC-06 and COD-12) |
 | **Release**   | 0.11.0 (with Waves 6, 7, 31)                                                                          |
 | **Branches**  | `feat/w08a-rules` (part a) and `feat/w08b-detectors` (part b), each in its own worktree              |
-| **Merge**     | 8a: PR #80, merge commit `101ca36`, December 24, 2026. 8b: PR #NNN                                    |
+| **Merge**     | 8a: PR #80, merge commit `101ca36`, December 24, 2026. 8b: PR #81                                    |
 | **Size**      | planned L; built as L: about 7,200 lines added in `src/` and `ui/src/`, and about 7,800 in the tests  |
 | **Real runs** | The wave makes no LLM call of its own. What BMO's challenge task is told changed, so BMO was run twice on scratch copies of the demo. See "Real runs of BMO" |
 
