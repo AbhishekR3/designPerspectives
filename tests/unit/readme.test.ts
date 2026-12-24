@@ -53,6 +53,15 @@ describe.each(PAGES)("%s", (page) => {
   });
 });
 
+it("the demo tour and the example build files install the version of the package", () => {
+  for (const file of ["demo/README.md", "demo/ci-examples/github-actions.yml", "demo/ci-examples/gitlab-ci.yml"]) {
+    const links = [...read(file).matchAll(/releases\/download\/v([^/\s]+)\/designperspectives-([^\s]+?)\.tgz/g)];
+    expect(links.length, file).toBeGreaterThan(0);
+    for (const m of links) expect([m[1], m[2]], file).toEqual([VERSION, VERSION]);
+    expect(read(file), file).not.toMatch(/npm install -g github:/);
+  }
+});
+
 describe("the README, for everyone", () => {
   const md = read("README.md");
 

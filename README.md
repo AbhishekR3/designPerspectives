@@ -1,6 +1,6 @@
 # designPerspectives
 
-An open-source tool for software architecture. You describe your software once: its parts, how they connect, who looks after them and why they were built that way. Every diagram is drawn from that one description.
+A free, open-source tool that shows how software is built (its architecture). You describe yours once: its parts, how they connect, who looks after them and why they were built that way. Every diagram is drawn from that one description.
 
 It is for everyone who works with the software, whether or not they write code.
 
@@ -23,7 +23,7 @@ The diagrams follow the [C4 model](https://c4model.com), a common way to draw so
 - **Product owners and managers** see which parts a change touches and which decisions are still open.
 - **Architects** keep one model behind all diagrams, try a change before anyone builds it, and write down the reasons.
 - **Developers** go from a box to the code files behind it, and get a list of the work that a planned change asks for.
-- **Operations** sees which parts must never stop working, who owns them and where their instructions are.
+- **Operations** sees which parts must never stop working, who owns them, and where to read what to do when one fails.
 - **Finance and security** see what each part costs a month, which data is sensitive and who can reach it.
 - **Someone new to the team** starts with the big picture, searches for any name and reads why things are the way they are.
 
@@ -31,7 +31,7 @@ Costs, owners and the like are what your team types in. The app does not measure
 
 ## What you can do
 
-The pictures follow one problem of the made-up bank. A payment that looks like fraud is held back until a person has checked it, and customers call to ask where their payment is.
+Most of the pictures are about one problem of the made-up bank. A payment that looks like fraud is held back until a person has checked it, and customers call to ask where their payment is.
 
 ### Show each person what they need
 
@@ -39,13 +39,13 @@ A **lens** shows the same boxes with the colours and details that matter to one 
 
 | Operations: how critical is each part? | Finance: what does each part cost? |
 | --- | --- |
-| ![Five boxes of the bank in the Operations lens. Each is red and marked Tier 1. At the edge are two orange ones, marked Tier 2.](docs/images/lens-operations.png) | ![The same five boxes in the Finance lens, each marked with its cost a month. The API Application, 1,210 dollars, and the Database, 4,580 dollars, are orange. The cheaper ones are yellow.](docs/images/lens-finance.png) |
+| ![Five boxes of the bank in the Operations lens. Each is red and marked Tier 1. At the edges are parts of two orange ones; the left one is marked Tier 2.](docs/images/lens-operations.png) | ![The same five boxes in the Finance lens, each marked with its cost a month. The API Application, 1,210 dollars, and the Database, 4,580 dollars, are orange. The cheaper ones are yellow.](docs/images/lens-finance.png) |
 
 _The same boxes, twice. For operations, Tier 1 marks the parts that must never stop. For finance, each box shows its cost a month._
 
 ### Follow what happens, step by step
 
-A **flow** plays an action on the diagram. Press **Next**, and the app lights up the two parts at work and says what one sends to the other.
+A **flow** plays an action on the diagram. Press **Next**, and the app lights up the two parts at work and says what happens between them.
 
 ![A flow called "Make a payment", at step 4 of 16. Two boxes and the line between them are lit up, and the others are dark. A card at the left names the step and has the buttons Restart, Back and Next.](docs/images/flow.png)
 
@@ -73,7 +73,7 @@ You do not have to draw it all yourself. The app reads your code, shows what it 
 
 ![The app asks "Does this system use Stripe (payments)?" and shows the file and line where it saw the name. The answers are: Yes, add it; Yes, under another name; Not used; It is part of our system; I don't know.](docs/images/import.png)
 
-_The app found a payment company's name in the code of a small made-up shop, and asks if the shop really uses it._
+_The app found a payment company's name in the code of a small made-up shop, and asks if the shop really uses it. In the app, "dp" is short for designPerspectives._
 
 ### Ask a question
 
@@ -104,35 +104,34 @@ dp serve --demo
 
 Your browser opens the made-up bank. It is your own copy, so change what you like:
 
-1. Click a box to read about it. Double-click it to look inside.
+1. Click the box **Payments Service** to read about it. Double-click it to look inside.
 2. At the top right, change the lens from **Engineer** to **Finance**.
 3. Open **Flows** and play **Make a payment**.
-4. In the list at the left, under **Drafts**, open _Tell customers when a payment is held_.
+4. In the list at the left, click **Internet Banking System** (the one marked C2). Then, under **Drafts**, open _Tell customers when a payment is held_: the new part is green and the changed one is orange.
 
 **Your own software:** run `dp serve` in your project's folder. It asks if you want to start from the code or by hand.
 
 **A read-only copy for a colleague:** run `dp export html --out ../for-colleagues`. It lists what the copy would hold and writes nothing until you add `--yes`.
 
-**In your build:** `dp check` finds mistakes in the model and code it points to that is gone, and `dp diff` sums up what a pull request changes in the model ([example build files](demo/ci-examples/)).
+**For the whole team:** the user guide explains [sign-in](docs/user-guide.md#sign-in-and-roles-optional) and how to [serve the app to other computers](docs/user-guide.md#commands).
+
+**In your build:** `dp check` finds mistakes in the model and links to code files that no longer exist, and `dp diff` sums up what a pull request changes in the model ([example build files](demo/ci-examples/)).
 
 ## Good to know
 
-- **Your information stays with you.** The model is text files in your project's folder, which you can keep in git. There is no online service behind it and no account to create.
+- **Your information stays with you.** The model is text files in your project's folder, so your team can store it together with the code. There is no online service behind it and nothing to sign up for.
 - **Nothing goes to an AI** unless you connect one and say so. The app shows you the exact text first, with values that look like passwords hidden.
 - **A lens is not a lock.** Everyone who can open a project can switch lenses and read all of it, costs and notes included.
-- **It is not live editing.** Share the files through git, or run the app on one computer for the team. If two people change the same thing at once, the last one counts.
-- **It is not finished.** This is Version **0.10.0**. What this page shows works today, and models saved since 0.6.0 keep opening. The [plan for 1.0.0](docs/product-vision.md) says what comes next.
+- **It is not live editing.** Share the files the way your team shares its code (for example with git), or run the app on one computer for the team. If two people change the same thing at once, the last one counts.
+- **It is not finished.** This is Version **0.10.0**. What this page shows works today. The [plan for 1.0.0](docs/product-vision.md) says what comes next.
 
 ## Words you will see in the app
 
-- **Model:** the one description behind all diagrams.
+C1, C2 and C3 are the levels of the diagrams, from the big picture to close up.
+
 - **System** (C1): a whole piece of software with a purpose, such as internet banking.
 - **Container** (C2): a part of a system that runs or stores data on its own, such as the mobile app or a database.
 - **Component** (C3): a building block inside a container, such as the piece that checks a payment.
-- **Flow:** an action, played on the diagram step by step.
-- **Lens:** the model as one group of people needs to see it.
-- **Draft:** a copy of the model in which you try a change.
-- **BMO:** the optional AI assistant.
 
 ## Where to go next
 

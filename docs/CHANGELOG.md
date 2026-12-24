@@ -30,7 +30,7 @@ This file follows [Semantic Versioning](https://semver.org). Every version is `#
 - "Ask again with X included", for something BMO was not shown because of its size (COD-13).
 - **Imports in parts** (COD-13): containers, the inside of a container and label suggestions can be asked in parts. dp puts the answers into one draft by fixed rules, with no LLM, and names every difference in a warning.
 - The prompt for your own coding agent says when it left something out for its size and parts would hold it (COD-13).
-- **A new README** for everyone, with pictures, and a [user guide](user-guide.md) with the details. `dp help` and the help card search the user guide too (COD-14).
+- **A new README** for everyone, with pictures, and a user guide (`docs/user-guide.md`) with the details. `dp help` and the help card search the user guide too (COD-14).
 
 ### Fixed
 - **Security: a scan no longer writes the address of a compose `build:` into the committed `evidence.json`.** If a compose file of yours had a token in such an address, replace the token where it was issued and scan again (COD-03).
