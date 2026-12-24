@@ -6,7 +6,7 @@
 | **Release**   | 0.10.0 (with Waves 5, 14a, 33)                                                                                                                                                                                                               |
 | **Branch**    | 15a: `feat/w15a-guided-interview`, 15b: `feat/w15b-bmo-cards`. Each in its own worktree                                                                                                                                                                   |
 | **Merge**     | 15a: PR #69, merge commit `f8918a1`, December 23, 2026. 15b: PR #70, not merged yet                                                                                                                                                                   |
-| **Size**      | planned L with a split point; built in two parts. 15a: 164 files, about 35,800 lines added (17,800 in `src/` and `ui/src/`, 17,700 in `tests/`). 15b: 177 files and the closing documents, about 19,600 lines added (6,800 in `src/` and `ui/src/`, 11,400 in `tests/`)                                                                           |
+| **Size**      | planned L with a split point; built in two parts. 15a: 164 files, about 35,800 lines added (17,800 in `src/` and `ui/src/`, 17,700 in `tests/`). 15b: 177 files and the closing documents, about 19,700 lines added (6,800 in `src/` and `ui/src/`, 11,500 in `tests/`)                                                                           |
 | **Real runs** | 15a makes no LLM call of its own. BMO was run on a project that came from the interview: with the local `gemma3:1b`, and through the handoff with a coding agent. 15b was run the same two ways, twice. See "Real runs of BMO"                                                     |
 
 ## What was built
@@ -141,7 +141,8 @@ Faults that were there before 15b:
 ### Commands
 
 - **15a:** `npm run ci` passed on the last code commit `a200895`: 5,584 unit, API and command-line tests in 249 files, 697 browser tests, the demo check and the package check (498 files, 11.2 MB). The one commit after it changes `docs/waves/README.md` only.
-- **15b:** `npm run ci` passed on commit `cd8969c`, after the last code commit: 6,147 unit, API and command-line tests in 272 files, 759 browser tests, the demo check and the package check (523 files, 11.6 MB). The commits after it change documents only. In the run before it one time budget failed (594 ms, budget 570 ms) while other scripts used the machine; alone it takes 186 to 194 ms.
+- **15b:** `npm run ci` passed on the last code commit `d4d90bd`: 6,150 unit, API and command-line tests in 272 files, 759 browser tests, the demo check and the package check (523 files, 11.6 MB). The commit after it changes documents only.
+- **15b, two tests of 15a were corrected on the way.** A test in `interview-attack.test.ts` failed on a computer where git has a user name. The time budgets of a plan and a save in `scale.test.ts` (250 and 570 ms) failed on the same computer when it was busier. Measured side by side, the code of 15a and that of 15b take the same: 142 to 201 ms and 431 to 499 ms. The budgets are 430 and 1,300 ms now.
 - **15b:** `dp bmo eval --canned` passes on the last code commit: 32 cases, 180 canned answers.
 
 ### Tests added
@@ -153,9 +154,9 @@ Faults that were there before 15b:
 - **Cases** in `checklist`, `cli-import`, `import-merge`, `import-review`, `importer`, `permissions` and `scale`.
 - **Generated walks** (`interviewWalkFixture.ts`, used by `interview-walk.test.ts`): a random small repository, random answers, changes by hand on main, new scans, drafts that are applied or thrown away. Fixed rules are checked after each step. The last round before the merge had 2,400 new walks and no fault. Earlier rounds had between 1,200 and 4,700 each. The test suite holds a small, fixed set of them.
 
-**15b:** `tests/TESTS.csv` has 5,535 rows.
+**15b:** `tests/TESTS.csv` has 5,538 rows.
 
-- **Unit, 23 new files with 400 rows:** 20 files `interview-*` (`bmo-absent`, `bmo-api`, `bmo-export`, `bmo-extras`, `bmo-file`, `bmo-ids`, `bmo-questions`, `bmo-random`, `bmo-taken`, `bmo-throws`, `bmo-ui`, `bmo-walk`, `prompt`, `review-closed`, `review-questions`, `review-rejection`, `review-remembered`, `review-renamed`, `review-typed-name`, `suggest`), `bmo-import-file-hook`, `import-links`, `person-context`.
+- **Unit, 23 new files with 403 rows:** 20 files `interview-*` (`bmo-absent`, `bmo-api`, `bmo-export`, `bmo-extras`, `bmo-file`, `bmo-ids`, `bmo-questions`, `bmo-random`, `bmo-taken`, `bmo-throws`, `bmo-ui`, `bmo-walk`, `prompt`, `review-closed`, `review-questions`, `review-rejection`, `review-remembered`, `review-renamed`, `review-typed-name`, `suggest`), `bmo-import-file-hook`, `import-links`, `person-context`.
 - **Browser, 1 new file with 48 rows:** `interview-bmo.spec.ts`.
 - **Cases** in 25 existing files, among them `import-parts.spec.ts`, `bmo-handoff-roundtrip`, `bmo-eval`, `redact-gaps` and `suggest-labels-replace`.
 
@@ -231,6 +232,8 @@ Three more of the 24 were about what was lost or misleading at the edges: an ans
 | The container without the code was offered as the one to keep, where a service also runs in a cluster (older than 15b) | The one with the code |
 
 All six are fixed, each with a test that fails without the fix.
+
+**15b, a security read of these fixes** (read only, before the merge): no High or Medium finding, and two Low ones. Both were about something that is closed after BMO answered. A line that a person had confirmed still told BMO the ID of its end at C1 or C2, which can hold the name of a closed folder. A fact of the scan in a folder on the import ignore list was still shown as what BMO points to. Both are fixed, each with a test that fails without the fix.
 
 **15b, the walks.** Three kinds of script, on the code before the last fixes and after them:
 
