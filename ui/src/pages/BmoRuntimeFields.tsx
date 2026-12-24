@@ -28,7 +28,10 @@ export function chosenWindow(form: BmoSettingsData, saved: BmoSettingsData | nul
   // The provider's default model is known from the status, for the saved provider with no model typed.
   const fallback = saved?.backend === "direct" && saved.provider === form.provider && !saved.model ? status.model : null;
   const model = form.model?.trim() || fallback;
-  return model ? { key: `${form.provider}/${model}` } : { key: null, why: "Name a model first (or save without one, to use the provider’s default); then its window can be typed." };
+  if (model) return { key: `${form.provider}/${model}` };
+  // A server at the person's own address has no default model that dp knows.
+  if (form.provider === "openai-compatible") return { key: null, why: "Name a model first." };
+  return { key: null, why: "Name a model first (or save without one, to use the provider’s default); then its window can be typed." };
 }
 
 interface WindowProps {

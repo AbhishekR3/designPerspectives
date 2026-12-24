@@ -324,11 +324,7 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
                         </>
                       )}
                     </a>
-                    <span className="muted small">
-                      {" "}
-                      {projectName(w.project) && `${projectName(w.project)} · `}
-                      {w.date ? "" : `${w.decision} ${w.title}`}
-                    </span>
+                    <span className="muted small"> {[projectName(w.project), w.date ? null : `${w.decision} ${w.title}`].filter(Boolean).join(" · ")}</span>
                   </li>
                 ))}
               </ul>

@@ -321,6 +321,13 @@
 .home-box.warn {
   border-color: var(--warn-line);
 }
+/* A folder path or a name without a space stays inside its box. */
+.attn-item > a > span,
+.attn-item > span > span,
+.watch li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .attn,
 .watch {
   list-style: none;

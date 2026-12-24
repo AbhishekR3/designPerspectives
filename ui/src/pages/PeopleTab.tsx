@@ -205,7 +205,12 @@ export function PeopleTab({ hub, list, reload }: { hub: HubInfo; list: PeopleLis
   };
 
   const remove = async (p: Person) => {
-    const ok = await confirmDialog({ title: `Remove ${p.name}?`, message: `${p.name}'s account is deleted and their sessions end on their next request.`, confirmLabel: "Remove", danger: true });
+    const ok = await confirmDialog({
+      title: `Remove ${p.name}?`,
+      message: `${p.name}'s account and their stored BMO conversations${single ? "" : " in every project of this hub"} are deleted, and their sessions end on their next request.`,
+      confirmLabel: "Remove",
+      danger: true,
+    });
     if (!ok) return;
     try {
       await api.removePerson(p.name);

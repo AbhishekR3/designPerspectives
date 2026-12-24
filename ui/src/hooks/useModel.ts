@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { api, ApiError, onForbidden, setContext } from "../api";
 import { dialogOpen, isTyping } from "../panels/formParts";
 import { inLens, lensOverlay, pickLens, savedLens } from "./useLens";
@@ -39,6 +39,9 @@ const unopenable = (e: unknown) => e instanceof ApiError && [403, 404, 422].incl
  * one may set state: a new refresh, the start of an edit or undo/redo, and a version switch each take
  * a new ticket, which silently drops whatever older requests return. Diagram requests also take a
  * ticket of their own (`diagSeq`), so only the newest one for the diagram on screen is shown.
+ *
+ * Once the project view is left (Home, or another project of the hub) nothing reloads any more: the requests would go to
+ * no project or to the wrong one. What is still on its way is dropped; an edit that fails is still reported.
  */
 export function useModel(p: {
   keyRef: RefObject<string | null>;
@@ -96,6 +99,19 @@ export function useModel(p: {
   const recheckPending = useRef(false);
   const recheck = useRef<(() => void) | null>(null);
   const started = useRef(false);
+  const switchSeq = useRef(0);
+  // This project's view was left. A layout effect: it runs with the change of page, before an answer can arrive in between.
+  const left = useRef(false);
+  useLayoutEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- a ticket counter, not a node: its value at this moment is the one to pass
+      ++epoch.current;
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- as above
+      ++switchSeq.current;
+    };
+  }, []);
 
   const applyVersion = (v: Version) => {
     setContext(v.model, v.compare);
@@ -157,9 +173,10 @@ export function useModel(p: {
 
   /**
    * Reload the state, the changes and the diagram of the current version. Resolves with the state it
-   * showed, or null when a newer request superseded it (then it shows nothing and reports no error).
+   * showed, or null when a newer request superseded it or the project was left (then it shows nothing and reports no error).
    */
   const refresh = useCallback(async (): Promise<AppState | null> => {
+    if (left.current) return null;
     const ep = ++epoch.current;
     const v = versionRef.current;
     try {
@@ -197,7 +214,6 @@ export function useModel(p: {
   // The last version that loaded, with its overlay, filters and diagram: what a failed switch goes back to.
   // Kept while switches overlap, so a second switch cannot make a not-yet-loaded version the way back.
   const restorePoint = useRef<{ v: Version; key: string | null; overlay: OverlaySpec | null; filters: Filter[] } | null>(null);
-  const switchSeq = useRef(0);
 
   /**
    * Show another model version (main, a draft or a git ref), optionally compared with another one, and
@@ -206,6 +222,7 @@ export function useModel(p: {
    */
   const switchRaw = useCallback(
     async (model: string, compare: string | null, opts: { key?: string | null } = {}) => {
+      if (left.current) return;
       const my = ++switchSeq.current;
       restorePoint.current ??= { v: versionRef.current, key: keyRef.current, overlay: overlayRef.current, filters: filtersRef.current };
       const prev = restorePoint.current;
@@ -278,6 +295,7 @@ export function useModel(p: {
           await refresh().catch(() => undefined);
           return false;
         }
+        if (left.current) return true;
         setError(null);
         try {
           await refresh();

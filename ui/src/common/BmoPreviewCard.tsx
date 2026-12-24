@@ -9,6 +9,7 @@ import { BmoLocalFilePick } from "./BmoLocalFile";
 import { CommandShown, destinationText, kb, MaskedValues, PreviewMeta, type AskAgainWith } from "./BmoSheet";
 import { plural } from "./plural";
 import { noRepeat } from "./bmoTurnsText";
+import { splitReason } from "./importPartsText";
 import { isTooLarge, RequestSize } from "./RequestSize";
 
 /** A fixed command's result: its lines with chips that lead to the objects. It is computed, so it carries no BMO label. */
@@ -91,7 +92,7 @@ export function PreviewCard({
   const hint = split ? preview.split : undefined;
   const needed = hint?.level === "needed";
   const over = isTooLarge(preview);
-  const reason = hint?.reason.replace(/\.$/, "");
+  const reason = hint && splitReason(hint);
   const viewed = preview.scope.diagram ? `“${preview.scope.diagram.title}”` : "you are viewing";
   const onePart = (preview.turn?.part?.of ?? 1) > 1;
   // A part's answer, and the parts' combination, have to be stored for the turns after them.

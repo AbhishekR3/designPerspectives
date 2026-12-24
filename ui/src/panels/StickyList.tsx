@@ -9,11 +9,7 @@ import { stuckTo } from "../canvas/CanvasStickies";
 import { BOX_W, canHoldStickies, stickableLine } from "../canvas/anchors";
 import { useStickyUi } from "../canvas/stickyState";
 import type { Diagram } from "../types";
-
-const firstLine = (text: string) => {
-  const line = text.split("\n").find((l) => l.trim()) ?? "";
-  return line.length > 70 ? `${line.slice(0, 70)}…` : line;
-};
+import { firstLine } from "./stickyText";
 
 export function StickyList({ diagram, about }: { diagram: Diagram; about?: string }) {
   const ui = useStickyUi();
