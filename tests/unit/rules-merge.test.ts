@@ -165,6 +165,13 @@ describe("what changed", () => {
     for (const rules of ["", "7", over(LABELS_OFF)]) expect(settings(rules, rules)).toEqual([]);
   });
 
+  it("a file that names 100,000 presets is compared in well under the time a request may take", () => {
+    const many = JSON.stringify({ presets: Array.from({ length: 100_000 }, (_, i) => `x${i}`) });
+    const start = performance.now();
+    expect(settings("", many)).toHaveLength(100_001); // each of them on, and c4-basics off
+    expect(performance.now() - start).toBeLessThan(5_000);
+  });
+
   it("a preset with on and off, a rule with each part and the default it had", () => {
     expect(settings("", '{"presets":[]}')).toEqual([
       {

@@ -273,7 +273,11 @@ export function checklistChecks(ctx: RuleContext): Check[] {
     withIndex(index, ["code-paths"], (idx) => onElements("code-paths", idx, ON_MODEL["code-paths"](idx), "is not mapped to code", codePathsLine)),
     {
       rules: ["decisions"],
-      run: () => (ctx.decisionsDir !== undefined && decisionsUnlisted(ctx.decisionsDir) ? notRun(["decisions"], DECISIONS_UNLISTED) : onProject("decisions", decisions(ctx.decisions))),
+      run: () => {
+        if (ctx.decisionsDir !== undefined && decisionsUnlisted(ctx.decisionsDir)) return notRun(["decisions"], DECISIONS_UNLISTED);
+        if (!ctx.decisions.length && ctx.noDecisions) return notRun(["decisions"], ctx.noDecisions);
+        return onProject("decisions", decisions(ctx.decisions));
+      },
     },
     withIndex(index, ["flows"], () => onProject("flows", flows(ctx.workspace))),
     imported("intake", (o) => `${ruleDef("intake").means} ${o.detail}`),

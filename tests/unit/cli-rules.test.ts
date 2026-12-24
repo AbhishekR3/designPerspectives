@@ -93,7 +93,7 @@ describe("dp check --preset", () => {
     const dir = bare(2);
     rules(dir, { presets: { "c4-basics": false } });
     const before = files(dir);
-    expect(dp("check", dir, "--strict").stdout).toBe("OK\n");
+    expect(dp("check", dir, "--strict").stdout).toBe('i Switched off in this project: "C4 basics".\nOK\n');
     const with1 = dp("check", dir, "--strict", "--preset", "c4-basics");
     expect([with1.status, with1.stdout]).toEqual([1, "! 2 elements have no description: Box 1, Box 2.\n"]);
     expect(dp("check", dir, "--preset", "c4-basics", "--preset", "c4-basics").stdout).toBe("! 2 elements have no description: Box 1, Box 2.\nOK (1 warning)\n");

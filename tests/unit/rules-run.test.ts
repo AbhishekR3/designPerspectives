@@ -12,9 +12,8 @@ import { initProject, Project } from "../../src/core/project.js";
 import { MAX_IDS } from "../../src/core/rules/checklist.js";
 import { ruleChecks } from "../../src/core/rules/index.js";
 import { changeRules } from "../../src/core/rules/settings.js";
-import type { RulesChange } from "../../src/shared/rules.js";
 import { readAnswers } from "../../src/export/exportReport.js";
-import { canSwitch, DEFAULT_RULES, RULE_IDS, ruleDef, type RuleId, type RulesSettings } from "../../src/shared/rules.js";
+import { canSwitch, DEFAULT_RULES, RULE_IDS, ruleDef, type RuleId, type RulesChange, type RulesSettings } from "../../src/shared/rules.js";
 import { FINDINGS_PER_RULE, type Finding, type FindingsResponse } from "../../src/shared/types.js";
 import { acknowledge, acknowledgedShop, brokenShop, byHand, check, inputOf } from "./findingsFixture.js";
 import { runExport } from "./exportFixture.js";
@@ -164,7 +163,7 @@ describe("how serious a rule is", () => {
     const before = check(dir);
     rules(dir, { overrides: { "data/nobody-creates": { severity: "info" } } });
     const r = check(dir);
-    expect(r.infos).toEqual([...before.infos, expect.stringMatching(/^Nobody creates "audit log"/)]);
+    expect(r.infos).toEqual([expect.stringMatching(/^Less serious in this project/), ...before.infos, expect.stringMatching(/^Nobody creates "audit log"/)]);
     expect(r.warnings.some((w) => w.startsWith("Nobody creates"))).toBe(false);
     const run = computeFindings(inputOf(dependents(4), { rules: settings({ "structure/bottleneck": { severity: "error" } }) }));
     expect(byRule(findingsOf(run), "structure/bottleneck")).toMatchObject([{ severity: "info" }]);
@@ -232,12 +231,51 @@ describe("names this version of dp does not know, in dp check", () => {
     const after = check(dir);
     expect(after.infos).toEqual([
       'The rules of this project name "c4-basic", which this version of dp does not know, so it does nothing here. A newer dp wrote it, or it has a typing slip.',
+      // The preset it was meant to be is off, which is said too.
+      'Switched off in this project: "C4 basics".',
       ...before.infos,
     ]);
-    // The preset it was meant to be is off.
     expect(before.warnings).toHaveLength(1);
     expect(after.warnings).toEqual([]);
     expect(after.errors).toEqual([]);
+  });
+});
+
+describe("what a project switched off or made less serious", () => {
+  it("is a note of dp check, so a check with less in it never looks like a clean one", () => {
+    const dir = bare(1);
+    const notes = (opts?: Parameters<typeof check>[1]) => check(dir, opts).infos.filter((i) => i.includes("in this project"));
+    expect(notes()).toEqual([]);
+    rules(dir, { overrides: { "code/unmapped": { off: true }, labels: { severity: "info" }, "data/not-listed": { severity: "error" } } });
+    expect(notes()).toEqual(['Switched off in this project: "' + ruleDef("code/unmapped").title + '".', "Less serious in this project than dp's own setting: \"" + ruleDef("labels").title + '".']);
+    // A preset that is on by default counts too, but not in a check that runs it all the same.
+    rules(dir, { presets: { "c4-basics": false }, overrides: { "code/unmapped": null } });
+    expect(notes()).toEqual(['Switched off in this project: "C4 basics".']);
+    expect(notes({ presets: ["c4-basics"] })).toEqual(["Less serious in this project than dp's own setting: \"" + ruleDef("labels").title + '".']);
+  });
+});
+
+describe("the home page", () => {
+  it("looks again when the files of the code import change, which some rules read", async () => {
+    const dir = bare(1);
+    rules(dir, { overrides: { scan: { off: false }, descriptions: { off: true } } });
+    const c = client(dir);
+    const count = async (): Promise<number> => (await ok(c.get("/api/home"))).projects[0].problems.warnings;
+    expect(await count()).toBe(1);
+    await ok(c.post("/api/import/scan"));
+    expect(await count()).toBe(0);
+  });
+});
+
+describe("a static export", () => {
+  it("does not say that there is no decision, since it can have left them out, and holds no rules settings", async () => {
+    const dir = bare(1);
+    rules(dir, { overrides: { decisions: { off: false } } });
+    const live = await ok(client(dir).get("/api/findings"));
+    expect(live.findings.map((f: { rule: string }) => f.rule)).toContain("decisions");
+    const exported = await ok(client(dir, { readOnly: true, noCode: true }).get("/api/findings"));
+    expect(exported.findings.map((f: { rule: string }) => f.rule)).not.toContain("decisions");
+    expect(exported.notChecked.find((n: { rules: string[] }) => n.rules.includes("decisions")).reason).toMatch(/holds no decisions/);
   });
 });
 

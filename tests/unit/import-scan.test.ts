@@ -889,7 +889,11 @@ describe("analysis", () => {
   it("lists what keeps a level from being final", () => {
     const model: ModelSnapshot = {
       elements: [el("shop", "Shop", "softwareSystem"), el("api", "API", "container", { description: "d" })],
-      relationships: [{ id: "shop--api", source: "shop", target: "api", description: "uses" }],
+      relationships: [
+        { id: "shop--api", source: "shop", target: "api", description: "uses" },
+        { id: "shop--api-2", source: "shop", target: "api", description: "Uses 2" },
+        { id: "shop--api-3", source: "shop", target: "api", description: "Sends orders to" },
+      ],
     };
     const a = analyse(crafted(), model, intake(), state());
     const out = canFinalize("c2", a, model, ["Two elements share the ID x."], 2);
@@ -897,7 +901,7 @@ describe("analysis", () => {
       `${a.levels[1]!.undecided} candidate(s) are not decided`,
       "dp check shows 1 error(s): Two elements share the ID x.",
       "1 object(s) have no technology: API",
-      '1 relationship(s) have no label or only "uses": shop--api',
+      '2 relationship(s) have no label or only "uses": shop--api, shop--api-2',
       "2 low-confidence item(s) are waiting for a decision",
     ]);
     expect(canFinalize("c4", a, model, []).length).toBe(1);

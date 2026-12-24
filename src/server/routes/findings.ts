@@ -55,7 +55,7 @@ export function registerFindings(app: Hono, ctx: Ctx): void {
   };
 
   /** What the version the request shows may be checked against. `first`: the finding the request is about. */
-  const inputs = (first: string | undefined): Pick<FindingsInput, "code" | "keyCode" | "scan" | "attachments" | "checklist" | "review"> => {
+  const inputs = (first: string | undefined): Pick<FindingsInput, "code" | "keyCode" | "scan" | "attachments" | "checklist" | "review" | "noDecisions"> => {
     if (ctx.noCode) {
       return {
         code: { problem: `${EXPORTED} nothing was checked against the code.` },
@@ -63,6 +63,7 @@ export function registerFindings(app: Hono, ctx: Ctx): void {
         attachments: { problem: `${EXPORTED} attached files were not checked.` },
         checklist: { problem: `${EXPORTED} the assumptions that decisions cite were not checked.` },
         review: { problem: `${EXPORTED} the form, the scan, the final levels and the review of the code import were not checked.` },
+        noDecisions: "This static export holds no decisions, and it can have left them out, so whether the project has any was not checked.",
       };
     }
     const { ref } = ctx.sel();

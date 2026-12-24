@@ -418,9 +418,11 @@ function rulesChanges(a: Sidecar, b: Sidecar): ObjectChange[] {
   const out: ObjectChange[] = [];
   const sa = readRules(a);
   const sb = readRules(b);
-  const onOff = (s: RulesSettings, id: string) => (s.presets.includes(id) ? "On" : "Off");
-  for (const id of new Set([...PRESET_IDS, ...sb.presets, ...sa.presets])) {
-    const [before, after] = [onOff(sa, id), onOff(sb, id)];
+  // As sets: a file can name any number of presets.
+  const [wereOn, areOn] = [new Set(sa.presets), new Set(sb.presets)];
+  const onOff = (on: ReadonlySet<string>, id: string) => (on.has(id) ? "On" : "Off");
+  for (const id of new Set([...PRESET_IDS, ...areOn, ...wereOn])) {
+    const [before, after] = [onOff(wereOn, id), onOff(areOn, id)];
     if (before !== after) out.push(change(`preset:${id}`, { t: "preset", id, v: after === "On" }, [{ ...ON_OR_OFF, before, after }]));
   }
   const oa = takeApart(a).overrides;

@@ -1,9 +1,11 @@
 /**
  * The home page summary (HUB-03): a card per project, what needs a look, what is being watched,
  * the latest decisions, and (in a hub) how the shared catalog is used. Read-only; computed from
- * each project's main model, cached by its revision.
+ * each project's main model, cached by its revision, its drafts and the files of its code import.
  */
 
+import fs from "node:fs";
+import path from "node:path";
 import { wrongAssumptionIds } from "./checklist.js";
 import { decisionSummary } from "./decisions.js";
 import { diagram as staticDiagram } from "./diagrams.js";
@@ -102,7 +104,21 @@ const summaries = (project: Project): DecisionSummary[] => {
   return project.decisions.map((d) => decisionSummary(d, wrong));
 };
 
-/** A project's card, cached until its model or its drafts change, and its decision summaries. */
+/** The state of the code import's own files, which some rules read (the scan, the levels marked final). */
+function importStamp(modelDir: string): string {
+  const dir = path.join(modelDir, "import");
+  try {
+    const files = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile());
+    return files
+      .map(({ name }) => [name, fs.statSync(path.join(dir, name))] as const)
+      .map(([name, st]) => `${name}:${st.mtimeMs}:${st.size}`)
+      .join(",");
+  } catch {
+    return ""; // no import yet, or a folder that cannot be read: the checks say so
+  }
+}
+
+/** A project's card, cached until its model, its drafts or its code import change, and its decision summaries. */
 export function projectCard(p: HomeProject): CardResult {
   let project: Project;
   let drafts: Drafts;
@@ -113,7 +129,7 @@ export function projectCard(p: HomeProject): CardResult {
     return { card: errorCard(p, (e as Error).message), decisions: [], texts: { errors: [], findings: { titles: [], keyCodeUnchecked: false }, drafts: [] }, project: null };
   }
   const draftList = drafts.list();
-  const key = `${project.revision}|${draftList.map((d) => `${d.id}:${d.behind}`).join(",")}`;
+  const key = `${project.revision}|${draftList.map((d) => `${d.id}:${d.behind}`).join(",")}|${importStamp(project.dir)}`;
   const hit = cardCache.get(project);
   if (hit?.key === key) return { card: { ...hit.card, lastCommit: lastCommit(project.dir) }, decisions: summaries(project), texts: hit.texts, project };
 

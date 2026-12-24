@@ -26,6 +26,8 @@ export interface RuleContext {
   decisions: readonly Decision[];
   /** The folder on disk the decisions were read from (none for a git version), to know a folder dp cannot list from an empty one. */
   decisionsDir?: string;
+  /** Why an empty list of decisions says nothing here (an export can leave them out). */
+  noDecisions?: string;
   review: OrProblem<ReviewFiles>;
   /** Whether a rule is on, and its limits. */
   state: StateOf;

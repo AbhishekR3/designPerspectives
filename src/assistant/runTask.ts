@@ -57,7 +57,6 @@ import { rolesFor } from "../core/roles.js";
 import { readIntake } from "../import/intake.js";
 import type { InterviewForPrompt } from "../import/interviewPrompt.js";
 import { readEvidence } from "../import/scan.js";
-import { presetDef } from "../shared/rules.js";
 import { saysNothing } from "../shared/text.js";
 import {
   AMBIGUOUS_MAX,
@@ -682,8 +681,8 @@ export function diagramLints(d: Diagram): string[] {
 const MAX_LINTS = 60;
 
 /**
- * The lint lines of the `challenge` task: model problems that touch the diagram, then the computable checks. Those are all a draft
- * has, so they say what is empty on every version, and the rules about it (the preset "C4 basics") are left out of `dp check` here:
+ * The lint lines of the `challenge` task: model problems that touch the diagram, then the computable checks (`diagramLints`). Those
+ * are all a draft has, so they say what is empty on every version, and the rules that say the same are left out of `dp check` here:
  * nothing is said twice.
  */
 function challengeLints(env: BmoEnv, d: Diagram): string[] {
@@ -692,7 +691,7 @@ function challengeLints(env: BmoEnv, d: Diagram): string[] {
   if (env.view.ref === "main") {
     // The key-code lines come with the same gate as BMO's excerpts: a closed file is never named as missing or found.
     const gate = searchGate(env);
-    check = checkProject(env.project, { noFolderPath: true, leaveOut: presetDef("c4-basics").rules, keyCode: "problem" in gate ? gate : { source: env.view.code, gate } });
+    check = checkProject(env.project, { noFolderPath: true, leaveOut: ["descriptions", "technology", "labels"], keyCode: "problem" in gate ? gate : { source: env.view.code, gate } });
   } else {
     const errors = [...env.view.src.loadErrors];
     check = { errors, modelErrors: errors, warnings: [] };

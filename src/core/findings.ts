@@ -31,7 +31,7 @@ import { targetNamesIn } from "./comments.js";
 import { parseKey, titleOf, validRef } from "./diagrams.js";
 import { getJson, STAGES_KEY, type Index } from "./modelEdits.js";
 import { elementsOfTarget } from "./targets.js";
-import { isObj, str } from "./util.js";
+import { isObj, str, terminalLine } from "./util.js";
 import { VIEW_LISTS, type View, type Workspace } from "./workspace.js";
 import { DEFAULT_RULES, isPresetId, isRuleId, ruleDef, RULES, ruleState, type RuleId, type RulesSettings, type RuleState } from "../shared/rules.js";
 import { FINDINGS_PER_RULE, type Finding, type FindingEvidence, type FindingSeverity, type FindingsResponse, type ObjectTarget, type StaleAcknowledgement } from "../shared/types.js";
@@ -184,12 +184,12 @@ const UNKNOWN_SHOWN = 5;
 /** The presets and rules the settings name and this version of dp does not know, as one check that did not run. */
 export function unknownSettings(settings: RulesSettings): FindingsRun["notChecked"] {
   const rules = Object.keys(settings.overrides).filter((id) => !isRuleId(id));
-  const names = [...settings.presets.filter((id) => !isPresetId(id)), ...rules].map((id) => `"${id.slice(0, 80)}"`);
+  const names = [...settings.presets.filter((id) => !isPresetId(id)), ...rules].map((id) => `"${terminalLine(id.slice(0, 80))}"`);
   if (!names.length) return [];
   const more = names.length > UNKNOWN_SHOWN ? ` and ${names.length - UNKNOWN_SHOWN} more` : "";
   const [does, wrote] = names.length === 1 ? ["it does", "it, or it has a typing slip"] : ["they do", "them, or they have typing slips"];
   const reason = `The rules of this project name ${names.slice(0, UNKNOWN_SHOWN).join(", ")}${more}, which this version of dp does not know, so ${does} nothing here. A newer dp wrote ${wrote}.`;
-  return [{ rules, reason }];
+  return [{ rules: rules.slice(0, UNKNOWN_SHOWN), reason }];
 }
 
 /**

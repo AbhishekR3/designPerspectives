@@ -74,6 +74,8 @@ export interface FindingsInput {
   decisions: readonly Decision[];
   /** The folder on disk the decisions were read from (none for a git version), to know a folder dp cannot list from an empty one. */
   decisionsDir?: string;
+  /** Why an empty list of decisions says nothing here (an export can leave them out). */
+  noDecisions?: string;
   /** Its index; null when two of its objects share an ID. */
   index: Index | null;
   /** Which rules are on, how serious each is and its limits: `readRules` (src/core/rules/settings.ts) of the version's sidecar. */
@@ -142,11 +144,11 @@ function shownPath(p: string): string {
  * (findings.ts) sorts them for the page.
  */
 export function computeFindings(input: FindingsInput): ComputedFindings {
-  const { workspace, index, decisions, decisionsDir } = input;
+  const { workspace, index, decisions, decisionsDir, noDecisions } = input;
   const notes: string[] = [];
   const state = statesOf(input.rules);
   const review = input.review ?? { problem: "The files of the code import are not looked at here." };
-  const results = [...runChecks(ownChecks(input, state, notes), state), ...runRules({ workspace, index, decisions, decisionsDir, review, state })];
+  const results = [...runChecks(ownChecks(input, state, notes), state), ...runRules({ workspace, index, decisions, decisionsDir, noDecisions, review, state })];
   if (index) results.push(unreadLists(index, workspace));
   return { ...finish(results, { workspace, index, hidden: input.hidden, settings: input.rules }), notes };
 }

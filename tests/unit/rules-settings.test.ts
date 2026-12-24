@@ -303,13 +303,13 @@ describe("PATCH /api/rules-settings", () => {
     expect((await client(demoDir(), { readOnly: true }).req("PATCH", PATH, change)).status).toBe(403);
   });
 
-  it("a static export carries the settings", async () => {
+  it("a static export has no rules page and carries none of the settings", async () => {
     const { dir } = await smallProject();
     const f = file(dir);
     const sc = parseSidecar(fs.existsSync(f) ? fs.readFileSync(f, "utf-8") : "{}");
     changeRules(sc, { overrides: { labels: { off: true } } });
     fs.writeFileSync(f, stableJson(sidecarData(sc)));
     const result = await runExport(dir);
-    expect((stateOf(result.files) as { rulesSettings: unknown }).rulesSettings).toEqual({ presets: [...DEFAULT_PRESETS], overrides: { labels: { off: true } } });
+    expect((stateOf(result.files) as { rulesSettings: unknown }).rulesSettings).toEqual({ presets: [], overrides: {} });
   });
 });

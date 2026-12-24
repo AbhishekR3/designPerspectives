@@ -323,6 +323,16 @@ describe("every task, preview then run", () => {
     expect(user).not.toContain('points to "src/gone-elsewhere"');
   });
 
+  it("challenge: a flow that mixes two levels is told, as nothing else in the prompt says it", async () => {
+    const { backend, c } = app();
+    const made = await ok(c.post("/api/flows", { title: "Mixed" }));
+    const step = async (description: string, sourceId: string, destinationId: string) => ({ relationshipId: (await ok(c.post("/api/relationships", { sourceId, destinationId, description }))).id });
+    const steps = [await step("Asks for a balance from", "mobile-app", "api-application"), await step("Sends a change to", "mobile-app", "accounts-summary-controller")];
+    await ok(c.put(`/api/flows/${made.key}`, { steps }));
+    await previewRun(c, BODY.challenge!);
+    expect(backend.calls[0]!.user).toContain('Flow "Mixed" shows "API Application" and "Accounts Summary Controller", which is inside it');
+  });
+
   it("draft-summary and decision-from-draft work on the selected draft; the decision is one undo step in that draft", async () => {
     const { dir, backend, c } = app();
     const { id, on } = await draftWithChange(c);

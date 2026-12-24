@@ -22,11 +22,12 @@ import { projectRefs, type RefSources } from "./attachmentRefs.js";
 import { CommentStore, commentsPath, targetNamesIn, targetsIn } from "./comments.js";
 import { ReferenceStore, referencePath } from "./reference.js";
 import { usedRoles } from "./roles.js";
+import { firstNames } from "./rules/context.js";
 import { readRules } from "./rules/settings.js";
 import type { Project } from "./project.js";
 import { conditionText } from "../shared/conditions.js";
 import { accessListText } from "../shared/dataAccess.js";
-import type { PresetId, RuleId, RulesSettings } from "../shared/rules.js";
+import { DEFAULT_PRESETS, presetDef, RULE_IDS, ruleDef, ruleState, type PresetId, type RuleId, type RulesSettings } from "../shared/rules.js";
 import type {
   AttachmentRef,
   ChangeSet,
@@ -37,6 +38,7 @@ import type {
   DataAccess,
   FieldChange,
   Finding,
+  FindingSeverity,
   FindingsResponse,
   ObjectChange,
   StaleAcknowledgement,
@@ -98,6 +100,19 @@ function rulesFor(main: Project, { presets = [], leaveOut = [] }: CheckOptions):
   };
 }
 
+/** What the project's settings keep out of this check, so that a check with less in it never looks like a clean one. */
+function quietedLines(main: Project, { presets }: CheckOptions): string[] {
+  const own = rulesFor(main, { presets });
+  const quoted = (titles: readonly string[]) => firstNames(titles.map((t) => `"${t}"`));
+  const changed = RULE_IDS.filter((r) => own.overrides[r]).map((r) => ({ title: ruleDef(r).title, usual: ruleDef(r).severity, ...ruleState(own, r) }));
+  const off = [...DEFAULT_PRESETS.filter((p) => !own.presets.includes(p)).map((p) => presetDef(p).title), ...changed.filter((r) => r.why === "switched-off").map((r) => r.title)];
+  const lower = changed.filter((r) => r.on && SERIOUS.indexOf(r.severity) > SERIOUS.indexOf(r.usual)).map((r) => r.title);
+  return [...(off.length ? [`Switched off in this project: ${quoted(off)}.`] : []), ...(lower.length ? [`Less serious in this project than dp's own setting: ${quoted(lower)}.`] : [])];
+}
+
+/** From the most serious to the least. */
+const SERIOUS: readonly FindingSeverity[] = ["error", "warning", "info"];
+
 /**
  * The model problems that fail `dp check`: broken rules of the main model and of every draft, and drafts that cannot be read. Nothing
  * else is checked: a finding a team made a "Problem" is not one of these, so it never keeps an import level from being marked final.
@@ -125,7 +140,7 @@ export function projectErrors(main: Project, drafts = new Drafts(main)): string[
  *
  * The findings that are errors by dp's own table (broken connections) are model problems already, so they have no line of their own.
  *
- * The info lines, in order: presets and rules of the project's settings that this dp does not know; key code that moved or was not checked; no role of an accepted roles file holds `attach`; with
+ * The info lines, in order: presets and rules of the project's settings that this dp does not know; those it switched off or made less serious; key code that moved or was not checked; no role of an accepted roles file holds `attach`; with
  * `localLinks`, `local:` links whose file is not on this computer; the findings that are only suggestions (a stage that names
  * an element that is gone, bottleneck candidates); stale acknowledgements; and with `comments` the comment counts, always last.
  */
@@ -159,8 +174,15 @@ export function checkProject(main: Project, opts: CheckOptions = {}): CheckResul
     checklist: { open: () => new ChecklistStore(checklistPath(main.root), { readOnly: true }) },
     review: { root: main.root, modelDir: main.dir, draftIds: drafts.ids() },
   });
-  const unknown = unknownSettings(rules).map((n) => n.reason);
-  const infos = [...unknown, ...run.notes, ...attachRoleInfos(main), ...(opts.localLinks ? localLinkInfos(main) : []), ...checkLines(run.items, "info"), ...staleLines(main.workspace, index, run)];
+  const infos = [
+    ...unknownSettings(rules).map((n) => n.reason),
+    ...quietedLines(main, opts),
+    ...run.notes,
+    ...attachRoleInfos(main),
+    ...(opts.localLinks ? localLinkInfos(main) : []),
+    ...checkLines(run.items, "info"),
+    ...staleLines(main.workspace, index, run),
+  ];
   const result: CheckResult = {
     errors: [...modelErrors, ...checkLines(run.items, "error")],
     modelErrors,
