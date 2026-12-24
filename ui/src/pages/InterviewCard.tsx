@@ -23,6 +23,7 @@ import {
   goOn,
   Hints,
   ItsFiles,
+  KeysLine,
   NO_DRAFTS,
   NoteAndFiles,
   pageAt,
@@ -33,10 +34,10 @@ import {
   Refused,
   Saw,
   showRefused,
-  targetOf,
   useHeadFocus,
   useHints,
   useKeys,
+  useKeyTarget,
   useTold,
   when,
   type View,
@@ -67,6 +68,7 @@ import {
   withField,
   withoutAnswer,
   type CardDraft,
+  type KeyTarget,
 } from "./interviewText";
 
 const NO_PROBLEMS: Readonly<Record<string, string>> = {};
@@ -85,8 +87,7 @@ export function CardView({ v, page, at, card }: { v: View; page: InterviewPage; 
   const [told, tell] = useTold();
   /** What a button of BMO's did. */
   const [said, say] = useTold();
-  /** The focus is in a text of several lines: other keys work there. */
-  const [area, setArea] = useState(false);
+  const focus = useKeyTarget();
   /** What was asked of the server last: "Try again" asks the same again. */
   const [tried, setTried] = useState<"answer" | "remove">("answer");
   // The card was read again (after a save, or because someone else answered it): what is typed here and not saved stays.
@@ -250,7 +251,7 @@ export function CardView({ v, page, at, card }: { v: View; page: InterviewPage; 
   const fields = (list: readonly FilledField[], of: string | null) => (
     <CardFields card={card} fields={list} draft={draft} problems={problems} hints={(key) => place.field(key, of)} marks onTake={take} onField={setField} onOpenFile={v.onOpenFile} />
   );
-  const keys = (inArea: boolean) => keysText(enter, readOnly ? 0 : card.choices.length, !readOnly && fieldsWith(card, draft.choice).some(enterKept), inArea);
+  const keys = (at?: KeyTarget) => keysText(enter, readOnly ? 0 : card.choices.length, !readOnly && fieldsWith(card, draft.choice).some(enterKept), at);
   const saveButton = canSave && (
     <button type="button" className="primary" onClick={firstClick(() => submit(draft))} aria-disabled={busy || undefined} aria-busy={iv.busy === "save"} data-testid="iv-save">
       Save and go on
@@ -258,7 +259,7 @@ export function CardView({ v, page, at, card }: { v: View; page: InterviewPage; 
   );
 
   return (
-    <article className="iv-card" ref={box} onFocus={(e) => setArea(targetOf(e.target) === "area")} onBlur={() => setArea(false)} data-testid="iv-card" data-card={card.id} data-state={card.state}>
+    <article className="iv-card" ref={box} onFocus={focus.onFocus} onBlur={focus.onBlur} data-testid="iv-card" data-card={card.id} data-state={card.state}>
       <Position id={`${id}-p`} v={v} page={page} at={at} />
       <h2 className="iv-question" tabIndex={-1} ref={head} aria-describedby={`${id}-p`} data-testid="iv-question">
         <Question card={card} />
@@ -351,11 +352,7 @@ export function CardView({ v, page, at, card }: { v: View; page: InterviewPage; 
         </>
       )}
       <Foot onStep={step}>
-        {/* The line keeps its size while the focus is in a text: "Next" must not move from under the pointer that takes the focus out of it. */}
-        <span className="muted small iv-keys">
-          <span data-testid="iv-keys">{keys(area)}</span>
-          {area && <span aria-hidden="true">{keys(false)}</span>}
-        </span>
+        <KeysLine text={keys(focus.at)} full={keys()} />
       </Foot>
       <GroupPanel
         v={v}

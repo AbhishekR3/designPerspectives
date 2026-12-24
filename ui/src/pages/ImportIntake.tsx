@@ -8,6 +8,7 @@ import { api, ApiError } from "../api";
 import { errorMessage, notify } from "../common/notify";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import type { Intake, IntakeDepth, IntakeError } from "../types";
+import { formRows, GLOSSARY_LABELS, INTAKE_LABELS, problemsAt, problemsElsewhere, problemText, toForm, toIntake, type IntakeField, type IntakeForm, type IntakeRows } from "./intakeText";
 
 const DEPTHS: { id: IntakeDepth; label: string }[] = [
   { id: "c4", label: "All the way down to code (C4)" },
@@ -15,53 +16,6 @@ const DEPTHS: { id: IntakeDepth; label: string }[] = [
   { id: "c2", label: "Containers (C2)" },
   { id: "c1", label: "System context (C1)" },
 ];
-
-interface Form {
-  name: string;
-  purpose: string;
-  audience: string;
-  include: string;
-  exclude: string;
-  otherRepos: string;
-  depth: IntakeDepth;
-  ownership: string;
-  runtime: string;
-  glossary: { term: string; means: string }[];
-  mustNotOpen: string;
-}
-
-const text = (xs: string[]) => xs.join("\n");
-const lines = (t: string) =>
-  t
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean);
-
-const toForm = (i: Intake): Form => ({
-  name: i.system.name,
-  purpose: i.system.purpose,
-  audience: i.audience,
-  include: text(i.scope.include),
-  exclude: text(i.scope.exclude),
-  otherRepos: text(i.scope.otherRepos),
-  depth: i.depth,
-  ownership: i.ownership,
-  runtime: i.runtime,
-  glossary: i.glossary.map((g) => ({ ...g })),
-  mustNotOpen: text(i.mustNotOpen),
-});
-
-const toIntake = (base: Intake, f: Form): Intake => ({
-  ...base,
-  system: { name: f.name.trim(), purpose: f.purpose.trim() },
-  audience: f.audience.trim(),
-  scope: { include: lines(f.include), exclude: lines(f.exclude), otherRepos: lines(f.otherRepos) },
-  depth: f.depth,
-  ownership: f.ownership.trim(),
-  runtime: f.runtime.trim(),
-  glossary: f.glossary.filter((g) => g.term.trim() || g.means.trim()).map((g) => ({ term: g.term.trim(), means: g.means.trim() })),
-  mustNotOpen: lines(f.mustNotOpen),
-});
 
 interface Props {
   intake: Intake;
@@ -72,32 +26,29 @@ interface Props {
 }
 
 export function ImportIntake({ intake, storedErrors, disabled, onSaved }: Props) {
-  const [form, setForm] = useState<Form>(() => toForm(intake));
+  const [form, setForm] = useState<IntakeForm>(() => toForm(intake));
   const [saved, setSaved] = useState(() => JSON.stringify(toForm(intake)));
   const [errors, setErrors] = useState<IntakeError[]>(storedErrors);
+  /** The rows the errors speak of: those of the save that was refused. Null: the stored file's. */
+  const [rows, setRows] = useState<IntakeRows | null>(null);
   const [busy, setBusy] = useState(false);
-  const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const set = <K extends keyof IntakeForm>(k: K, v: IntakeForm[K]) => setForm((f) => ({ ...f, [k]: v }));
   const dirty = JSON.stringify(form) !== saved;
-  useUnsavedGuard(dirty, { scope: "page:import", message: "The answers about this system are not saved.", onDiscard: () => setForm(JSON.parse(saved) as Form) });
-  /** The errors of a field (its path, or an entry in it) as text lines. */
-  const at = (...prefixes: string[]) => errors.filter((e) => prefixes.some((p) => e.path === p || e.path.startsWith(`${p}[`) || e.path.startsWith(`${p}.`)));
-  const Err = ({ prefix, id }: { prefix: string; id: string }) => {
-    const es = at(prefix);
+  useUnsavedGuard(dirty, { scope: "page:import", message: "The answers about this system are not saved.", onDiscard: () => setForm(JSON.parse(saved) as IntakeForm) });
+  const Err = ({ of, id }: { of: IntakeField; id: string }) => {
+    const es = problemsAt(errors, of);
     return es.length ? (
       <span className="field-error" role="alert" data-testid={`intake-error-${id}`}>
-        {es.map((e) => (e.path !== prefix ? `${e.path.slice(prefix.length)} ${e.message}` : e.message)).join("; ")}
+        {es.map((e) => problemText(e, rows)).join("; ")}
       </span>
     ) : null;
   };
-  const rest = errors.filter(
-    (e) =>
-      !["system.name", "system.purpose", "audience", "scope", "depth", "ownership", "runtime", "glossary", "mustNotOpen"].some(
-        (p) => e.path === p || e.path.startsWith(`${p}[`) || e.path.startsWith(`${p}.`),
-      ),
-  );
+  const wrong = (of: IntakeField) => (problemsAt(errors, of).length ? true : undefined);
+  const rest = problemsElsewhere(errors);
 
   const save = async () => {
     setBusy(true);
+    const sent = formRows(form);
     try {
       await api.importIntake(toIntake(intake, form));
       setErrors([]);
@@ -105,27 +56,29 @@ export function ImportIntake({ intake, storedErrors, disabled, onSaved }: Props)
       notify.success("Saved the answers about this system.");
       onSaved();
     } catch (e) {
-      if (e instanceof ApiError && Array.isArray(e.data?.errors)) setErrors(e.data!.errors as IntakeError[]);
-      else notify.error(errorMessage(e));
+      if (e instanceof ApiError && Array.isArray(e.data?.errors)) {
+        setErrors(e.data!.errors as IntakeError[]);
+        setRows(sent);
+      } else notify.error(errorMessage(e));
     } finally {
       setBusy(false);
     }
   };
 
-  const box = (label: string, id: string, prefix: string, value: string, onChange: (v: string) => void, opts: { rows?: number; placeholder?: string; hint?: string } = {}) => (
+  const box = (of: IntakeField, id: string, value: string, onChange: (v: string) => void, opts: { rows?: number; placeholder?: string; hint?: string } = {}) => (
     <label className="field">
-      <span>{label}</span>
+      <span>{INTAKE_LABELS[of]}</span>
       <textarea
         rows={opts.rows ?? 2}
         value={value}
         placeholder={opts.placeholder}
         onChange={(e) => onChange(e.target.value)}
         disabled={disabled}
-        aria-invalid={at(prefix).length ? true : undefined}
+        aria-invalid={wrong(of)}
         data-testid={`intake-${id}`}
       />
       {opts.hint && <span className="muted small">{opts.hint}</span>}
-      <Err prefix={prefix} id={id} />
+      <Err of={of} id={id} />
     </label>
   );
 
@@ -145,17 +98,24 @@ export function ImportIntake({ intake, storedErrors, disabled, onSaved }: Props)
       )}
       <div className="intake-grid">
         <label className="field">
-          <span>System name</span>
-          <input value={form.name} onChange={(e) => set("name", e.target.value)} disabled={disabled} aria-invalid={at("system.name").length ? true : undefined} data-testid="intake-name" />
-          <Err prefix="system.name" id="name" />
+          <span>{INTAKE_LABELS["system.name"]}</span>
+          <input value={form.name} onChange={(e) => set("name", e.target.value)} disabled={disabled} aria-invalid={wrong("system.name")} data-testid="intake-name" />
+          <Err of="system.name" id="name" />
         </label>
         <label className="field">
-          <span>Who are the diagrams for?</span>
-          <input value={form.audience} onChange={(e) => set("audience", e.target.value)} disabled={disabled} placeholder="e.g. new engineers, the platform team" data-testid="intake-audience" />
-          <Err prefix="audience" id="audience" />
+          <span>{INTAKE_LABELS.audience}</span>
+          <input
+            value={form.audience}
+            onChange={(e) => set("audience", e.target.value)}
+            disabled={disabled}
+            placeholder="e.g. new engineers, the platform team"
+            aria-invalid={wrong("audience")}
+            data-testid="intake-audience"
+          />
+          <Err of="audience" id="audience" />
         </label>
         <label className="field">
-          <span>How deep should the model go?</span>
+          <span>{INTAKE_LABELS.depth}</span>
           <select value={form.depth} onChange={(e) => set("depth", e.target.value as IntakeDepth)} disabled={disabled} data-testid="intake-depth">
             {DEPTHS.map((d) => (
               <option key={d.id} value={d.id}>
@@ -163,27 +123,27 @@ export function ImportIntake({ intake, storedErrors, disabled, onSaved }: Props)
               </option>
             ))}
           </select>
-          <Err prefix="depth" id="depth" />
+          <Err of="depth" id="depth" />
         </label>
       </div>
-      {box("What is it for?", "purpose", "system.purpose", form.purpose, (v) => set("purpose", v), { placeholder: "One or two sentences." })}
+      {box("system.purpose", "purpose", form.purpose, (v) => set("purpose", v), { placeholder: "One or two sentences." })}
       <div className="intake-grid">
-        {box("Folders to include", "include", "scope.include", form.include, (v) => set("include", v), { hint: "One per line. Leave empty for the whole repository." })}
-        {box("Folders to leave out", "exclude", "scope.exclude", form.exclude, (v) => set("exclude", v), { hint: "One per line: generated, old or retired code." })}
-        {box("Other repositories of this system", "other-repos", "scope.otherRepos", form.otherRepos, (v) => set("otherRepos", v), { hint: "One per line. BMO cannot see them." })}
+        {box("scope.include", "include", form.include, (v) => set("include", v), { hint: "One per line. Leave empty for the whole repository." })}
+        {box("scope.exclude", "exclude", form.exclude, (v) => set("exclude", v), { hint: "One per line: generated, old or retired code." })}
+        {box("scope.otherRepos", "other-repos", form.otherRepos, (v) => set("otherRepos", v), { hint: "One per line. BMO cannot see them." })}
       </div>
       <div className="intake-grid">
-        {box("Who owns what", "ownership", "ownership", form.ownership, (v) => set("ownership", v), { placeholder: "Teams, other teams' systems, vendors." })}
-        {box("Where it runs", "runtime", "runtime", form.runtime, (v) => set("runtime", v), { placeholder: "Cloud or on premises, environments, where the infrastructure code lives." })}
+        {box("ownership", "ownership", form.ownership, (v) => set("ownership", v), { placeholder: "Teams, other teams' systems, vendors." })}
+        {box("runtime", "runtime", form.runtime, (v) => set("runtime", v), { placeholder: "Cloud or on premises, environments, where the infrastructure code lives." })}
       </div>
 
       <fieldset className="field intake-glossary" disabled={disabled}>
-        <legend>Your words for things (glossary)</legend>
+        <legend>{INTAKE_LABELS.glossary}</legend>
         {form.glossary.map((g, i) => (
           <div className="row" key={i}>
             <input
               value={g.term}
-              placeholder="Term"
+              placeholder={GLOSSARY_LABELS.term}
               aria-label={`Glossary term ${i + 1}`}
               onChange={(e) =>
                 set(
@@ -195,7 +155,7 @@ export function ImportIntake({ intake, storedErrors, disabled, onSaved }: Props)
             />
             <input
               value={g.means}
-              placeholder="Means"
+              placeholder={GLOSSARY_LABELS.means}
               aria-label={`Glossary meaning ${i + 1}`}
               onChange={(e) =>
                 set(
@@ -226,10 +186,10 @@ export function ImportIntake({ intake, storedErrors, disabled, onSaved }: Props)
             Add a row
           </button>
         </div>
-        <Err prefix="glossary" id="glossary" />
+        <Err of="glossary" id="glossary" />
       </fieldset>
 
-      {box("Files and folders BMO and the scan must not open", "must-not-open", "mustNotOpen", form.mustNotOpen, (v) => set("mustNotOpen", v), {
+      {box("mustNotOpen", "must-not-open", form.mustNotOpen, (v) => set("mustNotOpen", v), {
         hint: "One path or pattern per line, for example .env or secrets/**. Names that look secret are never sent anyway.",
       })}
 

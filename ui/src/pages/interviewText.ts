@@ -825,19 +825,33 @@ export function interviewKey(e: KeyPress, s: KeyState): KeyResult {
   return pass;
 }
 
+/** Where the arrows go to another question: a text, a list and a radio button have them for themselves. */
+const arrowsAt = (at: KeyTarget): boolean => at === "tick" || !FIELDS.has(at);
+const ARROWS_TEXT = "← →: other questions";
+
 /**
- * The line under the answers. Enter is left out where it does nothing. `fields`: one is open where Enter alone does not save
- * (`enterKept`). `area`: the focus is in a text of several lines, which has Enter, the digits and the arrows for itself.
+ * The line under the answers: only what works where the focus is (`at`), as `interviewKey` has it. Enter is left out where it does
+ * nothing. `fields`: one is open where Enter alone does not save (`enterKept`).
  */
-export function keysText(enter: EnterDoes, choices: number, fields = false, area = false): string {
-  if (area) return enter === "first" ? "Ctrl/Cmd+Enter: save as the first answer" : enter === "save" ? "Ctrl/Cmd+Enter: save" : "";
+export function keysText(enter: EnterDoes, choices: number, fields = false, at: KeyTarget = "question"): string {
+  const saves = enter === "first" || enter === "save";
   const n = Math.min(choices, 4);
   return [
-    ...(enter === "first" ? ["Enter: first answer"] : enter === "save" ? ["Enter: save"] : enter === "next" ? ["Enter: go on"] : []),
-    ...(fields && (enter === "first" || enter === "save") ? ["Ctrl/Cmd+Enter: save from any field"] : []),
-    ...(n > 0 ? [`${n === 1 ? "1" : `1 to ${n}`}: pick`, `0: ${DONT_KNOW_LABEL}`] : []),
-    "← →: other questions",
+    ...(at !== "question" && at !== "input" ? [] : enter === "first" ? ["Enter: first answer"] : enter === "save" ? ["Enter: save"] : enter === "next" ? ["Enter: go on"] : []),
+    ...(!saves
+      ? []
+      : at === "question" || at === "input"
+        ? fields
+          ? ["Ctrl/Cmd+Enter: save from any field"]
+          : []
+        : FIELDS.has(at)
+          ? [`Ctrl/Cmd+Enter: save${enter === "first" ? " as the first answer" : ""}`]
+          : []),
+    ...(n > 0 && (at === "question" || at === "answer") ? [`${n === 1 ? "1" : `1 to ${n}`}: pick`, `0: ${DONT_KNOW_LABEL}`] : []),
+    ...(arrowsAt(at) ? [ARROWS_TEXT] : []),
   ].join(" · ");
 }
+/** The same line of a page of rows, which saves from everywhere. */
+export const rowsKeysText = (canAnswer: boolean, at: KeyTarget = "question"): string => [...(canAnswer ? ["Ctrl/Cmd+Enter: save"] : []), ...(arrowsAt(at) ? [ARROWS_TEXT] : [])].join(" · ");
 /** Enter belongs to the field itself: a list, a check box, a text of several lines. */
 export const enterKept = (f: FilledField): boolean => f.kind !== "text" || (f.lines ?? 1) > 1;

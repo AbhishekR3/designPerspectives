@@ -63,7 +63,7 @@ import { pasteBackText } from "../../assistant/tasks.js";
 import { LEVELS, readEvidence, type Level } from "../../import/scan.js";
 import { checkImport, missingContainers } from "../../import/checks.js";
 import { ImportRejected, importToDraft } from "../../import/importer.js";
-import { intakeErrorText, intakeLoosened, parseIntake, readIntake, writeIntake } from "../../import/intake.js";
+import { intakeErrorText, intakeLoosened, intakeSecrets, parseIntake, readIntake, writeIntake } from "../../import/intake.js";
 import {
   buildOverview,
   changeIgnore,
@@ -215,11 +215,14 @@ export function registerImport(app: Hono, ctx: Ctx): void {
 
   app.put("/api/import/intake", async (c) => {
     const b = await body(c);
-    const { errors } = parseIntake(b);
+    const { intake: next, errors } = parseIntake(b);
     if (errors.length) return refuse(c, `The intake is not valid: ${intakeErrorText(errors)}`, { errors });
-    // What the scan and BMO must not open, and how much they read, is loosened only with `import.final`; anyone who may edit the intake can tighten it.
     const stored = readIntake(project.root);
-    const loosened = intakeLoosened(stored.intake, parseIntake(b).intake);
+    // The file is committed. The guided import refuses the same text in the same words.
+    const secrets = intakeSecrets(next, stored.intake);
+    if (secrets.length) return refuse(c, `The intake is not saved: ${intakeErrorText(secrets)}`, { errors: secrets });
+    // What the scan and BMO must not open, and how much they read, is loosened only with `import.final`; anyone who may edit the intake can tighten it.
+    const loosened = intakeLoosened(stored.intake, next);
     const mayLoosen = decide("import.final", ctx.who(c), "main", null) === null;
     // One with problems is read only in part (nothing of it when it is no JSON), so what it closes is not known. One that cannot be
     // read at all is never written over, by anyone (`writeIntake`).

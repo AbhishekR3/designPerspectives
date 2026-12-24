@@ -75,12 +75,14 @@ test("the whole interview with the keyboard alone: scan, answer, build, open the
   await press("2");
   await expect(page.getByTestId("iv-tick-customers")).toBeFocused();
   await expect(page.getByTestId("iv-tick-customers")).toBeChecked();
+  await expect(page.getByTestId("iv-keys")).toHaveText("Ctrl/Cmd+Enter: save · ← →: other questions");
   await press("ControlOrMeta+Enter");
   await at(page, "about:repos");
   await press("1");
   await at(page, "about:runtime");
   await press("1");
   await expect(page.getByTestId("iv-field-where")).toBeFocused();
+  await expect(page.getByTestId("iv-keys")).toHaveText("Enter: save");
   await page.keyboard.type("Hetzner, region 1");
   await press("Enter");
   await at(page, "about:depth");
@@ -132,6 +134,7 @@ test("the whole interview with the keyboard alone: scan, answer, build, open the
   await expect(row(page, `${ACME}~line`).locator("[data-row-name]")).toBeFocused();
   await tabTo(page, "iv-field-label");
   await page.keyboard.type("Asks for the tax of an order");
+  await expect(page.getByTestId("iv-keys")).toHaveText("Ctrl/Cmd+Enter: save");
   await press("ControlOrMeta+Enter");
   await expect(page.getByTestId("iv-rows")).toHaveAttribute("data-page", "rows:descriptions");
   await tabTo(page, "iv-dont-know-rest");
@@ -261,6 +264,11 @@ test("in a text of several lines the line of keys says what works there, and not
     await expect(keys).toHaveText("Ctrl/Cmd+Enter: save as the first answer");
     expect(await where()).toEqual(before);
   }
+  // An answer has the digits, any other button only the arrows: Enter there is a press of the button.
+  await page.getByTestId("iv-choice-yes").focus();
+  await expect(keys).toHaveText(/^1 to \d: pick · 0: I don't know · ← →: other questions$/);
+  await page.getByTestId("iv-next").focus();
+  await expect(keys).toHaveText("← →: other questions");
   await note.fill("They changed the contract.");
   await page.keyboard.press("ControlOrMeta+Enter");
   await expect.poll(async () => (await cardOf(server, STRIPE))!.answer).toMatchObject({ choice: "yes", note: "They changed the contract." });

@@ -7,13 +7,13 @@
  *
  * - C1: `service-dependency` (a dependency in a manifest that is in the known-services list), `service-host` /
  *   `external-host` (a host in a URL of a configuration sample), `env-var` (a variable NAME in a sample or
- *   a compose `environment:`), `webhook-route` (a path string with "webhook"), `codeowner`.
+ *   a compose `environment:`), `webhook-route` (a path string with "webhook", not in a comment), `codeowner`.
  * - C2: `dockerfile`, `compose-service`, `datastore` and `queue` (compose services whose image is a known
  *   infrastructure product), `k8s-workload`, `package-entry` (a package.json with something to start, or a Java module that is a war, names a
  *   main class or has an entry point: manifests.ts), `python-script`, `serverless-function`.
  * - C3: `component-dir` (a folder under a container's source root with enough source files, at most
  *   `componentDepth` folders deep; a folder that only leads to one other folder is not counted), but none whose name says it
- *   holds tests, docs or the like (COMPONENT_SKIP_DIRS; listed in `skippedComponents`); the import
+ *   holds tests, docs or the like (COMPONENT_SKIP_DIRS; listed in `skippedComponents`, below no container too); the import
  *   edges between those folders are in `imports`, found by pattern (importReader.ts). An import that several
  *   files match gives no edge and is listed in `ambiguous`.
  * - C4: `source-file` (every source file; mapped to a component by path prefix later).
@@ -32,9 +32,10 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { SKIP_DIRS, type CodeSource } from "../core/codeFiles.js";
+import { MAX_BYTES, SKIP_DIRS, type CodeSource } from "../core/codeFiles.js";
 import { READER_VERSION } from "../core/codePatterns.js";
 import { entryPointIn, IMPORT_CHARS_MAX, isTestFile } from "../core/codeReader.js";
+import { maskCode } from "../core/codeMask.js";
 import { isCodeFile, languageOf, packOf } from "../core/fileTypes.js";
 import { ImportReader, readsImports } from "../core/importReader.js";
 import { ModelError } from "../core/modelEdits.js";
@@ -781,14 +782,35 @@ function isRoute(route: string): boolean {
   return !first.includes(".") && !last.includes(".");
 }
 
-function webhookRoutes(text: string): { route: string; line: number }[] {
+/**
+ * Which offsets of a code file are in a comment, by the marks of its language's pack. A comment becomes spaces when masked, while
+ * the marks of a string stay and its content becomes dots. None, where dp cannot mask the text.
+ */
+function commentsOf(rel: string, text: string): (at: number) => boolean {
+  const rules = packOf(rel)?.mask;
+  const masked = rules && maskCode(rules, text)?.text;
+  if (!masked) return () => false;
+  // Where code stands between marks in a page, the rest of the page is masked like a comment and is none.
+  const page = rules.codeBetween && maskCode({ codeBetween: rules.codeBetween }, text)?.text;
+  return (at) => masked[at] === " " && page?.[at] !== " ";
+}
+
+/** The webhook addresses in the strings of a code file. One in a comment is an example, or a route that is gone. */
+function webhookRoutes(rel: string, text: string): { route: string; line: number }[] {
   const out: { route: string; line: number }[] = [];
-  text.split(/\r?\n/).forEach((l, i) => {
+  let commented: ((at: number) => boolean) | null = null;
+  let start = 0;
+  text.split("\n").forEach((l, i) => {
+    const from = start;
+    start += l.length + 1;
     if (!/webhook/i.test(l)) return;
     for (const m of l.matchAll(WEBHOOK)) {
       const route = m[2]!.split(/[?#]/)[0]!;
       if (!route.includes("/") || route.includes("://") || route.length > 200 || !isRoute(route)) continue;
-      if (!/\b(from|import|require)\s?\(?\s?$/.test(l.slice(Math.max(0, m.index - 12), m.index))) out.push({ route, line: i + 1 });
+      if (/\b(from|import|require)\s?\(?\s?$/.test(l.slice(Math.max(0, m.index - 12), m.index))) continue;
+      // Only a file with an address is masked.
+      commented ??= commentsOf(rel, text);
+      if (!commented(from + m.index)) out.push({ route, line: i + 1 });
     }
   });
   return out;
@@ -954,8 +976,12 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
       return null;
     }
     const bytes = Buffer.byteLength(text, "utf-8");
-    if (parse && bytes > st.maxFileBytes) {
-      limit("file-too-large", rel, `${bytes} bytes is over ${st.maxFileBytes}: not parsed`);
+    // A source gives at most MAX_BYTES characters of a file, and a file that is not UTF-8 has more bytes as text than on the
+    // disk: only the source knows the size of these. It is asked no sooner, because a git version starts git for each answer.
+    const cut = text.length >= MAX_BYTES;
+    const size = parse && (cut || bytes > st.maxFileBytes) ? (code.sizeOf?.(rel) ?? null) : bytes;
+    if (parse && (size ?? bytes) > st.maxFileBytes) {
+      limit("file-too-large", rel, `${size ?? (cut ? `more than ${MAX_BYTES.toLocaleString("en-US")}` : bytes)} bytes is over ${st.maxFileBytes}: not parsed`);
       return { big: bytes };
     }
     return { text, bytes };
@@ -1094,7 +1120,7 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
       if (!packOf(name)?.imports) notAnalysable[lang] = (notAnalysable[lang] ?? 0) + 1;
       if ("text" in r) {
         // A test calls an address; that says nothing of who does when it runs.
-        if (!isTestFile(rel)) for (const w of webhookRoutes(r.text)) if (secretIn(w.route) === null) add({ level: "c1", kind: "webhook-route", name: w.route, path: rel, line: w.line });
+        if (!isTestFile(rel)) for (const w of webhookRoutes(rel, r.text)) if (secretIn(w.route) === null) add({ level: "c1", kind: "webhook-route", name: w.route, path: rel, line: w.line });
         if (JVM_LANGS.has(lang) && moduleOf(rel, modules)) {
           const reason = entryPointIn(rel, r.text);
           if (reason) entryHits.push({ path: rel, reason });
@@ -1377,10 +1403,12 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
     // The root of another container is a part of its own, not one inside this container.
     if (n < st.componentMinFiles || d === "" || isRoot.has(d)) continue;
     const root = rootAbove(d);
-    if (root === null || depthUnder(d, root) > st.componentDepth) continue;
     const segment = skippedBy(d);
-    if (segment === null) comps.set(d, root);
-    else skippedComponents.push({ path: d, segment, root: asListed(root), files: n });
+    // One that its name keeps out is listed below no container too, counted from the code folder: it was listed while no container
+    // was known, and nothing else would say why nobody is asked about it.
+    if ((root === null && segment === null) || depthUnder(d, root ?? "") > st.componentDepth) continue;
+    if (segment === null) comps.set(d, root ?? "");
+    else skippedComponents.push({ path: d, segment, root: asListed(root ?? ""), files: n });
   }
   for (const [d, r] of comps) {
     add({

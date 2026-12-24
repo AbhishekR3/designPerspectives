@@ -17,6 +17,7 @@ import { storage } from "../preferences";
 import { CODE_COVERAGE, type Analysis, type ImportDraftResult, type ImportOverview, type LevelAnalysis, type ScanLevel } from "../types";
 import { HandoffPanel, PastePanel, ResultNotice, type HandoffRequest } from "./ImportBringIn";
 import { ImportIntake } from "./ImportIntake";
+import { unansweredText } from "./intakeText";
 import { ImportInterview, type InterviewPageProps } from "./ImportInterview";
 import { ImportParts, SplitByAgent, type ImportPartsHandle } from "./ImportParts";
 import { NEEDS_LLM_BADGE, NO_LLM_BADGE, WITHOUT_LLM_BADGE } from "./importBadges";
@@ -490,7 +491,7 @@ function Readiness({ overview, analysis, canFinalize, onOverview }: { overview: 
       )}
       {t.intakeUnanswered.length > 0 && (
         <p className="small" data-testid="readiness-unanswered">
-          Not answered yet in “About this system”: {t.intakeUnanswered.join(", ")}.
+          Not answered yet in “About this system”: {unansweredText(t.intakeUnanswered)}.
         </p>
       )}
       {analysis.broken.length > 0 && (

@@ -50,7 +50,8 @@ export const TEXTS = {
   sameEnds: "There can be no line between {a} and {b}: they are the same, or one is inside the other.",
   /** The lists of `c2:ask:calls` offer the outside systems too. */
   bothOutside: "{a} and {b} are both outside the system: say which part one of them talks to.",
-  secret: "This {why}. The interview is committed with the project: remove it.",
+  /** Of an answer, and of a field of the intake. */
+  secret: "This {why}. The answers are committed with the project: remove it.",
   /** A card of the section "bmo". */
   onChecklist: "This question is answered on the checklist.",
   bmoNoContext: "BMO's questions take no text beside them: answer them one by one.",

@@ -39,6 +39,7 @@ import {
   type KeyCodeEntry,
 } from "../shared/types.js";
 import { filledCard, picksNow } from "../shared/interviewOptions.js";
+import { thingWords } from "../shared/interviewWords.js";
 import { isUses } from "./checks.js";
 import { compileGlob } from "./globs.js";
 import { importDir, intakeData, intakeErrorText, notJson, parseIntake, unreadableFile, type Intake } from "./intake.js";
@@ -625,11 +626,18 @@ class Values {
     return t;
   }
 
+  /** What to call an option that is not offered: as its question does, else what its ID holds. */
+  private gone(ref: string): string {
+    const id = ref.replace(/^card:/, "");
+    const card = this.m.plan.sections.flatMap((s) => s.cards).find((c) => c.id === id);
+    return shown(card?.name ?? (familyOf(id) ? thingWords(id) : id.replace(/^(?:el|new):/, "")));
+  }
+
   /** The ID of an option that is offered, or a typed one. */
   option(given: string, from: { options: readonly InterviewOption[]; typed?: string; max?: number; label: string }, at: string, err: Err): string {
     if (from.options.some((o) => o.id === given)) return given;
     if (from.typed === undefined || !given.startsWith("new:")) {
-      err(at, fill(TEXTS.optionGone, { label: shown(given) }));
+      err(at, fill(TEXTS.optionGone, { label: this.gone(given) }));
       return "";
     }
     const text = this.text(given.slice(4), { label: from.label, max: from.max ?? 200, key: "" }, false, at, err);
