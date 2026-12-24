@@ -25,6 +25,8 @@ jobs:
           node-version: 20
       # The package of one release, so every run uses the same version. To update, change the version in the link (twice).
       - run: npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.10.0/designperspectives-0.10.0.tgz
+      # `dp check` fails on problems only. From 0.11.0 on, `dp check --fail-on warn` fails on warnings too (an acknowledged one never
+      # counts), and `--preset structure` also runs the rules of that preset here. Which rules a project runs by itself is set on its Rules page.
       - name: Check the model
         run: dp check
       - name: Describe the changes

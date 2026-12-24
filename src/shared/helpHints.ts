@@ -67,6 +67,10 @@ export const HELP_HINTS: HelpHint[] = [
     text: "Rules: the Rules button on the Findings page shows every check dp makes. Switch a preset such as C4 basics, or a single rule, on or off, choose how serious a rule is, and set its limits. A rule never stops a save. Warnings about empty fields are on the Findings page and not in the number on its button.",
   },
   {
+    id: "hint-front-end-back-end",
+    text: "Front end and back end: what runs with the user (a web page, a mobile app) cannot keep a password or a rule, so it goes through an API on a server and never straight to a database. Give the boxes their symbols (Web UI, Mobile app, Service, Database), and the preset Structure on the Rules page finds a line that skips the API.",
+  },
+  {
     id: "hint-metrics-page",
     text: "Metrics: the Metrics button in the top bar shows, for each system, container and component, how many depend on it (Ca), how many it depends on (Ce), its instability and the dependency cycles, with how each figure is calculated.",
   },

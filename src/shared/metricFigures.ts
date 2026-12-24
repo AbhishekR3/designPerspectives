@@ -91,7 +91,7 @@ export const COUNTED_ON: Readonly<Record<"system" | "container" | "component", s
 
 /** Why numbers that look alike can differ. */
 export const OTHER_COUNTS =
-  "“Used by” on a box counts every source of a line at any level and leaves people out. The finding “Many parts depend on …” counts containers and systems one by one and leaves people out. So both can differ from Ca.";
+  "“Used by” on a box counts every source of a line at any level and leaves people out. The finding “Many parts depend on …” counts containers and systems one by one and leaves people out. So both can differ from Ca. The rules of the preset Structure use Ca and Ce as they are here.";
 
 /** Classic figures that dp does not compute, and why. */
 export const NOT_COMPUTED: readonly { name: string; why: string }[] = [
