@@ -782,6 +782,8 @@ export type RuleChange = { off?: boolean | null; severity?: FindingSeverity | nu
 export type RulesChange = { presets?: Record<string, boolean>; overrides?: Record<string, RuleChange | null> };
 
 export const DEFAULT_PRESETS: readonly PresetId[] = PRESET_IDS.filter((p) => presetDef(p).onByDefault);
+/** The rules that run because somebody chose a preset: those of the presets that are off in a new project. */
+export const CHOSEN_RULES: readonly RuleId[] = RULE_IDS.filter((rule) => presetsOf(rule).some((p) => !DEFAULT_PRESETS.includes(p)));
 export const DEFAULT_RULES: RulesSettings = { presets: [...DEFAULT_PRESETS], overrides: {} };
 
 /** Why a rule is on or off: dp's own (`always`), a preset that is on, switched on or off by itself, or nothing switches it on. */

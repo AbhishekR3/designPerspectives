@@ -333,6 +333,24 @@ describe("every task, preview then run", () => {
     expect(backend.calls[0]!.user).toContain('Flow "Mixed" shows "API Application" and "Accounts Summary Controller", which is inside it');
   });
 
+  it("challenge: a finding of a preset the team chose is told where it touches the diagram, and never the name of a sensitive item", async () => {
+    const { backend, c } = app();
+    await ok(c.patch("/api/rules-settings", { presets: { "security-basics": true } }));
+    const line = { sourceId: "single-page-application", destinationId: "database", description: "Reads the payments from", technology: "HTTP" };
+    const { id } = await ok(c.post("/api/relationships", line));
+    await ok(c.patch(`/api/relationships/${id}`, { sensitive: [{ item: "Mobile App", level: "restricted" }] }));
+    const lints = async (diagram: string): Promise<string> => {
+      await previewRun(c, { ...BODY.challenge!, diagram });
+      return /name="lint"[^\n]*\n([\s\S]*?)<<<END DATA/.exec(backend.calls.at(-1)!.user)?.[1] ?? "";
+    };
+    const found = (await ok(c.get("/api/findings"))).findings.map((f: any) => f.rule);
+    expect(found).toEqual(expect.arrayContaining(["structure/frontend-database", "security/unencrypted-sensitive"]));
+    const here = await lints(DIAGRAM);
+    expect(here).toContain('Warning: The line "Single-Page Application → Database" goes from a front end straight to a database');
+    expect(here).not.toContain("Mobile App");
+    expect(await lints("landscape")).not.toContain("front end");
+  });
+
   it("draft-summary and decision-from-draft work on the selected draft; the decision is one undo step in that draft", async () => {
     const { dir, backend, c } = app();
     const { id, on } = await draftWithChange(c);

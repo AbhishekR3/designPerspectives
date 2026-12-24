@@ -1111,6 +1111,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14 | Added as a new entry: coupling metrics computed from the model's lines (Wave 7; `dp metrics` CSV kept, from PRO-20 P9); the metrics sentence of COD-06 moved here. |
 | 2026-12-15 | Changed: metrics get a Metrics page with formulas and examples, and a brownfield view from scan facts; LCOM only with a parser dependency.                         |
 | 2026-12-24 | Built (Wave 7). Settled by the owner: no cycle runs through a person; the scan's tab shows containers with their folders (recent change counts and files with no import line move to the planned features, and unmapped code stays on the Findings page); the static export holds the figures only with `--with metrics`. |
+| 2026-12-24 | Changed (Wave 8b): the preset Structure (MOD-20) has the limits on Ca, on Ce and on both. |
 
 ## COD-13 - Large codebases are read in parts: rounds planned by dp, and stored digests
 
@@ -1160,6 +1161,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-20 | Changed (Wave 4, security review): the CSV formula rule also puts an apostrophe before a formula character after leading spaces, and after a semicolon, a tab or a line break inside a cell, where a spreadsheet that splits on semicolons or tabs starts a cell. |
 | 2026-12-20 | Changed (Wave 4, security review): the `dp check` warning about sensitive data people can delete names the first five people, then "and N more", and its walks from the people stop at 10,000,000 steps, past which the check is skipped with one warning (the home page counts it and `--strict` fails); a line holds at most 200 data access entries and an entry names data of at most 200 characters, refused at an edit that adds past them and reported when stored. |
 | 2026-12-24 | Changed (Wave 8a): the warning that the check for deletes was skipped has no switch of its own; it is on and off with the rule "People who can delete sensitive data" (MOD-20). |
+| 2026-12-24 | Changed (Wave 8b): the rules of the presets Data, Event-driven and Security basics (MOD-20) read the same letters. |
 
 ## MOD-18 - An element with no owner of its own shows its nearest ancestor's owner
 
@@ -1230,6 +1232,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | ---------- | ------ |
 | 2026-12-19 | Added as a new entry and built (Wave 3): one Markdown file per note, the project's over the hub's, 15 starter entries. |
 | 2026-12-24 | Changed (Wave 8a): each note has an address, and the Findings and Rules pages link a rule to the notes that name it. |
+| 2026-12-24 | Changed (Wave 8b): eight of the 15 starter entries name rules in their front matter; notes a project already has stay as they are. |
 
 ## Answered questions and where they went
 

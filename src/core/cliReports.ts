@@ -27,7 +27,7 @@ import { readRules } from "./rules/settings.js";
 import type { Project } from "./project.js";
 import { conditionText } from "../shared/conditions.js";
 import { accessListText } from "../shared/dataAccess.js";
-import { DEFAULT_PRESETS, isRuleId, presetDef, presetsOf, RULE_IDS, ruleDef, ruleState, type PresetId, type RuleId, type RulesSettings } from "../shared/rules.js";
+import { CHOSEN_RULES, DEFAULT_PRESETS, isRuleId, presetDef, RULE_IDS, ruleDef, ruleState, type PresetId, type RuleId, type RulesSettings } from "../shared/rules.js";
 import type {
   AttachmentRef,
   ChangeSet,
@@ -86,6 +86,8 @@ export interface CheckOptions {
   presets?: readonly PresetId[];
   /** Rules to leave out of this check, as if they were switched off: for a caller that says the same by itself. */
   leaveOut?: readonly RuleId[];
+  /** Rules whose findings get no line in `errors`, `warnings` and `infos`: for a caller that words them itself, from `findings`. */
+  noLines?: readonly RuleId[];
 }
 
 /** `~/x` with the home folder; an absolute path as it is. */
@@ -175,20 +177,21 @@ export function checkProject(main: Project, opts: CheckOptions = {}): CheckResul
     checklist: { open: () => new ChecklistStore(checklistPath(main.root), { readOnly: true }) },
     review: { root: main.root, modelDir: main.dir, draftIds: drafts.ids() },
   });
+  const lines = (severity: FindingSeverity): string[] => checkLines(opts.noLines ? run.items.filter((i) => !opts.noLines?.some((r) => r === i.finding.rule)) : run.items, severity);
   const infos = [
     ...unknownSettings(rules).map((n) => n.reason),
     ...quietedLines(main, opts),
     ...run.notes,
     ...attachRoleInfos(main),
     ...(opts.localLinks ? localLinkInfos(main) : []),
-    ...checkLines(run.items, "info"),
+    ...lines("info"),
     ...notCheckedLines(run),
     ...staleLines(main.workspace, index, run),
   ];
   const result: CheckResult = {
-    errors: [...modelErrors, ...checkLines(run.items, "error")],
+    errors: [...modelErrors, ...lines("error")],
     modelErrors,
-    warnings: checkLines(run.items, "warning"),
+    warnings: lines("warning"),
     infos,
     findings: run.items.map((i) => i.finding),
     acknowledged: run.items.filter((i) => i.finding.acknowledged).length,
@@ -218,7 +221,7 @@ function refSourcesOf(main: Project, drafts: Drafts, comments: CommentStore | nu
  */
 const notCheckedLines = (run: ComputedFindings): string[] =>
   run.notChecked.flatMap(({ rules, reason }) => {
-    const asked = rules.filter((r): r is RuleId => isRuleId(r) && presetsOf(r).some((p) => !DEFAULT_PRESETS.includes(p)));
+    const asked = rules.filter((r): r is RuleId => isRuleId(r) && CHOSEN_RULES.includes(r));
     return asked.length ? [`Not checked, ${firstNames(asked.map((r) => `"${ruleDef(r).title}"`))}: ${reason}`] : [];
   });
 
