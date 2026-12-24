@@ -315,16 +315,20 @@ describe("notices: 5,000 comment threads on model M, and a hub of 20 projects (W
       writeThreads(path.join(hub, p.path), 100, [...buildIndex(new Project(path.join(hub, p.path)).workspace).elements.keys()]);
     }
     fs.writeFileSync(path.join(hub, "hub.json"), JSON.stringify({ version: 1, name: "Scale hub", projects }, null, 2) + "\n");
-    const { app, hub: h } = createHubApp(hub);
+    // A hub loads each project once, so each run has a hub of its own.
+    const hubs: { close(): unknown }[] = [];
     try {
-      const c = new Client("", {}, app);
-      const res = await timed("hub of 20 projects, GET /api/home/notices", BUDGET.homeNotices, () => c.get("/api/home/notices"));
+      const res = await timedBest("hub of 20 projects, GET /api/home/notices", BUDGET.homeNotices, () => {
+        const { app, hub: h } = createHubApp(hub);
+        hubs.push(h);
+        return new Client("", {}, app).get("/api/home/notices");
+      });
       expect(res.status, res.text).toBe(200);
       const body = res.json();
       expect(body.projects).toHaveLength(20);
       for (const p of body.projects) expect(p.total).toBe(100);
     } finally {
-      await h.close();
+      for (const h of hubs) await h.close();
     }
   });
 });
