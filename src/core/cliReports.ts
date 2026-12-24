@@ -66,6 +66,8 @@ export interface CheckOptions {
   localLinks?: boolean;
   /** Count the comment threads (`CheckResult.comments`, and an info line when there are any or some could not be read). Only `dp check` asks. */
   comments?: boolean;
+  /** Say "the code folder" in the lines instead of its absolute path: for text that leaves this computer (BMO's prompts). */
+  noFolderPath?: boolean;
   /**
    * Check the key code of every element (`dp.code.key`, COD-15) against this code, through this gate (the caller builds it:
    * `projectCodeGate` in src/assistant/fileGate.ts; core never imports the assistant). Absent: no key-code lines at all (the
@@ -122,7 +124,7 @@ export function checkProject(main: Project, opts: CheckOptions = {}): CheckResul
     workspace: main.workspace,
     decisions: main.decisions,
     index,
-    code: { source, own: ownFolderTest(main, source), folder: main.codeRoot },
+    code: { source, own: ownFolderTest(main, source), folder: opts.noFolderPath ? undefined : main.codeRoot },
     keyCode: opts.keyCode,
     scan: { root: main.root },
     attachments: { store: new AttachmentStore(attachmentsPath(main.root), { readOnly: true }), sources: refSourcesOf(main, drafts, comments), refs: projectRefs },
