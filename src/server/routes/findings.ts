@@ -1,0 +1,141 @@
+/**
+ * The findings routes (MOD-19, Wave 6): the findings of the version a request shows (main, a draft or a git ref), and the
+ * acknowledgements of them.
+ *
+ *   GET  /api/findings                                   FindingsResponse
+ *   POST /api/findings/acknowledge  {finding, reason}    FindingsResponse, with the acknowledgement
+ *   POST /api/findings/clear        {finding}            FindingsResponse, without it
+ *
+ * The findings are computed at each request (core/findingChecks.ts `computeFindings`), from the same inputs as `dp check`
+ * on main. Code is read with dp's built-in list of dot paths only (SEC-02), never what this computer added. A request
+ * names a finding by its ID and never says what it is about: the target is the finding's own, and who and when are the
+ * server's.
+ */
+
+import type { Context, Hono } from "hono";
+import { projectCodeGate } from "../../assistant/fileGate.js";
+import { acknowledgeFinding, clearAcknowledgement } from "../../core/acknowledgements.js";
+import { projectRefs, versionRefs, type RefSources } from "../../core/attachmentRefs.js";
+import { NO_CODE, type CodeSource } from "../../core/codeFiles.js";
+import { ownFolderTest } from "../../core/codeView.js";
+import { computeFindings, type FindingsInput } from "../../core/findingChecks.js";
+import { canAcknowledge, findingsResponse } from "../../core/findings.js";
+import { GitTimeout } from "../../core/gitRun.js";
+import { buildIndex, type Index } from "../../core/modelEdits.js";
+import type { FindingsResponse } from "../../shared/types.js";
+import { HttpError, needStr, objBody, type Ctx } from "../routeContext.js";
+
+const EXPORTED = "A static export holds the model only, so";
+const AT_REF = "A git version has only the model and the code, so";
+
+export function registerFindings(app: Hono, ctx: Ctx): void {
+  /** The elements the request's person may not see: none until Wave 19 fills it. */
+  const hiddenFor = (_c: Context): ReadonlySet<string> => new Set();
+
+  /** What may refer to a stored file, from the server's own stores. */
+  const refSources = (): RefSources | { problem: string } => {
+    try {
+      return ctx.refSources();
+    } catch {
+      return { problem: "The comments or the reference notes cannot be read, so dp does not know which stored files they use." };
+    }
+  };
+
+  const codeAt = (source: CodeSource) => ({ source, own: ownFolderTest(ctx.project, source) });
+
+  /** What the version the request shows may be checked against. */
+  const inputs = (): Pick<FindingsInput, "code" | "keyCode" | "scan" | "attachments" | "checklist"> => {
+    if (ctx.noCode) {
+      return {
+        code: { problem: `${EXPORTED} nothing was checked against the code.` },
+        scan: { problem: `${EXPORTED} source files that no component maps were not looked for.` },
+        attachments: { problem: `${EXPORTED} attached files were not checked.` },
+        checklist: { problem: `${EXPORTED} the assumptions that decisions cite were not checked.` },
+      };
+    }
+    const { ref } = ctx.sel();
+    const checklist = { open: () => ctx.checklist };
+    const attachments = { store: ctx.attachments, sources: refSources() };
+    if (ref === "main") {
+      return {
+        code: codeAt(ctx.disk),
+        keyCode: projectCodeGate(ctx.project, ctx.disk),
+        scan: { root: ctx.project.root },
+        attachments: { ...attachments, refs: projectRefs },
+        checklist,
+      };
+    }
+    if (ref.startsWith("draft:")) {
+      // The code as the draft plans it. The scan is of the code folder: its files are held against the draft's model.
+      const code = ctx.drafts.code(ctx.draftId(ref));
+      return {
+        code: codeAt(code),
+        keyCode: projectCodeGate(ctx.project, code),
+        scan: { root: ctx.project.root },
+        attachments: {
+          ...attachments,
+          refs: (src) => versionRefs(ctx.sel().src, src),
+          storeRules: { problem: "Stored files that nothing uses, and how full the store is, are checked on the main model only." },
+        },
+        checklist,
+      };
+    }
+    let code: CodeSource;
+    try {
+      code = ctx.gitCodes.at(ref.slice("ref:".length));
+    } catch (e) {
+      if (e instanceof GitTimeout) throw e; // not known, so not shown as a version without code
+      code = NO_CODE; // the code folder is in another repository without that ref
+    }
+    return {
+      code: codeAt(code),
+      keyCode: projectCodeGate(ctx.project, code),
+      scan: { problem: `${AT_REF} source files that no component maps were not looked for.` },
+      attachments: { problem: `${AT_REF} attached files were not checked.` },
+      checklist: { problem: `${AT_REF} the assumptions that decisions cite were not checked.` },
+    };
+  };
+
+  /** Every check on the version shown, as it is now. */
+  const run = (c: Context) => {
+    const { workspace, decisions } = ctx.sel().src;
+    let index: Index | null = null;
+    try {
+      index = buildIndex(workspace);
+    } catch {
+      /* two objects share an ID: a model problem, shown with the model */
+    }
+    return { workspace, index, run: computeFindings({ workspace, decisions, index, hidden: hiddenFor(c), ...inputs() }) };
+  };
+
+  const answer = (c: Context) => {
+    const r = run(c);
+    return c.json(findingsResponse(r.run, r) satisfies FindingsResponse);
+  };
+
+  /** The body of a change: a finding's ID and nothing but the fields named. */
+  const changeBody = async (c: Context, allowed: readonly string[]) => {
+    const b = await objBody(c);
+    for (const k of Object.keys(b)) if (!allowed.includes(k)) throw new HttpError(422, `"${k}" is not a field of this request.`);
+    return { b, finding: needStr(b, "finding") };
+  };
+
+  app.get("/api/findings", answer);
+
+  app.post("/api/findings/acknowledge", async (c) => {
+    const { b, finding } = await changeBody(c, ["finding", "reason"]);
+    const found = run(c).run.items.find((i) => i.finding.id === finding)?.finding;
+    if (!found) throw new HttpError(404, "That finding is gone: it was fixed, or the model or the code changed. Reload the findings.");
+    if (!canAcknowledge(found)) throw new HttpError(422, "An error cannot be acknowledged: it has to be fixed.");
+    const { by } = ctx.attachOptions(c);
+    const date = new Date(ctx.now()).toISOString().slice(0, 10);
+    ctx.edit((ws) => acknowledgeFinding(ws, buildIndex(ws), found.target, { finding, reason: b.reason, by, date }));
+    return answer(c);
+  });
+
+  app.post("/api/findings/clear", async (c) => {
+    const { finding } = await changeBody(c, ["finding"]);
+    ctx.edit((ws) => clearAcknowledgement(ws, buildIndex(ws), finding));
+    return answer(c);
+  });
+}

@@ -173,7 +173,7 @@ describe("a model too large for the check (security review)", () => {
     // The home page counts it and shows it (it shows only errors and warnings), so a skip is not read as a clean check.
     const home = await ok(new Client("", {}, createApp(p.root)).get("/api/home"));
     expect(home.projects[0].problems.warnings).toBe(1);
-    expect(home.attention.some((a: { kind: string; text: string }) => a.kind === "warnings" && a.text.includes("was skipped"))).toBe(true);
+    expect(home.attention.some((a: { kind: string; text: string }) => a.kind === "finding" && a.text.includes("was not checked"))).toBe(true);
   });
 
   it("1,000 people over 1,000 services: each warning names five people and counts the rest, so the text grows with the model", () => {

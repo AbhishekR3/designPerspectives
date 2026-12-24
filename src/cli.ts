@@ -551,9 +551,12 @@ export function program(): Command {
     .description("Check the model, its drafts and its code mapping. Exit code: 0 OK, 1 problems, 2 no model.")
     .argument("[path]", "Project folder containing architecture/.", ".")
     .option("--code-root <folder>", "Folder holding the source code that components point to (default: the project folder).")
-    .option("--strict", "Also fail on warnings (code paths that do not exist). Notes (i lines) never fail.")
+    .option("--strict", "Also fail on warnings that nobody acknowledged (such as code paths that do not exist). Notes (i lines) never fail.")
     .option("--hub", "<path> is a hub: check every project and the shared catalog.")
-    .option("--json", "Print the result as JSON: errors, warnings, infos and the comment counts. Exit codes stay the same.")
+    .option(
+      "--json",
+      "Print the result as JSON: errors, warnings (those nobody acknowledged), infos, the comment counts, findings, the acknowledged count, stale acknowledgements and what was not checked. Exit codes stay the same.",
+    )
     .action((dir: string, o: { codeRoot?: string; strict?: boolean; hub?: boolean; json?: boolean }) => {
       const opts = { localLinks: true, comments: true };
       // One project: its counts; a hub: the counts of each project by its ID. Key code is checked through BMO's file gate (COD-15).
@@ -562,10 +565,14 @@ export function program(): Command {
         return checkProject(project, { ...opts, keyCode: projectCodeGate(project) });
       };
       const found = o.hub ? checkHubFolder(dir, opts) : single();
-      const { errors, warnings, infos } = found;
-      const comments = "commentsByProject" in found ? found.commentsByProject : found.comments;
+      const { errors, warnings, infos, acknowledged } = found;
       if (o.json) {
-        process.stdout.write(JSON.stringify({ errors, warnings, infos, comments }, null, 2) + "\n");
+        // A hub: the counts and the lists by project ID. New keys go after the ones scripts already read.
+        const each =
+          "findingsByProject" in found
+            ? { comments: found.commentsByProject, findings: found.findingsByProject, acknowledged, stale: found.staleByProject, notChecked: found.notCheckedByProject }
+            : { comments: found.comments, findings: found.findings, acknowledged, stale: found.stale, notChecked: found.notChecked };
+        process.stdout.write(JSON.stringify({ errors, warnings, infos, ...each }, null, 2) + "\n");
         // The exit code, not process.exit: standard output to a pipe drains first, so a long result is never cut short.
         if (errors.length || (o.strict && warnings.length)) process.exitCode = CHECK_EXIT.problems;
         return;
@@ -579,7 +586,8 @@ export function program(): Command {
         process.exitCode = CHECK_EXIT.problems;
         return;
       }
-      console.log(warnings.length ? `OK (${warnings.length} warning${warnings.length === 1 ? "" : "s"})` : "OK");
+      const counts = [...(warnings.length ? [`${warnings.length} warning${warnings.length === 1 ? "" : "s"}`] : []), ...(acknowledged ? [`${acknowledged} acknowledged`] : [])];
+      console.log(counts.length ? `OK (${counts.join(", ")})` : "OK");
     });
 
   p.command("diff")

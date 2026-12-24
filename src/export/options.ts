@@ -7,9 +7,11 @@
  * A `--without` name whose data does not exist yet (`EXISTS_NOW` leaves it out) changes nothing, and the report says so.
  * `WITHOUT_PROPERTIES` maps the names that are `dp.*` properties to their keys (removed from the exported copy with
  * `withoutProperties` in modelEdits.ts); `decisions`, `comments` and `library` (the reference notes) are folders that are simply not copied; `local-paths` is
- * applied to the decisions answer of the snapshot (snapshot.ts: each `local:` link keeps only its file name).
+ * applied to the decisions answer of the snapshot (snapshot.ts: each `local:` link keeps only its file name). `findings` also
+ * leaves the `/findings` answer out of the snapshot.
  */
 
+import { ACKS_KEY } from "../core/ackData.js";
 import { COST_KEY, KEY_CODE_KEY, LINKS_KEY, NOTES_KEY, OWNER_KEY, RUN_URL_KEY, UI_URL_KEY } from "../core/modelEdits.js";
 import { STICKIES_KEY } from "../core/stickyData.js";
 
@@ -22,8 +24,8 @@ export type WithName = (typeof EXPORT_WITH)[number];
 /** `--with` names that are accepted but refused for now (the data or its export comes in a later wave). */
 export const NOT_AVAILABLE_YET: readonly WithName[] = ["attachments", "code", "import-review", "bmo-runs"];
 
-/** `--without` names whose data exists today; the others (findings, contracts) are no-ops until their wave. */
-export const EXISTS_NOW: readonly WithoutName[] = ["notes", "decisions", "comments", "costs", "links", "owners", "addresses", "local-paths", "library", "keycode"];
+/** `--without` names whose data exists today; the others (contracts) are no-ops until their wave. */
+export const EXISTS_NOW: readonly WithoutName[] = ["notes", "decisions", "comments", "costs", "links", "owners", "addresses", "local-paths", "library", "keycode", "findings"];
 
 /** The `dp.*` property keys each `--without` name removes from elements, relationships and views. */
 export const WITHOUT_PROPERTIES: Partial<Record<WithoutName, readonly string[]>> = {
@@ -32,6 +34,7 @@ export const WITHOUT_PROPERTIES: Partial<Record<WithoutName, readonly string[]>>
   links: [LINKS_KEY],
   owners: [OWNER_KEY],
   keycode: [KEY_CODE_KEY],
+  findings: [ACKS_KEY],
   addresses: [RUN_URL_KEY, UI_URL_KEY],
 };
 

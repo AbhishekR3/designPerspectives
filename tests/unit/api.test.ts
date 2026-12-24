@@ -210,7 +210,7 @@ describe("API", () => {
     const r = spawnSync(tsx, ["src/cli.ts", "validate", dir], { encoding: "utf-8" });
     expect(r.status, r.stderr).toBe(0);
     // The demo's one note: its decision links to a file on the reader's computer (~/specs/...), which is not here.
-    expect(r.stdout.trim().split("\n").at(-1)).toBe("OK");
+    expect(r.stdout.trim().split("\n").at(-1)).toBe("OK (1 acknowledged)");
     expect(r.stdout).not.toContain("!");
     const missing = spawnSync(tsx, ["src/cli.ts", "validate", tmpDir()], { encoding: "utf-8" });
     expect(missing.status).toBe(2);

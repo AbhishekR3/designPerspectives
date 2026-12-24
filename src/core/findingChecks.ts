@@ -80,7 +80,13 @@ export interface FindingsInput {
    * The stored files, what may refer to one, and the references in which a missing file is looked for: `projectRefs` (main and its
    * drafts, `dp check`) or `versionRefs` (one version).
    */
-  attachments: OrProblem<{ store: AttachmentStore; sources: OrProblem<RefSources>; refs: (src: RefSources) => RefUse[] }>;
+  attachments: OrProblem<{
+    store: AttachmentStore;
+    sources: OrProblem<RefSources>;
+    refs: (src: RefSources) => RefUse[];
+    /** Why the checks of the project's whole store (unused files, the cap) are left to the main model; absent: they run. */
+    storeRules?: { problem: string };
+  }>;
   /** Opens the checklist; called only when a decision cites an assumption. One that throws cannot be read. */
   checklist: OrProblem<{ open: () => Pick<ChecklistStore, "list" | "problems"> }>;
 }
@@ -579,11 +585,12 @@ const missingLines: LineGroup<string> = {
 /** The stored files nothing uses, a store near its cap, and the files something refers to that are not stored. Read only: nothing is written. */
 function storedFiles(input: FindingsInput): ProducerResult {
   if ("problem" in input.attachments) return nothing(FILE_RULES, input.attachments.problem);
-  const { store, refs } = input.attachments;
+  const { store, refs, storeRules } = input.attachments;
   const found: Found[] = [];
   const skipped: FindingKey[] = [];
   const notRun: NotRun = [];
   const files = store.list();
+  if (storeRules) notRun.push({ rules: ["attachment/unused", "attachment/store-near-cap"], reason: storeRules.problem });
   if (!store.readable())
     notRun.push({ rules: ["attachment/unused", "attachment/store-near-cap"], reason: "architecture/attachments/ is not a folder dp can list, so it does not know which files are stored." });
   const src: OrProblem<RefSources> = input.index ? input.attachments.sources : { problem: SHARED_ID };
@@ -594,7 +601,7 @@ function storedFiles(input: FindingsInput): ProducerResult {
       notRun.push({ rules: ["attachment/unused", "attachment/missing"], reason: "Some comments or reference notes cannot be read, so dp does not know every stored file they use." });
     }
     kept = keptHashes(src);
-    for (const f of files) {
+    for (const f of storeRules ? [] : files) {
       if (kept.has(f.hash)) continue;
       const key: FindingKey = { rule: "attachment/unused", target: PROJECT, facts: [f.hash] };
       // A file uploaded in the last day may be waiting for a save, and a clone gives every file a new time.
@@ -612,7 +619,7 @@ function storedFiles(input: FindingsInput): ProducerResult {
     }
   }
   const total = store.totalBytes();
-  if (nearCap(total)) {
+  if (!storeRules && nearCap(total)) {
     found.push({
       rule: "attachment/store-near-cap",
       target: PROJECT,

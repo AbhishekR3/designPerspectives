@@ -582,9 +582,10 @@ describe("the added entries are for what a person sees here", () => {
       return [found.stdout.includes(CONFIG), context.stdout.includes(`### ${CONFIG}`), ...runs.map((r) => r.stderr.includes(`### ${CONFIG}`))];
     };
     const same = () => {
-      const check = dp("check", dir, "--json");
+      // The scan first: without one, `dp check` also says that unmapped code was not checked.
       const scan = dp("scan", dir);
       expect(scan.status, scan.stderr).toBe(0);
+      const check = dp("check", dir, "--json");
       const evidence = fs.readFileSync(path.join(dir, "architecture/import/evidence.json"), "utf-8");
       const imported = dp("import", importFile, dir, "--check");
       return { check: check.stdout, evidence, imported: imported.stdout + imported.stderr };

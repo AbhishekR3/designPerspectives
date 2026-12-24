@@ -64,6 +64,7 @@ function hrefOf(hub: HubInfo, a: { project: string; target: AttentionItem["targe
   if (t.type === "decision") return projectLink(pr, { page: `decisions/${t.id}` });
   if (t.type === "draft") return projectLink(pr, { model: `draft:${t.id}`, compare: "base" });
   if (t.type === "element") return projectLink(pr, { reveal: t.id });
+  if (t.type === "page") return projectLink(pr, { page: t.id });
   return `#/catalog?a=${encodeURIComponent(t.id)}`;
 }
 

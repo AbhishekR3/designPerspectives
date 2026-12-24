@@ -1044,9 +1044,16 @@ export function copyDemoHub(dir: string): void {
   writeHubFile(dir, { ...copied, projects: copied.projects.map((p) => (fresh.has(p.id) ? { ...p, madeByDp: true as const } : p)) });
 }
 
-/** The result of `dp check --hub`; with `comments` asked for, the comment counts of each project that could be loaded (the catalog included), in the hub file's order. */
-export interface HubCheckResult extends Pick<CheckResult, "errors" | "warnings" | "infos" | "comments"> {
+/**
+ * The result of `dp check --hub`. The findings, stale acknowledgements and unchecked rules of each project that could be
+ * loaded (the catalog included), in the hub file's order; `acknowledged` is their total. With `comments` asked for, the
+ * comment counts too.
+ */
+export interface HubCheckResult extends Pick<CheckResult, "errors" | "warnings" | "infos" | "comments" | "acknowledged"> {
   commentsByProject?: Record<string, CommentCounts>;
+  findingsByProject: Record<string, CheckResult["findings"]>;
+  staleByProject: Record<string, CheckResult["stale"]>;
+  notCheckedByProject: Record<string, CheckResult["notChecked"]>;
 }
 
 /** `dp check --hub`: every project and the catalog, each message prefixed with the project. */
@@ -1056,6 +1063,10 @@ export function checkHubFolder(dir: string, opts: CheckOptions = {}): HubCheckRe
   const warnings: string[] = [];
   const infos: string[] = [];
   const commentsByProject: Record<string, CommentCounts> = {};
+  const findingsByProject: HubCheckResult["findingsByProject"] = {};
+  const staleByProject: HubCheckResult["staleByProject"] = {};
+  const notCheckedByProject: HubCheckResult["notCheckedByProject"] = {};
+  let acknowledged = 0;
   const roots = [...file.projects.map((p) => [p.id, path.resolve(dir, p.path)] as const), ...(file.catalog ? [[CATALOG_ID, path.resolve(dir, file.catalog)] as const] : [])];
   for (const [id, root] of roots) {
     try {
@@ -1065,9 +1076,14 @@ export function checkHubFolder(dir: string, opts: CheckOptions = {}): HubCheckRe
       warnings.push(...r.warnings.map((w) => `[${id}] ${w}`));
       infos.push(...r.infos.map((i) => `[${id}] ${i}`));
       if (r.comments) commentsByProject[id] = r.comments;
+      findingsByProject[id] = r.findings;
+      staleByProject[id] = r.stale;
+      notCheckedByProject[id] = r.notChecked;
+      acknowledged += r.acknowledged;
     } catch (e) {
       errors.push(`[${id}] The model cannot be loaded: ${(e as Error).message}`);
     }
   }
-  return opts.comments ? { errors, warnings, infos, commentsByProject } : { errors, warnings, infos };
+  const all = { errors, warnings, infos, acknowledged, findingsByProject, staleByProject, notCheckedByProject };
+  return opts.comments ? { ...all, commentsByProject } : all;
 }

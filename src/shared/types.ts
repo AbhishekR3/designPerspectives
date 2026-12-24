@@ -1855,11 +1855,11 @@ export interface ProjectCard {
 
 /** Something on the home page that asks for a look, with where to go. */
 export interface AttentionItem {
-  kind: "errors" | "warnings" | "draft-behind" | "decision" | "catalog-drift" | "catalog-missing" | "multi-writer" | "unknown-asset";
+  kind: "errors" | "finding" | "draft-behind" | "decision" | "catalog-drift" | "catalog-missing" | "multi-writer" | "unknown-asset";
   severity: "error" | "warn" | "info";
   project: string;
   text: string;
-  target: { type: "diagram" | "decision" | "draft" | "element" | "catalog"; id: string } | null;
+  target: { type: "diagram" | "decision" | "draft" | "element" | "catalog" | "page"; id: string } | null;
 }
 
 /** A revisit trigger still open, or a decision date coming up. */

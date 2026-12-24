@@ -27,6 +27,7 @@ import { registerHelp } from "./routes/help.js";
 import { registerImport } from "./routes/import.js";
 import { registerPeople, registerRoles } from "./routes/people.js";
 import { registerCatalog, registerFlows, registerModel } from "./routes/model.js";
+import { registerFindings } from "./routes/findings.js";
 import { registerNotices } from "./routes/notices.js";
 import { registerBacktrack, registerHistory, registerRead } from "./routes/readModel.js";
 import { registerSidecar } from "./routes/sidecar.js";
@@ -118,6 +119,7 @@ export function buildApp(root: string, opts: ServerOptions & { hub?: boolean } =
   registerComments(app, ctx);
   registerAttachments(app, ctx); // /api/attachments*: the project's attachment store, beside the model like comments
   registerChecklist(app, ctx);
+  registerFindings(app, ctx); // the findings of the version shown, and their acknowledgements (Wave 6)
   registerNotices(app, ctx); // GET only: the person's notices (Wave 34), read from main whatever version is shown
   registerReference(app, ctx);
   registerRoles(app, ctx); // this project's role definitions (X-DP-Project in a hub)

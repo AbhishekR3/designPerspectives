@@ -8,7 +8,7 @@
  * cannot fetch):
  *
  *   data/index.js         window.__DP_EXPORT__ = {"format":1,"meta":…,"answers":{"/me","/hub","/state","/catalog",
- *                         "/comments","/checklist","/decisions","/notes","/reference"},
+ *                         "/comments","/checklist","/decisions","/notes","/findings","/reference"},
  *                         "lazy":{"/diagrams/<key>":"data/d-<hex>.js","/reference/<slug>":"data/d-<hex>.js",…}};
  *   data/d-<hex16>.js     window.__DP_EXPORT__.answers["/diagrams/<key>"] = …;   one per diagram and flow, and one
  *                         per reference note ("/reference/<slug>"), where <hex16> is the first 16 hex digits of the
@@ -24,6 +24,10 @@
  * becomes the last part of the path and `pathRemoved` is set, so the page shows a name, never a path. By default the
  * path text the person stored is kept, and the local-path guard lets exactly those strings through, at that one place
  * (`exemptLocalTargets`); any other local path still refuses the export.
+ *
+ * Findings (Wave 6): computed over the copy, with what needs code, stored files, a scan or the checklist marked as not
+ * checked. No acknowledgement is listed as stale: a `--without` choice can make one look so. `--without findings` leaves
+ * the answer out (and materialise.ts takes the acknowledgements out of the model).
  *
  * Attached files (Wave 16a): the answers list them as the server sends them (`attachments` of the elements,
  * relationships, diagrams and flows, decisions, comment threads and replies), by name, type, size, who and when; the
@@ -51,6 +55,7 @@ import type {
   DecisionLink,
   Diagram,
   ExportData,
+  FindingsResponse,
   LocalAttachment,
   ExportMeta,
   HubInfo,
@@ -65,7 +70,7 @@ export type { ExportMeta } from "../shared/types.js";
 
 /** The paths of the small answers, in the order `data/index.js` lists them. `/reference` is there only when the project has
  *  reference notes (the page then shows its Reference notes button). */
-export const SNAPSHOT_PATHS = ["/me", "/hub", "/state", "/catalog", "/comments", "/checklist", "/decisions", "/notes", "/reference"] as const;
+export const SNAPSHOT_PATHS = ["/me", "/hub", "/state", "/catalog", "/comments", "/checklist", "/decisions", "/notes", "/findings", "/reference"] as const;
 
 export const INDEX_FILE = "data/index.js";
 
@@ -143,6 +148,13 @@ const HUB: Clean<HubInfo> = {
   loginRequired: () => false,
   me: () => null,
   readOnly: () => true,
+};
+
+/** `/findings`: no stale acknowledgements (see the file header). */
+const FINDINGS: Clean<FindingsResponse> = {
+  findings: "keep",
+  stale: () => [],
+  notChecked: "keep",
 };
 
 /** `/reference`: the project's own notes; nothing can be changed and there is no hub (a hub's notes are never exported). */
@@ -281,6 +293,8 @@ export interface SnapshotOptions {
   forbid?: readonly { label: string; path: string }[];
   /** The path text of the decisions' `local:` links: kept as stored (the default) or the file name only (`--without local-paths`). */
   localPaths?: "keep" | "name";
+  /** False (`--without findings`): no `/findings` answer, so the page offers no findings. */
+  findings?: boolean;
 }
 
 /**
@@ -321,6 +335,7 @@ export async function buildSnapshot(dir: string, meta: ExportMeta, opts: Snapsho
   const decisions = await need<Decision[]>("/decisions");
   answers["/decisions"] = opts.localPaths === "name" ? decisions.map((d) => extraNameOnly(d.links?.length ? { ...d, links: d.links.map(nameOnly) } : d)) : decisions;
   answers["/notes"] = await need<NotesResponse>("/notes");
+  if (opts.findings !== false) answers["/findings"] = clean(FINDINGS, await need<FindingsResponse>("/findings"), meta, "/api/findings");
   const reference = clean(REFERENCE_LIST, await need<ReferenceListResponse>("/reference"), meta, "/api/reference");
   if (reference.entries.length || reference.unreadable?.length) answers["/reference"] = reference;
 
