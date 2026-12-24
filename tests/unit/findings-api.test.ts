@@ -5,10 +5,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CODE_KEY, KEY_CODE_KEY } from "../../src/core/modelEdits.js";
+import { Project } from "../../src/core/project.js";
 import { presetRoles, saveRoles } from "../../src/core/roles.js";
+import { changeRules } from "../../src/core/rules/settings.js";
 import type { ProjectPermission, RoleDef } from "../../src/shared/permissions.js";
-import type { Finding, FindingsResponse } from "../../src/shared/types.js";
-import { brokenShop, check, put } from "./findingsFixture.js";
+import { isGap } from "../../src/shared/rules.js";
+import type { AttentionItem, Finding, FindingsResponse } from "../../src/shared/types.js";
+import { toLookAt } from "../../ui/src/common/findingsText.js";
+import { brokenShop, byHand, check, put } from "./findingsFixture.js";
 import { client, Client, demoDir, ok, type TestUser } from "./helpers.js";
 
 const get = (c: Client): Promise<FindingsResponse> => ok(c.get("/api/findings"));
@@ -52,6 +56,8 @@ describe("GET /api/findings", () => {
 
   it.skipIf(!hasGit)("at a git ref checks the model and the code there, and says what it cannot", async () => {
     const dir = brokenShop();
+    // One of the checklist's rules about the code import, whose files are not kept with a commit's model.
+    new Project(dir).edit((_ws, sc) => changeRules(sc, { overrides: { "level-c1": { off: false } } }));
     git(dir, "init", "-q", "-b", "main");
     git(dir, "add", "architecture", "src");
     git(dir, "commit", "-q", "-m", "first");
@@ -61,7 +67,8 @@ describe("GET /api/findings", () => {
     // The file is still in the commit, so its key code finding is the name that is not in it, not a missing file.
     expect(r.findings.some((f) => f.rule === "key-code/name-missing")).toBe(true);
     expect(r.findings.some((f) => f.rule.startsWith("attachment/") || f.rule === "code/unmapped")).toBe(false);
-    for (const rule of ["attachment/unused", "attachment/missing", "attachment/store-near-cap", "code/unmapped", "decision/assumption-gone"]) expect(rulesNotChecked(r).has(rule), rule).toBe(true);
+    for (const rule of ["attachment/unused", "attachment/missing", "attachment/store-near-cap", "code/unmapped", "decision/assumption-gone", "level-c1"])
+      expect(rulesNotChecked(r).has(rule), rule).toBe(true);
     expect(JSON.stringify(r)).not.toContain(fs.realpathSync(dir));
     const refused = await ack(
       c.at("ref:HEAD"),
@@ -186,6 +193,48 @@ describe("the home page", () => {
     const f = of(await get(c), "code/path-hidden");
     await ok(ack(c, f));
     expect((await item(c)).text).toMatch(new RegExp(`^${open.length - 1} findings to look at: `));
+  });
+
+  it("leaves the empty fields out of the number: a new box has several, and none of them is something wrong", async () => {
+    const dir = brokenShop();
+    const before = await item(client(dir));
+    byHand(dir, (_, idx) => {
+      for (const el of idx.elements.values()) Object.assign(el, { description: null, technology: null });
+      idx.rel("api--cards").technology = null;
+    });
+    const c = client(dir);
+    const r = await get(c);
+    // Five boxes without a description, three of them without a technology, and the line between two containers.
+    expect(r.findings.filter((f) => isGap(f.rule) && f.severity === "warning")).toHaveLength(9);
+    expect((await item(c)).text).toBe(before.text);
+  });
+
+  it("counts a rule a team made a problem with the findings, once, and as the page does", async () => {
+    const dir = demoDir({ withSampleRecords: true });
+    byHand(dir, (_, idx) => (idx.rel("atm--mainframe-banking-system").description = "Uses"));
+    const c = client(dir);
+    const items = async (): Promise<AttentionItem[]> => (await ok(c.get("/api/home"))).attention;
+    expect((await items()).filter((a) => a.kind === "finding" || a.kind === "errors")).toEqual([]);
+    expect(toLookAt(await get(c))).toBe(0);
+
+    await ok(c.patch("/api/rules-settings", { overrides: { labels: { severity: "error" } } }));
+    expect((await items()).filter((a) => a.kind === "errors")).toEqual([]);
+    expect((await items()).find((a) => a.kind === "finding")!.text).toMatch(/^1 finding to look at: The line "ATM → Mainframe Banking System" says only "Uses"/);
+    expect((await ok(c.get("/api/home"))).projects[0].problems).toEqual({ errors: 0, warnings: 1 });
+    expect(toLookAt(await get(c))).toBe(1);
+    // `dp check` fails for it all the same.
+    expect(check(dir)).toMatchObject({ errors: ['1 line has no label or only "Uses": ATM → Mainframe Banking System.'], modelErrors: [] });
+  });
+
+  it("shows a problem of the model as that, and not among the findings", async () => {
+    const dir = demoDir({ withSampleRecords: true });
+    byHand(dir, (_, idx) => (idx.rel("atm--mainframe-banking-system").destinationId = "nowhere"));
+    const c = client(dir);
+    const home = await ok(c.get("/api/home"));
+    const r = await get(c);
+    expect(r.findings.filter((f) => f.severity === "error").map((f) => f.rule)).toContain("connection/missing-end");
+    expect(home.attention.filter((a: AttentionItem) => a.kind === "errors")).toHaveLength(1);
+    expect(home.projects[0].problems).toEqual({ errors: check(dir).modelErrors.length, warnings: toLookAt(r) });
   });
 
   it("has no item for the demo: its one suggestion is acknowledged, and suggestions are not listed", async () => {

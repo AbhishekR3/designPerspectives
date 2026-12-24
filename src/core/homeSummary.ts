@@ -1,9 +1,11 @@
 /**
  * The home page summary (HUB-03): a card per project, what needs a look, what is being watched,
  * the latest decisions, and (in a hub) how the shared catalog is used. Read-only; computed from
- * each project's main model, cached by its revision.
+ * each project's main model, cached by its revision, its drafts and the files of its code import.
  */
 
+import fs from "node:fs";
+import path from "node:path";
 import { wrongAssumptionIds } from "./checklist.js";
 import { decisionSummary } from "./decisions.js";
 import { diagram as staticDiagram } from "./diagrams.js";
@@ -15,7 +17,9 @@ import { buildIndex, CATALOG_KEY, getProps } from "./modelEdits.js";
 import { checkProject } from "./cliReports.js";
 import { noticeScope } from "./notices.js";
 import type { Project } from "./project.js";
+import { importDir, REVIEWS_DIR } from "../import/lastImport.js";
 import { decisionFlags, isoDay } from "../shared/decisionAlerts.js";
+import { inTheNumber } from "../shared/rules.js";
 import { KEY_CODE_RULES, type AttentionItem, type DecisionSummary, type HomeSummary, type ProjectCard, type Thumb, type WatchItem } from "../shared/types.js";
 
 /** One project as the home page sees it. `load` throws when the model cannot be read. */
@@ -34,8 +38,9 @@ const THUMB_H = 140;
 const WATCH_DAYS = 120;
 
 interface Texts {
+  /** The problems of the model and its drafts; a finding a team made a "Problem" is among the findings. */
   errors: string[];
-  /** The titles of the warnings nobody acknowledged, and whether key code was left out of the count. */
+  /** The titles of the open findings that are in the number (`inTheNumber`), and whether key code was left out of the count. */
   findings: { titles: string[]; keyCodeUnchecked: boolean };
   drafts: { id: string; title: string; behind: number }[];
 }
@@ -100,7 +105,25 @@ const summaries = (project: Project): DecisionSummary[] => {
   return project.decisions.map((d) => decisionSummary(d, wrong));
 };
 
-/** A project's card, cached until its model or its drafts change, and its decision summaries. */
+/** The state of the code import's own files, which some rules read: the form, the scan and the levels marked final, and the review of each import draft. */
+function importStamp(modelDir: string): string {
+  const stamp = (dir: string): string => {
+    try {
+      return fs
+        .readdirSync(dir, { withFileTypes: true })
+        .filter((e) => e.isFile())
+        .map(({ name }) => [name, fs.statSync(path.join(dir, name))] as const)
+        .map(([name, st]) => `${name}:${st.mtimeMs}:${st.size}`)
+        .join(",");
+    } catch {
+      return ""; // no import yet, or a folder that cannot be read: the checks say so
+    }
+  };
+  const dir = importDir(modelDir);
+  return `${stamp(dir)}/${stamp(path.join(dir, REVIEWS_DIR))}`;
+}
+
+/** A project's card, cached until its model, its drafts or its code import change, and its decision summaries. */
 export function projectCard(p: HomeProject): CardResult {
   let project: Project;
   let drafts: Drafts;
@@ -111,7 +134,7 @@ export function projectCard(p: HomeProject): CardResult {
     return { card: errorCard(p, (e as Error).message), decisions: [], texts: { errors: [], findings: { titles: [], keyCodeUnchecked: false }, drafts: [] }, project: null };
   }
   const draftList = drafts.list();
-  const key = `${project.revision}|${draftList.map((d) => `${d.id}:${d.behind}`).join(",")}`;
+  const key = `${project.revision}|${draftList.map((d) => `${d.id}:${d.behind}`).join(",")}|${importStamp(project.dir)}`;
   const hit = cardCache.get(project);
   if (hit?.key === key) return { card: { ...hit.card, lastCommit: lastCommit(project.dir) }, decisions: summaries(project), texts: hit.texts, project };
 
@@ -133,8 +156,10 @@ export function projectCard(p: HomeProject): CardResult {
     /* duplicate IDs: reported as an error below */
   }
   const check = checkProject(project);
-  // Suggestions (info) do not ask for a look, and errors have their own item.
-  const open = check.findings.filter((f) => f.severity === "warning" && !f.acknowledged);
+  // The same number as the Findings button and the bell. The problems of the model have their own item, so nothing is counted twice.
+  const open = check.findings.filter((f) => !f.acknowledged && inTheNumber(f));
+  // The item names one: a problem before a warning.
+  const titles = [...open.filter((f) => f.severity === "error"), ...open.filter((f) => f.severity !== "error")].map((f) => f.title);
   const card: ProjectCard = {
     id: p.id,
     name: p.name || ws.name,
@@ -144,7 +169,7 @@ export function projectCard(p: HomeProject): CardResult {
     counts,
     linked,
     drafts: { open: draftList.length, behind: draftList.filter((d) => d.behind > 0).length },
-    problems: { errors: check.errors.length, warnings: open.length },
+    problems: { errors: check.modelErrors.length, warnings: open.length },
     lastCommit: null,
     thumb: thumbnail(project),
     noticeScope: noticeScope(p.root),
@@ -152,9 +177,9 @@ export function projectCard(p: HomeProject): CardResult {
   const decisions = summaries(project);
   // Problems and drafts behind main are listed under "Needs attention".
   const texts: Texts = {
-    errors: check.errors,
+    errors: check.modelErrors,
     // No code file is opened here (COD-15), so the key code of a project is not in this count.
-    findings: { titles: open.map((f) => f.title), keyCodeUnchecked: check.notChecked.some((n) => n.rules.includes(KEY_CODE_RULES.fileMissing)) },
+    findings: { titles, keyCodeUnchecked: check.notChecked.some((n) => n.rules.includes(KEY_CODE_RULES.fileMissing)) },
     drafts: draftList.filter((d) => d.behind > 0).map((d) => ({ id: d.id, title: d.title, behind: d.behind })),
   };
   cardCache.set(project, { key, card, texts });

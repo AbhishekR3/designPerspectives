@@ -1,13 +1,17 @@
 /**
- * The list of findings (MOD-19): open ones by severity, then the acknowledged ones, the acknowledgements with no finding,
- * and the checks that did not run. It takes its data and what it can do as props, and knows nothing of the page around it.
- * All text is shown as plain text.
+ * The list of findings (MOD-19): open ones by severity, a rule with many of them as one block that folds, then the acknowledged
+ * ones, the acknowledgements with no finding, and the checks that did not run. It takes its data and what it can do as props, and
+ * knows nothing of the page around it: the Findings page shows all of them, the Rules page those of one rule. All text is shown as
+ * plain text.
  */
 
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
-import { SEVERITY_COLOR, SEVERITY_PLURAL, SEVERITY_WORD, groupFindings, toLookAt } from "./findingsText";
+import { isRuleId, ruleDef } from "../../../src/shared/rules";
+import { SEVERITY_COLOR, SEVERITY_PLURAL, SEVERITY_WORD, groupFindings, leftText, withKept, type Listed, type RuleBlock } from "./findingsText";
+import { ruleTitle } from "./rulesText";
 import { confirmDialog } from "./dialogs";
-import { plural } from "./plural";
+import { Icon } from "./icons";
+import { isExport } from "../exportMode";
 import { useUnsavedGuard } from "./useUnsavedGuard";
 import type { GuardScope } from "./unsavedRegistry";
 import { ACK_REASON_MAX, type Finding, type FindingEvidence, type FindingsResponse, type ObjectTarget, type StaleAcknowledgement } from "../types";
@@ -30,9 +34,29 @@ export interface FindingsListProps extends FindingsResponse {
   guardScope: GuardScope;
   /** Focused when the section that was worked in is gone. */
   fallbackFocus: RefObject<HTMLElement | null>;
+  /** The level of a section's heading, 2 on a page that holds only this list; what is in a section has the levels below it. */
+  level?: 2 | 3 | 4 | 5;
+  /** The list is about one rule, which the page names already: no row names it, and nothing folds. */
+  oneRule?: boolean;
+  /** All findings, when this list is only a part of them: the number said after a change is about all. */
+  all?: Listed;
+  /** Show a rule on the Rules page; absent where there is none (a static export). */
+  onOpenRule?(rule: string): void;
+  /** The reference notes about a rule, and opening one. */
+  notesOf?(rule: string): readonly { slug: string; title: string }[];
+  onOpenNote?(slug: string): void;
 }
 
 type SectionKey = "error" | "warning" | "info" | "acknowledged" | "stale";
+type HeadingTag = "h2" | "h3" | "h4" | "h5" | "h6";
+const heading = (level: number) => `h${Math.min(level, 6)}` as HeadingTag;
+
+/** Where a row was when it was worked on: in a section, in the block of a rule or among the others, and the how-manieth. */
+interface Place {
+  section: SectionKey;
+  rule: string | null;
+  index: number;
+}
 
 const when = (a: { by?: string; date: string }) => `Acknowledged${a.by ? ` by ${a.by}` : ""} on ${a.date}`;
 
@@ -107,10 +131,46 @@ function Evidence({ f, p }: { f: Finding; p: FindingsListProps }) {
   );
 }
 
+/** The rule of a finding in words, as a link to it where there is a Rules page, and the reference notes about it. `named` false: the block's heading has the words. */
+function RuleLinks({ rule, p, named = true }: { rule: string; p: FindingsListProps; named?: boolean }) {
+  const title = ruleTitle(rule);
+  const open = p.onOpenRule && isRuleId(rule) ? p.onOpenRule : undefined;
+  const notes = p.onOpenNote ? (p.notesOf?.(rule) ?? []) : [];
+  return (
+    <span className="finding-rule muted small" data-testid={`finding-rule-${rule}`}>
+      {!named ? (
+        open && (
+          <button className="link small" onClick={() => open(rule)} title={`${rule}: show it on the Rules page`} aria-label={`Show rule: ${title}`}>
+            Show rule
+          </button>
+        )
+      ) : open ? (
+        <span>
+          Rule:{" "}
+          <button className="link small" onClick={() => open(rule)} title={`${rule}: show it on the Rules page`} aria-label={`Rule: ${title}`}>
+            {title}
+          </button>
+        </span>
+      ) : (
+        <span title={rule}>Rule: {title}</span>
+      )}
+      {notes.map((n) => (
+        <span key={n.slug}>
+          Note:{" "}
+          <button className="link small" onClick={() => p.onOpenNote!(n.slug)} title="Open the reference note">
+            {n.title}
+          </button>
+        </span>
+      ))}
+    </span>
+  );
+}
+
 /** The one open form: why a finding is fine. */
 function ReasonForm({
   scope,
   about,
+  typed,
   onSave,
   onCancel,
   leave,
@@ -118,12 +178,15 @@ function ReasonForm({
   scope: GuardScope;
   /** The finding in words, for the field's description. */
   about: string;
+  /** What was typed, kept outside: the row can move into the block of its rule, and is a new one then. */
+  typed: RefObject<string>;
   onSave(reason: string): Promise<unknown>;
   onCancel(): void;
   /** Set to this form's question before it is closed, for the list to ask when another form is opened. */
   leave: RefObject<(() => Promise<boolean>) | null>;
 }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(typed.current);
+  typed.current = text;
   const [busy, setBusy] = useState(false);
   const id = useId();
   const confirmLeave = useUnsavedGuard(text.trim() !== "", { scope, message: "The reason is not saved.", onDiscard: onCancel });
@@ -181,34 +244,63 @@ function ReasonForm({
   );
 }
 
+/** The rows of a section, or those of one rule in it. */
+const rowsOf = (section: HTMLElement | null | undefined, rule: string | null): HTMLElement[] =>
+  [...(section?.querySelectorAll<HTMLElement>("[data-row]") ?? [])].filter((r) => rule === null || r.dataset.rule === rule);
+
+/** The findings the answer does not hold. */
+function More({ n, rule }: { n: number; rule: string }) {
+  return (
+    <p className="muted small" data-testid={`finding-more-${rule}`}>
+      and {n} more
+      {isExport() ? (
+        ", not listed in this snapshot."
+      ) : (
+        <>
+          : <code>dp check --json</code> lists them all.
+        </>
+      )}
+    </p>
+  );
+}
+
 export function FindingsList(p: FindingsListProps) {
-  const { findings, stale, notChecked, can } = p;
-  const { open, acknowledged } = groupFindings(findings);
+  const { stale, notChecked, can, oneRule = false } = p;
+  const level = p.level ?? 2;
   const uid = useId();
   const root = useRef<HTMLDivElement>(null);
   const [form, setForm] = useState<string | null>(null);
+  const typed = useRef("");
+  /** The finding of the open form as it was last seen. */
+  const worked = useRef<Finding | null>(null);
+  worked.current = form === null ? null : (p.findings.find((f) => f.id === form) ?? worked.current);
+  const { findings, more } = withKept({ findings: p.findings, more: p.more }, worked.current);
+  const { open, acknowledged } = groupFindings({ findings, more });
+  /** The blocks a person opened or closed, by severity and rule. */
+  const [folds, setFolds] = useState<Record<string, boolean>>({});
   const leaveForm = useRef<(() => Promise<boolean>) | null>(null);
   // After Save or Clear the row moves to another section: the focus goes to the row that took its place, and it is said.
-  const [done, setDone] = useState<{ what: string; section: SectionKey; index: number } | null>(null);
+  const [done, setDone] = useState<(Place & { what: string }) | null>(null);
   const [said, setSaid] = useState("");
-  const latest = useRef(findings);
-  latest.current = findings;
+  const latest = useRef<Listed>({ findings });
+  latest.current = p.all ?? { findings, more };
   // The finding of the open form is gone or acknowledged (the page was loaded again): so is its form.
   if (form !== null && !findings.some((f) => f.id === form && !f.acknowledged)) setForm(null);
   useEffect(() => {
     if (!done) return;
     const section = root.current?.querySelector<HTMLElement>(`[data-section="${done.section}"]`);
-    const rows = [...(section?.querySelectorAll<HTMLElement>("[data-row]") ?? [])];
+    // The block of a rule is gone once few of its findings are left: they are rows among the others then.
+    const rows = rowsOf(section, done.rule);
     const row = rows[Math.min(done.index, rows.length - 1)];
-    const to = row?.querySelector<HTMLElement>("[data-act]") ?? section?.querySelector<HTMLElement>("h2") ?? p.fallbackFocus.current;
+    const to = row?.querySelector<HTMLElement>("[data-act]") ?? section?.querySelector<HTMLElement>("[data-heading]") ?? p.fallbackFocus.current;
     to?.focus();
-    const left = toLookAt(latest.current);
-    setSaid(`${done.what} ${left === 0 ? "No warning is left" : `${plural(left, "warning")} ${left === 1 ? "is" : "are"} left`} to look at.`);
+    setSaid(`${done.what} ${leftText(latest.current)}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each action
   }, [done]);
 
   const openForm = async (id: string) => {
     if (form && form !== id && leaveForm.current && !(await leaveForm.current())) return;
+    typed.current = "";
     setForm(id);
   };
   const closeForm = (id: string) => {
@@ -216,30 +308,40 @@ export function FindingsList(p: FindingsListProps) {
     // Back to the button that opened it, once it is there again.
     window.setTimeout(() => root.current?.querySelector<HTMLElement>(`[data-testid="finding-ack-${CSS.escape(id)}"]`)?.focus(), 0);
   };
-  const acknowledge = async (id: string, reason: string, section: SectionKey, index: number) => {
+  /** Where a row is now, read before it moves. */
+  const placeOf = (testId: string, section: SectionKey): Place => {
+    const row = root.current?.querySelector<HTMLElement>(`[data-testid="${CSS.escape(testId)}"]`);
+    const rule = row?.closest<HTMLElement>("[data-block]")?.dataset.block ?? null;
+    return { section, rule, index: row ? rowsOf(row.closest<HTMLElement>("[data-section]"), rule).indexOf(row) : 0 };
+  };
+  const acknowledge = async (id: string, reason: string, section: SectionKey) => {
+    const place = placeOf(`finding-${id}`, section);
     // Emptied first: the same sentence twice in a row would not be read the second time.
     setSaid("");
     if (!(await p.onAcknowledge(id, reason))) return;
     setForm(null);
-    setDone({ what: "Acknowledged.", section, index });
+    setDone({ what: "Acknowledged.", ...place });
   };
-  const clear = async (id: string, section: SectionKey, index: number) => {
+  const clear = async (id: string, section: SectionKey) => {
     const yes = await confirmDialog({ title: "Clear this acknowledgement?", message: "The reason is removed from the model. You can undo it.", confirmLabel: "Clear", danger: true });
     if (!yes) return;
+    const place = placeOf(section === "stale" ? `finding-stale-${id}` : `finding-${id}`, section);
     setSaid("");
-    if (await p.onClear(id)) setDone({ what: "Acknowledgement cleared.", section, index });
+    if (await p.onClear(id)) setDone({ what: "Acknowledgement cleared.", ...place });
   };
 
-  const row = (f: Finding, section: SectionKey, index: number) => {
+  /** `inBlock`: the block names the rule, and its heading stands between the section's and the row's. */
+  const row = (f: Finding, section: SectionKey, inBlock = false) => {
     const about = `${f.title} (${p.targetName(f.target)})`;
+    const Title = heading(level + (inBlock ? 2 : 1));
     return (
-      <li key={f.id} className="finding" data-row data-testid={`finding-${f.id}`}>
+      <li key={f.id} className="finding" data-row data-rule={f.rule} data-testid={`finding-${f.id}`}>
         <div className="finding-head">
           <span className="finding-severity">
             <span className="dot" style={{ background: SEVERITY_COLOR[f.severity] }} />
             {SEVERITY_WORD[f.severity]}
           </span>
-          <h3>{f.title}</h3>
+          <Title className="finding-title">{f.title}</Title>
         </div>
         <Target target={f.target} p={p} />
         <p className="finding-detail">{f.detail}</p>
@@ -262,7 +364,7 @@ export function FindingsList(p: FindingsListProps) {
         )}
         <div className="finding-foot">
           {form === f.id && can && !f.acknowledged ? (
-            <ReasonForm scope={p.guardScope} about={about} onSave={(reason) => acknowledge(f.id, reason, section, index)} onCancel={() => closeForm(f.id)} leave={leaveForm} />
+            <ReasonForm scope={p.guardScope} about={about} typed={typed} onSave={(reason) => acknowledge(f.id, reason, section)} onCancel={() => closeForm(f.id)} leave={leaveForm} />
           ) : (
             <div className="finding-actions">
               {f.severity === "error" && <span className="muted small">Has to be fixed.</span>}
@@ -272,12 +374,16 @@ export function FindingsList(p: FindingsListProps) {
                 </button>
               )}
               {can && f.acknowledged && (
-                <button className="small" data-act onClick={() => void clear(f.id, section, index)} aria-label={`Clear the acknowledgement: ${about}`} data-testid={`finding-clear-${f.id}`}>
+                <button className="small" data-act onClick={() => void clear(f.id, section)} aria-label={`Clear the acknowledgement: ${about}`} data-testid={`finding-clear-${f.id}`}>
                   Clear
                 </button>
               )}
-              <span className="grow" />
-              <code className="finding-rule muted small">{f.rule}</code>
+              {!oneRule && !inBlock && (
+                <>
+                  <span className="grow" />
+                  <RuleLinks rule={f.rule} p={p} />
+                </>
+              )}
             </div>
           )}
         </div>
@@ -285,8 +391,44 @@ export function FindingsList(p: FindingsListProps) {
     );
   };
 
-  const staleRow = (a: StaleAcknowledgement, index: number) => (
-    <li key={a.finding} className="finding" data-row data-testid={`finding-stale-${a.finding}`}>
+  /** Fold or unfold a block. A reason being written in it is asked about first. */
+  const fold = async (key: string, b: RuleBlock, isOpen: boolean) => {
+    if (isOpen && form !== null && b.findings.some((f) => f.id === form)) {
+      if (leaveForm.current && !(await leaveForm.current())) return;
+      setForm(null);
+    }
+    setFolds((x) => ({ ...x, [key]: !isOpen }));
+  };
+  const block = (b: RuleBlock, section: SectionKey) => {
+    const key = `${section} ${b.rule}`;
+    // The row with the open form stays in sight, also when it has just become one of a block.
+    const isOpen = b.findings.some((f) => f.id === form) || (folds[key] ?? !b.closed);
+    const Title = heading(level + 1);
+    const id = `${uid}-${section}-${b.rule}`;
+    return (
+      <li key={b.rule} className="finding-block" data-block={b.rule} data-testid={`finding-block-${b.rule}`}>
+        <div className="finding-block-head">
+          <Title className="finding-title">
+            <button className="ghost fold" aria-expanded={isOpen} aria-controls={isOpen ? id : undefined} onClick={() => void fold(key, b, isOpen)} data-testid={`finding-fold-${b.rule}`}>
+              <Icon name="chevron" size={12} className="fold-mark" /> {ruleTitle(b.rule)} <span className="muted">({b.count})</span>
+            </button>
+          </Title>
+          <span className="grow" />
+          <RuleLinks rule={b.rule} p={p} named={false} />
+        </div>
+        {isRuleId(b.rule) && <p className="muted small">{ruleDef(b.rule).means}</p>}
+        {isOpen && (
+          <div id={id}>
+            <ul role="list">{b.findings.map((f) => row(f, section, true))}</ul>
+            {b.more > 0 && <More n={b.more} rule={b.rule} />}
+          </div>
+        )}
+      </li>
+    );
+  };
+
+  const staleRow = (a: StaleAcknowledgement) => (
+    <li key={a.finding} className="finding" data-row data-rule={a.rule} data-testid={`finding-stale-${a.finding}`}>
       <Target target={a.target} p={p} />
       <div className="finding-ack">
         <span className="muted small">{when(a)}</span>
@@ -297,24 +439,29 @@ export function FindingsList(p: FindingsListProps) {
           <button
             className="small"
             data-act
-            onClick={() => void clear(a.finding, "stale", index)}
-            aria-label={`Clear the acknowledgement: ${a.rule} (${p.targetName(a.target)})`}
+            onClick={() => void clear(a.finding, "stale")}
+            aria-label={`Clear the acknowledgement: ${ruleTitle(a.rule)} (${p.targetName(a.target)})`}
             data-testid={`finding-clear-${a.finding}`}
           >
             Clear
           </button>
         )}
-        <span className="grow" />
-        <code className="finding-rule muted small">{a.rule}</code>
+        {!oneRule && (
+          <>
+            <span className="grow" />
+            <RuleLinks rule={a.rule} p={p} />
+          </>
+        )}
       </div>
     </li>
   );
 
+  const SectionTitle = heading(level);
   const section = (key: SectionKey | "not-checked", title: string, count: number, body: React.ReactNode) => (
     <section key={key} className="findings-group" data-section={key} aria-labelledby={`${uid}-${key}`} data-testid={`findings-group-${key}`}>
-      <h2 id={`${uid}-${key}`} tabIndex={-1}>
+      <SectionTitle id={`${uid}-${key}`} className="findings-heading" tabIndex={-1} data-heading>
         {title} <span className="muted">{count}</span>
-      </h2>
+      </SectionTitle>
       {body}
     </section>
   );
@@ -324,11 +471,30 @@ export function FindingsList(p: FindingsListProps) {
       <p className="visually-hidden" role="status" data-testid="findings-said">
         {said}
       </p>
-      {findings.length === 0 && (
-        <p data-testid="findings-none">{notChecked.length ? "Nothing was found, but not everything was checked: see “Not checked”." : "Nothing found: every check ran and nothing needs a look."}</p>
+      {findings.length === 0 && !open.length && (
+        <p data-testid="findings-none">
+          {notChecked.length ? "Nothing was found, but not everything was checked: see “Not checked”." : "Nothing found: every rule that is on was checked, and nothing needs a look."}
+        </p>
       )}
-      {open.map((g) => section(g.severity, SEVERITY_PLURAL[g.severity], g.findings.length, <ul role="list">{g.findings.map((f, i) => row(f, g.severity, i))}</ul>))}
-      {acknowledged.length > 0 && section("acknowledged", "Acknowledged", acknowledged.length, <ul role="list">{acknowledged.map((f, i) => row(f, "acknowledged", i))}</ul>)}
+      {open.map((g) =>
+        section(
+          g.severity,
+          SEVERITY_PLURAL[g.severity],
+          g.count,
+          oneRule ? (
+            <>
+              <ul role="list">{[...g.findings, ...g.blocks.flatMap((b) => b.findings)].map((f) => row(f, g.severity))}</ul>
+              {g.blocks.map((b) => b.more > 0 && <More key={b.rule} n={b.more} rule={b.rule} />)}
+            </>
+          ) : (
+            <ul role="list">
+              {g.findings.map((f) => row(f, g.severity))}
+              {g.blocks.map((b) => block(b, g.severity))}
+            </ul>
+          ),
+        ),
+      )}
+      {acknowledged.length > 0 && section("acknowledged", "Acknowledged", acknowledged.length, <ul role="list">{acknowledged.map((f) => row(f, "acknowledged"))}</ul>)}
       {stale.length > 0 &&
         section(
           "stale",

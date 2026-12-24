@@ -43,8 +43,8 @@ export function ChangeList({ changes, onPick }: { changes: ChangeSet; onPick?(c:
                     {c.fields.length > 0 && `: ${c.fields.map((f) => f.label.toLowerCase()).join(", ")}`}
                   </span>
                 </button>
-                {/* An acknowledgement has no panel of its own: its reason is shown here. */}
-                {c.type === "acknowledgement" && c.fields.map((f) => <FieldDiff key={f.field} f={f} />)}
+                {/* An acknowledgement, a preset and a rule have no panel of their own: the reason, or before and after, is shown here. */}
+                {(c.type === "acknowledgement" || (c.type === "setting" && c.kind === "rules")) && c.fields.map((f) => <FieldDiff key={f.field} f={f} />)}
               </li>
             ))}
           </ul>

@@ -12,7 +12,7 @@ import { ChecklistStore, checklistPath } from "../../src/core/checklist.js";
 import { CommentStore, commentsPath } from "../../src/core/comments.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { projectNotices } from "../../src/core/notices.js";
-import { checkRules } from "../../src/core/checklistRules.js";
+import { checkRules } from "../../src/core/rules/checklist.js";
 import { DiskCode, GitCode } from "../../src/core/codeFiles.js";
 import { searchCode } from "../../src/core/codeSearch.js";
 import { keyCodeResponse } from "../../src/core/keyCode.js";
@@ -90,7 +90,9 @@ const BASE_BUDGET = {
   findings: 250, // measured 24 to 25 ms (model M); floor
   findingsAcknowledged: 330, // measured 106 to 111 ms: model M with a missing code path and an acknowledgement on each of its 1,110 elements
   findingsCode: 1_750, // measured 574 to 578 ms: 5,000 files, scanned, with 100 components of 12 key code entries each
-  findingsLarge: 250, // measured 44 to 55 ms (model L); floor
+  findingsLarge: 250, // measured 44 to 55 ms (model L); 68 to 85 ms with the C4 basics rules of Wave 8 (20,000 lines without a technology); floor
+  // Wave 8, same machine, 2026-12-24, four runs, while other programs ran beside them.
+  findingsEmpty: 420, // measured 118 to 140 ms: model L with no description, technology or label anywhere, 50,000 findings
   // Wave 33b, same machine, 2026-12-22, one run each when written: about 10x, so only a change of the order of the work fails.
   planParts: 11_000, // measured 1,104 ms: the parts of C2 of a scan with 200 services (400 candidates) in a window of 64,000 tokens (8 parts)
   mergeLargePart: 3_000, // see below: an answer near what an import file may hold, every line to one candidate nobody has an object for
@@ -344,6 +346,20 @@ describe.skipIf(!RUN_L)("model L: 5,000 elements and 20,000 lines", () => {
     const app = createApp(root);
     const res = await timedBest("L findings", BUDGET.findingsLarge, () => app.request("/api/findings"));
     expect(res.status).toBe(200);
+  });
+
+  it("answers GET /api/findings when every description, technology and label is empty (Wave 8)", { timeout: 300_000 }, async () => {
+    const root = tmp();
+    writeLargeProject(root, SIZE_L);
+    const file = path.join(root, "architecture", "workspace.json");
+    const emptied = JSON.parse(fs.readFileSync(file, "utf8"), (key, value: unknown) => (key === "description" || key === "technology" ? undefined : value)) as object;
+    fs.writeFileSync(file, JSON.stringify(emptied));
+    const app = createApp(root);
+    const body = await timedBest("L findings, every field empty", BUDGET.findingsEmpty, async () => (await app.request("/api/findings")).json() as Promise<FindingsResponse>);
+    const all = (rule: string): number => body.findings.filter((f) => f.rule === rule).length + (body.more?.find((m) => m.rule === rule)?.targets.length ?? 0);
+    expect(body.findings.length).toBeLessThan(1_000); // the first 100 of each rule in full
+    expect(all("descriptions")).toBe(5_020);
+    expect(all("labels")).toBeGreaterThanOrEqual(20_000);
   });
 
   it("measures every system, container and component through GET /api/metrics, and opens a component diagram", { timeout: 300_000 }, async () => {

@@ -5,11 +5,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import { FindingsList } from "../common/Findings";
-import { findingsSummary, targetName, viewTitle } from "../common/findingsText";
+import { emptyFields, findingsSummary } from "../common/findingsText";
 import { Icon } from "../common/icons";
 import { dialogOpen } from "../panels/formParts";
 import type { FindingsApi } from "../hooks/useFindings";
-import type { AppState, ObjectTarget } from "../types";
+import { useFindingTargets } from "../hooks/useFindingTargets";
+import { useReferenceNotes } from "../hooks/useReferenceNotes";
+import type { AppState } from "../types";
 
 interface Props {
   state: AppState;
@@ -21,9 +23,13 @@ interface Props {
   onOpenDiagram(key: string): void;
   /** Open a code file for reading; absent in a static export. */
   onOpenFile?(path: string, lines?: { from: number; to: number }): void;
+  /** Open the Rules page, at a rule when named; absent in a static export. */
+  onOpenRules?(rule?: string): void;
+  /** Open a reference note; absent in a static export that holds none. */
+  onOpenNote?(slug: string): void;
 }
 
-export function FindingsPage({ state, findings, can, onClose, onReveal, onOpenDiagram, onOpenFile }: Props) {
+export function FindingsPage({ state, findings, can, onClose, onReveal, onOpenDiagram, onOpenFile, onOpenRules, onOpenNote }: Props) {
   const { data, error, loading, reload } = findings;
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -35,7 +41,7 @@ export function FindingsPage({ state, findings, can, onClose, onReveal, onOpenDi
   useEffect(() => {
     if (!asked || loading) return;
     setAsked(false);
-    if (data && !error) setChecked(`Checked again: ${findingsSummary(data.findings)}.`);
+    if (data && !error) setChecked(`Checked again: ${findingsSummary(data)}.`);
   }, [asked, loading, data, error]);
 
   // Escape closes the page. Taken on the way down: the app's own Escape (it clears the selection) marks the key as used, and
@@ -54,16 +60,9 @@ export function FindingsPage({ state, findings, can, onClose, onReveal, onOpenDi
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
 
-  const elementName = (id: string) => state.elements.find((e) => e.id === id)?.name ?? null;
-  const reveal = (target: ObjectTarget): (() => void) | null => {
-    if (target.type === "element") return elementName(target.id) === null ? null : () => onReveal(target.id);
-    if (target.type === "relationship") {
-      const r = state.relationships.find((x) => x.id === target.id);
-      return r && elementName(r.sourceId) !== null ? () => onReveal(r.id) : null;
-    }
-    if (target.type === "diagram") return viewTitle(target.id, state) === undefined ? null : () => onOpenDiagram(target.id);
-    return null;
-  };
+  const targets = useFindingTargets(state, onReveal, onOpenDiagram);
+  const notes = useReferenceNotes();
+  const empty = data ? emptyFields(data) : 0;
 
   return (
     <div ref={root} className="page" data-testid="findings-page">
@@ -75,28 +74,39 @@ export function FindingsPage({ state, findings, can, onClose, onReveal, onOpenDi
           Findings
         </h1>
         <span className="muted small page-sub">{state.model.ref === "main" ? "Main model" : state.model.title}</span>
-        <span className="grow" />
-        <span className="muted small" data-testid="findings-count">
-          {data ? findingsSummary(data.findings) : ""}
-        </span>
-        <button
-          onClick={() => {
-            setChecked("");
-            setAsked(true);
-            reload();
-          }}
-          aria-busy={loading}
-          title="Check again: a change of the code does not show by itself"
-          data-testid="findings-reload"
-        >
-          Reload
-        </button>
+        <div className="page-actions">
+          <span className="muted small" data-testid="findings-count">
+            {data ? findingsSummary(data) : ""}
+          </span>
+          {onOpenRules && (
+            <button onClick={() => onOpenRules()} title="Rules: which checks run, how serious each one is, and their limits" data-testid="findings-rules">
+              Rules
+            </button>
+          )}
+          <button
+            onClick={() => {
+              setChecked("");
+              setAsked(true);
+              reload();
+            }}
+            aria-busy={loading}
+            title="Check again: a change of the code does not show by itself"
+            data-testid="findings-reload"
+          >
+            Reload
+          </button>
+        </div>
       </header>
       <div className="notes-body-wrap">
         <p className="visually-hidden" role="status" data-testid="findings-reloaded">
           {checked}
         </p>
         <p className="muted">What dp found in this version of the model that needs a look.{can ? " Fix it, or acknowledge it and say why it is fine." : ""}</p>
+        {empty > 0 && (
+          <p className="muted" data-testid="findings-empty-fields">
+            {empty === 1 ? "1 warning is an empty field" : `${empty} warnings are empty fields`}. The number on the Findings button leaves {empty === 1 ? "it" : "them"} out.
+          </p>
+        )}
         {error && (
           <p className="error" role="alert">
             Could not load the findings: {error}
@@ -108,12 +118,13 @@ export function FindingsPage({ state, findings, can, onClose, onReveal, onOpenDi
             key={state.model.ref}
             {...data}
             can={can}
-            targetName={(t) => targetName(t, state)}
-            elementName={elementName}
-            reveal={reveal}
+            {...targets}
             onOpenFile={onOpenFile}
             onAcknowledge={findings.acknowledge}
             onClear={findings.clear}
+            onOpenRule={onOpenRules}
+            notesOf={notes.of}
+            onOpenNote={onOpenNote}
             guardScope="page:findings"
             fallbackFocus={heading}
           />

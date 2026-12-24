@@ -37,9 +37,12 @@ import { CommentsContext, DiagramComments, edgeCommentTarget, useComments } from
 import { ChecklistCard } from "./common/Checklist";
 import { useChecklist } from "./hooks/useChecklist";
 import { useFindings } from "./hooks/useFindings";
-import { findingMarks, toLookAt } from "./common/findingsText";
+import { findingMarks, openFindings as openOf, toLookAt } from "./common/findingsText";
 import { FindingsPage } from "./pages/FindingsPage";
 import { MetricsPage } from "./pages/MetricsPage";
+import { RulesPage } from "./pages/RulesPage";
+import { noteOfPage, notePage } from "./pages/referenceRoute";
+import { ruleOfPage, rulesPage } from "./common/rulesText";
 import { useMetrics } from "./hooks/useMetrics";
 import { metricMarks as marksOfMetrics } from "./common/metricsText";
 import { useNotices } from "./hooks/useNotices";
@@ -76,7 +79,7 @@ import { useFlowAutoplay, useFlowPlayer } from "./hooks/useFlowPlayer";
 import { inLens, useLens, useLensState } from "./hooks/useLens";
 import { useLinkedFilesOnly } from "./hooks/useLinkedFilesOnly";
 import { useModel } from "./hooks/useModel";
-import { revealTarget, useHashSync, useNavigation, usePage, useReveal, useTestingParam } from "./hooks/useNavigation";
+import { revealTarget, useHashSync, useNavigation, usePage, usePageFocus, useReveal, useTestingParam } from "./hooks/useNavigation";
 import { useTesting } from "./hooks/useTesting";
 import { DecisionsPage, needsLook } from "./pages/DecisionsPage";
 import { NotesPage } from "./pages/NotesPage";
@@ -142,6 +145,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const { key, setKey, keyRef, open: openKey, pickChange: pickChangeNow } = useNavigation(setSelection);
   // A page over the diagram (decision records), kept in the URL with the diagram under it.
   const { page, setPage } = usePage(keyRef);
+  usePageFocus(page);
   // Every move names the place it goes to (`Place`: version, diagram, page, selection); one rule in
   // unsavedRegistry says what it leaves (CAN-11). Moves the person starts go through `move` and ask about the unsaved
   // forms there; moves the app makes itself check `mayMove` and leave a part with unsaved work as it is.
@@ -191,11 +195,15 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const accessOpen = page === "access";
   /** The reference notes page: in a static export only when the snapshot holds the notes (not with `--without library`). */
   const referenceShown = !isExport() || inSnapshot("/reference");
-  const referenceOpen = page === "reference" && referenceShown;
+  const noteOpen = noteOfPage(page);
+  const referenceOpen = noteOpen !== undefined && referenceShown;
   /** The findings page: in a static export only when the snapshot holds the findings (see `useFindings`). */
   const findingsOpen = page === "findings" && (!isExport() || inSnapshot("/findings"));
   /** The metrics page: in a static export only when the snapshot holds the figures (see `useMetrics`). */
   const metricsOpen = (page === "metrics" || !!page?.startsWith("metrics/")) && (!isExport() || inSnapshot("/metrics"));
+  /** The Rules page (`p=rules`, `p=rules/<rule>`): not in a static export, where nothing can be set. */
+  const rulesShown = !isExport();
+  const rulesOpen = ruleOfPage(page) !== undefined && rulesShown;
   const decisionId = page?.startsWith("decisions/") ? page.slice("decisions/".length) : null;
   /** The import page: the page itself, a level on it, or the guided import (`p=import/interview/...`). */
   const importAt = importRoute(page);
@@ -211,8 +219,8 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     setFilters,
   });
   // Findings (MOD-19): one instance, for the page, the overlay, the toolbar badge and the bell.
-  const findings = useFindings(state, mutate, findingsOpen || overlay?.kind === "findings");
-  const marks = useMemo(() => (findings.data && state ? findingMarks(findings.data.findings, state.elements) : null), [findings.data, state]);
+  const findings = useFindings(state, mutate, findingsOpen || rulesOpen || overlay?.kind === "findings");
+  const marks = useMemo(() => (findings.data && state ? findingMarks(findings.data, state.elements) : null), [findings.data, state]);
   // Metrics (COD-12): one instance, asked only while the page, a metric overlay or filter, or an element's panel needs the figures.
   const selectedKind = selection?.type === "node" ? state?.elements.find((e) => e.id === selection.id)?.kind : undefined;
   const [couplingTab, setCouplingTab] = useState(false);
@@ -507,7 +515,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     const next = id ? `decisions/${id}` : "decisions";
     const go = (clear: boolean) => {
       if (clear) setSelection(null);
-      setPage(next, { replace: (pageRef.current?.startsWith("decisions") || pageRef.current === "reference" || pageRef.current === "findings" || pageRef.current?.startsWith("metrics")) ?? false });
+      setPage(next, { replace: /^(decisions|reference|findings|metrics|rules)/.test(pageRef.current ?? "") });
     };
     if (!opts.app) return move({ page: next, selection: null }, () => go(true));
     if (!mayMove({ page: next })) return Promise.resolve(false);
@@ -518,31 +526,47 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const openNotes = () =>
     void move({ page: "notes", selection: null }, () => {
       setSelection(null);
-      setPage("notes", { replace: decisionsOpen || importOpen || referenceOpen || accessOpen || findingsOpen || metricsOpen });
+      setPage("notes", { replace: decisionsOpen || importOpen || referenceOpen || accessOpen || findingsOpen || metricsOpen || rulesOpen });
     });
   /** Open the data access page (the selection goes). */
   const openAccess = () =>
     void move({ page: "access", selection: null }, () => {
       setSelection(null);
-      setPage("access", { replace: decisionsOpen || notesOpen || importOpen || referenceOpen || findingsOpen || metricsOpen });
+      setPage("access", { replace: decisionsOpen || notesOpen || importOpen || referenceOpen || findingsOpen || metricsOpen || rulesOpen });
     });
   /** Open the reference notes page (the selection goes). */
   const openReference = () =>
     void move({ page: "reference", selection: null }, () => {
       setSelection(null);
-      setPage("reference", { replace: decisionsOpen || notesOpen || importOpen || accessOpen || findingsOpen || metricsOpen });
+      setPage("reference", { replace: decisionsOpen || notesOpen || importOpen || accessOpen || findingsOpen || metricsOpen || rulesOpen });
     });
+  /** Follow a link of a page to another one (a finding to its rule, a rule to its note): a step of its own, so Back returns to where the link is. */
+  const followTo = (next: string) =>
+    void move({ page: next, selection: null }, () => {
+      setSelection(null);
+      setPage(next);
+    });
+  const openReferenceNote = (at: string) => followTo(notePage(at));
+  const openRule = (rule?: string) => followTo(rulesPage(rule));
+  /** Another note of the reference page. After a save the page goes there by itself: its form is done, so nothing is asked. */
+  const goToNote = (at: string | null, o: { saved?: boolean; replace?: boolean } = {}) => (o.saved ? setPage(notePage(at), { replace: o.replace }) : followTo(notePage(at)));
   /** Open the findings page (the selection goes). */
   const openFindings = () =>
     void move({ page: "findings", selection: null }, () => {
       setSelection(null);
-      setPage("findings", { replace: decisionsOpen || notesOpen || importOpen || accessOpen || referenceOpen || findingsOpen || metricsOpen });
+      setPage("findings", { replace: decisionsOpen || notesOpen || importOpen || accessOpen || referenceOpen || findingsOpen || metricsOpen || rulesOpen });
+    });
+  /** Open the Rules page (the selection goes). */
+  const openRules = () =>
+    void move({ page: "rules", selection: null }, () => {
+      setSelection(null);
+      setPage("rules", { replace: decisionsOpen || notesOpen || importOpen || accessOpen || referenceOpen || findingsOpen || metricsOpen || rulesOpen });
     });
   /** Open the metrics page, at a figure's explanation or a tab when named (the selection goes). */
   const openMetrics = (next = "metrics") =>
     void move({ page: next, selection: null }, () => {
       setSelection(null);
-      setPage(next, { replace: decisionsOpen || notesOpen || importOpen || accessOpen || referenceOpen || findingsOpen || metricsOpen });
+      setPage(next, { replace: decisionsOpen || notesOpen || importOpen || accessOpen || referenceOpen || findingsOpen || metricsOpen || rulesOpen });
     });
   /** A page the search found: open it. */
   const openPageByName = (p: string) => {
@@ -552,6 +576,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     else if (p === "reference") openReference();
     else if (p === "findings") openFindings();
     else if (p === "metrics") openMetrics();
+    else if (p === "rules") openRules();
     else if (p === "import") openImport();
     else if (p === "checklist") openChecklist();
   };
@@ -564,7 +589,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const openImport = () =>
     void move({ page: "import", selection: null }, () => {
       setSelection(null);
-      setPage("import", { replace: decisionsOpen || notesOpen || referenceOpen || accessOpen || findingsOpen || metricsOpen });
+      setPage("import", { replace: decisionsOpen || notesOpen || referenceOpen || accessOpen || findingsOpen || metricsOpen || rulesOpen });
     });
   /**
    * Another address of the import page: a level on it, or a question of the guided import. With `app` (dp goes on by itself
@@ -715,15 +740,17 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
             ? "Data access"
             : page === "notes"
               ? "Notes"
-              : page === "reference"
+              : referenceOpen
                 ? "Reference notes"
                 : page === "findings"
                   ? "Findings"
                   : metricsOpen
                     ? "Metrics"
-                    : (state.diagrams.find((d) => d.key === key)?.title ?? null);
+                    : rulesOpen
+                      ? "Rules"
+                      : (state.diagrams.find((d) => d.key === key)?.title ?? null);
     document.title = [name, state.workspace.name, "designPerspectives"].filter(Boolean).join(" · ");
-  }, [state, key, page, metricsOpen]);
+  }, [state, key, page, metricsOpen, referenceOpen, rulesOpen]);
 
   // After a move: show the moved box, selected, where it now is (its new parent's diagram).
   useEffect(() => {
@@ -843,7 +870,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
         })
       : null;
   /** A page or the chat lies over the card: nothing under them may take the focus. A wide canvas has room beside the chat. */
-  const startCovered = importOpen || decisionsOpen || notesOpen || accessOpen || referenceOpen || findingsOpen || metricsOpen || (chatOpen && cw !== "lg");
+  const startCovered = importOpen || decisionsOpen || notesOpen || accessOpen || referenceOpen || findingsOpen || metricsOpen || rulesOpen || (chatOpen && cw !== "lg");
   /** Sticky notes can be changed here: the model can be changed, and the diagram can hold them (not connector or code). */
   const canSticky = canEditHere && canHoldStickies(diagram) && !diagram?.compare?.removed;
   const stickyUi: StickyUi = {
@@ -1054,8 +1081,8 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     ) : null;
   const decisionsToLook = state.decisions.filter((d) => needsLook(d, state.today)).length;
   const bmoWaiting = checklist.data?.summary.fromBmo ?? 0;
-  const findingsToLook = toLookAt(findings.data?.findings ?? []);
-  const findingsElsewhere = findings.data?.findings.filter((f) => !f.acknowledged && f.target.type !== "element").length ?? 0;
+  const findingsToLook = findings.data ? toLookAt(findings.data) : 0;
+  const findingsElsewhere = findings.data ? openOf(findings.data).filter((f) => f.target.type !== "element").length : 0;
   // What holds now, for the bell: a model that did not load cleanly, drafts behind the main model, decisions that wait.
   const standing: StandingItem[] = [
     ...(rolesPending && canManageRoles
@@ -1471,6 +1498,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                         title={`Decision records${decisionsToLook ? ` (${decisionsToLook} need a look)` : ""}`}
                         aria-label="Decisions"
                         aria-pressed={decisionsOpen}
+                        data-page="decisions"
                         data-testid="open-decisions"
                       >
                         <Icon name="document" size={14} /> <span className="diagrams-label">Decisions</span>
@@ -1482,6 +1510,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                         title="Notes: every note on a box or line, and every sticky note"
                         aria-label="Notes"
                         aria-pressed={notesOpen}
+                        data-page="notes"
                         data-testid="notes-btn"
                       >
                         <Icon name="document" size={14} /> <span className="diagrams-label">Notes</span>
@@ -1492,6 +1521,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                         title="Data access: who creates, reads, updates and deletes which data"
                         aria-label="Data access"
                         aria-pressed={accessOpen}
+                        data-page="access"
                         data-testid="access-btn"
                       >
                         <Icon name="document" size={14} /> <span className="diagrams-label">Data access</span>
@@ -1500,9 +1530,10 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                         <button
                           className={`ghost diagrams-btn decisions-btn${findingsOpen ? " on" : ""}`}
                           onClick={() => (findingsOpen ? closePage() : openFindings())}
-                          title={`Findings: what dp found that needs a look${findingsToLook ? ` (${plural(findingsToLook, "warning")} to look at)` : ""}`}
-                          aria-label={findingsToLook ? `Findings: ${plural(findingsToLook, "warning")} to look at` : "Findings"}
+                          title={`Findings: what dp found that needs a look${findingsToLook ? ` (${findingsToLook} to look at)` : ""}`}
+                          aria-label={findingsToLook ? `Findings: ${findingsToLook} to look at` : "Findings"}
                           aria-pressed={findingsOpen}
+                          data-page="findings rules"
                           data-testid="findings-btn"
                         >
                           <Icon name="warning" size={14} /> <span className="diagrams-label">Findings</span>
@@ -1516,6 +1547,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                           title="Metrics: coupling, instability and dependency cycles"
                           aria-label="Metrics"
                           aria-pressed={metricsOpen}
+                          data-page="metrics"
                           data-testid="metrics-btn"
                         >
                           <Icon name="metrics" size={14} /> <span className="diagrams-label">Metrics</span>
@@ -1528,6 +1560,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                           title="Reference notes: patterns and anti-patterns"
                           aria-label="Reference notes"
                           aria-pressed={referenceOpen}
+                          data-page="reference"
                           data-testid="reference-btn"
                         >
                           <Icon name="book" size={14} /> <span className="diagrams-label">Reference notes</span>
@@ -1540,6 +1573,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                           title="Import code: scan a codebase and bring it into the model as a draft"
                           aria-label="Import code"
                           aria-pressed={importOpen}
+                          data-page="import"
                           data-testid="open-import"
                         >
                           <Icon name="code" size={14} /> <span className="diagrams-label">Import code</span>
@@ -1725,7 +1759,9 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                   onOpenFile={openFileViewOnly}
                 />
               )}
-              {referenceOpen && <ReferencePage mode="project" onClose={closePage} readOnly={state.readOnlyServer} />}
+              {referenceOpen && (
+                <ReferencePage mode="project" onClose={closePage} readOnly={state.readOnlyServer} at={noteOpen ?? null} onAt={goToNote} onOpenRule={rulesShown ? openRule : undefined} />
+              )}
               {accessOpen && <AccessPage state={panelState} catalog={catalog} project={project} onClose={closePage} onReveal={revealFromPage} />}
               {findingsOpen && (
                 <FindingsPage
@@ -1736,6 +1772,24 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                   onReveal={revealRef}
                   onOpenDiagram={(k) => void open(k)}
                   onOpenFile={exportView ? undefined : openFileViewOnly}
+                  onOpenRules={rulesShown ? openRule : undefined}
+                  onOpenNote={referenceShown ? openReferenceNote : undefined}
+                />
+              )}
+              {rulesOpen && (
+                <RulesPage
+                  state={panelState}
+                  findings={findings}
+                  can={!panelState.readOnly}
+                  page={page!}
+                  onPage={(next) => setPage(next, { replace: true })}
+                  mutate={mutate}
+                  onClose={closePage}
+                  onOpenFindings={() => followTo("findings")}
+                  onOpenNote={openReferenceNote}
+                  onReveal={revealRef}
+                  onOpenDiagram={(k) => void open(k)}
+                  onOpenFile={openFileViewOnly}
                 />
               )}
               {metricsOpen && (
@@ -2048,7 +2102,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                 setSearchOpen(false);
                 openPageByName(p);
               }}
-              hidePages={[...(referenceShown ? [] : ["reference"]), ...(findings.shown ? [] : ["findings"]), ...(metrics.shown ? [] : ["metrics"])]}
+              hidePages={[...(referenceShown ? [] : ["reference"]), ...(findings.shown ? [] : ["findings"]), ...(metrics.shown ? [] : ["metrics"]), ...(rulesShown ? [] : ["rules"])]}
             />
           )}
           {modal?.type === "apply" && (

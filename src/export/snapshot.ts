@@ -114,6 +114,8 @@ const STATE: Clean<AppState> = {
   tagGroups: "keep",
   characteristics: "keep",
   costSettings: "keep",
+  // Only the Rules page reads them, and an export has none.
+  rulesSettings: () => ({ presets: [], overrides: {} }),
   lenses: "keep",
   defaultLens: "keep",
   flows: "keep",
@@ -157,6 +159,7 @@ const HUB: Clean<HubInfo> = {
 /** `/findings`: no stale acknowledgements (see the file header). */
 const FINDINGS: Clean<FindingsResponse> = {
   findings: "keep",
+  more: "keep",
   stale: () => [],
   notChecked: "keep",
 };

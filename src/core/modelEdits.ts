@@ -92,6 +92,7 @@ import { BUILT_IN_DOTS, closedInModel, hiddenInModel } from "./dotPaths.js";
 import { attachmentNameProblem, cleanAttacher, inlineJson, isObj, lineBreaksAsSpaces, localPathProblem, ONE_LINE_BAD, round2, str, trimEndSlashes, type Obj } from "./util.js";
 import { ACKS_KEY, retargetAcks } from "./ackData.js";
 import { anchorOn, freeStickies } from "./stickyData.js";
+import { followTagGroup } from "./rulesData.js";
 import { STYLE_KEYS, type Sidecar } from "./designPerspectivesFile.js";
 import { tagsFor, VIEW_LISTS, type Element, type Kind, type Relationship, type Workspace } from "./workspace.js";
 import {
@@ -2371,6 +2372,7 @@ export function renameTagGroupEverywhere(ws: Workspace, sidecar: Sidecar, oldNam
     if (lens.defaultOverlay === oldName) lens.defaultOverlay = newName;
     lens.hiddenTagGroups = lens.hiddenTagGroups.map((g) => (g === oldName ? newName : g));
   }
+  followTagGroup(sidecar, oldName, newName);
 }
 
 /** Apply value renames, then clear values that are no longer allowed. */
@@ -2404,6 +2406,7 @@ export function removeTagGroupEverywhere(ws: Workspace, sidecar: Sidecar, group:
     if (lens.defaultOverlay === group) lens.defaultOverlay = null;
     lens.hiddenTagGroups = lens.hiddenTagGroups.filter((g) => g !== group);
   }
+  followTagGroup(sidecar, group, null);
 }
 
 /**

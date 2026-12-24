@@ -12,7 +12,7 @@ Each decision has a table with the date, and what changed. The first row is the 
 
 **Terms.** "Moved to" means the content is now in another file and no longer a decision entry. "Out of scope" means it is kept in the private `local/` notes (git-ignored). "Planned" means it is in planned_features.md. "Dissolved" means a batch entry whose items went to the entries named. "Not built" marks decided work that is not built yet. Dates in the form "by 2026-11-20" are changes recorded in the text of 2026-11-20 without a date of their own.
 
-The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, PRO-24, COD-14, COD-15, COD-16, COD-17 and MOD-19 are at the end of the decision list (COD-14, of Wave 2b, got its section here on 2026-12-21).
+The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, PRO-24, COD-14, COD-15, COD-16, COD-17, MOD-19, MOD-20 and REC-06 are at the end of the decision list (COD-14, of Wave 2b, got its section here on 2026-12-21, and REC-06, of Wave 3, on 2026-12-24).
 
 ## PRO-01 - Licence, user model and LLM default
 
@@ -180,6 +180,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-18 | Changed: the export's snapshot is one version (the model on disk or `ref:` a commit, never a draft) built by the real app; `dp export html` takes `--model main\|ref:<git ref>` (a flag, not `--version`); a report comes first and the folder is written only with `--yes`; a secret-looking value refuses the export unless each field is named with `--allow-secret-looking`; the `--out` rules (a project subfolder is allowed; not `architecture/`, `.dp/`, the project or code folder, or a parent of either; a link is refused); the date is `--date`, else the commit date for `ref:`, else none; `--with` for attachments, code, import review and BMO runs is refused for now; the folder is built (21a), the single file is not (21b). |
 | 2026-12-23 | Built (Wave 6): the snapshot holds the findings of the exported model, with what needs the code, the stored files or the checklist marked as not checked; the report lists the acknowledgements, with who and why, among what may not leave; `--without findings` leaves both out. |
 | 2026-12-24 | Changed (Wave 7): the metrics are out by default and `--with metrics` adds them. The owner: "If the user wants metrics they can include it else deafult is to leave it out". Before, the plan had the Metrics page in every export, with no switch. |
+| 2026-12-24 | Changed (Wave 8a): the findings of an export are those of the project's own rules (MOD-20); the Rules page and the settings of the rules are not in it. |
 
 ## PRO-19 - Code import and BMO choices, and the 0.8.0 split (N1 to N15)
 
@@ -263,6 +264,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Kept: one workspace file for 1.0.0; "two people editing one model" joins the real-run gate; the check with the format's own tools is a 1.0.0 checklist item; `workspace.json` and `designperspectives.json` keep opening from 0.6.0, and dp's own files from the 1.0.0 release candidate. |
 | 2026-12-16 | Unknown lens section names (such as `work` from 0.6.0) are kept in the sidecar; the 0.6.0 fixtures are tested (Wave 28a).                                                                                                                                                                 |
 | 2026-12-20 | Changed (Wave 27): two additive sidecar keys, a tag group's `description` (at most 200 characters, written only when not empty) and a layout's `lineTechnology` (written only as `false`); an older dp keeps them. |
+| 2026-12-24 | Changed (Wave 8a): a third additive sidecar key, `rules`, the rules settings of MOD-20, written only when a project changed something; an older dp keeps it. |
 
 ## STK-05 - ESLint enforced, Prettier configured but not enforced
 
@@ -526,6 +528,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Changed: every form with a Save button shares one unsaved-work guard.      |
 | 2026-12-21 | Changed (Wave 34): a "Since you looked" part above "Now"; opening the bell clears its count and rows stay until dismissed or cleared; the browser keeps the "seen" record, the server nothing; "nothing is stored" no longer holds. |
 | 2026-12-23 | Changed (Wave 6): "Now" also counts the warnings nobody acknowledged and opens the Findings page. A notice kind for new findings in "Since you looked" is not built. |
+| 2026-12-24 | Changed (Wave 8a): the number of findings leaves out the empty fields (the owner's answer, MOD-16) and takes in the findings of a rule the project made a problem (MOD-20). |
 
 ## DRF-01 - Drafts are folders with a base copy; applying is a three-way merge
 
@@ -535,6 +538,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | by 2026-11-20 | A rebase of a draft, a merge editor and an undo of an apply that brings the draft back are planned (Wave 18). PRO-15 (DEC-063) chose "one pull request per change" for the repository, not for drafts. |
 | 2026-11-21    | Renumbered from DEC-016 to DRF-01 (commit 3038bbe).                                                                                                                                                    |
 | 2026-12-14    | Kept: decision records added to the merge units; Wave 18 items as "Not built"; sibling-order detail dropped.                                                                                           |
+| 2026-12-24    | Changed (Wave 8a): a preset and a changed rule are merge units of their own; rules settings that are not as dp writes them are one unit. Sticky notes (Wave 2) and acknowledgements (Wave 6), which are units too, are added to the list. |
 
 ## DRF-02 - Apply writes code first, then the model, with rollback
 
@@ -742,6 +746,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Changed: the checklist has its own permission per role, one file per item, and a read-only `dp checklist` listing after Wave 8.                                                                                   |
 | 2026-12-23 | Changed (Wave 15a): a question of the guided import that a person answers with "I don't know" becomes an item in the section "Import interview"; its text is no typed text, and BMO is told neither the question nor its answer. |
 | 2026-12-23 | Changed (Wave 15b): BMO's questions and assumptions are also asked as the last section of the guided import and answered there on the checklist; an answer that made no draft adds them too. BMO's own text goes back to it quoted. One that names a path closed since stays on the checklist for a person, and neither it nor its answer goes into a prompt. |
+| 2026-12-24 | Built (Wave 8a): the 16 rules are in the one table of rules (MOD-20) under the same IDs; three are findings through the preset "C4 basics", eleven can be switched on as findings, two are on the checklist only; `dp checklist` lists the items, read-only. Changed (the owner's answer): "Uses" with a number counts as no label here too. What an item shows does not depend on the presets. |
 
 ## HUB-01 - A new project starts empty; the sample model is opt-in
 
@@ -772,6 +777,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14 | Kept: the one "needs a look" rule stated.           |
 | 2026-12-21 | Changed (Wave 34): a project card shows an "N new" pill when the project has notices new to this browser. |
 | 2026-12-23 | Changed (Wave 6): the item "warnings from dp check" is now "findings to look at": the warnings nobody acknowledged, with a link to the Findings page. |
+| 2026-12-24 | Changed (Wave 8a): that item leaves out the empty fields and counts the findings of a rule the project made a problem, as the bell does (CAN-11); a card is worked out again when the files of the code import change too. |
 
 ## HUB-04 - A hub serves several projects: `dp serve --hub DIR`
 
@@ -1122,6 +1128,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | Date       | Change                                                                                                                                                                                                            |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 2026-12-15 | Added as a new entry (not built, Wave 8): adding an object needs only its structure; fields missing for its C4 level are warnings in `dp check` and checklist rules, never refusals, and "TBD" counts as present. |
+| 2026-12-24 | Built (Wave 8a) as the preset "C4 basics", on by default (MOD-20). The owner's answers of this day: an empty field is a warning in `dp check` and on the Findings page, so `--strict` fails on it after the upgrade, but it is not in the number of findings to look at; a line between two components of the same container needs no technology (the entry said "between containers or components"); "Uses 2", "Uses 3" and so on count as no label, as "Uses" does, also on the checklist. |
 
 ## CAN-12 - Every edit is saved at once
 
@@ -1129,6 +1136,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 2026-12-15 | Added as a new entry (not built, Wave 27): every edit is saved to disk at once; Ctrl+S shows "Everything is saved; nothing to do" and stops the browser's Save dialog; commits are the Commit action of Wave 17. |
 | 2026-12-20 | Built (Wave 27): Ctrl+S or Cmd+S works on every page and never opens the browser's Save dialog. It saves a field that saves when left, gives the unsaved-changes message of a form with a Save button, says "Nothing to save: this is a read-only snapshot." in the static export, and otherwise shows "Everything is saved; nothing to do". The code editor keeps its own Ctrl+S. |
+| 2026-12-24 | Changed (Wave 8a): a limit on the Rules page that dp did not take has no Save button, so Ctrl+S says "Correct it, or press Escape in its field." there. |
 
 ## SEC-08 - A symbol shows who can see a thing
 
@@ -1151,6 +1159,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-20 | Decided and built (Wave 4; the owner's answers Q4.1 to Q4.6): C, R, U and D letters on data access, an old `write` read as C, U and D and an old `read` as R; the C4 people as the roles, with the Data access page showing own and "can reach" letters; three `dp check` warnings; the long-form matrix CSV with its formula rule; one optional condition per line (flag, value, text) with a chip and a Show lines filter; variant flows grouped by a name, with tabs and Compare with. |
 | 2026-12-20 | Changed (Wave 4, security review): the CSV formula rule also puts an apostrophe before a formula character after leading spaces, and after a semicolon, a tab or a line break inside a cell, where a spreadsheet that splits on semicolons or tabs starts a cell. |
 | 2026-12-20 | Changed (Wave 4, security review): the `dp check` warning about sensitive data people can delete names the first five people, then "and N more", and its walks from the people stop at 10,000,000 steps, past which the check is skipped with one warning (the home page counts it and `--strict` fails); a line holds at most 200 data access entries and an entry names data of at most 200 characters, refused at an edit that adds past them and reported when stored. |
+| 2026-12-24 | Changed (Wave 8a): the warning that the check for deletes was skipped has no switch of its own; it is on and off with the rule "People who can delete sensitive data" (MOD-20). |
 
 ## MOD-18 - An element with no owner of its own shows its nearest ancestor's owner
 
@@ -1164,6 +1173,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | ---------- | ------ |
 | 2026-12-23 | Added as a new entry and built (Wave 6), from the owner's answers A5, Q6.1 and Q6.2 (word for word in the [wave review](waves/wave-06-review.md)): one Finding shape; acknowledgements as model data (`dp.acks`), each a merge unit of its own; the 19 kinds of warning of `dp check` and two kinds computed from the model as the first findings; the Findings page and overlay. The findings part of the removed COD-07 ends here; drift stays the planned feature A11. OQ-MOD-1 (what a broken connection is) is open, and its recommendation holds until it is answered. |
 | 2026-12-24 | Answer to OQ-MOD-1, the recommendation, to which the owner left the choice: a broken connection names something that is not in the model, and a missing address is no finding. Nothing changes in what is built. The other option, a finding for each line with HTTP endpoints to an element without an address, would repeat what System Testing says where the address is needed, and ask every team that does not use it to acknowledge it. |
+| 2026-12-24 | Changed (Wave 8a): the rules come from the one table of MOD-20, and the project chooses which run and how serious each is. New: a rule switched off keeps its acknowledgements and calls none stale; a rule made a problem opens its acknowledged findings again; the number of findings leaves out the empty fields (the owner's answer) and takes in the findings of a rule made a problem; `GET /api/findings` gives the first 100 open findings of a rule whole; `dp check` has `--fail-on`, prints one line for all the empty fields of a kind, and exits 1 on a finding of a rule made a problem; the number of dependents of a bottleneck candidate is a limit of its rule. |
 
 ## PRO-24 - The elements of a model can be taken as a CSV file
 
@@ -1206,6 +1216,19 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-23 | Built (Wave 15b): BMO's part. Its suggestions stand beside dp's proposals and are never approved by themselves; what only BMO found becomes a question ("BMO found these too", at most 50 per section); its own questions are the last section and are answered on the checklist. The newest answer per section is kept in `architecture/import/bmo-suggestions.json`, sealed with this computer's key and git-ignored (4 MB, 200 answers). With an answer that adds a thing only BMO found, `interview.json` stores what the question showed; with "No" only the choice. The entry said "No LLM takes part"; that now holds for dp's own questions. An answer that gives nothing new leaves the earlier suggestions. Closed paths, those on the import ignore list included, are judged by one rule when an answer is stored and on every look, also for what BMO says on dp's own questions. Changed: a rejection in the review of the draft keeps the answer it replaces (`was` in `interview.json`), and accepting the item gives it back; before, only what was typed stayed and the question had to be answered again. |
 | 2026-12-23 | Changed (answer to OQ-COD-4): the keys 1 to 4 and 0 get no off switch, because they act only while the focus is on the question or on one of its answers. |
 | 2026-12-23 | Changed (0.10.0): "Answers without a question" has every answer that hangs on a thing that is gone (its line, its description, its owner, its files), one entry per thing, and none that can count again by an answer or a new scan. While a draft is open, a question about something deleted on main stays open (`before` in `interview.json`). |
+
+## MOD-20 - One table of rules, presets, and what a project switches on and off
+
+| Date       | Change |
+| ---------- | ------ |
+| 2026-12-24 | Added as a new entry and built in part (Wave 8a), from the owner's answers Q8.1 to Q8.5 (in the [wave file](waves/wave-08-rules-and-presets.md)): one table with the 41 rules of the findings and the checklist; the preset "C4 basics", on by default; the block `rules` in `designperspectives.json`; the Rules page; `dp check --preset` and `--fail-on`. Not built: the structural detectors and the other five presets (part b). |
+
+## REC-06 - Reference notes beside the model: a library of patterns and anti-patterns, with a project's entry over the hub's
+
+| Date       | Change |
+| ---------- | ------ |
+| 2026-12-19 | Added as a new entry and built (Wave 3): one Markdown file per note, the project's over the hub's, 15 starter entries. |
+| 2026-12-24 | Changed (Wave 8a): each note has an address, and the Findings and Rules pages link a rule to the notes that name it. |
 
 ## Answered questions and where they went
 

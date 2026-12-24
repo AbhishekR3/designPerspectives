@@ -90,17 +90,17 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
   R(customer, ibs, "Views account balances, and makes payments using");
   R(customer, support, "Asks questions to", "Telephone");
   R(customer, atm, "Withdraws cash using");
-  R(support, mainframe, "Uses");
-  R(backOffice, mainframe, "Uses");
+  R(support, mainframe, "Looks up accounts and payments in");
+  R(backOffice, mainframe, "Keeps accounts and reports in");
   R(email, customer, "Sends e-mails to");
-  R(atm, mainframe, "Uses");
+  R(atm, mainframe, "Checks balances and records withdrawals in");
   R(ibs, mainframe, "Gets account information from, and makes payments using");
   R(ibs, email, "Sends e-mail using");
   // Container level
   R(customer, web, "Visits bigbank.com/ib using", "HTTPS");
   R(customer, spa, "Views account balances, and makes payments using");
   R(customer, mobile, "Views account balances, and makes payments using");
-  R(web, spa, "Delivers to the customer's web browser");
+  R(web, spa, "Delivers to the customer's web browser", "HTTPS");
   // Component level
   const spaSignin = R(spa, signin, "Makes API calls to", "JSON/HTTPS");
   const spaAccounts = R(spa, accounts, "Makes API calls to", "JSON/HTTPS");
@@ -108,10 +108,10 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
   R(mobile, signin, "Makes API calls to", "JSON/HTTPS");
   R(mobile, accounts, "Makes API calls to", "JSON/HTTPS");
   R(mobile, reset, "Makes API calls to", "JSON/HTTPS");
-  const signinSec = R(signin, security, "Uses");
-  const accFacade = R(accounts, facade, "Uses");
-  R(reset, security, "Uses");
-  R(reset, emailC, "Uses");
+  const signinSec = R(signin, security, "Checks sign-in details with");
+  const accFacade = R(accounts, facade, "Gets account information from");
+  R(reset, security, "Changes the password with");
+  R(reset, emailC, "Sends the reset link with");
   const secDb = R(security, db, "Reads from and writes to", "SQL/TCP");
   const facadeMain = R(facade, mainframe, "Makes API calls to", "XML/HTTPS");
   R(emailC, email, "Sends e-mail using");

@@ -13,7 +13,7 @@ interface GuardEntry {
   message(): string;
   discard(): void;
 }
-let saveShortcutAction: (s: { fieldUnsaved: boolean; dirtyMessages: string[]; isExport: boolean }) => { kind: "save-field" } | { kind: "info" | "success"; message: string };
+let saveShortcutAction: (s: { fieldUnsaved: boolean; dirtyMessages: string[]; fix?: string; isExport: boolean }) => { kind: "save-field" } | { kind: "info" | "success"; message: string };
 let registerGuard: (e: GuardEntry) => () => void;
 let unsavedMessages: () => string[];
 beforeAll(async () => {
@@ -38,6 +38,13 @@ describe("saveShortcutAction", () => {
     expect(saveShortcutAction({ ...none, dirtyMessages: ["This form has changes that are not saved."] })).toEqual({
       kind: "info",
       message: "This form has changes that are not saved. Use its Save button.",
+    });
+  });
+
+  it("says what to do about a field that has no Save button", () => {
+    expect(saveShortcutAction({ ...none, dirtyMessages: ["The limit “Lines from” is not saved.", "B"], fix: "Correct it, or press Escape in its field." })).toEqual({
+      kind: "info",
+      message: "The limit “Lines from” is not saved. Correct it, or press Escape in its field. (and 1 more)",
     });
   });
 

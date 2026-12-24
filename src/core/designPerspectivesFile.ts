@@ -6,6 +6,7 @@
  * - `styles`:  colours/line styles per element or relationship ID (global, all diagrams)
  * - `layouts`: per-diagram data: box sizes, edge geometry (anchors, bend point, label position, routing),
  *              and, for diagrams Structurizr has no view for (connector detail, code), box positions
+ * - `rules`:   which rules run (rulesData.ts), kept as read
  *
  * Tag *values* and descriptive fields live on the elements themselves, as Structurizr element
  * properties named `dp.*` (see modelEdits.ts).
@@ -119,6 +120,8 @@ export interface Sidecar {
   lenses: Lens[];
   styles: Record<string, Style>;
   layouts: Record<string, DiagramLayout>;
+  /** Which rules run, as the file has it (MOD-20): read it with `readRules`, change it with `changeRules` (rules/settings.ts). Absent means the default. */
+  rules?: unknown;
   [extra: string]: unknown;
 }
 
@@ -302,7 +305,7 @@ export function sidecarData(sc: Sidecar): Obj {
       DEFAULT_CHARACTERISTICS,
     ) && sc.characteristics.every((c) => Object.keys(c).length === 2);
   const isDefaultCost = deepEqual(out.cost, costData(defaultCost()));
-  return ordered(out, ["version", "tagGroups", "characteristics", "cost", "lenses", "styles", "layouts"], (k, v) => {
+  return ordered(out, ["version", "tagGroups", "characteristics", "cost", "lenses", "styles", "layouts", "rules"], (k, v) => {
     if (k === "styles" || k === "layouts") return Object.keys(v as Obj).length === 0;
     if (k === "characteristics") return isDefaultChars;
     if (k === "cost") return isDefaultCost;

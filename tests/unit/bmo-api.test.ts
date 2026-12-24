@@ -104,8 +104,8 @@ async function draftWithChange(c: Client, title = "Add a ledger"): Promise<{ id:
 }
 
 /** A project with the fake plugged in. */
-function app(opts: { users?: true; readOnly?: boolean; answers?: Record<string, FakeAnswer> } = {}) {
-  const dir = demoDir();
+function app(opts: { users?: true; readOnly?: boolean; answers?: Record<string, FakeAnswer>; unlabelled?: true } = {}) {
+  const dir = demoDir({ unlabelled: opts.unlabelled });
   const backend = fakeBackend(opts.answers ?? answers());
   const c = client(dir, { bmoBackend: backend, ...(opts.users ? { users: ROLE_USERS } : {}), ...(opts.readOnly ? { readOnly: true } : {}) });
   return { dir, backend, c };
@@ -305,6 +305,34 @@ describe("every task, preview then run", () => {
     expect(user).toContain('The container "Bare Box" has no technology.');
   });
 
+  it("challenge: an empty field is said once, a label dp numbered is one too, and a rule made a problem is told only where it touches the diagram", async () => {
+    const { backend, c } = app();
+    await ok(c.post("/api/elements", { kind: "container", parentId: "internet-banking-system", name: "Bare Box" }));
+    const edge = (await ok(c.get(`/api/diagrams/${DIAGRAM}`))).edges.find((e: any) => !e.derived);
+    await ok(c.patch(`/api/relationships/${edge.relationshipIds[0]}`, { description: "Uses 2" }));
+    await ok(c.patch("/api/elements/api-application", { codePaths: ["src/gone-here"] }));
+    await ok(c.patch("/api/elements/sign-in-controller", { codePaths: ["src/gone-elsewhere"] }));
+    await ok(c.patch("/api/rules-settings", { overrides: { "code/path-missing": { severity: "error" }, descriptions: { severity: "error" } } }));
+    await previewRun(c, BODY.challenge!);
+    const { user } = backend.calls[0]!;
+    expect(user).toContain('has only the label "Uses 2"');
+    expect(user.match(/Bare Box[^\n]* has no description/g)).toHaveLength(1);
+    expect(user).not.toMatch(/elements? ha(s|ve) no description|no label or only/);
+    expect(user).toContain('Problem: "API Application" points to "src/gone-here"');
+    expect(user).not.toContain("Model problem:");
+    expect(user).not.toContain('points to "src/gone-elsewhere"');
+  });
+
+  it("challenge: a flow that mixes two levels is told, as nothing else in the prompt says it", async () => {
+    const { backend, c } = app();
+    const made = await ok(c.post("/api/flows", { title: "Mixed" }));
+    const step = async (description: string, sourceId: string, destinationId: string) => ({ relationshipId: (await ok(c.post("/api/relationships", { sourceId, destinationId, description }))).id });
+    const steps = [await step("Asks for a balance from", "mobile-app", "api-application"), await step("Sends a change to", "mobile-app", "accounts-summary-controller")];
+    await ok(c.put(`/api/flows/${made.key}`, { steps }));
+    await previewRun(c, BODY.challenge!);
+    expect(backend.calls[0]!.user).toContain('Flow "Mixed" shows "API Application" and "Accounts Summary Controller", which is inside it');
+  });
+
   it("draft-summary and decision-from-draft work on the selected draft; the decision is one undo step in that draft", async () => {
     const { dir, backend, c } = app();
     const { id, on } = await draftWithChange(c);
@@ -374,7 +402,7 @@ describe("every task, preview then run", () => {
   });
 
   it("import-level (after a scan) and suggest-labels make drafts", async () => {
-    const { dir, backend, c } = app();
+    const { dir, backend, c } = app({ unlabelled: true });
     const early = await c.post("/api/bmo/preview", BODY["import-level"]);
     expect(early.status).toBe(422);
     expect(early.json().detail).toMatch(/Scan the code first/);
@@ -388,7 +416,7 @@ describe("every task, preview then run", () => {
     expect((await ok(c.get("/api/state"))).drafts.find((d: any) => d.id === made.draftId).title).toBe("BMO: import C2");
     expect(backend.calls.map((x) => x.task)).toEqual(["import-level"]);
 
-    // suggest-labels: the demo has relationships labelled "Uses".
+    // suggest-labels: asks about the relationships labelled "Uses".
     const rel = (await ok(c.get("/api/state"))).relationships.find((r: any) => r.description.toLowerCase() === "uses");
     const withLabels = fakeBackend({ "suggest-labels": labelsAnswer(rel.id, rel.sourceId, rel.destinationId) });
     const c2 = client(dir, { bmoBackend: withLabels });

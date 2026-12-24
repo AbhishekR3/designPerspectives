@@ -37,6 +37,7 @@ import { openOnly } from "./openOnly.js";
 import { LEVELS, sourceDetail, type Evidence, type Fact, type Level } from "./scan.js";
 import type { Analysis, AnalysisCandidate, AnalysisRule, LevelAnalysis, LevelState } from "../shared/types.js";
 import { DEPTHS, importDir, leavesProject, OUTSIDE, type Intake } from "./intake.js";
+import { saysNothing } from "../shared/text.js";
 
 // ---------------------------------------------------------------- the model snapshot
 
@@ -94,7 +95,8 @@ function relLevel(m: ModelSnapshot, r: ModelRel): Level {
   return LEVELS.indexOf(a) >= LEVELS.indexOf(b) ? a : b;
 }
 
-const isPlaceholderLabel = (d: string): boolean => d === "" || /^uses?$/i.test(d);
+/** A label that says nothing, by the one rule of the findings and the checklist; "Use" is counted here too. */
+const isPlaceholderLabel = (d: string): boolean => saysNothing(d) || /^use$/i.test(d);
 
 // ---------------------------------------------------------------- state files
 

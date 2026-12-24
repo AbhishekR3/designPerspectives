@@ -26,7 +26,7 @@
  * - `conversationFile`: a stored BMO conversation (Wave 33, CONVERSATION_FILE in src/assistant/conversations.ts, which its strict
  *   parser reads too): where it is, the fields each object must or may have, and the values of its fixed fields. Later versions
  *   read these files, and one with a field they do not know is not shown.
- * - `exitCodes`: `dp check` (CHECK_EXIT in src/cli.ts), `dp metrics` (METRICS_EXIT), `dp roles accept` (ROLES_EXIT), `dp bmo eval` (BMO_EVAL_EXIT) and `dp export html` (EXPORT_EXIT in src/export/exportHtml.ts).
+ * - `exitCodes`: `dp check` (CHECK_EXIT in src/cli.ts), `dp checklist` (CHECKLIST_EXIT), `dp metrics` (METRICS_EXIT), `dp roles accept` (ROLES_EXIT), `dp bmo eval` (BMO_EVAL_EXIT) and `dp export html` (EXPORT_EXIT in src/export/exportHtml.ts).
  * - `importSchemaVersion`: IMPORT_SCHEMA_VERSION (src/import/schema.ts).
  * - `dpPropertyKeys`: DP_PROPERTY_KEYS (src/core/modelEdits.ts).
  * - `traceAttributes`: the span attributes of dp's own that a person writes into their services' traces
@@ -42,7 +42,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Command } from "commander";
 import * as prettier from "prettier";
-import { BMO_EVAL_EXIT, CHECK_EXIT, CONTEXT_EXIT, FIND_EXIT, METRICS_EXIT, program, ROLES_EXIT } from "../src/cli.js";
+import { BMO_EVAL_EXIT, CHECK_EXIT, CHECKLIST_EXIT, CONTEXT_EXIT, FIND_EXIT, METRICS_EXIT, program, ROLES_EXIT } from "../src/cli.js";
 import { CONVERSATION_FILE } from "../src/assistant/conversations.js";
 import { EXPORT_EXIT } from "../src/export/exportHtml.js";
 import { DP_PROPERTY_KEYS } from "../src/core/modelEdits.js";
@@ -252,6 +252,7 @@ export async function buildSurface(inputs: BuildInputs = {}): Promise<Surface> {
     conversationFile: conversationFile(),
     exitCodes: {
       check: { ...CHECK_EXIT },
+      checklist: { ...CHECKLIST_EXIT },
       metrics: { ...METRICS_EXIT },
       "roles accept": { ...ROLES_EXIT },
       "export html": { ...EXPORT_EXIT },

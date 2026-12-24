@@ -13,7 +13,7 @@
  * An item comes from a person, from a starter list (`STARTERS`, shipped here), from the `questions` and
  * `assumptions` of an import file (`addFromImport`, called by the importer) or from the import interview (`syncInterview`:
  * the questions nobody could answer yet). A starter item may carry a rule
- * that dp checks itself (checklistRules.ts): such an item is never ticked by hand; it shows as done while the
+ * that dp checks itself (rules/checklist.ts): such an item is never ticked by hand; it shows as done while the
  * rule passes, and a person may only skip it.
  *
  * What a person writes as an answer is text a person typed: `typedAnswers` gives it to the import review, where

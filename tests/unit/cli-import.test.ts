@@ -33,7 +33,7 @@ describe("dp scan", () => {
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toMatch(/^Scanned \d+ files/);
     expect(r.stdout).toMatch(/^Level +Candidates +Decided +Left +State$/m);
-    for (const l of ["C1", "C2", "C3", "C4"]) expect(r.stdout).toMatch(new RegExp(`^${l} +\\d+ +\\d+ +\\d+ +`, "m"));
+    for (const l of ["C1", "C2", "C3", "C4"]) expect(r.stdout).toMatch(new RegExp(`^${l} +\\d+ +\\d+ +(\\d+ to decide|nothing) +`, "m"));
     expect(r.stdout).toContain("Recommendation:");
     expect(r.stdout).toContain("What the scan cannot see:");
     expect(r.stdout).toMatch(/^Total /m);

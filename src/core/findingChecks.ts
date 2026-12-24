@@ -1,12 +1,12 @@
 /**
  * The checks behind the findings (Wave 6, MOD-19), and `computeFindings`, which runs them all on one version of the model: the
- * main model for `dp check` (cliReports.ts), the version shown for `GET /api/findings`. The shape, the rules with their key
- * facts, and the two checks that need nothing but the model are in findings.ts; source files that no component maps are in
- * src/import/unmappedCode.ts.
+ * main model for `dp check` (cliReports.ts), the version shown for `GET /api/findings`. The shape and two checks of the model
+ * are in findings.ts, the rules of the presets and of the checklist in src/core/rules/, source files that no component maps in
+ * src/import/unmappedCode.ts. The rules with their key facts are the table in src/shared/rules.ts.
  *
  * The caller says what may be looked at, and why not where it may not (`FindingsInput`): a git commit has no attachments, the
  * home page opens no code file. A check that could not look says so (`ProducerResult.notRun`, `skipped`), so an acknowledgement
- * of one of its findings is not called stale:
+ * of one of its findings is not called stale. A check whose rules a team switched off does not run at all:
  * - no code to read: every rule about code paths and key code, and the code links of decisions;
  * - key code: no gate, or a gate with a problem; for one entry, what was not checked, and what a check that stopped before it did not get to;
  * - a decision, a comment, a reference note or a checklist item that cannot be read: what the others give is still found;
@@ -30,34 +30,43 @@ import { missingPaths } from "./codeMap.js";
 import { decisionsUnlisted, goneSubjects } from "./decisions.js";
 import { closedInModel } from "./dotPaths.js";
 import {
+  bottlenecks,
+  brokenConnections,
+  CONNECTION_RULES,
+  DECISIONS_UNLISTED,
   endsAsEvidence,
-  FINDING_RULES,
   finish,
   inGroup,
   lineName,
-  modelFindings,
+  notRun as nothing,
+  runChecks,
+  SHARED_ID,
+  statesOf,
+  withIndex,
+  type Check,
   type FindingKey,
   type FindingsRun,
   type Found,
   type LineGroup,
   type ProducerResult,
-  type RuleId,
+  type StateOf,
 } from "./findings.js";
 import { STEP_DATA_PROPERTY, stepSamples } from "./flows.js";
 import { checkKeyCodes, keyCodeEntriesOf, type KeyCodeBudget, type KeyCodeCheckInput } from "./keyCode.js";
 import { ACCESS_KEY, accessOf, CODE_KEY, DATA_KEY, elementSummary, EXAMPLE_KEY, getJson, KEY_CODE_KEY, relationshipSummary, STAGES_KEY, storedCodePaths, type Index } from "./modelEdits.js";
+import { runRules, type OrProblem, type ReviewFiles } from "./rules/index.js";
 import { isObj, sha1, str } from "./util.js";
 import type { Workspace } from "./workspace.js";
 import { unmappedCode } from "../import/unmappedCode.js";
 import { accessCheck, accessWords, type AccessColumn, type AccessEntry } from "../shared/dataAccess.js";
+import type { RuleId, RulesSettings } from "../shared/rules.js";
 import { SAMPLE_MAX } from "../shared/samples.js";
 import { trimNewlines, trimSample } from "../shared/text.js";
 import { KEY_CODE_RULES, type AttachmentFile, type AttachmentType, type Decision, type FindingEvidence, type KeyCodeCheck, type ObjectTarget } from "../shared/types.js";
 
 // ------------------------------------------------------------------ what a caller gives
 
-/** Something to look at, or why it is not looked at: a sentence for people, with no absolute path. */
-export type OrProblem<T> = T | { problem: string };
+export type { OrProblem } from "./rules/index.js";
 
 export interface FindingsInput {
   /** The version of the model that is checked. */
@@ -65,8 +74,12 @@ export interface FindingsInput {
   decisions: readonly Decision[];
   /** The folder on disk the decisions were read from (none for a git version), to know a folder dp cannot list from an empty one. */
   decisionsDir?: string;
+  /** Why an empty list of decisions says nothing here (an export can leave them out). */
+  noDecisions?: string;
   /** Its index; null when two of its objects share an ID. */
   index: Index | null;
+  /** Which rules are on, how serious each is and its limits: `readRules` (src/core/rules/settings.ts) of the version's sidecar. */
+  rules: RulesSettings;
   /** Element IDs the reader may not see (Wave 19); empty until then. */
   hidden?: ReadonlySet<string>;
   /**
@@ -96,6 +109,8 @@ export interface FindingsInput {
   }>;
   /** Opens the checklist; called only when a decision cites an assumption. One that throws cannot be read. */
   checklist: OrProblem<{ open: () => Pick<ChecklistStore, "list" | "problems"> }>;
+  /** The files of the code import, for the checklist's rules about its form, scan, levels and review once a team switches one on; left out: they are not looked at. */
+  review?: OrProblem<ReviewFiles>;
 }
 
 export interface ComputedFindings extends FindingsRun {
@@ -105,11 +120,9 @@ export interface ComputedFindings extends FindingsRun {
 
 type NotRun = NonNullable<ProducerResult["notRun"]>;
 
-const SHARED_ID = "Two objects of the model share an ID, so dp cannot tell its objects apart.";
 const NO_CODE = "There is no code to read, so nothing was checked against it.";
 const PROJECT: ObjectTarget = { type: "project" };
 
-const nothing = (rules: readonly RuleId[], reason: string): ProducerResult => ({ rules, found: [], notRun: [{ rules, reason }] });
 const count = (n: number): string => n.toLocaleString("en-US");
 const plural = (n: number, one: string, many: string): string => `${count(n)} ${n === 1 ? one : many}`;
 
@@ -131,26 +144,45 @@ function shownPath(p: string): string {
  * (findings.ts) sorts them for the page.
  */
 export function computeFindings(input: FindingsInput): ComputedFindings {
-  const { workspace, index } = input;
+  const { workspace, index, decisions, decisionsDir, noDecisions } = input;
   const notes: string[] = [];
-  const results: ProducerResult[] = [];
-  if (index) {
-    results.push(codePathsAndKeyCode(input, index, notes), decisionSubjects(input, index));
-    const code = codeOf(input);
-    const problem = "problem" in code ? code.problem : "problem" in input.scan ? input.scan.problem : null;
-    results.push("root" in input.scan && problem === null ? unmappedCode(input.scan.root, index) : nothing(["code/unmapped"], problem ?? NO_CODE));
-    results.push(dataAccess(index), longSamples(index, workspace));
-  } else {
-    results.push(nothing(NEED_INDEX, SHARED_ID));
-  }
-  results.push(decisionReferences(input), storedFiles(input));
-  if (index) results.push(...modelFindings(workspace, index), unreadLists(index, workspace));
-  return { ...finish(results, { workspace, index, hidden: input.hidden }), notes };
+  const state = statesOf(input.rules);
+  const review = input.review ?? { problem: "The files of the code import are not looked at here." };
+  const results = [...runChecks(ownChecks(input, state, notes), state), ...runRules({ workspace, index, decisions, decisionsDir, noDecisions, review, state })];
+  if (index) results.push(unreadLists(index, workspace));
+  return { ...finish(results, { workspace, index, hidden: input.hidden, settings: input.rules }), notes };
+}
+
+/** The checks that are not in src/core/rules/, in the order `dp check` prints what they find. `notes`: gets the lines that are no findings. */
+export function ownChecks(input: FindingsInput, state: StateOf, notes: string[]): Check[] {
+  const { workspace, index } = input;
+  const { dependents } = state("structure/bottleneck").params;
+  return [
+    withIndex(index, [...PATH_RULES, ...KEY_RULES], (idx) => {
+      // No file is opened for key code when nobody asks about it.
+      const keyCode = KEY_RULES.some((r) => state(r).on) ? input.keyCode : undefined;
+      return codePathsAndKeyCode({ ...input, keyCode }, idx, notes);
+    }),
+    withIndex(index, ["decision/about-gone"], (idx) => decisionSubjects(input, idx)),
+    withIndex(index, ["code/unmapped"], (idx) => unmapped(input, idx)),
+    withIndex(index, DATA_RULES, (idx) => dataAccess(idx)),
+    withIndex(index, ["sample/too-long"], (idx) => longSamples(idx, workspace)),
+    { rules: DECISION_RULES, run: () => decisionReferences(input) },
+    { rules: FILE_RULES, run: () => storedFiles(input) },
+    withIndex(index, CONNECTION_RULES, (idx) => brokenConnections(workspace, idx)),
+    withIndex(index, ["structure/bottleneck"], (idx) => bottlenecks(idx, typeof dependents === "number" ? { dependents } : {})),
+  ];
+}
+
+function unmapped(input: FindingsInput, idx: Index): ProducerResult {
+  const code = codeOf(input);
+  if ("problem" in code) return nothing(["code/unmapped"], code.problem);
+  return "problem" in input.scan ? nothing(["code/unmapped"], input.scan.problem) : unmappedCode(input.scan.root, idx);
 }
 
 /** The lists of an object that a check reads from its properties: what each is, and the rules that need it. */
 const LISTS: readonly { key: string; what: string; rules: readonly RuleId[] }[] = [
-  { key: CODE_KEY, what: "code paths", rules: ["code/path-hidden", "code/path-own-folder", "code/path-missing", "code/unmapped", ...Object.values(KEY_CODE_RULES)] },
+  { key: CODE_KEY, what: "code paths", rules: ["code/path-hidden", "code/path-own-folder", "code/path-missing", "code/unmapped", "code-paths", ...Object.values(KEY_CODE_RULES)] },
   { key: KEY_CODE_KEY, what: "key code", rules: Object.values(KEY_CODE_RULES) },
   { key: STAGES_KEY, what: "stages", rules: ["connection/stage-element", "sample/too-long"] },
   ...[DATA_KEY, ACCESS_KEY].map((key) => ({ key, what: "data", rules: ["data/sensitive-delete", "data/nobody-creates", "data/not-listed"] as const })),
@@ -332,6 +364,8 @@ function keyCodeFinding(c: KeyCodeCheck, target: ObjectTarget, name: string, sou
 // ------------------------------------------------------------------ decisions
 
 const LINK_RULES = ["decision/link-missing", "decision/link-own-folder"] as const satisfies readonly RuleId[];
+/** What a decision refers to outside the model. */
+const DECISION_RULES = [...LINK_RULES, "decision/assumption-gone"] as const satisfies readonly RuleId[];
 
 const slugOf = (d: Decision): string => d.file.replace(/^\d+-/, "");
 /**
@@ -347,7 +381,7 @@ const decisionFact = (d: Decision): FindingEvidence => ({ fact: `Decision ${d.id
 
 /** What a decision that cannot be read says is not known, so no acknowledgement about decisions is stale while there is one. */
 function unreadDecisions(input: FindingsInput, rules: readonly RuleId[]): NotRun {
-  if (input.decisionsDir !== undefined && decisionsUnlisted(input.decisionsDir)) return [{ rules, reason: "dp cannot list the folder of the decisions, so nothing they say was checked." }];
+  if (input.decisionsDir !== undefined && decisionsUnlisted(input.decisionsDir)) return [{ rules, reason: DECISIONS_UNLISTED }];
   const files = input.decisions.filter((d) => d.error !== undefined).map((d) => `"${d.file}"`);
   if (!files.length) return [];
   const shown = files.length > 3 ? `${files.slice(0, 3).join(", ")} and ${files.length - 3} more` : files.join(", ");
@@ -373,11 +407,10 @@ function decisionSubjects(input: FindingsInput, idx: Index): ProducerResult {
 
 /** Decisions' `code:` links whose file is not in the code, or is in the project's own folders, and cited assumptions that are not in the checklist. */
 function decisionReferences(input: FindingsInput): ProducerResult {
-  const rules = [...LINK_RULES, "decision/assumption-gone"] as const;
   const decisionKey = decisionKeys(input.decisions);
   const found: Found[] = [];
   const skipped: FindingKey[] = [];
-  const notRun: NotRun = unreadDecisions(input, rules);
+  const notRun: NotRun = unreadDecisions(input, DECISION_RULES);
   const readable = input.decisions.filter((d) => d.error === undefined);
 
   const code = codeOf(input);
@@ -440,7 +473,7 @@ function decisionReferences(input: FindingsInput): ProducerResult {
       }
     }
   }
-  return { rules, found, skipped, notRun };
+  return { rules: DECISION_RULES, found, skipped, notRun };
 }
 
 function checklistIds(open: () => Pick<ChecklistStore, "list" | "problems">): OrProblem<{ ids: ReadonlySet<string>; unread: boolean }> {
@@ -768,6 +801,3 @@ function missingFile(hash: string, uses: readonly RefUse[]): Found {
     line: inGroup(missingLines, `The attached file ${attached ? `"${attached.name}" (${hash})` : hash} ${notHere} ${where}`),
   };
 }
-
-/** The rules whose checks need the model's index: all but the links and assumptions of decisions and the stored files, which answer for themselves. */
-const NEED_INDEX = (Object.keys(FINDING_RULES) as RuleId[]).filter((r) => !([...LINK_RULES, "decision/assumption-gone", ...FILE_RULES] as RuleId[]).includes(r));

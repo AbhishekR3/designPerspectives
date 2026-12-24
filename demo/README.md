@@ -365,7 +365,8 @@ dp checks the model, the code paths, the decisions and the stored files, and lis
 2. Press **Clear** on it. The finding is open again, under **Suggestions**. Go back to the diagram, open **Findings** in the dock and choose **By severity**: the mainframe is marked. Press Ctrl+Z (Cmd+Z on a Mac) and the acknowledgement is back.
 3. Make a finding of your own, with the check of stop 23: on the Security Component's line to **Database**, tick **D** on `logins`. The Findings button now shows a count. On the page, press **Acknowledge** on the warning and say why it is fine: the count goes. Untick **D** again and the finding is gone, but your acknowledgement is still there, under **Acknowledgements with no finding**, until you press **Clear**.
 4. Do it in a draft (stop 11) instead: the change list has a group **Acknowledgements** with your reason, so a finding is never silenced without others seeing it.
-5. In a terminal, in the demo folder, run `dp check`. The last line is `OK (1 acknowledged)`. An acknowledged warning is not printed and does not fail `dp check --strict`.
+5. Choose what dp checks. Press **Rules** on the Findings page. Under **dp's own checks**, open **Bottleneck candidates** and set **Lines from** to 3: **Monitoring Platform** is a candidate too. Press **Back to the default** and it is gone again. **C4 basics**, at the top, warns about empty fields: delete the description of a box to see one, then press Ctrl+Z.
+6. In a terminal, in the demo folder, run `dp check`. The last line is `OK (1 acknowledged)`. An acknowledged warning is not printed and does not fail `dp check --strict`.
 
 The page ends with **Not checked**: the demo's code was never scanned, so dp does not know which files no component maps. An empty list says that nothing was found, not that nothing is wrong.
 

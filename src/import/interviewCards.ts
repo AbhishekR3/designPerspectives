@@ -31,6 +31,7 @@ import {
   type UnknownDependency,
 } from "../shared/types.js";
 import { optionsOf } from "../shared/interviewOptions.js";
+import { saysNothing as labelSaysNothing } from "../shared/text.js";
 import type { CardProposal, EndRef, InterviewInputs, InterviewObject, InterviewRel, OwnSystem } from "./interview.js";
 import { rowsOf, shownAt, STANDING, type Met, type Need, type StandingQuestion } from "./interviewBank.js";
 import {
@@ -181,8 +182,8 @@ function listed(names: readonly string[]): string {
   return shown.length < 2 ? (shown[0] ?? "") : `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`;
 }
 
-/** A line of the model says something: not empty and not "Uses", which `analyse` counts as a line without a label. */
-export const saysWhat = (description: string): boolean => description.trim() !== "" && !/^uses?$/i.test(description.trim());
+/** A line of the model says something: not empty and not "Uses" or "Uses 2", which `analyse` counts as a line without a label. */
+export const saysWhat = (description: string): boolean => !labelSaysNothing(description) && !/^use$/i.test(description.trim());
 
 const factText = (f: Fact, name = f.name): string => fill(own(SAW, f.kind) ?? "{name}", { name });
 /** What dp saw, at most 8. */

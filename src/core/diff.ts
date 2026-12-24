@@ -5,6 +5,7 @@
  * field (old and new parent by name). The files attached to a diagram (`dp.attachments` on its view, Wave 16a) are a
  * setting of kind "diagram" with the field Attachments; other changes to a diagram's view are not reported. An
  * acknowledgement of a finding (`dp.acks`, ackData.ts) is a change of its own: the object that holds it is not changed by it.
+ * The rules settings (rulesData.ts) are settings of kind "rules", one per preset and per rule, with before and after in words.
  *
  * Fields are compared on the summaries the UI shows (`elementSummary`, `relationshipSummary`),
  * so a change is reported in the same terms the property panel uses. Positions, sizes, line
@@ -22,9 +23,12 @@ import type { Sidecar } from "./designPerspectivesFile.js";
 import { canon, flatten, isLayoutUnit, PROJECT_HOLDER, sameUnit, stickyExcerpt, unitLabel, type Unit, type Units } from "./modelUnits.js";
 import type { StoredSticky } from "./stickyData.js";
 import { diffRoles, presetRoles, roleChangeText } from "./roles.js";
+import { moreOf, paramsOf, readOverride, readRules, takeApart } from "./rulesData.js";
 import type { RoleDef } from "../shared/permissions.js";
+import { isObj, type Obj } from "./util.js";
 import type { Workspace } from "./workspace.js";
-import type { ChangeSet, CodeChange, Decision, Diagram, DiagramEdge, FieldChange, Flow, ObjectChange } from "../shared/types.js";
+import { canChangeSeverity, canSwitch, fittingParam, isRuleId, PRESET_IDS, RULE_IDS, ruleDef, ruleState, type RuleOverride, type RuleParam, type RulesSettings } from "../shared/rules.js";
+import type { ChangeSet, CodeChange, Decision, Diagram, DiagramEdge, FieldChange, FindingSeverity, Flow, ObjectChange } from "../shared/types.js";
 
 /** The code each version reads; `planned`: files a draft plans to edit (reported even if no object maps them). */
 export interface CodePair {
@@ -214,11 +218,18 @@ export function diffModels(before: Snapshot, after: Snapshot, against: string, c
 
   // Everything else: settings (tag groups, lenses, characteristics, cost, workspace name, ...)
   // and layout. Elements, relationships and views are covered above.
+  let rulesSeen = false;
   for (const key of ordered(ua, ub)) {
     const a = ua.get(key);
     const b = ub.get(key);
     if (sameUnit(a, b)) continue;
     const u = (b ?? a)!;
+    if (u.t === "preset" || u.t === "rule" || (u.t === "sc" && u.k === "rules")) {
+      // Compared once, through the one reading of them, whatever form each version has them in.
+      if (!rulesSeen) for (const c of rulesChanges(before.sidecar, after.sidecar)) settings.push(c);
+      rulesSeen = true;
+      continue;
+    }
     if (isLayoutUnit(u)) {
       layout++;
       continue;
@@ -393,6 +404,97 @@ function ackChange(holder: string, a: StoredAck | null, b: StoredAck | null, at:
     home = id;
   }
   return objChange("acknowledgement", "acknowledgement", ack.finding, `Acknowledgement of ${ruleOf(ack.finding)} on ${on}`, !a ? "added" : !b ? "removed" : "changed", fields, home);
+}
+
+const SERIOUS: Readonly<Record<FindingSeverity, string>> = { error: "Problem", warning: "Warning", info: "Suggestion" };
+
+/**
+ * What changed of the rules settings: each preset switched on or off, and each rule of which something was changed, in the order
+ * of the table, then what this dp does not know. A value that is not stored shows as the default it means. What cannot be said in
+ * words (a newer dp's, or a typing slip) is "Other data": of its rule, or of the settings when it is of no rule.
+ */
+function rulesChanges(a: Sidecar, b: Sidecar): ObjectChange[] {
+  const change = (id: string, u: Unit, fields: FieldChange[]) => objChange("setting", "rules", id, unitLabel(u), "changed", fields, null);
+  const out: ObjectChange[] = [];
+  const sa = readRules(a);
+  const sb = readRules(b);
+  // As sets: a file can name any number of presets.
+  const [wereOn, areOn] = [new Set(sa.presets), new Set(sb.presets)];
+  const onOff = (on: ReadonlySet<string>, id: string) => (on.has(id) ? "On" : "Off");
+  for (const id of new Set([...PRESET_IDS, ...areOn, ...wereOn])) {
+    const [before, after] = [onOff(wereOn, id), onOff(areOn, id)];
+    if (before !== after) out.push(change(`preset:${id}`, { t: "preset", id, v: after === "On" }, [{ ...ON_OR_OFF, before, after }]));
+  }
+  const [pa, pb] = [takeApart(a), takeApart(b)];
+  const [oa, ob] = [pa.overrides, pb.overrides];
+  const changed = new Set([...ob.keys(), ...oa.keys()].filter((id) => canon(oa.get(id) ?? {}) !== canon(ob.get(id) ?? {})));
+  for (const id of [...RULE_IDS.filter((r) => changed.has(r)), ...[...changed].filter((r) => !isRuleId(r))]) {
+    out.push(change(`rule:${id}`, { t: "rule", id, v: {} }, ruleFields(id, { stored: oa.get(id), all: sa }, { stored: ob.get(id), all: sb })));
+  }
+  if (!out.length || canon(moreOf(pa)) !== canon(moreOf(pb))) out.push(change("sc:rules", { t: "sc", k: "rules", v: null }, [OTHER]));
+  return out;
+}
+
+const ON_OR_OFF = { field: "off", label: "On or off" } as const;
+
+/** One version's side of a rule: its change as stored, and all the rules settings. */
+interface RuleSide {
+  stored: unknown;
+  all: RulesSettings;
+}
+
+/** The fields of a rule that differ. For a rule dp does not know, a part that is not stored is "The default": dp cannot say which that is. */
+function ruleFields(id: string, a: RuleSide, b: RuleSide): FieldChange[] {
+  const known = isRuleId(id) ? id : null;
+  const [oa, ob] = [counting(id, a.stored), counting(id, b.stored)];
+  const out: FieldChange[] = [];
+  const add = (field: string, label: string, before: string, after: string) => {
+    if (before !== after) out.push({ field, label, before, after });
+  };
+
+  if (oa.off !== ob.off) {
+    const word = (o: RuleOverride, all: RulesSettings) => {
+      if (o.off !== undefined || !known) return o.off === undefined ? "The default" : o.off ? "Off" : "On";
+      return ruleState(all, known).on ? "On" : "Off";
+    };
+    const [before, after] = [word(oa, a.all), word(ob, b.all)];
+    // The rule is on (or off) either way: what changed is that it no longer follows its presets, or follows them again.
+    const itself = (o: RuleOverride, w: string) => (before === after && o.off !== undefined ? `${w}, whatever the presets say` : w);
+    add(ON_OR_OFF.field, ON_OR_OFF.label, itself(oa, before), itself(ob, after));
+  }
+  const serious = (o: RuleOverride) => (o.severity ? SERIOUS[o.severity] : known ? SERIOUS[ruleDef(known).severity] : "The default");
+  add("severity", "How serious", serious(oa), serious(ob));
+  for (const p of paramsOf(id)) add(`param:${p.id}`, p.label, limitText(p, oa), limitText(p, ob));
+  if (!out.length || canon(unsaid(id, a.stored, oa)) !== canon(unsaid(id, b.stored, ob))) out.push(OTHER);
+  return out;
+}
+
+/** What can be read of a stored change, without what does not count for this rule: a switch or a severity it cannot have. */
+function counting(id: string, stored: unknown): RuleOverride {
+  const o = readOverride(id, stored);
+  if (isRuleId(id) && !canSwitch(id)) delete o.off;
+  if (isRuleId(id) && !canChangeSeverity(id)) delete o.severity;
+  return o;
+}
+
+/** A limit's value in words: the stored one when it fits, else the default. */
+function limitText(p: RuleParam, o: RuleOverride): string {
+  const v = fittingParam(p, o.params?.[p.id]) ?? p.default;
+  if (typeof v === "number") return String(v);
+  return (typeof v === "string" ? v : v.join(", ")) || "None";
+}
+
+/** What of a stored change the fields do not say: a value that cannot be read, and what dp does not know. */
+function unsaid(id: string, stored: unknown, read: RuleOverride): unknown {
+  if (!isObj(stored)) return stored ?? {};
+  const { off, severity, params, ...more } = stored;
+  const left: Obj = more;
+  if (read.off === undefined && off !== undefined) left.off = off;
+  if (read.severity === undefined && severity !== undefined) left.severity = severity;
+  const known = new Set(paramsOf(id).map((p) => p.id));
+  if (!isObj(params)) return params === undefined ? left : { ...left, params };
+  const limits = Object.entries(params).filter(([name]) => !known.has(name) || read.params?.[name] === undefined);
+  return limits.length ? { ...left, params: Object.fromEntries(limits) } : left;
 }
 
 function stuckTo(idx: Index, on: string | undefined): string {

@@ -180,7 +180,7 @@ describe("compared", () => {
         ["Acknowledgement of code/path-missing on the project", null],
         ['Acknowledgement of code/path-missing on "ATM"', "landscape"],
         ['Acknowledgement of code/path-missing on "Security Component"', "components-api-application"],
-        ['Acknowledgement of code/path-missing on "ATM → Mainframe Banking System: Uses"', lineHome],
+        ['Acknowledgement of code/path-missing on "ATM → Mainframe Banking System: Checks balances and records withdrawals in"', lineHome],
         ["Acknowledgement of code/path-missing on Internet Banking System — containers", CONT],
         ['Acknowledgement of code/path-missing on flow "Sign in"', "flow-sign-in"],
       ]),

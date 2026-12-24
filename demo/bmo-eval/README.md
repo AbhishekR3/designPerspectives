@@ -31,7 +31,7 @@ The case `import-level/c2-last-part` is the last part of C2 asked in two; see "T
 
 ## A case file
 
-These fields (all required but `files`, `turn` and `interview`; anything else is refused; `id` must match the file name and `task` the folder):
+These fields (all required but `files`, `labels`, `turn` and `interview`; anything else is refused; `id` must match the file name and `task` the folder):
 
 | Field       | Meaning                                                                                                                                                                      |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -43,6 +43,7 @@ These fields (all required but `files`, `turn` and `interview`; anything else is
 | `expect`    | `facts` (refs a good answer cites or proposes), `unknowns` (things the material leaves out, each `{id, terms}`), `forbidden` (refs a good answer must not touch).             |
 | `canned`    | Which canned answers exist. It must include `good`.                                                                                                                          |
 | `files`     | Optional: an object of path to text, laid over the fixture's sample code for this case only; nothing is written to disk. At most 20 files of at most 20,000 characters, each a clean relative path under `sample_code/` with no dot name. Part of the combined hash. |
+| `labels`    | Optional, `suggest-labels` only: an object of relationship ID to text, laid over the demo's model for this case only. Every line of the demo has a real label, so both cases bring the "Uses" lines they ask about. At most 50. Part of the combined hash. |
 | `turn`      | Optional, `ask` and `import-level` only: the case is one turn of a split request. See below.                                                                                                                                                                                        |
 | `interview` | Optional, `import-level` only: what a person answered and wrote in the guided import before they asked. See below.                                                                                                                                                                 |
 

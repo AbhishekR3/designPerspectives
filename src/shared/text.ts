@@ -48,3 +48,9 @@ export function trimTrailingNewlines(s: string): string {
   while (end > 0 && s.charCodeAt(end - 1) === LF) end--;
   return end === s.length ? s : s.slice(0, end);
 }
+
+/**
+ * Whether the label of a line says nothing about what flows: none, or the "Uses", "Uses 2", ... that dp fills in for a new line
+ * (MOD-16). A label that is no text, which only a file edited by hand holds, does not count as saying nothing.
+ */
+export const saysNothing = (label: unknown): boolean => (typeof label === "string" ? /^(uses( \d+)?)?$/i.test(label.trim()) : label === undefined || label === null);

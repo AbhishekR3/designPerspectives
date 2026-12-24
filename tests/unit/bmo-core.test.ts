@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { DiskCode } from "../../src/core/codeFiles.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { diffModels } from "../../src/core/diff.js";
-import { createElement } from "../../src/core/modelEdits.js";
+import { createElement, createRelationship } from "../../src/core/modelEdits.js";
 import { Project } from "../../src/core/project.js";
 import { deepClone } from "../../src/core/util.js";
 import { defaultIntake, intakePath, type Intake } from "../../src/import/intake.js";
@@ -275,8 +275,17 @@ describe("the seven tasks, end to end with the fake backend", () => {
     expect(errorsOf(await run("describe-to-model", inputs, ctx, json(file))).map((e) => e.pointer)).toContain("/relationships/0/evidence");
   });
 
+  it("suggest-labels asks about the lines that say nothing, those dp numbered too", () => {
+    const { project } = setup(demoDir());
+    expect(unlabelledRelationships(project.workspace)).toEqual([]);
+    project.edit((ws) => {
+      for (const description of ["", "", "Uses the vault of"]) createRelationship(ws, { sourceId: "atm", destinationId: "payments-service", description });
+    });
+    expect(unlabelledRelationships(project.workspace).map((r) => r.description)).toEqual(["Uses", "Uses 2"]);
+  });
+
   it("suggest-labels: relationships only, referring to the existing IDs asked about", async () => {
-    const { project, ctx } = setup();
+    const { project, ctx } = setup(demoDir({ unlabelled: true }));
     const rels = unlabelledRelationships(project.workspace);
     expect(rels.length).toBeGreaterThan(0);
     const first = rels[0]!;

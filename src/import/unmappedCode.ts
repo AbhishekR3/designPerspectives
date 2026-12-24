@@ -8,9 +8,10 @@
  */
 
 import { buildIndex, storedCodePaths, type Index } from "../core/modelEdits.js";
-import { linesOf, type FindingKey, type Found, type ProducerResult, type RuleId } from "../core/findings.js";
+import { linesOf, type FindingKey, type Found, type ProducerResult } from "../core/findings.js";
 import { trimEndSlashes } from "../core/util.js";
 import type { Workspace } from "../core/workspace.js";
+import type { RuleId } from "../shared/rules.js";
 import type { FindingEvidence, ObjectTarget } from "../shared/types.js";
 import { readState } from "./analysis.js";
 import { readIntake } from "./intake.js";

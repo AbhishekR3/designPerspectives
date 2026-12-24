@@ -18,7 +18,8 @@ import { confirmDialog } from "./dialogs";
  *   another selection, diagram or model version.
  * - `page:<name>`: a page over the diagram or a page of the server (`page:decisions`, `page:import`,
  *   `page:credentials`); left when the page closes or shows something else (on the Decisions page: another decision,
- *   or a new one started; in the guided import: another question), and `page:decisions` and `page:findings` also when the version changes.
+ *   or a new one started; in the guided import: another question), and `page:decisions`, `page:findings` and `page:rules` also when the
+ *   version changes.
  * - `version`: what belongs to the model version on screen whatever is selected (the notes to BMO in an import
  *   draft's review); left by another version.
  * - `dialog`: a modal dialog; left by its own close, by every browser move, and by an in-app move to another diagram,
@@ -33,6 +34,8 @@ export interface GuardEntry {
   /** Has unsaved changes, and they were not discarded already. */
   isDirty(): boolean;
   message(): string;
+  /** What to do about it, said by Ctrl/Cmd+S, for a field that has no Save button of its own. */
+  fix?(): string | undefined;
   /** The person chose Discard: stop counting as unsaved (until the form changes again), and close or reset the form. */
   discard(): void;
 }
@@ -46,6 +49,9 @@ export function registerGuard(e: GuardEntry): () => void {
 
 /** The messages of every form that has unsaved changes, in registration order. */
 export const unsavedMessages = (): string[] => [...entries].filter((e) => e.isDirty()).map((e) => e.message());
+
+/** What to do about the first of them, when that is not its Save button. */
+export const unsavedFix = (): string | undefined => [...entries].find((e) => e.isDirty())?.fix?.();
 
 const dirtyIn = (leaves: Leaves): GuardEntry[] => [...entries].filter((e) => (leaves.includes("*") || leaves.includes(e.scope)) && e.isDirty());
 
@@ -70,7 +76,7 @@ export const versionKey = (model: string, compare: string | null): string => `${
 export function placeOf(href: string, selection: string | null = null): Place {
   const hash = new URL(href).hash;
   const m = /^#\/d\/([^?]+)(?:\?(.*))?$/.exec(hash);
-  const bare = /^#\/((?:decisions|findings|metrics)(?:\/[^?]*)?)(?:\?(.*))?$/.exec(hash);
+  const bare = /^#\/((?:decisions|findings|metrics|rules)(?:\/[^?]*)?)(?:\?(.*))?$/.exec(hash);
   // The People and permissions page: its tab and project are part of the place (an unsaved role edit is asked about when either changes).
   const people = /^#\/people(?:\?(.*))?$/.exec(hash);
   if (people) {
@@ -102,7 +108,7 @@ export function leaves(from: Place, to: Place, by: "app" | "browser" = "app"): L
   const page = pageScope(from.page);
   // The Import page is one place, whatever level its address names (`importPlace`).
   const otherPage = importPlace(from.page) !== importPlace(to.page);
-  if (page && (otherPage || (otherVersion && (page === "page:decisions" || page === "page:findings")))) out.push(page);
+  if (page && (otherPage || (otherVersion && (page === "page:decisions" || page === "page:findings" || page === "page:rules")))) out.push(page);
   if (by === "browser" || otherVersion || otherDiagram || otherPage) out.push("dialog");
   return out;
 }

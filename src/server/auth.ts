@@ -163,6 +163,7 @@ export const ROUTE_RULES: Record<string, Action> = {
   "DELETE /api/tag-groups/:name": "edit",
   "PUT /api/characteristics": "edit",
   "PUT /api/cost-settings": "edit",
+  "PATCH /api/rules-settings": "edit",
   "POST /api/lenses": "edit",
   "PUT /api/lenses/:id": "edit",
   "DELETE /api/lenses/:id": "edit",

@@ -2,6 +2,7 @@
 // no Node or DOM imports, so both sides can import it.
 
 import type { HubPermission, Permission, PermissionInfo, RoleDef, RoleDiff } from "./permissions.js";
+import type { RulesSettings } from "./rules.js";
 
 export * from "./permissions.js";
 
@@ -1194,7 +1195,7 @@ export type ChecklistStatus = (typeof CHECKLIST_STATUSES)[number];
 /** Where an item came from: typed by a person, a starter list, or the questions and assumptions of an import file. */
 export type ChecklistSource = "person" | "starter" | "bmo";
 
-/** What dp can check itself; an item with a rule ticks itself while the rule passes (checklistRules.ts). */
+/** What dp can check itself; an item with a rule ticks itself while the rule passes (src/core/rules/checklist.ts). */
 export const CHECKLIST_RULES = [
   "people",
   "containers",
@@ -1291,6 +1292,8 @@ export interface AppState {
   tagGroups: TagGroup[];
   characteristics: CharacteristicDef[];
   costSettings: CostSettings;
+  /** Which rules run on this version (MOD-20): the presets that are on and what was changed of single rules. */
+  rulesSettings: RulesSettings;
   lenses: Lens[];
   /** Lens to start in when the browser has no saved choice. With sign-in: the role's `defaultLens` ("architect" when that
    *  lens does not exist). Without: "architect" while the model has no containers, else "engineer". */
@@ -1370,7 +1373,7 @@ export interface Acknowledgement {
 export interface Finding {
   /** `<rule>:<target half>-<facts half>`: the same on every run while the rule, the target and its key facts are the same (src/core/ackData.ts). */
   id: string;
-  /** Which check made it, e.g. "code/path-missing" (`FINDING_RULES` in src/core/findings.ts). */
+  /** Which check made it, e.g. "code/path-missing" (`RULES` in src/shared/rules.ts). */
   rule: string;
   target: ObjectTarget;
   severity: FindingSeverity;
@@ -1391,9 +1394,15 @@ export interface StaleAcknowledgement extends Acknowledgement {
   target: ObjectTarget;
 }
 
+/** The most open findings of one rule that an answer holds in full: the page asks after every edit, and a large model can have thousands of empty fields. */
+export const FINDINGS_PER_RULE = 100;
+
 /** `GET /api/findings`: the findings of the version shown, by severity, then target name, then rule. */
 export interface FindingsResponse {
+  /** Every acknowledged finding, and of each rule the first FINDINGS_PER_RULE open ones. */
   findings: Finding[];
+  /** The open findings past those, by rule: only what each is about, so counts and the overlay stay right. Present only when there are some. */
+  more?: { rule: string; severity: FindingSeverity; targets: ObjectTarget[] }[];
   stale: StaleAcknowledgement[];
   /** Checks that did not run, or not on everything (then what the rest gave is listed), and why. No acknowledgement of theirs is called stale. */
   notChecked: { rules: string[]; reason: string }[];
@@ -1980,6 +1989,7 @@ export interface ProjectCard {
   /** Elements linked to the shared catalog. */
   linked: number;
   drafts: { open: number; behind: number };
+  /** `errors`: the problems of the model. `warnings`: the findings in the number of the Findings button (`inTheNumber`), so without the empty fields. */
   problems: { errors: number; warnings: number };
   lastCommit: { sha: string; date: string; author: string; subject: string } | null;
   thumb: Thumb | null;

@@ -1,10 +1,11 @@
-/** Sidecar routes: tag groups, characteristics, cost settings, lenses, diagram layout and styles. */
+/** Sidecar routes: tag groups, characteristics, cost settings, rules settings, lenses, diagram layout and styles. */
 
 import type { Hono } from "hono";
 import * as diagrams from "../../core/diagrams.js";
 import { isObj, type Obj } from "../../core/util.js";
 import * as ops from "../../core/modelEdits.js";
 import { buildIndex, ModelError, slugify, unique } from "../../core/modelEdits.js";
+import { changeRules } from "../../core/rules/settings.js";
 import { BUILTIN_LENSES, edgeLayoutData, emptyLayout, isLineShape, knownSections, LINE_SHAPES, makeLens, SECTIONS } from "../../core/designPerspectivesFile.js";
 import type { CharacteristicDef, CostBand, CostSettings, EdgeLayout, Lens, Level } from "../../shared/types.js";
 import { body, HttpError, needStr, num, objBody, optStr, point, setSizes, strList, updateList, type Ctx } from "../routeContext.js";
@@ -164,6 +165,15 @@ export function registerSidecar(app: Hono, ctx: Ctx): void {
       if (bands.some((x) => !x.name)) throw new ModelError("Every cost band needs a name.");
       sc.cost = { currency, bands } satisfies CostSettings;
     });
+    return ok(c);
+  });
+
+  // ------------------------------------------------------------ rules
+
+  /** Switch presets on or off and change single rules (`RulesChange` in shared/rules.ts; `changeRules` checks every field). Only what is sent changes, so two people at two rules do not undo each other's work. */
+  app.patch("/api/rules-settings", async (c) => {
+    const b = await objBody(c);
+    edit((_ws, sc) => changeRules(sc, b));
     return ok(c);
   });
 

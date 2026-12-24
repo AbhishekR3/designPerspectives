@@ -64,6 +64,18 @@ function flowView(ws: Workspace, key: string): View {
 
 const isOurs = (v: View) => v.properties?.[FLOW_PROPERTY] === "true";
 
+/** Each element of a flow that lies inside another element of the same flow, with that element: a step cannot be about both. */
+function nested(idx: Index, elementIds: readonly string[]): { inside: string; box: string }[] {
+  const ids = new Set(elementIds);
+  return [...ids].flatMap((inside) =>
+    idx
+      .ancestors(inside)
+      .slice(1)
+      .filter((a) => ids.has(a))
+      .map((box) => ({ inside, box })),
+  );
+}
+
 export function inferScope(idx: Index, elementIds: string[]): [string | null, string[]] {
   const warnings = new Set<string>();
   const ids = [...new Set(elementIds)];
@@ -93,12 +105,9 @@ export function inferScope(idx: Index, elementIds: string[]): [string | null, st
     if (scope && kinds.has(scope)) warnings.add(`Includes "${name(scope)}", which contains other elements of this flow.`);
   }
 
-  const idSet = new Set(elementIds);
   const scopeParent = scope ? idx.parentOf(scope) : null;
-  for (const e of elementIds) {
-    for (const a of idx.ancestors(e).slice(1)) {
-      if (idSet.has(a) && a !== scope && a !== scopeParent) warnings.add(`Includes both "${name(e)}" and its parent "${name(a)}".`);
-    }
+  for (const { inside, box } of nested(idx, elementIds)) {
+    if (box !== scope && box !== scopeParent) warnings.add(`Includes both "${name(inside)}" and its parent "${name(box)}".`);
   }
   return [scope, [...warnings].sort()];
 }
@@ -124,6 +133,14 @@ function steps(view: View): RelationshipView[] {
   return [...view.relationships].sort((a, b) => {
     const [x, y] = [key(a), key(b)];
     return x[0] - y[0] || x[1] - y[1] || (x[2] < y[2] ? -1 : x[2] > y[2] ? 1 : 0);
+  });
+}
+
+/** The flows that show an element and something inside it, in the order of the model (the rule c4/mixed-levels). */
+export function mixedFlows(ws: Workspace, idx: Index): { key: string; title: string; nested: { inside: string; box: string }[] }[] {
+  return ws.views.dynamicViews.flatMap((v) => {
+    const found = nested(idx, endpoints(idx, v));
+    return found.length ? [{ key: v.key, title: flowTitle(v), nested: found }] : [];
   });
 }
 

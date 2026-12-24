@@ -23,6 +23,7 @@ import { cleanAttacher, isObj, type Fetch, type Obj } from "../core/util.js";
 import * as ops from "../core/modelEdits.js";
 import { buildIndex, elementSummary, relationshipSummary } from "../core/modelEdits.js";
 import { BUILTIN_LENSES, lensData, SECTIONS, styleData, type Sidecar } from "../core/designPerspectivesFile.js";
+import { readRules } from "../core/rules/settings.js";
 import { Project, type ModelSource } from "../core/project.js";
 import { usersPath } from "../core/users.js";
 import type { Workspace } from "../core/workspace.js";
@@ -128,6 +129,7 @@ export function state(project: Project, readOnly = false, sel?: Selection, draft
     })),
     characteristics: sc.characteristics.map((c) => ({ name: c.name, description: c.description })),
     costSettings: { currency: sc.cost.currency, bands: sc.cost.bands.map((b) => ({ name: b.name, max: b.max ?? null, color: b.color })) },
+    rulesSettings: readRules(sc),
     lenses: lenses.map((l) => ({ ...lensData(l), defaultOverlay: l.defaultOverlay ?? null, builtin: l.builtin }) as unknown as Lens),
     defaultLens: roleLens ?? ([...idx.elements.keys()].some((id) => idx.kindOf(id) === "container") ? "engineer" : "architect"),
     flows: flows.listFlows(ws),

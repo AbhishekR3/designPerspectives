@@ -20,7 +20,7 @@ const SIGN_IN = "sign-in-controller--security-component";
 const RESET = "reset-password-controller--security-component";
 
 function setup() {
-  const dir = demoDir();
+  const dir = demoDir({ unlabelled: true });
   const main = new Project(dir);
   const drafts = new Drafts(main);
   return { dir, main, drafts };
@@ -141,7 +141,7 @@ describe("replaceDescriptions (suggest-labels)", () => {
 
 describe("through BMO (makeImportDraft sets the option for suggest-labels only)", () => {
   it('a suggest-labels run makes a draft whose item replaces "Uses" and shows the old label', async () => {
-    const dir = demoDir();
+    const dir = demoDir({ unlabelled: true });
     const answer = JSON.stringify(labels(rel(SIGN_IN, "Checks sign-in credentials with")));
     const c = client(dir, { bmoBackend: fakeBackend({ "suggest-labels": answer }) });
     const pv = await c.post("/api/bmo/preview", { task: "suggest-labels" });
@@ -176,7 +176,7 @@ describe("through the Import page's handoff (the answer of a person's own coding
   };
 
   it('a new label replaces "Uses" in the draft, as in a direct run, and the review shows the old one', async () => {
-    const dir = demoDir();
+    const dir = demoDir({ unlabelled: true });
     const answer = await asked(dir, { task: "suggest-labels" });
     const made = await ok(answer(NEW_LABELS()));
     expect(made.report.kept).toEqual([]);
@@ -186,7 +186,7 @@ describe("through the Import page's handoff (the answer of a person's own coding
   });
 
   it("a label a person wrote stays: it is not asked about, and an answer that names it all the same makes no draft", async () => {
-    const dir = demoDir();
+    const dir = demoDir({ unlabelled: true });
     const write = (id: string, label: string) =>
       new Project(dir).edit((ws) => {
         buildIndex(ws).rel(id).description = label;
@@ -206,7 +206,7 @@ describe("through the Import page's handoff (the answer of a person's own coding
   });
 
   it("only for suggest-labels: the answer to another task keeps the label of the model, and so does the same file pasted under Import", async () => {
-    const dir = demoDir();
+    const dir = demoDir({ unlabelled: true });
     const answer = await asked(dir, { task: "describe-to-model", text: "The sign-in controller checks sign-in credentials." });
     for (const res of [await answer(NEW_LABELS()), await client(dir).post("/api/import/file", { text: JSON.stringify(NEW_LABELS()) })]) {
       const made = await ok(Promise.resolve(res));
@@ -216,7 +216,7 @@ describe("through the Import page's handoff (the answer of a person's own coding
   });
 
   it("the draft says where the answer came from, whatever the answer says of itself; a file a person brings in keeps its own words", async () => {
-    const dir = demoDir();
+    const dir = demoDir({ unlabelled: true });
     const file: ImportFile = { ...NEW_LABELS(), source: { kind: "hand", model: "a person, honestly" } };
     const answer = await asked(dir, { task: "suggest-labels" });
     const made = await ok(answer(file));

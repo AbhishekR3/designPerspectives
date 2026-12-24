@@ -12,7 +12,7 @@ import { CredentialsPage } from "./CredentialsPage";
 import { HistoryPage } from "./HistoryPage";
 import { HomePage } from "./HomePage";
 import { PeoplePage } from "./PeoplePage";
-import { ReferencePage } from "./ReferencePage";
+import { HubReferencePage } from "./ReferencePage";
 
 export type HubPage = "home" | "catalog" | "credentials" | "history" | "people" | "reference";
 
@@ -66,7 +66,7 @@ export function HubShell({ hub, page, onSignOut, onChanged }: { hub: HubInfo; pa
         {page === "catalog" && <CatalogPage hub={hub} />}
         {page === "credentials" && <CredentialsPage hub={hub} />}
         {page === "people" && <PeoplePage hub={hub} />}
-        {page === "reference" && <ReferencePage mode="hub" readOnly={hub.readOnly} />}
+        {page === "reference" && <HubReferencePage readOnly={hub.readOnly} />}
         {page === "history" && <HistoryPage hub={hub} />}
         <div className="hub-bell">
           <NotificationBell className="float-btn icon" />

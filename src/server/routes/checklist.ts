@@ -1,12 +1,10 @@
 /** Checklist routes (REC-05): the items with their checks for the version shown, starter lists, and changes to items. */
 
 import type { Context, Hono } from "hono";
-import { STARTERS } from "../../core/checklist.js";
-import { checkRules } from "../../core/checklistRules.js";
-import * as diagrams from "../../core/diagrams.js";
+import { checkedItems, checklistResponse } from "../../core/checklistView.js";
 import { gitUserName } from "../../core/git.js";
-import { buildIndex, ModelError } from "../../core/modelEdits.js";
-import type { ChecklistItem, ChecklistResponse, ChecklistRule } from "../../shared/types.js";
+import { ModelError } from "../../core/modelEdits.js";
+import type { ChecklistItem, ChecklistResponse } from "../../shared/types.js";
 import { objBody, type Ctx } from "../routeContext.js";
 
 export function registerChecklist(app: Hono, ctx: Ctx): void {
@@ -14,70 +12,10 @@ export function registerChecklist(app: Hono, ctx: Ctx): void {
   const gitName = gitUserName(project.dir);
   const nameOf = (c: Context): string => who(c).user?.name ?? gitName ?? "Anonymous";
 
-  /** The items as the version shown sees them: each rule's result, the status that follows from it, `missing` targets, and for
-   *  each assumption the decisions of that version that cite it (`citedBy`). */
-  const annotate = (items: ChecklistItem[]): ChecklistItem[] => {
-    const src = sel().src;
-    const ws = src.workspace;
-    const rules = items.map((i) => i.rule).filter((r): r is ChecklistRule => !!r);
-    const checks = rules.length
-      ? checkRules(rules, { workspace: ws, sidecar: src.sidecar, decisions: src.decisions, root: project.root, modelDir: project.dir, draftIds: drafts.list().map((d) => d.id) })
-      : {};
-    const cites = new Map<string, string[]>();
-    for (const d of src.decisions) {
-      if (d.error !== undefined) continue;
-      for (const a of d.assumptions) cites.set(a, [...(cites.get(a) ?? []), d.id]);
-    }
-    let has: ((t: NonNullable<ChecklistItem["target"]>) => boolean) | null = null;
-    const here = (t: NonNullable<ChecklistItem["target"]>): boolean => {
-      if (!has) {
-        let idx: ReturnType<typeof buildIndex> | null;
-        try {
-          idx = buildIndex(ws);
-        } catch {
-          idx = null;
-        }
-        const keys = new Set(diagrams.diagramList(ws).map((d) => d.key));
-        has = (x) => (x.type === "diagram" ? keys.has(x.id) : !idx || (x.type === "element" ? idx.elements.has(x.id) : idx.relationships.has(x.id)));
-      }
-      return has(t);
-    };
-    return items.map((i) => {
-      const out: ChecklistItem = { ...i };
-      if (i.rule) {
-        const check = checks[i.rule]!;
-        out.check = check;
-        if (i.status !== "skipped") {
-          out.status = check.passing ? "done" : "open";
-          if (check.passing) out.doneBy = "dp";
-        }
-      }
-      if (i.target && !here(i.target)) out.missing = true;
-      if (i.kind === "assumption") out.citedBy = [...new Set(cites.get(i.id) ?? [])].sort();
-      return out;
-    });
-  };
-
-  const response = (): ChecklistResponse => {
-    const items = annotate(checklist.list());
-    const unreadable = checklist.problems();
-    const keys = new Set(items.map((i) => i.starter).filter(Boolean));
-    const count = (s: string) => items.filter((i) => i.status === s).length;
-    return {
-      items,
-      starters: STARTERS.map((s) => ({ id: s.id, title: s.title, description: s.description, added: s.items.filter((x) => keys.has(x.key)).length, total: s.items.length })),
-      summary: {
-        open: count("open"),
-        done: count("done"),
-        skipped: count("skipped"),
-        wrong: count("wrong"),
-        total: items.length,
-        fromBmo: items.filter((i) => i.source === "bmo" && i.status === "open").length,
-      },
-      // Only when there are some: the item files that could not be read.
-      ...(unreadable.length ? { unreadable } : {}),
-    };
-  };
+  const files = () => ({ root: project.root, modelDir: project.dir, draftIds: drafts.ids() });
+  /** The items, and the whole answer, as the version the request shows sees them. */
+  const annotate = (items: readonly ChecklistItem[]): ChecklistItem[] => checkedItems(items, sel().src, files);
+  const response = (): ChecklistResponse => checklistResponse(checklist, sel().src, files);
   const one = (item: ChecklistItem) => annotate([item])[0]!;
 
   app.get("/api/checklist", (c) => c.json(response()));

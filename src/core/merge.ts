@@ -16,6 +16,10 @@
  * conflict: both say the finding is fine. One removed on one side and changed on the other conflicts as usual. One whose
  * holder (the element, relationship or diagram it is about) is gone after the merge goes with it, without a word.
  *
+ * Presets of rules and changes of single rules are units of their own (rulesData.ts), so two sides that switch on different
+ * presets, or change different rules, do not conflict; the same rule changed differently on both sides does. When one version
+ * holds the rules settings in a form dp does not write, they are one unit in all three versions (`sameRulesForm`).
+ *
  * An element's parent is part of its unit, so moving an element (to another system or container) is
  * a change to that element: it merges like any other change, conflicts with a different change to
  * the same element on the other side, and a move into a parent the other side removed is caught by
@@ -30,7 +34,7 @@
  */
 
 import { parseKey } from "./diagrams.js";
-import { isLayoutUnit, PROJECT_HOLDER, sameUnit, unitLabel, type Unit, type Units } from "./modelUnits.js";
+import { isLayoutUnit, PROJECT_HOLDER, sameRulesForm, sameUnit, unitLabel, type Unit, type Units } from "./modelUnits.js";
 import type { Conflict } from "../shared/types.js";
 
 export interface MergeNames {
@@ -43,7 +47,8 @@ export interface MergeResult {
   conflicts: Conflict[];
 }
 
-export function merge3(base: Units, ours: Units, theirs: Units, names: MergeNames = { ours: "main", theirs: "the draft" }): MergeResult {
+export function merge3(baseUnits: Units, ourUnits: Units, theirUnits: Units, names: MergeNames = { ours: "main", theirs: "the draft" }): MergeResult {
+  const [base, ours, theirs] = sameRulesForm(baseUnits, ourUnits, theirUnits);
   const conflicts: Conflict[] = [];
   const chosen = new Map<string, Unit>();
   /** Conflicts over an acknowledgement, by its holder: they stand only when the holder is still there after the merge. */
@@ -155,16 +160,21 @@ function bothReason(b: Unit | undefined, o: Unit | undefined, t: Unit | undefine
 /** Keys of `ours` in order; keys only in `theirs` are placed after the key that precedes them
  *  there, so a new container lands next to its siblings rather than at the end of the model. */
 function keyOrder(ours: Units, theirs: Units): string[] {
-  const out = [...ours.keys()];
-  const pos = new Map(out.map((k, i) => [k, i]));
+  /** Each key only in `theirs`, by the key before it there (null: it is the first). */
+  const after = new Map<string | null, string>();
   let prev: string | null = null;
   for (const k of theirs.keys()) {
-    if (!pos.has(k)) {
-      const at = prev === null ? 0 : out.indexOf(prev) + 1;
-      out.splice(at, 0, k);
-      pos.set(k, at);
-    }
+    if (!ours.has(k)) after.set(prev, k);
     prev = k;
+  }
+  const out: string[] = [];
+  const follow = (key: string | null): void => {
+    for (let next = after.get(key); next !== undefined; next = after.get(next)) out.push(next);
+  };
+  follow(null);
+  for (const key of ours.keys()) {
+    out.push(key);
+    follow(key);
   }
   return out;
 }

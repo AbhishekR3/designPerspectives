@@ -273,6 +273,11 @@
           "value": "required"
         },
         {
+          "choices": ["warn", "error"],
+          "flags": "--fail-on <level>",
+          "value": "required"
+        },
+        {
           "flags": "--hub",
           "value": "none"
         },
@@ -281,7 +286,27 @@
           "value": "none"
         },
         {
+          "choices": ["c4-basics"],
+          "flags": "--preset <name>",
+          "value": "required"
+        },
+        {
           "flags": "--strict",
+          "value": "none"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp checklist",
+      "options": [
+        {
+          "flags": "--json",
           "value": "none"
         }
       ]
@@ -1179,6 +1204,10 @@
       "noModel": 2,
       "ok": 0,
       "problems": 1
+    },
+    "checklist": {
+      "noModel": 2,
+      "ok": 0
     },
     "context": {
       "ok": 0,
@@ -2192,6 +2221,11 @@
       "method": "GET",
       "path": "/api/roles/pending",
       "permission": "open"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/rules-settings",
+      "permission": "edit"
     },
     {
       "method": "GET",
