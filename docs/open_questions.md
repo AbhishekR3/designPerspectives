@@ -23,16 +23,6 @@ Questions about designPerspectives that are not settled yet. Nothing here is a d
   5. **What is published?** Recommended: one table per group in the README and the release notes, each number with its N, method, machine and date.
   6. **What result leads to work?** Recommended: any planted secret that gets through, any changing route without a permission, or any clean install that fails stops the release. For accuracy and speed, the first run sets the line, and a later run that is clearly worse opens a work item.
 
-### OQ-MOD-1: what is a "broken connection" when dp already refuses a missing end?
-
-- **What is settled:** "broken connections" are a kind of finding (the owner's request), built in Wave 6 as option a below. The plan named three cases: a relationship without its target, a flow step on a deleted relationship, and an empty address (`dp.run.url`) where one is required.
-- **What the code says:** the first two are errors of `dp check` already (`src/core/validate.ts`), and the next edit drops such a flow step (`syncFlow` in `src/core/flows.ts`). No rule requires an address: RUN-07 says that an element may have one.
-- **Affects:** MOD-19, and `brokenConnections` in `src/core/findings.ts` ([Wave 6](waves/wave-06-review.md), built with option a).
-- **Question:** what should dp report as a broken connection?
-  - **a. What is really broken (recommended) [Proposal].** The two errors also show on the Findings page, and cannot be acknowledged. One new finding: a stage of a connector that names an element which is not in the model; dp treats it as no link. A missing address is no finding.
-  - **b. Also a missing address:** each line that lists HTTP endpoints and leads to an element without an address. It helps a team that uses System Testing, and nags every other team.
-- **Until it is answered,** option a holds. Option b would add one rule to the table of findings and change nothing that is built.
-
 ## Checks that wait
 
 Not questions: things to run once what they need is available. When a check has run, its result goes where its row says, and the row is removed.
