@@ -691,7 +691,9 @@ function challengeLints(env: BmoEnv, d: Diagram): string[] {
   if (env.view.ref === "main") {
     // The key-code lines come with the same gate as BMO's excerpts: a closed file is never named as missing or found.
     const gate = searchGate(env);
-    check = checkProject(env.project, { noFolderPath: true, leaveOut: ["descriptions", "technology", "labels"], keyCode: "problem" in gate ? gate : { source: env.view.code, gate } });
+    // The names of sensitive items can be secrets, so a context pack leaves them out (`dp.sensitive`); so does this.
+    const leaveOut = ["descriptions", "technology", "labels", "security/unencrypted-sensitive"] as const;
+    check = checkProject(env.project, { noFolderPath: true, leaveOut, keyCode: "problem" in gate ? gate : { source: env.view.code, gate } });
   } else {
     const errors = [...env.view.src.loadErrors];
     check = { errors, modelErrors: errors, warnings: [] };

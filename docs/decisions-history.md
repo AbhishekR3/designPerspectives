@@ -1221,7 +1221,8 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 
 | Date       | Change |
 | ---------- | ------ |
-| 2026-12-24 | Added as a new entry and built in part (Wave 8a), from the owner's answers Q8.1 to Q8.5 (in the [wave file](waves/wave-08-rules-and-presets.md)): one table with the 41 rules of the findings and the checklist; the preset "C4 basics", on by default; the block `rules` in `designperspectives.json`; the Rules page; `dp check --preset` and `--fail-on`. Not built: the structural detectors and the other five presets (part b). |
+| 2026-12-24 | Added as a new entry and built in part (Wave 8a), from the owner's answers Q8.1 to Q8.5 (in the [review file](waves/wave-08-review.md)): one table with the 41 rules of the findings and the checklist; the preset "C4 basics", on by default; the block `rules` in `designperspectives.json`; the Rules page; `dp check --preset` and `--fail-on`. Not built: the structural detectors and the other five presets (part b). |
+| 2026-12-24 | Changed (Wave 8b): the five other presets are built, each off until a project switches it on, with 18 rules that read the model only: Structure, Data, Microservices, Event-driven and Security basics. The table has 59 rules. Taken from the list of further candidates: none, with the reasons in the entry. |
 
 ## REC-06 - Reference notes beside the model: a library of patterns and anti-patterns, with a project's entry over the hub's
 

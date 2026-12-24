@@ -123,6 +123,8 @@ function importStamp(modelDir: string): string {
   return `${stamp(dir)}/${stamp(path.join(dir, REVIEWS_DIR))}`;
 }
 
+const NO_TEXTS: Texts = { errors: [], findings: { titles: [], keyCodeUnchecked: false }, drafts: [] };
+
 /** A project's card, cached until its model, its drafts or its code import change, and its decision summaries. */
 export function projectCard(p: HomeProject): CardResult {
   let project: Project;
@@ -131,7 +133,7 @@ export function projectCard(p: HomeProject): CardResult {
     ({ project, drafts } = p.load());
     project.reloadIfChanged();
   } catch (e) {
-    return { card: errorCard(p, (e as Error).message), decisions: [], texts: { errors: [], findings: { titles: [], keyCodeUnchecked: false }, drafts: [] }, project: null };
+    return { card: errorCard(p, (e as Error).message), decisions: [], texts: NO_TEXTS, project: null };
   }
   const draftList = drafts.list();
   const key = `${project.revision}|${draftList.map((d) => `${d.id}:${d.behind}`).join(",")}|${importStamp(project.dir)}`;
@@ -155,7 +157,12 @@ export function projectCard(p: HomeProject): CardResult {
   } catch {
     /* duplicate IDs: reported as an error below */
   }
-  const check = checkProject(project);
+  let check: ReturnType<typeof checkProject>;
+  try {
+    check = checkProject(project);
+  } catch (e) {
+    return { card: errorCard(p, `The checks of the model stopped: ${(e as Error).message}`), decisions: [], texts: NO_TEXTS, project: null }; // the other projects of the hub stay readable
+  }
   // The same number as the Findings button and the bell. The problems of the model have their own item, so nothing is counted twice.
   const open = check.findings.filter((f) => !f.acknowledged && inTheNumber(f));
   // The item names one: a problem before a warning.

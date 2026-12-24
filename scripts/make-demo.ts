@@ -1097,14 +1097,15 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
   // The rules this team runs (Wave 8): the preset "Structure" beside the one that is on by default, one rule off and one with a list of its own.
   changeRules(sc, DEMO_RULES);
 
-  // What dp finds about the mainframe (a bottleneck candidate, and a loop with the payment network) was seen and answered (Waves 6 and 8): the
-  // real edit, with a fixed who and when. tests/unit/findings-demo.test.ts checks that dp still finds both, and what else it finds.
-  const mainframeTarget = { type: "element", id: mainframe } as const;
-  for (const [rule, ack] of [
-    ["structure/bottleneck", DEMO_ACK],
-    ["structure/cycle", DEMO_LOOP_ACK],
-  ] as const)
-    acknowledgeFinding(ws, ops.buildIndex(ws), mainframeTarget, { finding: findingId(rule, mainframeTarget, []), ...ack });
+  // Two findings were seen and answered (Waves 6 and 8): the mainframe as a bottleneck candidate, and the loop of four systems. The real edit,
+  // with a fixed who and when. tests/unit/findings-demo.test.ts checks that dp still finds both, and what else it finds.
+  for (const [rule, id, facts, ack] of [
+    ["structure/bottleneck", mainframe, [], DEMO_ACK],
+    ["structure/cycle", ibs, ["system"], DEMO_LOOP_ACK],
+  ] as const) {
+    const target = { type: "element", id } as const;
+    acknowledgeFinding(ws, ops.buildIndex(ws), target, { finding: findingId(rule, target, facts), ...ack });
+  }
 
   // The variant pair: variant B of "Make a payment" skips the synchronous fraud score.
   const keyB = flows.makeVariant(ws, sc, key3, { label: "B" });
@@ -1420,7 +1421,8 @@ const DEMO_ACK = {
 };
 /** The demo's acknowledged loop. */
 const DEMO_LOOP_ACK = {
-  reason: "Meant to be so. The payment network takes the bank's payments and sends it those of other banks. Both sides keep to one standard (ISO 20022), so each can change without the other.",
+  reason:
+    "Meant to be so. The mainframe sends us the month-end statements as files, and the payment network and the push service answer in formats that are fixed. Each system can be changed and released without the others as long as those formats stay.",
   by: "Sam (architect)",
   date: "2026-12-10",
 };

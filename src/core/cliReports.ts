@@ -27,7 +27,7 @@ import { readRules } from "./rules/settings.js";
 import type { Project } from "./project.js";
 import { conditionText } from "../shared/conditions.js";
 import { accessListText } from "../shared/dataAccess.js";
-import { DEFAULT_PRESETS, presetDef, RULE_IDS, ruleDef, ruleState, type PresetId, type RuleId, type RulesSettings } from "../shared/rules.js";
+import { DEFAULT_PRESETS, isRuleId, presetDef, presetsOf, RULE_IDS, ruleDef, ruleState, type PresetId, type RuleId, type RulesSettings } from "../shared/rules.js";
 import type {
   AttachmentRef,
   ChangeSet,
@@ -142,7 +142,7 @@ export function projectErrors(main: Project, drafts = new Drafts(main)): string[
  *
  * The info lines, in order: presets and rules of the project's settings that this dp does not know; those it switched off or made less serious; key code that moved or was not checked; no role of an accepted roles file holds `attach`; with
  * `localLinks`, `local:` links whose file is not on this computer; the findings that are only suggestions (a stage that names
- * an element that is gone, bottleneck candidates); stale acknowledgements; and with `comments` the comment counts, always last.
+ * an element that is gone, bottleneck candidates); what a rule of a preset somebody switched on could not judge; stale acknowledgements; and with `comments` the comment counts, always last.
  */
 export function checkProject(main: Project, opts: CheckOptions = {}): CheckResult {
   const drafts = new Drafts(main);
@@ -182,6 +182,7 @@ export function checkProject(main: Project, opts: CheckOptions = {}): CheckResul
     ...attachRoleInfos(main),
     ...(opts.localLinks ? localLinkInfos(main) : []),
     ...checkLines(run.items, "info"),
+    ...notCheckedLines(run),
     ...staleLines(main.workspace, index, run),
   ];
   const result: CheckResult = {
@@ -210,6 +211,16 @@ function refSourcesOf(main: Project, drafts: Drafts, comments: CommentStore | nu
   }
   return { problem: "The comments or the reference notes cannot be read, so dp does not know which stored files they use." };
 }
+
+/**
+ * An info line for each thing that a rule of a preset could not judge: somebody switched that preset on to know about it, so no line at
+ * all would read as "nothing found". What dp's own rules could not check is on the Findings page and in `--json`, as it always was.
+ */
+const notCheckedLines = (run: ComputedFindings): string[] =>
+  run.notChecked.flatMap(({ rules, reason }) => {
+    const asked = rules.filter((r): r is RuleId => isRuleId(r) && presetsOf(r).some((p) => !DEFAULT_PRESETS.includes(p)));
+    return asked.length ? [`Not checked, ${firstNames(asked.map((r) => `"${ruleDef(r).title}"`))}: ${reason}`] : [];
+  });
 
 /** One info line per acknowledgement that stands for no finding: it is gone, or it is about something else. */
 const staleLines = (ws: Workspace, idx: Index | null, run: ComputedFindings): string[] =>

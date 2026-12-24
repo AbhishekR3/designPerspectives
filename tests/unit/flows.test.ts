@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest";
 import * as flows from "../../src/core/flows.js";
 import * as ops from "../../src/core/modelEdits.js";
 import { buildIndex, ModelError } from "../../src/core/modelEdits.js";
+import { dumpWorkspace, toWorkspace } from "../../src/core/workspace.js";
 import { demoWs } from "./helpers.js";
 
 describe("flows", () => {
@@ -14,6 +15,18 @@ describe("flows", () => {
     expect(f.steps[3]!.response).toBe(true);
     expect(f.scope).toBe("api-application");
     expect(f.warnings).toEqual([]);
+  });
+
+  test("a step order stored as a number, in a file edited by hand, still puts the steps in order", () => {
+    const signIn = flows.listFlows(demoWs()).find((x) => x.title === "Sign in")!;
+    const file = JSON.parse(dumpWorkspace(demoWs())) as { views: { dynamicViews: { key: string; relationships: { order: unknown }[] }[] } };
+    const steps = file.views.dynamicViews.find((v) => v.key === signIn.key)!.relationships;
+    // As texts 10 and 11 would come before 2; the last step keeps its text.
+    [1, 2, 3, 10, 11, "12"].forEach((order, i) => (steps[i]!.order = order));
+    steps.reverse();
+    const f = flows.listFlows(toWorkspace(file)).find((x) => x.key === signIn.key)!;
+    expect(f.steps.map((s) => s.order)).toEqual(["1", "2", "3", "10", "11", "12"]);
+    expect(f.steps.map((s) => s.relationshipId)).toEqual(signIn.steps.map((s) => s.relationshipId));
   });
 
   test("create and edit flow", () => {

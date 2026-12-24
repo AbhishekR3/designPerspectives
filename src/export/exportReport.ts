@@ -22,6 +22,7 @@ import type { Project } from "../core/project.js";
 import { allViews, type Element, type Relationship as WsRelationship } from "../core/workspace.js";
 import { buildIndex } from "../core/modelEdits.js";
 import { isObj } from "../core/util.js";
+import { isRuleId, ruleDef } from "../shared/rules.js";
 import type { AppState, AttachmentRef, ChecklistResponse, CommentList, Decision, ExportData, ExportMeta, FindingsResponse, MetricsResponse, ReferenceListResponse } from "../shared/types.js";
 import { localPathsInExtra } from "./snapshot.js";
 import { EXISTS_NOW, EXPORT_WITH, type ExportChoices, type WithName, type WithoutName } from "./options.js";
@@ -412,8 +413,11 @@ export function buildReport(input: ReportInput): ExportReport {
     const about = t.type === "project" ? "The project" : rel ? relName(rel) : (view?.title ?? (t.type === "element" ? name.get(t.id) : undefined) ?? t.id);
     return [`${about}: ${f.acknowledged.by ? `${shown(f.acknowledged.by)}: ` : ""}${shown(f.acknowledged.reason)}`];
   });
+  // What a stranger would look for first: all of it can be read from the model too, but here it is a list.
+  const aboutSecurity = (findings?.findings ?? []).filter((f) => isRuleId(f.rule) && (ruleDef(f.rule).category === "security" || f.rule === "data/sensitive-readers")).map((f) => shown(f.title));
   const mayNotLeave = [
     list("Acknowledgements", acknowledgements, "Leave them out with --without findings."),
+    list("Findings about security and sensitive data", aboutSecurity, "Leave them out with --without findings."),
     list(
       "Comment authors",
       [...authors].map(([a, n]) => `${shown(a)}: ${n} comment${n === 1 ? "" : "s"}, replies or resolutions`),

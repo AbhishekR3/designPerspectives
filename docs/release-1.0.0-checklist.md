@@ -160,6 +160,8 @@ The owner's list, one line each, with where it is planned today.
 - [ ] System design review, by hand or by an LLM: [Wave 31](waves/wave-31-design-review.md) (by hand) and [Wave 11](waves/wave-11-bmo-reviews.md) (adds BMO).
 - [ ] System Testing as basic testing, on by default: [Wave 29](waves/wave-29-system-testing-basic.md).
 - [x] Broken connections and structural bottleneck candidates: findings of [Wave 6](waves/wave-06-review.md); a bottleneck candidate is marked as a suggested risk, not a proven bug.
+- [x] Checks of the model that a team chooses: [Wave 8](waves/wave-08-review.md) has one table of rules, six presets (C4 basics is on by default) and detectors for known anti-patterns. They read the model only.
+- [ ] Look once more at the checklist's items and its checks (REC-05), and at whether C4 basics stays on by default (MOD-20), with what teams said since 0.11.0.
 - [x] Roles and permissions, set in a simple UI: [Wave 26](waves/wave-26-review.md) (the People and permissions page; roles defined per project).
 - [ ] A project's own git history, pushed to its own repository (feature J): [Wave 17](waves/wave-17-project-history.md) (17a commit, 17b a repository per project, 17c push).
 

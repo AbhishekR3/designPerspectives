@@ -12,19 +12,22 @@ import type { Flow } from "../../shared/types.js";
 import {
   boxOf,
   containerOf,
-  countBoxes,
   dataInOrder,
   firstNames,
   groupBy,
   isInside,
+  isWholeSystem,
   labelOf,
   Letters,
   limitOf,
   listed,
   modelOrder,
   namesOf,
+  namesQueue,
   oneLine,
   plural,
+  symbolOf,
+  technologyText,
   withSymbol,
   type AccessFacts,
   type RuleContext,
@@ -32,19 +35,30 @@ import {
 
 const nameIn = (idx: Index, id: string): string => idx.elements.get(id)?.name ?? id;
 
+/** The element, when it is a software system whose containers are in the model. */
+const wholeSystem = (idx: Index, id: string): string | null => (isWholeSystem(idx, id) ? id : null);
+
 // ------------------------------------------------------------------ many lines between two containers
 
-const pairLine = oneLine((n) => `${plural(n, "pair of containers has", "pairs of containers have")} many lines between them`);
+const pairLine = oneLine((n) => `${plural(n, "pair of boxes has", "pairs of boxes have")} many lines between them`);
 
 /** Two containers with `from` or more lines between them, in both directions together, those of their components included. */
 function chattyPairs(idx: Index, from: number): ProducerResult {
   const rule = "runtime/chatty-pair";
   const pairs = new Map<string, { a: string; b: string; lines: Relationship[] }>();
+  const keyOf = (a: string, b: string): string => JSON.stringify(a < b ? [a, b] : [b, a]);
+  /** The lines that stop at a whole system with containers, by their two ends: each may belong to any pair with a container of it. */
+  const whole = new Map<string, number>();
   for (const r of idx.relationships.values()) {
     const a = boxOf(idx, r.sourceId);
     const b = boxOf(idx, r.destinationId);
-    if (a === null || b === null || a === b) continue;
-    const key = JSON.stringify(a < b ? [a, b] : [b, a]);
+    if (a === null || b === null) {
+      const [from, to] = [a ?? wholeSystem(idx, r.sourceId), b ?? wholeSystem(idx, r.destinationId)];
+      if (from !== null && to !== null && idx.top(from) !== idx.top(to)) whole.set(keyOf(from, to), (whole.get(keyOf(from, to)) ?? 0) + 1);
+      continue;
+    }
+    if (a === b) continue;
+    const key = keyOf(a, b);
     const pair = pairs.get(key) ?? { a, b, lines: [] };
     pairs.set(key, pair);
     pair.lines.push(r);
@@ -56,13 +70,14 @@ function chattyPairs(idx: Index, from: number): ProducerResult {
     const there = lines.filter((r) => boxOf(idx, r.sourceId) === a).length;
     const back = lines.length - there;
     const [one, other] = [nameIn(idx, a), nameIn(idx, b)];
+    const canJoin = idx.kindOf(a) === "container" && idx.kindOf(b) === "container";
     return [
       {
         rule,
         target: { type: "relationship", id: first.id },
         facts: [],
         title: `${lines.length} lines go between "${one}" and "${other}"`,
-        detail: `${there} from "${one}" to "${other}" and ${back} the other way, those of their components included. Each is a call that can be slow or fail. See whether one larger call can take the place of several, or whether the two are better one container.`,
+        detail: `${there} from "${one}" to "${other}" and ${back} the other way, those of their components included. Each is a call that can be slow or fail. See whether one larger call can take the place of several${canJoin ? ", or whether the two are better one container" : ""}.`,
         evidence: [
           { element: a, fact: `${plural(there, "line")} to the other` },
           { element: b, fact: `${plural(back, "line")} to the other` },
@@ -75,7 +90,24 @@ function chattyPairs(idx: Index, from: number): ProducerResult {
       },
     ];
   });
-  return { rules: [rule], found };
+
+  /** The pairs that would have enough lines if those at a whole system were theirs too; a system stands for itself where no container has a line. */
+  const unsure = new Set<string>();
+  if (whole.size) {
+    const at = (a: string, b: string): number => whole.get(keyOf(a, b)) ?? 0;
+    for (const { a, b, lines } of pairs.values()) {
+      if (lines.length >= from) continue;
+      const [sa, sb] = [idx.top(a), idx.top(b)];
+      const more = (sb === b ? 0 : at(a, sb)) + (sa === a ? 0 : at(sa, b)) + (sa === a || sb === b ? 0 : at(sa, sb));
+      if (more && lines.length + more >= from) unsure.add(`${nameIn(idx, a)} and ${nameIn(idx, b)}`);
+    }
+    for (const [key, n] of whole) {
+      const [a = "", b = ""] = JSON.parse(key) as string[];
+      if (n >= from) unsure.add(`${nameIn(idx, a)} and ${nameIn(idx, b)}`);
+    }
+  }
+  const reason = `Lines stop at a whole software system, and the model does not say at which of its containers, so dp cannot tell whether ${from} or more go between two containers there: ${firstNames([...unsure])}. Draw the lines at the container.`;
+  return { rules: [rule], found, notRun: unsure.size ? [{ rules: [rule], reason }] : [] };
 }
 
 // ------------------------------------------------------------------ long chains of waiting calls
@@ -150,6 +182,7 @@ class OpenCalls {
  * listed; dp numbers them 1, 2, 3, so steps that run at the same time (the same number twice, in a file from elsewhere) are too.
  *
  * - A step that is a reply closes the call it answers, and what that one had open.
+ * - So does a step back to the one who waits for the box that makes it: that is the answer, drawn as a line of its own.
  * - Whoever makes a step is not waiting any more: what it had asked before is answered, drawn or not. Its call goes on top of the one
  *   it was asked with itself.
  * - A step within one container changes nothing: the container goes on.
@@ -167,6 +200,10 @@ function longestChain(steps: readonly { line: FlowLine; reply: boolean; step: nu
       continue;
     }
     const asked = from === null ? null : open.asked(from);
+    if (asked?.call.depth && asked.call.line.from === to) {
+      open.close(asked.place);
+      continue;
+    }
     if (from !== null) {
       const done = asked ? asked.place + 1 : open.firstOf(from);
       if (done !== undefined) open.close(done);
@@ -196,7 +233,7 @@ function longChains(ws: Workspace, idx: Index, from: number): ProducerResult {
     const set = str(r.properties?.[KIND_KEY]);
     const technologies = splitTech(r.technology);
     const kind = kindOfLine(set, technologies);
-    const says = kind === set ? `the kind "${KIND_LABEL.get(kind) ?? kind}" is set on the line` : `read from its technology, ${technologies.join(", ")}`;
+    const says = kind === set ? `the kind "${KIND_LABEL.get(kind) ?? kind}" is set on the line` : `read from its technology, ${technologyText(technologies)}`;
     const line: FlowLine = { id, from: boxOf(idx, r.sourceId), to: boxOf(idx, r.destinationId), kind, says };
     lines.set(id, line);
     return line;
@@ -247,7 +284,8 @@ const isQueue = (idx: Index, id: string): boolean => withSymbol(idx, id, "queue"
 
 /**
  * The topics in the model's order, each holder's as it lists them. Of data that neither end of a line lists the Data access page takes
- * the end the line points to for the holder; between a queue and something else it is the queue, whichever way the line points.
+ * the end the line points to for the holder; between a queue and something else it is the queue, whichever way the line points. A line
+ * to a part of a queue may name a topic that the queue lists, or the other way round: that is the one topic, not a second one.
  */
 function topicsOf(idx: Index, facts: AccessFacts | null): Topic[] {
   if (!facts) return [];
@@ -260,13 +298,50 @@ function topicsOf(idx: Index, facts: AccessFacts | null): Topic[] {
   };
   for (const c of dataInOrder(idx, facts)) if (c.kind === "topic" || isQueue(idx, c.holderId)) topic(c.holderId, c.asset);
   const unlisted = new Set(facts.columns.filter((c) => c.group === "not-listed").map((c) => c.key));
+  /** The topics that something lists, by their container and their name. */
+  const listedIn = groupBy(
+    [...topics.values()].filter((t) => !unlisted.has(t.key)),
+    (t) => accessColumnKey(containerOf(idx, t.holderId) ?? t.holderId, t.name),
+  );
+  /** The topic that an unlisted one is: what its container lists under the name, else the only part of the container that does. */
+  const sameTopic = (holderId: string, name: string): Topic | undefined => {
+    const container = containerOf(idx, holderId) ?? holderId;
+    const same = listedIn.get(accessColumnKey(container, name)) ?? [];
+    return same.find((t) => t.holderId === container) ?? (same.length === 1 ? same[0] : undefined);
+  };
+  for (const key of unlisted) {
+    const t = topics.get(key);
+    const same = t && sameTopic(t.holderId, t.name);
+    if (same) topics.set(key, same);
+  }
   for (const { columnKey, holderId, actingId, asset, ops, legacy } of facts.entries) {
     const known = topics.get(columnKey);
     if (known) known.uses.push({ by: actingId, ops, legacy });
-    else if (unlisted.has(columnKey) && isQueue(idx, actingId)) topic(actingId, asset).uses.push({ by: holderId, ops, legacy });
+    else if (unlisted.has(columnKey) && isQueue(idx, actingId)) (sameTopic(actingId, asset) ?? topic(actingId, asset)).uses.push({ by: holderId, ops, legacy });
   }
-  const of = groupBy(topics.values(), (t) => t.holderId);
+  const of = groupBy(new Set(topics.values()), (t) => t.holderId);
   return [...idx.elements.keys()].flatMap((id) => of.get(id) ?? []);
+}
+
+/**
+ * The containers that are a queue by their technology only, where that hides topics: they hold data that is not called a topic, or have
+ * a line without letters.
+ */
+function unclearQueues(idx: Index, facts: AccessFacts | null): string[] {
+  const maybe = new Set([...idx.elements.keys()].filter((id) => idx.kindOf(id) === "container" && !symbolOf(idx, id) && namesQueue(idx, id)));
+  if (!maybe.size) return [];
+  const hides = new Set(facts?.columns.flatMap((c) => (c.kind === "topic" ? [] : [containerOf(idx, c.holderId) ?? c.holderId])));
+  for (const r of withoutLetters(idx, facts)) for (const id of [r.sourceId, r.destinationId]) hides.add(containerOf(idx, id) ?? id);
+  return [...maybe].filter((id) => hides.has(id));
+}
+
+/** `unclearQueues` as a reason why a rule about topics did not see everything. */
+function unclearQueueReasons(idx: Index, facts: AccessFacts | null): string[] {
+  const queues = unclearQueues(idx, facts);
+  if (!queues.length) return [];
+  return [
+    `${plural(queues.length, "container has", "containers have")} the technology of a queue but no symbol, so dp does not take what ${queues.length === 1 ? "it holds" : "they hold"} for topics: ${namesOf(idx, queues)}. Choose the symbol Queue / stream, or the one that fits.`,
+  ];
 }
 
 /** The lines that name no data. */
@@ -301,6 +376,27 @@ function wayRound(start: string, members: ReadonlySet<string>, next: ReadonlyMap
     }
   }
   return [start];
+}
+
+/**
+ * The whole systems whose own lines read or write topics, where events would go round if those lines were of the container that has the
+ * others: with such a system and its containers taken as one, there is a loop with a topic that is in none of the loops found.
+ */
+function loopsOverSystems(idx: Index, topics: ReadonlyMap<string, Topic>, found: ReadonlyMap<string, unknown>): string[] {
+  const whole = new Set([...topics.values()].flatMap((t) => t.uses.flatMap((u) => (isWholeSystem(idx, u.by) ? [u.by] : []))));
+  if (!whole.size) return [];
+  const edges: [string, string][] = [];
+  for (const [node, t] of topics) {
+    for (const u of t.uses) {
+      const top = idx.elements.has(u.by) ? idx.top(u.by) : u.by;
+      const box = whole.has(top) ? top : boxOf(idx, u.by);
+      if (box === null) continue;
+      if (isRead(u)) edges.push([node, `box ${box}`]);
+      if (isSent(u)) edges.push([`box ${box}`, node]);
+    }
+  }
+  const open = coupling(edges).cycles.filter((c) => c.some((m) => topics.has(m) && !found.has(m)));
+  return modelOrder(idx)([...whole].filter((id) => open.some((c) => c.includes(`box ${id}`))));
 }
 
 /** Containers on the way round that the text names before it counts the rest. */
@@ -350,7 +446,7 @@ function eventLoops(idx: Index, facts: AccessFacts | null): ProducerResult {
     const round = `${hops
       .slice(0, LOOP_NAMES)
       .map((h) => `"${h.reads.name}" → ${nameIn(idx, h.box)}`)
-      .join(" → ")}${more > 0 ? ` → and ${countBoxes(idx, boxes.slice(LOOP_NAMES))} more` : ""} → "${first.name}"`;
+      .join(" → ")}${more > 0 ? ` → ${more} more` : ""} → "${first.name}"`;
     const [only] = hops;
     const alone = hops.length === 1 && only;
     const what = alone ? `"${nameIn(idx, only.box)}" reads the topic "${first.name}" and writes to it` : `Events can go round in a loop from the topic "${first.name}" back to it`;
@@ -364,7 +460,7 @@ function eventLoops(idx: Index, facts: AccessFacts | null): ProducerResult {
       target: { type: "element", id: first.holderId },
       facts: [first.name],
       title: what,
-      detail: `${alone ? "" : `The way round: ${round}. `}One event can then start itself again and never stop. Make sure that something ends it, for example a check whether the event was seen before, and acknowledge this with that reason.${rest > 0 ? ` ${plural(rest, "more container or topic is", "more containers and topics are")} in the same loop.` : ""}`,
+      detail: `${alone ? "" : `The way round: ${round}. `}One event can then start itself again and never stop. Make sure that something ends it, for example a check whether the event was seen before, and acknowledge this with that reason.${rest > 0 ? ` ${plural(rest, "more container or topic is", "more containers and topics are")} on loops joined with this one: they are one finding.` : ""}`,
       evidence: listed([
         ...hops.map((h) => {
           const wrote = letters.get(JSON.stringify([h.box, `topic ${h.writes.key}`]))?.words(`"${h.writes.name}"`);
@@ -379,11 +475,21 @@ function eventLoops(idx: Index, facts: AccessFacts | null): ProducerResult {
   // A line between a queue and a container that has no letters: nobody can tell which way the events go.
   const atQueue = (end: string, other: string): boolean => {
     const queue = withSymbol(idx, end, "queue");
-    return queue !== null && other !== queue && !isInside(idx, other, queue) && boxOf(idx, other) !== null;
+    return queue !== null && other !== queue && !isInside(idx, other, queue) && (boxOf(idx, other) !== null || isWholeSystem(idx, other));
   };
   const silent = withoutLetters(idx, facts).filter((r) => atQueue(r.sourceId, r.destinationId) || atQueue(r.destinationId, r.sourceId));
-  const reason = `${plural(silent.length, "line between a container and a queue has", "lines between a container and a queue have")} no data letters, so dp cannot tell whether events go round over ${silent.length === 1 ? "it" : "them"}: ${firstNames(silent.map((r) => lineName(idx, r)))}. Choose the letters: R reads, C and U write.`;
-  return { rules: [rule], found, notRun: silent.length ? [{ rules: [rule], reason }] : [] };
+  const reasons: string[] = [];
+  if (silent.length)
+    reasons.push(
+      `${plural(silent.length, "line between a container and a queue has", "lines between a container and a queue have")} no data letters, so dp cannot tell whether events go round over ${silent.length === 1 ? "it" : "them"}: ${firstNames(silent.map((r) => lineName(idx, r)))}. Choose the letters: R reads, C and U write.`,
+    );
+  const systems = loopsOverSystems(idx, topics, loopOf);
+  if (systems.length)
+    reasons.push(
+      `${plural(systems.length, "whole software system reads or writes", "whole software systems read or write")} topics, and the model does not say which of the containers does, so dp cannot tell whether events go round in a loop there: ${namesOf(idx, systems)}. Draw the lines at the container.`,
+    );
+  reasons.push(...unclearQueueReasons(idx, facts));
+  return { rules: [rule], found, notRun: reasons.map((reason) => ({ rules: [rule], reason })) };
 }
 
 // ------------------------------------------------------------------ topics nobody reads
@@ -397,7 +503,7 @@ const unreadLine = oneLine((n) => `Nothing reads ${plural(n, "topic")} that some
 function unreadTopics(idx: Index, facts: AccessFacts | null): ProducerResult {
   const rule = "runtime/unread-topic";
   const unread = topicsOf(idx, facts).filter((t) => t.uses.some(isSent) && !t.uses.some(isRead));
-  if (!unread.length) return { rules: [rule], found: [] };
+  const reasons = unclearQueueReasons(idx, facts);
   /** The elements with a line from outside that has no letters, at the element itself or at a component in it. */
   const silent = { itself: new Set<string>(), inside: new Set<string>() };
   for (const r of withoutLetters(idx, facts)) {
@@ -445,8 +551,11 @@ function unreadTopics(idx: Index, facts: AccessFacts | null): ProducerResult {
       line: inGroup(unreadLine, `"${t.name}" of ${holder}`),
     });
   }
-  const reason = `Nothing seems to read ${plural(unsure.length, "topic")}, but a line at ${unsure.length === 1 ? "its holder" : "their holders"} has no data letters and may be the reader: ${firstNames(unsure)}. Choose the letters on those lines.`;
-  return { rules: [rule], found, skipped, notRun: unsure.length ? [{ rules: [rule], reason }] : [] };
+  if (unsure.length)
+    reasons.unshift(
+      `Nothing seems to read ${plural(unsure.length, "topic")}, but a line at ${unsure.length === 1 ? "its holder" : "their holders"} has no data letters and may be the reader: ${firstNames(unsure)}. Choose the letters on those lines.`,
+    );
+  return { rules: [rule], found, skipped, notRun: reasons.map((reason) => ({ rules: [rule], reason })) };
 }
 
 export function runtimeChecks(ctx: RuleContext): Check[] {

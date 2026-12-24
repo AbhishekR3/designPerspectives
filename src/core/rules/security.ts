@@ -5,7 +5,7 @@ import { getJson, SENSITIVE_KEY, DATA_KEY, splitTech, TAG_PREFIX, type Index } f
 import { isObj, str } from "../util.js";
 import type { Element, Relationship } from "../workspace.js";
 import type { RuleId } from "../../shared/rules.js";
-import { boxOf, firstNames, groupBy, isWholeSystem, labelOf, listed, modelOrder, namesOf, oneLine, plural, type AccessFacts, type RuleContext } from "./context.js";
+import { boxOf, containerOf, firstNames, groupBy, isWholeSystem, labelOf, listed, modelOrder, namesOf, oneLine, plural, technologyText, type AccessFacts, type RuleContext } from "./context.js";
 
 const nameIn = (idx: Index, id: string): string => idx.elements.get(id)?.name ?? id;
 
@@ -14,7 +14,7 @@ const nameIn = (idx: Index, id: string): string => idx.elements.get(id)?.name ??
 const facingLine = oneLine((n) => `${plural(n, "container or system faces", "containers and systems face")} the outside`);
 
 /** A line as the evidence shows it: its label and its technology. */
-const overLine = (r: Relationship): string => [`a line ${labelOf(r)}`, splitTech(r.technology).join(", ")].filter(Boolean).join(", over ");
+const overLine = (r: Relationship): string => [`a line ${labelOf(r)}`, technologyText(splitTech(r.technology))].filter(Boolean).join(", over ");
 
 /**
  * The containers with a line from an external person or an external software system, or from something inside one; a component's
@@ -62,12 +62,24 @@ function externalFacing(idx: Index): ProducerResult {
 
 // ------------------------------------------------------------------ sensitive data that is not encrypted
 
+/** Characters of a technology that are read: no name is as long, and a file can hold any length. */
+const TECHNOLOGY_READ = 1_000;
+
 /** The words of a text: runs of letters and digits, case ignored. "HTTP/2" has the word "http", "JSON/HTTPS" has not. */
 const wordsOf = (text: string): string[] =>
   text
+    .slice(0, TECHNOLOGY_READ)
     .toLowerCase()
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
+
+/** Words that say that something is encrypted on the way: "HTTP over TLS" and "HTTPS (HTTP/2)" are, although they name HTTP too. */
+const ENCRYPTED: ReadonlySet<string> = new Set(["https", "tls", "mtls", "ssl", "dtls", "wss", "sftp", "ftps", "ssh", "ldaps", "amqps", "mqtts", "ipsec", "vpn", "encrypted"]);
+const NOT: ReadonlySet<string> = new Set(["no", "non", "not", "without"]);
+const isEncrypted = (words: readonly string[]): boolean => words.some((w, i) => ENCRYPTED.has(w) && !NOT.has(words[i - 1] ?? ""));
+/** What carries everything on a line when it is one of its technologies: "HTTP" and "TLS 1.3" side by side are HTTP over TLS. */
+const CHANNELS: ReadonlySet<string> = new Set(["tls", "mtls", "ssl", "dtls", "ssh", "ipsec", "vpn"]);
+const isChannel = (technology: string): boolean => CHANNELS.has(wordsOf(technology)[0] ?? "");
 
 /** Finds the first name of a list in a technology, compared word by word; a name of several words has to be there as a run of words. */
 function finder(names: readonly string[]): (technology: string) => string | null {
@@ -77,9 +89,11 @@ function finder(names: readonly string[]): (technology: string) => string | null
   );
   return (technology) => {
     const words = wordsOf(technology);
+    const encrypted = isEncrypted(words);
     for (const [i, word] of words.entries()) {
       const hit = byFirst.get(word)?.find((n) => n.words.every((w, k) => words[i + k] === w));
-      if (hit) return hit.name;
+      // A team can name what it does not trust: "TLS 1.0".
+      if (hit && (!encrypted || isEncrypted(hit.words))) return hit.name;
     }
     return null;
   };
@@ -101,6 +115,9 @@ function tagIn(o: Element | Relationship, wanted: ReadonlySet<string>): string |
 const itemsOf = (o: Element | Relationship): string[] =>
   getJson<unknown>(o, SENSITIVE_KEY).flatMap((x) => (isObj(x) && typeof x.item === "string" && x.item.trim() && x.level !== "public" ? [x.item.trim()] : []));
 
+/** The data of an element that is marked sensitive, and its sensitive items. */
+const sensitiveIn = (el: Element): string[] => [...getJson<unknown>(el, DATA_KEY).flatMap((x) => (isObj(x) && x.sensitive && typeof x.name === "string" && x.name ? [x.name] : [])), ...itemsOf(el)];
+
 const unencryptedLine = oneLine((n) => `Sensitive data is not encrypted in ${plural(n, "place")}`);
 
 /**
@@ -117,6 +134,20 @@ function unencrypted(idx: Index, facts: AccessFacts | null, limits: { technologi
   const found: Found[] = [];
   const skipped: FindingKey[] = [];
   const silent: string[] = [];
+  /** Lines without data letters over something that does not encrypt, at a box with sensitive data. */
+  const open: string[] = [];
+  const holds = new Map<string, boolean>();
+  /** Whether an end of a line, or its container, has sensitive data of its own. */
+  const isSensitive = (id: string): boolean => {
+    let known = holds.get(id);
+    if (known === undefined) {
+      const el = idx.elements.get(id);
+      const container = containerOf(idx, id);
+      known = el !== undefined && (sensitiveIn(el).length > 0 || (container !== null && container !== id && isSensitive(container)));
+      holds.set(id, known);
+    }
+    return known;
+  };
 
   for (const r of idx.relationships.values()) {
     const target = { type: "relationship", id: r.id } as const;
@@ -124,20 +155,23 @@ function unencrypted(idx: Index, facts: AccessFacts | null, limits: { technologi
     const names = new Set([...entries.flatMap((e) => (columns.get(e.columnKey)?.sensitive ? [e.asset] : [])), ...itemsOf(r)]);
     /** Named on a line to a linked copy: whether it is sensitive is in the catalog, which is not looked at here. */
     const unknown = entries.flatMap((e) => (columns.get(e.columnKey)?.group === "shared-unavailable" && !names.has(e.asset) ? [e.asset] : []));
-    if (!names.size && !unknown.length) continue;
+    if (!names.size && !unknown.length && (entries.length || !(isSensitive(r.sourceId) || isSensitive(r.destinationId)))) continue;
     const technologies = splitTech(r.technology);
+    const carried = technologies.some(isChannel);
     const by = technologies.flatMap((technology) => {
       const name = find(technology);
-      return name === null ? [] : [{ technology, name }];
+      return name === null || (carried && !isChannel(technology)) ? [] : [{ technology, name }];
     })[0];
     const tag = tagIn(r, tags);
     if (!by && tag === null) {
       if (names.size && !technologies.length) silent.push(lineName(idx, r));
       continue;
     }
+    if (!names.size && !unknown.length) open.push(lineName(idx, r));
     for (const asset of unknown) skipped.push({ rule, target, facts: [asset] });
     const line = lineName(idx, r);
-    const why = by ? `goes over ${by.technology}` : `is on a line with ${tag}`;
+    const why = by ? `goes over ${technologyText([by.technology])}` : `is on a line with ${tag}`;
+    const evidence = [...(by ? [{ fact: `Technology: ${technologyText(technologies)}` }] : []), ...(tag === null ? [] : [{ fact: `It has ${tag}` }]), ...endsAsEvidence(idx, r)];
     for (const name of names) {
       found.push({
         rule,
@@ -145,7 +179,7 @@ function unencrypted(idx: Index, facts: AccessFacts | null, limits: { technologi
         facts: [name],
         title: `The sensitive data "${name}" ${why}: "${line}"`,
         detail: `This project counts ${by ? `"${by.name}" as a technology that does not encrypt` : "that tag as “not encrypted”"}, so anybody on the way can read it. ${by ? "Use an encrypted one" : "Encrypt it and take the tag off"}, or acknowledge this and say why it is safe here.`,
-        evidence: [...(by ? [{ fact: `Technology: ${technologies.join(", ")}` }] : []), ...(tag === null ? [] : [{ fact: `It has ${tag}` }]), ...endsAsEvidence(idx, r)],
+        evidence,
         line: inGroup(unencryptedLine, `"${name}" on ${line}`),
       });
     }
@@ -154,8 +188,7 @@ function unencrypted(idx: Index, facts: AccessFacts | null, limits: { technologi
   for (const [id, el] of idx.elements) {
     const tag = tagIn(el, tags);
     if (tag === null) continue;
-    const data = getJson<unknown>(el, DATA_KEY).flatMap((x) => (isObj(x) && x.sensitive === true && typeof x.name === "string" && x.name ? [x.name] : []));
-    for (const name of new Set([...data, ...itemsOf(el)])) {
+    for (const name of new Set(sensitiveIn(el))) {
       found.push({
         rule,
         target: { type: "element", id },
@@ -167,8 +200,16 @@ function unencrypted(idx: Index, facts: AccessFacts | null, limits: { technologi
       });
     }
   }
-  const reason = `${plural(silent.length, "line", "lines")} with sensitive data ${silent.length === 1 ? "names" : "name"} no technology, so dp cannot tell whether ${silent.length === 1 ? "it encrypts" : "they encrypt"} it: ${firstNames(silent)}. Write the technology on ${silent.length === 1 ? "it" : "them"}.`;
-  return { rules: [rule], found, skipped, notRun: silent.length ? [{ rules: [rule], reason }] : [] };
+  const reasons: string[] = [];
+  if (silent.length)
+    reasons.push(
+      `${plural(silent.length, "line", "lines")} with sensitive data ${silent.length === 1 ? "names" : "name"} no technology, so dp cannot tell whether ${silent.length === 1 ? "it encrypts" : "they encrypt"} it: ${firstNames(silent)}. Write the technology on ${silent.length === 1 ? "it" : "them"}.`,
+    );
+  if (open.length)
+    reasons.push(
+      `${plural(open.length, "line that is", "lines that are")} not encrypted ${open.length === 1 ? "goes" : "go"} to or from a box with sensitive data and ${open.length === 1 ? "has" : "have"} no data letters, so dp cannot tell whether that data goes over ${open.length === 1 ? "it" : "them"}: ${firstNames(open)}. Choose the letters on ${open.length === 1 ? "it" : "them"}.`,
+    );
+  return { rules: [rule], found, skipped, notRun: reasons.map((reason) => ({ rules: [rule], reason })) };
 }
 
 /** A limit that is a list of words: the team's, or dp's own. */

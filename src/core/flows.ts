@@ -162,7 +162,7 @@ export function listFlows(ws: Workspace): Flow[] {
         relationshipId: rv.id,
         description: rv.description || "",
         response: Boolean(rv.response),
-        order: rv.order ?? null,
+        order: rv.order === undefined || rv.order === null ? null : String(rv.order),
         example: data[rv.order ?? ""]?.example ?? "",
         format: data[rv.order ?? ""]?.format ?? "",
       })),
@@ -202,7 +202,7 @@ export function stepSamples(ws: Workspace): StepSample[] {
 const DP_KEY = /^dp\./;
 
 /** A stored label or group as dp reads it: trimmed, line breaks as spaces ("" when not set), in time linear in its length. */
-const readPart = (raw: string | undefined): string => lineBreaksAsSpaces(raw ?? "");
+const readPart = (raw: unknown): string => lineBreaksAsSpaces(str(raw));
 
 /** A flow's label and group, or null unless both are set (validate.ts reports a flow with one of them). */
 function readVariant(v: View): { label: string; group: string } | null {
@@ -313,7 +313,7 @@ export function variantProblems(ws: Workspace): string[] {
       [v.properties?.[VARIANT_OF_PROPERTY], `variant group (${VARIANT_OF_PROPERTY})`, VARIANT_GROUP_MAX],
     ];
     for (const [raw, what, max] of parts) {
-      const t = (raw ?? "").trim();
+      const t = str(raw).trim();
       if (/[\r\n]/.test(t)) out.push(`${at}: its ${what} has a line break; it is one line.`);
       if (t.length > max) out.push(`${at}: its ${what} is ${t.length} characters; the limit is ${max}.`);
     }

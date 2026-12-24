@@ -256,8 +256,18 @@ export const RULES = {
     class: "computed",
     means: "Several containers create, change or delete the same data in a store.",
     explain:
-      "No single place then keeps the rules about it, and two changes at once can undo each other. Let one container own it and the others ask that one. Counted for data in a database, a cache, a file store or a document, by its symbol: a service owns the data it holds, and events do not change each other.",
-    params: [{ id: "from", kind: "number", label: "Containers that write it, from", hint: "How many containers have the letter C, U or D on it.", default: 2, min: 2, max: 1000 }],
+      "No single place then keeps the rules about it, and two changes at once can undo each other. Let one container own it and the others ask that one. Counted for data in a database, a cache, a file store or a document, by its symbol. A service owns the data it holds, and events do not change each other, so neither counts. What has no symbol, or Cloud service, is listed as not checked.",
+    params: [
+      {
+        id: "from",
+        kind: "number",
+        label: "Containers that write it, from",
+        hint: "How many containers have the letter C, U or D on it. A system drawn without containers counts as one.",
+        default: 2,
+        min: 2,
+        max: 1000,
+      },
+    ],
     reference: "distributed-monolith",
   },
   // Target: the database. Key facts: (none).
@@ -363,16 +373,15 @@ export const RULES = {
   },
 
   // ---- structure, the preset's own (Wave 8). Every limit counts from its number on.
-  // Target: the loop's first member in the model's order, at the level where it closes; the next member when a loop of the other level is
-  // already about that one. Key facts: (none).
+  // Target: the loop's first member in the model's order. Key fact: the level where it closes ("component", "container", "system").
   "structure/cycle": {
     title: "No loops of dependencies",
     category: "structure",
     severity: "warning",
     class: "computed",
-    means: "Containers, components or systems depend on each other in a loop: the lines out of each one lead back to it.",
+    means: "Components, containers or systems depend on each other in a loop: the lines out of each one lead back to it.",
     explain:
-      "None of them can be changed, tested or released without the others. Break the loop at the line that only tells the other something: send an event there, or move what both need into a third box. A loop of containers is left out when one loop of components already goes through all of them, and people are in none.",
+      "None of them can be changed, tested or released without the others. Break the loop at the line that only tells the other something: send an event there, or move what both need into a third box. A line of a part counts for what it is inside of. A loop is told once, where it closes in most detail: between components, else between containers, else between systems. People are in none.",
     reference: "big-ball-of-mud",
   },
   // Target: the relationship. Key facts: (none).
@@ -425,7 +434,7 @@ export const RULES = {
     category: "structure",
     severity: "warning",
     class: "computed",
-    means: "A web or mobile container, or a part of one, has a line to a database.",
+    means: "A web or mobile front end, or a part of one, has a line to a database.",
     explain:
       "What runs with the user cannot keep a password or a rule: anybody can read the first and skip the second. Put a service between, which checks who asks and what they may see. A box counts by its symbol: Web UI or Mobile app, and Database. What a front end stores within itself does not count.",
   },
@@ -442,7 +451,7 @@ export const RULES = {
         id: "words",
         kind: "list",
         label: "Endings",
-        hint: "The last word of a name, or what it ends with: OrderManager and Order Manager both count.",
+        hint: "The last word of a name: “Order Manager” and “OrderManager” both count, “Coprocessor” does not end in Processor.",
         default: ["Manager", "Supervisor", "Controller", "Handler", "Engine", "Processor"],
       },
     ],
@@ -455,7 +464,8 @@ export const RULES = {
     severity: "info",
     class: "heuristic",
     means: "No proposed or accepted decision is about this container, about a part of it, or about a line at one of them.",
-    explain: "Somebody decided that it runs on its own, and with which technology. While nobody wrote it down, the next person can only guess why. The containers of external systems are left out.",
+    explain:
+      "Somebody decided that it runs on its own, and with which technology. While nobody wrote it down, the next person can only guess why. The containers of external systems are left out, and nothing is found while the model has no decision at all.",
   },
   // Target: the software system. Key facts: (none).
   "structure/too-many-services": {
@@ -479,7 +489,17 @@ export const RULES = {
     class: "computed",
     means: "Many lines go between the same two containers, or between their parts.",
     explain: "Each line is a call over the network that can be slow or fail. Two containers with that much to say may be one, or need one larger call instead of many small ones.",
-    params: [{ id: "from", kind: "number", label: "Lines, from", hint: "How many lines go between the two, in both directions together.", default: 5, min: 2, max: 1000 }],
+    params: [
+      {
+        id: "from",
+        kind: "number",
+        label: "Lines, from",
+        hint: "How many lines go between the two, in both directions together. A system drawn without containers counts as one.",
+        default: 5,
+        min: 2,
+        max: 1000,
+      },
+    ],
     reference: "grains-of-sand",
   },
   // Target: the flow. Key facts: (none).
@@ -491,7 +511,17 @@ export const RULES = {
     means: "In a flow, one container waits for a second, which waits for a third, and so on.",
     explain:
       "The first one is as slow as all of them together, and down when any of them is. Answer first and do the rest later, or send an event. A call counts as waited for by the kind of its line, or by the technology when no kind is set (HTTPS, gRPC, SQL). A step at a whole system whose containers are in the model is not counted: draw it at the container.",
-    params: [{ id: "from", kind: "number", label: "Calls in a row, from", hint: "How many calls between containers wait for each other.", default: 4, min: 2, max: 100 }],
+    params: [
+      {
+        id: "from",
+        kind: "number",
+        label: "Calls in a row, from",
+        hint: "How many calls between containers wait for each other. A system drawn without containers counts as one.",
+        default: 4,
+        min: 2,
+        max: 100,
+      },
+    ],
     reference: "distributed-monolith",
   },
   // Target: the element that holds the loop's first topic, in the model's order. Key fact: the name of that topic.
@@ -512,7 +542,8 @@ export const RULES = {
     severity: "warning",
     class: "computed",
     means: "Something writes to a topic and nothing in the model reads it.",
-    explain: "Either a reader is missing in the model, or the events are sent for nobody. Draw the reader, or stop sending them.",
+    explain:
+      "Either a reader is missing in the model, or the events are sent for nobody. Draw the reader, or stop sending them. Nothing is said of a queue that is external or shared through the catalog: its readers may be outside this model.",
     reference: "swarm-of-gnats",
   },
 
@@ -533,7 +564,7 @@ export const RULES = {
     severity: "warning",
     class: "approximate",
     means: "Sensitive data goes over a technology that does not encrypt, or is on something tagged as unencrypted.",
-    explain: "Anybody on the way can read it. Use the encrypted one (HTTPS, SFTP), or say why it is safe here. The technology is read by its name: “HTTP” counts, “HTTPS” does not.",
+    explain: "Anybody on the way can read it. Use the encrypted one (HTTPS, SFTP), or say why it is safe here. The technology is read by its name: “HTTP” counts, “HTTPS” and “HTTP over TLS” do not.",
     params: [
       { id: "technologies", kind: "list", label: "Technologies that do not encrypt", hint: "Compared word by word, so HTTP is not HTTPS.", default: ["HTTP", "FTP", "Telnet"] },
       { id: "tags", kind: "list", label: "Tags that say so", hint: "A tag of an element or a line, or the value of a tag group.", default: ["Unencrypted"] },
@@ -766,11 +797,15 @@ export interface RuleState {
   presets: PresetId[];
 }
 
+/** Most entries of a limit that is a list of words, and the most characters of one. */
+export const RULE_WORDS_MAX = 50;
+export const RULE_WORD_MAX = 60;
+
 /** A limit's value as it counts: the stored one when it fits, else undefined. */
 export function fittingParam(p: RuleParam, v: unknown): RuleParamValue | undefined {
   if (p.kind === "number") return typeof v === "number" && Number.isInteger(v) && v >= p.min && v <= p.max ? v : undefined;
   if (p.kind === "tagGroup") return typeof v === "string" ? v : undefined;
-  return Array.isArray(v) && v.every((x) => typeof x === "string") ? [...(v as string[])] : undefined;
+  return Array.isArray(v) && v.length <= RULE_WORDS_MAX && v.every((x) => typeof x === "string" && x.length <= RULE_WORD_MAX) ? [...(v as string[])] : undefined;
 }
 
 /** Whether a team may choose how serious a rule is: not for a guess, which stays a suggestion (Q8.5), nor for a fixed one. */

@@ -4,7 +4,9 @@
  */
 
 import { inGroup, withIndex, type Check, type FindingKey, type Found, type ProducerResult } from "../findings.js";
-import type { Index } from "../modelEdits.js";
+import { DATA_KEY, getJson, type Index } from "../modelEdits.js";
+import { isObj } from "../util.js";
+import type { RuleId } from "../../shared/rules.js";
 import {
   boxOf,
   containerOf,
@@ -24,6 +26,7 @@ import {
   namesOf,
   oneLine,
   plural,
+  remembered,
   symbolOf,
   withSymbol,
   type AccessFacts,
@@ -39,6 +42,55 @@ const nameIn = (idx: Index, id: string): string => idx.elements.get(id)?.name ??
 function besides(idx: Index, systems: Iterable<string>, boxes: Iterable<string>, holder: string): string[] {
   const known = new Set([holder, ...boxes].flatMap((id) => idx.ancestors(id)));
   return [...systems].filter((id) => !known.has(id));
+}
+
+/** What a rule about data letters says of a model that has none: nothing, unless something holds data (`sensitive`: data marked so). */
+function noLetters(idx: Index, rule: RuleId, sensitive = false): ProducerResult {
+  const holds = [...idx.elements.values()].some((el) => getJson<unknown>(el, DATA_KEY).some((x) => isObj(x) && (!sensitive || !!x.sensitive)));
+  const reason = `No line of the model has data letters, so dp does not know who ${sensitive ? "can read the sensitive data" : "writes the data"} in it. Choose them in the Data access section of a line.`;
+  return { rules: [rule], found: [], notRun: holds ? [{ rules: [rule], reason }] : [] };
+}
+
+/** Who has lines without letters to a holder of data. */
+interface Silent {
+  boxes: ReadonlySet<string>;
+  /** The whole systems that none of `boxes` is in, nor the holder: each stands for one more container. */
+  systems: ReadonlySet<string>;
+}
+
+/**
+ * The boxes with a line to a holder of data (or to a component of it) that has no letters, per holder: nobody can tell what they do
+ * with its data. A line out of the holder brings data to somebody, so it hides no writer.
+ */
+function silentAt(idx: Index, facts: AccessFacts): (holder: string) => Silent {
+  const at = new Map<string, Set<string>>();
+  const lettered = new Set(facts.entries.map((e) => e.relationshipId));
+  for (const r of idx.relationships.values()) {
+    if (lettered.has(r.id) || !idx.elements.has(r.sourceId)) continue;
+    const who = boxOf(idx, r.sourceId) ?? (isWholeSystem(idx, r.sourceId) ? r.sourceId : null);
+    if (who === null) continue;
+    for (const holder of new Set([r.destinationId, containerOf(idx, r.destinationId)])) {
+      if (holder === null || holder === who || isInside(idx, r.sourceId, holder)) continue;
+      const list = at.get(holder);
+      if (list) list.add(who);
+      else at.set(holder, new Set([who]));
+    }
+  }
+  return remembered((holder) => {
+    const all = [...(at.get(holder) ?? [])];
+    const boxes = all.filter((id) => !isWholeSystem(idx, id));
+    const systems = all.filter((id) => isWholeSystem(idx, id));
+    return { boxes: new Set(boxes), systems: new Set(besides(idx, systems, boxes, holder)) };
+  });
+}
+
+/** How many containers may write, with those that do not say: `by` do, and `more` are whole systems that do, besides `by`. Never looks at all who do not say, who can be many for each of many pieces of data. */
+function mostWriters(idx: Index, quiet: Silent, by: Iterable<string>, more: readonly string[]): number {
+  const writers = [...by];
+  const inside = new Set(writers.map((id) => idx.top(id)));
+  const boxes = quiet.boxes.size + writers.filter((id) => !quiet.boxes.has(id)).length;
+  const known = [...inside].filter((id) => quiet.systems.has(id)).length;
+  return boxes + quiet.systems.size - known + more.filter((id) => !quiet.systems.has(id)).length;
 }
 
 // ------------------------------------------------------------------ several writers
@@ -67,10 +119,13 @@ function onlyStores(idx: Index, holder: string): boolean | null {
  */
 function severalWriters(idx: Index, facts: AccessFacts | null, from: number): ProducerResult {
   const rule = "data/several-writers";
-  if (!facts) return { rules: [rule], found: [] };
+  if (!facts) return noLetters(idx, rule);
   const found: Found[] = [];
   const skipped: FindingKey[] = [];
   const unsure: string[] = [];
+  /** Data that lines without letters may write as well. */
+  const silent: string[] = [];
+  const silentOf = silentAt(idx, facts);
   /** Holders with several writers of which nobody can tell whether they only store the data. */
   const unclear = new Set<string>();
   const inOrder = modelOrder(idx);
@@ -80,8 +135,10 @@ function severalWriters(idx: Index, facts: AccessFacts | null, from: number): Pr
     if (stores === false) continue;
     const by = new Map<string, Letters>();
     const systems = new Set<string>();
+    const store = containerOf(idx, c.holderId);
     for (const e of writes.get(c.key) ?? []) {
       const box = boxOf(idx, e.actingId);
+      if (box !== null && box === store) continue; // a part of the store itself, such as a stored procedure
       if (box === null) {
         if (isWholeSystem(idx, e.actingId)) systems.add(e.actingId);
         continue;
@@ -91,18 +148,18 @@ function severalWriters(idx: Index, facts: AccessFacts | null, from: number): Pr
       letters.add(e);
     }
     const key: FindingKey = { rule, target: { type: "element", id: c.holderId }, facts: [c.asset] };
-    const enough = by.size >= from;
-    const maybe = by.size + besides(idx, systems, by.keys(), c.holderId).length >= from;
+    const whole = besides(idx, systems, by.keys(), c.holderId);
+    const known = by.size + whole.length;
     if (stores === null) {
-      if (!maybe) continue;
+      if (known < from) continue;
       skipped.push(key);
       unclear.add(c.holderId);
       continue;
     }
-    if (!enough) {
-      if (maybe) {
+    if (by.size < from) {
+      if (mostWriters(idx, silentOf(c.holderId), by.keys(), whole) >= from) {
         skipped.push(key);
-        unsure.push(`"${c.asset}" of "${c.holderName}"`);
+        (known >= from ? unsure : silent).push(`"${c.asset}" of "${c.holderName}"`);
       } else if (by.size && (c.holderExternal || c.holderLinked)) skipped.push(key);
       continue;
     }
@@ -120,6 +177,10 @@ function severalWriters(idx: Index, facts: AccessFacts | null, from: number): Pr
     reasons.push(
       `${plural(unsure.length, "piece of data is", "pieces of data are")} written over a line of a whole software system, and the model does not say by which of its containers, so dp cannot tell whether several write ${unsure.length === 1 ? "it" : "them"}: ${firstNames(unsure)}. Draw the line at the container.`,
     );
+  if (silent.length)
+    reasons.push(
+      `Lines without data letters go to what holds ${plural(silent.length, "piece")} of data, so dp cannot tell whether several containers write ${silent.length === 1 ? "it" : "them"}: ${firstNames(silent)}. Choose the letters on those lines.`,
+    );
   if (unclear.size)
     reasons.push(
       `Several containers write data of ${namesOf(idx, [...unclear])}, and ${unclear.size === 1 ? "its symbol does" : "their symbols do"} not say whether ${unclear.size === 1 ? "it" : "they"} only ${unclear.size === 1 ? "stores" : "store"} the data or ${unclear.size === 1 ? "works" : "work"} with it. Choose a symbol such as Database or Service.`,
@@ -135,12 +196,13 @@ const sharedLine = oneLine((n) => `${plural(n, "database has", "databases have")
 interface Use {
   /** What it does with the data of the database, when it writes. */
   writes: Letters | null;
-  /** Whether any line between the two has a letter, whoever it is about. */
-  says: boolean;
+  /** Whether it has a line to the database that has no letters. */
+  unsaid: boolean;
 }
 
 /**
- * A database that `from` or more containers write to, or have only lines without letters to. Told by its symbol; a container without one
+ * A database that `from` or more containers write to, or have a line without letters to. A line without letters out of the database
+ * brings something to the other end, so it is none of these. Told by its symbol; a container without one
  * whose technology is a database is not judged. A component's line counts for its container, at both ends: a line to a part of a
  * database is one to the database, unless that part has the symbol itself (a schema of its own).
  */
@@ -149,15 +211,13 @@ function sharedDatabase(idx: Index, facts: AccessFacts | null, from: number): Pr
   const entriesOf = groupBy(facts?.entries ?? [], (e) => e.relationshipId);
   /** Per database, what each container and each whole system does with it. */
   const uses = new Map<string, { boxes: Map<string, Use>; systems: Map<string, Use> }>();
-  /** The containers that are a database by their technology only. */
-  const byTechnology = new Map<string, boolean>();
+  /** Whether a container is a database by its technology only. */
+  const byTechnology = remembered((container) => !symbolOf(idx, container) && namesDatabase(idx, container));
   const databaseAt = (id: string): string | null => {
     const known = withSymbol(idx, id, "database");
     const container = containerOf(idx, id);
-    if (known !== null || container === null || symbolOf(idx, id) || symbolOf(idx, container)) return known;
-    let may = byTechnology.get(container);
-    if (may === undefined) byTechnology.set(container, (may = namesDatabase(idx, container)));
-    return may ? container : null;
+    if (known !== null || container === null || symbolOf(idx, id)) return known;
+    return byTechnology(container) ? container : null;
   };
   for (const r of idx.relationships.values()) {
     for (const [end, other] of [
@@ -166,15 +226,17 @@ function sharedDatabase(idx: Index, facts: AccessFacts | null, from: number): Pr
     ] as const) {
       const db = databaseAt(end);
       if (db === null || other === db || isInside(idx, other, db)) continue;
+      const entries = entriesOf.get(r.id) ?? [];
+      if (!entries.length && end === r.sourceId) continue;
       const box = boxOf(idx, other);
       if (box === null && !isWholeSystem(idx, other)) continue;
       const of = uses.get(db) ?? { boxes: new Map<string, Use>(), systems: new Map<string, Use>() };
       uses.set(db, of);
       const list = box === null ? of.systems : of.boxes;
-      const use = list.get(box ?? other) ?? { writes: null, says: false };
+      const use = list.get(box ?? other) ?? { writes: null, unsaid: false };
       list.set(box ?? other, use);
-      for (const e of entriesOf.get(r.id) ?? []) {
-        use.says = true;
+      if (!entries.length) use.unsaid = true;
+      for (const e of entries) {
         // The letters of the database itself, on data that the other end holds, are no write to the database.
         if (e.actingId === other && isWrite(e)) (use.writes ??= new Letters()).add(e);
       }
@@ -188,14 +250,14 @@ function sharedDatabase(idx: Index, facts: AccessFacts | null, from: number): Pr
   const unclear: string[] = [];
   const inOrder = modelOrder(idx);
   /** Those that write or do not say. */
-  const counted = (list: ReadonlyMap<string, Use>): string[] => [...list].flatMap(([id, u]) => (u.writes || !u.says ? [id] : []));
+  const counted = (list: ReadonlyMap<string, Use>): string[] => [...list].flatMap(([id, u]) => (u.writes || u.unsaid ? [id] : []));
   for (const db of inOrder([...uses.keys()])) {
     const { boxes, systems } = uses.get(db)!; // `db` is one of its keys
     const users = inOrder(counted(boxes));
     const name = nameIn(idx, db);
     const key: FindingKey = { rule, target: { type: "element", id: db }, facts: [] };
-    const whole = besides(idx, counted(systems), boxes.keys(), db);
-    if (byTechnology.get(db)) {
+    const whole = besides(idx, counted(systems), users, db);
+    if (idx.kindOf(db) === "container" && byTechnology(db)) {
       if (users.length + whole.length >= from) {
         skipped.push(key);
         unclear.push(name);
@@ -209,7 +271,7 @@ function sharedDatabase(idx: Index, facts: AccessFacts | null, from: number): Pr
       }
       continue;
     }
-    const silent = users.filter((id) => !boxes.get(id)?.says).length;
+    const silent = users.filter((id) => !boxes.get(id)?.writes).length;
     const writers = users.length - silent;
     const readers = boxes.size - users.length;
     const what = !silent
@@ -219,7 +281,7 @@ function sharedDatabase(idx: Index, facts: AccessFacts | null, from: number): Pr
         : `have a line to the database "${name}" that does not say what they do`;
     const say = [
       `Which ones: ${namesOf(idx, users)}.`,
-      silent && writers ? `${writers} of them ${writers === 1 ? "writes" : "write"}, and ${silent} ${silent === 1 ? "has" : "have"} no data letters on the line.` : "",
+      silent && writers ? `${writers} of them ${writers === 1 ? "writes" : "write"}, and ${silent} ${silent === 1 ? "has" : "have"} a line to it without data letters.` : "",
       readers ? `${readers} more only ${readers === 1 ? "reads and is" : "read and are"} not counted.` : "",
       "Give the data to one of them and let the others ask it.",
       silent ? "Where one only reads, choose the letter R on its line." : "",
@@ -228,7 +290,7 @@ function sharedDatabase(idx: Index, facts: AccessFacts | null, from: number): Pr
       ...key,
       title: `${countBoxes(idx, users)} ${what}`,
       detail: say.filter(Boolean).join(" "),
-      evidence: listed(users.map((element) => ({ element, fact: boxes.get(element)?.writes?.words("data in it") ?? "has a line to it that does not say what it does" }))),
+      evidence: listed(users.map((element) => ({ element, fact: boxes.get(element)?.writes?.words("data in it") ?? "has a line to it without data letters" }))),
       line: inGroup(sharedLine, name),
     });
   }
@@ -251,7 +313,7 @@ const readersLine = oneLine((n) => `People can read ${plural(n, "piece")} of sen
 /** Who can read each piece of sensitive data, as `data/sensitive-delete` (findingChecks.ts) has it for deleting: from the same walks of the people. */
 function sensitiveReaders(idx: Index, facts: AccessFacts | null): ProducerResult {
   const rule = "data/sensitive-readers";
-  if (!facts) return { rules: [rule], found: [] };
+  if (!facts) return noLetters(idx, rule, true);
   if (facts.readsSkipped) {
     const { people, elements, lines } = facts.readsSkipped;
     const n = (x: number): string => x.toLocaleString("en-US");
@@ -261,7 +323,20 @@ function sensitiveReaders(idx: Index, facts: AccessFacts | null): ProducerResult
   const found: Found[] = [];
   const skipped: FindingKey[] = [];
   const reads = new Map(facts.reads.map((r) => [r.columnKey, r]));
+  /** Everything with a line from outside it that has no letters, whichever way the line goes: somebody may read what it holds over that line. */
+  const quiet = new Set<string>();
+  const lettered = new Set(facts.entries.map((e) => e.relationshipId));
+  for (const r of idx.relationships.values()) {
+    if (lettered.has(r.id)) continue;
+    for (const [end, other] of [
+      [r.sourceId, r.destinationId],
+      [r.destinationId, r.sourceId],
+    ] as const)
+      for (const id of [end, containerOf(idx, end)]) if (id !== null && other !== id && idx.elements.has(other) && !isInside(idx, other, id)) quiet.add(id);
+  }
+  const silent = new Set<string>();
   for (const c of dataInOrder(idx, facts)) {
+    if (c.sensitive && quiet.has(c.holderId)) silent.add(c.holderId);
     const key: FindingKey = { rule, target: { type: "element", id: c.holderId }, facts: [c.asset] };
     // Whether it is sensitive is in the catalog, which is not looked at here.
     if (c.group === "shared-unavailable") skipped.push(key);
@@ -286,7 +361,30 @@ function sensitiveReaders(idx: Index, facts: AccessFacts | null): ProducerResult
       line: inGroup(readersLine, `"${c.asset}" of ${c.holderName}`),
     });
   }
-  return { rules: [rule], found, skipped };
+  const reasons: string[] = [];
+  if (silent.size)
+    reasons.push(
+      `${plural(silent.size, "box holds", "boxes hold")} sensitive data at the end of lines without data letters, so dp does not know who can read it over those: ${namesOf(idx, [...silent])}. Choose the letters on those lines.`,
+    );
+  const stopped = facts.columns.some((c) => c.sensitive) ? peopleAtSystems(idx) : [];
+  if (stopped.length)
+    reasons.push(
+      `${plural(stopped.length, "person has", "people have")} a line to a whole software system and to none of its containers, so dp does not see what ${stopped.length === 1 ? "that person" : "they"} can reach inside it: ${namesOf(idx, stopped)}. Draw the line to the container.`,
+    );
+  return { rules: [rule], found, skipped, notRun: reasons.map((reason) => ({ rules: [rule], reason })) };
+}
+
+/** The people with a line to a whole software system and to nothing inside it: their way ends there (MOD-17). */
+function peopleAtSystems(idx: Index): string[] {
+  const [whole, inside] = [new Map<string, Set<string>>(), new Map<string, Set<string>>()];
+  for (const { sourceId: who, destinationId: to } of idx.relationships.values()) {
+    if (!idx.elements.has(who) || !idx.elements.has(to) || idx.kindOf(who) !== "person") continue;
+    const stops = isWholeSystem(idx, to);
+    if (!stops && containerOf(idx, to) === null) continue;
+    const of = stops ? whole : inside;
+    of.set(who, (of.get(who) ?? new Set()).add(idx.top(to)));
+  }
+  return modelOrder(idx)([...whole].flatMap(([who, systems]) => ([...systems].some((s) => !inside.get(who)?.has(s)) ? [who] : [])));
 }
 
 export function dataChecks(ctx: RuleContext): Check[] {

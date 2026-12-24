@@ -14,7 +14,24 @@ import { elementTags, splitTech, type Index } from "../modelEdits.js";
 import type { Relationship } from "../workspace.js";
 import { ruleDef, type RuleId } from "../../shared/rules.js";
 import { METRIC_LEVELS, type FindingEvidence, type MetricRow } from "../../shared/types.js";
-import { boxOf, containerOf, isInside, isWholeSystem, limitOf, LISTED, listed, modelOrder, namesDatabase, namesOf, oneLine, plural, SYMBOLS, symbolOf, type RuleContext } from "./context.js";
+import {
+  boxOf,
+  containerOf,
+  isInside,
+  isWholeSystem,
+  limitOf,
+  LISTED,
+  listed,
+  modelOrder,
+  namesDatabase,
+  namesOf,
+  oneLine,
+  plural,
+  remembered,
+  SYMBOLS,
+  symbolOf,
+  type RuleContext,
+} from "./context.js";
 
 /** An element's name; its ID when a file edited by hand holds an empty one. */
 const nameOf = (idx: Index, id: string): string => idx.elements.get(id)?.name.trim() || id;
@@ -36,9 +53,16 @@ interface Loop {
   walk: string[];
   /** The boxes of the loop that are not on that way, in the order of the model. */
   others: string[];
+  level: LoopLevel;
   /** Whether lines of parts count for the boxes. */
   lifted: boolean;
 }
+
+/**
+ * Where a loop closes: with a component in it, between containers (and software systems without any), or between whole software systems.
+ * It is the finding's key fact, so it ends up in people's files: a box can be the first of a loop of each level.
+ */
+type LoopLevel = "component" | "container" | "system";
 
 const pairKey = (from: string, to: string): string => `${from}\u0000${to}`;
 
@@ -81,14 +105,14 @@ const WALK_SHOWN = 3;
 
 const loopLine = oneLine((n) => plural(n, "loop of dependencies", "loops of dependencies"));
 
-function loopFinding(idx: Index, { target, walk, others, lifted }: Loop, steps: (from: string, to: string) => number): Found {
+function loopFinding(idx: Index, { target, walk, others, level, lifted }: Loop, steps: (from: string, to: string) => number): Found {
   const size = walk.length + others.length;
   const isLong = walk.length > WALK_SHOWN;
   const way = [...walk.slice(0, WALK_SHOWN).map((id) => nameOf(idx, id)), ...(isLong ? ["…"] : []), nameOf(idx, target)].join(" → ");
   const base: Pick<Found, "rule" | "target" | "facts" | "line"> = {
     rule: "structure/cycle",
     target: { type: "element", id: target },
-    facts: [],
+    facts: [level],
     line: inGroup(loopLine, isLong || others.length ? `${way} (${size} boxes)` : way),
   };
   if (size === 1) {
@@ -109,94 +133,68 @@ function loopFinding(idx: Index, { target, walk, others, lifted }: Loop, steps: 
   return {
     ...base,
     title,
-    detail: `${others.length ? "The lines out of each of them lead to every other one" : "The lines out of each one lead back to it"}, so none can be changed, tested or released without the others. Break the loop at the line that only tells the other something: send an event there, or move what both need into a box of its own.${lifted ? " A line of a component counts for its container here." : ""}`,
+    detail: `${others.length ? "The lines out of each of them lead to every other one" : "The lines out of each one lead back to it"}, so none can be changed, tested or released without the others. Break the loop at the line that only tells the other something: send an event there, or move what both need into a box of its own.${lifted ? (level === "system" ? " A line of a part counts for its system here." : " A line of a component counts for its container here.") : ""}`,
     evidence: listed([...onWalk, ...others.map((element) => ({ element, fact: "in the loop too" }))]),
   };
 }
 
 /**
- * Loops over the whole model, people left out, in two graphs: with the ends of each line as it is drawn, for the loops that have a
- * component in them; and with every component lifted to its container, for the loops of containers, and of software systems that have
- * no containers in the model. A loop of the second is not told again when one loop of the first goes through all its boxes.
+ * Loops over the whole model, people left out, in three graphs: with the ends of each line as it is drawn, for the loops that have a
+ * component in them; with every component lifted to its container, for the loops that have a container in them; and with everything
+ * lifted to its software system. A box is in one loop of a graph at most, so the first box and the level name a loop. One that goes
+ * through no more than a loop of a more detailed level already does is not told again.
  */
 function cycles(idx: Index): ProducerResult {
   const rules = ["structure/cycle"] as const;
   const inOrder = modelOrder(idx);
   const lines = linesOf(idx).filter((r) => !isPerson(idx, r.sourceId) && !isPerson(idx, r.destinationId));
-  const drawn = lines.map((r): Edge => [r.sourceId, r.destinationId]);
-  const lifted = lines.flatMap(({ sourceId: a, destinationId: b }): Edge[] => {
-    if (a === b) return idx.kindOf(a) === "component" ? [] : [[a, a]];
-    const [from, to] = [boxOf(idx, a), boxOf(idx, b)];
-    return from === null || to === null || from === to ? [] : [[from, to]];
-  });
-  const [parts, boxes] = [coupling(drawn), coupling(lifted)];
+  /** The lines between what their ends stand for. A line to itself counts where it is drawn (`own`), not for what it is inside of. */
+  const lift = (at: (id: string) => string | null, own: (id: string) => boolean): Edge[] =>
+    lines.flatMap(({ sourceId: a, destinationId: b }): Edge[] => {
+      if (a === b) return own(a) ? [[a, a]] : [];
+      const [from, to] = [at(a), at(b)];
+      return from === null || to === null || from === to ? [] : [[from, to]];
+    });
+  const isA = (kind: string) => (id: string) => idx.kindOf(id) === kind;
+  const [isComponent, isContainer, isSystem] = [isA("component"), isA("container"), isA("softwareSystem")];
+  const box = (id: string): string | null => boxOf(idx, id);
+  const system = (id: string): string => idx.top(id);
+  const levels = [
+    { level: "component", edges: lines.map((r): Edge => [r.sourceId, r.destinationId]), has: isComponent, at: (id: string) => id },
+    { level: "container", edges: lift(box, (id) => !isComponent(id)), has: isContainer, at: box },
+    { level: "system", edges: lift(system, isSystem), has: isSystem, at: system },
+  ] as const;
 
-  const ofParts = parts.cycles.filter((c) => c.some((id) => idx.kindOf(id) === "component"));
-  const numberOf = loopNumbers(boxes.cycles);
-  const told = new Set<number>();
-  for (const members of ofParts) {
-    const through = new Map<number, number>();
-    for (const box of new Set(members.map((id) => boxOf(idx, id)))) {
-      const n = box === null ? undefined : numberOf.get(box);
-      if (n !== undefined) through.set(n, (through.get(n) ?? 0) + 1);
+  const found: Found[] = [];
+  /** The loops told so far, the more detailed levels first. */
+  const told: string[][] = [];
+  for (const { level, edges, has, at } of levels) {
+    const graph = coupling(edges);
+    const loops = graph.cycles.filter((c) => c.some(has));
+    const numberOf = loopNumbers(loops);
+    const again = new Set<number>();
+    for (const members of told) {
+      const through = new Map<number, number>();
+      for (const id of new Set(members.map(at))) {
+        const n = id === null ? undefined : numberOf.get(id);
+        if (n !== undefined) through.set(n, (through.get(n) ?? 0) + 1);
+      }
+      // A box with a line to itself is a loop of one, whatever goes on between its parts.
+      for (const [n, count] of through) if (count > 1 && count === loops[n]?.length) again.add(n);
     }
-    // A line of a container to itself is a loop of one, whatever goes on between its components.
-    for (const [n, count] of through) if (count > 1 && count === boxes.cycles[n]?.length) told.add(n);
-  }
-
-  /** The targets so far. A loop of each graph can start at the same box: the second is then about its next one, so an acknowledgement of one never counts for the other. */
-  const taken = new Set<string>();
-  const found = (
-    [
-      [parts, drawn, ofParts, false],
-      [boxes, lifted, boxes.cycles.filter((_, n) => !told.has(n)), true],
-    ] as const
-  ).flatMap(([graph, edges, loops, isLifted]) => {
-    const byFirst = new Map(loops.map((loop) => [...loop]).map((loop) => [inOrder(loop)[0] ?? "", loop]));
-    const made = inOrder([...byFirst.keys()]).map((first): Loop => {
-      const members = byFirst.get(first) ?? [];
-      const target = members.find((id) => !taken.has(id)) ?? first;
-      taken.add(target);
+    const here = loops.filter((_, n) => !again.has(n)).map((members) => inOrder([...members]));
+    const byFirst = new Map(here.map((members) => [members[0] ?? "", members]));
+    const made = inOrder([...byFirst.keys()]).map((target): Loop => {
+      const members = byFirst.get(target) ?? [];
       const walk = shortestWalk(graph.outOf, new Set(members), target);
       const onWalk = new Set(walk);
-      return { target, walk, others: members.filter((id) => !onWalk.has(id)), lifted: isLifted && members.some((id) => idx.childrenOf(id).length > 0) };
+      return { target, walk, others: members.filter((id) => !onWalk.has(id)), level, lifted: level !== "component" && members.some((id) => idx.childrenOf(id).length > 0) };
     });
     const steps = countSteps(edges, made);
-    return made.map((loop) => loopFinding(idx, loop, steps));
-  });
-
-  const vague = vagueLines(idx, lines, ofParts);
-  const [first] = vague;
-  if (!first) return { rules, found };
-  const reason = `${plural(vague.length, "line goes", "lines go")} to or from a whole software system that has containers in the model (first: ${lineName(idx, first)}), so dp cannot tell which container is meant, nor whether there is a loop between containers.`;
-  return { rules, found, notRun: [{ rules, reason }] };
-}
-
-/**
- * The lines of a whole software system that has containers in the model, where they can hide a loop between containers: no line with
- * one of its containers or components says the same, and the systems at the two ends depend on each other. Not those within one of
- * the loops `told`.
- */
-function vagueLines(idx: Index, lines: readonly Relationship[], told: readonly (readonly string[])[]): Relationship[] {
-  const isWhole = (id: string): boolean => isWholeSystem(idx, id);
-  const whole = lines.filter((r) => r.sourceId !== r.destinationId && (isWhole(r.sourceId) || isWhole(r.destinationId)));
-  if (!whole.length) return [];
-  const inOne = (numbers: ReadonlyMap<string, number>, a: string, b: string): boolean => numbers.has(a) && numbers.get(a) === numbers.get(b);
-  const toldAt = loopNumbers(told);
-  const systemsAt = loopNumbers(coupling(lines.map((r): Edge => [idx.top(r.sourceId), idx.top(r.destinationId)])).cycles);
-
-  /** A system with each box a line from inside it goes to, and a system with each box a line to the inside of it comes from. */
-  const [outOf, into] = [new Set<string>(), new Set<string>()];
-  const side = (id: string): string => containerOf(idx, id) ?? id;
-  for (const { sourceId: a, destinationId: b } of lines) {
-    const [from, to] = [idx.top(a), idx.top(b)];
-    if (from !== a) for (const box of [side(b), to]) outOf.add(pairKey(from, box));
-    if (to !== b) for (const box of [side(a), from]) into.add(pairKey(to, box));
+    found.push(...made.map((loop) => loopFinding(idx, loop, steps)));
+    told.push(...here);
   }
-  return whole.filter(({ sourceId: a, destinationId: b }) => {
-    if (inOne(toldAt, a, b) || !inOne(systemsAt, idx.top(a), idx.top(b))) return false;
-    return (isWhole(a) && !outOf.has(pairKey(a, side(b)))) || (isWhole(b) && !into.has(pairKey(b, side(a))));
-  });
+  return { rules, found };
 }
 
 // ------------------------------------------------------------------ layers
@@ -350,10 +348,10 @@ function frontendDatabase(idx: Index): ProducerResult {
   const lines = linesOf(idx);
   const isFront = (symbol: string): boolean => symbol === "web" || symbol === "mobile";
   const symbols = new Map([...idx.elements.keys()].map((id) => [id, symbolOf(idx, id)]));
-  /** An end of a line: its container, its own symbol and the one of its container. */
+  /** An end of a line: the box it stands for, its container if it has one, its own symbol and the one of its container. */
   const endAt = (id: string) => {
     const container = containerOf(idx, id);
-    return { id, container, own: symbols.get(id) ?? "", around: (container === id ? "" : symbols.get(container ?? "")) ?? "" };
+    return { id, box: boxOf(idx, id), container, own: symbols.get(id) ?? "", around: (container === id ? "" : symbols.get(container ?? "")) ?? "" };
   };
   const says = (end: { id: string; own: string }, symbol: string): FindingEvidence => {
     const label = SYMBOLS.get(symbol) ?? symbol;
@@ -368,19 +366,23 @@ function frontendDatabase(idx: Index): ProducerResult {
     if (from !== null && from !== to) calling.add(from);
   }
   /** Whether a container without a symbol can be a database: its technology names one, or it has none and calls nobody. */
-  const maybeDatabase = (container: string): boolean => (splitTech(idx.el(container).technology).length ? namesDatabase(idx, container) : !calling.has(container));
+  const maybeDatabase = remembered((container) => (splitTech(idx.el(container).technology).length ? namesDatabase(idx, container) : !calling.has(container)));
   /** Whether one can be a front end: its technology names one, or it has none and a person uses it. */
-  const maybeFront = (container: string): boolean => {
+  const maybeFront = remembered((container) => {
     const technologies = splitTech(idx.el(container).technology);
     if (!technologies.length) return used.has(container);
     return technologies.flatMap((t) => t.toLowerCase().split(/[^a-z0-9]+/)).some((word) => RUNS_WITH_THE_USER.has(word));
-  };
+  });
+  /** Whether a whole system has a container that is a database, by its symbol or, without one, by its technology. */
+  const hasDatabase = remembered((system) => isWholeSystem(idx, system) && idx.childrenOf(system).some((c) => symbols.get(c) === "database" || (!symbols.get(c) && namesDatabase(idx, c))));
 
   const found: Found[] = [];
   const unclear = new Set<string>();
+  /** The whole systems with a database in them that a front end has a line to. */
+  const atSystem = new Set<string>();
   for (const r of lines) {
     const [from, to] = [endAt(r.sourceId), endAt(r.destinationId)];
-    if (from.container === null || from.container === to.container) continue; // what a front end keeps within itself is its own
+    if (from.box === null || from.box === to.box) continue; // what a front end keeps within itself is its own
     const front = [from.own, from.around].find(isFront);
     const arrives = to.own || to.around;
     if (front !== undefined && arrives === "database") {
@@ -389,17 +391,24 @@ function frontendDatabase(idx: Index): ProducerResult {
         target: { type: "relationship", id: r.id },
         facts: [],
         title: `The line "${lineName(idx, r)}" goes from a front end straight to a database`,
-        detail: `What runs with the user cannot keep a password or a rule: anybody can read the first and skip the second. Put a service between, which checks who asks and what they may see. If the front end runs on a server, give it the symbol ${SYMBOLS.get("service") ?? "service"}.`,
+        detail: `What runs with the user cannot keep a password or a rule: anybody can read the first and skip the second. Put a service between, which checks who asks and what they may see. If the front end runs on a server, give ${from.own === front ? "it" : "its container"} the symbol ${SYMBOLS.get("service") ?? "service"}.`,
         evidence: [says(from, front), says(to, arrives)],
         line: inGroup(frontEndLine, lineName(idx, r)),
       });
     } else if (front !== undefined) {
-      if (!arrives && to.container !== null && maybeDatabase(to.container)) unclear.add(to.container);
-    } else if (arrives === "database" && !from.own && !from.around && maybeFront(from.container)) unclear.add(from.container);
+      if (arrives) continue;
+      if (to.container !== null && maybeDatabase(to.container)) unclear.add(to.container);
+      if (hasDatabase(to.id)) atSystem.add(to.id);
+    } else if (arrives === "database" && !from.own && !from.around && from.container !== null && maybeFront(from.container)) unclear.add(from.container);
   }
-  if (!unclear.size) return { rules, found };
-  const reason = `${plural(unclear.size, "container has", "containers have")} no symbol, so dp cannot tell whether a line there goes from a front end to a database: ${namesOf(idx, [...unclear])}.`;
-  return { rules, found, notRun: [{ rules, reason }] };
+  const reasons: string[] = [];
+  if (unclear.size)
+    reasons.push(`${plural(unclear.size, "container has", "containers have")} no symbol, so dp cannot tell whether a line there goes from a front end to a database: ${namesOf(idx, [...unclear])}.`);
+  if (atSystem.size)
+    reasons.push(
+      `A front end has a line to ${plural(atSystem.size, "whole software system")} with a database inside, and the model does not say which container it goes to: ${namesOf(idx, [...atSystem])}. Draw the line at the container.`,
+    );
+  return { rules, found, notRun: reasons.map((reason) => ({ rules, reason })) };
 }
 
 // ------------------------------------------------------------------ names

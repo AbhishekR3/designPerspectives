@@ -30,7 +30,9 @@ jobs:
       - name: Check the model
         run: dp check
       - name: Describe the changes
-        run: dp diff --base "origin/${{ github.base_ref }}" --out dp-diff.md
+        env:
+          BASE: ${{ github.base_ref }}
+        run: dp diff --base "origin/$BASE" --out dp-diff.md
       - name: Comment on the pull request
         env:
           GH_TOKEN: ${{ github.token }}

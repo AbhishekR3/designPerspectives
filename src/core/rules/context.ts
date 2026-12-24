@@ -176,6 +176,9 @@ export function symbolOf(idx: Index, id: string): string {
   return typeof own === "string" && SYMBOLS.has(own) ? own : "";
 }
 
+/** Whether the first technology of an element is the name of a queue or a message broker. */
+export const namesQueue = (idx: Index, id: string): boolean => storeType(splitTech(idx.el(id).technology).slice(0, 1)) === "queue";
+
 /** Whether the first technology of an element is the name of a database. */
 export function namesDatabase(idx: Index, id: string): boolean {
   const [technology] = splitTech(idx.el(id).technology);
@@ -212,6 +215,28 @@ export function dataInOrder(idx: Index, facts: AccessFacts): AccessColumn[] {
 export function labelOf(r: Pick<Relationship, "description">): string {
   const label = typeof r.description === "string" ? r.description.trim() : "";
   return label ? `"${label}"` : "with no label";
+}
+
+/** Characters of a technology that a text shows before it is cut: a real name is far shorter. */
+const TECHNOLOGY_SHOWN = 120;
+
+/** Technologies as a text shows them, "HTTPS, JSON": cut, because a file can hold any length and a finding is made for each piece of data. */
+export function technologyText(technologies: readonly string[]): string {
+  let out = "";
+  for (const t of technologies) {
+    out += (out && ", ") + t.slice(0, TECHNOLOGY_SHOWN + 1);
+    if (out.length > TECHNOLOGY_SHOWN) return `${out.slice(0, TECHNOLOGY_SHOWN)}…`;
+  }
+  return out;
+}
+
+/** `answer`, worked out once for each key. */
+export function remembered<T>(answer: (key: string) => T): (key: string) => T {
+  const known = new Map<string, T>();
+  return (key) => {
+    if (!known.has(key)) known.set(key, answer(key));
+    return known.get(key) as T;
+  };
 }
 
 /** An entry that changes the data: C, U or D, an old write included. */
