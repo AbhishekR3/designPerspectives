@@ -159,6 +159,9 @@ interface Source {
   typed?: readonly string[];
 }
 
+/** The code in the top folder, which has no name of its own. */
+const isTop = (card: string): boolean => card === cardIds.root || familyOf(card)?.parts.folder === ".";
+
 /** The answers behind one entry: the evidence it cites, and the seed of its review item. */
 class Basis {
   readonly #cards = new Set<string>();
@@ -418,7 +421,8 @@ class Build {
     // A card about a line that is on main has the thing at its other end in `made` alone: the system somebody typed as a caller.
     for (const id of [c?.state === "inModel" ? c.modelId : undefined, this.i.file.made[card]]) if (id !== undefined && this.#main.has(id)) return id;
     // A thing dp found is still open, and a person typed its name in a row: the page shows the two as one, and the row makes it.
-    const o = c && c.state !== "answered" ? this.#proposal(c).object : undefined;
+    // Not the code in the top folder: dp proposes the system's name for it, which says nothing of what it is.
+    const o = c && c.state !== "answered" && !isTop(card) ? this.#proposal(c).object : undefined;
     return (o && this.#rowNamed.get(nameKey(o.type, o.name))) ?? null;
   }
 
@@ -431,8 +435,7 @@ class Build {
     const by = this.#cards.get(rowCard(id) ?? "");
     const typed = by?.answer && typedThings(by.id, by.answer).find((t) => t.key === id)?.name;
     // The name dp proposes for the code in the top folder is that of the system, and would read as the system here.
-    const top = id === cardIds.root || parts.folder === ".";
-    const name = typed ?? rowIn(id) ?? this.#cards.get(id)?.name ?? (top ? undefined : (this.plan.proposals.get(id)?.object?.name ?? parts.system ?? parts.folder ?? parts.key ?? parts.slug));
+    const name = typed ?? rowIn(id) ?? this.#cards.get(id)?.name ?? (isTop(id) ? undefined : (this.plan.proposals.get(id)?.object?.name ?? parts.system ?? parts.folder ?? parts.key ?? parts.slug));
     if (name !== undefined) return name;
     const words = thingWords(id);
     return words.charAt(0).toUpperCase() + words.slice(1);

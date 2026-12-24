@@ -1118,7 +1118,9 @@ class Level {
   /** C2 and C3: between parts, and between a part and what is around the system. false: no card asks about it. */
   #ofParts(l: Leg, from: InterviewEnd, to: InterviewEnd, both: ReadonlySet<string>): boolean {
     const card = this.#lines.get(pair(from, to));
-    if (card !== undefined) {
+    // Where a person turned the line round and BMO has both, this one is the line that dp does not ask about.
+    const isTurned = (id: string): boolean => this.all.card(id)?.answer?.choice === "turn";
+    if (card !== undefined && !(isTurned(card) && both.has(pair(to, from)))) {
       this.all.text(l.by, card, "label", l.label);
       return true;
     }
@@ -1127,7 +1129,7 @@ class Level {
     if (asked !== null) return asked;
     const turned = this.#lines.get(pair(to, from));
     // Where BMO has both, it is the line dp asks about, and one more.
-    if (turned !== undefined && !both.has(pair(to, from))) {
+    if (turned !== undefined && (isTurned(turned) || !both.has(pair(to, from)))) {
       this.all.choice(l.by, turned, "turn");
       this.all.text(l.by, turned, "label", l.label, "turn");
       return true;

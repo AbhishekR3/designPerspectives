@@ -416,6 +416,17 @@ describe("C2: the parts", () => {
     }
   });
 
+  it("takes the one that points to the service for the service, also behind one that points to nothing", () => {
+    const i = new Interview([service("booking", 2, { folder: "app" }), service("nightly", 6, { folder: "app" })], { model: modelOf(shop) }).say("c2:shared:app", "each");
+    const front = part("Front end", { codePaths: ["app"], evidence: [inFile("compose.yml", 2)] });
+    const silent = part("Background jobs", { codePaths: ["app"] });
+    for (const objects of [
+      [front, silent],
+      [silent, front],
+    ])
+      expect(all(asked(i, "c2", { objects }))).toContain("c2:booking / rename / name = Front end");
+  });
+
   it("knows a service and its job by their names, though what each points to is the other", () => {
     const i = new Interview([service("web", 2, { folder: "app" }), service("celery", 6, { folder: "app" })], { model: modelOf(shop) });
     i.say("c2:shared:app", "each");
@@ -446,6 +457,14 @@ describe("C2: the parts", () => {
     const both = asked(c2(), "c2", { objects, relationships: [rel("api", "web", "Pushes prices to"), rel("web", "api", "Asks for the tea list")] });
     expect(all(both)).toEqual(["c2:line:web>api / label = Asks for the tea list"]);
     expect(found(both)).toEqual(["bmo:c2:line:api>web"]);
+  });
+
+  it("asks once for each direction where a person turned the line round and BMO has both", () => {
+    const i = c2().say("c2:line:web>api", "turn", { label: "Sends prices to" });
+    const r = asked(i, "c2", { objects: [web, api], relationships: [rel("api", "web", "Pushes prices to"), rel("web", "api", "Asks for the tea list")] });
+    // Theirs is the line from api to web now, so the other one is the one more.
+    expect(all(r).filter((x) => x.includes("label"))).toEqual(["c2:line:web>api / turn / label = Pushes prices to"]);
+    expect(found(r)).toEqual(["bmo:c2:line:web>api"]);
   });
 
   it("reads a line through a queue as two", () => {

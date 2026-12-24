@@ -541,6 +541,13 @@ describe("failures", () => {
     }
   });
 
+  it("a list in a code block before the answer is not taken for the answer", async () => {
+    const { c } = app({ answers: { "import-level": `I read these:\n\`\`\`json\n["compose.yml", "README.md"]\n\`\`\`\n${json(c2File())}` } });
+    await ok(c.post("/api/import/scan"));
+    const { run } = await previewRun(c, BODY["import-level"]!);
+    expect([run.status, run.json().output]).toEqual([200, "import-file"]);
+  });
+
   it("a reply with no usable JSON says so in the words of the paste box, with nothing about a chat app; an answer with other faults does not", async () => {
     const good = json(c2File());
     const cut = good.slice(0, 200);

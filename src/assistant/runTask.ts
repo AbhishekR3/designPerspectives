@@ -2137,7 +2137,7 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
       if (deps.backend.id === "handoff") return r;
       read = checkPaste(typeof r?.text === "string" ? r.text : "", { output: plan.task.output });
       // What the paste box takes, a run takes too: a sentence behind the JSON is no reason to lose the answer.
-      return read.ok ? { ...r, text: read.json } : r;
+      return read.ok && read.json.startsWith("{") ? { ...r, text: read.json } : r;
     },
   };
   try {

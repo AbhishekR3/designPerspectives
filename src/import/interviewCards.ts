@@ -1163,7 +1163,14 @@ function c2Section(s: Scope): SectionBuild {
   /** A card, and what it is part of: an answer, or what dp takes it for while its card is open. */
   const joined = new Map<EndRef, string>();
   const inOwn = (e: InterviewObject): boolean => isContainer(e) && e.parent === g.own.id;
-  const main = (card: string) => elementFor(g, card, "container");
+  /** Of parts with one folder that are containers of their own, the one that is on main has the folder of the others too: it is none of them. */
+  const main = (card: string) => {
+    const e = elementFor(g, card, "container");
+    const group = sharedBy.get(card);
+    if (!e || !group || s.choice(cardIds.shared(group.what)) !== "each") return e;
+    const is = (p: ScannedPart): boolean => own(i.file.made, p.id) === e.id || isNamed(e, p.key);
+    return is(ev.parts.get(card)!) || !group.parts.some(is) ? e : null;
+  };
   const parts = [...ev.parts.values()].filter((p) => !isIgnored(g, p.id));
   const nameOf = (p: ScannedPart): string => {
     const name = g.candidates.get(p.id)?.name ?? p.key;

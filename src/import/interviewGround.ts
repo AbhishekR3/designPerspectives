@@ -235,7 +235,8 @@ function sharedCode(parts: Iterable<ScannedPart>, runs: ReadonlyMap<string, stri
     const wider = groups.filter((g) => g.parts.length < list.length && g.parts.every((p) => list.includes(p)));
     for (const g of wider) groups.splice(groups.indexOf(g), 1);
     const free = list.filter((p) => !groups.some((g) => g.parts.includes(p)));
-    if (free.length > 1) groups.push({ what: `image:${image}`, parts: free });
+    // The parts with the code first: dp offers the first as the one to keep.
+    if (free.length > 1) groups.push({ what: `image:${image}`, parts: [...free.filter((p) => p.folder !== null), ...free.filter((p) => p.folder === null)] });
   }
   return groups.sort((a, b) => cmp(a.what, b.what));
 }

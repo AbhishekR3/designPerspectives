@@ -516,7 +516,8 @@ export function resolver(level: LevelUnits<UnitSetup>, ws: Workspace, model: Mod
     const on = dirs.size < 2 ? (t.mapped.get([...dirs][0] ?? "\u0000") ?? []) : t.all.filter((o) => o.codePaths.some((p) => dirs.has(trimSlashes(p))));
     if (on.length < 2) return on[0];
     const others = level.sameCode(id);
-    return on.find((o) => !others.some((x) => o.cites.size === 1 && o.cites.has(x))) ?? on[0];
+    const only = (o: Known, x: string): boolean => o.cites.size === 1 && o.cites.has(x);
+    return on.find((o) => only(o, id)) ?? on.find((o) => !others.some((x) => only(o, x))) ?? on[0];
   };
   const byName = (t: Together, id: string): Known | undefined => {
     const key = keyOf(id);

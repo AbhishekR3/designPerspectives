@@ -413,6 +413,21 @@ describe("the ends of a line (S4)", () => {
     expect(w.section("c2").ready).toBe(0);
   });
 
+  it("a line to the code in the top folder does not end at a store that has the system's name", () => {
+    const w = new BmoWalk(tmpDir(), { "main.py": "A = 1\n", "web/page.py": "B = 1\n" }).begin({ depth: "c2" });
+    w.bring("c1");
+    const web = thing("c2", "container", "Web app", { codePaths: ["web"] });
+    const line = between("c2", `card:${web.id}`, `card:${cardIds.root}`, "Sends orders to");
+    w.found = { c2: [web, line] };
+    yes(w, web.id);
+    yes(w, line.id);
+    w.say(cardIds.root, "dont-know").say("c2:ask:stores", "some", { rows: [{ name: w.plan().own.name, kind: "database" }] });
+    const r = w.build("c2");
+    expect(r.held).toEqual([{ card: line.id, why: "The code in the top folder is not approved and not in the model." }]);
+    w.apply(r.draftId).scan();
+    expect(w.lines()).toEqual([]);
+  });
+
   /** What a build with nothing to write says. */
   const held = (w: BmoWalk, section: string): unknown => {
     try {

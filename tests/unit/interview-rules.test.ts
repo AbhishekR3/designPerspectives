@@ -322,6 +322,27 @@ describe("a part under another name, or in another part", () => {
     expect(w.card("c2:site").state).toBe("answered");
   });
 
+  it("same code, a container of its own each: when one is built, the others are still asked about", () => {
+    const job = "services:\n  booking:\n    build: ./booking\n  mail-worker:\n    build: ./booking\n    command: node mail.js\n";
+    for (const [first, second] of [
+      ["mail-worker", "booking"],
+      ["booking", "mail-worker"],
+    ] as const) {
+      const w = new Walk(tmpDir(), { "compose.yml": job, "booking/Dockerfile": "FROM node:22\n", "booking/main.js": "export const a = 1;\n" }).begin({ depth: "c2" });
+      w.bring("c1");
+      w.say("c2:shared:booking", "each").say(`c2:${first}`, "yes").bring("c2");
+      expect([w.card(`c2:${first}`).state, w.card(`c2:${second}`).state]).toEqual(["inModel", "open"]);
+      w.say(`c2:${second}`, "yes").bring("c2");
+      expect(w.names()).toEqual(["Shop", "booking", "mail-worker"]);
+      expect(
+        w
+          .section("c2")
+          .cards.filter((c) => c.id === "c2:booking" || c.id === "c2:mail-worker")
+          .map((c) => c.state),
+      ).toEqual(["inModel", "inModel"]);
+    }
+  });
+
   it("layers that are one component: a line of one layer is a line of that component", () => {
     const java = "server/src/main/java/com/example";
     const w = withC1({

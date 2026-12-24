@@ -114,6 +114,18 @@ describe("Kubernetes workloads and their images", () => {
     expect(i.ids("c2")).not.toContain("c2:cleanup");
   });
 
+  it("the part with the code would stay also when it runs in a cluster too", () => {
+    const image = "acme/web";
+    const jobs = workload("cleanup", K8S, "kind=CronJob", image);
+    for (const pieces of [
+      [service("web", 3, { folder: "services/web", image }), workload("web", K8S, "kind=Deployment", image), jobs],
+      [service("web", 3, { folder: "services/web", image }), service("cleanup", 9, { image }), workload("web", K8S, "kind=Deployment", image)],
+    ]) {
+      const i = c2([files("services/web/a.ts"), ...pieces]);
+      expect(valueIn(i.card("c2:shared:image:acme/web"), "one.keep")).toBe(i.ids("c2").includes("c2:services/web") ? "card:c2:services/web" : "card:c2:web");
+    }
+  });
+
   it("an image is known without its tag, so services built from two folders under one image name share nothing", () => {
     const built = [service("api", 3, { folder: "api", image: "acme/shop" }), service("web", 7, { folder: "web", image: "acme/shop" })];
     const cards = (more: Piece[]) => c2([files("api/a.ts", "web/a.ts"), ...built, ...more]);
