@@ -614,15 +614,17 @@ export function program(): Command {
 
   p.command("checklist")
     .description(
-      `The checklist: each item with its state (open, done, skipped or wrong), its answer, and dp's own result for the items dp checks itself. Read-only: tick and answer items in the browser. Exit code: ${CHECKLIST_EXIT.ok} whatever the state, ${CHECKLIST_EXIT.noModel} no model.`,
+      `The checklist: each item with its state (open, done, skipped or wrong), its answer, and dp's own result for the items dp checks itself; then the design reviews, each row with its verdict and note. Read-only: tick and answer them in the browser. Exit code: ${CHECKLIST_EXIT.ok} whatever the state, ${CHECKLIST_EXIT.noModel} no model.`,
     )
     .argument("[path]", "Project folder containing architecture/.", ".")
-    .option("--json", "Print the items, the starter lists, the counts and the files that cannot be read as JSON.")
+    .option("--json", "Print the items, the starter lists, the design reviews, the counts and the files that cannot be read as JSON.")
     .action((dir: string, o: { json?: boolean }) => {
       const project = openProject(dir);
       const store = new ChecklistStore(checklistPath(project.root), { readOnly: true });
-      const files = () => ({ root: project.root, modelDir: project.dir, draftIds: new Drafts(project).ids() });
-      const found = checklistResponse(store, project, files);
+      const drafts = new Drafts(project);
+      const draftIds = drafts.ids();
+      const files = () => ({ root: project.root, modelDir: project.dir, draftIds });
+      const found = checklistResponse(store, project, files, { shown: "main", draftIds, model: (ref) => drafts.modelOf(ref) });
       if (o.json) process.stdout.write(JSON.stringify(found, null, 2) + "\n");
       // People and BMO wrote the texts: printed so a terminal acts on none of them.
       else process.stdout.write(checklistLines(found).map(terminalLine).join("\n") + "\n");

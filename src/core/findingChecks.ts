@@ -604,6 +604,7 @@ export function dataAccess(idx: Index, facts: AccessFacts | null = accessFacts(i
         ...list.slice(0, LISTED).map((e) => ({ element: e.actingId, fact: `${accessWords(e.ops)} it` })),
         ...(list.length > LISTED ? [{ fact: `and ${list.length - LISTED} more lines` }] : []),
       ],
+      involved: list.map((e) => e.actingId),
       line: `Nobody creates "${c.asset}" of ${c.holderName}: lines read, update or delete it, but none creates it.`,
     });
   }
@@ -811,6 +812,7 @@ function missingFile(hash: string, uses: readonly RefUse[]): Found {
         .flatMap(([fact, [first, ...others]]): FindingEvidence[] => (first === undefined ? [{ fact }] : [{ element: first, fact }, ...others.map((element) => ({ element }))])),
       ...(places.size > LISTED ? [{ fact: `and ${places.size - LISTED} more places` }] : []),
     ],
+    involved: [...places.values()].flatMap((named) => [...named]),
     line: inGroup(missingLines, `The attached file ${attached ? `"${attached.name}" (${hash})` : hash} ${notHere} ${where}`),
   };
 }

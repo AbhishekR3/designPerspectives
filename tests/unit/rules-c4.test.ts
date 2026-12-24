@@ -54,7 +54,7 @@ describe("empty fields of a box", () => {
   it("nothing is found where every field says something, TBD too", () => {
     const all = Object.fromEntries(["shop", "api", "cart", "price", "db", "rows", "bank", "gate", "mail"].map((id) => [id, { description: "TBD", technology: "tbd" }]));
     const r = run(model(boxes(all), [line("api", "db")], { people: [el("ana", { technology: undefined })] }));
-    expect(r).toEqual({ items: [], stale: [], notChecked: [] });
+    expect(r).toEqual({ items: [], stale: [], notChecked: [], skipped: [] });
   });
 
   it("a description is asked of every kind, a technology of containers and components only; white space is empty", () => {

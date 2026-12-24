@@ -69,6 +69,8 @@ export interface ExportReport {
     attachments: number;
     /** Null when the checklist is not in the export (no `--with checklist`). */
     checklistItems: number | null;
+    /** The design reviews on the checklist and their rows, which `checklistItems` leaves out; null as `checklistItems`. */
+    designReviews: { reviews: number; rows: number } | null;
     /** The elements with figures on the Metrics page; null when it is not in the export (no `--with metrics`). */
     measuredElements: number | null;
   };
@@ -95,6 +97,8 @@ export interface ReportInput {
   allow: readonly string[];
   /** The folder the export is written to, as shown to the person. */
   out: string;
+  /** Design reviews of drafts that were left out (materialise.ts). */
+  draftReviews: number;
 }
 
 // ---------------------------------------------------------------- reading the data files back
@@ -447,9 +451,12 @@ export function buildReport(input: ReportInput): ExportReport {
     ? { role: input.role.name, lines: [`Exported as ${input.role.name} (${input.role.id}).`, "This project has no hiding rules, so that role sees everything in the model."] }
     : { role: null, lines: ["No hiding rules: everything in the model is in the export."] };
 
-  const byChoice = [...input.choices.without].sort(byText).map((n) => `--without ${n}: ${WITHOUT_WORDS[n]}${EXISTS_NOW.includes(n) ? " left out" : ": nothing of this kind exists yet"}`);
+  // On the checklist, a finding also stands in the rows of design reviews made from one (materialise.ts leaves those out).
+  const alsoOut = (n: WithoutName): string => (n === "findings" && input.choices.with.has("checklist") ? ", also as rows of design reviews," : "");
+  const byChoice = [...input.choices.without].sort(byText).map((n) => `--without ${n}: ${WITHOUT_WORDS[n]}${alsoOut(n)}${EXISTS_NOW.includes(n) ? " left out" : ": nothing of this kind exists yet"}`);
   const byDefault = EXPORT_WITH.filter((n) => !input.choices.with.has(n)).map((n) => WITH_WORDS[n]);
   byDefault.push("the import review and the assistant's handoff files (architecture/import/)");
+  if (input.draftReviews) byDefault.push(`${plural(input.draftReviews, "design review")} of drafts: drafts are never exported`);
 
   // The secret check: named fields, then every string of the data files.
   const hits = findSecrets(namedTexts(input.project, answers), answers, meta);
@@ -477,7 +484,8 @@ export function buildReport(input: ReportInput): ExportReport {
       commentReplies: comments.reduce((a, t) => a + (t.replies?.length ?? 0), 0),
       referenceNotes: reference?.entries.length ?? 0,
       attachments: attached.length,
-      checklistItems: input.choices.with.has("checklist") ? (checklist?.items.length ?? 0) : null,
+      checklistItems: input.choices.with.has("checklist") ? (checklist?.summary.total ?? 0) : null,
+      designReviews: input.choices.with.has("checklist") ? { reviews: checklist?.reviews.length ?? 0, rows: checklist ? checklist.items.length - checklist.summary.total : 0 } : null,
       measuredElements: metrics ? Object.values(metrics.levels).reduce((n, l) => n + l.rows.length, 0) : null,
     },
     mayNotLeave,
@@ -520,6 +528,7 @@ export function formatReport(r: ExportReport): string {
   line(`  Reference notes: ${c.referenceNotes}`);
   line(`  Attached files: ${c.attachments}${c.attachments ? " (listed by name; the files themselves are not in the export)" : ""}`);
   if (c.checklistItems !== null) line(`  Checklist items: ${c.checklistItems}`);
+  if (c.designReviews?.reviews) line(`  Design reviews: ${c.designReviews.reviews} (${plural(c.designReviews.rows, "row")})`);
   if (c.measuredElements !== null) line(`  Metrics: the figures of ${plural(c.measuredElements, "element")}`);
   line();
   line("Commonly should not leave the team");

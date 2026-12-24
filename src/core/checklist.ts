@@ -16,25 +16,40 @@
  * that dp checks itself (rules/checklist.ts): such an item is never ticked by hand; it shows as done while the
  * rule passes, and a person may only skip it.
  *
+ * An item with `review` is a row of a design review (Wave 31, designReview.ts): a problem to look for, which a person answers with
+ * a verdict and a note. Its text and what it is about are fixed when the review is made; a verdict ticks it and taking the verdict
+ * back opens it. Rows are made and deleted a review at a time, "Clear done" leaves them alone, and they have a limit of their own
+ * (MAX_REVIEW_ROWS), so they never take the room of other items. "Follow up" on a row makes an ordinary task, with `followUpOf`.
+ *
  * What a person writes as an answer is text a person typed: `typedAnswers` gives it to the import review, where
  * a `user` note that quotes it counts as evidence (COD-03), and `answerNotes` gives it to BMO's next turn.
- * The text of a BMO question or assumption is the model's and never counts, even after a person edits it.
+ * The text of a BMO question or assumption is the model's and never counts, even after a person edits it. Nothing of a design
+ * review counts or reaches a prompt: neither its rows nor their follow-ups.
+ *
+ * A field of an item file that dp does not know (a newer dp wrote it) is kept and written back after the others, in the order it
+ * was read, and is never sent by the API; so is a `review` dp cannot read, whose item is an ordinary one.
  *
  * Files changed on disk (by `git checkout`, a merge, another process) are picked up on the next read.
  */
 
+import crypto from "node:crypto";
 import path from "node:path";
 import {
   ANSWER_MAX,
   CHECKLIST_KINDS,
   CHECKLIST_RULES,
   CHECKLIST_STATUSES,
+  isDesignReviewVerdict,
+  REVIEW_VERDICTS,
   type ChecklistItem,
   type ChecklistKind,
   type ChecklistRule,
   type ChecklistSource,
   type ChecklistStatus,
   type CommentTarget,
+  type DesignReviewOfRow,
+  type DesignReviewSource,
+  type ObjectTarget,
   type UnreadableFile,
 } from "../shared/types.js";
 import { sha1 } from "./codeFiles.js";
@@ -49,13 +64,19 @@ export const CHECKLIST_DIR = "checklist";
 export const TEXT_MAX = 500;
 export const SECTION_MAX = 60;
 export const NAME_MAX = 80;
+/** Most items on a checklist, the rows of design reviews not counted; those have MAX_REVIEW_ROWS. */
 export const MAX_ITEMS = 2000;
+/** Most rows of all design reviews together. */
+export const MAX_REVIEW_ROWS = 2000;
 /** The section of an item a person adds without naming one. */
 export const DEFAULT_SECTION = "My items";
 /** The section the questions and assumptions of import files go to. */
 export const BMO_SECTION = "Questions from BMO";
 /** The section the questions of the import interview go to that a person answered with "I don't know". */
 export const INTERVIEW_SECTION = "Import interview";
+/** The section of every row of a design review, and the one of the tasks made from such rows. */
+export const REVIEW_SECTION = "Design reviews";
+export const FOLLOW_UP_SECTION = "Follow-ups from design reviews";
 
 const GONE = "That checklist item no longer exists. It may have been deleted by someone else.";
 const isTime = (v: unknown): v is string => typeof v === "string" && !Number.isNaN(Date.parse(v));
@@ -198,11 +219,69 @@ const cleanName = (v: string) => squash(v).slice(0, NAME_MAX) || "Anonymous";
 
 // ------------------------------------------------------------------ the file
 
+/** An item as the store keeps it: with the fields of its file, and of its `review`, that dp does not know. `shown` makes the copy the API sends. */
+export type StoredItem = ChecklistItem & { extra?: Obj; reviewExtra?: Obj };
+
+/** A copy of a stored item without what the API never sends. */
+function shown(i: StoredItem): ChecklistItem {
+  const item = structuredClone(i);
+  delete item.extra;
+  delete item.reviewExtra;
+  return item;
+}
+
+/** The fields only a row of a design review has. */
+const ROW_FIELDS: ReadonlySet<string> = new Set(["review", "verdict", "verdictBy", "verdictAt", "comment"]);
+const ITEM_FIELDS: ReadonlySet<string> = new Set([
+  ...["id", "kind", "section", "text", "status", "source", "rule", "starter", "draft", "target", "followUpOf"],
+  ...["answer", "answeredBy", "answeredAt", "author", "at", "doneBy", "doneAt"],
+]);
+const REVIEW_FIELDS: ReadonlySet<string> = new Set(["id", "scope", "draft", "from", "elements"]);
+
+/** The fields of `v` that are not `known`, in the order read; undefined when there are none. */
+function unknownFields(v: Obj, known: (field: string) => boolean): Obj | undefined {
+  const rest = Object.entries(v).filter(([k]) => !known(k) && k !== "__proto__");
+  return rest.length ? Object.fromEntries(rest) : undefined;
+}
+
+const REVIEW_ID = /^r-[0-9a-f]{10}$/;
+const ITEM_ID = /^k-[0-9a-f]{10}$/;
+const THREAD_ID = /^c-[0-9a-f]{10}$/;
+/** Longest ID, word or draft title of a `review`. */
+const WORD_MAX = 300;
+const isWord = (v: unknown): v is string => typeof v === "string" && !!v.trim() && v.length <= WORD_MAX;
+
+function parseScope(v: unknown): ObjectTarget | null {
+  if (isObj(v) && v.type === "project") return { type: "project" };
+  try {
+    return cleanTarget(v);
+  } catch {
+    return null;
+  }
+}
+
+/** The `review` of a row from a file; null when dp cannot tell which review it is, what that is about or where the text is from. */
+function parseReview(v: unknown): DesignReviewOfRow | null {
+  if (!isObj(v) || typeof v.id !== "string" || !REVIEW_ID.test(v.id) || !isObj(v.from)) return null;
+  const scope = parseScope(v.scope);
+  const { type, id } = v.from;
+  if (!scope || !isWord(type) || !isWord(id)) return null;
+  const review: DesignReviewOfRow = { id: v.id, scope, from: { type, id } };
+  if (v.draft !== undefined && v.draft !== null) {
+    // A draft dp cannot name: the review must not pass for one of the main model.
+    if (!isObj(v.draft) || !isWord(v.draft.id)) return null;
+    review.draft = { id: v.draft.id, title: isWord(v.draft.title) ? v.draft.title : v.draft.id };
+  }
+  const elements = (Array.isArray(v.elements) ? v.elements : []).filter(isWord);
+  if (elements.length) review.elements = elements;
+  return review;
+}
+
 /** One item from a file; null when it is not a valid item. Fields that are not valid fall back to their defaults. */
-export function parseItem(v: unknown): ChecklistItem | null {
+export function parseItem(v: unknown): StoredItem | null {
   if (!isObj(v) || typeof v.id !== "string" || !v.id || typeof v.text !== "string" || !v.text.trim() || !isTime(v.at)) return null;
   const source: ChecklistSource = v.source === "starter" || v.source === "bmo" ? v.source : "person";
-  const item: ChecklistItem = {
+  const item: StoredItem = {
     id: v.id,
     kind: CHECKLIST_KINDS.includes(v.kind as ChecklistKind) ? (v.kind as ChecklistKind) : "task",
     section: typeof v.section === "string" && v.section.trim() ? v.section.slice(0, SECTION_MAX) : DEFAULT_SECTION,
@@ -233,16 +312,57 @@ export function parseItem(v: unknown): ChecklistItem | null {
     if (typeof v.doneBy === "string") item.doneBy = v.doneBy.slice(0, NAME_MAX);
     if (isTime(v.doneAt)) item.doneAt = v.doneAt;
   }
+  const review = parseReview(v.review);
+  if (review) asRow(item, review, v);
+  else if (typeof v.followUpOf === "string" && ITEM_ID.test(v.followUpOf)) item.followUpOf = v.followUpOf;
+  // On an item that is no row, the fields of one are not dp's to read: kept like those it does not know.
+  const extra = unknownFields(v, (k) => ITEM_FIELDS.has(k) || (review !== null && ROW_FIELDS.has(k)));
+  if (extra) item.extra = extra;
   return item;
 }
 
-/** Keys in a fixed order, optional fields left out when empty. */
-function itemData(i: ChecklistItem): Obj {
+/** Make `item` the row that its file `v` says it is: done exactly while it has a verdict, always a task in REVIEW_SECTION, never with a rule. */
+function asRow(item: StoredItem, review: DesignReviewOfRow, v: Obj): void {
+  item.review = review;
+  const extra = isObj(v.review) ? unknownFields(v.review, (k) => REVIEW_FIELDS.has(k)) : undefined;
+  if (extra) item.reviewExtra = extra;
+  item.kind = "task";
+  item.section = REVIEW_SECTION;
+  for (const k of ["rule", "doneBy", "doneAt"] as const) delete item[k];
+  item.status = v.status === "skipped" ? "skipped" : "open";
+  if (isWord(v.verdict)) {
+    item.verdict = v.verdict;
+    item.status = "done";
+    if (typeof v.verdictBy === "string") item.verdictBy = v.verdictBy.slice(0, NAME_MAX);
+    if (isTime(v.verdictAt)) item.verdictAt = v.verdictAt;
+  }
+  if (typeof v.comment === "string" && THREAD_ID.test(v.comment)) item.comment = v.comment;
+}
+
+/** The `review` of a row as it is written. */
+function reviewData(r: DesignReviewOfRow, extra: Obj | undefined): Obj {
+  const o: Obj = { id: r.id, scope: r.scope.type === "project" ? { type: "project" } : { type: r.scope.type, id: r.scope.id } };
+  if (r.draft) o.draft = { id: r.draft.id, title: r.draft.title };
+  o.from = { type: r.from.type, id: r.from.id };
+  if (r.elements?.length) o.elements = r.elements;
+  return Object.assign(o, extra);
+}
+
+/** Keys in a fixed order, optional fields left out when empty; then the fields dp does not know, as they were read. */
+function itemData(i: StoredItem): Obj {
   const o: Obj = { id: i.id, kind: i.kind, section: i.section, text: i.text, status: i.status, source: i.source };
   if (i.rule) o.rule = i.rule;
   if (i.starter) o.starter = i.starter;
   if (i.draft) o.draft = i.draft;
   if (i.target) o.target = { type: i.target.type, id: i.target.id };
+  if (i.review) o.review = reviewData(i.review, i.reviewExtra);
+  if (i.verdict) {
+    o.verdict = i.verdict;
+    if (i.verdictBy) o.verdictBy = i.verdictBy;
+    if (i.verdictAt) o.verdictAt = i.verdictAt;
+  }
+  if (i.comment) o.comment = i.comment;
+  if (i.followUpOf) o.followUpOf = i.followUpOf;
   if (i.answer) {
     o.answer = i.answer;
     if (i.answeredBy) o.answeredBy = i.answeredBy;
@@ -253,7 +373,7 @@ function itemData(i: ChecklistItem): Obj {
     if (i.doneBy) o.doneBy = i.doneBy;
     if (i.doneAt) o.doneAt = i.doneAt;
   }
-  return o;
+  return Object.assign(o, i.extra);
 }
 
 /**
@@ -305,10 +425,24 @@ export interface ItemPatch {
   answer?: unknown;
   /** A target, or null to take it away. */
   target?: unknown;
+  /** Rows of a design review only: one of REVIEW_VERDICTS, or null to take the verdict back. */
+  verdict?: unknown;
+}
+
+/** The error for a design review that has no rows. */
+export const REVIEW_GONE = "That design review no longer exists. It may have been deleted by someone else.";
+
+/** A row of a design review to be made (`addReview`); its text is dp's own, never a request's. */
+export interface NewReviewRow {
+  text: string;
+  from: { type: DesignReviewSource; id: string };
+  target?: CommentTarget;
+  /** The elements the text names. */
+  elements?: readonly string[];
 }
 
 export class ChecklistStore {
-  private readonly files: RecordFiles<ChecklistItem>;
+  private readonly files: RecordFiles<StoredItem>;
   private readonly now: () => number;
 
   /** `dir`: the folder of item files (`checklistPath`). `readOnly`: never write, and read an earlier dp's single file as it is. */
@@ -317,7 +451,7 @@ export class ChecklistStore {
     opts: { now?: () => number; readOnly?: boolean } = {},
   ) {
     this.now = opts.now ?? Date.now;
-    this.files = new RecordFiles<ChecklistItem>({
+    this.files = new RecordFiles<StoredItem>({
       dir,
       prefix: "k",
       legacyKey: "items",
@@ -336,20 +470,37 @@ export class ChecklistStore {
     return new Date(this.now()).toISOString();
   }
 
+  /** The rows of design reviews. */
+  private rows(): StoredItem[] {
+    return this.files.records().filter((i) => i.review);
+  }
+
+  /** How many other items there are, those that could not be read included. */
+  private others(): number {
+    return this.files.count() - this.rows().length;
+  }
+
   private room(n = 1): void {
-    if (this.files.count() + n > MAX_ITEMS) throw new ModelError(`The checklist can hold at most ${MAX_ITEMS} items. Delete the done and skipped ones first.`);
+    if (this.others() + n > MAX_ITEMS) throw new ModelError(`The checklist can hold at most ${MAX_ITEMS} items beside its design reviews. Delete the done and skipped ones first.`);
   }
 
   list(): ChecklistItem[] {
     this.files.load();
-    return structuredClone(this.files.records().sort(byAdded));
+    return this.files.records().sort(byAdded).map(shown);
+  }
+
+  /** The items that have nothing to do with a design review: no row (one with a `review` dp cannot read included) and no follow-up. */
+  outsideReviews(): ChecklistItem[] {
+    this.files.load();
+    const items = this.files.records().filter((i) => !i.review && i.followUpOf === undefined && i.extra?.review === undefined);
+    return items.sort(byAdded).map(shown);
   }
 
   /** BMO's questions and assumptions, in the order of the list: the cards of the guided import ask them (COD-17). */
   fromBmo(): ChecklistItem[] {
     this.files.load();
     const items = this.files.records().filter((i) => i.source === "bmo" && (i.kind === "question" || i.kind === "assumption"));
-    return structuredClone(items.sort(byAdded));
+    return items.sort(byAdded).map(shown);
   }
 
   /** The item files that could not be read (shown by the API; dp does not write over them). */
@@ -361,14 +512,21 @@ export class ChecklistStore {
   get(id: string): ChecklistItem | undefined {
     this.files.load();
     const i = this.files.find(id);
-    return i ? structuredClone(i) : undefined;
+    return i ? shown(i) : undefined;
+  }
+
+  /** The row `id` of a design review; an error for an item that is gone or that is no row. */
+  row(id: string): ChecklistItem & { review: DesignReviewOfRow } {
+    const i = shown(this.need(id));
+    if (!i.review) throw new ModelError("Only a row of a design review can be followed up or turned into a comment.");
+    return { ...i, review: i.review };
   }
 
   /**
    * A copy of item `id` to change, from one read of the folder. Refused (by the file's name) when its file could
    * not be read or every write is blocked; else a "not found" error when there is no such item.
    */
-  private need(id: string): ChecklistItem {
+  private need(id: string): StoredItem {
     this.files.load();
     this.files.refuse(id);
     const i = this.files.find(id);
@@ -487,8 +645,9 @@ export class ChecklistStore {
     this.files.load();
     this.files.refuse();
     const at = this.time();
-    const texts = this.files.records().map((i) => i.text);
-    let room = MAX_ITEMS - this.files.count();
+    // A row of a design review is no question of BMO's, whatever its words.
+    const texts = this.files.records().flatMap((i) => (i.review ? [] : [i.text]));
+    let room = MAX_ITEMS - this.others();
     const take: { kind: ChecklistKind; text: string }[] = [];
     const pick = (kind: ChecklistKind, list: readonly string[]) => {
       for (const raw of list) {
@@ -508,9 +667,26 @@ export class ChecklistStore {
     return take.length;
   }
 
-  /** Change an item. `by`: the person (recorded when ticking or answering). */
+  /** Change what a person wrote on `next`; an empty answer takes it away. */
+  private setAnswer(next: StoredItem, v: unknown, by: string): void {
+    const answer = cleanAnswer(v);
+    if (answer === (next.answer ?? "")) return;
+    if (answer) {
+      next.answer = answer;
+      next.answeredBy = cleanName(by);
+      next.answeredAt = this.time();
+    } else for (const k of ["answer", "answeredBy", "answeredAt"] as const) delete next[k];
+  }
+
+  /** Change an item. `by`: the person (recorded when ticking or answering). A row of a design review takes a verdict, a note and a skip only. */
   update(id: string, patch: ItemPatch, by: string): ChecklistItem {
     const next = this.need(id);
+    if (next.review) {
+      this.updateRow(next, patch, by);
+      this.files.put(next);
+      return shown(next);
+    }
+    if (patch.verdict !== undefined) throw new ModelError("Only a row of a design review has a verdict.");
     if (patch.text !== undefined) next.text = cleanItemText(patch.text);
     if (patch.kind !== undefined) next.kind = cleanChecklistKind(patch.kind);
     if (patch.section !== undefined) next.section = cleanSection(patch.section);
@@ -518,20 +694,7 @@ export class ChecklistStore {
       if (patch.target === null) delete next.target;
       else next.target = cleanTarget(patch.target);
     }
-    if (patch.answer !== undefined) {
-      const answer = cleanAnswer(patch.answer);
-      if (answer !== (next.answer ?? "")) {
-        if (answer) {
-          next.answer = answer;
-          next.answeredBy = cleanName(by);
-          next.answeredAt = this.time();
-        } else {
-          delete next.answer;
-          delete next.answeredBy;
-          delete next.answeredAt;
-        }
-      }
-    }
+    if (patch.answer !== undefined) this.setAnswer(next, patch.answer, by);
     if (patch.status !== undefined) {
       const status = cleanStatus(patch.status);
       if (status === "done" && next.rule) throw new ModelError("dp ticks this item itself while the model passes its check. Skip it if it does not apply.");
@@ -549,35 +712,153 @@ export class ChecklistStore {
     }
     if (next.status === "wrong" && next.kind !== "assumption") throw new ModelError("Only an assumption can be marked wrong. Change its status first.");
     this.files.put(next);
-    return structuredClone(next);
+    return shown(next);
+  }
+
+  /** The changes a row of a design review takes: a verdict (null takes it back), a note, and "skipped" or "open", which both take the verdict away. */
+  private updateRow(row: StoredItem, patch: ItemPatch, by: string): void {
+    const { verdict } = patch;
+    if ([patch.text, patch.kind, patch.section, patch.target].some((v) => v !== undefined)) {
+      throw new ModelError("The text of a row of a design review and what it is about are fixed. Answer it with a verdict and a note, or skip it.");
+    }
+    if (patch.answer !== undefined) this.setAnswer(row, patch.answer, by);
+    if (verdict !== undefined && verdict !== null) {
+      if (!isDesignReviewVerdict(verdict)) throw new ModelError(`The verdict must be one of: ${REVIEW_VERDICTS.join(", ")}; or null to take it back.`);
+      if (patch.status !== undefined) throw new ModelError("A verdict answers the row: send no status with it.");
+      if (verdict === row.verdict) return;
+      row.verdict = verdict;
+      row.verdictBy = cleanName(by);
+      row.verdictAt = this.time();
+      row.status = "done";
+      return;
+    }
+    const status = patch.status === undefined ? undefined : cleanStatus(patch.status);
+    if (status === "done") throw new ModelError("Answer the row with a verdict: that ticks it.");
+    if (status === "wrong") throw new ModelError("Only an assumption can be marked wrong.");
+    if (status === undefined && verdict === undefined) return;
+    for (const k of ["verdict", "verdictBy", "verdictAt"] as const) delete row[k];
+    row.status = status ?? (row.status === "skipped" ? "skipped" : "open");
   }
 
   remove(id: string): void {
-    this.need(id);
+    if (this.need(id).review) throw new ModelError("A row of a design review is deleted with its review. Skip it if it does not apply.");
     this.files.delete(id);
   }
 
-  /** Delete the items `pick` chooses from the list (in order, as `list()` gives it), from one read of the folder; returns how many went. */
+  /** Delete the items `pick` chooses from the list (in order, as `list()` gives it), from one read of the folder; returns how many went. Not in that list: the rows of design reviews, and items with a `review` dp cannot read (a newer dp's rows). */
   removeMany(pick: (items: ChecklistItem[]) => readonly string[]): number {
     this.files.load();
     this.files.refuse();
-    const items = this.files.records().sort(byAdded);
+    const items = this.files
+      .records()
+      .filter((i) => !i.review && i.extra?.review === undefined)
+      .sort(byAdded);
     const have = new Set(items.map((i) => i.id));
     let n = 0;
-    for (const id of new Set(pick(structuredClone(items)))) {
+    for (const id of new Set(pick(items.map(shown)))) {
       if (!have.has(id)) continue;
       this.files.delete(id);
       n++;
     }
     return n;
   }
+
+  // ---- design reviews (Wave 31)
+
+  /** Start a design review: one open item per row, all or none. `draft`: the draft that is reviewed; without one, the main model. Returns the rows. */
+  addReview(rows: readonly NewReviewRow[], meta: { scope: ObjectTarget; draft?: { id: string; title: string }; author: string }): ChecklistItem[] {
+    this.files.load();
+    this.files.refuse();
+    if (!rows.length) throw new ModelError("A design review needs at least one row.");
+    const there = this.rows();
+    if (there.length + rows.length > MAX_REVIEW_ROWS) {
+      throw new ModelError(
+        `All design reviews together can have at most ${MAX_REVIEW_ROWS} rows: there are ${there.length}, and this one has ${rows.length}. Delete a review you no longer need, or choose fewer rows.`,
+      );
+    }
+    const at = this.time();
+    const ids = this.files.freshIds(rows.length, at);
+    const used = new Set(there.map((i) => i.review?.id));
+    let id: string;
+    do id = `r-${crypto.randomBytes(5).toString("hex")}`;
+    while (used.has(id));
+    const { scope, draft } = meta;
+    const items = rows.map((r, n): StoredItem => {
+      const review: DesignReviewOfRow = { id, scope, from: { ...r.from } };
+      if (draft) review.draft = { id: draft.id, title: draft.title.slice(0, WORD_MAX) || draft.id };
+      if (r.elements?.length) review.elements = [...r.elements];
+      return {
+        id: ids[n]!, // freshIds gives as many as asked for
+        kind: "task",
+        section: REVIEW_SECTION,
+        text: cleanItemText(r.text),
+        status: "open",
+        source: "starter",
+        ...(r.target ? { target: cleanTarget(r.target) } : {}),
+        review,
+        author: cleanName(meta.author),
+        at,
+      };
+    });
+    this.files.putAll(items);
+    return items.map(shown);
+  }
+
+  /** Delete the rows of a design review; the comments and the follow-ups made from them stay. Returns how many went. */
+  removeReview(id: string): number {
+    this.files.load();
+    this.files.refuse();
+    const rows = this.rows().filter((i) => i.review?.id === id);
+    if (!rows.length) throw new NotFound(REVIEW_GONE);
+    for (const r of rows) this.files.delete(r.id);
+    return rows.length;
+  }
+
+  /** An ordinary open task made from a row: about what the row is about, else about what the review is. Refused while the last one is still open. */
+  followUp(rowId: string, text: unknown, author: string): ChecklistItem {
+    const row = this.row(rowId);
+    const open = this.files.records().find((i) => i.followUpOf === rowId && i.status === "open");
+    if (open) throw new ModelError(`This row has a follow-up that is still open: "${open.text}". Tick or delete that one first.`);
+    this.room();
+    const { scope } = row.review;
+    const target = row.target ?? (scope.type === "project" ? undefined : scope);
+    const at = this.time();
+    const item: StoredItem = {
+      id: "",
+      kind: "task",
+      section: FOLLOW_UP_SECTION,
+      text: cleanItemText(text),
+      status: "open",
+      source: "starter",
+      ...(target ? { target } : {}),
+      followUpOf: rowId,
+      author: cleanName(author),
+      at,
+    };
+    item.id = this.files.freshIds(1, at)[0]!; // freshIds gives as many as asked for
+    this.files.put(item);
+    return shown(item);
+  }
+
+  /** Write on a row which comment thread it was turned into. */
+  linkComment(rowId: string, threadId: string): ChecklistItem {
+    const row = this.need(rowId);
+    if (!row.review) throw new ModelError("Only a row of a design review can be turned into a comment.");
+    row.comment = threadId;
+    this.files.put(row);
+    return shown(row);
+  }
 }
 
 /** Where a project keeps its checklist (a folder, one file per item). */
 export const checklistPath = (root: string): string => path.join(root, "architecture", CHECKLIST_DIR);
 
-/** A project's items, read without writing anything (an earlier dp's single file is read as it is, not split). */
-const readItems = (root: string): ChecklistItem[] => new ChecklistStore(checklistPath(root), { readOnly: true }).list();
+/** A project's checklist, to read only: nothing is written (an earlier dp's single file is read as it is, not split). */
+const readStore = (root: string): ChecklistStore => new ChecklistStore(checklistPath(root), { readOnly: true });
+const readItems = (root: string): ChecklistItem[] => readStore(root).list();
+
+/** The IDs of the drafts that design reviews are about: a new draft takes none of them, so an old review is never about a new draft. */
+export const reviewedDrafts = (root: string): Set<string> => new Set(readItems(root).flatMap((i) => (i.review?.draft ? [i.review.draft.id] : [])));
 
 /** The IDs of a checklist's assumptions marked wrong (decisions that cite one need a look). */
 export const wrongIds = (items: readonly ChecklistItem[]): Set<string> => new Set(items.filter((i) => i.kind === "assumption" && i.status === "wrong").map((i) => i.id));
@@ -585,9 +866,10 @@ export const wrongIds = (items: readonly ChecklistItem[]): Set<string> => new Se
 /** The same for a project, read without writing anything. */
 export const wrongAssumptionIds = (root: string): Set<string> => wrongIds(readItems(root));
 
-/** The answers people wrote on a project's checklist (for the import review's `user` notes, COD-03). */
+/** The answers people wrote on a project's checklist (for the import review's `user` notes, COD-03); nothing of a design review. */
 export function typedAnswers(root: string): string[] {
-  return readItems(root)
+  return readStore(root)
+    .outsideReviews()
     .flatMap((i) => [i.answer ?? "", i.source === "person" ? i.text : ""])
     .filter(Boolean);
 }
@@ -596,8 +878,8 @@ export function typedAnswers(root: string): string[] {
 const FROM_INTERVIEW = "interview:";
 
 /**
- * The answered items as notes for BMO's next turn: the item (labelled as such) and what the person answered. Not those of the
- * interview: their questions hold names from the repository (a folder's path), also of a folder that was closed since, and the
+ * The answered items as notes for BMO's next turn: the item (labelled as such) and what the person answered. Nothing of a design
+ * review. Not those of the interview: their questions hold names from the repository (a folder's path), also of a folder that was closed since, and the
  * prompt takes what stands here as said by the person. The item's own text is a JSON string: BMO wrote it from the repository, and a
  * quote in it must not end it and go on as the person's words. `quote` makes that string: a prompt masks the text first, since a
  * value whose quote is escaped is not found after. `closed`: whether a text names a path that is closed now. A question of BMO's that
@@ -608,7 +890,7 @@ export function answerNotes(
   quote: (text: string) => string = JSON.stringify,
   closed: (text: string) => boolean = () => false,
 ): { notes: { id: string | null; text: string }[]; leftOut: number } {
-  const items = readItems(root);
+  const items = readStore(root).outsideReviews();
   const label: Record<ChecklistKind, string> = { task: "Note on the checklist item", question: "Answer to the question", assumption: "Correction of the assumption" };
   const notes: { id: string | null; text: string }[] = [];
   let leftOut = 0;

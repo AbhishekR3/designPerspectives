@@ -105,6 +105,8 @@ export interface Found extends FindingKey {
   title: string;
   detail: string;
   evidence: FindingEvidence[];
+  /** The IDs of all elements it is about, where the evidence may name only the first ones. Not sent; a design review of one part looks at them. */
+  involved?: readonly string[];
   couldNotCheck?: string[];
   /** What `dp check` prints (it may hold an absolute path; nothing else here may); null when it prints nothing for it. */
   line: CheckLine | null;
@@ -128,7 +130,16 @@ export interface ProducerResult {
 
 export interface FindingItem {
   finding: Finding;
+  /** As `Found.involved`. */
+  involved?: readonly string[];
   line: CheckLine | null;
+}
+
+/** A finding a check could not tell about: neither found nor gone. */
+export interface SkippedFinding {
+  id: string;
+  rule: RuleId;
+  target: ObjectTarget;
 }
 
 export interface FindingsRun {
@@ -137,6 +148,8 @@ export interface FindingsRun {
   stale: StaleAcknowledgement[];
   /** What was not checked, or not all of it: the rules of each reason together, in the order of the checks. */
   notChecked: { rules: string[]; reason: string }[];
+  /** The single findings no check could tell about, of the rules that are on; nothing hidden. Not sent; a design review reads it. */
+  skipped: SkippedFinding[];
 }
 
 export interface FinishInput {
@@ -242,9 +255,14 @@ export function finish(given: readonly ProducerResult[], input: FinishInput): Fi
     if (f.couldNotCheck?.length) finding.couldNotCheck = f.couldNotCheck;
     const ack = canAcknowledge(finding) ? ackOf.get(id) : undefined;
     if (ack) finding.acknowledged = { reason: ack.reason, ...(ack.by === undefined ? {} : { by: ack.by }), date: ack.date };
-    items.push({ finding, line: f.line });
+    items.push({ finding, ...(f.involved ? { involved: f.involved } : {}), line: f.line });
   }
-  for (const k of results.flatMap((r) => r.skipped ?? [])) known.add(idFor(k));
+  const skipped: SkippedFinding[] = [];
+  for (const k of results.flatMap((r) => r.skipped ?? [])) {
+    const id = idFor(k);
+    known.add(id);
+    if (!isHidden(k.target)) skipped.push({ id, rule: k.rule, target: k.target });
+  }
 
   const missed = results.flatMap((r) => r.notRun ?? []);
   const ran = new Set<string>(results.flatMap((r) => r.rules));
@@ -264,7 +282,7 @@ export function finish(given: readonly ProducerResult[], input: FinishInput): Fi
     for (const r of n.rules) rules.add(r);
     byReason.set(n.reason, rules);
   }
-  return { items, stale, notChecked: [...[...byReason].map(([reason, rules]) => ({ rules: [...rules], reason })), ...unknownSettings(settings)] };
+  return { items, stale, notChecked: [...[...byReason].map(([reason, rules]) => ({ rules: [...rules], reason })), ...unknownSettings(settings)], skipped };
 }
 
 const SEVERITY_ORDER: Record<FindingSeverity, number> = { error: 0, warning: 1, info: 2 };
@@ -272,22 +290,29 @@ const byName = (a: string, b: string): number => a.localeCompare(b, "en");
 const byId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
- * A run as `GET /api/findings` answers it: errors, then warnings, then infos; within each by the name of the target, then by
- * rule, then by ID. Two targets with the same name do not mix. Of the open findings of one rule only the first
+ * The findings of a run in the order of the page: errors, then warnings, then infos; within each by the name of the target, then
+ * by rule, then by ID. Two targets with the same name do not mix.
+ */
+export function inPageOrder(run: FindingsRun, input: Pick<FinishInput, "workspace" | "index">): FindingItem[] {
+  const names = input.index ? targetNamesIn(input.workspace) : null;
+  const keyed = run.items.map((item) => {
+    const f = item.finding;
+    const name = f.target.type === "project" ? "The project" : (names?.(f.target) ?? f.target.id);
+    return { item, f, name, target: f.target.type === "project" ? "project" : `${f.target.type}:${f.target.id}` };
+  });
+  keyed.sort((a, b) => SEVERITY_ORDER[a.f.severity] - SEVERITY_ORDER[b.f.severity] || byName(a.name, b.name) || byId(a.target, b.target) || byId(a.f.rule, b.f.rule) || byId(a.f.id, b.f.id));
+  return keyed.map(({ item }) => item);
+}
+
+/**
+ * A run as `GET /api/findings` answers it, in the order of the page. Of the open findings of one rule only the first
  * FINDINGS_PER_RULE are whole; of the rest the answer says what they are about (`more`).
  */
 export function findingsResponse(run: FindingsRun, input: Pick<FinishInput, "workspace" | "index">): FindingsResponse {
-  const names = input.index ? targetNamesIn(input.workspace) : null;
-  const keyed = run.items.map(({ finding: f }) => ({
-    f,
-    name: f.target.type === "project" ? "The project" : (names?.(f.target) ?? f.target.id),
-    target: f.target.type === "project" ? "project" : `${f.target.type}:${f.target.id}`,
-  }));
-  keyed.sort((a, b) => SEVERITY_ORDER[a.f.severity] - SEVERITY_ORDER[b.f.severity] || byName(a.name, b.name) || byId(a.target, b.target) || byId(a.f.rule, b.f.rule) || byId(a.f.id, b.f.id));
   const findings: Finding[] = [];
   const open = new Map<string, number>();
   const more = new Map<string, NonNullable<FindingsResponse["more"]>[number]>();
-  for (const { f } of keyed) {
+  for (const { finding: f } of inPageOrder(run, input)) {
     const n = f.acknowledged ? 0 : (open.get(f.rule) ?? 0) + 1;
     if (n) open.set(f.rule, n);
     if (n <= FINDINGS_PER_RULE) {

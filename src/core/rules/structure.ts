@@ -118,6 +118,7 @@ function loopFinding(idx: Index, { target, walk, others, level, lifted }: Loop, 
     title,
     detail: `${others.length ? "The lines out of each of them lead to every other one" : "The lines out of each one lead back to it"}, so none can be changed, tested or released without the others. Break the loop at the line that only tells the other something: send an event there, or move what both need into a box of its own.${lifted ? (level === "system" ? " A line of a part counts for its system here." : " A line of a component counts for its container here.") : ""}`,
     evidence: listed([...onWalk, ...others.map((element) => ({ element, fact: "in the loop too" }))]),
+    involved: [...walk, ...others],
   };
 }
 
@@ -277,6 +278,7 @@ function manyDependents(ctx: RuleContext, idx: Index): Found[] {
       title: `${ca} boxes depend on "${nameOf(idx, id)}"`,
       detail: `These have a line to it: ${namesOf(idx, dependents)}. A change here can break every one of them, so keep it stable and well tested, or split it by who needs what. This is its Ca on the Metrics page; the limit is ${from}.`,
       evidence: listed(dependents.map(dependsOnIt)),
+      involved: dependents,
       line: inGroup(group, `${nameOf(idx, id)} (${ca})`),
     };
   });
@@ -294,6 +296,7 @@ function manyDependencies(ctx: RuleContext, idx: Index): Found[] {
       title: `"${nameOf(idx, id)}" depends on ${ce} boxes`,
       detail: `It has a line to these: ${namesOf(idx, dependsOn)}. A change or an outage of any of them can reach it. See whether it does too much: split it, or let one box stand between. This is its Ce on the Metrics page; the limit is ${from}.`,
       evidence: listed(dependsOn.map(itDependsOn)),
+      involved: dependsOn,
       line: inGroup(group, `${nameOf(idx, id)} (${ce})`),
     };
   });
@@ -314,6 +317,7 @@ function godComponents(ctx: RuleContext, idx: Index): Found[] {
       title: `${ca} boxes depend on "${nameOf(idx, id)}", and it depends on ${ce}`,
       detail: `These have a line to it: ${namesOf(idx, near.dependents)}. It has a line to these: ${namesOf(idx, near.dependsOn)}. Many need it, so it is hard to change, and it needs many, so it has to change often. See whether it does several jobs, and give each one a box of its own. The limits are ${dependents} and ${dependencies}.`,
       evidence: [...listed(near.dependents.map(dependsOnIt), rowsBeside(ce)), ...listed(near.dependsOn.map(itDependsOn), rowsBeside(ca))],
+      involved: [...near.dependents, ...near.dependsOn],
       line: inGroup(group, `${nameOf(idx, id)} (${ca} and ${ce})`),
     };
   });
@@ -506,6 +510,7 @@ function tooManyServices(ctx: RuleContext, idx: Index): ProducerResult {
       title,
       detail: `They are ${namesOf(idx, services)}. Each one is deployed, watched and secured on its own, and that work grows with every service. See which ones always change together, and make one of them. A container counts by its symbol, ${SYMBOLS.get("service") ?? "service"}; the limit is ${from}.`,
       evidence: listed(services.map((element) => ({ element, fact: "a service" }))),
+      involved: services,
       line: `${title}: ${namesOf(idx, services)}. The limit is ${from}.`,
     });
   }

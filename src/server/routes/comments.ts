@@ -12,7 +12,6 @@
 import type { Context, Hono } from "hono";
 import { cleanAuthor, targetsIn } from "../../core/comments.js";
 import { addsStoredFile, attachmentChange, ModelError } from "../../core/modelEdits.js";
-import { gitUserName } from "../../core/git.js";
 import { cleanAttacher } from "../../core/util.js";
 import type { CommentList, CommentTarget, CommentThread } from "../../shared/types.js";
 import { decide, type Who } from "../auth.js";
@@ -27,6 +26,12 @@ export function mayChangeComment(w: Who, author: string): boolean {
 /** Refuse (403) unless `mayChangeComment`; `what` words the refusal ("delete this comment"). */
 export function needCommentOwner(w: Who, author: string, what: string): void {
   if (!mayChangeComment(w, author)) throw new HttpError(403, `Only ${author}, or someone who holds \`comment.moderate\`, can ${what}.`);
+}
+
+/** Whose name goes on a new comment: the signed-in user (a sent name is ignored), else the sent name, else git's. */
+export function commentAuthor(ctx: Ctx, c: Context, sent: string | null): string {
+  const { user } = ctx.who(c);
+  return user ? user.name : cleanAuthor(sent ?? ctx.gitName());
 }
 
 /** Whether a target is in the main model or any open draft: one check per version, built on first use and kept for the request. */
@@ -51,13 +56,7 @@ export function inAnyVersion(ctx: Ctx): (t: CommentTarget) => boolean {
 
 export function registerComments(app: Hono, ctx: Ctx): void {
   const { comments, ok, sel, who } = ctx;
-  const gitName = gitUserName(ctx.project.dir);
-
-  /** Whose name goes on a new comment: the signed-in user (a sent name is ignored), else the sent name, else git's. */
-  const authorOf = (c: Context, sent: string | null): string => {
-    const user = who(c).user;
-    return user ? user.name : cleanAuthor(sent ?? gitName);
-  };
+  const authorOf = (c: Context, sent: string | null): string => commentAuthor(ctx, c, sent);
 
   /** The route rule has checked `comment`; this checks authorship or `comment.moderate`. */
   const needOwner = (c: Context, author: string, what: string) => needCommentOwner(who(c), author, what);

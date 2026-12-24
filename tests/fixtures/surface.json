@@ -1579,6 +1579,16 @@
     },
     {
       "method": "POST",
+      "path": "/api/checklist/:id/comment",
+      "permission": "comment"
+    },
+    {
+      "method": "POST",
+      "path": "/api/checklist/:id/follow-up",
+      "permission": "checklist"
+    },
+    {
+      "method": "POST",
       "path": "/api/checklist/clear",
       "permission": "checklist"
     },
@@ -2201,6 +2211,26 @@
       "method": "POST",
       "path": "/api/relationships/:id/attachments",
       "permission": "edit"
+    },
+    {
+      "method": "POST",
+      "path": "/api/reviews",
+      "permission": "checklist"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/reviews/:id",
+      "permission": "checklist"
+    },
+    {
+      "method": "GET",
+      "path": "/api/reviews/:id",
+      "permission": "open"
+    },
+    {
+      "method": "GET",
+      "path": "/api/reviews/choices",
+      "permission": "open"
     },
     {
       "method": "GET",

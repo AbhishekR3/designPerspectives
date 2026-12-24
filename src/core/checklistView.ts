@@ -1,16 +1,18 @@
 /**
  * The checklist as one version of the model sees it (REC-05): each item with the result of its rule, the status that follows from
- * it, and what in the model it names. The page (`GET /api/checklist`) and `dp checklist` show the same; nothing here writes.
+ * it, and what in the model it names; and the design reviews (designReview.ts), whose rows are items too and are counted on their
+ * own. The page (`GET /api/checklist`) and `dp checklist` show the same; nothing here writes.
  */
 
 import { STARTERS, type ChecklistStore } from "./checklist.js";
+import { isReviewItem, reviewSummaries, type ReviewItem, type ReviewVersions } from "./designReview.js";
 import * as diagrams from "./diagrams.js";
 import type { Sidecar } from "./designPerspectivesFile.js";
 import { buildIndex, type Index } from "./modelEdits.js";
 import { checkRules } from "./rules/checklist.js";
 import type { ReviewFiles } from "./rules/index.js";
 import type { Workspace } from "./workspace.js";
-import { CHECKLIST_KIND_LABEL, type ChecklistItem, type ChecklistResponse, type ChecklistRule, type ChecklistStatus, type Decision } from "../shared/types.js";
+import { CHECKLIST_KIND_LABEL, verdictLabel, type ChecklistItem, type ChecklistResponse, type ChecklistRule, type ChecklistStatus, type Decision, type DesignReviewSummary } from "../shared/types.js";
 
 /** The version of the model the items are held against. */
 export interface ChecklistVersion {
@@ -60,22 +62,32 @@ export function checkedItems(items: readonly ChecklistItem[], version: Checklist
   });
 }
 
-/** The whole checklist: the items, the starter lists with how much of each is there, the counts, and the files that cannot be read. */
-export function checklistResponse(store: Pick<ChecklistStore, "list" | "problems">, version: ChecklistVersion, files: () => ReviewFiles): ChecklistResponse {
+/**
+ * The whole checklist: the items, the starter lists with how much of each is there, the design reviews, the counts (of the items that
+ * are no rows of a review), and the files that cannot be read. `versions`: which version of the model is shown, and which others there are.
+ */
+export function checklistResponse(
+  store: Pick<ChecklistStore, "list" | "problems">,
+  version: ChecklistVersion,
+  files: () => ReviewFiles,
+  versions: Omit<ReviewVersions, "workspace">,
+): ChecklistResponse {
   const items = checkedItems(store.list(), version, files);
   const unreadable = store.problems();
-  const keys = new Set(items.map((i) => i.starter).filter(Boolean));
-  const count = (s: ChecklistStatus): number => items.filter((i) => i.status === s).length;
+  const others = items.filter((i) => !isReviewItem(i));
+  const keys = new Set(others.map((i) => i.starter).filter(Boolean));
+  const count = (s: ChecklistStatus): number => others.filter((i) => i.status === s).length;
   return {
     items,
     starters: STARTERS.map((s) => ({ id: s.id, title: s.title, description: s.description, added: s.items.filter((x) => keys.has(x.key)).length, total: s.items.length })),
+    reviews: reviewSummaries(items, { ...versions, workspace: version.workspace }),
     summary: {
       open: count("open"),
       done: count("done"),
       skipped: count("skipped"),
       wrong: count("wrong"),
-      total: items.length,
-      fromBmo: items.filter((i) => i.source === "bmo" && i.status === "open").length,
+      total: others.length,
+      fromBmo: others.filter((i) => i.source === "bmo" && i.status === "open").length,
     },
     // Only when there are some: the item files that could not be read.
     ...(unreadable.length ? { unreadable } : {}),
@@ -85,12 +97,29 @@ export function checklistResponse(store: Pick<ChecklistStore, "list" | "problems
 /** Where the text of an item starts, so its answer and dp's result stand under it. */
 const INDENT = " ".repeat(11);
 
+/** The same for the rows of a design review: their first column holds a verdict. */
+const REVIEW_INDENT = " ".repeat(14);
+
+/** A design review as lines: what it is about, who started it and when, how far it is, and each row with its verdict and note. */
+function reviewLines(review: DesignReviewSummary, rows: readonly ReviewItem[]): string[] {
+  const { name, draft, where, at, author, answered, total, skipped } = review;
+  const about = `${name}${draft ? ` (draft "${draft.title}"${where === "gone" ? ", applied or discarded" : ""})` : ""}`;
+  const out = [`Design review: ${about}, ${at.slice(0, 10)}, ${author}: ${answered} of ${total} answered${skipped ? `, ${skipped} skipped` : ""}`];
+  for (const i of rows) {
+    out.push(`  ${(i.verdict === undefined ? i.status : verdictLabel(i.verdict)).padEnd(REVIEW_INDENT.length - 2)}${i.text}`);
+    if (i.answer) out.push(`${REVIEW_INDENT}Note${i.answeredBy ? ` (${i.answeredBy})` : ""}: ${i.answer}`);
+  }
+  return [...out, ""];
+}
+
 /**
  * `dp checklist` as lines: the items under their sections (in the order each section first comes), with the state, the kind when it
- * is no task, the answer and dp's own result; then the files that cannot be read, and the counts. Each entry is one line once the
- * caller printed it for a terminal: the texts are what people and BMO wrote.
+ * is no task, the answer and dp's own result; then the design reviews, the files that cannot be read, and the counts of the items
+ * that are no rows of a review. Each entry is one line once the caller printed it for a terminal: the texts are what people and BMO wrote.
  */
-export function checklistLines({ items, summary, unreadable = [] }: ChecklistResponse): string[] {
+export function checklistLines({ items: all, reviews, summary, unreadable = [] }: ChecklistResponse): string[] {
+  const items = all.filter((i) => !isReviewItem(i));
+  const rows = all.filter(isReviewItem);
   const sections = new Map<string, ChecklistItem[]>();
   for (const i of items) {
     const list = sections.get(i.section);
@@ -108,6 +137,13 @@ export function checklistLines({ items, summary, unreadable = [] }: ChecklistRes
     }
     out.push("");
   }
+  for (const r of reviews)
+    out.push(
+      ...reviewLines(
+        r,
+        rows.filter((i) => i.review.id === r.id),
+      ),
+    );
   if (unreadable.length) out.push(...unreadable.map((u) => `Cannot be read: ${u.file} (${u.reason})`), "");
   if (!items.length) out.push("The checklist has no item. Add one, or a starter list, on the Checklist card (dp serve).");
   else out.push(`${summary.open} open, ${summary.done} done, ${summary.skipped} skipped, ${summary.wrong} wrong; ${summary.total} in all.`);

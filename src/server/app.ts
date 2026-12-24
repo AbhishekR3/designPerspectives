@@ -18,6 +18,7 @@ import { registerAttachments } from "./routes/attachments.js";
 import { registerCode } from "./routes/code.js";
 import { registerChecklist } from "./routes/checklist.js";
 import { registerReference } from "./routes/reference.js";
+import { registerReviews } from "./routes/reviews.js";
 import { registerComments } from "./routes/comments.js";
 import { registerDecisions } from "./routes/decisions.js";
 import { registerDrafts } from "./routes/drafts.js";
@@ -120,6 +121,7 @@ export function buildApp(root: string, opts: ServerOptions & { hub?: boolean } =
   registerComments(app, ctx);
   registerAttachments(app, ctx); // /api/attachments*: the project's attachment store, beside the model like comments
   registerChecklist(app, ctx);
+  registerReviews(app, ctx); // design reviews: rows of the checklist, beside what dp's rules say (Wave 31)
   registerFindings(app, ctx); // the findings of the version shown, and their acknowledgements (Wave 6)
   registerMetrics(app, ctx); // GET only: coupling and cycles of the version shown (Wave 7)
   registerNotices(app, ctx); // GET only: the person's notices (Wave 34), read from main whatever version is shown

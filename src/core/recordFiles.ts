@@ -410,6 +410,36 @@ export class RecordFiles<T> {
     }
   }
 
+  /**
+   * Write the files of several new records, all or none (splitting an old single file first): when one cannot be written, those
+   * written so far are deleted again and the write is refused.
+   */
+  putAll(records: readonly T[]): void {
+    const written: string[] = [];
+    try {
+      for (const r of records) {
+        this.put(r);
+        written.push(this.o.idOf(r));
+      }
+    } catch (e) {
+      const left = written.filter((id) => {
+        try {
+          this.delete(id);
+          return false;
+        } catch {
+          return true;
+        }
+      });
+      // Refused, or the old file could not be split: said by the store already, before anything was written.
+      if (e instanceof ModelError) throw e;
+      // The error code only: the message would carry an absolute path into the API's answer.
+      const code = (e as NodeJS.ErrnoException).code ?? "error";
+      throw new ModelError(
+        `The ${this.o.noun} could not be added to ${this.shown}/: a file could not be written (${code}). ${left.length ? `${left.length} of the files written before it could not be removed again.` : "Nothing was added."}`,
+      );
+    }
+  }
+
   /** Delete one record's file (splitting an old single file first). */
   delete(id: string): void {
     this.refuse(id);

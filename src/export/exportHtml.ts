@@ -316,7 +316,7 @@ export async function exportHtml(opts: ExportOptions): Promise<ExportResult> {
     for (const name of ASSET_FILES) files.set(`assets/${name}`, fs.readFileSync(path.join(assets, name)));
     for (const [rel, text] of data) files.set(rel, Buffer.from(text, "utf8"));
     const sorted = new Map([...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
-    const report = buildReport({ project, files: sorted, meta, choices, role, allow: opts.allowSecretLooking ?? [], out: outDir });
+    const report = buildReport({ project, files: sorted, meta, choices, role, allow: opts.allowSecretLooking ?? [], out: outDir, draftReviews: mat.draftReviews });
     return { report, files: sorted, outDir };
   } finally {
     mat.cleanup();

@@ -67,6 +67,7 @@ function externalFacing(idx: Index): ProducerResult {
       title: `"${name}" faces the outside`,
       detail: `It has ${plural(lines.length, "line")} from outside, from: ${namesOf(idx, who)}. Check here who asks, what they may do and how often.`,
       evidence: listed(who.map((element) => ({ element, fact: firstNames((of.get(element) ?? []).map(overLine)) }))),
+      involved: who,
       line: inGroup(facingLine, name),
     };
   });

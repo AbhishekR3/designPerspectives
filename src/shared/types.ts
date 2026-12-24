@@ -1244,6 +1244,16 @@ export interface ChecklistItem {
   starter?: string;
   /** BMO items: the import draft whose file asked it. */
   draft?: string;
+  /** Set on a row of a design review (Wave 31), and only there: which review it belongs to and where its text comes from. */
+  review?: DesignReviewOfRow;
+  /** Review rows: the person's answer, one of REVIEW_VERDICTS, or a word of a newer dp (kept, shown as it is). A row is done exactly while it has one; its note is `answer`. */
+  verdict?: string;
+  verdictBy?: string;
+  verdictAt?: string;
+  /** Review rows: the ID of the comment thread the row was turned into. */
+  comment?: string;
+  /** An open task made with "Follow up" on a review row: the ID of that row. */
+  followUpOf?: string;
   author: string;
   at: string;
   doneBy?: string;
@@ -1256,6 +1266,141 @@ export interface ChecklistItem {
   citedBy?: string[];
 }
 
+// ---- a design review by hand (REC-05, Wave 31): rows on the checklist, each answered by a person
+
+/** What a person answers on a row. Each row names a problem to look for, so `present` always means something to act on. */
+export const REVIEW_VERDICTS = ["present", "possible", "not-found", "cannot-tell"] as const;
+export type DesignReviewVerdict = (typeof REVIEW_VERDICTS)[number];
+export const REVIEW_VERDICT_LABEL: Record<DesignReviewVerdict, string> = { present: "Present", possible: "Possible", "not-found": "Not found", "cannot-tell": "Can't tell" };
+export const isDesignReviewVerdict = (v: unknown): v is DesignReviewVerdict => REVIEW_VERDICTS.includes(v as DesignReviewVerdict);
+/** The word for a stored verdict; a verdict of a newer dp stands as it is. */
+export const verdictLabel = (v: string): string => (isDesignReviewVerdict(v) ? REVIEW_VERDICT_LABEL[v] : v);
+/** Whether a row with this verdict can be turned into a comment or followed up: not before it is answered, and not when nothing was found. */
+export const canActOn = (verdict: string | undefined): boolean => verdict !== undefined && verdict !== "not-found";
+
+/** Where the rows of a review come from: dp's own "Design review" list, a reference note, an open finding, a rule. */
+export const REVIEW_SOURCES = ["list", "note", "finding", "rule"] as const;
+export type DesignReviewSource = (typeof REVIEW_SOURCES)[number];
+
+/** Most rows of one review. */
+export const REVIEW_ROWS_MAX = 200;
+
+/** The `review` of a row: the same `id`, `scope` and `draft` on every row of one review. */
+export interface DesignReviewOfRow {
+  /** `r-` and 10 hex digits. */
+  id: string;
+  /** What is reviewed: the project, a software system or a container (Wave 11 adds more). */
+  scope: ObjectTarget;
+  /** The draft that is reviewed; absent: the main model. */
+  draft?: { id: string; title: string };
+  /** `type`: one of REVIEW_SOURCES, or a word of a newer dp. `id`: the key in the list, the slug of the note, the ID of the finding or of the rule. */
+  from: { type: string; id: string };
+  /** The elements the row's text names (a finding's title), so that hiding by role can hide the row (Wave 19). */
+  elements?: string[];
+}
+
+/**
+ * Whether the version shown is the one a review is about. `here`: yes, it can be answered. `main` / `draft`: it is about the main
+ * model / a draft that is still open: open that version to answer it. `gone`: its draft was applied or discarded, so it is a record.
+ */
+export type DesignReviewWhere = "here" | "main" | "draft" | "gone";
+
+/** One review as the checklist lists it. */
+export interface DesignReviewSummary {
+  id: string;
+  scope: ObjectTarget;
+  /** The scope in words, in the version shown: "The whole model" or the element's name; its ID when `missing`. */
+  name: string;
+  /** The scope is not in the version shown. */
+  missing?: boolean;
+  draft?: { id: string; title: string };
+  where: DesignReviewWhere;
+  /** Who started it, and when. */
+  author: string;
+  at: string;
+  /** Rows; `answered` have a verdict, `skipped` do not apply. The rest is open. */
+  total: number;
+  answered: number;
+  skipped: number;
+  /** How many rows have each verdict; a verdict of a newer dp counts in `answered` only. */
+  verdicts: Record<DesignReviewVerdict, number>;
+}
+
+/**
+ * What dp says about a row, beside the person's verdict; neither changes the other.
+ * `found`: something open; `acknowledged`: all it found is acknowledged; `clear`: looked at everything and found nothing;
+ * `gone`: the finding the row is about is no longer there; `not-checked`: found nothing, but could not look at everything (`reasons`);
+ * `switched-off`: the project switched the rule off; `none`: dp has no check for this.
+ */
+export type DesignReviewCheckState = "found" | "acknowledged" | "clear" | "gone" | "not-checked" | "switched-off" | "none";
+
+/** Most findings an answer holds for one row; past them `more` says how many. */
+export const REVIEW_FINDINGS_MAX = 20;
+
+export interface DesignReviewCheck {
+  state: DesignReviewCheckState;
+  /** What dp found in the scope, open ones first, at most REVIEW_FINDINGS_MAX. */
+  findings: Finding[];
+  more: number;
+  /** What could not be checked, in sentences; also when something was found. */
+  reasons: string[];
+  /** The rules behind the row. `on`: the project has it on. `review-only`: it is off in the project and ran for this review only, so its findings cannot be acknowledged. `switched-off`: a person switched it off, so it did not run. */
+  rules: { id: string; state: "on" | "review-only" | "switched-off" }[];
+}
+
+export interface DesignReviewRow {
+  /** The row as the checklist holds it (`missing`: its target is not in the version shown). */
+  item: ChecklistItem;
+  /** Where its text comes from, in words: the topic of a list row, the title of a note or of a rule; null when a note is gone. */
+  source: string | null;
+  /** What to look for, as Markdown: the signs of a note, the explanation of a rule, dp's hint for a list row; empty when there is none. */
+  look: string;
+  /** The reference note to open: of a note row, or the note a rule names, when it is in the library. */
+  note?: { slug: string; scope: ReferenceScope };
+  dp: DesignReviewCheck;
+  /** The tasks made from it with "Follow up" that are still on the checklist. */
+  followUps: ChecklistItem[];
+  /** The comment it was turned into; `deleted` when the thread is no longer there. */
+  thread?: { id: string; status: "open" | "resolved" | "deleted" };
+}
+
+/** `GET /api/reviews/:id` and `POST /api/reviews`. */
+export interface DesignReviewResponse {
+  review: DesignReviewSummary;
+  rows: DesignReviewRow[];
+}
+
+/** `GET /api/reviews/choices?scope=ID` (no `scope`: the project): what a review of that scope can be made of, in the version shown. */
+export interface DesignReviewChoices {
+  scope: ObjectTarget;
+  name: string;
+  list: { key: string; topic: string; text: string }[];
+  /** `check`: "Pre-selected for review". A project's note stands for the hub's note of the same slug. */
+  notes: { slug: string; title: string; kind: ReferenceKind; check: boolean; summary: string; scope: ReferenceScope }[];
+  /** The open findings in the scope, the most serious first, at most REVIEW_ROWS_MAX. */
+  findings: { id: string; rule: string; title: string; severity: FindingSeverity }[];
+  moreFindings: number;
+  /** Every rule that can be a row, in the order of the table (`shared/rules.ts`); `text` is what the row will say. */
+  rules: { id: string; title: string; text: string; state: "on" | "review-only" | "switched-off" }[];
+}
+
+/** `POST /api/reviews`. The draft is the one the request shows (`X-DP-Model`), never a field. The texts of the rows are the server's. */
+export interface DesignReviewRequest {
+  scope: ObjectTarget;
+  /** Add the "Design review" list. */
+  list: boolean;
+  /** Slugs, finding IDs and rule IDs, as `DesignReviewChoices` gave them. */
+  notes: string[];
+  findings: string[];
+  rules: string[];
+}
+
+/** `POST /api/checklist/:id/comment`: the row, now with its thread, and the thread. */
+export interface DesignReviewCommentResponse {
+  item: ChecklistItem;
+  thread: CommentThread;
+}
+
 export interface ChecklistStarter {
   id: string;
   title: string;
@@ -1266,8 +1411,12 @@ export interface ChecklistStarter {
 }
 
 export interface ChecklistResponse {
+  /** Every item, the rows of design reviews too (those with `review`). */
   items: ChecklistItem[];
   starters: ChecklistStarter[];
+  /** The design reviews, the newest first. */
+  reviews: DesignReviewSummary[];
+  /** The counts leave the rows of design reviews out: a review has its own progress. */
   summary: {
     open: number;
     done: number;

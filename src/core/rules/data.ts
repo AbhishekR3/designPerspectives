@@ -212,6 +212,7 @@ function severalWriters(idx: Index, facts: AccessFacts | null, from: number): Pr
       title: `${countBoxes(idx, writers)} write "${c.asset}" of "${c.holderName}"`,
       detail: `Who writes: ${namesOf(idx, writers)}. Counted by the letters C, U and D on the lines; a component counts for its container. Let one of them own the data and the others ask that one, or acknowledge this and say why they cannot get in each other's way.`,
       evidence: listed(writers.map((element) => ({ element, fact: by.get(element)?.words() }))),
+      involved: writers,
       line: inGroup(writersLine, `"${c.asset}" of ${c.holderName}`),
     });
   }
@@ -334,6 +335,7 @@ function sharedDatabase(idx: Index, facts: AccessFacts | null, from: number): Pr
       title: `${countBoxes(idx, users)} ${what}`,
       detail: say.filter(Boolean).join(" "),
       evidence: listed(users.map((element) => ({ element, fact: boxes.get(element)?.writes?.words("data in it") ?? "has a line to it without data letters" }))),
+      involved: users,
       line: inGroup(sharedLine, name),
     });
   }
@@ -407,6 +409,7 @@ function sensitiveReaders(idx: Index, facts: AccessFacts | null): ProducerResult
       title: `${plural(r.count, "person", "people")} can read the sensitive data "${c.asset}" of "${c.holderName}"`,
       detail: `Who can: ${who.join("; ")}${more ? `; and ${more} more` : ""}. Ask of each whether they need it: if they do, acknowledge this and say why; if not, change the letters on the lines.`,
       evidence: [...[...rows].map(([element, fact]) => ({ element, fact })), ...(more ? [{ fact: `and ${plural(more, "more person", "more people")}` }] : [])],
+      involved: r.people.flatMap((x) => [x.id, ...x.example.through]),
       line: inGroup(readersLine, `"${c.asset}" of ${c.holderName}`),
     });
   }
