@@ -50,8 +50,8 @@
   --z-person-badge: 2;
   --z-drill-mark: 2;
   --z-ov-chip: 3;
-  --z-handle: 5;
-  --z-resize: 8;
+  --z-resize: 5;
+  --z-handle: 8; /* the connect dots of a box: above its resize edges and corners, so a drag from a dot always draws a line */
   --z-edge-grip: 10;
   --z-note: 12; /* a comment note on the diagram: above lines and boxes, below every floating control */
   --z-palette: 19;

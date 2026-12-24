@@ -5,11 +5,19 @@ import { selectedNodeIds, type AppState, type Diagram, type Pt, type Selection }
 import { dialogOpen, isTyping, undoBlocked } from "../panels/formParts";
 import { diagramEditable, relationshipToDelete } from "../contextMenus";
 
+/** A checkbox, a radio button or an input that is a button: it can have the focus, but nothing is typed into it (`isTyping` counts every input). */
+const plainInput = (target: EventTarget | null): boolean => target instanceof HTMLInputElement && ["checkbox", "radio", "button"].includes(target.type);
+
+/** A box of the diagram, or the frame the canvas library draws around several: the places where the library has arrow keys of its own. */
+const onBox = (target: EventTarget | null): boolean => target instanceof Element && target.closest(".react-flow__node, .react-flow__nodesselection") !== null;
+
 /**
  * The global keyboard shortcuts, as window listeners (registered in this order):
+ * - Alt+Left, Alt+Right: back and forward, the same as the two buttons in the top bar;
  * - Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl/Cmd+Y: undo, redo;
  * - editor-style keys: Ctrl/Cmd+C/V/D copy, paste, duplicate; Ctrl/Cmd+0/=/+/- fit and zoom;
- *   Escape clears the selection; arrows nudge the selected box; F2 renames;
+ *   Escape clears the selection; F2 renames;
+ * - arrows nudge the selected box or boxes (10, Shift: 40), and never with Alt, Ctrl or Cmd held;
  * - Delete/Backspace removes the selection, one box, several boxes or a line (only where the right-click menu offers Delete);
  * - Ctrl/Cmd+K opens the search box; ? toggles the help card; plain L toggles the checklist card;
  * - Shift+F10 and the ContextMenu key open the right-click menu for the selected box or line, or for the canvas.
@@ -44,6 +52,23 @@ export function useShortcuts(p: {
   toggleChecklistRef.current = p.toggleChecklist;
   testingRef.current = p.testing;
 
+  // Alt+Left and Alt+Right do what the Back and Forward buttons do, also where the browser has no such key (macOS). `preventDefault` stops the
+  // browser that has one from going a second step, and the key is taken before anything on the page gets it (a box would move, a list of tabs would
+  // turn). Unsaved work is asked about by the navigation gate, as for the buttons. In a text field the key is the field's own.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+      if (dialogOpen() || (isTyping(e.target) && !plainInput(e.target))) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.repeat) return; // a key held down is one step
+      if (e.key === "ArrowLeft") window.history.back();
+      else window.history.forward();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (undoBlocked()) return;
@@ -60,7 +85,7 @@ export function useShortcuts(p: {
     return () => window.removeEventListener("keydown", onKey);
   }, [doHistory, state, diagram]);
 
-  // Editor-style shortcuts: copy/paste/duplicate, select-all is not offered; arrows nudge; zoom; escape.
+  // Editor-style shortcuts: copy/paste/duplicate, select-all is not offered; zoom; escape.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (dialogOpen()) return;
@@ -82,7 +107,6 @@ export function useShortcuts(p: {
       }
       if (!diagramEditable(state, diagram)) return;
       const nodeId = selection?.type === "node" ? selection.id : null;
-      const boxIds = selectedNodeIds(selection); // one box or several (arrows move them together)
       const isElement = nodeId ? state?.elements.some((x) => x.id === nodeId) : false;
       if (mod && !e.altKey) {
         // Text marked on the page (a description, a comment): Ctrl/Cmd+C copies that text, as everywhere else.
@@ -94,11 +118,7 @@ export function useShortcuts(p: {
         e.preventDefault();
         return;
       }
-      if (e.key.startsWith("Arrow") && boxIds.length > 0) {
-        const step = e.shiftKey ? 40 : 10;
-        const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key] as number[];
-        canvasRef.current?.nudge(boxIds, d[0], d[1]);
-      } else if (e.key === "F2" && nodeId) {
+      if (e.key === "F2" && nodeId) {
         // Rename on the canvas.
         setRenameId(nodeId);
       } else if (e.key === "F2" && selection && selection.type !== "nodes") setFocusName(true);
@@ -109,6 +129,34 @@ export function useShortcuts(p: {
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- canvasRef, clipboard, setFocusName, setRenameId, setSelection are stable (state setters or refs), so it is safe to leave out of the dependencies
   }, [selection, state, diagram, pasteFrom]);
+
+  // Arrows move the selected boxes, one saved edit per press. On a box the key is taken before the canvas library gets it: the library's own step
+  // (5, Shift: 20) would come on top of this one, moves with any modifier and is not saved. Its other keys on a box (Tab, Enter, Space, Escape)
+  // are left to it. Anywhere else the element with the focus comes first (a menu, tabs, a note that arrows move), so there the listener is a plain one.
+  useEffect(() => {
+    const nudge = (e: KeyboardEvent) => {
+      const step = e.shiftKey ? 40 : 10;
+      const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+      if (!d || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (dialogOpen() || isTyping(e.target) || !state || !diagramEditable(state, diagram)) return;
+      const ids = selectedNodeIds(selection); // one box or several (they move together)
+      if (ids.length === 0) return;
+      canvasRef.current?.nudge(ids, d[0]!, d[1]!);
+      e.preventDefault();
+    };
+    const first = (e: KeyboardEvent) => {
+      if (!e.key.startsWith("Arrow") || !onBox(e.target) || isTyping(e.target)) return;
+      e.stopPropagation();
+      nudge(e);
+    };
+    window.addEventListener("keydown", first, true);
+    window.addEventListener("keydown", nudge);
+    return () => {
+      window.removeEventListener("keydown", first, true);
+      window.removeEventListener("keydown", nudge);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- canvasRef is a ref
+  }, [selection, state, diagram]);
 
   // Delete key removes the selection, exactly where the right-click menu offers Delete and with the same confirmation.
   useEffect(() => {
@@ -174,9 +222,7 @@ export function useShortcuts(p: {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
       if (e.key !== "F8" && e.key !== "F9" && e.key !== "F10") return;
-      // A checkbox or a button that has the focus is not text being typed: the keys still work there.
-      const plain = e.target instanceof HTMLInputElement && ["checkbox", "radio", "button"].includes(e.target.type);
-      if (dialogOpen() || (isTyping(e.target) && !plain)) return;
+      if (dialogOpen() || (isTyping(e.target) && !plainInput(e.target))) return;
       e.preventDefault();
       const t = testingRef.current;
       if (e.key === "F8") t?.continueCall();

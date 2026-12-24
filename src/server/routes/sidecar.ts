@@ -7,7 +7,7 @@ import * as ops from "../../core/modelEdits.js";
 import { buildIndex, ModelError, slugify, unique } from "../../core/modelEdits.js";
 import { BUILTIN_LENSES, edgeLayoutData, emptyLayout, isLineShape, knownSections, LINE_SHAPES, makeLens, SECTIONS } from "../../core/designPerspectivesFile.js";
 import type { CharacteristicDef, CostBand, CostSettings, EdgeLayout, Lens, Level } from "../../shared/types.js";
-import { body, HttpError, needStr, num, objBody, optStr, point, strList, updateList, type Ctx } from "../routeContext.js";
+import { body, HttpError, needStr, num, objBody, optStr, point, setSizes, strList, updateList, type Ctx } from "../routeContext.js";
 
 const ROUTINGS: readonly string[] = LINE_SHAPES;
 /** Most corners a line may have set by hand. */
@@ -247,13 +247,7 @@ export function registerSidecar(app: Hono, ctx: Ctx): void {
       else if (tech === true || tech === null) delete lay.lineTechnology;
       if (patch.lineShape === null) delete lay.lineShape;
       else if (isLineShape(patch.lineShape)) lay.lineShape = patch.lineShape;
-      for (const [id, v] of Object.entries(isObj(patch.sizes) ? patch.sizes : {})) {
-        if (v === null) delete lay.sizes[id];
-        else {
-          if (!isObj(v)) throw new HttpError(422, "A size must be an object with w and h.");
-          lay.sizes[id] = { w: Math.max(80, num(v.w, "w")), h: Math.max(50, num(v.h, "h")) };
-        }
-      }
+      if (isObj(patch.sizes)) setSizes(lay, patch.sizes);
       for (const [id, v] of Object.entries(isObj(patch.edges) ? patch.edges : {})) {
         if (v === null) delete lay.edges[id];
         else lay.edges[id] = edgeLayout(v);
