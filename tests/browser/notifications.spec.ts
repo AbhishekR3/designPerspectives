@@ -1,7 +1,7 @@
 /** The bell's "Since you looked" section and the notices behind it (Wave 34, REC-01): new, seen, dismissed, cleared, opened, two tabs, two people. */
 
 import type { Page } from "@playwright/test";
-import { callAs, expect, ROLE_USERS, signIn, test, waitUntil, type Server } from "./fixtures.js";
+import { callAs, expect, openDiagram, ROLE_USERS, signIn, test, waitUntil, type Server } from "./fixtures.js";
 
 const T1 = "comment:c-0de0000001";
 const T2 = "comment:c-0de0000002";
@@ -454,4 +454,27 @@ test.describe("signed in, two people who may edit", () => {
     await r.click();
     await expect(page.getByTestId("draft-banner")).toContainText("Draft: Cache plan");
   });
+});
+
+test("an error message and the open bell list do not cover each other, and the message can be dismissed", async ({ page }) => {
+  // The first automatic layout is saved: a save that succeeds takes the error message away.
+  await openDiagram(page, "landscape");
+  await page.route("**/api/undo", (route) =>
+    route.fulfill({ status: 422, json: { detail: "A message long enough to reach across the window and under the list of the bell, so that the two would overlap." } }),
+  );
+  for (const width of [1440, 1100]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.waitForTimeout(800);
+    await page.keyboard.press("ControlOrMeta+z");
+    const error = page.getByTestId("error");
+    await expect(error).toBeVisible();
+    await openBell(page);
+    const list = (await panel(page).boundingBox())!;
+    const message = (await error.boundingBox())!;
+    expect(message.y, `at ${width}px`).toBeGreaterThanOrEqual(list.y + list.height);
+    await error.getByRole("button", { name: "Dismiss" }).click();
+    await expect(error).toHaveCount(0);
+    await expect(panel(page)).toBeVisible();
+    await bell(page).click();
+  }
 });

@@ -126,10 +126,39 @@ function underPage(e: Element): boolean {
  * The focus when a page over the diagram opens and closes. The page covers the bar with the button that opened it, and some forty
  * more places to tab through: the focus goes to the page's heading, unless the page put it somewhere itself. When the page closes,
  * what had the focus is gone with it: the focus goes to the page's button in the bar (`data-page`: the pages a button is the way to).
+ * A page that is already open when the screen opens (a line of the home page, a typed address) gets it too, once its heading is there.
  */
 export function usePageFocus(page: string | null): void {
   const name = page?.split("/")[0] ?? null;
   const before = useRef(name);
+  /** The page the screen opened with, until its heading had the focus or something else did. */
+  const arrived = useRef(name);
+  useEffect(() => {
+    if (name !== arrived.current) arrived.current = null;
+    if (arrived.current === null) return;
+    const stop = () => {
+      watch.disconnect();
+      document.removeEventListener("focusin", taken);
+    };
+    // The person, or the page itself, put the focus somewhere first: it stays there.
+    const taken = () => {
+      arrived.current = null;
+      stop();
+    };
+    const take = () => {
+      if (document.activeElement && document.activeElement !== document.body) return taken();
+      const heading = document.querySelector<HTMLElement>(".page h1");
+      if (!heading) return;
+      taken();
+      heading.tabIndex = -1;
+      heading.focus();
+    };
+    const watch = new MutationObserver(take);
+    watch.observe(document.body, { childList: true, subtree: true });
+    document.addEventListener("focusin", taken);
+    take();
+    return stop;
+  }, [name]);
   useEffect(() => {
     const was = before.current;
     before.current = name;

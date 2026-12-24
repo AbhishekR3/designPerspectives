@@ -1,18 +1,27 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
-import { isExport } from "../exportMode";
-import type { HelpSearchHit, HelpSearchResponse } from "../types";
+import { exportData, inSnapshot, isExport } from "../exportMode";
+import type { ChecklistResponse, HelpSearchHit, HelpSearchResponse } from "../types";
 import { Icon } from "./icons";
 import { Markdown, MarkdownInline } from "./Markdown";
 import { errorMessage } from "./notify";
 import { peopleLink } from "../pages/PeoplePage";
 import { helpBlocks } from "../../../src/shared/helpText";
-import { HELP_HINTS, SHORTCUT_HINTS, TESTING_SHORTCUT_HINTS } from "../../../src/shared/helpHints";
+import { HELP_HINTS, SHORTCUT_HINTS, TESTING_SHORTCUT_HINTS, hintsFor, overlayHintText, type HintNeed } from "../../../src/shared/helpHints";
 
 const mac = typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent);
 const MOD = mac ? "Cmd" : "Ctrl";
 
 const withMod = (t: string) => t.replaceAll("{MOD}", MOD);
+
+/** Whether the page has what a hint speaks of. Outside a static export: everything. In one: what the snapshot holds. */
+function pageHas(need: HintNeed): boolean {
+  if (!isExport()) return true;
+  if (need === "findings" || need === "metrics" || need === "reference") return inSnapshot(`/${need}`);
+  // The snapshot always has a checklist answer: an export without the checklist has no items in it.
+  if (need === "checklist") return !!(exportData()?.answers["/checklist"] as ChecklistResponse | undefined)?.items.length;
+  return false;
+}
 
 /** The whole text of a found section (up to the size the server sends), or what stands for it. */
 function HelpSection({ hit }: { hit: HelpSearchHit }) {
@@ -134,6 +143,7 @@ export function HelpCard({
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
+  const testingKeys = hintsFor(TESTING_SHORTCUT_HINTS, pageHas);
   return (
     <div className="float help-card small" data-testid="help-card" role="region" aria-label="Help">
       <div className="help-search">
@@ -151,9 +161,9 @@ export function HelpCard({
         {found && found.hits.length > 0 && <HelpResults key={found.query} hits={found.hits} />}
       </div>
       <ul className="hints">
-        {HELP_HINTS.map((h) => (
+        {hintsFor(HELP_HINTS, pageHas).map((h) => (
           <li key={h.id}>
-            {withMod(h.text)}
+            {withMod(h.id === "hint-colour-overlays" ? overlayHintText(pageHas) : h.text)}
             {h.link && !isExport() && (
               <>
                 {" "}
@@ -167,7 +177,7 @@ export function HelpCard({
       </ul>
       <h4>Keyboard</h4>
       <dl className="keys" data-testid="help-shortcuts">
-        {SHORTCUT_HINTS.map(({ id, keys, text }) => (
+        {hintsFor(SHORTCUT_HINTS, pageHas).map(({ id, keys, text }) => (
           <div key={id} className="key-row">
             <dt>
               {withMod(keys)
@@ -180,18 +190,22 @@ export function HelpCard({
           </div>
         ))}
       </dl>
-      <h4>System testing</h4>
-      <dl className="keys" data-testid="help-testing-shortcuts">
-        {TESTING_SHORTCUT_HINTS.map(({ id, keys, text }) => (
-          <div key={id} className="key-row">
-            <dt>
-              <kbd>{keys}</kbd>
-            </dt>
-            <dd>{text}</dd>
-          </div>
-        ))}
-      </dl>
-      <p className="muted small">These keys work while the Test mode is on.</p>
+      {testingKeys.length > 0 && (
+        <>
+          <h4>System testing</h4>
+          <dl className="keys" data-testid="help-testing-shortcuts">
+            {testingKeys.map(({ id, keys, text }) => (
+              <div key={id} className="key-row">
+                <dt>
+                  <kbd>{keys}</kbd>
+                </dt>
+                <dd>{text}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="muted small">These keys work while the Test mode is on.</p>
+        </>
+      )}
     </div>
   );
 }

@@ -2636,6 +2636,10 @@ span.bmo-cite {
 .metrics-table .num {
   font-variant-numeric: tabular-nums;
 }
+/* A number and its unit stay on one line. */
+.metrics-size {
+  white-space: nowrap;
+}
 .metrics-table thead th {
   white-space: nowrap;
   border-bottom-color: var(--line-strong);
@@ -2728,6 +2732,7 @@ span.bmo-cite {
 }
 button.metric-chip {
   border: 1px solid var(--line-strong);
+  padding-right: 8px; /* as on the left: no remove button stands here */
   cursor: pointer;
 }
 button.metric-more {

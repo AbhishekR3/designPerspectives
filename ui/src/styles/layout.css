@@ -298,6 +298,17 @@ button.link.tree-link .tree-mark {
 .toasts > * {
   pointer-events: auto;
 }
+/* While the bell's list is open the messages stand at the bottom: the list hangs from the top, at most 60% of the window high,
+   so neither covers the other at any width. */
+:root:has(.bell-panel) .toast-layer {
+  top: auto;
+  bottom: var(--gutter);
+  height: 0;
+}
+:root:has(.bell-panel) .toasts {
+  top: auto;
+  bottom: 0;
+}
 /* A thin bar while another diagram or version loads; the old diagram dims a little after a moment. */
 .load-bar {
   position: absolute;

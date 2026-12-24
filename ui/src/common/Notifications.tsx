@@ -43,11 +43,16 @@ export function NotificationBell({ standing = [], className = "ghost icon", noti
     setPlace(null);
   };
   const btnRef = useRef<HTMLButtonElement>(null);
-  const ref = useDismiss<HTMLSpanElement>(open, (why) => {
-    close();
-    // Escape: the focused row goes with the panel, so focus goes back to the bell button. A press outside leaves focus where the person put it.
-    if (why === "escape") btnRef.current?.focus();
-  });
+  const ref = useDismiss<HTMLSpanElement>(
+    open,
+    (why) => {
+      close();
+      // Escape: the focused row goes with the panel, so focus goes back to the bell button. A press outside leaves focus where the person put it.
+      if (why === "escape") btnRef.current?.focus();
+      // A message is below the list while it is open (layout.css): pressing it must not move it away before the click lands.
+    },
+    ".toast",
+  );
   // After a dismiss the row is gone: focus goes to the next row, else the Clear button, else the heading; after Clear, to the heading. Never to the body.
   const panelRef = useRef<HTMLDivElement>(null);
   const focusNext = useRef<string | null>(null);

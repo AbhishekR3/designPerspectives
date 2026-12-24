@@ -244,7 +244,7 @@ export function diagramActions(c: {
     const ok = await mutate(async () => {
       newId = (await api.createRelationship({ sourceId: source, destinationId: target })).id;
       // Remember which sides of the two boxes the line was drawn between.
-      if (key && (anchors.sourceAnchor || anchors.targetAnchor)) await api.layout(key, { edges: { [newId]: anchors } });
+      if (key && (anchors.sourceAnchor || anchors.targetAnchor)) await api.layout(key, { edges: { [newId]: anchors } }, true); // part of the same undo step
     });
     if (ok) {
       setSelection({ type: "edge", id: newId });

@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
+import { isPickedFromList } from "./tagText";
 
 /**
  * For a button that starts a request: `busy` is true while it runs (show it with aria-busy, which draws a spinner and
@@ -351,8 +352,8 @@ export function TagInput({
           onChange={(e) => {
             const v = e.target.value;
             setText(v);
-            // Picking a suggestion from the list adds it at once.
-            if (suggestions.includes(v) && !value.includes(v)) add(v);
+            // Picking a suggestion from the list adds it at once. Typing never does: "SQL Server" starts with "SQL".
+            if (isPickedFromList((e.nativeEvent as InputEvent).inputType) && suggestions.includes(v) && !value.includes(v)) add(v);
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === ",") {
