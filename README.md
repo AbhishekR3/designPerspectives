@@ -8,13 +8,13 @@ It is for everyone who works with the software, whether or not they write code.
 
 ![A diagram of a bank's internet banking: labelled boxes for the apps, services and databases, joined by lines that say what one part does with another. One box, "Payments Service", is chosen, and a panel at the right shows its description, technology, owner and tags. A note on the diagram asks a question.](docs/images/overview.png)
 
-_The demo that comes with the app: the internet banking of a made-up bank. Each box is a part. The panel at the right says what the chosen part does, what it is made with and which team owns it. A colleague has put a question right on the diagram. Select a picture to see it larger._
+_The demo that comes with the app: the internet banking of a made-up bank. Each box is a part. The panel at the right says what the chosen part does and which team owns it. A colleague has put a question on the diagram. Select a picture to see it larger._
 
 ## What it is
 
-Even one product is many pieces: internet banking is an app, a website, databases, a payments service, and outside companies that send the text messages. Often only a few people know how it fits together.
+Even one product is many pieces: internet banking is an app, a website, databases, and outside companies that send the text messages. Often only a few people know how it fits together.
 
-In a drawing tool, each diagram is a separate picture, and each goes out of date on its own. Here your team keeps one description, which the app calls the **model**. Change a part once, and every diagram that shows it changes too. You can look at the big picture, or double-click a box to see what is inside.
+In a drawing tool, each diagram goes out of date on its own. Here your team keeps one description, the **model**. Change a part once, and every diagram that shows it changes too. Look at the big picture, or double-click a box to see inside.
 
 The diagrams follow the [C4 model](https://c4model.com), a common way to draw software from far away to close up.
 
@@ -23,15 +23,15 @@ The diagrams follow the [C4 model](https://c4model.com), a common way to draw so
 - **Product owners and managers** see which parts a change touches and which decisions are still open.
 - **Architects** keep one model behind all diagrams, try a change before anyone builds it, and write down the reasons.
 - **Developers** go from a box to the code files behind it, and get a list of the work that a planned change asks for.
-- **Operations** sees which parts must never stop working, who owns them, and where to read what to do when one fails.
+- **Operations** sees which parts must never stop, who owns them, and where to read what to do when one fails.
 - **Finance and security** see what each part costs a month, which data is sensitive and who can reach it.
-- **Someone new to the team** starts with the big picture, searches for any name and reads why things are the way they are.
+- **Someone new to the team** starts with the big picture and reads why things are the way they are.
 
 Your team types in the costs and owners. The app does not measure them.
 
 ## What you can do
 
-Most of the pictures are about one problem of the made-up bank. A payment that looks like fraud is held back until a person has checked it, and customers call to ask where their payment is.
+Most pictures are about one problem of the made-up bank: a payment that looks like fraud is held until a person has checked it, and customers call to ask where it is.
 
 ### Show each person what they need
 
@@ -53,11 +53,11 @@ _A payment at step 4 of 16._
 
 ### Try a change before anyone builds it
 
-A **draft** is a copy in which you change what you like. It shows what is new, what is different and what goes away. When your team agrees, you apply it to the main model. If not, you throw it away.
+A **draft** is a copy in which you change what you like. It shows what is new, what is different and what goes away. When your team agrees, you apply it. If not, you throw it away.
 
 ![A draft called "Tell customers when a payment is held". A new box, "Held Payment Notifier", is green and marked Added. The box "Payments Service" is orange and marked Changed. The other boxes are faded.](docs/images/draft.png)
 
-_The proposal: a new part, marked Added, sends the customer a message. The part marked Changed tells it when a payment is held._
+_The new part, marked Added, sends the customer a message. The one marked Changed tells it when._
 
 ### Remember why
 
@@ -65,15 +65,23 @@ Each decision is kept with the model: the reason, what else was considered and w
 
 ![The Decisions page. The decision "Choose a fraud scoring provider" is open. It is marked Proposed, has a date to decide by, a short background, and two choices with the reason against each.](docs/images/decisions.png)
 
-_A decision that is still open: which company should check payments for fraud, and by which date to decide._
+_A decision that is still open: which company should check payments for fraud._
+
+### See what needs a look
+
+The app checks the model and lists what is wrong or risky, such as a link to a code file that is gone, or a part that many others need. It also says what it could not check. If something is fine as it is, say why: it no longer counts as open, and your reason stays for the next person.
+
+![The Findings page. One finding is marked as a suggestion: "Many parts depend on Mainframe Banking System". It names the four parts with a line to it and lists what the app could not see. Below, a person called Sam has answered that this is known, and why. At the end, a short list called "Not checked".](docs/images/findings.png)
+
+_When this old system stops, four other parts may stop too. Sam has said why the bank accepts that._
 
 ### Start from the code you have
 
-You do not have to draw it all yourself. The app reads your code, shows what it found and asks you about the rest, one question at a time. Some questions are for people who know the business and not the code, and "I don't know" is an answer too. Your answers become a draft that you check. This needs no AI.
+The app reads your code, shows what it found and asks you about the rest, one question at a time. Some questions are for people who know the business, and "I don't know" is an answer too. Your answers become a draft that you check. This needs no AI.
 
 ![The app asks "Does this system use Stripe (payments)?" and shows the file and line where it saw the name. The answers are: Yes, add it; Yes, under another name; Not used; It is part of our system; I don't know.](docs/images/import.png)
 
-_The app found a payment company's name in the code of a small made-up shop, and asks if the shop really uses it. In the app, "dp" is short for designPerspectives._
+_The app found a payment company's name in the code of a made-up shop, and asks if the shop uses it. "dp" is short for designPerspectives._
 
 ### Ask a question
 
@@ -87,7 +95,7 @@ _An example answer. The label after a statement takes you to that part of the di
 
 A web browser on a computer is enough if a colleague has the app. They can:
 
-- **Send you a read-only copy.** It is a folder: open the file `index.html` in it. You can look around, switch lenses, play flows and read decisions, and you cannot break anything.
+- **Send you a read-only copy.** It is a folder: open the file `index.html` in it. You can look at everything in it, and you cannot break anything.
 - **Run the app for the team,** and send you the address and a sign-in. Then you can also leave comments.
 
 Nobody has it yet? Send this page to a developer and ask: _"Please install this, run the demo and send me the read-only copy."_
@@ -115,14 +123,14 @@ Your browser opens the made-up bank. It is your own copy, so change what you lik
 
 **For the whole team:** the user guide explains [sign-in](docs/user-guide.md#sign-in-and-roles-optional) and how to [serve the app to other computers](docs/user-guide.md#commands).
 
-**In your build:** `dp check` finds mistakes in the model and links to code files that no longer exist, and `dp diff` sums up what a pull request changes in the model ([example build files](demo/ci-examples/)).
+**In your build:** `dp check` runs the same checks as the app, and `dp diff` sums up what a pull request changes in the model ([example build files](demo/ci-examples/)).
 
 ## Good to know
 
 - **Your information stays with you.** The model is text files in your project's folder, so your team can store it together with the code. There is no online service behind it and nothing to sign up for.
 - **Nothing goes to an AI** unless you connect one and say so. The app shows you the exact text first, with values that look like passwords hidden.
 - **A lens is not a lock.** Everyone who can open a project can read all of it, costs and notes included.
-- **It is not live editing.** Share the files the way your team shares its code (for example with git), or run the app on one computer for the team. If two people change the same thing at once, the last one counts.
+- **It is not live editing.** Share the files the way your team shares its code, or run the app on one computer for the team. If two people change the same thing at once, the last one counts.
 - **It is not finished.** This is Version **0.10.0**. What this page shows works today. The [plan for 1.0.0](docs/product-vision.md) says what comes next.
 
 ## Words you will see in the app
@@ -143,4 +151,4 @@ C1, C2 and C3 are the levels of the diagrams, from the big picture to close up.
 
 ## Credits
 
-The demo bank starts from the Internet Banking System ("Big Bank plc") example of the C4 model by Simon Brown, under the [Apache License 2.0](demo/LICENSE-APACHE-2.0). The [demo's credits](demo/README.md#credits) say what was used and what was added.
+The demo bank starts from the Internet Banking System ("Big Bank plc") example of the C4 model by Simon Brown, under the [Apache License 2.0](demo/LICENSE-APACHE-2.0). See the [demo's credits](demo/README.md#credits).
