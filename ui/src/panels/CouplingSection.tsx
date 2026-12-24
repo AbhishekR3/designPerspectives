@@ -3,6 +3,7 @@
  * diagram where it is one of the parts. Everything sits in the section's footer: its body is a fieldset that read-only disables.
  */
 
+import { useEffect, useRef } from "react";
 import { coverageNote, FIGURES, instabilityText } from "../../../src/shared/metricFigures";
 import { MetricMembers } from "../common/MetricMembers";
 import { cycleSizes, cycleText, metricMarks, wasText } from "../common/metricsText";
@@ -16,6 +17,9 @@ export interface Coupling {
   onExplain(): void;
 }
 
+/** A member pressed here: its own panel takes the focus, which would else be lost with the chip. */
+let focusNext: string | null = null;
+
 export function CouplingSection({ element, state, coupling, onReveal }: { element: ElementSummary; state: AppState; coupling: Coupling; onReveal(id: string): void }) {
   const { data, error, onExplain } = coupling;
   const mark = data ? metricMarks(data, state.elements).get(element.id) : undefined;
@@ -23,6 +27,17 @@ export function CouplingSection({ element, state, coupling, onReveal }: { elemen
   const level = mark ? data!.levels[mark.level] : null;
   const cycle = mark && level ? level.cycles.find((c) => c.id === mark.row.cycle) : undefined;
   const size = cycle && level ? (cycleSizes(level).get(cycle.id) ?? 0) : 0;
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Used up by the next element shown, whichever it is: a move that was cancelled must not take the focus later.
+    const wanted = focusNext === element.id;
+    focusNext = null;
+    if (wanted) box.current?.focus();
+  }, [element.id]);
+  const reveal = (id: string) => {
+    focusNext = id === element.id ? null : id;
+    onReveal(id);
+  };
   const name = (id: string) => state.elements.find((e) => e.id === id)?.name ?? id;
   const was = (figure: "ca" | "ce" | "instability" | "cycle") => (mark ? wasText(figure, mark.row, size, changed?.was) : "");
   return (
@@ -31,10 +46,12 @@ export function CouplingSection({ element, state, coupling, onReveal }: { elemen
       testId="coupling"
       defaultOpen
       footer={
-        <div className="coupling">
+        <div ref={box} className="coupling" role="group" aria-label={`Coupling of ${element.name}`} tabIndex={-1}>
           {!data &&
             (error ? (
-              <p className="error small">Could not load the figures: {error}</p>
+              <p className="error small" role="alert">
+                Could not load the figures: {error}
+              </p>
             ) : (
               <p className="muted small" role="status">
                 Not known yet.
@@ -64,7 +81,7 @@ export function CouplingSection({ element, state, coupling, onReveal }: { elemen
               </ul>
               {changed && !changed.was && <p className="small">New: not in {data!.before!.title}.</p>}
               {changed?.was && <p className="muted small">Compared with {data!.before!.title}.</p>}
-              {cycle && <MetricMembers key={cycle.id} ids={cycle.members} label="Members of the cycle" name={name} testId={(id) => `coupling-member-${id}`} onOpen={onReveal} />}
+              {cycle && <MetricMembers key={cycle.id} ids={cycle.members} label="Members of the cycle" name={name} testId={(id) => `coupling-member-${id}`} onOpen={reveal} />}
               <p className="muted small" data-testid="coupling-coverage">
                 {coverageNote(mark.row.lines)} {mark.where.charAt(0).toUpperCase() + mark.where.slice(1)}.
               </p>

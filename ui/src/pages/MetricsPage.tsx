@@ -18,6 +18,18 @@ import { CODE_COVERAGE, METRIC_LEVELS, type AppState, type MetricBefore, type Me
 
 const LEVEL_WORD: Record<MetricLevel, string> = { system: "Systems", container: "Containers", component: "Components" };
 const LEVEL_NAME: Record<MetricLevel, string> = { system: "systems", container: "containers", component: "components" };
+/** A column's name said alone: "Ca" and "Ce" get their words. */
+const spokenColumn = (id: "ca" | "ce") => `${FIGURES[id].short}, ${FIGURES[id].name.toLowerCase()}`;
+
+/** The dash of a missing figure, with words for a screen reader. */
+function Dash({ why }: { why: string }) {
+  return (
+    <>
+      <span aria-hidden="true">—</span>
+      <span className="visually-hidden">{why}</span>
+    </>
+  );
+}
 /** Rows shown before "Show all". */
 const SHOWN = 200;
 const COLUMNS: { id: SortColumn; label: string; title?: string }[] = [
@@ -203,6 +215,11 @@ function MetricTable({ data, level, elements, onReveal }: { data: MetricsRespons
   const [sort, setSort] = useState<Sort>(null);
   const [all, setAll] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
+  // "Show all" goes away when pressed: the focus moves to the first row it brought.
+  const tableRef = useRef<HTMLTableElement>(null);
+  useEffect(() => {
+    if (all) tableRef.current?.querySelectorAll<HTMLElement>("tbody th button")[SHOWN]?.focus();
+  }, [all]);
   const { rows, cycles } = data.levels[level];
   const table = useMemo(() => {
     const sizes = cycleSizes(data.levels[level]);
@@ -230,13 +247,20 @@ function MetricTable({ data, level, elements, onReveal }: { data: MetricsRespons
           {sort ? "" : ", sorted by Ca + Ce, highest first"}
         </span>
       </div>
-      <div className="table-wrap">
-        <table className="metrics-table" data-testid="metrics-table" aria-label={`Figures of the ${LEVEL_NAME[level]}`}>
+      {/* A box that can scroll sideways is reachable by keyboard. */}
+      <div className="table-wrap" role="region" aria-label="Table of figures" tabIndex={0}>
+        <table ref={tableRef} className="metrics-table" data-testid="metrics-table" aria-label={`Figures of the ${LEVEL_NAME[level]}`}>
           <thead>
             <tr>
               {COLUMNS.map((c) => (
                 <th key={c.id} scope="col" aria-sort={sort?.column === c.id ? (sort.descending ? "descending" : "ascending") : undefined}>
-                  <button className="ghost metrics-sort" onClick={() => setSort(nextSort(sort, c.id))} title={c.title ? `${c.title}. Sort by it` : "Sort by it"} data-testid={`metrics-sort-${c.id}`}>
+                  <button
+                    className="ghost metrics-sort"
+                    onClick={() => setSort(nextSort(sort, c.id))}
+                    title={c.title ? `${c.title}. Sort by it` : "Sort by it"}
+                    aria-label={c.id === "ca" || c.id === "ce" ? spokenColumn(c.id) : undefined}
+                    data-testid={`metrics-sort-${c.id}`}
+                  >
                     {c.label}
                     <span aria-hidden="true">{sort?.column === c.id ? (sort.descending ? " ▼" : " ▲") : ""}</span>
                   </button>
@@ -268,7 +292,7 @@ function MetricTable({ data, level, elements, onReveal }: { data: MetricsRespons
                     <span className="muted">{cell("ce")}</span>
                   </td>
                   <td className="num">
-                    {instabilityText(row.instability)}
+                    {row.instability === null ? <Dash why="no lines" /> : instabilityText(row.instability)}
                     <span className="muted">{cell("instability")}</span>
                   </td>
                   <td className="num">{row.lines}</td>
@@ -303,6 +327,10 @@ function MetricTable({ data, level, elements, onReveal }: { data: MetricsRespons
 
 function Cycles({ data, level, elements, onReveal, onOpenDiagram }: { data: MetricsResponse; level: MetricLevel; elements: Elements; onReveal(id: string): void; onOpenDiagram(key: string): void }) {
   const [all, setAll] = useState(false);
+  const listRef = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (all) listRef.current?.querySelectorAll<HTMLElement>(":scope > li > .metrics-cycle-head button")[50]?.focus();
+  }, [all]);
   const { cycles } = data.levels[level];
   const shown = all ? cycles : cycles.slice(0, 50);
   const outsideWord = (id: string) => (elements.get(id)?.kind === "container" ? "another container" : "another system");
@@ -310,12 +338,17 @@ function Cycles({ data, level, elements, onReveal, onOpenDiagram }: { data: Metr
     <section className="metrics-section" aria-labelledby="metrics-cycles-head" data-testid="metrics-cycles">
       <h2 id="metrics-cycles-head">Cycles</h2>
       {cycles.length === 0 && <p className="muted">No cycle among the {LEVEL_NAME[level]}.</p>}
-      <ul className="metrics-cycles">
+      <ul className="metrics-cycles" ref={listRef}>
         {shown.map((c) => (
           <li key={c.id} data-testid={`metrics-cycle-group-${c.id}`}>
             <div className="metrics-cycle-head">
               <strong>{cycleText(c.members.length)}</strong>
-              <button className="small" onClick={() => onOpenDiagram(c.diagram)} data-testid={`metrics-cycle-open-${c.id}`}>
+              <button
+                className="small"
+                onClick={() => onOpenDiagram(c.diagram)}
+                aria-label={`Open its diagram: ${cycleText(c.members.length).toLowerCase()} with ${elements.get(c.members[0]!)?.name ?? c.members[0]}`}
+                data-testid={`metrics-cycle-open-${c.id}`}
+              >
                 Open its diagram
               </button>
             </div>
@@ -405,13 +438,13 @@ function ScanCells({ at, names }: { at: ScanCoupling; names(ids: string[]): stri
   return (
     <>
       <td className="num" title={none}>
-        {at.ca ?? "—"}
+        {at.ca ?? <Dash why="not counted" />}
       </td>
       <td className="num" title={none}>
-        {at.ce ?? "—"}
+        {at.ce ?? <Dash why="not counted" />}
       </td>
       <td className="num" title={none ?? (at.instability === null ? "No imports either way" : undefined)}>
-        {instabilityText(at.instability)}
+        {at.instability === null ? <Dash why={none ? "not counted" : "no imports either way"} /> : instabilityText(at.instability)}
       </td>
       <td>
         {at.cycleSize ? (
@@ -423,7 +456,7 @@ function ScanCells({ at, names }: { at: ScanCoupling; names(ids: string[]): stri
             </div>
           </>
         ) : (
-          <span className="muted">{at.ca === null ? "—" : "No"}</span>
+          <span className="muted">{at.ca === null ? <Dash why="not counted" /> : "No"}</span>
         )}
       </td>
     </>
@@ -506,7 +539,7 @@ function ScanTab({ state, onOpenFindings, onOpenImport }: { state: AppState; onO
           {data.containers.length === 0 ? (
             <p className="muted">The scan found no container with source files.</p>
           ) : (
-            <div className="table-wrap">
+            <div className="table-wrap" role="region" aria-label="Table of the scan's figures" tabIndex={0}>
               <table className="metrics-table" data-testid="metrics-scan-table" aria-label="Figures from the code scan">
                 <thead>
                   <tr>
@@ -514,8 +547,12 @@ function ScanTab({ state, onOpenFindings, onOpenImport }: { state: AppState; onO
                     <th scope="col">Files</th>
                     <th scope="col">Languages</th>
                     <th scope="col">Size</th>
-                    <th scope="col">Ca</th>
-                    <th scope="col">Ce</th>
+                    <th scope="col" aria-label={spokenColumn("ca")} title={FIGURES.ca.name}>
+                      Ca
+                    </th>
+                    <th scope="col" aria-label={spokenColumn("ce")} title={FIGURES.ce.name}>
+                      Ce
+                    </th>
                     <th scope="col">Instability</th>
                     <th scope="col">Cycle</th>
                   </tr>

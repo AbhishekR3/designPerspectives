@@ -222,8 +222,14 @@
   background: color-mix(in srgb, var(--chip) 14%, var(--float));
   color: color-mix(in srgb, var(--chip) 55%, #ffffff);
 }
+/* The count and an empty value stay readable (4.5:1): an empty one has a dashed edge and no ground, not less opacity. */
+.dock-chip .n {
+  color: inherit;
+}
 .dock-chip.zero {
-  opacity: 0.55;
+  border-style: dashed;
+  background: transparent;
+  color: var(--muted);
 }
 .dock-chip.focus {
   outline: 2px solid var(--accent);

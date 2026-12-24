@@ -139,6 +139,12 @@ test("the panel of a system shows its coupling and leads to the page; a person's
   const row = data.levels.system.rows.find((r) => r.id === "internet-banking-system")!;
   await expect(page.getByTestId("coupling-ca")).toContainText(`${row.ca} depend`);
   await expect(page.getByTestId("coupling-ce")).toContainText(`It depends on ${row.ce} (Ce)`);
+  // A member of the cycle pressed in the panel: the focus goes to that element's figures, not nowhere.
+  const other = page.getByTestId("coupling-member-mainframe-banking-system");
+  await other.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("group", { name: "Coupling of Mainframe Banking System" })).toBeFocused();
+  await node(page, "internet-banking-system").click();
   await page.getByTestId("coupling-explain").click();
   await expect(page.getByTestId("metric-how-ca")).toBeFocused();
   await page.getByTestId("metrics-close").click();
@@ -176,6 +182,90 @@ test("with no scan the tab leads to the Import code page", async ({ page, server
   await page.goto(`${server.url}#/d/landscape?p=metrics/scan`);
   await page.getByTestId("metrics-to-import").click();
   await expect(page).toHaveURL(/p=import/);
+});
+
+test("a screen reader gets words for the short names and dashes, and the wide tables take the keyboard", async ({ page, server }) => {
+  const data = await figures(server);
+  await stubScan(page, SCAN);
+  await openDiagram(page, "landscape");
+  await page.getByTestId("dock-coupling").click();
+  await page.getByTestId("overlay-@metric:ca").click();
+  await expect(page.getByTestId("overlay-@metric:ca")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("overlay-@metric:ce")).toHaveAttribute("aria-pressed", "false");
+  const bank = data.levels.system.rows.find((r) => r.id === "internet-banking-system")!;
+  await expect(page.getByRole("img", { name: `${bank.ca} depend on it (Ca)` }).first()).toBeAttached();
+
+  await page.goto(`${server.url}#/d/landscape?p=metrics`);
+  const table = page.getByTestId("metrics-table");
+  await expect(table.getByRole("columnheader", { name: "Ca, depends on it" })).toBeVisible();
+  await expect(table.getByRole("columnheader", { name: "Ce, it depends on" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Open its diagram: cycle of \d+ with / }).first()).toBeVisible();
+
+  await page.setViewportSize({ width: 320, height: 700 });
+  const box = page.getByRole("region", { name: "Table of figures" });
+  await box.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => box.evaluate((e) => e.scrollLeft)).toBeGreaterThan(0);
+  expect(await page.getByTestId("metrics-page").evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+
+  await page.getByTestId("metrics-tab-scan").click();
+  await expect(page.getByTestId("metrics-scan-table").getByRole("columnheader", { name: "Ca, depends on it" })).toBeAttached();
+  await expect(page.getByTestId("scan-root-ios").getByRole("cell", { name: "not counted" }).first()).toBeAttached();
+  await expect(page.getByRole("region", { name: "Table of the scan's figures" })).toHaveAttribute("tabindex", "0");
+});
+
+test("a cycle of more than 20 shows 20, then all when asked, and Show all of the rows keeps the focus", async ({ page, server }) => {
+  const data = await figures(server);
+  const system = data.levels.system;
+  const members = Array.from({ length: 25 }, (_, i) => `member-${i + 1}`);
+  system.cycles = [{ ...system.cycles[0]!, members, outside: [] }];
+  const rows = Array.from({ length: 205 }, (_, i) => ({ ...system.rows[0]!, id: `row-${i}`, cycle: null }));
+  system.rows = rows;
+  await page.route("**/api/metrics", (route) => route.fulfill({ json: data }));
+  await openDiagram(page, "landscape");
+  await page.goto(`${server.url}#/d/landscape?p=metrics`);
+  const chips = page.getByTestId("metrics-cycles").getByRole("list", { name: "Members of the cycle" }).getByRole("listitem");
+  await expect(chips).toHaveCount(20);
+  const more = page.getByTestId("metric-members-all");
+  await expect(more).toHaveText("Show all 25");
+  await more.focus();
+  await page.keyboard.press("Enter");
+  await expect(chips).toHaveCount(25);
+  await expect(more).toBeFocused();
+
+  await page.getByTestId("metrics-all").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator('[data-testid^="metrics-row-"]')).toHaveCount(205);
+  await expect(page.locator('[data-testid^="metrics-open-"]').nth(200)).toBeFocused();
+});
+
+test("in a draft with a changed line, the page and the panel show the old figure beside the new one", async ({ page, server }) => {
+  const data = await figures(server);
+  const bank = data.levels.system.rows.find((r) => r.id === "internet-banking-system")!;
+  await openDiagram(page, "landscape");
+  await page.getByTestId("new-draft").click();
+  await page.getByTestId("draft-title").fill("Cut a line");
+  await page.getByTestId("draft-create").click();
+  await expect(page.getByTestId("draft-banner")).toContainText("Cut a line");
+
+  // Cut every line between the bank and the e-mail system, the containers' too: the bank depends on one system less.
+  const [draft] = fs.readdirSync(path.join(server.root, "architecture", "drafts"));
+  const headers = { "X-DP-Model": `draft:${draft}`, "Content-Type": "application/json" };
+  const state = await (await fetch(`${server.url}api/state`, { headers })).json();
+  const under = (id: string, top: string): boolean => {
+    const el = state.elements.find((e: { id: string }) => e.id === id);
+    return !!el && (el.id === top || under(el.parentId ?? "", top));
+  };
+  const cut = state.relationships.filter((r: { sourceId: string; destinationId: string }) => under(r.sourceId, "internet-banking-system") && under(r.destinationId, "e-mail-system"));
+  expect(cut.length).toBeGreaterThan(0);
+  for (const r of cut) expect((await fetch(`${server.url}api/relationships/${r.id}`, { method: "DELETE", headers })).ok).toBe(true);
+  await page.reload();
+
+  await node(page, "internet-banking-system").click();
+  await expect(page.getByTestId("coupling-ce")).toHaveText(`It depends on ${bank.ce - 1} (Ce), was ${bank.ce}`);
+  await page.getByTestId("metrics-btn").click();
+  await expect(page.getByTestId("metrics-compared")).toBeVisible();
+  await expect(page.getByTestId("metrics-row-internet-banking-system").getByRole("cell", { name: `${bank.ce - 1}, was ${bank.ce}` })).toBeVisible();
 });
 
 /** The demo exported without the figures (the default) and with them; every lens turns a metric overlay on, to see what an export does with that. */

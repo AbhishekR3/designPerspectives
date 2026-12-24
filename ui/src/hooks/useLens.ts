@@ -82,7 +82,14 @@ export function useLens(p: {
       let ov: NodeDecor["overlay"] = null;
       if (activeOverlay) {
         const o = overlayOf(activeOverlay, n, state, techs, findingMarks, metricMarks);
-        ov = { group: specLabel(activeOverlay), value: o.key, chip: o.chip, color: o.color, ...(activeOverlay.kind === "findings" ? { title: o.chip } : o.title ? { title: o.title } : {}) };
+        ov = {
+          group: specLabel(activeOverlay),
+          value: o.key,
+          chip: o.chip,
+          color: o.color,
+          spoken: o.spoken,
+          ...(activeOverlay.kind === "findings" ? { title: o.chip } : o.title ? { title: o.title } : {}),
+        };
       }
       const focusFs = filters.filter((f) => f.mode === "focus");
       const focused = focusFs.some((f) => matchesFilter(f, n, state, techs, findingMarks, metricMarks));

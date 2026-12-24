@@ -235,6 +235,7 @@ export function Dock({
                 key={encodeSpec(s.spec)}
                 className={`dock-group${sameSpec(s.spec, overlay) ? " on" : ""}`}
                 onClick={() => setOverlay(sameSpec(s.spec, overlay) ? null : s.spec)}
+                aria-pressed={sameSpec(s.spec, overlay)}
                 aria-description={s.description}
                 title={s.title ?? (sameSpec(s.spec, overlay) ? "Turn the overlay off" : "Colour the objects by this")}
                 data-testid={`overlay-${encodeSpec(s.spec)}`}

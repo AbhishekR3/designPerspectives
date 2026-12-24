@@ -5,7 +5,7 @@
  */
 import { SEVERITIES, SEVERITY_COLOR, SEVERITY_WORD, type FindingMark } from "./common/findingsText.js";
 import { isMetricFigure, METRIC_OVERLAY, type MetricFigureId } from "../../src/shared/metricFigures.js";
-import { bandOf, chipText, metricBands, metricLabel, type MetricMarks } from "./common/metricsText.js";
+import { bandOf, chipSpoken, chipText, metricBands, metricLabel, type MetricMarks } from "./common/metricsText.js";
 import type { AppState, CostSettings, Diagram, ElementSummary, TagGroup } from "../../src/shared/types.js";
 
 export type OverlaySpec =
@@ -137,6 +137,8 @@ export interface NodeOverlay {
   color: string | null;
   /** The words of the box's tooltip, when they say more than the chip. */
   title?: string;
+  /** What a screen reader says instead of the chip, when the chip is short. */
+  spoken?: string;
 }
 
 /** The marks of the findings overlay (`findingMarks`), or null while the findings are not known. */
@@ -147,7 +149,7 @@ export function overlayOf(s: OverlaySpec, el: ElementSummary & { change?: string
     const m = el.kind === "person" ? undefined : metrics?.get(el.id);
     const chip = chipText(s.name, m);
     const band = m ? bandOf(s.name, m.row) : null;
-    return { key: band?.key ?? null, chip, color: band?.color ?? null, title: m ? `${chip}, ${m.where}` : chip };
+    return { key: band?.key ?? null, chip, color: band?.color ?? null, title: m ? `${chip}, ${m.where}` : chip, spoken: chipSpoken(s.name, m) };
   }
   if (s.kind === "findings") {
     const m = marks?.get(el.id);

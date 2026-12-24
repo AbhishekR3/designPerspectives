@@ -78,6 +78,16 @@ export function chipText(figure: MetricFigureId, mark: MetricMark | undefined): 
   return row.cycle ? "In a cycle" : "In no cycle";
 }
 
+/** The box's value as a screen reader says it: "Ca 3" alone says nothing. */
+export function chipSpoken(figure: MetricFigureId, mark: MetricMark | undefined): string {
+  if (!mark) return "Not measured";
+  const { ca, ce } = mark.row;
+  if (figure === "ca") return `${ca} ${ca === 1 ? "depends" : "depend"} on it (Ca)`;
+  if (figure === "ce") return `It depends on ${ce} (Ce)`;
+  if (figure === "instability") return mark.row.instability === null ? "No instability: no lines" : `Instability ${instabilityText(mark.row.instability)}`;
+  return chipText(figure, mark);
+}
+
 /** The legend's word for the boxes with no value. */
 export const noneLabel = (figure: MetricFigureId): string => (figure === "instability" ? "No lines or not measured" : "Not measured");
 

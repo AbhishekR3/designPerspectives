@@ -2733,3 +2733,10 @@ button.metric-chip {
 button.metric-more {
   min-height: 24px;
 }
+.metrics-levels button.on {
+  font-weight: 600;
+}
+/* Muted words on a chip's blue ground would be under 4.5:1. */
+.metric-chip .muted {
+  color: inherit;
+}
