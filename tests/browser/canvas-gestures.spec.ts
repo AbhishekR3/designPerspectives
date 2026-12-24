@@ -239,9 +239,9 @@ test.describe("arrow keys", () => {
 
   test("Enter on a box that has the focus selects that box alone, also while several others are selected", async ({ page }) => {
     await openDiagram(page, KEY);
-    const others = (await page.locator(".react-flow__node").evaluateAll((all) => all.map((n) => n.getAttribute("data-id")!))).filter((id) => id !== BOX && !id.startsWith("boundary:")).slice(0, 2);
-    await node(page, others[0]).click();
-    await node(page, others[1]).click({ modifiers: ["Shift"] });
+    const [first, second] = (await page.locator(".react-flow__node").evaluateAll((all) => all.map((n) => n.getAttribute("data-id")!))).filter((id) => id !== BOX && !id.startsWith("boundary:"));
+    await node(page, first!).click();
+    await node(page, second!).click({ modifiers: ["Shift"] });
     await expect(page.locator(".react-flow__node.selected")).toHaveCount(2);
     await frame(page, BOX).focus();
     await page.keyboard.press("Enter");
