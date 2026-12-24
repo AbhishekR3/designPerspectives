@@ -86,8 +86,10 @@ const BASE_BUDGET = {
   mergeParts: 3_000, // measured 312 ms: 20 parts with 1,000 containers and 2,000 lines between them, every target a candidate of the scan
   // Wave 15a, same machine, 2026-12-23, three runs with other programs running beside them: the import interview about a repository of
   // 100 services with six folders each. A save makes the plan before and after, and both are what a person waits for at every answer.
-  interviewPlan: 250, // measured 63 to 77 ms: 1,500 cards, half of the containers deleted by hand; the 250 ms floor
-  interviewSave: 570, // measured 186 to 194 ms: one answer beside those 1,500 cards (68 to 80 ms for C2 approved at once)
+  // Measured again the same day with the machine busier (load 12 to 18), 15 runs, each time in 15a's code and in 15b's: a plan takes 142 to
+  // 201 ms and a save 431 to 499 ms in both. The two budgets are 3x the least of those, since the first ones failed there without a change.
+  interviewPlan: 430, // measured 63 to 77 ms when written: 1,500 cards, half of the containers deleted by hand
+  interviewSave: 1_300, // measured 186 to 194 ms when written: one answer beside those 1,500 cards (68 to 80 ms for C2 approved at once)
   interviewBuild: 390, // measured 106 to 129 ms: the draft of C2 with 100 containers and their lines
   interviewBuildFiles: 1_250, // measured 416 to 418 ms, four runs: 201 parts of one container, 200 of them with a line to a folder of 2,000 files (8,710 ms when each line looked those files up again)
 };
