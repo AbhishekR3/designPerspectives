@@ -351,6 +351,35 @@ describe("every task, preview then run", () => {
     expect(await lints("landscape")).not.toContain("front end");
   });
 
+  it("challenge: many findings of the chosen rules and many empty fields of the diagram each keep half the room", async () => {
+    const { dir, backend, c } = app();
+    const file = path.join(dir, "architecture", "workspace.json");
+    const was = fs.readFileSync(file, "utf-8");
+    /** The lines told with this many lines from the front end straight to the database, and containers that have a name and nothing else (two lines each). */
+    const lints = async (straight: number, bare: number): Promise<string[]> => {
+      const ws = JSON.parse(was);
+      const { containers } = ws.model.softwareSystems.find((s: any) => s.id === "internet-banking-system");
+      const page = containers.find((x: any) => x.id === "single-page-application");
+      const lines = Array.from({ length: straight }, (_, i) => ({ id: `straight-${i}`, sourceId: page.id, destinationId: "database", description: `Reads table ${i} of`, technology: "JDBC" }));
+      page.relationships = [...(page.relationships ?? []), ...lines];
+      containers.push(...Array.from({ length: bare }, (_, i) => ({ id: `bare-${i}`, name: `Bare ${i}` })));
+      fs.writeFileSync(file, json(ws));
+      expect((await previewRun(c, BODY.challenge!)).run.status).toBe(200);
+      return (/name="lint"[^\n]*\n([\s\S]*?)<<<END DATA/.exec(backend.calls.at(-1)!.user)?.[1] ?? "").trim().split("\n");
+    };
+    const count = (lines: string[]) => ({
+      found: lines.filter((l) => l.includes("goes from a front end straight to a database")).length,
+      ofDiagram: lines.filter((l) => l.includes('The container "Bare ')).length,
+      cut: lines.filter((l) => /^- \(and \d+ more\)$/.test(l)),
+    });
+    await ok(c.patch("/api/rules-settings", { presets: { "security-basics": true } }));
+    expect(count(await lints(70, 1))).toEqual({ found: 58, ofDiagram: 2, cut: ["- (and 12 more)"] });
+    expect(count(await lints(70, 20))).toEqual({ found: 30, ofDiagram: 30, cut: ["- (and 40 more)", "- (and 10 more)"] });
+    expect(count(await lints(1, 35))).toEqual({ found: 1, ofDiagram: 59, cut: ["- (and 11 more)"] });
+    // All of both where there is room for them.
+    expect(count(await lints(20, 20))).toEqual({ found: 20, ofDiagram: 40, cut: [] });
+  });
+
   it("draft-summary and decision-from-draft work on the selected draft; the decision is one undo step in that draft", async () => {
     const { dir, backend, c } = app();
     const { id, on } = await draftWithChange(c);

@@ -255,7 +255,7 @@ export function technologyText(technologies: readonly string[]): string {
   let out = "";
   for (const t of technologies) {
     out += (out && ", ") + t.slice(0, TECHNOLOGY_SHOWN + 1);
-    if (out.length > TECHNOLOGY_SHOWN) return `${out.slice(0, TECHNOLOGY_SHOWN)}…`;
+    if (out.length > TECHNOLOGY_SHOWN) return `${out.slice(0, TECHNOLOGY_SHOWN).replace(/[\uD800-\uDBFF]$/, "")}…`; // never half a character
   }
   return out;
 }

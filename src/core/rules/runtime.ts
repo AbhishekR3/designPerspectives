@@ -309,14 +309,15 @@ function topicsOf(idx: Index, facts: AccessFacts): Topic[] {
   for (const c of dataInOrder(idx, facts)) if (c.kind === "topic" || isQueue(idx, c.holderId)) topic(c.holderId, c.asset);
   /**
    * The topic a line is about, by its key, and what the line says of it. Data that the other end of a queue holds is a topic of the queue
-   * when neither end lists it. A copy from the hub's catalog may list it there, which is not seen here: what it reads is taken for the
-   * topic of that name, and what the queue writes to it for data of its own.
+   * when neither end lists it. A copy from the hub's catalog may list it there, which is not seen here: on a line from the copy, and in
+   * what it reads, the data is taken for the topic of that name; what the queue writes to the copy is taken for data of the copy.
    */
   const useOf = (e: AccessEntry): { key: string; by: string; ops: string; legacy: boolean } | null => {
     if (topics.has(e.columnKey)) return { key: e.columnKey, by: e.actingId, ops: e.ops, legacy: e.legacy };
     const group = groupOf.get(e.columnKey);
     if (group === "listed" || !isQueue(idx, e.actingId)) return null;
-    const ops = group === "not-listed" ? e.ops : e.ops.replace(/[^R]/g, "");
+    const isTopic = group === "not-listed" || idx.relationships.get(e.relationshipId)?.sourceId === e.holderId;
+    const ops = isTopic ? e.ops : e.ops.replace(/[^R]/g, "");
     return ops ? { key: topic(e.actingId, e.asset).key, by: e.holderId, ops, legacy: e.legacy } : null;
   };
   const uses = facts.entries.map(useOf);

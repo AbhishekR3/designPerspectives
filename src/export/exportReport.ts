@@ -20,7 +20,7 @@ import { DECISION_FILE_RE, DECISIONS_DIR } from "../core/decisions.js";
 import { isReferenceFile, referencePath } from "../core/reference.js";
 import type { Project } from "../core/project.js";
 import { allViews, type Element, type Relationship as WsRelationship } from "../core/workspace.js";
-import { buildIndex } from "../core/modelEdits.js";
+import { buildIndex, splitTech } from "../core/modelEdits.js";
 import { isObj } from "../core/util.js";
 import { isRuleId, ruleDef } from "../shared/rules.js";
 import type { AppState, AttachmentRef, ChecklistResponse, CommentList, Decision, ExportData, ExportMeta, FindingsResponse, MetricsResponse, ReferenceListResponse } from "../shared/types.js";
@@ -307,9 +307,6 @@ function shown(value: string): string {
   return one.length > 60 ? `${one.slice(0, 57)}...` : one;
 }
 
-/** A finding's title in the same way. It names data and technologies in quotes, and each of them is looked at by itself too: a value can look like one only at its start. */
-const shownTitle = (title: string): string => (title.split('"').some((part) => secretIn(part)) ? "(hidden: it looks like a secret)" : shown(title));
-
 const EMAIL = /[^\s@<>()]+@[^\s@<>()]+\.[a-z]{2,}/i;
 
 function list(heading: string, items: string[], note: string): MayNotLeave {
@@ -417,6 +414,15 @@ export function buildReport(input: ReportInput): ExportReport {
     return [`${about}: ${f.acknowledged.by ? `${shown(f.acknowledged.by)}: ` : ""}${shown(f.acknowledged.reason)}`];
   });
   // What a stranger would look for first: all of it can be read from the model too, but here it is a list.
+  // A title names data and technologies, and each of those is looked at by itself too: a value can look like a secret only at its start.
+  const named = [
+    ...[...state.elements, ...state.relationships].flatMap((o) => [...o.sensitive.map((s) => s.item), ...splitTech(o.technology)]),
+    ...state.elements.flatMap((e) => (e.data ?? []).map((d) => d.name)),
+    ...state.relationships.flatMap((r) => r.dataAccess.map((a) => a.asset)),
+  ];
+  // The start is enough: a long one is cut in the title.
+  const hidden = [...new Set(named.map((n) => n.trim()))].filter((n) => secretIn(n)).map((n) => n.slice(0, 40));
+  const shownTitle = (title: string): string => (hidden.some((n) => title.includes(n)) ? "(hidden: it looks like a secret)" : shown(title));
   const aboutSecurity = (findings?.findings ?? []).filter((f) => isRuleId(f.rule) && (ruleDef(f.rule).category === "security" || f.rule === "data/sensitive-readers")).map((f) => shownTitle(f.title));
   const mayNotLeave = [
     list("Acknowledgements", acknowledgements, "Leave them out with --without findings."),

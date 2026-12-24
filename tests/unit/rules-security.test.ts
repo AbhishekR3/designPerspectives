@@ -18,6 +18,7 @@ import {
   ordersDb,
   outside,
   PROBLEM,
+  ruleOn,
   run,
   saidBy,
   store,
@@ -137,6 +138,26 @@ describe("sensitive data that is not encrypted", () => {
     ["HTTP over TLS or mTLS", false],
     ["HTTP over TLS, no VPN", false],
     ["HTTPS or gRPC", false],
+    ["HTTP/1.1 or HTTPS", true],
+    ["HTTPS or plain HTTP", true],
+    ["HTTP/HTTPS", true],
+    ["HTTP (HTTPS)", true],
+    ["HTTPS/HTTP", true],
+    ["HTTP and HTTPS", true],
+    ["HTTPS and HTTP", true],
+    ["HTTP (TLS not enabled)", true],
+    ["HTTP with optional TLS", true],
+    ["HTTP (TLS optional)", true],
+    ["FTP/SFTP", true],
+    ["HTTPS, HTTP optional", true],
+    ["HTTP (TLS is not enabled)", true],
+    ["HTTP not encrypted", true],
+    ["HTTPS, HTTP disabled", false],
+    ["HTTP is not used, HTTPS", false],
+    ["HTTPS, not HTTP", false],
+    ["HTTPS only, no HTTP", false],
+    ["HTTP over non-blocking TLS", false],
+    ["HTTP/TLS", false],
     ["SFTP", false],
     ["FTPS", false],
     ["SQL", false],
@@ -239,6 +260,43 @@ describe("sensitive data that is not encrypted", () => {
     expect(ask(rule, over("SQL", { tags: "Unencrypted" }), { tags: ["open"] })).toEqual(NOTHING);
   });
 
+  it("a name of the team's own beside something that encrypts: another way when it is its encrypted twin, else what goes over it", () => {
+    for (const technology of ["MQTT/MQTTS", "MQTT or WSS", "MQTT"]) expect(ask(rule, over(technology), { technologies: ["MQTT"] }).targets, technology).toEqual(["api--db"]);
+    for (const technology of ["MQTT/WSS", "MQTT over WSS", "MQTTS"]) expect(ask(rule, over(technology), { technologies: ["MQTT"] }), technology).toEqual(NOTHING);
+  });
+
+  it("names that begin alike are each looked for, in whichever order the list has them", () => {
+    const COUNTS: [list: string[], found: string[], not: string[]][] = [
+      [["TLS", "TLS 1.0"], ["TLS", "TLS 1.0", "TLS 1.3", "HTTP over TLS 1.0"], ["SSH"]],
+      [
+        ["TLS 1.0", "TLS 1.1"],
+        ["TLS 1.0", "TLS 1.1", "HTTP over TLS 1.1"],
+        ["TLS", "TLS 1.3", "HTTP over TLS 1.3"],
+      ],
+      // The shorter name alone is encrypted here, so only the longer one says what the team does not trust.
+      [
+        ["HTTP", "HTTP over TLS 1.0"],
+        ["HTTP", "HTTP over TLS 1.0"],
+        ["HTTP over TLS 1.3", "TLS 1.0"],
+      ],
+    ];
+    for (const [list, found, not] of COUNTS)
+      for (const technologies of [list, [...list].reverse()]) {
+        for (const technology of found) expect(ask(rule, over(technology), { technologies }).targets, `${technology}, with ${technologies.join(" and ")}`).toEqual(["api--db"]);
+        for (const technology of not) expect(ask(rule, over(technology), { technologies }), `${technology}, with ${technologies.join(" and ")}`).toEqual(NOTHING);
+      }
+  });
+
+  it("a name of 60 characters is stored and looked for whichever characters they are, and one of 61 is refused", () => {
+    // Each of these is one character and two units of a JavaScript string.
+    for (const letter of ["𝐀", "x"]) {
+      const name = letter.repeat(60);
+      expect(ruleOn(rule, { technologies: [name] }).overrides[rule]?.params?.technologies).toEqual([name]);
+      expect(ask(rule, over(name), { technologies: [name] }).targets).toEqual(["api--db"]);
+      expect(() => ruleOn(rule, { technologies: [name + letter] })).toThrow(/at most 60 characters/);
+    }
+  });
+
   it("both lists empty, or with blank words only: said that there is nothing to look for, and an acknowledgement stays; one that is filled is enough", () => {
     const parts = over("HTTP", { tags: "Unencrypted" });
     const ws = model(parts);
@@ -266,6 +324,8 @@ describe("sensitive data that is not encrypted", () => {
       [names(51), false],
       [["SQL", "x".repeat(60)], true],
       [["SQL", "x".repeat(61)], false],
+      [["SQL", "𝐀".repeat(60)], true],
+      [["SQL", "𝐀".repeat(61)], false],
     ];
     for (const [technologies, counts] of COUNTS) {
       const which = `${technologies.length} names, ${technologies[1]!.length} characters`;

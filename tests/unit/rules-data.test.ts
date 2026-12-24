@@ -179,6 +179,16 @@ describe("several containers that write the same data", () => {
     expect(r.found[0]!.evidence.map((e) => e.element)).toEqual(["api", "job"]);
   });
 
+  it("one writer of data that a part of a linked store holds: the others may be outside this model, so an acknowledgement stays", () => {
+    const at = (linked: Obj): Parts => ({
+      containers: [...boxes("api"), box("db", { archType: "database", ...linked }, { components: [box("tables", { data: [{ name: "orders", kind: "table" }] })] })],
+      lines: [line("api", "tables", { orders: "C" })],
+    });
+    for (const linked of [{ catalog: "db" }, {}]) expect(ask(rule, at(linked))).toEqual(NOTHING);
+    expect(skippedBy(rule, at({ catalog: "db" }))).toEqual(["tables: orders"]);
+    expect(skippedBy(rule, at({}))).toEqual([]);
+  });
+
   it("a person is not a container", () => {
     expect(ask(rule, second("R", { people: boxes("ana", "bob"), lines: [line("ana", "db", { orders: "CUD" }), line("bob", "db", { orders: "U" })] }))).toEqual(NOTHING);
   });
@@ -277,6 +287,45 @@ describe("several containers that write the same data", () => {
       }
       expect(ask(rule, beside("", line("api", "db"), line("job", "db", { orders: "R" })))).toEqual(NOTHING);
       expect(ask(rule, beside("service", line("job", "db")))).toEqual(NOTHING);
+    });
+
+    it("at what has no symbol could be of all the writers: said too, when there are enough of them", () => {
+      const at = (archType: string, ...from: string[]): Parts => lettersElsewhere({ containers: [...boxes("api", "job"), store("db", archType, ["orders"])], lines: from.map((id) => line(id, "db")) });
+      const r = ask(rule, at("", "api", "job"));
+      expect(r.found).toEqual([]);
+      expect(r.notChecked).toEqual([expect.stringMatching(/^Lines without data letters .*: "orders" of "DB"\./)]);
+      expect(skippedBy(rule, at("", "api", "job"))).toEqual(["db: orders"]);
+      expect(ask(rule, at("", "api"))).toEqual(NOTHING);
+      expect(ask(rule, at("", "api", "api"))).toEqual(NOTHING);
+      expect(ask(rule, at("", "api", "job"), { from: 3 })).toEqual(NOTHING);
+      expect(ask(rule, at("service", "api", "job"))).toEqual(NOTHING);
+    });
+
+    // DB holds nothing itself: its component TABLES has the orders. A line is "from>to"; none has letters.
+    const AT_BOTH: [lines: string, writers: number, who: string][] = [
+      ["api>db job>db job>tables", 2, "API, and JOB once for both of its lines"],
+      ["api>db bank>db bank>tables", 2, "API, and the system BANK once for both of its lines"],
+      ["api>db bank>db gate>tables", 2, "API and GATE, whose system BANK may say the same again"],
+      ["api>db gate>db bank>tables", 2, "API and GATE, also when it is the system's line that is at the component"],
+      ["api>db bank>tables gate>tables", 2, "API and GATE, with its system at the same component"],
+      ["api>tables bank>db gate>db", 2, "API and GATE, with its system at the same container"],
+      ["gate>db safe>tables shop>db shop>tables", 2, "GATE and SAFE; the system of the store itself is nobody else"],
+      ["api>db job>tables bank>db vault>tables", 4, "API, JOB and the two systems"],
+      ["api>db bank>db vault>db bank>tables safe>tables", 3, "API, SAFE, and BANK once; VAULT is the system of SAFE"],
+      ["api>db job>tables shop>db shop>tables proc>tables", 2, "API and JOB; the system they are all in, and a part of the store, are nobody else"],
+    ];
+    it.each(AT_BOTH)("at a component that holds the data and at its container (%s) are of %i: %s", (lines, writers) => {
+      const db = box("db", { archType: "database" }, { components: [box("tables", { data: [{ name: "orders", kind: "table" }] }), ...boxes("proc")] });
+      const parts = lettersElsewhere({
+        containers: [...boxes("api", "job"), db],
+        systems: [system("bank", "gate"), system("vault", "safe")],
+        lines: lines.split(" ").map((l) => {
+          const [from = "", to = ""] = l.split(">");
+          return line(from, to);
+        }),
+      });
+      expect(ask(rule, parts, { from: writers }).notChecked).toEqual([expect.stringMatching(/^Lines without data letters .*: "orders" of "TABLES"\./)]);
+      expect(ask(rule, parts, { from: writers + 1 })).toEqual(NOTHING);
     });
 
     describe("are all there is", () => {

@@ -109,6 +109,22 @@ describe("many lines between two containers", () => {
       expect(ask(rule, parts)).toEqual(NOTHING);
     });
 
+    it("those of a container and those of its own system add up: said when they make the limit, and not with one fewer", () => {
+      const at = (own: number, whole: number): Parts => ({ containers: boxes("a", "b"), systems: [system("bank", "gate")], lines: [...times(own, "a", "bank"), ...times(whole, "shop", "bank")] });
+      const r = ask(rule, at(3, 2));
+      expect(r.found).toEqual([]);
+      expect(r.notChecked).toEqual([expect.stringMatching(/^Lines stop at a whole software system.* 5 or more .*: A and BANK\./)]);
+      for (const [own, whole] of [
+        [3, 1],
+        [2, 2],
+        [0, 3],
+      ] as const)
+        expect(ask(rule, at(own, whole))).toEqual(NOTHING);
+      // Those of another container are not its own.
+      const { lines = [], ...rest } = at(3, 0);
+      expect(ask(rule, { ...rest, lines: [...lines, ...times(2, "b", "bank")] })).toEqual(NOTHING);
+    });
+
     it("say nothing of a pair that is found without them, and a system drawn without containers is counted as one", () => {
       const r = ask(rule, at(...times(5, "a", "gate"), line("a", "bank")));
       expect([r.targets, r.notChecked]).toEqual([["a--gate"], []]);
@@ -412,6 +428,16 @@ describe("a queue that only its technology calls one", () => {
     expect(ask(rule, at("queue")).notChecked).toEqual([SAID]);
   });
 
+  it.each(RULES)("%s: the same where no line of the model has letters", (rule) => {
+    const at = (kind: string): Parts => ({ containers: [...boxes("a", "b"), byTechnology("Kafka", kind, "t1")], lines: [line("a", "bus"), line("b", "bus")] });
+    expect(ask(rule, at("topic")).notChecked).toEqual([
+      rule === "runtime/event-loop"
+        ? expect.stringMatching(/^2 lines between a container and a queue have no data letters.*: A → BUS, B → BUS\./)
+        : expect.stringMatching(/^Nothing seems to read 1 topic.*: "t1" of "BUS"\./),
+    ]);
+    expect(ask(rule, at("queue")).notChecked).toEqual([SAID]);
+  });
+
   it.each(RULES)("%s says nothing of another symbol or technology, nor of a queue that nothing is said about", (rule) => {
     const OTHERS = [
       { ...byTechnology("Kafka", "queue", "t1"), ...dp({ archType: "service", data: [{ name: "t1", kind: "queue" }] }) },
@@ -455,6 +481,10 @@ describe("a topic named at a part of a queue", () => {
     expect(loop.found).toHaveLength(1);
     const unread = ask("runtime/unread-topic", { containers, lines: [line("a", "part", { t1: "C" }), line("b", "bus", { t2: "R" })] });
     expect(unread.found.map((f) => f.id)).toEqual([findingId("runtime/unread-topic", element("part"), ["t1"])]);
+    // The same where the queue calls both.
+    const called = (topic: string): Parts => ({ containers, lines: [line("part", "a", { t1: "C" }), line("bus", "b", { [topic]: "R" })] });
+    expect(ask("runtime/unread-topic", called("t1"))).toEqual(NOTHING);
+    expect(ask("runtime/unread-topic", called("t2")).found.map((f) => f.id)).toEqual([findingId("runtime/unread-topic", element("part"), ["t1"])]);
   });
 
   describe("that two parts of the queue list", () => {
@@ -501,6 +531,40 @@ describe("a topic named at a part of a queue", () => {
     const other = ask("runtime/unread-topic", { containers, lines: [line("a", "bus", { t1: "C" }), line("b", "part", { t2: "R" })] });
     expect(other.found.map((f) => f.id)).toEqual([findingId("runtime/unread-topic", element("bus"), ["t1"])]);
     expect(ask("runtime/unread-topic", { containers, lines: [line("a", "part", { t1: "C" }), line("b", "far", { t1: "R" })] }).targets).toEqual(["bus"]);
+  });
+});
+
+describe("a queue beside a copy from the catalog, which may list the data itself", () => {
+  const linked = box("b", { catalog: "shared" });
+  const RULES = ["runtime/event-loop", "runtime/unread-topic"] as const;
+
+  it("what the copy reads from the queue is the topic of that name", () => {
+    const at = (bus: Obj, ...more: Obj[]): Parts => ({
+      containers: [...boxes("a"), linked, bus],
+      lines: [line("a", "bus", { t1: "C", ...(more.length ? { t2: "R" } : {}) }), line("bus", "b", { t1: "R" }), ...more],
+    });
+    for (const rule of RULES) expect(ask(rule, at(queue("bus"))), rule).toEqual(NOTHING);
+    // Events go round over the copy when it writes back.
+    const loop = ask("runtime/event-loop", at(queue("bus", "t2"), line("b", "bus", { t2: "C" })));
+    expect(loop.targets).toEqual(["bus"]);
+    expect(loop.found[0]!.evidence.map((e) => e.element)).toEqual(expect.arrayContaining(["a", "b"]));
+    expect(ask("runtime/unread-topic", at(queue("bus", "t2"), line("b", "bus", { t2: "C" })))).toEqual(NOTHING);
+    // The same where the queue lists nothing: a line from the copy says what the copy does.
+    for (const t of ["t1", "t2"]) {
+      const parts = at(queue("bus"), line("b", "bus", { [t]: "C" }));
+      expect(ask("runtime/event-loop", parts).targets, t).toEqual(["bus"]);
+      expect(ask("runtime/unread-topic", parts), t).toEqual(NOTHING);
+    }
+    // Another name is another topic.
+    const other = ask("runtime/unread-topic", { containers: [...boxes("a"), linked, queue("bus")], lines: [line("a", "bus", { t1: "C" }), line("bus", "b", { t3: "R" })] });
+    expect(other.found.map((f) => f.id)).toEqual([findingId("runtime/unread-topic", element("bus"), ["t1"])]);
+  });
+
+  it("what the queue writes to the copy is data of the copy, and no topic", () => {
+    const lines = [line("bus", "b", { customers: "C" })];
+    for (const rule of RULES) expect(ask(rule, { containers: [linked, queue("bus")], lines }), rule).toEqual(NOTHING);
+    // Of a container that is no copy dp sees that it lists no such data.
+    expect(ask("runtime/unread-topic", { containers: [...boxes("b"), queue("bus")], lines }).targets).toEqual(["bus"]);
   });
 });
 
@@ -553,6 +617,8 @@ describe("a topic that nobody reads", () => {
     expect(ask(rule, lettersElsewhere({ containers: [...boxes("a", "b"), queue("bus", "t1")], lines: calls("a", "b") }))).toEqual(NOTHING);
     expect(ask(rule, { containers: [...boxes("a"), queue("bus", "t1")], lines: [line("a", "bus", { t1: "D" })] })).toEqual(NOTHING);
     expect(ask(rule, { containers: [...boxes("a"), store("db", "database", ["log"])], lines: [line("a", "db", { log: "C" })] })).toEqual(NOTHING);
+    // Data that neither of two containers lists is no topic either: none of them is a queue.
+    expect(ask(rule, { containers: boxes("a", "b"), lines: [line("a", "b", { log: "C" })] })).toEqual(NOTHING);
   });
 
   it("a line at the queue that has no letters may be the reader: said, with the topic; one elsewhere says nothing", () => {
@@ -575,6 +641,24 @@ describe("a topic that nobody reads", () => {
     expect(ask(rule, at(line("b", "bus"))).notChecked).toEqual([expect.stringMatching(/1 topic.*: "t1" of "PART"\./)]);
     expect(ask(rule, at(line("b", "other")))).toEqual(NOTHING);
     expect(ask(rule, at(line("b", "bus"), line("a", "part", { t1: "R" })))).toEqual(NOTHING);
+  });
+
+  it("a listed topic where no line of the model has letters: said when a line is at the queue, and not without one", () => {
+    const at = (...lines: Obj[]): Parts => ({ containers: [...boxes("a", "b"), queue("bus", "t1")], lines });
+    const r = ask(rule, at(line("a", "bus")));
+    expect(r.found).toEqual([]);
+    expect(r.notChecked).toEqual([expect.stringMatching(/^Nothing seems to read 1 topic.*no data letters.*: "t1" of "BUS"\./)]);
+    expect(ask(rule, at(...calls("a", "b")))).toEqual(NOTHING);
+  });
+
+  it("is not told of a topic that a part of a linked queue holds, and is of one that no copy holds", () => {
+    const at = (linked: Obj): Parts => ({
+      containers: [...boxes("a"), box("bus", { archType: "queue", ...linked }, { components: [box("part", { data: [{ name: "t1", kind: "topic" }] })] })],
+      lines: [line("a", "part", { t1: "C" })],
+    });
+    expect(ask(rule, at({ catalog: "bus" }))).toEqual(NOTHING);
+    expect(skippedBy(rule, at({ catalog: "bus" }))).toEqual(["part: t1"]);
+    expect(ask(rule, at({})).targets).toEqual(["part"]);
   });
 
   it("an acknowledgement silences it until something reads the topic, and stays while a line has no letters", () => {

@@ -110,13 +110,17 @@ const TWIN_OF: ReadonlyMap<string, string> = new Map([
 const NOT: ReadonlySet<string> = new Set(["no", "non", "not", "without"]);
 /** What may stand between the "not" and the name: "not over TLS", "without any TLS". In "over non-blocking TLS" the "non" is about something else. */
 const BETWEEN: ReadonlySet<string> = new Set(["any", "over", "using", "via", "with", "plain"]);
-const OFF: ReadonlySet<string> = new Set(["off", "disabled", "none", "optional"]);
+const OFF: ReadonlySet<string> = new Set(["off", "disabled", "none"]);
 const ON: ReadonlySet<string> = new Set(["on", "yet", "used", "enabled", "enforced", "required", "supported", "configured"]);
 /** Whether the words before the name at `i` say that it is not used: "not HTTP", "without any TLS". */
 const isDenied = (words: readonly string[], i: number): boolean => NOT.has(words[i - 1] ?? "") || (BETWEEN.has(words[i - 1] ?? "") && NOT.has(words[i - 2] ?? ""));
-/** Whether the words after it do: "TLS disabled", "TLS not enabled". */
-const isOff = (words: readonly string[], i: number): boolean => OFF.has(words[i + 1] ?? "") || (words[i + 1] === "not" && ON.has(words[i + 2] ?? ""));
-const encryptsAt = (words: readonly string[], i: number): boolean => ENCRYPTED.has(words[i] ?? "") && words[i - 1] !== "optional" && !isDenied(words, i) && !isOff(words, i);
+/** Whether the words from `end` on, after the name, do: "TLS disabled", "TLS is not enabled". */
+function isOff(words: readonly string[], end: number): boolean {
+  const at = words[end] === "is" ? end + 1 : end;
+  return OFF.has(words[at] ?? "") || (words[at] === "not" && ON.has(words[at + 1] ?? ""));
+}
+const isOptional = (words: readonly string[], i: number): boolean => words[i - 1] === "optional" || words[i + 1] === "optional" || (words[i + 1] === "is" && words[i + 2] === "optional");
+const encryptsAt = (words: readonly string[], i: number): boolean => ENCRYPTED.has(words[i] ?? "") && !isOptional(words, i) && !isDenied(words, i) && !isOff(words, i + 1);
 const isEncrypted = (words: readonly string[]): boolean => words.some((_, i) => encryptsAt(words, i));
 
 /** "HTTP or HTTPS", "HTTPS and plain HTTP", "HTTP (HTTPS)": the words from `i` up to `end` are one of two ways, and the other one encrypts. */
@@ -168,7 +172,7 @@ function finder(names: readonly string[]): (technology: string) => string | null
       if (isDenied(words, i)) continue;
       let at = root.next.get(words[i] ?? "");
       for (let end = i + 1; at; end++) {
-        if (at.name !== null && (!encrypted || at.encrypts || isChoice(words, i, end))) return at.name;
+        if (at.name !== null && !isOff(words, end) && (!encrypted || at.encrypts || isChoice(words, i, end))) return at.name;
         at = at.next.get(words[end] ?? "");
       }
     }
