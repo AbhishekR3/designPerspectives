@@ -22,6 +22,8 @@ Everything designPerspectives (dp) does today, feature by feature. For a short i
 - **Sticky notes** in Markdown, stuck to a box or line or to the diagram; they are part of the model, so they go through drafts and show in the change list. The **Notes** page lists every note and sticky. Applying a draft that removes objects offers to delete the comment threads about them.
 - **A checklist beside the diagram** for starting a project or importing a codebase. Items that dp can
   check (labels, descriptions, the scan, the import review) tick themselves.
+- **Findings and rules.** dp checks the model against a list of rules and says what needs a look, with the evidence. Your team decides on
+  the **Rules** page which rules run and how serious each one is. A rule never stops you from saving.
 - **Decisions (architecture decision records, ADRs)** explain why the architecture is the way it is: the choice, the alternatives,
   and when another option would win. One Markdown file per decision, reviewed in drafts like the rest. A decision can link to web pages, code and local files, and a person without edit rights can propose one ([docs/decisions.md](decisions.md), REC-04).
 - **Reference notes**: a library of patterns, anti-patterns and checklists kept beside the model, per project and shared across a hub. Fifteen starter entries can be added with one click ([docs/decisions.md](decisions.md), REC-06).
@@ -198,7 +200,8 @@ prompt that does not fit before sending it. The size is an estimate that can be 
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `dp serve [PATH]`                     | Serve the model in the browser. Creates an empty model if the folder has none.                                                                                                                                                                                                                                            | `--demo` sample model, code and history; `--port` (8765); `--host` (127.0.0.1); `--read-only`; `--insecure`; `--users FILE`; `--code-root DIR`; `--hub` serve a hub folder; `--allow-host NAME`; `--allow-target-host NAME` (System Testing: let intercept points forward to that host); `--traces DIR`; `--log-requests` (one JSON line per request on standard error); `--no-open` |
 | `dp init [PATH]`                      | Create the model without starting the server.                                                                                                                                                                                                                                                                             | `--demo`; `--empty` (default); `--name NAME`; `--hub` create a hub (with `--demo`, the demo hub)                                                                                                                                                                                                                     |
-| `dp check [PATH]`                     | Check the model, its drafts and its code mapping. Also `dp validate`. Exit code 0 OK, 1 problems, 2 no model. A warning that someone acknowledged is not printed and is counted in the last line. One information line counts the comment threads (never a warning or an error).                                                                                                                                                                                                             | `--strict` also fail on warnings that nobody acknowledged; `--json` print the result as JSON (errors, warnings, infos, comment counts, findings, the acknowledged count, stale acknowledgements and what was not checked); `--code-root DIR`; `--hub` check every project and the catalog                                                                                                                                                                                                                     |
+| `dp check [PATH]`                     | Check the model, its drafts and its code mapping. Also `dp validate`. Exit code 0 OK, 1 problems, 2 no model. A warning that someone acknowledged is not printed and is counted in the last line. Which rules run is set in the project (the Rules page); an information line names what is switched off there. One information line counts the comment threads (never a warning or an error).                                                                                                                                                                                                             | `--fail-on warn\|error` what fails the check: problems only (`error`, the default), or warnings that nobody acknowledged too (`warn`); `--strict` the same as `--fail-on warn`; `--preset NAME` run the rules of a preset (`c4-basics`) too, for this check only (repeat for more); `--json` print the result as JSON (errors, warnings, infos, comment counts, findings, the acknowledged count, stale acknowledgements and what was not checked); `--code-root DIR`; `--hub` check every project and the catalog                                                                                                                                                                                                                     |
+| `dp checklist [PATH]`                 | List the project's checklist: each item with its state (open, done, skipped or wrong), its answer, and what dp found for the items it checks itself. It reads the main model on disk and changes nothing. Exit code 0 whatever the state, 2 no model. | `--json` |
 | `dp diff [PATH]`                      | What changed since a git branch, tag or commit, with the count of new comment threads and replies.                                                                                                                                                                                                                                                                           | `--base REF`; `--head REF`; `--format md\|json`; `--out FILE`; `--exit-code`; `--no-code`; `--code-root DIR`                                                                                                                                                                                                         |
 | `dp metrics [PATH]`                   | How the parts of the model depend on each other: Ca, Ce, instability and cycles for each system, container and component, counted from the model's lines. Exit code 0 OK, 1 a model that cannot be measured (or a wrong option), 2 no model.                                                                                                                                 | `--level system\|container\|component`; `--json`; `--csv`                                                                                                                                                                                                                                                            |
 | `dp export html [PATH]`               | Write a read-only snapshot of one project as a folder that opens in a browser with no server (from a web host or from disk). Without `--yes` it only prints the report of what the export holds and writes nothing. Exit code 0 OK, 1 refused, 2 no model or unreadable version. | `--out DIR` (required); `--model main\|ref:<git ref>`; `--as ROLE`; `--with` / `--without` lists; `--date YYYY-MM-DD`; `--allow-secret-looking FIELD`; `--code-root DIR`; `--yes` to write |
@@ -236,8 +239,10 @@ Examples:
 dp serve --port 9000 --no-open
 dp serve --code-root ../my-service     # the folder the components' code paths point into
 dp serve --read-only                   # nobody can change anything
-dp check --strict                      # warnings that nobody acknowledged also fail
+dp check --fail-on warn                # warnings that nobody acknowledged also fail (the same as --strict)
+dp check --preset c4-basics            # with the rules of C4 basics, also in a project that switched them off
 dp check --json                        # the same result as JSON, with the findings and the comment counts
+dp checklist                           # what is still open on the checklist
 dp diff --base origin/main --exit-code # exit code 1 when the model changed
 dp plan tell-customers-when-a-payment-is-held --check
 dp users add sam --role engineer --password-stdin < password.txt
@@ -266,7 +271,7 @@ dp's own files (comments, checklist, decision records and `architecture/roles.js
 ## Home page, hub and shared catalog
 
 `#/home` (the house link at the top of the sidebar) is the home page: a card per project with a
-picture of its landscape, what needs a look (model problems, findings nobody acknowledged, drafts behind
+picture of its landscape, what needs a look (model problems, findings to look at, drafts behind
 main, decisions due or with a trigger met, shared tables written by several projects, copies that drifted from the
 catalog), what is being watched, and the latest decisions.
 
@@ -375,7 +380,7 @@ The users file holds password hashes and must not be committed. `.dp/` is added 
 | `architecture/attachments/<sha256>.<ext>` | An image, PDF, text or Office file attached to the model, named by the hash of its bytes, so the same bytes are stored once. Beside the model, not part of it: the model refers to a file by its hash. A file that nothing refers to is listed by `dp check` and can be removed. |
 | `architecture/checklist/<id>.json`     | One checklist item each: a task, question or assumption, with its answer and who ticked it. The folder is created with the first item; a `checklist.json` from an earlier dp is split into these files once. Not part of the model.                                                                                                                                                                                                   |
 | `architecture/comments/<id>.json`      | One comment thread each: a comment, idea or question about an element, relationship or diagram, with replies and resolved state. The folder is created with the first comment; a `comments.json` from an earlier dp is split into these files once. Not part of the model.                                                                                                                                                            |
-| `architecture/designperspectives.json` | Tag groups, lenses, the list of characteristics and cost settings (data Structurizr has no place for).                                                                                                                                                                                                                                                                                                                                |
+| `architecture/designperspectives.json` | Tag groups, lenses, the list of characteristics, cost settings and which rules run (data Structurizr has no place for).                                                                                                                                                                                                                                                                                                                                |
 | `architecture/decisions/NNNN-title.md` | One decision record each: a short front matter (`status`, `kind`, `date`, `deciders`, `affects`, `supersedes`, `tags`, `review-by`, `decide-by`, `expires`, `applies-to`), then `# Title` and the sections Context, Decision, Alternatives (`### Option` with "Why not now" and "Would choose if"), Consequences and Revisit triggers (a checklist). Other sections are kept. Part of the model: drafts, diffs and undo include them. |
 | `architecture/reference/<slug>.md`     | One reference note each (a pattern, anti-pattern, principle, checklist or note): a short front matter (`kind`, `tags`, `characteristics`, `rules`, `sources`, `check`), then its sections. Beside the model, not part of it: no drafts or undo. A hub keeps shared notes in `<hub>/reference/`. |
 | `architecture/drafts/<id>/`            | A draft (planned change): its own `workspace.json`, `designperspectives.json` and `decisions/`, `draft.json` (title, description, date, and optional `branch`, `link` and `changed`: who last changed the draft when it was not its author, and when; written only with sign-in on) and `base/` (the main model when the draft was made, used when applying it). `code.json` and `code/` hold planned code edits, kept out of your code folder until apply.                                                                                     |
@@ -406,6 +411,30 @@ tables, topics or buckets they hold) and `dp.catalog` (the shared catalog elemen
 The sidecar also holds per-object `styles` (colours, line style, text size) and per-diagram
 `layouts` (box sizes, line anchors/bends/label positions, the default line shape; box positions for
 connector and code diagrams).
+
+It also holds the project's choice of rules, in the block `rules`. The [Rules page](#drafts-and-review) writes it, and only
+when something differs from what dp does by itself. A project without the block has the preset "C4 basics" on and nothing changed.
+In this example the preset is off, one of its rules (every line says what flows) is on all the same and is a problem, the rule about
+unmapped code is off, the checklist's rule about people is on, and a bottleneck candidate needs lines from 6 others:
+
+```json
+"rules": {
+  "presets": [],
+  "overrides": {
+    "code/unmapped": { "off": true },
+    "labels": { "off": false, "severity": "error" },
+    "people": { "off": false },
+    "structure/bottleneck": { "params": { "dependents": 6 } }
+  }
+}
+```
+
+- `presets`: the presets that are on. dp leaves the key out while the list is `["c4-basics"]`, its default.
+- `overrides`: what is changed of single rules, by the name the Rules page shows for each ("Name in dp check"), which is also in
+  `dp check --json`. `off` is `true` for off, and `false` for on although no preset switches it on. `severity` is `error`,
+  `warning` or `info`. `params` holds the limits.
+- A name that this version of dp does not know, or a value that does not fit, stays in the file and does nothing. dp says so for a
+  name: "Not checked" on the Findings and Rules pages, and a line in `dp check`.
 
 ## Features
 
@@ -634,6 +663,10 @@ hub, and not against a draft.
   notes, and a hub has a page for the shared ones. Each note has a kind (pattern, anti-pattern, principle,
   checklist or note), tags, sources and its own sections. A project's note with the same name replaces the
   hub's. Kept in `architecture/reference/`, outside drafts and undo.
+  - Each note has an address you can share or keep: `p=reference/<slug>` in a project, `#/reference/<slug>` on the hub's
+    page, and `p=reference/hub/<slug>` for the hub's note that one of the project replaces. Back and Forward go from note to note.
+  - A note can name the rules it is about, in the field **Rules** (the Rules page shows the name of each: "Name in dp check").
+    The Findings and Rules pages then link to the note, and the note links back to its rules.
 - **Comments, ideas and questions**: right-click a box, a line or empty space and choose **Comment…**.
   Threads can be replied to and resolved. Comments are stored separately from the model, in
   `architecture/comments/` (one file per thread), with no undo step and no place in drafts. A comment
@@ -647,18 +680,43 @@ hub, and not against a draft.
   container has a technology, the code is scanned, ...) tick themselves and can show what still fails, for
   the version on screen. Right-click a box, a line or the canvas and choose **Add to checklist…** to add an
   item about it. Kept in `architecture/checklist/` (one file per item), next to the model and not part of it.
-  Architects and engineers change it; viewers read it.
+  Architects and engineers change it; viewers read it. `dp checklist` prints it in a terminal.
 - **Findings**: the **Findings** button in the toolbar (`p=findings`) lists what dp's own checks found in the
-  version on screen: code paths and key code that are gone, code no component maps, decisions about deleted
+  version on screen: empty fields, code paths and key code that are gone, code no component maps, decisions about deleted
   objects, data nobody creates, stored files nothing uses and more. Two kinds come from the model itself: a
   stage that leads to an element which does not exist, and a part that at least four other containers or
   systems depend on (a suggested risk, not a proven bug). Each finding names its object, shows the evidence
   and says what dp could not see. What was not checked is listed too, so an empty list never means that all is well.
+  - Each finding links to its rule, and to the reference notes about that rule. A rule with more than five open findings
+    is one block that you open and close. The page lists the first 100 of a rule and says how many more there are;
+    `dp check --json` lists them all.
+  - The number on the button, in the bell and on the home page is what there is to look at: the warnings that nobody
+    acknowledged, and the problems your team made of a rule. It leaves out suggestions and empty fields. The empty fields
+    stand last on the page, in blocks that start closed.
   - **Acknowledge** says "seen, and here is why it is fine". Your reason, your name and the date are kept in
     the model, on the object itself. So an acknowledgement can be undone, goes through drafts, and shows in
     `dp diff`. It needs the right to change the model. A problem of the model itself cannot be acknowledged.
   - An acknowledged warning leaves the counts, the **Findings** overlay and `dp check --strict`. When the thing
     is fixed, the acknowledgement stays under "Acknowledgements with no finding" until someone clears it.
+- **Rules**: the **Rules** button on the Findings page (`p=rules`, and `p=rules/<rule>` for one of them) shows every rule
+  dp checks. Your team decides which of them run. A rule never stops you from saving. The page has three parts:
+  - **Presets**: rules that are switched on and off together. **C4 basics** is on in every project until someone switches it
+    off. It asks for a description on every person, system, container and component, a technology on every container and
+    component, a label on every line that says what flows ("Uses" and "Uses 2" do not), and a technology on every line from one
+    container to another. A line inside one container needs none. It also warns about a flow that shows a box and something
+    inside that box side by side. "TBD" counts as filled in.
+  - **dp's own checks**: on in every project until switched off, such as code paths that do not exist or data nobody creates.
+    Two of them are always on, because the model is broken until they are fixed.
+  - **From the checklist**: the checks the checklist makes for its items. Switch one on to have it as a finding too, also in
+    `dp check`. The checklist itself stays as it is.
+  - Open a rule to read what it means, why it is on or off, how sure dp is and which notes explain it, and to change it:
+    **How serious** it is (a problem, a warning or a suggestion) and its limits, such as how many others must depend on a
+    bottleneck candidate. **Back to the default** takes your changes back. A rule that is a guess stays a suggestion.
+  - A problem fails `dp check` and cannot be acknowledged, so making a rule a problem opens its acknowledged findings again.
+    A rule that is switched off finds nothing, and what was acknowledged of it counts again when you switch it on.
+  - The choice is part of the model, in `designperspectives.json`. It needs the right to change the model, can be undone, goes
+    through drafts, and shows in the change list and in `dp diff`. `dp check` says which rules a project switched off or made
+    less serious; a changed limit shows on the Rules page and in `dp diff`.
 - **Metrics**: the **Metrics** button in the toolbar (`p=metrics`) shows how the parts depend on each other, for
   the version on screen. dp counts them from the lines in the model, so they work for any language:
   - **Ca**: how many others depend on it. **Ce**: how many others it depends on. **Instability**: Ce ÷ (Ca + Ce),
@@ -673,8 +731,9 @@ hub, and not against a draft.
     code scan found, before there is a model. Its coupling is approximate: it comes from imports, and containers mostly
     talk over the network, which imports do not show.
   - A high number is not bad in itself. A dependency that nobody drew is not counted.
-- **In CI**: `dp check` fails the build on model problems; `dp diff --base <ref>` writes a Markdown summary
-  for a pull request comment. Sample workflows are in [demo/ci-examples/](../demo/ci-examples/).
+- **In CI**: `dp check` fails the build on model problems and on the findings of a rule your team made a problem;
+  `--fail-on warn` (or `--strict`) also on warnings that nobody acknowledged, empty fields among them.
+  `dp diff --base <ref>` writes a Markdown summary for a pull request comment. Sample workflows are in [demo/ci-examples/](../demo/ci-examples/).
 
 ### Using the app
 
@@ -686,6 +745,7 @@ hub, and not against a draft.
   It prints a report first (counts, what usually should not leave the team, what was left out, the content hash) and
   writes only with `--yes`. A secret-looking value or a role with a hiding rule refuses the export (exit 1). The page
   shows a banner that it is a snapshot, and no control writes. Drafts, sign-in data, `.dp/` and code files are never in it.
+  Its findings are those of the project's own rules; the Rules page is not in it.
   The checklist and the metrics are left out unless you ask for them: `--with checklist,metrics`. The figures from the
   code scan are never in it.
 - **Newer versions picked up**: when the window regains focus, the UI reloads if the model changed, for

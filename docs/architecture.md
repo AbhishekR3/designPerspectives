@@ -124,22 +124,23 @@ flowchart LR
 
 One sentence each, from CLAUDE.md:
 
-- **core/workspace.ts, designPerspectivesFile.ts**: read, check and write the Structurizr file format with stable key order, and the sidecar (tag groups, lenses, characteristics, cost, styles, layouts).
+- **core/workspace.ts, designPerspectivesFile.ts**: read, check and write the Structurizr file format with stable key order, and the sidecar (tag groups, lenses, characteristics, cost, styles, layouts, rules).
 - **core/modelEdits.ts**: all edits go through here; it is the single home of model rules, and errors are `ModelError` (HTTP 422).
 - **core/project.ts**: `Project` loads the files, reloads when they change on disk, runs `edit()` on a copy, syncs views and flows, validates and writes atomically, with undo/redo.
 - **core/diagrams.ts**: computes what each diagram shows from the model; higher levels show derived edges.
 - **core/drafts.ts, diff.ts, merge.ts, modelUnits.ts, codingPlan.ts, git.ts**: planned change; a draft is a copy of the model under `architecture/drafts/<id>/`, compared with `ChangeSet` and applied by three-way merge.
 - **core/notices.ts**: "since you looked": what is new to a person (comments by others, a draft someone changed or that is behind main, a decision that needs a look, open BMO questions), computed on each request from what is on disk; `NOTICE_SOURCES` lists the kinds. The server keeps no record of who read what: the browser does.
+- **shared/rules.ts, core/rules/, core/findings.ts, core/findingChecks.ts**: the one table of rules and presets, the checks behind them, and the findings they give for `dp check`, the Findings page, the home page and the export; `core/rulesData.ts` reads which of them a project runs from the sidecar.
 - **core/decisions.ts, checklist.ts, catalog.ts, targets.ts, traces.ts, codeMap.ts, history.ts**: decision records, the checklist, the shared catalog, `holderOf` (the object a target names), OpenTelemetry traces, the code level and git history with model diffs.
 - **core/codeReader.ts, codeMask.ts, codeResolve.ts, importReader.ts, languagePacks/**: imports and definitions found by pattern, the same reader for every language.
 - **server/app.ts**: builds the shared context, installs middleware, mounts route modules in a fixed order and maps errors to responses.
 - **server/hub.ts**: a hub of projects; builds each project's app lazily and passes `/api/*` to the project named by `X-DP-Project`. `core/hubFolders.ts` lists the folders a new project can start in and what a folder's own `.dp/` brings.
 - **server/routeContext.ts, requestProtection.ts, auth.ts**: the shared `Ctx`, the request protection (security headers, Host and cross-site checks, body limit, JSON only, read-only server) and sign-in, sessions and permissions (`decide()` and `ROUTE_RULES`); `routes/people.ts` holds the people and roles routes.
 - **core/users.ts, roles.ts, shared/permissions.ts**: the users file (who holds which role, hub permissions, the last-manager guard), each project's role definitions (`architecture/roles.json` and the accepted copy `.dp/roles-accepted.json`), and the permission names and presets. `shared/roleWords.ts` holds the plain-word wording and diffs of roles and access that the People and permissions page (`ui/src/pages/PeoplePage.tsx`), History and `dp diff` share.
-- **server/routes/**: thin routes, one `register<Area>` each (`readModel`, `drafts`, `model`, `sidecar`, `code`, `decisions`, `traces`, `testing`, `comments`, `checklist`, `notices`, `hub`, `import`, `bmo`, `ui`).
+- **server/routes/**: thin routes, one `register<Area>` each (`readModel`, `drafts`, `model`, `sidecar`, `code`, `decisions`, `findings`, `metrics`, `traces`, `testing`, `comments`, `checklist`, `reference`, `attachments`, `notices`, `people`, `hub`, `import`, `bmo`, `bmoConversations`, `help`, `ui`).
 - **server/interceptProxy.ts, testSession.ts**: System Testing; an intercept point is a listener on 127.0.0.1 that forwards HTTP/1.1 calls to a target, with one session per project.
 - **import/**: brings a codebase into the model one C4 level at a time; scan, intake, analysis, the guided import (`interview*.ts`: questions computed from the scan, the model and the stored answers, no LLM; `fromInterview.ts`: answers to an import file; what BMO suggests is added beside dp's questions by `assistant/interviewSuggest.ts` and changes none of them), checks, importer, review; review data stays in `architecture/import/`, never in the model.
-- **assistant/**: the optional BMO assistant; the server builds every prompt and chooses every file; backends are handoff (writes a file, calls no model) and provider (Claude API, OpenAI API, Ollama and OpenAI-compatible servers, with plain `fetch`); each model has one context window that limits a run (COD-16).
+- **assistant/**: the optional BMO assistant; the server builds every prompt and chooses every file; backends are handoff (writes a file, calls no model), command (the person's own agent program) and provider (Claude API, OpenAI API, Ollama and OpenAI-compatible servers, with plain `fetch`); each model has one context window that limits a run (COD-16).
 - **shared/types.ts**: the API contract, re-exported by `ui/src/types.ts`; also `decisionAlerts.ts`, `secretFields.ts`.
 
 ## 4. How a change flows
