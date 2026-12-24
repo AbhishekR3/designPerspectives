@@ -5,7 +5,7 @@
 | **Wave**      | 15, guided import interview (15a: the interview and the import without an LLM, the start step; 15b: BMO on the same questions; COD-17, and changes to COD-02, COD-03, COD-08 to COD-10, COD-13, COD-15, REC-05, HUB-01, SEC-03)                                      |
 | **Release**   | 0.10.0 (with Waves 5, 14a, 33)                                                                                                                                                                                                               |
 | **Branch**    | 15a: `feat/w15a-guided-interview`, 15b: `feat/w15b-bmo-cards`. Each in its own worktree                                                                                                                                                                   |
-| **Merge**     | 15a: PR #69, merge commit `f8918a1`, December 23, 2026. 15b: not merged yet                                                                                                                                                                   |
+| **Merge**     | 15a: PR #69, merge commit `f8918a1`, December 23, 2026. 15b: PR #70, not merged yet                                                                                                                                                                   |
 | **Size**      | planned L with a split point; built in two parts. 15a: 164 files, about 35,800 lines added (17,800 in `src/` and `ui/src/`, 17,700 in `tests/`). 15b: 177 files and the closing documents, about 19,600 lines added (6,800 in `src/` and `ui/src/`, 11,400 in `tests/`)                                                                           |
 | **Real runs** | 15a makes no LLM call of its own. BMO was run on a project that came from the interview: with the local `gemma3:1b`, and through the handoff with a coding agent. 15b was run the same two ways, twice. See "Real runs of BMO"                                                     |
 
@@ -142,7 +142,7 @@ Faults that were there before 15b:
 
 - **15a:** `npm run ci` passed on the last code commit `a200895`: 5,584 unit, API and command-line tests in 249 files, 697 browser tests, the demo check and the package check (498 files, 11.2 MB). The one commit after it changes `docs/waves/README.md` only.
 - **15b:** `npm run ci` passed on commit `cd8969c`, after the last code commit: 6,147 unit, API and command-line tests in 272 files, 759 browser tests, the demo check and the package check (523 files, 11.6 MB). The commits after it change documents only. In the run before it one time budget failed (594 ms, budget 570 ms) while other scripts used the machine; alone it takes 186 to 194 ms.
-- **15b:** `dp bmo eval --canned` passed before the last reviews: 32 cases, 180 canned answers.
+- **15b:** `dp bmo eval --canned` passes on the last code commit: 32 cases, 180 canned answers.
 
 ### Tests added
 
