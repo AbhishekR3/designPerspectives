@@ -7,6 +7,7 @@ import type { CodeSource } from "../core/codeFiles.js";
 import type { Drafts } from "../core/drafts.js";
 import { ModelError } from "../core/modelEdits.js";
 import type { Project } from "../core/project.js";
+import { isoDay } from "../shared/decisionAlerts.js";
 import type { FieldError, ImportReport, InterviewBuildResult, InterviewSection, ReviewItem } from "../shared/types.js";
 import { cardsToBuild, importFileFrom, type InterviewBuild } from "./fromInterview.js";
 import { ImportRejected, importToDraft, ImportUnchanged, type ImportResult } from "./importer.js";
@@ -63,7 +64,7 @@ export function buildFromLoaded(drafts: Drafts, code: CodeSource, l: LoadedInter
     made = importToDraft(drafts, file, {
       title,
       ...(o.author === undefined ? {} : { author: o.author }),
-      date: o.now.slice(0, 10),
+      date: isoDay(new Date(o.now)),
       code,
       evidence: inputs.evidence,
       seeds: b.seeds,
