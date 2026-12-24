@@ -2,7 +2,7 @@
 
 |                 |                                                                                                                                                                                                                                                |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Status**      | Architecture drift is a planned feature, not built here. This wave builds the part that Waves 8, 11 and 13 need: one Finding shape and acknowledgements, plus two first finding kinds that dp can compute from the model. Ready to run; checked against the code on 2026-12-23, after Wave 15. One question is open, with a recommendation that holds until it is answered: [OQ-MOD-1](../open_questions.md#oq-mod-1-what-is-a-broken-connection-when-dp-already-refuses-a-missing-end) (item 6) |
+| **Status**      | Architecture drift is a planned feature, not built here. This wave builds the part that Waves 8, 11 and 13 need: one Finding shape and acknowledgements, plus two first finding kinds that dp can compute from the model. Ready to run; checked against the code of 0.10.0 on 2026-12-23. One question is open, with a recommendation that holds until it is answered: [OQ-MOD-1](../open_questions.md#oq-mod-1-what-is-a-broken-connection-when-dp-already-refuses-a-missing-end) (item 6) |
 | **Branch**      | `feat/w06-findings`, from `main`                                                                                                                                                                                                               |
 | **Size**        | M (was M–L)                                                                                                                                                                                                                                    |
 | **Release**     | 0.11.0 (with Waves 7, 8, 31)                                                                                                                                                                                                                   |
@@ -25,14 +25,14 @@ The Finding shape and acknowledgements come from answer A5 and stay. "Broken con
 
 ## What exists today [Fact]
 
-- **Warnings dp makes:** `dp check` reports errors, warnings and information lines (`checkProject`, `src/core/cliReports.ts:72-149`). `--strict` fails on warnings (`src/cli.ts:549-583`); `--json` prints `{errors, warnings, infos, comments}`. The model problems of `validate.ts` are errors. There are 17 kinds of warning:
-  - code paths of an element or a relationship: hidden (`:96`), missing (`:100`), and code no component maps (`src/import/unmappedCode.ts`);
-  - key code: file missing, name missing, outside the element's code paths (`:117-119`);
-  - decisions: about an object that is gone (`decisionWarnings`), a `code:` link to a missing file, an assumption that is not in the checklist (`decisionLinkWarnings`);
+- **Warnings dp makes:** `dp check` reports errors, warnings and information lines (`checkProject`, `src/core/cliReports.ts:84-165`). `--strict` fails on warnings (`src/cli.ts:549-583`); `--json` prints `{errors, warnings, infos, comments}`. The model problems of `validate.ts` are errors. There are 19 kinds of warning:
+  - code paths of an element or a relationship: hidden (`:109`), in the project's own folders (`:112`), missing (`:116`), and code no component maps (`src/import/unmappedCode.ts`);
+  - key code: file missing, name missing, outside the element's code paths (`:133-135`);
+  - decisions: about an object that is gone (`decisionWarnings`), a `code:` link to a missing file or into the project's own folders, an assumption that is not in the checklist (`decisionLinkWarnings`);
   - data access (`dataAccessChecks`): sensitive data that people can delete, that check skipped because the model is too large, data nobody creates, data that neither end of a line lists;
   - a sample over the cap, on a relationship, a stage or a flow step (`longSampleWarnings`);
   - attachments (`attachmentChecks`): stored files nothing uses, a store near its cap, an attached file that is not in the store.
-- **Where findings could show:** `AttentionItem` kinds (`src/shared/types.ts:1783-1789`); the home page's "needs a look" list (`homeSummary`, `src/core/homeSummary.ts:180-259`), which has an item `warnings` already (`:209-217`); the bell's "Now" list, built in the browser (`standing`, `ui/src/App.tsx:996-1032`); overlays (`ui/src/colourOverlays.ts:8`, `:37-69`, `:109-173`).
+- **Where findings could show:** `AttentionItem` kinds (`src/shared/types.ts:1785-1791`); the home page's "needs a look" list (`homeSummary`, `src/core/homeSummary.ts:180-259`), which has an item `warnings` already (`:209-217`); the bell's "Now" list, built in the browser (`standing`, `ui/src/App.tsx:1010-1046`); overlays (`ui/src/colourOverlays.ts:8`, `:37-69`, `:109-173`).
 - **Project-level data on the workspace and views:** `holderOf` in `src/core/targets.ts` (moved from the removed linked-work code, pre-wave item C-9; Wave 2's stickies reuse it too; `modelEdits.ts` must not import `targets.ts`, because `diagrams.ts` imports `modelEdits.ts`, so edits that use it live in their own module, as `stickies.ts` and `attachmentRefs.ts` do) gives the holder of `dp.*` data for an element, relationship, view or the workspace.
 - **Element ids do not change on rename** (`src/core/modelEdits.ts` header), so finding ids keyed on elements stay stable. The one exception is the first rename right after an element was made (`reslugElement`), which must carry its acknowledgements over.
 - Catalog drift is model-to-model only (`src/core/catalog.ts:47`) and stays as it is.
@@ -58,7 +58,7 @@ The Finding shape and acknowledgements come from answer A5 and stay. "Broken con
    - Stored as `dp.acks` `[{finding, reason, by, date}]` on the target element, relationship or view. Project-wide findings are stored on the workspace.
    - Edits (`acknowledgeFinding`, `clearAcknowledgement`) go through `Project.edit` in a module of their own, `src/core/acknowledgements.ts`: it needs `holderOf`, so it cannot be `modelEdits.ts`. `by` and `date` are set by the server. They show in diffs and drafts. Acknowledging needs the `edit` permission on the version shown (`draft.edit` in a draft): acknowledgements are model data and go through drafts. (A separate `acknowledge` permission is not added.)
    - `dp check` reports stale acknowledgements, whose finding no longer appears.
-3. **First producers: the warnings dp already makes.** Each of the 17 kinds above becomes a Finding with a rule id (`code/path-missing`, `code/path-hidden`, `code/unmapped`, the three of `KEY_CODE_RULES` in `src/shared/types.ts`: `key-code/file-missing`, `key-code/name-missing`, `key-code/outside-paths`, and one id for each of the others), a target and evidence. Missing descriptions are not among them: `dp check` does not warn about them today, and MOD-16 gives them to Wave 8. The text and exit codes of `dp check` stay as they are, except that **an acknowledged warning no longer counts under `--strict`** and the summary says "N acknowledged".
+3. **First producers: the warnings dp already makes.** Each of the 19 kinds above becomes a Finding with a rule id (`code/path-missing`, `code/path-hidden`, `code/path-own-folder`, `code/unmapped`, the three of `KEY_CODE_RULES` in `src/shared/types.ts`: `key-code/file-missing`, `key-code/name-missing`, `key-code/outside-paths`, and one id for each of the others), a target and evidence. Missing descriptions are not among them: `dp check` does not warn about them today, and MOD-16 gives them to Wave 8. The text and exit codes of `dp check` stay as they are, except that **an acknowledged warning no longer counts under `--strict`** and the summary says "N acknowledged".
 4. **Interfaces.**
    - `GET /api/findings` computes the findings of the version shown (main, a draft or a git ref, by the usual headers).
    - `POST /api/findings/acknowledge` and `.../clear`: permission `edit` (`draft.edit` in a draft).
@@ -134,7 +134,7 @@ _The owner's words as written. Every question here is answered and applied. When
 
 - Imports show the lines between components that run in one process.
 - Most lines between containers (HTTP, queues) don't appear in imports.
-- dp reads hosts only from env samples and compose (`scan.ts:919-925`).
+- dp reads hosts only from env samples and compose (`src/import/scan.ts`, `isEnvSample` and the compose reading).
 
 **Proposed.** Every drift check answers found, not found or not checkable, and says why. For example, an HTTP line between containers with no host in config is "not checkable", never "missing".
 
