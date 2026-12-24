@@ -1418,6 +1418,8 @@ export interface DraftInfo {
   canEdit?: boolean;
   /** The last change by someone other than the author (`changed` in draft.json; written only with sign-in on, DRF-03). */
   changed?: { by: string; at: string };
+  /** An import made it, so it has a review (`GET /api/import/review`); absent for any other draft. */
+  imported?: true;
 }
 
 export interface ApplyPreview {
@@ -3946,7 +3948,19 @@ export interface BmoCommandResult {
 /** `GET /api/help/search`: the best sections of dp's own docs for a query. */
 export interface HelpSearchResponse {
   query: string;
-  hits: { id: string; file: string; heading: string; snippet: string; score: number }[];
+  hits: HelpSearchHit[];
+}
+export interface HelpSearchHit {
+  id: string;
+  file: string;
+  heading: string;
+  /** A short excerpt, as plain text. */
+  snippet: string;
+  score: number;
+  /** The section's text as its file has it (Markdown, or a command's help), at most `HELP_TEXT_MAX` characters (helpText.ts). */
+  text?: string;
+  /** The section is longer than `text`. */
+  textCut?: true;
 }
 
 /** `GET /api/find`: the ranked results of a search over the version shown. */

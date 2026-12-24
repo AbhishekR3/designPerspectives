@@ -2,7 +2,8 @@
  * Help, search and context routes (Wave 2b, COD-10). GET only; each is computed from the model, the docs and the arguments: no backend is
  * ever called, no file is written, and they work with "Use an LLM" off and with no BMO settings. A person who may open the project may use them.
  *
- *   GET /api/help/search?q=[&limit=]       the best sections of dp's own docs (corpus only; needs no project, so a hub answers it too)
+ *   GET /api/help/search?q=[&limit=]       the best sections of dp's own docs, each with a plain-text excerpt and its text, cut at
+ *                                          HELP_TEXT_MAX characters (corpus only; needs no project, so a hub answers it too)
  *   GET /api/find?q=                       ranked results over the version shown (X-DP-Model): names, descriptions, notes, sticky notes,
  *                                          decisions, comments, the project's roles, the reference notes (the project's and the hub's) and the docs
  *   GET /api/context?target=[&for=explain|review|code][&code=1][&format=json]
@@ -20,12 +21,13 @@ import { contextOf, CONTEXT_FOR, type ContextFor } from "../../assistant/context
 import { searchGate } from "../../assistant/fileGate.js";
 import { loadCorpus, searchHelp, type HelpSection } from "../../assistant/help.js";
 import { authorLookupOf } from "../../assistant/packComments.js";
-import { snippetOfSection } from "../../assistant/helpSnippet.js";
 import { defaultSettings, readSettings } from "../../assistant/settings.js";
 import type { BmoEnv } from "../../assistant/runTask.js";
 import { searchCode } from "../../core/codeSearch.js";
 import { mergedList } from "../../core/reference.js";
 import { rolesFor } from "../../core/roles.js";
+import { tokenize } from "../../core/wordIndex.js";
+import { boundedText, helpExcerpt } from "../../shared/helpText.js";
 import { BMO_ASK_LIMITS, type BmoCommandResult, type ContextResponse, type FindResponse, type HelpSearchResponse } from "../../shared/types.js";
 import { HttpError, type Ctx } from "../routeContext.js";
 
@@ -56,7 +58,16 @@ export function registerHelpSearch(app: Hono): void {
     const q = queryOf(c);
     const n = Number(c.req.query("limit") ?? 10);
     const limit = Number.isInteger(n) && n >= 1 && n <= 50 ? n : 10;
-    const hits = searchHelp(helpCorpus(), q, limit).map((h) => ({ id: h.section.id, file: h.section.file, heading: h.section.heading, snippet: snippetOfSection(h.section.text, q), score: h.score }));
+    const words = new Set(tokenize(q));
+    const matches = (piece: string) => tokenize(piece).some((t) => words.has(t));
+    const hits = searchHelp(helpCorpus(), q, limit).map(({ section: { id, file, heading, text }, score }) => ({
+      id,
+      file,
+      heading,
+      snippet: helpExcerpt(file, text, matches),
+      score,
+      ...boundedText(text),
+    }));
     return c.json({ query: q, hits } satisfies HelpSearchResponse);
   });
 }

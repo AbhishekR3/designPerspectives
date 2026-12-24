@@ -7,7 +7,7 @@ import { DiskCode } from "../../src/core/codeFiles.js";
 import { diffModels } from "../../src/core/diff.js";
 import { ApplyConflict, Drafts, registerDraftHooks } from "../../src/core/drafts.js";
 import { listFlows } from "../../src/core/flows.js";
-import { buildIndex, updateElement } from "../../src/core/modelEdits.js";
+import { buildIndex, deleteElement, updateElement } from "../../src/core/modelEdits.js";
 import { Project } from "../../src/core/project.js";
 import { addedErrors, errors } from "../../src/core/validate.js";
 import { importToDraft } from "../../src/import/importer.js";
@@ -15,7 +15,8 @@ import { defaultIntake } from "../../src/import/intake.js";
 import { importFilePath, ledgerPath, pendingPath, readLedger, reviewPath } from "../../src/import/lastImport.js";
 import { acceptAll, lowConfidence, MAX_FEEDBACK, readReview, reviewHooks, reviewLevel, setDecision, setFeedback, verifyAgain, type ReviewSubject } from "../../src/import/review.js";
 import { scanRepo, type Evidence, type Fact } from "../../src/import/scan.js";
-import type { ImportFile } from "../../src/shared/types.js";
+import type { DraftInfo, ImportFile } from "../../src/shared/types.js";
+import { goneItems } from "../../ui/src/drafts/importReviewText.js";
 import { client, demoDir, ok, tmpDir } from "./helpers.js";
 import { sampleImport, SAMPLE_NOTES, typeIntake } from "./importFixture.js";
 
@@ -436,6 +437,26 @@ describe("review state", () => {
 
 // ------------------------------------------------------------------ decisions
 
+describe("imported (DraftInfo)", () => {
+  it("is set for an import draft only, also when its review is lost, and not for a later draft with the same ID", async () => {
+    const s = setup();
+    const id = run(s, sampleImport());
+    const plain = s.drafts.create("By hand");
+    const c = client(s.dir);
+    const imported = async () => Object.fromEntries(((await ok(c.get("/api/state"))).drafts as DraftInfo[]).map((d) => [d.id, d.imported]));
+    // Where it is absent there is no review to ask for.
+    expect(await imported()).toEqual({ [id]: true, [plain]: undefined });
+    expect((await c.at(`draft:${plain}`).get("/api/import/review")).status).toBe(404);
+    fs.rmSync(reviewPath(s.main.dir, id));
+    expect((await imported())[id]).toBe(true);
+    expect((await c.at(`draft:${id}`).get("/api/import/review")).status).toBe(422);
+
+    s.drafts.remove(id);
+    expect(s.drafts.create("Import C2")).toBe(id);
+    expect(s.drafts.info(id)).not.toHaveProperty("imported");
+  });
+});
+
 describe("accept and reject", () => {
   it("accept all takes only verified and partly verified items; an unverified one needs its own accept, recorded with who", () => {
     const s = setup();
@@ -482,6 +503,50 @@ describe("accept and reject", () => {
     // An existing object the import changed goes back to how it was.
     setDecision(s.drafts, id, "object:database", "rejected", "Ann");
     expect(draftChanges(s, id)).not.toContain("el:database");
+  });
+
+  it("the page's list of items that left the draft is exactly the items an accept is refused for, and an undo empties it (goneItems)", () => {
+    const s = setup();
+    const id = run(s, bigImport());
+    const gone = () => {
+      const d = s.drafts.get(id);
+      return [...goneItems(readReview(s.main.dir, id)!.items, diffModels(s.drafts.base(id), d, "base"), d.decisions)].sort();
+    };
+    /** Each item an accept is refused for ("pending" is refused by the same rule and changes nothing else here). */
+    const refused = () =>
+      Object.keys(readReview(s.main.dir, id)!.items).filter((k) => {
+        const text = fs.readFileSync(reviewPath(s.main.dir, id), "utf-8");
+        try {
+          setDecision(s.drafts, id, k, "accepted", null);
+          return false;
+        } catch (e) {
+          expect(String(e)).toContain("no longer in the draft");
+          return true;
+        } finally {
+          fs.writeFileSync(reviewPath(s.main.dir, id), text);
+        }
+      });
+    expect(gone()).toEqual([]);
+    expect(refused()).toEqual([]);
+
+    setDecision(s.drafts, id, "object:ledger-service", "rejected", "Ann");
+    expect(gone()).toEqual(["object:ledger-service", "object:ledger-writer", "relationship:api-application--ledger-service", "relationship:ledger-service--ledger-events"]);
+    expect(refused().sort()).toEqual(gone());
+    setDecision(s.drafts, id, "decision:keep-a-separate-ledger-service", "rejected", "Ann");
+    setDecision(s.drafts, id, "flow:flow-post-a-ledger-entry", "rejected", "Ann");
+    setDecision(s.drafts, id, "object:database", "rejected", "Ann"); // an object of main: it stays, as it was
+    expect(gone()).toEqual(expect.arrayContaining(["decision:keep-a-separate-ledger-service", "flow:flow-post-a-ledger-entry", "object:database"]));
+    expect(refused().sort()).toEqual(gone());
+
+    for (let i = 0; i < 4; i++) expect(s.drafts.get(id).undo()).toBe(true);
+    expect(gone()).toEqual([]);
+    expect(refused()).toEqual([]);
+
+    // Taken out by hand, the item still waits: it is not in the draft either.
+    s.drafts.get(id).edit((ws) => deleteElement(ws, "ledger-writer"));
+    expect(readReview(s.main.dir, id)!.items["object:ledger-writer"]!.decision).toBe("rejected");
+    expect(gone()).toEqual(["object:ledger-writer"]);
+    expect(refused()).toEqual(gone());
   });
 
   it("reject of a relationship drops the flow steps over it and leaves its ends", () => {

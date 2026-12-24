@@ -31,10 +31,50 @@
 }
 .help-results {
   margin: var(--space-2) 0 0;
-  padding-left: 18px;
+  padding: 0;
+  list-style: none;
 }
-.help-results li {
-  margin-bottom: var(--space-2);
+/* A result is a button over the width of the card: heading, file and excerpt, or (open) the heading over the whole text. */
+.help-results button {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  text-align: left;
+}
+.help-chevron {
+  flex: none;
+  margin-top: 4px;
+  transform: rotate(-90deg);
+}
+.help-results button[aria-expanded="true"] .help-chevron {
+  transform: none;
+}
+.help-excerpt {
+  display: block;
+}
+.help-text {
+  margin: 0 0 var(--space-3) var(--space-3);
+  padding: var(--space-2) 0 0 var(--space-3);
+  border-left: 2px solid var(--line-strong);
+}
+.help-text > * {
+  margin: 0 0 var(--space-2);
+}
+/* The card scrolls already: no second scroll area for a code block in it. */
+.help-text .md-code {
+  max-height: none;
+}
+.help-text dl > div {
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--line);
+}
+.help-text dt {
+  font-weight: 600;
+}
+.help-text dd {
+  margin: 0;
 }
 .hints {
   padding-left: 18px;

@@ -39,7 +39,7 @@ import { syncFlows } from "./flows.js";
 import { logError } from "./logContext.js";
 import { isObj, stableJson } from "./util.js";
 import { changedKeys, merge3, revertClosure, revertUnits, type ClosureOptions } from "./merge.js";
-import { dropPending, dropReview, foldApplied, reviewPath } from "../import/lastImport.js";
+import { dropPending, dropReview, foldApplied, importFilePath, pendingPath, reviewPath } from "../import/lastImport.js";
 import { ModelError, slugify, unique } from "./modelEdits.js";
 import { FileSnapshot, NotFound, Project, SIDECAR_FILE, WORKSPACE_FILE, atomicWrite } from "./project.js";
 import { flatten, isLayoutUnit, sameUnit, unflatten, unitLabel, UnitError, type Units } from "./modelUnits.js";
@@ -141,6 +141,11 @@ function parseChanged(v: unknown): { by: string; at: string } | null {
   return { by: v.by, at: v.at };
 }
 
+/** Whether the draft was made by an import: dp keeps the import file (or the pending ledger) for it. */
+export function isImportDraft(modelDir: string, draftId: string): boolean {
+  return fs.existsSync(importFilePath(modelDir, draftId)) || fs.existsSync(pendingPath(modelDir, draftId));
+}
+
 export class Drafts {
   readonly dir: string;
   private open = new Map<string, Project>();
@@ -233,6 +238,7 @@ export class Drafts {
       link: s(meta.link),
       plannedFiles: new CodePlan(f).files().size,
       ...(changed ? { changed } : {}),
+      ...(fs.existsSync(reviewPath(this.main.dir, id)) || isImportDraft(this.main.dir, id) ? { imported: true } : {}),
     };
   }
 

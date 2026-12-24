@@ -1,15 +1,96 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { isExport } from "../exportMode";
-import type { HelpSearchResponse } from "../types";
+import type { HelpSearchHit, HelpSearchResponse } from "../types";
+import { Icon } from "./icons";
+import { Markdown, MarkdownInline } from "./Markdown";
 import { errorMessage } from "./notify";
 import { peopleLink } from "../pages/PeoplePage";
+import { helpBlocks } from "../../../src/shared/helpText";
 import { HELP_HINTS, SHORTCUT_HINTS, TESTING_SHORTCUT_HINTS } from "../../../src/shared/helpHints";
 
 const mac = typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent);
 const MOD = mac ? "Cmd" : "Ctrl";
 
 const withMod = (t: string) => t.replaceAll("{MOD}", MOD);
+
+/** The whole text of a found section (up to the size the server sends), or what stands for it. */
+function HelpSection({ hit }: { hit: HelpSearchHit }) {
+  const text = hit.text ?? hit.snippet;
+  const blocks = useMemo(() => helpBlocks(hit.file, text), [hit.file, text]);
+  if (!blocks.length) return <p className="muted">This heading has no text of its own.</p>;
+  return (
+    <>
+      {blocks.map((b, i) => {
+        if (b.type === "md") return <Markdown key={i} text={b.text} links />;
+        if (b.type === "text") return <p key={i}>{b.text}</p>;
+        // The card is too narrow for columns: each row stands as its first cell, with the others under it (named when there are several).
+        return (
+          <dl key={i}>
+            {b.rows.map(([first = "", ...rest], j) => (
+              <div key={j}>
+                <dt>
+                  <MarkdownInline text={first} links />
+                </dt>
+                {rest.map((c, k) => (
+                  <dd key={k}>
+                    {rest.length > 1 && <span className="muted">{b.head[k + 1]}: </span>}
+                    <MarkdownInline text={c} links />
+                  </dd>
+                ))}
+              </div>
+            ))}
+          </dl>
+        );
+      })}
+      {hit.textCut && (
+        <p className="muted" data-testid="help-text-cut">
+          Cut here: this section is longer. The rest is in {hit.file}.
+        </p>
+      )}
+    </>
+  );
+}
+
+/** What the search found: each result opens to its whole text and closes again, one at a time. */
+function HelpResults({ hits }: { hits: HelpSearchHit[] }) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  const opened = useRef<HTMLButtonElement>(null);
+  // Another result closed above this one, so its button may have left the card: bring it back into sight.
+  useLayoutEffect(() => {
+    opened.current?.scrollIntoView({ block: "nearest" });
+  }, [openId]);
+  return (
+    <ol className="help-results" aria-label="Help search results">
+      {hits.map((h, i) => {
+        const open = h.id === openId;
+        return (
+          <li key={h.id} data-testid={`help-result-${i}`}>
+            <button
+              type="button"
+              className="ghost"
+              ref={open ? opened : undefined}
+              aria-expanded={open}
+              aria-controls={open ? "help-result-text" : undefined}
+              onClick={() => setOpenId(open ? null : h.id)}
+            >
+              <Icon name="chevron" size={12} className="help-chevron" />
+              <span>
+                <strong>{h.heading}</strong> <span className="muted">{h.file}</span>
+                {!open && h.snippet && <span className="muted small help-excerpt">{h.snippet}</span>}
+              </span>
+            </button>
+            {open && (
+              <div id="help-result-text" className="help-text" data-testid="help-result-text">
+                <HelpSection hit={h} />
+              </div>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
 
 /** The help card: how to work on the canvas and the shortcut list. It scrolls when the window is short, and Escape closes it. */
 export function HelpCard({
@@ -67,16 +148,7 @@ export function HelpCard({
             Nothing in the help matches.
           </p>
         )}
-        {found && found.hits.length > 0 && (
-          <ol className="help-results" aria-label="Help search results">
-            {found.hits.map((h, i) => (
-              <li key={h.id} data-testid={`help-result-${i}`} tabIndex={0}>
-                <strong>{h.heading}</strong> <span className="muted">{h.file}</span>
-                <p className="muted small">{h.snippet}</p>
-              </li>
-            ))}
-          </ol>
-        )}
+        {found && found.hits.length > 0 && <HelpResults key={found.query} hits={found.hits} />}
       </div>
       <ul className="hints">
         {HELP_HINTS.map((h) => (

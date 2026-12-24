@@ -223,6 +223,30 @@ test.describe("the import page", () => {
     await expect(page.getByTestId("apply-held-summary")).toContainText("stay in the draft");
   });
 
+  test("a rejected item offers no Accept while it is not in the draft and says how it comes back; Undo brings both back", async ({ page, server }) => {
+    const made = await callAs(server, "architect", "POST", "/import/file", { body: { text: json(importFile()) } });
+    expect(made.status).toBe(200);
+    await page.goto(`${server.url}#/d/landscape?m=draft:${made.json.draftId}&c=base`);
+    await expect(page.getByTestId("review-item")).toContainText("Audit Log");
+    await page.getByTestId("review-reject").click();
+    await expect(page.getByTestId("review-count-rejected")).toContainText("1 rejected");
+    await page.getByTestId("review-all-toggle").click();
+    const row = page.getByTestId("review-row-object:audit-log");
+    const accept = page.getByTestId("review-row-accept-object:audit-log");
+    await expect(page.getByTestId("review-row-gone-object:audit-log")).toHaveText("Not in the draft any more. Undo in the draft, or import again, to bring it back.");
+    await expect(row).toContainText("rejected");
+    await expect(accept).toHaveCount(0);
+    // The items that are still there keep theirs.
+    await expect(page.getByTestId("review-row-accept-object:ledger-events")).toBeVisible();
+    await expect(page.getByTestId("review-row-gone-object:ledger-events")).toHaveCount(0);
+
+    await page.getByTestId("undo").click();
+    await expect(page.getByTestId("review-row-gone-object:audit-log")).toHaveCount(0);
+    await accept.click();
+    await expect(page.getByTestId("review-count-accepted")).toHaveText("1 accepted");
+    await expect(page.getByTestId("error")).toHaveCount(0);
+  });
+
   test("the handoff tab writes the files and accepts a pasted result; an empty paste reads result.json", async ({ page, server, context }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await openImport(page);

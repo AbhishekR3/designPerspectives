@@ -121,6 +121,96 @@ test.describe("with the demo's threads", () => {
     await expect(page.getByTestId("thread-c-0de0000002")).toContainText("Do customers get an e-mail for every payment");
   });
 
+  test("the row of a thread about a line opens a diagram that draws the line, selects the line and shows the thread, resolved or not", async ({ page }) => {
+    await expect(count(page)).toHaveText("4");
+    // The first diagram does not draw the line from ATM to Mainframe Banking System.
+    await expect(page).toHaveURL(/#\/d\/containers-internet-banking-system/);
+    const thread = page.getByTestId("thread-c-0de0000003");
+    const onLine = async () => {
+      await expect(panel(page)).toHaveCount(0);
+      await expect(page).toHaveURL(/#\/d\/landscape/);
+      await expect(page.locator(".react-flow__edge.selected")).toHaveCount(1);
+      await expect(page.locator(".react-flow__edge.selected")).toHaveAttribute("data-id", "atm--mainframe-banking-system");
+      await expect(page.getByTestId("edge-panel")).toContainText("Mainframe Banking System");
+      await expect(thread).toBeInViewport();
+      await expect(thread).toContainText("a mainframe outage does not stop them");
+    };
+    await openBell(page);
+    await row(page, T3).click();
+    await onLine();
+
+    // The same row again, from the diagram that draws the line, with something else selected.
+    await page.getByTestId("node-atm").click();
+    await expect(page.getByTestId("field-name")).toHaveValue("ATM");
+    await expect(thread).toHaveCount(0);
+    await openBell(page);
+    await row(page, T3).click();
+    await onLine();
+
+    // From a page over the diagram (it covers the bell, which the keyboard still reaches): the page closes.
+    await page.getByTestId("open-decisions").click();
+    await expect(page.getByTestId("decisions-page")).toBeVisible();
+    await bell(page).focus();
+    await page.keyboard.press("Enter");
+    await row(page, T3).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("decisions-page")).toHaveCount(0);
+    await onLine();
+  });
+
+  test("the list of the open diagram leads to the line of a thread elsewhere too", async ({ page }) => {
+    await expect(page).toHaveURL(/#\/d\/containers-internet-banking-system/);
+    await page.getByTestId("comments-filter-all").click(); // the demo's idea is resolved
+    await page.getByTestId("about-c-0de0000003").click();
+    await expect(page).toHaveURL(/#\/d\/landscape/);
+    await expect(page.locator(".react-flow__edge.selected")).toHaveAttribute("data-id", "atm--mainframe-banking-system");
+    await expect(page.getByTestId("thread-c-0de0000003")).toBeInViewport();
+  });
+
+  test("a thread is not shown later when the person stays with unsaved changes", async ({ page, server }) => {
+    expect((await fetch(`${server.url}api/comments/c-0de0000002`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "resolved" }) })).status).toBe(
+      200,
+    );
+    await page.reload();
+    await page.getByTestId("breadcrumb").waitFor();
+    const thread = page.getByTestId("thread-c-0de0000001");
+    await thread.getByRole("button", { name: "Edit" }).click();
+    await thread.locator("[data-testid^=edit-][data-testid$=-text]").fill("Not saved yet");
+    await openBell(page);
+    await row(page, T2).click();
+    await expect(page.getByTestId("dialog")).toContainText("Discard your unsaved changes?");
+    await page.getByTestId("dialog-cancel").click();
+    await expect(thread).toBeVisible();
+    // Later, for another reason: the object's resolved thread stays folded.
+    await page.evaluate(() => (window.location.hash = "#/d/landscape"));
+    await page.getByTestId("dialog-confirm").click();
+    await page.getByTestId("node-e-mail-system").click();
+    await expect(page.getByTestId("field-name")).toHaveValue("E-mail System");
+    await expect(page.getByRole("button", { name: /Show 1 resolved/ })).toBeVisible();
+    await expect(page.getByTestId("thread-c-0de0000002")).toHaveCount(0);
+  });
+
+  test("resolved threads about a diagram and an element, and one whose line was deleted, are shown too", async ({ page, server }) => {
+    for (const id of ["c-0de0000001", "c-0de0000002"]) {
+      const r = await fetch(`${server.url}api/comments/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "resolved" }) });
+      expect(r.status).toBe(200);
+    }
+    expect((await fetch(`${server.url}api/relationships/atm--mainframe-banking-system`, { method: "DELETE" })).status).toBe(200);
+    await page.reload();
+    await page.getByTestId("breadcrumb").waitFor();
+    await openBell(page);
+    await row(page, T2).click();
+    await expect(page.getByTestId("field-name")).toHaveValue("E-mail System");
+    await expect(page.getByTestId("thread-c-0de0000002")).toBeInViewport();
+    await openBell(page);
+    await row(page, T1).click();
+    await expect(page).toHaveURL(/#\/d\/containers-internet-banking-system/);
+    await expect(page.getByTestId("thread-c-0de0000001")).toBeInViewport();
+    await openBell(page);
+    await row(page, T3).click();
+    await expect(page.getByTestId("diagram-comments").getByTestId("thread-c-0de0000003")).toBeInViewport();
+  });
+
   test("a decision row opens the decisions page on that decision", async ({ page }) => {
     await expect(count(page)).toHaveText("4");
     await openBell(page);
