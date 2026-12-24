@@ -17,6 +17,11 @@ import type { CodeSearchResult, FilledField, InterviewFileRef, InterviewFilesAns
 import { PROPOSED } from "./interviewBmoText";
 import { blankRow, FILES_MAX, homePathText, problemUnder, sameText, TYPED, valueLines, type RowValue } from "./interviewText";
 
+/** The second click of a double click does nothing: the first one can have moved this button under the pointer. */
+export const firstClick = (run: () => void) => (e: MouseEvent) => {
+  if (e.detail < 2) run();
+};
+
 type Of<K extends FilledField["kind"]> = Extract<FilledField, { kind: K }>;
 export type OpenFile = (path: string, lines?: { from: number; to: number }) => void;
 
@@ -155,7 +160,7 @@ function TextInput({ field: f, value, onChange, of, problems, from = "dp", onOpe
           <button
             type="button"
             className="tiny"
-            onClick={() => onChange(proposed)}
+            onClick={firstClick(() => onChange(proposed))}
             aria-label={`${PROPOSED[from].name} ${nameOf(f.label, of)}`}
             aria-describedby={`${id}-o`}
             data-testid={`iv-proposed-${f.key}`}
@@ -169,7 +174,7 @@ function TextInput({ field: f, value, onChange, of, problems, from = "dp", onOpe
           <span>
             “{o.text}”{o.path && <> · {<PathLink path={o.path} line={o.line} onOpenFile={onOpenFile} />}</>}
           </span>
-          <button type="button" className="tiny" onClick={() => onChange(o.text)} aria-label={`Use this: “${o.text}” for ${nameOf(f.label, of)}`}>
+          <button type="button" className="tiny" onClick={firstClick(() => onChange(o.text))} aria-label={`Use this: “${o.text}” for ${nameOf(f.label, of)}`}>
             Use this
           </button>
         </p>

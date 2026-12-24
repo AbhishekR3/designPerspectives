@@ -728,6 +728,10 @@ function BringIn({
   const chosen = (container && containers.some((c) => c.id === container) ? container : containers[0]?.id) ?? "";
   const request: HandoffRequest = { task: "import-level", level, ...(needsContainer && chosen ? { container: chosen } : {}) };
   const partsRef = useRef<ImportPartsHandle>(null);
+  const drafted = (r: ImportDraftResult) => {
+    partsRef.current?.hush();
+    onDraft(r);
+  };
   // C1 is asked in one request; C3 needs its container.
   const splitOf = level === "c1" || (needsContainer && !chosen) ? null : { task: "import-level" as const, level, ...(needsContainer ? { container: chosen } : {}) };
   const tabs: { id: Tab; label: string }[] = [
@@ -771,14 +775,14 @@ function BringIn({
         {tab === "handoff" && (
           <>
             <span className="pill-badge import-badge">{NEEDS_LLM_BADGE}: your own agent or chat app</span>
-            <HandoffPanel request={request} label="Write the prompt" disabled={disabled || (needsContainer && !chosen)} onDraft={onDraft} idPrefix="bring" />
+            <HandoffPanel request={request} label="Write the prompt" disabled={disabled || (needsContainer && !chosen)} onDraft={drafted} idPrefix="bring" />
             {splitOf && <SplitByAgent disabled={disabled} onSplit={() => partsRef.current?.plan("handoff")} />}
           </>
         )}
         {tab === "paste" && (
           <>
             <span className="pill-badge import-badge">{NO_LLM_BADGE}</span>
-            <PastePanel example={example} disabled={disabled} onDraft={onDraft} />
+            <PastePanel example={example} disabled={disabled} onDraft={drafted} />
           </>
         )}
         {tab === "bmo" && (
@@ -798,7 +802,7 @@ function BringIn({
           onClose={() => setSheet(false)}
           handoffNote="Use the “Use your own coding agent” tab instead: BMO writes the prompt and you run it yourself."
           onOpenDraft={onOpenDraft}
-          onDone={(r) => r.output === "import-file" && onDraft(r)}
+          onDone={(r) => r.output === "import-file" && drafted(r)}
           onSplit={
             splitOf
               ? (route) => {
@@ -868,6 +872,10 @@ function Labels({ parts, disabled, onDraft, onOpenDraft }: { parts: PartsProps; 
     setSheet(false);
     partsRef.current?.plan(route);
   };
+  const drafted = (r: ImportDraftResult) => {
+    partsRef.current?.hush();
+    onDraft(r);
+  };
   return (
     <div data-testid="labels">
       <div className="row wrap">
@@ -877,7 +885,7 @@ function Labels({ parts, disabled, onDraft, onOpenDraft }: { parts: PartsProps; 
       </div>
       <details className="import-details">
         <summary>Use your own coding agent instead</summary>
-        <HandoffPanel request={{ task: "suggest-labels" }} label="Write the prompt" disabled={disabled} onDraft={onDraft} idPrefix="labels" />
+        <HandoffPanel request={{ task: "suggest-labels" }} label="Write the prompt" disabled={disabled} onDraft={drafted} idPrefix="labels" />
         <SplitByAgent disabled={disabled} onSplit={() => split("handoff")} />
       </details>
       {sheet && (
@@ -887,7 +895,7 @@ function Labels({ parts, disabled, onDraft, onOpenDraft }: { parts: PartsProps; 
           onClose={() => setSheet(false)}
           handoffNote="You can still use your own coding agent: open “Use your own coding agent instead” on this page."
           onOpenDraft={onOpenDraft}
-          onDone={(r) => r.output === "import-file" && onDraft(r)}
+          onDone={(r) => r.output === "import-file" && drafted(r)}
           onSplit={split}
         />
       )}

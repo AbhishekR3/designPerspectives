@@ -23,6 +23,8 @@ export interface Problems {
   pasteBack: string | null;
   /** Set when a pasted reply was not usable JSON at all (cut-off, prose-wrapped ...). */
   problem?: string | null;
+  /** It was cut off, and what was asked for has parts. */
+  split?: true;
 }
 
 /** What a refused call tells: the sentence, the problems by field, and the text for the agent. */
@@ -35,6 +37,7 @@ export function problemsOf(e: unknown): Problems {
     warnings: Array.isArray(data?.warnings) ? (data!.warnings as FieldError[]) : [],
     pasteBack: typeof data?.pasteBack === "string" ? data.pasteBack : errors.length ? errorsText(errors) : null,
     problem: typeof data?.problem === "string" ? data.problem : null,
+    ...(data?.split === true ? { split: true as const } : {}),
   };
 }
 

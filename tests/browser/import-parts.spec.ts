@@ -11,6 +11,7 @@ import { Project } from "../../src/core/project.js";
 import { scanProject } from "../../src/import/importStatus.js";
 import { block, hold } from "./bmoTurnsHelpers.js";
 import { confirmDialog, expect, openAdvanced, test, type Server } from "./fixtures.js";
+import { openAt } from "./interviewHelpers.js";
 
 const SERVICES = ["accounts", "baskets", "catalog", "delivery", "invoices", "loyalty", "orders", "payments", "pricing", "returns", "search", "stock"];
 const serviceObject = (s: string) => ({
@@ -189,6 +190,11 @@ test("a C2 import in parts: offer, plan, preview and send, reload, draft of some
   const again = page.getByTestId("parts-plan-again");
   await again.click();
   await expect(page.getByTestId("parts-error")).toContainText("nothing new has come");
+  await page.getByRole("button", { name: `Ask this part again: Part 1 of ${parts}` }).click();
+  await page.getByTestId("bmo-send").click();
+  await expect(page.getByTestId("bmo-part-result")).toBeVisible();
+  await sheet(page).getByTestId("bmo-close").click();
+  await expect(page.getByTestId("parts-error")).toHaveCount(0);
   writeService(server, "wishlist");
   scan(server);
   await again.click();
@@ -258,7 +264,7 @@ test("the answers of some parts go beside the questions of the guided import, an
   await runNext(page, server);
   const put = page.getByTestId("parts-on-cards");
   await expect(put).toHaveText("Add the answers to the questions");
-  await expect(put).toHaveAccessibleDescription(/Everyone who can open this project sees them\./);
+  await expect(put).toHaveAccessibleDescription("Everyone who can open this project sees them. They take the place of BMO's last answer about this.");
   await put.click();
   await expect(page.getByTestId("parts-cards-made").getByTestId("bmo-cards")).toHaveAttribute("data-stored", "true");
   await expect(page.getByTestId("parts-draft-made")).toHaveCount(0);
@@ -270,6 +276,128 @@ test("the answers of some parts go beside the questions of the guided import, an
   await runNext(page, server);
   await put.click();
   await expect(page.getByTestId("parts-cards-made").getByTestId("bmo-cards")).toHaveAttribute("data-stored", "true");
+});
+
+/** The guided import at the containers, with the preview of the whole level open. */
+async function askWhole(page: Page) {
+  await openAt(page, "c2");
+  await page.getByTestId("iv-ask").click();
+  await expect(page.getByTestId("bmo-split")).toBeVisible();
+}
+const PLANS = "**/api/bmo/conversations";
+/** Planning does not work, and dp says this. */
+const NO_PLAN = "The code changed while dp planned. Try again.";
+const noPlan = (page: Page) =>
+  page.route(PLANS, (route) => (route.request().method() === "POST" ? route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ detail: NO_PLAN }) }) : route.continue()));
+
+for (const works of [true, false])
+  test(`text typed while the parts are planned stays whole, with the focus in it (${works ? "planned" : "refused"})`, async ({ page, server }) => {
+    useShop(server);
+    await askWhole(page);
+    if (!works) await noPlan(page);
+    let go!: () => void;
+    const open = new Promise<void>((done) => (go = done));
+    await page.route(PLANS, async (route) => {
+      if (route.request().method() === "POST") await open;
+      await route.fallback();
+    });
+    await page.getByTestId("bmo-split").click();
+    await expect(page.getByTestId("parts-cancel")).toBeFocused();
+    const box = page.getByTestId("iv-context-text");
+    await box.click();
+    await page.keyboard.type("Ask Marta");
+    go();
+    if (works) await expect(page.getByTestId("parts-preview").first()).toBeVisible();
+    else await expect(page.getByTestId("parts-error")).toHaveText(NO_PLAN);
+    await expect(page.getByTestId("parts-planning")).toHaveCount(0);
+    await page.keyboard.type(" about it, she knows the stock");
+    await expect(box).toHaveValue("Ask Marta about it, she knows the stock");
+    await expect(box).toBeFocused();
+    await expect(sheet(page)).toHaveCount(0);
+  });
+
+test("why the parts could not be planned is over once an answer comes in another way", async ({ page, server }) => {
+  useShop(server);
+  await askWhole(page);
+  await noPlan(page);
+  await page.getByTestId("bmo-split").click();
+  const why = page.getByTestId("parts-error");
+  await expect(why).toHaveText(NO_PLAN);
+  await page.getByTestId("iv-ask").click();
+  await expect(page.getByTestId("bmo-preview")).toBeVisible();
+  await expect(why).toBeVisible();
+  await page.getByTestId("bmo-send").click();
+  await expect(page.getByTestId("bmo-cards-made")).toContainText("BMO");
+  await sheet(page).getByTestId("bmo-close").click();
+  await expect(page.getByTestId("iv-ask-result").getByTestId("bmo-cards")).toBeVisible();
+  await expect(why).toHaveCount(0);
+});
+
+test("on the Import page it is over once a draft is made", async ({ page, server }) => {
+  useShop(server);
+  await openImport(page);
+  await openSheet(page);
+  await noPlan(page);
+  await page.getByTestId("bmo-split").click();
+  await expect(page.getByTestId("parts-error")).toHaveText(NO_PLAN);
+  await page.getByTestId("tab-paste").click();
+  await page.getByTestId("paste-text").fill(JSON.stringify({ schemaVersion: 1, level: "c2", objects: [serviceObject("orders")], relationships: [] }));
+  await expect(page.getByTestId("parts-error")).toBeVisible();
+  await page.getByTestId("paste-create").click();
+  await expect(page.getByTestId("import-result")).toBeVisible();
+  await expect(page.getByTestId("parts-error")).toHaveCount(0);
+});
+
+test("the reply for a part that dp could not store stays in its box, and can be read again", async ({ page, server }) => {
+  useShop(server);
+  await openImport(page);
+  await plan(page);
+  await page.getByTestId("parts-route").selectOption("handoff");
+  await page.getByTestId("parts-preview").first().click();
+  await page.getByTestId("bmo-handoff-write").click();
+  await expect(page.getByTestId("bmo-handoff-offer")).toBeVisible();
+  const prompt = fs.readFileSync(path.join(server.root, "architecture", "import", "handoff", "bmo", "prompt.md"), "utf-8");
+  const reply = answer({ system: "", user: prompt } as BmoRequest);
+  await page.getByText("or paste the answer here").click();
+  await page.getByTestId("bmo-paste").fill(reply);
+  const all = path.join(server.root, ".dp", "bmo", "conversations");
+  const folders = [all, ...fs.readdirSync(all).map((d) => path.join(all, d))].filter((d) => fs.statSync(d).isDirectory());
+  for (const d of folders) fs.chmodSync(d, 0o500);
+  try {
+    await page.getByTestId("bmo-handoff-read").click();
+    await expect(page.getByTestId("bmo-part-not-stored")).toContainText("This answer is not stored");
+  } finally {
+    for (const d of folders) fs.chmodSync(d, 0o700);
+  }
+  await expect(page.getByTestId("bmo-paste")).toHaveValue(reply);
+  await expect(page.getByTestId("bmo-paste")).toBeVisible();
+  await page.getByTestId("bmo-handoff-read").click();
+  await expect(page.getByTestId("bmo-part-kept")).toBeVisible();
+  await expect(page.getByTestId("bmo-paste")).toHaveCount(0);
+  await sheet(page).getByTestId("bmo-close").click();
+  await expect(rows(page).first()).toContainText("answered");
+});
+
+test.describe("with no LLM connected", () => {
+  test.use({ bmoFake: null });
+
+  test("a cut-off reply for a level that is too large for one prompt leads to its parts", async ({ page, server }) => {
+    useShop(server);
+    fs.writeFileSync(path.join(server.root, ".dp", "bmo.json"), JSON.stringify({ enabled: true, backend: "handoff", contextWindows: { handoff: 20_000 } }));
+    await openAt(page, "c2");
+    await page.getByTestId("iv-ask").click();
+    await page.getByTestId("iv-own-chat").check();
+    await page.getByTestId("iv-own-write").click();
+    await page.getByTestId("iv-own-reply").fill(JSON.stringify({ schemaVersion: 1, level: "c2", objects: SERVICES.map(serviceObject), relationships: [] }).slice(0, 900));
+    await page.getByTestId("iv-own-cards").click();
+    await expect(page.getByTestId("iv-own-paste-problem")).toContainText("Ask for this level in parts instead. Or say to the chat app:");
+    // One stands above the prompt already; the other comes with the problem.
+    const split = page.getByTestId("iv-own-split");
+    await expect(split).toHaveCount(2);
+    await split.last().click();
+    await expect(card(page)).toBeVisible();
+    await expect(page.locator('[data-focus="next"]')).toBeFocused();
+  });
 });
 
 test("the keyboard is not lost or moved away: a closed preview, a sent part, the last import deleted", async ({ page, server }) => {

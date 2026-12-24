@@ -333,7 +333,7 @@ describe("what a move asks about on an answered question", () => {
   });
 });
 
-describe("S5: the answer names the fields a button filled and the person left so", () => {
+describe("the answer names the fields a button filled and the person left so", () => {
   const p = only(described, DESCRIPTION);
   const d = { ...takeHint(described, NONE, p), choice: "yes" };
   it("a text and files; not one that was changed after it, not a tick or a pick, and nothing with “I don't know”", () => {
@@ -408,7 +408,7 @@ describe("nothing of BMO counts before a person puts it there", () => {
 
 describe("BMO's questions", () => {
   const change = (choice: string, value?: string) => checklistChange({ choice, of: "-", ...(value === undefined ? {} : { values: { text: value } }) });
-  it("F8, F9: each answer is a change of the checklist, and none leaves an older text behind", () => {
+  it("each answer is a change of the checklist, and none leaves an older text behind", () => {
     expect(change("answer", "Twice a day")).toEqual({ status: "done", answer: "Twice a day" });
     expect(change("yes")).toEqual({ status: "done", answer: "" });
     expect(change("no", "It is a queue")).toEqual({ status: "wrong", answer: "It is a queue" });
@@ -436,14 +436,14 @@ describe("the words that keep BMO's part apart", () => {
     for (const w of Object.values(PROPOSED)) expect(w.name.startsWith(w.button)).toBe(true);
   });
 
-  it("F12: every page that holds something of BMO's is marked in the list, an answered one too", () => {
+  it("every page that holds something of BMO's is marked in the list, an answered one too", () => {
     const cards = [described, renamed, card(bmoObjectId("c2", "x"), { basis: "bmo" }), card(checkCardId("k-1"), { basis: "bmo" })];
     const page = (...ids: string[]) => ({ id: ids[0]!, title: "", group: "g", rows: true, cards: ids });
     const hints = hintsByCard({ suggestions: [NAME], also: [{ card: "Payments", paths: ["src/a"] }], runs: {}, notes: [] });
     expect([page("Payments"), page("Payments", "api"), page(cards[2]!.id), page(cards[3]!.id)].map((p) => pageMark({ cards }, p, hints))).toEqual([null, "BMO suggests", "BMO suggests", "BMO asks"]);
   });
 
-  it("L2: what only BMO found is not counted as found by dp", () => {
+  it("what only BMO found is not counted as found by dp", () => {
     expect(groupText([card("a", { basis: "bmo" }), card("b", { basis: "bmo" })])).toBe("2 questions, 2 not answered");
     expect(groupText([card("a", { basis: "bmo" }), card("b")])).toBe("2 found, 2 not answered");
   });
@@ -474,7 +474,7 @@ describe("the words that keep BMO's part apart", () => {
     expect(bmoWords(stored("answered", "bmo"), description, withField(draftOf(stored("answered", "bmo")), "description", "Mine"))).toBe(null);
   });
 
-  it("K21: the button for all says that it takes dp's texts, where one of the questions it takes has something of BMO's", () => {
+  it("the button for all says that it takes dp's texts, where one of the questions it takes has something of BMO's", () => {
     const hints = hintsByCard({ suggestions: [DESCRIPTION], also: [{ card: "api", paths: ["x"] }], runs: {}, notes: [] });
     const approve = (...cards: FilledCard[]) => pageBody(cards, {}, true).body.approve;
     expect(takesDpsTexts(approve(described, renamed), hints)).toBe(true);
@@ -520,7 +520,7 @@ const section = (id: string, more: Partial<InterviewSection> = {}): InterviewSec
   ...more,
 });
 
-describe("F4: BMO's part has no draft and comes last", () => {
+describe("BMO's part has no draft and comes last", () => {
   it("dp goes on to it only when nothing else is open", () => {
     const at = (after: string, ...all: InterviewSection[]) => nextSection(all, after)?.id ?? null;
     const done = (id: string) => section(id, { counts: { ...section(id).counts, left: 0, answered: 1 } });
@@ -542,7 +542,7 @@ describe("F4: BMO's part has no draft and comes last", () => {
   });
 });
 
-describe("S3: dp's question about lines it did not see, once BMO found some", () => {
+describe("dp's question about lines it did not see, once BMO found some", () => {
   const line = (a: string, more: Partial<FilledCard> = {}) => card(bmoLineId("c2", a, "db"), { basis: "bmo", ...more });
   const page = (id: string, ...cards: FilledCard[]) => ({ id, title: `Page ${id}`, group: "g", rows: true, cards: cards.map((c) => c.id) });
   const calls = card("c2:ask:calls");
@@ -558,7 +558,7 @@ describe("S3: dp's question about lines it did not see, once BMO found some", ()
 });
 
 describe("asking BMO", () => {
-  it("K22: BMO is named only to who can ask it", () => {
+  it("BMO is named only to who can ask it", () => {
     const can = (yes: boolean) => ({ can: { import: yes } }) as unknown as Parameters<typeof mayAskBmo>[1];
     expect([mayAskBmo({ enabled: true }, can(true)), mayAskBmo({ enabled: false }, can(true)), mayAskBmo({ enabled: true }, can(false)), mayAskBmo(null, can(true))]).toEqual([
       true,
@@ -568,7 +568,7 @@ describe("asking BMO", () => {
     ]);
   });
 
-  it("K20: a part in the words of the server's refusal", () => {
+  it("a part in the words of the server's refusal", () => {
     expect([askOf(section("c1")), askOf(section("c2")), askOf(section("c3:web")), { task: "suggest-labels" as const }].map((w) => partWords(w, "Web"))).toEqual([
       "people and systems",
       "the containers",
@@ -577,7 +577,7 @@ describe("asking BMO", () => {
     ]);
   });
 
-  it("F6: on persons and systems, on containers and in each container; not on the choice of containers, not on About, not once a part is closed", () => {
+  it("on persons and systems, on containers and in each container; not on the choice of containers, not on About, not once a part is closed", () => {
     expect(["about", "c1", "c2", "c3", "c3:web", "bmo"].filter((id) => askable(section(id)))).toEqual(["c1", "c2", "c3:web"]);
     expect((["waiting", "final", "off"] as const).filter((state) => askable(section("c1", { state })))).toEqual([]);
     expect([askOf(section("c1")), askOf(section("c3:web"))]).toEqual([
@@ -610,8 +610,8 @@ describe("asking BMO", () => {
     ["dp asks the LLM", status(), "direct", true, { how: "sheet" }],
     ["no bmo.run: the own agent only", status(), "direct", false, own()],
     ["the own agent was chosen here", status(), "handoff", true, own()],
-    ["F22: no LLM is connected", status({ route: "handoff" }), "connect", true, own(NO_LLM, true)],
-    ["F22: a command cannot do an import", status({ route: "command" }), "direct", true, own(COMMAND_CANNOT)],
+    ["no LLM is connected", status({ route: "handoff" }), "connect", true, own(NO_LLM, true)],
+    ["a command cannot do an import", status({ route: "command" }), "direct", true, own(COMMAND_CANNOT)],
     ["anything else with its own reason", status({ reason: "Not here." }), "blocked", true, own("Not here.")],
   ])("%s", (_, s, mode, mayRun, want) => expect(askMode(s, mode, mayRun)).toEqual(want));
 });
@@ -649,7 +649,7 @@ describe("the problems of a refused reply", () => {
   });
 });
 
-describe("F13: what parts need", () => {
+describe("what parts need", () => {
   const may = (...permissions: string[]) => ({ readOnlyServer: false, permissions }) as unknown as Parameters<typeof refusal>[0];
   const on = { enabled: true };
   it("for the cards the right to import, for a draft the right to make one", () => {

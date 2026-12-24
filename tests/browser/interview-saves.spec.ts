@@ -137,6 +137,23 @@ test("one press makes one draft, however often the key is pressed", async ({ pag
   expect((await api(server, "/state")).drafts).toHaveLength(1);
 });
 
+test("text typed while the draft is built stays whole, with the focus in it", async ({ page, server }) => {
+  scanned(server.root);
+  answered(server.root, ...FIRST);
+  await openAt(page, "c1");
+  const go = await hold(page, BUILDS);
+  await page.getByTestId("iv-build-run").click();
+  await expect(page.getByTestId("iv-build-run")).toHaveText("Building…");
+  const box = page.getByTestId("iv-context-text");
+  await box.click();
+  await page.keyboard.type("Ask Marta");
+  go();
+  await expect(page.getByTestId("iv-built")).toBeVisible();
+  await page.keyboard.type(" about it, she knows the warehouse");
+  await expect(box).toHaveValue("Ask Marta about it, she knows the warehouse");
+  await expect(box).toBeFocused();
+});
+
 test("a build that is refused because its answers wait says which ones wait, and for what", async ({ page, server }) => {
   scanned(server.root);
   answered(server.root, ...FIRST);

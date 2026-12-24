@@ -7,13 +7,14 @@ import { plural } from "../common/plural";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import type { InterviewBuildResult, InterviewFileRef } from "../types";
 import { ResultNotice } from "./ImportBringIn";
+import { canBuildDraft } from "./importPermissions";
 import { interviewPath } from "./importRoute";
 import { AskBmo } from "./InterviewBmo";
 import { askable, CHECK_END, notesOf } from "./interviewBmoText";
 import { FileRefs } from "./InterviewFields";
 import { GroupPanel, PageList } from "./InterviewGroup";
-import { AskLater, NO_DRAFTS, Refused, showRefused, useHeadFocus, useKeys, when, type View } from "./InterviewParts";
-import { BMO_SECTION, buildText, byWhom, canBuild, cardNames, CONTEXT_MAX, endText, goOnText, nextOpen, nextSection } from "./interviewText";
+import { AskLater, focusFree, NO_DRAFTS, Refused, showRefused, useHeadFocus, useKeys, when, type View } from "./InterviewParts";
+import { afterBmo, BMO_SECTION, buildText, byWhom, canBuild, cardNames, CONTEXT_MAX, endText, goOnText, nextOpen, nextSection } from "./interviewText";
 
 export interface BuildHooks {
   onBuilt(): void;
@@ -156,16 +157,15 @@ export function SectionPage({ v, gone, build }: { v: View; gone: boolean; build:
 
 /** The end of BMO's own part: its questions are items of the checklist, so no draft is made of them and dp keeps no text about them here. */
 function CheckEnd({ v }: { v: View }) {
-  const { data, section, go } = v;
-  const after = nextSection(data.sections!, section.id);
-  const next = after?.id === section.id ? null : after;
+  const { state, data, section, go } = v;
+  const next = afterBmo(data.sections!, canBuildDraft(state));
   return (
     <div className="iv-group" data-testid="iv-check-end">
       <p className="muted small">{CHECK_END}</p>
       {next && (
         <div className="row">
-          <button type="button" className={section.counts.left === 0 ? "primary" : undefined} onClick={() => void go(interviewPath(next.id, nextOpen(next, null)))} data-testid="iv-go-next">
-            {goOnText(next)}
+          <button type="button" className={section.counts.left === 0 ? "primary" : undefined} onClick={() => void go(interviewPath(next.to.id, nextOpen(next.to, null)))} data-testid="iv-go-next">
+            {next.text}
           </button>
         </div>
       )}
@@ -333,7 +333,7 @@ function BuildPanel({ v, onBuilt, onOpenChecklist }: { v: View } & BuildHooks) {
     onBuilt();
     // The button is gone now: the focus goes to what came of it.
     flushSync(() => setBuilt(r));
-    box.current?.focus();
+    if (focusFree()) box.current?.focus();
   };
   return (
     <div className="iv-group" data-testid="iv-build">

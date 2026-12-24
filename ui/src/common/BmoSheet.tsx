@@ -127,6 +127,7 @@ export function BmoSheet({
   const { phase: runPhase, send, cancel, previewAgain } = useBmoRun(sent, !!status && (mode === "direct" || mode === "handoff"));
   // Showing the preview again starts without a "send as it is" choice (the hash covers it, and the items may have changed).
   const againClear = () => {
+    setResult(null);
     setAsIs(undefined);
     previewAgain();
   };
@@ -164,6 +165,8 @@ export function BmoSheet({
   const plain = !!request.into;
   const problem = phase.name === "failed" && plain ? phase.problem : null;
   const errors = phase.name !== "failed" || problem ? [] : phase.errors.slice(plain ? 1 : 0);
+  // What the person's own agent wrote and dp did not keep is still theirs: the steps stay, with the reply in its box.
+  const notKept = phase.name === "done" && phase.result.output === "import-part" && phase.result.conversation?.stored === false;
 
   return (
     <Modal title={title} onClose={onClose} wide testId="bmo-sheet">
@@ -229,7 +232,13 @@ export function BmoSheet({
             cancelled={phase.name === "preview" && phase.cancelled}
             handoff={handoff}
             onSendAsIs={setAsIs}
-            noAll={request.turn !== undefined || request.into ? "To store this answer, choose the hidden values one at a time." : undefined}
+            noAll={
+              request.into
+                ? "You can leave them hidden. dp keeps BMO's answer in the project, so what goes as it is has to be ticked one by one."
+                : request.turn !== undefined
+                  ? "To store this answer, choose the hidden values one at a time."
+                  : undefined
+            }
           />
           {hint?.level === "offered" && (
             <p className="small" data-testid="bmo-split-offered">
@@ -294,7 +303,9 @@ export function BmoSheet({
         </div>
       )}
 
-      {handoff && phase.name === "preview" && !(needed && over) && <BmoHandoffSteps request={sent} preview={phase.preview} onResult={setResult} onPreviewAgain={againClear} overId="bmo-too-large" />}
+      {handoff && runPhase.name === "preview" && (phase.name === "preview" || notKept) && !(needed && over) && (
+        <BmoHandoffSteps request={sent} preview={runPhase.preview} onResult={setResult} onPreviewAgain={againClear} overId="bmo-too-large" />
+      )}
 
       <div className="modal-actions" ref={actions}>
         {phase.name === "preview" && status && !blocked && (

@@ -22,6 +22,7 @@ import {
   type InterviewSection,
   type InterviewValue,
 } from "../types";
+import { dialogOpen } from "../panels/formParts";
 import type { Problems } from "./ImportBringIn";
 import type { InterviewPageProps } from "./ImportInterview";
 import { interviewPath } from "./importRoute";
@@ -49,7 +50,7 @@ import {
   type CardHints,
   type PlacedSuggestion,
 } from "./interviewBmoText";
-import { FieldText, FieldView, FileRefs, PathLink, type OpenFile } from "./InterviewFields";
+import { FieldText, FieldView, FileRefs, firstClick, PathLink, type OpenFile } from "./InterviewFields";
 import {
   ABOUT_SECTION,
   BMO_SECTION,
@@ -211,6 +212,15 @@ export function keepFocus(root: HTMLElement, pressed: EventTarget) {
       ?.querySelector<HTMLElement>(FOCUSABLE)
       ?.focus();
   }, 0);
+}
+
+/**
+ * What a person waited for is there, and may take the focus: it is on nothing they work with (the page, a heading), or still on
+ * `pressed`, the button that asked for it. A person who went on typing, or to another button, stays there.
+ */
+export function focusFree(pressed: Element | null = null): boolean {
+  const at = document.activeElement as HTMLElement | null;
+  return !dialogOpen() && (!at || at === pressed || at.tabIndex < 0);
 }
 
 /** The focus goes to a view's heading when it opens: a screen reader reads the question, and Enter meets no old button. */
@@ -446,7 +456,7 @@ export function Hints({
             {!hasRoom(draft, p) && <span className="muted"> The list is full.</span>}
           </span>
           {hasRoom(draft, p) && (
-            <button type="button" className="tiny" onClick={() => onTake(p)} aria-label={hintName(p, of)} aria-describedby={`${id}-${i}`}>
+            <button type="button" className="tiny" onClick={firstClick(() => onTake(p))} aria-label={hintName(p, of)} aria-describedby={`${id}-${i}`}>
               {hintButton(p)}
             </button>
           )}

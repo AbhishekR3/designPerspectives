@@ -33,12 +33,15 @@ import { useBmoConversations } from "../hooks/useBmo";
 import type { AppState, BmoConversation, BmoConversationSummary, BmoConversationTurn, BmoStatus, ImportCardsResult, ImportDraftResult } from "../types";
 import { ProblemsView, problemsOf, ResultNotice, type Problems } from "./ImportBringIn";
 import { SHOWN_TO_ALL } from "./interviewBmoText";
+import { focusFree } from "./InterviewParts";
 
 type Route = "direct" | "handoff";
 
 export interface ImportPartsHandle {
   /** Plan the parts of what the page shows. Nothing is sent by it. */
   plan(route: Route): void;
+  /** An answer came in another way: why the last try did not work is over. */
+  hush(): void;
 }
 
 interface Props {
@@ -104,6 +107,8 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
   const listHeading = useRef<HTMLHeadingElement>(null);
   const removedNote = useRef<HTMLParagraphElement>(null);
   const focusOn = useRef<"cancel" | "next" | "card" | "list" | "removed" | null>(null);
+  /** The button that was pressed for it: it may have the focus still, or again once the sheet is closed. */
+  const pressed = useRef<Element | null>(null);
   const planningId = useId();
   useEffect(() => {
     const want = focusOn.current;
@@ -120,8 +125,8 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
               ? at("card")
               : (at("next") ?? at("draft"));
     if (!to) return;
-    to.focus();
     focusOn.current = null;
+    if (want === "cancel" || focusFree(pressed.current)) to.focus();
   });
 
   const direct = !!bmo && sendsParts(bmo);
@@ -156,6 +161,7 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
   };
   const open = (id: string) => {
     if (planning) return;
+    pressed.current = document.activeElement;
     reset();
     focusOn.current = "card";
     setConv(null);
@@ -223,8 +229,13 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
     }
     void conversations.reload();
   };
-  useImperativeHandle(ref, () => ({ plan: (by) => void runPlan(by, null) }));
+  useImperativeHandle(ref, () => ({ plan: (by) => void runPlan(by, null), hush: () => setError(null) }));
 
+  const openSheet = (t: BmoConversationTurn) => {
+    if (planning || making) return;
+    pressed.current = document.activeElement;
+    setSheet({ turn: t, again: t.state === "answered" });
+  };
   /** The card is read again before the sheet goes, so after an answer the keyboard lands on the part that is next now. */
   const closeSheet = async () => {
     void conversations.reload();
@@ -425,7 +436,7 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
                       data-focus={t.n === next?.n ? "next" : undefined}
                       aria-label={t.state === "answered" ? `Ask this part again: ${partTitle(t)}` : undefined}
                       aria-disabled={planning || making !== null || undefined}
-                      onClick={() => !planning && !making && setSheet({ turn: t, again: t.state === "answered" })}
+                      onClick={() => openSheet(t)}
                       data-testid={t.state === "answered" ? "parts-again" : "parts-preview"}
                     >
                       {t.state === "answered" ? "Ask this part again" : `Preview part ${t.split?.index ?? t.n}`}
@@ -467,7 +478,7 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
           </div>
           {answered > 0 && !noCards && (
             <p className="muted small" id={`${planningId}-all`}>
-              {SHOWN_TO_ALL}
+              {SHOWN_TO_ALL} They take the place of BMO's last answer about this.
             </p>
           )}
           <div role="status" data-testid="parts-cards-made">
@@ -485,6 +496,7 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
           route={route}
           endName={nameOf}
           onClose={() => void closeSheet()}
+          onDone={() => setError(null)}
           refusedActions={(detail) =>
             asksToPlanAgain(detail) &&
             planAgainButton("primary", () => {

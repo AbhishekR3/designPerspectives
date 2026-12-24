@@ -1,12 +1,13 @@
 /** One question of the guided import (COD-17) on a page of its own: the proposal, the answers with their keys, a note and files. */
 
-import { useId, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Icon } from "../common/icons";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import type { InterviewFailure } from "../hooks/useInterview";
 import { DONT_KNOW, type FilledCard, type FilledField, type InterviewPage, type InterviewSection, type InterviewValue } from "../types";
 import { interviewPath } from "./importRoute";
+import { firstClick } from "./InterviewFields";
 import { ChoicePicture } from "./InterviewPicture";
 import { GroupPanel } from "./InterviewGroup";
 import { asksForLines, bmoLines, bmoLinesText, cardLabel, FILLED_TEXT, isBmoCard, NO_HINTS, takeHint, type PlacedSuggestion } from "./interviewBmoText";
@@ -69,10 +70,6 @@ import {
 } from "./interviewText";
 
 const NO_PROBLEMS: Readonly<Record<string, string>> = {};
-/** The second click of a double click does nothing: the first one can have moved this button under the pointer. */
-const firstClick = (run: () => void) => (e: MouseEvent) => {
-  if (e.detail < 2) run();
-};
 
 export function CardView({ v, page, at, card }: { v: View; page: InterviewPage; at: number; card: FilledCard }) {
   const { iv, section, busy, locked } = v;

@@ -4,7 +4,7 @@
  * and nothing counts before a person answers a question. An import in parts (`ImportParts`) ends the same way.
  */
 
-import { useCallback, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { api } from "../api";
 import { BmoCardsResult } from "../common/BmoCards";
@@ -13,13 +13,14 @@ import { BmoSheet } from "../common/BmoSheet";
 import { CopyButton } from "../common/CopyButton";
 import { splitReason } from "../common/importPartsText";
 import { PasteProblem, PromptBlock, useChatApp } from "../common/PasteBox";
+import { isTyping } from "../panels/formParts";
 import { LLM_OFF } from "../types";
 import { ProblemsView, problemsOf, ResultNotice, ToldView, type Problems } from "./ImportBringIn";
 import { ImportParts, type ImportPartsHandle } from "./ImportParts";
 import { interviewPath } from "./importRoute";
 import { NEEDS_LLM_BADGE } from "./importBadges";
 import { askMode, askOf, asksLabels, NO_LLM, partsOf, partWords, runText, type AskMode, type AskWhat } from "./interviewBmoText";
-import { when, type Asks, type AskResult, type OwnAsk, type View } from "./InterviewParts";
+import { focusFree, when, type Asks, type AskResult, type OwnAsk, type View } from "./InterviewParts";
 import type { BuildHooks } from "./InterviewSection";
 
 const keyOf = (w: AskWhat): string => JSON.stringify(w);
@@ -82,7 +83,7 @@ export function AskBmo({ v, build, button, unsaved, onSave }: { v: View; build: 
   useLayoutEffect(() => {
     if (shown.current === came) return;
     shown.current = came;
-    if (came?.own) (result.current?.querySelector<HTMLElement>("button") ?? result.current)?.focus();
+    if (came?.own && focusFree()) (result.current?.querySelector<HTMLElement>("button") ?? result.current)?.focus();
   }, [came]);
   if (!bmo) return null;
   const mayRun = state.permissions.includes("bmo.run");
@@ -102,10 +103,14 @@ export function AskBmo({ v, build, button, unsaved, onSave }: { v: View; build: 
   };
   const took = (r: AskResult) => {
     asks.end(section.id, r);
+    levelParts.current?.hush();
+    labelParts.current?.hush();
     if (r.made) reload();
     else build.onBuilt();
   };
-  const goTo = (s: string, page: string) => void asks.read.current.then(() => v.go(interviewPath(s, page), s === section.id ? { replace: true } : undefined));
+  /** Not once the person began to type while the questions were read: the way there stays on the page. */
+  const goTo = (s: string, page: string) =>
+    void asks.read.current.then(() => (isTyping(document.activeElement) ? undefined : v.go(interviewPath(s, page), s === section.id ? { replace: true } : undefined)));
   const split = (w: AskWhat, route: "direct" | "handoff") => {
     flushSync(() => setAsked(null));
     (w.task === "suggest-labels" ? labelParts : levelParts).current?.plan(route);
@@ -243,19 +248,26 @@ function OwnAgent({
   const { prompt: written, gone, reply, busy, problems } = asks.own.get(key) ?? NOTHING;
   const change = (now: Partial<OwnAsk>) => asks.change(key, now);
   const prompt = written && written.chat === chat ? written.offer : null;
-  const [pasted] = useState(reply !== "");
   const box = useRef<HTMLTextAreaElement>(null);
   const id = useId();
   const t = (s: string) => `iv-own-${s}`;
 
+  /** The reply's box stands in another place with a prompt than without one: a person who is in it goes on there. */
+  const wrote = (now: Partial<OwnAsk>) => {
+    const from = box.current && box.current === document.activeElement ? box.current.selectionStart : null;
+    flushSync(() => change({ ...now, busy: null }));
+    if (from === null) return;
+    box.current?.focus();
+    box.current?.setSelectionRange(from, from);
+  };
   const write = async () => {
     if (busy) return;
     change({ busy: "write", problems: null });
     try {
       const offer = await api.importHandoff({ ...what, ...(chat ? { chat: true as const } : {}) }, true);
-      change({ prompt: { offer, chat, about: partWords(what, v.section.container?.name) }, gone: null, busy: null });
+      wrote({ prompt: { offer, chat, about: partWords(what, v.section.container?.name) }, gone: null });
     } catch (e) {
-      change({ prompt: null, busy: null, problems: problemsOf(e) });
+      wrote({ prompt: null, problems: problemsOf(e) });
     }
   };
   const bring = async (to: "cards" | "draft") => {
@@ -268,11 +280,14 @@ function OwnAgent({
       return;
     }
     change({ busy: to, problems: null });
+    asks.end(v.section.id, null);
     try {
       const r: AskResult =
         to === "cards" ? { own: key, about, made: await api.importHandoffCards(what, text), draft: null } : { own: key, about, made: null, draft: await api.importHandoffResult(what, text, true) };
-      asks.change(key, null);
-      onDone(r);
+      // What dp did not take is still the person's: the steps stay, with the reply in its box.
+      const refused = r.made !== null && !r.made.cards.stored;
+      asks.change(key, refused ? { busy: null } : null);
+      onDone(refused ? { ...r, own: null } : r);
     } catch (e) {
       change({ busy: null, problems: problemsOf(e) });
     }
@@ -284,7 +299,7 @@ function OwnAgent({
     change({ prompt: null, problems: null });
   };
 
-  const cutOff = problems?.problem === "cut-off";
+  const cutOff = problems?.problem === "cut-off" && problems.split;
   const splitButton = onSplit && (
     <button type="button" className="small" onClick={onSplit} data-testid={t("split")}>
       Ask in parts
@@ -387,11 +402,21 @@ function OwnAgent({
         </>
       ) : (
         // After a reload, or on another day: dp still knows for which part the last prompt was.
-        <details className="import-details" open={pasted} data-testid={t("have")}>
-          <summary>I have the answer to a prompt I wrote before</summary>
-          <div className="stack">{answer}</div>
-        </details>
+        <Have pasted={reply !== ""} testId={t("have")}>
+          {answer}
+        </Have>
       )}
     </div>
+  );
+}
+
+/** The way back with an answer to a prompt that is not on the page. It is open when it comes with a reply in it; after that it is the person's to open and close. */
+function Have({ pasted, testId, children }: { pasted: boolean; testId: string; children: ReactNode }) {
+  const [open] = useState(pasted);
+  return (
+    <details className="import-details" open={open} data-testid={testId}>
+      <summary>I have the answer to a prompt I wrote before</summary>
+      <div className="stack">{children}</div>
+    </details>
   );
 }

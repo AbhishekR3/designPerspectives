@@ -8,9 +8,9 @@ import { DiskCode } from "../../src/core/codeFiles.js";
 import { ownFolderTest } from "../../src/core/codeView.js";
 import { createElement, createRelationship } from "../../src/core/modelEdits.js";
 import { acceptedPath, presetRoles, rolesPath, serializeRoles } from "../../src/core/roles.js";
-import { scanProject } from "../../src/import/importStatus.js";
+import { loadInterview, scanProject } from "../../src/import/importStatus.js";
 import { createApp } from "../../src/server/app.js";
-import type { ChecklistItem, ImportFile, InterviewCard } from "../../src/shared/types.js";
+import type { ChecklistItem, ImportFile, InterviewCard, InterviewResponse } from "../../src/shared/types.js";
 import { api, callAs, expect, ROLE_USERS, signIn, sizeTo, test, type Server } from "./fixtures.js";
 import { answered, answersOf, at, brought, cardOf, interview, openAt, opened, part, row, scanned, STRIPE, tabTo, type Said } from "./interviewHelpers.js";
 
@@ -298,6 +298,60 @@ test("the second click of a double click on Use this direction saves nothing", a
   expect(saves).toBe(1);
 });
 
+test("a double click on the button of BMO's text keeps BMO's text, and one on dp's keeps dp's", async ({ page, server }) => {
+  scanned(server.root);
+  answered(server.root, SYSTEM, USED);
+  await bmoSaid(server, C1);
+  await openAt(page, `c1|${STRIPE}`);
+  await at(page, STRIPE);
+  const field = page.getByTestId("iv-field-description");
+  const dps = await field.inputValue();
+  expect(dps).not.toBe(REFUNDS);
+  // One text takes the place of the other below the field, so after the first click the other button is under the pointer.
+  for (const [name, other, holds] of [
+    [/^Use this: what BMO suggests for /, /^Use it: what dp proposes for /, REFUNDS],
+    [/^Use it: what dp proposes for /, /^Use this: what BMO suggests for /, dps],
+  ] as const) {
+    const button = page.getByRole("button", { name });
+    await button.scrollIntoViewIfNeeded();
+    const box = (await button.boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.click(x, y);
+    await expect(field).toHaveValue(holds);
+    expect(await page.evaluate(([a, b]) => document.elementFromPoint(a!, b!)?.closest("button")?.getAttribute("aria-label"), [x, y])).toMatch(other);
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+    await expect(page.getByRole("button", { name: other })).toBeVisible();
+    await expect(field).toHaveValue(holds);
+  }
+});
+
+test("a double click on a text of the code takes that text, not the one that stands there next", async ({ page, server }) => {
+  scanned(server.root);
+  fs.writeFileSync(path.join(server.root, "api", "README.md"), "# API\n\nTakes the orders of the shop.\n");
+  const { main, drafts } = opened(server.root);
+  const code = new DiskCode(server.root);
+  scanProject(main, drafts, code, ownFolderTest(main, code));
+  answered(server.root, SYSTEM);
+  brought(server.root, "c1");
+  await openAt(page, "c2|c2:api");
+  await at(page, "c2:api");
+  const field = page.getByTestId("iv-field-description");
+  await expect(field).toHaveValue("The HTTP API of the shop.");
+  const button = page.getByRole("button", { name: /^Use this: “Takes the orders of the shop\.”/ });
+  await button.scrollIntoViewIfNeeded();
+  const box = (await button.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.click(x, y);
+  await expect(field).toHaveValue("Takes the orders of the shop.");
+  expect(await page.evaluate(([a, b]) => document.elementFromPoint(a!, b!)?.closest("button")?.getAttribute("aria-label"), [x, y])).toMatch(/^Use this: “The HTTP API of the shop\.”/);
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
+  await page.mouse.move(0, 0);
+  await expect(button).toHaveCount(0);
+  await expect(field).toHaveValue("Takes the orders of the shop.");
+});
+
 test("asked again: BMO's words that a person approved are still in the field, and still BMO's after the save", async ({ page, server }) => {
   scanned(server.root);
   answered(server.root, SYSTEM, USED);
@@ -518,6 +572,53 @@ test("BMO's questions are the last part, and an answer goes onto the checklist a
   expect(fs.readFileSync(path.join(server.root, "architecture", "import", "interview.json"), "utf-8")).not.toMatch(/check:|Card and invoice/);
 });
 
+/** Every question of a part that is still open: "I don't know". */
+function restUnknown(root: string, section: string): void {
+  const { main, drafts } = opened(root);
+  for (;;) {
+    const card = loadInterview(main, drafts)
+      .plan!.sections.find((s) => s.id === section)!
+      .cards.find((c) => c.state === "open" || c.state === "changed");
+    if (!card) return;
+    answered(root, [card.id, "dont-know"]);
+  }
+}
+
+test("the end of BMO's questions leads to the part whose answers wait for their draft", async ({ page, server }) => {
+  test.setTimeout(60_000);
+  scanned(server.root);
+  answered(server.root, SYSTEM, USED);
+  brought(server.root, "c1");
+  await bmoSaid(server, { ...C2, questions: C1.questions });
+  answered(server.root, ["c2:api", "yes"]);
+  const next = page.getByTestId("iv-go-next");
+  const look = async () => {
+    await page.reload();
+    await openAt(page, "bmo");
+    await expect(page.getByTestId("iv-check-end")).toBeVisible();
+  };
+  // People and systems is in the model, and still has questions; the containers are what the person works on.
+  expect((await part(server, "c1")).counts.left).toBeGreaterThan(0);
+  await look();
+  await expect(next).toHaveText("Go on with the containers (C2)");
+
+  restUnknown(server.root, "c2");
+  expect((await part(server, "c2")).ready).toBe(1);
+  await look();
+  await expect(next).toHaveText("Build the draft of Containers (1 answer ready)");
+  await next.click();
+  await expect(page.getByTestId("iv-section")).toHaveAttribute("data-section", "c2");
+  await page.getByTestId("iv-build-run").click();
+  await expect(page.getByTestId("iv-built")).toBeVisible();
+
+  // The draft is there: nothing is left to build, only the questions of the other parts.
+  await look();
+  await expect(next).toHaveText("Go on with About the system");
+  for (const s of ["about", "c1"]) restUnknown(server.root, s);
+  await look();
+  await expect(next).toHaveCount(0);
+});
+
 test("a text a person wrote at a question of BMO's is not called BMO's when the question is open again", async ({ page, server }) => {
   scanned(server.root);
   answered(server.root, SYSTEM);
@@ -671,6 +772,16 @@ test("a prompt for another part takes the place of this one: its place says so, 
   expect(Object.keys((await interview(server)).bmo!.runs)).toEqual(["c3:api"]);
 });
 
+/** Every request to `url` waits until the returned function is called; later ones run as usual. */
+async function held(page: Page, url: string): Promise<() => void> {
+  let go!: () => void;
+  const open = new Promise<void>((done) => (go = done));
+  await page.route(url, async (route) => {
+    await open;
+    await route.continue();
+  });
+  return go;
+}
 /** The steps for a chat app, open at the part. */
 async function chatSteps(page: Page, section = "c1"): Promise<void> {
   await openAt(page, section);
@@ -762,6 +873,162 @@ test("an answer that is read while the person is at a question is on the part's 
   await expect(page.getByTestId("bmo-cards-first")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(takes(page).first()).toBeVisible();
+});
+
+for (const [press, says] of [
+  ["iv-own-cards", "BMO made"],
+  ["iv-own-draft", "the draft is ready"],
+] as const)
+  test(`text typed while the answer is read stays whole, with the focus in it (${press})`, async ({ page, server }) => {
+    scanned(server.root);
+    answered(server.root, SYSTEM);
+    const go = await held(page, "**/api/import/handoff/result");
+    await chatSteps(page);
+    await page.getByTestId("iv-own-write").click();
+    await page.getByTestId("iv-own-reply").fill(JSON.stringify(C1));
+    await page.getByTestId(press).click();
+    await expect(page.getByTestId(press)).toHaveText("Reading…");
+    const box = page.getByTestId("iv-context-text");
+    await box.click();
+    await page.keyboard.type("Ask Marta");
+    go();
+    await expect(page.getByTestId("iv-ask-result")).toContainText(says);
+    await expect(page.getByTestId("iv-own")).toHaveCount(0);
+    await page.keyboard.type(" about it, she knows the warehouse");
+    await expect(box).toHaveValue("Ask Marta about it, she knows the warehouse");
+    await expect(box).toBeFocused();
+    await expect(page.getByTestId("dialog")).toHaveCount(0);
+  });
+
+test("a person in the box for the reply goes on there when the prompt comes, and when it could not be written again", async ({ page, server }) => {
+  scanned(server.root);
+  answered(server.root, SYSTEM);
+  await chatSteps(page);
+  const write = page.getByTestId("iv-own-write");
+  const reply = page.getByTestId("iv-own-reply");
+  await page.getByTestId("iv-own-have").locator("summary").click();
+  const come = await held(page, "**/api/import/handoff");
+  await write.click();
+  await expect(write).toHaveText("Writing…");
+  await reply.click();
+  await page.keyboard.type("[]");
+  await page.keyboard.press("ArrowLeft");
+  come();
+  await expect(page.getByTestId("iv-own-copy-prompt")).toBeVisible();
+  await page.keyboard.type("1");
+  await expect(reply).toHaveValue("[1]");
+
+  await page.unroute("**/api/import/handoff");
+  let refuse!: () => void;
+  const open = new Promise<void>((done) => (refuse = done));
+  await page.route("**/api/import/handoff", async (route) => {
+    await open;
+    await route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ detail: "Scan the code again first." }) });
+  });
+  await write.click();
+  await expect(write).toHaveText("Writing…");
+  await reply.click();
+  await page.keyboard.press("End");
+  refuse();
+  await expect(page.getByTestId("iv-own-problems")).toContainText("Scan the code again first.");
+  await page.keyboard.type(" ");
+  await expect(reply).toHaveValue("[1] ");
+  await expect(reply).toBeFocused();
+});
+
+test("text typed while the questions are read again keeps the person there, after a press on the way to the first suggestion too", async ({ page, server }) => {
+  scanned(server.root);
+  answered(server.root, SYSTEM);
+  await chatSteps(page);
+  await page.getByTestId("iv-own-write").click();
+  await page.getByTestId("iv-own-reply").fill(JSON.stringify(C1));
+  const go = await held(page, "**/api/import/interview");
+  await page.getByTestId("iv-own-cards").click();
+  const first = page.getByTestId("bmo-cards-first");
+  await first.click();
+  const box = page.getByTestId("iv-context-text");
+  await box.click();
+  await page.keyboard.type("Ask Marta");
+  const read = page.waitForResponse("**/api/import/interview");
+  go();
+  await read;
+  await expect(page.getByTestId("iv-ask-run")).toBeVisible();
+  await page.keyboard.type(" about it");
+  await expect(box).toHaveValue("Ask Marta about it");
+  await expect(page.getByTestId("dialog")).toHaveCount(0);
+  await box.fill("");
+  await first.click();
+  await expect(takes(page).first()).toBeVisible();
+});
+
+test("a reply that dp did not take stays in its box, with the steps open, and can be added once dp can store it", async ({ page, server }) => {
+  scanned(server.root);
+  answered(server.root, SYSTEM);
+  await chatSteps(page);
+  await page.getByTestId("iv-own-write").click();
+  await expect(page.getByTestId("iv-own-copy-prompt")).toBeVisible();
+  // A folder where dp keeps what BMO suggests: it cannot be written.
+  const file = path.join(server.root, "architecture", "import", "bmo-suggestions.json");
+  fs.mkdirSync(file);
+  const reply = page.getByTestId("iv-own-reply");
+  await reply.fill(JSON.stringify(C1));
+  await page.getByTestId("iv-own-cards").click();
+  const made = page.getByTestId("iv-ask-result");
+  await expect(made).toContainText("People and systems: BMO's answer was not added to the questions.");
+  await expect(reply).toBeVisible();
+  await expect(reply).toHaveValue(JSON.stringify(C1));
+  await expect(page.getByTestId("iv-own-copy-prompt")).toBeVisible();
+  // What was said about the first try is over once the second one runs.
+  const go = await held(page, "**/api/import/handoff/result");
+  fs.rmdirSync(file);
+  await page.getByTestId("iv-own-cards").click();
+  await expect(page.getByTestId("iv-own-cards")).toHaveText("Reading…");
+  await expect(made).toBeEmpty();
+  go();
+  await expect(page.getByTestId("bmo-cards")).toHaveAttribute("data-stored", "true");
+  await expect(page.getByTestId("iv-own")).toHaveCount(0);
+});
+
+test("a pasted reply stays in sight when its prompt goes: the box for a chat app unticked, or a prompt that could not be written again", async ({ page, server }) => {
+  scanned(server.root);
+  answered(server.root, SYSTEM);
+  await chatSteps(page);
+  const [reply, copy, fold] = [page.getByTestId("iv-own-reply"), page.getByTestId("iv-own-copy-prompt"), page.getByTestId("iv-own-have")];
+  await page.getByTestId("iv-own-write").click();
+  await reply.fill("my reply");
+  await page.getByTestId("iv-own-chat").uncheck();
+  await expect(copy).toHaveCount(0);
+  await expect(reply).toBeVisible();
+  await expect(reply).toHaveValue("my reply");
+  // From there on it is the person's to close.
+  await fold.locator("summary").click();
+  await expect(reply).toBeHidden();
+
+  await page.getByTestId("iv-own-chat").check();
+  await page.getByTestId("iv-own-write").click();
+  await expect(copy).toBeVisible();
+  await page.route("**/api/import/handoff", (route) => route.abort());
+  await page.getByTestId("iv-own-write").click();
+  await expect(page.getByTestId("iv-own-problems")).toBeVisible();
+  await expect(copy).toHaveCount(0);
+  await expect(reply).toBeVisible();
+  await expect(reply).toHaveValue("my reply");
+});
+
+test("a reply that was cut off, for a part that fits in one prompt: dp does not send the person to parts", async ({ page, server }) => {
+  scanned(server.root);
+  answered(server.root, SYSTEM, USED);
+  brought(server.root, "c1");
+  await chatSteps(page, "c2");
+  await page.getByTestId("iv-own-write").click();
+  await page.getByTestId("iv-own-reply").fill(JSON.stringify(C2).slice(0, 200));
+  await page.getByTestId("iv-own-cards").click();
+  const problem = page.getByTestId("iv-own-paste-problem");
+  await expect(problem).toContainText("Your reply looks cut off");
+  await expect(problem).toContainText("Say to the chat app:");
+  await expect(problem).not.toContainText("in parts");
+  await expect(page.getByTestId("iv-own-split")).toHaveCount(0);
+  await expect(page.getByTestId("iv-own-paste-copy-back")).toBeVisible();
 });
 
 test("text above the buttons that is not saved: a line says that BMO does not get it, and saves it", async ({ page, server }) => {
@@ -964,6 +1231,24 @@ test.describe("dp asks the LLM itself", () => {
   });
 });
 
+test.describe("dp asks the LLM itself, about code with a hidden value", () => {
+  test.use({ bmoFake: { answers: { "import-level": () => JSON.stringify(C2) } } });
+  test("the preview says that it can stay hidden, and the answer is kept with nothing ticked", async ({ page, server }) => {
+    scanned(server.root);
+    answered(server.root, SYSTEM, USED);
+    brought(server.root, "c1");
+    fs.appendFileSync(path.join(server.root, "api/src/index.ts"), 'export const DB_PASSWORD = "hunter2-card-value";\n');
+    await openAt(page, "c2");
+    await page.getByTestId("iv-ask").click();
+    const hidden = page.getByTestId("bmo-masked");
+    await expect(hidden.getByTestId("bmo-send-as-is")).not.toBeChecked();
+    await expect(hidden.getByTestId("bmo-turns-no-all")).toHaveText("You can leave them hidden. dp keeps BMO's answer in the project, so what goes as it is has to be ticked one by one.");
+    await expect(hidden.getByTestId("bmo-send-all-as-is")).toHaveCount(0);
+    await page.getByTestId("bmo-send").click();
+    await expect(page.getByTestId("bmo-cards-made").getByTestId("bmo-cards")).toHaveAttribute("data-stored", "true");
+  });
+});
+
 /** What the fake LLM answers, in this order; the last one stays. */
 let answers: string[] = [];
 test.describe("dp asks the LLM itself, and the answer is not a plain one", () => {
@@ -1046,7 +1331,8 @@ test.describe("dp asks the LLM itself, and the answer is not a plain one", () =>
     await expect(notes).toContainText("BMO also proposed 1 owner.");
 
     await ask(page);
-    await page.getByTestId("bmo-send-as-is").first().check();
+    // The tick comes with the preview that is built for it, not with the click.
+    await page.getByTestId("bmo-send-as-is").first().click();
     await expect(page.getByTestId("bmo-send-as-is").first()).toBeChecked();
     await page.getByTestId("bmo-send").click();
     const made = page.getByTestId("bmo-sheet").getByTestId("bmo-cards");
@@ -1125,6 +1411,12 @@ test.describe("a role that imports, with no run of BMO, no draft and no checklis
     await openAt(page, "bmo|rows:bmo");
     await expect(page.getByTestId("iv-readonly")).toHaveText("Answering these needs the checklist permission.");
     await expect(page.getByTestId("iv-rows").locator("select, input, textarea")).toHaveCount(0);
+
+    // Two answers of People and systems wait for their draft, which is not this person's to make.
+    const now = (await callAs(server, "keeper", "GET", "/import/interview")).json as InterviewResponse;
+    expect(now.sections!.find((s) => s.id === "c1")!.ready).toBe(2);
+    await openAt(page, "bmo");
+    await expect(page.getByTestId("iv-go-next")).toHaveText("Go on with About the system");
   });
 });
 

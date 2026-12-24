@@ -137,6 +137,18 @@ export function goOnText(s: Pick<InterviewSection, "level" | "container" | "titl
   return s.level === "c2" ? "Go on with the containers (C2)" : s.level === "c3" ? "Go on with the components (C3)" : `Go on with ${s.title}`;
 }
 
+/**
+ * Where the page of BMO's questions leads, and the words of the link: to answers that wait for their draft first, where the person
+ * can make one (`may`), else to the next part with something left.
+ */
+export function afterBmo(sections: readonly InterviewSection[], may: boolean): { to: InterviewSection; text: string } | null {
+  const waits = may ? sections.find(canBuild) : undefined;
+  const to = waits ?? nextSection(sections, BMO_SECTION);
+  if (!to || to.id === BMO_SECTION) return null;
+  const { container, title, ready, counts } = to;
+  return { to, text: waits && counts.left === 0 ? `Build the draft of ${container ? `the parts of ${container.name}` : title} (${plural(ready, "answer")} ready)` : goOnText(to) };
+}
+
 // ---------------------------------------------------------------- counts in words
 
 export const positionText = (at: number, total: number): string => `Question ${at + 1} of ${total}`;
