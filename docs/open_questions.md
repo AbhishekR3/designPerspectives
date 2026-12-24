@@ -23,14 +23,6 @@ Questions about designPerspectives that are not settled yet. Nothing here is a d
   5. **What is published?** Recommended: one table per group in the README and the release notes, each number with its N, method, machine and date.
   6. **What result leads to work?** Recommended: any planted secret that gets through, any changing route without a permission, or any clean install that fails stops the release. For accuracy and speed, the first run sets the line, and a later run that is clearly worse opens a work item.
 
-### OQ-COD-4: do the keys of the guided import need an off switch?
-
-- **What is settled:** in the guided import (COD-17) the keys 1 to 4 pick an answer and 0 is "I don't know". They act only while the focus is on the question or on one of its answers, never in a field, a list, a check box, a link or another button (`interviewKey` in `ui/src/pages/interviewText.ts`).
-- **Affects:** COD-17 and the guided import page.
-- **Question:** single-character keys can be pressed by mistake, above all by speech input, which types letters and digits into the page. Is the focus rule enough, or does the page need a switch that turns the keys off (kept in this browser, like the other preferences)?
-  - The accessibility guideline for single-character shortcuts (WCAG 2.1, success criterion 2.1.4) accepts a shortcut that is active only while its control has the focus [Training, not checked against the text of the guideline for this page].
-  - Recommendation [Proposal]: keep the focus rule and add no switch, until someone reports a wrong answer picked by a key. Every answer can be changed before the draft is built, and the draft is reviewed.
-
 ## Checks that wait
 
 Not questions: things to run once what they need is available. When a check has run, its result goes where its row says, and the row is removed.

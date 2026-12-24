@@ -19,9 +19,9 @@ Status: written 2026-11-20. This is the "1.0.0 checklist" that [CONTRIBUTING.md]
 
 _Fact:_ the twelve features A to L of [product-vision.md](product-vision.md), the waves in [waves/README.md](waves/README.md), and the releases it lists (0.6.1 to 0.14.0).
 
-- [ ] 0.6.0 released: version bump in `package.json` and the README, changelog section, tag, GitHub release (PRO-11, "Making a release").
+- [x] 0.6.0 released: version bump in `package.json` and the README, changelog section, tag, GitHub release (PRO-11, "Making a release"). Checked on 2026-12-23: the tag is on `main`, `package.json` at the tag says 0.6.0, and the release notes are the changelog section word for word. It has no package attached; that began with 0.6.1.
 - [ ] Waves of each group built, merged to `main`, with a review file `docs/waves/wave-NN-review.md` and the wave file deleted ([waves/README.md](waves/README.md#closing-a-wave)): 0.6.1 (23, 28a), 0.7.0 (26, 24, 21a), 0.8.0 (1, 30, 2, 25), 0.9.0 (3, 16, 4, 27, 32a, 34), 0.10.0 (5, 14a, 33, 15), 0.11.0 (6, 7, 8, 31), 0.12.0 (9, 11, 18, 17, 19), 0.13.0 (14b, 13, 22, 20), 0.14.0 (21b, 29), 0.15.0 (32b, 35, 28b). Wave 28a has no release of its own: it ships with the next release after it is merged.
-- [ ] 0.6.1, 0.7.0, 0.8.0, 0.9.0, 0.10.0, 0.11.0, 0.12.0, 0.13.0, 0.14.0 and 0.15.0 each released the same way, in order.
+- [ ] 0.6.1, 0.7.0, 0.8.0, 0.9.0, 0.10.0, 0.11.0, 0.12.0, 0.13.0, 0.14.0 and 0.15.0 each released the same way, in order. Checked on 2026-12-23 for 0.6.1, 0.7.0, 0.8.0 and 0.9.0: each has its tag on `main`, a GitHub release with the changelog section word for word, and the package attached.
 - [ ] Each feature, one line each, works end to end on the demo and on a real project:
   - [ ] A C4 modelling (five levels, flows, conditions and variants)
   - [ ] B Single source of truth (every diagram computed from the one model)
@@ -56,7 +56,7 @@ _Fact:_ these are in the manual test plan, section 29 ("Unverified facts"), and 
 
 **Install and platforms**
 
-- [ ] **Blocks.** Install from the release tag on a clean machine: `npm install -g github:AbhishekR3/designPerspectives#v1.0.0`, then `dp --version`, `dp init --demo demo-check`, `dp serve demo-check`. Never run (U17; the only install route).
+- [ ] **Blocks.** Install from the release's package on a clean machine: `npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v1.0.0/designperspectives-1.0.0.tgz`, then `dp --version`, `dp init --demo demo-check`, `dp serve demo-check` (U17, MT-DRAFT-165). Run at each release since 0.6.1 on the development computer, never on a clean one. (An install from the git address fails on npm 10, see [CONTRIBUTING.md](CONTRIBUTING.md#making-a-release).)
 - [ ] dp supports macOS and Linux only; Windows is not supported. One macOS and one Linux machine, the latest Chrome, Firefox and Safari for the UI (manual test plan section 25).
 
 **BMO**
@@ -73,6 +73,7 @@ _Fact:_ these are in the manual test plan, section 29 ("Unverified facts"), and 
 
 **Import at scale**
 
+- [ ] **The guided import on a real codebase** (COD-17, [Wave 15](waves/wave-15-review.md)). The owner walks it on a codebase of their own, with the rows MT-DRAFT-474 to 522 of the [manual test plan](manual-test-plan.md): the questions about the system, C1, C2 and one container at C3, each to an applied draft, once without an LLM and once with BMO's suggestions. Write down the number of questions, those that made no sense or were asked twice, what was missing from the diagrams, and the date.
 - [ ] `dp scan --plan` on three real repositories of different sizes; compare the guessed limits with the effort you actually spend (U10, U13, U14).
 - [ ] A real large model through the BMO preview, to test the context limits (U11, U12, U24).
 
@@ -105,6 +106,7 @@ _Fact:_ the security model is in [CONTRIBUTING.md](CONTRIBUTING.md); manual test
 - [ ] **Before publishing:** open real diagrams, note what looks wrong in the lines, and decide whether line routing stage 2 is needed (CAN-06; the moment for it is the owner's real-diagram walk in [Wave 28](waves/wave-28-quality-for-1-0.md)).
 - [ ] The "0 projects" screen seen once is understood or confirmed gone (U22). The demo's checklist rule that fails on purpose is decided (U23).
 - [ ] **Starter checklists (REC-05).** Read every item of the two starter lists, _Starting a project_ and _Importing a codebase_ (26 distinct items), and each of the 16 rules as a first-time user: the wording is clear, each item does what it says, and a rule's "done" matches its text. Review the permission rule: a person with the `checklist` permission can change the checklist and others only read it, on a signed-in server and in a hub. Run both lists on the demo and on one real project. Write the date and the result.
+- [ ] **The general questions of the guided import (COD-17).** Read all 34 as a first-time user: 8 for people and systems, 12 for containers, 14 for the inside of a container. They stand word for word at the end of the [Wave 15 review](waves/wave-15-review.md#the-standing-questions-word-for-word), as they were when it was written; the current wording is in `src/import/interviewBank.ts`. For each: the question is clear, the reason below it helps, and the answers cover what a person would say. Write the date and what was changed.
 
 ## 7. Compatibility and upgrade
 
