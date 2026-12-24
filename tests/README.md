@@ -49,7 +49,7 @@ Four kinds of check guard the work that later waves must not break. The unit che
 - **The guided import and the start step (Wave 15a).** Unit tests, in `unit/`:
   - what the scan keeps for it: `interview-scan.test.ts`, `interview-scan-lines.test.ts`, `interview-scan-cards.test.ts`;
   - the questions: `interview-families.test.ts` (each kind of question and the tables behind them), `interview-plan.test.ts` (worked examples with their numbers), `interview-folders.test.ts`, `interview-names.test.ts`, `interview-options.test.ts`, `interview-typed.test.ts`, `interview-ways-in.test.ts`, `interview-project.test.ts`, `interview-words.test.ts` (what an answer is about, and what is left, in words);
-  - the stored answers: `interview-state.test.ts` (cards made by hand), `interview-status.test.ts` (the disk work), `interview-note.test.ts`;
+  - the stored answers: `interview-state.test.ts` (cards made by hand), `interview-status.test.ts` (the disk work), `interview-note.test.ts`, `interview-dropped.test.ts` and `interview-dropped-walk.test.ts` (the answers whose question is gone; the second changes made-up repositories at random from a seed, with `interviewDroppedFixture.ts`);
   - the draft: `interview-draft.test.ts`, `interview-build-rules.test.ts`, `interview-rescan.test.ts` (over days, with edits on main between), `import-key-code.test.ts`;
   - what holds for every repository: `interview-rules.test.ts` and `interview-walk.test.ts` (answers at random from a seed; a failure names its seed, so it can be run again);
   - routes and security: `interview-api.test.ts`, `interview-attack.test.ts`, `interview-outside.test.ts`, `interview-hub.test.ts`, `hub-folders.test.ts`;
