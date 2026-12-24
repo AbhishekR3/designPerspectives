@@ -123,6 +123,7 @@ export function checkProject(main: Project, opts: CheckOptions = {}): CheckResul
   const run = computeFindings({
     workspace: main.workspace,
     decisions: main.decisions,
+    decisionsDir: main.decisionsDir,
     index,
     code: { source, own: ownFolderTest(main, source), folder: opts.noFolderPath ? undefined : main.codeRoot },
     keyCode: opts.keyCode,
@@ -157,9 +158,9 @@ function refSourcesOf(main: Project, drafts: Drafts, comments: CommentStore | nu
   return { problem: "The comments or the reference notes cannot be read, so dp does not know which stored files they use." };
 }
 
-/** One info line per acknowledgement whose finding is gone. */
+/** One info line per acknowledgement that stands for no finding: it is gone, or it is about something else. */
 const staleLines = (ws: Workspace, idx: Index | null, run: ComputedFindings): string[] =>
-  idx ? run.stale.map((s) => `The acknowledgement of ${s.rule} on ${targetText(ws, idx, s.target)} is stale: that finding is gone. Clear it on the Findings page.`) : [];
+  idx ? run.stale.map((s) => `The acknowledgement of ${s.rule} on ${targetText(ws, idx, s.target)} is stale: it stands for no finding dp has now. Clear it on the Findings page.`) : [];
 
 /** An info line when the project has accepted roles and none of them may attach files. */
 function attachRoleInfos(main: Project): string[] {

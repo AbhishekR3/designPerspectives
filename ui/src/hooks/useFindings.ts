@@ -3,7 +3,7 @@
 // page or the overlay is opened and, while one of them is open, when the window regains focus (code files may have changed).
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "../api";
+import { api, requestedModel } from "../api";
 import { inSnapshot, isExport } from "../exportMode";
 import { errorMessage } from "../common/notify";
 import { dialogOpen, isTyping } from "../panels/formParts";
@@ -33,6 +33,8 @@ export function useFindings(state: AppState | null, mutate: (fn: () => Promise<u
   const of = state ? `${state.root}|${state.model.ref}` : "";
   const ofRef = useRef(of);
   ofRef.current = of;
+  const shownModel = useRef<string | undefined>(undefined);
+  shownModel.current = state?.model.ref;
   const [held, setHeld] = useState<{ of: string; data: FindingsResponse } | null>(null);
   const [failed, setFailed] = useState<{ of: string; text: string } | null>(null);
   const [loading, setLoading] = useState(false);
@@ -54,7 +56,9 @@ export function useFindings(state: AppState | null, mutate: (fn: () => Promise<u
         again.current = false;
         const asked = ofRef.current;
         const before = edits.current;
-        const current = () => asked === ofRef.current && before === edits.current;
+        // While another version is being opened, requests go to that one already: its answer is not for what is still shown.
+        const sent = requestedModel() === shownModel.current;
+        const current = () => sent && asked === ofRef.current && before === edits.current;
         try {
           const data = await api.findings();
           if (current()) {

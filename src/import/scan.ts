@@ -129,6 +129,8 @@ export interface Evidence extends Partial<EvidenceAdditions> {
 /** Why a place of the code folder was not listed, as `notParsed` says it: its files are not in the scan. */
 const NOT_LISTED = "the folder could not be listed";
 const NOT_READABLE = "not readable: a link that leaves the code folder, a broken link or a protected path";
+const NOT_READ = "could not be read";
+const UNSCANNED: readonly string[] = [NOT_LISTED, NOT_READABLE, NOT_READ];
 
 /**
  * The places of the code folder whose files the scan does not know: too deep, not readable, or closed by the intake when it ran. A
@@ -137,7 +139,7 @@ const NOT_READABLE = "not readable: a link that leaves the code folder, a broken
 export function unscannedPlaces(e: Evidence): string[] {
   return [
     ...e.limits.filter((l) => l.kind === "max-depth").map((l) => l.path ?? "."),
-    ...e.notParsed.filter((n) => n.reason === NOT_LISTED || n.reason === NOT_READABLE).map((n) => n.path),
+    ...e.notParsed.filter((n) => UNSCANNED.includes(n.reason)).map((n) => n.path),
     ...e.files.skipped.filter((s) => /^(mustNotOpen|scope\.exclude)/.test(s.reason)).map((s) => s.path),
   ];
 }
@@ -984,7 +986,7 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
   const read = (rel: string, parse: boolean): Read => {
     const text = code.read(rel);
     if (text === null) {
-      notParsed.push({ path: rel, reason: "could not be read" });
+      notParsed.push({ path: rel, reason: NOT_READ });
       return null;
     }
     if (text.slice(0, 8192).includes("\u0000")) {

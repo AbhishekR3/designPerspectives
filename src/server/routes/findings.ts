@@ -24,6 +24,7 @@ import { computeFindings, type FindingsInput } from "../../core/findingChecks.js
 import { canAcknowledge, findingsResponse } from "../../core/findings.js";
 import { GitTimeout } from "../../core/gitRun.js";
 import { buildIndex, type Index } from "../../core/modelEdits.js";
+import { Project } from "../../core/project.js";
 import type { FindingsResponse } from "../../shared/types.js";
 import { HttpError, needStr, objBody, type Ctx } from "../routeContext.js";
 
@@ -104,14 +105,15 @@ export function registerFindings(app: Hono, ctx: Ctx): void {
 
   /** Every check on the version shown, as it is now. */
   const run = (c: Context) => {
-    const { workspace, decisions } = ctx.sel().src;
+    const { src } = ctx.sel();
+    const { workspace, decisions } = src;
     let index: Index | null = null;
     try {
       index = buildIndex(workspace);
     } catch {
       /* two objects share an ID: a model problem, shown with the model */
     }
-    return { workspace, index, run: computeFindings({ workspace, decisions, index, hidden: hiddenFor(c), ...inputs() }) };
+    return { workspace, index, run: computeFindings({ workspace, decisions, decisionsDir: src instanceof Project ? src.decisionsDir : undefined, index, hidden: hiddenFor(c), ...inputs() }) };
   };
 
   const answer = (c: Context) => {

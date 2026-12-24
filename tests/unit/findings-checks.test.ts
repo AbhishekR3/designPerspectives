@@ -17,7 +17,8 @@ import { BOTTLENECK_LINES, checkLines, FINDING_RULES, finish, type FindingsRun, 
 import { ACCESS_KEY, ATTACHMENTS_KEY, CATALOG_KEY, CODE_KEY, createElement, createRelationship, DATA_KEY, EXAMPLE_KEY, KEY_CODE_KEY, STAGES_KEY, updateElement } from "../../src/core/modelEdits.js";
 import { initProject, Project } from "../../src/core/project.js";
 import { sha1 } from "../../src/core/util.js";
-import { defaultIntake } from "../../src/import/intake.js";
+import { STEP_DATA_PROPERTY } from "../../src/core/flows.js";
+import { defaultIntake, type Intake } from "../../src/import/intake.js";
 import { readEvidence, type Evidence } from "../../src/import/scan.js";
 import { unmappedCodeWarnings } from "../../src/import/unmappedCode.js";
 import type { Finding, ObjectTarget } from "../../src/shared/types.js";
@@ -291,7 +292,7 @@ describe("stale acknowledgements", () => {
     expect(r).toMatchObject({ warnings: [], findings: [], acknowledged: 0, notChecked: [] });
     expect(r.stale.map((s) => s.finding).sort()).toEqual([...ids].sort());
     expect(r.infos).toHaveLength(ids.length);
-    const line = (rule: string, name: string): string => `The acknowledgement of ${rule} on ${name} is stale: that finding is gone. Clear it on the Findings page.`;
+    const line = (rule: string, name: string): string => `The acknowledgement of ${rule} on ${name} is stale: it stands for no finding dp has now. Clear it on the Findings page.`;
     for (const want of [
       line("code/path-hidden", '"API"'),
       line("data/not-listed", 'the relationship "API → Cards"'),
@@ -547,38 +548,70 @@ describe("a single finding a check could not tell about is not gone", () => {
   });
 
   it("unmapped code where the scan did not see every file: too deep, not listed, not readable, closed, or outside the scope", () => {
-    const evidence = (dir: string, change: (e: Evidence) => void): void => {
-      const e = readEvidence(dir)!;
-      e.facts = e.facts.filter((f) => f.path !== "src/api/loose.ts");
-      e.files.skipped = [];
-      change(e);
-      fs.writeFileSync(path.join(dir, "architecture", "import", "evidence.json"), JSON.stringify(e));
-    };
-    const all = (dir: string, change: (e: Evidence) => void = () => undefined): void => {
-      writeIntake(dir, {});
-      evidence(dir, change);
-    };
+    /** The shop scanned again without its loose file and with nothing closed, then the evidence changed as a scan that saw less has it. */
+    const rescanned = (change: (e: Evidence) => void = () => undefined, intake: Partial<Intake> = {}) =>
+      after((dir) => {
+        fs.rmSync(path.join(dir, "src", "api", "loose.ts"));
+        fs.rmSync(path.join(dir, "src", "api", "closed"), { recursive: true });
+        writeIntake(dir, intake);
+        scanShop(dir);
+        const e = readEvidence(dir)!;
+        change(e);
+        fs.writeFileSync(path.join(dir, "architecture", "import", "evidence.json"), JSON.stringify(e));
+      });
+    const unmapped = (r: { stale: string[] }): boolean => r.stale.includes("code/unmapped");
     // The control: everything was seen, so the finding is gone.
-    expect(after((dir) => all(dir)).stale).toEqual(["code/unmapped"]);
+    expect(unmapped(rescanned())).toBe(true);
     const unseen: Record<string, (e: Evidence) => void> = {
       "too deep": (e) => e.limits.push({ kind: "max-depth", path: "src/api/deep", text: "" } as unknown as Evidence["limits"][number]),
       "a folder above it not listed": (e) => e.notParsed.push({ path: "src", reason: "the folder could not be listed" }),
       "all of it not listed": (e) => e.notParsed.push({ path: ".", reason: "the folder could not be listed" }),
+      "a file that could not be read": (e) => e.notParsed.push({ path: "src/api/z.ts", reason: "could not be read" }),
       "a file closed when it ran": (e) => e.files.skipped.push({ path: "src/api/closed", reason: "mustNotOpen (src/api/closed)" }),
     };
     for (const [what, change] of Object.entries(unseen)) {
-      const r = after((dir) => all(dir, change));
+      const r = rescanned(change);
       expect(byRule(r.findings, "code/unmapped"), what).toEqual([]);
-      expect(r.stale, what).toEqual([]);
+      expect(unmapped(r), what).toBe(false);
     }
     // Another folder that was not seen says nothing about this container.
-    expect(after((dir) => all(dir, (e) => e.notParsed.push({ path: "docs", reason: "the folder could not be listed" }))).stale).toEqual(["code/unmapped"]);
-    // The intake now takes in only another folder.
-    const scoped = after((dir) => {
-      evidence(dir, () => undefined);
-      writeIntake(dir, { scope: { ...defaultIntake().scope, include: ["src/worker/**"] } });
+    expect(unmapped(rescanned((e) => e.notParsed.push({ path: "docs", reason: "the folder could not be listed" })))).toBe(true);
+    // The scan took in only another folder: said by the intake of now, or not any more.
+    const scope = { ...defaultIntake().scope, include: ["src/worker/**"] };
+    expect(unmapped(rescanned(undefined, { scope }))).toBe(false);
+    const widened = after((dir) => {
+      writeIntake(dir, { scope });
+      scanShop(dir);
+      writeIntake(dir, {});
     });
-    expect(scoped.stale).toEqual([]);
+    expect(byRule(widened.findings, "code/unmapped")).toEqual([]);
+    expect(unmapped(widened)).toBe(false);
+  });
+
+  it("the sample of a flow step, when the flow's step data cannot be read", () => {
+    const dir = acknowledgedShop();
+    byHand(dir, (ws) => {
+      const props = ws.views.dynamicViews[0]!.properties!;
+      props[STEP_DATA_PROPERTY] = props[STEP_DATA_PROPERTY]!.slice(0, -1);
+    });
+    const r = check(dir);
+    expect(byRule(r.findings, "sample/too-long").map((f) => f.target)).toEqual([LINE, LINE]);
+    expect(r.stale).toEqual([]);
+    expect(r.notChecked).toEqual([{ rules: ["sample/too-long"], reason: expect.stringContaining(STEP_DATA_PROPERTY) }]);
+  });
+
+  it("decisions in a folder dp cannot list", () => {
+    const dir = acknowledgedShop();
+    const folder = path.dirname(decisionFile(dir));
+    fs.rmSync(folder, { recursive: true });
+    fs.writeFileSync(folder, "not a folder");
+    const r = check(dir);
+    expect(r.findings.filter((f) => f.rule.startsWith("decision/"))).toEqual([]);
+    expect(r.stale).toEqual([]);
+    expect(notCheckedRules(r)).toEqual([...DECISION_RULES].sort());
+    // No folder at all is a project without decisions.
+    fs.rmSync(folder);
+    expect(check(dir).stale.map((s) => s.rule)).toEqual(expect.arrayContaining([...DECISION_RULES]));
   });
 
   it("data of a holder that is outside the model or a linked copy now", () => {
@@ -590,6 +623,13 @@ describe("a single finding a check could not tell about is not gone", () => {
       expect(byRule(linked.findings, rule), rule).toEqual([]);
       expect(linked.stale, rule).not.toContain(rule);
     }
+    // The data is listed in the catalog only now: whether it is sensitive is not known here.
+    const listed = after((dir) => {
+      put(dir, "cards", CATALOG_KEY, "cards");
+      put(dir, "cards", DATA_KEY, null);
+    });
+    expect(byRule(listed.findings, "data/sensitive-delete")).toEqual([]);
+    expect(listed.stale.filter((r) => r.startsWith("data/"))).toEqual([]);
   });
 
   it("the entries of a list that cannot be read", () => {
@@ -783,7 +823,7 @@ describe("information lines", () => {
       "Decision 0007 links to ~/no-such-folder-of-dp/notes.txt, which is not on this computer.",
       'Stage "Mask" of "API → Cards" names an element that is not in the model (nowhere): the stage leads nowhere.',
       'Many parts depend on "Cards": 5 containers and software systems have a line to it: API, B, C, D, E. A suggested risk, not a proven bug.',
-      'The acknowledgement of data/not-listed on the relationship "API → Cards" is stale: that finding is gone. Clear it on the Findings page.',
+      'The acknowledgement of data/not-listed on the relationship "API → Cards" is stale: it stands for no finding dp has now. Clear it on the Findings page.',
       expect.stringMatching(/^Comments: .*1 comment file could not be read\.$/),
     ]);
   });

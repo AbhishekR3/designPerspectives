@@ -533,6 +533,16 @@ function decisionFiles(dir: string): string[] {
   }
 }
 
+/** Whether `dir`, a folder of decisions, is there and dp cannot list it: it looks empty then, and is not known to be. */
+export function decisionsUnlisted(dir: string): boolean {
+  try {
+    fs.readdirSync(dir);
+    return false;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code !== "ENOENT";
+  }
+}
+
 /** The decisions in `<modelDir>/decisions/`, by file name. */
 export function readDecisions(modelDir: string): Decision[] {
   const dir = decisionsDir(modelDir);

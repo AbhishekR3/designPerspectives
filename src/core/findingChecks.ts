@@ -26,7 +26,7 @@ import { ATTACHMENT_TYPE_INFO, MAX_PROJECT_BYTES, nearCap, type AttachmentStore 
 import type { ChecklistStore } from "./checklist.js";
 import { cleanRel, type CodeGate, type CodeSource } from "./codeFiles.js";
 import { missingPaths } from "./codeMap.js";
-import { goneSubjects } from "./decisions.js";
+import { decisionsUnlisted, goneSubjects } from "./decisions.js";
 import { closedInModel } from "./dotPaths.js";
 import {
   endsAsEvidence,
@@ -42,7 +42,7 @@ import {
   type ProducerResult,
   type RuleId,
 } from "./findings.js";
-import { stepSamples } from "./flows.js";
+import { STEP_DATA_PROPERTY, stepSamples } from "./flows.js";
 import { checkKeyCodes, keyCodeEntriesOf, type KeyCodeBudget, type KeyCodeCheckInput } from "./keyCode.js";
 import { ACCESS_KEY, accessOf, CODE_KEY, DATA_KEY, elementSummary, EXAMPLE_KEY, getJson, KEY_CODE_KEY, relationshipSummary, STAGES_KEY, storedCodePaths, type Index } from "./modelEdits.js";
 import { isObj, sha1, str } from "./util.js";
@@ -62,6 +62,8 @@ export interface FindingsInput {
   /** The version of the model that is checked. */
   workspace: Workspace;
   decisions: readonly Decision[];
+  /** The folder on disk the decisions were read from (none for a git version), to know a folder dp cannot list from an empty one. */
+  decisionsDir?: string;
   /** Its index; null when two of its objects share an ID. */
   index: Index | null;
   /** Element IDs the reader may not see (Wave 19); empty until then. */
@@ -140,7 +142,7 @@ export function computeFindings(input: FindingsInput): ComputedFindings {
     results.push(nothing(NEED_INDEX, SHARED_ID));
   }
   results.push(decisionReferences(input), storedFiles(input));
-  if (index) results.push(...modelFindings(workspace, index), unreadLists(index));
+  if (index) results.push(...modelFindings(workspace, index), unreadLists(index, workspace));
   return { ...finish(results, { workspace, index, hidden: input.hidden }), notes };
 }
 
@@ -152,27 +154,33 @@ const LISTS: readonly { key: string; what: string; rules: readonly RuleId[] }[] 
   ...[DATA_KEY, ACCESS_KEY].map((key) => ({ key, what: "data", rules: ["data/sensitive-delete", "data/nobody-creates", "data/not-listed"] as const })),
 ];
 
-/** Every reader takes a list that cannot be read for an empty one, so this says which rules saw less than is stored. */
-function unreadLists(idx: Index): ProducerResult {
+/** Every reader takes a value that cannot be read for an empty one, so this says which rules saw less than is stored. */
+function unreadLists(idx: Index, ws: Workspace): ProducerResult {
   const unread = new Set<string>();
   for (const o of [...idx.elements.values(), ...idx.relationships.values()]) {
     for (const { key } of LISTS) {
       const raw = o.properties?.[key];
-      if (raw && !unread.has(key) && !isList(raw)) unread.add(key);
+      if (raw && !unread.has(key) && !Array.isArray(parsed(raw))) unread.add(key);
     }
   }
   const notRun = LISTS.filter((l) => unread.has(l.key)).map((l) => ({
     rules: l.rules,
     reason: `Some of the model's ${l.what} cannot be read (${l.key} is not a list), so the checks saw only the rest.`,
   }));
+  // The samples of a flow's steps are one object on its view.
+  const steps = ws.views.dynamicViews.map((v) => v.properties?.[STEP_DATA_PROPERTY]);
+  if (steps.some((raw) => raw && !isObj(parsed(raw)))) {
+    notRun.push({ rules: ["sample/too-long"], reason: `The data of some flow's steps cannot be read (${STEP_DATA_PROPERTY} is not an object), so the checks saw only the rest.` });
+  }
   return { rules: [], found: [], notRun };
 }
 
-function isList(raw: unknown): boolean {
+/** A stored value as JSON; undefined when it is none. */
+function parsed(raw: unknown): unknown {
   try {
-    return Array.isArray(JSON.parse(String(raw)));
+    return JSON.parse(String(raw));
   } catch {
-    return false;
+    return undefined;
   }
 }
 
@@ -335,6 +343,7 @@ const decisionFact = (d: Decision): FindingEvidence => ({ fact: `Decision ${d.id
 
 /** What a decision that cannot be read says is not known, so no acknowledgement about decisions is stale while there is one. */
 function unreadDecisions(input: FindingsInput, rules: readonly RuleId[]): NotRun {
+  if (input.decisionsDir !== undefined && decisionsUnlisted(input.decisionsDir)) return [{ rules, reason: "dp cannot list the folder of the decisions, so nothing they say was checked." }];
   const files = input.decisions.filter((d) => d.error !== undefined).map((d) => `"${d.file}"`);
   if (!files.length) return [];
   const shown = files.length > 3 ? `${files.slice(0, 3).join(", ")} and ${files.length - 3} more` : files.join(", ");
@@ -529,6 +538,8 @@ export function dataAccess(idx: Index, opts: { maxSteps?: number } = {}): Produc
     // What creates it may be outside this model, or in the other projects of a linked copy: not known here.
     if (c.group !== "listed" || c.holderExternal || c.holderLinked) {
       skipped.push({ rule: "data/nobody-creates", target: holder(c), facts: [c.asset] });
+      // Whether it is sensitive is in the catalog, which is not looked at here.
+      if (c.group !== "listed") skipped.push({ rule: "data/sensitive-delete", target: holder(c), facts: [c.asset] });
       continue;
     }
     const list = used.get(c.key);

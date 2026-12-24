@@ -353,6 +353,19 @@ describe("a copy of a project: its name and a source that cannot be loaded", () 
     expect(text("demo")).toContain(ACKS_KEY);
   });
 
+  it("a source where two objects share an ID is copied as it is", async () => {
+    const dir = newHub();
+    const file = (id: string) => path.join(dir, id, "architecture", "workspace.json");
+    const ws = JSON.parse(fs.readFileSync(file("demo"), "utf-8"));
+    ws.model.people.push({ ...ws.model.people[0], name: "Twin", relationships: [] });
+    fs.writeFileSync(file("demo"), JSON.stringify(ws));
+    const { c } = hubApp(dir);
+    await ok(c.post("/api/hub/projects", { id: "copy", template: "copy", from: "demo" }));
+    const copy = fs.readFileSync(file("copy"), "utf-8");
+    expect(copy).toContain("Twin");
+    expect(copy).not.toContain(ACKS_KEY);
+  });
+
   it("a source whose workspace.json is broken answers 422 and makes nothing", async () => {
     const dir = newHub();
     fs.writeFileSync(path.join(dir, "demo", "architecture", "workspace.json"), "{ not json");

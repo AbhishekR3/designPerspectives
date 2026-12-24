@@ -16,7 +16,7 @@ import { readState } from "./analysis.js";
 import { readIntake } from "./intake.js";
 import { compileGlob, globMatches } from "./globs.js";
 import { openOnly } from "./openOnly.js";
-import { readEvidence, unscannedPlaces, type Evidence } from "./scan.js";
+import { additionsOf, readEvidence, scanInputs, unscannedPlaces, type Evidence } from "./scan.js";
 
 const RULES: readonly RuleId[] = ["code/unmapped"];
 
@@ -92,12 +92,14 @@ export function unmappedCode(projectRoot: string, idx: Index): ProducerResult {
     for (const id of ids) looseOf.get(id)!.push(f);
   }
 
-  const open = new Set(files);
-  /** The places whose files are not known now, and with every folder above one. */
-  const unseen = new Set([...unscannedPlaces(evidence), ...sourceFiles(evidence).filter((f) => !open.has(f))]);
+  /** The scan ran with what the intake says now. If not, which files it left out for the intake of then is not known. */
+  const sameIntake = additionsOf(evidence).inputs.base === scanInputs(intake, [], []).base;
+  /** The places whose files the scan does not know, and with every folder above one. */
+  const unseen = new Set(unscannedPlaces(evidence));
   const holdsUnseen = new Set([...unseen].flatMap((u) => [...withParents(u)]));
   const include = intake.scope.include.map((g) => compileGlob(g));
-  const allSeen = (p: string): boolean => !unseen.has(".") && !holdsUnseen.has(p) && ![...withParents(p)].some((at) => unseen.has(at)) && (!include.length || include.some((g) => globMatches(g, p)));
+  const allSeen = (p: string): boolean =>
+    sameIntake && !unseen.has(".") && !holdsUnseen.has(p) && ![...withParents(p)].some((at) => unseen.has(at)) && (!include.length || include.some((g) => globMatches(g, p)));
   const found: Found[] = [];
   const skipped: FindingKey[] = [];
   for (const [id, loose] of looseOf) {

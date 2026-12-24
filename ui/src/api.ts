@@ -122,6 +122,9 @@ export function setContext(model: string, compare: string | null): void {
   context.compare = compare;
 }
 
+/** The model version requests ask for now. It changes before the state of a new version has arrived. */
+export const requestedModel = (): string => context.model;
+
 /** The hub project every project request goes to (header X-DP-Project); null when the server serves one project. */
 let project: string | null = null;
 export function setProject(id: string | null): void {

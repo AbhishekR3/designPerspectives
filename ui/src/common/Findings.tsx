@@ -128,6 +128,12 @@ function ReasonForm({
   const id = useId();
   const confirmLeave = useUnsavedGuard(text.trim() !== "", { scope, message: "The reason is not saved.", onDiscard: onCancel });
   leave.current = confirmLeave;
+  useEffect(
+    () => () => {
+      leave.current = null;
+    },
+    [leave],
+  );
   const cancel = async () => {
     if (await confirmLeave()) onCancel();
   };
@@ -187,6 +193,8 @@ export function FindingsList(p: FindingsListProps) {
   const [said, setSaid] = useState("");
   const latest = useRef(findings);
   latest.current = findings;
+  // The finding of the open form is gone or acknowledged (the page was loaded again): so is its form.
+  if (form !== null && !findings.some((f) => f.id === form && !f.acknowledged)) setForm(null);
   useEffect(() => {
     if (!done) return;
     const section = root.current?.querySelector<HTMLElement>(`[data-section="${done.section}"]`);

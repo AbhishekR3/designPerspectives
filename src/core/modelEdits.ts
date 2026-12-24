@@ -2420,15 +2420,15 @@ export function withoutProperties(ws: Workspace, keys: readonly string[], opts: 
     o.properties = Object.keys(props).length ? props : null;
   };
   clean(ws);
-  const idx = buildIndex(ws);
-  for (const el of idx.elements.values()) {
-    clean(el);
-    if (opts.urls) el.url = null;
-  }
-  for (const r of idx.relationships.values()) {
-    clean(r);
-    if (opts.urls) r.url = null;
-  }
+  // Without an index: a model where two objects share an ID is copied and exported as it is.
+  const visit = (el: Element): void => {
+    for (const o of [el, ...el.relationships]) {
+      clean(o);
+      if (opts.urls) o.url = null;
+    }
+    for (const inside of [...(el.containers ?? []), ...(el.components ?? [])]) visit(inside);
+  };
+  for (const el of [...ws.model.people, ...ws.model.softwareSystems]) visit(el);
   for (const [name, list] of Object.entries(ws.views)) {
     if (!name.endsWith("Views") || !Array.isArray(list)) continue;
     for (const v of list) if (isObj(v) && (v.properties === undefined || v.properties === null || isObj(v.properties))) clean(v as { properties?: Record<string, string> | null });
