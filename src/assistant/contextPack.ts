@@ -33,6 +33,7 @@ import { ATTACHMENT_HASH_RE, type BmoPackInfo, type Decision, type DecisionLink,
 import { BmoError, estimateTokens } from "./backend.js";
 import type { CiteAnswer, CiteFile, CiteIndex, Matchable } from "./citations.js";
 import type { ObjectExcerpt, Sent } from "./codeExcerpts.js";
+import { oneRow } from "./modelText.js";
 import { dataBlock, type Block, type BlockName, type Template } from "./prompts.js";
 import { MASK } from "../shared/secretFields.js";
 import { redactAgain, redactItem, type FileSelector } from "./redact.js";
@@ -133,8 +134,10 @@ export interface PackBlockInput {
   separate?: boolean;
 }
 
-/** How the key of a file picked on the person's computer starts (`PackItem.key`): it is read for one run and never stored. */
-export const LOCAL_FILE_KEY = "attachment:local:";
+/** How the key of an attached file starts (`PackItem.key`); a stored file's sha256 follows. */
+export const ATTACHMENT_KEY = "attachment:";
+/** How the key of a file picked on the person's computer starts: it is read for one run and never stored. */
+export const LOCAL_FILE_KEY = `${ATTACHMENT_KEY}local:`;
 
 /** One thing left out of a pack, and why. Only `what` and `reason` are in the prompt; the rest is for the caller's own summaries and the splitter. */
 export interface LeftOut {
@@ -154,6 +157,8 @@ export interface LeftOut {
   of?: readonly string[];
   /** Wave 33: what it would have taken, for an item the pack measured. */
   tokens?: number;
+  /** The evidence digest itself lists it, with the reason: the manifest counts it (this many files) and does not list it again. */
+  inDigest?: number;
 }
 
 export interface PackInput {
@@ -734,14 +739,23 @@ function indexOf(placed: Placed[], ws: Workspace | undefined, i: Pick<PackInput,
   return idx;
 }
 
+/** What the manifest says was left out. */
+export function leftOutLines(leftOut: readonly LeftOut[]): string[] {
+  if (!leftOut.length) return ["Nothing was left out."];
+  const here = leftOut.filter((l) => !l.inDigest);
+  const inDigest = leftOut.reduce((n, l) => n + (l.inDigest ?? 0), 0);
+  return [
+    `Left out (${here.length + inDigest}):`,
+    ...here.slice(0, MAX_MANIFEST_LINES).map((l) => oneRow(`- ${l.what} — ${l.reason}`)),
+    ...(here.length > MAX_MANIFEST_LINES ? [`- and ${here.length - MAX_MANIFEST_LINES} more`] : []),
+    ...(inDigest ? [`- ${inDigest} file${inDigest === 1 ? "" : "s"} — listed with the reason under "Left out" in the evidence-digest block`] : []),
+  ];
+}
+
 function manifestText(included: PackManifest["included"], leftOut: LeftOut[], hiddenLine: boolean): string {
   const out = ["dp wrote this manifest. The data blocks after it hold:"];
   for (const b of included) out.push(`- ${b.block}: ${b.items} item${b.items === 1 ? "" : "s"}, about ${fmt(b.tokens)} tokens${b.budget === null ? "" : ` (budget ${fmt(b.budget)} tokens)`}`);
-  if (leftOut.length) {
-    out.push("", `Left out (${leftOut.length}):`);
-    for (const l of leftOut.slice(0, MAX_MANIFEST_LINES)) out.push(`- ${l.what} — ${l.reason}`);
-    if (leftOut.length > MAX_MANIFEST_LINES) out.push(`- and ${leftOut.length - MAX_MANIFEST_LINES} more`);
-  } else out.push("", "Nothing was left out.");
+  out.push("", ...leftOutLines(leftOut));
   if (hiddenLine) out.push("", "Some items are not shown to you and were not sent.");
   return out.join("\n") + "\n";
 }

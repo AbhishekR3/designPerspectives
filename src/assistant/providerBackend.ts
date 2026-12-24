@@ -31,6 +31,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { ensureGitignored } from "../core/users.js";
 import { atomicWrite, isObj, type Fetch } from "../core/util.js";
 import { BmoError, estimateTokens, type Backend, type BmoRequest, type BmoResult } from "./backend.js";
 import { suggestedWindow, WINDOW_LIMITS } from "./contextWindow.js";
@@ -972,9 +973,15 @@ export interface RunLogEntry {
 
 export const runsDir = (dpDir: string): string => path.join(dpDir, "bmo", "runs");
 
-/** Write one run record to `<dpDir>/bmo/runs/<n>.json` (mode 0600) and keep the newest `RUNS_KEPT`. Returns the file. */
+/** Write one run record to `<dpDir>/bmo/runs/<n>.json` (mode 0600; `.dp/` is added to .gitignore) and keep the newest `RUNS_KEPT`. Returns the file. */
 export function logRun(dpDir: string, entry: RunLogEntry, keepPrompts = false): string {
   const dir = runsDir(dpDir);
+  // First, as this can be what makes `.dp/`: a run through the person's own agent needs no settings file.
+  try {
+    ensureGitignored(path.dirname(dpDir));
+  } catch {
+    // A .gitignore that cannot be written is no reason to lose the record.
+  }
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const nums = fs
     .readdirSync(dir)

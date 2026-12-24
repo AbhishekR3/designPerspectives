@@ -2524,6 +2524,8 @@ export interface HandoffOffer extends HandoffManifest {
   estTokens: number;
   /** Wave 33, an import or labels asked in one prompt: it leaves something out for its size that parts would hold. */
   split?: BmoSplitHint;
+  /** As `BmoPreview.lost`. */
+  lost?: string;
   /** Wave 15b, a level of an import: what of the guided import is in the prompt. */
   told?: HandoffTold;
 }
@@ -3235,7 +3237,7 @@ export interface BmoPreview {
    */
   masked: BmoMaskedItem[];
   /** Values this prompt sends as they are because the person chose so (`sendAsIs`). */
-  sentAsIs: BmoMaskedItem[];
+  sentAsIs: BmoSentAsIsItem[];
   /** Values this prompt sends as they are because an entry of the project's "not a secret" list says so. */
   notMasked: BmoNotMaskedItem[];
   /** The choice the prompt was built with (echoed; the hash covers it), when one was given. */
@@ -3244,6 +3246,11 @@ export interface BmoPreview {
   notSecretProblem?: string;
   /** Wave 33: this request can be split into turns and a split would help. Absent: nothing to gain, or it cannot be split. */
   split?: BmoSplitHint;
+  /**
+   * A level of an import that fits only because facts of the scan or main files were left out for their size, where no split is offered
+   * (`split`): what is left out, in words ("16 scan facts and 38 main files"). Absent: nothing, or the prompt is too large anyway.
+   */
+  lost?: string;
   /** Wave 33: the stored turn this prompt was built from, when the preview was asked for one (`conversation` with `turn`). */
   turn?: BmoTurnRef;
 }
@@ -3257,9 +3264,17 @@ export interface BmoPreview {
  */
 export interface BmoMaskedItem {
   file: string;
+  /** What a person calls `file` when it is dp's own key of an attached file or of a file picked on their computer: its name. */
+  name?: string;
   line: number;
   key?: string;
   kind: string;
+}
+
+/** A value the "send as it is" choice let through. A value let through at one place goes out at the places after it too, so an item can be here that the choice does not name. */
+export interface BmoSentAsIsItem extends BmoMaskedItem {
+  /** The other items of the choice that let this value through: whoever takes this item back takes those back with it. Absent: none. */
+  with?: { file: string; line: number; key?: string }[];
 }
 
 /** A value the "not a secret" list let through, and the entry that did it. */
@@ -3307,6 +3322,8 @@ export interface BmoRuntime {
   loadedContext: number | null;
   /** The result in plain words (what was read, or why nothing was). */
   reason: string;
+  /** A run would fail now: Ollama cannot be reached or does not have the model, or something else answers at its address. Absent: nothing says so. */
+  unusable?: true;
 }
 
 /** A comment thread about the scope that BMO reads only when a person picks it in the preview (REC-03). */

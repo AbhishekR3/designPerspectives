@@ -68,6 +68,7 @@ import {
   type BmoPickableLocalFile,
   type BmoPickableThread,
   type BmoDestination,
+  type BmoMaskedItem,
   type BmoPreview,
   type BmoRunFailure,
   type BmoRunLimits,
@@ -86,17 +87,30 @@ import { asBmoError, BmoError, estimateTokens, type Backend } from "./backend.js
 import { answerNames, type CombineInput } from "./citations.js";
 import { limitsFor } from "./contextWindow.js";
 import { loadCorpus, searchHelp, type HelpSection } from "./help.js";
-import { importHintOf, importPart, importUnits, proposalOf, type EarlierPart, type ImportPartPlan, type ImportUnits } from "./importParts.js";
+import { importHintOf, importLossOf, importPart, importUnits, proposalOf, type EarlierPart, type ImportPartPlan, type ImportUnits } from "./importParts.js";
 import { digestCapOf, fitInputs, interviewFor, levelSetup, parseHandoffRequest, type InputPart, type Told } from "./importTasks.js";
 import { logRun, samplingFor } from "./providerBackend.js";
 import { factLine, OBJECT_FILE_BYTES, OBJECT_FILES, objectExcerpts, type ObjectExcerptOptions } from "./codeExcerpts.js";
 import { importExcerptOptions, importFiles } from "./importChoices.js";
-import { decisionItem, docItems, factItem, fieldLeftOuts, fileItem, LOCAL_FILE_KEY, NO_HIDDEN, type ContextPack, type LeftOut, type PackItem, type VisibilityRule } from "./contextPack.js";
+import {
+  ATTACHMENT_KEY,
+  decisionItem,
+  docItems,
+  factItem,
+  fieldLeftOuts,
+  fileItem,
+  LOCAL_FILE_KEY,
+  NO_HIDDEN,
+  type ContextPack,
+  type LeftOut,
+  type PackItem,
+  type VisibilityRule,
+} from "./contextPack.js";
 import { authorLookupFromFiles, commentItems, MAX_PICKED_THREADS, rolesItem, type AuthorLookup } from "./packComments.js";
 import { attachedFiles, localFileName, PICK_DIRECT_ONLY, PICK_NOT_ATTACHED, PICK_NOT_HERE, type AttachmentReader, type PickedFile } from "./packAttachments.js";
 import { checkPaste, replyProblemText, type PasteCheck } from "./pasteCheck.js";
 import { diagramStickyItems, noteItems, objectStickyItems, objectWords } from "./packNotes.js";
-import { accessPhrase, conditionPhrase, diagramText, objectText, overviewText, parentChain, unlabelledRelationships } from "./modelText.js";
+import { accessPhrase, asLines, conditionPhrase, diagramText, objectText, overviewText, parentChain, unlabelledRelationships } from "./modelText.js";
 import { fileGate, searchGate } from "./fileGate.js";
 import { keyCodeBlockText } from "./keyCodeProposals.js";
 import { templateFor, TEMPLATES, type BlockName, type Template, type Variant } from "./prompts.js";
@@ -114,6 +128,7 @@ import {
   TASKS,
   fillFor,
   packBudget,
+  narrowImport,
   sizeRefusal,
   type AskInput,
   type AskTurn,
@@ -641,7 +656,7 @@ export function relationshipText(src: ModelSource, id: string, sections: readonl
   if (sections.includes("code") && s.codeFrom) out.push(`Leaves the source in: ${s.codeFrom}`);
   if (sections.includes("code") && s.codeTo) out.push(`Arrives in the destination in: ${s.codeTo}`);
   if (sections.includes("code") && s.endpoints.length) out.push(`Endpoints: ${s.endpoints.map((e) => `${e.method} ${e.path}`).join(", ")}`);
-  return out.join("\n") + "\n";
+  return asLines(out);
 }
 
 /** Problems dp can see without a model: relationships with no real label, elements with no description, containers and components with no technology. */
@@ -1122,7 +1137,8 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
       else if (!opts.importUnits && opts.interview?.rejected) setup.rejected = opts.interview.rejected;
       const units = opts.importUnits ?? (setup ? importUnits({ setup }) : req.task === "suggest-labels" ? importUnits({ labels: unlabelledRelationships(env.project.workspace) }) : null);
       const part = sel.part ? planImportPart(sel.part, units, sel.earlier ?? [], mainContext().model) : null;
-      const context = (r: RedactionScope): TaskContext => ({ ...mainContext(r), ...(part ? { model: part.plan.model } : {}) });
+      const narrow = req.task === "import-level" && req.level ? { narrow: narrowImport(req.level, !!sizes.limits) } : {};
+      const context = (r: RedactionScope): TaskContext => ({ ...mainContext(r), ...(part ? { model: part.plan.model } : {}), ...narrow });
       const inputTokens = sizes.limits && !opts.fixedPrompt ? sizes.limits.inputTokens : undefined;
       let told: Told | undefined;
       let digestCap = passBudgetTokens;
@@ -1232,7 +1248,8 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
           extras: withAttached(env, { ...x, ...people.extras }, [id, ...ends], undefined, local),
         };
       }
-      return done({ task, inputs, context: viewContext(), effect, scope: { diagram, lens: lensScope }, pickableThreads: pickable, ...localFields(env, local) });
+      const narrow = sel.diagram ? {} : { narrow: narrowExplain(src, (sel.element ?? sel.relationship)!) };
+      return done({ task, inputs, context: { ...viewContext(), ...narrow }, effect, scope: { diagram, lens: lensScope }, pickableThreads: pickable, ...localFields(env, local) });
     }
     case "propose-key-code": {
       for (const k of ["diagram", "relationship"] as const) if (sel[k] !== undefined) throw new ModelError(`"${k}" is not used by "propose-key-code": say which element with "element".`);
@@ -1267,7 +1284,7 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
         keyCodeBlock: keyCodeBlockText(s.keyCode, hints, cut),
         extras: x,
       };
-      return done({ task, inputs, context: viewContext(), effect, scope: noScope });
+      return done({ task, inputs, context: { ...viewContext(), narrow: narrowElement(src, sel.element) }, effect, scope: noScope });
     }
     case "resolve-imports": {
       for (const k of ["diagram", "relationship"] as const) if (sel[k] !== undefined) throw new ModelError(`"${k}" is not used by "resolve-imports": say which element with "element".`);
@@ -1299,7 +1316,7 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
         excerpts: (budget) => importExcerptOptions(imports, budget),
       });
       const inputs: ResolveImportsInput = { subject: objectText(src.workspace, src.sidecar, sel.element, SECTIONS), ids: [sel.element], imports, more: all.length - imports.length, extras: x };
-      return done({ task, inputs, context: viewContext(), effect, scope: noScope });
+      return done({ task, inputs, context: { ...viewContext(), narrow: narrowElement(src, sel.element) }, effect, scope: noScope });
     }
     case "challenge": {
       if (!sel.diagram) throw new ModelError('Say which diagram to challenge ("diagram": its key).');
@@ -1598,11 +1615,41 @@ function partCovers(p: PartSelector, u: Pick<AskUnits, "by" | "units"> | undefin
 export const PART_FILE_SHARE = 0.4;
 
 const NARROW_INCLUDE = "Ask again with fewer of the items that were left out, or shorten the question.";
+const NARROW_OVERVIEW = "Name the objects you mean in the question, so the overview of the whole model is not sent, or shorten the question.";
 const NARROW_COMBINE = "Read the parts' answers as they are: each one stands on its own.";
-const NARROW_PART: Partial<Record<PartSelector["by"], string>> = {
-  refs: "Name a smaller object, such as one component of it, pick a lens that shows less, or shorten the question.",
-  children: "Name one component of it instead, pick a lens that shows less, or shorten the question.",
-  boxes: "Name the objects you mean in the question, so the diagram is not sent, pick a lens that shows less, or shorten the question.",
+
+/** What is inside an object, as the advice names it; null: nothing is. */
+function insideOf(src: ModelSource, id: string): "container" | "component" | null {
+  const idx = buildIndex(src.workspace);
+  if (!idx.elements.has(id) || !idx.childrenOf(id).length) return null;
+  return idx.kindOf(id) === "softwareSystem" ? "container" : "component";
+}
+
+/** What to make smaller when a question about these objects does not fit: only what helps for them. */
+function narrowAsk(src: ModelSource, ids: readonly string[]): string {
+  const [one, ...more] = ids;
+  const inside = one !== undefined && !more.length ? insideOf(src, one) : null;
+  const names = more.length ? "Name fewer objects in the question" : inside ? `Name one ${inside} of it instead` : null;
+  return names ? `${names}, pick a lens that shows less, or shorten the question.` : "Pick a lens that shows less, or shorten the question.";
+}
+
+/** The same for one part of a split question. `of`: the objects the question names. */
+function narrowPart(src: ModelSource, by: PartSelector["by"], covers: readonly Covered[], of: readonly string[]): string {
+  if (by === "boxes") return "Name the objects you mean in the question, so the diagram is not sent, pick a lens that shows less, or shorten the question.";
+  // Some of what is inside one object: naming one of those is less, unless the part is about one alone.
+  const about = by === "children" && (covers.length > 1 || covers[0]?.alone) ? of : covers.map((c) => c.id);
+  return narrowAsk(src, about);
+}
+
+const narrowExplain = (src: ModelSource, id: string): string => {
+  const inside = insideOf(src, id);
+  return inside ? `Explain one ${inside} of it instead, or pick a lens that shows less.` : "Pick a lens that shows less.";
+};
+
+/** For a task about the code of one element. */
+const narrowElement = (src: ModelSource, id: string): string => {
+  const inside = insideOf(src, id);
+  return inside ? `Choose a smaller element, such as one ${inside} of it.` : "What the model says of the element always goes in whole: shorten its description.";
 };
 
 /**
@@ -1812,7 +1859,8 @@ export function planAsk(env: BmoEnv, sel: Selectors, opts: Sizes & Pick<PlanOpti
     extras,
     ...(part ? { part: { index: sel.part!.index, of: sel.part!.of, covers: part.covers, others: part.others } } : {}),
   };
-  const narrow = part ? NARROW_PART[part.by]! : extras.include.size ? NARROW_INCLUDE : null;
+  // With no object named, a diagram is what the task's own advice is about.
+  const narrow = part ? narrowPart(src, part.by, part.covers, refs) : extras.include.size ? NARROW_INCLUDE : refs.length ? narrowAsk(src, refs) : dia ? null : NARROW_OVERVIEW;
   const { context, pack, estTokens } = fitPack(task, inputs, narrow ? { ...full, narrow } : full, opts.fixedPrompt);
   const droppedTurns = pack ? pack.manifest.leftOut.filter((l) => l.block === "earlier-conversation").length : 0;
   const ask: BmoAskInfo = { objects, context: kind, history: { sent: given.length - droppedTurns, given: given.length }, trimmed: askTrimmed(pack, extras.leftOut ?? [], env.view.code.label) };
@@ -1949,13 +1997,39 @@ function localFileShown(f: PickedFile, placed: readonly string[], task: TaskId):
   return { ...shown, sent: false, notSent: why };
 }
 
+/**
+ * The names people know the files of the masked items by, where `file` is dp's own key: an attached file's, and that of a file on
+ * the person's computer. Two files with one name are told apart, because a person ticks a value by its row.
+ */
+function fileNames(p: { pack: ContextPack; attachments: readonly { path: string }[] }, items: readonly { file: string }[]): Map<string, string> {
+  const found = new Map<string, { name: string; more: string; always: boolean }>();
+  for (const { file } of items) {
+    if (file.startsWith(LOCAL_FILE_KEY)) found.set(file, { name: file.slice(LOCAL_FILE_KEY.length), more: "on this computer", always: false });
+    else if (file.startsWith(ATTACHMENT_KEY)) {
+      const hash = file.slice(ATTACHMENT_KEY.length);
+      // No name where the name itself held a value that was hidden: it is not shown here either.
+      const name = p.pack.index.attachments?.get(hash)?.name ?? null;
+      found.set(file, { name: name ?? "attached file", more: hash.slice(0, 8), always: name === null });
+    }
+  }
+  const taken = [...[...found.values()].map((x) => x.name), ...p.attachments.map((x) => x.path)];
+  return new Map([...found].map(([file, x]) => [file, x.always || taken.filter((n) => n === x.name).length > 1 ? `${x.name} (${x.more})` : x.name]));
+}
+
 /** The exact prompt of a plan, the files in it and its hash. Throws BmoError (`refused`, `too-large`) when it cannot be built. */
 export function previewOf(plan: Planned, s: BmoSettings, dest: Destination): BmoPreview {
   const p = preview(plan.task, plan.inputs, plan.context);
   const m = maskReportOf(plan, p);
   const choice = sendAsIsOf(plan);
   const problem = plan.context.redaction?.notSecretProblem;
+  const tooLarge = sizeRefusal(plan.task, p.estTokens, plan.context)?.message ?? null;
   const split = splitHintOf(plan, p.estTokens);
+  const lost = split || tooLarge !== null ? null : importLossOf(plan);
+  const names = fileNames(p, [...m.masked, ...m.sentAsIs, ...m.notMasked]);
+  const named = <T extends BmoMaskedItem>(x: T): T => {
+    const name = names.get(x.file);
+    return name === undefined ? x : { ...x, name };
+  };
   return {
     task: p.task,
     output: p.output,
@@ -1967,7 +2041,7 @@ export function previewOf(plan: Planned, s: BmoSettings, dest: Destination): Bmo
     estTokens: p.estTokens,
     maxInputTokens: plan.context.maxInputTokens ?? null,
     limits: plan.context.limits ?? null,
-    tooLarge: sizeRefusal(plan.task, p.estTokens, plan.context)?.message ?? null,
+    tooLarge,
     destination: dest,
     files: p.attachments.map((a) => ({ path: a.path, bytes: a.bytes, lines: a.lines, redactions: a.redactions })),
     redactions: p.redactions,
@@ -1979,12 +2053,13 @@ export function previewOf(plan: Planned, s: BmoSettings, dest: Destination): Bmo
     ...(plan.pickableThreads ? { pickableThreads: plan.pickableThreads } : {}),
     ...(plan.pickableLocalFiles ? { pickableLocalFiles: plan.pickableLocalFiles } : {}),
     ...(plan.localFile ? { localFile: localFileShown(plan.localFile, p.pack.placed, plan.task.id) } : {}),
-    masked: m.masked,
-    sentAsIs: m.sentAsIs,
-    notMasked: m.notMasked,
+    masked: m.masked.map(named),
+    sentAsIs: m.sentAsIs.map(named),
+    notMasked: m.notMasked.map(named),
     ...(choice ? { sendAsIs: choice } : {}),
     ...(problem ? { notSecretProblem: problem } : {}),
     ...(split ? { split } : {}),
+    ...(lost !== null ? { lost } : {}),
   };
 }
 

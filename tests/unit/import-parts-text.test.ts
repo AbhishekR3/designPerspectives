@@ -10,6 +10,7 @@ import {
   endName,
   inParts,
   isPartsOf,
+  lostText,
   outdatedWords,
   partStateWords,
   partTitle,
@@ -91,5 +92,13 @@ describe("the Import page's parts", () => {
     expect(asksToPlanAgain("There is no such conversation.")).toBe(false);
     expect(splitReason({ level: "offered", units: 3, reason: "13 main files left out for size." })).toBe("13 main files left out for size");
     expect(splitReason({ level: "needed", units: 3, reason: "it does not fit in one request" })).toBe("It does not fit in one request");
+  });
+});
+
+describe("what a prompt leaves out for its size, in the sheet", () => {
+  it("the server's words, else the reason of a split the sheet has no button for, else nothing", () => {
+    expect(lostText({ lost: "16 scan facts and 38 main files" })).toBe("Not in this prompt: 16 scan facts and 38 main files, left out for size.");
+    expect(lostText({ split: { level: "offered", units: 2, reason: "2 scan facts are left out." } })).toBe("2 scan facts are left out.");
+    expect(lostText({})).toBeNull();
   });
 });

@@ -35,6 +35,16 @@ export const oneLine = (s: string | null | undefined, max = 400): string => {
 };
 const q = (s: string): string => JSON.stringify(s);
 
+/** What starts a new line for one reader or another: the characters `terminalLine` (core/util.ts) takes for that too. */
+const BREAK = /[\n\v\f\r\u0085\u2028\u2029]/;
+/**
+ * One line of dp's own text as one line: a run of white space that holds a line break is a space. An edit stores no line break in a
+ * code path, a technology or a tag, but a file edited by hand can hold one, and it must not write a line that looks like dp's own.
+ */
+export const oneRow = (row: string): string => (BREAK.test(row) ? row.replace(/[\s\u0085]+/g, (run) => (BREAK.test(run) ? " " : run)) : row);
+/** Rows as text, each of them one line. */
+export const asLines = (rows: readonly string[]): string => rows.map(oneRow).join("\n") + "\n";
+
 /**
  * A relationship's condition as BMO's text writes it: in quotes like every other free text, `"checkout-v2 = on; 10% of
  * users"`, each part on one line and cut to its limit with "…" (flag and value 60, text 200 characters: an edit never
@@ -105,7 +115,7 @@ export function modelText(ws: Workspace, sc: Sidecar | null, scope: ModelScope =
     out.push("", "Tag groups (name: values):");
     for (const g of sc.tagGroups) out.push(`- ${g.name}: ${g.values.map((v) => v.name).join(", ")}`);
   }
-  return out.join("\n") + "\n";
+  return asLines(out);
 }
 
 function elementLine(idx: Index, id: string): string {
@@ -180,7 +190,7 @@ export function objectText(ws: Workspace, sc: Sidecar | null, id: string, sectio
     }
   }
   if (sc?.tagGroups.length && tags.length) out.push(`Tag groups: ${sc.tagGroups.map((g) => g.name).join(", ")}`);
-  return out.join("\n") + "\n";
+  return asLines(out);
 }
 
 /** A computed diagram as text: what it shows, its boxes and its lines (as the lens shows them). Notes go in the notes block (`packNotes.ts`). */
@@ -233,7 +243,7 @@ export function diagramText(d: Diagram, lens: { sections?: readonly string[]; sh
     if (d.flow.description.trim()) out.push(`Description: ${oneLine(d.flow.description, 2000)}`);
     d.flow.steps.forEach((s, i) => out.push(`${i + 1}. ${s.relationshipId}${s.response ? " (response)" : ""}: ${q(s.description)}`));
   }
-  return out.join("\n") + "\n";
+  return asLines(out);
 }
 
 /** One data access entry in words: `creates, reads and updates "users"`, `writes "log" (letters not chosen)`; with no letters at all, the mode alone. */
@@ -267,7 +277,7 @@ export function changesText(cs: ChangeSet): string {
     out.push("", "Code:");
     for (const c of cs.code) for (const f of c.files) out.push(`- ${f.change} ${f.path}${c.ownerName ? ` (${c.ownerName})` : ""}`);
   }
-  return out.join("\n") + "\n";
+  return asLines(out);
 }
 
 /** Relationships whose label says nothing (empty or "uses"), with their ends and code paths: the input of `suggest-labels`. */
@@ -297,7 +307,9 @@ export function labelText(r: LabelCandidate): string {
     `  current label: ${JSON.stringify(r.description)}`,
     ...(r.technologies.length ? [`  technology: ${r.technologies.join(", ")}`] : []),
     ...(r.codePaths.length ? [`  code: ${r.codePaths.join(", ")}`] : []),
-  ].join("\n");
+  ]
+    .map(oneRow)
+    .join("\n");
 }
 
 export interface LabelEnd {
@@ -332,7 +344,7 @@ export function overviewText(ws: Workspace): string {
   }
   if (!all.length) out.push("- (none)");
   out.push("", `Relationships: ${idx.relationships.size} (not listed here).`);
-  return out.join("\n") + "\n";
+  return asLines(out);
 }
 
 /** "system x \"X\" > container y \"Y\"": the parents of an element, outermost first (empty for a top-level element). */

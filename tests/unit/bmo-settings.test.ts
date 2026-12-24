@@ -127,7 +127,7 @@ describe("endpoint rules", () => {
     expect(settings({ provider: "anthropic" }).endpoint).toBeUndefined();
     expect(pointers({ provider: "anthropic", endpoint: "https://gateway.example.com" })).toEqual(["/endpoint"]);
     expect(pointers({ provider: "openai", endpoint: "https://api.openai.com" })).toEqual(["/endpoint"]);
-    expect(errorsOf({ provider: "anthropic", endpoint: "https://gateway.example.com" })[0]!.message).toMatch(/api\.anthropic\.com.*allowCustomEndpoint/);
+    expect(errorsOf({ provider: "anthropic", endpoint: "https://gateway.example.com" })[0]!.message).toMatch(/api\.anthropic\.com.*"Allow a custom endpoint".*--allow-custom-endpoint/);
     expect(pointers({ provider: "anthropic", endpoint: "https://gateway.example.com/anthropic", allowCustomEndpoint: true })).toEqual([]);
     expect(pointers({ provider: "openai", endpoint: "https://gateway.example.com", allowCustomEndpoint: true })).toEqual([]);
   });

@@ -3,7 +3,7 @@
  * words of a part, what a part's relationship ends are called, and what the card may do.
  */
 
-import type { AppState, BmoConversationSummary, BmoConversationTurn, BmoSplitHint, BmoStatus } from "../../../src/shared/types.js";
+import type { AppState, BmoConversationSummary, BmoConversationTurn, BmoPreview, BmoSplitHint, BmoStatus } from "../../../src/shared/types.js";
 import { problemWords } from "./bmoTurnsText.js";
 
 /** What the page shows parts of: a level (at C3 one container), or the relationship labels. */
@@ -83,6 +83,10 @@ export function draftLabel(answered: number, total: number, made: boolean): stri
 }
 
 export const splitReason = (hint: BmoSplitHint): string => hint.reason.replace(/\.$/, "").replace(/^./, (c) => c.toUpperCase());
+
+/** What a prompt leaves out for its size although it is about it, where no split is offered beside it; null: nothing. */
+export const lostText = (p: Pick<BmoPreview, "lost" | "split">): string | null =>
+  p.lost !== undefined ? `Not in this prompt: ${p.lost}, left out for size.` : p.split ? `${splitReason(p.split)}.` : null;
 
 /** The server speaks of turns where this page says parts. */
 export const inParts = (detail: string): string => detail.replace(/plan the turns again/gi, "plan the parts again");

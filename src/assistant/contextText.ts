@@ -19,6 +19,7 @@ import type { ModelSource } from "../core/project.js";
 import { ARCHITECT, makeLens } from "../core/designPerspectivesFile.js";
 import type { ContextResponse } from "../shared/types.js";
 import type { ResolvedTarget } from "./commands.js";
+import { oneRow } from "./modelText.js";
 import { planTask, type BmoEnv, type Selectors } from "./runTask.js";
 
 export const CONTEXT_FOR = ["explain", "review", "code"] as const;
@@ -126,7 +127,7 @@ export function contextOf(env: BmoEnv, t: ResolvedTarget, opts: { for?: ContextF
     blocks: blocks.map((b) => ({ name: b.name, text: b.body })),
     leftOut: pack.info.leftOut,
   };
-  const head = `# Context for ${t.type === "diagram" ? "diagram" : t.kind} ${t.name} (${t.id})\n\nFor: ${kind}${diagram && t.type !== "diagram" ? `, from the diagram ${diagram}` : ""}.`;
+  const head = `${oneRow(`# Context for ${t.type === "diagram" ? "diagram" : t.kind} ${t.name} (${t.id})`)}\n\nFor: ${kind}${diagram && t.type !== "diagram" ? `, from the diagram ${diagram}` : ""}.`;
   const markdown = [head, ...blocks.map((b) => `## ${b.name}\n\n${b.body}`)].join("\n\n") + "\n";
   return { response, markdown };
 }

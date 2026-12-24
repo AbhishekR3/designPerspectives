@@ -259,6 +259,36 @@ test.describe("hidden values in the preview", () => {
       .catch(() => undefined);
     if (before !== null) await expect(hash).not.toHaveText(before);
   });
+
+  test("a ticked value stays the same one row, and one untick takes it back", async ({ page, server }) => {
+    const file = path.join(server.root, "sample_code", "api", "sign_in.py");
+    test.skip(!fs.existsSync(file), "the demo has no sample code here");
+    // Hidden for two reasons, its name and its form, which were two rows once the first was ticked.
+    const value = "sk-demo-not-a-real-key-0000000000";
+    fs.appendFileSync(file, `\nDB_PASSWORD = "${value}"\n`);
+    await page.evaluate((k) => window.localStorage.setItem(k, "handoff"), CHOICE);
+    await page.reload();
+    await openDiagram(page, "components-api-application");
+    await node(page, "sign-in-controller").click();
+    if (await page.getByTestId("panel-open").isVisible()) await page.getByTestId("panel-open").click();
+    await page.getByTestId("explain-element").click();
+    const all = page.getByTestId("bmo-masked-item");
+    const mine = all.filter({ hasText: "DB_PASSWORD" });
+    const box = mine.getByTestId("bmo-send-as-is");
+    await expect(mine).toHaveCount(1);
+    const before = await all.allTextContents();
+    // The last line of the file, so its rows are the ones with the highest line number.
+    expect(before.filter((t) => t.includes(`sign_in.py:${fs.readFileSync(file, "utf-8").split("\n").length - 1} `))).toHaveLength(1);
+    await box.click();
+    await expect(box).toBeChecked();
+    await expect(page.getByTestId("bmo-sheet")).toContainText(value);
+    expect(await all.allTextContents()).toEqual(before);
+    await box.click();
+    await expect(box).not.toBeChecked();
+    await expect(page.getByTestId("bmo-sheet")).not.toContainText(value);
+    expect(await all.allTextContents()).toEqual(before);
+    await expect(page.getByTestId("bmo-clear-as-is")).toHaveCount(0);
+  });
 });
 
 test.describe("send as it is belongs to one question", () => {

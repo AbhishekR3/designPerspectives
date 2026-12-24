@@ -131,6 +131,30 @@ async function runNext(page: Page, server: Server) {
   await expect(sheet(page)).toHaveCount(0);
 }
 
+test("a window that only just fits says what was left out where no parts are offered, and the button says so too", async ({ page, server }) => {
+  useShop(server);
+  // The band between "too large" and "in parts": found by the server's own previews.
+  const settings = path.join(server.root, ".dp", "bmo.json");
+  const base = JSON.parse(fs.readFileSync(settings, "utf-8"));
+  let lost: string | undefined;
+  for (let window = 7_000; window < 20_000 && !lost; window += 100) {
+    fs.writeFileSync(settings, JSON.stringify({ ...base, contextWindows: { "ollama/m": window } }));
+    const r = await fetch(`${server.url}api/bmo/preview`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ task: "import-level", level: "c2" }) });
+    expect(r.ok, await r.clone().text()).toBe(true);
+    lost = ((await r.json()) as { lost?: string }).lost;
+  }
+  expect(lost).toContain("scan fact");
+
+  await openImport(page);
+  await openSheet(page);
+  await expect(page.getByTestId("bmo-split")).toHaveCount(0);
+  await expect(page.getByTestId("bmo-lost")).toHaveText(`Not in this prompt: ${lost}, left out for size.`);
+  const send = page.getByTestId("bmo-send");
+  await expect(send).toHaveText("Send it anyway");
+  await expect(send).toHaveAccessibleDescription(/^Not in this prompt: /);
+  await expect(page.getByTestId("bmo-preview")).toContainText(/\d+ scan facts?/);
+});
+
 test("a C2 import in parts: offer, plan, preview and send, reload, draft of some and of all, ask again, delete", async ({ page, server }) => {
   useShop(server);
   await openImport(page);
@@ -499,6 +523,24 @@ test("on the tab for your own agent the split is offered without a preview", asy
   await page.getByTestId("split-by-agent-button").first().click();
   await expect(card(page)).toBeVisible();
   await expect(page.getByTestId("parts-route")).toHaveValue("handoff");
+});
+
+test("on the tab for your own agent a window that only just fits says what was left out", async ({ page, server }) => {
+  useShop(server);
+  const settings = path.join(server.root, ".dp", "bmo.json");
+  const base = JSON.parse(fs.readFileSync(settings, "utf-8"));
+  let lost: string | undefined;
+  for (let window = 7_000; window < 20_000 && !lost; window += 100) {
+    fs.writeFileSync(settings, JSON.stringify({ ...base, contextWindows: { handoff: window } }));
+    const r = await fetch(`${server.url}api/import/handoff`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ task: "import-level", level: "c2" }) });
+    // A window that is too small is refused, and nothing is written.
+    if (r.ok) lost = ((await r.json()) as { lost?: string }).lost;
+  }
+  expect(lost).toContain("scan fact");
+  await openImport(page);
+  await page.getByTestId("bring-handoff-write").click();
+  await expect(page.getByTestId("bring-handoff-lost")).toHaveText(`Not in this prompt: ${lost}, left out for size.`);
+  await expect(page.getByTestId("bring-handoff-split")).toHaveCount(0);
 });
 
 test("when a level does not fit one request, the split comes first", async ({ page, server }) => {

@@ -11,7 +11,7 @@ import { BmoCardsResult } from "../common/BmoCards";
 import { llmMode } from "../common/bmoConnect";
 import { BmoSheet } from "../common/BmoSheet";
 import { CopyButton } from "../common/CopyButton";
-import { splitReason } from "../common/importPartsText";
+import { lostText, splitReason } from "../common/importPartsText";
 import { PasteProblem, PromptBlock, useChatApp } from "../common/PasteBox";
 import { isTyping } from "../panels/formParts";
 import { LLM_OFF } from "../types";
@@ -378,6 +378,11 @@ function OwnAgent({
           {prompt.split && (
             <p className="small row wrap" data-testid={t("split-hint")}>
               <span>{splitReason(prompt.split)}.</span> {splitButton}
+            </p>
+          )}
+          {!prompt.split && prompt.lost && (
+            <p className="warn-note small" data-testid={t("lost")}>
+              {lostText(prompt)}
             </p>
           )}
           {chat ? (

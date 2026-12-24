@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type HandoffPart } from "../api";
 import { CopyButton } from "../common/CopyButton";
-import { splitReason } from "../common/importPartsText";
+import { lostText, splitReason } from "../common/importPartsText";
 import { errorMessage } from "../common/notify";
 import { problemLines } from "./interviewBmoText";
 import type { FieldError, HandoffOffer, HandoffTold, ImportCheck, ImportDraftResult, ImportReport } from "../types";
@@ -243,6 +243,11 @@ export function HandoffPanel({ request, label, disabled, onDraft, idPrefix }: { 
           {offer.split && (
             <p className="small" data-testid={t("handoff-split")}>
               {splitReason(offer.split)}. “Split into parts” below asks about all of it, in {offer.split.level === "needed" ? "smaller prompts" : "several prompts"}.
+            </p>
+          )}
+          {!offer.split && offer.lost && (
+            <p className="warn-note small" data-testid={t("handoff-lost")}>
+              {lostText(offer)}
             </p>
           )}
           <p className="small">Give your coding agent this one line:</p>

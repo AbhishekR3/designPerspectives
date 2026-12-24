@@ -243,7 +243,8 @@ describe("in the prompt of a level", () => {
     expect(text).toContain("We sell tea.");
     expect(text).toContain("1: Small.");
     expect(text).not.toContain("word word");
-    expect(pv.pack.leftOut).toEqual([expect.objectContaining({ what: "the file docs/big.md", reason: expect.stringMatching(/^budget/) })]);
+    // Beside it only what the evidence digest left out, which it lists itself.
+    expect(pv.pack.leftOut.filter((l) => !l.what.startsWith("services/"))).toEqual([expect.objectContaining({ what: "the file docs/big.md", reason: expect.stringMatching(/^budget/) })]);
     expect(pv.tooLarge).toBeNull();
   });
 });
