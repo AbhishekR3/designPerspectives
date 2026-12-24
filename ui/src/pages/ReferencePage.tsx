@@ -350,6 +350,8 @@ export function ReferencePage({ mode, onClose, readOnly = false, at, onAt, onOpe
               onEdit={() => setEditing(entry)}
               onDelete={() => void remove()}
               onCopy={copyToProject}
+              replaced={!hub && !!list?.entries.some((x) => x.scope === "hub" && x.slug === entry.slug && x.overridden)}
+              onOpenOwn={() => onAt(entry.slug)}
               projectCanEdit={!hub && !readOnly && !!list?.canEdit}
               title={title}
               onOpenRule={onOpenRule}
@@ -386,6 +388,8 @@ function EntryView({
   onEdit,
   onDelete,
   onCopy,
+  replaced,
+  onOpenOwn,
   title,
   onOpenRule,
 }: {
@@ -397,6 +401,9 @@ function EntryView({
   onEdit(): void;
   onDelete(): void;
   onCopy(): void;
+  /** A hub's note that the project's own note of the same name is used instead of. */
+  replaced: boolean;
+  onOpenOwn(): void;
   title: React.RefObject<HTMLHeadingElement | null>;
   onOpenRule?(rule: string): void;
 }) {
@@ -435,11 +442,22 @@ function EntryView({
       </h2>
       {hubEntryInProject && (
         <div className="ref-hubnote" data-testid="reference-hub-note">
-          <span>This note belongs to the hub. Copy it to this project to change it here.</span>
-          {projectCanEdit && (
-            <button className="small" onClick={onCopy} disabled={busy} data-testid="reference-copy">
-              Copy to this project
-            </button>
+          {replaced ? (
+            <>
+              <span>This note belongs to the hub. This project has its own note, which is used instead.</span>
+              <button className="small" onClick={onOpenOwn} data-testid="reference-open-own">
+                Open this project&apos;s note
+              </button>
+            </>
+          ) : (
+            <>
+              <span>This note belongs to the hub. Copy it to this project to change it here.</span>
+              {projectCanEdit && (
+                <button className="small" onClick={onCopy} disabled={busy} data-testid="reference-copy">
+                  Copy to this project
+                </button>
+              )}
+            </>
           )}
         </div>
       )}

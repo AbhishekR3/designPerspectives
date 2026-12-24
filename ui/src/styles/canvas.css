@@ -304,6 +304,25 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 }
+/* The keyboard focus: a ring outside the selection outline of a box (on the node, so a dimmed box keeps it), a halo on a line. */
+.react-flow__node-c4:focus-visible::after {
+  --ring: max(3px, calc(2px / var(--zoom, 1))); /* never under 2 screen pixels, however far the diagram is zoomed out */
+  content: "";
+  position: absolute;
+  inset: calc(-7px - var(--ring));
+  border: var(--ring) solid var(--accent);
+  border-radius: 14px;
+  pointer-events: none;
+}
+.react-flow__node-c4:focus-visible:has(.kind-person)::after {
+  top: calc(-19px - var(--ring)); /* around the badge that stands above the card */
+}
+.react-flow__edge:focus-visible .react-flow__edge-interaction {
+  stroke: var(--accent);
+  stroke-opacity: 0.6;
+  stroke-width: 9;
+  vector-effect: non-scaling-stroke;
+}
 .react-flow__edge-path.c4-edge {
   stroke: #6b727c;
   stroke-width: 1.6;

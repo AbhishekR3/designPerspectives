@@ -4,11 +4,12 @@
  * only, so it works in a read-only server, in a draft and in a static export.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { Icon } from "../common/icons";
 import { Markdown } from "../common/Markdown";
 import { errorMessage } from "../common/notify";
+import { dialogOpen } from "../panels/formParts";
 import type { AppState, NoteObject, NoteObjectLevel, NoteSticky, NotesResponse } from "../types";
 
 const GROUPS: { level: NoteObjectLevel; title: string }[] = [
@@ -55,15 +56,18 @@ export function NotesPage({ state, onClose, onReveal, onOpenSticky }: Props) {
     };
   }, [state.version]);
 
+  // Escape closes the page. Taken on the way down, as on the Findings page: the app's own Escape would mark the key as used.
+  const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      const t = e.target as HTMLElement | null;
-      if (t && t.closest("[role=dialog]")) return;
+      if (e.key !== "Escape" || e.defaultPrevented || dialogOpen()) return;
+      const t = e.target instanceof Element ? e.target : null;
+      if (t !== document.body && !root.current?.contains(t) && !t?.closest('[data-testid="notes-btn"]')) return;
+      e.preventDefault();
       onClose();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
 
   const q = query.trim().toLowerCase();
@@ -81,7 +85,7 @@ export function NotesPage({ state, onClose, onReveal, onOpenSticky }: Props) {
   }, [stickies]);
 
   return (
-    <div className="page" data-testid="notes-page">
+    <div ref={root} className="page" data-testid="notes-page">
       <header className="page-head">
         <button className="ghost" onClick={onClose} title="Back to the diagram" data-testid="notes-close">
           <Icon name="back" size={14} /> Diagram

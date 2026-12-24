@@ -8,6 +8,7 @@ import {
   getNodesBounds,
   getViewportForBounds,
   useReactFlow,
+  useStore,
   useStoreApi,
   type Connection,
   type Edge,
@@ -167,6 +168,14 @@ function fitOptions(canvas: HTMLElement | null, duration: number) {
 
 /** Kinds of box that can be part of a selection of several. */
 const MULTI_KINDS = new Set(["person", "softwareSystem", "container", "component"]);
+
+/** The zoom as --zoom on the diagram, for what must keep its size on screen (the keyboard focus ring). */
+function ZoomVar() {
+  const dom = useStore((s) => s.domNode);
+  const zoom = useStore((s) => s.transform[2]);
+  useEffect(() => dom?.style.setProperty("--zoom", String(zoom)), [dom, zoom]);
+  return null;
+}
 
 const groupedIds = (d: Diagram) => (d.boundary ? d.nodes.filter((n) => n.inScope).map((n) => n.id) : []);
 const BOUNDARY_PAD = 40;
@@ -513,6 +522,21 @@ export function Canvas({
   const replanAll = useRef(false);
   const planFilter = useRef(lineFilter);
   const planTech = useRef(diagram.lineTechnology);
+
+  // A box that had the keyboard and is gone (deleted, or renamed to a new ID) takes the focus with it: the canvas takes
+  // it, or the box that is selected now.
+  const focusedBox = useRef<string | null>(null);
+  useEffect(() => {
+    const id = focusedBox.current;
+    if (!id || nodes.some((n) => n.id === id)) return;
+    focusedBox.current = null;
+    // Later: the library takes the box off the page after this.
+    window.setTimeout(() => {
+      if (document.activeElement !== document.body) return;
+      const next = wrapper.current?.querySelector<HTMLElement>(".react-flow__node:has(.c4-node.selected)") ?? wrapper.current;
+      next?.focus({ preventScroll: true });
+    }, 100);
+  }, [nodes]);
 
   /** How many lines the line filter leaves out (lines between boxes that are shown). */
   const hiddenByFilter = useMemo(() => {
@@ -936,6 +960,7 @@ export function Canvas({
       className="canvas"
       ref={wrapper}
       tabIndex={-1}
+      onFocusCapture={(e) => (focusedBox.current = e.target.closest(".react-flow__node")?.getAttribute("data-id") ?? null)}
       role="group"
       aria-label="Diagram"
       data-testid="canvas"
@@ -1071,6 +1096,7 @@ export function Canvas({
         proOptions={{ hideAttribution: true }}
       >
         <MarkerDefs />
+        <ZoomVar />
         <Background gap={22} size={1.2} color="#262a30" />
         <Controls showInteractive={false} position="bottom-right" onFitView={() => rf.fitView(fitOptions(wrapper.current, 200))} />
         {children}

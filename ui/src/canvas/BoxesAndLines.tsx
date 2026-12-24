@@ -229,8 +229,11 @@ function InlineName({ value, fontSize, onDone, onDouble }: { value: string; font
       onChange={(e) => setV(e.target.value)}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.key === "Enter") finish(true);
-        if (e.key === "Escape") finish(false);
+        if (e.key !== "Enter" && e.key !== "Escape") return;
+        // Ended by a key: the box keeps the keyboard (the field, which had it, goes away).
+        const box = e.currentTarget.closest<HTMLElement>(".react-flow__node");
+        finish(e.key === "Enter");
+        box?.focus({ preventScroll: true });
       }}
       onBlur={() => finish(true)}
       onDoubleClick={(e) => {

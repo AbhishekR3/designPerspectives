@@ -91,8 +91,12 @@
 }
 .dec-item-top {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: 0 var(--space-2);
+}
+.dec-item-date {
+  white-space: nowrap;
 }
 .dec-item-title {
   font-weight: 500;
@@ -386,13 +390,34 @@
   color: var(--danger);
 }
 
-:where(:root[data-narrow]) .dec-layout {
+/* The page is only as wide as the canvas area (data-cw), whatever the window: the side panels take their share. */
+:where(.canvas-wrap[data-cw="sm"]) .dec-layout {
+  grid-template-columns: minmax(0, 260px) minmax(0, 1fr);
+}
+:where(:root[data-narrow]) .dec-layout,
+:where(.canvas-wrap[data-cw="xs"]) .dec-layout {
   grid-template-columns: 1fr;
   grid-template-rows: minmax(0, 40%) minmax(0, 1fr);
 }
-:where(:root[data-narrow]) .dec-list {
+:where(:root[data-narrow]) .dec-list,
+:where(.canvas-wrap[data-cw="xs"]) .dec-list {
   border-right: none;
   border-bottom: 1px solid var(--line);
+}
+
+/* One column: the lists to choose from share a row, so that the list under them keeps some height. */
+:where(:root[data-narrow]) .dec-filters,
+:where(.canvas-wrap[data-cw="xs"]) .dec-filters {
+  flex-flow: row wrap;
+}
+:where(:root[data-narrow]) .dec-filters > *,
+:where(.canvas-wrap[data-cw="xs"]) .dec-filters > * {
+  flex: 1 1 100%;
+}
+:where(:root[data-narrow]) .dec-filters > select,
+:where(.canvas-wrap[data-cw="xs"]) .dec-filters > select {
+  flex: 1 1 30%;
+  min-width: 0;
 }
 
 /* The Decisions button in the navigation bar, with the number of decisions that need a look. */

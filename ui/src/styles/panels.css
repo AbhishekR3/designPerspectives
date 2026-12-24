@@ -68,6 +68,10 @@
   align-items: center;
   justify-content: space-between;
 }
+/* A check box and its label on one line. */
+.field.row {
+  flex-direction: row;
+}
 .check {
   display: flex;
   align-items: center;
