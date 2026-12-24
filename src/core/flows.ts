@@ -127,8 +127,10 @@ function steps(view: View): RelationshipView[] {
   const key = (rv: RelationshipView): [number, number, string] => {
     const o = rv.order;
     if (!o) return [0, 0, ""];
-    const n = Number(o);
-    return o.trim() !== "" && Number.isFinite(n) ? [0, n, ""] : [1, 0, o];
+    // A file from elsewhere can hold a number here.
+    const text = String(o).trim();
+    const n = Number(text);
+    return text && Number.isFinite(n) ? [0, n, ""] : [1, 0, String(o)];
   };
   return [...view.relationships].sort((a, b) => {
     const [x, y] = [key(a), key(b)];
