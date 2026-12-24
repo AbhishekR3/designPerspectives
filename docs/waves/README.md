@@ -189,7 +189,8 @@ Releases follow SemVer as `X.Y.Z` (PRO-11). Before 1.0.0 every release is `0.X.Y
 - A question that needs a person's decision goes to [../open_questions.md](../open_questions.md); the wave file and the review file cite its id.
 - Nothing in `docs/CHANGELOG.md`. The notes for the release entry go in the wave's review file.
 - The wave's review file, written when the wave is complete, and the deletion of the wave file ("Closing a wave").
-- The code map in `.claude/CLAUDE.md`, the feature list in `README.md`, and `docs/planned_features.md`.
+- The code map in `.claude/CLAUDE.md`, the user guide (`docs/user-guide.md`: every feature, command and file, in full), and `docs/planned_features.md`.
+- **The main `README.md`, at the end of every wave** ("Closing a wave", step 3). It is the short page for everyone, technical or not: plain words, few terms, pictures of the app, at most 200 lines. Detail belongs in the user guide.
 - Rows for the wave's outputs in `docs/determinism.md` (from Wave 1 on).
 - Delete a wave file only as part of closing its wave, after its review file exists. Never delete a file of a wave that is not built, this README, or any other planning file.
 
@@ -208,7 +209,7 @@ Then, on the wave's branch, in this order:
 
 1. **Write `docs/waves/wave-NN-review.md`** with the same number as the wave file (`wave-01-review.md` for `wave-01-grounded-bmo.md`). Facts carry a source (a file, a test, a command, a decision entry); [Proposal] marks interpretation. Sections:
    - **Header table:** wave number and name, release, branch, merge commit and date (or "not merged yet"), size as built against the size planned.
-   - **What was built:** by feature, with the files and routes added, and the decision entries edited or written.
+   - **What was built:** by feature, with the files and routes added, and the decision entries edited or written. It ends with the **README:** line (step 3).
    - **How it was checked:** the commands run and their results, the test files and counts added, what `/code-review` and `/security-review` found and what was done with each finding, and what was checked by hand in the browser or demo.
    - **Differences from the wave file:** what was dropped, changed or added, and why. Any "Stop and ask" that fired and its answer.
    - **Limits and not verified:** what the wave does not do, what was written but never run (for example a path through a symlink), and which rows to add to `docs/manual-test-plan.md`.
@@ -216,9 +217,10 @@ Then, on the wave's branch, in this order:
    - **Questions** (each also in `docs/open_questions.md` with its id) and an empty **Feedback** part.
    - **Questions, options and answers:** the whole section of that name from the wave file, copied word for word. It is the only place where the options considered, their trade-offs and the answers survive once the wave file is gone.
 2. **Update the other docs the wave changes**, as the "Docs" rules above say. In this README, set the wave's row to "Built" with a link to the review file. In `docs/manual-test-plan.md`, move the wave's features out of the "not built yet" section and add their rows. Update `docs/determinism.md` and `docs/planned_features.md`.
-3. **Delete the wave file** with `git rm docs/waves/wave-NN-<slug>.md`. Never delete anything else here.
-4. **Fix every link to the deleted file.** Run `grep -rn "wave-NN-<slug>" --exclude-dir=node_modules --exclude-dir=.git .` and change each match: a link to the wave's design becomes a link to the review file, or to the decision entry that now records the decision. Other wave files that name this wave in "Depends on" keep the wave number and link to the review file. Then check that no markdown link in `docs/` is broken.
-5. **Commit by path** (the review file, the deletion, the link fixes and the doc changes), never with `git add -A` or `.`. Do not push, merge or tag. Whoever merges the wave's branch first checks that its review file is there and its wave file is gone: a wave, or the last part of one, is never merged before it is closed.
+3. **Bring the main `README.md` up to date.** Read it from the top as someone who has never seen dp and does not write code. Change what the wave made wrong; add a line or a picture only when the wave gives people something they would look for. Take the pictures that show a changed screen again (`cd ui && npm run build`, then `npm run make-screenshots -- NAME`) and look at each one before you commit it. Then write one line in the review file, under "What was built", that begins with **README:** and says what changed there, or why nothing had to. `tests/unit/readme.test.ts` fails for a review file without that line, and for a link, a picture or a version in the README that is wrong.
+4. **Delete the wave file** with `git rm docs/waves/wave-NN-<slug>.md`. Never delete anything else here.
+5. **Fix every link to the deleted file.** Run `grep -rn "wave-NN-<slug>" --exclude-dir=node_modules --exclude-dir=.git .` and change each match: a link to the wave's design becomes a link to the review file, or to the decision entry that now records the decision. Other wave files that name this wave in "Depends on" keep the wave number and link to the review file. Then check that no markdown link in `docs/` is broken.
+6. **Commit by path** (the review file, the deletion, the link fixes and the doc changes), never with `git add -A` or `.`. Do not push, merge or tag. Whoever merges the wave's branch first checks that its review file is there and its wave file is gone: a wave, or the last part of one, is never merged before it is closed.
 
 What is never done: the wave agent does not write the CHANGELOG or change the version (the release change does), does not delete a wave that is only partly built, and does not rewrite the answers when copying them.
 
@@ -231,7 +233,7 @@ What is never done: the wave agent does not write the CHANGELOG or change the ve
 | Design check   | Plan             | Opus       | Only when the wave file says a design point is still open                                                                                                                                                  |
 | Hard parts     | general-purpose  | Opus       | Security, sign-in and permissions, outbound calls, merge and data-loss logic, the first pass of an algorithm that is not settled                                                                           |
 | Building       | general-purpose  | Sonnet     | Well-specified implementation, UI and tests. Fixture tests are written by a different subagent from the one that wrote the code                                                                            |
-| Paperwork      | general-purpose  | Haiku      | README feature list, CLAUDE.md map, the review-file skeleton, the TESTS.csv check                                                                                                                          |
+| Paperwork      | general-purpose  | Haiku      | The user guide, CLAUDE.md map, the review-file skeleton, the TESTS.csv check                                                                                                                          |
 
 - Use as many agents as the work needs, but not for a small task. Give parallel agents separate files.
 - Only **one agent at a time builds the UI or runs browser tests**, because parallel builds overwrite `static/`.

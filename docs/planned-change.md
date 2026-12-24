@@ -81,7 +81,7 @@ changes (descriptions, tags, cost, ratings, owners) need no code work and are li
 
 ## Import drafts
 
-A draft made by `dp import` or by BMO from a codebase scan (see the README, "Bring in an existing
+A draft made by `dp import` or by BMO from a codebase scan (see the [user guide](user-guide.md), "Bring in an existing
 codebase") is an ordinary draft with a review next to it (`architecture/import/reviews/`). **Apply**
 applies only the items a person accepted; the rest stay in the draft, which is rebased onto the new
 main, and you can accept more and apply again. A draft whose review file is missing or unreadable is

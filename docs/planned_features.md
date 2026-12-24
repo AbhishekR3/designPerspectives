@@ -712,7 +712,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
   - Size: L.
   - Links: MOD-17 (the condition the split can use until then).
   - Open: whether the share belongs on the line's condition or on the node.
-- Non-Technical Notes: Until then, the split is modelled as a condition on the line and a note, as the README's section on A/B tests and feature flags says.
+- Non-Technical Notes: Until then, the split is modelled as a condition on the line and a note, as the section on A/B tests and feature flags of the [user guide](user-guide.md) says.
 
 ---
 

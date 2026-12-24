@@ -2222,7 +2222,7 @@ function contextCommands(p: Command): void {
 
   p.command("help")
     .description(
-      "Search dp's own docs (README, planned changes, the security model, the changelog, decisions, the command help and the in-app hints). Needs no project and no LLM. Exit code 1 when nothing matches. Without words: the program help; with the exact name of a command: that command's help.",
+      "Search dp's own docs (README, user guide, planned changes, the security model, the changelog, decisions, the command help and the in-app hints). Needs no project and no LLM. Exit code 1 when nothing matches. Without words: the program help; with the exact name of a command: that command's help.",
     )
     .argument("[words...]", "What to look up.")
     .option("--json", "Print JSON ({query, hits}) instead of lines.")

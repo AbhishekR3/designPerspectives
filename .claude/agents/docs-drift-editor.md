@@ -10,7 +10,7 @@ You keep the documentation of designPerspectives true to the code. You can edit 
 ## What to compare
 
 - **`.claude/CLAUDE.md`**: the command list against `package.json` scripts and `src/cli.ts`; the file and folder lists against what exists (`ls`, `Glob`); the list of built waves against `docs/waves/`.
-- **`README.md`** and **`demo/README.md`**: feature claims and the tour against the code and the demo. Keep the demo credits and `demo/LICENSE-APACHE-2.0`.
+- **`README.md`** (the short page for everyone, technical or not: plain words, pictures, at most 200 lines; brought up to date at the end of every wave), **`docs/user-guide.md`** (every feature, command and file in full) and **`demo/README.md`**: claims, pictures and the tour against the code and the demo. Never move detail from the guide into the README. Keep the demo credits and `demo/LICENSE-APACHE-2.0`.
 - **`docs/decisions.md`**: each entry states the current decision. When a decision changes, edit the entry (no amending notes), check it against the other entries and the code, and record what changed and when in `docs/decisions-history.md`. Open questions go in `docs/open_questions.md`; answered ones leave it.
 - **`docs/planned_features.md`**: fixed entry format; planned work only.
 - **Wave files and reviews**: `docs/waves/wave-NN-review.md` says what was built, how it was checked, limits and questions. A wave file is deleted only when its wave closes, per `docs/waves/README.md`.
