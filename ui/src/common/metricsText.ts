@@ -4,7 +4,17 @@
  */
 
 import { FIGURES, instabilityText, type MetricFigureId } from "../../../src/shared/metricFigures.js";
-import { METRIC_LEVELS, type ElementSummary, type LanguageCount, type LevelMetrics, type MetricBefore, type MetricLevel, type MetricRow, type MetricsResponse } from "../../../src/shared/types.js";
+import {
+  METRIC_LEVELS,
+  type ElementSummary,
+  type LanguageCount,
+  type LevelMetrics,
+  type MetricBefore,
+  type MetricLevel,
+  type MetricRow,
+  type MetricsResponse,
+  type ScanCut,
+} from "../../../src/shared/types.js";
 
 export interface MetricMark {
   row: MetricRow;
@@ -87,6 +97,12 @@ export function chipSpoken(figure: MetricFigureId, mark: MetricMark | undefined)
   if (figure === "instability") return mark.row.instability === null ? "No instability: no lines" : `Instability ${instabilityText(mark.row.instability)}`;
   return chipText(figure, mark);
 }
+
+/** What a limit of the scan leaves out, and where the limit is set. */
+export const CUT_TEXT: Readonly<Record<ScanCut, string>> = {
+  "max-files": "The scan stopped at its limit of files (settings.maxFiles in architecture/import/intake.json), so the files after that are in no figure.",
+  "max-depth": "Some folders lie deeper than the scan goes (settings.maxDepth in architecture/import/intake.json), so their files are in no figure.",
+};
 
 /** The legend's word for the boxes with no value. */
 export const noneLabel = (figure: MetricFigureId): string => (figure === "instability" ? "No lines or not measured" : "Not measured");

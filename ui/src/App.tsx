@@ -3,6 +3,7 @@ import { compareWithLabel } from "../../src/shared/variants";
 import { usedByIndex } from "../../src/shared/usedBy";
 import { elementsCsv } from "../../src/shared/elementsCsv";
 import { appearsInIndex } from "../../src/shared/appearsIn";
+import { METRIC_OVERLAY } from "../../src/shared/metricFigures";
 import { conditionText, lineFilterFlags, type LineFilter } from "../../src/shared/conditions";
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import { useDismiss } from "./common/useDismiss";
@@ -212,10 +213,11 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   // Findings (MOD-19): one instance, for the page, the overlay, the toolbar badge and the bell.
   const findings = useFindings(state, mutate, findingsOpen || overlay?.kind === "findings");
   const marks = useMemo(() => (findings.data && state ? findingMarks(findings.data.findings, state.elements) : null), [findings.data, state]);
-  // Metrics (COD-12): one instance, asked only while the page, a metric overlay or an element's panel shows the figures.
+  // Metrics (COD-12): one instance, asked only while the page, a metric overlay or filter, or an element's panel needs the figures.
   const selectedKind = selection?.type === "node" ? state?.elements.find((e) => e.id === selection.id)?.kind : undefined;
   const [couplingTab, setCouplingTab] = useState(false);
-  const metrics = useMetrics(state, metricsOpen || couplingTab || overlay?.kind === "metric" || (!!selectedKind && selectedKind !== "person"));
+  const metricFilter = filters.some((f) => f.spec.startsWith(METRIC_OVERLAY));
+  const metrics = useMetrics(state, metricsOpen || couplingTab || overlay?.kind === "metric" || metricFilter || (!!selectedKind && selectedKind !== "person"), loading);
   const figureMarks = useMemo(() => (metrics.data && state ? marksOfMetrics(metrics.data, state.elements) : null), [metrics.data, state]);
   // Appears in: select the box or line once the diagram that was opened for it has loaded. If it is not there (the model changed
   // meanwhile), the diagram is just open.

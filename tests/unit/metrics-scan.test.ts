@@ -160,6 +160,29 @@ describe("scanMetrics of several containers", () => {
     expect(scanMetrics(openOnly(noted("imports not read: too large"), closed)).importsNotRead).toEqual({ Swift: 2 });
   });
 
+  it("does not say that a candidate has no source files when they are only outside the scan's roots, or can be anywhere", () => {
+    const dir = tmpDir();
+    const put = (rel: string, text: string) => {
+      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(dir, rel), text);
+    };
+    for (const name of ["a", "b"]) {
+      put(`${name}/Dockerfile`, "FROM node:22\n");
+      for (const n of [1, 2]) put(`${name}/src/f${n}.ts`, "export const x = 1;\n");
+    }
+    put("empty/Dockerfile", "FROM nginx\n");
+    put(
+      "k8s/orders.yaml",
+      "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: orders-api\nspec:\n  template:\n    spec:\n      containers:\n        - name: o\n          image: acme/orders:1\n",
+    );
+    // Once `a` is in the model with its code path, the roots are the model's code paths alone.
+    const of = scanRepo(new DiskCode(dir), defaultIntake(), { containerRoots: ["a"] });
+    expect(of.facts.filter((f) => f.level === "c2").map((f) => f.name)).toEqual(expect.arrayContaining(["a", "b", "empty", "orders-api"]));
+    const out = scanMetrics(of);
+    expect(out.outside.files).toBe(2);
+    expect(out.withoutCode).toEqual(["empty"]);
+  });
+
   it("names a database image as without code, and not a service that is built from a folder", () => {
     expect(out.withoutCode).toEqual(["db"]);
     expect(roots.get("api")!.names).toContain("backend");

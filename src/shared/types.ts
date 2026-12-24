@@ -1509,15 +1509,21 @@ export interface ScanContainerMetrics extends ScanSize, ScanCoupling {
   elsewhere: ScanSize;
 }
 
+/** A limit that keeps files out of a scan: the most files (it stops there), or how deep it goes into folders. */
+export const SCAN_CUTS = ["max-files", "max-depth"] as const;
+export type ScanCut = (typeof SCAN_CUTS)[number];
+
 /** `GET /api/metrics/scan`: figures from the last code scan (architecture/import/evidence.json), without what the intake closes now. */
 export interface ScanMetricsResponse {
   /** Null: there is no scan yet. `date` (YYYY-MM-DD) is that of the file on this computer, since the scan writes none. `stale`:
-   *  scan again, because dp reads imports in another way now, or the intake says something else than when it scanned. */
-  scan: { date: string; stale: boolean } | null;
+   *  scan again, because dp reads imports in another way now, or the intake says something else than when it scanned. `cut`: the
+   *  limits of the intake's settings at which the scan stopped, so that files or folders are in no figure. */
+  scan: { date: string; stale: boolean; cut: ScanCut[] } | null;
   containers: ScanContainerMetrics[];
   /** Source files that lie in none of these containers, so no figure counts them. */
   outside: ScanSize;
-  /** Container candidates with no source files here, such as the image of a database. */
+  /** Container candidates that the scan found no source files for, such as the image of a database. One whose code can lie anywhere,
+   *  such as a Kubernetes workload, is not named. */
   withoutCode: string[];
   /** Imports that match several files, so no edge was counted; as the scan counted them. */
   ambiguousImports: number;

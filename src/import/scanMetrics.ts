@@ -14,12 +14,14 @@ import { languageName } from "../core/fileTypes.js";
 import { readsImports } from "../core/importReader.js";
 import { SCAN_CYCLE_MAX, type LanguageCount, type ScanContainerMetrics, type ScanCoupling, type ScanFolderMetrics, type ScanMetricsResponse } from "../shared/types.js";
 import { c2Groups } from "./analysis.js";
-import { additionsOf, IMPORTS_NOT_READ, skippedName, sourceDetail, type Evidence } from "./scan.js";
+import { additionsOf, IMPORTS_NOT_READ, skippedName, sourceDetail, type Evidence, type Fact } from "./scan.js";
 
 export type ScanFigures = Pick<ScanMetricsResponse, "containers" | "outside" | "withoutCode" | "ambiguousImports" | "importsNotRead">;
 
 /** The facts of the container candidates that a compose file gives: they are at a root only when the service is built from it. */
 const COMPOSE_KINDS: ReadonlySet<string> = new Set(["compose-service", "datastore", "queue"]);
+/** The facts that say nothing about where the code is: a workload's file names an image. */
+const CODE_ANYWHERE: ReadonlySet<string> = new Set(["k8s-workload"]);
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 /** As the scan has folders: "" is the code folder. */
@@ -30,6 +32,8 @@ const dirOf = (rel: string): string => {
   const d = path.posix.dirname(rel);
   return /^\/+$/.test(d) ? "" : folderOf(d);
 };
+/** No folder of a scan is called this. */
+const NO_FOLDER = "\u0000";
 /** No path of a scan is longer. */
 const PATH_MAX = 4_096;
 
@@ -108,6 +112,18 @@ export function scanMetrics(open: Evidence, maxFileBytes = Infinity): ScanFigure
   /** The listed folder that holds the files of a folder, by the rule of the scan: none past a root, or past a name the scan leaves out. */
   const ownerOf = nearest<string | null>((d) => (folders.has(d) ? d : roots.has(d) || (skippedName(d) !== null && !addedBack(d)) ? null : undefined), null);
 
+  // ---- the container candidates: the folder of each one's code, where it is known
+  const c2 = facts.filter((f) => f.level === "c2");
+  const builtFrom = new Map(additions.composeParts.flatMap((p) => (p.folder === undefined ? [] : [[`${p.path}\u0000${p.name}`, folderOf(p.folder)] as const])));
+  const homeOf = (f: Fact): string | undefined => (COMPOSE_KINDS.has(f.kind) ? builtFrom.get(`${f.path}\u0000${f.name}`) : CODE_ANYWHERE.has(f.kind) ? undefined : dirOf(f.path));
+  const homes = new Set(c2.flatMap((f) => homeOf(f) ?? []));
+  const homeAt = nearest<string | null>((d) => (homes.has(d) ? d : undefined), null);
+  /** Those with a source file somewhere in them. */
+  const homesWithCode = new Set<string>();
+  const seeCode = (dir: string): void => {
+    for (let h = homeAt(dir); h !== null && !homesWithCode.has(h); h = h === "" ? null : homeAt(dirOf(h))) homesWithCode.add(h);
+  };
+
   const ofRoot = new Map<string, { all: Tally; elsewhere: Tally }>();
   const ofFolder = new Map<string, Tally>();
   const outside = tally();
@@ -120,6 +136,7 @@ export function scanMetrics(open: Evidence, maxFileBytes = Infinity): ScanFigure
   for (const f of facts) {
     if (f.kind !== "source-file") continue;
     const dir = dirOf(f.path);
+    seeCode(dir);
     const { bytes, language } = sourceDetail(f.detail);
     const size = bytes ?? 0;
     const name = language && languageName(language);
@@ -156,7 +173,6 @@ export function scanMetrics(open: Evidence, maxFileBytes = Infinity): ScanFigure
   // ---- the names of the container candidates at each root
   const names = new Map<string, Set<string>>();
   const named = (root: string, name: string) => names.set(root, (names.get(root) ?? new Set<string>()).add(name));
-  const c2 = facts.filter((f) => f.level === "c2");
   for (const f of c2) if (!COMPOSE_KINDS.has(f.kind) && roots.has(dirOf(f.path))) named(dirOf(f.path), f.name);
   for (const p of additions.composeParts) if (p.folder !== undefined && roots.has(folderOf(p.folder))) named(folderOf(p.folder), p.name);
 
@@ -184,10 +200,9 @@ export function scanMetrics(open: Evidence, maxFileBytes = Infinity): ScanFigure
       elsewhere: { files: elsewhere.files, bytes: elsewhere.bytes },
     }));
 
-  // A candidate has code here when one of its names is that of a root with source files.
-  const has = new Set(c2Groups([...ofRoot.keys()].flatMap((root) => [...(names.get(root) ?? [])].map((name) => ({ name, kind: "" })))).map((g) => g.key));
+  // No source files were found for a candidate when none of the folders it is said to be in has one. Of a workload alone, dp does not know.
   const withoutCode = c2Groups(c2)
-    .filter((g) => !has.has(g.key))
+    .filter((g) => g.facts.some((f) => !CODE_ANYWHERE.has(f.kind)) && !g.facts.some((f) => homesWithCode.has(homeOf(f) ?? NO_FOLDER)))
     .map((g) => g.name);
 
   return {

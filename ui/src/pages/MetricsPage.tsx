@@ -9,7 +9,22 @@ import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } fr
 import { COUNTED_ON, coverageNote, FIGURES, instabilityText, isMetricFigure, METRIC_FIGURES, NOT_COMPUTED, OTHER_COUNTS, workedExample, type MetricFigureId } from "../../../src/shared/metricFigures";
 import { Icon } from "../common/icons";
 import { MetricMembers } from "../common/MetricMembers";
-import { cycleSizes, cycleText, languagesText, MEMBERS_SHOWN, nextSort, notReadText, searchRows, sizeText, sortRows, wasText, type Sort, type SortColumn, type TableRow } from "../common/metricsText";
+import {
+  CUT_TEXT,
+  cycleSizes,
+  cycleText,
+  languagesText,
+  MEMBERS_SHOWN,
+  nextSort,
+  notReadText,
+  searchRows,
+  sizeText,
+  sortRows,
+  wasText,
+  type Sort,
+  type SortColumn,
+  type TableRow,
+} from "../common/metricsText";
 import { plural } from "../common/plural";
 import { isExport } from "../exportMode";
 import { useScanMetrics, type MetricsApi } from "../hooks/useMetrics";
@@ -523,6 +538,11 @@ function ScanTab({ state, onOpenFindings, onOpenImport }: { state: AppState; onO
               )}
             </p>
           )}
+          {data.scan.cut.map((c) => (
+            <p key={c} className="metrics-stale" data-testid={`metrics-cut-${c}`}>
+              {CUT_TEXT[c]}
+            </p>
+          ))}
           <p className="muted small metrics-note">
             Containers mostly talk over the network, which imports do not show. An import from a file in no listed folder is not counted. So a container's figures can be too low.
           </p>
@@ -620,7 +640,7 @@ function ScanTab({ state, onOpenFindings, onOpenImport }: { state: AppState; onO
           )}
           {data.withoutCode.length > 0 && (
             <p className="small" data-testid="metrics-without-code">
-              No source files here: {data.withoutCode.join(", ")}
+              The scan found no source files for: {data.withoutCode.join(", ")}
             </p>
           )}
           {onOpenFindings && (

@@ -140,7 +140,7 @@ describe("GET /api/metrics/scan", () => {
   it("gives the figures of a real scan, dated, with no absolute path", async () => {
     const { dir, code, c } = await scanned();
     const r = await scanOf(c);
-    expect(r.scan).toEqual({ date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), stale: false });
+    expect(r.scan).toEqual({ date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), stale: false, cut: [] });
     expect(r.containers.map((x) => [x.root, x.ca, x.ce, x.cycle])).toEqual([
       ["open", 1, 1, ["open", "vault"]],
       ["vault", 1, 1, ["open", "vault"]],
@@ -148,6 +148,16 @@ describe("GET /api/metrics/scan", () => {
     const text = JSON.stringify(r);
     for (const d of [dir, code, fs.realpathSync(dir), fs.realpathSync(code)]) expect(text).not.toContain(d);
     expect(text).not.toMatch(/"\//);
+  });
+
+  it("says that the scan stopped at a limit, so that the figures are not taken for whole", async () => {
+    const { c, importFile } = await scanned();
+    fs.writeFileSync(importFile("intake.json"), JSON.stringify({ schemaVersion: 1, settings: { maxFiles: 2 } }));
+    await ok(c.post("/api/import/scan"));
+    expect((await scanOf(c)).scan).toMatchObject({ stale: false, cut: ["max-files"] });
+    fs.writeFileSync(importFile("intake.json"), JSON.stringify({ schemaVersion: 1, settings: { maxDepth: 1 } }));
+    await ok(c.post("/api/import/scan"));
+    expect((await scanOf(c)).scan).toMatchObject({ stale: false, cut: ["max-depth"] });
   });
 
   it("drops a path closed after the scan from everything, names included", async () => {

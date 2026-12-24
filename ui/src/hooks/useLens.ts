@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import type { NodeDecor } from "../canvas/Canvas";
-import { decodeSpec, formatMoney, matchesFilter, overlayOf, specExists, specLabel, techColors, type Filter, type FindingMarks, type OverlaySpec } from "../colourOverlays";
+import { decodeSpec, filterKnown, formatMoney, matchesFilter, overlayOf, specExists, specLabel, techColors, type Filter, type FindingMarks, type OverlaySpec } from "../colourOverlays";
 import type { MetricMarks } from "../common/metricsText";
 import type { LineFilter } from "../../../src/shared/conditions";
 import { run } from "../common/notify";
@@ -91,7 +91,7 @@ export function useLens(p: {
           ...(activeOverlay.kind === "findings" ? { title: o.chip } : o.title ? { title: o.title } : {}),
         };
       }
-      const focusFs = filters.filter((f) => f.mode === "focus");
+      const focusFs = filters.filter((f) => f.mode === "focus" && filterKnown(f, findingMarks, metricMarks)); // else every box would be out of focus
       const focused = focusFs.some((f) => matchesFilter(f, n, state, techs, findingMarks, metricMarks));
       return {
         overlay: ov,

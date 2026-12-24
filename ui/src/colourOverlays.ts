@@ -182,10 +182,16 @@ export function overlayOf(s: OverlaySpec, el: ElementSummary & { change?: string
 /** Elements of a diagram an overlay applies to (stages and files have no such data). */
 export const overlayable = (d: Diagram) => d.nodes.filter((n) => n.kind !== "stage" && n.kind !== "file");
 
+/** Whether what a filter goes by is there: the findings and the figures load on their own, after the diagram. */
+export function filterKnown(f: Filter, marks: FindingMarks = null, metrics: MetricMarks = null): boolean {
+  const s = decodeSpec(f.spec);
+  return !!s && (s.kind !== "findings" || !!marks) && (s.kind !== "metric" || !!metrics);
+}
+
 export function matchesFilter(f: Filter, el: ElementSummary, state: AppState, techs: Map<string, string>, marks: FindingMarks = null, metrics: MetricMarks = null): boolean {
   const s = decodeSpec(f.spec);
   // Not known is not "No finding": nothing is focused or hidden by it until the findings are there.
-  if (!s || (s.kind === "findings" && !marks) || (s.kind === "metric" && !metrics)) return false;
+  if (!s || !filterKnown(f, marks, metrics)) return false;
   if (s.kind === "tech") return f.key === NONE ? !(el.technologies ?? []).length : (el.technologies ?? []).includes(f.key);
   const ov = overlayOf(s, el, state, techs, marks, metrics);
   return f.key === NONE ? ov.key === null : ov.key === f.key;

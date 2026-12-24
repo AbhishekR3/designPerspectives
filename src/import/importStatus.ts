@@ -34,6 +34,7 @@ import type {
   ScanLevel,
   ScanMetricsResponse,
 } from "../shared/types.js";
+import { SCAN_CUTS } from "../shared/types.js";
 import { analyse, canFinalize, defaultState, readState, snapshotModel, writeAnalysis, writeState, type ImportState, type InterviewOutcome } from "./analysis.js";
 import { intakeData, intakeErrorText, intakeLoosened, intakePath, loosenedText, readIntake, unreadableFile, writeIntake, type Intake } from "./intake.js";
 import { lowConfidence, readImportFile, readReview } from "./review.js";
@@ -259,11 +260,13 @@ export function currentScanMetrics(root: string): ScanMetricsResponse {
     // Evidence without the lists of a later scan names no container roots, and one made with another intake counts imports of
     // files that are closed now: only a new scan gives its figures.
     stale: isStale(evidence) || additionsOf(evidence).inputs.base !== scanInputs(intake, [], []).base,
+    cut: [],
   };
   // What such an intake closes is not known, so nothing of the scan is shown (COD-03).
   const problem = intakeProblem(root, errors, NO_FIGURES);
   if (problem) return { ...NO_SCAN_METRICS, scan, problem };
-  return { scan, ...scanMetrics(openOnly(evidence, intake), intake.settings.maxFileBytes) };
+  const open = openOnly(evidence, intake);
+  return { scan: { ...scan, cut: SCAN_CUTS.filter((kind) => open.limits.some((l) => l.kind === kind)) }, ...scanMetrics(open, intake.settings.maxFileBytes) };
 }
 
 // ---------------------------------------------------------------- the interview (COD-17)

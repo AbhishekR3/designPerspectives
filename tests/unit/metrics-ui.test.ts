@@ -5,6 +5,7 @@ import { metricsResponse } from "../../src/core/metrics.js";
 import { toWorkspace } from "../../src/core/workspace.js";
 import { METRIC_FIGURES } from "../../src/shared/metricFigures.js";
 import type { MetricRow } from "../../src/shared/types.js";
+import { filterKnown, type Filter } from "../../ui/src/colourOverlays.js";
 import {
   bandOf,
   chipText,
@@ -26,6 +27,13 @@ const row = (id: string, ca: number, ce: number, more: Partial<MetricRow> = {}):
 const mark = (r: MetricRow) => ({ row: r, level: "system" as const, cycle: 0, where: "counted on the system landscape" });
 
 describe("the overlay", () => {
+  it("does not go by a filter whose figures or findings are not there yet", () => {
+    const by = (spec: string): Filter => ({ spec, key: "yes", label: "x", mode: "focus" });
+    expect([filterKnown(by("@metric:cycle")), filterKnown(by("@metric:cycle"), null, new Map())]).toEqual([false, true]);
+    expect([filterKnown(by("@findings")), filterKnown(by("@findings"), new Map())]).toEqual([false, true]);
+    expect(filterKnown(by("Risk"))).toBe(true);
+  });
+
   it("puts every count in one band, with the edges where the legend says", () => {
     const bands = [0, 1, 2, 3, 5, 6, 9, 10, 400].map((n) => bandOf("ca", row("a", n, 0))!.label);
     expect(bands).toEqual(["0", "1 to 2", "1 to 2", "3 to 5", "3 to 5", "6 to 9", "6 to 9", "10 or more", "10 or more"]);

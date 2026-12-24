@@ -13,7 +13,7 @@ import { openSite, watch } from "./exportSite.js";
 const figures = (server: Parameters<typeof api>[0]): Promise<MetricsResponse> => api(server, "/metrics");
 
 const SCAN: ScanMetricsResponse = {
-  scan: { date: "2026-12-24", stale: true },
+  scan: { date: "2026-12-24", stale: true, cut: ["max-files"] },
   containers: [
     {
       root: "services/api",
@@ -63,6 +63,11 @@ const SCAN: ScanMetricsResponse = {
   outside: { files: 20, bytes: 12288 },
   ambiguousImports: 2,
   importsNotRead: { Swift: 12 },
+};
+
+const newDraft = async (server: Parameters<typeof api>[0], title: string): Promise<string> => {
+  const r = await fetch(`${server.url}api/drafts`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title }) });
+  return ((await r.json()) as { id: string }).id;
 };
 
 const stubScan = async (page: Page, answer: ScanMetricsResponse): Promise<void> => {
@@ -161,6 +166,7 @@ test("the scan tab shows containers, folders and why a figure is missing", async
   await expect(page.getByTestId("metrics-scan")).toContainText("Approximate: from the imports the code scan found.");
   await expect(page.getByTestId("metrics-scan-date")).toContainText("2026-12-24");
   await expect(page.getByTestId("metrics-stale")).toBeVisible();
+  await expect(page.getByTestId("metrics-cut-max-files")).toContainText("stopped at its limit of files");
   await expect(page.getByTestId("scan-root-services/api")).toContainText("TypeScript 40, Python 3");
   await expect(page.getByTestId("scan-folder-services/api/src/auth")).toContainText("0.33");
   await expect(page.getByTestId("scan-folder-services/api/src/auth")).toContainText("Cycle of 25");
@@ -266,6 +272,39 @@ test("in a draft with a changed line, the page and the panel show the old figure
   await page.getByTestId("metrics-btn").click();
   await expect(page.getByTestId("metrics-compared")).toBeVisible();
   await expect(page.getByTestId("metrics-row-internet-banking-system").getByRole("cell", { name: `${bank.ce - 1}, was ${bank.ce}` })).toBeVisible();
+});
+
+test("a filter on a figure still works after another version is compared, when its overlay is no longer on", async ({ page, server }) => {
+  const id = await newDraft(server, "Another view");
+  await page.goto(`${server.url}#/d/landscape?m=draft:${id}&c=base`);
+  await expect(page.getByTestId("compare-base")).toHaveAttribute("aria-pressed", "true");
+  await page.getByTestId("dock-coupling").click();
+  await page.getByTestId("overlay-@metric:cycle").click();
+  await page.getByTestId("chip-yes").click();
+  await page.getByTestId("filter-focus").click();
+  await expect(node(page, "sms-gateway")).toHaveClass(/dimmed/);
+  await page.getByTestId("compare-main").click();
+  await expect(page.getByTestId("compare-main")).toHaveAttribute("aria-pressed", "true");
+  await expect(node(page, "sms-gateway")).toHaveClass(/dimmed/);
+  await expect(node(page, "payment-network")).not.toHaveClass(/dimmed/);
+});
+
+test("the page opened while a version fails to open shows the figures of the version that stays", async ({ page, server }) => {
+  const id = await newDraft(server, "Never opens");
+  await openDiagram(page, "landscape");
+  let fail = (): void => undefined;
+  const failed = new Promise<void>((resolve) => (fail = resolve));
+  await page.route("**/api/state", async (route) => {
+    if (route.request().headers()["x-dp-model"] !== `draft:${id}`) return route.continue();
+    await failed;
+    await route.fulfill({ status: 404, json: { error: "There is no such draft" } });
+  });
+  await page.getByTestId(`draft-${id}`).click();
+  const asked = page.waitForResponse((r) => r.url().endsWith("/api/metrics"));
+  await page.getByTestId("metrics-btn").click();
+  await asked;
+  fail();
+  await expect(page.getByTestId("metrics-table")).toBeVisible();
 });
 
 /** The demo exported without the figures (the default) and with them; every lens turns a metric overlay on, to see what an export does with that. */

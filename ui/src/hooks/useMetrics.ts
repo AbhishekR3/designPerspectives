@@ -18,8 +18,11 @@ export interface MetricsApi {
   reload(): void;
 }
 
-/** `watching`: the Metrics page, a metric overlay or the panel of a system, container or component shows the figures. */
-export function useMetrics(state: AppState | null, watching: boolean): MetricsApi {
+/**
+ * `watching`: the Metrics page, a metric overlay or filter, or the panel of a system, container or component shows the figures.
+ * `opening`: a version or a diagram is being opened (`loading` of useModel).
+ */
+export function useMetrics(state: AppState | null, watching: boolean, opening: boolean): MetricsApi {
   const shown = !isExport() || inSnapshot("/metrics");
   const wanted = !!state && shown && watching;
   // Which version an answer is of: one of another project or version is dropped, and never shown for the one on screen.
@@ -31,6 +34,8 @@ export function useMetrics(state: AppState | null, watching: boolean): MetricsAp
   stampRef.current = stamp;
   const shownRef = useRef<{ model: string; compare: string } | null>(null);
   shownRef.current = state ? { model: state.model.ref, compare: state.compare?.against ?? "" } : null;
+  /** An answer went to a version that was being opened. If that one fails to open, nothing else changes, so the figures are asked again then. */
+  const dropped = useRef(false);
   const [held, setHeld] = useState<{ of: string; data: MetricsResponse } | null>(null);
   const [failed, setFailed] = useState<{ of: string; text: string } | null>(null);
   // One request at a time: asked for again meanwhile, it runs once more when this one is done.
@@ -51,7 +56,8 @@ export function useMetrics(state: AppState | null, watching: boolean): MetricsAp
         const asked = ofRef.current;
         const at = stampRef.current;
         // While another version is being opened, requests go to that one already: its answer is not for what is still shown.
-        const sent = requestedModel() === shownRef.current?.model && (requestedCompare() ?? "") === shownRef.current?.compare;
+        const forShown = () => requestedModel() === shownRef.current?.model && (requestedCompare() ?? "") === shownRef.current?.compare;
+        const sent = forShown();
         try {
           const data = await api.metrics();
           if (sent && asked === ofRef.current) {
@@ -62,6 +68,10 @@ export function useMetrics(state: AppState | null, watching: boolean): MetricsAp
         } catch (e) {
           if (sent && asked === ofRef.current) setFailed({ of: asked, text: errorMessage(e) });
         }
+        if (!sent) {
+          if (forShown()) again.current = true;
+          else dropped.current = true;
+        }
       } while (again.current);
       running.current = false;
     })();
@@ -70,6 +80,11 @@ export function useMetrics(state: AppState | null, watching: boolean): MetricsAp
   useEffect(() => {
     if (wanted && have.current !== stamp) reload();
   }, [wanted, stamp, reload]);
+  useEffect(() => {
+    if (opening || !wanted || !dropped.current) return;
+    dropped.current = false;
+    if (have.current !== stampRef.current) reload();
+  }, [opening, wanted, reload]);
 
   return {
     shown,
