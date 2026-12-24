@@ -104,7 +104,7 @@ This wave covers "other ways": the model and the code. Finding anti-patterns fro
 
 4. **Detectors**, each with its class. Every detector reports what it could not check.
    - **computed:**
-     - cycles between containers or components (Wave 7's cycles; the limits for Ca and Ce also live here, as rule parameters);
+     - cycles between containers or components (Wave 7's cycles; the limits for Ca and Ce also live here, as rule parameters). What Wave 7 leaves to this wave: a loop through containers of two systems shows once on the landscape and once on each container diagram, so one problem can come up to three times; a cycle's `outside` members stand there for a whole system or container, inside which the loop may not close; cycles hold no people; and Ca counts other things than the bottleneck finding of Wave 6 (`OTHER_COUNTS` in `src/shared/metricFigures.ts`), so a limit on Ca and that finding can disagree about one element;
      - a shared database (two or more containers write the same store or asset);
      - a god component (fan-in and fan-out both above their thresholds);
      - a chatty pair (N or more relationships between two containers);

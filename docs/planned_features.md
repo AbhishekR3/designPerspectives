@@ -45,7 +45,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 | HUB - Hub, home and catalog             | Projects                           | A3, A14                        |
 | HUB - Hub, home and catalog             | Scale and records                  | A18, A27                       |
 | COD - Code import, code reading and BMO | BMO                                | A2, A4, A29, A31               |
-| COD - Code import, code reading and BMO | Code reading                       | A11, A28, A30                  |
+| COD - Code import, code reading and BMO | Code reading                       | A11, A28, A30, A41             |
 | COD - Code import, code reading and BMO | Import                             | A20, A37                       |
 | RUN - Runtime and System Testing        | System Testing                     | A15, A22, A24 (A8 is obsolete) |
 | RUN - Runtime and System Testing        | Observed behaviour                 | A16, A32, A40                  |
@@ -516,7 +516,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Status: Proposed, after 1.0.0
 - Feature Information: Read a report that a metrics tool already wrote (complexity, coupling, cohesion) and show the figures on the matching components, labelled by their source.
 - Feature Value to this tool: Figures dp does not compute, such as cohesion within a class, can still be seen next to the model.
-- Current Implementation: Wave 7 computes model metrics (coupling, instability, cycles) and a brownfield view from scan facts, and shows a Metrics page. Cohesion within a class is not computed: it needs a parser dependency that is not in 1.0.0. No report reader exists.
+- Current Implementation: dp computes coupling, instability and cycles from the model's lines, and the same kind of numbers from the code scan (COD-12, built in Wave 7). The Metrics page names what it does not compute: cohesion within a class, complexity, abstractness and distance, which need a parser dependency that is not in 1.0.0. No report reader exists.
 - Proposal: [interpretation] One import format for figures keyed by file or component, checked like the import file; figures are shown as "from a report", never as dp's own. Validate on one real report.
 - Technical Notes:
   - Size: M.
@@ -730,3 +730,20 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
   - Links: [A16](#a16---architecture-anti-patterns-from-observed-behaviour) (anti-patterns from observed behaviour; this entry is the split only), A32 (detailed trace analysis), MOD-17, RUN-03.
   - Open: which attribute names to read; the convention is not yet stable.
 - Non-Technical Notes: Needs trace files that record the variant. Until then, measure an experiment with an event store, as an ordinary data flow.
+
+---
+
+# A41 - Change counts and files with no import line on the Metrics page
+
+## A41 - 01
+
+- Status: Proposed, after 1.0.0
+- Feature Information: The tab "From the code scan" of the Metrics page also shows, per container and folder, how often its files changed lately (from git), and the source files that no other file imports and that import none.
+- Feature Value to this tool: A folder that many others depend on and that changes every week is where a change costs most. A file with no import line may be unused, or be reached in a way dp does not see.
+- Current Implementation: The tab shows files, languages, size and coupling (COD-12, Wave 7). The scan keeps imports between folders, not between files, and reads no git history. dp starts git in one place, with a repository's own programs turned off (`src/core/gitRun.ts`).
+- Proposal: [interpretation] Count the commits per file in a chosen period with one `git log` through `gitRun.ts`, and add them up per folder. For files with no import line, let the scan keep the list of such files beside its folder imports. Validate on a repository with a known history and one known unused file.
+- Technical Notes:
+  - Size: M.
+  - Trade-off: a git history can be long, and a shallow clone has only part of it; the count needs a period and a cap, and must say what it covers.
+  - Links: COD-12, COD-06, A28.
+- Non-Technical Notes: Open: which period to count (for example 90 days). A file with no import line is not proof that it is unused: a framework may load it by name.

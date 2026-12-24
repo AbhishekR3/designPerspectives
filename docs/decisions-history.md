@@ -179,6 +179,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Changed: the folder export (Wave 21a) is built early, the single file and CI examples (21b) late. Defaults in: model, diagrams, notes, decisions, comments, costs, links, owners, run addresses, local paths (not files), library, key code, findings, contracts. Out by default: attached files, code files, checklist, import review, BMO runs. No linked-work option (linked work is removed). When a project has hiding rules, `--as ROLE` is required and the report names the role. One project per export; a whole-hub export is a planned feature (A9). |
 | 2026-12-18 | Changed: the export's snapshot is one version (the model on disk or `ref:` a commit, never a draft) built by the real app; `dp export html` takes `--model main\|ref:<git ref>` (a flag, not `--version`); a report comes first and the folder is written only with `--yes`; a secret-looking value refuses the export unless each field is named with `--allow-secret-looking`; the `--out` rules (a project subfolder is allowed; not `architecture/`, `.dp/`, the project or code folder, or a parent of either; a link is refused); the date is `--date`, else the commit date for `ref:`, else none; `--with` for attachments, code, import review and BMO runs is refused for now; the folder is built (21a), the single file is not (21b). |
 | 2026-12-23 | Built (Wave 6): the snapshot holds the findings of the exported model, with what needs the code, the stored files or the checklist marked as not checked; the report lists the acknowledgements, with who and why, among what may not leave; `--without findings` leaves both out. |
+| 2026-12-24 | Changed (Wave 7): the metrics are out by default and `--with metrics` adds them. The owner: "If the user wants metrics they can include it else deafult is to leave it out". Before, the plan had the Metrics page in every export, with no switch. |
 
 ## PRO-19 - Code import and BMO choices, and the 0.8.0 split (N1 to N15)
 
@@ -1103,6 +1104,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 2026-12-14 | Added as a new entry: coupling metrics computed from the model's lines (Wave 7; `dp metrics` CSV kept, from PRO-20 P9); the metrics sentence of COD-06 moved here. |
 | 2026-12-15 | Changed: metrics get a Metrics page with formulas and examples, and a brownfield view from scan facts; LCOM only with a parser dependency.                         |
+| 2026-12-24 | Built (Wave 7). Settled by the owner: no cycle runs through a person; the scan's tab shows containers with their folders (recent change counts and files with no import line move to the planned features, and unmapped code stays on the Findings page); the static export holds the figures only with `--with metrics`. |
 
 ## COD-13 - Large codebases are read in parts: rounds planned by dp, and stored digests
 

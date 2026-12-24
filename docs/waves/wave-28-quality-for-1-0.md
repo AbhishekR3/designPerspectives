@@ -101,7 +101,7 @@ Measured on 2026-12-16 on an Apple M6 (arm64), three runs of `tests/unit/scale.t
 
 ### Limits
 
-- Computing a diagram grows faster than the model: a component diagram takes about 75 ms on model M and about 600 ms on model L (4× the relationships, about 8× the time; from a profile run that was not kept). Every diagram of L would take over a minute, so the scale test computes L's diagrams not at all. It fails no budget, so it is not a "Stop and ask"; [Wave 7](wave-07-metrics.md), which works on L, should look at it first.
+- Computing a diagram grows faster than the model: a component diagram takes about 75 ms on model M and about 600 ms on model L (4× the relationships, about 8× the time; from a profile run that was not kept). Every diagram of L would take over a minute, so the scale test computes L's diagrams not at all. It fails no budget, so it is not a "Stop and ask". Solved in [Wave 7](wave-07-metrics.md): opening a diagram asked every diagram which lines it draws, and now asks per line (`drawnInMap` in `src/core/diagrams.ts`; for all lines of L 669 ms before, 37 ms after).
 
 - Role files did not exist until Wave 26a; `roleFiles` in the snapshot is now filled (the two files, the role keys, the permission names and the presets).
 - The hub-only route `POST /api/hub/projects` checks its role in the handler, so the snapshot lists it with the permission "handler" rather than a permission name.
