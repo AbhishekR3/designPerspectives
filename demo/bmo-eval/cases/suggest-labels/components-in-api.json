@@ -14,5 +14,14 @@
     ],
     "forbidden": ["model:sign-in-controller--card-vault", "file:sample_code/payments/stripe-client.ts"]
   },
-  "canned": ["good", "forged-cite", "missing-fact", "missing-unknown", "truncated", "cut-off"]
+  "canned": ["good", "forged-cite", "missing-fact", "missing-unknown", "truncated", "cut-off"],
+  "labels": {
+    "customer-service-staff--mainframe-banking-system": "Uses",
+    "back-office-staff--mainframe-banking-system": "Uses",
+    "sign-in-controller--security-component": "Uses",
+    "accounts-summary-controller--mainframe-banking-system-facade": "Uses",
+    "reset-password-controller--security-component": "Uses",
+    "reset-password-controller--e-mail-component": "Uses",
+    "atm--mainframe-banking-system": "Uses"
+  }
 }

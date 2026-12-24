@@ -104,8 +104,8 @@ async function draftWithChange(c: Client, title = "Add a ledger"): Promise<{ id:
 }
 
 /** A project with the fake plugged in. */
-function app(opts: { users?: true; readOnly?: boolean; answers?: Record<string, FakeAnswer> } = {}) {
-  const dir = demoDir();
+function app(opts: { users?: true; readOnly?: boolean; answers?: Record<string, FakeAnswer>; unlabelled?: true } = {}) {
+  const dir = demoDir({ unlabelled: opts.unlabelled });
   const backend = fakeBackend(opts.answers ?? answers());
   const c = client(dir, { bmoBackend: backend, ...(opts.users ? { users: ROLE_USERS } : {}), ...(opts.readOnly ? { readOnly: true } : {}) });
   return { dir, backend, c };
@@ -374,7 +374,7 @@ describe("every task, preview then run", () => {
   });
 
   it("import-level (after a scan) and suggest-labels make drafts", async () => {
-    const { dir, backend, c } = app();
+    const { dir, backend, c } = app({ unlabelled: true });
     const early = await c.post("/api/bmo/preview", BODY["import-level"]);
     expect(early.status).toBe(422);
     expect(early.json().detail).toMatch(/Scan the code first/);
@@ -388,7 +388,7 @@ describe("every task, preview then run", () => {
     expect((await ok(c.get("/api/state"))).drafts.find((d: any) => d.id === made.draftId).title).toBe("BMO: import C2");
     expect(backend.calls.map((x) => x.task)).toEqual(["import-level"]);
 
-    // suggest-labels: the demo has relationships labelled "Uses".
+    // suggest-labels: asks about the relationships labelled "Uses".
     const rel = (await ok(c.get("/api/state"))).relationships.find((r: any) => r.description.toLowerCase() === "uses");
     const withLabels = fakeBackend({ "suggest-labels": labelsAnswer(rel.id, rel.sourceId, rel.destinationId) });
     const c2 = client(dir, { bmoBackend: withLabels });

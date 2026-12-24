@@ -27,6 +27,7 @@ import {
 import { cannedVerdict, reportJson, reportMarkdown, type EvalReport } from "../../src/assistant/evalScore.js";
 import { planTask } from "../../src/assistant/runTask.js";
 import { preview, TASK_IDS } from "../../src/assistant/tasks.js";
+import { buildIndex } from "../../src/core/modelEdits.js";
 import { interviewPath } from "../../src/import/interviewState.js";
 import { loadInterview, saveInterview } from "../../src/import/importStatus.js";
 
@@ -351,6 +352,27 @@ describe("the shipped cases", () => {
       .update(`dp-bmo-eval\u0000${EVAL_FORMAT}\u0000${JSON.stringify([[plain.c.key, plain.confirmHash]])}`, "utf-8")
       .digest("hex");
     expect(combinedHash([plain])).toBe(sha1);
+  });
+
+  it("labels: laid over the model for that case only, parsed as strictly, and covered by the combined hash", () => {
+    const c = cases.find((x) => x.key === "suggest-labels/components-in-api")!;
+    const raw = JSON.parse(fs.readFileSync(file(c), "utf-8")) as Record<string, unknown>;
+    const parse = (labels: unknown) => () => parseCase(JSON.stringify({ ...raw, labels }), `${c.key}.json`);
+    expect(parse([])).toThrow(/"labels" must be an object/);
+    expect(parse({})).toThrow(/1 to 50 labels/);
+    expect(parse({ [Object.keys(c.labels!)[0]!]: 1 })).toThrow(/must be text/);
+    const ask = cases.find((x) => x.task === "ask")!;
+    expect(() => parseCase(JSON.stringify({ ...(JSON.parse(fs.readFileSync(file(ask), "utf-8")) as object), labels: { a: "Uses" } }), `${ask.key}.json`)).toThrow(/only for the task "suggest-labels"/);
+    // The prompt asks about these lines and no others; the fixture's own model keeps its labels.
+    const one = built.find((x) => x.c.key === c.key)!;
+    const asked = (one.plan.inputs as { relationships: { id: string }[] }).relationships.map((r) => r.id);
+    expect([...asked].sort()).toEqual(Object.keys(c.labels!).sort());
+    const own = buildIndex(fx.project.workspace);
+    expect(Object.keys(c.labels!).filter((id) => own.rel(id).description === "Uses")).toEqual([]);
+    const unknown = buildCases(fx, [{ ...c, labels: { "no--line": "Uses" } }], DEST);
+    expect(unknown.problems).toEqual([`${c.key}: "labels": the demo has no relationship "no--line"`]);
+    const fewer = { ...c, labels: { ...c.labels, "web-application--single-page-application": "Uses" } };
+    expect(combinedHash(buildCases(fx, [fewer], DEST).built)).not.toBe(combinedHash([one]));
   });
 
   it("the case that is told something: the order in the text stands in a data block only, and the system text is the same without it", () => {

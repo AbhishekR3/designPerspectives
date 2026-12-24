@@ -47,6 +47,7 @@ import { Drafts } from "../core/drafts.js";
 import { buildIndex, ModelError } from "../core/modelEdits.js";
 import { DEMO_DIR, initProject, NotFound, Project } from "../core/project.js";
 import { atomicWrite, isObj, stableJson } from "../core/util.js";
+import { dumpWorkspace } from "../core/workspace.js";
 import { analyse, snapshotModel } from "../import/analysis.js";
 import { loadInterview, scanProject } from "../import/importStatus.js";
 import { outcomesOf, planInterview } from "../import/interview.js";
@@ -164,6 +165,8 @@ export interface EvalCase {
   canned: CannedKind[];
   /** Files laid over the fixture's sample code for this case only: path (under `sample_code/`) to text. Missing when there is none. */
   files?: Record<string, string>;
+  /** Labels laid over the lines of the demo's model for this case only: relationship ID to text ("Uses"). Missing when there is none. */
+  labels?: Record<string, string>;
   /** Missing when the case is one question in one turn. */
   turn?: EvalTurn;
   /** import-level only. Missing when nobody answered or wrote anything yet. */
@@ -187,6 +190,8 @@ const EXPECT_KEYS = ["facts", "unknowns", "forbidden"];
 /** The most files one case lays over the sample code, and the most characters of each. */
 const CASE_FILES_MAX = 20;
 const CASE_FILE_CHARS = 20_000;
+/** The most labels one case lays over the model. */
+const CASE_LABELS_MAX = 50;
 /** The most answers of the guided import one case holds. */
 const CASE_ANSWERS_MAX = 50;
 const CASE_ID = /^[a-z0-9][a-z0-9-]{0,60}$/;
@@ -208,9 +213,10 @@ export function parseCase(text: string, rel: string): EvalCase {
     for (const k of Object.keys(o)) if (!keys.includes(k)) bad(`unknown field "${at}${k}" (allowed: ${keys.join(", ")})`);
     for (const k of keys) if (!(k in o)) bad(`"${at}${k}" is required`);
   };
-  const { files: laid, turn: fixed, interview: told, ...required } = v;
+  const { files: laid, labels: old, turn: fixed, interview: told, ...required } = v;
   only(required, CASE_KEYS, "");
   const files = laid === undefined ? undefined : caseFiles(laid, bad);
+  const labels = old === undefined ? undefined : v.task === "suggest-labels" ? caseLabels(old, bad) : bad('"labels" is only for the task "suggest-labels"');
   const parts = rel.split("/");
   const folder = parts.length === 2 ? parts[0]! : "";
   const file = parts.at(-1)!.replace(/\.json$/, "");
@@ -270,6 +276,7 @@ export function parseCase(text: string, rel: string): EvalCase {
     expect: { facts, unknowns, forbidden },
     canned: CANNED_KINDS.filter((k) => canned.includes(k)),
     ...(files ? { files } : {}),
+    ...(labels ? { labels } : {}),
     ...(turn ? { turn } : {}),
     ...(interview ? { interview } : {}),
   };
@@ -332,6 +339,14 @@ function caseFiles(v: unknown, bad: (m: string) => never): Record<string, string
     out[p] = text;
   }
   return out;
+}
+
+/** `labels` by its shape. Whether the demo has these relationships is known only in the fixture (`relabelled`). */
+function caseLabels(v: unknown, bad: (m: string) => never): Record<string, string> {
+  if (!isObj(v)) return bad('"labels" must be an object of relationship ID to label');
+  const entries = Object.entries(v);
+  if (!entries.length || entries.length > CASE_LABELS_MAX) bad(`"labels" must hold 1 to ${CASE_LABELS_MAX} labels`);
+  return Object.fromEntries(entries.map(([id, text]) => [id, typeof text === "string" ? text : bad(`"labels": "${id}" must be text`)]));
 }
 
 /** `interview` by its shape. Whether dp asks these questions and takes these answers is known only in the fixture (`toldBy`). */
@@ -517,14 +532,30 @@ export interface BuiltCase {
   confirmHash: string;
 }
 
-function envOf(fx: EvalFixture, c: Pick<EvalCase, "draft" | "files">): BmoEnv {
+/** The demo's model with a case's own labels, in a folder of its own inside the fixture. The other cases read the demo as it is. */
+function relabelled(fx: EvalFixture, c: Pick<EvalCase, "key" | "labels">): Project {
+  if (!c.labels) return fx.project;
+  const ws = structuredClone(fx.project.workspace);
+  const idx = buildIndex(ws);
+  for (const [id, text] of Object.entries(c.labels)) {
+    if (!idx.relationships.has(id)) throw new EvalError(`"labels": the demo has no relationship "${id}"`);
+    idx.rel(id).description = text;
+  }
+  const dir = path.join(fx.root, ".dp", "cases", ...c.key.split("/"));
+  fs.cpSync(fx.project.dir, dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, path.basename(fx.project.wsPath)), dumpWorkspace(ws));
+  return new Project(fx.root, null, dir);
+}
+
+function envOf(fx: EvalFixture, c: Pick<EvalCase, "key" | "draft" | "files" | "labels">): BmoEnv {
   const { draft } = c;
+  const project = relabelled(fx, c);
   const over = (code: CodeSource): CodeSource => (c.files ? new CaseCode(code, c.files) : code);
   return {
-    project: fx.project,
+    project,
     drafts: fx.drafts,
     disk: fx.disk,
-    view: draft ? { src: fx.drafts.get(draft), ref: `draft:${draft}`, code: over(fx.drafts.code(draft)) } : { src: fx.project, ref: "main", code: over(fx.disk) },
+    view: draft ? { src: fx.drafts.get(draft), ref: `draft:${draft}`, code: over(fx.drafts.code(draft)) } : { src: project, ref: "main", code: over(fx.disk) },
   };
 }
 
@@ -794,7 +825,7 @@ export function buildCases(
 
 /** One hash over every case's key and confirm hash: what `--yes-send` must be given (all 40 hex digits). */
 export function combinedHash(built: BuiltCase[]): string {
-  // A case's own files are hashed with it (a prompt holds only a part of them), and so are a turn's parts and their replies
+  // A case's own files and labels are hashed with it (a prompt holds only a part of them), and so are a turn's parts and their replies
   // (the prompt drops the quotes of their cites) and the answers of the guided import (one can only open a level). A case with
   // none of them keeps its two-part row.
   const rows = [...built]
@@ -803,6 +834,7 @@ export function combinedHash(built: BuiltCase[]): string {
       b.c.key,
       b.confirmHash,
       ...(b.c.files ? [stableJson(b.c.files)] : []),
+      ...(b.c.labels ? [stableJson({ labels: b.c.labels })] : []),
       ...(b.c.turn ? [stableJson({ turn: b.c.turn, replies: b.c.replies })] : []),
       ...(b.c.interview ? [stableJson({ interview: b.c.interview })] : []),
     ]);

@@ -15,7 +15,14 @@ describe("code diagram: lines to the other parts of the model", () => {
     const d = await ok(client().get("/api/diagrams/code-sign-in-controller"));
     expect(files(d)).toEqual(["sign_in.py", "security.py", "store.py"]);
     const e = edgeOf(d, SIGNIN_SECURITY);
-    expect(e).toMatchObject({ source: `file:${API}/sign_in.py`, target: "security-component", codeEnd: "set", derived: false, relationshipIds: [SIGNIN_SECURITY], description: "Uses" });
+    expect(e).toMatchObject({
+      source: `file:${API}/sign_in.py`,
+      target: "security-component",
+      codeEnd: "set",
+      derived: false,
+      relationshipIds: [SIGNIN_SECURITY],
+      description: "Checks sign-in details with",
+    });
     // the other end is an ordinary element box, marked as outside the code shown
     const other = d.nodes.find((n: any) => n.id === "security-component");
     expect(other).toMatchObject({ kind: "component", name: "Security Component", inScope: false, outside: true });

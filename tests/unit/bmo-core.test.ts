@@ -276,7 +276,7 @@ describe("the seven tasks, end to end with the fake backend", () => {
   });
 
   it("suggest-labels: relationships only, referring to the existing IDs asked about", async () => {
-    const { project, ctx } = setup();
+    const { project, ctx } = setup(demoDir({ unlabelled: true }));
     const rels = unlabelledRelationships(project.workspace);
     expect(rels.length).toBeGreaterThan(0);
     const first = rels[0]!;

@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, expect } from "vitest";
 import { dumpWorkspace, readWorkspace, type Workspace } from "../../src/core/workspace.js";
+import { buildIndex } from "../../src/core/modelEdits.js";
 import { deleteSticky } from "../../src/core/stickies.js";
 import { atomicWrite, stableJson } from "../../src/core/util.js";
 import { initProject } from "../../src/core/project.js";
@@ -31,6 +32,17 @@ const DEMO_STICKIES: [string, string][] = [
   ["landscape", "st-demo-landscape"],
 ];
 
+/** Lines of the demo's model that say what passes; with `unlabelled` they say only "Uses". */
+const DEMO_LABELLED = [
+  "customer-service-staff--mainframe-banking-system",
+  "back-office-staff--mainframe-banking-system",
+  "atm--mainframe-banking-system",
+  "sign-in-controller--security-component",
+  "accounts-summary-controller--mainframe-banking-system-facade",
+  "reset-password-controller--security-component",
+  "reset-password-controller--e-mail-component",
+];
+
 /** The element the demo's runbook is attached to (scripts/make-demo.ts; the sketch is attached to the comment thread). */
 const DEMO_ATTACHED = "payments-service";
 
@@ -40,8 +52,9 @@ const DEMO_ATTACHED = "payments-service";
  * The shipped checklist item and reference notes are left out (then decision 0006 cites an assumption that is not there); `withSampleRecords` keeps them.
  * The shipped attached files (Wave 16a: the runbook on the Payments Service, the sketch on the comment thread) are left
  * out, with the references to them; `withSampleAttachments` keeps them (so does `withSampleDraft`, made from a model that has them).
+ * `unlabelled`: seven lines say "Uses" (every line of the shipped demo has a real label).
  */
-export function demoDir(opts: { withSampleDraft?: boolean; withSampleNotes?: boolean; withSampleRecords?: boolean; withSampleAttachments?: boolean } = {}): string {
+export function demoDir(opts: { withSampleDraft?: boolean; withSampleNotes?: boolean; withSampleRecords?: boolean; withSampleAttachments?: boolean; unlabelled?: boolean } = {}): string {
   const d = tmpDir();
   initProject(d, { demo: true });
   if (!opts.withSampleDraft) fs.rmSync(path.join(d, "architecture", "drafts"), { recursive: true, force: true });
@@ -65,6 +78,7 @@ export function demoDir(opts: { withSampleDraft?: boolean; withSampleNotes?: boo
     fs.rmSync(path.join(d, "architecture", "comments"), { recursive: true, force: true });
     for (const [key, id] of DEMO_STICKIES) deleteSticky(ws, key, id);
   }
+  if (opts.unlabelled) for (const id of DEMO_LABELLED) buildIndex(ws).rel(id).description = "Uses";
   atomicWrite(file, dumpWorkspace(ws));
   return d;
 }
