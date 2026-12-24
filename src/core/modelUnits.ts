@@ -32,6 +32,7 @@ import { readStickies, STICKIES_KEY, storedCanonically, writeStickies, type Stor
 import { parseKey, VIEW_LIST_OF_LEVEL } from "./diagrams.js";
 import { sidecarData, toSidecar, type Sidecar } from "./designPerspectivesFile.js";
 import { toWorkspace, VIEW_LISTS, workspaceData, type Kind, type Workspace } from "./workspace.js";
+import { inlineMarkdown, inlineText, markdownBlocks } from "../shared/markdown.js";
 import type { Decision } from "../shared/types.js";
 import type { RoleDef } from "../shared/permissions.js";
 
@@ -318,8 +319,11 @@ export function unitLabel(u: Unit): string {
   }
 }
 
-/** The start of a sticky note's text for labels: one line, at most 40 characters. */
+/** The start of a sticky note's text for labels: as it reads, without its Markdown marks (they go before the cut, which could leave half a mark), one line, at most 40 characters. */
 export function stickyExcerpt(text: string): string {
-  const one = text.replace(/\s+/g, " ").trim();
+  const words = markdownBlocks(text).flatMap((b) => (b.type === "code" ? [b.text] : (b.type === "ul" || b.type === "ol" ? b.items : [b.text]).map((t) => inlineText(inlineMarkdown(t)))));
+  const one = words.join(" ").replace(/\s+/g, " ").trim();
+  // A picture without a description, for example.
+  if (!one && text.trim()) return "(no text)";
   return one.length > 40 ? `${one.slice(0, 39)}…` : one;
 }

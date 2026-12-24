@@ -246,7 +246,8 @@ export const storage = {
 
 /**
  * Wave 25a: whether a way to reach an LLM was chosen on this machine. "later" = the person pressed Not now; "handoff" = the
- * person chose their own agent or chat app. Kept in this browser only; "Ask again" (BMO settings) clears it.
+ * person chose their own agent or chat app. Kept in this browser only; "Ask again" (BMO settings) clears it, and "handoff" goes
+ * too when the person takes a connected LLM instead (common/bmoConnect.ts).
  */
 export const BMO_CONNECT_KEY = "dp.bmoConnect";
 /** Wave 25b: the chat app limit in tokens (empty = not set) and which kind of chat app the person uses ("agent" or "chat"); this browser only. */
