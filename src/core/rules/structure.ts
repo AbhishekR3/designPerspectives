@@ -427,14 +427,16 @@ function startsWord(name: string, at: number): boolean {
 
 const trapLine = oneLine((n) => `${plural(n, "name ends", "names end")} in a word that says little`);
 
-function entityTraps(ctx: RuleContext, idx: Index): Found[] {
+function entityTraps(ctx: RuleContext, idx: Index): ProducerResult {
+  const rules = ["structure/entity-trap"] as const;
   const { words } = ctx.state("structure/entity-trap").params;
   /** The endings in lower case by their length: a name is compared once per length, however many words the list has. */
   const endings = new Map<number, Set<string>>();
   for (const word of Array.isArray(words) ? words.map((w) => w.trim()) : []) {
     if (word) endings.set(word.length, (endings.get(word.length) ?? new Set<string>()).add(word.toLowerCase()));
   }
-  return [...idx.elements].flatMap(([id, el]): Found[] => {
+  if (!endings.size) return notRun(rules, "This project's list of endings is empty, so there was nothing to look for.");
+  const found = [...idx.elements].flatMap(([id, el]): Found[] => {
     if (containerOf(idx, id) === null) return [];
     const name = el.name.trim();
     let ending = "";
@@ -449,12 +451,13 @@ function entityTraps(ctx: RuleContext, idx: Index): Found[] {
         target: { type: "element", id },
         facts: [],
         title: `The name "${name}" ends in "${ending}"`,
-        detail: `"${ending}" does not say what it does, and such a box easily collects all that touches one kind of record. Name it by its job, for example "Accepts orders", and see whether it is one job. If a framework asks for the name, take the word off the list on the Rules page.`,
+        detail: `"${ending}" does not say what it does, and such a box easily collects all that touches one kind of record. Name it by its job, for example "Accepts orders", and see whether it is one job. If a framework asks for the name, take the word off the list of this rule.`,
         evidence: [{ element: id, fact: `ends in "${ending}"` }],
         line: inGroup(trapLine, name),
       },
     ];
   });
+  return { rules, found };
 }
 
 // ------------------------------------------------------------------ decisions
@@ -542,7 +545,7 @@ export function structureChecks(ctx: RuleContext): Check[] {
     finds("structure/many-dependencies", (idx) => manyDependencies(ctx, idx)),
     finds("structure/god-component", (idx) => godComponents(ctx, idx)),
     check("structure/frontend-database", frontendDatabase),
-    finds("structure/entity-trap", (idx) => entityTraps(ctx, idx)),
+    check("structure/entity-trap", (idx) => entityTraps(ctx, idx)),
     check("structure/no-decision", (idx) => withoutDecision(ctx, idx)),
     check("structure/too-many-services", (idx) => tooManyServices(ctx, idx)),
   ];

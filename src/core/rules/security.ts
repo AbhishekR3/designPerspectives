@@ -1,6 +1,6 @@
 /** The rules of the preset "Security basics" (Wave 8): what the model says, not a scan of what runs. */
 
-import { endsAsEvidence, inGroup, lineName, withIndex, type Check, type FindingKey, type Found, type ProducerResult } from "../findings.js";
+import { endsAsEvidence, inGroup, lineName, notRun, withIndex, type Check, type FindingKey, type Found, type ProducerResult } from "../findings.js";
 import { getJson, SENSITIVE_KEY, DATA_KEY, splitTech, TAG_PREFIX, type Index } from "../modelEdits.js";
 import { isObj, str } from "../util.js";
 import type { Element, Relationship } from "../workspace.js";
@@ -154,6 +154,8 @@ function unencrypted(idx: Index, facts: AccessFacts | null, limits: { technologi
   const rule = "security/unencrypted-sensitive";
   const find = finder(limits.technologies);
   const tags = new Set(limits.tags.map((t) => t.trim().toLowerCase()).filter(Boolean));
+  if (!tags.size && !limits.technologies.some((t) => wordsOf(t).length))
+    return notRun([rule], "This project's lists of technologies and tags that do not encrypt are empty, so there was nothing to look for.");
   const columns = new Map(facts?.columns.map((c) => [c.key, c]));
   const entriesOf = groupBy(facts?.entries ?? [], (e) => e.relationshipId);
   const found: Found[] = [];

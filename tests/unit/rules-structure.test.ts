@@ -733,7 +733,14 @@ describe("names that say little", () => {
   it("the words of the team take the place of dp's", () => {
     const words = (...list: string[]): RulesSettings["overrides"] => limit(NAME, { words: list });
     expect(named(["Order Service", "Order Manager"], words("service"))).toEqual(['The name "Order Service" ends in "Service"']);
-    expect(named(["Order Manager", "Engine"], words())).toEqual([]);
+  });
+
+  it("an empty list looks for nothing, and says so", () => {
+    for (const list of [[], [" "]]) {
+      const r = run(model([system("shop", el("box", { name: "Order Manager" }))]), { overrides: limit(NAME, { words: list }) });
+      expect(targets(r, NAME)).toEqual([]);
+      expect(r.notChecked).toContainEqual({ rules: [NAME], reason: "This project's list of endings is empty, so there was nothing to look for." });
+    }
   });
 });
 

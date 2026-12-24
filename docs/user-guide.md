@@ -705,7 +705,8 @@ hub, and not against a draft.
     component, a label on every line that says what flows ("Uses" and "Uses 2" do not), and a technology on every line from one
     container to another. A line inside one container needs none. It also warns about a flow that shows a box and something
     inside that box side by side. "TBD" counts as filled in.
-    The five other presets are off until your team switches one on:
+    The five other presets are off until your team switches one on. A preset that is off shows its title only; press it to
+    see its rules.
     - **Structure**: loops of dependencies; lines that go up instead of down the layers (choose the tag group that holds
       your layers, top layer first); a box that too many depend on, that depends on too many, or both; a web page or mobile
       app with a line straight to a database. Two hints: names that say little, such as "Order Manager", and containers that
