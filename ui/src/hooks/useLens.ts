@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import type { NodeDecor } from "../canvas/Canvas";
 import { decodeSpec, formatMoney, matchesFilter, overlayOf, specExists, specLabel, techColors, type Filter, type FindingMarks, type OverlaySpec } from "../colourOverlays";
+import type { MetricMarks } from "../common/metricsText";
 import type { LineFilter } from "../../../src/shared/conditions";
 import { run } from "../common/notify";
 import { lensKey, LENS_KEY, storage } from "../preferences";
@@ -46,8 +47,10 @@ export function useLens(p: {
   hiddenFiles: ReadonlySet<string>;
   /** The marks of the findings overlay; null while the findings are not known. */
   findingMarks: FindingMarks;
+  /** The figures of the metric overlays; null while they are not known. */
+  metricMarks: MetricMarks;
 }) {
-  const { state, refresh, diagram, open, hiddenFiles, findingMarks } = p;
+  const { state, refresh, diagram, open, hiddenFiles, findingMarks, metricMarks } = p;
   const { lensId, setLensId, overlay, setOverlay, filters } = p.lensState;
 
   const lens: Lens | null = useMemo(() => (state ? pickLens(state, lensId) : null), [state, lensId]);
@@ -70,28 +73,28 @@ export function useLens(p: {
   const activeOverlay = useMemo(() => {
     if (!state || !lens || !overlay) return null;
     const groups = state.tagGroups.filter((g) => !lens.hiddenTagGroups.includes(g.name));
-    return specExists(overlay, state, groups, findingMarks !== null) ? overlay : null;
-  }, [state, lens, overlay, findingMarks]);
+    return specExists(overlay, state, groups, findingMarks !== null, metricMarks !== null) ? overlay : null;
+  }, [state, lens, overlay, findingMarks, metricMarks]);
   const decorate = useCallback(
     (n: DiagramNode): NodeDecor => {
       const isEl = n.kind !== "stage" && n.kind !== "file";
       if (!state || !isEl) return { overlay: null, hidden: hiddenFiles.has(n.id), focused: false, outOfFocus: false, costLabel: null };
       let ov: NodeDecor["overlay"] = null;
       if (activeOverlay) {
-        const o = overlayOf(activeOverlay, n, state, techs, findingMarks);
-        ov = { group: specLabel(activeOverlay), value: o.key, chip: o.chip, color: o.color, ...(activeOverlay.kind === "findings" ? { title: o.chip } : {}) };
+        const o = overlayOf(activeOverlay, n, state, techs, findingMarks, metricMarks);
+        ov = { group: specLabel(activeOverlay), value: o.key, chip: o.chip, color: o.color, ...(activeOverlay.kind === "findings" ? { title: o.chip } : o.title ? { title: o.title } : {}) };
       }
       const focusFs = filters.filter((f) => f.mode === "focus");
-      const focused = focusFs.some((f) => matchesFilter(f, n, state, techs, findingMarks));
+      const focused = focusFs.some((f) => matchesFilter(f, n, state, techs, findingMarks, metricMarks));
       return {
         overlay: ov,
-        hidden: filters.some((f) => f.mode === "hide" && matchesFilter(f, n, state, techs, findingMarks)),
+        hidden: filters.some((f) => f.mode === "hide" && matchesFilter(f, n, state, techs, findingMarks, metricMarks)),
         focused,
         outOfFocus: focusFs.length > 0 && !focused,
         costLabel: n.cost?.length || n.costRollup > 0 ? `${formatMoney(n.costRollup, state.costSettings.currency)}/mo` : null,
       };
     },
-    [state, activeOverlay, filters, techs, hiddenFiles, findingMarks],
+    [state, activeOverlay, filters, techs, hiddenFiles, findingMarks, metricMarks],
   );
 
   function chooseLensAfterSave(id: string) {

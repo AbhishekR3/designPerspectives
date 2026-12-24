@@ -1,0 +1,245 @@
+/** Model metrics in the browser (Wave 7, COD-12): the page and a figure's explanation, the coupling overlay, the panel section and the scan tab (its answer stubbed). */
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test as plain, type Page } from "@playwright/test";
+import { exportAssetsDir, initProject } from "../../src/core/project.js";
+import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
+import type { MetricsResponse, ScanMetricsResponse } from "../../src/shared/types.js";
+import { api, expect, node, openDiagram, test } from "./fixtures.js";
+import { openSite, watch } from "./exportSite.js";
+
+const figures = (server: Parameters<typeof api>[0]): Promise<MetricsResponse> => api(server, "/metrics");
+
+const SCAN: ScanMetricsResponse = {
+  scan: { date: "2026-12-24", stale: true },
+  containers: [
+    {
+      root: "services/api",
+      names: ["API Application"],
+      files: 52,
+      bytes: 204800,
+      languages: [
+        { language: "TypeScript", files: 40 },
+        { language: "Python", files: 3 },
+      ],
+      ca: 0,
+      ce: 1,
+      instability: 1,
+      cycle: [],
+      cycleSize: 0,
+      folders: [
+        {
+          path: "services/api/src/auth",
+          files: 6,
+          bytes: 4096,
+          languages: [{ language: "TypeScript", files: 6 }],
+          ca: 2,
+          ce: 1,
+          instability: 1 / 3,
+          cycle: ["services/api/src/auth", "services/api/src/users"],
+          cycleSize: 25,
+        },
+      ],
+      elsewhere: { files: 3, bytes: 900 },
+    },
+    {
+      root: "ios",
+      names: ["Mobile App"],
+      files: 12,
+      bytes: 3000,
+      languages: [{ language: "Swift", files: 12 }],
+      ca: null,
+      ce: null,
+      instability: null,
+      cycle: [],
+      cycleSize: 0,
+      folders: [],
+      elsewhere: { files: 0, bytes: 0 },
+    },
+  ],
+  withoutCode: ["db", "cache"],
+  outside: { files: 20, bytes: 12288 },
+  ambiguousImports: 2,
+  importsNotRead: { swift: 12 },
+};
+
+const stubScan = async (page: Page, answer: ScanMetricsResponse): Promise<void> => {
+  await page.route("**/api/metrics/scan", (route) => route.fulfill({ json: answer }));
+};
+
+test("the page shows the figures of the model, sorts and searches them, and Escape closes it", async ({ page, server }) => {
+  const data = await figures(server);
+  await openDiagram(page, "landscape");
+  await page.getByTestId("metrics-btn").click();
+  await expect(page.getByTestId("metrics-page")).toBeVisible();
+  await expect(page).toHaveURL(/p=metrics/);
+  await expect(page).toHaveTitle(/^Metrics/);
+  await expect(page.getByTestId("metrics-coverage")).toContainText(`From ${data.levels.system.lines} modelled lines`);
+  const rows = page.locator('[data-testid^="metrics-row-"]');
+  await expect(rows).toHaveCount(data.levels.system.rows.length);
+  const most = [...data.levels.system.rows].sort((a, b) => b.ca + b.ce - (a.ca + a.ce))[0]!;
+  await expect(rows.first()).toContainText(String(most.ca));
+
+  await page.getByTestId("metrics-sort-name").click();
+  await expect(page.locator('th[aria-sort="ascending"]')).toHaveText(/Name/);
+  await page.getByTestId("metrics-search").fill("mainframe");
+  await expect(rows).toHaveCount(1);
+
+  await page.getByTestId("metrics-level-container").click();
+  await expect(rows).toHaveCount(data.levels.container.rows.length);
+  await page.getByTestId("metrics-search").press("Escape");
+  await expect(page.getByTestId("metrics-page")).toBeHidden();
+});
+
+test("an address with a figure opens its explanation, the tabs follow the arrow keys and search finds the page", async ({ page, server }) => {
+  await openDiagram(page, "landscape");
+  await page.goto(`${server.url}#/d/landscape?p=metrics/instability`);
+  const how = page.getByTestId("metric-how-instability");
+  await expect(how).toBeFocused();
+  await expect(how).toContainText("I = Ce ÷ (Ca + Ce)");
+  await expect(page.getByTestId("metric-example-instability")).toContainText("so I =");
+  await expect(page.getByTestId("metrics-how")).toContainText("BMO gives none of these figures.");
+  await expect(page.getByTestId("metrics-not-computed")).toContainText("Cohesion");
+
+  await stubScan(page, SCAN);
+  await page.getByTestId("metrics-tab-model").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByTestId("metrics-tab-scan")).toBeFocused();
+  await expect(page).toHaveURL(/p=metrics\/scan/);
+  await page.getByTestId("metrics-close").click();
+
+  await page.getByTestId("search").click();
+  await page.getByTestId("search-input").fill("instability");
+  await page.getByTestId("result-page-metrics").click();
+  await expect(page.getByTestId("metrics-table")).toBeVisible();
+});
+
+test("the coupling overlay says each box's value in words, and a filter hides by it", async ({ page, server }) => {
+  const data = await figures(server);
+  await openDiagram(page, "landscape");
+  await page.getByTestId("dock-coupling").click();
+  await page.getByTestId("overlay-@metric:ca").click();
+  const bank = data.levels.system.rows.find((r) => r.id === "internet-banking-system")!;
+  await expect(page.getByTestId("badge-internet-banking-system")).toHaveText(`Ca ${bank.ca}`);
+  await expect(page.getByTestId("badge-internet-banking-system")).toHaveAttribute("title", /counted on the system landscape/);
+  await expect(page.getByTestId("badge-personal-banking-customer")).toHaveText("Not measured");
+  await expect(page.getByTestId("dock-coupling-note")).toContainText("A dependency that is not drawn is not counted.");
+
+  await page.getByTestId("chip-__none").click();
+  await page.getByTestId("filter-hide").click();
+  await expect(node(page, "personal-banking-customer")).toBeHidden();
+});
+
+test("the panel of a system shows its coupling and leads to the page; a person's does not", async ({ page, server }) => {
+  const data = await figures(server);
+  await openDiagram(page, "landscape");
+  await node(page, "internet-banking-system").click();
+  const row = data.levels.system.rows.find((r) => r.id === "internet-banking-system")!;
+  await expect(page.getByTestId("coupling-ca")).toContainText(`${row.ca} depend`);
+  await expect(page.getByTestId("coupling-ce")).toContainText(`It depends on ${row.ce} (Ce)`);
+  await page.getByTestId("coupling-explain").click();
+  await expect(page.getByTestId("metric-how-ca")).toBeFocused();
+  await page.getByTestId("metrics-close").click();
+
+  await node(page, "personal-banking-customer").click();
+  await expect(page.getByTestId("appears-in")).toBeVisible();
+  await expect(page.getByTestId("coupling")).toHaveCount(0);
+});
+
+test("the scan tab shows containers, folders and why a figure is missing", async ({ page, server }) => {
+  await stubScan(page, SCAN);
+  await openDiagram(page, "landscape");
+  await page.goto(`${server.url}#/d/landscape?p=metrics/scan`);
+  await expect(page.getByTestId("metrics-scan")).toContainText("Approximate: from the imports the code scan found.");
+  await expect(page.getByTestId("metrics-scan-date")).toContainText("2026-12-24");
+  await expect(page.getByTestId("metrics-stale")).toBeVisible();
+  await expect(page.getByTestId("scan-root-services/api")).toContainText("TypeScript 40, Python 3");
+  await expect(page.getByTestId("scan-folder-services/api/src/auth")).toContainText("0.33");
+  await expect(page.getByTestId("scan-folder-services/api/src/auth")).toContainText("Cycle of 25");
+  await expect(page.getByTestId("scan-folder-services/api/src/auth")).toContainText("services/api/src/users and 23 more");
+  await expect(page.getByTestId("scan-elsewhere-services/api")).toContainText("Files in no listed folder");
+  await expect(page.getByTestId("metrics-not-read")).toContainText("Swift 12");
+  await expect(page.getByTestId("metrics-without-code")).toContainText("db, cache");
+  await expect(page.getByTestId("metrics-outside")).toContainText("20 source files (12 KB) lie in none of these containers");
+  const fold = page.getByTestId("scan-fold-services/api");
+  await expect(fold).toHaveAttribute("aria-expanded", "true");
+  await fold.click();
+  await expect(page.getByTestId("scan-folder-services/api/src/auth")).toHaveCount(0);
+});
+
+test("with no scan the tab leads to the Import code page", async ({ page, server }) => {
+  await stubScan(page, { scan: null, containers: [], withoutCode: [], ambiguousImports: 0, importsNotRead: {}, outside: { files: 0, bytes: 0 } });
+  await openDiagram(page, "landscape");
+  await page.goto(`${server.url}#/d/landscape?p=metrics/scan`);
+  await page.getByTestId("metrics-to-import").click();
+  await expect(page).toHaveURL(/p=import/);
+});
+
+/** The demo exported without the figures (the default) and with them; every lens turns a metric overlay on, to see what an export does with that. */
+const exported = plain.extend<object, { sites: { without: string; with: string } | null }>({
+  sites: [
+    // eslint-disable-next-line no-empty-pattern
+    async ({}, use) => {
+      if (!exportAssetsDir()) return use(null);
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dp-e2e-metrics-"));
+      const root = path.join(dir, "project");
+      initProject(root, { demo: true });
+      fs.rmSync(path.join(root, "architecture", "drafts"), { recursive: true, force: true });
+      const sidecar = path.join(root, "architecture", "designperspectives.json");
+      const data = JSON.parse(fs.readFileSync(sidecar, "utf-8"));
+      for (const lens of data.lenses) lens.defaultOverlay = "@metric:ca";
+      fs.writeFileSync(sidecar, JSON.stringify(data, null, 2) + "\n");
+      const make = async (name: string, withNames: string[]) => {
+        const result = await exportHtml({ root, out: path.join(dir, name), date: "2026-12-01", with: withNames });
+        writeExport(result.outDir, result.files);
+        return `file://${path.join(dir, name)}/index.html`;
+      };
+      await use({ without: await make("without", []), with: await make("with", ["metrics"]) });
+      fs.rmSync(dir, { recursive: true, force: true });
+    },
+    { scope: "worker" },
+  ],
+});
+
+const misses = (page: Page) => page.evaluate(() => (window as { __DP_EXPORT_MISSES__?: string[] }).__DP_EXPORT_MISSES__ ?? []);
+
+exported.describe("the static export", () => {
+  exported("without --with metrics shows nothing about them, also under a lens whose overlay is one", async ({ page, sites }) => {
+    exported.skip(!sites, "The export UI is not built (static-export/)");
+    const w = watch(page);
+    await openSite(page, { url: sites!.without, project: "", out: "" }, "#/d/landscape?p=metrics");
+    await expect(node(page, "internet-banking-system")).toBeVisible();
+    await expect(page.getByTestId("metrics-page")).toHaveCount(0);
+    await expect(page.getByTestId("metrics-btn")).toHaveCount(0);
+    await expect(page.getByTestId("dock-coupling")).toHaveCount(0);
+    await page.getByTestId("lens-select").selectOption("operations");
+    await expect(page.locator('[data-testid^="badge-"]')).toHaveCount(0);
+    await node(page, "internet-banking-system").click();
+    await expect(page.getByTestId("appears-in")).toBeVisible();
+    await expect(page.getByTestId("coupling")).toHaveCount(0);
+    await page.getByTestId("search").click();
+    await page.getByTestId("search-input").fill("instability");
+    await expect(page.getByTestId("result-page-metrics")).toHaveCount(0);
+    expect(await misses(page)).toEqual([]);
+    expect(w.bad).toEqual([]);
+    expect(w.errors).toEqual([]);
+  });
+
+  exported("with --with metrics has the page without the scan tab, the overlay and the panel", async ({ page, sites }) => {
+    exported.skip(!sites, "The export UI is not built (static-export/)");
+    const w = watch(page);
+    await openSite(page, { url: sites!.with, project: "", out: "" }, "#/d/landscape?p=metrics/scan");
+    await expect(page.getByTestId("metrics-table")).toBeVisible();
+    await expect(page.getByTestId("metrics-tab-scan")).toHaveCount(0);
+    await page.getByTestId("metrics-close").click();
+    await page.getByTestId("lens-select").selectOption("operations");
+    await expect(page.getByTestId("badge-internet-banking-system")).toContainText("Ca ");
+    await node(page, "internet-banking-system").click();
+    await expect(page.getByTestId("coupling-ca")).toBeVisible();
+    expect(await misses(page)).toEqual([]);
+    expect(w.bad).toEqual([]);
+    expect(w.errors).toEqual([]);
+  });
+});

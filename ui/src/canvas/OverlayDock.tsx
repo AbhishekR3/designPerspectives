@@ -16,17 +16,20 @@ import {
   type FindingMarks,
   type OverlaySpec,
 } from "../colourOverlays";
-import type { AppState, Diagram, TagGroup } from "../types";
+import { COUNTED_ON, coverageNote, FIGURES, METRIC_FIGURES } from "../../../src/shared/metricFigures";
+import { noneLabel, type MetricMarks } from "../common/metricsText";
+import type { AppState, Diagram, MetricLevel, MetricsResponse, TagGroup } from "../types";
 import { diagramCost } from "../diagramCost";
 import { plural } from "../common/plural";
 
-type Tab = "tags" | "tech" | "char" | "cost" | "findings" | "changes";
+type Tab = "tags" | "tech" | "char" | "cost" | "findings" | "coupling" | "changes";
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "tags", label: "Tags", icon: "tag" },
   { id: "tech", label: "Technology", icon: "code" },
   { id: "char", label: "Characteristics", icon: "gauge" },
   { id: "cost", label: "Cost", icon: "coin" },
   { id: "findings", label: "Findings", icon: "warning" },
+  { id: "coupling", label: "Coupling", icon: "metrics" },
 ];
 /** What each tab does, for the hover text. */
 const TAB_HINT: Record<Tab, string> = {
@@ -35,11 +38,15 @@ const TAB_HINT: Record<Tab, string> = {
   char: "Characteristics: colour the objects by a rating such as scalability or security",
   cost: "Cost: colour the objects by monthly cost, and see the total of this diagram",
   findings: "Findings: colour the objects by what dp found about them or inside them",
+  coupling: "Coupling: colour the objects by how many depend on them, how many they depend on, instability or cycles",
   changes: "Changes: colour the objects by what changed against the version you compare with",
 };
 const CHANGES_TAB = { id: "changes" as Tab, label: "Changes", icon: "layers" };
 
-const tabOf = (s: OverlaySpec | null): Tab | null => (s ? (s.kind === "tag" ? "tags" : s.kind) : null);
+const tabOf = (s: OverlaySpec | null): Tab | null => (s ? (s.kind === "tag" ? "tags" : s.kind === "metric" ? "coupling" : s.kind) : null);
+
+/** The level whose lines a diagram's figures are counted from; null where boxes of several levels can stand side by side. */
+const levelOf = (d: Diagram): MetricLevel | null => (d.level === "landscape" || d.level === "context" ? "system" : d.level === "container" || d.level === "component" ? d.level : null);
 
 /**
  * Overlay controls at the bottom left of the canvas: pick what colours
@@ -58,6 +65,7 @@ export function Dock({
   onEditCharacteristics,
   onEditCost,
   findings,
+  metrics,
 }: {
   state: AppState;
   diagram: Diagram;
@@ -72,6 +80,8 @@ export function Dock({
   onEditCost(): void;
   /** The findings overlay: its marks, and the number of open findings no box shows. Absent: no tab. */
   findings?: { marks: FindingMarks; elsewhere: number; onOpen(): void };
+  /** The metric overlays: their figures. Absent: no tab. */
+  metrics?: { marks: MetricMarks; data: MetricsResponse | null; error: string | null; onOpen(): void; onTab(open: boolean): void };
 }) {
   const [tab, setTab] = useState<Tab | null>(tabOf(overlay));
   // The Focus / Hide menu of a value chip. It is fixed to the window (placed from the chip), so the dock panel's own scrolling does not clip it.
@@ -80,6 +90,15 @@ export function Dock({
   useEffect(() => {
     if (overlay) setTab(tabOf(overlay));
   }, [overlay]);
+  // The figures are computed only while something shows them: the dock says when its tab does.
+  const onTab = metrics?.onTab;
+  const coupling = tab === "coupling";
+  useEffect(() => {
+    if (!coupling || !onTab) return;
+    onTab(true);
+    return () => onTab(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `onTab` is a new function each time; only the tab matters
+  }, [coupling]);
   // Comparing stopped: the Changes tab is gone from the row, so its panel goes too.
   useEffect(() => {
     if (!state.compare) setTab((t) => (t === CHANGES_TAB.id ? null : t));
@@ -129,10 +148,17 @@ export function Dock({
               ? [{ spec: { kind: "tech" }, label: "By technology", count: els.filter((n) => n.technologies?.length).length }]
               : tab === "findings" && findings?.marks
                 ? [{ spec: { kind: "findings" }, label: "By severity", count: els.filter((n) => findings.marks!.has(n.id)).length }]
-                : [];
+                : tab === "coupling" && metrics?.marks
+                  ? METRIC_FIGURES.map((f) => ({
+                      spec: { kind: "metric", name: f },
+                      label: FIGURES[f].name,
+                      title: `${FIGURES[f].term}. ${FIGURES[f].formula}`,
+                      count: els.filter((n) => (f === "cycle" ? metrics.marks!.get(n.id)?.row.cycle : metrics.marks!.has(n.id))).length,
+                    }))
+                  : [];
 
   const active = overlay && tabOf(overlay) === tab ? overlay : null;
-  const c = active ? counts(active, diagram, state, techs, findings?.marks) : null;
+  const c = active ? counts(active, diagram, state, techs, findings?.marks, metrics?.marks) : null;
   const items = active ? legendItems(active, state, diagram) : [];
   const spec = active ? encodeSpec(active) : "";
   // The cost of what the diagram is about, with costly boxes around it (other systems) in their own figure.
@@ -187,7 +213,7 @@ export function Dock({
     <div className="dock" data-testid="dock" data-occludes="bottom">
       <div className="dock-tabs">
         {(state.compare ? [CHANGES_TAB, ...TABS] : TABS)
-          .filter((t) => t.id !== "findings" || findings)
+          .filter((t) => (t.id !== "findings" || findings) && (t.id !== "coupling" || metrics))
           .map((t) => (
             <button
               key={t.id}
@@ -218,6 +244,11 @@ export function Dock({
             ))}
             {tab === "tags" && subTabs.length === 0 && <span className="empty-note">No tag groups yet.</span>}
             {tab === "findings" && !findings?.marks && <span className="empty-note">The findings are not known yet.</span>}
+            {tab === "coupling" && !metrics?.marks && (
+              <span className="empty-note" role="status">
+                {metrics?.error ? `Could not load the figures: ${metrics.error}` : "The figures are not known yet."}
+              </span>
+            )}
             <span className="spacer" />
             {tab === "tags" && !state.readOnly && active?.kind === "tag" && (
               <button className="ghost icon" title="Edit this tag group" aria-label="Edit this tag group" onClick={() => onEditTagGroup(groups.find((g) => g.name === active.name)!)}>
@@ -260,12 +291,37 @@ export function Dock({
               </button>
             </div>
           )}
+          {tab === "coupling" && metrics?.data && (
+            <div className="dock-note small muted dock-coupling" data-testid="dock-coupling-note">
+              {metrics.data.problem ?? (
+                <>
+                  {levelOf(diagram)
+                    ? `${coverageNote(metrics.data.levels[levelOf(diagram)!].lines)} ${COUNTED_ON[levelOf(diagram)!]}`
+                    : "Counted from the modelled lines. A dependency that is not drawn is not counted."}{" "}
+                  A box from outside shows the figure from its own diagram.{" "}
+                </>
+              )}{" "}
+              <button className="link" onClick={metrics.onOpen}>
+                Open the Metrics page
+              </button>
+            </div>
+          )}
           {active && c && (
             <div className="dock-values">
               {items.map((it, i) => chip(it.key, it.label, it.color, c.byKey.get(it.key) ?? 0, active.kind === "cost" ? bandRange(i, state.costSettings) : undefined))}
               {chip(
                 NONE,
-                active.kind === "char" ? "Not rated" : active.kind === "cost" ? "No cost" : active.kind === "changes" ? "Unchanged" : active.kind === "findings" ? "No finding" : "No value",
+                active.kind === "char"
+                  ? "Not rated"
+                  : active.kind === "cost"
+                    ? "No cost"
+                    : active.kind === "changes"
+                      ? "Unchanged"
+                      : active.kind === "findings"
+                        ? "No finding"
+                        : active.kind === "metric"
+                          ? noneLabel(active.name)
+                          : "No value",
                 null,
                 c.none,
               )}

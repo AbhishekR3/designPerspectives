@@ -1,0 +1,82 @@
+/**
+ * "Coupling" (Wave 7, COD-12): how many depend on an element and how many it depends on, its instability and its cycle, on the
+ * diagram where it is one of the parts. Everything sits in the section's footer: its body is a fieldset that read-only disables.
+ */
+
+import { coverageNote, FIGURES, instabilityText } from "../../../src/shared/metricFigures";
+import { MetricMembers } from "../common/MetricMembers";
+import { cycleSizes, cycleText, metricMarks, wasText } from "../common/metricsText";
+import type { AppState, ElementSummary, MetricsResponse } from "../types";
+import { Section } from "./formParts";
+
+export interface Coupling {
+  data: MetricsResponse | null;
+  error: string | null;
+  /** Open the Metrics page at "How it is calculated". */
+  onExplain(): void;
+}
+
+export function CouplingSection({ element, state, coupling, onReveal }: { element: ElementSummary; state: AppState; coupling: Coupling; onReveal(id: string): void }) {
+  const { data, error, onExplain } = coupling;
+  const mark = data ? metricMarks(data, state.elements).get(element.id) : undefined;
+  const changed = data?.before?.changed.find((c) => c.id === element.id);
+  const level = mark ? data!.levels[mark.level] : null;
+  const cycle = mark && level ? level.cycles.find((c) => c.id === mark.row.cycle) : undefined;
+  const size = cycle && level ? (cycleSizes(level).get(cycle.id) ?? 0) : 0;
+  const name = (id: string) => state.elements.find((e) => e.id === id)?.name ?? id;
+  const was = (figure: "ca" | "ce" | "instability" | "cycle") => (mark ? wasText(figure, mark.row, size, changed?.was) : "");
+  return (
+    <Section
+      title="Coupling"
+      testId="coupling"
+      defaultOpen
+      footer={
+        <div className="coupling">
+          {!data &&
+            (error ? (
+              <p className="error small">Could not load the figures: {error}</p>
+            ) : (
+              <p className="muted small" role="status">
+                Not known yet.
+              </p>
+            ))}
+          {data?.problem && <p className="error small">{data.problem}</p>}
+          {data && !data.problem && !mark && <p className="muted small">Not in this version.</p>}
+          {mark && level && (
+            <>
+              <ul className="coupling-figures">
+                <li data-testid="coupling-ca">
+                  {mark.row.ca} {mark.row.ca === 1 ? "depends" : "depend"} on it (Ca){was("ca")}
+                </li>
+                <li data-testid="coupling-ce">
+                  It depends on {mark.row.ce} (Ce){was("ce")}
+                </li>
+                <li data-testid="coupling-instability">
+                  {mark.row.instability === null ? "No instability: it has no lines" : `${FIGURES.instability.name} ${instabilityText(mark.row.instability)}`}
+                  {was("instability")}
+                </li>
+                {(cycle || was("cycle")) && (
+                  <li data-testid="coupling-cycle">
+                    {cycle ? cycleText(size) : "In no cycle"}
+                    {was("cycle")}
+                  </li>
+                )}
+              </ul>
+              {changed && !changed.was && <p className="small">New: not in {data!.before!.title}.</p>}
+              {changed?.was && <p className="muted small">Compared with {data!.before!.title}.</p>}
+              {cycle && <MetricMembers key={cycle.id} ids={cycle.members} label="Members of the cycle" name={name} testId={(id) => `coupling-member-${id}`} onOpen={onReveal} />}
+              <p className="muted small" data-testid="coupling-coverage">
+                {coverageNote(mark.row.lines)} {mark.where.charAt(0).toUpperCase() + mark.where.slice(1)}.
+              </p>
+            </>
+          )}
+          <button className="link small" onClick={onExplain} data-testid="coupling-explain">
+            How it is calculated
+          </button>
+        </div>
+      }
+    >
+      {null}
+    </Section>
+  );
+}

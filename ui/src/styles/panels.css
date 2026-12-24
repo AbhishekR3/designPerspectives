@@ -1109,3 +1109,24 @@ button.change-item:disabled {
 .bmo-imports h4 {
   margin-top: var(--space-4);
 }
+
+/* Coupling (Wave 7): the figures of one element in its panel. */
+.coupling p {
+  margin: var(--space-2) 0;
+}
+.coupling-figures {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.coupling .link {
+  min-height: 24px;
+}
+/* A narrow canvas: the dock's tabs are their words alone, so that they stay on one row and leave the diagram its room. */
+.canvas-wrap[data-cw="sm"] .dock-tabs .icon-svg,
+.canvas-wrap[data-cw="xs"] .dock-tabs .icon-svg {
+  display: none;
+}
+.dock-coupling {
+  max-width: 560px;
+}

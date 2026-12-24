@@ -21,6 +21,12 @@ export const SEARCH_PAGES: { page: string; label: string; sub: string; keywords:
     sub: "Page · what dp found that needs a look",
     keywords: ["findings", "finding", "warnings", "problems", "check", "acknowledge", "bottleneck"],
   },
+  {
+    page: "metrics",
+    label: "Metrics",
+    sub: "Page · coupling, instability and cycles",
+    keywords: ["metrics", "metric", "coupling", "instability", "cycle", "cycles", "afferent", "efferent", "depends"],
+  },
   { page: "checklist", label: "Checklist", sub: "Tasks, questions and assumptions", keywords: ["checklist", "assumptions", "questions", "tasks"] },
   { page: "import", label: "Import code", sub: "Page · bring a codebase into the model", keywords: ["import"] },
 ];

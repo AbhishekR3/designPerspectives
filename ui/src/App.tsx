@@ -38,6 +38,9 @@ import { useChecklist } from "./hooks/useChecklist";
 import { useFindings } from "./hooks/useFindings";
 import { findingMarks, toLookAt } from "./common/findingsText";
 import { FindingsPage } from "./pages/FindingsPage";
+import { MetricsPage } from "./pages/MetricsPage";
+import { useMetrics } from "./hooks/useMetrics";
+import { metricMarks as marksOfMetrics } from "./common/metricsText";
 import { useNotices } from "./hooks/useNotices";
 import { ContextMenu, type MenuItem } from "./canvas/ContextMenu";
 import { Dock } from "./canvas/OverlayDock";
@@ -190,6 +193,8 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const referenceOpen = page === "reference" && referenceShown;
   /** The findings page: in a static export only when the snapshot holds the findings (see `useFindings`). */
   const findingsOpen = page === "findings" && (!isExport() || inSnapshot("/findings"));
+  /** The metrics page: in a static export only when the snapshot holds the figures (see `useMetrics`). */
+  const metricsOpen = (page === "metrics" || !!page?.startsWith("metrics/")) && (!isExport() || inSnapshot("/metrics"));
   const decisionId = page?.startsWith("decisions/") ? page.slice("decisions/".length) : null;
   /** The import page: the page itself, a level on it, or the guided import (`p=import/interview/...`). */
   const importAt = importRoute(page);
@@ -207,6 +212,11 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   // Findings (MOD-19): one instance, for the page, the overlay, the toolbar badge and the bell.
   const findings = useFindings(state, mutate, findingsOpen || overlay?.kind === "findings");
   const marks = useMemo(() => (findings.data && state ? findingMarks(findings.data.findings, state.elements) : null), [findings.data, state]);
+  // Metrics (COD-12): one instance, asked only while the page, a metric overlay or an element's panel shows the figures.
+  const selectedKind = selection?.type === "node" ? state?.elements.find((e) => e.id === selection.id)?.kind : undefined;
+  const [couplingTab, setCouplingTab] = useState(false);
+  const metrics = useMetrics(state, metricsOpen || couplingTab || overlay?.kind === "metric" || (!!selectedKind && selectedKind !== "person"));
+  const figureMarks = useMemo(() => (metrics.data && state ? marksOfMetrics(metrics.data, state.elements) : null), [metrics.data, state]);
   // Appears in: select the box or line once the diagram that was opened for it has loaded. If it is not there (the model changed
   // meanwhile), the diagram is just open.
   useEffect(() => {
@@ -495,7 +505,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     const next = id ? `decisions/${id}` : "decisions";
     const go = (clear: boolean) => {
       if (clear) setSelection(null);
-      setPage(next, { replace: (pageRef.current?.startsWith("decisions") || pageRef.current === "reference" || pageRef.current === "findings") ?? false });
+      setPage(next, { replace: (pageRef.current?.startsWith("decisions") || pageRef.current === "reference" || pageRef.current === "findings" || pageRef.current?.startsWith("metrics")) ?? false });
     };
     if (!opts.app) return move({ page: next, selection: null }, () => go(true));
     if (!mayMove({ page: next })) return Promise.resolve(false);
@@ -506,25 +516,31 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const openNotes = () =>
     void move({ page: "notes", selection: null }, () => {
       setSelection(null);
-      setPage("notes", { replace: decisionsOpen || importOpen || referenceOpen || accessOpen || findingsOpen });
+      setPage("notes", { replace: decisionsOpen || importOpen || referenceOpen || accessOpen || findingsOpen || metricsOpen });
     });
   /** Open the data access page (the selection goes). */
   const openAccess = () =>
     void move({ page: "access", selection: null }, () => {
       setSelection(null);
-      setPage("access", { replace: decisionsOpen || notesOpen || importOpen || referenceOpen || findingsOpen });
+      setPage("access", { replace: decisionsOpen || notesOpen || importOpen || referenceOpen || findingsOpen || metricsOpen });
     });
   /** Open the reference notes page (the selection goes). */
   const openReference = () =>
     void move({ page: "reference", selection: null }, () => {
       setSelection(null);
-      setPage("reference", { replace: decisionsOpen || notesOpen || importOpen || accessOpen || findingsOpen });
+      setPage("reference", { replace: decisionsOpen || notesOpen || importOpen || accessOpen || findingsOpen || metricsOpen });
     });
   /** Open the findings page (the selection goes). */
   const openFindings = () =>
     void move({ page: "findings", selection: null }, () => {
       setSelection(null);
-      setPage("findings", { replace: decisionsOpen || notesOpen || importOpen || accessOpen || referenceOpen || findingsOpen });
+      setPage("findings", { replace: decisionsOpen || notesOpen || importOpen || accessOpen || referenceOpen || findingsOpen || metricsOpen });
+    });
+  /** Open the metrics page, at a figure's explanation or a tab when named (the selection goes). */
+  const openMetrics = (next = "metrics") =>
+    void move({ page: next, selection: null }, () => {
+      setSelection(null);
+      setPage(next, { replace: decisionsOpen || notesOpen || importOpen || accessOpen || referenceOpen || findingsOpen || metricsOpen });
     });
   /** A page the search found: open it. */
   const openPageByName = (p: string) => {
@@ -533,6 +549,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     else if (p === "access") openAccess();
     else if (p === "reference") openReference();
     else if (p === "findings") openFindings();
+    else if (p === "metrics") openMetrics();
     else if (p === "import") openImport();
     else if (p === "checklist") openChecklist();
   };
@@ -545,7 +562,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const openImport = () =>
     void move({ page: "import", selection: null }, () => {
       setSelection(null);
-      setPage("import", { replace: decisionsOpen || notesOpen || referenceOpen || accessOpen || findingsOpen });
+      setPage("import", { replace: decisionsOpen || notesOpen || referenceOpen || accessOpen || findingsOpen || metricsOpen });
     });
   /**
    * Another address of the import page: a level on it, or a question of the guided import. With `app` (dp goes on by itself
@@ -590,7 +607,16 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   // A page closes with the move that opens another diagram (open, pickChange, reveal); a browser move takes the page
   // its address names, so a link to another diagram with a page open keeps it.
   const linkedOnly = useLinkedFilesOnly(state, diagram);
-  const { lens, chooseLens, chooseLensAfterSave, activeOverlay, decorate } = useLens({ state, refresh, diagram, open, lensState, hiddenFiles: linkedOnly.hidden, findingMarks: marks });
+  const { lens, chooseLens, chooseLensAfterSave, activeOverlay, decorate } = useLens({
+    state,
+    refresh,
+    diagram,
+    open,
+    lensState,
+    hiddenFiles: linkedOnly.hidden,
+    findingMarks: marks,
+    metricMarks: figureMarks,
+  });
   // A copy just made, waiting for the model to reload so it can be shown where it is (it may be on another diagram than this one).
   const [pasted, setPasted] = useState<string | null>(null);
   const clip = useClipboard({ keyRef, mutate, onPasted: setPasted });
@@ -691,9 +717,11 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                 ? "Reference notes"
                 : page === "findings"
                   ? "Findings"
-                  : (state.diagrams.find((d) => d.key === key)?.title ?? null);
+                  : metricsOpen
+                    ? "Metrics"
+                    : (state.diagrams.find((d) => d.key === key)?.title ?? null);
     document.title = [name, state.workspace.name, "designPerspectives"].filter(Boolean).join(" · ");
-  }, [state, key, page]);
+  }, [state, key, page, metricsOpen]);
 
   // After a move: show the moved box, selected, where it now is (its new parent's diagram).
   useEffect(() => {
@@ -813,7 +841,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
         })
       : null;
   /** A page or the chat lies over the card: nothing under them may take the focus. A wide canvas has room beside the chat. */
-  const startCovered = importOpen || decisionsOpen || notesOpen || accessOpen || referenceOpen || findingsOpen || (chatOpen && cw !== "lg");
+  const startCovered = importOpen || decisionsOpen || notesOpen || accessOpen || referenceOpen || findingsOpen || metricsOpen || (chatOpen && cw !== "lg");
   /** Sticky notes can be changed here: the model can be changed, and the diagram can hold them (not connector or code). */
   const canSticky = canEditHere && canHoldStickies(diagram) && !diagram?.compare?.removed;
   const stickyUi: StickyUi = {
@@ -966,6 +994,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     onOpenFile: openFileAt,
     onBacktrack: exportView ? undefined : setBacktrackQ,
     onOpenDecision: (id: string) => openDecision(id),
+    coupling: metrics.shown ? { data: metrics.data, error: metrics.error, onExplain: () => openMetrics("metrics/ca") } : undefined,
     onExplain: exportView
       ? undefined
       : (t: { element?: string; relationship?: string }, name: string) =>
@@ -1478,6 +1507,18 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                           {findingsToLook > 0 && <span className="comments-count">{findingsToLook > 99 ? "99+" : findingsToLook}</span>}
                         </button>
                       )}
+                      {metrics.shown && (
+                        <button
+                          className={`ghost diagrams-btn decisions-btn${metricsOpen ? " on" : ""}`}
+                          onClick={() => (metricsOpen ? closePage() : openMetrics())}
+                          title="Metrics: coupling, instability and dependency cycles"
+                          aria-label="Metrics"
+                          aria-pressed={metricsOpen}
+                          data-testid="metrics-btn"
+                        >
+                          <Icon name="metrics" size={14} /> <span className="diagrams-label">Metrics</span>
+                        </button>
+                      )}
                       {referenceShown && (
                         <button
                           className={`ghost diagrams-btn decisions-btn${referenceOpen ? " on" : ""}`}
@@ -1652,6 +1693,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                     onEditCharacteristics={() => setModal({ type: "chars" })}
                     onEditCost={() => setModal({ type: "cost" })}
                     findings={findings.shown ? { marks, elsewhere: findingsElsewhere, onOpen: openFindings } : undefined}
+                    metrics={metrics.shown ? { marks: figureMarks, data: metrics.data, error: metrics.error, onOpen: () => openMetrics(), onTab: setCouplingTab } : undefined}
                   />
                 )}
                 {diagram && diagram.level !== "code" && diagram.level !== "flow" && <ColourLegend diagram={diagram} relKinds={relKinds} on={colourful} setOn={setColourful} />}
@@ -1692,6 +1734,22 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                   onReveal={revealRef}
                   onOpenDiagram={(k) => void open(k)}
                   onOpenFile={exportView ? undefined : openFileViewOnly}
+                />
+              )}
+              {metricsOpen && (
+                <MetricsPage
+                  state={panelState}
+                  metrics={metrics}
+                  page={page!}
+                  onPage={(next) => setPage(next, { replace: true })}
+                  onClose={closePage}
+                  onReveal={(id) => {
+                    void reveal(id, { home: true });
+                    if (!rightOpen) toggleRight();
+                  }}
+                  onOpenDiagram={(k) => void open(k)}
+                  onOpenFindings={findings.shown ? openFindings : undefined}
+                  onOpenImport={state.can.import ? openImport : undefined}
                 />
               )}
               {notesOpen && <NotesPage state={panelState} onClose={closePage} onReveal={revealFromPage} onOpenSticky={openSticky} />}
@@ -1988,7 +2046,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                 setSearchOpen(false);
                 openPageByName(p);
               }}
-              hidePages={[...(referenceShown ? [] : ["reference"]), ...(findings.shown ? [] : ["findings"])]}
+              hidePages={[...(referenceShown ? [] : ["reference"]), ...(findings.shown ? [] : ["findings"]), ...(metrics.shown ? [] : ["metrics"])]}
             />
           )}
           {modal?.type === "apply" && (

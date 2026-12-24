@@ -1,3 +1,4 @@
+import { FIGURES, METRIC_FIGURES, METRIC_OVERLAY } from "../../../src/shared/metricFigures";
 import { useId, useState } from "react";
 import { api } from "../api";
 import { Modal, useBusy } from "./formParts";
@@ -178,6 +179,13 @@ export function LensEditor({
           <option value="@cost">Cost</option>
           <option value="@tech">Technology</option>
           <option value="@findings">Findings</option>
+          <optgroup label="Coupling">
+            {METRIC_FIGURES.map((f) => (
+              <option key={f} value={`${METRIC_OVERLAY}${f}`}>
+                {FIGURES[f].name}
+              </option>
+            ))}
+          </optgroup>
         </select>
       </label>
       {tagGroups.length > 0 && (

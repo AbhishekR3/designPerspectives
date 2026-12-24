@@ -47,6 +47,7 @@ const P: Record<string, string> = {
   stage: "M4 12h16m-5-5 5 5-5 5",
   star: "m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9Z",
   warning: "M12 3 2 20h20L12 3Zm0 6v5m0 3v.01",
+  metrics: "M4 20V11M10 20V4M16 20v-7M3 20h18M20 20V8",
   bell: "M6 16V11a6 6 0 0 1 12 0v5l2 2H4l2-2Zm4 5a2 2 0 0 0 4 0",
   check: "m5 12 5 5 9-10",
   checklist: "M4 6l2 2 3-3.5M4 13l2 2 3-3.5M4 20l2 2 3-3.5M12 6h8M12 13h8M12 20h8",
