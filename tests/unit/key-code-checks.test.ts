@@ -386,8 +386,8 @@ describe("the challenge task's lint lines", () => {
     expect(planned()).not.toContain(w.dir);
     const known = checkProject(w.project).findings.find((f) => f.title.includes("src/known"))!;
     w.project.edit((ws) => void acknowledgeFinding(ws, buildIndex(ws), known.target, { finding: known.id, reason: "Known.", date: "2026-12-23" }));
-    expect(planned()).toContain("src/gone\\\", which");
-    expect(planned()).not.toContain("src/known\\\", which");
+    expect(planned()).toContain('src/gone\\", which');
+    expect(planned()).not.toContain('src/known\\", which');
   });
 });
 
