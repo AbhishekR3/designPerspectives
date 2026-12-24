@@ -318,8 +318,8 @@ describe("dp check: comments", () => {
     const dir = demoDir();
     const f = path.join(dir, "architecture", "workspace.json");
     const ws = JSON.parse(fs.readFileSync(f, "utf-8"));
-    for (let i = 0; i < 2000; i++)
-      ws.model.people.push({ id: `dup-a-${i}`, name: `Duplicate person number ${i}`, type: "Person" }, { id: `dup-b-${i}`, name: `Duplicate person number ${i}`, type: "Person" });
+    const twin = (id: string, i: number) => ({ id, name: `Duplicate person number ${i}`, type: "Person", description: "Twice." });
+    for (let i = 0; i < 2000; i++) ws.model.people.push(twin(`dup-a-${i}`, i), twin(`dup-b-${i}`, i));
     fs.writeFileSync(f, JSON.stringify(ws));
     const json = dp("check", dir, "--json");
     expect(json.status).toBe(1);

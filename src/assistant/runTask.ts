@@ -48,7 +48,7 @@ import { buildIndex, elementSummary, ModelError, pathsCover, relationshipSummary
 import { extOf, PICK_TEXT } from "../core/openTypes.js";
 import { isHidden, LOCAL_PATH_MAX, realLoose, trimSlashes, withRealpathMemo } from "../core/util.js";
 import { NotFound, ownFolders, type ModelSource, type Project } from "../core/project.js";
-import { checkProject, diffMarkdown } from "../core/cliReports.js";
+import { checkProject, diffMarkdown, type CheckResult } from "../core/cliReports.js";
 import { ARCHITECT, BUILTIN_LENSES, REMOVED_LENS_IDS, SECTIONS } from "../core/designPerspectivesFile.js";
 import { ImportRejected, importToDraft } from "../import/importer.js";
 import { AttachmentStore, attachmentsPath } from "../core/attachments.js";
@@ -57,6 +57,8 @@ import { rolesFor } from "../core/roles.js";
 import { readIntake } from "../import/intake.js";
 import type { InterviewForPrompt } from "../import/interviewPrompt.js";
 import { readEvidence } from "../import/scan.js";
+import { presetDef } from "../shared/rules.js";
+import { saysNothing } from "../shared/text.js";
 import {
   AMBIGUOUS_MAX,
   BMO_ASK_LIMITS,
@@ -667,8 +669,7 @@ export function diagramLints(d: Diagram): string[] {
   for (const e of d.edges) {
     if (e.derived || e.ghost) continue;
     const t = e.description.trim();
-    if (!t || t.toLowerCase() === "uses")
-      out.push(`The relationship "${names.get(e.source) ?? e.source}" -> "${names.get(e.target) ?? e.target}" has ${t ? 'only the label "Uses"' : "no description"}.`);
+    if (saysNothing(t)) out.push(`The relationship "${names.get(e.source) ?? e.source}" -> "${names.get(e.target) ?? e.target}" has ${t ? `only the label "${t}"` : "no description"}.`);
   }
   for (const n of d.nodes) {
     if (!n.inScope) continue;
@@ -680,20 +681,32 @@ export function diagramLints(d: Diagram): string[] {
 
 const MAX_LINTS = 60;
 
-/** The lint lines of the `challenge` task: model problems that touch the diagram, then the computable checks. */
+/**
+ * The lint lines of the `challenge` task: model problems that touch the diagram, then the computable checks. Those are all a draft
+ * has, so they say what is empty on every version, and the rules about it (the preset "C4 basics") are left out of `dp check` here:
+ * nothing is said twice.
+ */
 function challengeLints(env: BmoEnv, d: Diagram): string[] {
   // checkProject reads the main model, its drafts and the code mapping; another version has only its own load errors.
-  let check: { errors: string[]; warnings: string[] };
+  let check: Pick<CheckResult, "errors" | "modelErrors" | "warnings">;
   if (env.view.ref === "main") {
     // The key-code lines come with the same gate as BMO's excerpts: a closed file is never named as missing or found.
     const gate = searchGate(env);
-    check = checkProject(env.project, { noFolderPath: true, keyCode: "problem" in gate ? gate : { source: env.view.code, gate } });
+    check = checkProject(env.project, { noFolderPath: true, leaveOut: presetDef("c4-basics").rules, keyCode: "problem" in gate ? gate : { source: env.view.code, gate } });
   } else {
-    check = { errors: [...env.view.src.loadErrors], warnings: [] };
+    const errors = [...env.view.src.loadErrors];
+    check = { errors, modelErrors: errors, warnings: [] };
   }
   const names = d.nodes.map((n) => `"${n.name}"`);
   const touches = (w: string) => names.some((n) => w.includes(n));
-  const all = [...check.errors.map((e) => `Model problem: ${e}`), ...check.warnings.filter(touches).map((w) => `Warning: ${w}`), ...diagramLints(d)];
+  // A finding a team made a "Problem" is about one thing, as a warning is: only what touches the diagram is told.
+  const raised = check.errors.slice(check.modelErrors.length);
+  const all = [
+    ...check.modelErrors.map((e) => `Model problem: ${e}`),
+    ...raised.filter(touches).map((e) => `Problem: ${e}`),
+    ...check.warnings.filter(touches).map((w) => `Warning: ${w}`),
+    ...diagramLints(d),
+  ];
   return all.length > MAX_LINTS ? [...all.slice(0, MAX_LINTS), `(and ${all.length - MAX_LINTS} more)`] : all;
 }
 

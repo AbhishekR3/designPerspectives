@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
-import { Command, Option } from "commander";
+import { Command, InvalidArgumentError, Option } from "commander";
 import { diffModels, type Snapshot } from "./core/diff.js";
 import { DiskCode, NO_CODE, type CodeSource } from "./core/codeFiles.js";
 import { noCodeToSearch, searchCode } from "./core/codeSearch.js";
@@ -16,7 +16,9 @@ import { DotPathList } from "./core/dotPathList.js";
 import { ownFolderTest, projectCodeGate, searchGate } from "./assistant/fileGate.js";
 import { Drafts } from "./core/drafts.js";
 import { GitCodes, GitError, GitModels, gitUserName } from "./core/git.js";
-import { checkProject, commentDiffCounts, diffMarkdown } from "./core/cliReports.js";
+import { checkProject, commentDiffCounts, diffMarkdown, type CheckOptions } from "./core/cliReports.js";
+import { ChecklistStore, checklistPath } from "./core/checklist.js";
+import { checklistLines, checklistResponse } from "./core/checklistView.js";
 import { terminalLine, terminalSafe } from "./core/util.js";
 import { metricsResponse } from "./core/metrics.js";
 import { metricsCsv, metricsJson, metricsText } from "./core/metricsText.js";
@@ -42,6 +44,7 @@ import {
 import { ReferenceStore, referencePath } from "./core/reference.js";
 import { acceptRoles, pendingRoles, projectScopes, RolesError, rolesFor, rolesOnDisk, usedRoles } from "./core/roles.js";
 import { HUB_PERMISSIONS, type RoleDef } from "./shared/permissions.js";
+import { isPresetId, PRESET_IDS, type PresetId } from "./shared/rules.js";
 import { buildApp, LOOPBACK_HOSTS } from "./server/app.js";
 import type { TestSession } from "./server/testSession.js";
 import { systemOpener } from "./server/openLocal.js";
@@ -198,6 +201,8 @@ export function shellWord(s: string): string {
 
 /** `dp check`'s exit codes (public surface, scripts/surface.ts). `noModel` comes from openProject, which every command that opens a model shares. */
 export const CHECK_EXIT = { ok: 0, problems: 1, noModel: 2 } as const;
+/** `dp checklist`'s exit codes: printed, whatever the state of the items; no model (openProject). */
+export const CHECKLIST_EXIT = { ok: 0, noModel: 2 } as const;
 /** `dp metrics`'s exit codes: printed; the model cannot be measured (or `--json` with `--csv`); no model (openProject). */
 export const METRICS_EXIT = { ok: 0, notMeasured: 1, noModel: 2 } as const;
 /** Exit codes of `dp roles accept`: accepted, or nothing to accept; refused (the guard) or a file that is not valid. */
@@ -206,6 +211,8 @@ export const ROLES_EXIT = { done: 0, refused: 1 } as const;
 export const CONTEXT_EXIT = { ok: 0, unknownTarget: 1 } as const;
 /** Exit codes of `dp find` and `dp help`: something found, or nothing found. */
 export const FIND_EXIT = { found: 0, none: 1 } as const;
+/** What `dp check --fail-on` takes: the least serious line that fails the check. */
+const FAIL_ON = ["warn", "error"] as const;
 /** Exit codes of `dp bmo eval`: done (a preview or a report written; canned answers scored as their kinds say); refused
  *  (no or a wrong hash, LLM use off or BMO unable to run, a filter or case that cannot be used, a canned verdict that does not hold, a backend error, a run that stopped early). */
 export const BMO_EVAL_EXIT = { done: 0, refused: 1 } as const;
@@ -555,14 +562,25 @@ export function program(): Command {
     .description("Check the model, its drafts and its code mapping. Exit code: 0 OK, 1 problems, 2 no model.")
     .argument("[path]", "Project folder containing architecture/.", ".")
     .option("--code-root <folder>", "Folder holding the source code that components point to (default: the project folder).")
-    .option("--strict", "Also fail on warnings that nobody acknowledged (such as code paths that do not exist). Notes (i lines) never fail.")
+    .addOption(
+      new Option("--preset <name>", "Also run the rules of this preset, for this check only (repeatable; the project's settings stay as they are, and a rule it switched off stays off).")
+        .choices(PRESET_IDS)
+        .argParser((v: string, before: PresetId[] = []): PresetId[] => {
+          if (!isPresetId(v)) throw new InvalidArgumentError(`Allowed choices are ${PRESET_IDS.join(", ")}.`);
+          return [...before, v];
+        }),
+    )
+    .addOption(new Option("--fail-on <level>", "What fails the check: error (default), or warn for warnings that nobody acknowledged too. Notes (i lines) never fail.").choices(FAIL_ON))
+    .option("--strict", "The same as --fail-on warn: also fail on warnings that nobody acknowledged (such as code paths that do not exist).")
     .option("--hub", "<path> is a hub: check every project and the shared catalog.")
     .option(
       "--json",
       "Print the result as JSON: errors, warnings (those nobody acknowledged), infos, the comment counts, findings, the acknowledged count, stale acknowledgements and what was not checked. Exit codes stay the same.",
     )
-    .action((dir: string, o: { codeRoot?: string; strict?: boolean; hub?: boolean; json?: boolean }) => {
-      const opts = { localLinks: true, comments: true };
+    .action((dir: string, o: { codeRoot?: string; preset?: PresetId[]; failOn?: (typeof FAIL_ON)[number]; strict?: boolean; hub?: boolean; json?: boolean }, cmd: Command) => {
+      if (o.strict && o.failOn === "error") cmd.error("error: option '--strict' cannot be used with option '--fail-on error'");
+      const strict = o.strict || o.failOn === "warn";
+      const opts: CheckOptions = { localLinks: true, comments: true, presets: o.preset };
       // One project: its counts; a hub: the counts of each project by its ID. Key code is checked through BMO's file gate (COD-15).
       const single = () => {
         const project = openProject(dir, o.codeRoot);
@@ -578,7 +596,7 @@ export function program(): Command {
             : { comments: found.comments, findings: found.findings, acknowledged, stale: found.stale, notChecked: found.notChecked };
         process.stdout.write(JSON.stringify({ errors, warnings, infos, ...each }, null, 2) + "\n");
         // The exit code, not process.exit: standard output to a pipe drains first, so a long result is never cut short.
-        if (errors.length || (o.strict && warnings.length)) process.exitCode = CHECK_EXIT.problems;
+        if (errors.length || (strict && warnings.length)) process.exitCode = CHECK_EXIT.problems;
         return;
       }
       // Each line names what the model holds (a hand-edited path or name too): printed so a terminal acts on none of it.
@@ -586,12 +604,28 @@ export function program(): Command {
       for (const w of warnings) console.log(`! ${terminalLine(w)}`);
       // Notes: what only this computer can tell (a linked file that is not here); they never fail the check.
       for (const i of infos) console.log(`i ${terminalLine(i)}`);
-      if (errors.length || (o.strict && warnings.length)) {
+      if (errors.length || (strict && warnings.length)) {
         process.exitCode = CHECK_EXIT.problems;
         return;
       }
       const counts = [...(warnings.length ? [`${warnings.length} warning${warnings.length === 1 ? "" : "s"}`] : []), ...(acknowledged ? [`${acknowledged} acknowledged`] : [])];
       console.log(counts.length ? `OK (${counts.join(", ")})` : "OK");
+    });
+
+  p.command("checklist")
+    .description(
+      `The checklist: each item with its state (open, done, skipped or wrong), its answer, and dp's own result for the items dp checks itself. Read-only: tick and answer items in the browser. Exit code: ${CHECKLIST_EXIT.ok} whatever the state, ${CHECKLIST_EXIT.noModel} no model.`,
+    )
+    .argument("[path]", "Project folder containing architecture/.", ".")
+    .option("--json", "Print the items, the starter lists, the counts and the files that cannot be read as JSON.")
+    .action((dir: string, o: { json?: boolean }) => {
+      const project = openProject(dir);
+      const store = new ChecklistStore(checklistPath(project.root), { readOnly: true });
+      const files = () => ({ root: project.root, modelDir: project.dir, draftIds: new Drafts(project).ids() });
+      const found = checklistResponse(store, project, files);
+      if (o.json) process.stdout.write(JSON.stringify(found, null, 2) + "\n");
+      // People and BMO wrote the texts: printed so a terminal acts on none of them.
+      else process.stdout.write(checklistLines(found).map(terminalLine).join("\n") + "\n");
     });
 
   p.command("metrics")

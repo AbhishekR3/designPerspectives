@@ -3,13 +3,15 @@
  *
  * A **producer** reads one version of the model (and, for some, code or stores the caller passes in) and gives a
  * `ProducerResult`: what it found, and what it could not check. `finish` turns the results of all producers into findings:
- * it makes the IDs (ackData.ts), joins the stored acknowledgements (`dp.acks`), works out which acknowledgements are stale
- * and leaves out what the reader may not see. `findingsResponse` sorts them for the API and the page; `checkLines` gives the
+ * it leaves out the rules a team switched off, makes the IDs (ackData.ts), joins the stored acknowledgements (`dp.acks`), works
+ * out which acknowledgements are stale and leaves out what the reader may not see. The rules, with the key facts of their
+ * findings, are the table in src/shared/rules.ts. `findingsResponse` sorts them for the API and the page; `checkLines` gives the
  * lines `dp check` prints, in the order the producers found them.
  *
  * An acknowledgement is **stale** only when the check that made its finding ran on that finding and did not find it: its rule
  * is one a result answers for (`rules`), and neither the rule nor the finding was skipped. A rule nobody ran, or one this
- * version of dp does not know, is never a reason to call an acknowledgement stale. One that stands on another object than its
+ * version of dp does not know, is never a reason to call an acknowledgement stale. Nor is a rule that is switched off: what was
+ * acknowledged counts again when it is switched on. One that stands on another object than its
  * finding is about (a file edited by hand) counts for nothing and is always stale.
  *
  * No title, detail, evidence or reason in a finding holds an absolute path; only a line of `dp check` may. Evidence names, by
@@ -19,7 +21,8 @@
  * checks that read code, decisions, data access, samples and stored files are in findingChecks.ts, with `computeFindings`,
  * which runs them all on one version.
  *
- * Imports core and shared code only: never cliReports.ts (which imports this module) and nothing of src/assistant.
+ * Imports core and shared code only: never cliReports.ts nor src/core/rules/index.ts (which import this module, the second also
+ * through src/import/unmappedCode.ts) and nothing of src/assistant.
  */
 
 import { ACKS_KEY, findingId, isAbout, readAcks, ruleOf, type StoredAck } from "./ackData.js";
@@ -30,80 +33,8 @@ import { getJson, STAGES_KEY, type Index } from "./modelEdits.js";
 import { elementsOfTarget } from "./targets.js";
 import { isObj, str } from "./util.js";
 import { VIEW_LISTS, type View, type Workspace } from "./workspace.js";
-import { KEY_CODE_RULES, type Finding, type FindingClass, type FindingEvidence, type FindingSeverity, type FindingsResponse, type ObjectTarget, type StaleAcknowledgement } from "../shared/types.js";
-
-// ------------------------------------------------------------------ the rules
-
-export interface FindingRule {
-  severity: FindingSeverity;
-  class: FindingClass;
-  /** What a finding of this rule means, in one sentence. */
-  means: string;
-}
-
-/**
- * Every rule, with the key facts of its findings in the comment. The rule IDs and the key facts are in people's files (the
- * IDs in `dp.acks`): never change one, or every acknowledgement of the rule goes stale. A key fact is never the text of a
- * finding, a count, a list of people or the ID of another object of the model. "(none)": one finding per target.
- */
-export const FINDING_RULES = {
-  // ---- code paths of an element or a relationship. Key fact: the path as stored.
-  "code/path-hidden": { severity: "warning", class: "computed", means: "A code path is hidden (a name starting with a dot) and dp does not read it, so it maps nothing." },
-  "code/path-own-folder": { severity: "warning", class: "computed", means: "A code path lies in the project's own folders, where dp never reads code, so it maps nothing." },
-  "code/path-missing": { severity: "warning", class: "computed", means: "A code path does not exist in the code folder." },
-  // Target: the container. Key facts: (none).
-  "code/unmapped": { severity: "warning", class: "computed", means: "Source files under a container's code paths belong to no component." },
-
-  // ---- key code of an element. Key facts: the entry's path, and its name ("" when it has none).
-  [KEY_CODE_RULES.fileMissing]: { severity: "warning", class: "computed", means: "A key code file is not in the code any more." },
-  [KEY_CODE_RULES.nameMissing]: { severity: "warning", class: "computed", means: "A key code name is not in its file any more; the file is still there." },
-  [KEY_CODE_RULES.outsidePaths]: { severity: "warning", class: "computed", means: "A key code file is not under the element's code paths any more." },
-
-  // ---- decisions. Target: the project. First key fact: the decision's file name without its number (applying a draft can renumber it),
-  // or with it where two decisions have the same name.
-  // Second: the ID in "About", as written. Nothing in the model has that ID, so nothing can rename it.
-  "decision/about-gone": { severity: "warning", class: "computed", means: "A decision is about an object that is no longer in the model." },
-  // Second, for both: the path of the link as written.
-  "decision/link-missing": { severity: "warning", class: "computed", means: "A decision links to a code file that does not exist in the code folder." },
-  "decision/link-own-folder": { severity: "warning", class: "computed", means: "A decision links to a file in the project's own folders, which dp does not open as code." },
-  // Second: the ID of the checklist item, as written.
-  "decision/assumption-gone": { severity: "warning", class: "computed", means: "A decision cites an assumption that is not in the checklist." },
-
-  // ---- data access. Target: the element that holds the data. Key fact: the name of the data.
-  "data/sensitive-delete": { severity: "warning", class: "computed", means: "People can delete sensitive data, on their own line or through what they can reach." },
-  "data/nobody-creates": { severity: "warning", class: "computed", means: "Lines read, update or delete data that no line creates." },
-  // Target: the relationship. Key fact: the name of the data.
-  "data/not-listed": { severity: "warning", class: "computed", means: "A line names data that neither of its ends lists." },
-  // Target: the project. Key facts: (none).
-  "data/check-skipped": { severity: "warning", class: "computed", means: "The model is too large for the check of who can delete sensitive data, so nothing was checked." },
-
-  // ---- samples. Target: the relationship or the flow. Key facts: "sample" for a relationship's own; "stage" and the stage's ID;
-  // "step" and the sha1 of the sample for a flow step (a step's number changes when another step goes).
-  "sample/too-long": { severity: "warning", class: "computed", means: "A stored sample is longer than dp takes." },
-
-  // ---- attachments. Target: the project. Key fact: the file's hash.
-  "attachment/unused": { severity: "warning", class: "computed", means: "A stored file is not used by anything." },
-  "attachment/missing": { severity: "warning", class: "computed", means: "Something refers to an attached file that is not in the store." },
-  // Key facts: (none).
-  "attachment/store-near-cap": { severity: "warning", class: "computed", means: "The stored files take most of what a project may hold." },
-
-  // ---- broken connections. The errors are also problems of `dp check` (validate.ts) and cannot be acknowledged.
-  // Target: the relationship. Key fact: "source" or "destination".
-  "connection/missing-end": { severity: "error", class: "computed", means: "A relationship starts or ends at an element that is not in the model." },
-  // Target: the diagram or flow. Key fact: the relationship's ID as written. Nothing in the model has that ID.
-  "connection/missing-step": { severity: "error", class: "computed", means: "A flow or a diagram names a relationship that is not in the model." },
-  // Target: the relationship. Key fact: the stage's ID (its name when a hand-edited stage has no ID).
-  "connection/stage-element": { severity: "info", class: "computed", means: "A stage of a relationship names an element that is not in the model, so the stage leads nowhere." },
-
-  // ---- structure. Target: the container or software system. Key facts: (none), so an acknowledgement stays while who depends on it changes.
-  "structure/bottleneck": {
-    severity: "info",
-    class: "heuristic",
-    means: "Many containers or software systems have a line to one container or software system: a suggested risk, not a proven bug.",
-  },
-} as const satisfies Record<string, FindingRule>;
-
-export type RuleId = keyof typeof FINDING_RULES;
+import { DEFAULT_RULES, isPresetId, isRuleId, ruleDef, RULES, ruleState, type RuleId, type RulesSettings, type RuleState } from "../shared/rules.js";
+import { FINDINGS_PER_RULE, type Finding, type FindingEvidence, type FindingSeverity, type FindingsResponse, type ObjectTarget, type StaleAcknowledgement } from "../shared/types.js";
 
 /** Whether a finding may be acknowledged: an error may not, it must be fixed. */
 export const canAcknowledge = (f: Pick<Finding, "severity">): boolean => f.severity !== "error";
@@ -114,9 +45,41 @@ export const canAcknowledge = (f: Pick<Finding, "severity">): boolean => f.sever
 export interface FindingKey {
   rule: RuleId;
   target: ObjectTarget;
-  /** The rule's key facts, in the order FINDING_RULES names them. */
+  /** The rule's key facts, in the order RULES (src/shared/rules.ts) names them. */
   facts: readonly string[];
 }
+
+/** One check: the rules it answers for, and what it gives. */
+export interface Check {
+  rules: readonly RuleId[];
+  run: () => ProducerResult;
+}
+
+/** Why what needs the model's index did not run. */
+export const SHARED_ID = "Two objects of the model share an ID, so dp cannot tell its objects apart.";
+/** Why nothing about decisions is known when their folder is there and cannot be listed. */
+export const DECISIONS_UNLISTED = "dp cannot list the folder of the decisions, so nothing they say was checked.";
+
+/** The result of a check that did not run, with why: a sentence for people, with no absolute path. */
+export const notRun = (rules: readonly RuleId[], reason: string): ProducerResult => ({ rules, found: [], notRun: [{ rules, reason }] });
+
+/** A check that needs the model's index, and says so when there is none. */
+export const withIndex = (idx: Index | null, rules: readonly RuleId[], look: (idx: Index) => ProducerResult): Check => ({ rules, run: () => (idx ? look(idx) : notRun(rules, SHARED_ID)) });
+
+/** The state of a rule under a project's settings, worked out once per rule. */
+export type StateOf = (rule: RuleId) => RuleState;
+
+export function statesOf(settings: RulesSettings): StateOf {
+  const known = new Map<RuleId, RuleState>();
+  return (rule) => {
+    const state = known.get(rule) ?? ruleState(settings, rule);
+    known.set(rule, state);
+    return state;
+  };
+}
+
+/** What the checks give, without those whose rules are all switched off: they do not run. */
+export const runChecks = (checks: readonly Check[], state: StateOf): ProducerResult[] => checks.filter((c) => c.rules.some((r) => state(r).on)).map((c) => c.run());
 
 /**
  * Lines of `dp check` that stand for several findings together ("3 stored attachments are not used: ..."). `lines` gets what
@@ -177,6 +140,8 @@ export interface FinishInput {
   index: Index | null;
   /** Element IDs the reader may not see (Wave 19); empty until then. */
   hidden?: ReadonlySet<string>;
+  /** Which rules are on and how serious each is (`readRules` of the version's sidecar); dp's defaults when left out. */
+  settings?: RulesSettings;
 }
 
 /** The IDs of findings, unique in one run: a second finding with the same key gets its occurrence number added to its facts. */
@@ -202,13 +167,41 @@ function hiddenTest(ws: Workspace, idx: Index | null, hidden: ReadonlySet<string
   return (target, named = []) => [...elementsOfTarget(ws, idx, target), ...named].some(isHidden);
 }
 
+/** The results without the rules that are off, as if nothing had looked for them: not found, not skipped, not "not checked". */
+function onlyOn(results: readonly ProducerResult[], state: StateOf): ProducerResult[] {
+  const on = (rule: RuleId): boolean => state(rule).on;
+  return results.map((r) => ({
+    rules: r.rules.filter(on),
+    found: r.found.filter((f) => on(f.rule)),
+    skipped: r.skipped?.filter((k) => on(k.rule)),
+    notRun: r.notRun?.map((n) => ({ rules: n.rules.filter(on), reason: n.reason })).filter((n) => n.rules.length),
+  }));
+}
+
+/** Names of the settings shown in the reason; the rest are counted. */
+const UNKNOWN_SHOWN = 5;
+
+/** The presets and rules the settings name and this version of dp does not know, as one check that did not run. */
+export function unknownSettings(settings: RulesSettings): FindingsRun["notChecked"] {
+  const rules = Object.keys(settings.overrides).filter((id) => !isRuleId(id));
+  const names = [...settings.presets.filter((id) => !isPresetId(id)), ...rules].map((id) => `"${id.slice(0, 80)}"`);
+  if (!names.length) return [];
+  const more = names.length > UNKNOWN_SHOWN ? ` and ${names.length - UNKNOWN_SHOWN} more` : "";
+  const [does, wrote] = names.length === 1 ? ["it does", "it, or it has a typing slip"] : ["they do", "them, or they have typing slips"];
+  const reason = `The rules of this project name ${names.slice(0, UNKNOWN_SHOWN).join(", ")}${more}, which this version of dp does not know, so ${does} nothing here. A newer dp wrote ${wrote}.`;
+  return [{ rules, reason }];
+}
+
 /**
  * The findings of one run: with their IDs, the acknowledgements joined by ID, what is hidden left out, and the stale
- * acknowledgements: the finding is gone, or it is about another object than the one they stand on.
+ * acknowledgements: the finding is gone, or it is about another object than the one they stand on. Here, and nowhere else, the
+ * settings decide which rules count and how serious each one is.
  */
-export function finish(results: readonly ProducerResult[], input: FinishInput): FindingsRun {
-  const { workspace: ws, index: idx } = input;
+export function finish(given: readonly ProducerResult[], input: FinishInput): FindingsRun {
+  const { workspace: ws, index: idx, settings = DEFAULT_RULES } = input;
   const isHidden = hiddenTest(ws, idx, input.hidden ?? new Set());
+  const state = statesOf(settings);
+  const results = onlyOn(given, state);
 
   const acks: { ack: StoredAck; target: ObjectTarget }[] = [];
   for (const { holder, target } of ackHolders(ws, idx)) {
@@ -238,8 +231,8 @@ export function finish(results: readonly ProducerResult[], input: FinishInput): 
       )
     )
       continue;
-    const rule: FindingRule = FINDING_RULES[f.rule];
-    const finding: Finding = { id, rule: f.rule, target: f.target, severity: rule.severity, class: rule.class, outcome: "found", title: f.title, detail: f.detail, evidence: f.evidence };
+    const { severity } = state(f.rule);
+    const finding: Finding = { id, rule: f.rule, target: f.target, severity, class: ruleDef(f.rule).class, outcome: "found", title: f.title, detail: f.detail, evidence: f.evidence };
     if (f.couldNotCheck?.length) finding.couldNotCheck = f.couldNotCheck;
     const ack = canAcknowledge(finding) ? ackOf.get(id) : undefined;
     if (ack) finding.acknowledged = { reason: ack.reason, ...(ack.by === undefined ? {} : { by: ack.by }), date: ack.date };
@@ -247,24 +240,25 @@ export function finish(results: readonly ProducerResult[], input: FinishInput): 
   }
   for (const k of results.flatMap((r) => r.skipped ?? [])) known.add(idFor(k));
 
-  const notRun = results.flatMap((r) => r.notRun ?? []);
+  const missed = results.flatMap((r) => r.notRun ?? []);
   const ran = new Set<string>(results.flatMap((r) => r.rules));
-  for (const n of notRun) for (const rule of n.rules) ran.delete(rule);
+  for (const n of missed) for (const rule of n.rules) ran.delete(rule);
   const stale: StaleAcknowledgement[] = [];
   if (idx) {
     for (const { ack, target } of acks) {
       const rule = ruleOf(ack.finding);
+      if (isRuleId(rule) && !state(rule).on) continue;
       if (isHidden(target) || (!misplaced.has(ack) && (known.has(ack.finding) || !ran.has(rule)))) continue;
       stale.push({ finding: ack.finding, reason: ack.reason, ...(ack.by === undefined ? {} : { by: ack.by }), date: ack.date, rule, target });
     }
   }
   const byReason = new Map<string, Set<string>>();
-  for (const n of notRun) {
+  for (const n of missed) {
     const rules = byReason.get(n.reason) ?? new Set<string>();
     for (const r of n.rules) rules.add(r);
     byReason.set(n.reason, rules);
   }
-  return { items, stale, notChecked: [...byReason].map(([reason, rules]) => ({ rules: [...rules], reason })) };
+  return { items, stale, notChecked: [...[...byReason].map(([reason, rules]) => ({ rules: [...rules], reason })), ...unknownSettings(settings)] };
 }
 
 const SEVERITY_ORDER: Record<FindingSeverity, number> = { error: 0, warning: 1, info: 2 };
@@ -273,7 +267,8 @@ const byId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
  * A run as `GET /api/findings` answers it: errors, then warnings, then infos; within each by the name of the target, then by
- * rule, then by ID. Two targets with the same name do not mix.
+ * rule, then by ID. Two targets with the same name do not mix. Of the open findings of one rule only the first
+ * FINDINGS_PER_RULE are whole; of the rest the answer says what they are about (`more`).
  */
 export function findingsResponse(run: FindingsRun, input: Pick<FinishInput, "workspace" | "index">): FindingsResponse {
   const names = input.index ? targetNamesIn(input.workspace) : null;
@@ -283,7 +278,21 @@ export function findingsResponse(run: FindingsRun, input: Pick<FinishInput, "wor
     target: f.target.type === "project" ? "project" : `${f.target.type}:${f.target.id}`,
   }));
   keyed.sort((a, b) => SEVERITY_ORDER[a.f.severity] - SEVERITY_ORDER[b.f.severity] || byName(a.name, b.name) || byId(a.target, b.target) || byId(a.f.rule, b.f.rule) || byId(a.f.id, b.f.id));
-  return { findings: keyed.map((k) => k.f), stale: run.stale, notChecked: run.notChecked };
+  const findings: Finding[] = [];
+  const open = new Map<string, number>();
+  const more = new Map<string, NonNullable<FindingsResponse["more"]>[number]>();
+  for (const { f } of keyed) {
+    const n = f.acknowledged ? 0 : (open.get(f.rule) ?? 0) + 1;
+    if (n) open.set(f.rule, n);
+    if (n <= FINDINGS_PER_RULE) {
+      findings.push(f);
+      continue;
+    }
+    const rest = more.get(f.rule);
+    if (rest) rest.targets.push(f.target);
+    else more.set(f.rule, { rule: f.rule, severity: f.severity, targets: [f.target] });
+  }
+  return { findings, ...(more.size ? { more: [...more.values()] } : {}), stale: run.stale, notChecked: run.notChecked };
 }
 
 /** What `dp check` prints for the findings of one severity that are not acknowledged, in the order found; a group's lines stand where its first such finding does. */
@@ -315,11 +324,6 @@ export function linesOf(open: readonly { line: CheckLine | null }[]): string[] {
 
 // ------------------------------------------------------------------ the kinds computed from the model alone
 
-/** The producers that need nothing but the model, in the order `dp check` prints them. */
-export function modelFindings(ws: Workspace, idx: Index): ProducerResult[] {
-  return [brokenConnections(ws, idx), bottlenecks(idx)];
-}
-
 /** A relationship as `dp check` names it: "Source → Destination" (an ID for an end that is not in the model). */
 export function lineName(idx: Index, r: { sourceId: string; destinationId: string }): string {
   return `${idx.elements.get(r.sourceId)?.name ?? r.sourceId} → ${idx.elements.get(r.destinationId)?.name ?? r.destinationId}`;
@@ -348,6 +352,8 @@ export function targetText(ws: Workspace, idx: Index, t: ObjectTarget): string {
   const name = v ? viewName(ws, idx, v) : `Diagram "${t.id}"`;
   return `the ${name.charAt(0).toLowerCase()}${name.slice(1)}`;
 }
+
+export const CONNECTION_RULES = ["connection/missing-end", "connection/missing-step", "connection/stage-element"] as const satisfies readonly RuleId[];
 
 /**
  * Broken connections: a relationship with an end that is no element, a flow or diagram that names a relationship the model
@@ -414,11 +420,11 @@ export function brokenConnections(ws: Workspace, idx: Index): ProducerResult {
       });
     }
   }
-  return { rules: ["connection/missing-end", "connection/missing-step", "connection/stage-element"], found };
+  return { rules: CONNECTION_RULES, found };
 }
 
-/** From this many containers and software systems with a line to it, a container or software system is a bottleneck candidate. */
-export const BOTTLENECK_DEPENDENTS = 4;
+/** From this many containers and software systems with a line to it, a container or software system is a bottleneck candidate: the rule's limit when a team set none. */
+export const BOTTLENECK_DEPENDENTS: number = RULES["structure/bottleneck"].params[0].default;
 /** Dependents named in the text; the evidence names them all. */
 const NAMED = 5;
 /** Lines followed to count who gets to the candidates only through others, over all candidates; past them it is not counted. */
@@ -434,15 +440,16 @@ const bottleneckLines: LineGroup<string> = {
 };
 
 /**
- * Structural bottleneck candidates: a container or software system that at least BOTTLENECK_DEPENDENTS other containers and
- * software systems have a line to. Components are no candidates; a component's line, at either end, counts for its container.
+ * Structural bottleneck candidates: a container or software system that at least `dependents` (BOTTLENECK_DEPENDENTS) other
+ * containers and software systems have a line to. Components are no candidates; a component's line, at either end, counts for its container.
  *
  * What does not count: people; a line inside one container; a line between an element and its own parent or child; a software
  * system when one of its own containers is a dependent already. A line that names a container of a software system is not a
  * line to the system. Chains (who gets there through others, over the same lines) are shown and do not decide.
  */
-export function bottlenecks(idx: Index, opts: { maxSteps?: number } = {}): ProducerResult {
+export function bottlenecks(idx: Index, opts: { maxSteps?: number; dependents?: number } = {}): ProducerResult {
   let steps = opts.maxSteps ?? BOTTLENECK_STEPS;
+  const limit = opts.dependents ?? BOTTLENECK_DEPENDENTS;
   /** Container or software system → those with a line to it → how many lines. */
   const into = new Map<string, Map<string, number>>();
   const box = (id: string): string | null => {
@@ -485,9 +492,9 @@ export function bottlenecks(idx: Index, opts: { maxSteps?: number } = {}): Produ
   const found: Found[] = [];
   for (const id of idx.elements.keys()) {
     const lines = into.get(id);
-    if (!lines || lines.size < BOTTLENECK_DEPENDENTS) continue;
+    if (!lines || lines.size < limit) continue;
     const direct = distinct([...lines.keys()]).sort((a, b) => byName(name(a), name(b)) || byId(a, b));
-    if (direct.length < BOTTLENECK_DEPENDENTS) continue;
+    if (direct.length < limit) continue;
     // Those that get there only through others: not one of the direct ones, nor in one of them.
     const isDirect = new Set(direct);
     const reached = reach(id);
@@ -500,7 +507,7 @@ export function bottlenecks(idx: Index, opts: { maxSteps?: number } = {}): Produ
       target: { type: "element", id },
       facts: [],
       title,
-      detail: `${who} This is a suggested risk, not a proven bug: when it is slow or down, all of them may be. dp suggests a container or software system that ${BOTTLENECK_DEPENDENTS} or more other containers and software systems have a line to; a component's line counts for its container, and people do not count.`,
+      detail: `${who} This is a suggested risk, not a proven bug: when it is slow or down, all of them may be. dp suggests a container or software system that ${limit} or more other containers and software systems have a line to; a component's line counts for its container, and people do not count.`,
       evidence: [
         ...direct.map((element) => {
           const n = lines.get(element)!;
@@ -512,7 +519,7 @@ export function bottlenecks(idx: Index, opts: { maxSteps?: number } = {}): Produ
               ? "Who gets to it only through others was not counted: the model has too many lines"
               : `${through === 0 ? "No other container or software system gets" : through === 1 ? "1 more container or software system gets" : `${through} more containers and software systems get`} to it only through others`,
         },
-        { fact: `The rule: ${BOTTLENECK_DEPENDENTS} or more with a line to it` },
+        { fact: `The rule: ${limit} or more with a line to it` },
       ],
       couldNotCheck: [
         "How much traffic the lines carry.",

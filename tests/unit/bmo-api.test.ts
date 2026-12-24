@@ -305,6 +305,24 @@ describe("every task, preview then run", () => {
     expect(user).toContain('The container "Bare Box" has no technology.');
   });
 
+  it("challenge: an empty field is said once, a label dp numbered is one too, and a rule made a problem is told only where it touches the diagram", async () => {
+    const { backend, c } = app();
+    await ok(c.post("/api/elements", { kind: "container", parentId: "internet-banking-system", name: "Bare Box" }));
+    const edge = (await ok(c.get(`/api/diagrams/${DIAGRAM}`))).edges.find((e: any) => !e.derived);
+    await ok(c.patch(`/api/relationships/${edge.relationshipIds[0]}`, { description: "Uses 2" }));
+    await ok(c.patch("/api/elements/api-application", { codePaths: ["src/gone-here"] }));
+    await ok(c.patch("/api/elements/sign-in-controller", { codePaths: ["src/gone-elsewhere"] }));
+    await ok(c.patch("/api/rules-settings", { overrides: { "code/path-missing": { severity: "error" }, descriptions: { severity: "error" } } }));
+    await previewRun(c, BODY.challenge!);
+    const { user } = backend.calls[0]!;
+    expect(user).toContain('has only the label "Uses 2"');
+    expect(user.match(/Bare Box[^\n]* has no description/g)).toHaveLength(1);
+    expect(user).not.toMatch(/elements? ha(s|ve) no description|no label or only/);
+    expect(user).toContain('Problem: "API Application" points to "src/gone-here"');
+    expect(user).not.toContain("Model problem:");
+    expect(user).not.toContain('points to "src/gone-elsewhere"');
+  });
+
   it("draft-summary and decision-from-draft work on the selected draft; the decision is one undo step in that draft", async () => {
     const { dir, backend, c } = app();
     const { id, on } = await draftWithChange(c);

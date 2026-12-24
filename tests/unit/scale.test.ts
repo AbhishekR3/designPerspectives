@@ -12,7 +12,7 @@ import { ChecklistStore, checklistPath } from "../../src/core/checklist.js";
 import { CommentStore, commentsPath } from "../../src/core/comments.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { projectNotices } from "../../src/core/notices.js";
-import { checkRules } from "../../src/core/checklistRules.js";
+import { checkRules } from "../../src/core/rules/checklist.js";
 import { DiskCode, GitCode } from "../../src/core/codeFiles.js";
 import { searchCode } from "../../src/core/codeSearch.js";
 import { keyCodeResponse } from "../../src/core/keyCode.js";

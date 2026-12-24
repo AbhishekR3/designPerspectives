@@ -16,6 +16,7 @@ import { checkProject } from "./cliReports.js";
 import { noticeScope } from "./notices.js";
 import type { Project } from "./project.js";
 import { decisionFlags, isoDay } from "../shared/decisionAlerts.js";
+import { inTheNumber } from "../shared/rules.js";
 import { KEY_CODE_RULES, type AttentionItem, type DecisionSummary, type HomeSummary, type ProjectCard, type Thumb, type WatchItem } from "../shared/types.js";
 
 /** One project as the home page sees it. `load` throws when the model cannot be read. */
@@ -34,8 +35,9 @@ const THUMB_H = 140;
 const WATCH_DAYS = 120;
 
 interface Texts {
+  /** The problems of the model and its drafts; a finding a team made a "Problem" is among the findings. */
   errors: string[];
-  /** The titles of the warnings nobody acknowledged, and whether key code was left out of the count. */
+  /** The titles of the open findings that are in the number (`inTheNumber`), and whether key code was left out of the count. */
   findings: { titles: string[]; keyCodeUnchecked: boolean };
   drafts: { id: string; title: string; behind: number }[];
 }
@@ -133,8 +135,10 @@ export function projectCard(p: HomeProject): CardResult {
     /* duplicate IDs: reported as an error below */
   }
   const check = checkProject(project);
-  // Suggestions (info) do not ask for a look, and errors have their own item.
-  const open = check.findings.filter((f) => f.severity === "warning" && !f.acknowledged);
+  // The same number as the Findings button and the bell. The problems of the model have their own item, so nothing is counted twice.
+  const open = check.findings.filter((f) => !f.acknowledged && inTheNumber(f));
+  // The item names one: a problem before a warning.
+  const titles = [...open.filter((f) => f.severity === "error"), ...open.filter((f) => f.severity !== "error")].map((f) => f.title);
   const card: ProjectCard = {
     id: p.id,
     name: p.name || ws.name,
@@ -144,7 +148,7 @@ export function projectCard(p: HomeProject): CardResult {
     counts,
     linked,
     drafts: { open: draftList.length, behind: draftList.filter((d) => d.behind > 0).length },
-    problems: { errors: check.errors.length, warnings: open.length },
+    problems: { errors: check.modelErrors.length, warnings: open.length },
     lastCommit: null,
     thumb: thumbnail(project),
     noticeScope: noticeScope(p.root),
@@ -152,9 +156,9 @@ export function projectCard(p: HomeProject): CardResult {
   const decisions = summaries(project);
   // Problems and drafts behind main are listed under "Needs attention".
   const texts: Texts = {
-    errors: check.errors,
+    errors: check.modelErrors,
     // No code file is opened here (COD-15), so the key code of a project is not in this count.
-    findings: { titles: open.map((f) => f.title), keyCodeUnchecked: check.notChecked.some((n) => n.rules.includes(KEY_CODE_RULES.fileMissing)) },
+    findings: { titles, keyCodeUnchecked: check.notChecked.some((n) => n.rules.includes(KEY_CODE_RULES.fileMissing)) },
     drafts: draftList.filter((d) => d.behind > 0).map((d) => ({ id: d.id, title: d.title, behind: d.behind })),
   };
   cardCache.set(project, { key, card, texts });

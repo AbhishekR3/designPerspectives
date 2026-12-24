@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { checkRules, MAX_IDS, type RuleEnv } from "../../src/core/checklistRules.js";
+import { checkRules, MAX_IDS, type RuleEnv } from "../../src/core/rules/checklist.js";
 import { parseDecision } from "../../src/core/decisions.js";
 import { emptySidecar } from "../../src/core/designPerspectivesFile.js";
 import { toWorkspace, type Workspace } from "../../src/core/workspace.js";
@@ -132,10 +132,10 @@ describe("model rules", () => {
     expect(check("labels", { workspace: four })).toEqual(failing(4, '4 lines with no label or "Uses": U → V, U → V, U → gone and 1 more.', ["r1", "r2", "r3", "r4"]));
   });
 
-  it('labels: "Uses 2" passes today', () => {
-    // Today's behaviour. The owner decided it will count as no label: Wave 8 changes this expectation on purpose.
+  it('labels: "Uses 2", as dp names a second line, says nothing either', () => {
+    // The owner decided it counts as no label: the one result that Wave 8 changed.
     const ws = workspace([el("u", { relationships: [rel("u", "v", "Uses 2")] }), el("v")]);
-    expect(check("labels", { workspace: ws })).toEqual(passing("Every line says what flows."));
+    expect(check("labels", { workspace: ws })).toEqual(failing(1, '1 line with no label or "Uses": U → V.', ["u--v"]));
   });
 
   it("code-paths: every container and component of yours is mapped to code", () => {

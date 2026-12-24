@@ -29,6 +29,7 @@ import {
 } from "../../src/core/modelEdits.js";
 import { initProject, Project } from "../../src/core/project.js";
 import { referencePath, ReferenceStore } from "../../src/core/reference.js";
+import { readRules } from "../../src/core/rules/settings.js";
 import { atomicWrite, stableJson } from "../../src/core/util.js";
 import { dumpWorkspace, readWorkspace, type Workspace } from "../../src/core/workspace.js";
 import { projectCodeGate } from "../../src/assistant/fileGate.js";
@@ -93,7 +94,8 @@ assumptions: [k-0123456789]
 
 /**
  * The shop: Ana uses the API, which works on the Cards database, and each of the warnings of `dp check` once, but for the one
- * that needs a model too large for a test. The flow "Buy" goes Ana → API → Cards.
+ * that needs a model too large for a test. The flow "Buy" goes Ana → API → Cards. No field is empty, so the rules of the preset
+ * "C4 basics" (Wave 8) find nothing here: they have tests of their own.
  */
 export function brokenShop(): string {
   const dir = tmpDir();
@@ -107,13 +109,13 @@ export function brokenShop(): string {
   initProject(dir, { name: "Shop" });
   writeIntake(dir, { mustNotOpen: ["src/api/closed/**"] });
   new Project(dir).edit((ws) => {
-    createElement(ws, { kind: "person", name: "Ana" });
-    createElement(ws, { kind: "softwareSystem", name: "Shop" });
-    createElement(ws, { kind: "container", parentId: "shop", name: "API" });
-    createElement(ws, { kind: "component", parentId: "api", name: "Cart" });
-    createElement(ws, { kind: "container", parentId: "shop", name: "Cards" });
+    createElement(ws, { kind: "person", name: "Ana", description: "A customer." });
+    createElement(ws, { kind: "softwareSystem", name: "Shop", description: "Sells things." });
+    createElement(ws, { kind: "container", parentId: "shop", name: "API", description: "Takes orders.", technology: "Node.js" });
+    createElement(ws, { kind: "component", parentId: "api", name: "Cart", description: "What is bought.", technology: "TypeScript" });
+    createElement(ws, { kind: "container", parentId: "shop", name: "Cards", description: "How it is paid.", technology: "PostgreSQL" });
     createRelationship(ws, { sourceId: "ana", destinationId: "api", description: "Buys" });
-    createRelationship(ws, { sourceId: "api", destinationId: "cards", description: "Stores" });
+    createRelationship(ws, { sourceId: "api", destinationId: "cards", description: "Stores", technology: "SQL" });
     const buy = createFlow(ws, "Buy");
     updateFlow(ws, buy, { steps: [{ relationshipId: "ana--api" }, { relationshipId: "api--cards", example: "short" }] });
   });
@@ -173,6 +175,7 @@ export function inputOf(dir: string, over: Partial<FindingsInput> = {}): Finding
     workspace: project.workspace,
     decisions: project.decisions,
     index: buildIndex(project.workspace),
+    rules: readRules(project.sidecar),
     code: { source, own: ownFolderTest(project, source), folder: dir },
     keyCode: projectCodeGate(project),
     scan: { root: dir },

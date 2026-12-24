@@ -24,20 +24,18 @@ import {
   brokenConnections,
   canAcknowledge,
   checkLines,
-  FINDING_RULES,
   findingsResponse,
   finish,
   inGroup,
-  modelFindings,
   type Found,
   type LineGroup,
   type ProducerResult,
-  type RuleId,
 } from "../../src/core/findings.js";
 import { makeVariant } from "../../src/core/flows.js";
 import { buildIndex, createElement, createRelationship, duplicateElement, ModelError, reslugElement, updateElement, withoutProperties } from "../../src/core/modelEdits.js";
 import { errors } from "../../src/core/validate.js";
 import { dumpWorkspace, emptyWorkspace, type Workspace } from "../../src/core/workspace.js";
+import { RULE_IDS, RULES, type RuleId } from "../../src/shared/rules.js";
 import { ACK_REASON_MAX, ACKS_PER_OBJECT, type ObjectTarget } from "../../src/shared/types.js";
 import { demoWs } from "./helpers.js";
 
@@ -63,12 +61,12 @@ const run = (ws: Workspace, results: ProducerResult[], hidden?: string[]) => fin
 /** The findings of the model alone, as the API answers them. */
 const ofModel = (ws: Workspace, hidden?: string[]) => {
   const index = buildIndex(ws);
-  return findingsResponse(finish(modelFindings(ws, index), { workspace: ws, index, hidden: hidden && new Set(hidden) }), { workspace: ws, index });
+  return findingsResponse(finish([brokenConnections(ws, index), bottlenecks(index)], { workspace: ws, index, hidden: hidden && new Set(hidden) }), { workspace: ws, index });
 };
 
 describe("the ID of a finding", () => {
   it("is the rule and two halves, for every rule there is", () => {
-    for (const rule of Object.keys(FINDING_RULES)) {
+    for (const rule of RULE_IDS) {
       const id = findingId(rule, PROJECT, []);
       expect(id, rule).toMatch(FINDING_ID);
       expect(ruleOf(id)).toBe(rule);
@@ -339,7 +337,7 @@ describe("structural bottleneck candidates", () => {
     expect(f.evidence.some((e) => e.fact?.includes(`${BOTTLENECK_DEPENDENTS} or more`))).toBe(true);
     expect(f.detail).toContain("suggested risk, not a proven bug");
     expect(f.couldNotCheck!.join(" ")).toMatch(/traffic.*copies.*Queues and caches.*chains/s);
-    expect(FINDING_RULES["structure/bottleneck"]).toMatchObject({ severity: "info", class: "heuristic" });
+    expect(RULES["structure/bottleneck"]).toMatchObject({ severity: "info", class: "heuristic" });
   });
 
   it("needs four different ones: three do not make a candidate, however many lines they have", () => {
@@ -454,7 +452,7 @@ describe("broken connections", () => {
     expect(list[0]).toMatchObject({ rule: "connection/stage-element", target: relationship(rel), facts: [stages[0]!.id] });
     expect(list[0]!.evidence).toContainEqual({ fact: "Missing element: gone" });
     expect(list[0]!.line).toContain("(gone): the stage leads nowhere.");
-    expect(FINDING_RULES["connection/stage-element"].severity).toBe("info");
+    expect(RULES["connection/stage-element"].severity).toBe("info");
   });
 });
 

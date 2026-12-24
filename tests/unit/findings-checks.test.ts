@@ -13,7 +13,7 @@ import { expandPaths, missingPaths } from "../../src/core/codeMap.js";
 import { ownFolderTest } from "../../src/core/codeView.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { computeFindings, dataAccess, type FindingsInput } from "../../src/core/findingChecks.js";
-import { BOTTLENECK_LINES, checkLines, FINDING_RULES, finish, type FindingsRun, type RuleId } from "../../src/core/findings.js";
+import { BOTTLENECK_LINES, checkLines, finish, type FindingsRun } from "../../src/core/findings.js";
 import { ACCESS_KEY, ATTACHMENTS_KEY, CATALOG_KEY, CODE_KEY, createElement, createRelationship, DATA_KEY, EXAMPLE_KEY, KEY_CODE_KEY, STAGES_KEY, updateElement } from "../../src/core/modelEdits.js";
 import { initProject, Project } from "../../src/core/project.js";
 import { sha1 } from "../../src/core/util.js";
@@ -21,6 +21,7 @@ import { STEP_DATA_PROPERTY } from "../../src/core/flows.js";
 import { defaultIntake, type Intake } from "../../src/import/intake.js";
 import { readEvidence, type Evidence } from "../../src/import/scan.js";
 import { unmappedCodeWarnings } from "../../src/import/unmappedCode.js";
+import { DEFAULT_RULES, RULE_IDS, RULES, ruleState, type RuleId } from "../../src/shared/rules.js";
 import type { Finding, ObjectTarget } from "../../src/shared/types.js";
 import { ageStoredFiles } from "./attachmentFiles.js";
 import { acknowledge, acknowledgedShop, brokenShop, byHand, check, DECISION, decisionFile, inputOf, LONG, MISSING, NEAR_CAP, put, storeFile, UNUSED, writeIntake, wsFile } from "./findingsFixture.js";
@@ -38,7 +39,8 @@ const KEY_RULES: RuleId[] = ["key-code/file-missing", "key-code/name-missing", "
 const PATH_RULES: RuleId[] = ["code/path-hidden", "code/path-own-folder", "code/path-missing"];
 const LINK_RULES: RuleId[] = ["decision/link-missing", "decision/link-own-folder"];
 const DECISION_RULES: RuleId[] = ["decision/about-gone", ...LINK_RULES, "decision/assumption-gone"];
-const WARNINGS = (Object.keys(FINDING_RULES) as RuleId[]).filter((r) => FINDING_RULES[r].severity === "warning");
+/** dp's own warnings; the empty fields per C4 level and the rules of the checklist have tests of their own (rules-*.test.ts). */
+const WARNINGS = RULE_IDS.filter((r) => RULES[r].severity === "warning" && RULES[r].category !== "c4" && RULES[r].category !== "checklist");
 
 /** What is found in the shop, in the order of the lines: the rule, what it is about, its key facts, and the line `dp check` prints. */
 const inTheShop = (dir: string): [RuleId, ObjectTarget, string[], string][] => {
@@ -468,7 +470,8 @@ describe("a check that did not run", () => {
     expect(r.errors.length).toBeGreaterThan(0);
     expect(r.findings.map((f) => f.rule)).toEqual(["decision/link-own-folder", "decision/link-missing", "decision/assumption-gone", "attachment/store-near-cap"]);
     expect(r.stale).toEqual([]);
-    expect(notCheckedRules(r)).toEqual((Object.keys(FINDING_RULES) as RuleId[]).filter((x) => !r.findings.some((f) => f.rule === x)).sort());
+    const on = RULE_IDS.filter((x) => ruleState(DEFAULT_RULES, x).on);
+    expect(notCheckedRules(r)).toEqual(on.filter((x) => !r.findings.some((f) => f.rule === x)).sort());
     expect(r.notChecked).toEqual([{ rules: expect.any(Array), reason: "Two objects of the model share an ID, so dp cannot tell its objects apart." }]);
   });
 

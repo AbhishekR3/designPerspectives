@@ -11,6 +11,7 @@ import { CONDITION_FLAG_MAX, CONDITION_TEXT_MAX, CONDITION_VALUE_MAX, conditionT
 import { accessOf, buildIndex, CODE_FROM_KEY, CODE_KEY, CODE_TO_KEY, conditionOf, elementSummary, getJson, OWNER_KEY, getProps, splitTech, type Index } from "../core/modelEdits.js";
 import type { Sidecar } from "../core/designPerspectivesFile.js";
 import type { Kind, Workspace } from "../core/workspace.js";
+import { saysNothing } from "../shared/text.js";
 import type { ChangeSet, Condition, Diagram, KeyCodeEntry, ObjectChange } from "../shared/types.js";
 
 const KIND_LABEL: Record<Kind, string> = { person: "person", softwareSystem: "system", container: "container", component: "component" };
@@ -289,7 +290,7 @@ export function changesText(cs: ChangeSet): string {
   return asLines(out);
 }
 
-/** Relationships whose label says nothing (empty or "uses"), with their ends and code paths: the input of `suggest-labels`. */
+/** Relationships whose label says nothing (empty, "Uses" or "Uses 2"), with their ends and code paths: the input of `suggest-labels`. */
 export function unlabelledRelationships(ws: Workspace): LabelCandidate[] {
   const idx = buildIndex(ws);
   const end = (id: string) => {
@@ -299,7 +300,7 @@ export function unlabelledRelationships(ws: Workspace): LabelCandidate[] {
   const out: LabelCandidate[] = [];
   for (const r of idx.relationships.values()) {
     const d = (r.description ?? "").trim();
-    if (d && d.toLowerCase() !== "uses") continue;
+    if (!saysNothing(d)) continue;
     out.push({ id: r.id, description: d, technologies: splitTech(r.technology), codePaths: getJson<string>(r, CODE_KEY), source: end(r.sourceId), target: end(r.destinationId) });
   }
   return out;

@@ -12,7 +12,7 @@ import { DiskCode } from "./codeFiles.js";
 import { ownFolderTest } from "./codeView.js";
 import { keyCodeListText } from "./keyCode.js";
 import { computeFindings, dataAccess, longSamples, type ComputedFindings, type FindingsInput } from "./findingChecks.js";
-import { checkLines, linesOf, targetText } from "./findings.js";
+import { checkLines, linesOf, targetText, unknownSettings } from "./findings.js";
 import { Drafts } from "./drafts.js";
 import type { Snapshot } from "./diff.js";
 import { buildIndex, type Index } from "./modelEdits.js";
@@ -22,9 +22,11 @@ import { projectRefs, type RefSources } from "./attachmentRefs.js";
 import { CommentStore, commentsPath, targetNamesIn, targetsIn } from "./comments.js";
 import { ReferenceStore, referencePath } from "./reference.js";
 import { usedRoles } from "./roles.js";
+import { readRules } from "./rules/settings.js";
 import type { Project } from "./project.js";
 import { conditionText } from "../shared/conditions.js";
 import { accessListText } from "../shared/dataAccess.js";
+import type { PresetId, RuleId, RulesSettings } from "../shared/rules.js";
 import type {
   AttachmentRef,
   ChangeSet,
@@ -41,12 +43,15 @@ import type {
 } from "../shared/types.js";
 
 export interface CheckResult {
+  /** The problems of the model and its drafts, then one line per finding of a rule that a team made a "Problem". */
   errors: string[];
-  /** One line per warning that is not acknowledged; several findings of one kind may share a line (stored files nothing uses). */
+  /** The first part of `errors`: the problems of the model and its drafts alone, for a caller that shows the findings apart. */
+  modelErrors: string[];
+  /** One line per warning that is not acknowledged; several findings of one kind may share a line (stored files nothing uses, elements with no description). */
   warnings: string[];
   /** Notes that never fail `dp check` (not even with `--strict`): suggestions, stale acknowledgements and what only this computer can tell. */
   infos: string[];
-  /** What the lines stand for, the acknowledged ones included (src/core/findingChecks.ts), in the order of the checks: the warnings first, as they are printed. */
+  /** What the lines stand for, the acknowledged ones included (src/core/findingChecks.ts), in the order of the checks. */
   findings: Finding[];
   /** How many findings are acknowledged, whatever their severity: they have no line, and a warning among them does not fail `--strict`. */
   acknowledged: number;
@@ -75,12 +80,28 @@ export interface CheckOptions {
    * says key code was not checked (only when some element has key code).
    */
   keyCode?: FindingsInput["keyCode"];
+  /** Presets to run besides those the project has on, for this check only. A rule the team switched off stays off. */
+  presets?: readonly PresetId[];
+  /** Rules to leave out of this check, as if they were switched off: for a caller that says the same by itself. */
+  leaveOut?: readonly RuleId[];
 }
 
 /** `~/x` with the home folder; an absolute path as it is. */
 const expandHome = (p: string): string => (p.startsWith("~/") ? path.join(os.homedir(), p.slice(2)) : p);
 
-/** The problems that fail `dp check`: rule errors of the main model and of every draft, and drafts that cannot be read. Nothing else is checked. */
+/** The rules of a project as this check runs them; the project's own settings are not changed. */
+function rulesFor(main: Project, { presets = [], leaveOut = [] }: CheckOptions): RulesSettings {
+  const own = readRules(main.sidecar);
+  return {
+    presets: [...new Set([...own.presets, ...presets])],
+    overrides: { ...own.overrides, ...Object.fromEntries(leaveOut.map((rule) => [rule, { ...own.overrides[rule], off: true }])) },
+  };
+}
+
+/**
+ * The model problems that fail `dp check`: broken rules of the main model and of every draft, and drafts that cannot be read. Nothing
+ * else is checked: a finding a team made a "Problem" is not one of these, so it never keeps an import level from being marked final.
+ */
 export function projectErrors(main: Project, drafts = new Drafts(main)): string[] {
   const errors = [...main.loadErrors];
   for (const d of drafts.list()) {
@@ -95,18 +116,22 @@ export function projectErrors(main: Project, drafts = new Drafts(main)): string[
 
 /**
  * What `dp check` says: the errors of the main model and every draft (`projectErrors`), and the findings of the main model
- * (src/core/findingChecks.ts) as lines, without those a person acknowledged. The checks behind the warnings, in the order of
+ * (src/core/findingChecks.ts) as lines, without those a person acknowledged. Which rules run, and whether a finding is an error,
+ * a warning or a note, is what the project's rules say (MOD-20). The checks behind the warnings, in the order of
  * their lines: code paths that are hidden, in the project's own folders or missing, with each element's key code; decisions
  * about objects no longer in the model; source files no component maps (once the code was scanned); data access; samples over
- * the cap; decisions' links and assumptions; and attachments.
+ * the cap; decisions' links and assumptions; attachments; and the rules of src/core/rules/, one line for all the empty fields of
+ * a kind.
  *
- * The info lines, in order: key code that moved or was not checked; no role of an accepted roles file holds `attach`; with
+ * The findings that are errors by dp's own table (broken connections) are model problems already, so they have no line of their own.
+ *
+ * The info lines, in order: presets and rules of the project's settings that this dp does not know; key code that moved or was not checked; no role of an accepted roles file holds `attach`; with
  * `localLinks`, `local:` links whose file is not on this computer; the findings that are only suggestions (a stage that names
  * an element that is gone, bottleneck candidates); stale acknowledgements; and with `comments` the comment counts, always last.
  */
 export function checkProject(main: Project, opts: CheckOptions = {}): CheckResult {
   const drafts = new Drafts(main);
-  const errors = projectErrors(main, drafts);
+  const modelErrors = projectErrors(main, drafts);
   let index: Index | null = null;
   try {
     index = buildIndex(main.workspace);
@@ -120,20 +145,25 @@ export function checkProject(main: Project, opts: CheckOptions = {}): CheckResul
     /* comments that cannot be read: their own checks report them */
   }
   const source = new DiskCode(main.codeRoot);
+  const rules = rulesFor(main, opts);
   const run = computeFindings({
     workspace: main.workspace,
     decisions: main.decisions,
     decisionsDir: main.decisionsDir,
     index,
+    rules,
     code: { source, own: ownFolderTest(main, source), folder: opts.noFolderPath ? undefined : main.codeRoot },
     keyCode: opts.keyCode,
     scan: { root: main.root },
     attachments: { store: new AttachmentStore(attachmentsPath(main.root), { readOnly: true }), sources: refSourcesOf(main, drafts, comments), refs: projectRefs },
     checklist: { open: () => new ChecklistStore(checklistPath(main.root), { readOnly: true }) },
+    review: { root: main.root, modelDir: main.dir, draftIds: drafts.ids() },
   });
-  const infos = [...run.notes, ...attachRoleInfos(main), ...(opts.localLinks ? localLinkInfos(main) : []), ...checkLines(run.items, "info"), ...staleLines(main.workspace, index, run)];
+  const unknown = unknownSettings(rules).map((n) => n.reason);
+  const infos = [...unknown, ...run.notes, ...attachRoleInfos(main), ...(opts.localLinks ? localLinkInfos(main) : []), ...checkLines(run.items, "info"), ...staleLines(main.workspace, index, run)];
   const result: CheckResult = {
-    errors,
+    errors: [...modelErrors, ...checkLines(run.items, "error")],
+    modelErrors,
     warnings: checkLines(run.items, "warning"),
     infos,
     findings: run.items.map((i) => i.finding),
@@ -303,6 +333,12 @@ function fieldText(c: ObjectChange): string {
   return c.fields.map((f) => (f.field === "on" ? `${f.label}: ${String(f.before)} → ${String(f.after)}` : f.label)).join(", ");
 }
 
+/** The changed fields of a setting; of a preset or a rule (kind "rules") with before and after, since that is all there is to see of it. */
+function settingText(c: ObjectChange): string {
+  if (c.kind !== "rules") return fields(c);
+  return c.fields.map((f) => (f.field === "other" ? f.label : `${f.label}: ${String(f.before)} → ${String(f.after)}`)).join("; ");
+}
+
 /** An acknowledgement's reason for a table cell: before and after when it changed; the other fields that changed when it did not. */
 function ackReason(c: ObjectChange): string {
   const f = c.fields.find((x) => x.field === "reason");
@@ -384,7 +420,8 @@ export function diffMarkdown(cs: ChangeSet, before: Snapshot, after: Snapshot, b
   }
   if (settings.length) {
     out.push("### Settings", "", "| Change | Setting | What changed |", "|---|---|---|");
-    for (const c of settings) out.push(`| ${SIGN[c.change]} | ${cell(c.name)} | ${cell(fields(c))} |`);
+    // A list of words can be longer than a cell usually is; cut, the value after the change would be the part that is missing.
+    for (const c of settings) out.push(`| ${SIGN[c.change]} | ${cell(c.name)} | ${cell(settingText(c), c.kind === "rules" ? Infinity : undefined)} |`);
     out.push("");
   }
   if (cs.code.length) {

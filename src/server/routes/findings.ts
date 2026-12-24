@@ -10,7 +10,9 @@
  * on main; key code is read within the limits of a code search, because this answer is asked for after every edit. Code is read
  * with dp's built-in list of dot paths only (SEC-02), never what this computer added. A request
  * names a finding by its ID and never says what it is about: the target is the finding's own, and who and when are the
- * server's.
+ * server's. Which rules run, and how serious each is, is in the version shown (its sidecar's `rules`, MOD-20). The answer holds
+ * the first findings of each rule whole and says of the rest what they are about (`findingsResponse`); acknowledging and clearing
+ * look at all of them.
  */
 
 import type { Context, Hono } from "hono";
@@ -26,6 +28,7 @@ import { canAcknowledge, findingsResponse } from "../../core/findings.js";
 import { GitTimeout } from "../../core/gitRun.js";
 import { buildIndex, type Index } from "../../core/modelEdits.js";
 import { Project } from "../../core/project.js";
+import { readRules } from "../../core/rules/settings.js";
 import type { FindingsResponse } from "../../shared/types.js";
 import { HttpError, needStr, objBody, type Ctx } from "../routeContext.js";
 
@@ -52,18 +55,21 @@ export function registerFindings(app: Hono, ctx: Ctx): void {
   };
 
   /** What the version the request shows may be checked against. `first`: the finding the request is about. */
-  const inputs = (first: string | undefined): Pick<FindingsInput, "code" | "keyCode" | "scan" | "attachments" | "checklist"> => {
+  const inputs = (first: string | undefined): Pick<FindingsInput, "code" | "keyCode" | "scan" | "attachments" | "checklist" | "review"> => {
     if (ctx.noCode) {
       return {
         code: { problem: `${EXPORTED} nothing was checked against the code.` },
         scan: { problem: `${EXPORTED} source files that no component maps were not looked for.` },
         attachments: { problem: `${EXPORTED} attached files were not checked.` },
         checklist: { problem: `${EXPORTED} the assumptions that decisions cite were not checked.` },
+        review: { problem: `${EXPORTED} the form, the scan, the final levels and the review of the code import were not checked.` },
       };
     }
     const { ref } = ctx.sel();
     const checklist = { open: () => ctx.checklist };
     const attachments = { store: ctx.attachments, sources: refSources() };
+    // The files of the code import belong to main, and are held against a draft too, as on the checklist.
+    const review = { root: ctx.project.root, modelDir: ctx.project.dir, draftIds: ctx.drafts.ids() };
     if (ref === "main") {
       return {
         code: codeAt(ctx.disk),
@@ -71,6 +77,7 @@ export function registerFindings(app: Hono, ctx: Ctx): void {
         scan: { root: ctx.project.root },
         attachments: { ...attachments, refs: projectRefs },
         checklist,
+        review,
       };
     }
     if (ref.startsWith("draft:")) {
@@ -86,6 +93,7 @@ export function registerFindings(app: Hono, ctx: Ctx): void {
           storeRules: { problem: "Stored files that nothing uses, and how full the store is, are checked on the main model only." },
         },
         checklist,
+        review,
       };
     }
     let code: CodeSource;
@@ -101,6 +109,7 @@ export function registerFindings(app: Hono, ctx: Ctx): void {
       scan: { problem: `${AT_REF} source files that no component maps were not looked for.` },
       attachments: { problem: `${AT_REF} attached files were not checked.` },
       checklist: { problem: `${AT_REF} the assumptions that decisions cite were not checked.` },
+      review: { problem: `${AT_REF} the form, the scan, the final levels and the review of the code import were not checked.` },
     };
   };
 
@@ -114,7 +123,8 @@ export function registerFindings(app: Hono, ctx: Ctx): void {
     } catch {
       /* two objects share an ID: a model problem, shown with the model */
     }
-    return { workspace, index, run: computeFindings({ workspace, decisions, decisionsDir: src instanceof Project ? src.decisionsDir : undefined, index, hidden: hiddenFor(c), ...inputs(first) }) };
+    const decisionsDir = src instanceof Project ? src.decisionsDir : undefined;
+    return { workspace, index, run: computeFindings({ workspace, decisions, decisionsDir, index, rules: readRules(src.sidecar), hidden: hiddenFor(c), ...inputs(first) }) };
   };
 
   const answer = (c: Context, first?: string) => {
@@ -137,7 +147,7 @@ export function registerFindings(app: Hono, ctx: Ctx): void {
     const found = now.items.find((i) => i.finding.id === finding)?.finding;
     const unchecked = now.notChecked.find((n) => n.rules.includes(ruleOf(finding)));
     if (!found && unchecked) throw new HttpError(409, `dp could not look at that finding again, so it was not acknowledged. ${unchecked.reason}`);
-    if (!found) throw new HttpError(404, "That finding is gone: it was fixed, or the model or the code changed. Reload the findings.");
+    if (!found) throw new HttpError(404, "That finding is gone: it was fixed, its rule was switched off, or the model or the code changed. Reload the findings.");
     if (!canAcknowledge(found)) throw new HttpError(422, "An error cannot be acknowledged: it has to be fixed.");
     const { by } = ctx.attachOptions(c);
     const date = new Date(ctx.now()).toISOString().slice(0, 10);

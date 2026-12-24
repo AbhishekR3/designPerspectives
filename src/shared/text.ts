@@ -48,3 +48,6 @@ export function trimTrailingNewlines(s: string): string {
   while (end > 0 && s.charCodeAt(end - 1) === LF) end--;
   return end === s.length ? s : s.slice(0, end);
 }
+
+/** Whether the label of a line says nothing about what flows: none, or the "Uses", "Uses 2", ... that dp fills in for a new line (MOD-16). */
+export const saysNothing = (label: string | null | undefined): boolean => /^(uses( \d+)?)?$/i.test((label ?? "").trim());

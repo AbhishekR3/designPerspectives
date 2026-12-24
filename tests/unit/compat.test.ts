@@ -11,37 +11,50 @@ import { client, ok, tmpDir } from "./helpers.js";
 
 const FIXTURES = path.join(__dirname, "..", "fixtures", "compat");
 
+/**
+ * What the preset "C4 basics" says about the fixtures since Wave 8, which is on in every project, an old one too: they have
+ * lines that say only "Uses" and fields nobody filled in, so `dp check` warns where it did not before. The fixtures are never
+ * edited, so these lines are recorded here.
+ */
+const GAPS_OF_DEMO = [
+  '7 lines have no label or only "Uses": Customer Service Staff → Mainframe Banking System, Back Office Staff → Mainframe Banking System, Sign In Controller → Security Component and 4 more. The Findings page and `dp check --json` list them all.',
+  "1 line between containers has no technology: Web Application → Single-Page Application.",
+];
+const GAPS_OF_SMALL = ["1 element has no description: Web App.", '1 line has no label or only "Uses": Shopper → Web App.'];
+
 /** The recorded `dp check` result of each fixture ("<release>/<name>"), computed once with the code at the time the fixture was made. */
 /** `missingCodePaths`: warnings that a mapped code path is not in the folder (the fixtures hold the model only, not the sample code), counted and not listed. */
 const EXPECTED_CHECK: Record<string, { errors: string[]; warnings: string[]; missingCodePaths: number }> = {
-  "0.6.0/demo": { errors: [], warnings: [], missingCodePaths: 57 },
-  "0.6.0/small": { errors: [], warnings: [], missingCodePaths: 0 },
-  "0.6.1/demo": { errors: [], warnings: [], missingCodePaths: 57 },
-  "0.6.1/small": { errors: [], warnings: [], missingCodePaths: 0 },
-  "0.7.0/demo": { errors: [], warnings: [], missingCodePaths: 57 },
-  "0.7.0/small": { errors: [], warnings: [], missingCodePaths: 0 },
-  "0.8.0/demo": { errors: [], warnings: [], missingCodePaths: 57 },
-  "0.8.0/small": { errors: [], warnings: [], missingCodePaths: 0 },
+  "0.6.0/demo": { errors: [], warnings: GAPS_OF_DEMO, missingCodePaths: 57 },
+  "0.6.0/small": { errors: [], warnings: GAPS_OF_SMALL, missingCodePaths: 0 },
+  "0.6.1/demo": { errors: [], warnings: GAPS_OF_DEMO, missingCodePaths: 57 },
+  "0.6.1/small": { errors: [], warnings: GAPS_OF_SMALL, missingCodePaths: 0 },
+  "0.7.0/demo": { errors: [], warnings: GAPS_OF_DEMO, missingCodePaths: 57 },
+  "0.7.0/small": { errors: [], warnings: GAPS_OF_SMALL, missingCodePaths: 0 },
+  "0.8.0/demo": { errors: [], warnings: GAPS_OF_DEMO, missingCodePaths: 57 },
+  "0.8.0/small": { errors: [], warnings: GAPS_OF_SMALL, missingCodePaths: 0 },
   "0.9.0/demo": {
     errors: [],
     // The fixture holds the model files only: not the checklist the decision cites, nor the attached file.
     warnings: [
       "Decision 0006 cites an assumption that is not in the checklist (k-0de0000001).",
       'The attached file "payments-runbook.md" (ed1f7739364f2173e3ed9ea3905b237ab08a165a8c088349ded66e3e306b0e50) is not in architecture/attachments/ (not pulled yet, or removed by hand), but "Payments Service" refers to it. Attach the file again, or take it off there.',
+      ...GAPS_OF_DEMO,
     ],
     missingCodePaths: 58,
   },
-  "0.9.0/small": { errors: [], warnings: [], missingCodePaths: 0 },
+  "0.9.0/small": { errors: [], warnings: GAPS_OF_SMALL, missingCodePaths: 0 },
   "0.10.0/demo": {
     errors: [],
     // The fixture holds the model files only: not the checklist the decision cites, nor the attached file.
     warnings: [
       "Decision 0006 cites an assumption that is not in the checklist (k-0de0000001).",
       'The attached file "payments-runbook.md" (ed1f7739364f2173e3ed9ea3905b237ab08a165a8c088349ded66e3e306b0e50) is not in architecture/attachments/ (not pulled yet, or removed by hand), but "Payments Service" refers to it. Attach the file again, or take it off there.',
+      ...GAPS_OF_DEMO,
     ],
     missingCodePaths: 58,
   },
-  "0.10.0/small": { errors: [], warnings: [], missingCodePaths: 0 },
+  "0.10.0/small": { errors: [], warnings: GAPS_OF_SMALL, missingCodePaths: 0 },
 };
 
 /** Text that must stay in the files: unknown fields and properties, and the section name of the removed linked work. */

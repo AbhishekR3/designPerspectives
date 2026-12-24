@@ -5,9 +5,9 @@
  * edit operations are in acknowledgements.ts, the findings themselves in findings.ts.
  *
  * A finding's ID is `<rule>:<target half>-<facts half>`; each half is the first 10 hex characters of a sha1.
- *   - the rule is everything before the last colon (a rule holds "/", never ":");
+ *   - the rule is everything before the last colon (a rule may hold "/", never ":");
  *   - the target half is made from the target's type and ID ("project" alone for the project);
- *   - the facts half is made from the rule's key facts (`FINDING_RULES` in findings.ts lists them per rule).
+ *   - the facts half is made from the rule's key facts (`RULES` in src/shared/rules.ts lists them per rule).
  * So an ID stays the same while the text, the counts or the names in a finding change. An element keeps its ID when it is
  * renamed; the one rename that changes an ID (`reslugElement` in modelEdits.ts) calls `retargetAcks`.
  *

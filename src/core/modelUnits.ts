@@ -18,6 +18,9 @@
  *                                 `rel:<id>` or `view:<key>` (a diagram or flow view); one whose holder is gone goes with it
  *   views:<key>                   other view lists and view configuration, kept whole
  *   sc:<key>                      sidecar fields (characteristics list, cost settings, unknown)
+ *   preset:<id>                   a preset of rules that is not as by default, on or off (rulesData.ts)
+ *   rule:<id>                     what was changed of one rule. Both are taken out of the sidecar's rules; a value that is not
+ *                                 exactly as dp writes it stays whole, as sc:rules (`sameRulesForm` before a merge)
  *   tg:<name> · lens:<id> · style:<target> · lay:<diagram>:<section>:<id> · laymeta:<diagram>
  *   dec:<file>                    a decision record (decisions.ts), by file name
  *   role:<id>                     a role of architecture/roles.json (roles.ts): only when the caller passes roles (History,
@@ -35,10 +38,12 @@ import { ackProblems, ACKS_KEY, acksStoredCanonically, readAcks, ruleOf, writeAc
 import { readStickies, STICKIES_KEY, storedCanonically, writeStickies, type StoredSticky } from "./stickyData.js";
 import { parseKey, VIEW_LIST_OF_LEVEL } from "./diagrams.js";
 import { sidecarData, toSidecar, type Sidecar } from "./designPerspectivesFile.js";
+import { rulesFromPieces, rulesPieces, type RulesPieces } from "./rulesData.js";
 import { toWorkspace, VIEW_LISTS, workspaceData, type Kind, type Workspace } from "./workspace.js";
 import { inlineMarkdown, inlineText, markdownBlocks } from "../shared/markdown.js";
 import type { Decision } from "../shared/types.js";
 import type { RoleDef } from "../shared/permissions.js";
+import { isPresetId, isRuleId, presetDef, ruleDef } from "../shared/rules.js";
 
 export type Unit =
   | { t: "ws"; k: string; v: unknown }
@@ -52,6 +57,8 @@ export type Unit =
   | { t: "ack"; holder: string; v: StoredAck }
   | { t: "views"; k: string; v: unknown }
   | { t: "sc"; k: string; v: unknown }
+  | { t: "preset"; id: string; v: boolean }
+  | { t: "rule"; id: string; v: Obj }
   | { t: "tg"; v: Obj }
   | { t: "lens"; v: Obj }
   | { t: "style"; target: string; v: Obj }
@@ -189,7 +196,13 @@ export function flatten(ws: Workspace, sc: Sidecar, decisions: Decision[] = [], 
   for (const [k, u] of acks) out.set(k, u);
 
   const s = sidecarData(sc);
-  for (const [k, v] of Object.entries(s)) if (!SIDECAR_SPLIT.has(k)) out.set(`sc:${k}`, { t: "sc", k, v });
+  for (const [k, v] of Object.entries(s)) {
+    const pieces = k === "rules" ? rulesPieces(v) : null;
+    if (pieces) {
+      for (const [id, on] of pieces.presets) out.set(`preset:${id}`, { t: "preset", id, v: on });
+      for (const [id, o] of pieces.overrides) out.set(`rule:${id}`, { t: "rule", id, v: o });
+    } else if (!SIDECAR_SPLIT.has(k)) out.set(`sc:${k}`, { t: "sc", k, v });
+  }
   for (const g of (s.tagGroups as Obj[] | undefined) ?? []) out.set(`tg:${String(g.name)}`, { t: "tg", v: g });
   for (const l of (s.lenses as Obj[] | undefined) ?? []) out.set(`lens:${String(l.id)}`, { t: "lens", v: l });
   for (const [target, v] of Object.entries((s.styles as Obj | undefined) ?? {})) out.set(`style:${target}`, { t: "style", target, v: v as Obj });
@@ -206,6 +219,36 @@ export function flatten(ws: Workspace, sc: Sidecar, decisions: Decision[] = [], 
   for (const d of decisions) out.set(`dec:${d.file}`, { t: "dec", v: d });
   for (const r of roles ?? []) out.set(`role:${r.id}`, { t: "role", v: r });
   return out;
+}
+
+/** The key of the rules settings when they are one unit. */
+const RULES_UNIT = "sc:rules";
+
+/** The pieces of the rules settings among these units. */
+function rulesIn(units: Units): RulesPieces {
+  const pieces: RulesPieces = { presets: [], overrides: [] };
+  for (const u of units.values()) {
+    if (u.t === "preset") pieces.presets.push([u.id, u.v]);
+    else if (u.t === "rule") pieces.overrides.push([u.id, u.v]);
+  }
+  return pieces;
+}
+
+/**
+ * The same versions with their rules settings in one form: when a version has them whole (sc:rules, not as dp writes them), the
+ * others get them whole too. A merge then sees one value on each side. Piece by piece, a rule changed on one side and the same
+ * rule inside the other side's whole value would be two units that never meet, and one of the changes would be lost in silence.
+ */
+export function sameRulesForm(base: Units, ours: Units, theirs: Units): [base: Units, ours: Units, theirs: Units] {
+  if (![base, ours, theirs].some((units) => units.has(RULES_UNIT))) return [base, ours, theirs];
+  return [withRulesWhole(base), withRulesWhole(ours), withRulesWhole(theirs)];
+}
+
+function withRulesWhole(units: Units): Units {
+  const whole = units.has(RULES_UNIT) ? undefined : rulesFromPieces(rulesIn(units));
+  if (!whole) return units; // whole already, or nothing was changed of the rules
+  const out: Units = new Map([...units].filter(([, u]) => u.t !== "preset" && u.t !== "rule"));
+  return out.set(RULES_UNIT, { t: "sc", k: "rules", v: whole });
 }
 
 export class UnitError extends Error {}
@@ -290,6 +333,9 @@ export function unflatten(units: Units): { ws: Workspace; sc: Sidecar; decisions
       case "sc":
         sc[u.k] = u.v;
         break;
+      case "preset":
+      case "rule":
+        break; // put together below: one value holds them all
       case "tg":
         tagGroups.push(u.v);
         break;
@@ -333,6 +379,9 @@ export function unflatten(units: Units): { ws: Workspace; sc: Sidecar; decisions
     const o = holder === PROJECT_HOLDER ? top : holder.startsWith("el:") ? els.get(id) : holder.startsWith("rel:") ? rels.get(id) : viewObjs.get(id)?.o;
     if (o) putAcks(o as Props, list); // the holder is gone: what was said about it goes with it
   }
+  const pieces = rulesIn(units);
+  const rules = rulesFromPieces(pieces, sc.rules);
+  if ((pieces.presets.length || pieces.overrides.length) && rules) sc.rules = rules;
   const ws = toWorkspace(structuredClone({ ...top, model, views }));
   const sidecar = toSidecar(structuredClone({ ...sc, tagGroups, lenses, styles, layouts }));
   decisions.sort((a, b) => a.file.localeCompare(b.file));
@@ -366,7 +415,11 @@ export function unitLabel(u: Unit): string {
     case "views":
       return `View settings "${u.k}"`;
     case "sc":
-      return u.k === "characteristics" ? "Characteristics list" : u.k === "cost" ? "Cost settings" : `Setting "${u.k}"`;
+      return u.k === "characteristics" ? "Characteristics list" : u.k === "cost" ? "Cost settings" : u.k === "rules" ? "Rules and presets" : `Setting "${u.k}"`;
+    case "preset":
+      return `Preset "${isPresetId(u.id) ? presetDef(u.id).title : u.id}"`;
+    case "rule":
+      return `Rule "${isRuleId(u.id) ? ruleDef(u.id).title : u.id}"`;
     case "tg":
       return `Tag group "${String(u.v.name)}"`;
     case "lens":
