@@ -252,6 +252,102 @@ test.describe("comments and follow-ups", () => {
   });
 });
 
+test.describe("two people on one row", () => {
+  /** A review whose row has an answer, open on the page. */
+  async function answered(page: Page, server: Server, key: string): Promise<{ row: string; other: string }> {
+    const review = await start(server);
+    const [row, other] = [rowId(review, key), rowId(review, "unclear-copy")];
+    await send(server, "PATCH", `/checklist/${row}`, { verdict: "present" });
+    await page.reload();
+    await openReview(page, `review/${review.review.id}`);
+    await page.getByTestId("review-filter-all").click();
+    return { row, other };
+  }
+  /** Something the person does on another row: the page sees then what changed meanwhile. */
+  const look = (page: Page, other: string) => verdict(page, other, "possible").check();
+
+  test("a comment or a follow-up that another person adds first: the typed text stays, and nothing is added twice", async ({ page, server }) => {
+    const { row, other } = await answered(page, server, "no-owner");
+    await page.getByTestId(`review-comment-${row}`).click();
+    const text = page.getByTestId(`review-comment-new-${row}-text`);
+    await text.fill("Three paragraphs about the owner.");
+    await send(server, "POST", `/checklist/${row}/comment`, { text: "Mine first", kind: "comment" });
+    // The page does not know yet: the server refuses, and the text stays.
+    await text.press("ControlOrMeta+Enter");
+    await expect(page.getByTestId(`review-comment-taken-${row}`)).toContainText("turned into a comment meanwhile");
+    await expect(text).toHaveValue("Three paragraphs about the owner.");
+    expect(await threads(server)).toHaveLength(1);
+    await page.getByTestId(`review-comment-form-${row}`).getByRole("button", { name: "Cancel" }).click();
+    await confirmDialog(page);
+    await expect(page.getByTestId(`review-comment-form-${row}`)).toHaveCount(0);
+    await expect(page.getByTestId(`review-comment-${row}`)).toHaveCount(0);
+
+    await page.getByTestId(`review-follow-up-${row}`).click();
+    const task = page.getByTestId(`review-follow-up-text-${row}`);
+    await task.fill("Name an owner by Friday");
+    const theirs = await send<ChecklistItem>(server, "POST", `/checklist/${row}/follow-up`, { text: "Mine first" });
+    await look(page, other);
+    await expect(page.getByTestId(`review-follow-up-taken-${row}`)).toBeVisible();
+    await expect(task).toHaveValue("Name an owner by Friday");
+    // Once the other task is done, this one can be added.
+    await send(server, "PATCH", `/checklist/${theirs.id}`, { status: "done" });
+    await verdict(page, other, "present").check();
+    await expect(page.getByTestId(`review-follow-up-taken-${row}`)).toHaveCount(0);
+    await task.press("ControlOrMeta+Enter");
+    await expect(page.getByTestId(`review-follow-up-form-${row}`)).toHaveCount(0);
+    expect((await checklist(server)).items.filter((i) => i.followUpOf === row).map((i) => [i.text, i.status])).toEqual(
+      expect.arrayContaining([
+        ["Mine first", "done"],
+        ["Name an owner by Friday", "open"],
+      ]),
+    );
+  });
+
+  test("a note that another person changes meanwhile is shown, and replaced only after a question", async ({ page, server }) => {
+    const { row, other } = await answered(page, server, "no-owner");
+    const note = page.getByTestId(`review-note-${row}`);
+    await note.fill("My note");
+    await send(server, "PATCH", `/checklist/${row}`, { answer: "Checked with the database team." });
+    await look(page, other);
+    const theirs = page.getByTestId(`review-note-other-${row}`);
+    await expect(theirs).toContainText("Checked with the database team.");
+    await expect(note).toHaveValue("My note");
+
+    await page.getByTestId(`review-note-save-${row}`).click();
+    await expect(page.getByTestId("dialog")).toContainText("Checked with the database team.");
+    await page.getByTestId("dialog-cancel").click();
+    expect((await itemOf(server, row)).answer).toBe("Checked with the database team.");
+    await expect(note).toHaveValue("My note");
+    await page.getByTestId(`review-note-save-${row}`).click();
+    await confirmDialog(page);
+    await waitUntil(async () => (await itemOf(server, row)).answer === "My note");
+    await expect(theirs).toHaveCount(0);
+    await expect(page.getByTestId("dialog")).toHaveCount(0);
+  });
+
+  test("the chosen place of a comment stays when what dp found changes while it is written", async ({ page, server }) => {
+    const { row } = await answered(page, server, "no-decision");
+    await page.getByTestId(`review-comment-${row}`).click();
+    const places = page.getByTestId(`review-comment-on-${row}`);
+    const chosen = () => places.evaluate((s: HTMLSelectElement) => s.selectedOptions[0]?.textContent);
+    await places.selectOption({ index: 1 });
+    const name = await chosen();
+    const dp = page.getByTestId(`review-dp-${row}`);
+    // The first finding is the one of that place: acknowledged, it goes behind the others.
+    await dp.locator('[data-testid^="finding-ack-"]').first().click();
+    await page.getByTestId("finding-reason").fill("Settled long ago.");
+    await page.getByTestId("finding-save").click();
+    await expect(page.getByTestId(`review-dp-said-${row}`)).toContainText("1 of them acknowledged");
+    expect(await places.locator("option").nth(1).textContent()).not.toBe(name);
+    expect(await chosen()).toBe(name);
+    await page.getByTestId(`review-comment-new-${row}-text`).press("ControlOrMeta+Enter");
+    await expect(page.getByTestId(`review-thread-${row}`)).toHaveText("Show the comment");
+    const [thread] = await threads(server);
+    const state = (await api(server, "/state")) as { elements: { id: string; name: string }[] };
+    expect(state.elements.find((e) => e.id === thread!.target.id)?.name).toBe(name);
+  });
+});
+
 test.describe("acknowledging", () => {
   // The demo as it ships, so that no other finding about its records comes beside it.
   test.use({ sampleRecords: true });

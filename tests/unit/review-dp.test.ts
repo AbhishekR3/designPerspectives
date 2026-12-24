@@ -187,6 +187,25 @@ describe("in the scope of a review", () => {
     expect(dpSaysOf(parts, ofRule(CYCLE), { scope: at("d") }).state).toBe("clear");
   });
 
+  it.each<[RuleId, "to" | "from" | "both"]>([
+    ["structure/many-dependents", "to"],
+    ["structure/many-dependencies", "from"],
+    ["structure/god-component", "both"],
+  ])("%s counts another system as one box, and is found from the container in it that has the line, not from the one beside it", (rule, way) => {
+    const numbers = Array.from({ length: 10 }, (_, i) => i);
+    const parts: Parts = {
+      containers: boxes("hub"),
+      systems: numbers.map((i) => box(`s${i}`, {}, { containers: [box(`near${i}`, {}, { components: boxes(`part${i}`) }), box(`beside${i}`)] })),
+      // The last one has its line at a component.
+      lines: numbers.flatMap((i) => {
+        const end = i === 9 ? `part${i}` : `near${i}`;
+        return [...(way === "from" ? [] : [says(end, "hub")]), ...(way === "to" ? [] : [says("hub", end)])];
+      }),
+    };
+    for (const id of ["hub", "s0", "near0", "s9", "near9"]) expect([id, dpSaysOf(parts, ofRule(rule), { scope: at(id) }).state]).toEqual([id, "found"]);
+    for (const id of ["beside0", "beside9"]) expect([id, dpSaysOf(parts, ofRule(rule), { scope: at(id) }).state]).toEqual([id, "clear"]);
+  });
+
   it("what is about a line is found from both of its ends", () => {
     const parts: Parts = { containers: boxes("a", "b", "d"), lines: times(5, "a", "b") };
     const states = ["a", "b", "d"].map((id) => dpSaysOf(parts, ofRule("runtime/chatty-pair"), { scope: at(id) }).state);

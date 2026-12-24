@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { isRuleId } from "../../../src/shared/rules";
 import { Composer, timeAgo, useAuthor, type CommentsApi } from "../common/comments";
+import { confirmDialog } from "../common/dialogs";
 import { FindingsList } from "../common/Findings";
 import type { Listed } from "../common/findingsText";
 import { Icon } from "../common/icons";
@@ -17,7 +18,7 @@ import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import type { FindingTargets } from "../hooks/useFindingTargets";
 import type { ReviewApi } from "../hooks/useReview";
 import { useBusy } from "../panels/formParts";
-import { ANSWER_MAX, canActOn, isDesignReviewVerdict, REVIEW_VERDICTS, verdictLabel, type ChecklistItem, type DesignReviewRow, type Finding, type ObjectTarget } from "../types";
+import { ANSWER_MAX, canActOn, isDesignReviewVerdict, REVIEW_VERDICTS, verdictLabel, type ChecklistItem, type CommentTarget, type DesignReviewRow, type Finding, type ObjectTarget } from "../types";
 
 const SCOPE = "page:review" as const;
 /** Findings shown at once; more are folded. */
@@ -94,7 +95,7 @@ export function ReviewRow({ row, level, ctx }: { row: DesignReviewRow; level: 3 
   const canComment = ctx.comments.can && !commented;
   /** One task at a time: the next can be made once the last is done or skipped. */
   const waiting = row.followUps.some((t) => t.status === "open");
-  /** The actions stay while one of them is being written, also when the answer changes meanwhile. */
+  /** The actions stay while one of them is being written, also when the answer changes meanwhile or another person does the same: a typed text goes only when its writer sent it or let it go. */
   const act = can && (form !== null || (canActOn(item.verdict) && (canComment || !waiting)));
   const closeForm = (to: string) => {
     next.current = to;
@@ -221,10 +222,22 @@ export function ReviewRow({ row, level, ctx }: { row: DesignReviewRow; level: 3 
 
       {act && (
         <div className="dreview-act">
-          {form === "comment" && !commented ? (
-            <CommentForm row={row} ctx={ctx} onSend={() => (next.current = `review-thread-${id}`)} onDone={(made) => closeForm(made ? `review-thread-${id}` : `review-comment-${id}`)} />
-          ) : form === "follow-up" && !waiting ? (
-            <FollowUpForm item={item} ctx={ctx} onSend={() => (next.current = `review-task-${id}`)} onDone={(made) => closeForm(made ? `review-task-${id}` : `review-follow-up-${id}`)} />
+          {form === "comment" ? (
+            <CommentForm
+              row={row}
+              taken={commented}
+              ctx={ctx}
+              onSend={() => (next.current = `review-thread-${id}`)}
+              onDone={(made) => closeForm(made ? `review-thread-${id}` : `review-comment-${id}`)}
+            />
+          ) : form === "follow-up" ? (
+            <FollowUpForm
+              item={item}
+              taken={waiting}
+              ctx={ctx}
+              onSend={() => (next.current = `review-task-${id}`)}
+              onDone={(made) => closeForm(made ? `review-task-${id}` : `review-follow-up-${id}`)}
+            />
           ) : (
             <div className="dreview-actions">
               {canComment && (
@@ -379,21 +392,34 @@ function Dp({ row, level, ctx, heading }: { row: DesignReviewRow; level: 3 | 4; 
 function Note({ item, ctx }: { item: ChecklistItem; ctx: RowCtx }) {
   const { id } = item;
   const stored = item.answer ?? "";
-  /** What is being typed; null while the field shows the stored note. */
-  const [text, setText] = useState<string | null>(null);
+  /** What is being typed, and the note it was started from; null while the field shows the stored note. */
+  const [typed, setTyped] = useState<{ text: string; from: string } | null>(null);
   const [busy, guard] = useBusy();
   const field = useRef<HTMLTextAreaElement>(null);
-  const dirty = text !== null && text !== stored;
-  const reset = () => setText(null);
+  const dirty = typed !== null && typed.text !== stored;
+  /** Another person saved a note since this one was started. */
+  const changed = dirty && typed.from !== stored;
+  const reset = () => setTyped(null);
   const confirmLeave = useUnsavedGuard(dirty, { scope: SCOPE, message: "The note of a row is not saved.", onDiscard: reset });
   const save = () =>
     guard(async () => {
       if (!dirty) return;
-      const sent = text;
+      const sent = typed.text;
+      if (changed) {
+        const yes = await confirmDialog({
+          title: "Replace the other note?",
+          message: `${item.answeredBy ?? "Somebody"} changed this note while you were typing. Saving replaces it with yours.`,
+          lists: [{ title: "The other note", items: [stored || "(empty: the note was taken away)"] }],
+          confirmLabel: "Replace it",
+          danger: true,
+          startOnCancel: true,
+        });
+        if (!yes) return;
+      }
       ctx.say("");
       if (!(await ctx.review.note(id, sent.trim()))) return;
       // What was typed on meanwhile stays.
-      setText((t) => (t === sent ? null : t));
+      setTyped((t) => (!t || t.text === sent ? null : { text: t.text, from: sent.trim() }));
       ctx.say(sent.trim() ? "Note saved." : "The note is removed.");
       // The buttons go with what they did.
       if (!document.activeElement?.closest("[data-own-save]")) field.current?.focus();
@@ -421,8 +447,23 @@ function Note({ item, ctx }: { item: ChecklistItem; ctx: RowCtx }) {
           Note<span className="visually-hidden">: {item.text}</span>
         </span>
         {/* It takes Ctrl/Cmd+S itself (common/saveShortcut.ts leaves such a field alone). */}
-        <textarea ref={field} rows={2} maxLength={ANSWER_MAX} value={text ?? stored} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} data-own-save data-testid={`review-note-${id}`} />
+        <textarea
+          ref={field}
+          rows={2}
+          maxLength={ANSWER_MAX}
+          value={typed?.text ?? stored}
+          onChange={(e) => setTyped({ text: e.target.value, from: dirty ? typed.from : stored })}
+          onKeyDown={onKey}
+          data-own-save
+          data-testid={`review-note-${id}`}
+        />
       </label>
+      {changed && (
+        <div role="status" data-testid={`review-note-other-${id}`}>
+          <span className="muted small">{item.answeredBy ?? "Somebody"} changed this note while you were typing. It says now:</span>
+          <p>{stored || "(empty)"}</p>
+        </div>
+      )}
       {dirty && (
         <div className="dreview-actions">
           <button className="small primary" aria-busy={busy} onClick={() => void save()} title="Ctrl/Cmd+S" aria-label={`Save the note: ${item.text}`} data-testid={`review-note-save-${id}`}>
@@ -453,20 +494,31 @@ function ActForm({ label, about, testId, children }: { label: string; about: str
   );
 }
 
-/** `onSend`: before it is sent, since the form goes as soon as the row has its comment. `onDone`: the form is to close. */
-function CommentForm({ row, ctx, onSend, onDone }: { row: DesignReviewRow; ctx: RowCtx; onSend(): void; onDone(made: boolean): void }) {
+/** What another person did to the row while a form was open: the server takes no second one, and the typed text stays to be copied. */
+const Taken = ({ children, testId }: { children: ReactNode; testId: string }) => (
+  <p role="status" data-testid={testId}>
+    {children}
+  </p>
+);
+
+const sameTarget = (a: CommentTarget, b: CommentTarget): boolean => a.type === b.type && a.id === b.id;
+
+/** `taken`: the row has a comment. `onSend`: before it is sent, for where the focus goes. `onDone`: the form is to close. */
+function CommentForm({ row, taken, ctx, onSend, onDone }: { row: DesignReviewRow; taken: boolean; ctx: RowCtx; onSend(): void; onDone(made: boolean): void }) {
   const { id } = row.item;
-  const places = commentPlaces(row, ctx.scopeMissing ? null : ctx.scope);
-  const [at, setAt] = useState(0);
+  const now = commentPlaces(row, ctx.scopeMissing ? null : ctx.scope);
+  // The place is kept as it was chosen: the list follows dp's findings, which can change while the comment is written.
+  const [place, setPlace] = useState<CommentTarget>(now[0]!);
+  const places = now.some((p) => sameTarget(p, place)) ? now : [place, ...now];
   const [name, setName] = useAuthor(ctx.comments.me);
   const made = useRef(false);
-  const place = places[Math.min(at, places.length - 1)]!;
   return (
     <ActForm label="Turn into a comment" about={row.item.text} testId={`review-comment-form-${id}`}>
+      {taken && !made.current && <Taken testId={`review-comment-taken-${id}`}>This row was turned into a comment meanwhile, so this one cannot be added. Copy your text to add it there.</Taken>}
       {places.length > 1 ? (
         <label className="field">
           <span>Put the comment on</span>
-          <select value={at} onChange={(e) => setAt(Number(e.target.value))} data-testid={`review-comment-on-${id}`}>
+          <select value={places.findIndex((p) => sameTarget(p, place))} onChange={(e) => setPlace(places[Number(e.target.value)]!)} data-testid={`review-comment-on-${id}`}>
             {places.map((p, i) => (
               <option key={`${p.type}:${p.id}`} value={i}>
                 {ctx.targets.targetName(p)}
@@ -503,9 +555,9 @@ function CommentForm({ row, ctx, onSend, onDone }: { row: DesignReviewRow; ctx: 
   );
 }
 
-/** `onSend` and `onDone` as those of `CommentForm`. */
-function FollowUpForm({ item, ctx, onSend, onDone }: { item: ChecklistItem; ctx: RowCtx; onSend(): void; onDone(made: boolean): void }) {
-  const start = followUpStart(item);
+/** `taken`: the row has an open follow-up. `onSend` and `onDone` as those of `CommentForm`. */
+function FollowUpForm({ item, taken, ctx, onSend, onDone }: { item: ChecklistItem; taken: boolean; ctx: RowCtx; onSend(): void; onDone(made: boolean): void }) {
+  const [start] = useState(() => followUpStart(item));
   const [text, setText] = useState(start);
   const [busy, guard] = useBusy();
   const confirmLeave = useUnsavedGuard(text !== start, { scope: SCOPE, message: "The follow-up is not added yet.", onDiscard: () => onDone(false) });
@@ -524,6 +576,7 @@ function FollowUpForm({ item, ctx, onSend, onDone }: { item: ChecklistItem; ctx:
   return (
     <ActForm label="Follow up" about={item.text} testId={`review-follow-up-form-${item.id}`}>
       <p>It goes on the checklist as an open task, in the section “Follow-ups from design reviews”.</p>
+      {taken && !busy && <Taken testId={`review-follow-up-taken-${item.id}`}>This row was followed up meanwhile. Another task can be added when that one is done or skipped.</Taken>}
       <label className="field">
         <span>What is to be done</span>
         <textarea
