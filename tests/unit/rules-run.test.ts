@@ -265,6 +265,23 @@ describe("the home page", () => {
     await ok(c.post("/api/import/scan"));
     expect(await count()).toBe(0);
   });
+
+  it("looks again when an item of an import draft is reviewed", async () => {
+    const dir = bare(1);
+    rules(dir, { overrides: { review: { off: false }, descriptions: { off: true } } });
+    const c = client(dir);
+    const { id } = await ok(c.post("/api/drafts", { title: "From the code" }));
+    const file = path.join(dir, "architecture", "import", "reviews", `${id}.json`);
+    const review = (decision: string): void => {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, JSON.stringify({ schemaVersion: 1, items: { "object:a": { kind: "object", name: "A", pointer: "/objects/0", level: "unverified", checks: [], decision } } }));
+    };
+    review("pending");
+    const count = async (): Promise<number> => (await ok(c.get("/api/home"))).projects[0].problems.warnings;
+    expect(await count()).toBe(1);
+    review("accepted");
+    expect(await count()).toBe(0);
+  });
 });
 
 describe("a static export", () => {
