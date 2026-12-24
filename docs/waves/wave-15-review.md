@@ -133,7 +133,7 @@ Faults that were there before 15b:
 - **`for`** (`{task, level?, container?}`) on `POST /api/import/handoff/result` says which part a reply is for. dp answers 409 when the last prompt it wrote was for another one, or when the reply itself is for another one. The page always sends it; without it nothing changes.
 - **`chat: true`** on `POST /api/import/handoff` gives the one prompt for a chat app.
 - **`localFile`** is allowed for `import-level` on a direct run.
-- **A run that fails because the reply is no usable JSON** (422) also carries `problem` and `problemText`, in the words of the paste box. That of a reply that was cut off can carry `split: true`, for the hint to ask in parts.
+- **A run that fails because the reply is no usable JSON** (422) also carries `problem` and `problemText`, in the words of the paste box. That of a cut-off reply to the Import page's handoff can carry `split: true`, which leads to asking in parts.
 - These body fields are not in the snapshot. No command, flag, exit code, permission or `dp.*` key was added.
 
 ## How it was checked
@@ -141,7 +141,8 @@ Faults that were there before 15b:
 ### Commands
 
 - **15a:** `npm run ci` passed on the last code commit `a200895`: 5,584 unit, API and command-line tests in 249 files, 697 browser tests, the demo check and the package check (498 files, 11.2 MB). The one commit after it changes `docs/waves/README.md` only.
-- **15b:** @@CI
+- **15b:** `npm run ci` passed on commit `cd8969c`, after the last code commit: 6,147 unit, API and command-line tests in 272 files, 759 browser tests, the demo check and the package check (523 files, 11.6 MB). The commits after it change documents only. In the run before it one time budget failed (594 ms, budget 570 ms) while other scripts used the machine; alone it takes 186 to 194 ms.
+- **15b:** `dp bmo eval --canned` passed before the last reviews: 32 cases, 180 canned answers.
 
 ### Tests added
 
