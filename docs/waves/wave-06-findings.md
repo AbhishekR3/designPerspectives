@@ -2,7 +2,7 @@
 
 |                 |                                                                                                                                                                                                                                                |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Status**      | Architecture drift is a planned feature, not built here. This wave builds the part that Waves 8, 11 and 13 need: one Finding shape and acknowledgements, plus two first finding kinds that dp can compute from the model. Ready to run         |
+| **Status**      | Architecture drift is a planned feature, not built here. This wave builds the part that Waves 8, 11 and 13 need: one Finding shape and acknowledgements, plus two first finding kinds that dp can compute from the model. Ready to run; checked against the code on 2026-12-23, after Wave 15. One question is open, with a recommendation that holds until it is answered: [OQ-MOD-1](../open_questions.md#oq-mod-1-what-is-a-broken-connection-when-dp-already-refuses-a-missing-end) (item 6) |
 | **Branch**      | `feat/w06-findings`, from `main`                                                                                                                                                                                                               |
 | **Size**        | M (was M–L)                                                                                                                                                                                                                                    |
 | **Release**     | 0.11.0 (with Waves 7, 8, 31)                                                                                                                                                                                                                   |
@@ -25,11 +25,17 @@ The Finding shape and acknowledgements come from answer A5 and stay. "Broken con
 
 ## What exists today [Fact]
 
-- **Warnings dp makes:** `dp check` reports errors and warnings (`src/core/cliReports.ts:25-62`): model problems from `validate.ts`, missing or hidden code paths, and unmapped code (`src/import/unmappedCode.ts:20-47`). `--strict` fails on warnings (`src/cli.ts:393-405`).
-- **Where findings could show:** `AttentionItem` kinds (`src/shared/types.ts:1166-1172`); the home page's "needs a look" list (`src/core/homeSummary.ts:168-240`); the bell's "Now" list, built in the browser (`ui/src/App.tsx:591-610`); overlays (`ui/src/colourOverlays.ts:8-14`, `:143-196`).
-- **Project-level data on the workspace and views:** `holderOf` in `src/core/targets.ts` (moved from the removed linked-work code, pre-wave item C-9; Wave 2's stickies reuse it too; `modelEdits.ts` must not import `targets.ts`, because `diagrams.ts` imports `modelEdits.ts`, so edits that use it live in their own module) gives the holder of `dp.*` data for an element, relationship, view or the workspace.
-- **Element ids do not change on rename** (`src/core/modelEdits.ts` header), so finding ids keyed on elements stay stable.
-- Catalog drift is model-to-model only (`src/core/catalog.ts:46-55`) and stays as it is.
+- **Warnings dp makes:** `dp check` reports errors, warnings and information lines (`checkProject`, `src/core/cliReports.ts:72-149`). `--strict` fails on warnings (`src/cli.ts:549-583`); `--json` prints `{errors, warnings, infos, comments}`. The model problems of `validate.ts` are errors. There are 17 kinds of warning:
+  - code paths of an element or a relationship: hidden (`:96`), missing (`:100`), and code no component maps (`src/import/unmappedCode.ts`);
+  - key code: file missing, name missing, outside the element's code paths (`:117-119`);
+  - decisions: about an object that is gone (`decisionWarnings`), a `code:` link to a missing file, an assumption that is not in the checklist (`decisionLinkWarnings`);
+  - data access (`dataAccessChecks`): sensitive data that people can delete, that check skipped because the model is too large, data nobody creates, data that neither end of a line lists;
+  - a sample over the cap, on a relationship, a stage or a flow step (`longSampleWarnings`);
+  - attachments (`attachmentChecks`): stored files nothing uses, a store near its cap, an attached file that is not in the store.
+- **Where findings could show:** `AttentionItem` kinds (`src/shared/types.ts:1783-1789`); the home page's "needs a look" list (`homeSummary`, `src/core/homeSummary.ts:180-259`), which has an item `warnings` already (`:209-217`); the bell's "Now" list, built in the browser (`standing`, `ui/src/App.tsx:996-1032`); overlays (`ui/src/colourOverlays.ts:8`, `:37-69`, `:109-173`).
+- **Project-level data on the workspace and views:** `holderOf` in `src/core/targets.ts` (moved from the removed linked-work code, pre-wave item C-9; Wave 2's stickies reuse it too; `modelEdits.ts` must not import `targets.ts`, because `diagrams.ts` imports `modelEdits.ts`, so edits that use it live in their own module, as `stickies.ts` and `attachmentRefs.ts` do) gives the holder of `dp.*` data for an element, relationship, view or the workspace.
+- **Element ids do not change on rename** (`src/core/modelEdits.ts` header), so finding ids keyed on elements stay stable. The one exception is the first rename right after an element was made (`reslugElement`), which must carry its acknowledgements over.
+- Catalog drift is model-to-model only (`src/core/catalog.ts:47`) and stays as it is.
 
 ## Design
 
@@ -50,9 +56,9 @@ The Finding shape and acknowledgements come from answer A5 and stay. "Broken con
 
 2. **Acknowledgements as model data** (★A5, ★Q6.1).
    - Stored as `dp.acks` `[{finding, reason, by, date}]` on the target element, relationship or view. Project-wide findings are stored on the workspace.
-   - Edits go through `modelEdits.ts` (`acknowledgeFinding`, `clearAcknowledgement`), so they show in diffs and drafts. Acknowledging needs the `edit` permission on the version shown (`draft.edit` in a draft): acknowledgements are model data and go through drafts. (A separate `acknowledge` permission is not added.)
+   - Edits (`acknowledgeFinding`, `clearAcknowledgement`) go through `Project.edit` in a module of their own, `src/core/acknowledgements.ts`: it needs `holderOf`, so it cannot be `modelEdits.ts`. `by` and `date` are set by the server. They show in diffs and drafts. Acknowledging needs the `edit` permission on the version shown (`draft.edit` in a draft): acknowledgements are model data and go through drafts. (A separate `acknowledge` permission is not added.)
    - `dp check` reports stale acknowledgements, whose finding no longer appears.
-3. **First producers: the warnings dp already makes.** Each `dp check` warning becomes a Finding with a rule id (`model/missing-description`, `code/path-missing`, `code/path-hidden`, `code/unmapped`, and Wave 5's `key-code/file-missing`, `key-code/name-missing`), a target and evidence. The text and exit codes of `dp check` stay as they are, except that **an acknowledged warning no longer counts under `--strict`** and the summary says "N acknowledged".
+3. **First producers: the warnings dp already makes.** Each of the 17 kinds above becomes a Finding with a rule id (`code/path-missing`, `code/path-hidden`, `code/unmapped`, the three of `KEY_CODE_RULES` in `src/shared/types.ts`: `key-code/file-missing`, `key-code/name-missing`, `key-code/outside-paths`, and one id for each of the others), a target and evidence. Missing descriptions are not among them: `dp check` does not warn about them today, and MOD-16 gives them to Wave 8. The text and exit codes of `dp check` stay as they are, except that **an acknowledged warning no longer counts under `--strict`** and the summary says "N acknowledged".
 4. **Interfaces.**
    - `GET /api/findings` computes the findings of the version shown (main, a draft or a git ref, by the usual headers).
    - `POST /api/findings/acknowledge` and `.../clear`: permission `edit` (`draft.edit` in a draft).
@@ -62,9 +68,9 @@ The Finding shape and acknowledgements come from answer A5 and stay. "Broken con
    - **A Findings page** (`p=findings`).
    - A **"findings" overlay**: boxes coloured by their highest unacknowledged severity.
    - A "needs a look" item kind `finding` on the home page, and a count in the bell's "Now". As Wave 34 planned, new findings can also reach "Since you looked" as a source added to `NOTICE_SOURCES` in `src/core/notices.ts` (built in Wave 34). (The rule that the home list and the top-bar badge agree on proposed decisions is already in place from the pre-wave batch.)
-   - **Hidden objects.** A finding about an object hidden from the person by their role is hidden too, in the page, the overlay, the home list, `dp check` and BMO.
+   - **Hidden objects.** Hiding by role is not built (Wave 19). The functions that give findings take a set of hidden element ids, empty until then, as `src/core/notices.ts` does. A finding about an element in the set is left out of the page, the overlay, the home list and BMO. `dp check` has no person and hides nothing.
 6. **Two more finding kinds, computed from the model** (the first two rows of the ideas on logs and metrics as bottleneck input; the telemetry rows are not built).
-   - **Broken connection.** A relationship or flow step whose end or address is missing or unresolvable (no target element, an empty `dp.run.url` where one is required, a flow step on a deleted relationship). Class computed, outcome found.
+   - **Broken connection.** dp refuses most of these already: a relationship with a missing end and a flow step on a missing relationship are errors of `validate.ts`, and no rule says that an element needs an address (RUN-07). Until OQ-MOD-1 is answered, its recommendation holds: those errors show as findings with the severity error that cannot be acknowledged; a connector stage that names an element which is not in the model (`elementId` in `dp.stages`, treated as no link today, `src/core/connectors.ts:78`) is the new finding; a missing address is none. Class computed, outcome found.
    - **Structural bottleneck candidate.** An element that the model's lines make a single point many others depend on (many incoming lines and chains through it, computed from the graph; the wave fixes the rule, shows its numbers in the evidence and states what it could not see). Class heuristic. It is worded "suggested risk, not a proven bug".
    - Anti-patterns found from telemetry are a planned feature with no release.
 
@@ -174,6 +180,7 @@ _The owner's words as written. Every question here is answered and applied. When
 - ★Q6.1 or ★A5 prefers a side file for acknowledgements.
 - Anyone asks to bring drift back into this wave.
 - The rule for a structural bottleneck candidate cannot be stated in plain words with its numbers shown.
+- OQ-MOD-1 is answered in another way than its recommendation while the wave runs.
 
 ## Steps and agents
 
@@ -189,7 +196,7 @@ _The owner's words as written. Every question here is answered and applied. When
 
 ## Required in this wave
 
-- **Routes.** `ROUTE_RULES` for acknowledge and clear (permission `edit`; `draft.edit` in a draft). GET routes need `open` and apply the hiding rule.
+- **Routes.** `ROUTE_RULES` for acknowledge and clear (permission `edit`; `draft.edit` in a draft). GET routes have no `ROUTE_RULES` entry; they need `open` and apply the set of hidden elements.
 - **Hub.** Home-page items per project, only for projects the person can open; the project's permissions decide acknowledgements.
 - **Read-only mode.** No acknowledgements.
 - **Model data.** `dp.acks` on elements, relationships, views and the workspace needs units, a diff label ("Acknowledgements"), merge, the change list and `dp diff`.
@@ -202,7 +209,7 @@ _The owner's words as written. Every question here is answered and applied. When
 - **Acknowledgements.** Round trip; in a draft, then applied; undo; a stale acknowledgement is reported.
 - **`dp check`.** The same output as before for unacknowledged warnings; an acknowledged warning does not fail `--strict`; the summary counts it.
 - **Producers.** Each existing warning appears once as a Finding with the right target. A broken connection and a bottleneck candidate appear on a fixture, with evidence and the "suggested risk" wording; neither appears on a healthy fixture.
-- **Permissions.** A person with `draft.edit` acknowledges in a draft; a person without `edit` cannot acknowledge on main. A finding about an element hidden from the person is absent from the API.
+- **Permissions.** A person with `draft.edit` acknowledges in a draft; a person without `edit` cannot acknowledge on main. With a set of hidden elements passed in, a finding about one of them is absent.
 - **Browser.** The Findings page: acknowledge, then the item leaves the count and the overlay.
 
 ## Docs
@@ -213,7 +220,27 @@ _The owner's words as written. Every question here is answered and applied. When
 
 ## Settled details
 
-- A pinned key-code entry (Wave 5) that no longer matches (file gone, or the name gone) is a finding the person can acknowledge. It is never silent and never removed by dp; when only the name is gone and the file exists, the finding says so.
+- A pinned key-code entry (Wave 5) that no longer matches (the file gone, the name gone, or the file no longer under the element's code paths) is a finding the person can acknowledge. It is never silent and never removed by dp; when only the name is gone and the file exists, the finding says so.
+
+## Settled by the check of 2026-12-23
+
+What the plan left open or got wrong, found by reading the code after Wave 15. Each point is for the builder to follow or to improve on; none needs the owner.
+
+- **Exit codes.** The two new kinds must not make `--strict` fail for a project that passes today: the bottleneck candidate and the broken stage link have the severity info, and stale acknowledgements are `i` lines.
+- **Ids.** The text of `code/path-missing` holds the folder of the code on that computer, so an id is made from the rule, the target and the path, never from the text. File counts and lists of people are not key facts.
+- **Stale or not checked.** An acknowledgement is stale only when its rule ran. Some rules do not always run: key code needs a code gate (the home page passes none), unmapped code needs `evidence.json`, and the sensitive-data check is skipped on a very large model.
+- **Drafts and git refs.** `checkProject` reads main, its drafts and the folders of main. `GET /api/findings` answers for the version shown, so the checks move into a function that takes one version of the model and a code source; `checkProject` calls it.
+- **Merge and diff.** The properties of an element are one unit, so an acknowledgement on main and a change to the same element in a draft would be a conflict on apply. Each acknowledgement is a unit of its own, as each sticky note is (`stk:`). The diff of a diagram and of the workspace names only some properties today; it needs the label "Acknowledgements" too.
+- **Targets without a holder.** A decision and a stored file are no `ObjectTarget`, and a connector or code diagram holds no data. Findings about decisions and attachments go on the project and name the decision or the file in the evidence.
+- **The bottleneck's number** is one named constant in `findings.ts`; it moves to the rule registry with Wave 8 (COD-12).
+- **The home page** has the item `warnings`. The new kind takes its place, so that nothing is counted twice.
+- **Copies.** A duplicated element starts without acknowledgements (`duplicateElement` copies every property).
+- **Export.** `--without findings` is a known name that does nothing yet (`src/export/options.ts`): build it, also for the workspace's own properties, which `withoutProperties` skips. The snapshot needs `/findings`, with no absolute path in a text.
+- **`dp.acks`** goes into `DP_PROPERTY_KEYS`, the header of `modelEdits.ts`, `PACK_FIELDS` and the surface snapshot. A test pins the keys of `dp check --json`.
+- **Hub.** `dp check --hub` prints findings per project.
+- **The demo** has no warning, and a test pins that (`tests/unit/cli-check-diff.test.ts`). Acknowledge the demo's bottleneck candidate if the rule finds one; else give the demo a finding and change that test.
+- **The bell.** A notice source needs a new `NoticeKind` and, for a finding, a place to open. Build it only if it stays small; the count in "Now" is what the wave needs.
+- **Docs that the close brings in line:** COD-15 (the finding for a pin that stops matching), CAN-11 and HUB-03 (bell and home list), PRO-18 (`--without findings`), and the Wave 19 file, which should name findings among what hiding covers.
 
 ## Out of scope
 
