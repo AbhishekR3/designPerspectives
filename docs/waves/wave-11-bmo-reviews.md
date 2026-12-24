@@ -2,11 +2,11 @@
 
 |                 |                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Status**      | Owner answers applied. BMO's reviews are added to the Review page that [Wave 31](wave-31-design-review.md) builds for review by hand. Ready to run after Wave 9                                                                                                                                                                                                                                                                                      |
+| **Status**      | Owner answers applied. BMO's reviews are added to the Review page that [Wave 31](wave-31-review.md) built for review by hand. Ready to run after Wave 9                                                                                                                                                                                                                                                                                      |
 | **Branch**      | `feat/w11-bmo-reviews`, from `main` after Wave 9 is merged                                                                                                                                                                                                                                                                                                                                                                                           |
 | **Size**        | M                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | **Release**     | 0.12.0 (with Waves 9, 18, 17, 19)                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| **Depends on**  | Wave 1 (templates, packs, citations, labels), Wave 3 (reference library), Wave 8 (deterministic findings), Wave 9 (characteristics table), [Wave 31](wave-31-design-review.md) (the Review page and its "Design review" starter list), [Wave 33](wave-33-review.md) (turns for larger scopes) and [Wave 30](wave-30-review.md) (evaluation cases). Risk storming is a planned feature with no release, so the risk parts are left out |
+| **Depends on**  | Wave 1 (templates, packs, citations, labels), Wave 3 (reference library), Wave 8 (deterministic findings), Wave 9 (characteristics table), [Wave 31](wave-31-review.md) (the Review page and its "Design review" list), [Wave 33](wave-33-review.md) (turns for larger scopes) and [Wave 30](wave-30-review.md) (evaluation cases). Risk storming is a planned feature with no release, so the risk parts are left out |
 | **Owner items** | 22, the BMO part of 7, and "ADR broken or violated" from the vision (feature L) ([README.md](README.md#where-each-item-went))                                                                                                                                                                                                                                                                                                                        |
 
 Read [README.md](README.md) first: its rules, agents and checks apply to this wave.
@@ -40,7 +40,12 @@ Every result is cited, labelled and shown next to what dp found by itself. Nothi
 - Wave 8: deterministic detectors and Findings.
 - Wave 9: needed and current ratings.
 - Wave 3: the Compliance section of a decision, which can name a rule.
-- Wave 31: the Review page, review by hand, and the "Design review" starter checklist. "Live" means the current model and code on main.
+- Wave 31: the Review page (`p=review`, `ui/src/pages/ReviewPage.tsx` with `ReviewStart.tsx` and `ReviewRow.tsx`) and review by hand (REC-05). "Live" means the current model and code on main.
+  - A row is a checklist item with `review`, `verdict`, `verdictBy` and `verdictAt`; the person's note is its `answer`. `from` says where the row comes from (`list`, `note`, `finding`, `rule`). dp keeps `from` types, `verdict` words and item fields it does not know, so this wave can add some (dp 0.10.0 drops them).
+  - A scope is the whole model, a software system or a container, on main or in a draft. `scope` is stored as an `ObjectTarget`; a diagram or a selection is a new kind that `routes/reviews.ts` and the page do not take today.
+  - `src/core/designReview.ts` holds the list of 12, the rows of a new review, what is in a scope and what dp says beside a row. It is pure: the caller runs the checks (`src/server/findingsRun.ts`). dp's result stands on each row, not in a separate sheet.
+  - The start form picks the list, library notes, open findings and rules. It does not pick decisions.
+  - Nothing of a review goes into an import prompt or counts as evidence (COD-03). Sending a row or a person's note to BMO would be new, and its preview has to show it.
 - Risk storming (a planned feature): `dp.risks` does not exist.
 
 **BMO's existing machinery**
@@ -69,7 +74,7 @@ Every result is cited, labelled and shown next to what dp found by itself. Nothi
      - statements with cites, checked by the Wave 1 verifier;
      - a suggested remedy.
    - **UI (on Wave 31's Review page).**
-     - A "Check against anti-patterns" button on the Review page, the Rules page and in the diagram's right-click menu. It uses the same sheet as the review by hand: the person picks library entries and accepted decisions, and each row has a verdict (present, possible, not found, can't tell) and a note. dp's own findings sit beside it exactly as in the review by hand.
+     - A "Check against anti-patterns" button on the Review page, the Rules page and in the diagram's right-click menu. It uses the same page and rows as the review by hand: the person picks library entries (and, new in this wave, accepted decisions), and each row has a verdict (present, possible, not found, can't tell) and a note. dp's own findings sit beside it exactly as in the review by hand.
      - An entry picker.
      - A results sheet showing dp's own findings beside BMO's verdicts, with disagreements pointed out ("dp found a cycle; BMO says not found").
    - **Scope.** One turn needs a scope. A whole-project review is a planned series of scoped turns built on Wave 33, not a single run.
@@ -207,7 +212,7 @@ _The owner's words as written. Every question here is answered and applied. When
 - **System text.** Library text never appears in it (extend the existing test).
 - **Answers.** The verifier marks canned answers correctly: one valid cite, one forged.
 - **Decisions review.** The computed signal fires only for a decision whose rule has a finding; a decision with no rule is BMO-only and labelled proposed; a disagreement is pointed out; observed calls are not read.
-- **Review page.** The same sheet serves review by hand and BMO; dp's findings sit beside both.
+- **Review page.** The same page serves review by hand and BMO; dp's findings sit beside both.
 - **Actions.** Each writes only when pressed. A person with `draft.edit` accepts into a draft; one without `edit` cannot accept on main.
 - **Labels.** "proposed by BMO" is shown until a row is accepted.
 - **Browser.** Pick entries, run with the fake backend, see dp's findings beside BMO's, add one result as a checklist item; run `check-decisions` on the demo's decisions.
