@@ -15,6 +15,7 @@
 
 import type { Context, Hono } from "hono";
 import { projectCodeGate } from "../../assistant/fileGate.js";
+import { ruleOf } from "../../core/ackData.js";
 import { acknowledgeFinding, clearAcknowledgement } from "../../core/acknowledgements.js";
 import { projectRefs, versionRefs, type RefSources } from "../../core/attachmentRefs.js";
 import { NO_CODE, READ_MANY_MAX_BYTES, type CodeSource } from "../../core/codeFiles.js";
@@ -45,13 +46,13 @@ export function registerFindings(app: Hono, ctx: Ctx): void {
   };
 
   const codeAt = (source: CodeSource) => ({ source, own: ownFolderTest(ctx.project, source) });
-  const keyCodeAt = (source: CodeSource): FindingsInput["keyCode"] => {
+  const keyCodeAt = (source: CodeSource, first: string | undefined): FindingsInput["keyCode"] => {
     const at = projectCodeGate(ctx.project, source);
-    return "problem" in at ? at : { ...at, budget: { ms: SEARCH_BUDGET_MS, bytes: READ_MANY_MAX_BYTES } };
+    return "problem" in at ? at : { ...at, budget: { ms: SEARCH_BUDGET_MS, bytes: READ_MANY_MAX_BYTES }, first };
   };
 
-  /** What the version the request shows may be checked against. */
-  const inputs = (): Pick<FindingsInput, "code" | "keyCode" | "scan" | "attachments" | "checklist"> => {
+  /** What the version the request shows may be checked against. `first`: the finding the request is about. */
+  const inputs = (first: string | undefined): Pick<FindingsInput, "code" | "keyCode" | "scan" | "attachments" | "checklist"> => {
     if (ctx.noCode) {
       return {
         code: { problem: `${EXPORTED} nothing was checked against the code.` },
@@ -66,7 +67,7 @@ export function registerFindings(app: Hono, ctx: Ctx): void {
     if (ref === "main") {
       return {
         code: codeAt(ctx.disk),
-        keyCode: keyCodeAt(ctx.disk),
+        keyCode: keyCodeAt(ctx.disk, first),
         scan: { root: ctx.project.root },
         attachments: { ...attachments, refs: projectRefs },
         checklist,
@@ -77,7 +78,7 @@ export function registerFindings(app: Hono, ctx: Ctx): void {
       const code = ctx.drafts.code(ctx.draftId(ref));
       return {
         code: codeAt(code),
-        keyCode: keyCodeAt(code),
+        keyCode: keyCodeAt(code, first),
         scan: { root: ctx.project.root },
         attachments: {
           ...attachments,
@@ -96,7 +97,7 @@ export function registerFindings(app: Hono, ctx: Ctx): void {
     }
     return {
       code: codeAt(code),
-      keyCode: keyCodeAt(code),
+      keyCode: keyCodeAt(code, first),
       scan: { problem: `${AT_REF} source files that no component maps were not looked for.` },
       attachments: { problem: `${AT_REF} attached files were not checked.` },
       checklist: { problem: `${AT_REF} the assumptions that decisions cite were not checked.` },
@@ -104,7 +105,7 @@ export function registerFindings(app: Hono, ctx: Ctx): void {
   };
 
   /** Every check on the version shown, as it is now. */
-  const run = (c: Context) => {
+  const run = (c: Context, first?: string) => {
     const { src } = ctx.sel();
     const { workspace, decisions } = src;
     let index: Index | null = null;
@@ -113,11 +114,11 @@ export function registerFindings(app: Hono, ctx: Ctx): void {
     } catch {
       /* two objects share an ID: a model problem, shown with the model */
     }
-    return { workspace, index, run: computeFindings({ workspace, decisions, decisionsDir: src instanceof Project ? src.decisionsDir : undefined, index, hidden: hiddenFor(c), ...inputs() }) };
+    return { workspace, index, run: computeFindings({ workspace, decisions, decisionsDir: src instanceof Project ? src.decisionsDir : undefined, index, hidden: hiddenFor(c), ...inputs(first) }) };
   };
 
-  const answer = (c: Context) => {
-    const r = run(c);
+  const answer = (c: Context, first?: string) => {
+    const r = run(c, first);
     return c.json(findingsResponse(r.run, r) satisfies FindingsResponse);
   };
 
@@ -128,22 +129,25 @@ export function registerFindings(app: Hono, ctx: Ctx): void {
     return { b, finding: needStr(b, "finding") };
   };
 
-  app.get("/api/findings", answer);
+  app.get("/api/findings", (c) => answer(c));
 
   app.post("/api/findings/acknowledge", async (c) => {
     const { b, finding } = await changeBody(c, ["finding", "reason"]);
-    const found = run(c).run.items.find((i) => i.finding.id === finding)?.finding;
+    const now = run(c, finding).run;
+    const found = now.items.find((i) => i.finding.id === finding)?.finding;
+    const unchecked = now.notChecked.find((n) => n.rules.includes(ruleOf(finding)));
+    if (!found && unchecked) throw new HttpError(409, `dp could not look at that finding again, so it was not acknowledged. ${unchecked.reason}`);
     if (!found) throw new HttpError(404, "That finding is gone: it was fixed, or the model or the code changed. Reload the findings.");
     if (!canAcknowledge(found)) throw new HttpError(422, "An error cannot be acknowledged: it has to be fixed.");
     const { by } = ctx.attachOptions(c);
     const date = new Date(ctx.now()).toISOString().slice(0, 10);
     ctx.edit((ws) => acknowledgeFinding(ws, buildIndex(ws), found.target, { finding, reason: b.reason, by, date }));
-    return answer(c);
+    return answer(c, finding);
   });
 
   app.post("/api/findings/clear", async (c) => {
     const { finding } = await changeBody(c, ["finding"]);
     ctx.edit((ws) => clearAcknowledgement(ws, buildIndex(ws), finding));
-    return answer(c);
+    return answer(c, finding);
   });
 }

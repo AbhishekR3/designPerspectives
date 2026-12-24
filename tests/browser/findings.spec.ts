@@ -232,6 +232,18 @@ test.describe("acknowledging", () => {
     await page.getByTestId(`finding-ack-${f.id}`).press("Escape");
     await expect(page.getByTestId("findings-page")).toHaveCount(0);
   });
+
+  test("what is pressed in a finding is at least 24 px high", async ({ page, server }) => {
+    addMissingPath(server.root);
+    await page.reload();
+    await openFindings(page);
+    const heights = await page
+      .getByTestId("findings")
+      .getByRole("button")
+      .evaluateAll((buttons) => buttons.map((b) => b.getBoundingClientRect().height));
+    expect(heights.length).toBeGreaterThan(5);
+    expect(Math.min(...heights)).toBeGreaterThanOrEqual(24);
+  });
 });
 
 test.describe("the overlay", () => {
@@ -284,7 +296,9 @@ test.describe("Reload and the targets", () => {
     await openFindings(page);
     await expect(page.getByTestId(`finding-${f.id}`)).toContainText(MISSING);
     fs.mkdirSync(path.join(server.root, MISSING));
+    await expect(page.getByTestId("findings-reloaded")).toHaveText("");
     await page.getByTestId("findings-reload").click();
+    await expect(page.getByTestId("findings-reloaded")).toHaveText("Checked again: Nothing open, 1 acknowledged.");
     await expect(page.getByTestId(`finding-${f.id}`)).toHaveCount(0);
     await expect(page.getByTestId("findings-group-warning")).toHaveCount(0);
   });
@@ -331,6 +345,24 @@ test.describe("Reload and the targets", () => {
       .click();
     await expect(page.getByTestId("code-version-label")).toBeVisible();
     await expect(page.getByTestId("code-version-label").locator("xpath=..")).toContainText("sample_code/api/security.py");
+  });
+
+  test("a finding about a flow names the flow and opens it", async ({ page, server }) => {
+    const { key, title } = (await api(server, "/state")).flows[0];
+    // A sample over the limit, as a file written by hand can hold.
+    edit(server.root, (_el, ws) => {
+      const view = ws.views.dynamicViews.find((v: any) => v.key === key);
+      view.properties = { ...view.properties, "dp.stepData": JSON.stringify({ [view.relationships[0].order]: { example: "x".repeat(1200) } }) };
+    });
+    const f = await findingOf(server, "sample/too-long");
+    expect(f.target).toEqual({ type: "diagram", id: key });
+    await page.reload();
+    await openFindings(page);
+    const target = page.getByTestId(`finding-${f.id}`).getByTestId(`finding-target-${key}`);
+    await expect(target).toHaveText(title);
+    await target.click();
+    await expect(page.getByTestId("findings-page")).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`#/d/${key}`));
   });
 });
 

@@ -82,11 +82,15 @@ export interface NamedModel {
   elements: readonly ElementSummary[];
   relationships: readonly Relationship[];
   diagrams: readonly { key: string; title: string }[];
+  flows: readonly { key: string; title: string }[];
 }
+
+/** The title of a diagram or a flow (the two lists of the app state), or undefined when this version has none with that key. */
+export const viewTitle = (key: string, model: Pick<NamedModel, "diagrams" | "flows">): string | undefined => [...model.diagrams, ...model.flows].find((d) => d.key === key)?.title;
 
 /** The words for what a finding is about; the ID when this version of the model does not have it. */
 export function targetName(target: ObjectTarget, model: NamedModel): string {
   if (target.type === "project") return "The project";
-  if (target.type === "diagram") return model.diagrams.find((d) => d.key === target.id)?.title ?? target.id;
+  if (target.type === "diagram") return viewTitle(target.id, model) ?? target.id;
   return objectName(model, target.id) ?? target.id;
 }

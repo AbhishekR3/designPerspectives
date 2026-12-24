@@ -72,7 +72,7 @@ function Evidence({ f, p }: { f: Finding; p: FindingsListProps }) {
   if (!rows.length) return null;
   const open = OPENABLE.has(f.rule) ? p.onOpenFile : undefined;
   return (
-    <ul className="finding-evidence" aria-label="Evidence">
+    <ul className="finding-evidence" role="list" aria-label="Evidence">
       {rows.map((e, i) => {
         const at = e.lines ? (e.lines.from === e.lines.to ? `:${e.lines.from}` : `:${e.lines.from}-${e.lines.to}`) : "";
         const element = e.element === undefined ? null : p.elementName(e.element);
@@ -217,13 +217,17 @@ export function FindingsList(p: FindingsListProps) {
     window.setTimeout(() => root.current?.querySelector<HTMLElement>(`[data-testid="finding-ack-${CSS.escape(id)}"]`)?.focus(), 0);
   };
   const acknowledge = async (id: string, reason: string, section: SectionKey, index: number) => {
+    // Emptied first: the same sentence twice in a row would not be read the second time.
+    setSaid("");
     if (!(await p.onAcknowledge(id, reason))) return;
     setForm(null);
     setDone({ what: "Acknowledged.", section, index });
   };
   const clear = async (id: string, section: SectionKey, index: number) => {
     const yes = await confirmDialog({ title: "Clear this acknowledgement?", message: "The reason is removed from the model. You can undo it.", confirmLabel: "Clear", danger: true });
-    if (yes && (await p.onClear(id))) setDone({ what: "Acknowledgement cleared.", section, index });
+    if (!yes) return;
+    setSaid("");
+    if (await p.onClear(id)) setDone({ what: "Acknowledgement cleared.", section, index });
   };
 
   const row = (f: Finding, section: SectionKey, index: number) => {
@@ -243,7 +247,7 @@ export function FindingsList(p: FindingsListProps) {
         {!!f.couldNotCheck?.length && (
           <div className="finding-unseen">
             <span className="muted small">What dp could not see</span>
-            <ul>
+            <ul role="list">
               {f.couldNotCheck.map((t, i) => (
                 <li key={i}>{t}</li>
               ))}
@@ -323,8 +327,8 @@ export function FindingsList(p: FindingsListProps) {
       {findings.length === 0 && (
         <p data-testid="findings-none">{notChecked.length ? "Nothing was found, but not everything was checked: see “Not checked”." : "Nothing found: every check ran and nothing needs a look."}</p>
       )}
-      {open.map((g) => section(g.severity, SEVERITY_PLURAL[g.severity], g.findings.length, <ul>{g.findings.map((f, i) => row(f, g.severity, i))}</ul>))}
-      {acknowledged.length > 0 && section("acknowledged", "Acknowledged", acknowledged.length, <ul>{acknowledged.map((f, i) => row(f, "acknowledged", i))}</ul>)}
+      {open.map((g) => section(g.severity, SEVERITY_PLURAL[g.severity], g.findings.length, <ul role="list">{g.findings.map((f, i) => row(f, g.severity, i))}</ul>))}
+      {acknowledged.length > 0 && section("acknowledged", "Acknowledged", acknowledged.length, <ul role="list">{acknowledged.map((f, i) => row(f, "acknowledged", i))}</ul>)}
       {stale.length > 0 &&
         section(
           "stale",
@@ -332,7 +336,7 @@ export function FindingsList(p: FindingsListProps) {
           stale.length,
           <>
             <p className="muted small">What was acknowledged was fixed or changed, so the acknowledgement does nothing.</p>
-            <ul>{stale.map(staleRow)}</ul>
+            <ul role="list">{stale.map(staleRow)}</ul>
           </>,
         )}
       {notChecked.length > 0 &&
@@ -340,7 +344,7 @@ export function FindingsList(p: FindingsListProps) {
           "not-checked",
           "Not checked",
           notChecked.length,
-          <ul className="findings-unchecked">
+          <ul className="findings-unchecked" role="list">
             {notChecked.map((n, i) => (
               <li key={i}>{n.reason}</li>
             ))}

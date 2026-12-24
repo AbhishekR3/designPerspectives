@@ -22,6 +22,7 @@
 
 import type { RefSources, RefUse } from "./attachmentRefs.js";
 import { keptHashes } from "./attachmentRefs.js";
+import { isAbout } from "./ackData.js";
 import { ATTACHMENT_TYPE_INFO, MAX_PROJECT_BYTES, nearCap, type AttachmentStore } from "./attachments.js";
 import type { ChecklistStore } from "./checklist.js";
 import { cleanRel, type CodeGate, type CodeSource } from "./codeFiles.js";
@@ -76,9 +77,10 @@ export interface FindingsInput {
   code: OrProblem<{ source: CodeSource; own: (rel: string) => boolean; folder?: string }>;
   /**
    * The code and the gate key code is checked through (`projectCodeGate` in src/assistant/fileGate.ts); left out: no file is opened.
-   * `budget`: how much may be read, for an answer a page waits for; without one everything is checked.
+   * `budget`: how much may be read, for an answer a page waits for; without one everything is checked. `first`: the ID of a
+   * finding; the key code of the element it is about is read before the rest, so the budget does not cut the finding a person is answering.
    */
-  keyCode?: OrProblem<{ source: CodeSource; gate: CodeGate; budget?: KeyCodeBudget }>;
+  keyCode?: OrProblem<{ source: CodeSource; gate: CodeGate; budget?: KeyCodeBudget; first?: string }>;
   /** The project folder with the scan of the code (`architecture/import/`). */
   scan: OrProblem<{ root: string }>;
   /**
@@ -259,6 +261,8 @@ function codePathsAndKeyCode(input: FindingsInput, idx: Index, notes: string[]):
   }
   let cut = false;
   if (keyed && !("problem" in keyed) && asked.length) {
+    const { first } = keyed;
+    if (first !== undefined) asked.sort((a, b) => Number(isAbout(first, b.target)) - Number(isAbout(first, a.target)));
     const looked = checkKeyCodes(keyed.source, keyed.gate, asked, keyed.budget);
     cut = looked.cut;
     asked.forEach((a, i) => {

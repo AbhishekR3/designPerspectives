@@ -219,8 +219,9 @@ describe("acknowledging and clearing", () => {
     expect(() => give({ finding: ack(t, "code/path-missing", ["src/3"]).finding })).not.toThrow();
   });
 
-  it("a reason keeps its lines and tabs, and no other control character", () => {
+  it("a reason keeps its lines and tabs, and no other control character and none that changes the direction of text", () => {
     expect(cleanAckReason(" a\r\nb\tc\u001b[2Jd\u0000e\u009bf\u007f ")).toBe("a\nb\tc [2Jd e f");
+    expect(cleanAckReason("fine\u202egnihton\u2028ok")).toBe("fine gnihton ok");
     expect(() => cleanAckReason("\u0000\u001b")).toThrow(ModelError);
   });
 

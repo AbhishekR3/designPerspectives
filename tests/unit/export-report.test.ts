@@ -234,6 +234,20 @@ describe("findings in an export", () => {
     expect(run.report.secrets.refused).toEqual([]);
   });
 
+  it("names what was acknowledged by its title, a flow as well", async () => {
+    const { dir, c, ids } = await smallProject();
+    const { key } = await ok(c.post("/api/flows", { title: "Place an order" }));
+    await ok(c.put(`/api/flows/${key}`, { steps: [{ relationshipId: ids.r2, example: "short" }] }));
+    // A sample over the limit, as a file written by hand can hold.
+    const file = path.join(dir, "architecture", "workspace.json");
+    fs.writeFileSync(file, fs.readFileSync(file, "utf-8").replace("short", "x".repeat(1200)));
+    const { findings } = (await ok(c.get("/api/findings"))) as FindingsResponse;
+    const f = findings.find((x) => x.rule === "sample/too-long")!;
+    expect(f.target).toEqual({ type: "diagram", id: key });
+    await ok(c.post("/api/findings/acknowledge", { finding: f.id, reason: "A real order." }));
+    expect(heading((await runExport(dir)).report, "Acknowledgements").examples[0]).toMatch(/^Place an order: .*A real order\.$/);
+  });
+
   it("--without findings leaves out the answer and the acknowledgements", async () => {
     const { dir, reason } = await withAcknowledgement();
     const run = await runExport(dir, { without: ["findings"] });

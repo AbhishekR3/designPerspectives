@@ -11,7 +11,7 @@
 import { ackProblems, ACKS_KEY, FINDING_ID, isAbout, readAcks, writeAcks, type StoredAck } from "./ackData.js";
 import { ModelError, type Index } from "./modelEdits.js";
 import { holderOf, type Holder } from "./targets.js";
-import { cleanAttacher } from "./util.js";
+import { cleanAttacher, terminalSafe } from "./util.js";
 import { VIEW_LISTS, type Workspace } from "./workspace.js";
 import { ACK_REASON_MAX, ACKS_PER_OBJECT, type Acknowledgement, type ObjectTarget } from "../shared/types.js";
 
@@ -26,13 +26,12 @@ export interface AcknowledgeInput {
   date: string;
 }
 
-// Control characters but the tab and the line feed: a terminal acts on them, and `dp diff` prints the reason.
-// eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
-
-/** The reason of an acknowledgement: line endings made "\n", control characters made spaces, trimmed, 1 to ACK_REASON_MAX characters. */
+/**
+ * The reason of an acknowledgement: line endings made "\n", characters that change how a line reads made spaces (`terminalSafe`:
+ * control and direction characters, since `dp diff` prints the reason), trimmed, 1 to ACK_REASON_MAX characters.
+ */
 export function cleanAckReason(v: unknown): string {
-  const text = typeof v === "string" ? v.replace(/\r\n?/g, "\n").replace(CONTROL, " ").trim() : "";
+  const text = typeof v === "string" ? terminalSafe(v.replace(/\r\n?/g, "\n")).trim() : "";
   if (!text) throw new ModelError("Acknowledging a finding needs a reason.");
   if (text.length > ACK_REASON_MAX) throw new ModelError(`A reason is at most ${ACK_REASON_MAX} characters; this one is ${text.length}.`);
   return text;

@@ -3,9 +3,9 @@
  * acknowledgements of it. The list itself is common/Findings.tsx; this page gives it the model's names and the moves.
  */
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FindingsList } from "../common/Findings";
-import { findingsSummary, targetName } from "../common/findingsText";
+import { findingsSummary, targetName, viewTitle } from "../common/findingsText";
 import { Icon } from "../common/icons";
 import { dialogOpen } from "../panels/formParts";
 import type { FindingsApi } from "../hooks/useFindings";
@@ -28,6 +28,15 @@ export function FindingsPage({ state, findings, can, onClose, onReveal, onOpenDi
   const heading = useRef<HTMLHeadingElement>(null);
 
   const root = useRef<HTMLDivElement>(null);
+
+  // What a Reload found is said: the page may look the same as before, or change far from the button.
+  const [asked, setAsked] = useState(false);
+  const [checked, setChecked] = useState("");
+  useEffect(() => {
+    if (!asked || loading) return;
+    setAsked(false);
+    if (data && !error) setChecked(`Checked again: ${findingsSummary(data.findings)}.`);
+  }, [asked, loading, data, error]);
 
   // Escape closes the page. Taken on the way down: the app's own Escape (it clears the selection) marks the key as used, and
   // which of the two would hear it first changes with each redraw. Only for the page's own focus, so that what lies over the
@@ -52,7 +61,7 @@ export function FindingsPage({ state, findings, can, onClose, onReveal, onOpenDi
       const r = state.relationships.find((x) => x.id === target.id);
       return r && elementName(r.sourceId) !== null ? () => onReveal(r.id) : null;
     }
-    if (target.type === "diagram") return state.diagrams.some((d) => d.key === target.id) ? () => onOpenDiagram(target.id) : null;
+    if (target.type === "diagram") return viewTitle(target.id, state) === undefined ? null : () => onOpenDiagram(target.id);
     return null;
   };
 
@@ -70,11 +79,23 @@ export function FindingsPage({ state, findings, can, onClose, onReveal, onOpenDi
         <span className="muted small" data-testid="findings-count">
           {data ? findingsSummary(data.findings) : ""}
         </span>
-        <button onClick={reload} aria-busy={loading} title="Check again: a change of the code does not show by itself" data-testid="findings-reload">
+        <button
+          onClick={() => {
+            setChecked("");
+            setAsked(true);
+            reload();
+          }}
+          aria-busy={loading}
+          title="Check again: a change of the code does not show by itself"
+          data-testid="findings-reload"
+        >
           Reload
         </button>
       </header>
       <div className="notes-body-wrap">
+        <p className="visually-hidden" role="status" data-testid="findings-reloaded">
+          {checked}
+        </p>
         <p className="muted">What dp found in this version of the model that needs a look.{can ? " Fix it, or acknowledge it and say why it is fine." : ""}</p>
         {error && (
           <p className="error" role="alert">

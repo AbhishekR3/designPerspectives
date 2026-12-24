@@ -2561,6 +2561,11 @@ span.bmo-cite {
   gap: var(--space-2);
   padding: 1px 0;
 }
+/* Targets one can press: one line of the evidence lies close under another. */
+.finding .link-chip,
+.finding .finding-evidence button.link {
+  min-height: 24px;
+}
 .finding-unseen ul,
 .findings ul.findings-unchecked {
   list-style: disc;

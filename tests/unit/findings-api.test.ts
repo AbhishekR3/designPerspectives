@@ -3,11 +3,12 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { CODE_KEY, KEY_CODE_KEY } from "../../src/core/modelEdits.js";
 import { presetRoles, saveRoles } from "../../src/core/roles.js";
 import type { ProjectPermission, RoleDef } from "../../src/shared/permissions.js";
 import type { Finding, FindingsResponse } from "../../src/shared/types.js";
-import { brokenShop, check } from "./findingsFixture.js";
+import { brokenShop, check, put } from "./findingsFixture.js";
 import { client, Client, demoDir, ok, type TestUser } from "./helpers.js";
 
 const get = (c: Client): Promise<FindingsResponse> => ok(c.get("/api/findings"));
@@ -189,5 +190,45 @@ describe("the home page", () => {
 
   it("has no item for the demo: its one suggestion is acknowledged, and suggestions are not listed", async () => {
     expect(await item(client(demoDir({ withSampleRecords: true })))).toBeUndefined();
+  });
+});
+
+describe("when the key code takes too long to read for one look", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+  /** The shop with key code of Cards in two files, read after that of the API, and a clock by which every look ends after its first file. */
+  function slowShop(): { dir: string; w: Finding; v: Finding } {
+    const dir = brokenShop();
+    fs.writeFileSync(path.join(dir, "src", "worker", "v.ts"), "export const v = 1;\n");
+    put(dir, "cards", CODE_KEY, ["src/worker"]);
+    put(dir, "cards", KEY_CODE_KEY, [
+      { path: "src/worker/w.ts", name: "lostW" },
+      { path: "src/worker/v.ts", name: "lostV" },
+    ]);
+    const named = (name: string) => check(dir).findings.find((f) => f.rule === "key-code/name-missing" && f.title.includes(name))!;
+    const found = { dir, w: named("lostW"), v: named("lostV") };
+    let t = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => (t += 60_000));
+    return found;
+  }
+
+  it("acknowledges a finding the page showed, whichever element a look gets to first", async () => {
+    const { dir, w } = slowShop();
+    const c = client(dir);
+    expect((await get(c)).findings.some((f) => f.id === w.id)).toBe(false); // the look ended before Cards
+    const r = (await ok(ack(c, w))) as FindingsResponse;
+    expect(r.findings.find((f) => f.id === w.id)?.acknowledged?.reason).toBe("Known.");
+    expect(r.stale).toEqual([]);
+    expect((await get(c)).stale).toEqual([]);
+  });
+
+  it("says that it could not look, not that the finding is gone", async () => {
+    const { dir, v } = slowShop();
+    const before = stored(dir);
+    const r = await ack(client(dir), v);
+    expect(r.status).toBe(409);
+    expect(r.json().detail).toMatch(/could not look at that finding again.*takes too long to read for one look/);
+    expect(stored(dir)).toBe(before);
   });
 });

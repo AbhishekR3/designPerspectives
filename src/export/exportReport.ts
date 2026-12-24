@@ -404,7 +404,8 @@ export function buildReport(input: ReportInput): ExportReport {
     if (!f.acknowledged) return [];
     const t = f.target;
     const rel = t.type === "relationship" ? state.relationships.find((r) => r.id === t.id) : undefined;
-    const about = t.type === "project" ? "The project" : rel ? relName(rel) : t.type === "element" ? (name.get(t.id) ?? t.id) : t.id;
+    const view = t.type === "diagram" ? [...state.diagrams, ...state.flows].find((d) => d.key === t.id) : undefined;
+    const about = t.type === "project" ? "The project" : rel ? relName(rel) : (view?.title ?? (t.type === "element" ? name.get(t.id) : undefined) ?? t.id);
     return [`${about}: ${f.acknowledged.by ? `${shown(f.acknowledged.by)}: ` : ""}${shown(f.acknowledged.reason)}`];
   });
   const mayNotLeave = [

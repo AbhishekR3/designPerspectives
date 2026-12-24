@@ -274,10 +274,15 @@ function localLinkInfos(main: Project): string[] {
 const SIGN: Record<string, string> = { added: "Added", changed: "Changed", removed: "Removed" };
 const KIND: Record<string, string> = { person: "Person", softwareSystem: "Software system", container: "Container", component: "Component" };
 
-/** Text for one Markdown table cell, at most `max` characters of it. */
+/** Text for one Markdown table cell, at most `max` characters of it. Every kind of line break is a space: one would end the row. */
 function cell(v: unknown, max = 300): string {
   const s = v === null || v === undefined ? "" : typeof v === "string" ? v : JSON.stringify(v);
-  return s.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\r?\n/g, " ").replace(/</g, "&lt;").slice(0, max);
+  return s
+    .replace(/\\/g, "\\\\")
+    .replace(/\|/g, "\\|")
+    .replace(/\r\n?|[\n\u0085\u2028\u2029]/g, " ")
+    .replace(/</g, "&lt;")
+    .slice(0, max);
 }
 
 function fields(c: ObjectChange): string {

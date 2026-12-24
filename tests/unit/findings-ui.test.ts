@@ -50,11 +50,14 @@ describe("the words and the order", () => {
         { id: "b", name: "B" },
       ] as ElementSummary[],
       relationships: [{ id: "r1", sourceId: "a", destinationId: "b", description: "calls" }] as AppState["relationships"],
-      diagrams: [{ key: "flow-pay", title: "Paying" }],
+      diagrams: [{ key: "containers-a", title: "Containers of A" }],
+      flows: [{ key: "flow-pay", title: "Paying" }],
     };
     expect(targetName(el("a"), model)).toBe("A");
     expect(targetName({ type: "relationship", id: "r1" }, model)).toBe("A → B: calls");
+    expect(targetName({ type: "diagram", id: "containers-a" }, model)).toBe("Containers of A");
     expect(targetName({ type: "diagram", id: "flow-pay" }, model)).toBe("Paying");
+    expect(targetName({ type: "diagram", id: "flow-gone" }, model)).toBe("flow-gone");
     expect(targetName(project, model)).toBe("The project");
     expect(targetName(el("gone"), model)).toBe("gone");
   });

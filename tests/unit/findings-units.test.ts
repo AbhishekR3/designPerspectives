@@ -241,6 +241,9 @@ describe("compared", () => {
       say(ws, element("atm"), "New words.", { by: "Bob Example" });
       say(ws, PROJECT, "Same words.", { by: "Bob Example" });
       say(ws, element("database"), "A | pipe\nand a line.", { by: "Bob Example" });
+      // Line breaks only a file written by hand can hold.
+      const { properties } = buildIndex(ws).el("database");
+      properties![ACKS_KEY] = properties![ACKS_KEY]!.replace("and a line.", "and\\ra\\u2028line.");
     });
     const cs = diffModels(a, b, "base");
     const md = diffMarkdown(cs, a, b, "main", "draft");
@@ -256,6 +259,8 @@ describe("compared", () => {
     // One row per acknowledgement, whatever its reason holds.
     const section = md.slice(md.indexOf("### Acknowledgements"));
     expect(section.split("\n").filter((l) => l.startsWith("| ")).length).toBe(4);
+    expect(section).toContain("A \\| pipe and a line.");
+    expect(section).not.toMatch(/[\r\u2028]/);
   });
 });
 
