@@ -203,13 +203,13 @@ A **false positive** is something in the model that isn't true. A **false negati
 **Not covered yet**
 
 - Text answers (explain, ask, challenge, draft summary) have no citation check (`src/assistant/tasks.ts:271-288`). That is Wave 1.
-- Lines that imports can't show (HTTP, queues, dependency injection) are not checked. Wave 6 reports them as "not checkable" instead of guessing.
+- Lines that imports can't show (HTTP, queues, dependency injection) are not checked. Comparing the model with the code is a planned feature with no release ([planned_features.md](planned_features.md)); it would report them as "not checkable" instead of guessing.
 
 **Your think-later question: "does creating C4 from a codebase need an LLM?"**
 
 - By this table, these come from files without one: containers, technology, known external services, import lines and the code level.
 - These need judgment, from a person or an LLM: people, the boundary, component boundaries and every name.
-- A skeleton import without BMO is possible. Wave 6 builds one to fix drift.
+- A skeleton import without BMO is possible: the guided import makes one (COD-17). Using it to fix drift is part of the planned drift feature.
 
 **Owner's thinking:** For importing a codebase, people don't want to create diagrams by hand. When importing, make all the deterministic calls first, then ask the user questions. Show it as a UI with x/y questions: for example, show what dp was thinking of labelling certain items, and the user approves or disapproves. Questions can be grouped. Asking more questions is better than fewer, to get the right answer. Start with a few preliminary questions, either text answers or a choice between options: whatever gets the most context out of the user for this codebase. Assume the user knows the basics of the project, may know more, but probably doesn't.
 
