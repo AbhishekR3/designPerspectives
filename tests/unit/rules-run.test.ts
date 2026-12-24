@@ -10,6 +10,7 @@ import { finish, runChecks, statesOf, type Check, type FindingsRun } from "../..
 import { createElement, createRelationship } from "../../src/core/modelEdits.js";
 import { initProject, Project } from "../../src/core/project.js";
 import { MAX_IDS } from "../../src/core/rules/checklist.js";
+import { ruleContext } from "../../src/core/rules/context.js";
 import { ruleChecks } from "../../src/core/rules/index.js";
 import { changeRules } from "../../src/core/rules/settings.js";
 import { readAnswers } from "../../src/export/exportReport.js";
@@ -45,9 +46,9 @@ describe("every rule", () => {
   it("is checked by exactly one check, or by the checklist alone, and a check answers for no other", () => {
     const dir = brokenShop();
     const input = inputOf(dir, { rules: settings(Object.fromEntries(RULE_IDS.filter(canSwitch).map((r) => [r, { off: false }]))), review: reviewOf(dir) });
-    const { workspace, index, decisions } = input;
-    const state = statesOf(input.rules);
-    const checks = [...ownChecks(input, state, []), ...ruleChecks({ workspace, index, decisions, review: input.review!, state })];
+    const { workspace, index, decisions, tagGroups } = input;
+    const ctx = ruleContext({ workspace, index, decisions, tagGroups, review: input.review!, state: statesOf(input.rules) });
+    const checks = [...ownChecks(input, ctx, []), ...ruleChecks(ctx)];
     expect(checks.flatMap((c) => [...c.rules]).sort()).toEqual(RULE_IDS.filter((r) => !ruleDef(r).checklistOnly).sort());
     for (const c of checks) {
       const r = c.run();

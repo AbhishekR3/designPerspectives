@@ -22,7 +22,7 @@ import { projectRefs, type RefSources } from "./attachmentRefs.js";
 import { CommentStore, commentsPath, targetNamesIn, targetsIn } from "./comments.js";
 import { ReferenceStore, referencePath } from "./reference.js";
 import { usedRoles } from "./roles.js";
-import { firstNames } from "./rules/context.js";
+import { accessFacts, firstNames } from "./rules/context.js";
 import { readRules } from "./rules/settings.js";
 import type { Project } from "./project.js";
 import { conditionText } from "../shared/conditions.js";
@@ -167,6 +167,7 @@ export function checkProject(main: Project, opts: CheckOptions = {}): CheckResul
     decisionsDir: main.decisionsDir,
     index,
     rules,
+    tagGroups: main.sidecar.tagGroups,
     code: { source, own: ownFolderTest(main, source), folder: opts.noFolderPath ? undefined : main.codeRoot },
     keyCode: opts.keyCode,
     scan: { root: main.root },
@@ -306,7 +307,7 @@ export function dataAccessWarnings(idx: Index, opts: { maxSteps?: number } = {})
 
 /** The data access checks of `dp check` (`dataAccess` in findingChecks.ts) as lines, acknowledged or not. They have no info lines. */
 export function dataAccessChecks(idx: Index, opts: { maxSteps?: number } = {}): { warnings: string[]; infos: string[] } {
-  return { warnings: linesOf(dataAccess(idx, opts).found), infos: [] };
+  return { warnings: linesOf(dataAccess(idx, accessFacts(idx, opts)).found), infos: [] };
 }
 
 /** Decisions' `local:` links whose file is not on this computer (CLI only: it looks at paths outside the project). */

@@ -248,6 +248,38 @@ export const RULES = {
     explain: "A check that did not run must not look like a clean one. The Data access page still shows every letter.",
     follows: "data/sensitive-delete",
   },
+  // Target: the element that holds the data. Key fact: the name of the data.
+  "data/several-writers": {
+    title: "One container writes each piece of data",
+    category: "data",
+    severity: "warning",
+    class: "computed",
+    means: "Several containers create, change or delete the same data.",
+    explain: "No single place then keeps the rules about it, and two changes at once can undo each other. Let one container own it and the others ask that one.",
+    params: [{ id: "from", kind: "number", label: "Containers that write it, from", hint: "How many containers have the letter C, U or D on it.", default: 2, min: 2, max: 1000 }],
+    reference: "distributed-monolith",
+  },
+  // Target: the database. Key facts: (none).
+  "data/shared-database": {
+    title: "A database belongs to one container",
+    category: "data",
+    severity: "warning",
+    class: "computed",
+    means: "Several containers write to one database, or have a line to it that does not say whether they do.",
+    explain:
+      "A change of a table then has to be made in all of them at once. Give the data to one container and let the others ask it, or give each its own schema. A container with only the letter R on its lines is not counted. A box counts as a database by its symbol.",
+    params: [{ id: "from", kind: "number", label: "Containers, from", hint: "How many containers write to it, or do not say. A starting value, not a measured one.", default: 2, min: 2, max: 1000 }],
+    reference: "distributed-monolith",
+  },
+  // Target: the element that holds the data. Key fact: the name of the data.
+  "data/sensitive-readers": {
+    title: "Who can read sensitive data",
+    category: "data",
+    severity: "info",
+    class: "computed",
+    means: "People can read sensitive data, on their own line or through what they can reach.",
+    explain: "Go through the list and ask of each whether they need it. The Data access page shows the way each one takes.",
+  },
 
   // ---- samples. Target: the relationship or the flow. Key facts: "sample" for a relationship's own; "stage" and the stage's ID;
   // "step" and the sha1 of the sample for a flow step (a step's number changes when another step goes).
@@ -327,6 +359,183 @@ export const RULES = {
     means: "Many containers or software systems have a line to one container or software system: a suggested risk, not a proven bug.",
     explain: "When it is slow or down, all of them may be. Look at how many copies run, and whether a queue or a cache stands in between.",
     params: [{ id: "dependents", kind: "number", label: "Lines from", hint: "How many other containers and software systems have a line to it.", default: 4, min: 2, max: 1000 }],
+  },
+
+  // ---- structure, the preset's own (Wave 8). Every limit counts from its number on.
+  // Target: the loop's first member in the model's order, at the level where it closes. Key facts: (none): each box is in one loop at most.
+  "structure/cycle": {
+    title: "No loops of dependencies",
+    category: "structure",
+    severity: "warning",
+    class: "computed",
+    means: "Containers, components or systems depend on each other in a loop: the lines out of each one lead back to it.",
+    explain:
+      "None of them can be changed, tested or released without the others. Break the loop at the line that only tells the other something: send an event there, or move what both need into a third box. A loop shows once, at the most detailed level where it closes, and people are in none.",
+    reference: "big-ball-of-mud",
+  },
+  // Target: the relationship. Key facts: (none).
+  "structure/layers": {
+    title: "Lines follow the layers",
+    category: "structure",
+    severity: "warning",
+    class: "computed",
+    means: "A line goes from a lower layer up to a higher one.",
+    explain:
+      "Layers keep a change of the screen out of the data and the other way round, as long as only the upper one knows the lower one. Turn the line around, or send an event. The layers are the values of a tag group, the top layer first; a box with no value takes the one of what it is inside of.",
+    params: [{ id: "group", kind: "tagGroup", label: "Tag group of the layers", hint: "Its values in order, the top layer first. None: the rule is not checked.", default: "" }],
+  },
+  // Target: the element, a software system, container or component. Key facts: (none), for both.
+  "structure/many-dependents": {
+    title: "Not too many depend on one box",
+    category: "structure",
+    severity: "warning",
+    class: "computed",
+    means: "Many other boxes have a line to this one (Ca on the Metrics page).",
+    explain:
+      "A change here can break every one of them, so it has to be stable and well tested. This is the Ca of the Metrics page, counted on the diagram where the box is one of the parts, people included. The bottleneck candidates count something else: only containers and systems, wherever they are.",
+    params: [{ id: "from", kind: "number", label: "Boxes that depend on it, from", hint: "How many other boxes have a line to it.", default: 10, min: 2, max: 1000 }],
+  },
+  "structure/many-dependencies": {
+    title: "One box does not depend on too many",
+    category: "structure",
+    severity: "warning",
+    class: "computed",
+    means: "This box has a line to many others (Ce on the Metrics page).",
+    explain: "A change or an outage of any of them can reach it. See whether it does too much: split it, or let one box stand between. This is the Ce of the Metrics page.",
+    params: [{ id: "from", kind: "number", label: "Boxes it depends on, from", hint: "How many other boxes it has a line to.", default: 10, min: 2, max: 1000 }],
+  },
+  "structure/god-component": {
+    title: "No box in the middle of everything",
+    category: "structure",
+    severity: "warning",
+    class: "computed",
+    means: "Many boxes depend on this one, and it depends on many itself.",
+    explain: "It is hard to change, because many need it, and it has to change often, because it needs many. Such a box (a god component) mostly does several jobs: give each job a box of its own.",
+    params: [
+      { id: "dependents", kind: "number", label: "Boxes that depend on it, from", hint: "How many other boxes have a line to it (Ca).", default: 5, min: 2, max: 1000 },
+      { id: "dependencies", kind: "number", label: "and boxes it depends on, from", hint: "How many other boxes it has a line to (Ce).", default: 5, min: 2, max: 1000 },
+    ],
+    reference: "accidental-soa",
+  },
+  // Target: the relationship. Key facts: (none).
+  "structure/frontend-database": {
+    title: "Front ends go through an API",
+    category: "structure",
+    severity: "warning",
+    class: "computed",
+    means: "A web or mobile container, or a part of one, has a line to a database.",
+    explain:
+      "What runs with the user cannot keep a password or a rule: anybody can read the first and skip the second. Put a service between, which checks who asks and what they may see. A box counts by its symbol: Web UI or Mobile app, and Database.",
+  },
+  // Target: the element, a container or component. Key facts: (none).
+  "structure/entity-trap": {
+    title: "Names that say what a box does",
+    category: "structure",
+    severity: "info",
+    class: "heuristic",
+    means: "A name ends in a word that says little, such as Manager or Handler: a hint that the box collects all that touches one kind of record.",
+    explain: "Say what it does (“Accepts orders”), and see whether it is one job. A framework may ask for such a name: take that word off the list.",
+    params: [
+      {
+        id: "words",
+        kind: "list",
+        label: "Endings",
+        hint: "The last word of a name, or what it ends with: OrderManager and Order Manager both count.",
+        default: ["Manager", "Supervisor", "Controller", "Handler", "Engine", "Processor"],
+      },
+    ],
+    reference: "entity-trap",
+  },
+  // Target: the container. Key facts: (none).
+  "structure/no-decision": {
+    title: "Containers have a decision behind them",
+    category: "structure",
+    severity: "info",
+    class: "heuristic",
+    means: "No decision record is about this container, about a part of it, or about a line at one of them.",
+    explain: "Somebody decided that it runs on its own, and with which technology. While nobody wrote it down, the next person can only guess why.",
+  },
+  // Target: the software system. Key facts: (none).
+  "structure/too-many-services": {
+    title: "Not too many services in one system",
+    category: "structure",
+    severity: "warning",
+    class: "computed",
+    means: "A software system has many containers that are services.",
+    explain:
+      "Each one is deployed, watched and secured on its own, and that work grows with every service. See which ones always change together, and make one of them. A container counts by its symbol, Service / application.",
+    params: [{ id: "from", kind: "number", label: "Services, from", hint: "How many services one system has. A starting value, not a measured one.", default: 20, min: 2, max: 1000 }],
+    reference: "grains-of-sand",
+  },
+
+  // ---- at run time (Wave 8).
+  // Target: the first of the lines between the two, in the model's order. Key facts: (none).
+  "runtime/chatty-pair": {
+    title: "Two containers do not talk all the time",
+    category: "runtime",
+    severity: "warning",
+    class: "computed",
+    means: "Many lines go between the same two containers, or between their parts.",
+    explain: "Each line is a call over the network that can be slow or fail. Two containers with that much to say may be one, or need one larger call instead of many small ones.",
+    params: [{ id: "from", kind: "number", label: "Lines, from", hint: "How many lines go between the two, in both directions together.", default: 5, min: 2, max: 1000 }],
+    reference: "grains-of-sand",
+  },
+  // Target: the flow. Key facts: (none).
+  "runtime/long-chain": {
+    title: "No long chains of waiting calls",
+    category: "runtime",
+    severity: "warning",
+    class: "approximate",
+    means: "In a flow, one container waits for a second, which waits for a third, and so on.",
+    explain:
+      "The first one is as slow as all of them together, and down when any of them is. Answer first and do the rest later, or send an event. A call counts as waited for by the kind of its line, or by the technology when no kind is set (HTTPS, gRPC, SQL).",
+    params: [{ id: "from", kind: "number", label: "Calls in a row, from", hint: "How many calls between containers wait for each other.", default: 4, min: 2, max: 100 }],
+    reference: "distributed-monolith",
+  },
+  // Target: the element that holds the loop's first topic, in the model's order. Key fact: the name of that topic.
+  "runtime/event-loop": {
+    title: "Events do not go round in a loop",
+    category: "runtime",
+    severity: "warning",
+    class: "computed",
+    means: "What a container reads leads, over other containers, to what it writes, and back to it.",
+    explain:
+      "One event can then start itself again and never stop. Make sure that something ends it, for example a check whether the event was seen before, and acknowledge this with that reason. Read from the data letters on the lines to a queue: R reads, C and U write.",
+    reference: "choreography-vs-orchestration",
+  },
+  // Target: the element that holds the topic. Key fact: the name of the topic.
+  "runtime/unread-topic": {
+    title: "Every topic has a reader",
+    category: "runtime",
+    severity: "warning",
+    class: "computed",
+    means: "Something writes to a topic and nothing in the model reads it.",
+    explain: "Either a reader is missing in the model, or the events are sent for nobody. Draw the reader, or stop sending them.",
+    reference: "swarm-of-gnats",
+  },
+
+  // ---- security of the architecture (Wave 8): what the model says, not a scan of what runs.
+  // Target: the container. Key facts: (none).
+  "security/external-facing": {
+    title: "Containers that face the outside",
+    category: "security",
+    severity: "info",
+    class: "computed",
+    means: "A person or a software system from outside has a line to this container.",
+    explain: "This is where an attack starts, so this is where the checks belong: who asks, what they may do, and how often. A person or system is from outside when it is marked external.",
+  },
+  // Target: the relationship or the element. Key fact: the name of the sensitive data.
+  "security/unencrypted-sensitive": {
+    title: "Sensitive data is encrypted",
+    category: "security",
+    severity: "warning",
+    class: "approximate",
+    means: "Sensitive data goes over a technology that does not encrypt, or is on something tagged as unencrypted.",
+    explain: "Anybody on the way can read it. Use the encrypted one (HTTPS, SFTP), or say why it is safe here. The technology is read by its name: “HTTP” counts, “HTTPS” does not.",
+    params: [
+      { id: "technologies", kind: "list", label: "Technologies that do not encrypt", hint: "Compared word by word, so HTTP is not HTTPS.", default: ["HTTP", "FTP", "Telnet"] },
+      { id: "tags", kind: "list", label: "Tags that say so", hint: "A tag of an element or a line, or the value of a tag group.", default: ["Unencrypted"] },
+    ],
   },
 
   // ---- the other checks of the checklist (REC-05): off as findings until a team switches one on. Target: the element for
@@ -473,6 +682,40 @@ export const PRESETS = {
     description: "Every box says what it is, every line says what flows, and a flow stays on one level.",
     onByDefault: true,
     rules: ["descriptions", "technology", "labels", "c4/line-technology", "c4/mixed-levels"],
+  },
+  structure: {
+    title: "Structure",
+    description: "No loops, no box in the middle of everything, lines that follow the layers, and front ends that go through an API.",
+    rules: [
+      "structure/cycle",
+      "structure/layers",
+      "structure/many-dependents",
+      "structure/many-dependencies",
+      "structure/god-component",
+      "structure/frontend-database",
+      "structure/entity-trap",
+      "structure/no-decision",
+    ],
+  },
+  data: {
+    title: "Data",
+    description: "One owner for each piece of data and each database, and a list of who can read what is sensitive.",
+    rules: ["data/several-writers", "data/shared-database", "data/sensitive-readers"],
+  },
+  microservices: {
+    title: "Microservices",
+    description: "Services that stand on their own: no shared database, no chatter, no long chains of calls, and not too many of them.",
+    rules: ["data/shared-database", "runtime/chatty-pair", "runtime/long-chain", "structure/too-many-services"],
+  },
+  "event-driven": {
+    title: "Event-driven",
+    description: "Events that end somewhere: no loops of events, and a reader for every topic.",
+    rules: ["runtime/event-loop", "runtime/unread-topic"],
+  },
+  "security-basics": {
+    title: "Security basics",
+    description: "Where the outside gets in, and sensitive data that nobody encrypts, as far as the model says it.",
+    rules: ["security/external-facing", "security/unencrypted-sensitive"],
   },
 } as const satisfies Record<string, Preset>;
 

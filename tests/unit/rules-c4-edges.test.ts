@@ -7,6 +7,7 @@ import { checkLines, finish, SHARED_ID, statesOf, type FindingsRun } from "../..
 import { buildIndex, CATALOG_KEY, createElement, createRelationship, type Index } from "../../src/core/modelEdits.js";
 import { initProject, Project } from "../../src/core/project.js";
 import { checkRules } from "../../src/core/rules/checklist.js";
+import { ruleContext } from "../../src/core/rules/context.js";
 import { runRules } from "../../src/core/rules/index.js";
 import { stableJson } from "../../src/core/util.js";
 import { toWorkspace, type Workspace } from "../../src/core/workspace.js";
@@ -26,7 +27,7 @@ function run(ws: Workspace, hidden?: ReadonlySet<string>): FindingsRun {
   } catch {
     /* two objects share an ID */
   }
-  const results = runRules({ workspace: ws, index, decisions: [], review: { problem: "Not here." }, state: statesOf(DEFAULT_RULES) });
+  const results = runRules(ruleContext({ workspace: ws, index, decisions: [], tagGroups: [], review: { problem: "Not here." }, state: statesOf(DEFAULT_RULES) }));
   return finish(results, { workspace: ws, index, hidden });
 }
 const findingsOf = (r: FindingsRun): Finding[] => r.items.map((i) => i.finding);

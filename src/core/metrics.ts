@@ -238,7 +238,8 @@ export function changedFigures(now: ModelMetrics, then: ModelMetrics): { id: str
   });
 }
 
-const EMPTY: ModelMetrics = {
+/** The figures of a model that cannot be measured. */
+export const NO_METRICS: ModelMetrics = {
   levels: { system: { lines: 0, rows: [], cycles: [] }, container: { lines: 0, rows: [], cycles: [] }, component: { lines: 0, rows: [], cycles: [] } },
   examples: { system: null, container: null, component: null },
 };
@@ -260,7 +261,7 @@ export function metricsResponse(
     }
   };
   const now = measure(shown);
-  if (typeof now === "string") return { ...EMPTY, before: null, problem: `The model cannot be measured until this is fixed: ${now}` };
+  if (typeof now === "string") return { ...NO_METRICS, before: null, problem: `The model cannot be measured until this is fixed: ${now}` };
   if (!compared) return { ...now, before: null };
   const then = measure(compared);
   if (typeof then === "string") return { ...now, before: null, problem: `The version compared with cannot be measured: ${then}` };

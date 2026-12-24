@@ -4,6 +4,7 @@
  * the model: a colour is worked out from the kind or the ID, and a colour set by hand (`Style.stroke`, `Style.fill`)
  * and an overlay both win over it.
  */
+import { kindOfLine } from "../../src/shared/lineKinds.js";
 import type { Diagram, DiagramEdge } from "../../src/shared/types.js";
 
 export interface ConnectionLook {
@@ -46,23 +47,6 @@ function hash(s: string): number {
 }
 
 export const pipelineColor = (relationshipId: string): string => PIPELINE_HUES[hash(relationshipId) % PIPELINE_HUES.length]!;
-
-/**
- * A line with no connection kind takes one from its technology when the technology names a well-known one (HTTPS,
- * SQL, Kafka, SFTP ...). This is a guess for colouring only: nothing is written to the model, and a kind set on
- * the line always wins. The first match counts, so a message queue is not taken for an API because of "JSON".
- */
-const TECH_KIND: [RegExp, string][] = [
-  [/\b(kafka|amqp|rabbitmq|mq|sqs|sns|pub\/?sub|nats|mqtt|jms|kinesis|event ?bridge)\b/i, "async-message"],
-  [/\b(jdbc|odbc|sql|postgres(ql)?|mysql|mariadb|oracle|mongo(db)?|redis|memcached|cassandra|dynamodb)\b/i, "db-connection"],
-  [/\b(sftp|ftps?|scp|ssh|s3|blob)\b/i, "file-transfer"],
-  [/\b(https?|rest|grpc|graphql|soap|rpc|websocket)\b/i, "sync-api"],
-];
-export function kindOfLine(kind: string, technologies: string[]): string {
-  if (CONNECTION_LOOK[kind]) return kind;
-  const tech = technologies.join(" ");
-  return TECH_KIND.find(([re]) => re.test(tech))?.[1] ?? "";
-}
 
 /** The kind each relationship's lines get (its own, or the one its technology names), by relationship ID. */
 export function relationshipKinds(rels: { id: string; kind: string; technologies: string[] }[]): Map<string, string> {

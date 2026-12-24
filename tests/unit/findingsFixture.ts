@@ -176,6 +176,7 @@ export function inputOf(dir: string, over: Partial<FindingsInput> = {}): Finding
     decisions: project.decisions,
     index: buildIndex(project.workspace),
     rules: readRules(project.sidecar),
+    tagGroups: project.sidecar.tagGroups,
     code: { source, own: ownFolderTest(project, source), folder: dir },
     keyCode: projectCodeGate(project),
     scan: { root: dir },

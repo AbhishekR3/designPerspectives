@@ -6,6 +6,7 @@ import { emptySidecar } from "../../src/core/designPerspectivesFile.js";
 import { checkLines, finish, statesOf, type FindingsRun } from "../../src/core/findings.js";
 import { buildIndex, CATALOG_KEY } from "../../src/core/modelEdits.js";
 import { checkRules } from "../../src/core/rules/checklist.js";
+import { ruleContext } from "../../src/core/rules/context.js";
 import { runRules } from "../../src/core/rules/index.js";
 import { toWorkspace, type Workspace } from "../../src/core/workspace.js";
 import { DEFAULT_RULES, type RuleId } from "../../src/shared/rules.js";
@@ -31,7 +32,7 @@ function model(systems: Obj[], lines: Obj[] = [], over: { people?: Obj[]; flows?
 
 function run(ws: Workspace, hidden?: ReadonlySet<string>): FindingsRun {
   const index = buildIndex(ws);
-  const results = runRules({ workspace: ws, index, decisions: [], review: { problem: "Not here." }, state: statesOf(DEFAULT_RULES) });
+  const results = runRules(ruleContext({ workspace: ws, index, decisions: [], tagGroups: [], review: { problem: "Not here." }, state: statesOf(DEFAULT_RULES) }));
   return finish(results, { workspace: ws, index, hidden });
 }
 const of = (r: FindingsRun, rule: RuleId): Finding[] => r.items.map((i) => i.finding).filter((f) => f.rule === rule);

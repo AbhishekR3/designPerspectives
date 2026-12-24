@@ -13,6 +13,7 @@ import { expandPaths, missingPaths } from "../../src/core/codeMap.js";
 import { ownFolderTest } from "../../src/core/codeView.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { computeFindings, dataAccess, type FindingsInput } from "../../src/core/findingChecks.js";
+import { accessFacts } from "../../src/core/rules/context.js";
 import { BOTTLENECK_LINES, checkLines, finish, type FindingsRun } from "../../src/core/findings.js";
 import { ACCESS_KEY, ATTACHMENTS_KEY, CATALOG_KEY, CODE_KEY, createElement, createRelationship, DATA_KEY, EXAMPLE_KEY, KEY_CODE_KEY, STAGES_KEY, updateElement } from "../../src/core/modelEdits.js";
 import { initProject, Project } from "../../src/core/project.js";
@@ -40,7 +41,7 @@ const PATH_RULES: RuleId[] = ["code/path-hidden", "code/path-own-folder", "code/
 const LINK_RULES: RuleId[] = ["decision/link-missing", "decision/link-own-folder"];
 const DECISION_RULES: RuleId[] = ["decision/about-gone", ...LINK_RULES, "decision/assumption-gone"];
 /** dp's own warnings; the empty fields per C4 level and the rules of the checklist have tests of their own (rules-*.test.ts). */
-const WARNINGS = RULE_IDS.filter((r) => RULES[r].severity === "warning" && RULES[r].category !== "c4" && RULES[r].category !== "checklist");
+const WARNINGS = RULE_IDS.filter((r) => ruleState(DEFAULT_RULES, r).on && RULES[r].severity === "warning" && RULES[r].category !== "c4");
 
 /** What is found in the shop, in the order of the lines: the rule, what it is about, its key facts, and the line `dp check` prints. */
 const inTheShop = (dir: string): [RuleId, ObjectTarget, string[], string][] => {
@@ -119,7 +120,7 @@ describe("each warning of dp check as a finding", () => {
     const dir = brokenShop();
     acknowledge(dir, byRule(check(dir).findings, "data/sensitive-delete"));
     const { workspace, index } = inputOf(dir);
-    const run = finish([dataAccess(index!, { maxSteps: 1 })], { workspace, index });
+    const run = finish([dataAccess(index!, accessFacts(index!, { maxSteps: 1 }))], { workspace, index });
     const skipped = byRule(findingsOf(run), "data/check-skipped");
     expect(skipped.map((f) => [f.id, f.target])).toEqual([[findingId("data/check-skipped", PROJECT, []), PROJECT]]);
     expect(checkLines(run.items, "warning")).toEqual(dataAccessChecks(index!, { maxSteps: 1 }).warnings);

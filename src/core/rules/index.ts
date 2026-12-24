@@ -11,11 +11,15 @@ import { runChecks, type Check, type ProducerResult } from "../findings.js";
 import { c4Checks } from "./c4.js";
 import { checklistChecks } from "./checklist.js";
 import type { RuleContext } from "./context.js";
+import { dataChecks } from "./data.js";
+import { runtimeChecks } from "./runtime.js";
+import { securityChecks } from "./security.js";
+import { structureChecks } from "./structure.js";
 
 export type { OrProblem, ReviewFiles, RuleContext } from "./context.js";
 
 /** Every check, in the order `dp check` prints what it finds. */
-export const ruleChecks = (ctx: RuleContext): Check[] => [...c4Checks(ctx), ...checklistChecks(ctx)];
+export const ruleChecks = (ctx: RuleContext): Check[] => [...c4Checks(ctx), ...structureChecks(ctx), ...dataChecks(ctx), ...runtimeChecks(ctx), ...securityChecks(ctx), ...checklistChecks(ctx)];
 
 /** What the rules that are on found. One whose index is missing, or whose files are not looked at, says why. */
 export const runRules = (ctx: RuleContext): ProducerResult[] => runChecks(ruleChecks(ctx), ctx.state);
