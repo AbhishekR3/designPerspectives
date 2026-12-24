@@ -173,7 +173,8 @@ function RolesEditor({
           No role here holds <code>attach</code>, so nobody can attach files. Add it to a role below.
         </p>
       )}
-      <OpenTypesSection />
+      {/* dp opens files on this computer for one project only, never in a hub: there it is not asked. */}
+      {hub.mode === "single" && <OpenTypesSection />}
       <DotPathsSection project={projectId} />
       <div className="row roles-actions">
         <span className="muted grow">

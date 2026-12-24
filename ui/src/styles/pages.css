@@ -1124,7 +1124,8 @@ ul.warn-note.stack {
 .intake-glossary .row input {
   flex: 1;
 }
-.field-error {
+.field-error,
+.field > .field-error {
   color: var(--danger);
   font-size: 12px;
   overflow-wrap: anywhere;
@@ -1462,6 +1463,23 @@ ul.warn-note.stack {
 }
 .bmo-chat-compose .bmo-chat-card {
   margin: 0;
+}
+/* The card gives way and scrolls by itself, and the objects referred to take two rows at most, so the question box under them,
+   which keeps the keyboard, stays in view. The padding leaves room for the focus ring of a chip. */
+.bmo-chat-compose > .bmo-chat-card {
+  min-height: 0;
+  overflow-y: auto;
+}
+.bmo-chat-compose > .bmo-chat-chips {
+  flex: none;
+  max-height: 68px;
+  margin: -3px;
+  padding: 3px;
+  overflow-y: auto;
+}
+/* The list of objects opens above the question box, over the log: the scroll area must not cut it off. */
+.bmo-chat-compose:has(.bmo-mentions) {
+  overflow: visible;
 }
 .bmo-chat-card > p,
 .bmo-chat-card > details,
@@ -1919,7 +1937,7 @@ button.cl-chip.target:hover {
   margin: 0;
   padding: var(--space-1);
   list-style: none;
-  max-height: 260px;
+  max-height: min(260px, 40vh);
   overflow-y: auto;
   background: var(--float);
   border: 1px solid var(--line-strong);
@@ -2227,6 +2245,7 @@ span.bmo-cite {
 }
 .bmo-masked li {
   padding: 2px 0;
+  overflow-wrap: anywhere;
 }
 .bmo-not-secret-rows li {
   margin-bottom: 6px;
