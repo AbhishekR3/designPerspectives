@@ -39,7 +39,22 @@ import { ensureGitignored } from "../core/users.js";
 import { atomicWrite, isObj } from "../core/util.js";
 import type { Workspace } from "../core/workspace.js";
 import type { Breakpoint, CallMessage, InterceptPoint, ReleaseAction, TestCall, TestCallDetail, TestingOptions, TestingState, Watch } from "../shared/types.js";
-import { closeListener, headerPairs, hostOk, listen, MAX_HELD_BYTES, passUpgrade, pipeBack, plain, readBody, reply, send, UpstreamError, type Listener } from "./interceptProxy.js";
+import {
+  closeListener,
+  headerPairs,
+  hostOk,
+  listen,
+  MAX_HELD_BYTES,
+  passUpgrade,
+  pipeBack,
+  plain,
+  readBody,
+  reply,
+  send,
+  UPSTREAM_TIMEOUT_MS,
+  UpstreamError,
+  type Listener,
+} from "./interceptProxy.js";
 
 export const MAX_HELD = 20;
 export const MAX_CALLS = 200;
@@ -72,6 +87,8 @@ export interface TestSessionOptions {
   now?: () => number;
   /** How long with no testing page before nothing is paused (tests). */
   presenceMs?: number;
+  /** How long a target may take to answer (tests). */
+  upstreamMs?: number;
 }
 
 interface PointRec {
@@ -118,6 +135,9 @@ export class TestSession {
   private readonly now: () => number;
   private readonly allowHosts: string[];
   private readonly presenceMs: number;
+  private readonly upstreamMs: number;
+  /** When a paused call last went on. */
+  private freedAt = -Infinity;
   private points = new Map<string, PointRec>();
   private saved: Saved["points"] = {};
   private breakpoints: Breakpoint[] = [];
@@ -139,6 +159,7 @@ export class TestSession {
     this.now = opts.now ?? Date.now;
     this.allowHosts = (opts.allowHosts ?? []).map((h) => h.trim().toLowerCase()).filter(Boolean);
     this.presenceMs = opts.presenceMs ?? PRESENCE_MS;
+    this.upstreamMs = opts.upstreamMs ?? UPSTREAM_TIMEOUT_MS;
     if (!opts.unavailable) this.load();
   }
 
@@ -553,7 +574,7 @@ export class TestSession {
   private async passThrough(rec: Rec, client: Client, first: Buffer[], note: string): Promise<void> {
     rec.call.note = note;
     try {
-      const back = await send(rec.target, { ...rec.request, body: Buffer.concat(first) }, rec.self, client.req);
+      const back = await this.reach(rec, { ...rec.request, body: Buffer.concat(first) }, client.req);
       rec.call.status = back.statusCode ?? null;
       pipeBack(client.res, back, [], rec.target, rec.self);
       back.on("end", () => this.finish(rec, "passed"));
@@ -561,6 +582,14 @@ export class TestSession {
     } catch (e) {
       this.unreachable(rec, client, e as Error);
     }
+  }
+
+  /**
+   * Send a call on to its target. While dp holds another call, and for the target's usual time after that, the target may be waiting
+   * for that very call (two open points in a row): it gets more time, so that a person has the time dp says they have.
+   */
+  private reach(rec: Rec, msg: RawMessage, rest: http.IncomingMessage | null = null): Promise<http.IncomingMessage> {
+    return send(rec.target, msg, rec.self, rest, { timeoutMs: this.upstreamMs, mayWait: () => this.held.length > 0 || Date.now() - this.freedAt < this.upstreamMs });
   }
 
   private unreachable(rec: Rec, client: Client | null, e: Error): void {
@@ -609,6 +638,7 @@ export class TestSession {
         delete rec.resolve;
         delete rec.call.heldUntil;
         this.held = this.held.filter((id) => id !== rec.call.id);
+        this.freedAt = Date.now();
         if (!this.held.length && this.sweep) {
           clearInterval(this.sweep);
           this.sweep = null;
@@ -640,7 +670,7 @@ export class TestSession {
 
     let back: http.IncomingMessage;
     try {
-      back = await send(rec.target, rec.request, rec.self);
+      back = await this.reach(rec, rec.request);
     } catch (e) {
       return this.unreachable(rec, client, e as Error);
     }

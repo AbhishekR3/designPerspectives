@@ -162,9 +162,16 @@ export class UpstreamError extends Error {
 
 /**
  * Send a request to the target and resolve with its reply once the headers are in. The body is `msg.body`, then
- * the rest of `rest` when given (a body too long to hold). Rejects with an UpstreamError.
+ * the rest of `rest` when given (a body too long to hold). Rejects with an UpstreamError. `mayWait` is asked when the time is
+ * up: true gives the target the same time once more.
  */
-export function send(target: URL, msg: RawMessage, self: string, rest: http.IncomingMessage | null = null, timeoutMs = UPSTREAM_TIMEOUT_MS): Promise<http.IncomingMessage> {
+export function send(
+  target: URL,
+  msg: RawMessage,
+  self: string,
+  rest: http.IncomingMessage | null = null,
+  { timeoutMs = UPSTREAM_TIMEOUT_MS, mayWait = () => false }: { timeoutMs?: number; mayWait?: () => boolean } = {},
+): Promise<http.IncomingMessage> {
   return new Promise((resolve, reject) => {
     const headers = forwardHeaders(msg.headers, target, self, rest ? null : msg.body.length);
     let up: http.ClientRequest;
@@ -173,7 +180,8 @@ export function send(target: URL, msg: RawMessage, self: string, rest: http.Inco
     } catch (e) {
       return reject(new UpstreamError(false, (e as Error).message));
     }
-    up.setTimeout(timeoutMs, () => up.destroy(new UpstreamError(true, `no answer within ${Math.round(timeoutMs / 1000)} seconds`)));
+    const wait = (): unknown => up.setTimeout(timeoutMs, () => (mayWait() ? wait() : up.destroy(new UpstreamError(true, `no answer within ${Math.round(timeoutMs / 1000)} seconds`))));
+    wait();
     up.on("response", resolve);
     up.on("error", (e) => reject(e instanceof UpstreamError ? e : new UpstreamError(false, e.message)));
     if (msg.body.length) up.write(msg.body);

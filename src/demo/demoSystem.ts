@@ -1,6 +1,6 @@
 /**
  * The demo system: five tiny services that run for real when `dp serve --demo` starts (and only then).
- * Every hop is a real HTTP call made with `fetch`; nothing is faked inside one process.
+ * Every hop is a real HTTP call; nothing is faked inside one process.
  *
  *   web        4200  the Single-Page Application's page (demo/web-app/) and `GET /config.json`
  *   api        4201  API Application: sign-in and accounts; asks the mainframe for balances
@@ -11,14 +11,16 @@
  * The page and the services ask `route(caller, target)` where to send each call. dp passes the base URL of
  * an open intercept point (System Testing mode), so opening a point takes effect at once with no setting
  * to change. When `route` is absent or answers null the call goes straight to the target. In a real system
- * a person points the caller's base URL at the point instead. Ports are 127.0.0.1 only, and every server
- * is unref'd so it never keeps dp alive. The data is made up.
+ * a person points the caller's base URL at the point instead. A service waits for a call longer than dp can
+ * hold it (CALL_TIMEOUT_MS), so a person has the time dp's panel says; closing the system ends every call.
+ * Ports are 127.0.0.1 only, and every server is unref'd so it never keeps dp alive. The data is made up.
  */
 
 import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
+import { json } from "node:stream/consumers";
 
 export type DemoService = "web" | "api" | "payments" | "mainframe" | "fraud";
 
@@ -39,7 +41,14 @@ export interface DemoSystem {
 }
 
 const MAX_BODY = 64 * 1024;
-const CALL_TIMEOUT_MS = 5000;
+/**
+ * How long a service waits for another one: 30 minutes, longer than an intercept point can take over one call. That is 21
+ * minutes: the longest hold time (10 minutes, server/testSession.ts) at the request and again at the reply, 30 seconds for
+ * the target to answer (server/interceptProxy.ts) and 30 seconds of delay on a reply written by hand. Two open points in a
+ * row only take longer when a person uses nearly all of that time at both. A service that is not running refuses the
+ * connection, so that call fails at once.
+ */
+export const CALL_TIMEOUT_MS = 30 * 60 * 1000;
 const ORDER: DemoService[] = ["web", "api", "payments", "mainframe", "fraud"];
 
 interface Reply {
@@ -85,21 +94,26 @@ function readBody(req: http.IncomingMessage): Promise<Record<string, unknown> | 
   });
 }
 
-/** One real HTTP call to another demo service. Throws with a short reason when it fails or is not 200. */
-async function callJson(url: string, init: { method: string; body?: unknown }): Promise<unknown> {
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      method: init.method,
-      headers: init.body === undefined ? {} : { "Content-Type": "application/json" },
-      body: init.body === undefined ? undefined : JSON.stringify(init.body),
-      signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
-    });
-  } catch (e) {
-    throw new Error(`${init.method} ${url} failed: ${(e as Error).message}`, { cause: e });
+/**
+ * One real HTTP call to another demo service, given up when `signal` aborts (the system closes). Throws with a short reason
+ * when it fails or is not 200. Made with node:http, not `fetch`: Node's fetch gives up after 300 seconds without an answer,
+ * whatever its caller asks for.
+ */
+async function callJson(url: string, init: { method: string; body?: unknown; signal: AbortSignal }): Promise<unknown> {
+  const res = await new Promise<http.IncomingMessage>((resolve, reject) => {
+    const headers = init.body === undefined ? {} : { "Content-Type": "application/json" };
+    // A connection of its own (`agent: false`): none is left open for a point that closes meanwhile.
+    const req = http.request(url, { method: init.method, headers, agent: false, signal: init.signal, timeout: CALL_TIMEOUT_MS });
+    req.on("timeout", () => req.destroy(new Error(`no answer within ${CALL_TIMEOUT_MS / 60_000} minutes`)));
+    req.on("response", resolve);
+    req.on("error", (e) => reject(new Error(`${init.method} ${url} failed: ${e.message}`, { cause: e })));
+    req.end(init.body === undefined ? undefined : JSON.stringify(init.body));
+  });
+  if (res.statusCode !== 200) {
+    res.resume();
+    throw new Error(`${init.method} ${url} answered ${res.statusCode}`);
   }
-  if (res.status !== 200) throw new Error(`${init.method} ${url} answered ${res.status}`);
-  return res.json();
+  return json(res);
 }
 
 function listen(server: http.Server, port: number): Promise<number> {
@@ -144,6 +158,7 @@ const notFound: Reply = { status: 404, body: { error: "Not found" } };
 export async function startDemoSystem(opts: DemoSystemOptions): Promise<DemoSystem> {
   const ports = { ...DEMO_PORTS, ...opts.ports };
   const urls = {} as Record<DemoService, string>;
+  const closing = new AbortController();
   const where = (caller: string, target: string, direct: DemoService) => trimSlash(opts.route?.(caller, target) ?? urls[direct]);
 
   const mainframe: Handler = ({ method, path: p }) => {
@@ -162,7 +177,7 @@ export async function startDemoSystem(opts: DemoSystemOptions): Promise<DemoSyst
 
   const balanceOf = async (id: string) => {
     const base = where("api-application", "mainframe-banking-system", "mainframe");
-    return (await callJson(`${base}/accounts/${encodeURIComponent(id)}/balance`, { method: "GET" })) as { balance: number; currency: string };
+    return (await callJson(`${base}/accounts/${encodeURIComponent(id)}/balance`, { method: "GET", signal: closing.signal })) as { balance: number; currency: string };
   };
   const mainframeDown = (e: unknown): Reply => ({ status: 502, body: { error: "The mainframe did not answer", detail: (e as Error).message } });
 
@@ -207,7 +222,7 @@ export async function startDemoSystem(opts: DemoSystemOptions): Promise<DemoSyst
       let score: number;
       try {
         const base = where("payments-service", "fraud-detection-system", "fraud");
-        const r = (await callJson(`${base}/score`, { method: "POST", body: { amount, currency: body.currency, toIban: body.toIban } })) as { score: number };
+        const r = (await callJson(`${base}/score`, { method: "POST", body: { amount, currency: body.currency, toIban: body.toIban }, signal: closing.signal })) as { score: number };
         score = Number(r.score);
       } catch (e) {
         return { status: 503, body: { error: "The fraud check did not answer", detail: (e as Error).message } };
@@ -258,8 +273,9 @@ export async function startDemoSystem(opts: DemoSystemOptions): Promise<DemoSyst
   };
 
   const started: http.Server[] = [];
-  const closeAll = () =>
-    Promise.all(
+  const closeAll = () => {
+    closing.abort(); // a call that dp holds does not go on without the service that made it
+    return Promise.all(
       started.map(
         (s) =>
           new Promise<void>((done) => {
@@ -268,6 +284,7 @@ export async function startDemoSystem(opts: DemoSystemOptions): Promise<DemoSyst
           }),
       ),
     ).then(() => undefined);
+  };
 
   try {
     for (const name of ORDER) {
