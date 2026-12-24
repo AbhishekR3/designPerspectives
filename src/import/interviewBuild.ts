@@ -71,7 +71,11 @@ export function buildFromLoaded(drafts: Drafts, code: CodeSource, l: LoadedInter
       replaceFields: b.replace,
       settled: b.settled,
       refuseUnchanged: TEXTS.nothingNew,
-      finish: (draftId) => writeInterview(root, { ...l.file, drafts: { ...l.file.drafts, [section.id]: { draftId, at: o.now } }, made: { ...l.file.made, ...b.made } }),
+      finish: (draftId) => {
+        const last = Object.hasOwn(l.file.drafts, section.id) ? l.file.drafts[section.id] : undefined;
+        const draft = { draftId, at: o.now, ...(last ? { before: last.at } : {}) };
+        writeInterview(root, { ...l.file, drafts: { ...l.file.drafts, [section.id]: draft }, made: { ...l.file.made, ...b.made } });
+      },
     });
   } catch (e) {
     if (e instanceof ImportRejected) throw refusedBy(e.errors, e.warnings, b);

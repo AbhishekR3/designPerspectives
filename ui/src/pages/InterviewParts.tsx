@@ -53,10 +53,10 @@ import {
 import { FieldText, FieldView, FileRefs, firstClick, PathLink, type OpenFile } from "./InterviewFields";
 import {
   ABOUT_SECTION,
+  answerLabel,
   BMO_SECTION,
   bmoWords,
   byWhom,
-  choiceLabel,
   draftOf,
   fieldProblems,
   fieldsWith,
@@ -581,7 +581,7 @@ export function ReadAnswer({ card, onOpenFile }: { card: FilledCard; onOpenFile:
   const d = draftOf({ answer: a, state: "answered" });
   // What only BMO found has its fields on the first answer: a reader sees what it would write, as the others do.
   const values = a ? (a.choice === DONT_KNOW ? [] : fieldsWith(card, a.choice)) : isBmoCard(card) ? fieldsWith(card, card.choices[0]?.key ?? null) : card.fields;
-  const label = a ? choiceLabel(card, a.choice) : null;
+  const label = a ? answerLabel(card, a.choice) : null;
   const { read } = PROPOSED[proposedBy(card)];
   return (
     <div className="iv-read" data-testid="iv-read">

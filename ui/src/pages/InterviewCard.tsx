@@ -43,10 +43,10 @@ import {
   type View,
 } from "./InterviewParts";
 import {
+  answerLabel,
   answerOf,
   byWhom,
   cardIn,
-  choiceLabel,
   choiceOf,
   DONT_KNOW_LABEL,
   draftOf,
@@ -240,7 +240,7 @@ export function CardView({ v, page, at, card }: { v: View; page: InterviewPage; 
   });
 
   /** The answer that has to be given again, where the question still offers it. */
-  const was = card.state === "changed" && card.answer ? choiceLabel(card, card.answer.choice) : null;
+  const was = card.state === "changed" && card.answer ? answerLabel(card, card.answer.choice) : null;
   const canSave = draft.choice !== null && (hasFields(choice) || draft.picked === draft.choice || (settled && (unsaved || draft.choice !== base.choice)));
   const noFields = card.fields.length === 0 && card.choices.every((c) => !hasFields(c));
   const [noteOpen] = useState(noFields || !!base.note || base.files.length > 0);

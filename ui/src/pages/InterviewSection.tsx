@@ -2,10 +2,10 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
-import { cardWords } from "../../../src/shared/interviewWords";
+import { droppedWords } from "../../../src/shared/interviewWords";
 import { plural } from "../common/plural";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
-import type { InterviewBuildResult, InterviewFileRef } from "../types";
+import type { InterviewBuildResult, InterviewDropped, InterviewFileRef } from "../types";
 import { ResultNotice } from "./ImportBringIn";
 import { canBuildDraft } from "./importPermissions";
 import { interviewPath } from "./importRoute";
@@ -14,7 +14,7 @@ import { askable, CHECK_END, notesOf } from "./interviewBmoText";
 import { FileRefs } from "./InterviewFields";
 import { GroupPanel, PageList } from "./InterviewGroup";
 import { AskLater, focusFree, NO_DRAFTS, Refused, showRefused, useHeadFocus, useKeys, when, type View } from "./InterviewParts";
-import { afterBmo, BMO_SECTION, buildText, byWhom, canBuild, cardNames, CONTEXT_MAX, endText, goOnText, nextOpen, nextSection } from "./interviewText";
+import { afterBmo, BMO_SECTION, buildText, byWhom, canBuild, cardNames, CONTEXT_MAX, droppedIn, endText, goOnText, nextOpen, nextSection } from "./interviewText";
 
 export interface BuildHooks {
   onBuilt(): void;
@@ -43,9 +43,14 @@ export function SectionPage({ v, gone, build }: { v: View; gone: boolean; build:
   const asked = section.state === "open" || section.state === "final";
   // The drafts a waiting part waits for were made from the parts before it.
   const earlier = asked ? [] : data.sections!.slice(0, data.sections!.indexOf(section)).filter((s) => s.draft);
-  const prefix = section.id.split(":")[0]!;
-  const dropped = data.dropped.filter((d) => d.id.split(":")[0] === prefix);
+  const dropped = droppedIn(data.sections!, section.id, data.dropped);
   const toHead = () => head.current?.focus();
+  const takeAway = (d: InterviewDropped) => {
+    if (v.busy) return;
+    const ids = [d.id, ...(d.also ?? [])];
+    const said = ids.length > 1 ? "The answers are taken away." : "The answer is taken away.";
+    v.save({ body: { answers: Object.fromEntries(ids.map((id) => [id, null])) }, at: "dropped", answers: ids.length, said, on: box, next: toHead });
+  };
   return (
     <section className="iv-card" ref={box} data-testid="iv-section" data-section={section.id}>
       <h2 className="iv-question" tabIndex={-1} ref={head} data-testid="iv-question">
@@ -127,20 +132,27 @@ export function SectionPage({ v, gone, build }: { v: View; gone: boolean; build:
       {dropped.length > 0 && (
         <details className="import-details" data-testid="iv-dropped">
           <summary>Answers without a question ({dropped.length})</summary>
-          <p className="muted small">The scan does not find what these were about any more. They are kept, and no draft uses them.</p>
+          <p className="muted small">
+            What these were about is not in the scan or the model any more, or another question asks about it now. No draft uses them. They are kept because they count again when it comes back, for
+            example when a closed path is open again and scanned. {data.rescan ? "Scan again before you remove one." : "Remove only what you do not need any more."}
+          </p>
           <ul className="import-list">
             {dropped.map((d) => (
               <li key={d.id}>
                 <span>
-                  {cardWords(d.id)} <span className="muted small">{byWhom("answered", d.by, when(d.at))}</span>
+                  {droppedWords(d)}{" "}
+                  <span className="muted small">
+                    {byWhom("answered", d.by, when(d.at))}
+                    {d.noCode && ". dp finds no code of its own at its code path in the model: with the path put right, this is asked again"}
+                  </span>
                 </span>
-                {!v.locked && (
+                {!v.locked && !data.rescan && (
                   <button
                     type="button"
                     className="tiny"
-                    onClick={() => !v.busy && v.save({ body: { answers: { [d.id]: null } }, at: "dropped", answers: 1, said: "The answer is taken away.", on: box, next: toHead })}
+                    onClick={() => takeAway(d)}
                     aria-disabled={v.busy || undefined}
-                    aria-label={`Remove the answer about ${cardWords(d.id)}`}
+                    aria-label={`Remove the ${d.also ? "answers" : "answer"} about ${droppedWords(d)}`}
                   >
                     Remove
                   </button>

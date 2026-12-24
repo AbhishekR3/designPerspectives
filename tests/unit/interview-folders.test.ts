@@ -204,7 +204,7 @@ describe("a package inside another part", () => {
     expect(open.card("c2:folder:ui").saw.map((x) => x.path)).toEqual(["ui/package.json", "ui/main.ts"]);
   });
 
-  it("stays when no file starts anything any more, and is only dropped with its build file", () => {
+  it("stays when no file starts anything any more, and is dropped with its build file", () => {
     const i = new Interview(app, own()).say("c2:folder:ui", "own").say("c2:shop", "library");
     // Without the answer about "ui" the first question would be what the code as a whole is.
     expect(i.ids("c2")).toContain("c2:folder:ui");
@@ -212,7 +212,10 @@ describe("a package inside another part", () => {
     expect(i.plan().dropped).toEqual([]);
     const { answers } = i;
     const without = (pieces: Piece[]) => new Interview(pieces, own({ answers })).plan();
-    expect(without([startedPackage("shop", "package.json"), files("src/a.ts", "ui/main.ts")]).dropped).toEqual([]);
+    // Now "shop" at the top starts what is in "ui" too, and no answer brings the question back.
+    const lost = without([startedPackage("shop", "package.json"), files("src/a.ts", "ui/main.ts")]);
+    expect(lost.sections.flatMap((s) => s.cards.map((c) => c.id))).not.toContain("c2:folder:ui");
+    expect(lost.dropped.map((d) => d.id)).toEqual(["c2:folder:ui"]);
     const deep = new Interview([...app, pack("web/kit"), files("web/kit/a.ts")], own()).say("c2:folder:web/kit", "own");
     const gone = new Interview([...app, files("web/kit/a.ts")], own({ answers: deep.answers }));
     expect(gone.plan().dropped.map((d) => d.id)).toEqual(["c2:folder:web/kit"]);

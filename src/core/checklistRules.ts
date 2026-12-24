@@ -13,6 +13,7 @@ import { buildIndex, CODE_KEY, getJson, type Index } from "./modelEdits.js";
 import { errors as modelErrors } from "./validate.js";
 import type { Sidecar } from "./designPerspectivesFile.js";
 import type { Workspace } from "./workspace.js";
+import { storedProblemText, unansweredText } from "../shared/intakeWords.js";
 import type { ChecklistCheck, ChecklistRule, Decision } from "../shared/types.js";
 import { intakeUnanswered, readState } from "../import/analysis.js";
 import { readIntake } from "../import/intake.js";
@@ -119,9 +120,9 @@ const RULES: Record<ChecklistRule, Check> = {
 
   intake: (env) => {
     const { intake, errors } = readIntake(env.root);
-    if (errors.length) return fail(errors.length, `The intake has problems: ${errors[0]!.path ? `${errors[0]!.path} ` : ""}${errors[0]!.message}`);
+    if (errors.length) return fail(errors.length, `The intake has problems: ${storedProblemText(errors[0]!)}`);
     const left = intakeUnanswered(intake);
-    return left.length ? fail(left.length, `Not answered yet: ${left.join(", ")}.`) : pass("The intake is answered.");
+    return left.length ? fail(left.length, `Not answered yet: ${unansweredText(left)}.`) : pass("The intake is answered.");
   },
 
   scan: (env) => {

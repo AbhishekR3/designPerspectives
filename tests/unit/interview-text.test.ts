@@ -4,12 +4,13 @@ import { describe, expect, it } from "vitest";
 import { DONT_KNOW_LABEL as SERVER_DONT_KNOW } from "../../src/import/interviewFamilies.js";
 import { INTERVIEW_LIMITS } from "../../src/import/interviewState.js";
 import { TEXTS } from "../../src/import/interviewTexts.js";
-import { DONT_KNOW, type FilledCard, type FilledField, type InterviewAnswer, type InterviewPage, type InterviewSection, type InterviewSummary } from "../../src/shared/types.js";
+import { DONT_KNOW, type FilledCard, type FilledField, type InterviewAnswer, type InterviewDropped, type InterviewPage, type InterviewSection, type InterviewSummary } from "../../src/shared/types.js";
 import { canBuildDraft } from "../../ui/src/pages/importPermissions.js";
 import {
   addBackAnswer,
   afterBmo,
   answerOf,
+  answerLabel,
   approvable,
   buildText,
   byWhom,
@@ -24,6 +25,7 @@ import {
   CONTEXT_MAX,
   DONT_KNOW_LABEL,
   draftOf,
+  droppedIn,
   emptyText,
   endText,
   enterDoes,
@@ -128,6 +130,47 @@ function section(cards: FilledCard[], more: Partial<InterviewSection> = {}, page
 const rows = (id: string, ...cards: string[]): InterviewPage => ({ id, title: "Lines", group: "g", rows: true, cards });
 const single = (id: string): InterviewPage => ({ id, title: id, group: "g", rows: false, cards: [id] });
 const NONE: CardDraft = { choice: null, values: {}, note: "", files: [] };
+
+describe("answers without a question", () => {
+  const entry = (id: string, ...also: string[]): InterviewDropped => ({ id, choice: "yes", by: null, at: "2026-01-01T00:00:00Z", ...(also.length ? { also } : {}) });
+  const all = [
+    entry("about:folders"),
+    entry("c1:system:Stripe", "c1:system:Stripe~line"),
+    entry("c2:api"),
+    entry("c3:ask:gone:entry", "c3:ask:gone:missing"),
+    entry("c3:api/orders"),
+    entry("el:api~about", "el:api~owner"),
+    entry("el:bank~about"),
+    entry("el:orders~about", "el:orders~files"),
+    entry("rel:shop--bank~label"),
+    entry("bmo:c2:object:cache"),
+    entry("bmo:c3:gone:object:queue"),
+    entry("check:i-7"),
+  ];
+  const listed = (sections: string[]) =>
+    sections.map((id) =>
+      droppedIn(
+        sections.map((x) => ({ id: x })),
+        id,
+        all,
+      ).map((d) => d.id),
+    );
+
+  it("stand with the part of their level, the ones of things main had too; the containers share theirs", () => {
+    expect(listed(["about", "c1", "c2", "c3:shop", "c3:site"])).toEqual([
+      ["about:folders", "check:i-7"],
+      ["c1:system:Stripe", "el:bank~about", "rel:shop--bank~label"],
+      ["c2:api", "el:api~about", "bmo:c2:object:cache"],
+      ["c3:ask:gone:entry", "c3:api/orders", "el:orders~about", "bmo:c3:gone:object:queue"],
+      [],
+    ]);
+  });
+
+  it("each stands in one place, also when its level has no part", () => {
+    for (const sections of [["about"], ["about", "c1"], ["about", "c1", "c2", "c3"], ["about", "c1", "c2", "c3:a", "c3:b", "c3:c"]])
+      expect(listed(sections).flat().sort(), sections.join()).toEqual(all.map((d) => d.id).sort());
+  });
+});
 
 describe("what the server says too", () => {
   it("has the same label and the same limits", () => {
@@ -443,6 +486,27 @@ describe("counts in words", () => {
     const only = card("n", { choices: [{ key: "set", label: "Save" }], fields: [text("name", "ferry")] });
     expect(stateWords({ ...only, state: "answered", answer: answer("set", { values: { name: "Island Ferries" } }) })).toBe("Island Ferries");
     expect(stateWords({ ...only, state: "answered", answer: answer("set", { values: { name: "" } }) })).toBe("answered");
+  });
+
+  it("the label of an answer stands above its values only where it says something", () => {
+    const save = { key: "set", label: "Save" };
+    const name = [text("name", "ferry")];
+    // The only choice keeps what stands in the fields: the value is the answer.
+    const only = card("n", { choices: [save], fields: name });
+    expect(answerLabel(only, "set")).toBeNull();
+    // The same button beside another answer ("Leave it as it is"), which does say something.
+    const label = card("l", { choices: [save, { key: "keep", label: "Leave it as it is" }], fields: [text("label", "")] });
+    expect(["set", "keep"].map((k) => answerLabel(label, k))).toEqual([null, "Leave it as it is"]);
+    expect(stateWords({ ...label, state: "answered", answer: answer("set", { values: { label: "Orders" } }) })).toBe("Orders");
+    expect(stateWords({ ...label, state: "answered", answer: answer("keep", { values: { label: "Orders" } }) })).toBe("Leave it as it is");
+    // An only choice with nothing to fill in is the answer itself, and so is "I don't know".
+    const no = card("b", { choices: [{ key: "no", label: "No" }] });
+    expect(answerLabel(no, "no")).toBe("No");
+    expect(stateWords({ ...no, state: "answered", answer: answer("no") })).toBe("No");
+    expect([answerLabel(only, DONT_KNOW), answerLabel(label, DONT_KNOW), answerLabel(no, DONT_KNOW)]).toEqual([DONT_KNOW_LABEL, DONT_KNOW_LABEL, DONT_KNOW_LABEL]);
+    // One of several answers keeps its label, with fields of the card or of its own.
+    expect(answerLabel(card("y", { fields: name }), "yes")).toBe("Yes");
+    expect(answerLabel(only, "old")).toBeNull();
   });
 
   it("the rejected ones, by level, with who rejected them, and at most so many", () => {
