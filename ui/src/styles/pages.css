@@ -2502,7 +2502,7 @@ span.bmo-cite {
 .findings {
   max-width: 900px;
 }
-.findings-group h2 {
+.findings-heading {
   font-size: 14px;
   font-weight: 600;
   margin: var(--space-4) 0 var(--space-3);
@@ -2532,7 +2532,7 @@ span.bmo-cite {
   align-items: baseline;
   gap: var(--space-3);
 }
-.finding-head h3 {
+.finding-title {
   font-size: 13px;
   font-weight: 600;
   margin: 0;
@@ -2739,4 +2739,167 @@ button.metric-more {
 /* Muted words on a chip's blue ground would be under 4.5:1. */
 .metric-chip .muted {
   color: inherit;
+}
+
+/* ---------------------------------------------------------------- rules (Wave 8) */
+
+/* A heading that opens and closes what is under it. */
+button.fold {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 24px;
+  padding: 0 var(--space-2) 0 0;
+  font: inherit;
+  text-align: left;
+}
+.fold-mark {
+  flex: none;
+}
+button.fold[aria-expanded="false"] .fold-mark {
+  transform: rotate(-90deg);
+}
+.finding-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.finding-block > p {
+  margin: 0;
+}
+.finding-block-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.finding-block ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.finding-rule {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+}
+.finding-rule .link {
+  min-height: 24px;
+}
+.rules > p,
+.rules section > p {
+  margin: 0 0 var(--space-3);
+}
+.rules > *,
+.rules section > * {
+  max-width: 900px;
+}
+.rules h2 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: var(--space-5) 0 var(--space-2);
+}
+.rules section > h3 {
+  font-size: 13px;
+  font-weight: 600;
+  margin: var(--space-4) 0 var(--space-2);
+}
+.preset {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  padding: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+.preset .rule-head h3 {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 0;
+}
+.rule-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.rule {
+  border-top: 1px solid var(--line);
+  padding: var(--space-2) 0;
+  overflow-wrap: anywhere;
+}
+.rule > p {
+  margin: 0;
+}
+.rule-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+}
+.rule-head > .muted.small {
+  font-variant-numeric: tabular-nums;
+}
+.rule-switch {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 44px;
+  min-height: 24px;
+}
+.rule-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  margin: 0;
+}
+.rule-text {
+  padding: var(--space-1) 0;
+}
+/* Reached by an address: said where one is, also after a click. */
+.rule-title:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: var(--radius-sm);
+}
+.rule-body {
+  padding: var(--space-2) 0 var(--space-4) calc(44px + var(--space-4));
+}
+.rule-body > p,
+.rule-facts p {
+  margin: 0;
+  line-height: 1.5;
+}
+.rule-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2) var(--space-4);
+  margin: var(--space-3) 0;
+}
+.rule-facts dt {
+  color: var(--muted);
+}
+.rule-facts dd {
+  margin: 0;
+}
+.rule-facts .link {
+  min-height: 24px;
+}
+.rule-limit {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+}
+.rule-limit input[type="number"] {
+  width: 100px;
+}
+.rule-limit input[type="text"] {
+  width: min(420px, 100%);
+}
+:where(:root[data-narrow]) .rule-body {
+  padding-left: 0;
+}
+:where(:root[data-narrow]) .rule-facts {
+  grid-template-columns: minmax(0, 1fr);
 }

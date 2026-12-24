@@ -1,0 +1,233 @@
+/**
+ * The Rules page in words and in order (MOD-20): where each rule stands, why it is on or off, what a change of it asks of the
+ * server, its limits as text, its findings and its reference notes. What a rule is called and means comes from the one table,
+ * src/shared/rules.ts. Pure.
+ */
+
+import {
+  canChangeSeverity,
+  isRuleId,
+  PRESET_IDS,
+  presetDef,
+  presetsOf,
+  RULE_IDS,
+  RULE_CATEGORY_LABEL,
+  ruleDef,
+  ruleState,
+  type PresetId,
+  type RuleCategory,
+  type RuleChange,
+  type RuleId,
+  type RuleOverride,
+  type RuleParam,
+  type RuleParamValue,
+  type RulesSettings,
+} from "../../../src/shared/rules.js";
+import type { FindingClass, FindingSeverity, FindingsResponse, ReferenceListResponse, ReferenceSummary } from "../../../src/shared/types.js";
+import { openFindings } from "./findingsText.js";
+
+// ------------------------------------------------------------------ the address
+
+const PAGE = "rules";
+
+/** The rule of an address of the page, as written (`rules/c4/line-technology` gives `c4/line-technology`), null for the page itself, undefined when it is another page's. */
+export function ruleOfPage(page: string | null): string | null | undefined {
+  if (page === PAGE) return null;
+  return page?.startsWith(`${PAGE}/`) ? page.slice(PAGE.length + 1) || null : undefined;
+}
+
+export const rulesPage = (rule: string | null = null): string => (rule ? `${PAGE}/${rule}` : PAGE);
+
+// ------------------------------------------------------------------ the order of the page
+
+export interface PresetRules {
+  id: PresetId;
+  rules: {
+    id: RuleId;
+    /** The preset above this one that shows it already: a rule is shown once. */
+    under: PresetId | null;
+  }[];
+}
+
+export const PRESET_RULES: readonly PresetRules[] = PRESET_IDS.map((id) => ({
+  id,
+  rules: presetDef(id).rules.map((rule) => {
+    const first = presetsOf(rule)[0]!;
+    return { id: rule, under: first === id ? null : first };
+  }),
+}));
+
+const alone = RULE_IDS.filter((r) => presetsOf(r).length === 0);
+
+/** dp's own checks: on until switched off, by category. */
+export const OWN_RULES: readonly { category: RuleCategory; label: string; rules: RuleId[] }[] = (Object.keys(RULE_CATEGORY_LABEL) as RuleCategory[])
+  .filter((c) => c !== "checklist")
+  .map((category) => ({ category, label: RULE_CATEGORY_LABEL[category], rules: alone.filter((r) => ruleDef(r).category === category) }))
+  .filter((g) => g.rules.length);
+
+/** The checks of the checklist that can be findings too: off until switched on one by one. */
+export const CHECKLIST_RULES_LISTED: readonly RuleId[] = alone.filter((r) => ruleDef(r).category === "checklist" && !ruleDef(r).checklistOnly);
+/** Those that never are. */
+export const CHECKLIST_ONLY: readonly RuleId[] = RULE_IDS.filter((r) => ruleDef(r).checklistOnly);
+
+// ------------------------------------------------------------------ words
+
+/** A rule in words; the ID as it is when this dp does not know the rule. */
+export const ruleTitle = (rule: string): string => (isRuleId(rule) ? ruleDef(rule).title : rule);
+
+const quoted = (names: readonly string[]): string => names.map((n) => `“${n}”`).join(" and ");
+
+/** How sure a finding is. */
+export const CLASS_TEXT: Record<FindingClass, string> = {
+  computed: "Computed: a plain check of what is there, not a guess.",
+  approximate: "Approximate: worked out from a part of the picture, so it can be off.",
+  heuristic: "A guess worth a look: a possible risk, not a proven problem.",
+  proposed: "Proposed by BMO: look at it before you act on it.",
+};
+
+/** Why nobody can choose how serious a rule is, or null when a team can. */
+export function severityReason(rule: RuleId): string | null {
+  if (canChangeSeverity(rule)) return null;
+  return ruleDef(rule).class === "heuristic" ? "A guess stays a suggestion." : "This cannot be changed.";
+}
+
+/** Said beside the choice "Problem", and when it was made. */
+export const PROBLEM_NOTE = "A problem fails dp check and cannot be acknowledged: findings of this rule that were acknowledged are open again.";
+
+/** Why a rule is on or off. */
+export function whyText(settings: RulesSettings, rule: RuleId): string {
+  const def = ruleDef(rule);
+  const st = ruleState(settings, rule);
+  const titles = (ids: readonly PresetId[]) => quoted(ids.map((p) => presetDef(p).title));
+  const all = presetsOf(rule);
+  if (def.checklistOnly) return def.checklistOnly;
+  if (def.fixed) return def.fixed;
+  if (def.follows) return `On and off with “${ruleTitle(def.follows)}”.`;
+  if (st.why === "always") return "One of dp's own checks: on until it is switched off.";
+  if (st.why === "preset") return `On with ${titles(st.presets)}.`;
+  if (st.why === "alone") return all.length ? `This rule alone is switched on: ${titles(all)} ${all.length === 1 ? "is" : "are"} off.` : "Switched on.";
+  if (st.why === "switched-off") return st.presets.length ? `This rule alone is switched off: ${titles(st.presets)} ${st.presets.length === 1 ? "is" : "are"} on.` : "Switched off.";
+  return all.length ? `Off: ${titles(all)} ${all.length === 1 ? "is" : "are"} off.` : "Off until it is switched on. The checklist checks it either way.";
+}
+
+/** Whether a team changed something of this one rule. */
+export function isChanged(settings: RulesSettings, rule: RuleId): boolean {
+  const o = settings.overrides[rule];
+  return !!o && (o.off !== undefined || o.severity !== undefined || Object.keys(o.params ?? {}).length > 0);
+}
+
+/** What switching a preset leaves as it is, or null when it leaves nothing. */
+export function keptText(settings: RulesSettings, preset: PresetId): string | null {
+  const n = presetDef(preset).rules.filter((r) => isChanged(settings, r)).length;
+  if (!n) return null;
+  return n === 1 ? "1 of its rules has a change of its own. Switching the preset keeps it." : `${n} of its rules have changes of their own. Switching the preset keeps them.`;
+}
+
+// ------------------------------------------------------------------ changes, as the server takes them (`PATCH /api/rules-settings`)
+
+/** Switch one rule: a change of its own only when its presets, or dp, say otherwise. */
+export function switchRule(settings: RulesSettings, rule: RuleId, on: boolean): RuleChange {
+  const own: RuleOverride = { ...settings.overrides[rule] };
+  delete own.off;
+  const without: RulesSettings = { ...settings, overrides: { ...settings.overrides, [rule]: own } };
+  return { off: ruleState(without, rule).on === on ? null : !on };
+}
+
+export const chooseSeverity = (rule: RuleId, severity: FindingSeverity): RuleChange => ({ severity: severity === ruleDef(rule).severity ? null : severity });
+
+const same = (a: RuleParamValue | readonly string[], b: RuleParamValue | readonly string[]): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+export const setLimit = (p: RuleParam, value: RuleParamValue): RuleChange => ({ params: { [p.id]: same(value, p.default) ? null : value } });
+
+// ------------------------------------------------------------------ limits as text
+
+/** A limit's value in its field. */
+export const limitText = (value: RuleParamValue): string => (Array.isArray(value) ? value.join(", ") : String(value));
+
+/** A limit's value to read. */
+export const limitWords = (p: RuleParam, value: RuleParamValue): string => limitText(value) || (p.kind === "tagGroup" ? "None chosen" : "None");
+
+/** What a limit takes, for its hint. */
+export function limitRange(p: RuleParam): string {
+  if (p.kind === "number") return `From ${p.min} to ${p.max}. dp's own: ${p.default}.`;
+  return p.kind === "list" ? "Words, with commas between them." : "";
+}
+
+/** What was typed as a value, or why it is none. */
+export function readLimit(p: RuleParam, text: string): { value: RuleParamValue } | { problem: string } {
+  const t = text.trim();
+  if (p.kind === "tagGroup") return { value: text };
+  if (p.kind === "number") {
+    const n = /^\d{1,15}$/.test(t) ? Number(t) : NaN;
+    return n >= p.min && n <= p.max ? { value: n } : { problem: `A whole number from ${p.min} to ${p.max}.` };
+  }
+  const seen = new Set<string>();
+  const words = t
+    .split(",")
+    .map((w) => w.trim())
+    .filter((w) => w && !seen.has(w.toLowerCase()) && seen.add(w.toLowerCase()));
+  return { value: words };
+}
+
+export const sameLimit = same;
+
+// ------------------------------------------------------------------ findings by rule
+
+export interface RuleCount {
+  open: number;
+  acknowledged: number;
+  stale: number;
+  /** Why it was not checked, or not on everything. */
+  notChecked: string[];
+}
+
+export const NO_COUNT: RuleCount = { open: 0, acknowledged: 0, stale: 0, notChecked: [] };
+
+export function countByRule(r: FindingsResponse): Map<string, RuleCount> {
+  const out = new Map<string, RuleCount>();
+  const at = (rule: string): RuleCount => {
+    let c = out.get(rule);
+    if (!c) out.set(rule, (c = { open: 0, acknowledged: 0, stale: 0, notChecked: [] }));
+    return c;
+  };
+  for (const f of openFindings(r)) at(f.rule).open++;
+  for (const f of r.findings) if (f.acknowledged) at(f.rule).acknowledged++;
+  for (const a of r.stale) at(a.rule).stale++;
+  for (const n of r.notChecked) for (const rule of n.rules) at(rule).notChecked.push(n.reason);
+  return out;
+}
+
+/** "12 open, 1 acknowledged". A check that did not run never reads as a clean one. */
+export function countText(c: RuleCount): string {
+  const parts = [...(c.open ? [`${c.open} open`] : []), ...(c.acknowledged ? [`${c.acknowledged} acknowledged`] : [])];
+  if (c.notChecked.length) parts.push(parts.length ? "not all checked" : "Not checked");
+  return parts.join(", ") || "Nothing found";
+}
+
+/** The part of an answer that is about one rule. */
+export function ofRule(r: FindingsResponse, rule: string): FindingsResponse {
+  const more = r.more?.filter((m) => m.rule === rule);
+  return {
+    findings: r.findings.filter((f) => f.rule === rule),
+    ...(more?.length ? { more } : {}),
+    stale: r.stale.filter((a) => a.rule === rule),
+    notChecked: r.notChecked.filter((n) => n.rules.includes(rule)),
+  };
+}
+
+// ------------------------------------------------------------------ reference notes
+
+/** The notes about a rule: the one it names itself first, then those that name the rule. A hub's note that the project replaced is left out. */
+export function notesOfRule(entries: readonly ReferenceSummary[], rule: string): ReferenceSummary[] {
+  const own = isRuleId(rule) ? ruleDef(rule).reference : undefined;
+  return entries.filter((e) => !e.overridden && (e.slug === own || e.rules.includes(rule))).sort((a, b) => Number(b.slug === own) - Number(a.slug === own));
+}
+
+/** Whether adding the starter entries can bring the note of this rule: it names one, and not all of them are here. */
+export const startersHelp = (list: ReferenceListResponse, rule: RuleId): boolean => list.canEdit && !!ruleDef(rule).reference && list.starters.added < list.starters.total;
+
+/** The rules a note is about: those it names, and those that name it. What this dp does not know as a rule stays as written. */
+export function rulesOfNote(e: Pick<ReferenceSummary, "slug" | "rules">): { known: RuleId[]; unknown: string[] } {
+  const named = new Set(e.rules);
+  return { known: RULE_IDS.filter((r) => named.has(r) || ruleDef(r).reference === e.slug), unknown: [...named].filter((r) => !isRuleId(r)) };
+}

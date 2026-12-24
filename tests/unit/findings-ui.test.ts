@@ -1,14 +1,14 @@
-/** The page's side of findings (Wave 6): the badge number, the grouping, the overlay's marks and filters, and the target's words. */
+/** The page's side of findings (Waves 6 and 8): the badge number, the grouping and the blocks of a rule, the overlay's marks and filters, and the target's words. */
 
 import { describe, expect, it } from "vitest";
 import type { AppState, Diagram, ElementSummary, Finding, FindingSeverity, ObjectTarget } from "../../src/shared/types.js";
-import { findingMarks, findingsSummary, groupFindings, targetName, toLookAt } from "../../ui/src/common/findingsText.js";
+import { emptyFields, findingMarks, findingsSummary, groupFindings, LOOSE_MAX, openFindings, targetNames, toLookAt } from "../../ui/src/common/findingsText.js";
 import { counts, decodeSpec, encodeSpec, legendItems, matchesFilter, NONE, overlayOf, specExists, specLabel, type Filter } from "../../ui/src/colourOverlays.js";
 
 let n = 0;
-const finding = (severity: FindingSeverity, target: ObjectTarget, acknowledged = false): Finding => ({
+const finding = (severity: FindingSeverity, target: ObjectTarget, acknowledged = false, rule = "code/path-missing"): Finding => ({
   id: `r:${++n}`,
-  rule: "r",
+  rule,
   target,
   severity,
   class: "computed",
@@ -28,19 +28,60 @@ const elements = [
 ] as ElementSummary[];
 
 describe("the words and the order", () => {
-  it("counts only the warnings nobody acknowledged", () => {
-    expect(toLookAt([finding("warning", project), finding("warning", project, true), finding("error", project), finding("info", project)])).toBe(1);
+  it("counts the warnings nobody acknowledged and the problems a team made of a rule, and no problem of the model itself", () => {
+    const modelError = finding("error", project, false, "connection/missing-end");
+    expect(toLookAt({ findings: [finding("warning", project), finding("warning", project, true), modelError, finding("info", project)] })).toBe(1);
+    expect(toLookAt({ findings: [finding("error", project), modelError] })).toBe(1);
+    expect(toLookAt({ findings: [finding("error", project, false, "a/newer-rule")] })).toBe(0);
+  });
+
+  it("leaves empty fields out of the number until a team makes a problem of them", () => {
+    const list = [finding("warning", el("a"), false, "descriptions"), finding("warning", el("a"), false, "c4/mixed-levels"), finding("warning", el("b"), true, "labels")];
+    expect(toLookAt({ findings: list })).toBe(1);
+    expect(emptyFields({ findings: list })).toBe(1);
+    const raised = { findings: [finding("error", el("a"), false, "descriptions")] };
+    expect([toLookAt(raised), emptyFields(raised)]).toEqual([1, 0]);
+  });
+
+  it("counts what the answer only names the target of", () => {
+    const r = {
+      findings: [finding("warning", el("a")), finding("warning", el("a"), false, "labels")],
+      more: [
+        { rule: "code/path-missing", severity: "warning" as const, targets: [el("b"), el("cmp")] },
+        { rule: "labels", severity: "warning" as const, targets: [el("c")] },
+      ],
+    };
+    expect(openFindings(r)).toHaveLength(5);
+    expect([toLookAt(r), emptyFields(r)]).toEqual([3, 2]);
+    expect(findingsSummary(r)).toBe("5 warnings");
+    expect(findingMarks(r, elements).get("con")).toEqual({ severity: "warning", inside: true });
   });
 
   it("groups open findings by severity and object, the project last, and the acknowledged apart", () => {
     const list = [finding("warning", project), finding("warning", el("a")), finding("info", el("a")), finding("warning", el("b")), finding("error", el("a")), finding("warning", el("a"))];
     const acked = finding("warning", el("a"), true);
-    const { open, acknowledged } = groupFindings([...list, acked]);
+    const { open, acknowledged } = groupFindings({ findings: [...list, acked] });
     expect(open.map((g) => g.severity)).toEqual(["error", "warning", "info"]);
     expect(open[1]!.findings).toEqual([list[1], list[5], list[3], list[0]]);
     expect(acknowledged).toEqual([acked]);
-    expect(findingsSummary([...list, acked])).toBe("1 problem, 4 warnings, 1 suggestion, 1 acknowledged");
-    expect(findingsSummary([])).toBe("Nothing open");
+    expect(open.flatMap((g) => g.blocks)).toEqual([]);
+    expect(findingsSummary({ findings: [...list, acked] })).toBe("1 problem, 4 warnings, 1 suggestion, 1 acknowledged");
+    expect(findingsSummary({ findings: [] })).toBe("Nothing open");
+  });
+
+  it("puts a rule with many findings in one block, the empty fields last and closed", () => {
+    const many = (rule: string, k: number) => Array.from({ length: k }, (_, i) => finding("warning", el(`e${i}`), false, rule));
+    const few = many("data/nobody-creates", LOOSE_MAX);
+    const labels = many("labels", LOOSE_MAX + 1);
+    const paths = many("code/path-missing", LOOSE_MAX + 1);
+    const { open } = groupFindings({ findings: [...labels, ...paths, ...few], more: [{ rule: "labels", severity: "warning", targets: [el("x"), el("y")] }] });
+    expect(open).toHaveLength(1);
+    expect(open[0]!.count).toBe(19);
+    expect(open[0]!.findings).toEqual(few);
+    expect(open[0]!.blocks).toEqual([
+      { rule: "code/path-missing", findings: paths, more: 0, count: 6, closed: false },
+      { rule: "labels", findings: labels, more: 2, count: 8, closed: true },
+    ]);
   });
 
   it("names a target", () => {
@@ -53,32 +94,41 @@ describe("the words and the order", () => {
       diagrams: [{ key: "containers-a", title: "Containers of A" }],
       flows: [{ key: "flow-pay", title: "Paying" }],
     };
-    expect(targetName(el("a"), model)).toBe("A");
-    expect(targetName({ type: "relationship", id: "r1" }, model)).toBe("A → B: calls");
-    expect(targetName({ type: "diagram", id: "containers-a" }, model)).toBe("Containers of A");
-    expect(targetName({ type: "diagram", id: "flow-pay" }, model)).toBe("Paying");
-    expect(targetName({ type: "diagram", id: "flow-gone" }, model)).toBe("flow-gone");
-    expect(targetName(project, model)).toBe("The project");
-    expect(targetName(el("gone"), model)).toBe("gone");
+    const names = targetNames(model);
+    expect(names.target(el("a"))).toBe("A");
+    expect(names.target({ type: "relationship", id: "r1" })).toBe("A → B: calls");
+    expect(names.target({ type: "diagram", id: "containers-a" })).toBe("Containers of A");
+    expect(names.target({ type: "diagram", id: "flow-pay" })).toBe("Paying");
+    expect(names.target({ type: "diagram", id: "flow-gone" })).toBe("flow-gone");
+    expect(names.target(project)).toBe("The project");
+    expect(names.target(el("gone"))).toBe("gone");
+    expect([names.element("a"), names.element("r1"), names.element("gone")]).toEqual(["A", null, null]);
+    expect(names.shows(el("a"))).toBe("object");
+    expect(names.shows({ type: "relationship", id: "r1" })).toBe("object");
+    expect(names.shows({ type: "diagram", id: "flow-pay" })).toBe("diagram");
+    for (const t of [project, el("gone"), { type: "relationship", id: "gone" } as const, { type: "diagram", id: "flow-gone" } as const]) expect(names.shows(t)).toBeNull();
   });
 });
 
 describe("the findings overlay", () => {
   it("marks an element with the worst open finding about it or inside it", () => {
-    const marks = findingMarks([finding("info", el("sys")), finding("warning", el("cmp")), finding("error", el("other"), true), finding("error", el("gone")), finding("warning", project)], elements);
+    const marks = findingMarks(
+      { findings: [finding("info", el("sys")), finding("warning", el("cmp")), finding("error", el("other"), true), finding("error", el("gone")), finding("warning", project)] },
+      elements,
+    );
     expect(marks.get("cmp")).toEqual({ severity: "warning", inside: false });
     expect(marks.get("con")).toEqual({ severity: "warning", inside: true });
     expect(marks.get("sys")).toEqual({ severity: "warning", inside: true });
     expect(marks.has("other")).toBe(false);
     expect(marks.size).toBe(3);
     // Its own finding, as bad as what is inside: not "inside".
-    expect(findingMarks([finding("warning", el("sys")), finding("warning", el("cmp"))], elements).get("sys")).toEqual({ severity: "warning", inside: false });
-    expect(findingMarks([finding("error", el("con")), finding("warning", el("cmp"))], elements).get("sys")).toEqual({ severity: "error", inside: true });
+    expect(findingMarks({ findings: [finding("warning", el("sys")), finding("warning", el("cmp"))] }, elements).get("sys")).toEqual({ severity: "warning", inside: false });
+    expect(findingMarks({ findings: [finding("error", el("con")), finding("warning", el("cmp"))] }, elements).get("sys")).toEqual({ severity: "error", inside: true });
   });
 
   const state = {} as AppState;
   const spec = { kind: "findings" } as const;
-  const marks = findingMarks([finding("warning", el("cmp"))], elements);
+  const marks = findingMarks({ findings: [finding("warning", el("cmp"))] }, elements);
   const none = new Map<string, string>();
 
   it("is an overlay like the others", () => {

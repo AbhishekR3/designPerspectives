@@ -1,5 +1,6 @@
 import { notify } from "./common/notify";
 import { isExport, snapshotAnswer } from "./exportMode";
+import type { RulesChange } from "../../src/shared/rules";
 import type { NewProjectBody } from "./startChoice";
 import type {
   AttachmentChange,
@@ -399,6 +400,8 @@ export const api = {
   findings: () => request<FindingsResponse>("GET", "/findings"),
   findingAcknowledge: (finding: string, reason: string) => request<FindingsResponse>("POST", "/findings/acknowledge", { finding, reason }),
   findingClear: (finding: string) => request<FindingsResponse>("POST", "/findings/clear", { finding }),
+  /** Switch presets and rules of the version shown on or off, and set their severity and limits (MOD-20). What is not named stays; null: back to dp's own. */
+  changeRules: (change: RulesChange) => request("PATCH", "/rules-settings", change),
   /** Model metrics of the version shown (COD-12), and the figures from the last code scan. */
   metrics: () => request<MetricsResponse>("GET", "/metrics"),
   metricsScan: () => request<ScanMetricsResponse>("GET", "/metrics/scan"),

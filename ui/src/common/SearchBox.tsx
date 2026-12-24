@@ -22,6 +22,12 @@ export const SEARCH_PAGES: { page: string; label: string; sub: string; keywords:
     keywords: ["findings", "finding", "warnings", "problems", "check", "acknowledge", "bottleneck"],
   },
   {
+    page: "rules",
+    label: "Rules",
+    sub: "Page · which checks run, how serious each is, and its limits",
+    keywords: ["rules", "rule", "presets", "c4 basics", "checks", "severity", "limits", "switch off"],
+  },
+  {
     page: "metrics",
     label: "Metrics",
     sub: "Page · coupling, instability and cycles",

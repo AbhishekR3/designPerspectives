@@ -1,0 +1,671 @@
+/**
+ * Rules (MOD-20, Wave 8): a page over the diagram with every check dp makes. The presets with their rules, dp's own checks and
+ * those of the checklist, each with what it means, whether it is on, how serious it is, its limits, its reference notes and its
+ * findings. What a rule is called and means is the one table src/shared/rules.ts; what a team changed is `state.rulesSettings`,
+ * part of the version shown. The address names a rule: `p=rules/<rule>` opens it. Not in a static export.
+ */
+
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import {
+  canChangeSeverity,
+  canSwitch,
+  isRuleId,
+  presetDef,
+  ruleDef,
+  ruleState,
+  type PresetId,
+  type RuleChange,
+  type RuleId,
+  type RuleParam,
+  type RuleParamValue,
+  type RulesSettings,
+} from "../../../src/shared/rules";
+import { api, ApiError } from "../api";
+import { FindingsList } from "../common/Findings";
+import { SEVERITIES, SEVERITY_COLOR, SEVERITY_WORD } from "../common/findingsText";
+import { Icon } from "../common/icons";
+import { notify } from "../common/notify";
+import { plural } from "../common/plural";
+import {
+  CHECKLIST_ONLY,
+  CHECKLIST_RULES_LISTED,
+  chooseSeverity,
+  CLASS_TEXT,
+  countByRule,
+  countText,
+  isChanged,
+  keptText,
+  limitRange,
+  limitText,
+  limitWords,
+  NO_COUNT,
+  ofRule,
+  OWN_RULES,
+  PRESET_RULES,
+  PROBLEM_NOTE,
+  readLimit,
+  ruleOfPage,
+  rulesPage,
+  ruleTitle,
+  sameLimit,
+  setLimit,
+  severityReason,
+  startersHelp,
+  switchRule,
+  whyText,
+  type RuleCount,
+} from "../common/rulesText";
+import { useUnsavedGuard } from "../common/useUnsavedGuard";
+import type { FindingsApi } from "../hooks/useFindings";
+import { useFindingTargets, type FindingTargets } from "../hooks/useFindingTargets";
+import { useReferenceNotes, type ReferenceNotes } from "../hooks/useReferenceNotes";
+import { dialogOpen } from "../panels/formParts";
+import type { AppState, FindingSeverity, FindingsResponse } from "../types";
+
+interface Props {
+  state: AppState;
+  findings: FindingsApi;
+  /** This person may change the rules of the version shown (a change of the model). */
+  can: boolean;
+  /** The address of the page: `rules`, or `rules/<rule>`. */
+  page: string;
+  /** Write another address of this page, in place. */
+  onPage(next: string): void;
+  mutate(fn: () => Promise<unknown>): Promise<boolean>;
+  onClose(): void;
+  onOpenFindings(): void;
+  onOpenNote(slug: string): void;
+  /** Show an element, or the line of a relationship, on its diagram (closes the page). */
+  onReveal(id: string): void;
+  onOpenDiagram(key: string): void;
+  onOpenFile(path: string, lines?: { from: number; to: number }): void;
+}
+
+/** What each rule on the page needs of the page. */
+interface Ctx {
+  settings: RulesSettings;
+  can: boolean;
+  tagGroups: readonly string[];
+  findings: FindingsApi;
+  counts: Map<string, RuleCount> | null;
+  /** The rules as they were when the findings on screen were made: a rule switched on since then is still being checked. */
+  countedWith: RulesSettings | null;
+  targets: FindingTargets;
+  notes: ReferenceNotes;
+  /** These people may add reference notes here. */
+  canNote: boolean;
+  opened: ReadonlySet<RuleId>;
+  /** Open or close a rule; `show` opens it, scrolls to it and moves the focus there. */
+  toggle(rule: RuleId): void;
+  show(rule: RuleId): void;
+  /** One change of one rule: whether it was saved. `said` is read out. */
+  change(rule: RuleId, change: RuleChange | null, said: string): Promise<boolean>;
+  /** A limit of a rule: null when saved, else why it was refused, for the field. */
+  limit(rule: RuleId, p: RuleParam, value: RuleParamValue): Promise<string | null>;
+  onOpenNote(slug: string): void;
+  onOpenFile: Props["onOpenFile"];
+}
+
+/** Why nothing can be changed here, for a page that shows everything as text. */
+function readOnlyText(state: AppState): string {
+  if (state.model.ref.startsWith("ref:")) return "This is an earlier version from git, so the rules can only be read.";
+  if (state.readOnlyServer) return "This server is read-only, so the rules can only be read.";
+  return "You can read the rules here, not change them.";
+}
+
+export function RulesPage({ state, findings, can, page, onPage, mutate, onClose, onOpenFindings, onOpenNote, onReveal, onOpenDiagram, onOpenFile }: Props) {
+  const { data, error } = findings;
+  const settings = state.rulesSettings;
+  const asked = ruleOfPage(page) ?? null;
+  const root = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [opened, setOpened] = useState<ReadonlySet<RuleId>>(new Set());
+  const [said, setSaid] = useState("");
+  const targets = useFindingTargets(state, onReveal, onOpenDiagram);
+  const notes = useReferenceNotes();
+  const counts = useMemo(() => (data ? countByRule(data) : null), [data]);
+  const counted = useRef<{ data: FindingsResponse | null; settings: RulesSettings }>({ data, settings });
+  if (counted.current.data !== data) counted.current = { data, settings };
+
+  // Escape closes the page, as on the Findings page: only for the page's own focus, so that what lies over it keeps its key,
+  // and not while a reason or a limit is being typed, which take it themselves.
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || dialogOpen()) return;
+      const t = e.target instanceof Element ? e.target : null;
+      if (!(t === document.body || !!root.current?.contains(t)) || t?.closest(".finding-form, [data-typing]")) return;
+      e.preventDefault();
+      onClose();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [onClose]);
+
+  /** The address this page wrote itself when a rule was opened or closed on it: nothing is to move then. */
+  const written = useRef<string | null>(null);
+  const write = (next: string) => {
+    if (next === page) return;
+    written.current = next;
+    onPage(next);
+  };
+  const goTo = useCallback((rule: RuleId) => {
+    setOpened((o) => new Set(o).add(rule));
+    const el = root.current?.querySelector<HTMLElement>(`[data-rule-heading="${CSS.escape(rule)}"]`);
+    el?.scrollIntoView({ block: "start" });
+    el?.focus({ preventScroll: true });
+  }, []);
+  const arrived = useRef(false);
+  useEffect(() => {
+    const own = written.current === page;
+    written.current = null;
+    if (own) return;
+    if (asked !== null && isRuleId(asked)) goTo(asked);
+    else if (!arrived.current) heading.current?.focus({ preventScroll: true });
+    arrived.current = true;
+  }, [page, asked, goTo]);
+
+  const save = async (fn: () => Promise<unknown>, what: string): Promise<boolean> => {
+    // Emptied first: the same sentence twice in a row would not be read the second time.
+    setSaid("");
+    const ok = await mutate(fn);
+    if (ok) setSaid(what);
+    return ok;
+  };
+  const ctx: Ctx = {
+    settings,
+    can,
+    tagGroups: state.tagGroups.map((g) => g.name),
+    findings,
+    counts,
+    countedWith: data ? counted.current.settings : null,
+    targets,
+    notes,
+    canNote: state.can.reference && !state.model.ref.startsWith("ref:"),
+    opened,
+    toggle: (rule) => {
+      const open = !opened.has(rule);
+      setOpened((o) => {
+        const next = new Set(o);
+        if (open) next.add(rule);
+        else next.delete(rule);
+        return next;
+      });
+      if (open) write(rulesPage(rule));
+      else if (asked === rule) write(rulesPage());
+    },
+    show: (rule) => {
+      write(rulesPage(rule));
+      goTo(rule);
+    },
+    change: (rule, change, what) => save(() => api.changeRules({ overrides: { [rule]: change } }), what),
+    limit: async (rule, p, value) => {
+      let refused: string | null = null;
+      const ok = await save(
+        () =>
+          api.changeRules({ overrides: { [rule]: setLimit(p, value) } }).catch((e: unknown) => {
+            // What the server says of the value belongs at the field; anything else is shown as that of any other edit.
+            if (!(e instanceof ApiError) || e.status !== 422) throw e;
+            refused = e.message;
+          }),
+        "",
+      );
+      if (refused !== null) return refused;
+      if (!ok) return "Not saved.";
+      setSaid(`Saved: ${p.label} ${limitWords(p, value)}.`);
+      return null;
+    },
+    onOpenNote,
+    onOpenFile,
+  };
+
+  const switchPreset = (id: PresetId, on: boolean) => {
+    const kept = keptText(settings, id);
+    void save(() => api.changeRules({ presets: { [id]: on } }), `${presetDef(id).title} is ${on ? "on" : "off"}.${kept ? ` ${kept}` : ""}`);
+  };
+
+  return (
+    <div ref={root} className="page" data-testid="rules-page">
+      <header className="page-head">
+        <button className="ghost" onClick={onClose} title="Back to the diagram" data-testid="rules-close">
+          <Icon name="back" size={14} /> Diagram
+        </button>
+        <h1 ref={heading} tabIndex={-1}>
+          Rules
+        </h1>
+        <span className="muted small page-sub">{state.model.ref === "main" ? "Main model" : state.model.title}</span>
+        <span className="grow" />
+        <button onClick={onOpenFindings} title="Findings: what the rules found in this version" data-testid="rules-findings">
+          Findings
+        </button>
+      </header>
+      <div className="notes-body-wrap rules">
+        <p className="visually-hidden" role="status" data-testid="rules-said">
+          {said}
+        </p>
+        <p className="muted">A rule never stops a save: what it finds is listed as a finding, here, on the Findings page and in dp check.</p>
+        {!can && (
+          <p className="muted" data-testid="rules-read-only">
+            {readOnlyText(state)}
+          </p>
+        )}
+        {asked !== null && !isRuleId(asked) && (
+          <p role="alert" data-testid="rules-unknown">
+            This version of dp has no rule called “{asked}”.
+          </p>
+        )}
+        {error && (
+          <p className="error" role="alert">
+            Could not load the findings: {error}{" "}
+            <button className="small" onClick={findings.reload}>
+              Retry
+            </button>
+          </p>
+        )}
+
+        <section aria-labelledby="rules-presets">
+          <h2 id="rules-presets">Presets</h2>
+          <p className="muted">A preset switches its rules on together.</p>
+          {PRESET_RULES.map(({ id, rules }) => {
+            const def = presetDef(id);
+            const on = settings.presets.includes(id);
+            const kept = keptText(settings, id);
+            const running = rules.filter((r) => ruleState(settings, r.id).on);
+            const checking = !counts || running.some((r) => isChecking(ctx, r.id));
+            const open = running.reduce((n, r) => n + (counts?.get(r.id)?.open ?? 0), 0);
+            return (
+              <section key={id} className="preset" aria-labelledby={`preset-${id}`} data-testid={`preset-${id}`}>
+                <div className="rule-head">
+                  <Switch on={on} name={def.title} can={can} onChange={(v) => switchPreset(id, v)} testId={`preset-on-${id}`} />
+                  <h3 id={`preset-${id}`}>{def.title}</h3>
+                  <span className="grow" />
+                  <span className="muted small" data-testid={`preset-count-${id}`}>
+                    {running.length === 0 ? "" : checking ? "Checking…" : `${plural(open, "open finding")}`}
+                  </span>
+                </div>
+                <p>{def.description}</p>
+                {kept && (
+                  <p className="muted small" data-testid={`preset-kept-${id}`}>
+                    {kept}
+                  </p>
+                )}
+                <ul className="rule-list" role="list">
+                  {rules.map((r) => (r.under ? <Elsewhere key={r.id} id={r.id} under={r.under} ctx={ctx} /> : <Rule key={r.id} id={r.id} level={4} ctx={ctx} />))}
+                </ul>
+              </section>
+            );
+          })}
+        </section>
+
+        <section aria-labelledby="rules-own">
+          <h2 id="rules-own">dp&apos;s own checks</h2>
+          <p className="muted">On in every project until they are switched off.</p>
+          {OWN_RULES.map((g) => (
+            <section key={g.category} aria-labelledby={`rules-own-${g.category}`}>
+              <h3 id={`rules-own-${g.category}`}>{g.label}</h3>
+              <ul className="rule-list" role="list">
+                {g.rules.map((r) => (
+                  <Rule key={r} id={r} level={4} ctx={ctx} />
+                ))}
+              </ul>
+            </section>
+          ))}
+        </section>
+
+        <section aria-labelledby="rules-checklist">
+          <h2 id="rules-checklist">From the checklist</h2>
+          <p className="muted">The checklist makes these checks for its items. Switch one on to have it as a finding too, also in dp check.</p>
+          <ul className="rule-list" role="list">
+            {CHECKLIST_RULES_LISTED.map((r) => (
+              <Rule key={r} id={r} level={3} ctx={ctx} />
+            ))}
+            {CHECKLIST_ONLY.map((r) => (
+              <li key={r} className="rule" data-testid={`rule-${r}`}>
+                <h3 className="rule-title rule-text" tabIndex={-1} data-rule-heading={r}>
+                  {ruleTitle(r)}
+                </h3>
+                <p className="muted">Only on the checklist. {ruleDef(r).checklistOnly}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+/** Switched on, and the findings on screen are from before that. */
+const isChecking = (ctx: Ctx, rule: RuleId): boolean => !ctx.countedWith || !ruleState(ctx.countedWith, rule).on;
+
+/** On or off: a check box, or the word where nothing can be changed. */
+function Switch({ on, name, can, onChange, testId }: { on: boolean; name: string; can: boolean; onChange(on: boolean): void; testId: string }) {
+  if (!can)
+    return (
+      <span className="rule-switch muted small" data-testid={testId}>
+        {on ? "On" : "Off"}
+      </span>
+    );
+  return (
+    <label className="rule-switch small">
+      <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} aria-label={`On: ${name}`} data-testid={testId} />
+      On
+    </label>
+  );
+}
+
+/** A rule that a preset above shows already. */
+function Elsewhere({ id, under, ctx }: { id: RuleId; under: PresetId; ctx: Ctx }) {
+  return (
+    <li className="rule rule-elsewhere">
+      <button className="link" onClick={() => ctx.show(id)}>
+        {ruleTitle(id)}
+      </button>{" "}
+      <span className="muted small">in {presetDef(under).title}</span>
+    </li>
+  );
+}
+
+function Rule({ id, level, ctx }: { id: RuleId; level: 3 | 4; ctx: Ctx }) {
+  const def = ruleDef(id);
+  const st = ruleState(ctx.settings, id);
+  const uid = useId();
+  const open = ctx.opened.has(id);
+  // Kept once it was opened: a limit or a reason being written in it is still there when it is opened again.
+  const seen = useRef(false);
+  if (open) seen.current = true;
+  const heading = useRef<HTMLHeadingElement>(null);
+  const Title = `h${level}` as "h3" | "h4";
+  const count = ctx.counts?.get(id) ?? NO_COUNT;
+  return (
+    <li className="rule" data-testid={`rule-${id}`}>
+      <div className="rule-head">
+        <Switch
+          on={st.on}
+          name={def.title}
+          can={ctx.can && canSwitch(id)}
+          onChange={(on) => void ctx.change(id, switchRule(ctx.settings, id, on), `${def.title}: ${on ? "on" : "off"}.`)}
+          testId={`rule-on-${id}`}
+        />
+        <Title ref={heading} className="rule-title" tabIndex={-1} data-rule-heading={id}>
+          <button className="ghost fold" aria-expanded={open} aria-controls={open ? `${uid}-body` : undefined} onClick={() => ctx.toggle(id)} data-testid={`rule-fold-${id}`}>
+            <Icon name="chevron" size={12} className="fold-mark" /> {def.title}
+          </button>
+        </Title>
+        <span className="grow" />
+        {st.on && (
+          <>
+            <span className="muted small" data-testid={`rule-count-${id}`}>
+              {isChecking(ctx, id) ? (ctx.findings.error ? "" : "Checking…") : countText(count)}
+            </span>
+            <Severity severity={st.severity} />
+          </>
+        )}
+      </div>
+      <div id={`${uid}-body`} className="rule-body" hidden={!open}>
+        {seen.current && <Body id={id} level={level} ctx={ctx} heading={heading} />}
+      </div>
+    </li>
+  );
+}
+
+function Severity({ severity }: { severity: FindingSeverity }) {
+  return (
+    <span className="finding-severity">
+      <span className="dot" style={{ background: SEVERITY_COLOR[severity] }} />
+      {SEVERITY_WORD[severity]}
+    </span>
+  );
+}
+
+function Body({ id, level, ctx, heading }: { id: RuleId; level: 3 | 4; ctx: Ctx; heading: RefObject<HTMLHeadingElement | null> }) {
+  const def = ruleDef(id);
+  const st = ruleState(ctx.settings, id);
+  const uid = useId();
+  const { data } = ctx.findings;
+  const count = ctx.counts?.get(id) ?? NO_COUNT;
+  const [listed, setListed] = useState(false);
+  // Kept once it was shown, as the rule itself is.
+  const wasListed = useRef(false);
+  if (listed) wasListed.current = true;
+  const list = useMemo(() => (data ? ofRule(data, id) : null), [data, id]);
+  const anything = count.open + count.acknowledged + count.stale + count.notChecked.length > 0;
+  const back = async () => {
+    if (await ctx.change(id, null, `${def.title} is back to dp's own settings.`)) heading.current?.querySelector("button")?.focus();
+  };
+  return (
+    <>
+      <p>
+        {def.means} {def.explain}
+      </p>
+      <dl className="rule-facts">
+        <dt>{st.on ? "On" : "Off"}</dt>
+        <dd data-testid={`rule-why-${id}`}>{whyText(ctx.settings, id)}</dd>
+        <dt id={`${uid}-severity`}>How serious</dt>
+        <dd>
+          {ctx.can && canChangeSeverity(id) ? (
+            <>
+              <select
+                value={st.severity}
+                onChange={(e) => {
+                  const to = e.target.value as FindingSeverity;
+                  void ctx.change(id, chooseSeverity(id, to), `${def.title}: ${SEVERITY_WORD[to]}.${to === "error" ? ` ${PROBLEM_NOTE}` : ""}`);
+                }}
+                aria-label={`How serious: ${def.title}`}
+                aria-describedby={`${uid}-problem`}
+                data-testid={`rule-severity-${id}`}
+              >
+                {SEVERITIES.map((s) => (
+                  <option key={s} value={s}>
+                    {SEVERITY_WORD[s]}
+                  </option>
+                ))}
+              </select>
+              <p id={`${uid}-problem`} className="muted small">
+                {PROBLEM_NOTE}
+              </p>
+            </>
+          ) : (
+            <span data-testid={`rule-severity-${id}`}>
+              {SEVERITY_WORD[st.severity]}. {severityReason(id)}
+            </span>
+          )}
+        </dd>
+        <dt>How sure</dt>
+        <dd>{CLASS_TEXT[def.class]}</dd>
+        <dt>Reference</dt>
+        <dd>
+          <Notes id={id} ctx={ctx} heading={heading} />
+        </dd>
+        <dt>Name in dp check</dt>
+        <dd>
+          <code>{id}</code>
+        </dd>
+      </dl>
+      {(def.params ?? []).map((p) => (
+        <Limit key={p.id} p={p} value={st.params[p.id]!} can={ctx.can} tagGroups={ctx.tagGroups} testId={`rule-limit-${id}-${p.id}`} onSave={(v) => ctx.limit(id, p, v)} />
+      ))}
+      <div className="finding-actions">
+        {(anything || listed) && (
+          <button className="small" aria-expanded={listed} aria-controls={listed ? `${uid}-list` : undefined} onClick={() => setListed(!listed)} data-testid={`rule-list-${id}`}>
+            {listed ? "Hide findings" : "Show findings"}
+          </button>
+        )}
+        {ctx.can && isChanged(ctx.settings, id) && (
+          <button className="small" onClick={() => void back()} aria-label={`Back to the default: ${def.title}`} data-testid={`rule-default-${id}`}>
+            Back to the default
+          </button>
+        )}
+      </div>
+      {list && wasListed.current && (
+        <div id={`${uid}-list`} hidden={!listed}>
+          <FindingsList
+            {...list}
+            can={ctx.findings.can && ctx.can}
+            {...ctx.targets}
+            onOpenFile={ctx.onOpenFile}
+            onAcknowledge={ctx.findings.acknowledge}
+            onClear={ctx.findings.clear}
+            guardScope="page:rules"
+            fallbackFocus={heading}
+            level={level === 3 ? 4 : 5}
+            oneRule
+            all={data ?? undefined}
+          />
+        </div>
+      )}
+    </>
+  );
+}
+
+/** The reference notes about a rule, or that there are none. */
+function Notes({ id, ctx, heading }: { id: RuleId; ctx: Ctx; heading: RefObject<HTMLHeadingElement | null> }) {
+  const [busy, setBusy] = useState(false);
+  const { list, of, addStarters } = ctx.notes;
+  const found = of(id);
+  if (!list) return <span className="muted">Reference notes are not loaded.</span>;
+  if (found.length)
+    return (
+      <>
+        {found.map((n, i) => (
+          <span key={n.slug}>
+            {i > 0 && ", "}
+            <button className="link" onClick={() => ctx.onOpenNote(n.slug)} title="Open the reference note" data-testid={`rule-note-${n.slug}`}>
+              {n.title}
+            </button>
+          </span>
+        ))}
+      </>
+    );
+  return (
+    <>
+      <span className="muted">No note about this yet.</span>{" "}
+      {ctx.canNote && startersHelp(list, id) && (
+        <button
+          className="small"
+          aria-busy={busy}
+          onClick={() => {
+            setBusy(true);
+            void addStarters().then((ok) => {
+              setBusy(false);
+              // The button goes with the notes that came.
+              if (ok) heading.current?.querySelector("button")?.focus();
+            });
+          }}
+          data-testid={`rule-starters-${id}`}
+        >
+          Add starter entries
+        </button>
+      )}
+    </>
+  );
+}
+
+/** One limit: saved when the field is left or on Enter; what does not fit is said at the field and stays there. */
+function Limit({
+  p,
+  value,
+  can,
+  tagGroups,
+  testId,
+  onSave,
+}: {
+  p: RuleParam;
+  value: RuleParamValue;
+  can: boolean;
+  tagGroups: readonly string[];
+  testId: string;
+  onSave(value: RuleParamValue): Promise<string | null>;
+}) {
+  const id = useId();
+  const shown = limitText(value);
+  /** What is being typed; null while the field shows the stored value. */
+  const [text, setText] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  const reset = () => {
+    setText(null);
+    setProblem(null);
+  };
+  useUnsavedGuard(text !== null && text !== shown && !saving, { scope: "page:rules", message: `The limit “${p.label}” is not saved.`, onDiscard: reset });
+  if (!can)
+    return (
+      <p data-testid={testId}>
+        {p.label}: {limitWords(p, value)}. <span className="muted small">{p.hint}</span>
+      </p>
+    );
+
+  const save = async (raw: string) => {
+    if (saving) return;
+    const got = readLimit(p, raw);
+    if ("problem" in got) return setProblem(got.problem);
+    if (sameLimit(got.value, value)) return reset();
+    setProblem(null);
+    setSaving(true);
+    const refused = await onSave(got.value);
+    // The page was left meanwhile: the field that would say it is gone.
+    if (!live.current) return void (refused && notify.error(refused));
+    setSaving(false);
+    setProblem(refused);
+    // What was typed on while it was being saved stays.
+    if (refused === null) setText((t) => (t === raw ? null : t));
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Enter" && text !== null) {
+      e.preventDefault();
+      void save(text);
+    } else if (e.key === "Escape" && text !== null) {
+      // The field's own: the page stays.
+      e.preventDefault();
+      e.stopPropagation();
+      reset();
+    }
+  };
+  const describedBy = `${id}-hint${problem ? ` ${id}-problem` : ""}`;
+  const common = { id, "aria-describedby": describedBy, "aria-invalid": problem !== null, "data-testid": testId };
+  return (
+    <div className="field rule-limit" data-typing={text !== null || undefined}>
+      <label htmlFor={id}>{p.label}</label>
+      {p.kind === "tagGroup" ? (
+        <select
+          {...common}
+          value={text ?? shown}
+          onChange={(e) => {
+            setText(e.target.value);
+            void save(e.target.value);
+          }}
+        >
+          <option value="">None chosen</option>
+          {shown !== "" && !tagGroups.includes(shown) && <option value={shown}>{shown} (not in this model)</option>}
+          {tagGroups.map((g) => (
+            <option key={g} value={g}>
+              {g}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <input
+          {...common}
+          {...(p.kind === "number" ? { type: "number", min: p.min, max: p.max, step: 1 } : { type: "text", autoComplete: "off" })}
+          value={text ?? shown}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={() => text !== null && void save(text)}
+          onKeyDown={onKey}
+        />
+      )}
+      <span id={`${id}-hint`} className="muted small">
+        {p.hint} {limitRange(p)}
+      </span>
+      {problem && (
+        <span id={`${id}-problem`} className="error-text small" role="alert" data-testid={`${testId}-problem`}>
+          {problem}
+        </span>
+      )}
+    </div>
+  );
+}

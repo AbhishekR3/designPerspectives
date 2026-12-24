@@ -63,6 +63,10 @@ export const HELP_HINTS: HelpHint[] = [
     text: "Findings: the Findings button in the top bar lists what dp found that needs a look, such as a code path that does not exist. Fix it, or acknowledge a warning or a suggestion and say why it is fine.",
   },
   {
+    id: "hint-rules-page",
+    text: "Rules: the Rules button on the Findings page shows every check dp makes. Switch a preset such as C4 basics, or a single rule, on or off, choose how serious a rule is, and set its limits. A rule never stops a save. Warnings about empty fields are on the Findings page and not in the number on its button.",
+  },
+  {
     id: "hint-metrics-page",
     text: "Metrics: the Metrics button in the top bar shows, for each system, container and component, how many depend on it (Ca), how many it depends on (Ce), its instability and the dependency cycles, with how each figure is calculated.",
   },

@@ -2,6 +2,7 @@
  * Below the sign-in: the hub-level pages (home, shared catalog, credentials; HUB-03) or a project's
  * diagrams (App). The URL says which:
  *   #/home  #/catalog  #/history  #/people  #/settings/credentials   pages of the server (a hub, or one project)
+ *   #/reference  #/reference/<slug>                       a hub's own reference notes, and one of them
  *   #/d/<diagram>?pr=<project>&…                          a project (no `pr` on a single-project server)
  * An empty hash opens the home page in a hub and the diagrams of a single project, as before.
  */
@@ -22,7 +23,7 @@ function pageOf(hash: string): HubPage | null {
   if (/^#\/catalog(\?.*)?$/.test(hash)) return "catalog";
   if (/^#\/settings\/credentials\/?$/.test(hash)) return "credentials";
   if (/^#\/history(\?.*)?$/.test(hash)) return "history";
-  if (/^#\/reference\/?(\?.*)?$/.test(hash)) return "reference";
+  if (/^#\/reference(\/[^?]*)?(\?.*)?$/.test(hash)) return "reference";
   if (/^#\/people(\?.*)?$/.test(hash)) return "people";
   return null;
 }

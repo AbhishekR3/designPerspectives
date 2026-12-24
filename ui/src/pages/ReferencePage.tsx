@@ -1,17 +1,21 @@
 /**
  * Reference notes (Wave 3): a curated library of patterns and anti-patterns, one Markdown file each. In a project the page
  * covers the diagram and shows the project's notes with the hub's; on the hub page (`#/reference`) it shows and edits the
- * hub's own. The notes are kept beside the model (no drafts, no undo), so a change is saved at once.
+ * hub's own. The notes are kept beside the model (no drafts, no undo), so a change is saved at once. Each note has an address
+ * (referenceRoute.ts), so Back and Forward go from note to note, and a rule of the Rules page can link to one.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ruleDef } from "../../../src/shared/rules";
 import { api } from "../api";
+import { rulesOfNote } from "../common/rulesText";
 import { confirmDialog } from "../common/dialogs";
 import { Icon } from "../common/icons";
 import { Markdown } from "../common/Markdown";
 import { errorMessage, notify } from "../common/notify";
 import { useChanged, useUnsavedGuard } from "../common/useUnsavedGuard";
 import { TagInput } from "../panels/formParts";
+import { noteAt, noteOfHash, notePage, readNote } from "./referenceRoute";
 import { REFERENCE_KIND_LABEL, REFERENCE_KINDS, type ReferenceEntry, type ReferenceEntryInput, type ReferenceKind, type ReferenceListResponse, type ReferenceSummary } from "../types";
 
 const EXPLAIN = "Pattern and anti-pattern write-ups in our own words, with book and page references. Edit or delete them freely.";
@@ -29,17 +33,40 @@ interface Props {
   onClose?(): void;
   /** The server is read-only, or this is a snapshot: no editing. */
   readOnly?: boolean;
+  /** The note of the address (see referenceRoute.ts), or null for the list. */
+  at: string | null;
+  /** Go to a note, or to the list. `saved`: the page goes there by itself after a change, so nothing is asked; `replace`: the address it leaves is no more. */
+  onAt(at: string | null, o?: { saved?: boolean; replace?: boolean }): void;
+  /** Show a rule on the Rules page; absent where there is none (a hub's own page, a static export). */
+  onOpenRule?(rule: string): void;
 }
 
-const key = (e: { scope: string; slug: string }) => `${e.scope}:${e.slug}`;
+/** The hub's own page (`#/reference`), which keeps its address itself. */
+export function HubReferencePage({ readOnly }: { readOnly: boolean }) {
+  const [at, setAt] = useState(() => noteOfHash(window.location.hash));
+  useEffect(() => {
+    const on = () => setAt(noteOfHash(window.location.hash));
+    window.addEventListener("hashchange", on);
+    window.addEventListener("popstate", on);
+    return () => {
+      window.removeEventListener("hashchange", on);
+      window.removeEventListener("popstate", on);
+    };
+  }, []);
+  const go: Props["onAt"] = (next, o = {}) => {
+    if (next === at) return;
+    window.history[o.replace ? "replaceState" : "pushState"](null, "", `#/${notePage(next)}`);
+    setAt(next);
+  };
+  return <ReferencePage mode="hub" readOnly={readOnly} at={at} onAt={go} />;
+}
 
-export function ReferencePage({ mode, onClose, readOnly = false }: Props) {
+export function ReferencePage({ mode, onClose, readOnly = false, at, onAt, onOpenRule }: Props) {
   const hub = mode === "hub";
   const [list, setList] = useState<ReferenceListResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<ReferenceKind | "">("");
-  const [selected, setSelected] = useState<string | null>(null);
   const [entry, setEntry] = useState<ReferenceEntry | null>(null);
   const [entryError, setEntryError] = useState<string | null>(null);
   const [editing, setEditing] = useState<"edit" | "new" | null>(null);
@@ -56,20 +83,40 @@ export function ReferencePage({ mode, onClose, readOnly = false }: Props) {
   }, [hub]);
   useEffect(() => void load(), [load]);
 
-  const selectedSlug = selected?.slice(selected.indexOf(":") + 1) ?? null;
-  // Only a hub row asks for its scope: a project row is what the plain route gives (and what a static export holds).
-  const selectedScope = selected && selected.startsWith("hub:") ? "hub" : undefined;
+  const slug = at === null ? null : readNote(at).slug;
+  // Only a hub's note that the project replaced asks for its scope: any other is what the plain route gives (and what a static export holds).
+  const scope = at !== null && readNote(at).hub ? "hub" : undefined;
   useEffect(() => {
-    if (!selectedSlug) return void setEntry(null);
+    if (!slug) return void (setEntry(null), setEntryError(null));
     let live = true;
-    (hub ? api.hubReferenceEntry(selectedSlug) : api.referenceEntry(selectedSlug, selectedScope)).then(
+    (hub ? api.hubReferenceEntry(slug) : api.referenceEntry(slug, scope)).then(
       (e) => live && (setEntry(e), setEntryError(null)),
       (e) => live && (setEntry(null), setEntryError(errorMessage(e))),
     );
     return () => {
       live = false;
     };
-  }, [selectedSlug, selectedScope, hub, list]);
+  }, [slug, scope, hub, list]);
+
+  // A note reached by its address (a link of another page, Back, Forward) takes the focus at its heading once it is there; one picked
+  // in the list leaves the focus in the list, and is read out.
+  const title = useRef<HTMLHeadingElement>(null);
+  const here = useRef<string | null>(null);
+  const focusNext = useRef(false);
+  useEffect(() => {
+    focusNext.current = at !== null && here.current !== at;
+    here.current = null;
+  }, [at]);
+  useEffect(() => {
+    if (!entry || !focusNext.current) return;
+    focusNext.current = false;
+    title.current?.focus();
+  }, [entry]);
+  const pick = (next: string) => {
+    if (next === at) return;
+    here.current = next;
+    onAt(next);
+  };
 
   const canEdit = !readOnly && !!list && (hub ? list.canEditHub : list.canEdit);
   const q = query.trim().toLowerCase();
@@ -99,7 +146,9 @@ export function ReferencePage({ mode, onClose, readOnly = false }: Props) {
       const saved =
         editing === "new" ? await (hub ? api.addHubReference(input) : api.addReference(input)) : await (hub ? api.updateHubReference(entry!.slug, input) : api.updateReference(entry!.slug, input));
       setEditing(null);
-      setSelected(key(saved));
+      onAt(noteAt(saved), { saved: true });
+      // The form is gone with its Save button: the focus goes to the note.
+      focusNext.current = true;
       await load();
       return null;
     } catch (e) {
@@ -120,7 +169,7 @@ export function ReferencePage({ mode, onClose, readOnly = false }: Props) {
     const yes = await confirmDialog({ title: `Delete "${entry.title}"?`, message: "The note and its file are removed. This cannot be undone.", confirmLabel: "Delete", danger: true });
     if (!yes) return;
     if (await run(() => (hub ? api.deleteHubReference(entry.slug) : api.deleteReference(entry.slug)))) {
-      setSelected(null);
+      onAt(null, { saved: true, replace: true });
       await load();
     }
   };
@@ -128,8 +177,7 @@ export function ReferencePage({ mode, onClose, readOnly = false }: Props) {
   const copyToProject = () => {
     if (!entry) return;
     void run(async () => {
-      const saved = await api.copyReferenceFromHub(entry.slug);
-      setSelected(key(saved));
+      onAt(noteAt(await api.copyReferenceFromHub(entry.slug)), { saved: true });
       await load();
     });
   };
@@ -181,15 +229,7 @@ export function ReferencePage({ mode, onClose, readOnly = false }: Props) {
                 Add starter entries ({starterLeft})
               </button>
             )}
-            <button
-              className="primary"
-              onClick={() => {
-                setSelected(null);
-                setEditing("new");
-              }}
-              disabled={busy}
-              data-testid="reference-new"
-            >
+            <button className="primary" onClick={() => setEditing("new")} disabled={busy} data-testid="reference-new">
               <Icon name="plus" size={14} /> New note
             </button>
           </>
@@ -229,8 +269,8 @@ export function ReferencePage({ mode, onClose, readOnly = false }: Props) {
           )}
           <ul className="dec-items" ref={listRef} onKeyDown={onListKey} data-testid="reference-list">
             {shown.map((e) => (
-              <li key={key(e)}>
-                <ListRow e={e} on={key(e) === selected} hubPage={hub} onSelect={() => !editing && setSelected(key(e))} />
+              <li key={`${e.scope}:${e.slug}`}>
+                <ListRow e={e} on={editing !== "new" && noteAt(e) === at} hubPage={hub} onSelect={() => !editing && pick(noteAt(e))} />
               </li>
             ))}
             {list && total > 0 && shown.length === 0 && <li className="empty-note pad">No note matches.</li>}
@@ -269,6 +309,8 @@ export function ReferencePage({ mode, onClose, readOnly = false }: Props) {
               onDelete={() => void remove()}
               onCopy={copyToProject}
               projectCanEdit={!hub && !readOnly && !!list?.canEdit}
+              title={title}
+              onOpenRule={onOpenRule}
             />
           )}
         </section>
@@ -302,6 +344,8 @@ function EntryView({
   onEdit,
   onDelete,
   onCopy,
+  title,
+  onOpenRule,
 }: {
   e: ReferenceEntry;
   canEdit: boolean;
@@ -311,7 +355,10 @@ function EntryView({
   onEdit(): void;
   onDelete(): void;
   onCopy(): void;
+  title: React.RefObject<HTMLHeadingElement | null>;
+  onOpenRule?(rule: string): void;
 }) {
+  const rules = rulesOfNote(e);
   const sections: { id: string; heading: string; text: string }[] = [
     { id: "known:summary", heading: "Summary", text: e.summary },
     { id: "known:signs", heading: "Signs to look for", text: e.signs },
@@ -341,7 +388,9 @@ function EntryView({
           </>
         )}
       </div>
-      <h2 className="dec-title">{e.title}</h2>
+      <h2 className="dec-title" ref={title} tabIndex={-1}>
+        {e.title}
+      </h2>
       {hubEntryInProject && (
         <div className="ref-hubnote" data-testid="reference-hub-note">
           <span>This note belongs to the hub. Copy it to this project to change it here.</span>
@@ -365,10 +414,27 @@ function EntryView({
             <dd>{e.characteristics.join(", ")}</dd>
           </>
         )}
-        {e.rules.length > 0 && (
+        {rules.known.length + rules.unknown.length > 0 && (
           <>
             <dt>Rules</dt>
-            <dd>{e.rules.join(", ")}</dd>
+            <dd data-testid="reference-rules">
+              <ul className="ref-sources">
+                {rules.known.map((r) => (
+                  <li key={r}>
+                    {onOpenRule ? (
+                      <button className="link" onClick={() => onOpenRule(r)} title={`${r}: show it on the Rules page`} data-testid={`reference-rule-${r}`}>
+                        {ruleDef(r).title}
+                      </button>
+                    ) : (
+                      <span title={r}>{ruleDef(r).title}</span>
+                    )}
+                  </li>
+                ))}
+                {rules.unknown.map((r) => (
+                  <li key={r}>{r}</li>
+                ))}
+              </ul>
+            </dd>
           </>
         )}
         {e.sources.length > 0 && (
