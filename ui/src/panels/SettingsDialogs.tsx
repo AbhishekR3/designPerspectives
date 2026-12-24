@@ -177,6 +177,7 @@ export function LensEditor({
           </optgroup>
           <option value="@cost">Cost</option>
           <option value="@tech">Technology</option>
+          <option value="@findings">Findings</option>
         </select>
       </label>
       {tagGroups.length > 0 && (

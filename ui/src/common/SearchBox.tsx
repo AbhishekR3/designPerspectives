@@ -15,6 +15,12 @@ export const SEARCH_PAGES: { page: string; label: string; sub: string; keywords:
     sub: "Page · who creates, reads, updates and deletes which data",
     keywords: ["data access", "access", "crud", "create read update delete", "sensitive", "who can"],
   },
+  {
+    page: "findings",
+    label: "Findings",
+    sub: "Page · what dp found that needs a look",
+    keywords: ["findings", "finding", "warnings", "problems", "check", "acknowledge", "bottleneck"],
+  },
   { page: "checklist", label: "Checklist", sub: "Tasks, questions and assumptions", keywords: ["checklist", "assumptions", "questions", "tasks"] },
   { page: "import", label: "Import code", sub: "Page · bring a codebase into the model", keywords: ["import"] },
 ];

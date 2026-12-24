@@ -8,7 +8,7 @@ import { errorMessage } from "../common/notify";
 import { TagInput } from "../panels/formParts";
 import { Icon } from "../common/icons";
 import { useChanged, useUnsavedGuard } from "../common/useUnsavedGuard";
-import { objectName } from "./DecisionsPage";
+import { objectName } from "../common/objectName";
 import {
   DECISION_KIND_INFO,
   DECISION_KINDS,

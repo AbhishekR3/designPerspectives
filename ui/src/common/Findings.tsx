@@ -1,0 +1,343 @@
+/**
+ * The list of findings (MOD-19): open ones by severity, then the acknowledged ones, the acknowledgements with no finding,
+ * and the checks that did not run. It takes its data and what it can do as props, and knows nothing of the page around it.
+ * All text is shown as plain text.
+ */
+
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
+import { SEVERITY_COLOR, SEVERITY_PLURAL, SEVERITY_WORD, groupFindings, toLookAt } from "./findingsText";
+import { confirmDialog } from "./dialogs";
+import { plural } from "./plural";
+import { useUnsavedGuard } from "./useUnsavedGuard";
+import type { GuardScope } from "./unsavedRegistry";
+import { ACK_REASON_MAX, type Finding, type FindingEvidence, type FindingsResponse, type ObjectTarget, type StaleAcknowledgement } from "../types";
+
+/** Rules whose evidence names a file that is there, so that it can be opened. */
+const OPENABLE = new Set(["key-code/name-missing", "key-code/outside-paths", "code/unmapped"]);
+
+export interface FindingsListProps extends FindingsResponse {
+  /** Whether findings can be acknowledged and acknowledgements cleared. */
+  can: boolean;
+  targetName(target: ObjectTarget): string;
+  /** An element's name, or null when this version of the model does not have it. */
+  elementName(id: string): string | null;
+  /** How to show what a target names; null when there is nothing to go to. */
+  reveal(target: ObjectTarget): (() => void) | null;
+  onOpenFile?(path: string, lines?: { from: number; to: number }): void;
+  onAcknowledge(finding: string, reason: string): Promise<boolean>;
+  onClear(finding: string): Promise<boolean>;
+  /** Where the reason form lives, for the unsaved-changes question. */
+  guardScope: GuardScope;
+  /** Focused when the section that was worked in is gone. */
+  fallbackFocus: RefObject<HTMLElement | null>;
+}
+
+type SectionKey = "error" | "warning" | "info" | "acknowledged" | "stale";
+
+const when = (a: { by?: string; date: string }) => `Acknowledged${a.by ? ` by ${a.by}` : ""} on ${a.date}`;
+
+function Target({ target, p }: { target: ObjectTarget; p: FindingsListProps }) {
+  const go = p.reveal(target);
+  const name = p.targetName(target);
+  return (
+    <div className="finding-target">
+      {go ? (
+        <button
+          className="chip link-chip"
+          onClick={go}
+          title={target.type === "diagram" ? "Open the diagram" : "Show on its diagram"}
+          data-testid={`finding-target-${target.type === "project" ? "project" : target.id}`}
+        >
+          {name}
+        </button>
+      ) : (
+        <span className="muted small">{name}</span>
+      )}
+    </div>
+  );
+}
+
+function Evidence({ f, p }: { f: Finding; p: FindingsListProps }) {
+  // Nothing said twice: not the object the finding is already about, and no entry that repeats another.
+  const isTarget = (id: string) => f.target.type === "element" && f.target.id === id;
+  const seen = new Set<string>();
+  const rows = f.evidence
+    .map((e): FindingEvidence => (e.element !== undefined && isTarget(e.element) ? { ...e, element: undefined } : e))
+    .filter((e) => {
+      const key = JSON.stringify(e);
+      if (key === "{}" || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  if (!rows.length) return null;
+  const open = OPENABLE.has(f.rule) ? p.onOpenFile : undefined;
+  return (
+    <ul className="finding-evidence" aria-label="Evidence">
+      {rows.map((e, i) => {
+        const at = e.lines ? (e.lines.from === e.lines.to ? `:${e.lines.from}` : `:${e.lines.from}-${e.lines.to}`) : "";
+        const element = e.element === undefined ? null : p.elementName(e.element);
+        const go = e.element === undefined ? null : p.reveal({ type: "element", id: e.element });
+        return (
+          <li key={i}>
+            {e.path !== undefined &&
+              (open ? (
+                <button className="link" onClick={() => open(e.path!, e.lines)} title="Open the file">
+                  {e.path}
+                  {at}
+                </button>
+              ) : (
+                <code>
+                  {e.path}
+                  {at}
+                </code>
+              ))}
+            {e.element !== undefined &&
+              (go ? (
+                <button className="chip link-chip" onClick={go} title="Show on its diagram">
+                  {element ?? e.element}
+                </button>
+              ) : (
+                <span>{element ?? e.element}</span>
+              ))}
+            {e.fact !== undefined && <span className="finding-fact">{e.fact}</span>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** The one open form: why a finding is fine. */
+function ReasonForm({
+  scope,
+  about,
+  onSave,
+  onCancel,
+  leave,
+}: {
+  scope: GuardScope;
+  /** The finding in words, for the field's description. */
+  about: string;
+  onSave(reason: string): Promise<unknown>;
+  onCancel(): void;
+  /** Set to this form's question before it is closed, for the list to ask when another form is opened. */
+  leave: RefObject<(() => Promise<boolean>) | null>;
+}) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const id = useId();
+  const confirmLeave = useUnsavedGuard(text.trim() !== "", { scope, message: "The reason is not saved.", onDiscard: onCancel });
+  leave.current = confirmLeave;
+  const cancel = async () => {
+    if (await confirmLeave()) onCancel();
+  };
+  const save = async () => {
+    if (busy || !text.trim()) return;
+    setBusy(true);
+    await onSave(text.trim());
+    setBusy(false);
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      // The form's own: the page around it stays.
+      e.preventDefault();
+      e.stopPropagation();
+      void cancel();
+    } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      void save();
+    }
+  };
+  return (
+    <form
+      className="finding-form"
+      aria-label={`Acknowledge: ${about}`}
+      onKeyDown={onKey}
+      onSubmit={(e: FormEvent) => {
+        e.preventDefault();
+        void save();
+      }}
+    >
+      <label htmlFor={id}>Why is this fine?</label>
+      <textarea id={id} value={text} onChange={(e) => setText(e.target.value)} rows={3} required maxLength={ACK_REASON_MAX} autoFocus aria-describedby={`${id}-hint`} data-testid="finding-reason" />
+      <span id={`${id}-hint`} className="muted small">
+        Kept in the model with your name and the date. It shows in dp diff and in drafts.
+      </span>
+      <div className="finding-actions">
+        <button type="submit" className="primary small" disabled={!text.trim()} aria-busy={busy} data-testid="finding-save">
+          Save
+        </button>
+        <button type="button" className="small" onClick={() => void cancel()} data-testid="finding-cancel">
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+export function FindingsList(p: FindingsListProps) {
+  const { findings, stale, notChecked, can } = p;
+  const { open, acknowledged } = groupFindings(findings);
+  const uid = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const [form, setForm] = useState<string | null>(null);
+  const leaveForm = useRef<(() => Promise<boolean>) | null>(null);
+  // After Save or Clear the row moves to another section: the focus goes to the row that took its place, and it is said.
+  const [done, setDone] = useState<{ what: string; section: SectionKey; index: number } | null>(null);
+  const [said, setSaid] = useState("");
+  const latest = useRef(findings);
+  latest.current = findings;
+  useEffect(() => {
+    if (!done) return;
+    const section = root.current?.querySelector<HTMLElement>(`[data-section="${done.section}"]`);
+    const rows = [...(section?.querySelectorAll<HTMLElement>("[data-row]") ?? [])];
+    const row = rows[Math.min(done.index, rows.length - 1)];
+    const to = row?.querySelector<HTMLElement>("[data-act]") ?? section?.querySelector<HTMLElement>("h2") ?? p.fallbackFocus.current;
+    to?.focus();
+    const left = toLookAt(latest.current);
+    setSaid(`${done.what} ${left === 0 ? "No warning is left" : `${plural(left, "warning")} ${left === 1 ? "is" : "are"} left`} to look at.`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each action
+  }, [done]);
+
+  const openForm = async (id: string) => {
+    if (form && form !== id && leaveForm.current && !(await leaveForm.current())) return;
+    setForm(id);
+  };
+  const closeForm = (id: string) => {
+    setForm(null);
+    // Back to the button that opened it, once it is there again.
+    window.setTimeout(() => root.current?.querySelector<HTMLElement>(`[data-testid="finding-ack-${CSS.escape(id)}"]`)?.focus(), 0);
+  };
+  const acknowledge = async (id: string, reason: string, section: SectionKey, index: number) => {
+    if (!(await p.onAcknowledge(id, reason))) return;
+    setForm(null);
+    setDone({ what: "Acknowledged.", section, index });
+  };
+  const clear = async (id: string, section: SectionKey, index: number) => {
+    const yes = await confirmDialog({ title: "Clear this acknowledgement?", message: "The reason is removed from the model. You can undo it.", confirmLabel: "Clear", danger: true });
+    if (yes && (await p.onClear(id))) setDone({ what: "Acknowledgement cleared.", section, index });
+  };
+
+  const row = (f: Finding, section: SectionKey, index: number) => {
+    const about = `${f.title} (${p.targetName(f.target)})`;
+    return (
+      <li key={f.id} className="finding" data-row data-testid={`finding-${f.id}`}>
+        <div className="finding-head">
+          <span className="finding-severity">
+            <span className="dot" style={{ background: SEVERITY_COLOR[f.severity] }} />
+            {SEVERITY_WORD[f.severity]}
+          </span>
+          <h3>{f.title}</h3>
+        </div>
+        <Target target={f.target} p={p} />
+        <p className="finding-detail">{f.detail}</p>
+        <Evidence f={f} p={p} />
+        {!!f.couldNotCheck?.length && (
+          <div className="finding-unseen">
+            <span className="muted small">What dp could not see</span>
+            <ul>
+              {f.couldNotCheck.map((t, i) => (
+                <li key={i}>{t}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {f.acknowledged && (
+          <div className="finding-ack">
+            <span className="muted small">{when(f.acknowledged)}</span>
+            <p className="finding-reason">{f.acknowledged.reason}</p>
+          </div>
+        )}
+        <div className="finding-foot">
+          {form === f.id && can && !f.acknowledged ? (
+            <ReasonForm scope={p.guardScope} about={about} onSave={(reason) => acknowledge(f.id, reason, section, index)} onCancel={() => closeForm(f.id)} leave={leaveForm} />
+          ) : (
+            <div className="finding-actions">
+              {f.severity === "error" && <span className="muted small">Has to be fixed.</span>}
+              {can && f.severity !== "error" && !f.acknowledged && (
+                <button className="small" data-act onClick={() => void openForm(f.id)} aria-label={`Acknowledge: ${about}`} data-testid={`finding-ack-${f.id}`}>
+                  Acknowledge
+                </button>
+              )}
+              {can && f.acknowledged && (
+                <button className="small" data-act onClick={() => void clear(f.id, section, index)} aria-label={`Clear the acknowledgement: ${about}`} data-testid={`finding-clear-${f.id}`}>
+                  Clear
+                </button>
+              )}
+              <span className="grow" />
+              <code className="finding-rule muted small">{f.rule}</code>
+            </div>
+          )}
+        </div>
+      </li>
+    );
+  };
+
+  const staleRow = (a: StaleAcknowledgement, index: number) => (
+    <li key={a.finding} className="finding" data-row data-testid={`finding-stale-${a.finding}`}>
+      <Target target={a.target} p={p} />
+      <div className="finding-ack">
+        <span className="muted small">{when(a)}</span>
+        <p className="finding-reason">{a.reason}</p>
+      </div>
+      <div className="finding-actions">
+        {can && (
+          <button
+            className="small"
+            data-act
+            onClick={() => void clear(a.finding, "stale", index)}
+            aria-label={`Clear the acknowledgement: ${a.rule} (${p.targetName(a.target)})`}
+            data-testid={`finding-clear-${a.finding}`}
+          >
+            Clear
+          </button>
+        )}
+        <span className="grow" />
+        <code className="finding-rule muted small">{a.rule}</code>
+      </div>
+    </li>
+  );
+
+  const section = (key: SectionKey | "not-checked", title: string, count: number, body: React.ReactNode) => (
+    <section key={key} className="findings-group" data-section={key} aria-labelledby={`${uid}-${key}`} data-testid={`findings-group-${key}`}>
+      <h2 id={`${uid}-${key}`} tabIndex={-1}>
+        {title} <span className="muted">{count}</span>
+      </h2>
+      {body}
+    </section>
+  );
+
+  return (
+    <div ref={root} className="findings" data-testid="findings">
+      <p className="visually-hidden" role="status" data-testid="findings-said">
+        {said}
+      </p>
+      {findings.length === 0 && (
+        <p data-testid="findings-none">{notChecked.length ? "Nothing was found, but not everything was checked: see “Not checked”." : "Nothing found: every check ran and nothing needs a look."}</p>
+      )}
+      {open.map((g) => section(g.severity, SEVERITY_PLURAL[g.severity], g.findings.length, <ul>{g.findings.map((f, i) => row(f, g.severity, i))}</ul>))}
+      {acknowledged.length > 0 && section("acknowledged", "Acknowledged", acknowledged.length, <ul>{acknowledged.map((f, i) => row(f, "acknowledged", i))}</ul>)}
+      {stale.length > 0 &&
+        section(
+          "stale",
+          "Acknowledgements with no finding",
+          stale.length,
+          <>
+            <p className="muted small">What was acknowledged was fixed or changed, so the acknowledgement does nothing.</p>
+            <ul>{stale.map(staleRow)}</ul>
+          </>,
+        )}
+      {notChecked.length > 0 &&
+        section(
+          "not-checked",
+          "Not checked",
+          notChecked.length,
+          <ul className="findings-unchecked">
+            {notChecked.map((n, i) => (
+              <li key={i}>{n.reason}</li>
+            ))}
+          </ul>,
+        )}
+    </div>
+  );
+}

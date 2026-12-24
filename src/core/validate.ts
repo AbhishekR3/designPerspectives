@@ -194,9 +194,9 @@ function modelErrors(ws: Workspace, sidecar: Sidecar): string[] {
     if (builtin) out.push(`The lens ID "${builtin.id}" is reserved for the built-in ${builtin.name} lens.`);
     const bad = lens.visibleLevels.filter((lv) => !(LEVELS as readonly string[]).includes(lv));
     if (bad.length) out.push(`Lens "${lens.name}" has unknown levels: ${bad.join(", ")}.`);
-    // Default overlay: a tag group name, "@cost", "@tech" or "@char:<characteristic>".
+    // Default overlay: a tag group name, "@cost", "@tech", "@findings" or "@char:<characteristic>".
     const ov = lens.defaultOverlay;
-    if (!ov || ov === "@cost" || ov === "@tech") continue;
+    if (!ov || ov === "@cost" || ov === "@tech" || ov === "@findings") continue;
     if (ov.startsWith("@char:")) {
       if (!charNames.has(ov.slice(6))) out.push(`Lens "${lens.name}" uses characteristic "${ov.slice(6)}", which is not defined.`);
     } else if (!groups.has(ov)) out.push(`Lens "${lens.name}" uses tag group "${ov}", which is not defined.`);

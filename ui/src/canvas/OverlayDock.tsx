@@ -1,15 +1,32 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../common/icons";
-import { NONE, bandRange, counts, encodeSpec, formatMoney, isRated, legendItems, overlayable, sameSpec, specLabel, techColors, type Filter, type OverlaySpec } from "../colourOverlays";
+import {
+  NONE,
+  bandRange,
+  counts,
+  encodeSpec,
+  formatMoney,
+  isRated,
+  legendItems,
+  overlayable,
+  sameSpec,
+  specLabel,
+  techColors,
+  type Filter,
+  type FindingMarks,
+  type OverlaySpec,
+} from "../colourOverlays";
 import type { AppState, Diagram, TagGroup } from "../types";
 import { diagramCost } from "../diagramCost";
+import { plural } from "../common/plural";
 
-type Tab = "tags" | "tech" | "char" | "cost" | "changes";
+type Tab = "tags" | "tech" | "char" | "cost" | "findings" | "changes";
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "tags", label: "Tags", icon: "tag" },
   { id: "tech", label: "Technology", icon: "code" },
   { id: "char", label: "Characteristics", icon: "gauge" },
   { id: "cost", label: "Cost", icon: "coin" },
+  { id: "findings", label: "Findings", icon: "warning" },
 ];
 /** What each tab does, for the hover text. */
 const TAB_HINT: Record<Tab, string> = {
@@ -17,6 +34,7 @@ const TAB_HINT: Record<Tab, string> = {
   tech: "Technology: colour the objects by the technology they use",
   char: "Characteristics: colour the objects by a rating such as scalability or security",
   cost: "Cost: colour the objects by monthly cost, and see the total of this diagram",
+  findings: "Findings: colour the objects by what dp found about them or inside them",
   changes: "Changes: colour the objects by what changed against the version you compare with",
 };
 const CHANGES_TAB = { id: "changes" as Tab, label: "Changes", icon: "layers" };
@@ -39,6 +57,7 @@ export function Dock({
   onNewTagGroup,
   onEditCharacteristics,
   onEditCost,
+  findings,
 }: {
   state: AppState;
   diagram: Diagram;
@@ -51,6 +70,8 @@ export function Dock({
   onNewTagGroup(): void;
   onEditCharacteristics(): void;
   onEditCost(): void;
+  /** The findings overlay: its marks, and the number of open findings no box shows. Absent: no tab. */
+  findings?: { marks: FindingMarks; elsewhere: number; onOpen(): void };
 }) {
   const [tab, setTab] = useState<Tab | null>(tabOf(overlay));
   // The Focus / Hide menu of a value chip. It is fixed to the window (placed from the chip), so the dock panel's own scrolling does not clip it.
@@ -106,10 +127,12 @@ export function Dock({
             ? [{ spec: { kind: "cost" }, label: "Monthly cost", count: els.filter((n) => n.cost.length || n.costRollup > 0).length }]
             : tab === "tech"
               ? [{ spec: { kind: "tech" }, label: "By technology", count: els.filter((n) => n.technologies?.length).length }]
-              : [];
+              : tab === "findings" && findings?.marks
+                ? [{ spec: { kind: "findings" }, label: "By severity", count: els.filter((n) => findings.marks!.has(n.id)).length }]
+                : [];
 
   const active = overlay && tabOf(overlay) === tab ? overlay : null;
-  const c = active ? counts(active, diagram, state, techs) : null;
+  const c = active ? counts(active, diagram, state, techs, findings?.marks) : null;
   const items = active ? legendItems(active, state, diagram) : [];
   const spec = active ? encodeSpec(active) : "";
   // The cost of what the diagram is about, with costly boxes around it (other systems) in their own figure.
@@ -163,18 +186,20 @@ export function Dock({
   return (
     <div className="dock" data-testid="dock" data-occludes="bottom">
       <div className="dock-tabs">
-        {(state.compare ? [CHANGES_TAB, ...TABS] : TABS).map((t) => (
-          <button
-            key={t.id}
-            className={`float-btn${tab === t.id ? " on" : ""}`}
-            onClick={() => setTab(tab === t.id ? null : t.id)}
-            title={TAB_HINT[t.id]}
-            data-testid={`dock-${t.id}`}
-            aria-expanded={tab === t.id}
-          >
-            <Icon name={t.icon} size={14} /> {t.label}
-          </button>
-        ))}
+        {(state.compare ? [CHANGES_TAB, ...TABS] : TABS)
+          .filter((t) => t.id !== "findings" || findings)
+          .map((t) => (
+            <button
+              key={t.id}
+              className={`float-btn${tab === t.id ? " on" : ""}`}
+              onClick={() => setTab(tab === t.id ? null : t.id)}
+              title={TAB_HINT[t.id]}
+              data-testid={`dock-${t.id}`}
+              aria-expanded={tab === t.id}
+            >
+              <Icon name={t.icon} size={14} /> {t.label}
+            </button>
+          ))}
       </div>
       {tab && (
         <div className="dock-panel float">
@@ -192,6 +217,7 @@ export function Dock({
               </button>
             ))}
             {tab === "tags" && subTabs.length === 0 && <span className="empty-note">No tag groups yet.</span>}
+            {tab === "findings" && !findings?.marks && <span className="empty-note">The findings are not known yet.</span>}
             <span className="spacer" />
             {tab === "tags" && !state.readOnly && active?.kind === "tag" && (
               <button className="ghost icon" title="Edit this tag group" aria-label="Edit this tag group" onClick={() => onEditTagGroup(groups.find((g) => g.name === active.name)!)}>
@@ -226,10 +252,23 @@ export function Dock({
               <span className="muted"> · totals include everything inside each object</span>
             </div>
           )}
+          {tab === "findings" && findings && findings.elsewhere > 0 && (
+            <div className="dock-note small" data-testid="dock-findings-elsewhere">
+              {plural(findings.elsewhere, "finding")} {findings.elsewhere === 1 ? "is" : "are"} about lines, diagrams or the project.{" "}
+              <button className="link" onClick={findings.onOpen}>
+                Open the Findings page
+              </button>
+            </div>
+          )}
           {active && c && (
             <div className="dock-values">
               {items.map((it, i) => chip(it.key, it.label, it.color, c.byKey.get(it.key) ?? 0, active.kind === "cost" ? bandRange(i, state.costSettings) : undefined))}
-              {chip(NONE, active.kind === "char" ? "Not rated" : active.kind === "cost" ? "No cost" : active.kind === "changes" ? "Unchanged" : "No value", null, c.none)}
+              {chip(
+                NONE,
+                active.kind === "char" ? "Not rated" : active.kind === "cost" ? "No cost" : active.kind === "changes" ? "Unchanged" : active.kind === "findings" ? "No finding" : "No value",
+                null,
+                c.none,
+              )}
             </div>
           )}
           {!active && tab && subTabs.length > 0 && <div className="dock-note muted small">Choose one above to colour the objects.</div>}
