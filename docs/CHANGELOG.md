@@ -30,6 +30,7 @@ This file follows [Semantic Versioning](https://semver.org). Every version is `#
 - "Ask again with X included", for something BMO was not shown because of its size (COD-13).
 - **Imports in parts** (COD-13): containers, the inside of a container and label suggestions can be asked in parts. dp puts the answers into one draft by fixed rules, with no LLM, and names every difference in a warning.
 - The prompt for your own coding agent says when it left something out for its size and parts would hold it (COD-13).
+- **A new README** for everyone, with pictures, and a [user guide](user-guide.md) with the details. `dp help` and the help card search the user guide too (COD-14).
 
 ### Fixed
 - **Security: a scan no longer writes the address of a compose `build:` into the committed `evidence.json`.** If a compose file of yours had a token in such an address, replace the token where it was issued and scan again (COD-03).
@@ -53,11 +54,33 @@ This file follows [Semantic Versioning](https://semver.org). Every version is `#
 - The draft of a container with thousands of files is made in seconds; with 10,000 files it took about 50 (COD-02).
 - A long prompt to Ollama is no longer cut without an error (COD-16).
 - Choosing another provider for BMO no longer keeps the typed address, so a key cannot go to the old one (COD-08).
+- The form "About this system" refuses a text that looks like a secret, because its answers are committed with the project (COD-03).
+- A hidden value that was ticked to go to the LLM as it is can be unticked again, and its tick box in the chat can be seen (COD-03).
+- An empty secret in an `.env` file no longer hides the name on the next line from BMO (COD-03).
+- BMO's run log is ignored by git from the first run with your own agent (COD-09).
+- Connecting an LLM works in a browser where "my own agent or chat app" was chosen before (COD-08).
+- The header of an answer names the provider and the model, and a person whose role may not run BMO is told where that is set (COD-08).
+- `dp bmo status --runtime` no longer says that a run is possible when Ollama does not answer (COD-16).
+- Arrow keys move a box by 10, and by 40 with Shift, as the help card says. Alt+Left and Alt+Right go back and forward.
+- A line can be drawn from the dots of a selected box, one Undo takes a resize back, and a double-click anywhere on a line opens its connector (CAN-06).
+- A result of the help card's search opens and shows its text (COD-14).
+- The bell, and a chip in one of BMO's answers, open a comment thread about a line on a diagram that draws the line, also when the thread is resolved (CAN-11).
+- A rejected item in Review import has no Accept button that fails, and opening a draft makes no request that must fail (COD-03).
+- A project started as a copy of another one gets the files attached to its model (HUB-01).
+- No false "Saved, but the view could not be refreshed" after leaving a project for the home page of a hub (HUB-04).
+- System Testing: the demo's payment call waits while a person holds it, and a point in front of another open point no longer gives up while dp holds the call (RUN-06).
+- Drafts and decisions carry the date of this computer, not the UTC date (DRF-02, REC-04).
+- An opened commit in History says how many changes it leaves out (DRF-06).
+- A static export no longer says that a decision rests on an item that is "Not in the checklist" when the checklist was left out (PRO-18).
+- `dp export html --without local-paths` also takes the path out of the title and the note of a decision's link (PRO-18).
+- Buttons in the panels keep their words whole at the normal width, and a sticky note's row shows plain text (CAN-05, REC-03).
+- The demo's notes no longer cover the Payments Service box.
 
 ### Changed
 - The Import page starts with the guided import. The other steps are under **Advanced**, each marked "no LLM" or "needs an LLM" (COD-17).
 - **A project scanned before needs one new scan** (COD-02).
 - The import's readiness report counts and names what is left. The estimate in minutes and the percent are gone, also from `dp scan --json` (COD-02).
+- `dp check` warns about a code path that leads into the project's own folders, which no reader of code opens. With `--strict` the warning fails the check (SEC-02).
 - The review of an import says "You accepted this; dp could not check it" where that is so (COD-03).
 - A folder that is added to a hub with its own accepted roles or "not a secret" list needs a confirmation (HUB-01).
 - Security: a `GET` or `HEAD` to `/api/*` that a browser sends from another site or another port of this computer is refused with 403. The app, the CLI, scripts and typed addresses are not affected (SEC-01).
