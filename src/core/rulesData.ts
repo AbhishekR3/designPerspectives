@@ -35,6 +35,10 @@ export const isSeverity = (v: unknown): v is FindingSeverity => (SEVERITIES as r
 export interface RulesParts {
   /** Every preset that is on, once: dp's own in the order of the table, then those this dp does not know, as stored. */
   presets: string[];
+  /** Entries of the list of presets that are no names, as stored. */
+  otherPresets: unknown[];
+  /** `presets` or `overrides` as stored when it is no list, or no object: it stays until it is edited itself. */
+  unread: { presets?: unknown; overrides?: unknown };
   /** What was changed of each rule, as stored: a value dp cannot read stays until that rule is changed. */
   overrides: Map<string, unknown>;
   /** Other keys of the block (a newer dp's), as stored. */
@@ -49,9 +53,15 @@ function inOrder(ids: Iterable<string>): string[] {
 /** The parts of a stored block. A part that cannot be read (the block is no object, `presets` no list, `overrides` no object) is as in a project without one. */
 export function takeApart(sc: RulesHolder): RulesParts {
   const block: Obj = isObj(sc.rules) ? sc.rules : {};
+  const { presets, overrides } = block;
   return {
-    presets: Array.isArray(block.presets) ? inOrder(block.presets.filter((p): p is string => typeof p === "string")) : [...DEFAULT_PRESETS],
-    overrides: new Map(isObj(block.overrides) ? Object.entries(block.overrides) : []),
+    presets: Array.isArray(presets) ? inOrder(presets.filter((p) => typeof p === "string")) : [...DEFAULT_PRESETS],
+    otherPresets: Array.isArray(presets) ? presets.filter((p) => typeof p !== "string") : [],
+    overrides: new Map(isObj(overrides) ? Object.entries(overrides) : []),
+    unread: {
+      ...(presets !== undefined && !Array.isArray(presets) ? { presets } : {}),
+      ...(overrides !== undefined && !isObj(overrides) ? { overrides } : {}),
+    },
     rest: Object.entries(block).filter(([k]) => k !== "presets" && k !== "overrides"),
   };
 }
@@ -72,16 +82,18 @@ function tidyOverride(o: Obj): Obj | undefined {
 const byName = ([a]: [string, unknown], [b]: [string, unknown]): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** The block as dp writes it, or undefined when it would say nothing. */
-export function putTogether({ presets, overrides, rest }: RulesParts): Obj | undefined {
+export function putTogether({ presets, otherPresets, overrides, unread, rest }: RulesParts): Obj | undefined {
   const on = inOrder(presets);
   const changed: [string, unknown][] = [];
   for (const [id, v] of overrides) {
-    const o = isObj(v) ? tidyOverride(v) : v;
+    const o = isObj(v) && isRuleId(id) ? tidyOverride(v) : v; // of a rule dp does not know, all stays as stored
     if (o !== undefined) changed.push([id, o]);
   }
   const entries: [string, unknown][] = [];
-  if (JSON.stringify(on) !== JSON.stringify(DEFAULT_PRESETS)) entries.push(["presets", on]);
-  if (changed.length) entries.push(["overrides", Object.fromEntries(changed.sort(byName))]);
+  if ("presets" in unread) entries.push(["presets", unread.presets]);
+  else if (otherPresets.length || JSON.stringify(on) !== JSON.stringify(DEFAULT_PRESETS)) entries.push(["presets", [...on, ...otherPresets]]);
+  if ("overrides" in unread) entries.push(["overrides", unread.overrides]);
+  else if (changed.length) entries.push(["overrides", Object.fromEntries(changed.sort(byName))]);
   entries.push(...rest);
   return entries.length ? Object.fromEntries(entries) : undefined;
 }
@@ -132,6 +144,10 @@ function plainValue(v: unknown): RuleParamValue | undefined {
 
 // ------------------------------------------------------------------ the pieces a merge compares
 
+/** What a block holds that is of no preset and of no rule. */
+export const moreOf = ({ otherPresets, unread, rest }: RulesParts): unknown[] => [otherPresets, unread, rest];
+const hasMore = ({ otherPresets, unread, rest }: RulesParts): boolean => otherPresets.length > 0 || rest.length > 0 || Object.keys(unread).length > 0;
+
 /** The block as pieces that merge on their own: the presets that are not as by default, and each rule that was changed. */
 export interface RulesPieces {
   presets: [id: string, on: boolean][];
@@ -141,7 +157,7 @@ export interface RulesPieces {
 /** The pieces of a stored block, or null when it is not exactly as dp writes it: it then stays whole, so that nothing in it is lost. */
 export function rulesPieces(raw: unknown): RulesPieces | null {
   const parts = takeApart({ rules: raw });
-  if (parts.rest.length || JSON.stringify(putTogether(parts)) !== JSON.stringify(raw)) return null;
+  if (hasMore(parts) || JSON.stringify(putTogether(parts)) !== JSON.stringify(raw)) return null;
   const overrides: [string, Obj][] = [];
   for (const [id, v] of parts.overrides) {
     if (!isObj(v)) return null;
@@ -161,6 +177,8 @@ export function rulesFromPieces(pieces: RulesPieces, raw?: unknown): Obj | undef
     else on.delete(id);
   }
   for (const [id, v] of pieces.overrides) parts.overrides.set(id, v);
+  if (pieces.presets.length) delete parts.unread.presets;
+  if (pieces.overrides.length) delete parts.unread.overrides;
   return putTogether({ ...parts, presets: [...on] });
 }
 

@@ -160,16 +160,21 @@ function bothReason(b: Unit | undefined, o: Unit | undefined, t: Unit | undefine
 /** Keys of `ours` in order; keys only in `theirs` are placed after the key that precedes them
  *  there, so a new container lands next to its siblings rather than at the end of the model. */
 function keyOrder(ours: Units, theirs: Units): string[] {
-  const out = [...ours.keys()];
-  const pos = new Map(out.map((k, i) => [k, i]));
+  /** Each key only in `theirs`, by the key before it there (null: it is the first). */
+  const after = new Map<string | null, string>();
   let prev: string | null = null;
   for (const k of theirs.keys()) {
-    if (!pos.has(k)) {
-      const at = prev === null ? 0 : out.indexOf(prev) + 1;
-      out.splice(at, 0, k);
-      pos.set(k, at);
-    }
+    if (!ours.has(k)) after.set(prev, k);
     prev = k;
+  }
+  const out: string[] = [];
+  const follow = (key: string | null): void => {
+    for (let next = after.get(key); next !== undefined; next = after.get(next)) out.push(next);
+  };
+  follow(null);
+  for (const key of ours.keys()) {
+    out.push(key);
+    follow(key);
   }
   return out;
 }

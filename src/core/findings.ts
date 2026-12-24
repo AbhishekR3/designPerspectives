@@ -11,8 +11,8 @@
  * An acknowledgement is **stale** only when the check that made its finding ran on that finding and did not find it: its rule
  * is one a result answers for (`rules`), and neither the rule nor the finding was skipped. A rule nobody ran, or one this
  * version of dp does not know, is never a reason to call an acknowledgement stale. Nor is a rule that is switched off: what was
- * acknowledged counts again when it is switched on. One that stands on another object than its
- * finding is about (a file edited by hand) counts for nothing and is always stale.
+ * acknowledged counts again when it is switched on. One that stands on another object than its finding is about (a file edited by
+ * hand) counts for nothing, and is stale whenever its rule is on.
  *
  * No title, detail, evidence or reason in a finding holds an absolute path; only a line of `dp check` may. Evidence names, by
  * element ID, every element whose name the title or the detail shows: `hidden` is applied to the target and the evidence.

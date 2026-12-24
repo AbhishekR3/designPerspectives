@@ -132,11 +132,11 @@ describe("changing", () => {
     );
   });
 
-  it("starts from the default for a part that cannot be read, and keeps the rest", () => {
+  it("starts from the default for a part that cannot be read once that part is edited, and leaves it as it is until then", () => {
     expect(changed('"typing slip"', { overrides: { labels: { off: true } } })).toBe('{"overrides":{"labels":{"off":true}}}');
-    expect(changed('{"presets":"c4-basics","overrides":{"labels":{"off":true}},"profile":1}', { overrides: { technology: { off: true } } })).toBe(
-      '{"overrides":{"labels":{"off":true},"technology":{"off":true}},"profile":1}',
-    );
+    const odd = '{"presets":"c4-basics","overrides":{"labels":{"off":true}},"profile":1}';
+    expect(changed(odd, { overrides: { technology: { off: true } } })).toBe('{"presets":"c4-basics","overrides":{"labels":{"off":true},"technology":{"off":true}},"profile":1}');
+    expect(changed(odd, { presets: { "c4-basics": false } })).toBe('{"presets":[],"overrides":{"labels":{"off":true}},"profile":1}');
     expect(changed('{"presets":[],"overrides":["labels"]}', { overrides: { technology: { off: true } } })).toBe('{"presets":[],"overrides":{"technology":{"off":true}}}');
   });
 

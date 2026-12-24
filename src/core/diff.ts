@@ -23,7 +23,7 @@ import type { Sidecar } from "./designPerspectivesFile.js";
 import { canon, flatten, isLayoutUnit, PROJECT_HOLDER, sameUnit, stickyExcerpt, unitLabel, type Unit, type Units } from "./modelUnits.js";
 import type { StoredSticky } from "./stickyData.js";
 import { diffRoles, presetRoles, roleChangeText } from "./roles.js";
-import { paramsOf, readOverride, readRules, takeApart } from "./rulesData.js";
+import { moreOf, paramsOf, readOverride, readRules, takeApart } from "./rulesData.js";
 import type { RoleDef } from "../shared/permissions.js";
 import { isObj, type Obj } from "./util.js";
 import type { Workspace } from "./workspace.js";
@@ -226,7 +226,7 @@ export function diffModels(before: Snapshot, after: Snapshot, against: string, c
     const u = (b ?? a)!;
     if (u.t === "preset" || u.t === "rule" || (u.t === "sc" && u.k === "rules")) {
       // Compared once, through the one reading of them, whatever form each version has them in.
-      if (!rulesSeen) settings.push(...rulesChanges(before.sidecar, after.sidecar));
+      if (!rulesSeen) for (const c of rulesChanges(before.sidecar, after.sidecar)) settings.push(c);
       rulesSeen = true;
       continue;
     }
@@ -425,13 +425,13 @@ function rulesChanges(a: Sidecar, b: Sidecar): ObjectChange[] {
     const [before, after] = [onOff(wereOn, id), onOff(areOn, id)];
     if (before !== after) out.push(change(`preset:${id}`, { t: "preset", id, v: after === "On" }, [{ ...ON_OR_OFF, before, after }]));
   }
-  const oa = takeApart(a).overrides;
-  const ob = takeApart(b).overrides;
+  const [pa, pb] = [takeApart(a), takeApart(b)];
+  const [oa, ob] = [pa.overrides, pb.overrides];
   const changed = new Set([...ob.keys(), ...oa.keys()].filter((id) => canon(oa.get(id) ?? {}) !== canon(ob.get(id) ?? {})));
   for (const id of [...RULE_IDS.filter((r) => changed.has(r)), ...[...changed].filter((r) => !isRuleId(r))]) {
     out.push(change(`rule:${id}`, { t: "rule", id, v: {} }, ruleFields(id, { stored: oa.get(id), all: sa }, { stored: ob.get(id), all: sb })));
   }
-  if (!out.length) out.push(change("sc:rules", { t: "sc", k: "rules", v: null }, [OTHER]));
+  if (!out.length || canon(moreOf(pa)) !== canon(moreOf(pb))) out.push(change("sc:rules", { t: "sc", k: "rules", v: null }, [OTHER]));
   return out;
 }
 

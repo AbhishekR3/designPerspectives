@@ -34,6 +34,7 @@ export function changeRules(sc: Sidecar, change: Obj): void {
     if (typeof v !== "boolean") throw new ModelError(`The preset "${id}" is on (true) or off (false).`);
     if (v) on.add(id);
     else on.delete(id);
+    delete parts.unread.presets;
   }
   parts.presets = [...on];
 
@@ -41,6 +42,7 @@ export function changeRules(sc: Sidecar, change: Obj): void {
     if (!isRuleId(id)) throw new ModelError(`dp has no rule "${id}".`);
     if (v === null) parts.overrides.delete(id);
     else parts.overrides.set(id, changedRule(sc, id, parts.overrides.get(id), v));
+    delete parts.unread.overrides;
   }
   storeRules(sc, parts);
 }

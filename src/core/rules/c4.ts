@@ -15,7 +15,8 @@ import { saysNothing } from "../../shared/text.js";
 import type { FindingEvidence } from "../../shared/types.js";
 import { oneLine, plural, type RuleContext } from "./context.js";
 
-const isEmpty = (text: string | null | undefined): boolean => !(text ?? "").trim();
+/** A file edited by hand can hold something else than text, whatever the type says: that counts as filled in. */
+const isEmpty = (field: unknown): boolean => (typeof field === "string" ? !field.trim() : field === undefined || field === null);
 
 /** The elements of any kind with no description. */
 export const withoutDescription = (idx: Index): string[] => [...idx.elements].flatMap(([id, el]) => (isEmpty(el.description) ? [id] : []));
