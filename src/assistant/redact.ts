@@ -27,6 +27,11 @@
  * - the `value:` under a key named like a secret, or beside `name: API_KEY`;
  * - the value of a key that stands where another key has its value (`The login: token = …`) or in the marks of Markdown
  *   (`**token**: …`), when it looks like one (`isValueText`): there the name is often a type or a word of a sentence;
+ * - the value on the line under a key with nothing behind it (`password:`, `API_KEY=`), also a quoted one that runs over lines,
+ *   and what a `\` at the end of the line says goes on there. Two things under an empty `API_KEY=` are no value and stay: the
+ *   next variable of the file (`LOG_LEVEL=debug`, `isNextVariable`), whose own value the other rules read, and a sign with no
+ *   letter or digit (the "#" of a comment, the "-" of a list). A text behind that sign is masked when it looks like a secret
+ *   (`maskBehindSigns`);
  * - token-shaped strings (`TOKEN_SHAPES`: AWS keys, GitHub, Slack, `sk-` keys), JWTs, `Bearer` tokens, long hex
  *   strings that are assigned to a constant or sit next to a secret name, and long high-entropy runs.
  * A reference is not a value and stays: `$X`, `${X}`, `${{ secrets.X }}`.
@@ -34,6 +39,7 @@
  * ahead are bounded), because the text comes from a repository.
  * Then every line is checked again with `secretLike`; a line that still looks like it holds a secret is
  * masked whole. Any failure masks the whole text (fail closed): raw text is never returned on an error.
+ * Every rule reads the lines without the "\r" of a file from Windows (`redactWith` puts it back), so such a file is masked like any other.
  * Redaction keeps the line count: a value masked over several lines (a PEM block, a YAML block scalar, a string
  * that runs over lines) becomes one mask line per line, so line numbers of the redacted text are the file's own
  * (excerpts and citations number the redacted text). A result with another line count is a failure.
@@ -850,6 +856,26 @@ const INLINE_ASSIGN =
 /** `NAME=value` with no space around the `=`, wherever it is: INLINE_ASSIGN sees none inside the value of another key (`run: API_KEY=… make`). Its groups are those of INLINE_ASSIGN. */
 const TIGHT_ASSIGN =
   /(?<![A-Za-z0-9_.])(?<![A-Za-z0-9_.]-)()([A-Za-z_][A-Za-z0-9_.-]{0,80})(=)(?![=>~])(\$\{\{[^{}\n]{0,200}\}\}|\$\([^()\n]{0,200}\)|(?:<[^<>\n]{0,80}>|\{\{[^}\n]{0,80}\}\}|\$\{[^}\n]{0,80}\})(?=[\s,;"'`)}\]]|$)|\\"[^"\\\n]*\\"|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|[^\s,;&)}\]"'`]+)/g;
+/** A variable at the start of a line (`NAME=`, `export NAME=`), a key there with nothing behind it (`NAME=`, `NAME:`), each with what stands in front of the name; and INLINE_ASSIGN at one place. */
+const LINE_VARIABLE = /^(\s*(?:export\s+)?)()([A-Za-z_][A-Za-z0-9_.-]{0,80})=/;
+const EMPTY_KEY = /^(\s*(?:export\s+)?)(["']?)([A-Za-z_][A-Za-z0-9_.-]{0,80})\2\s*[:=]\s*$/;
+const INLINE_ASSIGN_AT = new RegExp(INLINE_ASSIGN.source, "y");
+/** What stands in front of an empty variable: the indent and an `export`, also one that was masked as the value of the line before. */
+const VARIABLE_LEAD = new RegExp(`^([ \\t]*)(?:(?:export|${MASK})[ \\t]+)?$`);
+/** What stands between an empty variable and the next one: the "=", and nothing but blanks and line breaks. */
+const EMPTY_VARIABLE = /^=(?:[ \t]*\n)+[ \t]*$/;
+/** A variable of an .env, shell or properties file: its name, and what stands right behind the "=". */
+const NEXT_VARIABLE = /^(?:export[ \t]{1,20})?([A-Za-z][A-Za-z0-9_.]{0,80})=(?!=)(\S{0,100})/;
+/** A word of such a name: letters with at most one number in them, or a number (`LOG`, `OAUTH2`, `K8S`, `1`). */
+const NAME_WORD = /^(?:[a-z]{1,20}(?:\d{1,3}[a-z]{0,20})?|\d{1,3})$/i;
+/** A word for a secret. Not `isSecretName`, which reads parts of words too: "cvv" stands by chance in random text. */
+const SECRET_WORD = /^(?:token|secrets?|password|passwd|passphrase|pwd|apikey|credentials?)$/i;
+/** A value holds a letter or a digit: not the "#" of a comment or a "}". */
+const HOLDS_TEXT = /[\p{L}\p{N}]/u;
+/** A quoted text that does not close on its line, which can end with the `\` that says it goes on. */
+const OPEN_QUOTE = /^(?:"(?:[^"\\]|\\.)*|'(?:[^'\\]|\\.)*)\\?$/;
+/** A text with a `\` right behind it, which goes on in the next line. */
+const TEXT_GOES_ON = /\S\\\s*$/;
 /** Code that puts a text together (`"?token=" + token + "&"`): the quote behind the `=` ends a string there. */
 const JOINED = /^["'`](?:\s*\+\s|\s*,\s|\s*%\s|\s*\)|;)/;
 /** `Authorization: Bearer …`: a key named like a secret, an auth scheme, and what it carries. */
@@ -1029,6 +1055,20 @@ function secretDocEntries(lines: string[]): Set<number> {
   }
   docEnd(lines.length);
   return force;
+}
+
+/** The next line behind line `i` that holds something; the number of lines when none does. */
+function nextText(lines: string[], i: number): number {
+  let next = i + 1;
+  while (lines[next]?.trim() === "") next++;
+  return next;
+}
+
+/** The quote of a string that opens at the start of `v` and does not close there; empty when there is none. */
+function openQuote(v: string): string {
+  const triple = /^(?:"""|''')/.exec(v)?.[0];
+  if (triple) return v.slice(3).includes(triple) ? "" : triple;
+  return OPEN_QUOTE.test(v) ? v[0]! : ""; // which knows a quote with a `\` in front of it
 }
 
 /** Where the quote that a value opens on line `i` closes, searching at most 200 lines on; -1 when it does not. */
@@ -1225,6 +1265,36 @@ function redactLines(text: string, hit: HitFn): string {
   let namedSecret = 0;
   let namedKey = "";
   let command = NO_COMMAND;
+  /**
+   * A quoted string that opens in `value`, on line `i` behind `head`, and runs over several lines (in triple quotes: TOML): every line is the
+   * secret. Gives the last line of it, `i` when it closes nowhere, or -1 when `value` opens none.
+   */
+  const maskString = (i: number, head: string, value: string, kind: string, key: string): number => {
+    const quote = openQuote(value.trim());
+    if (!quote || isSafe(value)) return -1;
+    const close = closingLine(lines, i, quote);
+    const last = close < 0 ? "" : lines[close]!;
+    // On the line of another secret, that quote can be the one that opens its key or its value: the string ends before it, and the line is read by itself.
+    const other = LINE_ASSIGN.exec(last);
+    const ofOther = other !== null && isSecretName(other[3]!);
+    const opens = ofOther && (other[2] === quote || (other[5]!.startsWith(quote) && (HOLDS_TEXT.test(other[5]!) || other[5]!.includes(MASK))));
+    /** Where on that line the string ends. */
+    const behind = opens ? 0 : last.indexOf(quote) + quote.length;
+    // The value as written, up to its closing quote: what a choice to send it as it is lets through.
+    const whole = close < 0 ? value : [value, ...lines.slice(i + 1, close), ...(opens ? [] : [last.slice(0, behind)])].join("\n");
+    if (head.trim() === "" && !HOLDS_TEXT.test(whole)) return -1; // under the key, a quote and no more
+    const masked = hit(kind, whole, i + 1, key);
+    if (masked) {
+      lines[i] = `${head}${quote}${MASK}`;
+      for (let j = i + 1; j < close; j++) lines[j] = MASK;
+    }
+    if (close < 0 || opens) return Math.max(i, close - 1);
+    const rest = last.slice(behind);
+    // `"ab"cd` is one word; and with an odd number of quotes behind it, the one found opens a text of its own.
+    const goesOn = /^[^\s"'`,;:)\]}+.<>/\\]/.test(rest) || rest.split(quote).length % 2 === 0 || ofOther;
+    lines[close] = `${masked ? quote : last.slice(0, behind)}${goesOn && HOLDS_TEXT.test(rest) && hit(kind, rest, close + 1, key) ? MASK : rest}`;
+    return close;
+  };
   /** The keys named like a secret, with nothing or only a "{" behind them, that the line is under: a `value` among the keys of one (those at the first indent under it) is its secret. */
   const parents: { key: string; indent: number; own: number | null; braces: boolean }[] = [];
   for (let i = 0; i < lines.length; i++) {
@@ -1287,29 +1357,18 @@ function redactLines(text: string, hit: HitFn): string {
     // A value that opens an object or list on its own line, or a function: the members are checked one by one.
     if (/^[{[(]\s*$/.test(v) || /^(function\b|\(.*\)\s*=>)/.test(v)) continue;
     const head = `${m[1]}${m[2]}${m[3]}${m[2]}${m[4]}`;
-    // A TOML string in triple quotes, or a quoted string that runs over several lines: every line is the secret.
-    const triple = /^("""|''')/.exec(v);
-    const quote = triple ? triple[1]! : /^(["'])(?:[^"'\\]|\\.)*$/.test(v) || /^"(?:[^"\\]|\\.)*$/.test(v) || /^'(?:[^'\\]|\\.)*$/.test(v) ? v[0]! : "";
-    if (quote && !v.slice(quote.length).includes(quote) && !isSafe(v)) {
-      const end = closingLine(lines, i, quote);
-      // The value as written, up to its closing quote: what a choice to send it as it is lets through.
-      const whole = end >= 0 ? [value, ...lines.slice(i + 1, end), lines[end]!.slice(0, lines[end]!.indexOf(quote) + quote.length)].join("\n") : value;
-      if (!hit(kind, whole, n, key)) {
-        if (end >= 0) i = end;
-        continue;
-      }
-      lines[i] = `${head}${quote}${MASK}`;
-      if (end >= 0) {
-        for (let j = i + 1; j < end; j++) lines[j] = MASK;
-        lines[end] = `${quote}${lines[end]!.slice(lines[end]!.indexOf(quote) + quote.length)}`;
-        i = end;
-      }
-      continue;
+    // A string that runs over several lines, also one that starts on the line under the key.
+    const from = v === "" ? nextText(lines, i) : i;
+    const under = lines[from] ?? "";
+    const end = from === i ? maskString(i, head, value, kind, key) : maskString(from, under.slice(0, indentOf(under)), under.trimStart(), kind, key);
+    if (end >= 0) i = end;
+    if (end < 0) {
+      if (isSafe(value)) continue;
+      const trail = /[,;]\s*$/.exec(value)?.[0] ?? "";
+      if (hit(kind, value, n, key)) lines[i] = `${head}${quotedMask(value)}${trail.trim()}`;
     }
-    if (isSafe(value)) continue;
-    const trail = /[,;]\s*$/.exec(value)?.[0] ?? "";
-    if (hit(kind, value, n, key)) lines[i] = `${head}${quotedMask(value)}${trail.trim()}`;
-    // A plain value that goes on in the lines under it (indented more, and no key or list entry of its own).
+    // What goes on in the lines under it (indented more, and no key or list entry of its own): a plain value, a string that closes nowhere, and
+    // the next piece of one that code puts together (`"ab\` + `cd" +` + `"ef"`).
     for (let j = i + 1; j < lines.length; j++) {
       const next = lines[j]!;
       if (next.trim() === "" || indentOf(next) <= indent || /^\s*(?:-\s|[A-Za-z_"'][\w."'-]*\s*[:=])/.test(next)) break;
@@ -1737,6 +1796,129 @@ function maskOtherKeys(text: string, hit: HitFn): string {
   return out + text.slice(done);
 }
 
+/**
+ * Whether the line under an empty variable (`API_KEY=`, at `offset` in `text`) is the next variable of the file and so not its value.
+ * Such a file has no value on the next line, but a person can write one there, so only what cannot be a secret counts as a variable:
+ * - it is not indented more than the empty one (an INI file goes on with a value that way), and both are written as `NAME=`;
+ * - its name is made of plain words, in the letter case of the empty one: random text and base64 mix the cases and the digits;
+ * - a name of one word says less (`QUJD=` is base64, `abc=8sk2x` can be a password): it is a word for a secret, whose value is masked
+ *   under that name, or a value that does not look random is behind it (`PORT=5432`, `DEBUG=true`; no letters and digits mixed, no `aB`).
+ */
+function isNextVariable(text: string, offset: number, key: string, sep: string): boolean {
+  if (!EMPTY_VARIABLE.test(sep)) return false;
+  const lead = VARIABLE_LEAD.exec(text.slice(text.lastIndexOf("\n", offset - 1) + 1, offset));
+  if (!lead || sep.length - 1 - sep.lastIndexOf("\n") > lead[1]!.length) return false;
+  const from = offset + key.length + sep.length;
+  const next = NEXT_VARIABLE.exec(text.slice(from, from + 210));
+  if (!next) return false;
+  const name = next[1]!;
+  const behind = next[2]!;
+  const both = name + key;
+  if (both !== both.toUpperCase() && both !== both.toLowerCase()) return false;
+  const words = name.split(/[_.]+/);
+  if (!words.every((w) => NAME_WORD.test(w))) return false;
+  if (words.length > 1 || SECRET_WORD.test(name)) return true;
+  return /^[a-z]{3,}$/i.test(name) && /^[^=,;)}\]]/.test(behind) && !(/[a-z]/i.test(behind) && /\d/.test(behind)) && !/[a-z][A-Z]/.test(behind);
+}
+
+/**
+ * The lines behind a key and a `\` (`PASSWORD = \`, then `abc=def`), or behind a value that ends in one (`PASSWORD=ab\`, then `cd`): the
+ * value, whatever they look like. Not what a `\` behind a blank goes on with (`API_KEY=x \`, then `./run.sh`). `before` is the text as it came,
+ * as the `\` is masked by now. What the other rules found on these lines is masked by now too, so a choice lets nothing of it through.
+ */
+function maskContinued(before: string, text: string, hit: HitFn): string {
+  if (!before.includes("\\")) return text;
+  const was = before.split("\n");
+  const lines = text.split("\n");
+  let key = "";
+  /** What the next line is: all of it the value (behind a key and a `\`), more of the value on this one, or nothing of it. */
+  let goesOn: "value" | "more" | "no" = "no";
+  for (let i = 0; i < was.length; i++) {
+    const line = lines[i]!;
+    const value = line.trim();
+    if (value === "") goesOn = "no";
+    if (goesOn !== "no" && HOLDS_TEXT.test(value) && !isSafe(value) && hit("key value", value, i + 1, key)) {
+      const indent = indentOf(line);
+      lines[i] = `${line.slice(0, indent)}${MASK}${line.slice(indent + value.length)}`;
+    }
+    if (!was[i]!.trimEnd().endsWith("\\")) {
+      goesOn = "no";
+      continue;
+    }
+    if (goesOn === "value") continue;
+    const m = LINE_ASSIGN.exec(was[i]!);
+    const own = m && isSecretName(m[3]!) ? m[5]!.trim() : "";
+    const quote = openQuote(own);
+    // A string that closes on a later line is no such value: `redactLines` has read it whole.
+    const more = TEXT_GOES_ON.test(own) && !(quote && closingLine(was, i, quote) >= 0);
+    if (goesOn === "no" && own) key = m![3]!;
+    goesOn = own === "\\" ? "value" : more || (goesOn === "more" && TEXT_GOES_ON.test(was[i]!)) ? "more" : "no";
+  }
+  return lines.join("\n");
+}
+
+/** A key with nothing behind it, at the end of a line (the last 100 characters of one), and not where another key has its value. */
+const KEY_AT_END = /(?<![A-Za-z0-9_.-]|[:=][ \t]{0,4}["'`]?)([A-Za-z_][A-Za-z0-9_.-]{0,80})["'`]?[ \t]*[:=]$/;
+/** A sign in front of a text: the mark of a list or of a comment, or a bracket. */
+const SIGN = /^\s*([^\s\p{L}\p{N}"'`\\$•]{1,8})\s+(?=\S)/u;
+/** One text behind such a sign, in quotes or without a blank, and what can stand between two and behind the last. */
+const SIGN_ITEM = /(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,"'`]+(?![^\s,"'`]))/y;
+const SIGN_COMMA = /\s*,\s*/y;
+const SIGN_END = /^[\s\])};,]*(?:(?:#|\/\/).*)?$/;
+/** Behind a sign, no value: another assignment (`- LOG_LEVEL=debug`; base64 ends in its "=") or an address. */
+const SIGN_OTHER = /^(?:[A-Za-z_][\w.-]{0,80}=(?!=|$)|[a-z][a-z0-9+.-]{0,20}:\/\/)/;
+
+/**
+ * The secrets in a list under a key (`api_keys:`, then `- …` on each line, or `[ … ]`), and one behind the "#" of a comment there. The sign is no
+ * value, so no other rule looks behind it. Only a text that looks like a secret (`isValueText`), and only where nothing but such texts is on the
+ * line: a sentence, a plain word and another assignment stay. `before` is the text as it came, as a key can be masked by now.
+ */
+function maskBehindSigns(before: string, text: string, hit: HitFn): string {
+  const was = before.split("\n");
+  const lines = text.split("\n");
+  const keyOf = (line: string): string => {
+    const key = KEY_AT_END.exec(line.trimEnd().slice(-100))?.[1];
+    return key && isSecretName(key) ? key : "";
+  };
+  for (let i = 0; i < was.length; i++) {
+    const key = keyOf(was[i]!);
+    if (!key) continue;
+    let first = "";
+    for (let j = nextText(was, i); j < was.length; j++) {
+      if (was[j]!.trim() === "") continue;
+      const sign = SIGN.exec(was[j]!)?.[1];
+      // Up to the first line that is no entry of this list, or a key with a list of its own: so each line is read once.
+      if (!sign || (first && sign !== first) || keyOf(was[j]!)) break;
+      first = sign;
+      const line = lines[j]!;
+      let at = SIGN.exec(line)?.[0].length;
+      if (at === undefined) continue;
+      const found: { from: number; value: string }[] = [];
+      for (;;) {
+        SIGN_ITEM.lastIndex = at;
+        const value = SIGN_ITEM.exec(line)?.[0];
+        if (value === undefined) break;
+        found.push({ from: at, value });
+        at += value.length;
+        SIGN_COMMA.lastIndex = at;
+        const comma = SIGN_COMMA.exec(line)?.[0];
+        if (comma === undefined) break;
+        at += comma.length;
+      }
+      if (!SIGN_END.test(line.slice(at))) continue;
+      let out = "";
+      let done = 0;
+      for (const { from, value } of found) {
+        if (!isValueText(key, value) || isSafe(value) || SIGN_OTHER.test(value) || !hit("key value", value, j + 1, key)) continue;
+        out += line.slice(done, from) + quotedMask(value);
+        done = from + value.length;
+      }
+      lines[j] = out + line.slice(done);
+    }
+  }
+  return lines.join("\n");
+}
+
 /** What `hit` treats as no value: text that is only masks, quotes, spaces and separators (a value masked already). */
 const ONLY_MASKS = new RegExp(`^(?:${MASK}|[\\s"'\`,;])*$`);
 
@@ -1786,7 +1968,7 @@ function redactUnsafe(text: string, policy: RedactPolicy | undefined, again: boo
     return `${key}${sep}${MASK}`;
   });
   // Both rules below; each needs the lines of the text it reads, as the first one's masks move what stands behind them.
-  let assignedAt = at5;
+  let assignedAt = lineFinder(t);
   const assigned = (m: string, q: string, key: string, sep: string, value: string, offset: number, all: string): string => {
     if (!isSecretName(key) || isSafe(value)) return m;
     const from = offset + m.length - value.length;
@@ -1795,6 +1977,9 @@ function redactUnsafe(text: string, policy: RedactPolicy | undefined, again: boo
     if (policy && SCHEME.test(all.slice(from, from + 24)) && SCHEME_DONE.test(policy.strip(all.slice(from).split("\n", 1)[0]!))) return m;
     // A key on the next line is not the value of this one.
     if (sep.includes("\n") && value.endsWith(":") && /^\s?$/.test(all.slice(from + value.length, from + value.length + 1))) return m;
+    // Nor is a sign there that no letter or digit follows ("#", "-").
+    if (sep.includes("\n") && !/^["'`]/.test(value) && !HOLDS_TEXT.test(/^\S*/.exec(all.slice(from))![0])) return m;
+    if (!q && isNextVariable(all, offset, key, sep)) return m;
     if (!hit("key value", value, assignedAt(from), key)) return m;
     return `${q}${key}${q}${sep}${quotedMask(value)}`;
   };
@@ -1822,7 +2007,8 @@ function redactUnsafe(text: string, policy: RedactPolicy | undefined, again: boo
   t = t
     .split("\n")
     .map((line, i) => {
-      if (!secretLike(line.replace(REFS, ""))) return line;
+      // The shortest line it can find something in is `pin=abc123`.
+      if (line.length < 10 || !secretLike(line.replace(REFS, ""))) return line;
       // Within a build, a line that looks secret only because of values let through already stays as it is.
       if (policy && !secretLike(policy.strip(line).replace(REFS, ""))) return line;
       if (!hit("secret-looking line", line.trim(), i + 1)) return line;
@@ -1830,7 +2016,28 @@ function redactUnsafe(text: string, policy: RedactPolicy | undefined, again: boo
     })
     .join("\n");
   // Behind all the others, so that they can only hide more: with their masks in the text the others would find less.
-  const read = maskOtherKeys(again ? t : maskNamedValues(t, onlyNames === false, hit).text, hit);
+  let read = maskOtherKeys(again ? t : maskNamedValues(t, onlyNames === false, hit).text, hit);
+  read = maskContinued(text, read, hit);
+  // Each key that starts a line, read by itself: INLINE_ASSIGN took some for what stands behind the key above, and then not what stands
+  // behind them (`A_KEY=`, `B_SECRET=` and a value under both). One with nothing behind it is read as it came: it can be masked by now.
+  const was = text.split("\n");
+  const lines = read.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const empty = EMPTY_KEY.exec(was[i]!);
+    const key = empty ?? LINE_VARIABLE.exec(lines[i]!);
+    if (!key || !isSecretName(key[3]!)) continue;
+    const end = empty ? nextText(lines, i) : i;
+    const all = empty ? [was[i], ...lines.slice(i + 1, end + 1)].join("\n") : lines[i]!;
+    INLINE_ASSIGN_AT.lastIndex = key[1]!.length;
+    const m = INLINE_ASSIGN_AT.exec(all);
+    if (!m) continue;
+    assignedAt = (off) => i + lineFinder(all)(off);
+    const masked = assigned(m[0], m[1]!, m[2]!, m[3]!, m[4]!, m.index, all);
+    if (masked === m[0]) continue;
+    const done = key[1] + masked + all.slice(m.index + m[0].length);
+    lines[end] = done.slice(done.lastIndexOf("\n") + 1);
+  }
+  read = maskBehindSigns(text, lines.join("\n"), hit);
   // With those masks in it, the others may read the text another way: once more, so that a later pass finds nothing new.
   const last = again || read === t ? null : redactUnsafe(read, policy, true);
   t = last?.text ?? read;
@@ -1843,10 +2050,25 @@ function redactUnsafe(text: string, policy: RedactPolicy | undefined, again: boo
   return { text: t, count, items };
 }
 
-/** `redactUnsafe` that fails closed: on any error the whole text is masked (`failed`, empty text, no items). */
+/** A line without the "\r" at its end. By hand: a pattern for it is quadratic on many of them. */
+function withoutReturn(line: string): string {
+  let end = line.length;
+  while (line[end - 1] === "\r") end--;
+  return line.slice(0, end);
+}
+
+/**
+ * `redactUnsafe` that fails closed: on any error the whole text is masked (`failed`, empty text, no items). The rules read a file from
+ * Windows without its "\r", which "." and "$" of a pattern do not know; each line gets it back, a masked one too.
+ */
 function redactWith(text: string, policy: RedactPolicy | undefined, again = false): Redacted {
   try {
-    return redactUnsafe(text, policy, again);
+    if (!text.includes("\r")) return redactUnsafe(text, policy, again);
+    const lines = text.split("\n");
+    const bare = lines.map(withoutReturn);
+    const r = redactUnsafe(bare.join("\n"), policy, again);
+    const sent = r.text.split("\n").map((l, i) => l + lines[i]!.slice(bare[i]!.length));
+    return { ...r, text: sent.join("\n") };
   } catch {
     return { text: "", count: 0, failed: true, items: [] };
   }
