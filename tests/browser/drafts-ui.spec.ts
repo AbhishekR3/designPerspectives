@@ -1,9 +1,10 @@
 /** Planning a change in a draft, driven through the UI: new draft dialog, drafts list, apply, discard, plan, code. */
 
 import { execFileSync } from "node:child_process";
+import { isoDay } from "../../src/shared/decisionAlerts.js";
 import { api, clickEmptyCanvas, confirmDialog, expect, fillDialog, node, openDiagram, test, waitUntil, type Server } from "./fixtures.js";
 
-const today = new Date().toISOString().slice(0, 10);
+const today = isoDay();
 
 async function call(server: Server, method: string, path: string, opts: { body?: unknown; draft?: string } = {}): Promise<any> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };

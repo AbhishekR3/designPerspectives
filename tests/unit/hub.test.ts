@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { program } from "../../src/cli.js";
 import { checkHub, checkHubFolder, copyDemoHub, createHubApp, HubError, initHub } from "../../src/server/hub.js";
 import { initProject } from "../../src/core/project.js";
 import { caseInsensitiveDisk } from "../../src/core/util.js";
@@ -421,6 +422,11 @@ describe("hub", () => {
       projects: [{ id: "demo", path: "demo", name: "Demo bank", madeByDp: true }],
     });
     expect(fs.existsSync(path.join(dir, "demo", "architecture", "workspace.json"))).toBe(true);
+    // The help names all three things it makes.
+    const help = program()
+      .commands.find((c) => c.name() === "init")!
+      .options.find((o) => o.long === "--hub")!.description;
+    for (const made of ["hub.json", "an empty shared catalog", "the project Demo bank"]) expect(help).toContain(made);
     expect(() => initHub(dir)).toThrow(HubError);
     const home = await ok(hubClient(dir, null).get("/api/home"));
     expect(home.projects.map((p: any) => p.id)).toEqual(["demo", "catalog"]);

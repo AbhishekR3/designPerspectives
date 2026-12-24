@@ -218,7 +218,7 @@ export function program(): Command {
     .option("--demo", "Start with the sample model (with its sample code and a made-up git history) instead of an empty one.")
     .option("--empty", "Start with an empty model (the default; accepted for compatibility).")
     .option("--name <name>", "Workspace name (empty model only), or the hub's name with --hub.")
-    .option("--hub", "Create a hub instead: <path>/hub.json and an empty shared catalog (--demo: the demo hub, two projects sharing a database).")
+    .option("--hub", "Create a hub instead: <path>/hub.json, an empty shared catalog and the project Demo bank, a copy of the sample model (--demo: the demo hub, two projects sharing a database).")
     .action((dir: string, o: { demo?: boolean; empty?: boolean; name?: string; hub?: boolean }) => {
       try {
         const demo = Boolean(o.demo) && !o.empty;

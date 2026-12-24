@@ -1972,7 +1972,7 @@ export interface HistoryChange {
   /** The commit's parent (null: the first commit), to open the comparison. */
   parent: string | null;
   summary: ChangeSummary;
-  /** Up to 12 changed objects. */
+  /** Up to 12 changed objects, of the `added + changed + removed` that `summary` counts. */
   items: HistoryItem[];
 }
 

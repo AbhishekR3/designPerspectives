@@ -216,6 +216,30 @@ describe("keyCodeHints", () => {
     expect(keyCodeHints(w.code, w.gate, { name: NAME, codePaths: PATHS, keyCode: [] })).toEqual(r);
   });
 
+  it("says what is longer than the longest file it gives: pinned files, the other suggested files and tests, and files it did not look at", () => {
+    const files = { "kc/a.ts": lines(19), "kc/b.ts": lines(15), "kc/c.ts": lines(11), "kc/d.ts": lines(5) };
+    const w = world(files, ["kc"], []);
+    const why = (pins: string[], src: typeof w = w) =>
+      keyCodeHints(src.code, src.gate, { name: NAME, codePaths: ["kc"], keyCode: pins.map((p) => ({ path: p })) }).hints.find((h) => h.signal === "longest");
+    expect(why([])).toMatchObject({ path: "kc/a.ts", why: "The longest file of this element (19 lines)." });
+    expect(why(["kc/a.ts", "kc/b.ts"])).toMatchObject({ path: "kc/c.ts", why: "The longest file of this element (11 lines), apart from pinned files." });
+    // A shorter file that is pinned changes nothing.
+    expect(why(["kc/d.ts"])).toMatchObject({ path: "kc/a.ts", why: "The longest file of this element (19 lines)." });
+    const more = world({ ...files, "kc/payments_service.ts": lines(30), "kc/tests/huge.ts": lines(40) }, ["kc"], []);
+    expect(why([], more)).toMatchObject({ path: "kc/a.ts", why: "The longest file of this element (19 lines), apart from the other suggested files and tests." });
+    expect(why(["kc/a.ts"], more)).toMatchObject({ path: "kc/b.ts", why: "The longest file of this element (15 lines), apart from pinned files, the other suggested files and tests." });
+    // The clock runs out after the first files: a longer one may be among the rest.
+    let t = 0;
+    const cut = keyCodeHints(w.code, w.gate, { name: NAME, codePaths: ["kc"], keyCode: [] }, { now: () => (t += 10), budgetMs: 45 });
+    expect(cut.cut).not.toBeNull();
+    expect(cut.hints.find((h) => h.signal === "longest")?.why).toMatch(/^The longest file of this element that was looked at \(\d+ lines\)\.$/);
+    // A file over dp's size limit is never read, so dp cannot say which file is the longest; a binary file has no lines to count.
+    const big = world({ ...files, "kc/schema.sql": "select 1;\n".repeat(110_000) }, ["kc"], []);
+    expect(why([], big)).toMatchObject({ path: "kc/a.ts", why: "The longest file of this element that was looked at (19 lines)." });
+    const binary = world({ ...files, "kc/logo.bin": "\0\0\0\n" }, ["kc"], []);
+    expect(why([], binary)).toMatchObject({ path: "kc/a.ts", why: "The longest file of this element (19 lines)." });
+  });
+
   it("counts a name joined by a dash as a word, and other names spelled the same way as one name", () => {
     const files = {
       "kc/order-service.ts": "x\n",
@@ -420,7 +444,7 @@ describe("entry points, tests and languages", () => {
     const hints = keyCodeHints(w.code, w.gate, { name: NAME, codePaths: ["kc"], keyCode: [] }).hints;
     expect(hints).toEqual([
       { path: "kc/Start.java", signal: "entry", why: "It has a main method." },
-      { path: "kc/a.ts", signal: "longest", why: "The longest file of this element (1 lines)." },
+      { path: "kc/a.ts", signal: "longest", why: "The longest file of this element (1 lines), apart from the other suggested files and tests." },
     ]);
   });
 

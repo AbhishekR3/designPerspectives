@@ -259,15 +259,22 @@ function hintsOf(source: CodeSource, gate: CodeGate, el: KeyCodeElement & { name
   /** Files that look like an entry point, with why, in the path order they are read: no more than can be given. */
   const entries = new Map<string, string>();
   let looked = 0;
+  /** Files whose text dp saw, a binary file included: not one the gate closes, one over the size limit or one that cannot be masked. */
+  let seen = 0;
   const df = new Map<string, number>();
   const own = new Map<string, boolean>();
   // Words of the file stems only are counted, so memory follows the number of files, not the number of words. The stems of
   // every listed file, since a file read in one round may name one read in a later round; `pick` asks only of files read.
   const stems = new Set(listed.paths.map(stemOf));
   const got = readGated(source, gate, listed.paths, { elapsed: () => now() - started, budgetMs }, (rel, raw) => {
-    if (raw === null || isBinary(raw)) return;
+    if (raw === null) return;
+    if (isBinary(raw)) {
+      seen++;
+      return;
+    }
     const text = gate.mask(rel, raw);
     if (text === null) return;
+    seen++;
     looked++;
     const why = entries.size < KEY_CODE_HINTS_MAX && !pinned.has(rel) ? entryPointIn(rel, text) : null;
     if (why !== null) entries.set(rel, why);
@@ -288,7 +295,7 @@ function hintsOf(source: CodeSource, gate: CodeGate, el: KeyCodeElement & { name
   if (got.cuts.has("files")) cuts.push(CUT_WORDS.files);
   if (got.cuts.has("bytes")) cuts.push(CUT_WORDS.bytes);
   if (got.cuts.has("time")) cuts.push(CUT_WORDS.time(budgetMs));
-  return { hints: pick(el, files, pinned, entries, df, own), cut: cutText(looked, got.total, got.counted, cuts) };
+  return { hints: pick(el, files, pinned, entries, df, own, !cuts.length && seen === listed.paths.length), cut: cutText(looked, got.total, got.counted, cuts) };
 }
 
 /** What a cut look says (see `cutText` in codeSearch.ts): "of at least" when `counted` is false, "no file" when the time ran out before one was read. */
@@ -301,7 +308,7 @@ function cutText(looked: number, total: number, counted: boolean, cuts: readonly
 
 /**
  * The hints from the files read: name, folder, entry point, used (more files first, then path), longest (the longest file that
- * is no test and no earlier signal named); up to KEY_CODE_HINTS_MAX, each file once.
+ * is no test, not pinned and not named by an earlier signal); up to KEY_CODE_HINTS_MAX, each file once. `whole`: dp saw the text of every file.
  */
 function pick(
   el: KeyCodeElement & { name: string },
@@ -310,6 +317,7 @@ function pick(
   entries: ReadonlyMap<string, string>,
   df: ReadonlyMap<string, number>,
   own: ReadonlyMap<string, boolean>,
+  whole: boolean,
 ): KeyCodeHint[] {
   const free = files.filter((f) => !pinned.has(f.rel)).sort((a, b) => cmp(a.rel, b.rel));
   const taken = new Set<string>();
@@ -341,8 +349,20 @@ function pick(
   for (const u of used) add(u.f.rel, "used", `Its name appears in ${u.n} other files of this element.`);
   let longest: HintFile | undefined;
   for (const f of free) if (!taken.has(f.rel) && !isTestFile(f.rel) && (!longest || f.lines > longest.lines)) longest = f;
-  if (longest) add(longest.rel, "longest", `The longest file of this element (${count(longest.lines)} lines).`);
+  if (longest) add(longest.rel, "longest", longestWhy(longest, files, pinned, taken, whole));
   return hints;
+}
+
+/** Why `f` is the `longest` hint. Longer files that were passed over are named by why they were, so the reason stays true. */
+function longestWhy(f: HintFile, files: readonly HintFile[], pinned: ReadonlySet<string>, taken: ReadonlySet<string>, whole: boolean): string {
+  const longer = files.filter((x) => x.lines > f.lines);
+  const over = [
+    longer.some((x) => pinned.has(x.rel)) ? "pinned files" : "",
+    longer.some((x) => !pinned.has(x.rel) && taken.has(x.rel)) ? "the other suggested files" : "",
+    longer.some((x) => !pinned.has(x.rel) && !taken.has(x.rel) && isTestFile(x.rel)) ? "tests" : "",
+  ].filter(Boolean);
+  const but = over.length ? `, apart from ${over.length > 1 ? `${over.slice(0, -1).join(", ")} and ` : ""}${over[over.length - 1]}` : "";
+  return `The longest file of this element${whole ? "" : " that was looked at"} (${count(f.lines)} lines)${but}.`;
 }
 
 // ------------------------------------------------------------------ the languages

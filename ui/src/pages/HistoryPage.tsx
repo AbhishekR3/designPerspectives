@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { errorMessage } from "../common/notify";
 import { CHANGE_COLORS } from "../colourOverlays";
-import type { ChangeSummary, HistoryList, HubInfo } from "../types";
+import type { ChangeSummary, HistoryChange, HistoryList, HubInfo } from "../types";
 import { projectLink } from "../hooks/useNavigation";
 import { ago } from "./HomePage";
 
@@ -29,6 +29,9 @@ function Summary({ s }: { s: ChangeSummary }) {
     </span>
   );
 }
+
+/** How many changed objects the list of a commit leaves out: the summary counts every one, the list holds the first few. */
+const leftOut = (ch: HistoryChange): number => Math.max(0, ch.summary.added + ch.summary.changed + ch.summary.removed - ch.items.length);
 
 export function HistoryPage({ hub }: { hub: HubInfo }) {
   const [only, setOnly] = useState<string | null>(null);
@@ -121,6 +124,11 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
                                 <span className="dot" style={{ background: CHANGE_COLORS[it.change] }} /> {it.name} <span className="muted small">{it.type}</span>
                               </li>
                             ))}
+                            {leftOut(ch) > 0 && (
+                              <li className="muted" data-testid={`history-more-${ch.project}`}>
+                                and {leftOut(ch)} more
+                              </li>
+                            )}
                           </ul>
                         ) : (
                           <p className="muted small">No change to the main model (drafts, layout or other files).</p>

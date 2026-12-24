@@ -46,6 +46,7 @@ import { flatten, isLayoutUnit, sameUnit, unflatten, unitLabel, UnitError, type 
 import type { Sidecar } from "./designPerspectivesFile.js";
 import type { Workspace } from "./workspace.js";
 import { addedErrors, errors } from "./validate.js";
+import { isoDay } from "../shared/decisionAlerts.js";
 import type { ApplyHeld, ApplyOutcome, ApplyPreview, CodingPlan, Conflict, Decision, DecisionRenumber, DraftInfo } from "../shared/types.js";
 
 export const DRAFTS_DIR = "drafts";
@@ -285,7 +286,7 @@ export class Drafts {
     return b;
   }
 
-  /** `created`: the date recorded (YYYY-MM-DD; default today), so a generated draft can be made byte for byte again. */
+  /** `created`: the date recorded (YYYY-MM-DD; default today on this computer), so a generated draft can be made byte for byte again. */
   create(title: string, description = "", author?: string | null, created?: string): string {
     const t = title.trim();
     if (!t) throw new ModelError("A draft needs a name.");
@@ -307,7 +308,7 @@ export class Drafts {
         atomicWrite(path.join(dir, SIDECAR_FILE), sc);
         if (fs.existsSync(decs)) fs.cpSync(decs, path.join(dir, DECISIONS_DIR), { recursive: true });
       }
-      atomicWrite(path.join(f, DRAFT_FILE), stableJson({ title: t, description: description.trim(), created: created ?? new Date().toISOString().slice(0, 10), ...(by ? { author: by } : {}) }));
+      atomicWrite(path.join(f, DRAFT_FILE), stableJson({ title: t, description: description.trim(), created: created ?? isoDay(), ...(by ? { author: by } : {}) }));
     } catch (e) {
       // Half a draft is none: without draft.json no list shows it, so nobody could remove it.
       fs.rmSync(f, { recursive: true, force: true });
