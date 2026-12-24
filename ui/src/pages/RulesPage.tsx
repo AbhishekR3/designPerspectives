@@ -396,8 +396,9 @@ export function RulesPage({ state, findings, can, page, onPage, mutate, onClose,
         <section aria-labelledby="rules-own">
           <h2 id="rules-own">dp&apos;s own checks</h2>
           <p className="muted">On in every project until they are switched off.</p>
+          {/* Named with "dp's own checks" too: a preset above is called "Structure" or "Data" as well. */}
           {OWN_RULES.map((g) => (
-            <section key={g.category} aria-labelledby={`rules-own-${g.category}`}>
+            <section key={g.category} aria-labelledby={`rules-own rules-own-${g.category}`}>
               <h3 id={`rules-own-${g.category}`}>{g.label}</h3>
               <ul className="rule-list" role="list">
                 {g.rules.map((r) => (

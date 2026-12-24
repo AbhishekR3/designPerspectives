@@ -159,6 +159,15 @@ test.describe("presets that are off", () => {
     await expect(facing).toBeHidden();
   });
 
+  test("a preset and dp's own checks of the same word are regions with names of their own", async ({ page }) => {
+    await openRules(page);
+    const rules = page.getByTestId("rules-page");
+    for (const word of ["Structure", "Data"]) {
+      await expect(rules.getByRole("region", { name: word, exact: true })).toHaveCount(1);
+      await expect(rules.getByRole("region", { name: `dp's own checks ${word}`, exact: true })).toHaveCount(1);
+    }
+  });
+
   test("an address opens the preset its rule is in, and a rule that could not be checked is never counted as clean", async ({ page }) => {
     await openRules(page, "runtime/event-loop");
     await expect(headingOf(page, "runtime/event-loop")).toBeFocused();
