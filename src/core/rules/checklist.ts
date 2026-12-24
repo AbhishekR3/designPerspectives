@@ -114,9 +114,9 @@ const ON_IMPORT = {
     }
   },
 
-  "level-c1": ({ root }) => levelFinal(root, "c1", "The system context (C1)"),
-  "level-c2": ({ root }) => levelFinal(root, "c2", "The containers (C2)"),
-  "level-c3": ({ root }) => levelFinal(root, "c3", "The components (C3)"),
+  "level-c1": ({ root }) => levelFinal(root, "c1", "The system context (C1) is"),
+  "level-c2": ({ root }) => levelFinal(root, "c2", "The containers (C2) are"),
+  "level-c3": ({ root }) => levelFinal(root, "c3", "The components (C3) are"),
 
   review: ({ modelDir, draftIds }) => {
     let items = 0;
@@ -142,7 +142,7 @@ const ON_IMPORT = {
 
 function levelFinal(root: string, level: "c1" | "c2" | "c3", what: string): Outcome {
   try {
-    return readState(root).levels[level] ? pass(`${what} is marked final.`) : fail(1, `${what} is not marked final yet (Import code page).`);
+    return readState(root).levels[level] ? pass(`${what} marked final.`) : fail(1, `${what} not marked final yet (Import code page).`);
   } catch (e) {
     return cannotRead(1, `The import state cannot be read: ${(e as Error).message}`, "The code import's final levels or its ignore list cannot be read, so dp cannot tell which levels are final.");
   }
