@@ -5,7 +5,7 @@
 
 import type { Context } from "hono";
 import { checkedItems } from "../core/checklistView.js";
-import { whereOf, type ReviewVersions } from "../core/designReview.js";
+import { draftNow, whereOf, type ReviewVersions } from "../core/designReview.js";
 import type { ReviewFiles } from "../core/rules/index.js";
 import type { ChecklistItem } from "../shared/types.js";
 import { HttpError, type Ctx } from "./routeContext.js";
@@ -26,7 +26,13 @@ export interface ChecklistRequests {
 export function checklistRequests(ctx: Ctx): ChecklistRequests {
   const { project, drafts, sel } = ctx;
   const files = (): ReviewFiles => ({ root: project.root, modelDir: project.dir, draftIds: drafts.ids() });
-  const versions = (): ReviewVersions => ({ shown: sel().ref, workspace: sel().src.workspace, draftIds: drafts.ids(), model: (ref) => drafts.modelOf(ref) });
+  const versions = (): ReviewVersions => ({
+    shown: sel().ref,
+    workspace: sel().src.workspace,
+    draftIds: drafts.ids(),
+    model: (ref) => drafts.modelOf(ref),
+    titleOf: (id) => drafts.info(id).title,
+  });
   return {
     nameOf: (c) => ctx.who(c).user?.name ?? ctx.gitName() ?? "Anonymous",
     files,
@@ -34,9 +40,10 @@ export function checklistRequests(ctx: Ctx): ChecklistRequests {
     versions,
     needHere({ review }) {
       if (!review) return;
-      const where = whereOf(review.draft, versions());
+      const now = versions();
+      const where = whereOf(review.draft, now);
       if (where === "here") return;
-      const draft = `the draft "${review.draft?.title ?? ""}"`;
+      const draft = `the draft "${draftNow(review.draft, now)?.title ?? ""}"`;
       const why = {
         main: "This design review is about the main model. Open the main model to change it.",
         draft: `This design review is about ${draft}. Open that draft to change it.`,

@@ -219,8 +219,15 @@ const cleanName = (v: string) => squash(v).slice(0, NAME_MAX) || "Anonymous";
 
 // ------------------------------------------------------------------ the file
 
+/** The fields of a row's `review` that dp does not know: its own, and those of the objects in it. */
+interface ReviewExtra {
+  own?: Obj;
+  scope?: Obj;
+  draft?: Obj;
+  from?: Obj;
+}
 /** An item as the store keeps it: with the fields of its file, and of its `review`, that dp does not know. `shown` makes the copy the API sends. */
-export type StoredItem = ChecklistItem & { extra?: Obj; reviewExtra?: Obj };
+export type StoredItem = ChecklistItem & { extra?: Obj; reviewExtra?: ReviewExtra };
 
 /** A copy of a stored item without what the API never sends. */
 function shown(i: StoredItem): ChecklistItem {
@@ -237,6 +244,8 @@ const ITEM_FIELDS: ReadonlySet<string> = new Set([
   ...["answer", "answeredBy", "answeredAt", "author", "at", "doneBy", "doneAt"],
 ]);
 const REVIEW_FIELDS: ReadonlySet<string> = new Set(["id", "scope", "draft", "from", "elements"]);
+const ID_FIELDS: ReadonlySet<string> = new Set(["type", "id"]);
+const DRAFT_FIELDS: ReadonlySet<string> = new Set(["id", "title"]);
 
 /** The fields of `v` that are not `known`, in the order read; undefined when there are none. */
 function unknownFields(v: Obj, known: (field: string) => boolean): Obj | undefined {
@@ -324,8 +333,11 @@ export function parseItem(v: unknown): StoredItem | null {
 /** Make `item` the row that its file `v` says it is: done exactly while it has a verdict, always a task in REVIEW_SECTION, never with a rule. */
 function asRow(item: StoredItem, review: DesignReviewOfRow, v: Obj): void {
   item.review = review;
-  const extra = isObj(v.review) ? unknownFields(v.review, (k) => REVIEW_FIELDS.has(k)) : undefined;
-  if (extra) item.reviewExtra = extra;
+  if (isObj(v.review)) {
+    const rest = (o: unknown, known: ReadonlySet<string>): Obj | undefined => (isObj(o) ? unknownFields(o, (k) => known.has(k)) : undefined);
+    const extra: ReviewExtra = { own: rest(v.review, REVIEW_FIELDS), scope: rest(v.review.scope, ID_FIELDS), draft: rest(v.review.draft, DRAFT_FIELDS), from: rest(v.review.from, ID_FIELDS) };
+    if (Object.values(extra).some(Boolean)) item.reviewExtra = extra;
+  }
   item.kind = "task";
   item.section = REVIEW_SECTION;
   for (const k of ["rule", "doneBy", "doneAt"] as const) delete item[k];
@@ -340,12 +352,12 @@ function asRow(item: StoredItem, review: DesignReviewOfRow, v: Obj): void {
 }
 
 /** The `review` of a row as it is written. */
-function reviewData(r: DesignReviewOfRow, extra: Obj | undefined): Obj {
-  const o: Obj = { id: r.id, scope: r.scope.type === "project" ? { type: "project" } : { type: r.scope.type, id: r.scope.id } };
-  if (r.draft) o.draft = { id: r.draft.id, title: r.draft.title };
-  o.from = { type: r.from.type, id: r.from.id };
+function reviewData(r: DesignReviewOfRow, extra: ReviewExtra = {}): Obj {
+  const o: Obj = { id: r.id, scope: { ...(r.scope.type === "project" ? { type: "project" } : { type: r.scope.type, id: r.scope.id }), ...extra.scope } };
+  if (r.draft) o.draft = { id: r.draft.id, title: r.draft.title, ...extra.draft };
+  o.from = { type: r.from.type, id: r.from.id, ...extra.from };
   if (r.elements?.length) o.elements = r.elements;
-  return Object.assign(o, extra);
+  return Object.assign(o, extra.own);
 }
 
 /** Keys in a fixed order, optional fields left out when empty; then the fields dp does not know, as they were read. */
@@ -782,7 +794,8 @@ export class ChecklistStore {
     let id: string;
     do id = `r-${crypto.randomBytes(5).toString("hex")}`;
     while (used.has(id));
-    const { scope, draft } = meta;
+    const { draft } = meta;
+    const scope: ObjectTarget = meta.scope.type === "project" ? { type: "project" } : cleanTarget(meta.scope);
     const items = rows.map((r, n): StoredItem => {
       const review: DesignReviewOfRow = { id, scope, from: { ...r.from } };
       if (draft) review.draft = { id: draft.id, title: draft.title.slice(0, WORD_MAX) || draft.id };

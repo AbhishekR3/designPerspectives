@@ -624,7 +624,7 @@ export function program(): Command {
       const drafts = new Drafts(project);
       const draftIds = drafts.ids();
       const files = () => ({ root: project.root, modelDir: project.dir, draftIds });
-      const found = checklistResponse(store, project, files, { shown: "main", draftIds, model: (ref) => drafts.modelOf(ref) });
+      const found = checklistResponse(store, project, files, { shown: "main", draftIds, model: (ref) => drafts.modelOf(ref), titleOf: (id) => drafts.info(id).title });
       if (o.json) process.stdout.write(JSON.stringify(found, null, 2) + "\n");
       // People and BMO wrote the texts: printed so a terminal acts on none of them.
       else process.stdout.write(checklistLines(found).map(terminalLine).join("\n") + "\n");

@@ -25,6 +25,7 @@ import { isObj } from "../core/util.js";
 import { isRuleId, ruleDef } from "../shared/rules.js";
 import type { AppState, AttachmentRef, ChecklistResponse, CommentList, Decision, ExportData, ExportMeta, FindingsResponse, MetricsResponse, ReferenceListResponse } from "../shared/types.js";
 import { localPathsInExtra } from "./snapshot.js";
+import type { LeftOutRows } from "./materialise.js";
 import { EXISTS_NOW, EXPORT_WITH, type ExportChoices, type WithName, type WithoutName } from "./options.js";
 
 // ---------------------------------------------------------------- the report's shape
@@ -97,8 +98,8 @@ export interface ReportInput {
   allow: readonly string[];
   /** The folder the export is written to, as shown to the person. */
   out: string;
-  /** Design reviews of drafts that were left out (materialise.ts). */
-  draftReviews: number;
+  /** What of the design reviews was left out (materialise.ts). */
+  leftOutRows: LeftOutRows;
 }
 
 // ---------------------------------------------------------------- reading the data files back
@@ -343,6 +344,19 @@ const WITH_WORDS: Record<WithName, string> = {
 
 export const NEVER_EXPORTED = ["the .dp/ folder (settings, sessions, testing state, the assistant's settings)", "credentials", "users and role assignments", "drafts", "sign-in data"];
 
+/** What of the design reviews is not in the export, and what was made from it. */
+function leftOutOfReviews({ draftReviews, rows, followUps, comments }: LeftOutRows): string[] {
+  const out: string[] = [];
+  if (draftReviews) out.push(`${plural(draftReviews, "design review")} of drafts: drafts are never exported`);
+  if (rows) out.push(`${plural(rows, "row")} of design reviews with the title of a finding or a reference note that is left out`);
+  if (followUps) out.push(`${plural(followUps, "follow-up")} made from these rows of design reviews`);
+  if (comments)
+    out.push(
+      `NOT left out: ${plural(comments, "comment")} made from rows of design reviews about something that is left out (a draft, a finding or a reference note): they can repeat it. Leave all comments out with --without comments`,
+    );
+  return out;
+}
+
 /** The report of an export, from the temporary project and the files that will be written. */
 export function buildReport(input: ReportInput): ExportReport {
   const { answers } = readAnswers(input.files);
@@ -451,12 +465,10 @@ export function buildReport(input: ReportInput): ExportReport {
     ? { role: input.role.name, lines: [`Exported as ${input.role.name} (${input.role.id}).`, "This project has no hiding rules, so that role sees everything in the model."] }
     : { role: null, lines: ["No hiding rules: everything in the model is in the export."] };
 
-  // On the checklist, a finding also stands in the rows of design reviews made from one (materialise.ts leaves those out).
-  const alsoOut = (n: WithoutName): string => (n === "findings" && input.choices.with.has("checklist") ? ", also as rows of design reviews," : "");
-  const byChoice = [...input.choices.without].sort(byText).map((n) => `--without ${n}: ${WITHOUT_WORDS[n]}${alsoOut(n)}${EXISTS_NOW.includes(n) ? " left out" : ": nothing of this kind exists yet"}`);
+  const byChoice = [...input.choices.without].sort(byText).map((n) => `--without ${n}: ${WITHOUT_WORDS[n]}${EXISTS_NOW.includes(n) ? " left out" : ": nothing of this kind exists yet"}`);
   const byDefault = EXPORT_WITH.filter((n) => !input.choices.with.has(n)).map((n) => WITH_WORDS[n]);
   byDefault.push("the import review and the assistant's handoff files (architecture/import/)");
-  if (input.draftReviews) byDefault.push(`${plural(input.draftReviews, "design review")} of drafts: drafts are never exported`);
+  byDefault.push(...leftOutOfReviews(input.leftOutRows));
 
   // The secret check: named fields, then every string of the data files.
   const hits = findSecrets(namedTexts(input.project, answers), answers, meta);

@@ -161,7 +161,7 @@ export function dpText(c: Pick<DesignReviewCheck, "state" | "findings" | "more">
     case "gone":
       return "The finding this row is about is no longer there.";
     case "not-checked":
-      return "dp found nothing, but it could not check everything.";
+      return "dp could not check everything here.";
     case "switched-off":
       return "dp did not look: the rule is switched off in this project.";
     case "none":
@@ -195,8 +195,11 @@ export const commentStart = (i: Pick<ChecklistItem, "text" | "answer">): string 
 
 /** Longest text of an item of the checklist. */
 export const FOLLOW_UP_MAX = 500;
-/** The text a follow-up starts with: an item of the checklist is one line. */
-export const followUpStart = (i: Pick<ChecklistItem, "text" | "answer">): string => [i.text, i.answer].filter(Boolean).join(" ").replace(/\s+/g, " ").slice(0, FOLLOW_UP_MAX);
+/** The text a follow-up starts with: an item of the checklist is one line. A character of two halves is not cut in two. */
+export const followUpStart = (i: Pick<ChecklistItem, "text" | "answer">): string => {
+  const text = [i.text, i.answer].filter(Boolean).join(" ").replace(/\s+/g, " ");
+  return text.length > FOLLOW_UP_MAX ? text.slice(0, FOLLOW_UP_MAX).replace(/[\uD800-\uDBFF]$/, "") : text;
+};
 
 /** What of a review's rows and follow-ups can change outside the page (the checklist card, another person): the same text, nothing to load again. */
 export function reviewStamp(items: readonly ChecklistItem[], id: string): string {

@@ -105,8 +105,11 @@ export function registerReviews(app: Hono, ctx: Ctx): void {
   /** The reference notes a person reads here, by slug: the project's, and those of the hub it does not have itself. */
   const library = (): Map<string, ReferenceEntry> => new Map(mergedList(ctx.reference, ctx.hubReference).flatMap((e) => (e.overridden ? [] : [[e.slug, e] as const])));
 
-  /** Whether dp cannot read the file of a comment thread. */
-  const isUnreadable = (thread: string): boolean => comments.problems().some((p) => p.file.endsWith(`/${thread}.json`));
+  /** Whether dp cannot read the file of a comment thread, as the folder is now. */
+  const unreadable = (): ((thread: string) => boolean) => {
+    const names = new Set(comments.problems().map((p) => p.file.slice(p.file.lastIndexOf("/") + 1)));
+    return (thread) => names.has(`${thread}.json`);
+  };
 
   /** A review as the version shown sees it. `first`: a finding the request is about. */
   const answer = (c: Context, id: string, first?: string): DesignReviewResponse => {
@@ -124,7 +127,9 @@ export function registerReviews(app: Hono, ctx: Ctx): void {
       const of = i.followUpOf ?? "";
       followUps.set(of, [...(followUps.get(of) ?? []), i]);
     }
-    const threads = new Map(rows.some((r) => r.comment) ? comments.list().map((t) => [t.id, t] as const) : []);
+    const linked = rows.some((r) => r.comment);
+    const threads = new Map(linked ? comments.list().map((t) => [t.id, t] as const) : []);
+    const isUnreadable = linked ? unreadable() : () => false;
     // A thread whose file cannot be read is not gone; whether it is resolved is not known.
     const threadOf = (thread: string) => threads.get(thread) ?? (isUnreadable(thread) ? { id: thread, status: "open" as const } : undefined);
     const facts = { noteOf, threadOf, followUps };
@@ -246,7 +251,7 @@ export function registerReviews(app: Hono, ctx: Ctx): void {
     onlyFields(b, ["text", "kind", "target", "author"]);
     const author = commentAuthor(ctx, c, optStr(b, "author"));
     const row = actOn(c.req.param("id"), "turned into a comment");
-    if (row.comment && (comments.get(row.comment) || isUnreadable(row.comment))) throw new HttpError(409, "This row was turned into a comment already. Reply there, or delete that comment first.");
+    if (row.comment && (comments.get(row.comment) || unreadable()(row.comment))) throw new HttpError(409, "This row was turned into a comment already. Reply there, or delete that comment first.");
     const here = targetsIn(sel().src.workspace);
     const { scope } = row.review;
     const about = [row.target, scope.type === "project" ? undefined : scope].find((t) => t && here(t)) ?? LANDSCAPE;

@@ -146,12 +146,21 @@ export function inScope(ws: Workspace, idx: Index, scope: ObjectTarget, target: 
   return [...elementsOfTarget(ws, idx, target), ...involved].some((id) => idx.ancestors(id).includes(scope.id));
 }
 
-/** The elements at the other end of the lines of an element (and of what is in it): those a finding about it could name. Empty for any other target. */
-function besideScope(idx: Index, scope: ObjectTarget, target: ObjectTarget): string[] {
-  if (scope.type === "project" || target.type !== "element") return [];
-  const within = (id: string): boolean => idx.elements.has(id) && idx.ancestors(id).includes(target.id);
-  return [...idx.relationships.values()].flatMap((r) => (within(r.sourceId) ? [r.destinationId] : within(r.destinationId) ? [r.sourceId] : [])).filter((id) => idx.elements.has(id));
+/** The elements that have a line to or from the scope or something in it, with what they are in: a finding about one of them could name the scope. */
+function besideScope(idx: Index, scope: ObjectTarget): ReadonlySet<string> {
+  const beside = new Set<string>();
+  if (scope.type === "project") return beside;
+  const ways = (id: string): string[] => (idx.elements.has(id) ? idx.ancestors(id) : []);
+  for (const r of idx.relationships.values()) {
+    const [from, to] = [ways(r.sourceId), ways(r.destinationId)];
+    if (from.includes(scope.id)) for (const id of to) beside.add(id);
+    if (to.includes(scope.id)) for (const id of from) beside.add(id);
+  }
+  return beside;
 }
+
+/** Rules that follow the lines from a person to the data: a finding names one way for each of the first people, and the scope can be on another. */
+const ON_THE_WAY: ReadonlySet<string> = new Set<RuleId>(["data/sensitive-delete", "data/sensitive-readers"]);
 
 /** Why dp cannot say what is in `scope`; null when it can. */
 function scopeProblem(idx: Index | null, scope: ObjectTarget): string | null {
@@ -233,10 +242,23 @@ export function reviewChecker({ workspace: ws, index: idx, run, own }: ReviewRun
   const problem = scopeProblem(idx, scope);
   const about = (t: ObjectTarget): string => (idx ? targetText(ws, idx, t) : t.type === "project" ? "the project" : `"${t.id}"`);
   /** The findings and what could not be told, in the scope; worked out once for the whole review. */
-  const here = idx && !problem ? ordered.filter((i) => inScope(ws, idx, scope, i.finding.target, involvedIn(i))) : [];
-  // Nothing says which elements a skipped finding would name: one about the project counts in every scope, and one about an element
-  // counts for what has a line to it or from it.
-  const unsure = idx && !problem ? run.skipped.filter((s) => s.target.type === "project" || inScope(ws, idx, scope, s.target, besideScope(idx, scope, s.target))) : [];
+  const here: FindingItem[] = [];
+  /** Findings that could be about the scope as well, for all dp can tell. */
+  const unsure: Pick<Finding, "rule" | "target">[] = [];
+  if (idx && !problem) {
+    for (const i of ordered) {
+      const { target, rule } = i.finding;
+      const involved = involvedIn(i);
+      // What is said of the whole project and names nothing ("There is no person in the model yet.") is so for every part of it.
+      if (inScope(ws, idx, scope, target, involved) || (target.type === "project" && !involved.length)) here.push(i);
+      else if (ON_THE_WAY.has(rule)) unsure.push(i.finding);
+    }
+    // Nothing says which elements a skipped finding would name: one about an element can name what has a line to it or from it.
+    const beside = besideScope(idx, scope);
+    const maybe = ({ rule, target: t }: Pick<Finding, "rule" | "target">): boolean =>
+      t.type === "project" || ON_THE_WAY.has(rule) || inScope(ws, idx, scope, t, []) || (t.type === "element" && beside.has(t.id));
+    unsure.push(...run.skipped.filter(maybe));
+  }
 
   const reasonsFor = (rules: ReadonlySet<string>): string[] => [...new Set(run.notChecked.flatMap((n) => (n.rules.some((r) => rules.has(r)) ? [n.reason] : [])))];
 
@@ -345,7 +367,13 @@ export interface ReviewVersions {
   draftIds: readonly string[];
   /** The model of the main model ("main") or of an open draft ("draft:<id>"); null when it cannot be read. */
   model: (ref: string) => Workspace | null;
+  /** The name an open draft has now. */
+  titleOf: (draftId: string) => string;
 }
+
+/** The draft a review is about under the name it has now; under the one it had, once it is gone. */
+export const draftNow = (draft: DesignReviewOfRow["draft"], { draftIds, titleOf }: Pick<ReviewVersions, "draftIds" | "titleOf">): DesignReviewOfRow["draft"] =>
+  draft && draftIds.includes(draft.id) ? { id: draft.id, title: titleOf(draft.id) } : draft;
 
 /** Whether the version shown is the one a review is about. */
 export function whereOf(draft: DesignReviewOfRow["draft"], { shown, draftIds }: Pick<ReviewVersions, "shown" | "draftIds">): DesignReviewWhere {
@@ -394,7 +422,8 @@ export function reviewSummaries(items: readonly ChecklistItem[], versions: Revie
   for (const [id, rows] of reviews) {
     const [first] = rows;
     if (!first) continue;
-    const { scope, draft } = first.review;
+    const { scope } = first.review;
+    const draft = draftNow(first.review.draft, versions);
     const where = whereOf(draft, versions);
     const verdicts: DesignReviewSummary["verdicts"] = { present: 0, possible: 0, "not-found": 0, "cannot-tell": 0 };
     for (const { verdict } of rows) if (isDesignReviewVerdict(verdict)) verdicts[verdict]++;
