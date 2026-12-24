@@ -126,6 +126,22 @@ export interface Evidence extends Partial<EvidenceAdditions> {
   limits: Limit[];
 }
 
+/** Why a place of the code folder was not listed, as `notParsed` says it: its files are not in the scan. */
+const NOT_LISTED = "the folder could not be listed";
+const NOT_READABLE = "not readable: a link that leaves the code folder, a broken link or a protected path";
+
+/**
+ * The places of the code folder whose files the scan does not know: too deep, not readable, or closed by the intake when it ran. A
+ * path "." stands for all of it. The folders dp never scans (`SKIP_DIRS` and the like) are not among them.
+ */
+export function unscannedPlaces(e: Evidence): string[] {
+  return [
+    ...e.limits.filter((l) => l.kind === "max-depth").map((l) => l.path ?? "."),
+    ...e.notParsed.filter((n) => n.reason === NOT_LISTED || n.reason === NOT_READABLE).map((n) => n.path),
+    ...e.files.skipped.filter((s) => /^(mustNotOpen|scope\.exclude)/.test(s.reason)).map((s) => s.path),
+  ];
+}
+
 export interface ScanOptions {
   /** Source roots of accepted containers (relative to the code root, "" for all of it); used for the components instead of the roots the scan found. */
   containerRoots?: string[];
@@ -914,7 +930,7 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
     try {
       list = [...code.list(dir)].sort((a, b) => cmp(a.name, b.name));
     } catch {
-      notParsed.push({ path: dir || ".", reason: "the folder could not be listed" });
+      notParsed.push({ path: dir || ".", reason: NOT_LISTED });
       return;
     }
     for (const e of list) {
@@ -939,7 +955,7 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
       // `kind` resolves symlinks and refuses what leaves the code root, so a link to the outside is neither listed nor followed.
       const kind = code.kind(rel);
       if (kind === null) {
-        notParsed.push({ path: rel, reason: "not readable: a link that leaves the code folder, a broken link or a protected path" });
+        notParsed.push({ path: rel, reason: NOT_READABLE });
         continue;
       }
       // A link into a place the intake closes opens nothing: the rules hold for where it really is.

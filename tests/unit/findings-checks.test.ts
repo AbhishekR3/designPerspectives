@@ -14,15 +14,17 @@ import { ownFolderTest } from "../../src/core/codeView.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { computeFindings, dataAccess, type FindingsInput } from "../../src/core/findingChecks.js";
 import { BOTTLENECK_LINES, checkLines, FINDING_RULES, finish, type FindingsRun, type RuleId } from "../../src/core/findings.js";
-import { ACCESS_KEY, ATTACHMENTS_KEY, CODE_KEY, createElement, createRelationship, DATA_KEY, EXAMPLE_KEY, KEY_CODE_KEY, STAGES_KEY, updateElement } from "../../src/core/modelEdits.js";
+import { ACCESS_KEY, ATTACHMENTS_KEY, CATALOG_KEY, CODE_KEY, createElement, createRelationship, DATA_KEY, EXAMPLE_KEY, KEY_CODE_KEY, STAGES_KEY, updateElement } from "../../src/core/modelEdits.js";
 import { initProject, Project } from "../../src/core/project.js";
 import { sha1 } from "../../src/core/util.js";
+import { defaultIntake } from "../../src/import/intake.js";
+import { readEvidence, type Evidence } from "../../src/import/scan.js";
 import { unmappedCodeWarnings } from "../../src/import/unmappedCode.js";
 import type { Finding, ObjectTarget } from "../../src/shared/types.js";
 import { ageStoredFiles } from "./attachmentFiles.js";
 import { acknowledge, acknowledgedShop, brokenShop, byHand, check, DECISION, decisionFile, inputOf, LONG, MISSING, NEAR_CAP, put, storeFile, UNUSED, writeIntake, wsFile } from "./findingsFixture.js";
 import { demoDir, tmpDir } from "./helpers.js";
-import { writeAll } from "./importPartsFixture.js";
+import { scanShop, writeAll } from "./importPartsFixture.js";
 
 const element = (id: string): ObjectTarget => ({ type: "element", id });
 const API = element("api");
@@ -275,6 +277,9 @@ function mend(dir: string): void {
       .replace(/## Links[\s\S]*$/, ""),
   );
   fs.rmSync(path.join(dir, "architecture", "attachments"), { recursive: true });
+  // Every file is open and in the scan, so dp knows that none is unmapped.
+  writeIntake(dir, {});
+  scanShop(dir);
 }
 
 describe("stale acknowledgements", () => {
@@ -297,12 +302,12 @@ describe("stale acknowledgements", () => {
     }
   });
 
-  it("a file the intake closes after the scan is not unmapped code any more", () => {
+  it("a file the intake closes after the scan is not unmapped code any more, and not known to be mapped", () => {
     const dir = acknowledgedShop();
     writeIntake(dir, { mustNotOpen: ["src/api/closed/**", "src/api/loose.ts"] });
     const r = check(dir);
     expect(byRule(r.findings, "code/unmapped")).toEqual([]);
-    expect(r.stale.map((s) => s.rule)).toEqual(["code/unmapped"]);
+    expect(r.stale).toEqual([]);
     expect(unmappedCodeWarnings(dir, new Project(dir).workspace)).toEqual([]);
   });
 });
@@ -541,6 +546,82 @@ describe("a single finding a check could not tell about is not gone", () => {
     expect(r.stale).toEqual([]);
   });
 
+  it("unmapped code where the scan did not see every file: too deep, not listed, not readable, closed, or outside the scope", () => {
+    const evidence = (dir: string, change: (e: Evidence) => void): void => {
+      const e = readEvidence(dir)!;
+      e.facts = e.facts.filter((f) => f.path !== "src/api/loose.ts");
+      e.files.skipped = [];
+      change(e);
+      fs.writeFileSync(path.join(dir, "architecture", "import", "evidence.json"), JSON.stringify(e));
+    };
+    const all = (dir: string, change: (e: Evidence) => void = () => undefined): void => {
+      writeIntake(dir, {});
+      evidence(dir, change);
+    };
+    // The control: everything was seen, so the finding is gone.
+    expect(after((dir) => all(dir)).stale).toEqual(["code/unmapped"]);
+    const unseen: Record<string, (e: Evidence) => void> = {
+      "too deep": (e) => e.limits.push({ kind: "max-depth", path: "src/api/deep", text: "" } as unknown as Evidence["limits"][number]),
+      "a folder above it not listed": (e) => e.notParsed.push({ path: "src", reason: "the folder could not be listed" }),
+      "all of it not listed": (e) => e.notParsed.push({ path: ".", reason: "the folder could not be listed" }),
+      "a file closed when it ran": (e) => e.files.skipped.push({ path: "src/api/closed", reason: "mustNotOpen (src/api/closed)" }),
+    };
+    for (const [what, change] of Object.entries(unseen)) {
+      const r = after((dir) => all(dir, change));
+      expect(byRule(r.findings, "code/unmapped"), what).toEqual([]);
+      expect(r.stale, what).toEqual([]);
+    }
+    // Another folder that was not seen says nothing about this container.
+    expect(after((dir) => all(dir, (e) => e.notParsed.push({ path: "docs", reason: "the folder could not be listed" }))).stale).toEqual(["code/unmapped"]);
+    // The intake now takes in only another folder.
+    const scoped = after((dir) => {
+      evidence(dir, () => undefined);
+      writeIntake(dir, { scope: { ...defaultIntake().scope, include: ["src/worker/**"] } });
+    });
+    expect(scoped.stale).toEqual([]);
+  });
+
+  it("data of a holder that is outside the model or a linked copy now", () => {
+    const outside = after((dir) => byHand(dir, (_, idx) => ((idx.el("shop") as { location?: string }).location = "External")));
+    expect(byRule(outside.findings, "data/nobody-creates")).toEqual([]);
+    expect(outside.stale).not.toContain("data/nobody-creates");
+    const linked = after((dir) => put(dir, "cards", CATALOG_KEY, "cards"));
+    for (const rule of ["data/nobody-creates", "data/not-listed"] as const) {
+      expect(byRule(linked.findings, rule), rule).toEqual([]);
+      expect(linked.stale, rule).not.toContain(rule);
+    }
+  });
+
+  it("the entries of a list that cannot be read", () => {
+    for (const [key, rules] of [
+      [CODE_KEY, ["code/path-hidden", "code/path-own-folder"]],
+      [KEY_CODE_KEY, ["key-code/file-missing", "key-code/outside-paths"]],
+    ] as const) {
+      const dir = acknowledgedShop();
+      put(dir, "api", key, "{ nope");
+      const r = check(dir);
+      expect(r.stale, key).toEqual([]);
+      for (const rule of rules) {
+        expect(byRule(r.findings, rule), rule).toEqual([]);
+        expect(notCheckedRules(r)).toContain(rule);
+      }
+      expect(r.notChecked.map((n) => n.reason).join("\n")).toContain(`(${key} is not a list)`);
+    }
+  });
+
+  it("key code past the limits of one look: said so, and nothing about it is stale", () => {
+    const dir = acknowledgedShop();
+    const gate = projectCodeGate(new Project(dir));
+    if ("problem" in gate) throw new Error(gate.problem);
+    const cut = computeFindings(inputOf(dir, { keyCode: { ...gate, budget: { ms: 10, bytes: 0 } } }));
+    expect(byRule(findingsOf(cut), "key-code/name-missing")).toEqual([]);
+    expect(byRule(findingsOf(cut), "key-code/file-missing")).toHaveLength(1); // no file is read for it
+    expect(cut.stale).toEqual([]);
+    expect(cut.notChecked).toEqual([{ rules: KEY_RULES, reason: expect.stringMatching(/takes too long to read for one look/) }]);
+    const whole = computeFindings(inputOf(dir, { keyCode: { ...gate, budget: { ms: 60_000, bytes: 1_000_000 } } }));
+    expect(whole).toEqual(computeFindings(inputOf(dir)));
+  });
+
   it("a missing file that another version names, when one version is shown", () => {
     const dir = acknowledgedShop();
     const drafts = new Drafts(new Project(dir));
@@ -554,6 +635,25 @@ describe("a single finding a check could not tell about is not gone", () => {
     expect(byRule(findingsOf(mainShown), "attachment/missing")).toEqual([]);
     expect(mainShown.stale).toEqual([]);
     expect(byRule(findingsOf(run(projectRefs)), "attachment/missing")[0]!.detail).toContain('Draft "Next": "Next API" refers to it');
+  });
+});
+
+describe("decisions of the same name", () => {
+  it("each has findings of its own, so acknowledging one leaves the other", () => {
+    const dir = brokenShop();
+    fs.copyFileSync(decisionFile(dir), decisionFile(dir, "0008-use-one-database.md"));
+    const gone = (): Finding[] => byRule(check(dir).findings, "decision/about-gone");
+    expect(gone().map((f) => f.id)).toEqual(["0007", "0008"].map((n) => findingId("decision/about-gone", PROJECT, [`${n}-use-one-database.md`, "old-store"])));
+    acknowledge(dir, [gone()[0]!]);
+    expect(gone().map((f) => Boolean(f.acknowledged))).toEqual([true, false]);
+  });
+});
+
+describe("values that are not what they should be", () => {
+  it("a sample that is a number is read as its text", () => {
+    const dir = brokenShop();
+    byHand(dir, (_, idx) => ((idx.rel("api--cards").properties as Record<string, unknown>)[EXAMPLE_KEY] = 12));
+    expect(byRule(check(dir).findings, "sample/too-long").map((f) => f.target)).toEqual([LINE, BUY]);
   });
 });
 

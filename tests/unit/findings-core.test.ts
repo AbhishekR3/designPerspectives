@@ -15,7 +15,7 @@ import {
   writeAcks,
   type StoredAck,
 } from "../../src/core/ackData.js";
-import { acknowledgeFinding, clearAcknowledgement } from "../../src/core/acknowledgements.js";
+import { acknowledgeFinding, cleanAckReason, clearAcknowledgement } from "../../src/core/acknowledgements.js";
 import { emptySidecar } from "../../src/core/designPerspectivesFile.js";
 import { syncViews } from "../../src/core/diagrams.js";
 import {
@@ -219,6 +219,11 @@ describe("acknowledging and clearing", () => {
     expect(() => give({ finding: ack(t, "code/path-missing", ["src/3"]).finding })).not.toThrow();
   });
 
+  it("a reason keeps its lines and tabs, and no other control character", () => {
+    expect(cleanAckReason(" a\r\nb\tc\u001b[2Jd\u0000e\u009bf\u007f ")).toBe("a\nb\tc [2Jd e f");
+    expect(() => cleanAckReason("\u0000\u001b")).toThrow(ModelError);
+  });
+
   it("never writes over a stored value it cannot read", () => {
     const ws = demoWs();
     const idx = buildIndex(ws);
@@ -375,6 +380,14 @@ describe("structural bottleneck candidates", () => {
     expect(targets(model(["hub", "a", "b", "c", "d"], ["a > hub", "b > a", "c > b", "d > c"]))).toEqual([]);
   });
 
+  it("a model with too many lines: the candidates are the same, and the chains are not counted", () => {
+    const idx = buildIndex(demoWs());
+    const [whole, cut] = [bottlenecks(idx), bottlenecks(idx, { maxSteps: 1 })];
+    expect(cut.found.map((f) => [f.target, f.facts, f.title])).toEqual(whole.found.map((f) => [f.target, f.facts, f.title]));
+    expect(JSON.stringify(whole.found)).not.toContain("was not counted");
+    expect(JSON.stringify(cut.found[0]!.evidence)).toContain("Who gets to it only through others was not counted: the model has too many lines");
+  });
+
   it("stays acknowledged while who depends on it changes", () => {
     const ws = demoWs();
     const [f] = ofModel(ws).findings;
@@ -519,6 +532,24 @@ describe("stale acknowledgements", () => {
     expect(run(ws, [{ rules: ["code/path-missing"], found: [], skipped: [{ rule: "code/path-missing", target: T, facts: ["src/a"] }] }]).stale).toEqual([]);
     // Another finding of the same rule that was skipped says nothing about this one.
     expect(run(ws, [{ rules: ["code/path-missing"], found: [], skipped: [{ rule: "code/path-missing", target: T, facts: ["src/b"] }] }]).stale).toHaveLength(1);
+  });
+
+  it("one that stands on another object than its finding silences nothing and is stale, whatever ran", () => {
+    const ws = demoWs();
+    const idx = buildIndex(ws);
+    const own = ack(element(MAINFRAME));
+    const kept = readAcks(idx.el("atm"));
+    writeAcks(idx.el("atm"), [...kept, own]);
+    const at = (target: ObjectTarget) => ({ workspace: ws, index: idx, target });
+    for (const results of [[{ rules: ["code/path-missing"], found: [found(element(MAINFRAME))] }], []] as ProducerResult[][]) {
+      const r = finish(results, at(element(MAINFRAME)));
+      expect(r.items.map((i) => i.finding.acknowledged)).toEqual(results.map(() => undefined));
+      expect(r.stale.map((s) => [s.finding, s.target])).toEqual([[own.finding, element("atm")]]);
+    }
+    // Where it belongs, it counts.
+    writeAcks(idx.el(MAINFRAME), [own]);
+    const r = finish([{ rules: ["code/path-missing"], found: [found(element(MAINFRAME))] }], at(element(MAINFRAME)));
+    expect(r.items.map((i) => i.finding.acknowledged?.reason)).toEqual(["Known."]);
   });
 
   it("one of a rule this version does not know is kept and never called stale", () => {

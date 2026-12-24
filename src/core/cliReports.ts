@@ -271,10 +271,10 @@ function localLinkInfos(main: Project): string[] {
 const SIGN: Record<string, string> = { added: "Added", changed: "Changed", removed: "Removed" };
 const KIND: Record<string, string> = { person: "Person", softwareSystem: "Software system", container: "Container", component: "Component" };
 
-/** Text for one Markdown table cell. */
-function cell(v: unknown): string {
+/** Text for one Markdown table cell, at most `max` characters of it. */
+function cell(v: unknown, max = 300): string {
   const s = v === null || v === undefined ? "" : typeof v === "string" ? v : JSON.stringify(v);
-  return s.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\r?\n/g, " ").replace(/</g, "&lt;").slice(0, 300);
+  return s.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\r?\n/g, " ").replace(/</g, "&lt;").slice(0, max);
 }
 
 function fields(c: ObjectChange): string {
@@ -369,9 +369,9 @@ export function diffMarkdown(cs: ChangeSet, before: Snapshot, after: Snapshot, b
     out.push("");
   }
   if (cs.acks.length) {
-    // Who acknowledged is not in the text: it also goes to BMO (the task that sums up a draft).
+    // The whole reason, so nothing a reviewer should read is cut. Who acknowledged is not in the text: it also goes to BMO (the task that sums up a draft).
     out.push("### Acknowledgements", "", "| Change | Finding and object | Reason |", "|---|---|---|");
-    for (const c of cs.acks) out.push(`| ${SIGN[c.change]} | ${cell(c.name.replace(/^Acknowledgement of /, ""))} | ${cell(ackReason(c))} |`);
+    for (const c of cs.acks) out.push(`| ${SIGN[c.change]} | ${cell(c.name.replace(/^Acknowledgement of /, ""))} | ${cell(ackReason(c), Infinity)} |`);
     out.push("");
   }
   if (settings.length) {

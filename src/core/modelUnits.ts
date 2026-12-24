@@ -95,9 +95,9 @@ export const PROJECT_HOLDER = "project";
 
 type Props = { properties?: Record<string, string> | null };
 
-/** Take the acknowledgements out of `o` (an object of `workspaceData`, made for this split: only `o` itself is changed) when they are stored as dp writes them; its empty properties go too. */
-function takeAcks(o: Obj): StoredAck[] {
-  if (!acksStoredCanonically(o as Props)) return [];
+/** Take the acknowledgements out of `o` (an object of `workspaceData`, made for this split: only `o` itself is changed) when they are stored as dp writes them (`readable`: when dp can read them); its empty properties go too. */
+function takeAcks(o: Obj, readable = false): StoredAck[] {
+  if (!(readable ? ackProblems((o as Props).properties?.[ACKS_KEY]).length === 0 : acksStoredCanonically(o as Props))) return [];
   const list = readAcks(o as Props);
   if (!list.length) return [];
   const { [ACKS_KEY]: _acks, ...others } = o.properties as Record<string, string>;
@@ -117,7 +117,11 @@ function putAcks(o: Props, list: readonly StoredAck[]): void {
 
 const onlyId = (o: Obj) => Object.keys(o).every((k) => k === "id");
 
-export function flatten(ws: Workspace, sc: Sidecar, decisions: Decision[] = [], roles?: readonly RoleDef[]): Units {
+/**
+ * The units of a model. `opts.toCompare` is for a comparison that is only shown (diff.ts), never put back: acknowledgements
+ * typed into the file by hand are units too, so a review names them as acknowledgements and not as "Other data".
+ */
+export function flatten(ws: Workspace, sc: Sidecar, decisions: Decision[] = [], roles?: readonly RoleDef[], opts: { toCompare?: boolean } = {}): Units {
   const out: Units = new Map();
   const w = workspaceData(ws);
   // Acknowledgements come after the views, in the order of their holders, so they never stand between two elements.
@@ -125,7 +129,7 @@ export function flatten(ws: Workspace, sc: Sidecar, decisions: Decision[] = [], 
   const addAcks = (holder: string, list: readonly StoredAck[]) => {
     for (const a of list) acks.push([`ack:${holder}:${a.finding}`, { t: "ack", holder, v: a }]);
   };
-  addAcks(PROJECT_HOLDER, takeAcks(w));
+  addAcks(PROJECT_HOLDER, takeAcks(w, opts.toCompare));
   for (const [k, v] of Object.entries(w)) if (k !== "model" && k !== "views") out.set(`ws:${k}`, { t: "ws", k, v });
 
   const model = (w.model ?? {}) as Obj;
@@ -133,10 +137,10 @@ export function flatten(ws: Workspace, sc: Sidecar, decisions: Decision[] = [], 
   const rels: [string, Unit][] = [];
   const addEl = (e: Obj, kind: Kind, parent: string | null) => {
     const { relationships, containers, components, ...rest } = e;
-    addAcks(`el:${String(e.id)}`, takeAcks(rest));
+    addAcks(`el:${String(e.id)}`, takeAcks(rest, opts.toCompare));
     out.set(`el:${String(e.id)}`, { t: "el", kind, parent, v: rest });
     for (const r of (relationships as Obj[] | undefined) ?? []) {
-      addAcks(`rel:${String(r.id)}`, takeAcks(r));
+      addAcks(`rel:${String(r.id)}`, takeAcks(r, opts.toCompare));
       rels.push([`rel:${String(r.id)}`, { t: "rel", owner: String(e.id), v: r }]);
     }
     for (const c of (containers as Obj[] | undefined) ?? []) addEl(c, "container", String(e.id));
@@ -160,7 +164,7 @@ export function flatten(ws: Workspace, sc: Sidecar, decisions: Decision[] = [], 
         continue;
       }
       const { elements, relationships, ...rest } = view;
-      addAcks(`view:${key}`, takeAcks(rest));
+      addAcks(`view:${key}`, takeAcks(rest, opts.toCompare));
       const props = rest.properties as Record<string, string> | undefined;
       const stickies = storedCanonically({ properties: props }) ? readStickies({ properties: props }) : [];
       if (stickies.length) {

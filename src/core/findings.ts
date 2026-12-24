@@ -21,7 +21,7 @@
  * Imports core and shared code only: never cliReports.ts (which imports this module) and nothing of src/assistant.
  */
 
-import { ACKS_KEY, findingId, readAcks, ruleOf, type StoredAck } from "./ackData.js";
+import { ACKS_KEY, findingId, isAbout, readAcks, ruleOf, type StoredAck } from "./ackData.js";
 import { ackHolders } from "./acknowledgements.js";
 import { targetNamesIn } from "./comments.js";
 import { parseKey, titleOf, validRef } from "./diagrams.js";
@@ -58,7 +58,8 @@ export const FINDING_RULES = {
   [KEY_CODE_RULES.nameMissing]: { severity: "warning", class: "computed", means: "A key code name is not in its file any more; the file is still there." },
   [KEY_CODE_RULES.outsidePaths]: { severity: "warning", class: "computed", means: "A key code file is not under the element's code paths any more." },
 
-  // ---- decisions. Target: the project. First key fact: the decision's file name without its number (applying a draft can renumber it).
+  // ---- decisions. Target: the project. First key fact: the decision's file name without its number (applying a draft can renumber it),
+  // or with it where two decisions have the same name.
   // Second: the ID in "About", as written. Nothing in the model has that ID, so nothing can rename it.
   "decision/about-gone": { severity: "warning", class: "computed", means: "A decision is about an object that is no longer in the model." },
   // Second, for both: the path of the link as written.
@@ -200,7 +201,10 @@ function hiddenTest(ws: Workspace, idx: Index | null, hidden: ReadonlySet<string
   return (target, named = []) => [...elementsOfTarget(ws, idx, target), ...named].some(isHidden);
 }
 
-/** The findings of one run: with their IDs, the acknowledgements joined by ID, what is hidden left out, and the stale acknowledgements. */
+/**
+ * The findings of one run: with their IDs, the acknowledgements joined by ID, what is hidden left out, and the stale
+ * acknowledgements: the finding is gone, or it is about another object than the one they stand on.
+ */
 export function finish(results: readonly ProducerResult[], input: FinishInput): FindingsRun {
   const { workspace: ws, index: idx } = input;
   const isHidden = hiddenTest(ws, idx, input.hidden ?? new Set());
@@ -210,8 +214,14 @@ export function finish(results: readonly ProducerResult[], input: FinishInput): 
     if (holder.properties?.[ACKS_KEY] === undefined) continue;
     for (const ack of readAcks(holder)) acks.push({ ack, target });
   }
+  // Only on the object its finding is about: an acknowledgement elsewhere (a file edited by hand) silences nothing, so nobody
+  // can miss in a review what is silenced.
   const ackOf = new Map<string, StoredAck>();
-  for (const { ack } of acks) if (!ackOf.has(ack.finding)) ackOf.set(ack.finding, ack);
+  const misplaced = new Set<StoredAck>();
+  for (const { ack, target } of acks) {
+    if (!isAbout(ack.finding, target)) misplaced.add(ack);
+    else if (!ackOf.has(ack.finding)) ackOf.set(ack.finding, ack);
+  }
 
   // IDs are given before anything is hidden, so they are the same for every reader. What was skipped is numbered after what was found.
   const idFor = idMaker();
@@ -243,7 +253,7 @@ export function finish(results: readonly ProducerResult[], input: FinishInput): 
   if (idx) {
     for (const { ack, target } of acks) {
       const rule = ruleOf(ack.finding);
-      if (known.has(ack.finding) || !ran.has(rule) || isHidden(target)) continue;
+      if (isHidden(target) || (!misplaced.has(ack) && (known.has(ack.finding) || !ran.has(rule)))) continue;
       stale.push({ finding: ack.finding, reason: ack.reason, ...(ack.by === undefined ? {} : { by: ack.by }), date: ack.date, rule, target });
     }
   }
@@ -410,6 +420,8 @@ export function brokenConnections(ws: Workspace, idx: Index): ProducerResult {
 export const BOTTLENECK_DEPENDENTS = 4;
 /** Dependents named in the text; the evidence names them all. */
 const NAMED = 5;
+/** Lines followed to count who gets to the candidates only through others, over all candidates; past them it is not counted. */
+export const BOTTLENECK_STEPS = 5_000_000;
 /** Candidates `dp check` prints a line for: a dense model has hundreds, and each is only a suggestion. */
 export const BOTTLENECK_LINES = 10;
 
@@ -428,7 +440,8 @@ const bottleneckLines: LineGroup<string> = {
  * system when one of its own containers is a dependent already. A line that names a container of a software system is not a
  * line to the system. Chains (who gets there through others, over the same lines) are shown and do not decide.
  */
-export function bottlenecks(idx: Index): ProducerResult {
+export function bottlenecks(idx: Index, opts: { maxSteps?: number } = {}): ProducerResult {
+  let steps = opts.maxSteps ?? BOTTLENECK_STEPS;
   /** Container or software system → those with a line to it → how many lines. */
   const into = new Map<string, Map<string, number>>();
   const box = (id: string): string | null => {
@@ -450,14 +463,15 @@ export function bottlenecks(idx: Index): ProducerResult {
     return ids.filter((id) => !parents.has(id));
   };
   const starts = new Set([...into.values()].flatMap((lines) => [...lines.keys()]));
-  /** Everything that gets to `id` over the lines, however many it takes; not what `id` is in, nor what is in it. */
-  const reach = (id: string): string[] => {
+  /** Everything that gets to `id` over the lines, however many it takes; not what `id` is in, nor what is in it. Null when it takes too many steps. */
+  const reach = (id: string): string[] | null => {
     const seen = new Set([id]);
     const queue = [id];
     // Done once everything a line starts at was seen: in a dense model that is after a few of them.
     const all = starts.size + (starts.has(id) ? 0 : 1);
     for (let i = 0; i < queue.length && seen.size < all; i++) {
       for (const from of into.get(queue[i]!)?.keys() ?? []) {
+        if (--steps < 0) return null;
         if (seen.has(from)) continue;
         seen.add(from);
         queue.push(from);
@@ -474,7 +488,9 @@ export function bottlenecks(idx: Index): ProducerResult {
     const direct = distinct([...lines.keys()]).sort((a, b) => byName(name(a), name(b)) || byId(a, b));
     if (direct.length < BOTTLENECK_DEPENDENTS) continue;
     // Those that get there only through others: not one of the direct ones, nor in one of them.
-    const through = distinct(reach(id)).filter((x) => !direct.includes(x) && !direct.includes(idx.parentOf(x) ?? "")).length;
+    const isDirect = new Set(direct);
+    const reached = reach(id);
+    const through = reached === null ? null : distinct(reached).filter((x) => !isDirect.has(x) && !isDirect.has(idx.parentOf(x) ?? "")).length;
     const title = `Many parts depend on "${name(id)}"`;
     const more = direct.length > NAMED ? ` and ${direct.length - NAMED} more` : "";
     const who = `${direct.length} containers and software systems have a line to it: ${direct.slice(0, NAMED).map(name).join(", ")}${more}.`;
@@ -490,7 +506,10 @@ export function bottlenecks(idx: Index): ProducerResult {
           return { element, fact: n === 1 ? "has a line to it" : `has ${n} lines to it` };
         }),
         {
-          fact: `${through === 0 ? "No other container or software system gets" : through === 1 ? "1 more container or software system gets" : `${through} more containers and software systems get`} to it only through others`,
+          fact:
+            through === null
+              ? "Who gets to it only through others was not counted: the model has too many lines"
+              : `${through === 0 ? "No other container or software system gets" : through === 1 ? "1 more container or software system gets" : `${through} more containers and software systems get`} to it only through others`,
         },
         { fact: `The rule: ${BOTTLENECK_DEPENDENTS} or more with a line to it` },
       ],

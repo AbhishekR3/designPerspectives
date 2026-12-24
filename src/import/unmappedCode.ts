@@ -3,18 +3,20 @@
  * warning of `dp check`, never an error. Read from the stored scan (`evidence.json`), so it needs no file walk, and only
  * once an import has been started (a scan exists) and only when the intake's depth reaches components (C3 or C4). Files
  * on the import ignore list do not count, and neither do files the intake closes now, before the next scan (`openOnly`).
+ * Where files of a container are closed, or the scan did not get to them, dp cannot say that none is unmapped: the finding is
+ * then skipped, not gone.
  */
 
 import { buildIndex, storedCodePaths, type Index } from "../core/modelEdits.js";
-import { linesOf, type Found, type ProducerResult, type RuleId } from "../core/findings.js";
+import { linesOf, type FindingKey, type Found, type ProducerResult, type RuleId } from "../core/findings.js";
 import { trimEndSlashes } from "../core/util.js";
 import type { Workspace } from "../core/workspace.js";
-import type { FindingEvidence } from "../shared/types.js";
+import type { FindingEvidence, ObjectTarget } from "../shared/types.js";
 import { readState } from "./analysis.js";
 import { readIntake } from "./intake.js";
 import { compileGlob, globMatches } from "./globs.js";
 import { openOnly } from "./openOnly.js";
-import { readEvidence } from "./scan.js";
+import { readEvidence, unscannedPlaces, type Evidence } from "./scan.js";
 
 const RULES: readonly RuleId[] = ["code/unmapped"];
 
@@ -22,10 +24,21 @@ const RULES: readonly RuleId[] = ["code/unmapped"];
 const NAMED = 3;
 const LISTED = 20;
 
-const covers = (codePath: string, rel: string): boolean => {
+/** A stored code path as the scan names files, or null for one that covers nothing here ("." and an empty path). */
+const cleaned = (codePath: string): string | null => {
   const c = trimEndSlashes(codePath.replace(/^\.\/+/, ""));
-  return c !== "" && c !== "." && (rel === c || rel.startsWith(`${c}/`));
+  return c === "" || c === "." ? null : c;
 };
+
+/** `rel` and every folder above it, the nearest first. */
+function* withParents(rel: string): Generator<string> {
+  for (let at = rel; ; at = at.slice(0, at.lastIndexOf("/"))) {
+    yield at;
+    if (!at.includes("/")) return;
+  }
+}
+
+const sourceFiles = (e: Evidence): string[] => e.facts.filter((f) => f.level === "c4" && f.kind === "source-file").map((f) => f.path);
 
 /** The containers with source files that no component maps, one finding each. `idx`: the model of the version checked. */
 export function unmappedCode(projectRoot: string, idx: Index): ProducerResult {
@@ -51,17 +64,48 @@ export function unmappedCode(projectRoot: string, idx: Index): ProducerResult {
     cannot("The import's ignore list or its final levels cannot be read, so source files on the ignore list are counted as unmapped too.");
   }
   const globs = ignore.filter((g) => !/^c[1-4]:/.test(g)).map((g) => compileGlob(g));
-  const pathsOf = (id: string): string[] => storedCodePaths(idx.el(id));
-  const containers = [...idx.elements.keys()].filter((id) => idx.kindOf(id) === "container").filter((id) => pathsOf(id).length);
-  const components = [...idx.elements.keys()].filter((id) => idx.kindOf(id) === "component").flatMap(pathsOf);
-  const files = openOnly(evidence, intake)
-    .facts.filter((f) => f.level === "c4" && f.kind === "source-file")
-    .map((f) => f.path);
+  /** Each code path of a container, with the containers that have it; the code paths of the components; the files of a container that no component maps. */
+  const containers = new Map<string, string[]>();
+  const components = new Set<string>();
+  const looseOf = new Map<string, string[]>();
+  for (const [id, el] of idx.elements) {
+    const kind = idx.kindOf(id);
+    if (kind !== "container" && kind !== "component") continue;
+    const paths = new Set(storedCodePaths(el).flatMap((p) => cleaned(p) ?? []));
+    if (kind === "container" && paths.size) looseOf.set(id, []);
+    for (const p of paths) {
+      const ids = containers.get(p);
+      if (kind === "component") components.add(p);
+      else if (ids) ids.push(id);
+      else containers.set(p, [id]);
+    }
+  }
+  const files = sourceFiles(openOnly(evidence, intake));
+  for (const f of files) {
+    const ids = new Set<string>();
+    let mapped = false;
+    for (const at of withParents(f)) {
+      if ((mapped = components.has(at))) break;
+      for (const id of containers.get(at) ?? []) ids.add(id);
+    }
+    if (mapped || !ids.size || globs.some((g) => globMatches(g, f))) continue;
+    for (const id of ids) looseOf.get(id)!.push(f);
+  }
+
+  const open = new Set(files);
+  /** The places whose files are not known now, and with every folder above one. */
+  const unseen = new Set([...unscannedPlaces(evidence), ...sourceFiles(evidence).filter((f) => !open.has(f))]);
+  const holdsUnseen = new Set([...unseen].flatMap((u) => [...withParents(u)]));
+  const include = intake.scope.include.map((g) => compileGlob(g));
+  const allSeen = (p: string): boolean => !unseen.has(".") && !holdsUnseen.has(p) && ![...withParents(p)].some((at) => unseen.has(at)) && (!include.length || include.some((g) => globMatches(g, p)));
   const found: Found[] = [];
-  for (const id of containers) {
-    const own = pathsOf(id);
-    const loose = files.filter((f) => own.some((p) => covers(p, f)) && !components.some((p) => covers(p, f)) && !globs.some((g) => globMatches(g, f)));
-    if (!loose.length) continue;
+  const skipped: FindingKey[] = [];
+  for (const [id, loose] of looseOf) {
+    const target: ObjectTarget = { type: "element", id };
+    if (!loose.length) {
+      if (!storedCodePaths(idx.el(id)).every((p) => allSeen(cleaned(p) ?? "."))) skipped.push({ rule: "code/unmapped", target, facts: [] });
+      continue;
+    }
     const { name } = idx.el(id);
     const [n, one] = [loose.length, loose.length === 1];
     const shown = `${loose.slice(0, NAMED).join(", ")}${n > NAMED ? ", ..." : ""}`;
@@ -69,7 +113,7 @@ export function unmappedCode(projectRoot: string, idx: Index): ProducerResult {
     if (n > LISTED) evidenceOf.push({ fact: `and ${n - LISTED} more files` });
     found.push({
       rule: "code/unmapped",
-      target: { type: "element", id },
+      target,
       facts: [],
       title: `${n} source ${one ? "file" : "files"} of "${name}" ${one ? "belongs" : "belong"} to no component`,
       detail: `No component in it maps ${shown}. Add ${one ? "it" : "them"} to a component's code paths, or put ${one ? "it" : "them"} on the import's ignore list.`,
@@ -77,7 +121,7 @@ export function unmappedCode(projectRoot: string, idx: Index): ProducerResult {
       line: `Container "${name}" has ${n} source file${one ? "" : "s"} that no component maps (unmapped code): ${shown}.`,
     });
   }
-  return { rules: RULES, found, ...(notRun.length ? { notRun } : {}) };
+  return { rules: RULES, found, skipped, ...(notRun.length ? { notRun } : {}) };
 }
 
 /** The same as the lines of `dp check`, for the checklist's rule; none in a model where two objects share an ID (an error of its own). */

@@ -147,8 +147,8 @@ const OTHER: FieldChange = { field: "other", label: "Other data", before: null, 
 /** Compare `before` (e.g. a draft's base) with `after` (the draft). */
 export function diffModels(before: Snapshot, after: Snapshot, against: string, code?: CodePair): ChangeSet {
   const withRoles = before.roles !== undefined && after.roles !== undefined;
-  const ua = flatten(before.workspace, before.sidecar, before.decisions, withRoles ? rolesOf(before) : undefined);
-  const ub = flatten(after.workspace, after.sidecar, after.decisions, withRoles ? rolesOf(after) : undefined);
+  const ua = flatten(before.workspace, before.sidecar, before.decisions, withRoles ? rolesOf(before) : undefined, { toCompare: true });
+  const ub = flatten(after.workspace, after.sidecar, after.decisions, withRoles ? rolesOf(after) : undefined, { toCompare: true });
   const ia = buildIndex(before.workspace);
   const ib = buildIndex(after.workspace);
   const drawnA = lazy(() => drawnInMap(ia));

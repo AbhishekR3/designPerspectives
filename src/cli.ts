@@ -637,7 +637,7 @@ export function program(): Command {
       const comments = atBase && atHead ? commentDiffCounts(atBase, atHead) : null;
       const text = o.format === "json" ? JSON.stringify({ ...cs, comments }, null, 2) + "\n" : diffMarkdown(cs, before, after, baseLabel, headLabel, comments);
       if (o.out) fs.writeFileSync(o.out, text, "utf-8");
-      else process.stdout.write(text);
+      else process.stdout.write(o.format === "json" ? text : terminalSafe(text));
       const s = cs.summary;
       // The exit code, not process.exit: standard output to a pipe drains first.
       if (o.exitCode && s.added + s.changed + s.removed + s.code > 0) process.exitCode = 1;
@@ -926,7 +926,7 @@ function exportCommands(p: Command): void {
         process.exit(EXPORT_EXIT.refused);
       }
       const { report, files, outDir } = result;
-      process.stdout.write(formatReport(report));
+      process.stdout.write(terminalSafe(formatReport(report)));
       console.log();
       if (report.secrets.refused.length) {
         console.log(`Refused: ${report.secrets.refused.length} secret-looking value${report.secrets.refused.length === 1 ? "" : "s"} (listed above). Nothing was written.`);

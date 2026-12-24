@@ -43,8 +43,8 @@ import {
   type RuleId,
 } from "./findings.js";
 import { stepSamples } from "./flows.js";
-import { checkKeyCode, keyCodeEntriesOf } from "./keyCode.js";
-import { ACCESS_KEY, accessOf, elementSummary, EXAMPLE_KEY, getJson, relationshipSummary, STAGES_KEY, storedCodePaths, type Index } from "./modelEdits.js";
+import { checkKeyCodes, keyCodeEntriesOf, type KeyCodeBudget, type KeyCodeCheckInput } from "./keyCode.js";
+import { ACCESS_KEY, accessOf, CODE_KEY, DATA_KEY, elementSummary, EXAMPLE_KEY, getJson, KEY_CODE_KEY, relationshipSummary, STAGES_KEY, storedCodePaths, type Index } from "./modelEdits.js";
 import { isObj, sha1, str } from "./util.js";
 import type { Workspace } from "./workspace.js";
 import { unmappedCode } from "../import/unmappedCode.js";
@@ -72,8 +72,11 @@ export interface FindingsInput {
    * code folder as `dp check` names it in a line (its absolute path); left out, a line says `source.label`.
    */
   code: OrProblem<{ source: CodeSource; own: (rel: string) => boolean; folder?: string }>;
-  /** The code and the gate key code is checked through (`projectCodeGate` in src/assistant/fileGate.ts); left out: no file is opened. */
-  keyCode?: OrProblem<{ source: CodeSource; gate: CodeGate }>;
+  /**
+   * The code and the gate key code is checked through (`projectCodeGate` in src/assistant/fileGate.ts); left out: no file is opened.
+   * `budget`: how much may be read, for an answer a page waits for; without one everything is checked.
+   */
+  keyCode?: OrProblem<{ source: CodeSource; gate: CodeGate; budget?: KeyCodeBudget }>;
   /** The project folder with the scan of the code (`architecture/import/`). */
   scan: OrProblem<{ root: string }>;
   /**
@@ -137,8 +140,40 @@ export function computeFindings(input: FindingsInput): ComputedFindings {
     results.push(nothing(NEED_INDEX, SHARED_ID));
   }
   results.push(decisionReferences(input), storedFiles(input));
-  if (index) results.push(...modelFindings(workspace, index));
+  if (index) results.push(...modelFindings(workspace, index), unreadLists(index));
   return { ...finish(results, { workspace, index, hidden: input.hidden }), notes };
+}
+
+/** The lists of an object that a check reads from its properties: what each is, and the rules that need it. */
+const LISTS: readonly { key: string; what: string; rules: readonly RuleId[] }[] = [
+  { key: CODE_KEY, what: "code paths", rules: ["code/path-hidden", "code/path-own-folder", "code/path-missing", "code/unmapped", ...Object.values(KEY_CODE_RULES)] },
+  { key: KEY_CODE_KEY, what: "key code", rules: Object.values(KEY_CODE_RULES) },
+  { key: STAGES_KEY, what: "stages", rules: ["connection/stage-element", "sample/too-long"] },
+  ...[DATA_KEY, ACCESS_KEY].map((key) => ({ key, what: "data", rules: ["data/sensitive-delete", "data/nobody-creates", "data/not-listed"] as const })),
+];
+
+/** Every reader takes a list that cannot be read for an empty one, so this says which rules saw less than is stored. */
+function unreadLists(idx: Index): ProducerResult {
+  const unread = new Set<string>();
+  for (const o of [...idx.elements.values(), ...idx.relationships.values()]) {
+    for (const { key } of LISTS) {
+      const raw = o.properties?.[key];
+      if (raw && !unread.has(key) && !isList(raw)) unread.add(key);
+    }
+  }
+  const notRun = LISTS.filter((l) => unread.has(l.key)).map((l) => ({
+    rules: l.rules,
+    reason: `Some of the model's ${l.what} cannot be read (${l.key} is not a list), so the checks saw only the rest.`,
+  }));
+  return { rules: [], found: [], notRun };
+}
+
+function isList(raw: unknown): boolean {
+  try {
+    return Array.isArray(JSON.parse(String(raw)));
+  } catch {
+    return false;
+  }
 }
 
 // ------------------------------------------------------------------ code paths and key code
@@ -158,32 +193,34 @@ function codePathsAndKeyCode(input: FindingsInput, idx: Index, notes: string[]):
   const code = codeOf(input);
   if ("problem" in code) return nothing(rules, code.problem);
   const { source } = code;
-  const found: Found[] = [];
+  /** What was found of each object, in order: its code paths, then its key code. */
+  const parts: Found[][] = [];
   const skipped: FindingKey[] = [];
   // A path that leaves the code folder is in none of its folders: it is missing.
   const isOwn = (p: string): boolean => cleanRel(p) !== null && code.own(p);
 
   /** The findings of one object's code paths; gives back the paths that map nothing. */
   const lookAt = (target: ObjectTarget, who: string, lineWho: string, all: readonly string[], ends: FindingEvidence[] = []): string[] => {
+    const found: Found[] = [];
+    parts.push(found);
     if (!all.length) return [];
     // Closed unless dp's built-in list covers it (SEC-02). What this computer adds to that list does not count, so the answer is
     // the same everywhere.
-    const hidden = all.filter((p) => closedInModel(cleanRel(p) ?? p));
-    const shown = all.filter((p) => !hidden.includes(p));
-    const own = shown.filter(isOwn);
+    const hidden = new Set(all.filter((p) => closedInModel(cleanRel(p) ?? p)));
+    const own = new Set(all.filter((p) => !hidden.has(p) && isOwn(p)));
     const missing = missingPaths(
       source,
-      shown.filter((p) => !own.includes(p)),
+      all.filter((p) => !hidden.has(p) && !own.has(p)),
     );
     const add = (rule: (typeof PATH_RULES)[number], p: string, title: string, detail: string, line: string): void => {
       found.push({ rule, target, facts: [p], title: `${who} ${title}: ${shownPath(p)}`, detail, evidence: [{ path: shownPath(p) }, ...ends], line: `${lineWho} points to "${p}", ${line}` });
       for (const later of PATH_RULES.slice(PATH_RULES.indexOf(rule) + 1)) skipped.push({ rule: later, target, facts: [p] });
     };
-    for (const p of hidden) {
+    for (const p of all.filter((x) => hidden.has(x))) {
       const detail = "A name that starts with a dot is hidden and dp does not read it, so the path maps nothing. Take it out, or map a path that is not hidden.";
       add("code/path-hidden", p, "points to a hidden path", detail, "a hidden path (a name starting with a dot) that cannot be mapped, so it maps nothing.");
     }
-    for (const p of own) {
+    for (const p of all.filter((x) => own.has(x))) {
       const detail = "dp never reads code in architecture/ or .dp/, so the path maps nothing. Take it out, or map the folder the code is in.";
       add("code/path-own-folder", p, "points into the project's own folders", detail, `which is in ${OWN_FOLDERS}, so it maps nothing.`);
     }
@@ -197,23 +234,39 @@ function codePathsAndKeyCode(input: FindingsInput, idx: Index, notes: string[]):
   const keyed = input.keyCode;
   const unread = keyed === undefined ? "no code file is opened here." : "problem" in keyed ? keyed.problem : keyed.source.hasRoot ? null : NO_CODE;
   let unreadEntries = false;
+  const asked: (KeyCodeCheckInput & { target: ObjectTarget; name: string; found: Found[] })[] = [];
   for (const [id, el] of idx.elements) {
     const target: ObjectTarget = { type: "element", id };
     const codePaths = storedCodePaths(el);
     const gone = lookAt(target, `"${el.name}"`, `"${el.name}"`, codePaths);
     const keyCode = keyCodeEntriesOf(el);
     if (!keyCode.length) continue;
-    if (!keyed || "problem" in keyed || unread !== null) {
+    if (unread !== null) {
       unreadEntries = true;
       continue;
     }
-    for (const c of checkKeyCode(keyed.source, keyed.gate, { codePaths, keyCode }, { missingPaths: gone })) keyCodeFinding(c, target, el.name, keyed.source, found, skipped, notes);
+    const found: Found[] = [];
+    parts.push(found);
+    asked.push({ el: { codePaths, keyCode }, missingPaths: gone, target, name: el.name, found });
+  }
+  let cut = false;
+  if (keyed && !("problem" in keyed) && asked.length) {
+    const looked = checkKeyCodes(keyed.source, keyed.gate, asked, keyed.budget);
+    cut = looked.cut;
+    asked.forEach((a, i) => {
+      for (const c of looked.checks[i] ?? []) keyCodeFinding(c, a.target, a.name, keyed.source, a.found, skipped, notes);
+    });
   }
   for (const [id, r] of idx.relationships) {
     const name = lineName(idx, r);
     lookAt({ type: "relationship", id }, `The relationship "${name}"`, `Relationship "${name}"`, storedCodePaths(r), endsAsEvidence(idx, r));
   }
 
+  const found = parts.flat();
+  if (cut) {
+    const reason = "The key code of this model takes too long to read for one look, so some of it was not checked. `dp check` checks all of it.";
+    return { rules, found, skipped, notRun: [{ rules: KEY_RULES, reason }] };
+  }
   if (!unreadEntries) return { rules, found, skipped };
   // The home page and the import status ask for no key code, and print no line about it.
   if (keyed) notes.push(`Key code was not checked: ${unread}`);
@@ -268,8 +321,16 @@ function keyCodeFinding(c: KeyCodeCheck, target: ObjectTarget, name: string, sou
 
 const LINK_RULES = ["decision/link-missing", "decision/link-own-folder"] as const satisfies readonly RuleId[];
 
-/** A decision's file name without its number, which applying a draft can change: what stands for the decision in an ID. */
-const decisionKey = (d: Decision): string => d.file.replace(/^\d+-/, "");
+const slugOf = (d: Decision): string => d.file.replace(/^\d+-/, "");
+/**
+ * What stands for a decision in an ID: its file name without its number, which applying a draft can change. Decisions of the same
+ * name keep their number, so an acknowledgement of one never counts for another.
+ */
+function decisionKeys(decisions: readonly Decision[]): (d: Decision) => string {
+  const named = new Map<string, number>();
+  for (const d of decisions) named.set(slugOf(d), (named.get(slugOf(d)) ?? 0) + 1);
+  return (d) => (named.get(slugOf(d)) === 1 ? slugOf(d) : d.file);
+}
 const decisionFact = (d: Decision): FindingEvidence => ({ fact: `Decision ${d.id}: ${d.title}` });
 
 /** What a decision that cannot be read says is not known, so no acknowledgement about decisions is stale while there is one. */
@@ -284,6 +345,7 @@ function unreadDecisions(input: FindingsInput, rules: readonly RuleId[]): NotRun
 
 function decisionSubjects(input: FindingsInput, idx: Index): ProducerResult {
   const rules = ["decision/about-gone"] as const;
+  const decisionKey = decisionKeys(input.decisions);
   const found = goneSubjects(input.decisions, (id) => idx.elements.has(id) || idx.relationships.has(id)).map(({ decision: d, id, line }): Found => ({
     rule: "decision/about-gone",
     target: PROJECT,
@@ -299,6 +361,7 @@ function decisionSubjects(input: FindingsInput, idx: Index): ProducerResult {
 /** Decisions' `code:` links whose file is not in the code, or is in the project's own folders, and cited assumptions that are not in the checklist. */
 function decisionReferences(input: FindingsInput): ProducerResult {
   const rules = [...LINK_RULES, "decision/assumption-gone"] as const;
+  const decisionKey = decisionKeys(input.decisions);
   const found: Found[] = [];
   const skipped: FindingKey[] = [];
   const notRun: NotRun = unreadDecisions(input, rules);
@@ -409,6 +472,7 @@ export function dataAccess(idx: Index, opts: { maxSteps?: number } = {}): Produc
   const nameOf = (id: string): string => m.names.get(id) ?? id;
   const columns = [...m.columns].sort(byHolderAndData);
   const found: Found[] = [];
+  const skipped: FindingKey[] = [];
   const notRun: NotRun = [];
   const holder = (c: Pick<AccessColumn, "holderId">): ObjectTarget => ({ type: "element", id: c.holderId });
 
@@ -460,8 +524,13 @@ export function dataAccess(idx: Index, opts: { maxSteps?: number } = {}): Produc
     else used.set(e.columnKey, [e]);
   }
   for (const c of columns) {
-    // Data neither end lists is the third check's; a linked copy's creators may be in other projects.
-    if (c.group !== "listed" || c.holderExternal || c.holderLinked) continue;
+    // Data neither end lists is the third check's.
+    if (c.group === "not-listed") continue;
+    // What creates it may be outside this model, or in the other projects of a linked copy: not known here.
+    if (c.group !== "listed" || c.holderExternal || c.holderLinked) {
+      skipped.push({ rule: "data/nobody-creates", target: holder(c), facts: [c.asset] });
+      continue;
+    }
     const list = used.get(c.key);
     if (!list || list.some((e) => e.legacy || e.ops.includes("C"))) continue;
     found.push({
@@ -480,8 +549,14 @@ export function dataAccess(idx: Index, opts: { maxSteps?: number } = {}): Produc
 
   const group = new Map(m.columns.map((c) => [c.key, c.group] as const));
   const linked = new Set(elements.filter((e) => e.catalogId).map((e) => e.id));
-  const unlisted = m.entries
-    .filter((e) => group.get(e.columnKey) === "not-listed" && !linked.has(e.holderId) && !linked.has(e.actingId))
+  const known: AccessEntry[] = [];
+  for (const e of m.entries) {
+    if (group.get(e.columnKey) === "listed") continue;
+    // A linked copy may list it in the catalog, which is not looked at here.
+    if (linked.has(e.holderId) || linked.has(e.actingId)) skipped.push({ rule: "data/not-listed", target: { type: "relationship", id: e.relationshipId }, facts: [e.asset] });
+    else known.push(e);
+  }
+  const unlisted = known
     .map((e) => {
       const r = idx.relationships.get(e.relationshipId);
       return { ...e, holderName: nameOf(e.holderId), line: r ? lineName(idx, r) : e.relationshipId };
@@ -498,7 +573,7 @@ export function dataAccess(idx: Index, opts: { maxSteps?: number } = {}): Produc
       line: `Relationship "${x.line}" names the data "${x.asset}", which neither end lists.`,
     });
   }
-  return { rules: DATA_RULES, found, notRun };
+  return { rules: DATA_RULES, found, skipped, notRun };
 }
 
 // ------------------------------------------------------------------ samples
@@ -524,7 +599,7 @@ export function longSamples(idx: Index, ws: Workspace): ProducerResult {
   };
   for (const [id, r] of idx.relationships) {
     const target: ObjectTarget = { type: "relationship", id };
-    const own = trimSample(r.properties?.[EXAMPLE_KEY] ?? "");
+    const own = trimSample(str(r.properties?.[EXAMPLE_KEY]));
     if (own.length > SAMPLE_MAX) add(target, ["sample"], `the relationship "${lineName(idx, r)}"`, `Relationship "${lineName(idx, r)}"`, own.length, endsAsEvidence(idx, r));
     for (const st of getJson<unknown>(r, STAGES_KEY)) {
       if (!isObj(st) || typeof st.example !== "string") continue;
@@ -633,7 +708,12 @@ function storedFiles(input: FindingsInput): ProducerResult {
   if (!("problem" in src)) {
     const held = new Set(files.map((f) => f.hash));
     const missing = new Map<string, RefUse[]>();
-    for (const r of refs(src)) if (!held.has(r.hash)) missing.set(r.hash, [...(missing.get(r.hash) ?? []), r]);
+    for (const r of refs(src)) {
+      if (held.has(r.hash)) continue;
+      const uses = missing.get(r.hash);
+      if (uses) uses.push(r);
+      else missing.set(r.hash, [r]);
+    }
     for (const [hash, uses] of missing) found.push(missingFile(hash, uses));
     // Named only by something that cannot be read, or by a version that is not looked at here: not known to be gone.
     for (const hash of kept) if (!held.has(hash) && !missing.has(hash)) skipped.push({ rule: "attachment/missing", target: PROJECT, facts: [hash] });
@@ -645,7 +725,11 @@ function storedFiles(input: FindingsInput): ProducerResult {
 function missingFile(hash: string, uses: readonly RefUse[]): Found {
   /** Where it is referred to, once each, with the elements each place names. */
   const places = new Map<string, Set<string>>();
-  for (const u of uses) places.set(u.where, new Set([...(places.get(u.where) ?? []), ...u.elements]));
+  for (const u of uses) {
+    const named = places.get(u.where) ?? new Set<string>();
+    for (const e of u.elements) named.add(e);
+    places.set(u.where, named);
+  }
   const attached = uses.find((u) => u.name);
   const more = places.size > PLACES_SHOWN ? ` and ${places.size - PLACES_SHOWN} more` : "";
   const where = `${[...places.keys()].slice(0, PLACES_SHOWN).join("; ")}${more} ${places.size === 1 ? "refers" : "refer"} to it. Attach the file again, or take it off there.`;

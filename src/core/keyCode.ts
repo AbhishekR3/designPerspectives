@@ -2,7 +2,7 @@
  * Key code checks and hints (Wave 5a, COD-15): an element's main files and the named things in them, checked against the code
  * shown, and files dp suggests. Core only: the caller gives the `CodeGate` (BMO's file gate, `src/assistant/fileGate.ts`).
  *
- * - `checkKeyCode`: one `KeyCodeCheck` per entry, in order. Each distinct file is read once per call, masked by the gate, and a
+ * - `checkKeyCode`: one `KeyCodeCheck` per entry, in order (`checkKeyCodes`: of many elements at once). Each distinct file is read once per call, masked by the gate, and a
  *   name is looked for in the MASKED text, so a pinned secret value reads `name-missing`, never "found at line N". A closed
  *   file is `not-checked` and its text never says whether it exists. Where the pattern reader finds definitions of the name
  *   (Wave 5b: named like its last part; for `A.b` those inside a definition named `A`, when there are some), the check follows
@@ -131,86 +131,117 @@ export const proposedText = (c: KeyCodeCheck): string =>
         ? "The file is not under this element's code paths."
         : c.text;
 
-/** Each entry of the element checked against `source` (see the top of this file). `missingPaths`: its code paths that are missing or hidden (`dp check` says so already). */
-export function checkKeyCode(source: CodeSource, gate: CodeGate, el: KeyCodeElement, opts: { missingPaths?: readonly string[] } = {}): KeyCodeCheck[] {
-  return withRealpathMemo(() => checkEntries(source, gate, el, opts));
+/** One element whose key code is checked. `missingPaths`: its code paths that are missing or hidden (`dp check` says so already). */
+export interface KeyCodeCheckInput {
+  el: KeyCodeElement;
+  missingPaths?: readonly string[];
 }
 
-function checkEntries(source: CodeSource, gate: CodeGate, el: KeyCodeElement, opts: { missingPaths?: readonly string[] }): KeyCodeCheck[] {
-  const missingPaths = opts.missingPaths ?? [];
-  const out: (KeyCodeCheck | null)[] = [];
-  const toRead = new Set<string>();
-  const entryRel: (string | null)[] = [];
-  const notChecked = (entry: KeyCodeEntry, why: string): KeyCodeCheck => ({ entry, status: "not-checked", text: `Not checked: ${why}.` });
-  for (const entry of el.keyCode) {
-    const rel = cleanRel(entry.path);
-    entryRel.push(null);
-    if (el.codePaths.length && !pathsCover(el.codePaths, rel ?? entry.path)) {
-      out.push({ entry, status: "outside-paths", text: "The file is not under this element's code paths any more.", rule: KEY_CODE_RULES.outsidePaths });
-      continue;
+/** How much a look at the key code of a whole model may read (`checkKeyCodes`). */
+export interface KeyCodeBudget {
+  ms: number;
+  /** Bytes of text. */
+  bytes: number;
+  /** The clock in milliseconds (default `performance.now`); tests set it. */
+  now?: () => number;
+}
+
+/** Each entry of the element checked against `source` (see the top of this file). */
+export function checkKeyCode(source: CodeSource, gate: CodeGate, el: KeyCodeElement, opts: { missingPaths?: readonly string[] } = {}): KeyCodeCheck[] {
+  return checkKeyCodes(source, gate, [{ el, ...opts }]).checks[0] ?? [];
+}
+
+/**
+ * `checkKeyCode` for many elements, in their order: each distinct file is read, masked and parsed once, whichever elements
+ * name it. Past the budget no further file is read: the entries that needed one are `not-checked`, and `cut` says so.
+ */
+export function checkKeyCodes(source: CodeSource, gate: CodeGate, els: readonly KeyCodeCheckInput[], budget?: KeyCodeBudget): { checks: KeyCodeCheck[][]; cut: boolean } {
+  return withRealpathMemo(() => {
+    const plans = els.map(({ el, missingPaths }) => el.keyCode.map((entry) => planEntry(source, gate, el, entry, missingPaths ?? [])));
+    const wanted = new Map<string, Set<string>>();
+    for (const p of plans.flat()) {
+      if ("status" in p) continue;
+      const names = wanted.get(p.rel);
+      if (names) names.add(p.name);
+      else wanted.set(p.rel, new Set([p.name]));
     }
-    if (!source.hasRoot) {
-      out.push(notChecked(entry, "there is no code folder"));
-      continue;
-    }
-    // Closed before missing: whether a closed code path is there must not change what its entries say.
-    const closed = gate.closed(entry.path);
-    if (closed !== null || rel === null) {
-      out.push(notChecked(entry, closed ?? "it is outside the code folder"));
-      continue;
-    }
-    if (missingPaths.length && pathsCover(missingPaths, rel)) {
-      out.push(notChecked(entry, "a code path of this element that holds the file is missing or hidden"));
-      continue;
-    }
-    if (source.kind(rel) !== "file") {
-      out.push({ entry, status: "file-missing", text: "The file is not there any more.", rule: KEY_CODE_RULES.fileMissing });
-      continue;
-    }
-    if (!gate.allows(rel)) {
-      out.push(notChecked(entry, "dp does not open this file"));
-      continue;
-    }
-    if (entry.name === undefined || entry.name === "") {
-      out.push({ entry, status: "ok", text: "The file is there." });
-      continue;
-    }
-    out.push(null); // decided below, once the text is read
-    entryRel[entryRel.length - 1] = rel;
-    toRead.add(rel);
-  }
-  // One read of each distinct file, masked once.
-  const masked = new Map<string, string | null>();
-  for (const [rel, raw] of readFiles(source, [...toRead])) masked.set(rel, raw === null || isBinary(raw) ? null : gate.mask(rel, raw));
-  const found = new Map<string, number[] | null>();
-  const defined = new Map<string, FoundDefinition[]>();
-  return el.keyCode.map((entry, i) => {
-    const done = out[i];
-    if (done) return done;
-    const rel = entryRel[i];
-    const name = entry.name;
-    if (rel === null || rel === undefined || name === undefined) return notChecked(entry, "the file cannot be read as text");
-    const text = masked.get(rel);
-    if (text === null || text === undefined) return notChecked(entry, "the file cannot be read as text");
-    const key = `${rel}\u0000${name}`;
-    if (!found.has(key)) found.set(key, occurrences(text, name));
-    const lines = found.get(key);
-    if (!lines?.length) return { entry, status: "name-missing", text: `"${name}" is not in the file any more.`, rule: KEY_CODE_RULES.nameMissing };
-    let definitions = defined.get(rel);
-    if (!definitions) defined.set(rel, (definitions = definitionsIn(rel, text)));
-    const at = definitionsNamed(definitions, name).map((d) => d.line);
-    const isDef = at.length > 0;
-    const stored = entry.line;
-    // `lines` is not empty, so there is a nearest one.
-    const line = nearestLine(isDef ? at : lines, stored) ?? 1;
-    const def = isDef ? { def: true as const } : {};
-    if (stored !== undefined && line !== stored) {
-      const where = isDef ? "Defined at" : "Moved to";
-      return { entry, status: "moved", line, ...def, text: `${where} line ${line} (pinned at line ${stored}).` };
-    }
-    // A pinned line that is still right reads "Found", a definition or not.
-    return { entry, status: "ok", line, ...def, text: `${isDef && stored === undefined ? "Defined" : "Found"} at line ${line}.` };
+    const looks = lookUp(source, gate, wanted, budget);
+    let cut = false;
+    const checks = plans.map((entries) =>
+      entries.map((p) => {
+        if ("status" in p) return p;
+        const file = looks.get(p.rel);
+        if (file === undefined) cut = true;
+        return file === undefined ? notChecked(p.entry, "dp stopped before it got to this file") : settled(p.entry, p.name, file?.get(p.name) ?? null);
+      }),
+    );
+    return { checks, cut };
   });
+}
+
+const notChecked = (entry: KeyCodeEntry, why: string): KeyCodeCheck => ({ entry, status: "not-checked", text: `Not checked: ${why}.` });
+
+/** What an entry is without opening its file, or the file and the name to look for in it. */
+function planEntry(source: CodeSource, gate: CodeGate, el: KeyCodeElement, entry: KeyCodeEntry, missingPaths: readonly string[]): KeyCodeCheck | { entry: KeyCodeEntry; rel: string; name: string } {
+  const rel = cleanRel(entry.path);
+  if (el.codePaths.length && !pathsCover(el.codePaths, rel ?? entry.path)) {
+    return { entry, status: "outside-paths", text: "The file is not under this element's code paths any more.", rule: KEY_CODE_RULES.outsidePaths };
+  }
+  if (!source.hasRoot) return notChecked(entry, "there is no code folder");
+  // Closed before missing: whether a closed code path is there must not change what its entries say.
+  const closed = gate.closed(entry.path);
+  if (closed !== null || rel === null) return notChecked(entry, closed ?? "it is outside the code folder");
+  if (missingPaths.length && pathsCover(missingPaths, rel)) return notChecked(entry, "a code path of this element that holds the file is missing or hidden");
+  if (source.kind(rel) !== "file") return { entry, status: "file-missing", text: "The file is not there any more.", rule: KEY_CODE_RULES.fileMissing };
+  if (!gate.allows(rel)) return notChecked(entry, "dp does not open this file");
+  if (entry.name === undefined || entry.name === "") return { entry, status: "ok", text: "The file is there." };
+  return { entry, rel, name: entry.name };
+}
+
+/** Where a name is in a file: the lines it is on, and those it is defined on. */
+interface NameAt {
+  lines: number[];
+  defined: number[];
+}
+
+/** Each wanted file, read once, with where its names are (null: the file cannot be read as text). A file the budget did not reach is not in the map. */
+function lookUp(source: CodeSource, gate: CodeGate, wanted: ReadonlyMap<string, ReadonlySet<string>>, budget: KeyCodeBudget | undefined): Map<string, Map<string, NameAt> | null> {
+  const out = new Map<string, Map<string, NameAt> | null>();
+  const now = budget?.now ?? (() => performance.now());
+  const end = budget ? now() + budget.ms : Infinity;
+  for (const [rel, raw] of readFiles(source, [...wanted.keys()], budget?.bytes ?? Infinity)) {
+    const text = raw === null || isBinary(raw) ? null : gate.mask(rel, raw);
+    if (text === null) out.set(rel, null);
+    else {
+      const at = new Map<string, NameAt>();
+      let definitions: FoundDefinition[] | undefined;
+      for (const name of wanted.get(rel) ?? []) {
+        const lines = occurrences(text, name) ?? [];
+        if (lines.length) definitions ??= definitionsIn(rel, text);
+        at.set(name, { lines, defined: lines.length ? definitionsNamed(definitions ?? [], name).map((d) => d.line) : [] });
+      }
+      out.set(rel, at);
+    }
+    if (budget && now() >= end) break;
+  }
+  return out;
+}
+
+/** What an entry with a name is, once its file was looked at; `at` is null when the file cannot be read as text. */
+function settled(entry: KeyCodeEntry, name: string, at: NameAt | null): KeyCodeCheck {
+  if (at === null) return notChecked(entry, "the file cannot be read as text");
+  if (!at.lines.length) return { entry, status: "name-missing", text: `"${name}" is not in the file any more.`, rule: KEY_CODE_RULES.nameMissing };
+  const isDef = at.defined.length > 0;
+  const stored = entry.line;
+  // `lines` is not empty, so there is a nearest one.
+  const line = nearestLine(isDef ? at.defined : at.lines, stored) ?? 1;
+  const def = isDef ? { def: true as const } : {};
+  if (stored !== undefined && line !== stored) {
+    const where = isDef ? "Defined at" : "Moved to";
+    return { entry, status: "moved", line, ...def, text: `${where} line ${line} (pinned at line ${stored}).` };
+  }
+  // A pinned line that is still right reads "Found", a definition or not.
+  return { entry, status: "ok", line, ...def, text: `${isDef && stored === undefined ? "Defined" : "Found"} at line ${line}.` };
 }
 
 // ------------------------------------------------------------------ the hints

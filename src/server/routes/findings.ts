@@ -7,7 +7,8 @@
  *   POST /api/findings/clear        {finding}            FindingsResponse, without it
  *
  * The findings are computed at each request (core/findingChecks.ts `computeFindings`), from the same inputs as `dp check`
- * on main. Code is read with dp's built-in list of dot paths only (SEC-02), never what this computer added. A request
+ * on main; key code is read within the limits of a code search, because this answer is asked for after every edit. Code is read
+ * with dp's built-in list of dot paths only (SEC-02), never what this computer added. A request
  * names a finding by its ID and never says what it is about: the target is the finding's own, and who and when are the
  * server's.
  */
@@ -16,7 +17,8 @@ import type { Context, Hono } from "hono";
 import { projectCodeGate } from "../../assistant/fileGate.js";
 import { acknowledgeFinding, clearAcknowledgement } from "../../core/acknowledgements.js";
 import { projectRefs, versionRefs, type RefSources } from "../../core/attachmentRefs.js";
-import { NO_CODE, type CodeSource } from "../../core/codeFiles.js";
+import { NO_CODE, READ_MANY_MAX_BYTES, type CodeSource } from "../../core/codeFiles.js";
+import { SEARCH_BUDGET_MS } from "../../core/codeSearch.js";
 import { ownFolderTest } from "../../core/codeView.js";
 import { computeFindings, type FindingsInput } from "../../core/findingChecks.js";
 import { canAcknowledge, findingsResponse } from "../../core/findings.js";
@@ -42,6 +44,10 @@ export function registerFindings(app: Hono, ctx: Ctx): void {
   };
 
   const codeAt = (source: CodeSource) => ({ source, own: ownFolderTest(ctx.project, source) });
+  const keyCodeAt = (source: CodeSource): FindingsInput["keyCode"] => {
+    const at = projectCodeGate(ctx.project, source);
+    return "problem" in at ? at : { ...at, budget: { ms: SEARCH_BUDGET_MS, bytes: READ_MANY_MAX_BYTES } };
+  };
 
   /** What the version the request shows may be checked against. */
   const inputs = (): Pick<FindingsInput, "code" | "keyCode" | "scan" | "attachments" | "checklist"> => {
@@ -59,7 +65,7 @@ export function registerFindings(app: Hono, ctx: Ctx): void {
     if (ref === "main") {
       return {
         code: codeAt(ctx.disk),
-        keyCode: projectCodeGate(ctx.project, ctx.disk),
+        keyCode: keyCodeAt(ctx.disk),
         scan: { root: ctx.project.root },
         attachments: { ...attachments, refs: projectRefs },
         checklist,
@@ -70,7 +76,7 @@ export function registerFindings(app: Hono, ctx: Ctx): void {
       const code = ctx.drafts.code(ctx.draftId(ref));
       return {
         code: codeAt(code),
-        keyCode: projectCodeGate(ctx.project, code),
+        keyCode: keyCodeAt(code),
         scan: { root: ctx.project.root },
         attachments: {
           ...attachments,
@@ -89,7 +95,7 @@ export function registerFindings(app: Hono, ctx: Ctx): void {
     }
     return {
       code: codeAt(code),
-      keyCode: projectCodeGate(ctx.project, code),
+      keyCode: keyCodeAt(code),
       scan: { problem: `${AT_REF} source files that no component maps were not looked for.` },
       attachments: { problem: `${AT_REF} attached files were not checked.` },
       checklist: { problem: `${AT_REF} the assumptions that decisions cite were not checked.` },

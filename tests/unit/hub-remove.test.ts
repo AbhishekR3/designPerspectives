@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHubApp, HUB_FILE, initHub, readHubFile } from "../../src/server/hub.js";
+import { ACKS_KEY } from "../../src/core/ackData.js";
 import { acceptRoles, presetRoles, rolesFor, rolesPath, serializeRoles } from "../../src/core/roles.js";
 import { readUsers, setHubPermissions, setRole, usersPath } from "../../src/core/users.js";
 import { Client, demoDir, ok, ROLE_USERS, tmpDir, writeTestUsers } from "./helpers.js";
@@ -340,6 +341,16 @@ describe("a copy of a project: its name and a source that cannot be loaded", () 
     expect(ws.name).toBe("copy");
     await ok(c.post("/api/hub/projects", { id: "named", name: "  Named copy ", template: "copy", from: "demo" }));
     expect(JSON.parse(fs.readFileSync(path.join(dir, "named", "architecture", "workspace.json"), "utf-8")).name).toBe("Named copy");
+  });
+
+  it("starts with no finding acknowledged, and the source keeps its own", async () => {
+    const dir = newHub();
+    const { c } = hubApp(dir);
+    const text = (id: string) => fs.readFileSync(path.join(dir, id, "architecture", "workspace.json"), "utf-8");
+    expect(text("demo")).toContain(ACKS_KEY);
+    await ok(c.post("/api/hub/projects", { id: "copy", template: "copy", from: "demo" }));
+    expect(text("copy")).not.toContain(ACKS_KEY);
+    expect(text("demo")).toContain(ACKS_KEY);
   });
 
   it("a source whose workspace.json is broken answers 422 and makes nothing", async () => {

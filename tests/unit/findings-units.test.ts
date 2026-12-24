@@ -209,6 +209,29 @@ describe("compared", () => {
     expect(diffModels(a, a, "base").acks).toEqual([]);
   });
 
+  it("one typed into the file by hand is shown as an acknowledgement; only what is put back is split by dp's own form", () => {
+    const before = demo();
+    const after = changed(before, (ws) => {
+      say(ws, element("atm"), "Known.");
+      const el = buildIndex(ws).el("atm");
+      el.properties![ACKS_KEY] = JSON.stringify(JSON.parse(el.properties![ACKS_KEY]!), null, 2);
+    });
+    const cs = diffModels(before, after, "main");
+    expect(cs.acks.map((a) => a.change)).toEqual(["added"]);
+    expect(cs.elements).toEqual([]);
+    expect([...units(after).keys()].filter((k) => k.startsWith("ack:"))).toEqual([]);
+    expect(dumpWorkspace(unflatten(units(after)).ws)).toContain(ACKS_KEY);
+  });
+
+  it("the Markdown gives a long reason whole", () => {
+    const before = demo();
+    const long = `${"w ".repeat(490)}END`;
+    const added = changed(before, (ws) => void say(ws, element("atm"), long));
+    expect(diffMarkdown(diffModels(before, added, "main"), before, added, "main", "draft")).toContain(`${long} |`);
+    const reworded = changed(added, (ws) => void say(ws, element("atm"), `${long}!`));
+    expect(diffMarkdown(diffModels(added, reworded, "main"), added, reworded, "main", "draft")).toContain("END!");
+  });
+
   it("the Markdown and the text BMO gets name the rule, the object and the reason, never who acknowledged", () => {
     const a = changed(demo(), (ws) => {
       say(ws, element("atm"), "Old words.", { by: "Ann Example" });
