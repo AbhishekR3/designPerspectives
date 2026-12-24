@@ -5,11 +5,19 @@ import { conditionText } from "../../../src/shared/conditions";
 import { accessListText } from "../../../src/shared/dataAccess";
 import { KIND_LABEL, DECISION_KIND_INFO, type DecisionKind, type ChangeSet, type Condition, type DataAccess, type DiagramEdge, type DiagramNode, type FieldChange, type ObjectChange } from "../types";
 
-const TYPE_LABEL: Record<string, string> = { elements: "Elements", relationships: "Relationships", flows: "Flows", decisions: "Decisions", stickies: "Sticky notes", settings: "Settings" };
+const TYPE_LABEL: Record<string, string> = {
+  elements: "Elements",
+  relationships: "Relationships",
+  flows: "Flows",
+  decisions: "Decisions",
+  stickies: "Sticky notes",
+  acks: "Acknowledgements",
+  settings: "Settings",
+};
 
 /** Every change, grouped by type. Clicking one opens the diagram that shows it (a decision: the decision). */
 export function ChangeList({ changes, onPick }: { changes: ChangeSet; onPick?(c: ObjectChange): void }) {
-  const groups = (["elements", "relationships", "flows", "decisions", "stickies", "settings"] as const).filter((g) => changes[g]?.length);
+  const groups = (["elements", "relationships", "flows", "decisions", "stickies", "acks", "settings"] as const).filter((g) => changes[g]?.length);
   if (!groups.length && !changes.code.length) return <p className="empty-note">No changes{changes.summary.layout ? ` (only ${plural(changes.summary.layout, "layout change")})` : ""}.</p>;
   return (
     <div className="change-list" data-testid="change-list">
@@ -35,6 +43,8 @@ export function ChangeList({ changes, onPick }: { changes: ChangeSet; onPick?(c:
                     {c.fields.length > 0 && `: ${c.fields.map((f) => f.label.toLowerCase()).join(", ")}`}
                   </span>
                 </button>
+                {/* An acknowledgement has no panel of its own: its reason is shown here. */}
+                {c.type === "acknowledgement" && c.fields.map((f) => <FieldDiff key={f.field} f={f} />)}
               </li>
             ))}
           </ul>
@@ -79,6 +89,7 @@ function kindLabel(c: ObjectChange): string {
   if (c.type === "flow") return "Flow";
   if (c.type === "decision") return `${DECISION_KIND_INFO[c.kind as DecisionKind]?.label ?? c.kind} decision`;
   if (c.type === "sticky") return "Sticky note";
+  if (c.type === "acknowledgement") return "Acknowledgement";
   return "Setting";
 }
 
@@ -100,7 +111,7 @@ export function ChangeDetails({ change, against }: { change: ObjectChange; again
 function FieldDiff({ f }: { f: FieldChange }) {
   if (f.field === "other") return <div className="small muted">Other stored data changed.</div>;
   return (
-    <div className="field-diff small">
+    <div className={`field-diff small${f.field === "reason" ? " as-typed" : ""}`}>
       <div className="muted">{f.label}</div>
       <div className="before" title="Before">
         {fieldShown(f, f.before)}

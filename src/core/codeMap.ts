@@ -85,6 +85,19 @@ export function expandPaths(code: CodeInput, paths: string[]): [string[], string
   return [files, missing];
 }
 
+/** What a code path names in the source, and its clean form: a file, a folder (the root itself is one), or nothing. */
+function pathAt(src: CodeSource, p: string): { rel: string; kind: "file" | "dir" } | null {
+  const rel = cleanRel(p);
+  const kind = rel === null ? null : src.kind(rel);
+  return rel === null || kind === null || (kind === "file" && rel === "") ? null : { rel, kind };
+}
+
+/** The paths of a list that are missing: what `expandPaths` gives as its second part, without a look into any folder. */
+export function missingPaths(code: CodeInput, paths: readonly string[]): string[] {
+  const src = asSource(code);
+  return src.hasRoot ? paths.filter((p) => pathAt(src, p) === null) : [...paths];
+}
+
 /** The files for a list of paths (folders expanded), at most `max`, and the paths that are missing. `more`: there are more files than that. */
 export function filesBehind(code: CodeInput, paths: readonly string[], max: number): { files: string[]; missing: string[]; more: boolean } {
   const src = asSource(code);
@@ -95,19 +108,19 @@ export function filesBehind(code: CodeInput, paths: readonly string[], max: numb
   const listed = max * 50;
   let more = false;
   for (const p of paths) {
-    const rel = cleanRel(p);
-    const kind = rel === null ? null : src.kind(rel);
-    if (rel !== null && rel !== "" && kind === "file") files.push(rel);
-    else if (rel !== null && kind === "dir") {
+    const at = pathAt(src, p);
+    if (!at) missing.push(p);
+    else if (at.kind === "file") files.push(at.rel);
+    else {
       const found: string[] = [];
-      walkFiles(src, rel, found, listed);
+      walkFiles(src, at.rel, found, listed);
       if (found.length > listed) more = true;
       found.sort(byParts);
       for (const f of found) {
         if (f.split("/").some((part) => SKIP_DIRS.has(part))) continue;
         if (SOURCE_EXT.has(posix.extname(f))) files.push(f);
       }
-    } else missing.push(p);
+    }
   }
   const all = [...new Set(files)];
   return { files: all.slice(0, max), missing, more: more || all.length > max };

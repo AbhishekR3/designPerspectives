@@ -155,14 +155,23 @@ export function listFlows(ws: Workspace): Flow[] {
 /** The name a flow is shown by. */
 const flowTitle = (v: View): string => v.title || v.description || v.key;
 
-/** Every step sample of every flow as stored, with the flow's name and the step's order, the steps in order (`dp check`). */
-export function stepSamples(ws: Workspace): { flow: string; step: string; example: string }[] {
-  const out: { flow: string; step: string; example: string }[] = [];
+/** One step sample as stored: the flow by its key and its name, the step's order and the relationship it is over. */
+export interface StepSample {
+  key: string;
+  flow: string;
+  step: string;
+  relationshipId: string;
+  example: string;
+}
+
+/** Every step sample of every flow, the steps in order (`dp check`). */
+export function stepSamples(ws: Workspace): StepSample[] {
+  const out: StepSample[] = [];
   for (const v of ws.views.dynamicViews) {
     const data = stepData(v);
     for (const rv of steps(v)) {
       const example = data[rv.order ?? ""]?.example;
-      if (typeof example === "string" && example) out.push({ flow: flowTitle(v), step: rv.order ?? "", example });
+      if (typeof example === "string" && example) out.push({ key: v.key, flow: flowTitle(v), step: rv.order ?? "", relationshipId: rv.id, example });
     }
   }
   return out;

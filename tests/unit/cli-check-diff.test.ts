@@ -25,15 +25,40 @@ describe("dp check", () => {
     const okRun = dp("check", dir);
     expect(okRun.status, okRun.stderr).toBe(0);
     // Only a note: the demo's masking decision links to a file on the reader's own computer.
-    expect(okRun.stdout.trim().split("\n")).toEqual(["i Decision 0006 links to ~/specs/data-masking-review.pdf, which is not on this computer.", "OK"]);
+    expect(okRun.stdout.trim().split("\n")).toEqual(["i Decision 0006 links to ~/specs/data-masking-review.pdf, which is not on this computer.", "OK (1 acknowledged)"]);
 
     await ok(client(dir).patch("/api/elements/atm", { codePaths: ["nowhere/atm.py"] }));
     const warn = dp("check", dir);
     expect(warn.status).toBe(0);
     expect(warn.stdout).toContain('! "ATM" points to "nowhere/atm.py"');
-    expect(warn.stdout.trim().split("\n").at(-1)).toBe("OK (1 warning)");
+    expect(warn.stdout.trim().split("\n").at(-1)).toBe("OK (1 warning, 1 acknowledged)");
     expect(dp("check", dir, "--strict").status).toBe(1);
     expect(dp("validate", dir).status).toBe(0); // old name still works
+  });
+
+  it("an acknowledged warning is no warning line, passes --strict and is counted on the last line; a stale one is a note", async () => {
+    const dir = demoDir({ withSampleRecords: true });
+    const c = client(dir);
+    await ok(c.patch("/api/elements/atm", { codePaths: ["nowhere/atm.py"] }));
+    expect(dp("check", dir, "--strict").status).toBe(1);
+    const { findings } = await ok(c.get("/api/findings"));
+    const missing = findings.find((f: { rule: string }) => f.rule === "code/path-missing");
+    await ok(c.post("/api/findings/acknowledge", { finding: missing.id, reason: "The code is elsewhere." }));
+    const r = dp("check", dir, "--strict");
+    expect(r.status, r.stdout).toBe(0);
+    expect(r.stdout).not.toMatch(/^! /m);
+    expect(r.stdout.trim().split("\n").at(-1)).toBe("OK (2 acknowledged)");
+    const json = JSON.parse(dp("check", dir, "--json", "--strict").stdout);
+    expect(json.warnings).toEqual([]);
+    expect(json.acknowledged).toBe(2);
+    expect(json.findings.find((f: { id: string }) => f.id === missing.id).acknowledged.reason).toBe("The code is elsewhere.");
+    expect(json.stale).toEqual([]);
+    // The path goes: its acknowledgement is stale, a note that never fails.
+    await ok(c.patch("/api/elements/atm", { codePaths: [] }));
+    const stale = dp("check", dir, "--strict");
+    expect(stale.status).toBe(0);
+    expect(stale.stdout).toContain('i The acknowledgement of code/path-missing on "ATM" is stale');
+    expect(JSON.parse(dp("check", dir, "--json").stdout).stale.map((x: { finding: string }) => x.finding)).toEqual([missing.id]);
   });
 
   it("prints a hand-edited key code path as one line, with what a terminal acts on as spaces", () => {
@@ -80,7 +105,7 @@ describe("dp check", () => {
     expect(lines).toContain('i "ATM" key code "convert" in "kc/convert.ts" moved from line 1 to line 3.');
     // Closed by the intake: neither the file that is there nor the one that is not is named.
     expect(r.stdout).not.toContain("kc/private");
-    expect(lines.at(-1), r.stdout).toBe("OK (2 warnings)");
+    expect(lines.at(-1), r.stdout).toBe("OK (2 warnings, 1 acknowledged)");
   });
 
   it("checks drafts too, and exits 2 without a model", async () => {
@@ -109,7 +134,7 @@ describe("dp check", () => {
     expect(notes.status, notes.stdout).toBe(0);
     expect(notes.stdout).toContain(`i Decision ${id} links to ~/no-such-dp-folder/design.pdf, which is not on this computer.`);
     expect(notes.stdout).not.toContain(here);
-    expect(notes.stdout.trim().split("\n").at(-1)).toBe("OK");
+    expect(notes.stdout.trim().split("\n").at(-1)).toBe("OK (1 acknowledged)");
 
     const item = await ok(c.post("/api/checklist", { text: "It stays small", kind: "assumption" }));
     await ok(c.put(`/api/decisions/${id}`, { links: [...links, { title: "Code", kind: "code", target: "nowhere/handler.ts" }], assumptions: [item.id, "k-0123456789"] }));
@@ -120,7 +145,7 @@ describe("dp check", () => {
     expect(warn.stdout).not.toContain(item.id);
     // Notes come after the warnings.
     expect(warn.stdout.indexOf("i Decision")).toBeGreaterThan(warn.stdout.lastIndexOf("! "));
-    expect(warn.stdout.trim().split("\n").at(-1)).toBe("OK (2 warnings)");
+    expect(warn.stdout.trim().split("\n").at(-1)).toBe("OK (2 warnings, 1 acknowledged)");
     expect(dp("check", dir, "--strict").status).toBe(1);
   });
 });
@@ -201,13 +226,17 @@ describe("dp check: comments", () => {
     await ok(c.patch(`/api/comments/${a.id}`, { status: "resolved" }));
     const r = dp("check", dir, "--strict");
     expect(r.status, r.stdout).toBe(0);
-    expect(r.stdout.trim().split("\n")).toEqual(["i Decision 0006 links to ~/specs/data-masking-review.pdf, which is not on this computer.", "i Comments: 1 open thread, 1 resolved.", "OK"]);
+    expect(r.stdout.trim().split("\n")).toEqual([
+      "i Decision 0006 links to ~/specs/data-masking-review.pdf, which is not on this computer.",
+      "i Comments: 1 open thread, 1 resolved.",
+      "OK (1 acknowledged)",
+    ]);
   });
 
   it("with no threads and no unreadable file there is no line (the pinned output of dp check is unchanged)", () => {
     const r = dp("check", demoDir({ withSampleRecords: true }));
     expect(r.stdout).not.toContain("Comments");
-    expect(r.stdout.trim().split("\n")).toEqual(["i Decision 0006 links to ~/specs/data-masking-review.pdf, which is not on this computer.", "OK"]);
+    expect(r.stdout.trim().split("\n")).toEqual(["i Decision 0006 links to ~/specs/data-masking-review.pdf, which is not on this computer.", "OK (1 acknowledged)"]);
   });
 
   it("counts the threads about objects the main model does not have, and which a draft still has", async () => {
@@ -236,7 +265,7 @@ describe("dp check: comments", () => {
     expect(r.status, r.stdout).toBe(0);
     expect(r.stdout).toContain("i Comments: 1 open thread, 0 resolved; 1 comment file could not be read.\n");
     expect(r.stdout).not.toMatch(/^[!-] .*comment/im);
-    expect(r.stdout.trim().split("\n").at(-1)).toBe("OK");
+    expect(r.stdout.trim().split("\n").at(-1)).toBe("OK (1 acknowledged)");
     // Only an unreadable file still gives the line.
     const only = demoDir({ withSampleRecords: true });
     unreadable(only);
@@ -244,7 +273,7 @@ describe("dp check: comments", () => {
     expect(dp("check", only).stdout).toContain("i Comments: 0 open threads, 0 resolved; 2 comment files could not be read.\n");
   });
 
-  it("--json prints errors, warnings, infos and comments, in that order, and nothing else", async () => {
+  it("--json prints its keys in a fixed order: errors, warnings, infos and comments first, then the findings", async () => {
     const dir = demoDir({ withSampleRecords: true });
     const c = client(dir);
     await say(c, "One");
@@ -253,7 +282,7 @@ describe("dp check: comments", () => {
     const r = dp("check", dir, "--json");
     expect(r.status, r.stderr).toBe(0);
     const out = JSON.parse(r.stdout);
-    expect(Object.keys(out)).toEqual(["errors", "warnings", "infos", "comments"]);
+    expect(Object.keys(out)).toEqual(["errors", "warnings", "infos", "comments", "findings", "acknowledged", "stale", "notChecked"]);
     expect(out.errors).toEqual([]);
     expect(out.warnings).toEqual([]);
     expect(out.comments).toEqual({ open: 2, resolved: 0, notInMain: 1, inDraftOnly: 0, unreadable: 1 });
@@ -322,10 +351,14 @@ describe("dp check: comments", () => {
     const json = dp("check", hub, "--hub", "--json");
     expect(json.status, json.stderr).toBe(0);
     const out = JSON.parse(json.stdout);
-    expect(Object.keys(out)).toEqual(["errors", "warnings", "infos", "comments"]);
+    expect(Object.keys(out)).toEqual(["errors", "warnings", "infos", "comments", "findings", "acknowledged", "stale", "notChecked"]);
     expect(Object.keys(out.comments).sort()).toEqual(["catalog", "onboarding", "payments"]);
     expect(out.comments.payments).toEqual({ open: 1, resolved: 0, notInMain: 0, inDraftOnly: 0, unreadable: 0 });
     expect(out.comments.onboarding).toMatchObject({ open: 0, unreadable: 1 });
+    // The findings, the stale acknowledgements and what was not checked are by project too; the count is their total.
+    for (const key of ["findings", "stale", "notChecked"]) expect(Object.keys(out[key]).sort(), key).toEqual(["catalog", "onboarding", "payments"]);
+    const all = Object.values(out.findings as Record<string, { acknowledged?: unknown }[]>).flat();
+    expect(out.acknowledged).toBe(all.filter((f) => f.acknowledged).length);
     for (const line of [...out.errors, ...out.warnings, ...out.infos]) expect(line).toMatch(/^\[[a-z0-9-]+\] /);
     // The hub's comment line is information: --strict stays 0.
     expect(dp("check", hub, "--hub", "--strict").status).toBe(0);

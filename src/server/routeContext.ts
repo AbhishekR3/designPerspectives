@@ -352,6 +352,8 @@ export interface Ctx {
   bmoCommand: CommandOptions;
   /** How a file on this computer is opened (AppOptions.opener), or null: opening is not possible on this server. */
   opener: Opener | null;
+  /** AppOptions.noCode: this app is a static export's, which reads no code and checks no store beside the model. */
+  noCode: boolean;
   /** The server's clock in milliseconds (AppOptions.now, else Date.now). */
   now: () => number;
   /** git's `user.name` in the project's folder, or null; read once, on first use. */
@@ -546,6 +548,7 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     bmoBackend: opts.bmoBackend ?? null,
     bmoCommand: opts.bmoCommand ?? {},
     opener,
+    noCode: !!opts.noCode,
     now,
     gitName,
     noticeScope: noticeScope(project.root),

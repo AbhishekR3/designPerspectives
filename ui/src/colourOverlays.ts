@@ -1,11 +1,12 @@
 /**
  * Overlays colour objects by one attribute: a tag group, an architecture characteristic (rating
- * 1-5), monthly cost (by band), technology, or changes against another version of the model. Filters focus on (dim everything else) or hide the
+ * 1-5), monthly cost (by band), technology, the findings dp has about them, or changes against another version of the model. Filters focus on (dim everything else) or hide the
  * objects that have one value of an overlay.
  */
-import type { AppState, CostSettings, Diagram, ElementSummary, TagGroup } from "./types";
+import { SEVERITIES, SEVERITY_COLOR, SEVERITY_WORD, type FindingMark } from "./common/findingsText.js";
+import type { AppState, CostSettings, Diagram, ElementSummary, TagGroup } from "../../src/shared/types.js";
 
-export type OverlaySpec = { kind: "tag"; name: string } | { kind: "char"; name: string } | { kind: "cost" } | { kind: "tech" } | { kind: "changes" }; // added / changed / removed, when a compared version is shown
+export type OverlaySpec = { kind: "tag"; name: string } | { kind: "char"; name: string } | { kind: "cost" } | { kind: "tech" } | { kind: "findings" } | { kind: "changes" }; // added / changed / removed, when a compared version is shown
 
 /** A value of an overlay as shown in the legend: `key` identifies it in filters. */
 export interface OverlayItem {
@@ -33,7 +34,7 @@ export const nearestRating = (r: number) => Math.min(5, Math.max(1, Math.round(r
 /** A stored rating that counts as rated: a finite number of at least 1 (anything else shows as not rated). */
 export const isRated = (r: unknown): r is number => typeof r === "number" && Number.isFinite(r) && r >= 1;
 
-/** Lens defaults and filters store overlays as strings: a tag group name, "@cost", "@tech" or "@char:<name>". */
+/** Lens defaults and filters store overlays as strings: a tag group name, "@cost", "@tech", "@findings" or "@char:<name>". */
 export function encodeSpec(s: OverlaySpec): string {
   if (s.kind === "tag") return s.name;
   if (s.kind === "char") return `@char:${s.name}`;
@@ -44,13 +45,16 @@ export function decodeSpec(v: string | null | undefined): OverlaySpec | null {
   if (v === "@cost") return { kind: "cost" };
   if (v === "@tech") return { kind: "tech" };
   if (v === "@changes") return { kind: "changes" };
+  if (v === "@findings") return { kind: "findings" };
   if (v.startsWith("@char:")) return { kind: "char", name: v.slice(6) };
   if (v.startsWith("@work:")) return null; // an overlay of the removed linked-work feature, from an old lens: no overlay
   return { kind: "tag", name: v };
 }
 export const sameSpec = (a: OverlaySpec | null, b: OverlaySpec | null) => !!a && !!b && encodeSpec(a) === encodeSpec(b);
 
-export function specExists(s: OverlaySpec, state: AppState, visibleGroups: TagGroup[]): boolean {
+/** `findingsKnown`: false while the findings of the version shown are not there (and always in an export without them). */
+export function specExists(s: OverlaySpec, state: AppState, visibleGroups: TagGroup[], findingsKnown = true): boolean {
+  if (s.kind === "findings") return findingsKnown;
   if (s.kind === "tag") return visibleGroups.some((g) => g.name === s.name);
   if (s.kind === "char") return state.characteristics.some((c) => c.name === s.name);
   if (s.kind === "changes") return state.compare !== null;
@@ -65,6 +69,7 @@ export function specLabel(s: OverlaySpec): string {
   if (s.kind === "cost") return "Cost";
   if (s.kind === "changes") return "Changes";
   if (s.kind === "tech") return "Technology";
+  if (s.kind === "findings") return "Findings";
   return s.name;
 }
 
@@ -84,12 +89,12 @@ export function formatMoney(v: number, currency: string): string {
 }
 
 export function costBand(v: number, cs: CostSettings) {
-  return cs.bands.find((b) => b.max === null || v <= b.max) ?? cs.bands[cs.bands.length - 1];
+  return cs.bands.find((b) => b.max === null || v <= b.max) ?? cs.bands[cs.bands.length - 1]!;
 }
 
 export function bandRange(i: number, cs: CostSettings): string {
-  const b = cs.bands[i];
-  const prev = i > 0 ? cs.bands[i - 1].max : null;
+  const b = cs.bands[i]!;
+  const prev = i > 0 ? cs.bands[i - 1]!.max : null;
   const f = (v: number) => formatMoney(v, cs.currency);
   if (b.max === 0) return f(0);
   if (b.max === null) return prev === null ? "any" : `over ${f(prev)}`;
@@ -103,14 +108,15 @@ export function techColors(diagram: Diagram): Map<string, string> {
   const counts = new Map<string, number>();
   for (const n of diagram.nodes) for (const t of n.technologies ?? []) counts.set(t, (counts.get(t) ?? 0) + 1);
   const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  return new Map(sorted.map(([t], i) => [t, TECH_PALETTE[i % TECH_PALETTE.length]]));
+  return new Map(sorted.map(([t], i) => [t, TECH_PALETTE[i % TECH_PALETTE.length]!]));
 }
 
 export function legendItems(s: OverlaySpec, state: AppState, diagram: Diagram): OverlayItem[] {
   if (s.kind === "tag") return (state.tagGroups.find((g) => g.name === s.name)?.values ?? []).map((v) => ({ key: v.name, label: v.name, color: v.color }));
-  if (s.kind === "char") return [5, 4, 3, 2, 1].map((r) => ({ key: String(r), label: `${r}/5`, color: RATING_COLORS[r] }));
+  if (s.kind === "char") return [5, 4, 3, 2, 1].map((r) => ({ key: String(r), label: `${r}/5`, color: RATING_COLORS[r]! }));
+  if (s.kind === "findings") return SEVERITIES.map((v) => ({ key: v, label: SEVERITY_WORD[v], color: SEVERITY_COLOR[v] }));
   if (s.kind === "cost") return state.costSettings.bands.map((b) => ({ key: b.name, label: b.name, color: b.color }));
-  if (s.kind === "changes") return CHANGE_ORDER.map((k) => ({ key: k, label: CHANGE_LABEL[k], color: CHANGE_COLORS[k] }));
+  if (s.kind === "changes") return CHANGE_ORDER.map((k) => ({ key: k, label: CHANGE_LABEL[k]!, color: CHANGE_COLORS[k]! }));
   return [...techColors(diagram).entries()].map(([t, c]) => ({ key: t, label: t, color: c }));
 }
 
@@ -120,9 +126,16 @@ export interface NodeOverlay {
   color: string | null;
 }
 
-export function overlayOf(s: OverlaySpec, el: ElementSummary & { change?: string }, state: AppState, techs: Map<string, string>): NodeOverlay {
+/** The marks of the findings overlay (`findingMarks`), or null while the findings are not known. */
+export type FindingMarks = ReadonlyMap<string, FindingMark> | null;
+
+export function overlayOf(s: OverlaySpec, el: ElementSummary & { change?: string }, state: AppState, techs: Map<string, string>, marks: FindingMarks = null): NodeOverlay {
+  if (s.kind === "findings") {
+    const m = marks?.get(el.id);
+    return m ? { key: m.severity, chip: `${SEVERITY_WORD[m.severity]}${m.inside ? " inside" : ""}`, color: SEVERITY_COLOR[m.severity] } : { key: null, chip: "No finding", color: null };
+  }
   if (s.kind === "changes") {
-    return el.change ? { key: el.change, chip: CHANGE_LABEL[el.change], color: CHANGE_COLORS[el.change] } : { key: null, chip: "Unchanged", color: null };
+    return el.change ? { key: el.change, chip: CHANGE_LABEL[el.change]!, color: CHANGE_COLORS[el.change]! } : { key: null, chip: "Unchanged", color: null };
   }
   if (s.kind === "tag") {
     const v = el.tags[s.name] ?? null;
@@ -134,7 +147,7 @@ export function overlayOf(s: OverlaySpec, el: ElementSummary & { change?: string
     if (!isRated(r)) return { key: null, chip: "Not rated", color: null };
     const whole = nearestRating(r);
     const exact = Number.isInteger(r) ? "" : ` ${r}`;
-    return { key: String(whole), chip: `${"★".repeat(whole)}${"☆".repeat(5 - whole)}${exact}`, color: RATING_COLORS[whole] };
+    return { key: String(whole), chip: `${"★".repeat(whole)}${"☆".repeat(5 - whole)}${exact}`, color: RATING_COLORS[whole]! };
   }
   if (s.kind === "cost") {
     if (!hasCost(el)) return { key: null, chip: "No cost", color: null };
@@ -148,15 +161,16 @@ export function overlayOf(s: OverlaySpec, el: ElementSummary & { change?: string
 /** Elements of a diagram an overlay applies to (stages and files have no such data). */
 export const overlayable = (d: Diagram) => d.nodes.filter((n) => n.kind !== "stage" && n.kind !== "file");
 
-export function matchesFilter(f: Filter, el: ElementSummary, state: AppState, techs: Map<string, string>): boolean {
+export function matchesFilter(f: Filter, el: ElementSummary, state: AppState, techs: Map<string, string>, marks: FindingMarks = null): boolean {
   const s = decodeSpec(f.spec);
-  if (!s) return false;
+  // Not known is not "No finding": nothing is focused or hidden by it until the findings are there.
+  if (!s || (s.kind === "findings" && !marks)) return false;
   if (s.kind === "tech") return f.key === NONE ? !(el.technologies ?? []).length : (el.technologies ?? []).includes(f.key);
-  const ov = overlayOf(s, el, state, techs);
+  const ov = overlayOf(s, el, state, techs, marks);
   return f.key === NONE ? ov.key === null : ov.key === f.key;
 }
 
-export function counts(s: OverlaySpec, d: Diagram, state: AppState, techs: Map<string, string>): { byKey: Map<string, number>; none: number } {
+export function counts(s: OverlaySpec, d: Diagram, state: AppState, techs: Map<string, string>, marks: FindingMarks = null): { byKey: Map<string, number>; none: number } {
   const byKey = new Map<string, number>();
   let none = 0;
   for (const n of overlayable(d)) {
@@ -165,7 +179,7 @@ export function counts(s: OverlaySpec, d: Diagram, state: AppState, techs: Map<s
       for (const t of n.technologies ?? []) byKey.set(t, (byKey.get(t) ?? 0) + 1);
       continue;
     }
-    const k = overlayOf(s, n, state, techs).key;
+    const k = overlayOf(s, n, state, techs, marks).key;
     if (k === null) none++;
     else byKey.set(k, (byKey.get(k) ?? 0) + 1);
   }

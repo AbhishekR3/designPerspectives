@@ -1332,6 +1332,73 @@ export interface AppState {
 
 // ------------------------------------------------------------------ planned change (Stage C)
 
+// ---- findings and acknowledgements (Wave 6): one shape for everything a check says "needs a look"
+
+/** error: also a problem of `dp check`, and it cannot be acknowledged. warning: fails `dp check --strict` until acknowledged. info: never fails. */
+export type FindingSeverity = "info" | "warning" | "error";
+/** How sure the check is: computed (a rule on the model or the code), approximate, heuristic (a guess worth a look), proposed (by BMO). */
+export type FindingClass = "computed" | "approximate" | "heuristic" | "proposed";
+/** What the check could tell. The checks dp has now are always "found"; checks that compare the model with something else use all three. */
+export type FindingOutcome = "found" | "not-found" | "not-checkable";
+
+/** What a finding rests on: a file (relative to the code folder, or `architecture/...` for a stored file), a model element by ID, or a fact in words. */
+export interface FindingEvidence {
+  path?: string;
+  lines?: { from: number; to: number };
+  element?: string;
+  fact?: string;
+}
+
+/** Longest reason of an acknowledgement, in characters. */
+export const ACK_REASON_MAX = 1000;
+/** Most acknowledgements on one element, relationship or diagram, or on the project. */
+export const ACKS_PER_OBJECT = 200;
+
+/** "Seen, and here is why it is fine": one entry of `dp.acks` on the object the finding is about (src/core/ackData.ts). Model data: it goes through drafts, undo, diffs and merges. */
+export interface Acknowledgement {
+  /** The ID of the finding (`Finding.id`). */
+  finding: string;
+  /** The person's own words, 1 to ACK_REASON_MAX characters; line breaks are kept. */
+  reason: string;
+  /** Who acknowledged it; set by the server, absent when not known. */
+  by?: string;
+  /** YYYY-MM-DD, set by the server (UTC). */
+  date: string;
+}
+
+/** Something a check says about one object of the model, or about the project (src/core/findings.ts). No text of it holds an absolute path. */
+export interface Finding {
+  /** `<rule>:<target half>-<facts half>`: the same on every run while the rule, the target and its key facts are the same (src/core/ackData.ts). */
+  id: string;
+  /** Which check made it, e.g. "code/path-missing" (`FINDING_RULES` in src/core/findings.ts). */
+  rule: string;
+  target: ObjectTarget;
+  severity: FindingSeverity;
+  class: FindingClass;
+  outcome: FindingOutcome;
+  title: string;
+  detail: string;
+  /** Names, by `element`, every element whose name the title or the detail shows (hiding by role reads the target and this). */
+  evidence: FindingEvidence[];
+  /** What the check could not see, one sentence each. */
+  couldNotCheck?: string[];
+  acknowledged?: { reason: string; by?: string; date: string };
+}
+
+/** An acknowledgement whose finding is gone, although its check ran: it can be cleared. `target` is the object that holds it. */
+export interface StaleAcknowledgement extends Acknowledgement {
+  rule: string;
+  target: ObjectTarget;
+}
+
+/** `GET /api/findings`: the findings of the version shown, by severity, then target name, then rule. */
+export interface FindingsResponse {
+  findings: Finding[];
+  stale: StaleAcknowledgement[];
+  /** Checks that did not run, or not on everything (then what the rest gave is listed), and why. No acknowledgement of theirs is called stale. */
+  notChecked: { rules: string[]; reason: string }[];
+}
+
 /** How an object differs from the model it is compared with. "inner": something inside it changed. */
 export type ChangeKind = "added" | "changed" | "removed" | "inner";
 
@@ -1344,8 +1411,8 @@ export interface FieldChange {
 
 export interface ObjectChange {
   id: string;
-  type: "element" | "relationship" | "flow" | "decision" | "setting" | "sticky";
-  /** Element kind, "relationship", "flow", "sticky", or the setting's kind (tag group, lens, ...). */
+  type: "element" | "relationship" | "flow" | "decision" | "setting" | "sticky" | "acknowledgement";
+  /** Element kind, "relationship", "flow", "sticky", "acknowledgement", or the setting's kind (tag group, lens, ...). */
   kind: string;
   name: string;
   change: Exclude<ChangeKind, "inner">;
@@ -1384,6 +1451,11 @@ export interface ChangeSet {
   settings: ObjectChange[];
   /** Sticky notes added, changed (text, position, what it is stuck to) or removed; `id` is the sticky's ID, `homeKey` its diagram. */
   stickies: ObjectChange[];
+  /**
+   * Acknowledgements of findings added, changed (reason, who, date) or removed; `id` is the finding's ID, `homeKey` the diagram that
+   * shows the object that holds it (null for the project). An added or removed one carries its reason as the field "reason".
+   */
+  acks: ObjectChange[];
   /** Elements not changed themselves but with a changed element or relationship inside (or changed code). */
   inner: string[];
   /** Changes to the code behind mapped objects, when both versions have code to read. */
@@ -1783,11 +1855,11 @@ export interface ProjectCard {
 
 /** Something on the home page that asks for a look, with where to go. */
 export interface AttentionItem {
-  kind: "errors" | "warnings" | "draft-behind" | "decision" | "catalog-drift" | "catalog-missing" | "multi-writer" | "unknown-asset";
+  kind: "errors" | "finding" | "draft-behind" | "decision" | "catalog-drift" | "catalog-missing" | "multi-writer" | "unknown-asset";
   severity: "error" | "warn" | "info";
   project: string;
   text: string;
-  target: { type: "diagram" | "decision" | "draft" | "element" | "catalog"; id: string } | null;
+  target: { type: "diagram" | "decision" | "draft" | "element" | "catalog" | "page"; id: string } | null;
 }
 
 /** A revisit trigger still open, or a decision date coming up. */

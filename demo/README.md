@@ -108,6 +108,7 @@ The dock at the bottom left colours boxes by one property at a time. Try these o
 | **Characteristics**         | Pick Availability                                     | Where availability is weak                                                                |
 | **Cost**                    | Monthly cost                                          | Where the money goes; the Fraud Detection System's licence and the mainframe stand out    |
 | **Technology**              | By technology                                         | Which parts share a technology                                                            |
+| **Findings**                | By severity                                           | Where dp found something that needs a look (nothing here: see stop 26)                    |
 
 **Focus** dims everything else; **Hide** removes the boxes with that value. Remove the filter to see everything again.
 
@@ -354,6 +355,18 @@ The demo has three comment threads. One is the question on the containers diagra
 3. Go to the home page. A project card shows an **N new** pill while that project has something you have not seen. Open the project's bell and the pill goes.
 4. In a terminal, in the demo folder, run `dp check`. Besides the model checks it prints a line like `Comments: 2 open threads, 1 resolved.` It is information only and never fails the check.
 5. Use the folder `dp serve --demo` made: it already has the demo's git history. Run `dp diff --base HEAD~1`. The last line is ``Comments: 2 new threads, 3 new replies since `HEAD~1` (…).`` The model itself did not change in that commit; only the comments did.
+
+### 26. Findings, and "seen, and here is why it is fine"
+
+dp checks the model, the code paths, the decisions and the stored files, and lists what needs a look. The demo has one finding, and someone has already answered it.
+
+1. Press **Findings** in the toolbar. Under **Acknowledged** is a suggestion about **Mainframe Banking System**: many parts depend on it, so when it is down, all of them may be. The finding names the parts, says what dp could not see (traffic, copies, queues), and shows who said it is fine, when and why. Press the system's name to see it on its diagram.
+2. Press **Clear** on it. The finding is open again, under **Suggestions**. Go back to the diagram, open **Findings** in the dock and choose **By severity**: the mainframe is marked. Press Ctrl+Z (Cmd+Z on a Mac) and the acknowledgement is back.
+3. Make a finding of your own, with the check of stop 23: on the Security Component's line to **Database**, tick **D** on `logins`. The Findings button now shows a count. On the page, press **Acknowledge** on the warning and say why it is fine: the count goes. Untick **D** again and the finding is gone, but your acknowledgement is still there, under **Acknowledgements with no finding**, until you press **Clear**.
+4. Do it in a draft (stop 11) instead: the change list has a group **Acknowledgements** with your reason, so a finding is never silenced without others seeing it.
+5. In a terminal, in the demo folder, run `dp check`. The last line is `OK (1 acknowledged)`. An acknowledged warning is not printed and does not fail `dp check --strict`.
+
+The page ends with **Not checked**: the demo's code was never scanned, so dp does not know which files no component maps. An empty list says that nothing was found, not that nothing is wrong.
 
 ### Start your own
 

@@ -2496,3 +2496,100 @@ span.bmo-cite {
   font-size: 12px;
   color: var(--muted);
 }
+
+/* ---------------------------------------------------------------- findings (Wave 6) */
+
+.findings {
+  max-width: 900px;
+}
+.findings-group h2 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: var(--space-4) 0 var(--space-3);
+}
+.findings ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.findings-group > ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.finding {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  padding: var(--space-3) var(--space-4);
+  overflow-wrap: anywhere;
+}
+.finding-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+.finding-head h3 {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 0;
+  min-width: 0;
+}
+.finding-severity {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: 11px;
+  color: var(--muted);
+}
+.finding-detail,
+.finding-reason {
+  margin: 0;
+  line-height: 1.5;
+}
+.finding-reason {
+  white-space: pre-wrap;
+}
+.finding .finding-evidence li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 1px 0;
+}
+/* Targets one can press: one line of the evidence lies close under another. */
+.finding .link-chip,
+.finding .finding-evidence button.link {
+  min-height: 24px;
+}
+.finding-unseen ul,
+.findings ul.findings-unchecked {
+  list-style: disc;
+  padding-left: 18px;
+}
+.finding-ack {
+  border-left: 2px solid var(--line-strong);
+  padding-left: var(--space-3);
+}
+.finding-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.finding-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.finding-form textarea {
+  resize: vertical;
+}
+.field-diff.as-typed .before,
+.field-diff.as-typed .after {
+  white-space: pre-wrap;
+}

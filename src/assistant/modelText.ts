@@ -273,6 +273,15 @@ export function changesText(cs: ChangeSet): string {
   group("Decisions", cs.decisions);
   group("Settings", cs.settings);
   group("Sticky notes", cs.stickies ?? []);
+  // The rule, the object and the reason of an acknowledgement; never who acknowledged it.
+  if (cs.acks?.length) {
+    out.push("", "Acknowledgements of findings:");
+    for (const c of cs.acks) {
+      const reason = c.fields.find((f) => f.field === "reason");
+      const said = !reason ? "the reason is the same" : c.change === "changed" ? `reason: ${value(reason.before)} -> ${value(reason.after)}` : `reason: ${value(reason.after ?? reason.before)}`;
+      out.push(`- ${c.change} ${oneLine(c.name)}; ${said}`);
+    }
+  }
   if (cs.code.length) {
     out.push("", "Code:");
     for (const c of cs.code) for (const f of c.files) out.push(`- ${f.change} ${f.path}${c.ownerName ? ` (${c.ownerName})` : ""}`);

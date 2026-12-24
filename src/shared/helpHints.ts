@@ -58,8 +58,12 @@ export const HELP_HINTS: HelpHint[] = [
     text: "Data access: the Data access button in the top bar shows, for each person and each container, which letters (create, read, update, delete) they have on which data, and what they can reach by following lines. These are the people of your model, not dp's own roles. A cell opens its lines, and the CSV button saves what the filters show.",
     link: { text: "People and permissions (dp's own roles)", to: "people-roles" },
   },
+  {
+    id: "hint-findings-page",
+    text: "Findings: the Findings button in the top bar lists what dp found that needs a look, such as a code path that does not exist. Fix it, or acknowledge a warning or a suggestion and say why it is fine.",
+  },
   { id: "hint-dashed-lines", text: "Dashed lines are derived from relationships between elements inside the boxes." },
-  { id: "hint-colour-overlays", text: "Bottom left: colour boxes by a tag group, technology, characteristic or cost; click a value to focus on or hide those boxes." },
+  { id: "hint-colour-overlays", text: "Bottom left: colour boxes by a tag group, technology, characteristic, cost or findings; click a value to focus on or hide those boxes." },
   { id: "hint-used-by", text: '"Used by N" on a box: three or more software elements use it or something inside it, so it is a shared resource (a library or a service). People are not counted.' },
 ];
 

@@ -16,7 +16,7 @@ import { checkProject } from "./cliReports.js";
 import { noticeScope } from "./notices.js";
 import type { Project } from "./project.js";
 import { decisionFlags, isoDay } from "../shared/decisionAlerts.js";
-import type { AttentionItem, DecisionSummary, HomeSummary, ProjectCard, Thumb, WatchItem } from "../shared/types.js";
+import { KEY_CODE_RULES, type AttentionItem, type DecisionSummary, type HomeSummary, type ProjectCard, type Thumb, type WatchItem } from "../shared/types.js";
 
 /** One project as the home page sees it. `load` throws when the model cannot be read. */
 export interface HomeProject {
@@ -35,7 +35,8 @@ const WATCH_DAYS = 120;
 
 interface Texts {
   errors: string[];
-  warnings: string[];
+  /** The titles of the warnings nobody acknowledged, and whether key code was left out of the count. */
+  findings: { titles: string[]; keyCodeUnchecked: boolean };
   drafts: { id: string; title: string; behind: number }[];
 }
 interface CardResult {
@@ -107,7 +108,7 @@ export function projectCard(p: HomeProject): CardResult {
     ({ project, drafts } = p.load());
     project.reloadIfChanged();
   } catch (e) {
-    return { card: errorCard(p, (e as Error).message), decisions: [], texts: { errors: [], warnings: [], drafts: [] }, project: null };
+    return { card: errorCard(p, (e as Error).message), decisions: [], texts: { errors: [], findings: { titles: [], keyCodeUnchecked: false }, drafts: [] }, project: null };
   }
   const draftList = drafts.list();
   const key = `${project.revision}|${draftList.map((d) => `${d.id}:${d.behind}`).join(",")}`;
@@ -132,6 +133,8 @@ export function projectCard(p: HomeProject): CardResult {
     /* duplicate IDs: reported as an error below */
   }
   const check = checkProject(project);
+  // Suggestions (info) do not ask for a look, and errors have their own item.
+  const open = check.findings.filter((f) => f.severity === "warning" && !f.acknowledged);
   const card: ProjectCard = {
     id: p.id,
     name: p.name || ws.name,
@@ -141,14 +144,19 @@ export function projectCard(p: HomeProject): CardResult {
     counts,
     linked,
     drafts: { open: draftList.length, behind: draftList.filter((d) => d.behind > 0).length },
-    problems: { errors: check.errors.length, warnings: check.warnings.length },
+    problems: { errors: check.errors.length, warnings: open.length },
     lastCommit: null,
     thumb: thumbnail(project),
     noticeScope: noticeScope(p.root),
   };
   const decisions = summaries(project);
   // Problems and drafts behind main are listed under "Needs attention".
-  const texts: Texts = { errors: check.errors, warnings: check.warnings, drafts: draftList.filter((d) => d.behind > 0).map((d) => ({ id: d.id, title: d.title, behind: d.behind })) };
+  const texts: Texts = {
+    errors: check.errors,
+    // No code file is opened here (COD-15), so the key code of a project is not in this count.
+    findings: { titles: open.map((f) => f.title), keyCodeUnchecked: check.notChecked.some((n) => n.rules.includes(KEY_CODE_RULES.fileMissing)) },
+    drafts: draftList.filter((d) => d.behind > 0).map((d) => ({ id: d.id, title: d.title, behind: d.behind })),
+  };
   cardCache.set(project, { key, card, texts });
   return { card: { ...card, lastCommit: lastCommit(project.dir) }, decisions, texts, project };
 }
@@ -206,13 +214,14 @@ export function homeSummary(
         target: { type: "diagram", id: "landscape" },
       });
     }
-    if (texts.warnings.length) {
+    const { titles, keyCodeUnchecked } = texts.findings;
+    if (titles.length) {
       attention.push({
-        kind: "warnings",
+        kind: "finding",
         severity: "info",
         project: p.id,
-        text: `${texts.warnings.length} warning${texts.warnings.length === 1 ? "" : "s"} from dp check: ${texts.warnings[0]}`,
-        target: null,
+        text: `${titles.length} finding${titles.length === 1 ? "" : "s"} to look at: ${titles[0]}${keyCodeUnchecked ? " (key code is checked on the Findings page)" : ""}`,
+        target: { type: "page", id: "findings" },
       });
     }
     for (const d of texts.drafts) {

@@ -22,7 +22,7 @@ import type { Project } from "../core/project.js";
 import { allViews, type Element, type Relationship as WsRelationship } from "../core/workspace.js";
 import { buildIndex } from "../core/modelEdits.js";
 import { isObj } from "../core/util.js";
-import type { AppState, AttachmentRef, ChecklistResponse, CommentList, Decision, ExportData, ExportMeta, ReferenceListResponse } from "../shared/types.js";
+import type { AppState, AttachmentRef, ChecklistResponse, CommentList, Decision, ExportData, ExportMeta, FindingsResponse, ReferenceListResponse } from "../shared/types.js";
 import { localPathsInExtra } from "./snapshot.js";
 import { EXISTS_NOW, EXPORT_WITH, type ExportChoices, type WithName, type WithoutName } from "./options.js";
 
@@ -398,7 +398,18 @@ export function buildReport(input: ReportInput): ExportReport {
   const attachedRows = attached.map((a) =>
     "hash" in a ? `${shown(a.name)} (${size(a.size)})` : `${shown(a.name)}: on someone's computer, ${a.pathRemoved ? `file name ${shown(a.local)} only` : shown(a.local)}`,
   );
+  // Who acknowledged a finding, and why: what the findings answer holds (nothing with --without findings).
+  const findings = answers.get("/findings") as FindingsResponse | undefined;
+  const acknowledgements = (findings?.findings ?? []).flatMap((f) => {
+    if (!f.acknowledged) return [];
+    const t = f.target;
+    const rel = t.type === "relationship" ? state.relationships.find((r) => r.id === t.id) : undefined;
+    const view = t.type === "diagram" ? [...state.diagrams, ...state.flows].find((d) => d.key === t.id) : undefined;
+    const about = t.type === "project" ? "The project" : rel ? relName(rel) : (view?.title ?? (t.type === "element" ? name.get(t.id) : undefined) ?? t.id);
+    return [`${about}: ${f.acknowledged.by ? `${shown(f.acknowledged.by)}: ` : ""}${shown(f.acknowledged.reason)}`];
+  });
   const mayNotLeave = [
+    list("Acknowledgements", acknowledgements, "Leave them out with --without findings."),
     list(
       "Comment authors",
       [...authors].map(([a, n]) => `${shown(a)}: ${n} comment${n === 1 ? "" : "s"}, replies or resolutions`),

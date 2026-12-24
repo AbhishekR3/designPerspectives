@@ -4,7 +4,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { formatReport } from "../../src/export/exportReport.js";
+import { formatReport, readAnswers } from "../../src/export/exportReport.js";
+import type { FindingsResponse } from "../../src/shared/types.js";
 import { filesWith, PLANT, richProject, runExport, smallProject, stateOf } from "./exportFixture.js";
 import { ok } from "./helpers.js";
 
@@ -205,5 +206,54 @@ describe("the secret check", () => {
     const { report } = await runExport(dir);
     expect(report.secrets.refused).toEqual([]);
     expect(stateOf((await runExport(dir)).files).elements.length).toBe(7);
+  });
+});
+
+describe("findings in an export", () => {
+  async function withAcknowledgement(): Promise<{ dir: string; reason: string }> {
+    const { dir, c, ids } = await smallProject();
+    await ok(c.patch(`/api/elements/${ids.api}`, { data: [{ name: "orders", kind: "table" }] }));
+    await ok(c.patch(`/api/relationships/${ids.r3}`, { dataAccess: [{ asset: "orders", mode: "read", ops: "R" }] }));
+    const { findings } = await ok(c.get("/api/findings"));
+    const reason = "Plantedreason: filled by a nightly job";
+    await ok(c.post("/api/findings/acknowledge", { finding: findings[0].id, reason }));
+    return { dir, reason };
+  }
+
+  it("holds the findings and names who acknowledged and why, with no stale list and what was not checked", async () => {
+    const { dir, reason } = await withAcknowledgement();
+    const run = await runExport(dir);
+    const answer = readAnswers(run.files).answers.get("/findings") as FindingsResponse;
+    expect(answer.findings.map((f) => f.acknowledged?.reason)).toContain(reason);
+    expect(answer.stale).toEqual([]);
+    expect(answer.notChecked.length).toBeGreaterThan(0);
+    const acks = heading(run.report, "Acknowledgements");
+    expect(acks.count).toBe(1);
+    expect(acks.examples[0]).toContain("Plantedreason");
+    expect(acks.note).toBe("Leave them out with --without findings.");
+    expect(run.report.secrets.refused).toEqual([]);
+  });
+
+  it("names what was acknowledged by its title, a flow as well", async () => {
+    const { dir, c, ids } = await smallProject();
+    const { key } = await ok(c.post("/api/flows", { title: "Place an order" }));
+    await ok(c.put(`/api/flows/${key}`, { steps: [{ relationshipId: ids.r2, example: "short" }] }));
+    // A sample over the limit, as a file written by hand can hold.
+    const file = path.join(dir, "architecture", "workspace.json");
+    fs.writeFileSync(file, fs.readFileSync(file, "utf-8").replace("short", "x".repeat(1200)));
+    const { findings } = (await ok(c.get("/api/findings"))) as FindingsResponse;
+    const f = findings.find((x) => x.rule === "sample/too-long")!;
+    expect(f.target).toEqual({ type: "diagram", id: key });
+    await ok(c.post("/api/findings/acknowledge", { finding: f.id, reason: "A real order." }));
+    expect(heading((await runExport(dir)).report, "Acknowledgements").examples[0]).toMatch(/^Place an order: .*A real order\.$/);
+  });
+
+  it("--without findings leaves out the answer and the acknowledgements", async () => {
+    const { dir, reason } = await withAcknowledgement();
+    const run = await runExport(dir, { without: ["findings"] });
+    expect(readAnswers(run.files).answers.has("/findings")).toBe(false);
+    expect([...run.files.values()].some((b) => b.toString("utf8").includes(reason))).toBe(false);
+    expect(heading(run.report, "Acknowledgements").count).toBe(0);
+    expect(run.report.leftOut.byChoice).toEqual(["--without findings: findings and acknowledgements left out"]);
   });
 });

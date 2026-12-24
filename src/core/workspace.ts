@@ -10,6 +10,7 @@
  */
 
 import { readFileSync } from "node:fs";
+import { ACKS_KEY } from "./ackData.js";
 import { isObj, ordered, stableJson, type Obj } from "./util.js";
 
 export type Kind = "person" | "softwareSystem" | "container" | "component";
@@ -206,12 +207,23 @@ const nonEmpty = (_k: string, v: unknown) => Array.isArray(v) && v.length === 0;
 const REL_KEYS = ["id", "sourceId", "destinationId", "description", "technology", "tags", "url", "properties"];
 const EL_KEYS = ["id", "name", "description", "tags", "url", "properties", "relationships"];
 
+/**
+ * Properties as written: acknowledgements (`dp.acks`) are always the last property, so an object split into units
+ * (modelUnits.ts) and put back is the same file. Without them, the properties exactly as they are.
+ */
+function acksLast(props: Record<string, string>): Record<string, string> {
+  const { [ACKS_KEY]: acks, ...rest } = props;
+  return { ...rest, [ACKS_KEY]: acks! };
+}
+const hasAcks = (o: { properties?: Record<string, string> | null }): o is { properties: Record<string, string> } => isObj(o.properties) && ACKS_KEY in o.properties;
+
 function dumpRel(r: Relationship): Obj {
-  return ordered(r, REL_KEYS);
+  return ordered(hasAcks(r) ? { ...r, properties: acksLast(r.properties) } : r, REL_KEYS);
 }
 
 function dumpEl(e: Element, kind: Kind): Obj {
   const o: Obj = { ...e, relationships: e.relationships.map(dumpRel) };
+  if (hasAcks(e)) o.properties = acksLast(e.properties);
   if (kind === "person") return ordered(o, [...EL_KEYS, "location"], nonEmpty);
   if (kind === "softwareSystem") {
     o.containers = (e.containers ?? []).map((c) => dumpEl(c, "container"));
@@ -230,9 +242,12 @@ function dumpView(v: View): Obj {
     elements: v.elements.map((e) => ordered(e, ["id", "x", "y"])),
     relationships: v.relationships.map((r) => ordered(r, ["id", "description", "order", "response"])),
   };
-  // Sticky notes are always the last property, so a view split into units (modelUnits.ts) and put back is the same file.
-  if (v.properties && "dp.stickies" in v.properties) {
-    const { ["dp.stickies"]: stickies, ...rest } = v.properties;
+  // Sticky notes are always the last property and acknowledgements the one before them (the last without notes), so a view
+  // split into units (modelUnits.ts) and put back is the same file.
+  if (hasAcks(v)) o.properties = acksLast(v.properties);
+  const props = o.properties as Record<string, string> | null | undefined;
+  if (props && "dp.stickies" in props) {
+    const { ["dp.stickies"]: stickies, ...rest } = props;
     o.properties = { ...rest, "dp.stickies": stickies };
   }
   return ordered(o, ["key", "order", "title", "description", "properties", "softwareSystemId", "containerId", "elementId", "elements", "relationships"], nonEmpty);
@@ -252,7 +267,7 @@ export function workspaceData(ws: Workspace): Obj {
   const viewsIn: Obj = { ...ws.views };
   for (const name of VIEW_LISTS) viewsIn[name] = ws.views[name].map(dumpView);
   const views = ordered(viewsIn, VIEW_LISTS, nonEmpty);
-  return ordered({ ...ws, model, views }, ["id", "name", "description", "properties", "model", "views"]);
+  return ordered({ ...ws, ...(hasAcks(ws) ? { properties: acksLast(ws.properties) } : {}), model, views }, ["id", "name", "description", "properties", "model", "views"]);
 }
 
 export function dumpWorkspace(ws: Workspace): string {

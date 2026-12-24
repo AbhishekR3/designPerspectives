@@ -12,6 +12,10 @@
  * A note deleted on one side and only re-placed or freed on the other (a draft that deletes a box frees the notes on
  * it) is deleted, with no conflict; a note whose text changed on one side and that was deleted on the other conflicts.
  *
+ * The same finding acknowledged on both sides (added in both, or changed in both) keeps main's acknowledgement, with no
+ * conflict: both say the finding is fine. One removed on one side and changed on the other conflicts as usual. One whose
+ * holder (the element, relationship or diagram it is about) is gone after the merge goes with it, without a word.
+ *
  * An element's parent is part of its unit, so moving an element (to another system or container) is
  * a change to that element: it merges like any other change, conflicts with a different change to
  * the same element on the other side, and a move into a parent the other side removed is caught by
@@ -26,7 +30,7 @@
  */
 
 import { parseKey } from "./diagrams.js";
-import { isLayoutUnit, sameUnit, unitLabel, type Unit, type Units } from "./modelUnits.js";
+import { isLayoutUnit, PROJECT_HOLDER, sameUnit, unitLabel, type Unit, type Units } from "./modelUnits.js";
 import type { Conflict } from "../shared/types.js";
 
 export interface MergeNames {
@@ -42,6 +46,8 @@ export interface MergeResult {
 export function merge3(base: Units, ours: Units, theirs: Units, names: MergeNames = { ours: "main", theirs: "the draft" }): MergeResult {
   const conflicts: Conflict[] = [];
   const chosen = new Map<string, Unit>();
+  /** Conflicts over an acknowledgement, by its holder: they stand only when the holder is still there after the merge. */
+  const ackConflicts: { holder: string; conflict: Conflict }[] = [];
 
   for (const key of keyOrder(ours, theirs)) {
     const b = base.get(key);
@@ -54,12 +60,21 @@ export function merge3(base: Units, ours: Units, theirs: Units, names: MergeName
     else if (isLayoutUnit((t ?? o)!)) pick = t;
     else if (b?.t === "stk" && (!o || !t) && onlyPlaced(b, (o ?? t)!)) pick = undefined;
     else if (b?.t === "stk" && o?.t === "stk" && t?.t === "stk" && (b.v.text === o.v.text || b.v.text === t.v.text || o.v.text === t.v.text)) pick = mergeSticky(b, o, t);
+    else if (o?.t === "ack" && t?.t === "ack") pick = o;
     else {
-      conflicts.push({ label: unitLabel((t ?? o)!), reason: bothReason(b, o, t, names) });
+      const u = (t ?? o)!;
+      const conflict = { label: unitLabel(u), reason: bothReason(b, o, t, names) };
+      if (u.t === "ack") ackConflicts.push({ holder: u.holder, conflict });
+      else conflicts.push(conflict);
       pick = o;
     }
     if (pick) chosen.set(key, pick);
   }
+
+  // An acknowledgement stays only where its holder does.
+  const held = (holder: string) => holder === PROJECT_HOLDER || chosen.has(holder);
+  for (const [key, u] of chosen) if (u.t === "ack" && !held(u.holder)) chosen.delete(key);
+  conflicts.push(...ackConflicts.filter((c) => held(c.holder)).map((c) => c.conflict));
 
   // References between units.
   const removedBy = (key: string) => (ours.has(key) ? names.theirs : names.ours);
@@ -175,11 +190,13 @@ const scopeOf = (diagramKey: string): string | null => parseKey(diagramKey)?.sco
 /**
  * The units of `theirs` (a draft) to reset to `base` so that resetting `seeds` leaves a consistent model.
  * Downward, for a unit the draft added (it goes away): an element's children and the relationships that
- * touch it; positions, styles, layout entries and diagram views about an element or relationship; the
- * stored data of a view that goes; with `flows`, flows that step over a relationship that goes; with
- * `decisions`, decisions that name something that goes. Upward, for a unit that comes back as in the base:
- * its parent, the ends of a relationship, the relationships of a flow's steps and the view of a position,
- * when the draft does not have them. Keys in neither version are ignored.
+ * touch it; positions, styles, layout entries, acknowledgements and diagram views about an element or
+ * relationship; the stored data of a view that goes, its sticky notes and acknowledgements included; with
+ * `flows`, flows that step over a relationship that goes; with `decisions`, decisions that name something
+ * that goes. Upward, for a unit that comes back as in the base: its parent, the ends of a relationship, the
+ * relationships of a flow's steps, the view of a position and the holder of an acknowledgement, when the
+ * draft does not have them. An object the draft removed also brings back the acknowledgements it had: they went
+ * with it, nobody took them back. Keys in neither version are ignored.
  */
 export function revertClosure(base: Units, theirs: Units, seeds: Iterable<string>, opts: ClosureOptions = {}): RevertSet {
   const keys = new Set<string>();
@@ -198,6 +215,7 @@ export function revertClosure(base: Units, theirs: Units, seeds: Iterable<string
   const viewKids = new Map<string, string[]>();
   const flowsOver = new Map<string, string[]>();
   const decsAbout = new Map<string, string[]>();
+  const baseAcks = new Map<string, string[]>();
   const push = (m: Map<string, string[]>, id: string | null, k: string) => {
     if (id === null) return;
     const l = m.get(id);
@@ -224,6 +242,10 @@ export function revertClosure(base: Units, theirs: Units, seeds: Iterable<string
       case "stk":
         push(viewKids, u.view, k);
         break;
+      case "ack":
+        if (u.holder.startsWith("view:")) push(viewKids, u.holder.slice("view:".length), k);
+        else if (u.holder !== PROJECT_HOLDER) push(about, u.holder.slice(u.holder.indexOf(":") + 1), k);
+        break;
       case "lay":
         push(about, u.id, k);
         push(about, scopeOf(u.diagram), k);
@@ -239,6 +261,8 @@ export function revertClosure(base: Units, theirs: Units, seeds: Iterable<string
         break;
     }
   }
+
+  for (const [k, u] of base) if (u.t === "ack") push(baseAcks, u.holder, k);
 
   for (const s of seeds) add(s, null);
   while (queue.length) {
@@ -270,6 +294,8 @@ export function revertClosure(base: Units, theirs: Units, seeds: Iterable<string
       else if (b.t === "rel") for (const e of new Set([b.owner, String(b.v.sourceId), String(b.v.destinationId)])) need(`el:${e}`);
       else if (b.t === "view" && b.mode === "flow") for (const s of (b.v.relationships as { id: string }[] | undefined) ?? []) need(`rel:${String(s.id)}`);
       else if (b.t === "vel" || b.t === "vrel" || b.t === "stk") need(`view:${b.view}`);
+      else if (b.t === "ack" && b.holder !== PROJECT_HOLDER) need(b.holder);
+      if (!t) baseAcks.get(k)?.forEach((x) => add(x, k));
     }
   }
   return { keys, because };

@@ -10,12 +10,11 @@
  * a hidden path.
  */
 
-import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { BUILT_IN_DOTS, neverDot, NO_DOTS, type DotRule } from "./dotPaths.js";
 import { blobBytes, blobSizes, gitText as git, GitTimeout, isPlainFile, lsTree } from "./gitRun.js";
-import { atomicWrite, isHidden, isObj, keepReal, keptAnswer, realFresh, realLoose, realpathsKept, stableJson } from "./util.js";
+import { atomicWrite, isHidden, isObj, keepReal, keptAnswer, realFresh, realLoose, realpathsKept, sha1, stableJson } from "./util.js";
 import { ModelError, normpath } from "./modelEdits.js";
 
 export const MAX_BYTES = 1_000_000;
@@ -111,7 +110,7 @@ export interface CodeGate {
   mask(rel: string, text: string): string | null;
 }
 
-export const sha1 = (text: string): string => createHash("sha1").update(text, "utf-8").digest("hex");
+export { sha1 };
 
 /** A clean relative path, or null for anything that leaves the root. */
 export function cleanRel(rel: string): string | null {

@@ -153,7 +153,13 @@ describe("characteristics and cost", () => {
       sc.lenses = lenses;
       return errors(ws, sc).filter((e) => e.includes("Lens"));
     };
-    expect(lensErrors([makeLens({ id: "a", name: "A", defaultOverlay: "@cost" }), makeLens({ id: "b", name: "B", defaultOverlay: "@char:Scalability" })])).toEqual([]);
+    expect(
+      lensErrors([
+        makeLens({ id: "a", name: "A", defaultOverlay: "@cost" }),
+        makeLens({ id: "b", name: "B", defaultOverlay: "@char:Scalability" }),
+        makeLens({ id: "c", name: "C", defaultOverlay: "@findings" }),
+      ]),
+    ).toEqual([]);
     expect(lensErrors([makeLens({ id: "c", name: "C", defaultOverlay: "@char:Nope" })]).some((e) => e.includes("Nope"))).toBe(true);
   });
 

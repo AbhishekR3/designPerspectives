@@ -4,6 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { projectCodeGate, searchGate } from "../../src/assistant/fileGate.js";
 import { planTask, type BmoEnv } from "../../src/assistant/runTask.js";
+import { acknowledgeFinding } from "../../src/core/acknowledgements.js";
 import { checkProject } from "../../src/core/cliReports.js";
 import { CodePlan, DiskCode, OverlayCode, type CodeGate, type CodeSource } from "../../src/core/codeFiles.js";
 import { Drafts } from "../../src/core/drafts.js";
@@ -376,6 +377,17 @@ describe("the challenge task's lint lines", () => {
     const lints = typeof inputs === "object" && inputs !== null && "lints" in inputs && Array.isArray(inputs.lints) ? inputs.lints.map(String) : [];
     expect(lints.filter((l) => l.includes("key code"))).toEqual([`Warning: "${NAME}" has key code "kc/gone.ts", which is not in ${w.code.label}.`]);
     expect(lints.join("\n")).not.toContain("private");
+  });
+
+  it("name no folder of this computer, and no warning that is acknowledged", () => {
+    const w = world({}, ["src/gone", "src/known"], []);
+    const planned = () => JSON.stringify(planTask(w.env, { task: "challenge", diagram: "containers-internet-banking-system" }).inputs);
+    expect(planned()).toContain('points to \\"src/gone\\", which does not exist in the code folder.');
+    expect(planned()).not.toContain(w.dir);
+    const known = checkProject(w.project).findings.find((f) => f.title.includes("src/known"))!;
+    w.project.edit((ws) => void acknowledgeFinding(ws, buildIndex(ws), known.target, { finding: known.id, reason: "Known.", date: "2026-12-23" }));
+    expect(planned()).toContain('src/gone\\", which');
+    expect(planned()).not.toContain('src/known\\", which');
   });
 });
 

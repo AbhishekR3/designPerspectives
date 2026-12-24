@@ -90,6 +90,7 @@ import type {
   ObservedTrace,
   TraceList,
   ChangeSet,
+  FindingsResponse,
   CodingPlan,
   Conflict,
   Diagram,
@@ -120,6 +121,9 @@ export function setContext(model: string, compare: string | null): void {
   context.model = model;
   context.compare = compare;
 }
+
+/** The model version requests ask for now. It changes before the state of a new version has arrived. */
+export const requestedModel = (): string => context.model;
 
 /** The hub project every project request goes to (header X-DP-Project); null when the server serves one project. */
 let project: string | null = null;
@@ -387,6 +391,10 @@ export const api = {
     patch: { status?: "open" | "resolved"; text?: string; kind?: CommentKind; position?: Pt | null; anchor?: CommentAnchor | null; author?: string; attachments?: AttachmentChange },
   ) => request<CommentThread>("PATCH", `/comments/${enc(id)}`, patch),
   deleteComment: (id: string) => request("DELETE", `/comments/${enc(id)}`),
+  /** The findings of the version shown (MOD-19); an acknowledgement is a change of that version. */
+  findings: () => request<FindingsResponse>("GET", "/findings"),
+  findingAcknowledge: (finding: string, reason: string) => request<FindingsResponse>("POST", "/findings/acknowledge", { finding, reason }),
+  findingClear: (finding: string) => request<FindingsResponse>("POST", "/findings/clear", { finding }),
   checklist: () => request<ChecklistResponse>("GET", "/checklist"),
   checklistAdd: (body: { text: string; kind?: ChecklistKind; section?: string; target?: CommentTarget }) => request<ChecklistItem>("POST", "/checklist", body),
   checklistStarter: (id: string) => request<ChecklistResponse>("POST", `/checklist/starters/${enc(id)}`, {}),

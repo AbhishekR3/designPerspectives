@@ -528,6 +528,11 @@ button.link.tree-link .tree-mark {
 .canvas-wrap[data-cw="xs"] .breadcrumb .level-tag {
   display: none;
 }
+/* Below the widest canvas: less room around each page button, so that the bar does not take another row and push the
+   controls under it over the diagram. */
+.canvas-wrap:not([data-cw="lg"]) .diagrams-btn {
+  padding-inline: 5px;
+}
 .canvas-wrap[data-cw="sm"] .lens-pick select {
   max-width: 120px;
 }

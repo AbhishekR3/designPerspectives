@@ -5,6 +5,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { findingId } from "../../src/core/ackData.js";
+import { acknowledgeFinding } from "../../src/core/acknowledgements.js";
 import { checkProject, dataAccessWarnings } from "../../src/core/cliReports.js";
 import { ChecklistStore, checklistPath } from "../../src/core/checklist.js";
 import { CommentStore, commentsPath } from "../../src/core/comments.js";
@@ -23,7 +25,7 @@ import { loadInterview, scanMark } from "../../src/import/importStatus.js";
 import { laterCards, planInterview } from "../../src/import/interview.js";
 import { scanRepo } from "../../src/import/scan.js";
 import { accessMatrix } from "../../src/shared/dataAccess.js";
-import { CHECKLIST_RULES, type ImportFile } from "../../src/shared/types.js";
+import { CHECKLIST_RULES, type FindingsResponse, type ImportFile } from "../../src/shared/types.js";
 import { stableJson } from "../../src/core/util.js";
 import { bmoSuggestionsPath, readKept, writeRun } from "../../src/assistant/interviewBmo.js";
 import { destinationOf, planOptionsOf, planTask, previewOf } from "../../src/assistant/runTask.js";
@@ -34,7 +36,7 @@ import { mergedImport } from "../../src/assistant/importParts.js";
 import { createApp } from "../../src/server/app.js";
 import { createHubApp } from "../../src/server/hub.js";
 import { Client, client } from "./helpers.js";
-import { envOf, importFile, serviceObject, shopDir } from "./importPartsFixture.js";
+import { envOf, importFile, scanShop, serviceObject, shopDir } from "./importPartsFixture.js";
 import { between, BmoWalk, item, thing } from "./interviewBmoFixture.js";
 import { Walk, type Repo } from "./interviewWalkFixture.js";
 import { CODE_SIZE, hashFolder, largeCodeTree, scaleFactor, SIZE_L, SIZE_M, writeLargeProject } from "./largeModel.js";
@@ -80,6 +82,11 @@ const BASE_BUDGET = {
   // Wave 33a, same machine, 2026-12-22, three runs: the split of a question that names 50 components of model M, each with a
   // folder of 25 files, in a window of 32,000 tokens (14 turns). 4x, not 3x: dp itself gives up at 10 s, so this must stay well under.
   planSplit: 6_000, // measured 1,479 to 1,486 ms
+  // Wave 6, same machine, 2026-12-24, three runs: GET /api/findings, which the page asks for after every edit.
+  findings: 250, // measured 24 to 25 ms (model M); floor
+  findingsAcknowledged: 330, // measured 106 to 111 ms: model M with a missing code path and an acknowledgement on each of its 1,110 elements
+  findingsCode: 1_750, // measured 574 to 578 ms: 5,000 files, scanned, with 100 components of 12 key code entries each
+  findingsLarge: 250, // measured 44 to 55 ms (model L); floor
   // Wave 33b, same machine, 2026-12-22, one run each when written: about 10x, so only a change of the order of the work fails.
   planParts: 11_000, // measured 1,104 ms: the parts of C2 of a scan with 200 services (400 candidates) in a window of 64,000 tokens (8 parts)
   mergeLargePart: 3_000, // see below: an answer near what an import file may hold, every line to one candidate nobody has an object for
@@ -326,6 +333,9 @@ describe.skipIf(!RUN_L)("model L: 5,000 elements and 20,000 lines", () => {
     expect(p.loadErrors).toEqual([]);
     const r = await timed("L check", BUDGET.largeCheck, () => checkProject(p));
     expect(r.errors).toEqual([]);
+    const app = createApp(root);
+    const res = await timedBest("L findings", BUDGET.findingsLarge, () => app.request("/api/findings"));
+    expect(res.status).toBe(200);
   });
 });
 
@@ -717,5 +727,69 @@ describe("a look at the import interview with BMO's stored answers (Wave 15b)", 
     expect(l.bmo!.notes.filter((n) => /not shown/.test(n.text)).length).toBeGreaterThan(50); // 50 for a section
     expect(l.bmo!.suggestions.length).toBeGreaterThanOrEqual(100);
     expect(l.plan!.sections.flatMap((s) => s.cards).filter((c) => c.basis === "bmo")).toHaveLength(52 * 50);
+  });
+});
+
+describe("GET /api/findings on large projects (Wave 6)", () => {
+  const look = async (root: string, label: string, budget: number): Promise<FindingsResponse> => {
+    const app = createApp(root);
+    return timedBest(label, budget, async () => {
+      const r = await app.request("/api/findings");
+      expect(r.status).toBe(200);
+      return (await r.json()) as FindingsResponse;
+    });
+  };
+
+  it("answers for model M", { timeout: TIMEOUT }, async () => {
+    const root = tmp();
+    writeLargeProject(root, SIZE_M);
+    const r = await look(root, "M findings", BUDGET.findings);
+    expect(r.stale).toEqual([]);
+  });
+
+  it("answers for model M when every element has an acknowledgement", { timeout: TIMEOUT }, async () => {
+    const root = tmp();
+    writeLargeProject(root, SIZE_M);
+    let elements = 0;
+    new Project(root).edit((ws, sc) => {
+      for (const id of buildIndex(ws).elements.keys()) {
+        updateElement(ws, sc, id, { codePaths: [`gone/${id}`] });
+        const target = { type: "element", id } as const;
+        acknowledgeFinding(ws, buildIndex(ws), target, {
+          finding: findingId("code/path-missing", target, [`gone/${id}`]),
+          reason: "The code of this part is in another repository.",
+          by: "Ann",
+          date: "2026-12-01",
+        });
+        elements++;
+      }
+    });
+    expect(elements).toBeGreaterThan(1000);
+    const r = await look(root, "M findings, every element acknowledged", BUDGET.findingsAcknowledged);
+    expect(r.findings.filter((f) => f.rule === "code/path-missing" && f.acknowledged)).toHaveLength(elements);
+    expect(r.stale).toEqual([]);
+  });
+
+  it("answers for a scanned code tree with 100 components, each with code paths and 12 key code entries", { timeout: TIMEOUT }, async () => {
+    const root = tmp();
+    initProject(root, { name: "Scale findings" });
+    const files = largeCodeTree(root, CODE_SIZE);
+    const nameIn = (i: number): string => (files[i]!.endsWith(".py") ? `run_${i}` : files[i]!.endsWith(".ts") ? `run${i}` : `Unit${i}`);
+    new Project(root).edit((ws, sc) => {
+      const sys = createElement(ws, { kind: "softwareSystem", name: "Scale" });
+      const con = createElement(ws, { kind: "container", name: "Code", parentId: sys });
+      updateElement(ws, sc, con, { codePaths: Array.from({ length: 20 }, (_, n) => `pkg${String(n).padStart(2, "0")}`) });
+      for (let d = 0; d < 100; d++) {
+        const id = createElement(ws, { kind: "component", name: `Part ${d}`, parentId: con });
+        const keyCode = Array.from({ length: 12 }, (_, k) => ({ path: files[d + 200 * k]!, name: nameIn(d + 200 * k) }));
+        updateElement(ws, sc, id, { codePaths: [path.dirname(files[d]!)], keyCode });
+      }
+    });
+    scanShop(root);
+    const r = await look(root, "findings with a scan and 1,200 key code entries", BUDGET.findingsCode);
+    // Everything was looked at: the key code within one look's limits, and the files of the 100 folders no component maps.
+    expect(r.notChecked.flatMap((n) => n.rules)).toEqual([]);
+    expect(r.findings.some((f) => f.rule === "code/unmapped")).toBe(true);
+    expect(r.findings.filter((f) => f.rule.startsWith("key-code/"))).toEqual([]);
   });
 });

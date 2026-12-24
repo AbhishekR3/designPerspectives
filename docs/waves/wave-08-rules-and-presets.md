@@ -49,7 +49,7 @@ This wave covers "other ways": the model and the code. Finding anti-patterns fro
 - The settings pattern to copy: the sidecar's cleaned settings blocks (`src/core/designPerspectivesFile.ts`).
 - The several-writers flag (`src/core/catalog.ts:139-144`).
 - From earlier waves:
-  - the Finding shape, acknowledgements and the Findings UI (Wave 6);
+  - the Finding shape, acknowledgements and the Findings UI ([Wave 6](wave-06-review.md), built: `FINDING_RULES` and `modelFindings` in `src/core/findings.ts`, `BOTTLENECK_DEPENDENTS`, the shared list `ui/src/common/Findings.tsx`, the Findings page and the "Findings" overlay);
   - coupling numbers and cycles, computed from the model (Wave 7);
   - CRUD letters (Wave 4);
   - the reference library (Wave 3).
@@ -124,7 +124,7 @@ This wave covers "other ways": the model and the code. Finding anti-patterns fro
 5. **Silencing** (★Q8.4). A finding is silenced by acknowledging it (Wave 6), and `dp check` counts the acknowledged ones. Nothing blocks a save (★Q8.1).
 6. **Surfaces.**
    - A Rules page (`p=rules`): preset switches; rules with their counts and severities; the Findings list, each linked to its reference entry.
-   - A "findings" overlay.
+   - The "Findings" overlay of Wave 6 shows the new findings too.
    - `dp check --preset <name> --fail-on warn|error`.
    - A CI example.
    - **`dp checklist`** (read-only): lists the checklist items with their state and the answer, as text or `--json`. It never fails (exit code 0) and changes nothing; ticking and answering stay in the UI.

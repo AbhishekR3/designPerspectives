@@ -11,6 +11,7 @@ import { Markdown } from "../common/Markdown";
 import { confirmDialog } from "../common/dialogs";
 import { move } from "../common/unsavedRegistry";
 import { Icon } from "../common/icons";
+import { objectName } from "../common/objectName";
 import { errorMessage, notify, run } from "../common/notify";
 import { plural } from "../common/plural";
 import { isExport } from "../exportMode";
@@ -401,16 +402,6 @@ function DecisionsIntro({ state, onSelect }: { state: AppState; onSelect(id: str
       </dl>
     </div>
   );
-}
-
-/** Names for element and relationship IDs. */
-export function objectName(state: AppState, id: string): string | null {
-  const el = state.elements.find((e) => e.id === id);
-  if (el) return el.name;
-  const r = state.relationships.find((x) => x.id === id);
-  if (!r) return null;
-  const n = (x: string) => state.elements.find((e) => e.id === x)?.name ?? x;
-  return `${n(r.sourceId)} → ${n(r.destinationId)}${r.description ? `: ${r.description}` : ""}`;
 }
 
 function Prose({ text }: { text: string }) {

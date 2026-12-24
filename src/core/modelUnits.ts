@@ -13,6 +13,9 @@
  *   vrel:<viewKey>:<relId>        per-view relationship data on a diagram view (rare)
  *   stk:<viewKey>:<id>            a sticky note on a diagram or flow view (stickyData.ts), taken out of the view's
  *                                 dp.stickies (left in the view when that value is not exactly as dp writes it)
+ *   ack:<holder>:<finding>        an acknowledgement of a finding (ackData.ts), taken out of its holder's dp.acks (left there
+ *                                 when that value is not exactly as dp writes it). The holder is `project`, `el:<id>`,
+ *                                 `rel:<id>` or `view:<key>` (a diagram or flow view); one whose holder is gone goes with it
  *   views:<key>                   other view lists and view configuration, kept whole
  *   sc:<key>                      sidecar fields (characteristics list, cost settings, unknown)
  *   tg:<name> · lens:<id> · style:<target> · lay:<diagram>:<section>:<id> · laymeta:<diagram>
@@ -28,6 +31,7 @@
  */
 
 import { isObj, type Obj } from "./util.js";
+import { ackProblems, ACKS_KEY, acksStoredCanonically, readAcks, ruleOf, writeAcks, type StoredAck } from "./ackData.js";
 import { readStickies, STICKIES_KEY, storedCanonically, writeStickies, type StoredSticky } from "./stickyData.js";
 import { parseKey, VIEW_LIST_OF_LEVEL } from "./diagrams.js";
 import { sidecarData, toSidecar, type Sidecar } from "./designPerspectivesFile.js";
@@ -45,6 +49,7 @@ export type Unit =
   | { t: "vel"; view: string; v: Obj }
   | { t: "vrel"; view: string; v: Obj }
   | { t: "stk"; view: string; v: StoredSticky }
+  | { t: "ack"; holder: string; v: StoredAck }
   | { t: "views"; k: string; v: unknown }
   | { t: "sc"; k: string; v: unknown }
   | { t: "tg"; v: Obj }
@@ -85,11 +90,46 @@ function viewMode(list: string, v: Obj): "diagram" | "flow" | "whole" {
   return r && r.level in VIEW_LIST_OF_LEVEL && VIEW_LIST_OF_LEVEL[r.level] === list ? "diagram" : "whole";
 }
 
+/** The holder of the acknowledgements of the project itself; any other holder is the unit key of the object. */
+export const PROJECT_HOLDER = "project";
+
+type Props = { properties?: Record<string, string> | null };
+
+/** Take the acknowledgements out of `o` (an object of `workspaceData`, made for this split: only `o` itself is changed) when they are stored as dp writes them (`readable`: when dp can read them); its empty properties go too. */
+function takeAcks(o: Obj, readable = false): StoredAck[] {
+  if (!(readable ? ackProblems((o as Props).properties?.[ACKS_KEY]).length === 0 : acksStoredCanonically(o as Props))) return [];
+  const list = readAcks(o as Props);
+  if (!list.length) return [];
+  const { [ACKS_KEY]: _acks, ...others } = o.properties as Record<string, string>;
+  if (Object.keys(others).length) o.properties = others;
+  else delete o.properties;
+  return list;
+}
+
+/** Put acknowledgements back on their holder. A value still there (not as dp writes it) keeps what it holds, and is left alone when it cannot be read. */
+function putAcks(o: Props, list: readonly StoredAck[]): void {
+  const raw = o.properties?.[ACKS_KEY];
+  if (raw !== undefined && ackProblems(raw).length) return;
+  const had = readAcks(o);
+  const named = new Set(list.map((a) => a.finding));
+  writeAcks(o, [...had.filter((a) => !named.has(a.finding)), ...list]);
+}
+
 const onlyId = (o: Obj) => Object.keys(o).every((k) => k === "id");
 
-export function flatten(ws: Workspace, sc: Sidecar, decisions: Decision[] = [], roles?: readonly RoleDef[]): Units {
+/**
+ * The units of a model. `opts.toCompare` is for a comparison that is only shown (diff.ts), never put back: acknowledgements
+ * typed into the file by hand are units too, so a review names them as acknowledgements and not as "Other data".
+ */
+export function flatten(ws: Workspace, sc: Sidecar, decisions: Decision[] = [], roles?: readonly RoleDef[], opts: { toCompare?: boolean } = {}): Units {
   const out: Units = new Map();
   const w = workspaceData(ws);
+  // Acknowledgements come after the views, in the order of their holders, so they never stand between two elements.
+  const acks: [string, Unit][] = [];
+  const addAcks = (holder: string, list: readonly StoredAck[]) => {
+    for (const a of list) acks.push([`ack:${holder}:${a.finding}`, { t: "ack", holder, v: a }]);
+  };
+  addAcks(PROJECT_HOLDER, takeAcks(w, opts.toCompare));
   for (const [k, v] of Object.entries(w)) if (k !== "model" && k !== "views") out.set(`ws:${k}`, { t: "ws", k, v });
 
   const model = (w.model ?? {}) as Obj;
@@ -97,8 +137,12 @@ export function flatten(ws: Workspace, sc: Sidecar, decisions: Decision[] = [], 
   const rels: [string, Unit][] = [];
   const addEl = (e: Obj, kind: Kind, parent: string | null) => {
     const { relationships, containers, components, ...rest } = e;
+    addAcks(`el:${String(e.id)}`, takeAcks(rest, opts.toCompare));
     out.set(`el:${String(e.id)}`, { t: "el", kind, parent, v: rest });
-    for (const r of (relationships as Obj[] | undefined) ?? []) rels.push([`rel:${String(r.id)}`, { t: "rel", owner: String(e.id), v: r }]);
+    for (const r of (relationships as Obj[] | undefined) ?? []) {
+      addAcks(`rel:${String(r.id)}`, takeAcks(r, opts.toCompare));
+      rels.push([`rel:${String(r.id)}`, { t: "rel", owner: String(e.id), v: r }]);
+    }
     for (const c of (containers as Obj[] | undefined) ?? []) addEl(c, "container", String(e.id));
     for (const c of (components as Obj[] | undefined) ?? []) addEl(c, "component", String(e.id));
   };
@@ -120,6 +164,7 @@ export function flatten(ws: Workspace, sc: Sidecar, decisions: Decision[] = [], 
         continue;
       }
       const { elements, relationships, ...rest } = view;
+      addAcks(`view:${key}`, takeAcks(rest, opts.toCompare));
       const props = rest.properties as Record<string, string> | undefined;
       const stickies = storedCanonically({ properties: props }) ? readStickies({ properties: props }) : [];
       if (stickies.length) {
@@ -141,6 +186,7 @@ export function flatten(ws: Workspace, sc: Sidecar, decisions: Decision[] = [], 
       }
     }
   }
+  for (const [k, u] of acks) out.set(k, u);
 
   const s = sidecarData(sc);
   for (const [k, v] of Object.entries(s)) if (!SIDECAR_SPLIT.has(k)) out.set(`sc:${k}`, { t: "sc", k, v });
@@ -174,6 +220,8 @@ export function unflatten(units: Units): { ws: Workspace; sc: Sidecar; decisions
   const els = new Map<string, Obj>();
   const viewObjs = new Map<string, { o: Obj; mode: string }>();
   const stickies = new Map<Obj, StoredSticky[]>();
+  const acks = new Map<string, StoredAck[]>();
+  const rels = new Map<string, Obj>();
   const sc: Obj = {};
   const tagGroups: Obj[] = [];
   const lenses: Obj[] = [];
@@ -230,6 +278,12 @@ export function unflatten(units: Units): { ws: Workspace; sc: Sidecar; decisions
         stickies.set(view.o, list);
         break;
       }
+      case "ack": {
+        const list = acks.get(u.holder);
+        if (list) list.push(structuredClone(u.v));
+        else acks.set(u.holder, [structuredClone(u.v)]);
+        break;
+      }
       case "views":
         views[u.k] = u.v;
         break;
@@ -270,7 +324,14 @@ export function unflatten(units: Units): { ws: Workspace; sc: Sidecar; decisions
   for (const u of relUnits) {
     const owner = els.get(u.owner);
     if (!owner) throw new UnitError(`Relationship "${String(u.v.id)}" belongs to an element that does not exist (${u.owner}).`);
-    (owner.relationships as Obj[]).push(structuredClone(u.v));
+    const r = structuredClone(u.v);
+    rels.set(String(r.id), r);
+    (owner.relationships as Obj[]).push(r);
+  }
+  for (const [holder, list] of acks) {
+    const id = holder.slice(holder.indexOf(":") + 1);
+    const o = holder === PROJECT_HOLDER ? top : holder.startsWith("el:") ? els.get(id) : holder.startsWith("rel:") ? rels.get(id) : viewObjs.get(id)?.o;
+    if (o) putAcks(o as Props, list); // the holder is gone: what was said about it goes with it
   }
   const ws = toWorkspace(structuredClone({ ...top, model, views }));
   const sidecar = toSidecar(structuredClone({ ...sc, tagGroups, lenses, styles, layouts }));
@@ -298,6 +359,10 @@ export function unitLabel(u: Unit): string {
       return `Line "${String(u.v.id)}" on ${u.view}`;
     case "stk":
       return `Sticky note "${stickyExcerpt(u.v.text)}" on ${u.view}`;
+    case "ack": {
+      const id = u.holder.slice(u.holder.indexOf(":") + 1);
+      return `Acknowledgement of ${ruleOf(u.v.finding)} on ${u.holder === PROJECT_HOLDER ? "the project" : u.holder.startsWith("view:") ? id : `"${id}"`}`;
+    }
     case "views":
       return `View settings "${u.k}"`;
     case "sc":

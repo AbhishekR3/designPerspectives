@@ -345,8 +345,12 @@ describe("start from a copy of a project", () => {
     expect(r.status, r.text).toBe(200);
     const src = new Project(demo);
     const dst = new Project(path.join(dir, "copy"));
-    // The same model, named for the new project rather than after its source.
-    expect(dst.workspace).toEqual({ ...src.workspace, name: "Copy" });
+    // The same model, named for the new project rather than after its source, with no finding acknowledged (MOD-19).
+    const expected = structuredClone(src.workspace);
+    const acked = expected.model.softwareSystems.find((x) => x.id === "mainframe-banking-system")!;
+    expect(acked.properties!["dp.acks"]).toBeTruthy();
+    delete acked.properties!["dp.acks"];
+    expect(dst.workspace).toEqual({ ...expected, name: "Copy" });
     expect(dst.sidecar).toEqual(src.sidecar);
     expect(src.decisions.length).toBeGreaterThan(0);
     expect(dst.decisions).toEqual(src.decisions);

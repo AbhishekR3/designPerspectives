@@ -29,7 +29,8 @@ import path from "node:path";
 import { Hono, type Context } from "hono";
 import { caseInsensitiveDisk, isHidden, isObj, realLoose, stableJson } from "../core/util.js";
 import { inPrivateFolder } from "../core/codeFiles.js";
-import { ModelError } from "../core/modelEdits.js";
+import { ACKS_KEY } from "../core/ackData.js";
+import { ModelError, withoutProperties } from "../core/modelEdits.js";
 import { hubReferencePath, ReferenceStore } from "../core/reference.js";
 import { clearProjectRoles, isProjectId, onlyPeopleIAdd, UsersError, type OnlyPeopleIAdd } from "../core/users.js";
 import { projectScopes, rolesFor } from "../core/roles.js";
@@ -728,8 +729,10 @@ export class Hub {
       try {
         initProject(root, { demo: template === "demo", name: name.trim() || id });
         if (from) {
-          // The copy is named for the new project, not after its source.
-          new Project(root).write({ ...structuredClone(from.workspace), name: name.trim() || id }, structuredClone(from.sidecar), structuredClone(from.decisions));
+          // The copy is named for the new project, not after its source, and starts with no finding acknowledged (as every copy, MOD-19).
+          const model = { ...structuredClone(from.workspace), name: name.trim() || id };
+          withoutProperties(model, [ACKS_KEY]);
+          new Project(root).write(model, structuredClone(from.sidecar), structuredClone(from.decisions));
           new AttachmentStore(attachmentsPath(root)).copyFrom(from.attachments, files);
         }
       } catch (e) {
@@ -1044,9 +1047,16 @@ export function copyDemoHub(dir: string): void {
   writeHubFile(dir, { ...copied, projects: copied.projects.map((p) => (fresh.has(p.id) ? { ...p, madeByDp: true as const } : p)) });
 }
 
-/** The result of `dp check --hub`; with `comments` asked for, the comment counts of each project that could be loaded (the catalog included), in the hub file's order. */
-export interface HubCheckResult extends CheckResult {
+/**
+ * The result of `dp check --hub`. The findings, stale acknowledgements and unchecked rules of each project that could be
+ * loaded (the catalog included), in the hub file's order; `acknowledged` is their total. With `comments` asked for, the
+ * comment counts too.
+ */
+export interface HubCheckResult extends Pick<CheckResult, "errors" | "warnings" | "infos" | "comments" | "acknowledged"> {
   commentsByProject?: Record<string, CommentCounts>;
+  findingsByProject: Record<string, CheckResult["findings"]>;
+  staleByProject: Record<string, CheckResult["stale"]>;
+  notCheckedByProject: Record<string, CheckResult["notChecked"]>;
 }
 
 /** `dp check --hub`: every project and the catalog, each message prefixed with the project. */
@@ -1056,6 +1066,10 @@ export function checkHubFolder(dir: string, opts: CheckOptions = {}): HubCheckRe
   const warnings: string[] = [];
   const infos: string[] = [];
   const commentsByProject: Record<string, CommentCounts> = {};
+  const findingsByProject: HubCheckResult["findingsByProject"] = {};
+  const staleByProject: HubCheckResult["staleByProject"] = {};
+  const notCheckedByProject: HubCheckResult["notCheckedByProject"] = {};
+  let acknowledged = 0;
   const roots = [...file.projects.map((p) => [p.id, path.resolve(dir, p.path)] as const), ...(file.catalog ? [[CATALOG_ID, path.resolve(dir, file.catalog)] as const] : [])];
   for (const [id, root] of roots) {
     try {
@@ -1065,9 +1079,14 @@ export function checkHubFolder(dir: string, opts: CheckOptions = {}): HubCheckRe
       warnings.push(...r.warnings.map((w) => `[${id}] ${w}`));
       infos.push(...r.infos.map((i) => `[${id}] ${i}`));
       if (r.comments) commentsByProject[id] = r.comments;
+      findingsByProject[id] = r.findings;
+      staleByProject[id] = r.stale;
+      notCheckedByProject[id] = r.notChecked;
+      acknowledged += r.acknowledged;
     } catch (e) {
       errors.push(`[${id}] The model cannot be loaded: ${(e as Error).message}`);
     }
   }
-  return opts.comments ? { errors, warnings, infos, commentsByProject } : { errors, warnings, infos };
+  const all = { errors, warnings, infos, acknowledged, findingsByProject, staleByProject, notCheckedByProject };
+  return opts.comments ? { ...all, commentsByProject } : all;
 }

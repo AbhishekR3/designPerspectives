@@ -687,7 +687,7 @@ function challengeLints(env: BmoEnv, d: Diagram): string[] {
   if (env.view.ref === "main") {
     // The key-code lines come with the same gate as BMO's excerpts: a closed file is never named as missing or found.
     const gate = searchGate(env);
-    check = checkProject(env.project, { keyCode: "problem" in gate ? gate : { source: env.view.code, gate } });
+    check = checkProject(env.project, { noFolderPath: true, keyCode: "problem" in gate ? gate : { source: env.view.code, gate } });
   } else {
     check = { errors: [...env.view.src.loadErrors], warnings: [] };
   }

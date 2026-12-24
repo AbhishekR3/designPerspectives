@@ -154,6 +154,9 @@ export const ROUTE_RULES: Record<string, Action> = {
   "POST /api/relationships": "edit",
   "PATCH /api/relationships/:id": "edit",
   "DELETE /api/relationships/:id": "edit",
+  // routes/findings.ts: an acknowledgement is model data (dp.acks), so it takes the right to change the version shown
+  "POST /api/findings/acknowledge": "edit",
+  "POST /api/findings/clear": "edit",
   // routes/sidecar.ts
   "POST /api/tag-groups": "edit",
   "PUT /api/tag-groups/:name": "edit",

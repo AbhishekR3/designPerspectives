@@ -18,7 +18,7 @@ import { logError } from "../core/logContext.js";
 import type { Drafts } from "../core/drafts.js";
 import { buildIndex, ModelError } from "../core/modelEdits.js";
 import type { Project } from "../core/project.js";
-import { checkProject } from "../core/cliReports.js";
+import { projectErrors } from "../core/cliReports.js";
 import { leftWords } from "../shared/interviewWords.js";
 import type {
   Analysis,
@@ -604,7 +604,7 @@ export function setLevelFinal(project: Project, drafts: Drafts, level: ScanLevel
   if (final) {
     const cur = currentAnalysis(project, drafts);
     if (!cur) throw new ModelError("Scan the code first: a level is finalized against what the scan found.");
-    const unmet = canFinalize(level, cur.analysis, snapshotModel(project.workspace), checkProject(project).errors, lowConfidenceByLevel(drafts)[level] ?? 0);
+    const unmet = canFinalize(level, cur.analysis, snapshotModel(project.workspace), projectErrors(project), lowConfidenceByLevel(drafts)[level] ?? 0);
     if (unmet.length) throw new FinalizeRefused(level, unmet);
   }
   state.levels = { ...defaultState().levels, ...state.levels, [level]: final };

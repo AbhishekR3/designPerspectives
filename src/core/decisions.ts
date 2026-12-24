@@ -533,6 +533,16 @@ function decisionFiles(dir: string): string[] {
   }
 }
 
+/** Whether `dir`, a folder of decisions, is there and dp cannot list it: it looks empty then, and is not known to be. */
+export function decisionsUnlisted(dir: string): boolean {
+  try {
+    fs.readdirSync(dir);
+    return false;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code !== "ENOENT";
+  }
+}
+
 /** The decisions in `<modelDir>/decisions/`, by file name. */
 export function readDecisions(modelDir: string): Decision[] {
   const dir = decisionsDir(modelDir);
@@ -624,14 +634,13 @@ export function decisionErrors(decs: Decision[]): string[] {
   return out;
 }
 
-/** Problems worth a look that do not block saving: decisions about objects no longer in the model. */
-export function decisionWarnings(decs: Decision[], exists: (id: string) => boolean): string[] {
-  const out: string[] = [];
-  for (const d of decs) {
-    for (const a of d.affects) if (!exists(a)) out.push(`Decision ${d.id} "${d.title}" is about "${a}", which is no longer in the model.`);
-  }
-  return out;
+/** What decisions are about that is no longer in the model, one entry per decision and ID, with the line `dp check` prints. */
+export function goneSubjects(decs: readonly Decision[], exists: (id: string) => boolean): { decision: Decision; id: string; line: string }[] {
+  return decs.flatMap((d) => d.affects.filter((a) => !exists(a)).map((id) => ({ decision: d, id, line: `Decision ${d.id} "${d.title}" is about "${id}", which is no longer in the model.` })));
 }
+
+/** Problems worth a look that do not block saving: decisions about objects no longer in the model. */
+export const decisionWarnings = (decs: Decision[], exists: (id: string) => boolean): string[] => goneSubjects(decs, exists).map((g) => g.line);
 
 // ------------------------------------------------------------------ edits
 

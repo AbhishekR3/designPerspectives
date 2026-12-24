@@ -12,7 +12,7 @@ Each decision has a table with the date, and what changed. The first row is the 
 
 **Terms.** "Moved to" means the content is now in another file and no longer a decision entry. "Out of scope" means it is kept in the private `local/` notes (git-ignored). "Planned" means it is in planned_features.md. "Dissolved" means a batch entry whose items went to the entries named. "Not built" marks decided work that is not built yet. Dates in the form "by 2026-11-20" are changes recorded in the text of 2026-11-20 without a date of their own.
 
-The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, PRO-24, COD-14, COD-15, COD-16 and COD-17 are at the end of the decision list (COD-14, of Wave 2b, got its section here on 2026-12-21).
+The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, PRO-24, COD-14, COD-15, COD-16, COD-17 and MOD-19 are at the end of the decision list (COD-14, of Wave 2b, got its section here on 2026-12-21).
 
 ## PRO-01 - Licence, user model and LLM default
 
@@ -178,6 +178,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14 | Kept and rewritten (and now the home of PRO-13): defaults corrected (comments, costs and local paths are in); hub export (D19) moved to planned_features.md; release number and alternatives removed.                                                                                                                                                                                                                                                                                                                                                           |
 | 2026-12-15 | Changed: the folder export (Wave 21a) is built early, the single file and CI examples (21b) late. Defaults in: model, diagrams, notes, decisions, comments, costs, links, owners, run addresses, local paths (not files), library, key code, findings, contracts. Out by default: attached files, code files, checklist, import review, BMO runs. No linked-work option (linked work is removed). When a project has hiding rules, `--as ROLE` is required and the report names the role. One project per export; a whole-hub export is a planned feature (A9). |
 | 2026-12-18 | Changed: the export's snapshot is one version (the model on disk or `ref:` a commit, never a draft) built by the real app; `dp export html` takes `--model main\|ref:<git ref>` (a flag, not `--version`); a report comes first and the folder is written only with `--yes`; a secret-looking value refuses the export unless each field is named with `--allow-secret-looking`; the `--out` rules (a project subfolder is allowed; not `architecture/`, `.dp/`, the project or code folder, or a parent of either; a link is refused); the date is `--date`, else the commit date for `ref:`, else none; `--with` for attachments, code, import review and BMO runs is refused for now; the folder is built (21a), the single file is not (21b). |
+| 2026-12-23 | Built (Wave 6): the snapshot holds the findings of the exported model, with what needs the code, the stored files or the checklist marked as not checked; the report lists the acknowledgements, with who and why, among what may not leave; `--without findings` leaves both out. |
 
 ## PRO-19 - Code import and BMO choices, and the 0.8.0 split (N1 to N15)
 
@@ -523,6 +524,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14 | Kept: the reload warning is decided, not built.                            |
 | 2026-12-15 | Changed: every form with a Save button shares one unsaved-work guard.      |
 | 2026-12-21 | Changed (Wave 34): a "Since you looked" part above "Now"; opening the bell clears its count and rows stay until dismissed or cleared; the browser keeps the "seen" record, the server nothing; "nothing is stored" no longer holds. |
+| 2026-12-23 | Changed (Wave 6): "Now" also counts the warnings nobody acknowledged and opens the Findings page. A notice kind for new findings in "Since you looked" is not built. |
 
 ## DRF-01 - Drafts are folders with a base copy; applying is a three-way merge
 
@@ -697,6 +699,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Changed: one file per thread, and dp refuses to write over an unreadable comments file; own threads and replies can be deleted, others' with a moderation permission; the apply dialog offers to delete threads about removed objects; counts and notifications are Wave 34. |
 | 2026-12-15 | Changed: comments are visible to everyone who can open the project; a role rule never hides one, and a thread about a hidden element shows "a hidden element" with no name.                                                                                                  |
 | 2026-12-21 | Built (Wave 34): notices of new comments and replies, with "seen" kept in the browser and nothing kept by the server; with sign-in off every thread counts except the person's own comments; comment counts in `dp check` and `dp diff` as information lines, never errors; `dp check --json` added. |
+| 2026-12-23 | Changed (Wave 6): `dp check --json` has further keys after `comments`: `findings`, `acknowledged`, `stale` and `notChecked` (MOD-19). |
 
 ## REC-02 - Notes placed on a diagram
 
@@ -767,6 +770,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-11-21 | Renumbered from DEC-053 to HUB-03 (commit 3038bbe). |
 | 2026-12-14 | Kept: the one "needs a look" rule stated.           |
 | 2026-12-21 | Changed (Wave 34): a project card shows an "N new" pill when the project has notices new to this browser. |
+| 2026-12-23 | Changed (Wave 6): the item "warnings from dp check" is now "findings to look at": the warnings nobody acknowledged, with a link to the Findings page. |
 
 ## HUB-04 - A hub serves several projects: `dp serve --hub DIR`
 
@@ -892,7 +896,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 2026-11-20 | Decided as DEC-097: Architecture drift is parked; Wave 6 builds findings and acknowledgements only [planned, not built]. Status then: accepted, not built (Wave 6). |
 | 2026-11-21 | Renumbered from DEC-097 to COD-07 (commit 3038bbe).                                                                                                                 |
-| 2026-12-14 | Out of scope: the drift part moved to local/decisions.md; the findings part stays in docs/waves/wave-06-findings.md.                                                |
+| 2026-12-14 | Out of scope: the drift part moved to local/decisions.md; the findings part stays in the plan of Wave 6 (built since: MOD-19).                                                |
 | 2026-12-15 | Out of scope: drift detection moves to local/decisions.md and the planned feature A11.                                                                              |
 
 ## COD-08 - BMO: where it runs, who may run it, and how an import draft is applied
@@ -1152,6 +1156,12 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | ---------- | ------ |
 | 2026-12-20 | Added as a new entry and built (Wave 27): an element with no owner of its own shows the owner of its nearest ancestor that has one; computed (`shownOwner`, `src/shared/owner.ts`) and never stored; the stored owner is what the diff, backtracking, BMO packs, the export report, multi-select and `--without owners` read; the CSV holds the shown owner. |
 
+## MOD-19 - What a check finds has one shape, and "seen, and here is why it is fine" is kept in the model
+
+| Date       | Change |
+| ---------- | ------ |
+| 2026-12-23 | Added as a new entry and built (Wave 6), from the owner's answers A5, Q6.1 and Q6.2 (word for word in the [wave review](waves/wave-06-review.md)): one Finding shape; acknowledgements as model data (`dp.acks`), each a merge unit of its own; the 19 kinds of warning of `dp check` and two kinds computed from the model as the first findings; the Findings page and overlay. The findings part of the removed COD-07 ends here; drift stays the planned feature A11. OQ-MOD-1 (what a broken connection is) is open, and its recommendation holds until it is answered. |
+
 ## PRO-24 - The elements of a model can be taken as a CSV file
 
 | Date       | Change |
@@ -1175,6 +1185,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-23 | Changed (Wave 15a): the guided import asks for the files to open first, and an object of an import file may carry `keyCode`; dp checks every entry and leaves out what it does not find. |
 | 2026-12-23 | Built (Wave 15b): at C3 BMO's prompt asks for up to 5 files per component to open first; they are key code in a draft, or suggestions in the guided import, where a file that is gone is not offered. The finding for a pin that stops matching stays not built (Wave 6). |
 | 2026-12-23 | Changed: the reason "longest" of a suggested file is given only to the longest file of the element that no earlier signal named, among all its files, and not to the longest one left after others were pinned. |
+| 2026-12-23 | Built (Wave 6): a pin that stops matching is a finding that a person can acknowledge (MOD-19). dp still never removes a pin. |
 
 ## COD-16 - Local model runtimes are supported, and each model has one context window
 
@@ -1217,7 +1228,7 @@ The review questions of 2026-11-20 (D, N, Q and U numbers) were answered in the 
 | **N1** skip folders, **N3** layered folders, **N6** readiness report                                                                                               | COD-02, and COD-17 for the question about layers (built, Wave 15a)                                                                                                                                                                                                          |
 | **N2** entry points, **N4** manifests, **N5** extension list                                                                                                       | COD-06 (Wave 5)                                                                                                                                                                                                           |
 | **N7** who owns the level rules                                                                                                                                    | [import-design.md](import-design.md)                                                                                                                                                                                      |
-| **N8** pinned key code that stops matching                                                                                                                         | [Wave 6](waves/wave-06-findings.md)                                                                                                                                                                                       |
+| **N8** pinned key code that stops matching                                                                                                                         | MOD-19 (built, Wave 6)                                                                                                                                                                                       |
 | **N9** Wave 14, **N10** the 0.8.0 split                                                                                                                            | history; release groups are in waves/README.md                                                                                                                                                                            |
 | **N11** "needs an LLM" labels                                                                                                                                      | COD-02 (built, Wave 15a)                                                                                                                                                                                                          |
 | **N12**, **N15** context limits and where the window comes from                                                                                                    | COD-08                                                                                                                                                                                                                    |

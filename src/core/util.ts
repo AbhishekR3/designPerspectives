@@ -1,6 +1,6 @@
 /** Small helpers shared across the model modules: atomic file writes and JSON / value utilities. */
 
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { ATTACHMENT_NAME_MAX } from "../shared/types.js";
@@ -234,6 +234,9 @@ export function inlineJson(value: unknown): string {
   }
   return JSON.stringify(value);
 }
+
+/** The sha1 of a text (UTF-8), in hex: for telling texts apart, never for a secret. */
+export const sha1 = (text: string): string => createHash("sha1").update(text, "utf-8").digest("hex");
 
 /** Round half to even (as Python's round()), so exact .5 values land where earlier versions put them. */
 export function roundHalfEven(x: number): number {

@@ -1110,6 +1110,7 @@
     "version": 1
   },
   "dpPropertyKeys": [
+    "dp.acks",
     "dp.archType",
     "dp.attachments",
     "dp.catalog",
@@ -1832,6 +1833,21 @@
       "method": "GET",
       "path": "/api/find",
       "permission": "open"
+    },
+    {
+      "method": "GET",
+      "path": "/api/findings",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/findings/acknowledge",
+      "permission": "edit"
+    },
+    {
+      "method": "POST",
+      "path": "/api/findings/clear",
+      "permission": "edit"
     },
     {
       "method": "POST",

@@ -155,6 +155,11 @@ const SHOTS: Record<string, Shot> = {
     prefs: FOLDED,
     open: (at) => `${at.shop}#/d/landscape?p=${encodeURIComponent("import/interview/c1/c1:system:Stripe")}`,
   },
+  findings: {
+    size: { width: 1000, height: 650 },
+    prefs: FOLDED,
+    open: (at) => `${at.bank}#/d/landscape?p=findings`,
+  },
   decisions: { size: { width: 1200, height: 700 }, prefs: FOLDED, open: (at) => `${at.bank}#/d/landscape?p=decisions/0004` },
   ask: {
     size: { width: 1100, height: 700 },
