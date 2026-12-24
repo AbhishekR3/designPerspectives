@@ -426,7 +426,7 @@ The wave file ends with the owner's review of their wording. They are at the end
 
 ## Questions
 
-- **[OQ-COD-4](../open_questions.md#oq-cod-4-do-the-keys-of-the-guided-import-need-an-off-switch): do the keys of the guided import need an off switch?** Open. The number keys act only while the focus is on the question or on one of its answers. [Proposal] Keep that rule and add no switch until someone reports an answer that a key picked by mistake.
+- **OQ-COD-4:** do the keys of the guided import need an off switch? Answered after the merge (2026-12-23), as recommended: no. The number keys act only while the focus is on the question or on one of its answers; a report of an answer that a key picked by mistake is the reason to look again. Recorded in COD-17.
 - 15b leaves no question open.
 
 ## Feedback

@@ -112,7 +112,7 @@ It applies to people and to coding-agent sessions that share one working tree; b
 
 ## Making a release
 
-The tag and the release are on GitHub, which holds the repository; the GitLab remote only runs CI. dp is installed from GitHub, not from npm, so the tag is the release. **Nothing below is pushed, merged or tagged until a maintainer says go.** The version is `0.X.Y` before 1.0.0 (PRO-11): a group of features raises X, a fix-only release raises Y. The first release made this way is 0.6.0, which also needs the version bump listed in step 2.
+The tag and the release are on GitHub, which holds the repository; the GitLab remote only runs CI. dp is installed from GitHub, not from npm, so the tag is the release. **Nothing below is pushed, merged or tagged until a maintainer says go.** The version is `0.X.Y` before 1.0.0 (PRO-11): a group of features raises X, a fix-only release raises Y. The first release made this way was 0.6.0.
 
 **Before you start**
 
@@ -159,7 +159,7 @@ See PRO-11. `docs/CHANGELOG.md` follows [Semantic Versioning](https://semver.org
 - Only what is built, tested and working in the repository is listed. There is no `Unreleased` section and planned work is never announced there (it belongs in [planned_features.md](planned_features.md)).
 - A line says what a person can now do or what changed for them, in one or two sentences. Keep the decision number in brackets (for example "(COD-05)").
 - The section for a version is written when the release is made (version in `package.json`, README and the heading, in one small change), from what shipped.
-- A release is a `vX.Y.Z` tag with notes taken from this file, copied word for word into a GitHub release ([Making a release](#making-a-release)). This repository has no tags yet; 0.6.0 will be the first.
+- A release is a `vX.Y.Z` tag with notes taken from this file, copied word for word into a GitHub release ([Making a release](#making-a-release)). The first tag is `v0.6.0`; the versions before it (0.2.0 to 0.5.0) stand in the changelog only.
 
 ## Ideas and planned features
 
