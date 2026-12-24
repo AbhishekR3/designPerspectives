@@ -236,19 +236,21 @@ describe("the parts of a question", () => {
   it("40 objects are planned; with fewer turns than they need whole, all are still placed and the turns that lose material say so", () => {
     const refs = [...buildIndex(demo.view.src.workspace).elements.keys()].slice(0, 40);
     const sel: Selectors = { task: "ask", text: QUESTION, refs };
-    const whole = planSplit(demo, sel, optionsOf(16_384)).parts;
+    // Just wide enough for all 40 in two turns, with the manifest every turn carries.
+    const WINDOW = 16_500;
+    const whole = planSplit(demo, sel, optionsOf(WINDOW)).parts;
     expect(coveredIds(whole)).toEqual(refs);
     expect(whole.length).toBeGreaterThan(2);
     expect(whole.length).toBeLessThanOrEqual(BMO_CONVERSATION_LIMITS.parts);
 
     // Two turns are left of the most a request may have.
     const first = BMO_CONVERSATION_LIMITS.parts - 1;
-    const { parts } = planSplit(demo, sel, optionsOf(16_384), { first });
+    const { parts } = planSplit(demo, sel, optionsOf(WINDOW), { first });
     expect(parts).toHaveLength(2);
     expect(coveredIds(parts)).toEqual(refs);
     expect(parts.some((p) => p.short)).toBe(true);
     for (const p of parts) {
-      const { plan, pv } = show(demo, p.selectors, 16_384);
+      const { plan, pv } = show(demo, p.selectors, WINDOW);
       expect(pv.tooLarge).toBeNull();
       expect(pv.ask!.objects.map((o) => o.id)).toEqual(p.covers.map((c) => c.id));
       expect(lostOf(plan).length > 0, "a turn that loses material is marked").toBe(p.short === true);

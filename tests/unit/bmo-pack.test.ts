@@ -112,7 +112,7 @@ describe("the manifest", () => {
     expect(names(packOf(plans.at(-1)!)).at(-1)).toBe("question");
   });
 
-  it("names the budget and the item for every item dropped for the budget, and 'nothing was left out' only for a text pack that left nothing", () => {
+  it("names the budget and the item for every item dropped for the budget, and a text pack that drops nothing names only what no pack carries", () => {
     const items: PackItem[] = [1, 2, 3, 4].map((n) => plainItem(`decision:000${n}`, `decision 000${n}`, words(`Decision ${n}`, 400)));
     const pack = buildPack({
       template: TEMPLATES.challenge,
@@ -129,9 +129,8 @@ describe("the manifest", () => {
     expect(manifest).not.toContain("decision 0001 —");
     expect(manifest).not.toContain("Nothing was left out.");
     const all = buildPack({ template: TEMPLATES.challenge, totalTokens: 400_000, blocks: [{ name: "subject", items: [plainItem("subject", "the subject", "Diagram: x")] }] });
-    // A text pack that leaves nothing out says so (attachments are carried since Wave 16a, comments and sticky notes since Wave 2b).
-    expect(blockOf(all, "manifest")).toContain("Nothing was left out.");
-    expect(blockOf(all, "manifest")).not.toContain("not carried yet");
+    expect(all.manifest.leftOut.map((l) => l.what)).toEqual([...NOT_CARRIED_YET]);
+    expect(blockOf(all, "manifest")).not.toContain("Nothing was left out.");
   });
 });
 
@@ -738,10 +737,10 @@ describe("fields left out on purpose", () => {
     }
   });
 
-  it("nothing is named as not carried yet: attachments are carried since Wave 16a, comments and sticky notes since Wave 2b", () => {
-    expect(NOT_CARRIED_YET).toEqual([]);
+  it("the coupling figures are named as not carried yet, and nothing else is", () => {
+    expect(NOT_CARRIED_YET).toEqual(["coupling figures (who depends on whom as numbers, instability, dependency cycles)"]);
     const pack = packOf(planTask(env(), EXPLAIN_OBJECT("api-application", "architect")));
-    expect(blockOf(pack, "manifest")).not.toContain("not carried yet");
+    expect(blockOf(pack, "manifest")).toContain("coupling figures (who depends on whom as numbers, instability, dependency cycles) — not carried yet");
   });
 });
 
