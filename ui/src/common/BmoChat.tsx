@@ -31,7 +31,8 @@ import {
 } from "../types";
 import { llmMode } from "./bmoConnect";
 import { isTooLarge } from "./RequestSize";
-import { ConnectLlm } from "./ConnectLlm";
+import type { KeptSteps } from "./BmoHandoff";
+import { ConnectedLlm, ConnectLlm } from "./ConnectLlm";
 import { BmoAnswer } from "./BmoAnswer";
 import { Explainer, type AskAgainWith } from "./BmoSheet";
 import { CommandResult, PreviewCard } from "./BmoPreviewCard";
@@ -125,7 +126,8 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
   const [showConnect, setShowConnect] = useState(false);
   const [choices, setChoices] = useState<Choices>(NO_CHOICES);
   const [target, setTarget] = useState<Target | null>(null);
-  const mode = status ? llmMode(status) : null;
+  // Without `bmo.run` no way to an LLM is theirs (the same as in the sheet).
+  const mode = !status ? null : state.permissions.includes("bmo.run") ? llmMode(status) : "blocked";
   const handoff = mode === "handoff";
   const blocked = status && mode !== "direct" && mode !== "handoff" ? status.canRun.reason || status.routeReady.reason || "BMO is not available." : null;
   const [text, setText] = useState("");
@@ -368,6 +370,15 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
     choose({ asIs: c });
     askPreview();
   };
+  const keptSteps = useRef<KeptSteps>(new Map());
+  /** Another way to the LLM: what was let through for one is not let through for the other, and a preview on screen is built again. */
+  const rerouted = () => {
+    chose((n) => n + 1);
+    choose({ asIs: undefined, localPick: null });
+    if (phase.name !== "previewing" && phase.name !== "preview" && phase.name !== "refused") return;
+    rebuilt();
+    askPreview();
+  };
 
   const previewTurn = (turn: BmoConversationTurn, again?: true) => {
     if (!conversation) return;
@@ -488,7 +499,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
    * An answer of a run or of a handoff. Stored, the conversation is read again and shown (what the server masks or does not
    * keep is remembered for this tab); not stored, it stays in this tab and says why. `question`: the message put up while waiting.
    */
-  const take = async (r: BmoRunResult, hash: string, question: number | null) => {
+  const take = async (r: BmoRunResult, { hash, destination: { provider } }: BmoPreview, question: number | null) => {
     if (r.output !== "text") return;
     const stored = r.conversation;
     const turn = target?.kind === "turn" ? target : null;
@@ -505,12 +516,12 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
         if (question !== null) log.remove(question);
       } else {
         const local = { hash, ...(before ? { before } : {}) };
-        addAnswer(r, { local });
+        addAnswer(r, { provider, local });
         if (question !== null) log.tag(question, local);
       }
     } else {
       const why = stored ? stored.reason : conversations.list?.problem;
-      addAnswer(r, { ...(why ? { notStored: why } : {}), ...(turn ? { title: turn.title } : {}) });
+      addAnswer(r, { provider, ...(why ? { notStored: why } : {}), ...(turn ? { title: turn.title } : {}) });
       if (turn) await reload(turn.conversation);
       if (era !== log.era()) return void conversations.reload();
     }
@@ -541,7 +552,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
     setPhase({ name: "running", preview: p.preview });
     focusOn.current = "cancel";
     try {
-      await take(await api.bmoRun({ ...p.body, task: "ask", hash: p.preview.hash }, ctl.signal), p.preview.hash, question);
+      await take(await api.bmoRun({ ...p.body, task: "ask", hash: p.preview.hash }, ctl.signal), p.preview, question);
     } catch (e) {
       // Not answered: the message goes back into the input, so it can be previewed and sent again.
       if (question !== null) log.remove(question);
@@ -580,7 +591,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
       setText("");
       setPicks([]);
     }
-    void take(r, p.preview.hash, question);
+    void take(r, p.preview, question);
   };
 
   const running = phase.name === "running";
@@ -689,7 +700,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
           m.command ? (
             <CommandResult result={m.command} handlers={handlers} />
           ) : m.answer ? (
-            <BmoAnswer answer={m.answer} model={m.model} {...handlers} />
+            <BmoAnswer answer={m.answer} model={m.model} provider={m.provider} {...handlers} />
           ) : (
             <Markdown text={m.text} links={false} className="bmo-md" data-testid="bmo-chat-answer" />
           )
@@ -817,9 +828,10 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
           <ConnectLlm status={status} reason={status.canRun.reason ?? status.routeReady.reason} onHandoff={() => (setShowConnect(false), chose((n) => n + 1))} onNotNow={() => setShowConnect(false)} />
         </div>
       )}
+      {status && !blocked && <ConnectedLlm status={status} className="bmo-chat-card" onChange={rerouted} />}
       {status && mode !== "connect" && ((blocked && !isLlmOff(blocked)) || phase.name === "refused") && (
         <div className="bmo-chat-card">
-          <Explainer status={status} reason={blocked ?? (phase.name === "refused" ? phase.detail : "")} />
+          <Explainer status={status} reason={blocked ?? (phase.name === "refused" ? phase.detail : "")} permissions={state.permissions} />
           {phase.name === "refused" && mine.asIs && (
             <button
               onClick={() => {
@@ -855,7 +867,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
               onSendAsIs={chooseAsIs}
               localPick={mine.localPick}
               onPickLocal={chooseLocal}
-              handoff={handoff ? { request: previewShown.body, onResult: (r) => takeHandoff(previewShown, r), onPreviewAgain: preview } : undefined}
+              handoff={handoff ? { request: previewShown.body, onResult: (r) => takeHandoff(previewShown, r), onPreviewAgain: preview, kept: keptSteps } : undefined}
               title={target?.kind === "turn" ? target.title : target || mine.include.length ? "Ask again" : undefined}
               headingRef={heading}
               askAgain={previewAskAgain}

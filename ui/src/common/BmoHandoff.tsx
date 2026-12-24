@@ -4,7 +4,7 @@
  * result.json (or the pasted answer) and checks it as a direct answer is checked. dp calls no model and sends nothing.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { api, ApiError } from "../api";
 import type { BmoRequest } from "../hooks/useBmo";
 import type { BmoPreview, BmoRunResult, FieldError, HandoffOffer } from "../types";
@@ -42,6 +42,12 @@ export const handoffBody = (request: BmoRequest): BmoRequest => {
   return rest;
 };
 
+/**
+ * What a person has at the steps, by the hash of the preview they belong to: kept by the sheet or the chat while the person
+ * looks at the other way to an LLM. By hash, because the steps stand on the other way's preview for a moment on the way back.
+ */
+export type KeptSteps = Map<string, { offer: HandoffOffer | null; pasted: string }>;
+
 export function BmoHandoffSteps({
   request,
   preview,
@@ -49,6 +55,7 @@ export function BmoHandoffSteps({
   onPreviewAgain,
   idPrefix = "bmo",
   overId,
+  kept,
 }: {
   request: BmoRequest;
   preview: BmoPreview;
@@ -57,21 +64,28 @@ export function BmoHandoffSteps({
   idPrefix?: string;
   /** The id of the "too large" message, which says why nothing is written. */
   overId?: string;
+  kept?: RefObject<KeptSteps>;
 }) {
-  const [offer, setOffer] = useState<HandoffOffer | null>(null);
+  const earlier = kept?.current.get(preview.hash);
+  const [offer, setOffer] = useState<HandoffOffer | null>(earlier?.offer ?? null);
   const [failure, setFailure] = useState<Failure | null>(null);
-  const [pasted, setPasted] = useState("");
+  const [pasted, setPasted] = useState(earlier?.pasted ?? "");
   const [busy, setBusy] = useState<"write" | "read" | null>(null);
   const [app, setApp] = useChatApp();
   // A ref, not state: two pastes in one tick must not both start a read.
   const reading = useRef(false);
   const t = (s: string) => (idPrefix === "bmo" ? `bmo-${s}` : `${idPrefix}-${s}`);
-  // A new preview (another choice, another question): the files written before were for the old one.
-  useEffect(() => {
-    setOffer(null);
+  // A new preview (another choice, another question): the files written before were for the old one. One seen before brings its own back.
+  const [of, setOf] = useState(preview.hash);
+  if (of !== preview.hash) {
+    setOf(preview.hash);
+    setOffer(earlier?.offer ?? null);
     setFailure(null);
-    setPasted("");
-  }, [preview.hash]);
+    setPasted(earlier?.pasted ?? "");
+  }
+  useEffect(() => {
+    kept?.current.set(of, { offer, pasted });
+  }, [kept, of, offer, pasted]);
 
   const tooLarge = isTooLarge(preview);
   const write = async () => {

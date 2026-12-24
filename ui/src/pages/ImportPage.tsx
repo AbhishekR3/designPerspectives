@@ -321,7 +321,7 @@ function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist
                 </div>
 
                 <Section id="describe" title="From a description" badge={NEEDS_LLM_BADGE} intro="No code to read yet? Describe the system in words (up to 60 KB) and get a draft to review.">
-                  <Describe disabled={!canImport} onDraft={drafted} onOpenDraft={onOpenDraft} />
+                  <Describe state={state} disabled={!canImport} onDraft={drafted} onOpenDraft={onOpenDraft} />
                 </Section>
 
                 <Section id="labels" title="Better labels" badge={NEEDS_LLM_BADGE} intro="Connections with no label, or only “Uses”, say little. BMO can suggest what flows.">
@@ -800,6 +800,7 @@ function BringIn({
         <BmoSheet
           title={`Ask BMO: import ${level.toUpperCase()}`}
           request={{ task: "import-level", level, ...(needsContainer && chosen ? { container: chosen } : {}) }}
+          permissions={state.permissions}
           onClose={() => setSheet(false)}
           handoffNote="Use the “Use your own coding agent” tab instead: BMO writes the prompt and you run it yourself."
           onOpenDraft={onOpenDraft}
@@ -822,7 +823,7 @@ function BringIn({
 
 // ---------------------------------------------------------------- 5. from a description, 6. labels
 
-function Describe({ disabled, onDraft, onOpenDraft }: { disabled: boolean; onDraft(r: ImportDraftResult): void; onOpenDraft(id: string): void }) {
+function Describe({ state, disabled, onDraft, onOpenDraft }: { state: AppState; disabled: boolean; onDraft(r: ImportDraftResult): void; onOpenDraft(id: string): void }) {
   const [text, setText] = useState("");
   const [sheet, setSheet] = useState(false);
   const size = bytesOf(text);
@@ -856,6 +857,7 @@ function Describe({ disabled, onDraft, onOpenDraft }: { disabled: boolean; onDra
         <BmoSheet
           title="Ask BMO: from a description"
           request={{ task: "describe-to-model", text }}
+          permissions={state.permissions}
           onClose={() => setSheet(false)}
           handoffNote="You can still use your own coding agent: open “Use your own coding agent instead” below the box."
           onOpenDraft={onOpenDraft}
@@ -893,6 +895,7 @@ function Labels({ parts, disabled, onDraft, onOpenDraft }: { parts: PartsProps; 
         <BmoSheet
           title="Suggest labels"
           request={{ task: "suggest-labels" }}
+          permissions={parts.state.permissions}
           onClose={() => setSheet(false)}
           handoffNote="You can still use your own coding agent: open “Use your own coding agent instead” on this page."
           onOpenDraft={onOpenDraft}

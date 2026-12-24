@@ -171,9 +171,12 @@ export { inlineMarkdown, markdownBlocks, type MdBlock, type MdInline } from "../
 /** "N of M statements cited" (N counts fully cited statements only); the wording of the server's `citedCountText`. */
 export const citedCountText = (c: BmoCitedAnswer["counts"]): string => `${c.cited} of ${c.total} statement${c.total === 1 ? "" : "s"} cited`;
 
-/** The label over every answer: who wrote it, how much of it is cited, and that no person checked it. */
+/**
+ * The label over every answer: who wrote it, how much of it is cited, and that no person checked it. The provider goes with a model
+ * only: the person's own agent and a test backend name no model, and what dp calls those ("handoff") is no provider.
+ */
 export function labelText(answer: BmoCitedAnswer, who: { provider?: string | null; model?: string | null } = {}): string {
-  const by = who.provider && who.model ? `${who.provider}/${who.model}` : who.model || who.provider || "";
+  const by = who.model ? [who.provider, who.model].filter(Boolean).join("/") : "";
   return ["BMO", by, citedCountText(answer.counts), "not checked by a person"].filter(Boolean).join(" · ");
 }
 

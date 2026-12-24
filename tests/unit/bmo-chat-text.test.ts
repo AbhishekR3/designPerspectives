@@ -1,4 +1,4 @@
-/** The BMO chat's text rules: "[" mentions (finding, ranking, inserting, resolving by pick or exact name), the earlier turns that fit the limits, and the small Markdown subset. */
+/** The BMO chat's text rules: "[" mentions (finding, ranking, inserting, resolving by pick or exact name), the earlier turns that fit the limits, the label over an answer, and the small Markdown subset. */
 import { describe, expect, test } from "vitest";
 import {
   activeMention,
@@ -6,6 +6,7 @@ import {
   inlineMarkdown,
   insertMention,
   keepPicks,
+  labelText,
   markdownBlocks,
   mentionTargets,
   resolveMentions,
@@ -137,6 +138,22 @@ describe("earlier turns", () => {
     expect(kept).toHaveLength(2);
     expect(kept.reduce((n, t) => n + t.text.length, 0)).toBeLessThanOrEqual(L.historyChars);
     expect(historyToSend([{ role: "you", text: "  " }], L)).toEqual([]);
+  });
+});
+
+describe("the label over an answer", () => {
+  const answer = { template: "ask@1", shown: [], heldBack: [], unknowns: [], counts: { total: 2, cited: 1, partly: 0, general: 1, heldBack: 0 } };
+  const rest = "1 of 2 statements cited · not checked by a person";
+
+  test("names the provider with the model", () => {
+    expect(labelText(answer, { provider: "ollama", model: "m" })).toBe(`BMO · ollama/m · ${rest}`);
+    expect(labelText(answer, { provider: "command", model: "my-agent" })).toBe(`BMO · command/my-agent · ${rest}`);
+  });
+
+  test("shows what there is: an older turn without a provider, the own agent and a test backend without a model", () => {
+    for (const provider of [undefined, null]) expect(labelText(answer, { provider, model: "m" })).toBe(`BMO · m · ${rest}`);
+    for (const provider of ["handoff", "fake", undefined, null]) for (const model of [undefined, null]) expect(labelText(answer, { provider, model })).toBe(`BMO · ${rest}`);
+    expect(labelText(answer)).toBe(`BMO · ${rest}`);
   });
 });
 

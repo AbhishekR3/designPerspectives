@@ -1946,6 +1946,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
               title={modal.title}
               branch={state.drafts.find((d) => d.id === modal.draftId)?.branch || undefined}
               guided={state.can.import}
+              permissions={state.permissions}
               onClose={() => setModal(null)}
               onApplied={(r, accepted, next) => {
                 setModal(null);
@@ -1994,6 +1995,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
             <BmoSheet
               title={bmoSheet.title}
               request={bmoSheet.request}
+              permissions={state.permissions}
               onClose={() => setBmoSheet(null)}
               onOpenDecisions={() => openDecision(null)}
               onReveal={revealRef}

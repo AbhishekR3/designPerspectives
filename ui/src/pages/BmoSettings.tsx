@@ -7,6 +7,7 @@
 import { UnsavedGuard } from "../common/UnsavedGuard";
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "../api";
+import { routeSaved } from "../common/bmoConnect";
 import { errorMessage, notify } from "../common/notify";
 import { BmoRoute } from "./BmoRoute";
 import { chosenWindow, ContextWindowField, HandoffWindowField, OllamaStatus } from "./BmoRuntimeFields";
@@ -200,6 +201,7 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
     try {
       const next = await api.bmoHubSettings(body());
       setErrors([]);
+      routeSaved(next);
       adopt(next);
       notify.success("Saved the BMO settings.");
     } catch (e) {

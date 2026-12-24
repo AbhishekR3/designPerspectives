@@ -10,6 +10,7 @@ import { api } from "../api";
 import { BmoCardsResult } from "../common/BmoCards";
 import { llmMode } from "../common/bmoConnect";
 import { BmoSheet } from "../common/BmoSheet";
+import { ConnectedLlm } from "../common/ConnectLlm";
 import { CopyButton } from "../common/CopyButton";
 import { lostText, splitReason } from "../common/importPartsText";
 import { PasteProblem, PromptBlock, useChatApp } from "../common/PasteBox";
@@ -66,11 +67,14 @@ export function AskBmo({ v, build, button, unsaved, onSave }: { v: View; build: 
   const labels: AskWhat | null = asksLabels(section) ? { task: "suggest-labels" } : null;
   // What was begun before the person went on answering is still there.
   const [asked, setAsked] = useState<AskWhat | null>(() => [level, ...(labels ? [labels] : [])].find((w) => isKept(asks.own.get(keyOf(w)))) ?? null);
+  // Asked on this visit: steps kept from an earlier one come back as steps, and never as a sheet that opens by itself.
+  const [pressed, setPressed] = useState(false);
   const came = asks.results.get(section.id) ?? null;
   const levelParts = useRef<ImportPartsHandle>(null);
   const labelParts = useRef<ImportPartsHandle>(null);
   const result = useRef<HTMLDivElement>(null);
   const line = useRef<HTMLDivElement>(null);
+  const [, rerouted] = useState(0);
   const id = useId();
   // The steps close when their answer is there, also for a person who went to a question meanwhile and came back first.
   const [seen, setSeen] = useState(came);
@@ -95,6 +99,7 @@ export function AskBmo({ v, build, button, unsaved, onSave }: { v: View; build: 
   const press = (w: AskWhat) => {
     if (mode.how === "off") return;
     asks.end(section.id, null);
+    setPressed(true);
     setAsked(mode.how === "own" && asked && keyOf(asked) === keyOf(w) ? null : w);
   };
   const reload = () => {
@@ -189,6 +194,8 @@ export function AskBmo({ v, build, button, unsaved, onSave }: { v: View; build: 
           A new answer replaces BMO's last one. Suggestions you have not used go away.
         </p>
       )}
+      {/* Taken with the steps below open, the sheet opens in their place, with its preview. */}
+      <ConnectedLlm status={bmo} makesImport onChange={() => (setPressed(!!asked), rerouted((n) => n + 1))} />
       {asked && mode.how === "own" && (
         <OwnAgent key={keyOf(asked)} v={v} what={asked} about={aboutOf(asked)} mode={mode} onSplit={inParts(asked) ? () => split(asked, "handoff") : undefined} onDone={took} />
       )}
@@ -203,10 +210,11 @@ export function AskBmo({ v, build, button, unsaved, onSave }: { v: View; build: 
       </div>
       {parts(level, levelParts)}
       {parts(labels, labelParts)}
-      {asked && mode.how === "sheet" && (
+      {asked && pressed && mode.how === "sheet" && (
         <BmoSheet
           title={asked.task === "suggest-labels" ? "Ask BMO for labels" : `Ask BMO: ${section.title}`}
           request={{ ...asked, into: "cards" }}
+          permissions={state.permissions}
           onClose={() => setAsked(null)}
           onSplit={inParts(asked) ? (route) => split(asked, route) : undefined}
           onDone={(r) => r.output === "import-cards" && took({ own: null, about: aboutOf(asked), made: { cards: r }, draft: null })}

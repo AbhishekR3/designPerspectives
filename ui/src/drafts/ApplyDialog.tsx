@@ -29,6 +29,7 @@ export function ApplyDialog({
   title,
   branch,
   guided = false,
+  permissions,
   onClose,
   onApplied,
   beforeApply,
@@ -38,6 +39,8 @@ export function ApplyDialog({
   branch?: string;
   /** The person may answer in the guided import: after a draft of it, the dialog offers its next part. */
   guided?: boolean;
+  /** What the person may do in this project, for BMO's summary. */
+  permissions: AppState["permissions"];
   onClose(): void;
   /** Asked before the draft is applied (the main model opens after it): false applies nothing. */
   beforeApply?(): Promise<boolean>;
@@ -305,7 +308,7 @@ export function ApplyDialog({
           </button>
         </div>
       </Modal>
-      {summaryOpen && <BmoSheet title="Summary for a pull request" request={{ task: "draft-summary" }} onClose={() => setSummaryOpen(false)} />}
+      {summaryOpen && <BmoSheet title="Summary for a pull request" request={{ task: "draft-summary" }} permissions={permissions} onClose={() => setSummaryOpen(false)} />}
     </>
   );
 }

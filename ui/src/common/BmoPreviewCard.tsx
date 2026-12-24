@@ -1,10 +1,10 @@
 /** The chat's preview card (what will be sent, before it is sent) and the result of a fixed command. */
 
-import { type Ref } from "react";
+import type { Ref, RefObject } from "react";
 import type { BmoRequest } from "../hooks/useBmo";
 import type { BmoCommandResult, BmoPreview, BmoRunResult, BmoSendAsIs } from "../types";
 import { chipAction, chipTitle, type ChipHandlers } from "./BmoAnswer";
-import { BmoHandoffSteps } from "./BmoHandoff";
+import { BmoHandoffSteps, type KeptSteps } from "./BmoHandoff";
 import { BmoLocalFilePick } from "./BmoLocalFile";
 import { CommandShown, destinationText, kb, MaskedValues, PreviewMeta, type AskAgainWith } from "./BmoSheet";
 import { plural } from "./plural";
@@ -76,7 +76,7 @@ export function PreviewCard({
   localPick: string | null;
   onPickLocal(path: string | null): void;
   /** Your own agent or chat app: the handoff steps replace Send. */
-  handoff?: { request: BmoRequest; onResult(r: BmoRunResult): void; onPreviewAgain(): void };
+  handoff?: { request: BmoRequest; onResult(r: BmoRunResult): void; onPreviewAgain(): void; kept?: RefObject<KeptSteps> };
   /** A stored turn: what it is called. Focus goes to this heading, never to Send. */
   title?: string;
   headingRef?: Ref<HTMLHeadingElement>;
@@ -219,7 +219,7 @@ export function PreviewCard({
         </p>
       )}
       {handoff && !(needed && over) && (
-        <BmoHandoffSteps request={handoff.request} preview={preview} onResult={handoff.onResult} onPreviewAgain={handoff.onPreviewAgain} idPrefix="bmo-chat" overId={overId} />
+        <BmoHandoffSteps request={handoff.request} preview={preview} onResult={handoff.onResult} onPreviewAgain={handoff.onPreviewAgain} idPrefix="bmo-chat" overId={overId} kept={handoff.kept} />
       )}
     </div>
   );

@@ -61,8 +61,9 @@ export interface BmoChatMessage {
   after: number;
   /** BMO's answer after the citation check; older messages have only `text`. */
   answer?: BmoCitedAnswer;
-  /** The model that wrote the answer. */
+  /** The model that wrote the answer, and where it ran. */
   model?: string | null;
+  provider?: string | null;
   /** Your message: the objects it referred to. */
   refs?: { id: string; name: string }[];
   /** BMO's answer: the model and the tokens used. */

@@ -2,11 +2,13 @@
  * The Connect an LLM card (Wave 25a): shown when a feature needs an LLM and none is reachable, and from the home line.
  * It lists the ways to reach one. Choosing "my own agent or chat app" is remembered on this machine only (dp.bmoConnect).
  * The API key, the local runtime and the command (the person's own agent program, Wave 25b) are set up in the BMO settings.
+ * `ConnectedLlm` is the line for a person who chose their own agent here while the project has an LLM.
  */
 
 import { useEffect, useRef } from "react";
 import { NEEDS_LLM, type BmoStatus } from "../types";
-import { setConnectChoice } from "./bmoConnect";
+import { hasSwitched, llmMode, mayUseConnected, setConnectChoice, switchTo } from "./bmoConnect";
+import { noRepeat } from "./bmoTurnsText";
 
 interface Props {
   status: BmoStatus;
@@ -86,5 +88,34 @@ export function ConnectLlm({ status, reason, onHandoff, onNotNow }: Props) {
         </button>
       </div>
     </div>
+  );
+}
+
+/**
+ * BMO uses the person's own agent or chat app, chosen in this browser, while the project has an LLM they may ask: one line that says
+ * so, with the way to it and, once taken, the way back (the BMO settings have it too). It sends nothing: the caller draws again and
+ * shows its preview.
+ */
+export function ConnectedLlm({ status, makesImport, className = "", onChange }: { status: BmoStatus; makesImport?: boolean; className?: string; onChange(): void }) {
+  const mode = llmMode(status);
+  const own = mode === "handoff";
+  if (!mayUseConnected(status, makesImport) || !(own || (hasSwitched() && mode === "direct"))) return null;
+  return (
+    <p className={`small row wrap ${className}`} data-testid="bmo-connected">
+      <span role="status">{own ? "You use your own agent or chat app. An LLM is connected for this project." : "BMO uses the connected LLM now."}</span>
+      {/* One button for both ways: the keyboard stays on it. */}
+      <button
+        type="button"
+        className="small"
+        onClick={() => {
+          switchTo(own ? "llm" : "own");
+          onChange();
+        }}
+        onKeyDown={noRepeat}
+        data-testid="bmo-connected-switch"
+      >
+        {own ? "Use it instead" : "Use my own agent or chat app"}
+      </button>
+    </p>
   );
 }

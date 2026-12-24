@@ -554,6 +554,26 @@ describe("dp diff", () => {
     expect(md2).toMatch(/\| Removed \| Sticky note /);
   });
 
+  it("a changed note is named by its words, without the Markdown marks; its text stays exact, so a change of the marks alone still shows", () => {
+    const base = snap(demoDir());
+    const withText = (text: string): Snapshot => {
+      const workspace = structuredClone(base.workspace);
+      addSticky(workspace, CONT, note(text), { id: "st-d2" });
+      return { workspace, sidecar: base.sidecar };
+    };
+    const added = (text: string) => diffModels(base, withText(text), "main").stickies.map((c) => c.name.replace(/ on [^"]*$/, ""));
+    expect(added("**Rate limits** live at the gateway.")).toEqual(['Sticky note "Rate limits live at the gateway."']);
+    expect(added("# Open points\n\n- `retry` *twice*\n- see [the runbook](https://example.com/a-long-address)")).toEqual(['Sticky note "Open points retry twice see the runbook"']);
+    // The marks go before the cut: none is left open at its end.
+    expect(added("This note has a long start, **and bold words** after it")).toEqual(['Sticky note "This note has a long start, and bold wo…"']);
+    expect(added("2 * 3 is not 2_3")).toEqual(['Sticky note "2 * 3 is not 2_3"']);
+    expect(added(`![](attachment:${"a".repeat(64)})`)).toEqual(['Sticky note "(no text)"']);
+
+    const [change] = diffModels(withText("Rate limits"), withText("**Rate limits**"), "main").stickies;
+    expect(change).toMatchObject({ change: "changed", fields: [{ field: "text", label: "Text", before: "Rate limits", after: "**Rate limits**" }] });
+    expect(diffModels(withText("**Rate limits**"), withText("**Rate limits**"), "main").stickies).toEqual([]);
+  });
+
   it("shows 'Stuck to: Database → the diagram' for a note freed by deleting its box", async () => {
     const dir = demoDir();
     const c = client(dir);

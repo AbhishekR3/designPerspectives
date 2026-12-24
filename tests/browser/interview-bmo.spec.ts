@@ -709,6 +709,41 @@ test("through a chat app: the prompt, a reply that cannot be read, the reply bes
   expect(await draftsOf(server)).toEqual([]);
 });
 
+test("the own agent chosen in this browser while the project has an LLM: a line leads to its preview, and back to the steps", async ({ page, server }) => {
+  scanned(server.root);
+  answered(server.root, SYSTEM);
+  const settings = { enabled: true, backend: "direct", provider: "ollama", model: "m", contextWindows: { "ollama/m": 200_000 } };
+  await post(server, "/bmo/settings", settings, undefined, "PUT");
+  await page.evaluate(() => window.localStorage.setItem("dp.bmoConnect", "handoff"));
+  await openAt(page, "c1");
+  await page.getByTestId("iv-ask").click();
+  await expect(page.getByTestId("iv-own-write")).toBeVisible();
+  await expect(page.getByTestId("bmo-connected")).toContainText("An LLM is connected for this project.");
+  await page
+    .getByTestId("iv-own-reply")
+    .first()
+    .evaluate((el) => el.closest("details")?.setAttribute("open", ""));
+  await page.getByTestId("iv-own-reply").fill("What my agent said");
+  const swap = page.getByTestId("bmo-connected-switch");
+  await swap.click();
+  const sheet = page.getByTestId("bmo-sheet");
+  await expect(sheet.getByTestId("bmo-send")).toHaveText("Send to BMO");
+  await expect(page.getByTestId("iv-own")).toHaveCount(0);
+  expect(await page.evaluate(() => window.localStorage.getItem("dp.bmoConnect"))).toBeNull();
+  expect(server.outgoing).toEqual([]);
+  await sheet.getByTestId("bmo-cancel").click();
+  await expect(swap).toHaveText("Use my own agent or chat app");
+  // A question and back: no sheet opens by itself, and the way back is still there.
+  await openAt(page, "c1|c1:ask:support");
+  await openAt(page, "c1");
+  await expect(swap).toHaveText("Use my own agent or chat app");
+  await page.waitForTimeout(500);
+  await expect(sheet).toHaveCount(0);
+  await swap.click();
+  // The steps are back with what was typed there.
+  await expect(page.getByTestId("iv-own-reply")).toHaveValue("What my agent said");
+});
+
 test("an answer with questions only: the result says so, and leads to BMO's first question", async ({ page, server }) => {
   scanned(server.root);
   answered(server.root, SYSTEM);

@@ -2,6 +2,10 @@
  * Wave 25a: has a route to an LLM been chosen on this machine? The Connect an LLM card and the home line show until one is.
  * A route counts as chosen when BMO is set to a direct route (or a command) that is ready, or the person picked "my own
  * agent or chat app" here. "Not now" hides the home line only; the card still shows when a task needs an LLM.
+ *
+ * The own agent chosen here goes before the project's route, until this browser forgets it: by saving a ready route in the BMO
+ * settings (`routeSaved`), "Ask again" there, or "Use it instead" where BMO is asked (`ConnectedLlm`). An LLM that another
+ * person connects forgets nothing. A component reads the choice each time it is drawn, so whoever changes it draws again.
  */
 
 import { BMO_CONNECT_KEY, storage } from "../preferences";
@@ -23,8 +27,28 @@ export const setConnectChoice = (v: "later" | "handoff" | null): void => {
   else storage.set(BMO_CONNECT_KEY, v);
 };
 
-export const routeChosen = (status: Pick<BmoStatus, "route" | "routeReady">): boolean =>
-  ((status.route === "direct" || status.route === "command") && status.routeReady.ok) || connectChoice() === "handoff";
+/** The settings name a route on which dp reaches an LLM (it calls the provider, or runs the command), and it is ready. */
+export const llmConnected = (status: Pick<BmoStatus, "route" | "routeReady">): boolean => (status.route === "direct" || status.route === "command") && status.routeReady.ok;
+
+export const routeChosen = (status: Pick<BmoStatus, "route" | "routeReady">): boolean => llmConnected(status) || connectChoice() === "handoff";
+
+/** This person may ask the connected LLM. `makesImport`: for a task that makes an import file, which the command does not run. */
+export const mayUseConnected = (status: Pick<BmoStatus, "route" | "routeReady" | "canRun">, makesImport = false): boolean =>
+  llmConnected(status) && status.canRun.ok && !(makesImport && status.route === "command");
+
+let switchedHere = false;
+/** "Use it instead" was pressed since the page was loaded: where BMO is asked, the way back to the own agent stays. */
+export const hasSwitched = (): boolean => switchedHere;
+/** From the own agent to the connected LLM, or back. */
+export function switchTo(way: "llm" | "own"): void {
+  switchedHere = way === "llm";
+  setConnectChoice(way === "llm" ? null : "handoff");
+}
+
+/** The person saved the BMO settings in this browser. With a ready route they have just chosen that one, not their own agent. */
+export function routeSaved(status: Pick<BmoStatus, "route" | "routeReady">): void {
+  if (llmConnected(status) && connectChoice() === "handoff") setConnectChoice(null);
+}
 
 /** The sentence for the status line of the BMO settings. */
 export function routeLine(status: Pick<BmoStatus, "route" | "routeReady" | "enabled">): string {

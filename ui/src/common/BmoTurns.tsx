@@ -133,6 +133,7 @@ function TurnAnswer({ turn, block, title, ...p }: { turn: BmoConversationTurn; b
       <BmoAnswer
         answer={answer}
         model={turn.model}
+        provider={turn.provider}
         {...p.handlers}
         scope={block ? `${p.conversation.id}:${block.group}` : undefined}
         part={turn.kind === "part" ? turn.split?.index : undefined}
