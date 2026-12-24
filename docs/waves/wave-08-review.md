@@ -78,7 +78,7 @@ No `dp.*` key is new. The block `rules` in `designperspectives.json` is an addit
 ## How it was checked
 
 - **CI, part a.** Every step passed on `344607a`: 7,017 unit, API and CLI tests, 898 browser tests, the demo, the package.
-- **CI, part b.** @CI@
+- **CI, part b.** Every step passed: 7,395 unit, API and CLI tests, 908 browser tests, the demo, the package. The first full run, on `a5f24d9`, had two failures that were real: two older tests expected the demo as it was before this wave (one acknowledgement, and prompts one line shorter). Both follow the demo now. The quick checks and all unit tests then passed on `8df842b`, which differs only in those two test files.
 - **Time budgets.** The three test files with time budgets ran alone in both parts. Two full runs of part a had failed on a budget while other programs used the machine: two tests of `scale.test.ts`, then one of `redact-gaps.test.ts`. Measured alone, the two of `scale.test.ts` take 730 and 131 ms (723 and 113 on `main`).
 - **Tests.** `tests/TESTS.csv` went from 6,037 rows to 6,471. Most tests were written by agents that did not build the feature.
   - Every rule has a model where it finds something, one where it must not, and one where it has to say what it could not check.
