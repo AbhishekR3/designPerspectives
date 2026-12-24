@@ -13,7 +13,8 @@ import { Project } from "../../src/core/project.js";
 import type { BmoCiteKind } from "../../src/shared/types.js";
 import { demoDir } from "./helpers.js";
 
-const EXPLAIN: Selectors = { task: "explain", element: "api-application", lens: "architect" };
+/** The diagram that both stand on. */
+const EXPLAIN: Selectors = { task: "explain", diagram: "containers-internet-banking-system", lens: "architect" };
 const DEST = { provider: "fake", model: null, host: null };
 
 function env(): BmoEnv {

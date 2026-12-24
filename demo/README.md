@@ -304,7 +304,7 @@ The export is one project in one version, never a draft. Its folder holds no `.d
 
 1. On the landscape, double-click **Internet Banking System**: its containers diagram opens. The sticky note stuck to **API Application** is about its rate limits. Drag **API Application** to a new place: the sticky moves with it.
 2. The landscape has a free sticky note on the empty canvas. It stays where it is, whatever you move.
-3. On the same diagram, a question comment is anchored to **API Application**. Click it to read the thread; a small sketch is attached to it.
+3. On the same diagram, to the right of **Mobile App**, a question note asks how the app should call the **API Application**. Click it to read the thread; a small sketch is attached to it.
 4. Press the **Notes** button in the toolbar. The page lists every object note and sticky by diagram. Type _rate_ in the search box, then click the row to open the diagram on its sticky.
 5. Optional, in a draft: delete **API Application**. Its sticky is not deleted; it stays where it was, and the change list shows it under "Stuck to".
 
