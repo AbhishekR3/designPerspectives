@@ -1,17 +1,19 @@
 /** Model routes: diagram positions, workspace, elements and relationships, plus flows and linked catalog copies. */
 
 import type { Hono } from "hono";
+import { emptyLayout } from "../../core/designPerspectivesFile.js";
 import * as diagrams from "../../core/diagrams.js";
 import * as flows from "../../core/flows.js";
 import * as stickies from "../../core/stickies.js";
 import { isObj, str, type Obj } from "../../core/util.js";
 import * as ops from "../../core/modelEdits.js";
 import { ModelError } from "../../core/modelEdits.js";
-import { body, HttpError, needStr, objBody, optStr, point, updateList, type Ctx } from "../routeContext.js";
+import { body, HttpError, needStr, objBody, optStr, point, setSizes, updateList, type Ctx } from "../routeContext.js";
 
 export function registerModel(app: Hono, ctx: Ctx): void {
   const { edit, ok } = ctx;
 
+  /** Where boxes stand. `sizes` (optional) are saved in the same edit: a box resized at its top or left side also moves, and that is one undo step. */
   app.put("/api/diagrams/:key/positions", async (c) => {
     const key = c.req.param("key");
     const b = await objBody(c);
@@ -20,7 +22,12 @@ export function registerModel(app: Hono, ctx: Ctx): void {
     for (const [id, p] of Object.entries(b.positions)) positions[id] = point(p, `positions.${id}`);
     // auto=true: boxes placed by the automatic layout; these are not separate undo steps.
     const auto = ["true", "1", "yes", "on"].includes((c.req.query("auto") ?? "").toLowerCase());
-    edit((ws) => diagrams.setPositions(ws, key, positions), !auto);
+    const sizes = b.sizes;
+    if (sizes !== undefined && !isObj(sizes)) throw new HttpError(422, '"sizes" must be an object.');
+    edit((ws, sc) => {
+      diagrams.setPositions(ws, key, positions);
+      if (sizes) setSizes((sc.layouts[key] ??= emptyLayout()), sizes);
+    }, !auto);
     return ok(c);
   });
 

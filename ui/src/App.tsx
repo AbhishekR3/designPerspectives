@@ -760,6 +760,13 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     setFocusName,
     openChoiceMenu: (at: Pt, items: MenuItem[]) => setChoiceMenu({ x: at.x, y: at.y, items, seq: ++choiceSeq.current }),
   });
+  /** A resized box: its size, and its new place when it also moved, in one request, so that they are one undo step. */
+  const saveResize = (id: string, size: { w: number; h: number }, place: Pt | null) => {
+    if (!key || state.readOnly || testingOn) return;
+    const inLayout = diagram?.level === "connector" || diagram?.level === "code";
+    const sizes = { [id]: size };
+    void mutate(() => (place && !inLayout ? api.placeAndSize(key, { [id]: place }, sizes) : api.layout(key, { sizes, ...(place ? { positions: { [id]: place } } : {}) })));
+  };
   // A server that is read-only for everyone (dp serve --read-only): nobody can change anything, signed in or not.
   const exportView = isExport();
   const serverReadOnly = state.readOnlyServer && !state.model.ref.startsWith("ref:");
@@ -1354,6 +1361,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                     onConnect={connect}
                     onPositions={savePositions}
                     onLayout={(patch, auto) => key && !state.readOnly && !testingOn && mutate(() => api.layout(key, patch, auto))}
+                    onResized={saveResize}
                     onOpenFile={openFilePlain}
                     onContextMenu={testingOn ? () => undefined : openMenuAsk}
                     handleRef={canvasRef}

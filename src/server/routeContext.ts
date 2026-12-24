@@ -218,6 +218,17 @@ export function point(v: unknown, what: string): { x: number; y: number } {
   return { x: num(v.x, `${what}.x`), y: num(v.y, `${what}.y`) };
 }
 
+/** Write the box sizes of a request into a diagram's layout: `{w, h}` per ID, at least 80 by 50; null removes the size. */
+export function setSizes(lay: { sizes: Record<string, { w: number; h: number }> }, sizes: Obj): void {
+  for (const [id, v] of Object.entries(sizes)) {
+    if (v === null) delete lay.sizes[id];
+    else {
+      if (!isObj(v)) throw new HttpError(422, "A size must be an object with w and h.");
+      lay.sizes[id] = { w: Math.max(80, num(v.w, "w")), h: Math.max(50, num(v.h, "h")) };
+    }
+  }
+}
+
 export function strList(v: unknown, what: string): string[] {
   if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) throw new HttpError(422, `${what} must be a list of text.`);
   return v as string[];

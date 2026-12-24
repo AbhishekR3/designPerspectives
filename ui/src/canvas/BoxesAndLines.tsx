@@ -187,8 +187,9 @@ export type C4NodeData = {
   multi: boolean;
   renameNow: boolean; // start inline rename (new box, or F2)
   onRenameStarted(): void;
-  onResize(id: string, r: Rect4): void;
-  onResizeEnd(id: string, r: Rect4): void;
+  /** `from`: the box as it was when the resize began. */
+  onResize(id: string, r: Rect4, from: Rect4): void;
+  onResizeEnd(id: string, r: Rect4, from: Rect4): void;
 };
 export type C4NodeType = Node<C4NodeData, "c4">;
 
@@ -289,8 +290,9 @@ function QuickBar({ visible, children }: { visible: boolean; children: React.Rea
 const RENAME_WAIT = 600;
 const LATE_DOUBLE = 1500;
 
-export function C4Node({ data, selected, dragging }: NodeProps<C4NodeType>) {
+export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4NodeType>) {
   const { el, overlay, w, h } = data;
+  const resizeFrom = useRef<Rect4>({ x: 0, y: 0, width: w, height: h });
   const [renaming, setRenaming] = useState(false);
   const renameTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(renameTimer.current), []);
@@ -564,8 +566,9 @@ export function C4Node({ data, selected, dragging }: NodeProps<C4NodeType>) {
         minHeight={60}
         lineClassName="resize-line"
         handleClassName="resize-handle"
-        onResize={(_, p) => data.onResize(el.id, p)}
-        onResizeEnd={(_, p) => data.onResizeEnd(el.id, p)}
+        onResizeStart={(_, p) => (resizeFrom.current = p)}
+        onResize={(_, p) => data.onResize(el.id, p, resizeFrom.current)}
+        onResizeEnd={(_, p) => data.onResizeEnd(el.id, p, resizeFrom.current)}
       />
       {(["t", "r", "b", "l"] as const).map((id) => (
         <Handle
@@ -574,7 +577,7 @@ export function C4Node({ data, selected, dragging }: NodeProps<C4NodeType>) {
           type="source"
           position={{ t: Position.Top, r: Position.Right, b: Position.Bottom, l: Position.Left }[id]}
           className={`connect-handle h-${id}`}
-          isConnectable={data.editable}
+          isConnectable={isConnectable}
         />
       ))}
     </div>
@@ -725,6 +728,8 @@ export type C4EdgeData = {
   onGeom(id: string, layout: EdgeLayout): void;
   onSelect(id: string): void;
   onOpen(id: string): void;
+  /** Asked in a double-click: this line was selected already when the first of its two presses came. */
+  doubleClickBeganSelected(id: string): boolean;
   /** Right-click on the label (drawn in its own layer, so the line's own handler does not see it). */
   onContextMenu(id: string, client: Pt): void;
 };
@@ -1095,16 +1100,20 @@ export function C4Edge({ id, source, target, data, selected, markerEnd, markerSt
     if (JSON.stringify(next) !== JSON.stringify(data.layout)) data.onGeom(id, next);
   };
   live.current = { move, end };
-  // A grip's double-click must not reach the line's own (React events bubble through the label portal), which opens the connector detail.
-  const reset = (key: keyof EdgeLayout) => (e?: React.MouseEvent) => {
-    e?.stopPropagation();
+  // A grip's double-click must not reach the line's own (React events bubble through the label portal), which opens the connector detail. One that
+  // began on the line before it was selected is the line's: the first click brought the grip up under the pointer, and nobody aimed at it.
+  const forLine = () => !data.doubleClickBeganSelected(id);
+  const reset = (key: keyof EdgeLayout) => (e: React.MouseEvent) => {
+    if (forLine()) return;
+    e.stopPropagation();
     const next = { ...data.layout };
     delete next[key];
     data.onGeom(id, next);
   };
   /** Back to the automatic shape: no corners set by hand and no bend point. */
-  const resetShape = (e?: React.MouseEvent) => {
-    e?.stopPropagation();
+  const resetShape = (e: React.MouseEvent) => {
+    if (forLine()) return;
+    e.stopPropagation();
     const next = { ...data.layout };
     delete next.points;
     delete next.control;
