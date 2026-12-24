@@ -1161,6 +1161,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | Date       | Change |
 | ---------- | ------ |
 | 2026-12-23 | Added as a new entry and built (Wave 6), from the owner's answers A5, Q6.1 and Q6.2 (word for word in the [wave review](waves/wave-06-review.md)): one Finding shape; acknowledgements as model data (`dp.acks`), each a merge unit of its own; the 19 kinds of warning of `dp check` and two kinds computed from the model as the first findings; the Findings page and overlay. The findings part of the removed COD-07 ends here; drift stays the planned feature A11. OQ-MOD-1 (what a broken connection is) is open, and its recommendation holds until it is answered. |
+| 2026-12-24 | Answer to OQ-MOD-1, the recommendation, to which the owner left the choice: a broken connection names something that is not in the model, and a missing address is no finding. Nothing changes in what is built. The other option, a finding for each line with HTTP endpoints to an element without an address, would repeat what System Testing says where the address is needed, and ask every team that does not use it to acknowledge it. |
 
 ## PRO-24 - The elements of a model can be taken as a CSV file
 

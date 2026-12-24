@@ -106,7 +106,7 @@ The model is too small for a judgement of the answers. The prompts were what the
 
 ## Limits and not verified
 
-1. **OQ-MOD-1 is still open.** Its recommendation is built. Another answer changes which broken connections are findings, not the shape.
+1. **A missing address is no finding** (the answer to OQ-MOD-1, see "Questions"). System Testing says it on the line where one is needed.
 2. **`code/unmapped` and the bottleneck have no key fact.** One acknowledgement also covers a file or a dependent that comes later.
 3. **A container where the intake closes a folder** never gets a stale "unmapped code", because dp cannot say what is in there.
 4. **An acknowledgement on main counts in a draft's "behind" number**, as a sticky note does.
@@ -130,7 +130,12 @@ The model is too small for a judgement of the answers. The prompts were what the
 
 ## Questions
 
-- [OQ-MOD-1](../open_questions.md#oq-mod-1-what-is-a-broken-connection-when-dp-already-refuses-a-missing-end), which was open before the wave and still is. No new question came up.
+No question is open. One was open before the wave and was answered after its merge, on December 24, 2026:
+
+- **OQ-MOD-1: what is a "broken connection" when dp already refuses a missing end?**
+  - **a. What is really broken (the recommendation).** The two errors also show as findings and cannot be acknowledged. A stage that names an element which is not in the model is a new finding. A missing address is none.
+  - **b. Also a missing address:** each line that lists HTTP endpoints and leads to an element without an address.
+  - **Answer: a**, as built. The owner left the choice to the recommendation. The reasons: a broken connection names something that is not there, while an address is an optional field (RUN-07). System Testing already says "No address: set one on ..." where it is needed. Option b would ask every team that does not use System Testing to acknowledge a warning on each such line, and a count that is never zero is soon not read.
 
 ## Feedback
 
