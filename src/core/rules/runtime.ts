@@ -237,7 +237,7 @@ function longChains(ws: Workspace, idx: Index, from: number): ProducerResult {
     const set = str(r.properties?.[KIND_KEY]);
     const technologies = splitTech(r.technology);
     const kind = kindOfLine(set, technologies);
-    const says = kind === set ? `the kind of its line is "${KIND_LABEL.get(kind) ?? kind}"` : `its technology is ${technologyText(technologies)}`;
+    const says = kind === set ? `the kind of its line is "${KIND_LABEL.get(kind) ?? kind}"` : `the technology of its line is ${technologyText(technologies)}`;
     const line: FlowLine = { id, from: boxOf(idx, r.sourceId), to: boxOf(idx, r.destinationId), kind, says };
     lines.set(id, line);
     return line;

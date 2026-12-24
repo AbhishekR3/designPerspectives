@@ -182,7 +182,7 @@ import { intoCards, needCards, needCardsTask, putOnCards } from "./bmoCards.js";
 const COMMAND_READ_ONLY = `${READ_ONLY_SERVER} BMO's command backend writes the prompt's files in the project folder before it runs the command.`;
 
 /** Where the plain-language refusals of a draft task point: the handoff, which needs no model call. */
-const HANDOFF_HINT = "BMO can still write the prompt for you to run in your own coding agent (the Import page, or dp scan --prompt); the result comes back through the import file.";
+const handoffHint = (task: string): string => `For your own coding agent, ${importPromptBy(task)}; the result comes back through the import file.`;
 
 /** The settings of a hub or project folder; a file that cannot be read gives the defaults with LLM use off and says why (`problem`). */
 function settingsOf(root: string): { s: BmoSettings; problem: string | null } {
@@ -508,7 +508,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       if (why) throw new HttpError(403, `${why} The answer would be stored for the questions of the guided import.`);
     } else if (effect === "new-draft") {
       const why = decide("draft.create", w, "main");
-      if (why) throw new HttpError(403, `${why} This task makes a draft. ${HANDOFF_HINT}`);
+      if (why) throw new HttpError(403, `${why} This task makes a draft. ${handoffHint(selectors.task)}`);
     } else if (effect === "edit-draft") {
       const { ref } = sel();
       if (!ref.startsWith("draft:")) throw new HttpError(422, "This task writes into a draft: select one first (header X-DP-Model: draft:<id>).");

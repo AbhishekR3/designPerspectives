@@ -1398,7 +1398,7 @@ function bmoCommands(p: Command): void {
   bmo
     .command("run")
     .description(
-      `Run one BMO task: ${TASK_IDS.join(", ")}. Prints what would be sent (where, which files, how large) and sends no prompt without --yes-send (Ollama is asked for the model's context window when none is typed: only the model's name goes out). With the backend handoff, --yes-send writes the prompt to ${BMO_HANDOFF_FOLDER}/ for your own agent or chat app (the import tasks use dp scan --prompt) and --read-result checks the answer it wrote. With the backend command, --yes-send runs your own agent program (dp bmo status shows it) with the prompt on its standard input. A text answer goes to standard output and is not stored; an import file or a decision goes into a draft. Everything else is printed to standard error.`,
+      `Run one BMO task: ${TASK_IDS.join(", ")}. Prints what would be sent (where, which files, how large) and sends no prompt without --yes-send (Ollama is asked for the model's context window when none is typed: only the model's name goes out). With the backend handoff, --yes-send writes the prompt to ${BMO_HANDOFF_FOLDER}/ for your own agent or chat app (the prompt of an import task comes from the Import page of the app; dp scan --prompt writes that of a level) and --read-result checks the answer it wrote. With the backend command, --yes-send runs your own agent program (dp bmo status shows it) with the prompt on its standard input. A text answer goes to standard output and is not stored; an import file or a decision goes into a draft. Everything else is printed to standard error.`,
     )
     .argument("<task>", "The task.")
     .argument("[path]", "Project folder containing architecture/.", ".")

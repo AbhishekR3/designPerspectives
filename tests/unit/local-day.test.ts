@@ -1,8 +1,9 @@
-/** The plain day dp writes from the clock (a draft's date, a decision's, an import's, an acknowledgement's, a scan's) is the day of the computer dp runs on, not the UTC day: the evening west of UTC and the morning east of it. */
+/** The plain day dp writes from the clock (a draft's date, a decision's, an import's, an acknowledgement's, a scan's, a design review's in `dp checklist`) is the day of the computer dp runs on, not the UTC day: the evening west of UTC and the morning east of it. */
 
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { checklistLines } from "../../src/core/checklistView.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { Project } from "../../src/core/project.js";
 import { importToDraft } from "../../src/import/importer.js";
@@ -10,6 +11,7 @@ import { currentScanMetrics } from "../../src/import/importStatus.js";
 import { client, demoDir, ok } from "./helpers.js";
 import { sampleImport } from "./importFixture.js";
 import { build, shop } from "./interviewDraftFixture.js";
+import { start } from "./reviewFixture.js";
 
 const ZONE = process.env.TZ;
 
@@ -79,5 +81,13 @@ describe.each(CASES)("in %s", (zone, offset, iso, day) => {
     const file = path.join(s.dir, "architecture", "import", "evidence.json");
     fs.utimesSync(file, new Date(iso), new Date(iso));
     expect(currentScanMetrics(s.dir).scan?.date).toBe(day);
+  });
+
+  it("so does a design review in the text of `dp checklist`", async () => {
+    at(zone, offset, iso);
+    const c = client(demoDir());
+    await start(c, { rules: ["descriptions"] });
+    const lines = checklistLines(await ok(c.get("/api/checklist")));
+    expect(lines.filter((l) => l.startsWith("Design review: "))).toEqual([expect.stringContaining(`, ${day}, `)]);
   });
 });

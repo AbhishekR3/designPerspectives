@@ -12,6 +12,7 @@ import { buildIndex, type Index } from "./modelEdits.js";
 import { checkRules } from "./rules/checklist.js";
 import type { ReviewFiles } from "./rules/index.js";
 import type { Workspace } from "./workspace.js";
+import { isoDay } from "../shared/decisionAlerts.js";
 import { CHECKLIST_KIND_LABEL, verdictLabel, type ChecklistItem, type ChecklistResponse, type ChecklistRule, type ChecklistStatus, type Decision, type DesignReviewSummary } from "../shared/types.js";
 
 /** The version of the model the items are held against. */
@@ -104,7 +105,7 @@ const REVIEW_INDENT = " ".repeat(14);
 function reviewLines(review: DesignReviewSummary, rows: readonly ReviewItem[]): string[] {
   const { name, draft, where, at, author, answered, total, skipped } = review;
   const about = `${name}${draft ? ` (draft "${draft.title}"${where === "gone" ? ", applied or discarded" : ""})` : ""}`;
-  const out = [`Design review: ${about}, ${at.slice(0, 10)}, ${author}: ${answered} of ${total} answered${skipped ? `, ${skipped} skipped` : ""}`];
+  const out = [`Design review: ${about}, ${isoDay(new Date(at))}, ${author}: ${answered} of ${total} answered${skipped ? `, ${skipped} skipped` : ""}`];
   for (const i of rows) {
     out.push(`  ${(i.verdict === undefined ? i.status : verdictLabel(i.verdict)).padEnd(REVIEW_INDENT.length - 2)}${i.text}`);
     if (i.answer) out.push(`${REVIEW_INDENT}Note${i.answeredBy ? ` (${i.answeredBy})` : ""}: ${i.answer}`);

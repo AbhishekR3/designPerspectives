@@ -207,7 +207,11 @@ describe("a text task by handoff", () => {
     const c = client(demoDir());
     const r = await c.post("/api/bmo/preview", { task: "import-level", level: "c2", route: "handoff" });
     expect(r.status).toBe(422);
-    expect(r.json().detail).toMatch(/Import page/);
+    expect(r.json().detail).toContain("dp scan --prompt, or on the Import page of the app");
+    const labels = await c.post("/api/bmo/preview", { task: "suggest-labels", route: "handoff" });
+    expect(labels.status).toBe(422);
+    expect(labels.json().detail).toContain("on the Import page of the app");
+    expect(labels.json().detail).not.toContain("dp scan"); // it writes the prompt of a level only
   });
 });
 
