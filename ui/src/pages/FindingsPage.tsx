@@ -25,11 +25,13 @@ interface Props {
   onOpenFile?(path: string, lines?: { from: number; to: number }): void;
   /** Open the Rules page, at a rule when named; absent in a static export. */
   onOpenRules?(rule?: string): void;
+  /** Open the design reviews; absent in a static export. */
+  onOpenReviews?(): void;
   /** Open a reference note; absent in a static export that holds none. */
   onOpenNote?(slug: string): void;
 }
 
-export function FindingsPage({ state, findings, can, onClose, onReveal, onOpenDiagram, onOpenFile, onOpenRules, onOpenNote }: Props) {
+export function FindingsPage({ state, findings, can, onClose, onReveal, onOpenDiagram, onOpenFile, onOpenRules, onOpenReviews, onOpenNote }: Props) {
   const { data, error, loading, reload } = findings;
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -81,6 +83,11 @@ export function FindingsPage({ state, findings, can, onClose, onReveal, onOpenDi
           {onOpenRules && (
             <button onClick={() => onOpenRules()} title="Rules: which checks run, how serious each one is, and their limits" data-testid="findings-rules">
               Rules
+            </button>
+          )}
+          {onOpenReviews && (
+            <button onClick={onOpenReviews} title="Design reviews: go through a list of problems to look for and answer each one" data-testid="findings-review">
+              Review a design
             </button>
           )}
           <button

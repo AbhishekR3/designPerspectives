@@ -266,6 +266,7 @@ function longChains(ws: Workspace, idx: Index, from: number): ProducerResult {
       title: `Flow "${flow.title}" has ${chain.length} calls in a row that wait for each other`,
       detail: `${way}. The first one is as slow as all of them together, and down when any of them is. Answer first and do the rest later, or send an event. Counted between containers; a call waits by the kind of its line, or by its technology when no kind is set.`,
       evidence: listed(boxes.map((element, i) => ({ element, fact: i ? `asked in step ${chain[i - 1]?.step}: ${chain[i - 1]?.line.says}` : "starts the chain" }))),
+      involved: boxes,
       line: `Flow "${flow.title}" has ${chain.length} calls in a row that wait for each other (${way}): answer first and do the rest later, or send an event.`,
     });
   }
@@ -466,6 +467,8 @@ function eventLoops(idx: Index, facts: AccessFacts): ProducerResult {
         }),
         ...[...holders].map(([element, held]) => ({ element, fact: `holds ${firstNames(held.map((t) => `"${t.name}"`))}` })),
       ]),
+      // Those on the loops joined with this one too: the text only counts them.
+      involved: members.flatMap((m) => (m.startsWith("box ") ? [m.slice("box ".length)] : (topics.get(m)?.holderId ?? []))),
       line: `${what}${alone ? "" : ` (${round})`}: make sure that something ends it.`,
     });
   }
@@ -573,6 +576,7 @@ function unreadTopics(idx: Index, facts: AccessFacts): ProducerResult {
       title: `Nothing reads the topic "${t.name}" of "${holder}"`,
       detail: `Who writes to it: ${namesOf(idx, writers)}. No line has the letter R on it. Draw what reads it, or stop sending the events.`,
       evidence: listed(writers.map((element) => ({ element, fact: by.get(element)?.words() }))),
+      involved: writers,
       line: inGroup(unreadLine, `"${t.name}" of ${holder}`),
     });
   }

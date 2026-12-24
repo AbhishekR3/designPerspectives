@@ -316,7 +316,7 @@ const bmoSource: NoticeSource = {
   kind: "bmo",
   collect(input) {
     // The same rule as the checklist's `fromBmo`: items BMO asked that are still open. The count only, never the text.
-    const open = input.checklist.filter((i) => i.source === "bmo" && i.status === "open");
+    const open = input.checklist.filter((i) => i.source === "bmo" && i.status === "open" && !i.review);
     if (!open.length) return [];
     const newest = latest(open.map((i) => Date.parse(i.at)));
     if (!Number.isFinite(newest)) return [];

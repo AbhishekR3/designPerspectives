@@ -87,6 +87,10 @@ import type {
   CommentList,
   CommentTarget,
   CommentThread,
+  DesignReviewChoices,
+  DesignReviewCommentResponse,
+  DesignReviewRequest,
+  DesignReviewResponse,
   BacktrackResult,
   ObservedTrace,
   TraceList,
@@ -135,6 +139,14 @@ let project: string | null = null;
 export function setProject(id: string | null): void {
   project = id;
 }
+
+/** The version and the hub project a change was made in, for one that waits for others: by its turn another may be on screen. */
+export interface MadeIn {
+  model: string;
+  project: string | null;
+}
+/** A change made now, in this version of the project shown. */
+export const madeIn = (model: string): MadeIn => ({ model, project });
 
 /** What a prompt for the person's own agent is about. */
 export interface HandoffPart {
@@ -198,17 +210,18 @@ async function request<T>(
   method: string,
   path: string,
   body?: unknown,
-  opts: { auth?: boolean; project?: string | null; main?: boolean; hubLevel?: boolean; signal?: AbortSignal; headers?: Record<string, string> } = {},
+  opts: { auth?: boolean; project?: string | null; main?: boolean; hubLevel?: boolean; at?: MadeIn; signal?: AbortSignal; headers?: Record<string, string> } = {},
 ): Promise<T> {
   if (isExport()) return exportRequest<T>(method, path, opts);
+  // `at`: a change that goes to the version and project it was made in, whatever is shown by now.
   // `main`: a call about a project's main model (testing, the catalog page), whatever version is shown.
   // `hubLevel`: a call about the server, not a model: it carries no version headers, whatever version is shown.
   const headers: Record<string, string> = {};
   if (!opts.hubLevel) {
-    headers["X-DP-Model"] = opts.main ? "main" : context.model;
-    if (context.compare && !opts.main) headers["X-DP-Compare"] = context.compare;
+    headers["X-DP-Model"] = opts.main ? "main" : (opts.at?.model ?? context.model);
+    if (context.compare && !opts.main && !opts.at) headers["X-DP-Compare"] = context.compare;
   }
-  const pr = opts.project === undefined ? project : opts.project;
+  const pr = opts.at ? opts.at.project : opts.project === undefined ? project : opts.project;
   if (pr) headers["X-DP-Project"] = pr;
   if (body !== undefined) headers["Content-Type"] = "application/json";
   Object.assign(headers, opts.headers);
@@ -408,10 +421,24 @@ export const api = {
   checklist: () => request<ChecklistResponse>("GET", "/checklist"),
   checklistAdd: (body: { text: string; kind?: ChecklistKind; section?: string; target?: CommentTarget }) => request<ChecklistItem>("POST", "/checklist", body),
   checklistStarter: (id: string) => request<ChecklistResponse>("POST", `/checklist/starters/${enc(id)}`, {}),
-  checklistPatch: (id: string, patch: { text?: string; kind?: ChecklistKind; section?: string; status?: ChecklistStatus; answer?: string; target?: CommentTarget | null }) =>
-    request<ChecklistItem>("PATCH", `/checklist/${enc(id)}`, patch),
+  /** `verdict`: on a row of a design review only (null takes the answer back). */
+  checklistPatch: (
+    id: string,
+    patch: { text?: string; kind?: ChecklistKind; section?: string; status?: ChecklistStatus; answer?: string; target?: CommentTarget | null; verdict?: string | null },
+    at?: MadeIn,
+  ) => request<ChecklistItem>("PATCH", `/checklist/${enc(id)}`, patch, { at }),
   checklistDelete: (id: string) => request("DELETE", `/checklist/${enc(id)}`),
   checklistClear: (status: "done" | "skipped") => request<ChecklistResponse>("POST", "/checklist/clear", { status }),
+  // Design reviews (REC-05, Wave 31): their rows are items of the checklist. Nothing here is in a static export.
+  /** What a review of this system or container (null: the whole model) can be made of. */
+  reviewChoices: (scope: string | null) => request<DesignReviewChoices>("GET", `/reviews/choices${scope === null ? "" : `?scope=${enc(scope)}`}`),
+  startReview: (body: DesignReviewRequest, at?: MadeIn) => request<DesignReviewResponse>("POST", "/reviews", body, { at }),
+  review: (id: string) => request<DesignReviewResponse>("GET", `/reviews/${enc(id)}`),
+  deleteReview: (id: string, at?: MadeIn) => request("DELETE", `/reviews/${enc(id)}`, undefined, { at }),
+  /** A task on the checklist made from a row; the answer is the task. */
+  reviewFollowUp: (row: string, text: string, at?: MadeIn) => request<ChecklistItem>("POST", `/checklist/${enc(row)}/follow-up`, { text }, { at }),
+  reviewComment: (row: string, body: { text: string; kind: CommentKind; target?: CommentTarget; author?: string }, at?: MadeIn) =>
+    request<DesignReviewCommentResponse>("POST", `/checklist/${enc(row)}/comment`, body, { at }),
   deleteReply: (id: string, replyId: string) => request<CommentThread>("DELETE", `/comments/${enc(id)}/replies/${enc(replyId)}`),
   deleteRelationship: (id: string) => request("DELETE", `/relationships/${enc(id)}`),
   createTagGroup: (body: object) => request("POST", "/tag-groups", body),

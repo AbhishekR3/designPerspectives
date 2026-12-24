@@ -88,7 +88,8 @@ const WALK_SHOWN = 3;
 
 const loopLine = oneLine((n) => plural(n, "loop of dependencies", "loops of dependencies"));
 
-function loopFinding(idx: Index, { target, walk, others, level, lifted }: Loop, steps: (from: string, to: string) => number): Found {
+/** `ends`: the elements whose lines make the loop, where those lines count for what the elements are in. */
+function loopFinding(idx: Index, { target, walk, others, level, lifted }: Loop, steps: (from: string, to: string) => number, ends: readonly string[]): Found {
   const size = walk.length + others.length;
   const isLong = walk.length > WALK_SHOWN;
   const way = [...walk.slice(0, WALK_SHOWN).map((id) => nameOf(idx, id)), ...(isLong ? ["…"] : []), nameOf(idx, target)].join(" → ");
@@ -118,6 +119,7 @@ function loopFinding(idx: Index, { target, walk, others, level, lifted }: Loop, 
     title,
     detail: `${others.length ? "The lines out of each of them lead to every other one" : "The lines out of each one lead back to it"}, so none can be changed, tested or released without the others. Break the loop at the line that only tells the other something: send an event there, or move what both need into a box of its own.${lifted ? (level === "system" ? " A line of a part counts for its system here." : " A line of a component counts for its container here.") : ""}`,
     evidence: listed([...onWalk, ...others.map((element) => ({ element, fact: "in the loop too" }))]),
+    involved: [...walk, ...others, ...ends],
   };
 }
 
@@ -174,7 +176,16 @@ function cycles(idx: Index): ProducerResult {
       return { target, walk, others: members.filter((id) => !onWalk.has(id)), level, lifted: level !== "component" && members.some((id) => idx.childrenOf(id).length > 0) };
     });
     const steps = countSteps(edges, made);
-    found.push(...made.map((loop) => loopFinding(idx, loop, steps)));
+    const loopOf = loopNumbers(here);
+    const ends = here.map(() => new Set<string>());
+    if (level !== "component") {
+      for (const { sourceId, destinationId } of lines) {
+        const [from, to] = [at(sourceId), at(destinationId)];
+        const n = from === null ? undefined : loopOf.get(from);
+        if (n !== undefined && to !== null && from !== to && loopOf.get(to) === n) ends[n]?.add(sourceId).add(destinationId);
+      }
+    }
+    found.push(...made.map((loop) => loopFinding(idx, loop, steps, [...(ends[loopOf.get(loop.target) ?? -1] ?? [])])));
     told.push(...here);
   }
   return { rules, found };
@@ -262,13 +273,29 @@ function rowsWhere(ctx: RuleContext, idx: Index, isMany: (row: MetricRow) => boo
   return many.size ? [...idx.elements.keys()].flatMap((id) => many.get(id) ?? []) : [];
 }
 
+/**
+ * What the lines to each of these boxes start at, or what those from it end at, as the lines are drawn. A box is counted with whole
+ * systems beside it, and a line can be at one container of such a system: the finding is about that container too.
+ */
+function farEnds(idx: Index, rows: readonly MetricRow[], way: "to" | "from"): (box: string) => string[] {
+  const ends = new Map(rows.map((row) => [row.id, new Set<string>()]));
+  if (ends.size)
+    for (const { sourceId, destinationId } of linesOf(idx)) {
+      const [near, far] = way === "to" ? [destinationId, sourceId] : [sourceId, destinationId];
+      for (const box of idx.ancestors(near)) if (!isInside(idx, far, box)) ends.get(box)?.add(far);
+    }
+  return (box) => [...(ends.get(box) ?? [])];
+}
+
 const dependsOnIt = (element: string): FindingEvidence => ({ element, fact: "depends on it" });
 const itDependsOn = (element: string): FindingEvidence => ({ element, fact: "it depends on this one" });
 
 function manyDependents(ctx: RuleContext, idx: Index): Found[] {
   const from = limitOf(ctx, "structure/many-dependents", "from");
   const group = oneLine((n) => `${plural(n, "box has", "boxes have")} ${from} or more others that depend on ${n === 1 ? "it" : "them"}`);
-  return rowsWhere(ctx, idx, (row) => row.ca >= from).map(({ id, ca }): Found => {
+  const rows = rowsWhere(ctx, idx, (row) => row.ca >= from);
+  const endsTo = farEnds(idx, rows, "to");
+  return rows.map(({ id, ca }): Found => {
     const { dependents } = ctx.metrics().neighbours(id);
     return {
       rule: "structure/many-dependents",
@@ -277,6 +304,7 @@ function manyDependents(ctx: RuleContext, idx: Index): Found[] {
       title: `${ca} boxes depend on "${nameOf(idx, id)}"`,
       detail: `These have a line to it: ${namesOf(idx, dependents)}. A change here can break every one of them, so keep it stable and well tested, or split it by who needs what. This is its Ca on the Metrics page; the limit is ${from}.`,
       evidence: listed(dependents.map(dependsOnIt)),
+      involved: [...dependents, ...endsTo(id)],
       line: inGroup(group, `${nameOf(idx, id)} (${ca})`),
     };
   });
@@ -285,7 +313,9 @@ function manyDependents(ctx: RuleContext, idx: Index): Found[] {
 function manyDependencies(ctx: RuleContext, idx: Index): Found[] {
   const from = limitOf(ctx, "structure/many-dependencies", "from");
   const group = oneLine((n) => `${plural(n, "box depends", "boxes depend")} on ${from} or more others`);
-  return rowsWhere(ctx, idx, (row) => row.ce >= from).map(({ id, ce }): Found => {
+  const rows = rowsWhere(ctx, idx, (row) => row.ce >= from);
+  const endsFrom = farEnds(idx, rows, "from");
+  return rows.map(({ id, ce }): Found => {
     const { dependsOn } = ctx.metrics().neighbours(id);
     return {
       rule: "structure/many-dependencies",
@@ -294,6 +324,7 @@ function manyDependencies(ctx: RuleContext, idx: Index): Found[] {
       title: `"${nameOf(idx, id)}" depends on ${ce} boxes`,
       detail: `It has a line to these: ${namesOf(idx, dependsOn)}. A change or an outage of any of them can reach it. See whether it does too much: split it, or let one box stand between. This is its Ce on the Metrics page; the limit is ${from}.`,
       evidence: listed(dependsOn.map(itDependsOn)),
+      involved: [...dependsOn, ...endsFrom(id)],
       line: inGroup(group, `${nameOf(idx, id)} (${ce})`),
     };
   });
@@ -303,7 +334,9 @@ function godComponents(ctx: RuleContext, idx: Index): Found[] {
   const dependents = limitOf(ctx, "structure/god-component", "dependents");
   const dependencies = limitOf(ctx, "structure/god-component", "dependencies");
   const group = oneLine((n) => `${plural(n, "box is", "boxes are")} in the middle of many others`);
-  return rowsWhere(ctx, idx, (row) => row.ca >= dependents && row.ce >= dependencies).map(({ id, ca, ce }): Found => {
+  const rows = rowsWhere(ctx, idx, (row) => row.ca >= dependents && row.ce >= dependencies);
+  const [endsTo, endsFrom] = [farEnds(idx, rows, "to"), farEnds(idx, rows, "from")];
+  return rows.map(({ id, ca, ce }): Found => {
     const near = ctx.metrics().neighbours(id);
     /** Half of the rows for each side, and what the other side leaves over. */
     const rowsBeside = (other: number): number => Math.max(LISTED / 2, LISTED - other);
@@ -314,6 +347,7 @@ function godComponents(ctx: RuleContext, idx: Index): Found[] {
       title: `${ca} boxes depend on "${nameOf(idx, id)}", and it depends on ${ce}`,
       detail: `These have a line to it: ${namesOf(idx, near.dependents)}. It has a line to these: ${namesOf(idx, near.dependsOn)}. Many need it, so it is hard to change, and it needs many, so it has to change often. See whether it does several jobs, and give each one a box of its own. The limits are ${dependents} and ${dependencies}.`,
       evidence: [...listed(near.dependents.map(dependsOnIt), rowsBeside(ce)), ...listed(near.dependsOn.map(itDependsOn), rowsBeside(ca))],
+      involved: [...near.dependents, ...near.dependsOn, ...endsTo(id), ...endsFrom(id)],
       line: inGroup(group, `${nameOf(idx, id)} (${ca} and ${ce})`),
     };
   });
@@ -506,6 +540,7 @@ function tooManyServices(ctx: RuleContext, idx: Index): ProducerResult {
       title,
       detail: `They are ${namesOf(idx, services)}. Each one is deployed, watched and secured on its own, and that work grows with every service. See which ones always change together, and make one of them. A container counts by its symbol, ${SYMBOLS.get("service") ?? "service"}; the limit is ${from}.`,
       evidence: listed(services.map((element) => ({ element, fact: "a service" }))),
+      involved: services,
       line: `${title}: ${namesOf(idx, services)}. The limit is ${from}.`,
     });
   }

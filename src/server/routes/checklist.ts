@@ -1,21 +1,21 @@
-/** Checklist routes (REC-05): the items with their checks for the version shown, starter lists, and changes to items. */
+/**
+ * Checklist routes (REC-05): the items with their checks for the version shown, starter lists, and changes to items. The rows of design
+ * reviews are items too: PATCH takes their verdict and note, in the version the review is about; they are made and deleted a review at a
+ * time (routes/reviews.ts).
+ */
 
-import type { Context, Hono } from "hono";
-import { checkedItems, checklistResponse } from "../../core/checklistView.js";
-import { gitUserName } from "../../core/git.js";
+import type { Hono } from "hono";
+import { checklistResponse } from "../../core/checklistView.js";
 import { ModelError } from "../../core/modelEdits.js";
 import type { ChecklistItem, ChecklistResponse } from "../../shared/types.js";
+import { checklistRequests } from "../checklistRequest.js";
 import { objBody, type Ctx } from "../routeContext.js";
 
 export function registerChecklist(app: Hono, ctx: Ctx): void {
-  const { checklist, sel, who, project, drafts } = ctx;
-  const gitName = gitUserName(project.dir);
-  const nameOf = (c: Context): string => who(c).user?.name ?? gitName ?? "Anonymous";
-
-  const files = () => ({ root: project.root, modelDir: project.dir, draftIds: drafts.ids() });
-  /** The items, and the whole answer, as the version the request shows sees them. */
-  const annotate = (items: readonly ChecklistItem[]): ChecklistItem[] => checkedItems(items, sel().src, files);
-  const response = (): ChecklistResponse => checklistResponse(checklist, sel().src, files);
+  const { checklist, sel } = ctx;
+  const { nameOf, files, annotate, versions, needHere } = checklistRequests(ctx);
+  /** The whole answer, as the version the request shows sees it. */
+  const response = (): ChecklistResponse => checklistResponse(checklist, sel().src, files, versions());
   const one = (item: ChecklistItem) => annotate([item])[0]!;
 
   app.get("/api/checklist", (c) => c.json(response()));
@@ -33,9 +33,13 @@ export function registerChecklist(app: Hono, ctx: Ctx): void {
 
   app.patch("/api/checklist/:id", async (c) => {
     const b = await objBody(c);
-    const keys = ["text", "kind", "section", "status", "answer", "target"] as const;
+    const keys = ["text", "kind", "section", "status", "answer", "target", "verdict"] as const;
     if (!keys.some((k) => b[k] !== undefined)) throw new ModelError(`Nothing to change: send ${keys.join(", ")}.`);
-    return c.json(one(checklist.update(c.req.param("id"), { text: b.text, kind: b.kind, section: b.section, status: b.status, answer: b.answer, target: b.target }, nameOf(c))));
+    const id = c.req.param("id");
+    const item = checklist.get(id);
+    if (item) needHere(item);
+    const patch = { text: b.text, kind: b.kind, section: b.section, status: b.status, answer: b.answer, target: b.target, verdict: b.verdict };
+    return c.json(one(checklist.update(id, patch, nameOf(c))));
   });
 
   app.delete("/api/checklist/:id", (c) => {

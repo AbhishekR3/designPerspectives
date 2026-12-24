@@ -1,6 +1,6 @@
 # designPerspectives
 
-A free, open-source tool that shows how software is built (its architecture). You describe yours once: its parts, how they connect, who looks after them and why they were built that way. Every diagram is drawn from that one description.
+A free, open-source tool that shows how software is built (its architecture). You describe yours once: its parts, how they connect, who looks after them and why they were built that way. Every diagram is drawn from that description.
 
 It is for everyone who works with the software, whether or not they write code.
 
@@ -31,7 +31,7 @@ Your team types in the costs and owners. The app does not measure them.
 
 ## What you can do
 
-Most pictures are about one problem of the made-up bank: a payment that looks like fraud is held until a person has checked it, and customers call to ask where it is.
+Most pictures show one problem of the made-up bank: a payment that looks like fraud is held until a person has checked it, and customers call to ask where it is.
 
 ### Show each person what they need
 
@@ -45,31 +45,31 @@ _Tier 1 marks the parts that must never stop. The amounts are the cost a month._
 
 ### Follow what happens, step by step
 
-A **flow** plays an action on the diagram. Press **Next**, and the app lights up the two parts at work and says what happens between them.
+A **flow** plays an action on the diagram. Press **Next**: the app lights up the two parts at work and says what happens between them.
 
 ![A flow called "Make a payment", at step 4 of 16. Two boxes and the line between them are lit up, and the others are dark. A card at the left names the step and has the buttons Restart, Back and Next.](docs/images/flow.png)
 
-_A payment at step 4 of 16._
-
 ### Try a change before anyone builds it
 
-A **draft** is a copy in which you change what you like. It shows what is new, different or gone. When your team agrees, you apply it. If not, you throw it away.
+A **draft** is a copy in which you change what you like. It shows what is new, different or gone. If your team agrees, apply it. If not, throw it away.
 
 ![A draft called "Tell customers when a payment is held". A new box, "Held Payment Notifier", is green and marked Added. The box "Payments Service" is orange and marked Changed. The other boxes are faded.](docs/images/draft.png)
 
-_The new part, marked Added, sends the customer a message. The one marked Changed tells it when._
+_The part marked Added sends the customer a message. The one marked Changed tells it when._
 
 ### Remember why
 
-Each decision is kept with the model: the reason, what else was considered and which parts it is about. You can also put a question or an idea on any box, and others can reply there.
+Each decision is kept with the model: the reason, what else was considered and which parts it is about. You can also put a question or an idea on any box, and others reply.
 
 ![The Decisions page. The decision "Choose a fraud scoring provider" is open. It is marked Proposed, has a date to decide by, a short background, and two choices with the reason against each.](docs/images/decisions.png)
 
-_A decision that is still open: which company should check payments for fraud._
+_An open decision: which company should check payments for fraud._
 
 ### See what needs a look
 
-The app lists what is wrong or risky, such as a web page that goes straight to a database. Your team chooses the checks. The app also says what it could not check. If something is fine, say why: your reason stays.
+The app lists what is wrong or risky, such as a web page that goes straight to a database, and says what it could not check. Your team chooses the checks. If something is fine, say why: your reason stays.
+
+You can also review a design yourself: the app lists common problems, and you answer them one by one. An answer can become a comment or a task.
 
 ![The Findings page. A warning says that a line goes from the web page "Single-Page Application" straight to the "Database". It explains why that is risky, what to do instead, and has the buttons Acknowledge and a link to the rule. Below are suggestions, such as "No decision is about Event Stream".](docs/images/findings.png)
 
@@ -77,7 +77,7 @@ _A line from the bank's web page to its database: the app says why that is risky
 
 ### See which parts lean on each other
 
-The app counts how many others need each part, and how many it needs. It also finds parts that need each other in a circle. The page says how each number is worked out.
+The app counts how many others need each part and how many it needs, and finds parts that need each other in a circle. The page explains each number.
 
 ![A table of ten systems: how many others need each one, how many it needs, and which are in a cycle](docs/images/metrics.png)
 
@@ -85,11 +85,11 @@ _Five others need the old mainframe. The app counts only what your team has draw
 
 ### Start from the code you have
 
-The app reads your code, shows what it found and asks you about the rest, one question at a time. "I don't know" is an answer too. Your answers become a draft that you check. This needs no AI.
+The app reads your code, shows what it found and asks about the rest, one question at a time. "I don't know" is an answer too. Your answers become a draft that you check. This needs no AI.
 
 ![The app asks "Does this system use Stripe (payments)?" and shows the file and line where it saw the name. The answers are: Yes, add it; Yes, under another name; Not used; It is part of our system; I don't know.](docs/images/import.png)
 
-_The app found a payment company's name in the code of a made-up shop, and asks if the shop uses it. "dp" is short for designPerspectives._
+_The app found a payment company's name in a made-up shop's code, and asks if the shop uses it. "dp" is short for designPerspectives._
 
 ### Ask a question
 
@@ -97,7 +97,7 @@ You can search for any name. If your team connects an AI, you can also ask **BMO
 
 ![A chat beside the diagram. The question is "What happens when a payment looks suspicious?" BMO answers that the Fraud Detection System scores every payment and suspicious ones are held for review, and that a Fraud Analyst releases or blocks them. Each statement ends with a link to the part it comes from.](docs/images/ask.png)
 
-_An example answer. The label after a statement takes you to that part of the diagram._
+_An example. The label after a statement takes you to that part of the diagram._
 
 ## Look without installing
 

@@ -119,6 +119,7 @@ function mixedLevels(ws: Workspace, idx: Index): Found[] {
         title: `Flow "${title}" ${what}`,
         detail: `${others.length ? `It has ${plural(others.length, "more pair like that", "more pairs like that")}. ` : ""}A reader cannot tell whether a step means the whole box or the part of it: take the steps from one level.`,
         evidence,
+        involved: nested.flatMap(({ box, inside }) => [box, inside]),
         line: `Flow "${title}" ${what}${others.length ? ` (and ${plural(others.length, "more pair like that", "more pairs like that")})` : ""}: take its steps from one level.`,
       },
     ];

@@ -2952,3 +2952,259 @@ button.fold[aria-expanded="false"] .fold-mark {
 :where(:root[data-narrow]) .rule-facts {
   grid-template-columns: minmax(0, 1fr);
 }
+
+/* ---------------------------------------------------------------- design reviews (Wave 31); `review-` alone is the review of an import draft */
+
+.dreview > *,
+.dreview section > * {
+  max-width: 900px;
+}
+.dreview {
+  overflow-wrap: anywhere;
+}
+.dreview :where(p) {
+  margin: 0;
+  line-height: 1.5;
+}
+.dreview h2 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: var(--space-5) 0 var(--space-2);
+}
+.dreview button.link,
+.dreview .link-chip,
+.dreview summary,
+.dreview button.tiny {
+  min-height: 24px;
+}
+.dreview summary {
+  cursor: pointer;
+  width: fit-content;
+  max-width: 100%;
+  line-height: 24px;
+}
+.dreview :where(ul:not([role="list"])) {
+  margin: var(--space-1) 0;
+  padding-left: 18px;
+}
+.dreview :where(ul[role="list"]) {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.dreview fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+.dreview legend {
+  padding: 0;
+  font-weight: 600;
+}
+.dreview-topic {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  margin: var(--space-4) 0 var(--space-2);
+}
+.dreview-actions,
+.dreview-meta,
+.dreview-tools,
+.dreview-part-head,
+.dreview-go {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+/* The reviews, and the rows of one. */
+.dreview .dreview-list,
+.dreview .dreview-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.dreview-list > li,
+.dreview-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-3);
+  min-width: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  padding: var(--space-4);
+}
+.dreview-list > li {
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+.dreview-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.dreview-where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+  padding: var(--space-3) var(--space-4);
+}
+.dreview-text {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  margin: 0;
+  scroll-margin-top: var(--space-3);
+}
+.dreview-look > .md {
+  margin: var(--space-1) 0;
+}
+/* What dp found, set apart from what the person says. */
+.dreview-dp {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  border-left: 2px solid var(--line-strong);
+  padding-left: var(--space-3);
+}
+.dreview-dp-head {
+  font-size: 12px;
+  color: var(--muted);
+}
+.dreview-own {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.dreview-verdicts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
+}
+.dreview-verdicts label,
+.dreview-tick {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-height: 24px;
+  line-height: 24px;
+  cursor: pointer;
+}
+.dreview-verdicts input,
+.dreview-tick input {
+  flex: none;
+  margin: 0;
+  align-self: baseline;
+  position: relative;
+  top: 2px;
+}
+.dreview-tick {
+  line-height: 1.5;
+  padding: 2px 0;
+}
+.dreview-note {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.dreview-note > p {
+  white-space: pre-wrap;
+}
+.dreview-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  padding: var(--space-3) var(--space-4);
+}
+/* The form that starts a review. */
+.dreview-start {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.dreview-scope select {
+  width: min(420px, 100%);
+}
+.dreview-part {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  border-top: 1px solid var(--line);
+  padding-top: var(--space-4);
+}
+.dreview-part h2 {
+  margin: 0;
+}
+.dreview-says {
+  display: block;
+}
+.dreview .dreview-rules {
+  margin-top: var(--space-3);
+}
+/* The pressed filter is not told by its colour alone. */
+.dreview-tools button.tiny.on {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.dreview-go {
+  position: sticky;
+  bottom: calc(-1 * var(--space-4));
+  border-top: 1px solid var(--line-strong);
+  background: var(--bg);
+  padding: var(--space-3) 0 var(--space-4);
+}
+/* What takes the focus is scrolled clear of the bar, which is up to 87px high (its text on three lines, 320px wide). */
+.dreview:has(.dreview-go) {
+  scroll-padding-bottom: 100px;
+}
+/* In a short window there is no room for a bar that stays: it stands at the end of the form. */
+:where(:root[data-short]) .dreview-go {
+  position: static;
+}
+/* A review on the checklist card. */
+.cl-review {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+  padding: var(--space-1) var(--space-2);
+}
+.cl-review button.link,
+.cl-section-head button.link {
+  min-height: 24px;
+}
+.cl-section-head h3 {
+  margin: 0;
+  font: inherit;
+  letter-spacing: inherit;
+}
+/* The item that a review's follow-up led to. */
+.cl-item:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.cl-section-head button.link {
+  letter-spacing: 0;
+  text-transform: none;
+}
+.cl-review > details {
+  flex: 1 1 100%;
+}
+.cl-review-rows {
+  margin: var(--space-1) 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}

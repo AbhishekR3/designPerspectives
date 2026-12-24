@@ -233,6 +233,12 @@ export const ROUTE_RULES: Record<string, Action> = {
   "PATCH /api/checklist/:id": "checklist",
   "DELETE /api/checklist/:id": "checklist",
   "POST /api/checklist/clear": "checklist",
+  // routes/reviews.ts: design reviews are rows of the checklist (Wave 31). Turning a row into a comment adds a thread and writes
+  // its ID on the row, nothing else of it, so it is `comment`
+  "POST /api/reviews": "checklist",
+  "DELETE /api/reviews/:id": "checklist",
+  "POST /api/checklist/:id/follow-up": "checklist",
+  "POST /api/checklist/:id/comment": "comment",
   // routes/reference.ts: reference notes, kept beside the model, not part of it (Wave 3)
   "POST /api/reference": "reference",
   "POST /api/reference/starters": "reference",

@@ -26,6 +26,8 @@ Everything designPerspectives (dp) does today, feature by feature. For a short i
   the **Rules** page which rules run and how serious each one is. A rule never stops you from saving.
 - **Decisions (architecture decision records, ADRs)** explain why the architecture is the way it is: the choice, the alternatives,
   and when another option would win. One Markdown file per decision, reviewed in drafts like the rest. A decision can link to web pages, code and local files, and a person without edit rights can propose one ([docs/decisions.md](decisions.md), REC-04).
+- **[Design review by hand](#design-review-by-hand)**: a list of problems to look for, answered one by one, with what dp's own checks
+  found beside each. No LLM.
 - **Reference notes**: a library of patterns, anti-patterns and checklists kept beside the model, per project and shared across a hub. Fifteen starter entries can be added with one click ([docs/decisions.md](decisions.md), REC-06).
 - **Your files, on your machine.** The model is two JSON files in your repository (`architecture/`),
   written for a clean `git diff`. Nothing is sent anywhere unless you connect an LLM, and then only what you previewed (see BMO below).
@@ -201,7 +203,7 @@ prompt that does not fit before sending it. The size is an estimate that can be 
 | `dp serve [PATH]`                     | Serve the model in the browser. Creates an empty model if the folder has none.                                                                                                                                                                                                                                            | `--demo` sample model, code and history; `--port` (8765); `--host` (127.0.0.1); `--read-only`; `--insecure`; `--users FILE`; `--code-root DIR`; `--hub` serve a hub folder; `--allow-host NAME`; `--allow-target-host NAME` (System Testing: let intercept points forward to that host); `--traces DIR`; `--log-requests` (one JSON line per request on standard error); `--no-open` |
 | `dp init [PATH]`                      | Create the model without starting the server.                                                                                                                                                                                                                                                                             | `--demo`; `--empty` (default); `--name NAME`; `--hub` create a hub (with `--demo`, the demo hub)                                                                                                                                                                                                                     |
 | `dp check [PATH]`                     | Check the model, its drafts and its code mapping. Also `dp validate`. Exit code 0 OK, 1 problems, 2 no model. A warning that someone acknowledged is not printed and is counted in the last line. Which rules run is set in the project (the Rules page); an information line names what is switched off there. One information line counts the comment threads (never a warning or an error).                                                                                                                                                                                                             | `--fail-on warn\|error` what fails the check: problems only (`error`, the default), or warnings that nobody acknowledged too (`warn`); `--strict` the same as `--fail-on warn`; `--preset NAME` run the rules of a preset (`c4-basics`, `structure`, `data`, `microservices`, `event-driven` or `security-basics`) too, for this check only (repeat for more); `--json` print the result as JSON (errors, warnings, infos, comment counts, findings, the acknowledged count, stale acknowledgements and what was not checked); `--code-root DIR`; `--hub` check every project and the catalog                                                                                                                                                                                                                     |
-| `dp checklist [PATH]`                 | List the project's checklist: each item with its state (open, done, skipped or wrong), its answer, and what dp found for the items it checks itself. It reads the main model on disk and changes nothing. Exit code 0 whatever the state, 2 no model. | `--json` |
+| `dp checklist [PATH]`                 | List the project's checklist: each item with its state (open, done, skipped or wrong), its answer, and what dp found for the items it checks itself; then the [design reviews](#design-review-by-hand), each row with its verdict and note. The counts at the end leave the rows out. It reads the main model on disk and changes nothing. Exit code 0 whatever the state, 2 no model. | `--json` |
 | `dp diff [PATH]`                      | What changed since a git branch, tag or commit, with the count of new comment threads and replies.                                                                                                                                                                                                                                                                           | `--base REF`; `--head REF`; `--format md\|json`; `--out FILE`; `--exit-code`; `--no-code`; `--code-root DIR`                                                                                                                                                                                                         |
 | `dp metrics [PATH]`                   | How the parts of the model depend on each other: Ca, Ce, instability and cycles for each system, container and component, counted from the model's lines. Exit code 0 OK, 1 a model that cannot be measured (or a wrong option), 2 no model.                                                                                                                                 | `--level system\|container\|component`; `--json`; `--csv`                                                                                                                                                                                                                                                            |
 | `dp export html [PATH]`               | Write a read-only snapshot of one project as a folder that opens in a browser with no server (from a web host or from disk). Without `--yes` it only prints the report of what the export holds and writes nothing. Exit code 0 OK, 1 refused, 2 no model or unreadable version. | `--out DIR` (required); `--model main\|ref:<git ref>`; `--as ROLE`; `--with` / `--without` lists; `--date YYYY-MM-DD`; `--allow-secret-looking FIELD`; `--code-root DIR`; `--yes` to write |
@@ -360,7 +362,7 @@ passwords), `credentials` and `bmo.settings`. `dp users hub NAME --set LIST` cha
 at least one person who can manage its people, and the hub one with `hub.admin`; a change that would leave none is refused.
 
 Drafts made before sign-in was turned on have no author, so only people who may change any draft can change them. Every
-preset can write comments and attach files to them. Comments are visible to everyone who can open the project; no role hides one. Architects and engineers change the checklist; a viewer reads it. Git versions are read-only for everyone. Sessions end after
+preset can write comments and attach files to them. Comments are visible to everyone who can open the project; no role hides one. Architects and engineers change the checklist, design reviews included; a viewer reads it. Git versions are read-only for everyone. Sessions end after
 12 hours without activity and are lost when the server restarts. Five failed sign-ins lock a name for
 30 seconds.
 
@@ -378,7 +380,7 @@ The users file holds password hashes and must not be committed. `.dp/` is added 
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `architecture/workspace.json`          | A [Structurizr](https://github.com/structurizr/structurizr) workspace: elements, relationships, views, positions, flows. Readable IDs (`api-application`), stable formatting for `git diff`.                                                                                                                                                                                                                                          |
 | `architecture/attachments/<sha256>.<ext>` | An image, PDF, text or Office file attached to the model, named by the hash of its bytes, so the same bytes are stored once. Beside the model, not part of it: the model refers to a file by its hash. A file that nothing refers to is listed by `dp check` and can be removed. |
-| `architecture/checklist/<id>.json`     | One checklist item each: a task, question or assumption, with its answer and who ticked it. The folder is created with the first item; a `checklist.json` from an earlier dp is split into these files once. Not part of the model.                                                                                                                                                                                                   |
+| `architecture/checklist/<id>.json`     | One checklist item each: a task, question or assumption, with its answer and who ticked it. The folder is created with the first item; a `checklist.json` from an earlier dp is split into these files once. Not part of the model. A row of a design review is one too, with the review it belongs to, the verdict and the comment made from it.                                                                                                                                                                                                   |
 | `architecture/comments/<id>.json`      | One comment thread each: a comment, idea or question about an element, relationship or diagram, with replies and resolved state. The folder is created with the first comment; a `comments.json` from an earlier dp is split into these files once. Not part of the model.                                                                                                                                                            |
 | `architecture/designperspectives.json` | Tag groups, lenses, the list of characteristics, cost settings and which rules run (data Structurizr has no place for).                                                                                                                                                                                                                                                                                                                                |
 | `architecture/decisions/NNNN-title.md` | One decision record each: a short front matter (`status`, `kind`, `date`, `deciders`, `affects`, `supersedes`, `tags`, `review-by`, `decide-by`, `expires`, `applies-to`), then `# Title` and the sections Context, Decision, Alternatives (`### Option` with "Why not now" and "Would choose if"), Consequences and Revisit triggers (a checklist). Other sections are kept. Part of the model: drafts, diffs and undo include them. |
@@ -680,7 +682,8 @@ hub, and not against a draft.
   container has a technology, the code is scanned, ...) tick themselves and can show what still fails, for
   the version on screen. Right-click a box, a line or the canvas and choose **Add to checklist…** to add an
   item about it. Kept in `architecture/checklist/` (one file per item), next to the model and not part of it.
-  Architects and engineers change it; viewers read it. `dp checklist` prints it in a terminal.
+  Architects and engineers change it; viewers read it. `dp checklist` prints it in a terminal. [Design reviews](#design-review-by-hand)
+  are kept here too.
 - **Findings**: the **Findings** button in the toolbar (`p=findings`) lists what dp's own checks found in the
   version on screen: empty fields, code paths and key code that are gone, code no component maps, decisions about deleted
   objects, data nobody creates, stored files nothing uses and more. Two kinds come from the model itself: a
@@ -750,6 +753,61 @@ hub, and not against a draft.
   `--fail-on warn` (or `--strict`) also on warnings that nobody acknowledged, empty fields among them.
   `dp diff --base <ref>` writes a Markdown summary for a pull request comment. Sample workflows are in [demo/ci-examples/](../demo/ci-examples/).
 
+### Design review by hand
+
+A review goes through a list of problems to look for, in the whole model, one software system or one container. You answer
+each row yourself. It needs no LLM.
+
+**Start one.** Open the checklist (**L**) and press **Start a review**; or press **Review a design** on the Findings page;
+or right-click a software system or a container and choose **Review this design**; or search for "review" with Ctrl/Cmd+K.
+Choose what is reviewed, then what goes into it:
+
+- **Design review list**: dp's own 12 rows about structure, coupling, data, failure, security and decisions. Ticked at the start.
+- **Reference notes** from the library. Those marked "Pre-selected for review" are ticked at the start.
+- **Open findings** about what you review.
+- **Rules** that dp can check.
+
+A review has at most 200 rows, and all reviews of a project at most 2,000. To review a draft, open the draft first. A git
+version cannot be reviewed.
+
+**Answer a row.** Choose **Present**, **Possible**, **Not found** or **Can't tell**; it is saved at once. Write what you saw
+in the note and press **Save the note** (Ctrl/Cmd+S). **Take the answer back** opens the row again, and **Does not apply**
+sets it aside. **What to look for** explains the row. **Open** and **All** choose which rows you see.
+
+**What dp found** stands beside many rows. It is what dp's own checks say now: a finding, an acknowledged one, nothing, or
+what dp could not check and why. Some rows have no check. dp's word does not change your answer, and your answer does not
+change it. A rule that is off in the project runs for the review only; to acknowledge what it found, switch the rule on
+first. A rule that your team switched off does not run.
+
+**Turn an answer into something.** On a row with a verdict other than **Not found**:
+
+- **Turn into a comment** puts a comment on the thing the row is about, else on what you review, else on the landscape. It
+  needs the right to comment.
+- **Follow up** adds an open task to the checklist, under "Follow-ups from design reviews". The next one can be added when
+  this one is done or skipped.
+- **Acknowledge**, on a finding, is the same as on the Findings page.
+
+**Find it again.** The checklist card has one line per review with its progress, and the Review page lists them all
+(`p=review`, `p=review/<id>`). The number on the Checklist button leaves the rows out; follow-ups count. **Delete this
+review** removes its rows for everyone and keeps the comments and follow-ups. **Clear done** never removes rows.
+`dp checklist` prints the reviews.
+
+**Drafts.** A review of a draft is answered in that draft. Elsewhere it can be read and deleted, and the page offers
+**Open the draft**. After the draft is applied or discarded, the review stays as a record.
+
+**Who may do what.** Starting, answering, following up and deleting need the `checklist` permission; a comment needs
+`comment` too, and the page offers it only to people who can also answer the review. Everyone else reads. On a read-only server
+nothing can be changed.
+
+**Static export.** There is no Review page. With `--with checklist` the checklist card lists each review and its rows as
+text. Reviews of drafts are left out, and so are rows that repeat something you left out with `--without`, with their
+follow-ups. The report says how many. Comments made from such rows stay in every export, and the report counts them;
+`--without comments` leaves all comments out.
+
+**Limits.** dp 0.10.0 loses the review fields of a row it saves, deletes answered rows with **Clear done**, and treats the
+note of a row as an ordinary answer on the checklist. The first rename of a new element changes its ID, and a row about it
+then says it is not in this version.
+
 ### Using the app
 
 - **Search**: Ctrl/Cmd+K opens a search dialog over names, descriptions and technology.
@@ -761,7 +819,8 @@ hub, and not against a draft.
   writes only with `--yes`. A secret-looking value or a role with a hiding rule refuses the export (exit 1). The page
   shows a banner that it is a snapshot, and no control writes. Drafts, sign-in data, `.dp/` and code files are never in it.
   Its findings are those of the project's own rules; the Rules page is not in it.
-  The checklist and the metrics are left out unless you ask for them: `--with checklist,metrics`. The figures from the
+  The checklist and the metrics are left out unless you ask for them: `--with checklist,metrics`. With the checklist come the
+  [design reviews](#design-review-by-hand), as text. The figures from the
   code scan are never in it.
 - **Newer versions picked up**: when the window regains focus, the UI reloads if the model changed, for
   example after a git checkout, in another tab or from the CLI.

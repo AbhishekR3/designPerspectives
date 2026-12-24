@@ -11,6 +11,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { api } from "../api";
 import { confirmDialog } from "./dialogs";
 import { useChanged, useUnsavedGuard } from "./useUnsavedGuard";
+import type { GuardScope } from "./unsavedRegistry";
 import { dialogOpen, isTyping } from "../panels/formParts";
 import { addEntry, AttachButton, attachmentMarkdown, localAsUploaded, AttachmentStrip, pastedImages, uploadedAsRef, useUploader, type Uploaded } from "./Attachments";
 import { Icon } from "./icons";
@@ -80,14 +81,17 @@ export interface CommentsApi {
   /** Counts of the threads of each element and relationship, for the badges. */
   counts: { element: Record<string, CommentCount>; relationship: Record<string, CommentCount> };
   openTotal: number;
+  /** Ask the server for the threads again: one was made elsewhere (a row of a design review turned into a comment). */
+  reload(): Promise<void>;
   /** Ask the details panel to open the composer for this target. */
   askFor(t: CommentTarget): void;
   request: { seq: number; key: string } | null;
   claimed: { current: number };
   /** Bring this thread into sight in the discussion of its object or diagram, a resolved one too (from the bell, a cite of BMO).
-   *  `inList`: in the list of the diagram on screen, for a thread whose object has no panel here. */
-  show(id: string, inList?: boolean): void;
-  shown: { seq: number; id: string; inList: boolean } | null;
+   *  `inList`: in the list of the diagram on screen, for a thread whose object has no panel here. `focus`: the thread takes the
+   *  focus, for a page that closes with the button that asked for it. */
+  show(id: string, inList?: boolean, focus?: boolean): void;
+  shown: { seq: number; id: string; inList: boolean; focus: boolean } | null;
   shownDone: { current: number };
   add(kind: CommentKind, target: CommentTarget, diagram: string | null, text: string, author: string, position?: Pt, anchor?: CommentAnchor, files?: Uploaded[]): Promise<boolean>;
   /** Place the note of a diagram thread at a point of that diagram (canvas units), or take it off the diagram (null).
@@ -180,11 +184,12 @@ export function useComments(state: AppState | null): CommentsApi {
     canModerate: !!state?.permissions.includes("comment.moderate"),
     counts,
     openTotal: threads.filter((t) => t.status === "open" && !t.missing).length,
+    reload,
     request,
     claimed,
     viewCentre,
     askFor: (t) => setRequest((r) => ({ seq: (r?.seq ?? 0) + 1, key: targetKey(t) })),
-    show: (id, inList = false) => setShown((s) => ({ seq: (s?.seq ?? 0) + 1, id, inList })),
+    show: (id, inList = false, focus = false) => setShown((s) => ({ seq: (s?.seq ?? 0) + 1, id, inList, focus })),
     shown,
     shownDone,
     add: (kind, target, diagram, text, author, position, anchor, files) =>
@@ -269,6 +274,7 @@ export function Composer({
   onSubmit,
   onCancel,
   guard = false,
+  guardScope = "selection",
   testId,
   attach = false,
   local = false,
@@ -285,6 +291,8 @@ export function Composer({
   onCancel?(): void;
   /** Guard the text against being lost (an edit of a stored note, which has a Save button; a new note or a reply is a draft, not a form). */
   guard?: boolean;
+  /** Where the guarded form lives, when that is not a panel of the selected object. */
+  guardScope?: GuardScope;
   testId: string;
   /** Offer to attach files (an attach button; pasted images are taken too). "insert": the file is put in the text as a Markdown
    *  image or link (a sticky note) instead of being kept as an attachment of the comment: where it was pasted, or where the
@@ -332,7 +340,7 @@ export function Composer({
   const [cut, setCut] = useState(false);
   // A changed kind is an unsaved change too. Discarding to move elsewhere ends the edit.
   const changed = useChanged([text, kind]);
-  const confirmLeave = useUnsavedGuard(guard && changed, { scope: "selection", message: "This note has changes that are not saved.", onDiscard: onCancel });
+  const confirmLeave = useUnsavedGuard(guard && changed, { scope: guardScope, message: "This note has changes that are not saved.", onDiscard: onCancel });
   const cancel = async () => {
     if (await confirmLeave()) onCancel?.();
   };
@@ -664,8 +672,12 @@ function useShownThread<E extends HTMLElement>(c: CommentsApi | null, inList: bo
     if (!c || !asked || !thread || c.shownDone.current === asked.seq) return;
     if (!there) return bring(thread);
     c.shownDone.current = asked.seq;
-    const el = root.current?.querySelector(`[data-testid="thread-${thread.id}"]`);
+    const el = root.current?.querySelector<HTMLElement>(`[data-testid="thread-${thread.id}"]`);
     el?.scrollIntoView({ block: "nearest" });
+    if (el && asked.focus) {
+      el.tabIndex = -1;
+      el.focus({ preventScroll: true });
+    }
     el?.classList.add("flash");
     window.setTimeout(() => el?.classList.remove("flash"), 1600);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per request, as soon as the thread is in the list

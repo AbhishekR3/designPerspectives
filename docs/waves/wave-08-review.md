@@ -61,7 +61,7 @@ All of them read the model only, never code and never what runs.
 
 ### Decisions and planned features
 
-MOD-20 is new: the table, the presets, the settings, and what was left out. MOD-16 is built. MOD-17, MOD-19, REC-05, REC-06 and COD-12 say what changed. All of it is in `docs/decisions-history.md`. `docs/determinism.md` has a row for each group of rules. [Wave 19](wave-19-lenses-for-roles.md) has a note on the **Not checked** sentences, and [Wave 31](wave-31-design-review.md) links to this file. The manual test plan has the rows MT-DRAFT-551 to MT-DRAFT-579.
+MOD-20 is new: the table, the presets, the settings, and what was left out. MOD-16 is built. MOD-17, MOD-19, REC-05, REC-06 and COD-12 say what changed. All of it is in `docs/decisions-history.md`. `docs/determinism.md` has a row for each group of rules. [Wave 19](wave-19-lenses-for-roles.md) has a note on the **Not checked** sentences, and [Wave 31](wave-31-review.md) links to this file. The manual test plan has the rows MT-DRAFT-551 to MT-DRAFT-579.
 
 ### Public surface
 

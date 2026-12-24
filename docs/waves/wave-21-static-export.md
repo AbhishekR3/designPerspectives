@@ -70,7 +70,7 @@ Read [README.md](README.md) first: its rules, agents and checks apply to this wa
    | 19 Lenses and hiding      | `--as ROLE` runs the filter; the report names the role                                    |
    | 22 Digests                | Part of `import-review`                                                                   |
    | 34 Notifications          | Not in the export (per person and per browser): the export's bell has no "Since you looked" section and makes no request |
-   | 11, 27                    | Design-review results are BMO runs and stay out (`bmo-runs`). The export's page offers "Elements as CSV" from its snapshot (Wave 27), so no export option is needed |
+   | 11, 27                    | What BMO proposes in a design review is a BMO run and stays out (`bmo-runs`); the rows people answer are checklist items and follow `--with checklist` (Wave 31). The export's page offers "Elements as CSV" from its snapshot (Wave 27), so no export option is needed |
    | 1, 14, 15, 17, 18, 20, 29 | Not affected or not included                                                              |
 
 7. **No request leaves the page.** The export loads no font, script or image from another site. A `<meta http-equiv="Content-Security-Policy">` with `default-src 'none'` and `script-src` set to the hash of the inline script (single file) or `'self'` (folder) is written into the page. Attachments that are included are served from the export's own files; a PDF is a download, an image is shown through `<img>` (Wave 16's rules).

@@ -382,6 +382,14 @@ The page ends with **Not checked**: the demo's code was never scanned, so dp doe
 6. In a terminal, in the demo folder, run `dp metrics --level system`. The same table prints. `--csv` gives it for a spreadsheet.
 7. Run `dp scan` in the demo folder, then open the tab **From the code scan**. It shows the sample code of two containers: files, languages and sizes. Coupling shows "—", because these small samples have no folder that the scan lists as a component. Try it on a codebase of your own to see folders that import each other.
 
+### 28. Review a design by hand
+
+1. On the landscape, right-click **Internet Banking System** and choose **Review this design**. The form has dp's list of 12 rows ticked, and also the reference notes marked "Pre-selected for review". Press **None** beside **Reference notes**, then **Start the review**: it has 12 rows.
+2. Each row names a problem to look for. Read **What dp found** beside it. The loop and the bottleneck are acknowledged (stop 26). Beside **People or systems outside can reach something they should not** dp found the parts that face the outside. That rule is off in this project, so it ran for this review only.
+3. On that row, choose **Possible**, write a note such as _Ask who can reach the web pages_, and press **Save the note**.
+4. Press **Turn into a comment** and **Add the comment**: it goes on Internet Banking System. Then press **Follow up** and **Add to the checklist**.
+5. Press **L**. The checklist has a line for the review, "1 of 12 answered", and your follow-up as an open task. The number on the button counts the task, not the rows. In a terminal, in the demo folder, `dp checklist` prints both.
+
 ### Start your own
 
 When you are done, run `dp serve` in your own project folder. It starts from an empty model and asks "How do you want to start?": from the code in that folder (stop 14), or by hand. Copying the demo's patterns is a good start: an owner and a runbook link on every container, a Tier tag, SLOs in a details table, and one flow for each of your most important user journeys.

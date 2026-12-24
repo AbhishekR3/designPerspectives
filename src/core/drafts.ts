@@ -29,6 +29,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { prune, syncViews } from "./diagrams.js";
 import { writeCodeFile } from "./codeMap.js";
+import { reviewedDrafts } from "./checklist.js";
 import { CodePlan, DiskCode, inProtectedFolder, OverlayCode, PROTECTED_MESSAGE, safePath, sha1, type PlannedFile } from "./codeFiles.js";
 import { diffModels, type Snapshot } from "./diff.js";
 import { buildPlanItems, codingPlan } from "./codingPlan.js";
@@ -292,13 +293,33 @@ export class Drafts {
     return b;
   }
 
+  /** The model of main ("main") or of an open draft ("draft:<id>") as it is on disk now; null when it cannot be read. */
+  modelOf(ref: string): Workspace | null {
+    try {
+      const at = ref === "main" ? this.main : this.get(ref.slice("draft:".length));
+      at.reloadIfChanged();
+      return at.workspace;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The IDs of the drafts, open or gone, that design reviews are about: a review of a draft that is gone must not become one of a new draft (REC-05). */
+  private reviewed(): ReadonlySet<string> {
+    try {
+      return reviewedDrafts(this.main.root);
+    } catch {
+      return new Set(); // a checklist that cannot be read stops no draft
+    }
+  }
+
   /** `created`: the date recorded (YYYY-MM-DD; default today on this computer), so a generated draft can be made byte for byte again. */
   create(title: string, description = "", author?: string | null, created?: string): string {
     const t = title.trim();
     if (!t) throw new ModelError("A draft needs a name.");
     if (this.list().some((d) => d.title === t)) throw new ModelError(`A draft named "${t}" already exists.`);
     this.main.reloadIfChanged();
-    const taken = new Set(fs.existsSync(this.dir) ? fs.readdirSync(this.dir) : []);
+    const taken = new Set([...(fs.existsSync(this.dir) ? fs.readdirSync(this.dir) : []), ...this.reviewed()]);
     const id = unique(slugify(t).slice(0, 60), taken);
     const f = path.join(this.dir, id);
     // Import state left by a draft folder deleted by hand would otherwise attach to this new draft.

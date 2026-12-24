@@ -9,11 +9,12 @@
  *   workspace.json, designperspectives.json      the model
  *   decisions/NNNN-*.md                         unless `--without decisions` (byte for byte)
  *   comments/*.json (and an earlier comments.json)  unless `--without comments`
- *   checklist/*.json (and an earlier checklist.json) only with `--with checklist`
+ *   checklist/*.json (and an earlier checklist.json) only with `--with checklist`, without the rows of design reviews that repeat
+ *                                                what is not exported, and without the follow-ups made from them (`withoutRows`)
  *   reference/<slug>.md                          the reference notes (the library), unless `--without library`
  * Never drafts/, import/, roles.json, .dp/ or anything else. In the record folders only plain files are copied
  * (a link could point at any file on the machine). An earlier dp's single `comments.json` / `checklist.json` is
- * copied as it is: the read-only store of the temporary project reads it the way `dp serve --read-only` does, never splitting it.
+ * copied as it is (but for those rows): the read-only store of the temporary project reads it the way `dp serve --read-only` does, never splitting it.
  *
  * `main` is read from the project's `architecture/` on disk; `ref:<git ref>` from that commit, through git.ts.
  * The temporary project has no code folder of its own: the snapshot is built with `noCode`, so no code is read.
@@ -28,9 +29,10 @@ import { DECISION_FILE_RE, DECISIONS_DIR } from "../core/decisions.js";
 import { isReferenceFile, REFERENCE_DIR } from "../core/reference.js";
 import { commitDay, findRepo, GitError, GitSnapshot, recordFilesAt, resolveRef, type Repo } from "../core/git.js";
 import { withoutProperties } from "../core/modelEdits.js";
+import { isObj, stableJson, type Obj } from "../core/util.js";
 import { ARCH_DIR, NotFound, Project, SIDECAR_FILE, WORKSPACE_FILE } from "../core/project.js";
 import type { RoleDef } from "../shared/permissions.js";
-import { NOT_AVAILABLE_YET, removedProperties, type ExportChoices } from "./options.js";
+import { NOT_AVAILABLE_YET, removedProperties, type ExportChoices, type WithoutName } from "./options.js";
 
 export interface MaterialiseOptions {
   version: "main" | `ref:${string}`;
@@ -51,6 +53,8 @@ export interface Materialised {
      *  valid (git.ts `GitSnapshot.roles`). Always null for main (the export reads the roles on disk itself). */
     roles: RoleDef[] | null | undefined;
   };
+  /** What of the design reviews was not copied. */
+  leftOutRows: LeftOutRows;
   /** Remove the temporary folder. */
   cleanup(): void;
 }
@@ -81,14 +85,98 @@ function plainFiles(dir: string, keep: (name: string) => boolean): { name: strin
   return out;
 }
 
-/** Which folders and earlier single files the choices copy. */
+/** Which folders and earlier single files are read for these choices. */
 function folders(choices: ExportChoices): { dir: string; keep: (name: string) => boolean; legacy: string | null }[] {
   const out: { dir: string; keep: (name: string) => boolean; legacy: string | null }[] = [];
   if (!choices.without.has("decisions")) out.push({ dir: DECISIONS_DIR, keep: (n) => DECISION_FILE_RE.test(n), legacy: null });
   if (!choices.without.has("comments")) out.push({ dir: COMMENTS_DIR, keep: () => true, legacy: `${COMMENTS_DIR}.json` });
-  if (choices.with.has("checklist")) out.push({ dir: CHECKLIST_DIR, keep: () => true, legacy: `${CHECKLIST_DIR}.json` });
+  // Always read: which comments were made from a row that is left out stands there (`withoutRows`, which leaves it out unless it was asked for).
+  out.push({ dir: CHECKLIST_DIR, keep: () => true, legacy: `${CHECKLIST_DIR}.json` });
   if (!choices.without.has("library")) out.push({ dir: REFERENCE_DIR, keep: isReferenceFile, legacy: null });
   return out;
+}
+
+/** What of the design reviews on the checklist is left out of an export. */
+export interface LeftOutRows {
+  /** The reviews of drafts: drafts are never exported. */
+  draftReviews: number;
+  /** The rows of other reviews whose text repeats something the export leaves out: a finding, or the title of a reference note. */
+  rows: number;
+  /** The tasks made from any of these rows: they start with the text of the row and its note. */
+  followUps: number;
+  /** The comments made from any of these rows that are in the export: they stay with the comments. */
+  comments: number;
+}
+
+/** The findings whose title names something of what a choice leaves out, by the start of their rule's ID. */
+const FINDINGS_ABOUT: Partial<Record<WithoutName, readonly string[]>> = {
+  findings: [""],
+  keycode: ["key-code/"],
+  decisions: ["decision/", "attachment/"],
+  comments: ["attachment/"],
+  library: ["attachment/"],
+};
+
+/** The file of an item as the checklist names it (recordFiles.ts); any other name in the folder is no item. */
+const ITEM_FILE = /^k-[0-9a-f]{10}\.json$/;
+
+/**
+ * The files without the rows of design reviews that repeat what is not exported, and without the follow-ups made from them. The text of
+ * a row is a copy, so leaving out what it was made from does not leave out the row. Left out: every row of a review of a draft; a row
+ * made from a finding that a `--without` choice is about; and one made from a reference note that is not among the files (the
+ * library is left out, or it is a note of the hub, which is never exported). A file that is no JSON is kept: its store says so.
+ * Without `--with checklist` nothing of the checklist stays, and only the comments made from such rows are counted.
+ */
+function withoutRows(files: readonly Copied[], choices: ExportChoices): { files: Copied[]; leftOut: LeftOutRows } {
+  const about = [...choices.without].flatMap((n) => FINDINGS_ABOUT[n] ?? []);
+  const has = new Set(files.map((f) => f.rel));
+  const parsed = (f: Copied): unknown => {
+    try {
+      return JSON.parse(f.data.toString("utf-8"));
+    } catch {
+      return null;
+    }
+  };
+  const isItem = (f: Copied): boolean => f.rel.startsWith(`${CHECKLIST_DIR}/`) && ITEM_FILE.test(f.rel.slice(CHECKLIST_DIR.length + 1));
+  const old = files.find((f) => f.rel === `${CHECKLIST_DIR}.json`);
+  const oldData = old && parsed(old);
+  const oldItems: unknown[] = isObj(oldData) && Array.isArray(oldData.items) ? oldData.items : [];
+  const items = new Map(files.filter(isItem).map((f) => [f, parsed(f)] as const));
+
+  const reviews = new Set<string>();
+  const rowIds = new Set<string>();
+  const threads = new Set<string>();
+  let rows = 0;
+  for (const item of [...items.values(), ...oldItems]) {
+    if (!isObj(item) || !isObj(item.review)) continue;
+    const { id, draft } = item.review;
+    const source: Obj = isObj(item.review.from) ? item.review.from : {};
+    const of = typeof source.id === "string" ? source.id : "";
+    const ofDraft = draft !== undefined && draft !== null;
+    const repeats = source.type === "finding" ? about.some((start) => of.startsWith(start)) : source.type === "note" && !has.has(`${REFERENCE_DIR}/${of}.md`);
+    if (!ofDraft && !repeats) continue;
+    if (ofDraft) reviews.add(typeof id === "string" ? id : "");
+    else rows++;
+    if (typeof item.id === "string") rowIds.add(item.id);
+    if (typeof item.comment === "string" && has.has(`${COMMENTS_DIR}/${item.comment}.json`)) threads.add(item.comment);
+  }
+  if (!choices.with.has("checklist")) {
+    const others = files.filter((f) => f !== old && !f.rel.startsWith(`${CHECKLIST_DIR}/`));
+    return { files: others, leftOut: { draftReviews: 0, rows: 0, followUps: 0, comments: threads.size } };
+  }
+  const isLeftOut = (item: unknown): boolean => isObj(item) && [item.id, item.followUpOf].some((id) => typeof id === "string" && rowIds.has(id));
+  const followUps = [...items.values(), ...oldItems].filter((item) => isObj(item) && isLeftOut(item) && !isObj(item.review)).length;
+
+  const kept = files.filter((f) => !isLeftOut(items.get(f)));
+  // An earlier dp's single file counts only while there is no item file. Without the last of those it must not count again.
+  const noItemLeft = items.size > 0 && !kept.some(isItem);
+  const out = kept.flatMap((f): Copied[] => {
+    if (f !== old) return [f];
+    if (noItemLeft) return [];
+    const some = oldItems.filter((i) => !isLeftOut(i));
+    return isObj(oldData) && some.length < oldItems.length ? [{ rel: f.rel, data: Buffer.from(stableJson({ ...oldData, items: some }), "utf-8") }] : [f];
+  });
+  return { files: out, leftOut: { draftReviews: reviews.size, rows, followUps, comments: threads.size } };
 }
 
 function fromDisk(root: string, choices: ExportChoices): Copied[] {
@@ -141,11 +229,13 @@ export function materialise(projectRoot: string, opts: MaterialiseOptions): Mate
   // Read first: a version that cannot be read leaves nothing behind.
   const read = isRef ? fromGit(root, ref, opts.choices) : { files: fromDisk(root, opts.choices), sha: null, date: null, roles: null };
 
+  const { files, leftOut } = withoutRows(read.files, opts.choices);
+
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dp-export-"));
   const cleanup = () => fs.rmSync(tmp, { recursive: true, force: true });
   try {
     const arch = path.join(tmp, ARCH_DIR);
-    for (const f of read.files) {
+    for (const f of files) {
       const to = path.join(arch, ...f.rel.split("/"));
       fs.mkdirSync(path.dirname(to), { recursive: true });
       fs.writeFileSync(to, f.data);
@@ -163,5 +253,5 @@ export function materialise(projectRoot: string, opts: MaterialiseOptions): Mate
     cleanup();
     throw e;
   }
-  return { dir: tmp, source: { ref, sha: read.sha, commitDate: read.date, roles: read.roles }, cleanup };
+  return { dir: tmp, source: { ref, sha: read.sha, commitDate: read.date, roles: read.roles }, leftOutRows: leftOut, cleanup };
 }
