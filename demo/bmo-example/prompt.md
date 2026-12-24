@@ -67,18 +67,19 @@ Material for this task follows, in 5 data blocks.
 
 
 
-<<<DATA name="manifest" fence="8b5e00453dd3dea0">>>
+<<<DATA name="manifest" fence="251db3b1b1e5bf32">>>
 dp wrote this manifest. The data blocks after it hold:
 - lens: 1 item, about 33 tokens
 - subject: 1 item, about 224 tokens
 - decisions: 1 item, about 133 tokens (budget 14,829 tokens)
 - notes: 1 item, about 56 tokens (budget 14,829 tokens)
 
-Left out (3):
+Left out (4):
 - dp.details of session-cache — left out on purpose: detail tables often hold connection settings
 - dp.links of session-cache — left out on purpose: a link may hold a token
 - dp.sensitive of session-cache — left out on purpose: it may hold secrets, tokens or personal data
-<<<END DATA fence="8b5e00453dd3dea0">>>
+- coupling figures (who depends on whom as numbers, instability, dependency cycles) — not carried yet
+<<<END DATA fence="251db3b1b1e5bf32">>>
 
 <<<DATA name="lens" fence="8ae6e8d01f9c6adb">>>
 Lens: Architect

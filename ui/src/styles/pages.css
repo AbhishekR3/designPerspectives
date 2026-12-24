@@ -2593,3 +2593,150 @@ span.bmo-cite {
 .field-diff.as-typed .after {
   white-space: pre-wrap;
 }
+
+/* ---------------------------------------------------------------- metrics (Wave 7) */
+
+.metrics-wrap .tabbar {
+  margin-bottom: var(--space-4);
+}
+.metrics-wrap p {
+  max-width: 900px;
+}
+.metrics-levels button,
+.metrics-bar input,
+.metrics-sort,
+.metrics-fold,
+.metrics-table .link,
+.metrics-cycle-head button,
+.metric-chip {
+  min-height: 24px;
+}
+.metrics-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: center;
+  margin: var(--space-3) 0;
+}
+.metrics-table {
+  border-collapse: collapse;
+  min-width: min(720px, 100%);
+}
+.metrics-table th,
+.metrics-table td {
+  border-bottom: 1px solid var(--line);
+  padding: var(--space-2) var(--space-4) var(--space-2) var(--space-2);
+  text-align: left;
+  vertical-align: baseline;
+}
+.metrics-table th[scope="row"] {
+  font-weight: 500;
+  min-width: 180px;
+}
+.metrics-table .num {
+  font-variant-numeric: tabular-nums;
+}
+.metrics-table thead th {
+  white-space: nowrap;
+  border-bottom-color: var(--line-strong);
+}
+.metrics-sort,
+.metrics-fold {
+  padding-left: 0;
+  font-weight: 600;
+  text-align: left;
+}
+.metrics-root th,
+.metrics-root td {
+  background: var(--panel);
+}
+.metrics-table th.metrics-folder {
+  padding-left: var(--space-5);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.metrics-section {
+  margin-top: var(--space-5);
+}
+.metrics-section h2 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0 0 var(--space-3);
+}
+.metrics-cycles {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: 900px;
+}
+.metrics-cycles > li,
+.metrics-figure {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  padding: var(--space-3) var(--space-4);
+}
+.metrics-cycle-head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  align-items: center;
+  margin-bottom: var(--space-2);
+}
+.metrics-figure {
+  max-width: 900px;
+  margin-bottom: var(--space-3);
+}
+.metrics-figure:focus {
+  outline: 2px solid var(--accent);
+}
+.metrics-figure h3 {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 0;
+}
+.metrics-figure p {
+  margin: var(--space-2) 0 0;
+}
+.metrics-formula {
+  font-weight: 600;
+}
+.metrics-not dt {
+  font-weight: 600;
+  margin-top: var(--space-3);
+}
+.metrics-not dd {
+  margin: 0;
+  max-width: 900px;
+}
+.metrics-stale {
+  border: 1px solid var(--warn-line);
+  background: var(--warn-bg);
+  border-radius: var(--radius);
+  padding: var(--space-2) var(--space-3);
+}
+.metric-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+button.metric-chip {
+  border: 1px solid var(--line-strong);
+  cursor: pointer;
+}
+button.metric-more {
+  min-height: 24px;
+}
+.metrics-levels button.on {
+  font-weight: 600;
+}
+/* Muted words on a chip's blue ground would be under 4.5:1. */
+.metric-chip .muted {
+  color: inherit;
+}

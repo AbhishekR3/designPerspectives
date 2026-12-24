@@ -30,6 +30,7 @@ import { applyImport } from "../import/importer.js";
 import { evidenceIndex, push, type SharedCode } from "../import/interviewGround.js";
 import { emptyLedger } from "../import/lastImport.js";
 import { mergeParts, type MergeOn, type MergePart } from "../import/mergeParts.js";
+import { sourceDetail } from "../import/scan.js";
 import { pointer } from "../import/schema.js";
 import type { BmoPartProposal, BmoSplitHint, FieldError, ImportEvidence, ImportFile, ImportObject, ImportRelationship, KeyCodeEntry } from "../shared/types.js";
 import { estimateTokens } from "./backend.js";
@@ -276,7 +277,7 @@ export class LevelUnits<S extends UnitSetup = LevelSetup> {
   /** Tokens an excerpt of a file takes at most: with its line numbers and its title, cut where the digest cuts it. */
   fileTokens(rel: string): number {
     this.#bytes ??= new Map([
-      ...this.setup.evidence.facts.filter((f) => f.kind === "source-file").map((f): [string, number] => [f.path, Number(/^(\d+) bytes/.exec(f.detail ?? "")?.[1] ?? UNKNOWN_BYTES)]),
+      ...this.setup.evidence.facts.filter((f) => f.kind === "source-file").map((f): [string, number] => [f.path, sourceDetail(f.detail).bytes ?? UNKNOWN_BYTES]),
       ...this.setup.evidence.files.sizes,
     ]);
     return Math.ceil((Math.min(this.#bytes.get(rel) ?? UNKNOWN_BYTES, DIGEST_FILE_BYTES) * NUMBERED + 100) / 4);

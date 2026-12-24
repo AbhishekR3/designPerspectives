@@ -276,11 +276,12 @@ export const PACK_FIELDS: Record<string, { scopes: FieldScope[]; pack: FieldPack
 export const CORE_FIELDS = ["name", "description", "technology", "tags", "url", "parent", "relationships", "decisions", "comments", "sticky notes", "attachments"] as const;
 
 /**
- * Kinds of data no pack carries yet, named once in every text pack's manifest (none now). Notes, sticky notes and comments are
- * carried since Wave 2b (REC-03): notes whatever the lens, comments by the rule of `packComments.ts`; attached files since
- * Wave 16a (`packAttachments.ts`). A kind of data added later that packs do not carry yet is named here.
+ * Kinds of data no pack carries yet, named once in every text pack's manifest. Notes, sticky notes and comments are carried
+ * since Wave 2b (REC-03): notes whatever the lens, comments by the rule of `packComments.ts`; attached files since Wave 16a
+ * (`packAttachments.ts`). The coupling figures of Wave 7 are not carried until Wave 11 (COD-11: named here). A kind of data
+ * added later that packs do not carry yet is named here too.
  */
-export const NOT_CARRIED_YET: readonly string[] = [];
+export const NOT_CARRIED_YET: readonly string[] = ["coupling figures (who depends on whom as numbers, instability, dependency cycles)"];
 
 /**
  * What a pack leaves out about one element or relationship: the fields it holds that the lens hides or that are left

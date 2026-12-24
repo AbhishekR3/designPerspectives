@@ -14,6 +14,7 @@ import { shownOwner } from "../../../src/shared/owner";
 import { subtreeOf, USED_BY_MIN } from "../../../src/shared/usedBy";
 import { KeyCodeSection } from "./KeyCodeSection";
 import { AppearsInSection } from "./AppearsInSection";
+import { CouplingSection } from "./CouplingSection";
 import { KIND_LABEL, type ElementSummary } from "../types";
 import type { Common } from "./panelProps";
 import { NotesEditor, DetailsEditor, TradeoffsEditor, UsageEditor, SensitiveEditor, ConnectionList, CharacteristicsEditor, CostEditor } from "./listEditors";
@@ -131,6 +132,7 @@ export function ObjectPanel({ element, ...p }: Common & { element: ElementSummar
       {p.catalog && <CatalogSection key={`cat-${element.catalogId}`} element={element} catalog={p.catalog} mutate={p.mutate} readOnly={state.readOnly} />}
       {element.kind !== "person" && <DataSection key={`data-${JSON.stringify(element.data)}`} element={element} catalog={p.catalog} mutate={p.mutate} />}
       <AppearsInSection id={element.id} element appearsIn={p.appearsIn} lens={p.lens} diagram={diagram} onOpen={p.onOpen} />
+      {p.coupling && element.kind !== "person" && <CouplingSection element={element} state={state} coupling={p.coupling} onReveal={p.onReveal} />}
       <DecisionSection id={element.id} name={element.name} state={state} mutate={p.mutate} onOpenDecision={p.onOpenDecision} />
       <Discussion target={{ type: "element", id: element.id }} diagramKey={diagram.key} />
       <StickyList diagram={diagram} about={element.id} />

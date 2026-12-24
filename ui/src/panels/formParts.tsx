@@ -395,7 +395,7 @@ export function Section({
   return (
     <section className="p-section" data-testid={testId}>
       <button className="p-section-head" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span>{open ? "▾" : "▸"}</span> {title}
+        <span aria-hidden="true">{open ? "▾" : "▸"}</span> {title}
         {count ? <span className="count">{count}</span> : null}
       </button>
       {open && (

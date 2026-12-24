@@ -1,12 +1,15 @@
 /**
  * Overlays colour objects by one attribute: a tag group, an architecture characteristic (rating
- * 1-5), monthly cost (by band), technology, the findings dp has about them, or changes against another version of the model. Filters focus on (dim everything else) or hide the
+ * 1-5), monthly cost (by band), technology, the findings dp has about them, a coupling figure, or changes against another version of the model. Filters focus on (dim everything else) or hide the
  * objects that have one value of an overlay.
  */
 import { SEVERITIES, SEVERITY_COLOR, SEVERITY_WORD, type FindingMark } from "./common/findingsText.js";
+import { isMetricFigure, METRIC_OVERLAY, type MetricFigureId } from "../../src/shared/metricFigures.js";
+import { bandOf, chipSpoken, chipText, metricBands, metricLabel, type MetricMarks } from "./common/metricsText.js";
 import type { AppState, CostSettings, Diagram, ElementSummary, TagGroup } from "../../src/shared/types.js";
 
-export type OverlaySpec = { kind: "tag"; name: string } | { kind: "char"; name: string } | { kind: "cost" } | { kind: "tech" } | { kind: "findings" } | { kind: "changes" }; // added / changed / removed, when a compared version is shown
+export type OverlaySpec =
+  { kind: "tag"; name: string } | { kind: "char"; name: string } | { kind: "cost" } | { kind: "tech" } | { kind: "findings" } | { kind: "metric"; name: MetricFigureId } | { kind: "changes" }; // added / changed / removed, when a compared version is shown
 
 /** A value of an overlay as shown in the legend: `key` identifies it in filters. */
 export interface OverlayItem {
@@ -34,10 +37,11 @@ export const nearestRating = (r: number) => Math.min(5, Math.max(1, Math.round(r
 /** A stored rating that counts as rated: a finite number of at least 1 (anything else shows as not rated). */
 export const isRated = (r: unknown): r is number => typeof r === "number" && Number.isFinite(r) && r >= 1;
 
-/** Lens defaults and filters store overlays as strings: a tag group name, "@cost", "@tech", "@findings" or "@char:<name>". */
+/** Lens defaults and filters store overlays as strings: a tag group name, "@cost", "@tech", "@findings", "@metric:<figure>" or "@char:<name>". */
 export function encodeSpec(s: OverlaySpec): string {
   if (s.kind === "tag") return s.name;
   if (s.kind === "char") return `@char:${s.name}`;
+  if (s.kind === "metric") return `${METRIC_OVERLAY}${s.name}`;
   return `@${s.kind}`;
 }
 export function decodeSpec(v: string | null | undefined): OverlaySpec | null {
@@ -46,15 +50,20 @@ export function decodeSpec(v: string | null | undefined): OverlaySpec | null {
   if (v === "@tech") return { kind: "tech" };
   if (v === "@changes") return { kind: "changes" };
   if (v === "@findings") return { kind: "findings" };
+  if (v.startsWith(METRIC_OVERLAY)) {
+    const name = v.slice(METRIC_OVERLAY.length);
+    return isMetricFigure(name) ? { kind: "metric", name } : null;
+  }
   if (v.startsWith("@char:")) return { kind: "char", name: v.slice(6) };
   if (v.startsWith("@work:")) return null; // an overlay of the removed linked-work feature, from an old lens: no overlay
   return { kind: "tag", name: v };
 }
 export const sameSpec = (a: OverlaySpec | null, b: OverlaySpec | null) => !!a && !!b && encodeSpec(a) === encodeSpec(b);
 
-/** `findingsKnown`: false while the findings of the version shown are not there (and always in an export without them). */
-export function specExists(s: OverlaySpec, state: AppState, visibleGroups: TagGroup[], findingsKnown = true): boolean {
+/** `findingsKnown`, `metricsKnown`: false while those of the version shown are not there (and always in an export without them). */
+export function specExists(s: OverlaySpec, state: AppState, visibleGroups: TagGroup[], findingsKnown = true, metricsKnown = true): boolean {
   if (s.kind === "findings") return findingsKnown;
+  if (s.kind === "metric") return metricsKnown;
   if (s.kind === "tag") return visibleGroups.some((g) => g.name === s.name);
   if (s.kind === "char") return state.characteristics.some((c) => c.name === s.name);
   if (s.kind === "changes") return state.compare !== null;
@@ -70,6 +79,7 @@ export function specLabel(s: OverlaySpec): string {
   if (s.kind === "changes") return "Changes";
   if (s.kind === "tech") return "Technology";
   if (s.kind === "findings") return "Findings";
+  if (s.kind === "metric") return metricLabel(s.name);
   return s.name;
 }
 
@@ -114,6 +124,7 @@ export function techColors(diagram: Diagram): Map<string, string> {
 export function legendItems(s: OverlaySpec, state: AppState, diagram: Diagram): OverlayItem[] {
   if (s.kind === "tag") return (state.tagGroups.find((g) => g.name === s.name)?.values ?? []).map((v) => ({ key: v.name, label: v.name, color: v.color }));
   if (s.kind === "char") return [5, 4, 3, 2, 1].map((r) => ({ key: String(r), label: `${r}/5`, color: RATING_COLORS[r]! }));
+  if (s.kind === "metric") return [...metricBands(s.name)];
   if (s.kind === "findings") return SEVERITIES.map((v) => ({ key: v, label: SEVERITY_WORD[v], color: SEVERITY_COLOR[v] }));
   if (s.kind === "cost") return state.costSettings.bands.map((b) => ({ key: b.name, label: b.name, color: b.color }));
   if (s.kind === "changes") return CHANGE_ORDER.map((k) => ({ key: k, label: CHANGE_LABEL[k]!, color: CHANGE_COLORS[k]! }));
@@ -124,12 +135,22 @@ export interface NodeOverlay {
   key: string | null; // null: the element has no value
   chip: string; // text shown on the element
   color: string | null;
+  /** The words of the box's tooltip, when they say more than the chip. */
+  title?: string;
+  /** What a screen reader says instead of the chip, when the chip is short. */
+  spoken?: string;
 }
 
 /** The marks of the findings overlay (`findingMarks`), or null while the findings are not known. */
 export type FindingMarks = ReadonlyMap<string, FindingMark> | null;
 
-export function overlayOf(s: OverlaySpec, el: ElementSummary & { change?: string }, state: AppState, techs: Map<string, string>, marks: FindingMarks = null): NodeOverlay {
+export function overlayOf(s: OverlaySpec, el: ElementSummary & { change?: string }, state: AppState, techs: Map<string, string>, marks: FindingMarks = null, metrics: MetricMarks = null): NodeOverlay {
+  if (s.kind === "metric") {
+    const m = el.kind === "person" ? undefined : metrics?.get(el.id);
+    const chip = chipText(s.name, m);
+    const band = m ? bandOf(s.name, m.row) : null;
+    return { key: band?.key ?? null, chip, color: band?.color ?? null, title: m ? `${chip}, ${m.where}` : chip, spoken: chipSpoken(s.name, m) };
+  }
   if (s.kind === "findings") {
     const m = marks?.get(el.id);
     return m ? { key: m.severity, chip: `${SEVERITY_WORD[m.severity]}${m.inside ? " inside" : ""}`, color: SEVERITY_COLOR[m.severity] } : { key: null, chip: "No finding", color: null };
@@ -161,16 +182,22 @@ export function overlayOf(s: OverlaySpec, el: ElementSummary & { change?: string
 /** Elements of a diagram an overlay applies to (stages and files have no such data). */
 export const overlayable = (d: Diagram) => d.nodes.filter((n) => n.kind !== "stage" && n.kind !== "file");
 
-export function matchesFilter(f: Filter, el: ElementSummary, state: AppState, techs: Map<string, string>, marks: FindingMarks = null): boolean {
+/** Whether what a filter goes by is there: the findings and the figures load on their own, after the diagram. */
+export function filterKnown(f: Filter, marks: FindingMarks = null, metrics: MetricMarks = null): boolean {
+  const s = decodeSpec(f.spec);
+  return !!s && (s.kind !== "findings" || !!marks) && (s.kind !== "metric" || !!metrics);
+}
+
+export function matchesFilter(f: Filter, el: ElementSummary, state: AppState, techs: Map<string, string>, marks: FindingMarks = null, metrics: MetricMarks = null): boolean {
   const s = decodeSpec(f.spec);
   // Not known is not "No finding": nothing is focused or hidden by it until the findings are there.
-  if (!s || (s.kind === "findings" && !marks)) return false;
+  if (!s || !filterKnown(f, marks, metrics)) return false;
   if (s.kind === "tech") return f.key === NONE ? !(el.technologies ?? []).length : (el.technologies ?? []).includes(f.key);
-  const ov = overlayOf(s, el, state, techs, marks);
+  const ov = overlayOf(s, el, state, techs, marks, metrics);
   return f.key === NONE ? ov.key === null : ov.key === f.key;
 }
 
-export function counts(s: OverlaySpec, d: Diagram, state: AppState, techs: Map<string, string>, marks: FindingMarks = null): { byKey: Map<string, number>; none: number } {
+export function counts(s: OverlaySpec, d: Diagram, state: AppState, techs: Map<string, string>, marks: FindingMarks = null, metrics: MetricMarks = null): { byKey: Map<string, number>; none: number } {
   const byKey = new Map<string, number>();
   let none = 0;
   for (const n of overlayable(d)) {
@@ -179,7 +206,7 @@ export function counts(s: OverlaySpec, d: Diagram, state: AppState, techs: Map<s
       for (const t of n.technologies ?? []) byKey.set(t, (byKey.get(t) ?? 0) + 1);
       continue;
     }
-    const k = overlayOf(s, n, state, techs, marks).key;
+    const k = overlayOf(s, n, state, techs, marks, metrics).key;
     if (k === null) none++;
     else byKey.set(k, (byKey.get(k) ?? 0) + 1);
   }

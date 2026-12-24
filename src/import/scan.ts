@@ -233,6 +233,14 @@ export const COMPONENT_SKIP_DIRS: ReadonlySet<string> = new Set([
 ]);
 /** `com/example/shop` is a package name, no example. */
 const PACKAGE_STARTS = new Set(["com", "org", "net", "io"]);
+/** How a `notParsed` reason starts when it is about the imports of a source file. */
+export const IMPORTS_NOT_READ = "imports not read: ";
+/** What the `detail` of a `source-file` fact says: the size (null when it gives none) and the language ID ("" when it gives none). */
+export function sourceDetail(detail: string | undefined): { bytes: number | null; language: string } {
+  const [, bytes, language = ""] = /^(\d+) bytes(?:; (.+))?/.exec(detail ?? "") ?? [];
+  return { bytes: bytes === undefined ? null : Number(bytes), language };
+}
+
 /** The name of a folder itself, when that keeps it out of the components, or null. */
 export function skippedName(folder: string): string | null {
   const name = posix.basename(folder);
@@ -1358,7 +1366,7 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
 
   // ---- C4 and C3
   const parsedSources = sources.filter((s) => s.parsed);
-  for (const s of sources) add({ level: "c4", kind: "source-file", name: posix.basename(s.rel), path: s.rel, detail: `${s.bytes} bytes; ${s.lang}` });
+  for (const s of sources) add({ level: "c4", kind: "source-file", name: posix.basename(s.rel), path: s.rel, detail: `${s.bytes} bytes; ${s.lang}` }); // read by `sourceDetail`
 
   const containerRoots = options.containerRoots?.length ? [...new Set(options.containerRoots.map(asFolder))] : [...roots];
   let fallback = false;
@@ -1505,7 +1513,7 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
     for (const { file, why } of found.notRead) {
       const lang = langOf(posix.basename(file));
       notAnalysable[lang] = (notAnalysable[lang] ?? 0) + 1;
-      bad(file, `imports not read: ${why}`);
+      bad(file, `${IMPORTS_NOT_READ}${why}`);
     }
   }
   const imports: [string, string, number][] = [...edgeCounts].map(([k, n]) => [...k.split("\u0000"), n] as [string, string, number]).sort((a, b) => cmp(a[0], b[0]) || cmp(a[1], b[1]));

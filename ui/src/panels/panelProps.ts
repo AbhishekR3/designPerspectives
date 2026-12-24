@@ -1,5 +1,6 @@
 import type { AppearsIn } from "../../../src/shared/appearsIn";
 import type { BacktrackQuery } from "../api";
+import type { Coupling } from "./CouplingSection";
 import type { AppState, CatalogEntry, Diagram, Lens } from "../types";
 
 export interface Common {
@@ -40,6 +41,8 @@ export interface Common {
   onAsk?(target: { element?: string; relationship?: string }): void;
   /** The hub's shared catalog elements; null when this project is not in a hub with a catalog (or is the catalog). */
   catalog: CatalogEntry[] | null;
+  /** The figures of the Coupling section; absent in a static export without them. */
+  coupling?: Coupling;
   /** How often the name field was asked for (0: not asked); see `useSelection`. */
   focusName: number;
 }

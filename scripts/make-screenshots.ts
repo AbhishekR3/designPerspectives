@@ -160,6 +160,11 @@ const SHOTS: Record<string, Shot> = {
     prefs: FOLDED,
     open: (at) => `${at.bank}#/d/landscape?p=findings`,
   },
+  metrics: {
+    size: { width: 1000, height: 650 },
+    prefs: FOLDED,
+    open: (at) => `${at.bank}#/d/landscape?p=metrics`,
+  },
   decisions: { size: { width: 1200, height: 700 }, prefs: FOLDED, open: (at) => `${at.bank}#/d/landscape?p=decisions/0004` },
   ask: {
     size: { width: 1100, height: 700 },

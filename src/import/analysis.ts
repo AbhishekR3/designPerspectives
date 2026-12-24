@@ -34,7 +34,7 @@ import type { Kind, Workspace } from "../core/workspace.js";
 import { atomicWrite, isObj, stableJson, trimEndSlashes } from "../core/util.js";
 import { compileGlob, globMatches } from "./globs.js";
 import { openOnly } from "./openOnly.js";
-import { LEVELS, type Evidence, type Fact, type Level } from "./scan.js";
+import { LEVELS, sourceDetail, type Evidence, type Fact, type Level } from "./scan.js";
 import type { Analysis, AnalysisCandidate, AnalysisRule, LevelAnalysis, LevelState } from "../shared/types.js";
 import { DEPTHS, importDir, leavesProject, OUTSIDE, type Intake } from "./intake.js";
 
@@ -220,6 +220,16 @@ const dirOf = (rel: string): string => {
 
 const C2_PRIORITY = ["datastore", "queue", "compose-service", "dockerfile", "k8s-workload", "serverless-function", "package-entry", "python-script"];
 
+/** The container candidates of the c2 facts, one per name (as a slug), by that key; kind and name are those of the fact that counts most. */
+export function c2Groups<T extends { name: string; kind: string }>(facts: T[]): { key: string; kind: string; name: string; facts: T[] }[] {
+  return [...groupBy(facts, (f) => (f.name === "." ? "root" : slug(f.name)))]
+    .sort((a, b) => cmp(a[0], b[0]))
+    .map(([key, of]) => {
+      const kind = C2_PRIORITY.find((k) => of.some((f) => f.kind === k)) ?? of[0]!.kind; // a group holds at least one fact
+      return { key, kind, name: of.find((f) => f.kind === kind)!.name, facts: of };
+    });
+}
+
 function groupBy<T>(items: T[], key: (t: T) => string): Map<string, T[]> {
   const m = new Map<string, T[]>();
   for (const it of items) {
@@ -253,7 +263,7 @@ export function analyse(scanned: Evidence, model: ModelSnapshot, intake: Intake,
   const sourceBytes = new Map<string, number>();
   const factsOf = (level: Level): Fact[] => evidence.facts.filter((f) => f.level === level);
   const c4 = factsOf("c4");
-  for (const f of c4) sourceBytes.set(f.path, Number(/^(\d+) bytes/.exec(f.detail ?? "")?.[1] ?? 0));
+  for (const f of c4) sourceBytes.set(f.path, sourceDetail(f.detail).bytes ?? 0);
   const bytesOf = (paths: string[]): number => [...new Set(paths)].reduce((n, p) => n + (size.get(p) ?? sourceBytes.get(p) ?? 0), 0);
 
   const els = model.elements;
@@ -336,10 +346,8 @@ export function analyse(scanned: Evidence, model: ModelSnapshot, intake: Intake,
   const c2: Candidate[] = [];
   const c2facts = factsOf("c2");
   const containers = ofKind("container");
-  for (const [key, fs_] of [...groupBy(c2facts, (f) => (f.name === "." ? "root" : slug(f.name)))].sort((a, b) => cmp(a[0], b[0]))) {
-    const kind = C2_PRIORITY.find((k) => fs_.some((f) => f.kind === k)) ?? fs_[0]!.kind;
-    const first = fs_.find((f) => f.kind === kind)!;
-    const c = fresh("c2", kind, first.name, `c2:${key}`, fs_);
+  for (const { key, kind, name, facts: fs_ } of c2Groups(c2facts)) {
+    const c = fresh("c2", kind, name, `c2:${key}`, fs_);
     const dirs = c.paths.map(dirOf).filter(Boolean);
     const system = fs_.find((f) => f.system)?.system;
     const match = containers.find(

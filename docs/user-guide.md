@@ -200,6 +200,7 @@ prompt that does not fit before sending it. The size is an estimate that can be 
 | `dp init [PATH]`                      | Create the model without starting the server.                                                                                                                                                                                                                                                                             | `--demo`; `--empty` (default); `--name NAME`; `--hub` create a hub (with `--demo`, the demo hub)                                                                                                                                                                                                                     |
 | `dp check [PATH]`                     | Check the model, its drafts and its code mapping. Also `dp validate`. Exit code 0 OK, 1 problems, 2 no model. A warning that someone acknowledged is not printed and is counted in the last line. One information line counts the comment threads (never a warning or an error).                                                                                                                                                                                                             | `--strict` also fail on warnings that nobody acknowledged; `--json` print the result as JSON (errors, warnings, infos, comment counts, findings, the acknowledged count, stale acknowledgements and what was not checked); `--code-root DIR`; `--hub` check every project and the catalog                                                                                                                                                                                                                     |
 | `dp diff [PATH]`                      | What changed since a git branch, tag or commit, with the count of new comment threads and replies.                                                                                                                                                                                                                                                                           | `--base REF`; `--head REF`; `--format md\|json`; `--out FILE`; `--exit-code`; `--no-code`; `--code-root DIR`                                                                                                                                                                                                         |
+| `dp metrics [PATH]`                   | How the parts of the model depend on each other: Ca, Ce, instability and cycles for each system, container and component, counted from the model's lines. Exit code 0 OK, 1 a model that cannot be measured (or a wrong option), 2 no model.                                                                                                                                 | `--level system\|container\|component`; `--json`; `--csv`                                                                                                                                                                                                                                                            |
 | `dp export html [PATH]`               | Write a read-only snapshot of one project as a folder that opens in a browser with no server (from a web host or from disk). Without `--yes` it only prints the report of what the export holds and writes nothing. Exit code 0 OK, 1 refused, 2 no model or unreadable version. | `--out DIR` (required); `--model main\|ref:<git ref>`; `--as ROLE`; `--with` / `--without` lists; `--date YYYY-MM-DD`; `--allow-secret-looking FIELD`; `--code-root DIR`; `--yes` to write |
 | `dp export csv [PATH]`                | Write the model's elements as CSV: ID, name, type, parent, technology, owner (shown, with where it is inherited from) and one column per tag group. Exit code 0 OK, 1 refused, 2 no model or unreadable version. | `--model main\|ref:<git ref>`; `--out FILE` (with a byte order mark; without it the text goes to standard output) |
 | `dp plan DRAFT [PATH]`                | The coding plan of a draft: what to build, connect, change or remove.                                                                                                                                                                                                                                                     | `--check` how much the code already does (exit 1 while steps are open); `--against REF`; `--format md\|json`; `--out FILE`; `--code-root DIR`                                                                                                                                                                        |
@@ -535,7 +536,7 @@ The decision behind these rules is MOD-17 in [docs/decisions.md](decisions.md).
 - Lenses: the built-in **Architect** (all levels and sections), and **Engineer**. The default is the lens named by the person's role (with sign-in on), else Architect until the model has a container, then
   Engineer. A remembered Overview (the lens of 0.6.0, now removed) opens Architect. You can add your own (visible levels, default overlay, hidden tag groups, what each box
   shows). Your pick is remembered per project folder. A lens is a default view: it hides no data.
-- Overlay dock (bottom left): **Tags**, **Technology**, **Characteristics**, **Cost** and **Findings**
+- Overlay dock (bottom left): **Tags**, **Technology**, **Characteristics**, **Cost**, **Findings** and **Coupling**
   colour the boxes by one property at a time, with a count per value. **Focus** dims the rest;
   **Hide** removes those boxes. Overlays stay on while a flow plays. Every coloured box also carries a
   text badge.
@@ -658,6 +659,20 @@ hub, and not against a draft.
     `dp diff`. It needs the right to change the model. A problem of the model itself cannot be acknowledged.
   - An acknowledged warning leaves the counts, the **Findings** overlay and `dp check --strict`. When the thing
     is fixed, the acknowledgement stays under "Acknowledgements with no finding" until someone clears it.
+- **Metrics**: the **Metrics** button in the toolbar (`p=metrics`) shows how the parts depend on each other, for
+  the version on screen. dp counts them from the lines in the model, so they work for any language:
+  - **Ca**: how many others depend on it. **Ce**: how many others it depends on. **Instability**: Ce ÷ (Ca + Ce),
+    from 0 (others lean on it, it leans on nothing) to 1. **Cycle**: parts that depend on each other in a loop.
+  - Each part is counted on the diagram where it is one of the boxes, so you can check a number by counting boxes.
+    People count, but no cycle runs through a person. Another system is one box, as it is drawn.
+  - **How it is calculated** gives the formula and an example from your model for each figure. The page also says
+    what dp does not compute (LCOM, complexity, abstractness and distance) and why.
+  - The same figures are in the **Coupling** section of the panel and in the **Coupling** overlays, and `dp metrics`
+    prints them. In a draft, or when you compare versions, a changed figure shows the old one beside it.
+  - The tab **From the code scan** gives files, languages, size and coupling for the containers and folders that a
+    code scan found, before there is a model. Its coupling is approximate: it comes from imports, and containers mostly
+    talk over the network, which imports do not show.
+  - A high number is not bad in itself. A dependency that nobody drew is not counted.
 - **In CI**: `dp check` fails the build on model problems; `dp diff --base <ref>` writes a Markdown summary
   for a pull request comment. Sample workflows are in [demo/ci-examples/](../demo/ci-examples/).
 
@@ -671,6 +686,8 @@ hub, and not against a draft.
   It prints a report first (counts, what usually should not leave the team, what was left out, the content hash) and
   writes only with `--yes`. A secret-looking value or a role with a hiding rule refuses the export (exit 1). The page
   shows a banner that it is a snapshot, and no control writes. Drafts, sign-in data, `.dp/` and code files are never in it.
+  The checklist and the metrics are left out unless you ask for them: `--with checklist,metrics`. The figures from the
+  code scan are never in it.
 - **Newer versions picked up**: when the window regains focus, the UI reloads if the model changed, for
   example after a git checkout, in another tab or from the CLI.
 - **Safer version switching**: a draft or git ref that cannot load keeps the previous version on screen,

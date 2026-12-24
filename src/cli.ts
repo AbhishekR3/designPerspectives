@@ -18,6 +18,8 @@ import { Drafts } from "./core/drafts.js";
 import { GitCodes, GitError, GitModels, gitUserName } from "./core/git.js";
 import { checkProject, commentDiffCounts, diffMarkdown } from "./core/cliReports.js";
 import { terminalLine, terminalSafe } from "./core/util.js";
+import { metricsResponse } from "./core/metrics.js";
+import { metricsCsv, metricsJson, metricsText } from "./core/metricsText.js";
 import { AlreadyExists, ARCH_DIR, DEMO_DIR, initProject, NotFound, Project, version, WORKSPACE_FILE } from "./core/project.js";
 import { readDemoHistory, writeDemoHistory } from "./demo/demoHistory.js";
 import { DEMO_PORTS, startDemoSystem, type DemoSystem } from "./demo/demoSystem.js";
@@ -48,7 +50,7 @@ import { confirmationFor, readBackup, restoreBackup, restorePlan, writeBackup } 
 import { testCredential } from "./assistant/connectionTest.js";
 import { confirmYes, readSecret } from "./cliPrompt.js";
 import { buildIndex, ModelError, storedCodePaths } from "./core/modelEdits.js";
-import { CODE_SEARCH_LIMIT_MAX, CREDENTIAL_PROVIDERS, type CodeSearchResult, type ImportChoice, type KeyCodeEntry } from "./shared/types.js";
+import { CODE_SEARCH_LIMIT_MAX, CREDENTIAL_PROVIDERS, METRIC_LEVELS, type CodeSearchResult, type ImportChoice, type KeyCodeEntry, type MetricLevel } from "./shared/types.js";
 import { directBackend, directFetchOf } from "./assistant/providerBackend.js";
 import {
   buildCases,
@@ -196,6 +198,8 @@ export function shellWord(s: string): string {
 
 /** `dp check`'s exit codes (public surface, scripts/surface.ts). `noModel` comes from openProject, which every command that opens a model shares. */
 export const CHECK_EXIT = { ok: 0, problems: 1, noModel: 2 } as const;
+/** `dp metrics`'s exit codes: printed; the model cannot be measured (or `--json` with `--csv`); no model (openProject). */
+export const METRICS_EXIT = { ok: 0, notMeasured: 1, noModel: 2 } as const;
 /** Exit codes of `dp roles accept`: accepted, or nothing to accept; refused (the guard) or a file that is not valid. */
 export const ROLES_EXIT = { done: 0, refused: 1 } as const;
 /** Exit codes of `dp context`: printed, or the target is not in the model (or is ambiguous). A folder with no model exits 2 (openProject), as in every command. */
@@ -588,6 +592,32 @@ export function program(): Command {
       }
       const counts = [...(warnings.length ? [`${warnings.length} warning${warnings.length === 1 ? "" : "s"}`] : []), ...(acknowledged ? [`${acknowledged} acknowledged`] : [])];
       console.log(counts.length ? `OK (${counts.join(", ")})` : "OK");
+    });
+
+  p.command("metrics")
+    .description(
+      `How the parts of the model depend on each other: per system, container and component Ca, Ce, instability and cycles, from the model's lines. Exit code: ${METRICS_EXIT.ok} OK, ${METRICS_EXIT.notMeasured} the model cannot be measured or the options do not fit together, ${METRICS_EXIT.noModel} no model.`,
+    )
+    .argument("[path]", "Project folder containing architecture/.", ".")
+    .addOption(new Option("--level <level>", "Only this level (default: all).").choices([...METRIC_LEVELS]))
+    .option("--json", "Print the figures and the examples as JSON.")
+    .option("--csv", "Print one row per element as CSV.")
+    .action((dir: string, o: { level?: MetricLevel; json?: boolean; csv?: boolean }) => {
+      if (o.json && o.csv) {
+        console.error("Choose one of --json and --csv.");
+        process.exitCode = METRICS_EXIT.notMeasured;
+        return;
+      }
+      const project = openProject(dir);
+      const found = metricsResponse({ workspace: project.workspace });
+      // The exit code, not process.exit: standard output to a pipe drains first, so a long result is never cut short.
+      if (found.problem) {
+        console.error(terminalLine(found.problem));
+        process.exitCode = METRICS_EXIT.notMeasured;
+        return;
+      }
+      if (o.json) process.stdout.write(metricsJson(found, o.level));
+      else process.stdout.write((o.csv ? metricsCsv : metricsText)(buildIndex(project.workspace), found.levels, o.level));
     });
 
   p.command("diff")

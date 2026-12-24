@@ -1399,6 +1399,140 @@ export interface FindingsResponse {
   notChecked: { rules: string[]; reason: string }[];
 }
 
+// ---- model metrics (Wave 7, COD-12): how the parts depend on each other, computed from the model's relationships
+
+/** The levels that are measured. A person is on none of them, but counts for the others. */
+export const METRIC_LEVELS = ["system", "container", "component"] as const;
+export type MetricLevel = (typeof METRIC_LEVELS)[number];
+
+/** The figures of one element, on the diagram where it is one of the parts (src/core/metrics.ts says how each is counted). */
+export interface MetricRow {
+  id: string;
+  /** Afferent coupling: how many boxes there have a line to it. */
+  ca: number;
+  /** Efferent coupling: how many boxes there it has a line to. */
+  ce: number;
+  /** ce ÷ (ca + ce), 0 to 1; null when both are 0. */
+  instability: number | null;
+  /** How many relationships of the model these figures come from. */
+  lines: number;
+  /** The cycle it is in (`MetricCycle.id`), or null. */
+  cycle: string | null;
+}
+
+/** Boxes of one diagram that each get to every other one over its lines. No person is among them. */
+export interface MetricCycle {
+  /** `<diagram key>:<ID of its first member>`. */
+  id: string;
+  /** The diagram that draws it. */
+  diagram: string;
+  /** Element IDs, sorted. */
+  members: string[];
+  /** The members that are no part of what the diagram is about, sorted: another system or container, one box for everything in it, so the loop may not close inside it. */
+  outside: string[];
+}
+
+export interface LevelMetrics {
+  /** Relationships of the model that count for at least one element of the level. */
+  lines: number;
+  /** One per element of the level, in the order of the model. */
+  rows: MetricRow[];
+  cycles: MetricCycle[];
+}
+
+/** An element whose figures explain the formulas, with the boxes that were counted (element IDs, in the order of the model). */
+export interface MetricExample {
+  id: string;
+  dependents: string[];
+  dependsOn: string[];
+}
+
+/** What an element had in the version compared with. */
+export interface MetricBefore {
+  ca: number;
+  ce: number;
+  instability: number | null;
+  /** How many members its cycle had; 0: it was in none. */
+  cycle: number;
+  /** The cycle had as many members as now, but others. */
+  otherCycle?: true;
+}
+
+/** `GET /api/metrics`: the figures of the version shown. */
+export interface MetricsResponse {
+  levels: Record<MetricLevel, LevelMetrics>;
+  /** Per level the element with the most lines both ways; null when no element has both. */
+  examples: Record<MetricLevel, MetricExample | null>;
+  /** With a version to compare with: the elements whose figures are others there (`was` null: it was not there). */
+  before: { title: string; changed: { id: string; was: MetricBefore | null }[] } | null;
+  /** Why there are no figures, or none to compare with: the model has a problem that must be fixed first. */
+  problem?: string;
+}
+
+/**
+ * The coupling of a folder or a container root in the scan's imports. Null where nothing could be counted: dp read the imports of
+ * none of its files, or, for a root, none of them is in a listed folder (an import is recorded between listed folders only).
+ */
+export interface ScanCoupling {
+  ca: number | null;
+  ce: number | null;
+  instability: number | null;
+  /** The folders (or roots) of the cycle it is in, sorted: the first SCAN_CYCLE_MAX of them; empty when it is in none. */
+  cycle: string[];
+  /** How many there are in all, itself included; 0 when it is in none. */
+  cycleSize: number;
+}
+
+/** Each row of a cycle names its members, so a long one is cut: the answer would grow with the square of the cycle. */
+export const SCAN_CYCLE_MAX = 20;
+
+/** Source files the scan found, and their size. */
+export interface ScanSize {
+  files: number;
+  bytes: number;
+}
+
+/** A component folder of the scan. A file counts for the deepest listed folder it is in. */
+export interface ScanFolderMetrics extends ScanSize, ScanCoupling {
+  path: string;
+  languages: LanguageCount[];
+}
+
+/** A container root of the scan: the folder of something that looks like a container. "." is the code folder. */
+export interface ScanContainerMetrics extends ScanSize, ScanCoupling {
+  root: string;
+  /** The names of the container candidates found there; empty when a folder was given as a root by hand. */
+  names: string[];
+  languages: LanguageCount[];
+  folders: ScanFolderMetrics[];
+  /** Its files that are in no listed folder: right in the root, tests, or too deep. */
+  elsewhere: ScanSize;
+}
+
+/** A limit that keeps files out of a scan: the most files (it stops there), or how deep it goes into folders. */
+export const SCAN_CUTS = ["max-files", "max-depth"] as const;
+export type ScanCut = (typeof SCAN_CUTS)[number];
+
+/** `GET /api/metrics/scan`: figures from the last code scan (architecture/import/evidence.json), without what the intake closes now. */
+export interface ScanMetricsResponse {
+  /** Null: there is no scan yet. `date` (YYYY-MM-DD) is that of the file on this computer, since the scan writes none. `stale`:
+   *  scan again, because dp reads imports in another way now, or the intake says something else than when it scanned. `cut`: the
+   *  limits of the intake's settings at which the scan stopped, so that files or folders are in no figure. */
+  scan: { date: string; stale: boolean; cut: ScanCut[] } | null;
+  containers: ScanContainerMetrics[];
+  /** Source files that lie in none of these containers, so no figure counts them. */
+  outside: ScanSize;
+  /** Container candidates that the scan found no source files for, such as the image of a database. One whose code can lie anywhere,
+   *  such as a Kubernetes workload, is not named. */
+  withoutCode: string[];
+  /** Imports that match several files, so no edge was counted; as the scan counted them. */
+  ambiguousImports: number;
+  /** Source files whose imports dp did not read, by the language's name: it reads none of that language, or not this file's. */
+  importsNotRead: Record<string, number>;
+  /** Why there are no figures although there is a scan. */
+  problem?: string;
+}
+
 /** How an object differs from the model it is compared with. "inner": something inside it changed. */
 export type ChangeKind = "added" | "changed" | "removed" | "inner";
 

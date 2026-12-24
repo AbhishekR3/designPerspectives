@@ -659,6 +659,30 @@
     {
       "arguments": [
         {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp metrics",
+      "options": [
+        {
+          "flags": "--csv",
+          "value": "none"
+        },
+        {
+          "flags": "--json",
+          "value": "none"
+        },
+        {
+          "choices": ["system", "container", "component"],
+          "flags": "--level <level>",
+          "value": "required"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
           "name": "draft",
           "required": true
         },
@@ -1173,6 +1197,11 @@
     "find and help": {
       "found": 0,
       "none": 1
+    },
+    "metrics": {
+      "noModel": 2,
+      "notMeasured": 1,
+      "ok": 0
     },
     "roles accept": {
       "done": 0,
@@ -2027,6 +2056,16 @@
     {
       "method": "GET",
       "path": "/api/me",
+      "permission": "open"
+    },
+    {
+      "method": "GET",
+      "path": "/api/metrics",
+      "permission": "open"
+    },
+    {
+      "method": "GET",
+      "path": "/api/metrics/scan",
       "permission": "open"
     },
     {

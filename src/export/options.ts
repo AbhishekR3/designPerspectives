@@ -1,14 +1,15 @@
 /**
  * The fixed names of `dp export html --with` and `--without` (PRO-18, Wave 21a). Two lists with no overlap:
  * - `EXPORT_WITHOUT`: in an export by default, each removable by name.
- * - `EXPORT_WITH`: left out by default, each added by name. Only `checklist` can be added in 21a; the others are
+ * - `EXPORT_WITH`: left out by default, each added by name. `checklist` and `metrics` can be added; the others are
  *   accepted names that are refused with "not available yet" (`NOT_AVAILABLE_YET`).
  *
  * A `--without` name whose data does not exist yet (`EXISTS_NOW` leaves it out) changes nothing, and the report says so.
  * `WITHOUT_PROPERTIES` maps the names that are `dp.*` properties to their keys (removed from the exported copy with
  * `withoutProperties` in modelEdits.ts); `decisions`, `comments` and `library` (the reference notes) are folders that are simply not copied; `local-paths` is
  * applied to the decisions answer of the snapshot (snapshot.ts: each `local:` link keeps only its file name). `findings` also
- * leaves the `/findings` answer out of the snapshot.
+ * leaves the `/findings` answer out of the snapshot. `--with metrics` (Wave 7) adds the `/metrics` answer: the figures of the model,
+ * never those of the code scan.
  */
 
 import { ACKS_KEY } from "../core/ackData.js";
@@ -18,7 +19,7 @@ import { STICKIES_KEY } from "../core/stickyData.js";
 export const EXPORT_WITHOUT = ["notes", "decisions", "comments", "costs", "links", "owners", "addresses", "local-paths", "library", "keycode", "findings", "contracts"] as const;
 export type WithoutName = (typeof EXPORT_WITHOUT)[number];
 
-export const EXPORT_WITH = ["attachments", "code", "checklist", "import-review", "bmo-runs"] as const;
+export const EXPORT_WITH = ["attachments", "code", "checklist", "import-review", "bmo-runs", "metrics"] as const;
 export type WithName = (typeof EXPORT_WITH)[number];
 
 /** `--with` names that are accepted but refused for now (the data or its export comes in a later wave). */

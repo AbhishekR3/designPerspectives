@@ -83,7 +83,7 @@ Ratings come from people. BMO's proposed ratings come in Wave 11.
    - The decision front matter gets `impacts: [scalability:+1, simplicity:-1]`, checked against the characteristics list.
    - The table shows "expected by ADR-0007" next to the draft's real change.
    - The diff gets a field and a label for it.
-6. **Hints** (Q9.3). From Wave 7's coupling numbers, for example modularity from cycles and instability. Shown as hint chips, never written into the stars. Each chip links to the Metrics page's "How it is calculated" panel for its figure. (Distance from the main sequence is not available: Wave 7 does not compute it.)
+6. **Hints** (Q9.3). From Wave 7's coupling numbers, for example modularity from cycles and instability. Shown as hint chips, never written into the stars. Each chip links to the Metrics page's "How it is calculated" panel for its figure (`p=metrics/ca`, `ce`, `instability` or `cycle`, built in Wave 7). (Distance from the main sequence is not available: Wave 7 does not compute it.)
 7. **Overlay.** A "gap" mode for the `@char:<name>` overlay, coloured by needed − current.
 
 ## Determinism

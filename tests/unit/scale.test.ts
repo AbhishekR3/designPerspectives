@@ -25,7 +25,7 @@ import { loadInterview, scanMark } from "../../src/import/importStatus.js";
 import { laterCards, planInterview } from "../../src/import/interview.js";
 import { scanRepo } from "../../src/import/scan.js";
 import { accessMatrix } from "../../src/shared/dataAccess.js";
-import { CHECKLIST_RULES, type FindingsResponse, type ImportFile } from "../../src/shared/types.js";
+import { CHECKLIST_RULES, type FindingsResponse, type ImportFile, type MetricsResponse } from "../../src/shared/types.js";
 import { stableJson } from "../../src/core/util.js";
 import { bmoSuggestionsPath, readKept, writeRun } from "../../src/assistant/interviewBmo.js";
 import { destinationOf, planOptionsOf, planTask, previewOf } from "../../src/assistant/runTask.js";
@@ -60,6 +60,10 @@ const BASE_BUDGET = {
   save: 250, // measured 8 ms; floor
   largeOpen: 250, // measured 21 ms (model L); floor
   largeCheck: 250, // measured 5 ms (model L); floor
+  // Wave 7, same machine, 2026-12-24: model L. 3x is under 250 ms for both, so the floor. Also run while other test runs loaded
+  // the machine (load average 36 to 44): 137 to 237 ms and 120 to 165 ms.
+  metricsLarge: 250, // measured 62 ms: GET /api/metrics, the first request of an app (it opens the model)
+  componentDiagramLarge: 250, // measured 42 ms: GET /api/diagrams/components-s01-c01 (seconds when it computed every diagram)
   scan: 1_600, // measured 523 ms (5,000 files)
   access: 250, // measured about 82 ms (reach matrix and dp check warnings, 400 seeded lines on model M); 3x is 246 ms, the 250 ms floor
   // Wave 34, measured on the same machine, 2026-12-21, four runs: 5,000 comment threads (one in five with two replies) on model M.
@@ -311,16 +315,20 @@ describe("notices: 5,000 comment threads on model M, and a hub of 20 projects (W
       writeThreads(path.join(hub, p.path), 100, [...buildIndex(new Project(path.join(hub, p.path)).workspace).elements.keys()]);
     }
     fs.writeFileSync(path.join(hub, "hub.json"), JSON.stringify({ version: 1, name: "Scale hub", projects }, null, 2) + "\n");
-    const { app, hub: h } = createHubApp(hub);
+    // A hub loads each project once, so each run has a hub of its own.
+    const hubs: { close(): unknown }[] = [];
     try {
-      const c = new Client("", {}, app);
-      const res = await timed("hub of 20 projects, GET /api/home/notices", BUDGET.homeNotices, () => c.get("/api/home/notices"));
+      const res = await timedBest("hub of 20 projects, GET /api/home/notices", BUDGET.homeNotices, () => {
+        const { app, hub: h } = createHubApp(hub);
+        hubs.push(h);
+        return new Client("", {}, app).get("/api/home/notices");
+      });
       expect(res.status, res.text).toBe(200);
       const body = res.json();
       expect(body.projects).toHaveLength(20);
       for (const p of body.projects) expect(p.total).toBe(100);
     } finally {
-      await h.close();
+      for (const h of hubs) await h.close();
     }
   });
 });
@@ -336,6 +344,19 @@ describe.skipIf(!RUN_L)("model L: 5,000 elements and 20,000 lines", () => {
     const app = createApp(root);
     const res = await timedBest("L findings", BUDGET.findingsLarge, () => app.request("/api/findings"));
     expect(res.status).toBe(200);
+  });
+
+  it("measures every system, container and component through GET /api/metrics, and opens a component diagram", { timeout: 300_000 }, async () => {
+    const root = tmp();
+    writeLargeProject(root, SIZE_L);
+    const app = createApp(root);
+    const body = await timedBest("L metrics", BUDGET.metricsLarge, async () => (await app.request("/api/metrics")).json() as Promise<MetricsResponse>);
+    expect(body.problem).toBeUndefined();
+    expect([body.levels.system.rows.length, body.levels.container.rows.length, body.levels.component.rows.length]).toEqual([10, 200, 4800]);
+    expect(body.levels.component.lines).toBeGreaterThan(19_000);
+    // Opening one diagram asks where each line is drawn (`drawnInMap`), which is the part that grows with the model.
+    const shown = await timedBest("L component diagram", BUDGET.componentDiagramLarge, () => app.request("/api/diagrams/components-s01-c01"));
+    expect(shown.status).toBe(200);
   });
 });
 

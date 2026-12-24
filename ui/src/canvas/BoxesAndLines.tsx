@@ -140,6 +140,8 @@ export interface OverlayInfo {
   color: string | null;
   /** The words of the chip's tooltip, when the value is not one (the findings overlay). */
   title?: string;
+  /** What a screen reader says instead of the chip. */
+  spoken?: string;
 }
 
 export type Rect4 = { x: number; y: number; width: number; height: number };
@@ -420,7 +422,12 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
       )}
       {data.testing && <NodeTestingBadges id={el.id} mark={data.testing} />}
       {overlay && (
-        <div className={`ov-chip${overlay.color ? "" : " none"}`} data-testid={`badge-${el.id}`} title={`${overlay.group}: ${overlay.title ?? overlay.value ?? "no value"}`}>
+        <div
+          className={`ov-chip${overlay.color ? "" : " none"}`}
+          data-testid={`badge-${el.id}`}
+          title={`${overlay.group}: ${overlay.title ?? overlay.value ?? "no value"}`}
+          {...(overlay.spoken ? { role: "img", "aria-label": overlay.spoken } : {})}
+        >
           {overlay.color && <span className="dot" style={{ background: overlay.color }} />}
           {overlay.chip}
         </div>

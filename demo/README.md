@@ -109,6 +109,7 @@ The dock at the bottom left colours boxes by one property at a time. Try these o
 | **Cost**                    | Monthly cost                                          | Where the money goes; the Fraud Detection System's licence and the mainframe stand out    |
 | **Technology**              | By technology                                         | Which parts share a technology                                                            |
 | **Findings**                | By severity                                           | Where dp found something that needs a look (nothing here: see stop 26)                    |
+| **Coupling**                | Depends on it                                         | Which parts many others lean on (see stop 27)                                             |
 
 **Focus** dims everything else; **Hide** removes the boxes with that value. Remove the filter to see everything again.
 
@@ -367,6 +368,16 @@ dp checks the model, the code paths, the decisions and the stored files, and lis
 5. In a terminal, in the demo folder, run `dp check`. The last line is `OK (1 acknowledged)`. An acknowledged warning is not printed and does not fail `dp check --strict`.
 
 The page ends with **Not checked**: the demo's code was never scanned, so dp does not know which files no component maps. An empty list says that nothing was found, not that nothing is wrong.
+
+### 27. Metrics: what leans on what
+
+1. Press **Metrics** in the toolbar. The table has a row for each system: **Ca** (how many others depend on it), **Ce** (how many it depends on), **Instability** (Ce ÷ (Ca + Ce)) and **Cycle**. **Mainframe Banking System** has Ca 5 and Ce 2: much leans on it, and it leans on little.
+2. Under **Cycles** is a loop of four: Internet Banking System, Mainframe Banking System, Payment Network and Push Notification Service. Each gets to the others over the lines. Press **Open its diagram** and follow the lines on the landscape. The customer gets messages from the bank and uses it, but no cycle runs through a person.
+3. Read **How it is calculated**: each figure has its formula and an example from this model. **What dp does not compute** says which known figures are missing, and why.
+4. Go back to the landscape. In the dock, open **Coupling** and choose **Depends on it**: each box says its Ca. Select **Mainframe Banking System**: its panel has a **Coupling** section with the same figures and the members of the cycle.
+5. Open the draft _Tell customers when a payment is held_ (stop 11), then **Metrics** and **Containers**. **Payments Service** has Ce "6, was 5", and the new container is marked **new**.
+6. In a terminal, in the demo folder, run `dp metrics --level system`. The same table prints. `--csv` gives it for a spreadsheet.
+7. Run `dp scan` in the demo folder, then open the tab **From the code scan**. It shows the sample code of two containers: files, languages and sizes. Coupling shows "—", because these small samples have no folder that the scan lists as a component. Try it on a codebase of your own to see folders that import each other.
 
 ### Start your own
 
