@@ -5,7 +5,7 @@
 | **Wave**      | 7, model metrics (decision COD-12; changes to PRO-18)                                                 |
 | **Release**   | 0.11.0 (with Waves 6, 8, 31)                                                                          |
 | **Branch**    | `feat/w07-metrics`, in its own worktree                                                               |
-| **Merge**     | not merged yet                                                                                             |
+| **Merge**     | PR #78, merge commit `10d21e0`, December 24, 2026                                                                                             |
 | **Size**      | planned M; built as M: about 2,600 lines added in `src/` and `ui/src/`, and about 2,000 in the tests                                                                       |
 | **Real runs** | The wave makes no LLM call of its own. One line in BMO's prompts changed, so BMO was run twice on scratch copies of the demo. See "Real runs of BMO" |
 
