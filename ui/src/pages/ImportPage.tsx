@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { api, ApiError } from "../api";
+import { unansweredText } from "../../../src/shared/intakeWords";
 import { leftWords } from "../../../src/shared/interviewWords";
 import { BmoSheet } from "../common/BmoSheet";
 import { Icon } from "../common/icons";
@@ -17,7 +18,6 @@ import { storage } from "../preferences";
 import { CODE_COVERAGE, type Analysis, type ImportDraftResult, type ImportOverview, type LevelAnalysis, type ScanLevel } from "../types";
 import { HandoffPanel, PastePanel, ResultNotice, type HandoffRequest } from "./ImportBringIn";
 import { ImportIntake } from "./ImportIntake";
-import { unansweredText } from "./intakeText";
 import { ImportInterview, type InterviewPageProps } from "./ImportInterview";
 import { ImportParts, SplitByAgent, type ImportPartsHandle } from "./ImportParts";
 import { NEEDS_LLM_BADGE, NO_LLM_BADGE, WITHOUT_LLM_BADGE } from "./importBadges";

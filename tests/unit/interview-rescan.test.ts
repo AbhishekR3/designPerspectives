@@ -66,6 +66,52 @@ describe("main edited by hand after a draft was applied", () => {
     expect(w.card("c1:system:Stripe").state).toBe("changed");
   });
 
+  it("while the next draft is open, the question of a deleted system is open too, and the draft counts it as not in it", () => {
+    w.edit((ws) => deleteElement(ws, "stripe"));
+    const cards = () => w.section("c1").cards.map((c) => [c.id, c.state]);
+    addStatusPage(w);
+    const before = { card: w.card("c1:system:Stripe"), cards: cards(), ready: ready(w, "c1") };
+    expect(before.card.state).toBe("changed");
+    const r = w.build("c1");
+    expect(w.section("c1").draft?.draftId).toBe(r.draftId);
+    expect(w.importFile(r.draftId).objects.map((o) => o.name)).not.toContain("Stripe");
+    // Main is as it was, so a draft that waits changes nothing in what is asked.
+    expect({ card: w.card("c1:system:Stripe"), cards: cards(), ready: ready(w, "c1") }).toEqual(before);
+
+    // Answered again while the draft is open: it waits for the next draft.
+    w.say("c1:system:Stripe", "yes");
+    expect(w.card("c1:system:Stripe").state).toBe("answered");
+    w.apply(r.draftId).scan();
+    // That answer is newer than the draft, which did not hold it.
+    expect(w.card("c1:system:Stripe").state).toBe("answered");
+    expect(w.bring("c1").report.created.map((x) => x.name)).toContain("Stripe");
+    expect(w.names()).toEqual(["Bank", "Shop", "Status page", "Stripe", "Tax office"]);
+  });
+
+  it("a system deleted while a draft is open is asked again at once, whatever becomes of the draft", () => {
+    const r = addStatusPage(w).build("c1");
+    expect(w.card("c1:system:Stripe").state).toBe("inModel");
+    w.edit((ws) => deleteElement(ws, "stripe"));
+    expect(w.card("c1:system:Stripe").state).toBe("changed");
+    w.drafts.remove(r.draftId);
+    expect(w.card("c1:system:Stripe").state).toBe("changed");
+    const names = w.importFile(w.build("c1").draftId).objects.map((o) => o.name);
+    expect(names).toContain("Status page");
+    expect(names).not.toContain("Stripe");
+  });
+
+  it("the first draft of a section says nothing of main while it is open, and the file remembers the one before", () => {
+    const first = w.file.drafts.c1!;
+    expect(first).toEqual({ draftId: first.draftId, at: first.at });
+    const second = addStatusPage(w).build("c1");
+    expect(w.file.drafts.c1).toEqual({ draftId: second.draftId, at: w.file.drafts.c1!.at, before: first.at });
+    expect(w.file.drafts.c1!.at > first.at).toBe(true);
+    w.approve("c2");
+    w.build("c2");
+    expect(w.file.drafts.c2).not.toHaveProperty("before");
+    expect(w.section("c2").cards.filter((c) => c.state === "changed")).toEqual([]);
+  });
+
   it("a deleted line does not come back, and answering its card again draws it again", () => {
     w.edit((ws) => deleteRelationship(ws, "shop--stripe"));
     expect(w.card("c1:system:Stripe~line").state).toBe("changed");

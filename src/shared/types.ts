@@ -2820,12 +2820,16 @@ export interface InterviewContext {
   at: string;
 }
 
-/** An answer whose candidate the scan does not find any more. */
+/** An answer whose question is gone, because the scan or the model does not have what it was about any more. */
 export interface InterviewDropped {
   id: string;
   choice: string;
   by: string | null;
   at: string;
+  /** The other answers about the same thing (its line, its owner, its description, its files) that lost their question too, by ID. They are shown with it, and go with it. */
+  also?: string[];
+  /** It is about a container of the model that has no code of its own at its code paths: with the path put right, the question comes back. */
+  noCode?: boolean;
 }
 
 export interface InterviewRejected {

@@ -464,7 +464,8 @@ function insideOf(ev: EvidenceIndex, imports: Evidence["imports"], model: ModelI
   return out;
 }
 
-const idsNamed = (card: string): string[] => [...card.matchAll(/(?:^|[:>])el:([^>~]+)/g)].map((m) => m[1]!);
+/** The elements of main that the ID of a card names by their own ID. */
+export const idsNamed = (card: string): string[] => [...card.matchAll(/(?:^|[:>])el:([^>~]+)/g)].map((m) => m[1]!);
 
 /** By section, the cards of what BMO found that somebody answered. */
 function bmoAnswered(file: InterviewInputs["file"]): Map<string, string[]> {

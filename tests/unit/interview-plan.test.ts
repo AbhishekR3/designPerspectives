@@ -7,7 +7,7 @@ import { buildIndex } from "../../src/core/modelEdits.js";
 import { DEMO_DIR, initProject, Project } from "../../src/core/project.js";
 import { toWorkspace } from "../../src/core/workspace.js";
 import { analyse, defaultState } from "../../src/import/analysis.js";
-import { defaultIntake } from "../../src/import/intake.js";
+import { defaultIntake, type Intake } from "../../src/import/intake.js";
 import { interviewModel, interviewSummary, outcomesOf, planInterview, type InterviewInputs } from "../../src/import/interview.js";
 import { emptyInterview } from "../../src/import/interviewState.js";
 import { TEXTS } from "../../src/import/interviewTexts.js";
@@ -39,6 +39,7 @@ import {
   uses,
   valueIn,
   type Piece,
+  unknown,
 } from "./interviewPlanFixture.js";
 
 /** Pages, cards and what the floor added. */
@@ -587,14 +588,17 @@ describe("answers that lost their question", () => {
     expect(j.plan().dropped).toEqual([]);
   });
 
-  it("are not listed for a service that is in the intake", () => {
-    const i = new Interview([files("a.ts")], { intake: (x) => void (x.services = [{ match: { npm: ["libfoo"] }, system: "Foo", category: "other" }]) });
+  it("are not listed for a package that was named and waits for the next scan, but are once the package is gone", () => {
+    const intake = (x: Intake) => void (x.services = [{ match: { npm: ["libfoo"] }, system: "Foo", category: "other" }]);
+    const i = new Interview([files("a.ts"), unknown("package.json", "libfoo")], { intake });
     i.answers = {
       "c1:system:Foo": { choice: "yes", by: "Ann", at: at(0) },
       "c1:dep:npm:libfoo": { choice: "system", by: "Ann", at: at(0) },
       "c1:dep:npm:bar": { choice: "system", by: "Ann", at: at(0) },
     };
     expect(i.plan().dropped.map((d) => d.id)).toEqual(["c1:dep:npm:bar"]);
+    const gone = new Interview([files("a.ts")], { intake, answers: i.answers });
+    expect(gone.plan().dropped.map((d) => d.id)).toEqual(["c1:dep:npm:bar", "c1:dep:npm:libfoo", "c1:system:Foo"]);
   });
 });
 

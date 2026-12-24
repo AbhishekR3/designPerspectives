@@ -322,7 +322,18 @@ describe("starter lists and the checks dp makes", () => {
     const items = (await ok(c.post("/api/checklist/starters/import", {}))).items;
     const by = (r: string) => items.find((i: any) => i.rule === r);
     expect(by("scan")).toMatchObject({ status: "open", check: { detail: "The code has not been scanned yet." } });
-    expect(by("intake").check.detail).toMatch(/Not answered yet: system.name/);
+    // In the words of the form "About this system": the names of intake.json stand on no page.
+    expect(by("intake").check.detail).toBe("Not answered yet: “System name”, “What is it for?”, “Who are the diagrams for?”, “Who owns what”, “Where it runs”.");
+    fs.mkdirSync(path.join(dir, "architecture", "import"), { recursive: true });
+    const problem = async (intake: unknown): Promise<string> => {
+      fs.writeFileSync(path.join(dir, "architecture", "import", "intake.json"), typeof intake === "string" ? intake : JSON.stringify(intake));
+      return (await ok(c.get("/api/checklist"))).items.find((i: any) => i.rule === "intake").check.detail;
+    };
+    expect(await problem({ runtime: 1 })).toBe("The intake has problems: “Where it runs” must be text");
+    expect(await problem({ mustNotOpen: [".env", "/etc"] })).toBe("The intake has problems: “Files and folders BMO and the scan must not open”, row 2 of the file: must be relative to the code root");
+    expect(await problem({ settings: { maxFiles: "many" } })).toBe("The intake has problems: settings.maxFiles must be a whole number");
+    expect(await problem("{")).toMatch(/^The intake has problems: intake\.json is not valid JSON/);
+    fs.rmSync(path.join(dir, "architecture", "import", "intake.json"));
     expect(by("level-c1").status).toBe("open");
     expect(by("review")).toMatchObject({ status: "done" });
     await ok(c.post("/api/import/scan", {}));

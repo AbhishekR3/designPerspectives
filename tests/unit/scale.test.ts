@@ -598,6 +598,26 @@ describe("the import interview with an answer of BMO's for every section (Wave 1
   });
 });
 
+describe("the import interview about 900 packages whose questions are answered", () => {
+  it("plans within the budget while the level that asks about them is not looked at", { timeout: TIMEOUT }, async () => {
+    const repo: Repo = { "package.json": JSON.stringify({ name: "whole", scripts: { start: "node ." } }), "index.js": "1;\n" };
+    const dirs = Array.from({ length: 900 }, (_, n) => `packages/p${n}`);
+    for (const dir of dirs) {
+      repo[`${dir}/package.json`] = JSON.stringify({ name: dir.replace("/", "-") });
+      for (let f = 0; f < 5; f++) repo[`${dir}/f${f}.js`] = "1;\n";
+    }
+    const w = new Walk(tmp(), repo).begin();
+    w.approve("c1");
+    w.bring("c1");
+    const cards = dirs.map((dir) => w.card(`c2:folder:${dir}`));
+    w.save({ answers: Object.fromEntries(cards.map((c) => [c.id, { choice: "no", of: c.of }])) });
+    w.say("about:depth", "c1");
+    const plan = await timedBest("plan: 900 answered packages, C1 only", BUDGET.interviewPlan, () => w.plan());
+    expect(plan.sections.flatMap((s) => s.cards).some((c) => c.id.startsWith("c2:folder:"))).toBe(false);
+    expect(plan.dropped).toEqual([]);
+  });
+});
+
 describe("the import interview about one container with a folder of 2,000 files that 200 others import", () => {
   it("builds the draft of its parts within the budget", { timeout: TIMEOUT }, async () => {
     const repo: Repo = { "package.json": JSON.stringify({ name: "one", scripts: { start: "node ." } }) };

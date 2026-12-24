@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { analysisTable } from "../../src/import/importStatus.js";
 import { STANDING } from "../../src/import/interviewBank.js";
 import { bmoIds, cardIds, familyOf, fileKey, rowKey, type FamilyKey } from "../../src/import/interviewFamilies.js";
-import { cardWords, leftWords } from "../../src/shared/interviewWords.js";
+import { cardWords, droppedWords, leftWords } from "../../src/shared/interviewWords.js";
 import { SCAN_ECOSYSTEMS, type Analysis } from "../../src/shared/types.js";
 
 /** A card ID of every family, and what it is about. The type asks for each: a new family has to say its words here. */
@@ -140,6 +140,36 @@ describe("what an answer without a question is about", () => {
   it("says so of an ID it does not know", () => {
     for (const id of ["", "c1:", "c1:x", "c1:new:thing", "c2:new:thing", "about:weather", "about:constructor", "bmo:1", "bmo:c2:line:api", "check:", "c2:line:api"])
       expect(cardWords(id), id).toBe("something dp does not know any more");
+  });
+});
+
+describe("an entry under Answers without a question", () => {
+  const say = (id: string, ...also: string[]) => droppedWords(also.length ? { id, also } : { id });
+
+  it("one answer reads as before", () => {
+    for (const id of Object.values(SAYS).flatMap((list) => list.map(([x]) => x))) expect(say(id)).toBe(cardWords(id));
+  });
+
+  it("several about one thing name the thing once, and what was said of it", () => {
+    const stripe = cardIds.system("Stripe");
+    expect(say(stripe, cardIds.line(stripe))).toBe("system Stripe, with its line");
+    expect(say(stripe, cardIds.about(stripe), cardIds.line(stripe))).toBe("system Stripe, with its description and its line");
+    const orders = cardIds.component("api/orders");
+    expect(say(orders, cardIds.about(orders), cardIds.files(orders), cardIds.owner(orders))).toBe("folder api/orders, with its description, its files to open first and its owner");
+  });
+
+  it("and so they do when the answer about the thing itself is not among them", () => {
+    const api = cardIds.part("api");
+    expect(say(cardIds.about(api), cardIds.owner(api))).toBe("part api: its description and its owner");
+    const billing = cardIds.element("billing");
+    expect(say(cardIds.about(billing), cardIds.files(billing))).toBe("billing: its description and its files to open first");
+    expect(say(cardIds.about(cardIds.root), cardIds.owner(cardIds.root))).toBe("the code in the top folder: its description and its owner");
+  });
+
+  it("the questions about the parts of a container that is gone are named after it", () => {
+    const missing = cardIds.standing("c3", "missing", "booking");
+    expect(say(cardIds.standing("c3", "entry", "booking"), missing, cardIds.about(rowKey(missing, "Server")))).toBe("questions about the parts of booking");
+    expect(say(cardIds.about(rowKey(missing, "Server")), cardIds.about(rowKey(missing, "Worker")))).toBe("questions about the parts of booking");
   });
 });
 

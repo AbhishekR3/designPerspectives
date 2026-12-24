@@ -4,11 +4,12 @@
  */
 
 import { useState } from "react";
+import { GLOSSARY_LABELS, INTAKE_LABELS, problemText, type IntakeField, type IntakeRows } from "../../../src/shared/intakeWords";
 import { api, ApiError } from "../api";
 import { errorMessage, notify } from "../common/notify";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import type { Intake, IntakeDepth, IntakeError } from "../types";
-import { formRows, GLOSSARY_LABELS, INTAKE_LABELS, problemsAt, problemsElsewhere, problemText, toForm, toIntake, type IntakeField, type IntakeForm, type IntakeRows } from "./intakeText";
+import { formRows, problemsAt, problemsElsewhere, toForm, toIntake, type IntakeForm } from "./intakeText";
 
 const DEPTHS: { id: IntakeDepth; label: string }[] = [
   { id: "c4", label: "All the way down to code (C4)" },

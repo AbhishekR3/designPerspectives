@@ -49,14 +49,22 @@ import { BMO_SECTION, cardIds, endsProblem, familyOf, fieldsAsked, fill, isFromB
 import { TEXTS } from "./interviewTexts.js";
 import { MAX_EVIDENCE_TEXT, MAX_STRING, pointer } from "./schema.js";
 
+/** The last draft made from a section, and when. */
+export interface InterviewDraftRecord {
+  draftId: string;
+  at: string;
+  /** `at` of the section's draft before this one. While this one is open, that is the last one that can have reached main. */
+  before?: string;
+}
+
 export interface InterviewFile {
   schemaVersion: 1;
   /** By card ID. */
   answers: Record<string, InterviewAnswer>;
   /** By section ID. */
   context: Record<string, InterviewContext>;
-  /** The last draft made from each section. */
-  drafts: Record<string, { draftId: string; at: string }>;
+  /** By section ID. */
+  drafts: Record<string, InterviewDraftRecord>;
   /** Card ID to the model ID its answer became, written by the build. */
   made: Record<string, string>;
 }
@@ -273,10 +281,11 @@ export function parseInterview(data: unknown): { file: InterviewFile; errors: { 
   if (o.drafts !== undefined)
     file.drafts =
       s.map(o.drafts, "drafts", answers, cardId, (x, at) => {
-        const d = s.object(x, at, ["draftId", "at"]);
+        const d = s.object(x, at, ["draftId", "at", "before"]);
         const draftId = d && s.text(d.draftId, `${at}.draftId`, OPTION_CHARS);
         const when = d && s.text(d.at, `${at}.at`, TIME_CHARS);
-        return draftId && when ? { draftId, at: when } : null;
+        const before = d?.before === undefined ? undefined : s.text(d.before, `${at}.before`, TIME_CHARS);
+        return draftId && when && before !== null ? { draftId, at: when, ...(before === undefined ? {} : { before }) } : null;
       }) ?? {};
   // A key of a row has a "#" and the slug of the row's name behind the card's ID.
   if (o.made !== undefined) file.made = s.map(o.made, "made", answers, cardId * 2, (x, at) => s.text(x, at, OPTION_CHARS)) ?? {};
@@ -328,7 +337,7 @@ export function interviewData(file: InterviewFile): Record<string, unknown> {
     schemaVersion: 1,
     answers: sorted(file.answers, answerData),
     context: sorted(file.context, contextData),
-    drafts: sorted(file.drafts, (d) => ({ draftId: d.draftId, at: d.at })),
+    drafts: sorted(file.drafts, (d) => ({ draftId: d.draftId, at: d.at, ...(d.before === undefined ? {} : { before: d.before }) })),
     made: sorted(file.made, (id) => id),
   };
 }
@@ -848,7 +857,7 @@ function addGlobs(list: string[], globs: readonly string[], fail: (message: stri
 }
 
 /** What an answer to `c1:dep` makes known in every scan, or null. One that was rejected in the review since still does: only the draft is without it. */
-function knownBy(card: string, a: Pick<InterviewAnswer, "choice" | "values"> | undefined): KnownPackage | null {
+export function knownBy(card: string, a: Pick<InterviewAnswer, "choice" | "values"> | undefined): KnownPackage | null {
   const ref = familyOf(card);
   if (ref?.family.key !== "c1:dep" || !(a?.choice === "system" || a?.choice === REJECTED_IN_REVIEW) || !tickedIn(a.values?.remember, "yes")) return null;
   const system = textIn(a.values?.name);
@@ -1105,7 +1114,8 @@ export function mergeInterview(file: InterviewFile, save: InterviewSave, m: Merg
     const was = knownBy(id, stored);
     if (was) {
       forgetPackage(next, was);
-      dropTwin(answers, was);
+      // Taken away in "Answers without a question", it says nothing of the system, which can be there by another package.
+      if (cards.has(id)) dropTwin(answers, was);
     }
     if (stillTaken(id, stored, intake)) own(INTAKE_TEXT, id)!.set(next, "");
     if (intakeText(next) !== intakeText(intake)) intake = next;

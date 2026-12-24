@@ -5,7 +5,8 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { intakeUnanswered } from "../../src/import/analysis.js";
 import { defaultIntake, intakeSecrets, parseIntake, readIntake, type Intake } from "../../src/import/intake.js";
-import { formRows, INTAKE_LABELS, problemsAt, problemsElsewhere, problemText, toForm, toIntake, unansweredText, type IntakeForm } from "../../ui/src/pages/intakeText.js";
+import { INTAKE_LABELS, problemText, storedProblemText, unansweredText } from "../../src/shared/intakeWords.js";
+import { formRows, problemsAt, problemsElsewhere, toForm, toIntake, type IntakeForm } from "../../ui/src/pages/intakeText.js";
 import { client, demoDir, ok } from "./helpers.js";
 import { typeIntake } from "./importFixture.js";
 
@@ -132,6 +133,17 @@ describe("the form's own words", () => {
     expect(at("glossary")).toEqual(["Row 1 of the file: Means is required", "Row 2 of the file: “extra” unknown field"]);
     expect(at("mustNotOpen")).toEqual(["Row 1 of the file: must be relative to the code root"]);
     expect(problemsElsewhere(errors).map((e) => e.path)).toEqual(["scope.other", "settings.maxFiles"]);
+    // Where no field stands beside it (the checklist), each says which one it is about.
+    expect(errors.map(storedProblemText)).toEqual([
+      "scope.other unknown field",
+      "“How deep should the model go?” must be one of c1, c2, c3, c4",
+      "“Your words for things (glossary)”, row 1 of the file: Means is required",
+      "“Your words for things (glossary)”, row 2 of the file: “extra” unknown field",
+      "“Files and folders BMO and the scan must not open”, row 1 of the file: must be relative to the code root",
+      "settings.maxFiles must be a whole number",
+    ]);
+    expect(storedProblemText({ path: "audience", message: "This looks like a secret." })).toBe("“Who are the diagrams for?”: This looks like a secret.");
+    expect(storedProblemText({ path: "", message: "intake.json is not valid JSON" })).toBe("intake.json is not valid JSON");
   });
 
   it("what is not answered yet is listed with the questions of the form", () => {

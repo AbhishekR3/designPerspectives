@@ -15,6 +15,7 @@ import {
   type InterviewCard,
   type InterviewChoice,
   type InterviewColumn,
+  type InterviewDropped,
   type InterviewFileRef,
   type InterviewOption,
   type InterviewPage,
@@ -28,6 +29,7 @@ import {
   type KeyCodeEntry,
   type LevelAnalysis,
 } from "../../../src/shared/types.js";
+import { readBmoId } from "../../../src/shared/interviewIds.js";
 import { filledCard } from "../../../src/shared/interviewOptions.js";
 import { keyCodeLabel, sameEntry } from "../panels/keyCodeText.js";
 
@@ -68,6 +70,18 @@ export function placeIn(sections: readonly InterviewSection[], section: string, 
   const holds = s.pages.findIndex((p) => p.cards.includes(page));
   return holds >= 0 ? { section: s, at: holds, row: page, gone: false } : { section: s, at: null, row: null, gone: true };
 }
+
+/** The level an answer without a question belongs to. The ID of a thing main had does not say: only a part has an owner, only a component files to open first, and C1 stands for the rest. */
+function levelOf({ id, also = [] }: Pick<InterviewDropped, "id" | "also">): string {
+  const bmo = readBmoId(id);
+  if (bmo && bmo.kind !== "check") return bmo.section.slice(0, 2);
+  if (!/^(el|rel):/.test(id)) return id.split(":")[0]!; // split gives one piece at least
+  const has = (suffix: string): boolean => [id, ...also].some((x) => x.endsWith(suffix));
+  return has("~files") ? "c3" : has("~owner") ? "c2" : "c1";
+}
+/** The answers without a question that a part lists: those of its level. The containers share theirs, so the first part of the level has them, and each stands in one place. */
+export const droppedIn = (sections: readonly Pick<InterviewSection, "id">[], section: string, dropped: readonly InterviewDropped[]): InterviewDropped[] =>
+  dropped.filter((d) => (sections.find((s) => s.id.split(":")[0] === levelOf(d)) ?? sections[0])?.id === section);
 
 /** Where the guided import opens: where the person left off, else a part whose draft can be made, else the first part. */
 export function startOf(data: Pick<InterviewResponse, "sections" | "resume">): { section: string; page: string | null } | null {
@@ -583,17 +597,16 @@ function shortText(lines: readonly string[], max = 3): string {
   return cut.join(", ") + (lines.length > max ? ` and ${lines.length - max} more` : "");
 }
 
-/** An answer in words: which one, and what was typed, picked or ticked with it. The label of the only answer there is ("Save") says nothing. */
+/** An answer in words: which one, and what was typed, picked or ticked with it. */
 function answerWords(c: Pick<FilledCard, "answer" | "choices" | "fields" | "name">): string {
   if (!c.answer) return "";
   const choice = choiceOf(c, c.answer.choice);
   const values = c.answer.values ?? {};
-  const only = c.choices.length === 1;
-  const lines = [...(only ? c.fields : []), ...(choice?.fields ?? [])].flatMap((f) => shortLines(f, fieldValue(f, values)));
-  const what = lines.length > 0 ? shortText(lines) : choice === c.choices[0] && !only ? (proposedName(c) ?? "") : "";
+  const label = answerLabel(c, c.answer.choice);
+  const lines = [...(label === null ? c.fields : []), ...(choice?.fields ?? [])].flatMap((f) => shortLines(f, fieldValue(f, values)));
+  const what = lines.length > 0 ? shortText(lines) : choice === c.choices[0] && label !== null ? (proposedName(c) ?? "") : "";
   // "The ticked ones; the others are libraries": what is named after it are the ticked ones.
-  const label = only ? "" : (choiceLabel(c, c.answer.choice) ?? "");
-  return [what ? label.split(";")[0]! : label, what].filter(Boolean).join(": ");
+  return [what ? label?.split(";")[0] : label, what].filter(Boolean).join(": ");
 }
 
 /** How a card stands, for the lists. */
@@ -630,6 +643,15 @@ export function optionsText(c: InterviewChoice<InterviewOption[]>, max = 8): str
 
 /** The label of an answer, or null when the card does not offer it (any more): a card that is in the model has no choices. */
 export const choiceLabel = (card: Pick<FilledCard, "choices">, key: string): string | null => (key === DONT_KNOW ? DONT_KNOW_LABEL : (choiceOf(card, key)?.label ?? null));
+
+/**
+ * What the label says of an answer that was given, or null where it says nothing and the values are the answer: a button that only
+ * keeps what stands in the card's own fields ("Save"), and the only choice there is, where something was filled in with it.
+ */
+export function answerLabel(card: Pick<FilledCard, "choices" | "fields">, key: string): string | null {
+  const keeps = card.choices.length === 1 ? fieldsWith(card, key).length > 0 : key === "set" && card.fields.length > 0;
+  return keeps && key !== DONT_KNOW ? null : choiceLabel(card, key);
+}
 
 /** One of the general questions of a level. Inside a container it is named after the container, which says nothing in a list. */
 const isGeneral = (id: string): boolean => /^c\d:ask:/.test(id);
