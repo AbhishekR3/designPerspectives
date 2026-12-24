@@ -167,7 +167,7 @@ describe("changing", () => {
       [{ overrides: { "model-errors": { severity: "info" } } }, /is a check of the checklist only/],
       ...[1, 1001, 4.5, "5", NaN, [5]].map((n): [Record<string, unknown>, RegExp] => [
         { overrides: { labels: { off: true }, "structure/bottleneck": { params: { dependents: n } } } },
-        /"Lines from" must be a whole number from 2 to 1000/,
+        /"Others with a line to it, from" must be a whole number from 2 to 1000/,
       ]),
     ];
     for (const [change, message] of cases) {

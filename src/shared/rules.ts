@@ -254,8 +254,9 @@ export const RULES = {
     category: "data",
     severity: "warning",
     class: "computed",
-    means: "Several containers create, change or delete the same data.",
-    explain: "No single place then keeps the rules about it, and two changes at once can undo each other. Let one container own it and the others ask that one.",
+    means: "Several containers create, change or delete the same data in a store.",
+    explain:
+      "No single place then keeps the rules about it, and two changes at once can undo each other. Let one container own it and the others ask that one. Counted for data in a database, a cache, a file store or a document, by its symbol: a service owns the data it holds, and events do not change each other.",
     params: [{ id: "from", kind: "number", label: "Containers that write it, from", hint: "How many containers have the letter C, U or D on it.", default: 2, min: 2, max: 1000 }],
     reference: "distributed-monolith",
   },
@@ -358,11 +359,12 @@ export const RULES = {
     class: "heuristic",
     means: "Many containers or software systems have a line to one container or software system: a suggested risk, not a proven bug.",
     explain: "When it is slow or down, all of them may be. Look at how many copies run, and whether a queue or a cache stands in between.",
-    params: [{ id: "dependents", kind: "number", label: "Lines from", hint: "How many other containers and software systems have a line to it.", default: 4, min: 2, max: 1000 }],
+    params: [{ id: "dependents", kind: "number", label: "Others with a line to it, from", hint: "How many other containers and software systems have a line to it.", default: 4, min: 2, max: 1000 }],
   },
 
   // ---- structure, the preset's own (Wave 8). Every limit counts from its number on.
-  // Target: the loop's first member in the model's order, at the level where it closes. Key facts: (none): each box is in one loop at most.
+  // Target: the loop's first member in the model's order, at the level where it closes; the next member when a loop of the other level is
+  // already about that one. Key facts: (none).
   "structure/cycle": {
     title: "No loops of dependencies",
     category: "structure",
@@ -370,7 +372,7 @@ export const RULES = {
     class: "computed",
     means: "Containers, components or systems depend on each other in a loop: the lines out of each one lead back to it.",
     explain:
-      "None of them can be changed, tested or released without the others. Break the loop at the line that only tells the other something: send an event there, or move what both need into a third box. A loop shows once, at the most detailed level where it closes, and people are in none.",
+      "None of them can be changed, tested or released without the others. Break the loop at the line that only tells the other something: send an event there, or move what both need into a third box. A loop of containers is left out when one loop of components already goes through all of them, and people are in none.",
     reference: "big-ball-of-mud",
   },
   // Target: the relationship. Key facts: (none).
@@ -425,7 +427,7 @@ export const RULES = {
     class: "computed",
     means: "A web or mobile container, or a part of one, has a line to a database.",
     explain:
-      "What runs with the user cannot keep a password or a rule: anybody can read the first and skip the second. Put a service between, which checks who asks and what they may see. A box counts by its symbol: Web UI or Mobile app, and Database.",
+      "What runs with the user cannot keep a password or a rule: anybody can read the first and skip the second. Put a service between, which checks who asks and what they may see. A box counts by its symbol: Web UI or Mobile app, and Database. What a front end stores within itself does not count.",
   },
   // Target: the element, a container or component. Key facts: (none).
   "structure/entity-trap": {
@@ -452,8 +454,8 @@ export const RULES = {
     category: "structure",
     severity: "info",
     class: "heuristic",
-    means: "No decision record is about this container, about a part of it, or about a line at one of them.",
-    explain: "Somebody decided that it runs on its own, and with which technology. While nobody wrote it down, the next person can only guess why.",
+    means: "No proposed or accepted decision is about this container, about a part of it, or about a line at one of them.",
+    explain: "Somebody decided that it runs on its own, and with which technology. While nobody wrote it down, the next person can only guess why. The containers of external systems are left out.",
   },
   // Target: the software system. Key facts: (none).
   "structure/too-many-services": {
@@ -488,7 +490,7 @@ export const RULES = {
     class: "approximate",
     means: "In a flow, one container waits for a second, which waits for a third, and so on.",
     explain:
-      "The first one is as slow as all of them together, and down when any of them is. Answer first and do the rest later, or send an event. A call counts as waited for by the kind of its line, or by the technology when no kind is set (HTTPS, gRPC, SQL).",
+      "The first one is as slow as all of them together, and down when any of them is. Answer first and do the rest later, or send an event. A call counts as waited for by the kind of its line, or by the technology when no kind is set (HTTPS, gRPC, SQL). A step at a whole system whose containers are in the model is not counted: draw it at the container.",
     params: [{ id: "from", kind: "number", label: "Calls in a row, from", hint: "How many calls between containers wait for each other.", default: 4, min: 2, max: 100 }],
     reference: "distributed-monolith",
   },
@@ -498,7 +500,7 @@ export const RULES = {
     category: "runtime",
     severity: "warning",
     class: "computed",
-    means: "What a container reads leads, over other containers, to what it writes, and back to it.",
+    means: "Events that a container writes to a topic lead, over what reads them, back to what it reads: over other containers, or at once when it reads the topic it writes.",
     explain:
       "One event can then start itself again and never stop. Make sure that something ends it, for example a check whether the event was seen before, and acknowledge this with that reason. Read from the data letters on the lines to a queue: R reads, C and U write.",
     reference: "choreography-vs-orchestration",
@@ -515,13 +517,13 @@ export const RULES = {
   },
 
   // ---- security of the architecture (Wave 8): what the model says, not a scan of what runs.
-  // Target: the container. Key facts: (none).
+  // Target: the container, or a software system drawn without containers. Key facts: (none).
   "security/external-facing": {
     title: "Containers that face the outside",
     category: "security",
     severity: "info",
     class: "computed",
-    means: "A person or a software system from outside has a line to this container.",
+    means: "A person or a software system from outside has a line to this container, or to this system when its containers are not drawn.",
     explain: "This is where an attack starts, so this is where the checks belong: who asks, what they may do, and how often. A person or system is from outside when it is marked external.",
   },
   // Target: the relationship or the element. Key fact: the name of the sensitive data.

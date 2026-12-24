@@ -198,7 +198,7 @@ test.describe("how serious, and the limits", () => {
 
   test("a limit is refused at its field and stays there; one that fits is saved on Enter or on leaving it, and the findings follow", async ({ page, server }) => {
     await openRules(page, BOTTLENECK);
-    const limit = page.getByLabel("Lines from");
+    const limit = page.getByLabel("Others with a line to it, from");
     const problem = page.getByTestId(`${LIMIT}-problem`);
     await expect(limit).toHaveValue("4");
     await expect(page.getByTestId(`rule-count-${BOTTLENECK}`)).toHaveText("1 acknowledged");
@@ -216,7 +216,7 @@ test.describe("how serious, and the limits", () => {
 
     await limit.fill("2");
     await limit.press("Enter");
-    await expect(said(page)).toHaveText("Saved: Lines from 2.");
+    await expect(said(page)).toHaveText("Saved: Others with a line to it, from 2.");
     await expect(problem).toHaveCount(0);
     await expect(page.getByTestId(`rule-count-${BOTTLENECK}`)).toHaveText(/^\d+ open, 1 acknowledged$/);
     expect(stored(server).overrides).toEqual({ [BOTTLENECK]: { params: { dependents: 2 } } });
@@ -224,7 +224,7 @@ test.describe("how serious, and the limits", () => {
     // Leaving the field saves too; dp's own value leaves nothing stored.
     await limit.fill("4");
     await page.getByTestId(`rule-fold-${BOTTLENECK}`).focus();
-    await expect(said(page)).toHaveText("Saved: Lines from 4.");
+    await expect(said(page)).toHaveText("Saved: Others with a line to it, from 4.");
     await expect(page.getByTestId(`rule-count-${BOTTLENECK}`)).toHaveText("1 acknowledged");
     expect(stored(server)?.overrides ?? {}).toEqual({});
   });
@@ -250,7 +250,7 @@ test.describe("saving a limit", () => {
     await limit.fill("5");
     await expect(limit).toHaveAttribute("data-unsaved", "true");
     await limit.press("ControlOrMeta+s");
-    await expect(said(page)).toHaveText("Saved: Lines from 5.");
+    await expect(said(page)).toHaveText("Saved: Others with a line to it, from 5.");
     await expect(limit).toBeFocused();
     await expect(limit).not.toHaveAttribute("data-unsaved", "true");
     expect(stored(server).overrides).toEqual({ [BOTTLENECK]: { params: { dependents: 5 } } });
@@ -263,7 +263,7 @@ test.describe("saving a limit", () => {
     // From elsewhere on the page: there is no Save button to point at.
     await page.getByTestId(`rule-fold-${BOTTLENECK}`).focus();
     await page.keyboard.press("ControlOrMeta+s");
-    await expect(page.getByTestId("toast-info")).toHaveText("The limit “Lines from” is not saved. Correct it, or press Escape in its field.");
+    await expect(page.getByTestId("toast-info")).toHaveText("The limit “Others with a line to it, from” is not saved. Correct it, or press Escape in its field.");
   });
 
   test("what is typed while a limit is being saved is saved after it once the field is left", async ({ page, server }) => {
@@ -287,7 +287,7 @@ test.describe("saving a limit", () => {
     await page.getByTestId(`rule-fold-${BOTTLENECK}`).focus();
     expect(sent).toHaveLength(1);
     go();
-    await expect(said(page)).toHaveText("Saved: Lines from 30.");
+    await expect(said(page)).toHaveText("Saved: Others with a line to it, from 30.");
     await expect(limit).toHaveValue("30");
     await expect(limit).not.toHaveAttribute("data-unsaved", "true");
     expect(sent).toHaveLength(2);
@@ -401,7 +401,7 @@ test.describe("addresses, focus and the search", () => {
     await limit.fill("1");
     await limit.press("Enter");
     const keep = async () => {
-      await expect(dialog).toContainText("The limit “Lines from” is not saved.");
+      await expect(dialog).toContainText("The limit “Others with a line to it, from” is not saved.");
       await page.getByTestId("dialog-cancel").click();
       await expect(dialog).toHaveCount(0);
       await expect(page.getByTestId("rules-page")).toBeVisible();
@@ -425,7 +425,7 @@ test.describe("addresses, focus and the search", () => {
 
     await limit.fill("1");
     await page.getByTestId("rules-close").click();
-    await expect(dialog).toContainText("The limit “Lines from” is not saved.");
+    await expect(dialog).toContainText("The limit “Others with a line to it, from” is not saved.");
     await confirmDialog(page);
     await expect(page.getByTestId("rules-page")).toHaveCount(0);
     expect(stored(server)).toBeUndefined();
@@ -464,7 +464,7 @@ async function expectNoChange(page: Page, why: RegExp): Promise<void> {
   await expect(page.getByTestId("rule-on-descriptions")).toHaveText("On");
   await expect(page.getByTestId("rule-on-scan")).toHaveText("Off");
   await expect(page.getByTestId("preset-on-c4-basics")).toHaveText("On");
-  await expect(page.getByTestId(LIMIT)).toContainText("Lines from: 4.");
+  await expect(page.getByTestId(LIMIT)).toContainText("Others with a line to it, from: 4.");
   await page.getByTestId("rule-fold-descriptions").click();
   await expect(page.getByTestId("rule-severity-descriptions")).toContainText("Warning.");
   await page.getByTestId(`rule-list-${BOTTLENECK}`).click();

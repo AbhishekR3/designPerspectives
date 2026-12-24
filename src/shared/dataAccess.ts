@@ -596,29 +596,38 @@ export const ACCESS_CHECK_NAMED = 5;
  * The most steps the people's walks of `accessCheck` take together: one per element a walk visits, per line it looks at
  * and per deleting entry it reads. For example, people who each reach one gateway, n services and the n databases the
  * services delete from take 5n + 3 steps each: 1,000 such people over 1,000 services take 5,003,000 steps and are
- * checked; 1,500 over 1,500 would take 11,254,500, and the check is skipped.
+ * checked; 1,500 over 1,500 would take 11,254,500, and the check is skipped. The entries that read sensitive data count
+ * too when those are asked for (`reads`), and only the answer about reading is lost when it is they that pass the budget.
  */
 export const ACCESS_CHECK_STEPS = 10_000_000;
 
-/** One person who can delete a data item, and how. */
-export interface AccessDeleter {
+/** One person who can do one thing (delete, or read) with a data item, and how. */
+export interface AccessPerson {
   id: string;
   name: string;
   /** The surest way: their own line with chosen letters, then a path with chosen letters, then an old write (own line first). */
   example: AccessExample;
   /** `example` is the person's own line; otherwise a path they can reach. */
   own: boolean;
-  /** Only old writes, whose letters were never chosen, give the person D on it (`AccessCell.legacy` holds D). */
+  /** Only old writes, whose letters were never chosen, give the person D on it (`AccessCell.legacy` holds D). Never so for R: an old write says nothing about reading. */
   legacy: boolean;
 }
 
-/** A sensitive data item that people can delete. */
-export interface AccessDeletes {
+/** A sensitive data item that people can delete, or read. */
+export interface AccessPeople {
   columnKey: string;
-  /** How many people can delete it, on their own line or through what they can reach. */
+  /** How many people can, on their own line or through what they can reach. */
   count: number;
   /** The first of them in the matrix's row order (people by name), at most `named` (ACCESS_CHECK_NAMED). */
-  people: AccessDeleter[];
+  people: AccessPerson[];
+}
+
+/** The size of a model whose walks pass the budget of steps. */
+export interface AccessTooLarge {
+  people: number;
+  elements: number;
+  lines: number;
+  maxSteps: number;
 }
 
 export interface AccessCheck {
@@ -627,74 +636,46 @@ export interface AccessCheck {
   entries: AccessEntry[];
   names: Map<string, string>;
   /** Each listed sensitive data item that some person can delete (D, own or reach), in column order; empty when skipped. */
-  deletes: AccessDeletes[];
+  deletes: AccessPeople[];
   /** Set when the people's walks would pass `maxSteps`: who can delete what was then not worked out. */
-  skipped: { people: number; elements: number; lines: number; maxSteps: number } | null;
+  skipped: AccessTooLarge | null;
+  /** The same for who can read (R); empty when skipped, and when nobody asked for it (`opts.reads`). */
+  reads: AccessPeople[];
+  readsSkipped: AccessTooLarge | null;
 }
 
-/**
- * What the data access checks of `dp check` read (src/core/findingChecks.ts), without the whole matrix, whose size grows with
- * people times data: the columns and the entries, and for each sensitive data item that an entry deletes, the people who
- * can delete it, exactly as the matrix's cells say (own and reach letters, the surest example, the legacy letters). Only
- * people's walks are taken, and only the entries that delete sensitive listed data are read. Each data item names at
- * most `named` people (the rest are counted), so the result grows with the model, not with people times data. The walks
- * spend at most `maxSteps`; past that `skipped` says so and `deletes` is empty, so a model too large for the check gives
- * one line instead of running out of time or memory.
- */
-export function accessCheck(
-  elements: readonly AccessElement[],
-  relationships: readonly AccessRelationship[],
-  catalog: readonly AccessCatalogEntry[] | null,
-  opts: { named?: number; maxSteps?: number } = {},
-): AccessCheck {
-  const named = opts.named ?? ACCESS_CHECK_NAMED;
-  const maxSteps = opts.maxSteps ?? ACCESS_CHECK_STEPS;
-  const p = prepare(elements, relationships, catalog);
+/** Who has one letter on each sensitive data item, gathered while the people are walked one after the other. */
+function gather(p: Prepared, letter: AccessLetter, named: number) {
   const { els, rels, entries, entryLine, entryBits, entryLegacyBits } = p;
-  const columns = sortedColumns(p);
-  const D = 1 << LETTERS.indexOf("D");
-
-  // The data the check is about (listed, sensitive, deleted by an entry) and, per acting element, the entries that delete it.
+  const bit = 1 << LETTERS.indexOf(letter);
+  // The data it is about (listed, sensitive, with the letter on an entry) and, per acting element, the entries with the letter.
   const columnOf = new Map<string, number>();
-  const keys: string[] = [];
   const entryColumn = new Int32Array(entries.length).fill(-1);
-  const deleting: number[][] = els.map(() => []);
+  const having: number[][] = els.map(() => []);
   entries.forEach((e, k) => {
-    if (!(entryBits[k]! & D) || !p.columns.get(e.columnKey)?.sensitive) return;
+    if (!(entryBits[k]! & bit) || !p.columns.get(e.columnKey)?.sensitive) return;
     const ai = p.at.get(e.actingId);
     if (ai === undefined) return;
     let c = columnOf.get(e.columnKey);
-    if (c === undefined) {
-      c = keys.length;
-      columnOf.set(e.columnKey, c);
-      keys.push(e.columnKey);
-    }
+    if (c === undefined) columnOf.set(e.columnKey, (c = columnOf.size));
     entryColumn[k] = c;
-    deleting[ai]!.push(k);
+    having[ai]!.push(k);
   });
-  // People in the matrix's row order: by name, IDs breaking ties.
-  const people = els
-    .map((_, i) => i)
-    .filter((i) => p.isPerson[i])
-    .sort((a, b) => byName(els[a]!.name, els[b]!.name) || byId(els[a]!.id, els[b]!.id));
-  const result = (deletes: AccessDeletes[], skipped: AccessCheck["skipped"]): AccessCheck => ({ columns, entries, names: p.names, deletes, skipped });
-  if (!keys.length || !people.length) return result([], null);
 
-  // Per data item: how many people, and the first `named`. Per walk: the first own and the first reach entry that delete
-  // it, one that is not legacy before one that is (the matrix's examples), and the element the reach entry acts from.
-  const count = new Int32Array(keys.length);
-  const found: AccessDeleter[][] = keys.map(() => []);
-  const seenBy = new Int32Array(keys.length).fill(-1);
-  const ownBest = new Int32Array(keys.length);
-  const reachBest = new Int32Array(keys.length);
-  const reachFrom = new Int32Array(keys.length);
-  const isLegacy = (k: number): boolean => (entryLegacyBits[k]! & D) !== 0;
+  // Per data item: how many people, and the first `named`. Per walk: the first own and the first reach entry that have the
+  // letter, one that is not legacy before one that is (the matrix's examples), and the element the reach entry acts from.
+  const n = columnOf.size;
+  const count = new Int32Array(n);
+  const found: AccessPerson[][] = Array.from({ length: n }, () => []);
+  const seenBy = new Int32Array(n).fill(-1);
+  const ownBest = new Int32Array(n);
+  const reachBest = new Int32Array(n);
+  const reachFrom = new Int32Array(n);
+  const isLegacy = (k: number): boolean => (entryLegacyBits[k]! & bit) !== 0;
   const better = (had: number, k: number): boolean => had < 0 || (isLegacy(had) && !isLegacy(k));
-  const w = walker(p);
-  const budget: StepBudget = { left: maxSteps };
-  for (let pi = 0; pi < people.length; pi++) {
-    const r = people[pi]!;
-    if (!w.walk(r, budget)) return result([], { people: people.length, elements: els.length, lines: rels.length, maxSteps });
+
+  /** Take in the walk just made from the person `r` (their number is `pi`); gives back the steps it took, one per entry read of what they reach. */
+  const take = (pi: number, r: number, w: ReturnType<typeof walker>): number => {
     const { queue, startCount } = w.state;
     const cols: number[] = [];
     const consider = (k: number, from: number) => {
@@ -713,13 +694,14 @@ export function accessCheck(
       }
     };
     // Own: the start set's entries in entry order; reach: each element the walk reached, in the order it reached them.
-    const own = queue.slice(0, startCount).flatMap((u) => deleting[u]!);
+    const own = queue.slice(0, startCount).flatMap((u) => having[u]!);
     own.sort((a, b) => a - b);
     for (const k of own) consider(k, -1);
+    let steps = 0;
     for (let q = startCount; q < queue.length; q++) {
       const u = queue[q]!;
-      for (const k of deleting[u]!) consider(k, u);
-      if ((budget.left -= deleting[u]!.length) < 0) return result([], { people: people.length, elements: els.length, lines: rels.length, maxSteps });
+      for (const k of having[u]!) consider(k, u);
+      steps += having[u]!.length;
     }
     for (const c of cols) {
       count[c]!++;
@@ -739,13 +721,76 @@ export function accessCheck(
         legacy: !ownChosen && !reachChosen,
       });
     }
+    return steps;
+  };
+
+  const result = (columns: readonly AccessColumn[]): AccessPeople[] =>
+    columns.flatMap((col) => {
+      const c = columnOf.get(col.key);
+      return c !== undefined && count[c]! > 0 ? [{ columnKey: col.key, count: count[c]!, people: found[c]! }] : [];
+    });
+  return { any: n > 0, take, result };
+}
+
+/**
+ * What the data access checks of `dp check` read (src/core/findingChecks.ts, src/core/rules/data.ts), without the whole
+ * matrix, whose size grows with people times data: the columns and the entries, and for each sensitive data item that an
+ * entry deletes, the people who can delete it, exactly as the matrix's cells say (own and reach letters, the surest
+ * example, the legacy letters); with `reads`, the people who can read each one too, from the same walks. Only people's
+ * walks are taken, and only the entries that delete (or read) sensitive listed data are read. Each data item names at
+ * most `named` people (the rest are counted), so the result grows with the model, not with people times data. The walks
+ * spend at most `maxSteps`; past that `skipped` says so and `deletes` is empty, so a model too large for the check gives
+ * one line instead of running out of time or memory. Asking for `reads` changes nothing about `deletes` and `skipped`.
+ */
+export function accessCheck(
+  elements: readonly AccessElement[],
+  relationships: readonly AccessRelationship[],
+  catalog: readonly AccessCatalogEntry[] | null,
+  opts: { named?: number; maxSteps?: number; reads?: boolean } = {},
+): AccessCheck {
+  const named = opts.named ?? ACCESS_CHECK_NAMED;
+  const maxSteps = opts.maxSteps ?? ACCESS_CHECK_STEPS;
+  const p = prepare(elements, relationships, catalog);
+  const { els, rels, entries } = p;
+  const columns = sortedColumns(p);
+  const deleting = gather(p, "D", named);
+  const reading = opts.reads ? gather(p, "R", named) : null;
+
+  // People in the matrix's row order: by name, IDs breaking ties.
+  const people = els
+    .map((_, i) => i)
+    .filter((i) => p.isPerson[i])
+    .sort((a, b) => byName(els[a]!.name, els[b]!.name) || byId(els[a]!.id, els[b]!.id));
+  const tooLarge: AccessTooLarge = { people: people.length, elements: els.length, lines: rels.length, maxSteps };
+
+  // What still fits: the walks and the deleting entries spend the budget, the reading entries only what those leave of it.
+  let deletesFit = true;
+  let readsFit = true;
+  const budget: StepBudget = { left: maxSteps };
+  let readSteps = 0;
+  const w = walker(p);
+  for (let pi = 0; pi < people.length && (deleting.any || (reading?.any && readsFit)); pi++) {
+    const r = people[pi]!;
+    if (!w.walk(r, budget) || (budget.left -= deleting.take(pi, r, w)) < 0) {
+      deletesFit = false;
+      readsFit = false;
+      break;
+    }
+    if (!reading?.any || !readsFit) continue;
+    readSteps += reading.take(pi, r, w);
+    readsFit = budget.left >= readSteps;
   }
-  const deletes: AccessDeletes[] = [];
-  for (const col of columns) {
-    const c = columnOf.get(col.key);
-    if (c !== undefined && count[c]! > 0) deletes.push({ columnKey: col.key, count: count[c]!, people: found[c]! });
-  }
-  return result(deletes, null);
+  const deletesSkipped = deleting.any && !deletesFit;
+  const readsSkipped = !!reading?.any && !readsFit;
+  return {
+    columns,
+    entries,
+    names: p.names,
+    deletes: deletesSkipped ? [] : deleting.result(columns),
+    skipped: deletesSkipped ? tooLarge : null,
+    reads: reading && !readsSkipped ? reading.result(columns) : [],
+    readsSkipped: readsSkipped ? tooLarge : null,
+  };
 }
 
 // ------------------------------------------------------------------ the page's filters

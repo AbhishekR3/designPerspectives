@@ -1,8 +1,459 @@
 /** The rules about how containers work together at run time (Wave 8): many lines, long chains of calls, events in a loop, topics nobody reads. */
 
-import type { Check } from "../findings.js";
-import type { RuleContext } from "./context.js";
+import { inGroup, lineName, withIndex, type Check, type FindingKey, type Found, type ProducerResult } from "../findings.js";
+import { listFlows } from "../flows.js";
+import { coupling } from "../metrics.js";
+import { CATALOG_KEY, CONNECTOR_KINDS, KIND_KEY, splitTech, type Index } from "../modelEdits.js";
+import { str } from "../util.js";
+import type { Relationship, Workspace } from "../workspace.js";
+import { accessColumnKey } from "../../shared/dataAccess.js";
+import { kindOfLine, type LineKind } from "../../shared/lineKinds.js";
+import type { Flow } from "../../shared/types.js";
+import {
+  boxOf,
+  containerOf,
+  countBoxes,
+  dataInOrder,
+  firstNames,
+  groupBy,
+  isInside,
+  labelOf,
+  Letters,
+  limitOf,
+  listed,
+  modelOrder,
+  namesOf,
+  oneLine,
+  plural,
+  withSymbol,
+  type AccessFacts,
+  type RuleContext,
+} from "./context.js";
 
-export function runtimeChecks(_ctx: RuleContext): Check[] {
-  return [];
+const nameIn = (idx: Index, id: string): string => idx.elements.get(id)?.name ?? id;
+
+// ------------------------------------------------------------------ many lines between two containers
+
+const pairLine = oneLine((n) => `${plural(n, "pair of containers has", "pairs of containers have")} many lines between them`);
+
+/** Two containers with `from` or more lines between them, in both directions together, those of their components included. */
+function chattyPairs(idx: Index, from: number): ProducerResult {
+  const rule = "runtime/chatty-pair";
+  const pairs = new Map<string, { a: string; b: string; lines: Relationship[] }>();
+  for (const r of idx.relationships.values()) {
+    const a = boxOf(idx, r.sourceId);
+    const b = boxOf(idx, r.destinationId);
+    if (a === null || b === null || a === b) continue;
+    const key = JSON.stringify(a < b ? [a, b] : [b, a]);
+    const pair = pairs.get(key) ?? { a, b, lines: [] };
+    pairs.set(key, pair);
+    pair.lines.push(r);
+  }
+  // A pair stands where its first line does, so the pairs are in the order of the model.
+  const found = [...pairs.values()].flatMap(({ a, b, lines }): Found[] => {
+    const [first] = lines;
+    if (!first || lines.length < from) return [];
+    const there = lines.filter((r) => boxOf(idx, r.sourceId) === a).length;
+    const back = lines.length - there;
+    const [one, other] = [nameIn(idx, a), nameIn(idx, b)];
+    return [
+      {
+        rule,
+        target: { type: "relationship", id: first.id },
+        facts: [],
+        title: `${lines.length} lines go between "${one}" and "${other}"`,
+        detail: `${there} from "${one}" to "${other}" and ${back} the other way, those of their components included. Each is a call that can be slow or fail. See whether one larger call can take the place of several, or whether the two are better one container.`,
+        evidence: [
+          { element: a, fact: `${plural(there, "line")} to the other` },
+          { element: b, fact: `${plural(back, "line")} to the other` },
+          ...listed(
+            lines.map((r) => ({ element: r.sourceId, fact: `a line ${labelOf(r)}` })),
+            18,
+          ),
+        ],
+        line: inGroup(pairLine, `${one} and ${other}`),
+      },
+    ];
+  });
+  return { rules: [rule], found };
+}
+
+// ------------------------------------------------------------------ long chains of waiting calls
+
+/** The kinds whose caller waits for the answer. */
+const WAITS: ReadonlySet<LineKind | ""> = new Set<LineKind>(["sync-api", "db-connection", "cloud-service"]);
+const KIND_LABEL = new Map(CONNECTOR_KINDS);
+
+/** What a chain needs to know of a line: the boxes at its ends (null: a person or a whole system), and its kind with where it is from. */
+interface FlowLine {
+  id: string;
+  from: string | null;
+  to: string | null;
+  kind: LineKind | "";
+  says: string;
+}
+
+/** One step that is going on: who was asked, and, when the asker waits, how many calls wait for it with this one. */
+interface OpenCall {
+  line: FlowLine;
+  step: number;
+  /** The waiting calls up to this one; 0 when nobody waits for it. */
+  depth: number;
+  /** The call that waits for this one's asker. */
+  before: OpenCall | null;
+}
+
+/** The steps that are going on, the last one on top, each found by what it is about without looking at the others. */
+class OpenCalls {
+  private readonly stack: OpenCall[] = [];
+  private readonly places = new Map<string, number[]>();
+  private static keys({ line: { id, from, to } }: OpenCall): string[] {
+    return [`line ${id}`, `to ${to}`, `from ${from}`, `pair ${JSON.stringify([from, to])}`];
+  }
+
+  push(call: OpenCall): void {
+    for (const key of OpenCalls.keys(call)) {
+      const at = this.places.get(key);
+      if (at) at.push(this.stack.length);
+      else this.places.set(key, [this.stack.length]);
+    }
+    this.stack.push(call);
+  }
+  /** Close the call at `place` and everything on top of it. */
+  close(place: number): void {
+    while (this.stack.length > place) {
+      const call = this.stack.pop();
+      if (call) for (const key of OpenCalls.keys(call)) this.places.get(key)?.pop();
+    }
+  }
+  /** Where the last open call over this line is; else the last one between the same two boxes. */
+  answeredBy(line: FlowLine): number | undefined {
+    const { id, from, to } = line;
+    // Two people are not the same just because neither has a box.
+    const same = from === null || to === null ? undefined : this.places.get(`pair ${JSON.stringify([from, to])}`);
+    return this.places.get(`line ${id}`)?.at(-1) ?? same?.at(-1);
+  }
+  /** The last open call that `box` was asked with, and its place. */
+  asked(box: string): { call: OpenCall; place: number } | null {
+    const place = this.places.get(`to ${box}`)?.at(-1);
+    const call = place === undefined ? undefined : this.stack[place];
+    return place === undefined || !call ? null : { call, place };
+  }
+  /** Where the first open call that `box` made is. */
+  firstOf(box: string): number | undefined {
+    return this.places.get(`from ${box}`)?.[0];
+  }
+}
+
+/**
+ * The longest run of calls in a flow that wait for each other, first call first. The steps are taken one after the other, as they are
+ * listed; dp numbers them 1, 2, 3, so steps that run at the same time (the same number twice, in a file from elsewhere) are too.
+ *
+ * - A step that is a reply closes the call it answers, and what that one had open.
+ * - Whoever makes a step is not waiting any more: what it had asked before is answered, drawn or not. Its call goes on top of the one
+ *   it was asked with itself.
+ * - A step within one container changes nothing: the container goes on.
+ * - A step nobody waits for (`waits` says no) starts the count anew at who receives it; so does one of a person or a whole system.
+ */
+function longestChain(steps: readonly { line: FlowLine; reply: boolean; step: number }[], waits: (line: FlowLine) => boolean): OpenCall[] {
+  const open = new OpenCalls();
+  let longest: OpenCall | null = null;
+  for (const { line, reply, step } of steps) {
+    const { from, to } = line;
+    if (from !== null && from === to) continue;
+    if (reply) {
+      const at = open.answeredBy(line);
+      if (at !== undefined) open.close(at);
+      continue;
+    }
+    const asked = from === null ? null : open.asked(from);
+    if (from !== null) {
+      const done = asked ? asked.place + 1 : open.firstOf(from);
+      if (done !== undefined) open.close(done);
+    }
+    if (to === null) continue;
+    const before = asked?.call.depth ? asked.call : null;
+    const call: OpenCall = from !== null && waits(line) ? { line, step, depth: (before?.depth ?? 0) + 1, before } : { line, step, depth: 0, before: null };
+    open.push(call);
+    if (call.depth > (longest?.depth ?? 0)) longest = call;
+  }
+  const chain: OpenCall[] = [];
+  for (let c = longest; c; c = c.before) chain.push(c);
+  return chain.reverse();
+}
+
+/** Boxes of a chain that the text names before it counts the rest. */
+const CHAIN_NAMES = 6;
+
+function longChains(ws: Workspace, idx: Index, from: number): ProducerResult {
+  const rule = "runtime/long-chain";
+  const lines = new Map<string, FlowLine>();
+  const lineOf = (id: string): FlowLine | null => {
+    const known = lines.get(id);
+    if (known) return known;
+    const r = idx.relationships.get(id);
+    if (!r || !idx.elements.has(r.sourceId) || !idx.elements.has(r.destinationId)) return null;
+    const set = str(r.properties?.[KIND_KEY]);
+    const technologies = splitTech(r.technology);
+    const kind = kindOfLine(set, technologies);
+    const says = kind === set ? `the kind "${KIND_LABEL.get(kind) ?? kind}" is set on the line` : `read from its technology, ${technologies.join(", ")}`;
+    const line: FlowLine = { id, from: boxOf(idx, r.sourceId), to: boxOf(idx, r.destinationId), kind, says };
+    lines.set(id, line);
+    return line;
+  };
+
+  const found: Found[] = [];
+  const unsure: string[] = [];
+  const flows: Flow[] = ws.views.dynamicViews.length ? listFlows(ws) : [];
+  for (const flow of flows) {
+    const steps = flow.steps.flatMap(({ relationshipId, response }, i) => {
+      const line = lineOf(relationshipId);
+      return line ? [{ line, reply: response, step: i + 1 }] : [];
+    });
+    const chain = longestChain(steps, ({ kind }) => WAITS.has(kind));
+    if (chain.length < from) {
+      if (steps.some((s) => !s.line.kind) && longestChain(steps, ({ kind }) => !kind || WAITS.has(kind)).length >= from) unsure.push(`"${flow.title}"`);
+      continue;
+    }
+    const boxes = [chain[0]?.line.from, ...chain.map((c) => c.line.to)].flatMap((id) => (id ? [id] : []));
+    const names = boxes.map((id) => nameIn(idx, id));
+    const way = `${names.slice(0, CHAIN_NAMES).join(" → ")}${names.length > CHAIN_NAMES ? ` and ${names.length - CHAIN_NAMES} more` : ""}`;
+    found.push({
+      rule,
+      target: { type: "diagram", id: flow.key },
+      facts: [],
+      title: `Flow "${flow.title}" has ${chain.length} calls in a row that wait for each other`,
+      detail: `${way}. The first one is as slow as all of them together, and down when any of them is. Answer first and do the rest later, or send an event. Counted between containers; a call waits by the kind of its line, or by its technology when no kind is set.`,
+      evidence: listed(boxes.map((element, i) => ({ element, fact: i ? `asked in step ${chain[i - 1]?.step}: ${chain[i - 1]?.line.says}` : "starts the chain" }))),
+      line: `Flow "${flow.title}" has ${chain.length} calls in a row that wait for each other (${way}): answer first and do the rest later, or send an event.`,
+    });
+  }
+  const reason = `${plural(unsure.length, "flow goes", "flows go")} over lines with no kind and no technology that says one, and would have ${from} or more calls in a row if those wait for an answer: ${firstNames(unsure)}. Set the kind of those lines.`;
+  return { rules: [rule], found, notRun: unsure.length ? [{ rules: [rule], reason }] : [] };
+}
+
+// ------------------------------------------------------------------ topics
+
+/** A topic: data that a queue holds, or data of the kind "topic" wherever it is. */
+interface Topic {
+  key: string;
+  holderId: string;
+  name: string;
+  /** What each line says about it, with the element whose letters they are. */
+  uses: { by: string; ops: string; legacy: boolean }[];
+}
+
+const isQueue = (idx: Index, id: string): boolean => withSymbol(idx, id, "queue") !== null;
+
+/**
+ * The topics in the model's order, each holder's as it lists them. Of data that neither end of a line lists the Data access page takes
+ * the end the line points to for the holder; between a queue and something else it is the queue, whichever way the line points.
+ */
+function topicsOf(idx: Index, facts: AccessFacts | null): Topic[] {
+  if (!facts) return [];
+  const topics = new Map<string, Topic>();
+  const topic = (holderId: string, name: string): Topic => {
+    const key = accessColumnKey(holderId, name);
+    const t = topics.get(key) ?? { key, holderId, name, uses: [] };
+    topics.set(key, t);
+    return t;
+  };
+  for (const c of dataInOrder(idx, facts)) if (c.kind === "topic" || isQueue(idx, c.holderId)) topic(c.holderId, c.asset);
+  const unlisted = new Set(facts.columns.filter((c) => c.group === "not-listed").map((c) => c.key));
+  for (const { columnKey, holderId, actingId, asset, ops, legacy } of facts.entries) {
+    const known = topics.get(columnKey);
+    if (known) known.uses.push({ by: actingId, ops, legacy });
+    else if (unlisted.has(columnKey) && isQueue(idx, actingId)) topic(actingId, asset).uses.push({ by: holderId, ops, legacy });
+  }
+  const of = groupBy(topics.values(), (t) => t.holderId);
+  return [...idx.elements.keys()].flatMap((id) => of.get(id) ?? []);
+}
+
+/** The lines that name no data. */
+function withoutLetters(idx: Index, facts: AccessFacts | null): Relationship[] {
+  const lettered = new Set(facts?.entries.map((e) => e.relationshipId));
+  return [...idx.relationships.values()].filter((r) => !lettered.has(r.id));
+}
+
+// ------------------------------------------------------------------ events in a loop
+
+const isRead = (u: { ops: string }): boolean => u.ops.includes("R");
+/** Sends something to the topic. Taking events out of it (D alone) sends nothing. */
+const isSent = (u: { ops: string }): boolean => /[CU]/.test(u.ops);
+
+/** The shortest way from a node back to itself over nodes of `members`, the node first and not again at the end. */
+function wayRound(start: string, members: ReadonlySet<string>, next: ReadonlyMap<string, ReadonlySet<string>>): string[] {
+  const cameFrom = new Map<string, string>();
+  const queue = [start];
+  for (const node of queue) {
+    for (const to of next.get(node) ?? []) {
+      if (to === start) {
+        const way = [node];
+        for (let at = node; at !== start;) {
+          at = cameFrom.get(at) ?? start;
+          way.push(at);
+        }
+        return way.reverse();
+      }
+      if (!members.has(to) || cameFrom.has(to)) continue;
+      cameFrom.set(to, node);
+      queue.push(to);
+    }
+  }
+  return [start];
+}
+
+/** Containers on the way round that the text names before it counts the rest. */
+const LOOP_NAMES = 3;
+
+/**
+ * Loops of events: topics and containers that each lead to every other one, where a container leads to what it writes (C, U) and a topic
+ * to who reads it (R). Each loop is found once, at its first topic, with the shortest way round from there.
+ */
+function eventLoops(idx: Index, facts: AccessFacts | null): ProducerResult {
+  const rule = "runtime/event-loop";
+  const topics = new Map(topicsOf(idx, facts).map((t) => [`topic ${t.key}`, t]));
+  const edges: [string, string][] = [];
+  const letters = new Map<string, Letters>();
+  for (const [node, t] of topics) {
+    for (const u of t.uses) {
+      const box = boxOf(idx, u.by);
+      if (box === null) continue;
+      if (isRead(u)) edges.push([node, `box ${box}`]);
+      if (!isSent(u)) continue;
+      edges.push([`box ${box}`, node]);
+      const key = JSON.stringify([box, node]);
+      const l = letters.get(key) ?? new Letters();
+      letters.set(key, l);
+      // What it reads is said for the topic before it on the way round.
+      l.add({ ops: u.ops.replace("R", ""), legacy: u.legacy });
+    }
+  }
+  const { cycles, outOf } = coupling(edges);
+  const loopOf = new Map(cycles.flatMap((members) => members.map((m): [string, string[]] => [m, members])));
+  const done = new Set<string[]>();
+  const found: Found[] = [];
+  for (const [node, first] of topics) {
+    const members = loopOf.get(node);
+    if (!members || done.has(members)) continue;
+    done.add(members);
+    const way = wayRound(node, new Set(members), outOf);
+    /** Topic, box, topic, box: each box reads the topic before it and writes the one after it, the last one the first topic. */
+    const hops = way.flatMap((m, i) => {
+      const reads = topics.get(m);
+      const writes = topics.get(way[i + 2] ?? node);
+      const box = way[i + 1]?.slice("box ".length);
+      return reads && writes && box !== undefined ? [{ reads, box, writes }] : [];
+    });
+    const boxes = hops.map((h) => h.box);
+    const more = boxes.length - LOOP_NAMES;
+    const round = `${hops
+      .slice(0, LOOP_NAMES)
+      .map((h) => `"${h.reads.name}" → ${nameIn(idx, h.box)}`)
+      .join(" → ")}${more > 0 ? ` → and ${countBoxes(idx, boxes.slice(LOOP_NAMES))} more` : ""} → "${first.name}"`;
+    const [only] = hops;
+    const alone = hops.length === 1 && only;
+    const what = alone ? `"${nameIn(idx, only.box)}" reads the topic "${first.name}" and writes to it` : `Events can go round in a loop from the topic "${first.name}" back to it`;
+    const rest = members.length - way.length;
+    const holders = groupBy(
+      hops.map((h) => h.reads),
+      (t) => t.holderId,
+    );
+    found.push({
+      rule,
+      target: { type: "element", id: first.holderId },
+      facts: [first.name],
+      title: what,
+      detail: `${alone ? "" : `The way round: ${round}. `}One event can then start itself again and never stop. Make sure that something ends it, for example a check whether the event was seen before, and acknowledge this with that reason.${rest > 0 ? ` ${plural(rest, "more container or topic is", "more containers and topics are")} in the same loop.` : ""}`,
+      evidence: listed([
+        ...hops.map((h) => {
+          const wrote = letters.get(JSON.stringify([h.box, `topic ${h.writes.key}`]))?.words(`"${h.writes.name}"`);
+          return { element: h.box, fact: `reads "${h.reads.name}"; ${wrote ?? `writes "${h.writes.name}"`}` };
+        }),
+        ...[...holders].map(([element, held]) => ({ element, fact: `holds ${firstNames(held.map((t) => `"${t.name}"`))}` })),
+      ]),
+      line: `${what}${alone ? "" : ` (${round})`}: make sure that something ends it.`,
+    });
+  }
+
+  // A line between a queue and a container that has no letters: nobody can tell which way the events go.
+  const atQueue = (end: string, other: string): boolean => {
+    const queue = withSymbol(idx, end, "queue");
+    return queue !== null && other !== queue && !isInside(idx, other, queue) && boxOf(idx, other) !== null;
+  };
+  const silent = withoutLetters(idx, facts).filter((r) => atQueue(r.sourceId, r.destinationId) || atQueue(r.destinationId, r.sourceId));
+  const reason = `${plural(silent.length, "line between a container and a queue has", "lines between a container and a queue have")} no data letters, so dp cannot tell whether events go round over ${silent.length === 1 ? "it" : "them"}: ${firstNames(silent.map((r) => lineName(idx, r)))}. Choose the letters: R reads, C and U write.`;
+  return { rules: [rule], found, notRun: silent.length ? [{ rules: [rule], reason }] : [] };
+}
+
+// ------------------------------------------------------------------ topics nobody reads
+
+const unreadLine = oneLine((n) => `Nothing reads ${plural(n, "topic")} that something writes to`);
+
+/**
+ * Topics that something writes to (C, U) and nothing reads (R), whoever that would be: a person and a whole system read too. Not told
+ * when the reader may be there all the same: a line at the holder has no letters, or the holder is external or a linked catalog copy.
+ */
+function unreadTopics(idx: Index, facts: AccessFacts | null): ProducerResult {
+  const rule = "runtime/unread-topic";
+  const unread = topicsOf(idx, facts).filter((t) => t.uses.some(isSent) && !t.uses.some(isRead));
+  if (!unread.length) return { rules: [rule], found: [] };
+  /** The elements with a line from outside that has no letters, at the element itself or at a component in it. */
+  const silent = { itself: new Set<string>(), inside: new Set<string>() };
+  for (const r of withoutLetters(idx, facts)) {
+    for (const [end, other] of [
+      [r.sourceId, r.destinationId],
+      [r.destinationId, r.sourceId],
+    ] as const) {
+      if (!isInside(idx, other, end)) silent.itself.add(end);
+      const container = containerOf(idx, end);
+      if (container !== null && other !== container && !isInside(idx, other, container)) silent.inside.add(container);
+    }
+  }
+  /** A line at the container of a topic that is a component may be one to that topic. */
+  const mayBeRead = (holder: string): boolean => silent.itself.has(holder) || silent.inside.has(holder) || silent.itself.has(containerOf(idx, holder) ?? holder);
+  const found: Found[] = [];
+  const skipped: FindingKey[] = [];
+  const unsure: string[] = [];
+  const inOrder = modelOrder(idx);
+  for (const t of unread) {
+    const key: FindingKey = { rule, target: { type: "element", id: t.holderId }, facts: [t.name] };
+    const holder = nameIn(idx, t.holderId);
+    if (idx.isExternal(t.holderId) || idx.elements.get(t.holderId)?.properties?.[CATALOG_KEY]) {
+      skipped.push(key);
+      continue;
+    }
+    if (mayBeRead(t.holderId)) {
+      skipped.push(key);
+      unsure.push(`"${t.name}" of "${holder}"`);
+      continue;
+    }
+    const by = new Map<string, Letters>();
+    for (const u of t.uses) {
+      if (!isSent(u)) continue;
+      const who = boxOf(idx, u.by) ?? u.by;
+      const letters = by.get(who) ?? new Letters();
+      by.set(who, letters);
+      letters.add(u);
+    }
+    const writers = inOrder([...by.keys()]);
+    found.push({
+      ...key,
+      title: `Nothing reads the topic "${t.name}" of "${holder}"`,
+      detail: `Who writes to it: ${namesOf(idx, writers)}. No line has the letter R on it. Draw what reads it, or stop sending the events.`,
+      evidence: listed(writers.map((element) => ({ element, fact: by.get(element)?.words() }))),
+      line: inGroup(unreadLine, `"${t.name}" of ${holder}`),
+    });
+  }
+  const reason = `Nothing seems to read ${plural(unsure.length, "topic")}, but a line at ${unsure.length === 1 ? "its holder" : "their holders"} has no data letters and may be the reader: ${firstNames(unsure)}. Choose the letters on those lines.`;
+  return { rules: [rule], found, skipped, notRun: unsure.length ? [{ rules: [rule], reason }] : [] };
+}
+
+export function runtimeChecks(ctx: RuleContext): Check[] {
+  return [
+    withIndex(ctx.index, ["runtime/chatty-pair"], (idx) => chattyPairs(idx, limitOf(ctx, "runtime/chatty-pair", "from"))),
+    withIndex(ctx.index, ["runtime/long-chain"], (idx) => longChains(ctx.workspace, idx, limitOf(ctx, "runtime/long-chain", "from"))),
+    withIndex(ctx.index, ["runtime/event-loop"], (idx) => eventLoops(idx, ctx.access())),
+    withIndex(ctx.index, ["runtime/unread-topic"], (idx) => unreadTopics(idx, ctx.access())),
+  ];
 }

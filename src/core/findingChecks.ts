@@ -34,6 +34,7 @@ import {
   brokenConnections,
   CONNECTION_RULES,
   DECISIONS_UNLISTED,
+  decisionsUnread,
   endsAsEvidence,
   finish,
   inGroup,
@@ -52,7 +53,7 @@ import {
 } from "./findings.js";
 import { STEP_DATA_PROPERTY, stepSamples } from "./flows.js";
 import { checkKeyCodes, keyCodeEntriesOf, type KeyCodeBudget, type KeyCodeCheckInput } from "./keyCode.js";
-import { ACCESS_KEY, CODE_KEY, DATA_KEY, EXAMPLE_KEY, getJson, KEY_CODE_KEY, STAGES_KEY, storedCodePaths, type Index } from "./modelEdits.js";
+import { ACCESS_KEY, CODE_KEY, DATA_KEY, EXAMPLE_KEY, getJson, KEY_CODE_KEY, SENSITIVE_KEY, STAGES_KEY, storedCodePaths, type Index } from "./modelEdits.js";
 import { accessFacts, ruleContext, type AccessFacts } from "./rules/context.js";
 import { runRules, type OrProblem, type ReviewFiles, type RuleContext } from "./rules/index.js";
 import { isObj, sha1, str } from "./util.js";
@@ -188,7 +189,22 @@ const LISTS: readonly { key: string; what: string; rules: readonly RuleId[] }[] 
   { key: CODE_KEY, what: "code paths", rules: ["code/path-hidden", "code/path-own-folder", "code/path-missing", "code/unmapped", "code-paths", ...Object.values(KEY_CODE_RULES)] },
   { key: KEY_CODE_KEY, what: "key code", rules: Object.values(KEY_CODE_RULES) },
   { key: STAGES_KEY, what: "stages", rules: ["connection/stage-element", "sample/too-long"] },
-  ...[DATA_KEY, ACCESS_KEY].map((key) => ({ key, what: "data", rules: ["data/sensitive-delete", "data/nobody-creates", "data/not-listed"] as const })),
+  ...[DATA_KEY, ACCESS_KEY].map((key) => ({
+    key,
+    what: "data",
+    rules: [
+      "data/sensitive-delete",
+      "data/nobody-creates",
+      "data/not-listed",
+      "data/several-writers",
+      "data/shared-database",
+      "data/sensitive-readers",
+      "runtime/event-loop",
+      "runtime/unread-topic",
+      "security/unencrypted-sensitive",
+    ] as const,
+  })),
+  { key: SENSITIVE_KEY, what: "sensitive items", rules: ["security/unencrypted-sensitive"] },
 ];
 
 /** Every reader takes a value that cannot be read for an empty one, so this says which rules saw less than is stored. */
@@ -385,12 +401,8 @@ const decisionFact = (d: Decision): FindingEvidence => ({ fact: `Decision ${d.id
 /** What a decision that cannot be read says is not known, so no acknowledgement about decisions is stale while there is one. */
 function unreadDecisions(input: FindingsInput, rules: readonly RuleId[]): NotRun {
   if (input.decisionsDir !== undefined && decisionsUnlisted(input.decisionsDir)) return [{ rules, reason: DECISIONS_UNLISTED }];
-  const files = input.decisions.filter((d) => d.error !== undefined).map((d) => `"${d.file}"`);
-  if (!files.length) return [];
-  const shown = files.length > 3 ? `${files.slice(0, 3).join(", ")} and ${files.length - 3} more` : files.join(", ");
-  return [
-    { rules, reason: `${files.length === 1 ? "A decision file" : `${files.length} decision files`} cannot be read, so what ${files.length === 1 ? "it says" : "they say"} was not checked: ${shown}.` },
-  ];
+  const files = input.decisions.flatMap((d) => (d.error === undefined ? [] : [d.file]));
+  return files.length ? [{ rules, reason: decisionsUnread(files) }] : [];
 }
 
 function decisionSubjects(input: FindingsInput, idx: Index): ProducerResult {
