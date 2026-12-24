@@ -347,9 +347,9 @@ describe("start from a copy of a project", () => {
     const dst = new Project(path.join(dir, "copy"));
     // The same model, named for the new project rather than after its source, with no finding acknowledged (MOD-19).
     const expected = structuredClone(src.workspace);
-    const acked = expected.model.softwareSystems.find((x) => x.id === "mainframe-banking-system")!;
-    expect(acked.properties!["dp.acks"]).toBeTruthy();
-    delete acked.properties!["dp.acks"];
+    const acked = expected.model.softwareSystems.filter((x) => x.properties?.["dp.acks"]);
+    expect(acked.map((x) => x.id).sort()).toEqual(["internet-banking-system", "mainframe-banking-system"]);
+    for (const x of acked) delete x.properties!["dp.acks"];
     expect(dst.workspace).toEqual({ ...expected, name: "Copy" });
     expect(dst.sidecar).toEqual(src.sidecar);
     expect(src.decisions.length).toBeGreaterThan(0);
