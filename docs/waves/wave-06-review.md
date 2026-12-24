@@ -5,7 +5,7 @@
 | **Wave**      | 6, findings and acknowledgements (new decision MOD-19; changes to CAN-11, COD-15, HUB-03, PRO-18, REC-01)                               |
 | **Release**   | 0.11.0 (with Waves 7, 8, 31)                                                                                                          |
 | **Branch**    | `feat/w06-findings`, in its own worktree                                                                                              |
-| **Merge**     | not merged yet                                                                                                                        |
+| **Merge**     | PR #75, merge commit `355e277`, December 24, 2026                                                                                      |
 | **Size**      | planned M; built as M to L: about 3,600 lines added in `src/` and `ui/src/`, and as many in the tests                                                                                                                   |
 | **Real runs** | The wave makes no LLM call of its own. BMO was available and was run on a scratch copy of the demo with the local `gemma3:1b`. See "Real run of BMO" |
 
