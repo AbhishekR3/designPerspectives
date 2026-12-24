@@ -5,12 +5,12 @@ This file follows [Semantic Versioning](https://semver.org). Every version is `#
 ## [0.11.0] - December - 24 - 2026
 
 ### Added
-- **The Findings page** (MOD-19): everything dp's checks found, by how serious it is, with what to do about it and what dp could not check. The number of warnings nobody has looked at stands on the **Findings** button, in the bell and on the home page of a hub.
+- **The Findings page** (MOD-19): everything dp's checks found, by how serious it is, with what to do about it and what dp could not check. The number of warnings nobody has looked at stands on the **Findings** button, in the bell and on the home page.
 - **Acknowledge a finding** (MOD-19): say why it is fine. The reason, your name and the date are kept in the model, so they go through drafts, undo, `dp diff` and git like any other change. When the finding is gone, dp says that the acknowledgement has nothing left to stand on, and never removes it by itself.
 - A Findings overlay colours each box by its most serious open finding and says it in words. A lens can start with it (MOD-19).
-- Two new checks: a step of a connector that names an element which is not in the model, and bottleneck candidates, which are parts that at least four others have a line to (MOD-19).
+- Two new checks: a step of a connector that names an element which is not in the model, and bottleneck candidates: containers and software systems that at least four others have a line to (MOD-19).
 - **The Rules page** (MOD-20): switch each check on or off, say how serious it is, and set its limits. The choice belongs to the project. No rule ever stops a save.
-- **C4 basics**, a set of rules that is on by default: every element has a description, containers and components name their technology, every line says what flows, and a flow stays on one level. "TBD" counts as filled in (MOD-16, MOD-20).
+- **C4 basics**, a set of rules that is on by default: every element has a description, containers, components and the lines between containers name their technology, every line says what flows, and a flow stays on one level. "TBD" counts as filled in (MOD-16, MOD-20).
 - **Five sets of rules to switch on** (MOD-20): Structure (loops, layers, a front end that goes straight to a database), Data (who writes the same data, who can read sensitive data), Microservices, Event-driven and Security basics. They read the model only, and each says what it could not judge.
 - `dp check --preset NAME` also runs a set of rules, this once, and `dp check --fail-on warn|error` says when to fail (MOD-20).
 - **The Metrics page** (COD-12): how many others depend on each system, container and component, on how many it depends, its instability, and loops of dependencies, counted from the lines of the model. Each figure has its formula and an example from your model. The element panel has them under **Coupling**, and four overlays show them on the diagram.
