@@ -5,7 +5,7 @@
 | **Wave**      | 31, design review by hand (decision REC-05; changes to REC-01, REC-06, MOD-19, MOD-20, COD-03 and PRO-18) |
 | **Release**   | 0.11.0 (with Waves 6, 7, 8)                                                                           |
 | **Branch**    | `feat/w31-design-review`, in its own worktree                                                         |
-| **Merge**     | not merged yet                                                                                        |
+| **Merge**     | PR #83, merge commit `840dc33`, December 24, 2026                                                     |
 | **Size**      | planned S to M; built as M: about 4,200 lines added in `src/` and `ui/src/`, and about 3,900 in the tests |
 | **Real runs** | The wave calls no LLM and changes no prompt. See "By hand" for what was tried                         |
 
