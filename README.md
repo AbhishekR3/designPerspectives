@@ -12,9 +12,9 @@ _The demo that comes with the app: the internet banking of a made-up bank. Each 
 
 ## What it is
 
-Even one product is many pieces. Internet banking is an app, a website, databases, a payments service, and outside companies that send the text messages. Often only a few people know how it all fits together.
+Even one product is many pieces: internet banking is an app, a website, databases, a payments service, and outside companies that send the text messages. Often only a few people know how it fits together.
 
-In a drawing tool, each diagram is a separate picture, and each one goes out of date on its own. Here your team keeps one description, which the app calls the **model**. Change a part once, and every diagram that shows it changes too. You can look at the big picture, or double-click a box to see what is inside.
+In a drawing tool, each diagram is a separate picture, and each goes out of date on its own. Here your team keeps one description, which the app calls the **model**. Change a part once, and every diagram that shows it changes too. You can look at the big picture, or double-click a box to see what is inside.
 
 The diagrams follow the [C4 model](https://c4model.com), a common way to draw software from far away to close up.
 
@@ -27,7 +27,7 @@ The diagrams follow the [C4 model](https://c4model.com), a common way to draw so
 - **Finance and security** see what each part costs a month, which data is sensitive and who can reach it.
 - **Someone new to the team** starts with the big picture, searches for any name and reads why things are the way they are.
 
-Costs, owners and the like are what your team types in. The app does not measure them.
+Your team types in the costs and owners. The app does not measure them.
 
 ## What you can do
 
@@ -35,13 +35,13 @@ Most of the pictures are about one problem of the made-up bank. A payment that l
 
 ### Show each person what they need
 
-A **lens** shows the same boxes with the colours and details that matter to one group. The demo has six lenses. A new project starts with two, Architect and Engineer, and you add your own.
+A **lens** shows the same boxes with the colours and details that matter to one group. The demo has six. A new project starts with two, and you add your own.
 
 | Operations: how critical is each part? | Finance: what does each part cost? |
 | --- | --- |
 | ![Five boxes of the bank in the Operations lens. Each is red and marked Tier 1. At the edges are parts of two orange ones; the left one is marked Tier 2.](docs/images/lens-operations.png) | ![The same five boxes in the Finance lens, each marked with its cost a month. The API Application, 1,210 dollars, and the Database, 4,580 dollars, are orange. The cheaper ones are yellow.](docs/images/lens-finance.png) |
 
-_The same boxes, twice. For operations, Tier 1 marks the parts that must never stop. For finance, each box shows its cost a month._
+_The same boxes, twice. Tier 1 marks the parts that must never stop. The amounts are the cost a month._
 
 ### Follow what happens, step by step
 
@@ -49,7 +49,7 @@ A **flow** plays an action on the diagram. Press **Next**, and the app lights up
 
 ![A flow called "Make a payment", at step 4 of 16. Two boxes and the line between them are lit up, and the others are dark. A card at the left names the step and has the buttons Restart, Back and Next.](docs/images/flow.png)
 
-_A payment at step 4 of 16. The fraud check comes a few steps later._
+_A payment at step 4 of 16._
 
 ### Try a change before anyone builds it
 
@@ -85,7 +85,7 @@ _An example answer. The label after a statement takes you to that part of the di
 
 ## Look without installing
 
-A web browser on a computer is enough if a colleague has the app. Your colleague can do one of two things:
+A web browser on a computer is enough if a colleague has the app. They can:
 
 - **Send you a read-only copy.** It is a folder: open the file `index.html` in it. You can look around, switch lenses, play flows and read decisions, and you cannot break anything.
 - **Run the app for the team,** and send you the address and a sign-in. Then you can also leave comments.
@@ -107,7 +107,7 @@ Your browser opens the made-up bank. It is your own copy, so change what you lik
 1. Click the box **Payments Service** to read about it. Double-click it to look inside.
 2. At the top right, change the lens from **Engineer** to **Finance**.
 3. Open **Flows** and play **Make a payment**.
-4. In the list at the left, click **Internet Banking System** (the one marked C2). Then, under **Drafts**, open _Tell customers when a payment is held_: the new part is green and the changed one is orange.
+4. In the list at the left, click **Internet Banking System** (the one marked C2). Then, under **Drafts**, open _Tell customers when a payment is held_: the new part is green, the changed one orange.
 
 **Your own software:** run `dp serve` in your project's folder. It asks if you want to start from the code or by hand.
 
@@ -121,7 +121,7 @@ Your browser opens the made-up bank. It is your own copy, so change what you lik
 
 - **Your information stays with you.** The model is text files in your project's folder, so your team can store it together with the code. There is no online service behind it and nothing to sign up for.
 - **Nothing goes to an AI** unless you connect one and say so. The app shows you the exact text first, with values that look like passwords hidden.
-- **A lens is not a lock.** Everyone who can open a project can switch lenses and read all of it, costs and notes included.
+- **A lens is not a lock.** Everyone who can open a project can read all of it, costs and notes included.
 - **It is not live editing.** Share the files the way your team shares its code (for example with git), or run the app on one computer for the team. If two people change the same thing at once, the last one counts.
 - **It is not finished.** This is Version **0.10.0**. What this page shows works today. The [plan for 1.0.0](docs/product-vision.md) says what comes next.
 
