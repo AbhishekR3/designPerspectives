@@ -198,7 +198,7 @@ prompt that does not fit before sending it. The size is an estimate that can be 
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `dp serve [PATH]`                     | Serve the model in the browser. Creates an empty model if the folder has none.                                                                                                                                                                                                                                            | `--demo` sample model, code and history; `--port` (8765); `--host` (127.0.0.1); `--read-only`; `--insecure`; `--users FILE`; `--code-root DIR`; `--hub` serve a hub folder; `--allow-host NAME`; `--allow-target-host NAME` (System Testing: let intercept points forward to that host); `--traces DIR`; `--log-requests` (one JSON line per request on standard error); `--no-open` |
 | `dp init [PATH]`                      | Create the model without starting the server.                                                                                                                                                                                                                                                                             | `--demo`; `--empty` (default); `--name NAME`; `--hub` create a hub (with `--demo`, the demo hub)                                                                                                                                                                                                                     |
-| `dp check [PATH]`                     | Check the model, its drafts and its code mapping. Also `dp validate`. Exit code 0 OK, 1 problems, 2 no model. One information line counts the comment threads (never a warning or an error).                                                                                                                                                                                                             | `--strict` also fail on warnings; `--json` print errors, warnings, infos and the comment counts as JSON; `--code-root DIR`; `--hub` check every project and the catalog                                                                                                                                                                                                                     |
+| `dp check [PATH]`                     | Check the model, its drafts and its code mapping. Also `dp validate`. Exit code 0 OK, 1 problems, 2 no model. A warning that someone acknowledged is not printed and is counted in the last line. One information line counts the comment threads (never a warning or an error).                                                                                                                                                                                                             | `--strict` also fail on warnings that nobody acknowledged; `--json` print the result as JSON (errors, warnings, infos, comment counts, findings, the acknowledged count, stale acknowledgements and what was not checked); `--code-root DIR`; `--hub` check every project and the catalog                                                                                                                                                                                                                     |
 | `dp diff [PATH]`                      | What changed since a git branch, tag or commit, with the count of new comment threads and replies.                                                                                                                                                                                                                                                                           | `--base REF`; `--head REF`; `--format md\|json`; `--out FILE`; `--exit-code`; `--no-code`; `--code-root DIR`                                                                                                                                                                                                         |
 | `dp export html [PATH]`               | Write a read-only snapshot of one project as a folder that opens in a browser with no server (from a web host or from disk). Without `--yes` it only prints the report of what the export holds and writes nothing. Exit code 0 OK, 1 refused, 2 no model or unreadable version. | `--out DIR` (required); `--model main\|ref:<git ref>`; `--as ROLE`; `--with` / `--without` lists; `--date YYYY-MM-DD`; `--allow-secret-looking FIELD`; `--code-root DIR`; `--yes` to write |
 | `dp export csv [PATH]`                | Write the model's elements as CSV: ID, name, type, parent, technology, owner (shown, with where it is inherited from) and one column per tag group. Exit code 0 OK, 1 refused, 2 no model or unreadable version. | `--model main\|ref:<git ref>`; `--out FILE` (with a byte order mark; without it the text goes to standard output) |
@@ -235,8 +235,8 @@ Examples:
 dp serve --port 9000 --no-open
 dp serve --code-root ../my-service     # the folder the components' code paths point into
 dp serve --read-only                   # nobody can change anything
-dp check --strict                      # warnings (missing or hidden code paths) also fail
-dp check --json                        # the same result as JSON, with the comment counts
+dp check --strict                      # warnings that nobody acknowledged also fail
+dp check --json                        # the same result as JSON, with the findings and the comment counts
 dp diff --base origin/main --exit-code # exit code 1 when the model changed
 dp plan tell-customers-when-a-payment-is-held --check
 dp users add sam --role engineer --password-stdin < password.txt
@@ -265,8 +265,8 @@ dp's own files (comments, checklist, decision records and `architecture/roles.js
 ## Home page, hub and shared catalog
 
 `#/home` (the house link at the top of the sidebar) is the home page: a card per project with a
-picture of its landscape, what needs a look (model problems, drafts behind main, decisions due or
-with a trigger met, shared tables written by several projects, copies that drifted from the
+picture of its landscape, what needs a look (model problems, findings nobody acknowledged, drafts behind
+main, decisions due or with a trigger met, shared tables written by several projects, copies that drifted from the
 catalog), what is being watched, and the latest decisions.
 
 The **Data** page (`#/catalog`) lists each shared table with the elements that read it (R) and the
@@ -535,7 +535,7 @@ The decision behind these rules is MOD-17 in [docs/decisions.md](decisions.md).
 - Lenses: the built-in **Architect** (all levels and sections), and **Engineer**. The default is the lens named by the person's role (with sign-in on), else Architect until the model has a container, then
   Engineer. A remembered Overview (the lens of 0.6.0, now removed) opens Architect. You can add your own (visible levels, default overlay, hidden tag groups, what each box
   shows). Your pick is remembered per project folder. A lens is a default view: it hides no data.
-- Overlay dock (bottom left): **Tags**, **Technology**, **Characteristics** and **Cost**
+- Overlay dock (bottom left): **Tags**, **Technology**, **Characteristics**, **Cost** and **Findings**
   colour the boxes by one property at a time, with a count per value. **Focus** dims the rest;
   **Hide** removes those boxes. Overlays stay on while a flow plays. Every coloured box also carries a
   text badge.
@@ -647,6 +647,17 @@ hub, and not against a draft.
   the version on screen. Right-click a box, a line or the canvas and choose **Add to checklist…** to add an
   item about it. Kept in `architecture/checklist/` (one file per item), next to the model and not part of it.
   Architects and engineers change it; viewers read it.
+- **Findings**: the **Findings** button in the toolbar (`p=findings`) lists what dp's own checks found in the
+  version on screen: code paths and key code that are gone, code no component maps, decisions about deleted
+  objects, data nobody creates, stored files nothing uses and more. Two kinds come from the model itself: a
+  stage that leads to an element which does not exist, and a part that at least four other containers or
+  systems depend on (a suggested risk, not a proven bug). Each finding names its object, shows the evidence
+  and says what dp could not see. What was not checked is listed too, so an empty list never means that all is well.
+  - **Acknowledge** says "seen, and here is why it is fine". Your reason, your name and the date are kept in
+    the model, on the object itself. So an acknowledgement can be undone, goes through drafts, and shows in
+    `dp diff`. It needs the right to change the model. A problem of the model itself cannot be acknowledged.
+  - An acknowledged warning leaves the counts, the **Findings** overlay and `dp check --strict`. When the thing
+    is fixed, the acknowledgement stays under "Acknowledgements with no finding" until someone clears it.
 - **In CI**: `dp check` fails the build on model problems; `dp diff --base <ref>` writes a Markdown summary
   for a pull request comment. Sample workflows are in [demo/ci-examples/](../demo/ci-examples/).
 
