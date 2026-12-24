@@ -1472,9 +1472,14 @@ export interface ScanCoupling {
   ca: number | null;
   ce: number | null;
   instability: number | null;
-  /** The folders (or roots) of the cycle it is in, sorted, itself included; empty when it is in none. */
+  /** The folders (or roots) of the cycle it is in, sorted: the first SCAN_CYCLE_MAX of them; empty when it is in none. */
   cycle: string[];
+  /** How many there are in all, itself included; 0 when it is in none. */
+  cycleSize: number;
 }
+
+/** Each row of a cycle names its members, so a long one is cut: the answer would grow with the square of the cycle. */
+export const SCAN_CYCLE_MAX = 20;
 
 /** Source files the scan found, and their size. */
 export interface ScanSize {
@@ -1501,14 +1506,15 @@ export interface ScanContainerMetrics extends ScanSize, ScanCoupling {
 
 /** `GET /api/metrics/scan`: figures from the last code scan (architecture/import/evidence.json), without what the intake closes now. */
 export interface ScanMetricsResponse {
-  /** Null: there is no scan yet. `date` (YYYY-MM-DD) is that of the file on this computer, since the scan writes none. */
+  /** Null: there is no scan yet. `date` (YYYY-MM-DD) is that of the file on this computer, since the scan writes none. `stale`:
+   *  scan again, because dp reads imports in another way now, or the intake says something else than when it scanned. */
   scan: { date: string; stale: boolean } | null;
   containers: ScanContainerMetrics[];
   /** Source files that lie in none of these containers, so no figure counts them. */
   outside: ScanSize;
   /** Container candidates with no source files here, such as the image of a database. */
   withoutCode: string[];
-  /** Imports that match several files, so no edge was counted. */
+  /** Imports that match several files, so no edge was counted; as the scan counted them. */
   ambiguousImports: number;
   /** Source files whose imports dp does not read, by language. */
   importsNotRead: Record<string, number>;

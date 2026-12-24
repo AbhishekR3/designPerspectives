@@ -32,13 +32,25 @@ const HEADING: Record<MetricLevel, string> = { system: "Systems", container: "Co
 /** The column of the element's parent; systems have none. */
 const PARENT: Record<MetricLevel, string | null> = { system: null, container: "System", component: "Container" };
 
+/** A longer cell pushes its own row out, not every row. */
+const WIDTH_MAX = 60;
+/** The names of a cycle that a line or a cell holds at most: a cell per member, each with every name, would grow with the square. */
+const MEMBERS_MAX = 20;
+
+const cut = (names: readonly string[]): string => names.slice(0, MEMBERS_MAX).join(", ") + (names.length > MEMBERS_MAX ? ` and ${names.length - MEMBERS_MAX} more` : "");
+
 /** Columns padded to the widest cell; numbers to the right. */
 function table(header: readonly string[], rows: readonly (readonly string[])[], right: ReadonlySet<string>): string[] {
-  const widths = header.map((h, i) => rows.reduce((w, row) => Math.max(w, [...row[i]!].length), h.length)); // a row has a cell per column
+  const widths = header.map((h, i) =>
+    Math.min(
+      WIDTH_MAX,
+      rows.reduce((w, row) => Math.max(w, [...row[i]!].length), h.length),
+    ),
+  ); // a row has a cell per column
   return [header, ...rows].map((row) =>
     row
       .map((cell, i) => {
-        const gap = " ".repeat(widths[i]! - [...cell].length); // `widths` has an entry per column
+        const gap = " ".repeat(Math.max(0, widths[i]! - [...cell].length)); // `widths` has an entry per column
         return right.has(header[i]!) ? gap + cell : cell + gap; // a row has a cell per column
       })
       .join("  ")
@@ -89,23 +101,25 @@ const CSV_HEADER = ["ID", "Name", "Level", "Parent ID", "Parent", "Ca", "Ce", "I
 
 /** `dp metrics --csv`: one row per element, in the order of the model. No byte order mark. */
 export function metricsCsv(idx: Index, levels: Levels, level?: MetricLevel): string {
-  const rows = asked(level).flatMap((l) => {
-    const cycles = new Map(levels[l].cycles.map((c) => [c.id, c.members.map((id) => nameOf(idx, id)).join(", ")]));
-    return levels[l].rows.map((r) => [
-      r.id,
+  const cycles = new Map(asked(level).flatMap((l) => levels[l].cycles.map((c): [string, string] => [c.id, cut(c.members.map((id) => nameOf(idx, id)))])));
+  // Model order over all levels, not one level after another.
+  const place = new Map([...idx.elements.keys()].map((id, i) => [id, i]));
+  const rows = asked(level)
+    .flatMap((l) => levels[l].rows.map((r) => ({ l, r })))
+    .sort((a, b) => place.get(a.r.id)! - place.get(b.r.id)!); // a row's ID is an element of the model
+  return toCsv(
+    CSV_HEADER,
+    rows.map(({ l, r }) => [
+      terminalLine(r.id),
       nameOf(idx, r.id),
       l,
-      idx.parentOf(r.id) ?? "",
+      terminalLine(idx.parentOf(r.id) ?? ""),
       parentName(idx, r.id),
       r.ca,
       r.ce,
       r.instability === null ? "" : r.instability.toFixed(2),
       r.lines,
       r.cycle === null ? "" : (cycles.get(r.cycle) ?? ""),
-    ]);
-  });
-  // Model order over all levels, not one level after another.
-  const place = new Map([...idx.elements.keys()].map((id, i) => [id, i]));
-  rows.sort((a, b) => place.get(String(a[0]))! - place.get(String(b[0]))!); // a row's ID is an element of the model
-  return toCsv(CSV_HEADER, rows);
+    ]),
+  );
 }

@@ -253,12 +253,13 @@ export const NO_SCAN_METRICS: ScanMetricsResponse = { scan: null, containers: []
 export function currentScanMetrics(root: string): ScanMetricsResponse {
   const evidence = storedEvidence(root);
   if (!evidence) return NO_SCAN_METRICS;
+  const { intake, errors } = readIntake(root);
   const scan = {
     date: fs.statSync(evidencePath(root)).mtime.toISOString().slice(0, 10),
-    // Evidence without the lists of a later scan names no container roots: only a new scan gives figures.
-    stale: isStale(evidence) || evidence.inputs === undefined,
+    // Evidence without the lists of a later scan names no container roots, and one made with another intake counts imports of
+    // files that are closed now: only a new scan gives its figures.
+    stale: isStale(evidence) || additionsOf(evidence).inputs.base !== scanInputs(intake, [], []).base,
   };
-  const { intake, errors } = readIntake(root);
   // What such an intake closes is not known, so nothing of the scan is shown (COD-03).
   const problem = intakeProblem(root, errors, NO_FIGURES);
   if (problem) return { ...NO_SCAN_METRICS, scan, problem };

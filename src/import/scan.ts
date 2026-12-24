@@ -233,6 +233,8 @@ export const COMPONENT_SKIP_DIRS: ReadonlySet<string> = new Set([
 ]);
 /** `com/example/shop` is a package name, no example. */
 const PACKAGE_STARTS = new Set(["com", "org", "net", "io"]);
+/** How a `notParsed` reason starts when it is about the imports of a source file. */
+export const IMPORTS_NOT_READ = "imports not read: ";
 /** What the `detail` of a `source-file` fact says: the size (null when it gives none) and the language ID ("" when it gives none). */
 export function sourceDetail(detail: string | undefined): { bytes: number | null; language: string } {
   const [, bytes, language = ""] = /^(\d+) bytes(?:; (.+))?/.exec(detail ?? "") ?? [];
@@ -1511,7 +1513,7 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
     for (const { file, why } of found.notRead) {
       const lang = langOf(posix.basename(file));
       notAnalysable[lang] = (notAnalysable[lang] ?? 0) + 1;
-      bad(file, `imports not read: ${why}`);
+      bad(file, `${IMPORTS_NOT_READ}${why}`);
     }
   }
   const imports: [string, string, number][] = [...edgeCounts].map(([k, n]) => [...k.split("\u0000"), n] as [string, string, number]).sort((a, b) => cmp(a[0], b[0]) || cmp(a[1], b[1]));

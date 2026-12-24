@@ -2,18 +2,19 @@
  * The figures of the Metrics page that come from the code scan (COD-12, Wave 7): the source files, their sizes and languages per
  * container root and component folder, and who imports whom between them. Pure: no disk. The evidence given is the one of
  * `openOnly`, so a path the intake closes now never shows. So the files and sizes are counted from the open `source-file` facts,
- * never from `files.total` or `files.byLanguage`, which stay as scanned.
+ * never from `files.total`, `files.byLanguage` or `files.notAnalysable`, which stay as scanned.
  *
- * The work is n log n in the facts and import lines.
+ * The evidence can come from a cloned repository, so nothing here trusts it: a path may be absolute, very deep or very long, and
+ * the work is n log n in the facts and import lines whatever they say.
  */
 
 import path from "node:path";
 import { coupling, instabilityOf, type CouplingGraph } from "../core/metrics.js";
 import { languageName } from "../core/fileTypes.js";
 import { readsImports } from "../core/importReader.js";
-import type { LanguageCount, ScanContainerMetrics, ScanCoupling, ScanFolderMetrics, ScanMetricsResponse } from "../shared/types.js";
+import { SCAN_CYCLE_MAX, type LanguageCount, type ScanContainerMetrics, type ScanCoupling, type ScanFolderMetrics, type ScanMetricsResponse } from "../shared/types.js";
 import { c2Groups } from "./analysis.js";
-import { additionsOf, skippedName, sourceDetail, type Evidence } from "./scan.js";
+import { additionsOf, IMPORTS_NOT_READ, skippedName, sourceDetail, type Evidence } from "./scan.js";
 
 export type ScanFigures = Pick<ScanMetricsResponse, "containers" | "outside" | "withoutCode" | "ambiguousImports" | "importsNotRead">;
 
@@ -24,14 +25,30 @@ const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 /** As the scan has folders: "" is the code folder. */
 const folderOf = (listed: string): string => (listed === "." ? "" : listed);
 const listedAs = (folder: string): string => folder || ".";
-const dirOf = (rel: string): string => folderOf(path.posix.dirname(rel));
+/** The folder of a path, "" at the top. "/" is the top too: a walk up has to end. */
+const dirOf = (rel: string): string => {
+  const d = path.posix.dirname(rel);
+  return /^\/+$/.test(d) ? "" : folderOf(d);
+};
+/** No path of a scan is longer. */
+const PATH_MAX = 4_096;
 
-/** `find`, with each folder asked once. */
-function keep<T>(find: (folder: string) => T): (folder: string) => T {
-  const known = new Map<string, T>();
+/** What the nearest folder that has an answer says, walking up from a folder (itself first); `top` when none has one. Each folder is walked once. */
+function nearest<T>(answer: (folder: string) => T | undefined, top: T): (folder: string) => T {
+  const known = new Map<string, { is: T }>();
   return (folder) => {
-    if (!known.has(folder)) known.set(folder, find(folder));
-    return known.get(folder)!; // the line above put it there
+    const passed: string[] = [];
+    let found: { is: T } | undefined;
+    for (let at = folder; !found; at = dirOf(at)) {
+      found = known.get(at);
+      if (found) break;
+      passed.push(at);
+      const own = answer(at);
+      if (own !== undefined) found = { is: own };
+      else if (at === "") found = { is: top };
+    }
+    for (const p of passed) known.set(p, found);
+    return found.is;
   };
 }
 
@@ -63,39 +80,47 @@ function couplingOf(graph: CouplingGraph, cycles: ReadonlyMap<string, string[]>,
     ca,
     ce,
     instability: ca === null || ce === null ? null : instabilityOf(ca, ce),
-    cycle: (cycles.get(node) ?? []).map(shown).sort(cmp),
+    cycle: (cycles.get(node) ?? []).slice(0, SCAN_CYCLE_MAX).map(shown),
+    cycleSize: cycles.get(node)?.length ?? 0,
   };
 }
 
-/** Node → the members of the cycle it is in. */
-const cyclesBy = (graph: CouplingGraph): Map<string, string[]> => new Map(graph.cycles.flatMap((c) => c.map((node): [string, string[]] => [node, c])));
+/** Node → the members of the cycle it is in, sorted: one list for all of them. */
+const cyclesBy = (graph: CouplingGraph): Map<string, string[]> =>
+  new Map(
+    graph.cycles.flatMap((c) => {
+      const members = [...c].sort(cmp);
+      return members.map((node): [string, string[]] => [node, members]);
+    }),
+  );
 
 export function scanMetrics(open: Evidence): ScanFigures {
   const additions = additionsOf(open);
   const roots = new Set(additions.inputs.roots.map(folderOf));
-  const addBack = additions.inputs.addBack.map(folderOf);
-  const folders = new Set(open.facts.filter((f) => f.kind === "component-dir").map((f) => f.path));
+  const addBack = new Set(additions.inputs.addBack.map(folderOf));
+  const facts = open.facts.filter((f) => f.path.length <= PATH_MAX);
+  const folders = new Set(facts.filter((f) => f.kind === "component-dir").map((f) => f.path));
 
   /** The nearest root at or above a folder. */
-  const rootOf: (folder: string) => string | null = keep((d) => (roots.has(d) ? d : d ? rootOf(dirOf(d)) : null));
-  const addedBack = (d: string) => addBack.some((b) => b === "" || d === b || d.startsWith(b + "/"));
+  const rootOf = nearest<string | null>((d) => (roots.has(d) ? d : undefined), null);
+  const addedBack = nearest<boolean>((d) => (addBack.has(d) ? true : undefined), false);
   /** The listed folder that holds the files of a folder, by the rule of the scan: none past a root, or past a name the scan leaves out. */
-  const ownerOf: (folder: string) => string | null = keep((d) => {
-    if (folders.has(d)) return d;
-    if (d === "" || roots.has(d) || (skippedName(d) !== null && !addedBack(d))) return null;
-    return ownerOf(dirOf(d));
-  });
+  const ownerOf = nearest<string | null>((d) => (folders.has(d) ? d : roots.has(d) || (skippedName(d) !== null && !addedBack(d)) ? null : undefined), null);
 
   const ofRoot = new Map<string, { all: Tally; elsewhere: Tally }>();
   const ofFolder = new Map<string, Tally>();
   const outside = tally();
-  for (const f of open.facts) {
+  /** Files whose imports are not read, by language ID: dp reads none of that language, or could not read this one's. */
+  const importsNotRead = new Map<string, number>();
+  const unread = new Set(open.notParsed.filter((n) => n.reason.startsWith(IMPORTS_NOT_READ)).map((n) => n.path));
+  for (const f of facts) {
     if (f.kind !== "source-file") continue;
     const dir = dirOf(f.path);
     const { bytes, language } = sourceDetail(f.detail);
     const size = bytes ?? 0;
     const name = language && languageName(language);
     const read = readsImports(f.path);
+    if (language && (!read || unread.has(f.path))) importsNotRead.set(language, (importsNotRead.get(language) ?? 0) + 1);
     const root = rootOf(dir);
     if (root === null) {
       count(outside, size, name, read);
@@ -127,7 +152,7 @@ export function scanMetrics(open: Evidence): ScanFigures {
   // ---- the names of the container candidates at each root
   const names = new Map<string, Set<string>>();
   const named = (root: string, name: string) => names.set(root, (names.get(root) ?? new Set<string>()).add(name));
-  const c2 = open.facts.filter((f) => f.level === "c2");
+  const c2 = facts.filter((f) => f.level === "c2");
   for (const f of c2) if (!COMPOSE_KINDS.has(f.kind) && roots.has(dirOf(f.path))) named(dirOf(f.path), f.name);
   for (const p of additions.composeParts) if (p.folder !== undefined && roots.has(folderOf(p.folder))) named(folderOf(p.folder), p.name);
 
@@ -166,6 +191,6 @@ export function scanMetrics(open: Evidence): ScanFigures {
     outside: { files: outside.files, bytes: outside.bytes },
     withoutCode: [...new Set(withoutCode)].sort(cmp),
     ambiguousImports: open.ambiguous.count,
-    importsNotRead: { ...open.files.notAnalysable },
+    importsNotRead: Object.fromEntries([...importsNotRead].sort(([a], [b]) => cmp(a, b))),
   };
 }
