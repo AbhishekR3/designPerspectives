@@ -237,7 +237,7 @@ function longChains(ws: Workspace, idx: Index, from: number): ProducerResult {
     const set = str(r.properties?.[KIND_KEY]);
     const technologies = splitTech(r.technology);
     const kind = kindOfLine(set, technologies);
-    const says = kind === set ? `the kind "${KIND_LABEL.get(kind) ?? kind}" is set on the line` : `read from its technology, ${technologyText(technologies)}`;
+    const says = kind === set ? `the kind of its line is "${KIND_LABEL.get(kind) ?? kind}"` : `its technology is ${technologyText(technologies)}`;
     const line: FlowLine = { id, from: boxOf(idx, r.sourceId), to: boxOf(idx, r.destinationId), kind, says };
     lines.set(id, line);
     return line;
@@ -265,7 +265,9 @@ function longChains(ws: Workspace, idx: Index, from: number): ProducerResult {
       facts: [],
       title: `Flow "${flow.title}" has ${chain.length} calls in a row that wait for each other`,
       detail: `${way}. The first one is as slow as all of them together, and down when any of them is. Answer first and do the rest later, or send an event. Counted between containers; a call waits by the kind of its line, or by its technology when no kind is set.`,
-      evidence: listed(boxes.map((element, i) => ({ element, fact: i ? `asked in step ${chain[i - 1]?.step}: ${chain[i - 1]?.line.says}` : "starts the chain" }))),
+      evidence: listed(
+        boxes.map((element, i) => ({ element, fact: i ? `asked in step ${chain[i - 1]?.step}, and the one before it waits for the answer: ${chain[i - 1]?.line.says}` : "starts the chain" })),
+      ),
       involved: boxes,
       line: `Flow "${flow.title}" has ${chain.length} calls in a row that wait for each other (${way}): answer first and do the rest later, or send an event.`,
     });

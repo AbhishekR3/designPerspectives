@@ -27,7 +27,7 @@ import { readRules } from "./rules/settings.js";
 import type { Project } from "./project.js";
 import { conditionText } from "../shared/conditions.js";
 import { accessListText } from "../shared/dataAccess.js";
-import { CHOSEN_RULES, DEFAULT_PRESETS, isRuleId, presetDef, RULE_IDS, ruleDef, ruleState, type PresetId, type RuleId, type RulesSettings } from "../shared/rules.js";
+import { CHOSEN_RULES, DEFAULT_PRESETS, isRuleId, presetDef, RULE_IDS, ruleDef, ruleState, ruleTitle, type PresetId, type RuleId, type RulesSettings } from "../shared/rules.js";
 import type {
   AttachmentRef,
   ChangeSet,
@@ -227,7 +227,7 @@ const notCheckedLines = (run: ComputedFindings): string[] =>
 
 /** One info line per acknowledgement that stands for no finding: it is gone, or it is about something else. */
 const staleLines = (ws: Workspace, idx: Index | null, run: ComputedFindings): string[] =>
-  idx ? run.stale.map((s) => `The acknowledgement of ${s.rule} on ${targetText(ws, idx, s.target)} is stale: it stands for no finding dp has now. Clear it on the Findings page.`) : [];
+  idx ? run.stale.map((s) => `The acknowledgement of "${ruleTitle(s.rule)}" on ${targetText(ws, idx, s.target)} is stale: it stands for no finding dp has now. Clear it on the Findings page.`) : [];
 
 /** An info line when the project has accepted roles and none of them may attach files. */
 function attachRoleInfos(main: Project): string[] {

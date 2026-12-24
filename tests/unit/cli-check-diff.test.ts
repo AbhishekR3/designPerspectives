@@ -64,7 +64,7 @@ describe("dp check", () => {
     await ok(c.patch("/api/elements/atm", { codePaths: [] }));
     const stale = dp("check", dir, "--strict");
     expect(stale.status).toBe(0);
-    expect(stale.stdout).toContain('i The acknowledgement of code/path-missing on "ATM" is stale');
+    expect(stale.stdout).toContain('i The acknowledgement of "Code paths that exist" on "ATM" is stale');
     expect(JSON.parse(dp("check", dir, "--json").stdout).stale.map((x: { finding: string }) => x.finding)).toEqual([missing.id]);
   });
 

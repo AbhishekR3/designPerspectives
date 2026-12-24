@@ -21,6 +21,7 @@ import type { ObjectTarget } from "../../src/shared/types.js";
 import { demoDir, demoWs } from "./helpers.js";
 
 const RULE = "code/path-missing";
+const MISSING = "Code paths that exist";
 const CONT = "containers-internet-banking-system";
 const ATM_LINE = "atm--mainframe-banking-system";
 const PROJECT: ObjectTarget = { type: "project" };
@@ -154,8 +155,8 @@ describe("split into units and put back", () => {
     if (unit.t !== "ack") throw new Error("not an acknowledgement");
     for (const holder of ["el:gone", "rel:gone", "view:gone"]) u.set(`ack:${holder}:x`, { ...unit, holder });
     expect(dumpWorkspace(back(u)).split(ACKS_KEY)).toHaveLength(2);
-    expect(unitLabel(unit)).toBe('Acknowledgement of code/path-missing on "atm"');
-    expect(unitLabel({ ...unit, holder: "project" })).toBe("Acknowledgement of code/path-missing on the project");
+    expect(unitLabel(unit)).toBe(`Acknowledgement of "${MISSING}" on "atm"`);
+    expect(unitLabel({ ...unit, holder: "project" })).toBe(`Acknowledgement of "${MISSING}" on the project`);
   });
 });
 
@@ -177,15 +178,15 @@ describe("compared", () => {
     expect([...by.keys()]).toHaveLength(6); // two on the ATM have the same name
     expect(cs.acks.map((c) => [c.name, c.homeKey])).toEqual(
       expect.arrayContaining([
-        ["Acknowledgement of code/path-missing on the project", null],
-        ['Acknowledgement of code/path-missing on "ATM"', "landscape"],
-        ['Acknowledgement of code/path-missing on "Security Component"', "components-api-application"],
-        ['Acknowledgement of code/path-missing on "ATM → Mainframe Banking System: Checks balances and records withdrawals in"', lineHome],
-        ["Acknowledgement of code/path-missing on Internet Banking System — containers", CONT],
-        ['Acknowledgement of code/path-missing on flow "Sign in"', "flow-sign-in"],
+        [`Acknowledgement of "${MISSING}" on the project`, null],
+        [`Acknowledgement of "${MISSING}" on "ATM"`, "landscape"],
+        [`Acknowledgement of "${MISSING}" on "Security Component"`, "components-api-application"],
+        [`Acknowledgement of "${MISSING}" on "ATM → Mainframe Banking System: Checks balances and records withdrawals in"`, lineHome],
+        [`Acknowledgement of "${MISSING}" on Internet Banking System — containers`, CONT],
+        [`Acknowledgement of "${MISSING}" on flow "Sign in"`, "flow-sign-in"],
       ]),
     );
-    const project = by.get("Acknowledgement of code/path-missing on the project")!;
+    const project = by.get(`Acknowledgement of "${MISSING}" on the project`)!;
     expect(project).toMatchObject({ id: idOf(PROJECT), type: "acknowledgement", change: "added", fields: [{ field: "reason", before: null, after: 'Two lines,\nwith "quotes" | a pipe.' }] });
   });
 
@@ -251,9 +252,9 @@ describe("compared", () => {
     const text = changesText(cs);
     expect(text).toContain("Acknowledgements of findings:");
     for (const out of [md, text]) {
-      expect(out).toContain('code/path-missing on "ATM"');
+      expect(out).toContain(`"${MISSING}" on "ATM"`);
       expect(out).toMatch(/Old words\..*New words\./);
-      expect(out).toContain('code/path-missing on "Database"');
+      expect(out).toContain(`"${MISSING}" on "Database"`);
       expect(out).not.toMatch(/Ann Example|Bob Example/);
     }
     // One row per acknowledgement, whatever its reason holds.
@@ -349,7 +350,7 @@ describe("merged", () => {
         merge3(units(base), units(o), units(t))
           .conflicts.map((c) => c.label)
           .sort(),
-      ).toEqual(['Acknowledgement of code/path-missing on "atm"', "Acknowledgement of code/path-missing on the project"]);
+      ).toEqual([`Acknowledgement of "${MISSING}" on "atm"`, `Acknowledgement of "${MISSING}" on the project`]);
     }
   });
 
@@ -458,8 +459,8 @@ describe("in a draft", () => {
     expect(preview.conflicts).toEqual([]);
     expect(preview.changes.acks.map((c) => [c.change, c.name])).toEqual(
       expect.arrayContaining([
-        ["added", 'Acknowledgement of code/path-missing on "ATM"'],
-        ["added", "Acknowledgement of code/path-missing on the project"],
+        ["added", `Acknowledgement of "${MISSING}" on "ATM"`],
+        ["added", `Acknowledgement of "${MISSING}" on the project`],
       ]),
     );
     expect(preview.changes.acks).toHaveLength(2);

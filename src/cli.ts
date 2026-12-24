@@ -76,7 +76,7 @@ import {
 import { cannedVerdict, reportJson, reportMarkdown, type CaseScore } from "./assistant/evalScore.js";
 import { removeConversationsOfPerson } from "./assistant/conversations.js";
 import { BMO_HANDOFF_INSTRUCTION, bmoHandoffDir, handoffBackendAt, openBmoHandoffDir, readHandoffResultAt, readManifestAt, writeBmoHandoff } from "./assistant/handoffBackend.js";
-import { HANDOFF_TASKS, writeImportHandoff } from "./assistant/importTasks.js";
+import { HANDOFF_TASKS, importPromptBy, writeImportHandoff } from "./assistant/importTasks.js";
 import { BMO_HANDOFF_FOLDER } from "./assistant/prompts.js";
 import { BmoInvalid, destinationOf, parseSelectors, planHashOf, planOptionsOf, planTask, previewOf, runBmo, type BmoEnv } from "./assistant/runTask.js";
 import {
@@ -1454,8 +1454,7 @@ function bmoCommands(p: Command): void {
         // The command backend (Wave 25b): dp runs the configured program with the prompt (the handoff variant) on its standard input.
         const command = route === "command";
         if (command) {
-          if ((HANDOFF_TASKS as readonly string[]).includes(task))
-            die(`The task "${task}" makes an import file: the command backend does not run it; write its prompt with dp scan --prompt (or the Import page).`);
+          if ((HANDOFF_TASKS as readonly string[]).includes(task)) die(`The task "${task}" makes an import file: the command backend does not run it; ${importPromptBy(task)}.`);
           if (o.readResult) die("--read-result reads BMO's handoff, and the BMO backend is command: --yes-send runs the command and reads its answer.");
         } else if (settings.enabled && settings.backend === "command") {
           // A command nobody accepted on this machine for this folder (one a cloned or copied folder brought) never runs.
@@ -1465,7 +1464,7 @@ function bmoCommands(p: Command): void {
           if (!can.ok) die(`BMO cannot run: ${can.reason} (dp bmo status shows the settings; dp bmo set changes them).`);
           if (o.readResult) die("--read-result reads BMO's handoff, and the BMO backend is direct (dp bmo set --backend handoff).");
         } else if ((HANDOFF_TASKS as readonly string[]).includes(task)) {
-          die(`The task "${task}" makes an import file: with the backend handoff, write its prompt with dp scan --prompt (or the Import page).`);
+          die(`The task "${task}" makes an import file: with the backend handoff, ${importPromptBy(task)}.`);
         }
         if (o.yesSend && o.readResult) die("Give --yes-send or --read-result, not both.");
         if (o.question !== undefined && task !== "ask" && task !== "help") die('--question is for the tasks "ask" and "help".');
@@ -1503,7 +1502,10 @@ function bmoCommands(p: Command): void {
           const handoffAt = bmoHandoffDir(project.root);
           const dest = handoff ? destinationOf(settings, handoffBackendAt(handoffAt, BMO_HANDOFF_FOLDER)) : destinationOf(settings, null);
           const pv = previewOf(plan, settings, dest);
-          if (handoff) err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}) would be written to ${BMO_HANDOFF_FOLDER}/ for your own agent or chat app (dp calls no model).`);
+          if (handoff && o.readResult)
+            err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}): dp reads the answer in ${BMO_HANDOFF_FOLDER}/ and checks it against this prompt (dp calls no model).`);
+          else if (handoff)
+            err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}) would be written to ${BMO_HANDOFF_FOLDER}/ for your own agent or chat app (dp calls no model).`);
           else if (command && dest.command) {
             err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}) would be given to your own agent program, run by dp in ${BMO_HANDOFF_FOLDER}/:`);
             err(`  command:  ${dest.command.argv.map(shellWord).join(" ")}`);

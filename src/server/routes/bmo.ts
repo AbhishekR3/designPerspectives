@@ -110,7 +110,7 @@ import {
   takeTag,
   writeBmoHandoff,
 } from "../../assistant/handoffBackend.js";
-import { HANDOFF_TASKS } from "../../assistant/importTasks.js";
+import { HANDOFF_TASKS, importPromptBy } from "../../assistant/importTasks.js";
 import { checkPaste, pasteProblemBack } from "../../assistant/pasteCheck.js";
 import { BMO_HANDOFF_FOLDER, PROMPT_VERSION, templateRef } from "../../assistant/prompts.js";
 import type { Fetch } from "../../core/util.js";
@@ -540,12 +540,12 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     if (command) {
       if (ctx.readOnly) throw new HttpError(403, COMMAND_READ_ONLY);
       if ((HANDOFF_TASKS as readonly string[]).includes(selectors.task))
-        throw new HttpError(422, `The task "${selectors.task}" makes an import file: the command backend does not run it; use the Import page's handoff (or dp scan --prompt).`);
+        throw new HttpError(422, `The task "${selectors.task}" makes an import file: the command backend does not run it; ${importPromptBy(selectors.task)}.`);
     }
     if (handoff) {
       if (handoff.write && ctx.readOnly) throw new HttpError(403, `${READ_ONLY_SERVER} BMO's handoff writes files in the project folder.`);
       if ((HANDOFF_TASKS as readonly string[]).includes(selectors.task)) {
-        if (!selectors.part && !handoff.parts) throw new HttpError(422, `The task "${selectors.task}" makes an import file: use the Import page's handoff (or dp scan --prompt).`);
+        if (!selectors.part && !handoff.parts) throw new HttpError(422, `The task "${selectors.task}" makes an import file: ${importPromptBy(selectors.task)}.`);
         const why = decide("import", who(c), "main");
         if (why) throw new HttpError(403, `${why} The handoff of an import needs it.`);
       }

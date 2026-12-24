@@ -43,7 +43,7 @@ import { toWorkspace, VIEW_LISTS, workspaceData, type Kind, type Workspace } fro
 import { inlineMarkdown, inlineText, markdownBlocks } from "../shared/markdown.js";
 import type { Decision } from "../shared/types.js";
 import type { RoleDef } from "../shared/permissions.js";
-import { isPresetId, isRuleId, presetDef, ruleDef } from "../shared/rules.js";
+import { isPresetId, presetDef, ruleTitle } from "../shared/rules.js";
 
 export type Unit =
   | { t: "ws"; k: string; v: unknown }
@@ -410,7 +410,7 @@ export function unitLabel(u: Unit): string {
       return `Sticky note "${stickyExcerpt(u.v.text)}" on ${u.view}`;
     case "ack": {
       const id = u.holder.slice(u.holder.indexOf(":") + 1);
-      return `Acknowledgement of ${ruleOf(u.v.finding)} on ${u.holder === PROJECT_HOLDER ? "the project" : u.holder.startsWith("view:") ? id : `"${id}"`}`;
+      return `Acknowledgement of "${ruleTitle(ruleOf(u.v.finding))}" on ${u.holder === PROJECT_HOLDER ? "the project" : u.holder.startsWith("view:") ? id : `"${id}"`}`;
     }
     case "views":
       return `View settings "${u.k}"`;
@@ -419,7 +419,7 @@ export function unitLabel(u: Unit): string {
     case "preset":
       return `Preset "${isPresetId(u.id) ? presetDef(u.id).title : u.id}"`;
     case "rule":
-      return `Rule "${isRuleId(u.id) ? ruleDef(u.id).title : u.id}"`;
+      return `Rule "${ruleTitle(u.id)}"`;
     case "tg":
       return `Tag group "${String(u.v.name)}"`;
     case "lens":
