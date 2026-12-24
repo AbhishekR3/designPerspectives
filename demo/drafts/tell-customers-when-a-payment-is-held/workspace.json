@@ -66,7 +66,7 @@
             "id": "customer-service-staff--mainframe-banking-system",
             "sourceId": "customer-service-staff",
             "destinationId": "mainframe-banking-system",
-            "description": "Uses",
+            "description": "Looks up accounts and payments in",
             "tags": "Relationship"
           }
         ]
@@ -81,7 +81,7 @@
             "id": "back-office-staff--mainframe-banking-system",
             "sourceId": "back-office-staff",
             "destinationId": "mainframe-banking-system",
-            "description": "Uses",
+            "description": "Keeps accounts and reports in",
             "tags": "Relationship"
           }
         ]
@@ -287,6 +287,7 @@
                 "sourceId": "web-application",
                 "destinationId": "single-page-application",
                 "description": "Delivers to the customer's web browser",
+                "technology": "HTTPS",
                 "tags": "Relationship"
               }
             ],
@@ -352,7 +353,7 @@
                     "id": "sign-in-controller--security-component",
                     "sourceId": "sign-in-controller",
                     "destinationId": "security-component",
-                    "description": "Uses",
+                    "description": "Checks sign-in details with",
                     "tags": "Relationship",
                     "properties": {
                       "dp.code.from": "sample_code/api/sign_in.py",
@@ -375,7 +376,7 @@
                     "id": "accounts-summary-controller--mainframe-banking-system-facade",
                     "sourceId": "accounts-summary-controller",
                     "destinationId": "mainframe-banking-system-facade",
-                    "description": "Uses",
+                    "description": "Gets account information from",
                     "tags": "Relationship"
                   },
                   {
@@ -402,14 +403,14 @@
                     "id": "reset-password-controller--security-component",
                     "sourceId": "reset-password-controller",
                     "destinationId": "security-component",
-                    "description": "Uses",
+                    "description": "Changes the password with",
                     "tags": "Relationship"
                   },
                   {
                     "id": "reset-password-controller--e-mail-component",
                     "sourceId": "reset-password-controller",
                     "destinationId": "e-mail-component",
-                    "description": "Uses",
+                    "description": "Sends the reset link with",
                     "tags": "Relationship"
                   }
                 ],
@@ -1109,7 +1110,7 @@
             "id": "atm--mainframe-banking-system",
             "sourceId": "atm",
             "destinationId": "mainframe-banking-system",
-            "description": "Uses",
+            "description": "Checks balances and records withdrawals in",
             "tags": "Relationship"
           }
         ]
