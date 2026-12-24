@@ -11,6 +11,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { api } from "../api";
 import { confirmDialog } from "./dialogs";
 import { useChanged, useUnsavedGuard } from "./useUnsavedGuard";
+import type { GuardScope } from "./unsavedRegistry";
 import { dialogOpen, isTyping } from "../panels/formParts";
 import { addEntry, AttachButton, attachmentMarkdown, localAsUploaded, AttachmentStrip, pastedImages, uploadedAsRef, useUploader, type Uploaded } from "./Attachments";
 import { Icon } from "./icons";
@@ -80,6 +81,8 @@ export interface CommentsApi {
   /** Counts of the threads of each element and relationship, for the badges. */
   counts: { element: Record<string, CommentCount>; relationship: Record<string, CommentCount> };
   openTotal: number;
+  /** Ask the server for the threads again: one was made elsewhere (a row of a design review turned into a comment). */
+  reload(): Promise<void>;
   /** Ask the details panel to open the composer for this target. */
   askFor(t: CommentTarget): void;
   request: { seq: number; key: string } | null;
@@ -180,6 +183,7 @@ export function useComments(state: AppState | null): CommentsApi {
     canModerate: !!state?.permissions.includes("comment.moderate"),
     counts,
     openTotal: threads.filter((t) => t.status === "open" && !t.missing).length,
+    reload,
     request,
     claimed,
     viewCentre,
@@ -269,6 +273,7 @@ export function Composer({
   onSubmit,
   onCancel,
   guard = false,
+  guardScope = "selection",
   testId,
   attach = false,
   local = false,
@@ -285,6 +290,8 @@ export function Composer({
   onCancel?(): void;
   /** Guard the text against being lost (an edit of a stored note, which has a Save button; a new note or a reply is a draft, not a form). */
   guard?: boolean;
+  /** Where the guarded form lives, when that is not a panel of the selected object. */
+  guardScope?: GuardScope;
   testId: string;
   /** Offer to attach files (an attach button; pasted images are taken too). "insert": the file is put in the text as a Markdown
    *  image or link (a sticky note) instead of being kept as an attachment of the comment: where it was pasted, or where the
@@ -332,7 +339,7 @@ export function Composer({
   const [cut, setCut] = useState(false);
   // A changed kind is an unsaved change too. Discarding to move elsewhere ends the edit.
   const changed = useChanged([text, kind]);
-  const confirmLeave = useUnsavedGuard(guard && changed, { scope: "selection", message: "This note has changes that are not saved.", onDiscard: onCancel });
+  const confirmLeave = useUnsavedGuard(guard && changed, { scope: guardScope, message: "This note has changes that are not saved.", onDiscard: onCancel });
   const cancel = async () => {
     if (await confirmLeave()) onCancel?.();
   };

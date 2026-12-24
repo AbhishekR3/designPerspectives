@@ -18,8 +18,8 @@ import { confirmDialog } from "./dialogs";
  *   another selection, diagram or model version.
  * - `page:<name>`: a page over the diagram or a page of the server (`page:decisions`, `page:import`,
  *   `page:credentials`); left when the page closes or shows something else (on the Decisions page: another decision,
- *   or a new one started; in the guided import: another question), and `page:decisions`, `page:findings` and `page:rules` also when the
- *   version changes.
+ *   or a new one started; in the guided import: another question), and `page:decisions`, `page:findings`, `page:rules` and
+ *   `page:review` also when the version changes.
  * - `version`: what belongs to the model version on screen whatever is selected (the notes to BMO in an import
  *   draft's review); left by another version.
  * - `dialog`: a modal dialog; left by its own close, by every browser move, and by an in-app move to another diagram,
@@ -76,7 +76,7 @@ export const versionKey = (model: string, compare: string | null): string => `${
 export function placeOf(href: string, selection: string | null = null): Place {
   const hash = new URL(href).hash;
   const m = /^#\/d\/([^?]+)(?:\?(.*))?$/.exec(hash);
-  const bare = /^#\/((?:decisions|findings|metrics|rules)(?:\/[^?]*)?)(?:\?(.*))?$/.exec(hash);
+  const bare = /^#\/((?:decisions|findings|metrics|rules|review)(?:\/[^?]*)?)(?:\?(.*))?$/.exec(hash);
   // The People and permissions page: its tab and project are part of the place (an unsaved role edit is asked about when either changes).
   const people = /^#\/people(?:\?(.*))?$/.exec(hash);
   if (people) {
@@ -108,7 +108,7 @@ export function leaves(from: Place, to: Place, by: "app" | "browser" = "app"): L
   const page = pageScope(from.page);
   // The Import page is one place, whatever level its address names (`importPlace`).
   const otherPage = importPlace(from.page) !== importPlace(to.page);
-  if (page && (otherPage || (otherVersion && (page === "page:decisions" || page === "page:findings" || page === "page:rules")))) out.push(page);
+  if (page && (otherPage || (otherVersion && (page === "page:decisions" || page === "page:findings" || page === "page:rules" || page === "page:review")))) out.push(page);
   if (by === "browser" || otherVersion || otherDiagram || otherPage) out.push("dialog");
   return out;
 }

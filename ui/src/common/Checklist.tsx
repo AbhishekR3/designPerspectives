@@ -4,17 +4,21 @@
  * questions after an import. An item with a rule is checked by dp itself: it shows a mark instead of a checkbox, says
  * what fails, and steps through the failing objects on the diagram.
  *
+ * The rows of design reviews (Wave 31) are items too, but not of this list: each review is one line here, and its rows are
+ * answered on the Review page. A static export has no such page, so there the rows are listed under their review, as text.
+ *
  * The state and the actions are in `useChecklist`; this file only draws them. Viewers see the list and change nothing.
  */
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { UnreadableFiles } from "./comments";
+import { timeAgo, UnreadableFiles } from "./comments";
 import { confirmDialog } from "./dialogs";
 import { Icon } from "./icons";
 import { plural } from "./plural";
+import { newReviewPage, progressText, reviewLock, reviewName, reviewPage, rowState } from "./reviewText";
 import { useDismiss } from "./useDismiss";
 import type { ChecklistApi, ChecklistPatch } from "../hooks/useChecklist";
-import { ANSWER_MAX, CHECKLIST_KIND_LABEL, CHECKLIST_KINDS, type AppState, type ChecklistItem, type ChecklistKind, type CommentTarget } from "../types";
+import { ANSWER_MAX, CHECKLIST_KIND_LABEL, CHECKLIST_KINDS, verdictLabel, type AppState, type ChecklistItem, type ChecklistKind, type CommentTarget, type DesignReviewSummary } from "../types";
 
 /** The section BMO's questions and assumptions go to (the server's name for it). */
 const BMO_SECTION = "Questions from BMO";
@@ -56,10 +60,12 @@ interface CardProps {
   onOpenDiagram(key: string): void;
   /** Open a decision on the Decisions page. */
   onOpenDecision?(id: string): void;
+  /** Open an address of the Review page (common/reviewText.ts); absent in a static export, which has no such page. */
+  onOpenReview?(page: string): void;
   onClose(): void;
 }
 
-export function ChecklistCard({ state, api, selected, onReveal, onOpenDiagram, onOpenDecision, onClose }: CardProps) {
+export function ChecklistCard({ state, api, selected, onReveal, onOpenDiagram, onOpenDecision, onOpenReview, onClose }: CardProps) {
   const { data, can } = api;
   const [filter, setFilter] = useState<Filter>("open");
   const [shown, setShown] = useState<Record<string, number>>({});
@@ -80,7 +86,9 @@ export function ChecklistCard({ state, api, selected, onReveal, onOpenDiagram, o
     clearAsk();
   }, [ask?.seq]); // eslint-disable-line react-hooks/exhaustive-deps -- one request is handled once
 
-  const items = useMemo(() => data?.items ?? [], [data]);
+  const items = useMemo(() => (data?.items ?? []).filter((i) => !i.review), [data]);
+  /** The rows of the design reviews that are still there, by ID: for them, and for the tasks made from them. */
+  const reviewRows = useMemo(() => new Map((data?.items ?? []).filter((i) => i.review).map((i) => [i.id, i])), [data]);
   const summary = data?.summary;
   const active: Filter = filter === "selection" && !selected ? "open" : filter;
   const shownItems = items.filter((i) => (active === "all" ? true : active === "open" ? i.status === "open" || i.status === "wrong" : sameTarget(i.target, selected)));
@@ -185,6 +193,15 @@ export function ChecklistCard({ state, api, selected, onReveal, onOpenDiagram, o
       <div className="bmo-chat-log cl-list" data-testid="checklist-list">
         <UnreadableFiles files={data?.unreadable ?? []} noun="checklist" testId="checklist-unreadable" />
         {!data && <p className="muted small">Loading…</p>}
+        {data && (
+          <Reviews
+            reviews={data.reviews}
+            rows={reviewRows}
+            canStart={!reviewLock({ ref: state.model.ref, readOnlyServer: state.readOnlyServer, can })}
+            targetName={(t) => targetName(state, t)}
+            onOpen={onOpenReview}
+          />
+        )}
         {empty && (
           <div data-testid="checklist-empty">
             <p className="muted small bmo-chat-hint">
@@ -246,6 +263,7 @@ export function ChecklistCard({ state, api, selected, onReveal, onOpenDiagram, o
                         onShow={() => step(i)}
                         onOpenTarget={openTarget}
                         onOpenDecision={onOpenDecision}
+                        fromReview={i.followUpOf === undefined ? null : { id: reviewRows.get(i.followUpOf)?.review?.id ?? null, onOpen: onOpenReview }}
                       />
                     ))}
                 </ul>
@@ -318,6 +336,91 @@ export function ChecklistCard({ state, api, selected, onReveal, onOpenDiagram, o
   );
 }
 
+// ---------------------------------------------------------------- the design reviews
+
+/** How many reviews are listed at once; the older ones are folded. */
+const REVIEWS_SHOWN = 3;
+
+function Reviews({
+  reviews,
+  rows,
+  canStart,
+  targetName,
+  onOpen,
+}: {
+  reviews: DesignReviewSummary[];
+  rows: ReadonlyMap<string, ChecklistItem>;
+  canStart: boolean;
+  targetName(t: CommentTarget): string;
+  onOpen?(page: string): void;
+}) {
+  if (!reviews.length && !(canStart && onOpen)) return null;
+  const line = (r: DesignReviewSummary) => (
+    <li key={r.id} className="cl-review" data-testid={`checklist-review-${r.id}`}>
+      {onOpen ? (
+        <button className="link" onClick={() => onOpen(reviewPage(r.id))} title="Open the review" data-testid={`checklist-review-open-${r.id}`}>
+          {reviewName(r)}
+        </button>
+      ) : (
+        <strong>{reviewName(r)}</strong>
+      )}
+      <span className="muted small">{progressText(r)}</span>
+      {!onOpen && <ReviewText rows={[...rows.values()].filter((i) => i.review?.id === r.id)} targetName={targetName} />}
+    </li>
+  );
+  return (
+    <div className="cl-section" data-testid="checklist-reviews">
+      <h3 className="cl-section-head">
+        <span>Design reviews</span>
+        {canStart && onOpen && (
+          <button className="link small" onClick={() => onOpen(newReviewPage())} data-testid="checklist-review-new">
+            Start a review
+          </button>
+        )}
+      </h3>
+      {reviews.length > 0 && (
+        <ul role="list" className="cl-items">
+          {reviews.slice(0, REVIEWS_SHOWN).map(line)}
+        </ul>
+      )}
+      {reviews.length > REVIEWS_SHOWN && (
+        <details>
+          <summary className="small">{plural(reviews.length - REVIEWS_SHOWN, "older review")}</summary>
+          <ul role="list" className="cl-items">
+            {reviews.slice(REVIEWS_SHOWN).map(line)}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
+/** The rows of a review as text, with the answer and the note of each: for a static export. */
+function ReviewText({ rows, targetName }: { rows: ChecklistItem[]; targetName(t: CommentTarget): string }) {
+  return (
+    <details>
+      <summary className="small">{plural(rows.length, "row")}</summary>
+      <ul className="cl-review-rows">
+        {rows.map((i) => {
+          const st = rowState(i);
+          return (
+            <li key={i.id} data-testid={`checklist-review-row-${i.id}`}>
+              {i.text}
+              {i.target && !i.missing && <span className="muted small"> About {targetName(i.target)}.</span>}
+              <div className="small">
+                {st === "open" ? <span className="muted">Not answered</span> : <strong>{st === "skipped" ? "Does not apply" : verdictLabel(i.verdict!)}</strong>}
+                {i.verdictBy && <span className="muted"> by {i.verdictBy}</span>}
+                {i.verdictAt && <span className="muted">, {timeAgo(i.verdictAt)}</span>}
+              </div>
+              {i.answer && <div className="cl-answer-text">{i.answer}</div>}
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  );
+}
+
 // ---------------------------------------------------------------- one item
 
 interface RowProps {
@@ -331,9 +434,11 @@ interface RowProps {
   onShow(): void;
   onOpenTarget(t: CommentTarget): void;
   onOpenDecision?(id: string): void;
+  /** For a task made from a row of a design review: the review, null when it was deleted, and how to open it. */
+  fromReview: { id: string | null; onOpen?(page: string): void } | null;
 }
 
-function ItemRow({ item, state, api, selected, sections, shown, onShow, onOpenTarget, onOpenDecision }: RowProps) {
+function ItemRow({ item, state, api, selected, sections, shown, onShow, onOpenTarget, onOpenDecision, fromReview }: RowProps) {
   const { can } = api;
   const [editing, setEditing] = useState(false);
   const [answering, setAnswering] = useState(false);
@@ -433,6 +538,16 @@ function ItemRow({ item, state, api, selected, sections, shown, onShow, onOpenTa
                 BMO
               </span>
             )}
+            {fromReview &&
+              (fromReview.id !== null && fromReview.onOpen ? (
+                <button className="cl-chip target" onClick={() => fromReview.onOpen!(reviewPage(fromReview.id))} title="Open the review" data-testid={`checklist-from-review-${item.id}`}>
+                  <Icon name="checklist" size={10} /> From a design review
+                </button>
+              ) : (
+                <span className="cl-chip" data-testid={`checklist-from-review-${item.id}`}>
+                  From a design review
+                </span>
+              ))}
             {skipped && <span className="cl-chip skip">Skipped</span>}
             {item.target &&
               (item.missing ? (

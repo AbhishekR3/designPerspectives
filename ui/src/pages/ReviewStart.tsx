@@ -1,0 +1,316 @@
+/**
+ * The form that starts a design review (REC-05, Wave 31): what is reviewed, and what its rows are made of: dp's "Design review" list,
+ * reference notes, open findings and rules. Nothing is stored before "Start the review". The choices are the server's, for the scope
+ * and the version shown; another scope loads them again, and the ticks that still have a row stay.
+ */
+
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { api } from "../api";
+import { SEVERITY_COLOR, SEVERITY_WORD } from "../common/findingsText";
+import { errorMessage } from "../common/notify";
+import { plural } from "../common/plural";
+import { firstPicks, reviewRequest, rowsOf, ruleChoiceNote, ruleGroups, scopeGroups, scopeTarget, type Picked, type PickedPart } from "../common/reviewText";
+import { useBusy } from "../panels/formParts";
+import { REVIEW_ROWS_MAX, type AppState, type DesignReviewChoices, type DesignReviewRequest } from "../types";
+
+interface Props {
+  state: AppState;
+  /** The system or container of the address; null: the whole model. */
+  scope: string | null;
+  /** Another scope was chosen: write it to the address. */
+  onScope(id: string | null): void;
+  /** Resolves when the review is there, or was refused. */
+  onStart(body: DesignReviewRequest): Promise<void>;
+  onOpenReference(): void;
+}
+
+export function ReviewStart({ state, scope, onScope, onStart, onOpenReference }: Props) {
+  const groups = useMemo(() => scopeGroups(state.elements), [state.elements]);
+  const known = scope === null || groups.some((g) => g.options.some((o) => o.id === scope));
+  const asked = known ? scope : null;
+  const [choices, setChoices] = useState<{ of: string; data: DesignReviewChoices } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [picked, setPicked] = useState<Picked | null>(null);
+  const [busy, guard] = useBusy();
+  const [retry, setRetry] = useState(0);
+
+  const of = JSON.stringify([state.model.ref, state.version, asked]);
+  useEffect(() => {
+    let live = true;
+    api.reviewChoices(asked).then(
+      (data) => {
+        if (!live) return;
+        setChoices({ of, data });
+        setError(null);
+        // The first choices say what is ticked to begin with; later ones change no tick.
+        setPicked((p) => p ?? firstPicks(data));
+      },
+      (e) => live && setError(errorMessage(e)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [of, asked, retry]);
+
+  const data = choices?.data ?? null;
+  const loading = !error && choices?.of !== of;
+  const request = data && picked ? reviewRequest({ ...data, scope: scopeTarget(asked) }, picked) : null;
+  const rows = data && request ? rowsOf(data, request) : 0;
+  const ready = !loading && !error && rows > 0 && rows <= REVIEW_ROWS_MAX;
+
+  const set = (part: PickedPart, ids: readonly string[], on: boolean) =>
+    setPicked((p) => {
+      if (!p) return p;
+      const next = new Set(p[part]);
+      for (const id of ids)
+        if (on) next.add(id);
+        else next.delete(id);
+      return { ...p, [part]: next };
+    });
+  const tick = (part: PickedPart, id: string, label: ReactNode) => (
+    <li key={id}>
+      <label className="dreview-tick">
+        <input type="checkbox" checked={!!picked?.[part].has(id)} onChange={(e) => set(part, [id], e.target.checked)} data-testid={`review-pick-${part}-${id}`} />
+        <span>{label}</span>
+      </label>
+    </li>
+  );
+
+  return (
+    <form
+      className="dreview-start"
+      aria-label="Start a review"
+      data-testid="review-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (request && ready) void guard(() => onStart(request));
+      }}
+    >
+      <p className="muted">A review is a list of rows, each a problem to look for. Look at the design, answer each row and note what you saw. The answers are kept with the checklist, for the team.</p>
+      <label className="field dreview-scope">
+        <span>What is reviewed</span>
+        <select value={asked ?? ""} onChange={(e) => onScope(e.target.value || null)} data-testid="review-scope">
+          <option value="">The whole model</option>
+          {groups.map((g) => (
+            <optgroup key={g.label} label={g.label}>
+              {g.options.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.name}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+      </label>
+      {!known && (
+        <p role="alert" data-testid="review-scope-unknown">
+          “{scope}” is not a system or container of this version, so the whole model is chosen.
+        </p>
+      )}
+      <p data-testid="review-version">
+        <span className="muted">Version:</span> {state.model.ref === "main" ? "Main model" : state.model.title}
+      </p>
+      {error && (
+        <p className="error" role="alert">
+          Could not load what a review can hold: {error}{" "}
+          <button
+            type="button"
+            className="small"
+            onClick={() => {
+              setError(null);
+              setRetry(retry + 1);
+            }}
+          >
+            Retry
+          </button>
+        </p>
+      )}
+      {!data && !error && <p className="muted">Loading…</p>}
+      {data && picked && request && (
+        <>
+          <Part title="Design review list" chosen={request.list ? data.list.length : 0} of={data.list.length} testId="list">
+            <label className="dreview-tick">
+              <input type="checkbox" checked={picked.list} onChange={(e) => setPicked({ ...picked, list: e.target.checked })} data-testid="review-pick-list" />
+              <span>Add the {plural(data.list.length, "row")} of dp&apos;s own list</span>
+            </label>
+            <details>
+              <summary>Show the rows</summary>
+              <ul>
+                {data.list.map((r) => (
+                  <li key={r.key}>
+                    <span className="muted small">{r.topic}:</span> {r.text}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </Part>
+
+          <Part
+            title="Reference notes"
+            chosen={request.notes.length}
+            of={data.notes.length}
+            testId="notes"
+            onAll={(on) =>
+              set(
+                "notes",
+                data.notes.map((n) => n.slug),
+                on,
+              )
+            }
+          >
+            {data.notes.length === 0 ? (
+              <p className="muted" data-testid="review-no-notes">
+                The library has no notes yet.{" "}
+                {state.can.reference && (
+                  <>
+                    “Add starter entries” on the{" "}
+                    <button type="button" className="link" onClick={onOpenReference} data-testid="review-open-reference">
+                      Reference notes
+                    </button>{" "}
+                    page brings a first set of patterns and anti-patterns.
+                  </>
+                )}
+              </p>
+            ) : (
+              <details open>
+                <summary>Choose notes</summary>
+                <ul role="list" className="dreview-ticks">
+                  {data.notes.map((n) =>
+                    tick(
+                      "notes",
+                      n.slug,
+                      <>
+                        {n.title}
+                        {n.check && <span className="muted small"> Pre-selected for review.</span>}
+                        {n.summary && <span className="muted small"> {n.summary}</span>}
+                      </>,
+                    ),
+                  )}
+                </ul>
+              </details>
+            )}
+          </Part>
+
+          <Part
+            title="Open findings"
+            chosen={request.findings.length}
+            of={data.findings.length}
+            testId="findings"
+            onAll={(on) =>
+              set(
+                "findings",
+                data.findings.map((f) => f.id),
+                on,
+              )
+            }
+          >
+            {data.findings.length === 0 ? (
+              <p className="muted">No open finding is about this.</p>
+            ) : (
+              <details>
+                <summary>Choose findings</summary>
+                <ul role="list" className="dreview-ticks">
+                  {data.findings.map((f) =>
+                    tick(
+                      "findings",
+                      f.id,
+                      <>
+                        <span className="finding-severity">
+                          <span className="dot" style={{ background: SEVERITY_COLOR[f.severity] }} />
+                          {SEVERITY_WORD[f.severity]}
+                        </span>{" "}
+                        {f.title}
+                      </>,
+                    ),
+                  )}
+                </ul>
+              </details>
+            )}
+            {data.moreFindings > 0 && (
+              <p className="muted" data-testid="review-more-findings">
+                {plural(data.moreFindings, "more finding")} {data.moreFindings === 1 ? "is" : "are"} open here: the most serious ones are listed. Review a smaller part to choose among the rest.
+              </p>
+            )}
+          </Part>
+
+          <Part
+            title="Rules"
+            chosen={request.rules.length}
+            of={data.rules.length}
+            testId="rules"
+            onAll={(on) =>
+              set(
+                "rules",
+                data.rules.map((r) => r.id),
+                on,
+              )
+            }
+          >
+            <details>
+              <summary>Choose rules</summary>
+              {ruleGroups(data.rules).map((g) => (
+                <fieldset key={g.label} className="dreview-rules">
+                  <legend>{g.label}</legend>
+                  <ul role="list" className="dreview-ticks">
+                    {g.rules.map((r) => {
+                      const note = ruleChoiceNote(r.state);
+                      return tick(
+                        "rules",
+                        r.id,
+                        <>
+                          {r.title}
+                          {note && <span className="muted small"> ({note})</span>}
+                          {r.text !== r.title && <span className="muted small dreview-says"> {r.text}</span>}
+                        </>,
+                      );
+                    })}
+                  </ul>
+                </fieldset>
+              ))}
+            </details>
+          </Part>
+
+          <div className="dreview-go">
+            <button type="submit" className="primary" disabled={!ready} aria-busy={busy} aria-describedby="review-total" data-testid="review-start">
+              Start the review
+            </button>
+            <span id="review-total" role="status" data-testid="review-total">
+              {loading
+                ? "Loading what fits this scope…"
+                : rows > REVIEW_ROWS_MAX
+                  ? `${rows} rows are chosen. A review can have at most ${REVIEW_ROWS_MAX}: take some ticks away.`
+                  : rows === 0
+                    ? "Nothing is chosen yet."
+                    : `The review will have ${plural(rows, "row")}.`}
+            </span>
+          </div>
+        </>
+      )}
+    </form>
+  );
+}
+
+/** One source of rows: how many are chosen, and all or none of them at once. */
+function Part({ title, chosen, of, testId, onAll, children }: { title: string; chosen: number; of: number; testId: string; onAll?(on: boolean): void; children: ReactNode }) {
+  return (
+    <section className="dreview-part" aria-labelledby={`review-part-${testId}`} data-testid={`review-part-${testId}`}>
+      <div className="dreview-part-head">
+        <h2 id={`review-part-${testId}`}>{title}</h2>
+        <span className="muted small" data-testid={`review-count-${testId}`}>
+          {chosen} of {of} chosen
+        </span>
+        {onAll && of > 0 && (
+          <>
+            <button type="button" className="tiny" onClick={() => onAll(true)} aria-label={`Choose all: ${title}`} data-testid={`review-all-${testId}`}>
+              All
+            </button>
+            <button type="button" className="tiny" onClick={() => onAll(false)} aria-label={`Choose none: ${title}`} data-testid={`review-none-${testId}`}>
+              None
+            </button>
+          </>
+        )}
+      </div>
+      {children}
+    </section>
+  );
+}

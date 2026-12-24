@@ -87,6 +87,10 @@ import type {
   CommentList,
   CommentTarget,
   CommentThread,
+  DesignReviewChoices,
+  DesignReviewCommentResponse,
+  DesignReviewRequest,
+  DesignReviewResponse,
   BacktrackResult,
   ObservedTrace,
   TraceList,
@@ -408,10 +412,21 @@ export const api = {
   checklist: () => request<ChecklistResponse>("GET", "/checklist"),
   checklistAdd: (body: { text: string; kind?: ChecklistKind; section?: string; target?: CommentTarget }) => request<ChecklistItem>("POST", "/checklist", body),
   checklistStarter: (id: string) => request<ChecklistResponse>("POST", `/checklist/starters/${enc(id)}`, {}),
-  checklistPatch: (id: string, patch: { text?: string; kind?: ChecklistKind; section?: string; status?: ChecklistStatus; answer?: string; target?: CommentTarget | null }) =>
+  /** `verdict`: on a row of a design review only (null takes the answer back). */
+  checklistPatch: (id: string, patch: { text?: string; kind?: ChecklistKind; section?: string; status?: ChecklistStatus; answer?: string; target?: CommentTarget | null; verdict?: string | null }) =>
     request<ChecklistItem>("PATCH", `/checklist/${enc(id)}`, patch),
   checklistDelete: (id: string) => request("DELETE", `/checklist/${enc(id)}`),
   checklistClear: (status: "done" | "skipped") => request<ChecklistResponse>("POST", "/checklist/clear", { status }),
+  // Design reviews (REC-05, Wave 31): their rows are items of the checklist. Nothing here is in a static export.
+  /** What a review of this system or container (null: the whole model) can be made of. */
+  reviewChoices: (scope: string | null) => request<DesignReviewChoices>("GET", `/reviews/choices${scope === null ? "" : `?scope=${enc(scope)}`}`),
+  startReview: (body: DesignReviewRequest) => request<DesignReviewResponse>("POST", "/reviews", body),
+  review: (id: string) => request<DesignReviewResponse>("GET", `/reviews/${enc(id)}`),
+  deleteReview: (id: string) => request("DELETE", `/reviews/${enc(id)}`),
+  /** A task on the checklist made from a row; the answer is the task. */
+  reviewFollowUp: (row: string, text: string) => request<ChecklistItem>("POST", `/checklist/${enc(row)}/follow-up`, { text }),
+  reviewComment: (row: string, body: { text: string; kind: CommentKind; target?: CommentTarget; author?: string }) =>
+    request<DesignReviewCommentResponse>("POST", `/checklist/${enc(row)}/comment`, body),
   deleteReply: (id: string, replyId: string) => request<CommentThread>("DELETE", `/comments/${enc(id)}/replies/${enc(replyId)}`),
   deleteRelationship: (id: string) => request("DELETE", `/relationships/${enc(id)}`),
   createTagGroup: (body: object) => request("POST", "/tag-groups", body),
