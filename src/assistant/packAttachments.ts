@@ -39,7 +39,7 @@ import { extOf, hiddenPath, localTarget, PICK_TEXT, realLocalFile } from "../cor
 import type { Workspace } from "../core/workspace.js";
 import { inlineMarkdown, inlineText, markdownBlocks, type MdInline } from "../shared/markdown.js";
 import { ATTACHMENT_TYPE_INFO, type AttachmentRef, type AttachmentType, type CommentThread, type Decision } from "../shared/types.js";
-import { LOCAL_FILE_KEY, type LeftOut, type ListedAttachment, type PackItem } from "./contextPack.js";
+import { ATTACHMENT_KEY, LOCAL_FILE_KEY, type LeftOut, type ListedAttachment, type PackItem } from "./contextPack.js";
 import { allStickies, objectWords } from "./packNotes.js";
 import { deniedName, redactAttachmentText } from "./redact.js";
 
@@ -444,7 +444,7 @@ export function attachedFiles(ws: Workspace, scope: AttachmentScope, store: Atta
         return "not sent (the stored file does not match its sha256: it was changed outside dp)";
       }
       if (!read) return notStored();
-      const key = `attachment:${hash}`;
+      const key = `${ATTACHMENT_KEY}${hash}`;
       const r = redactAttachmentText(key, plainText(read.bytes.toString("utf-8")));
       if (r.failed) {
         leftOut.push({ what: contentsOf, reason: "left out on purpose: it could not be checked for secrets", block });

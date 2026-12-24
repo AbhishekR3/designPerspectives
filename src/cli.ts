@@ -713,8 +713,11 @@ export function program(): Command {
       }
       const drafts = new Drafts(project);
       const code = new DiskCode(project.codeRoot);
+      const written = `${path.join(ARCH_DIR, "import", "evidence.json")} and analysis.json`;
+      let scanned = false;
       try {
         const { evidence, analysis } = scanProject(project, drafts, code, ownFolderTest(project, code));
+        scanned = true;
         const summary = evidenceSummary(evidence);
         const { interview } = interviewOverview(loadInterview(project, drafts));
         let offer: Omit<HandoffOffer, "prompt"> | null = null;
@@ -742,7 +745,7 @@ export function program(): Command {
           console.log(`${unclear} ${unclear === 1 ? "import matches several files, so it is" : "imports match several files, so they are"} not counted (evidence.json lists the first ones).`);
         for (const l of summary.limits) console.log(terminalLine(`! Scan limit: ${l.detail}${l.path ? ` (${l.path})` : ""}`));
         for (const n of summary.notParsed) console.log(terminalLine(`! Not parsed: ${n.path}: ${n.reason}`));
-        console.log(`Wrote ${path.join(ARCH_DIR, "import", "evidence.json")} and analysis.json.`);
+        console.log(`Wrote ${written}.`);
         if (interview?.problem) console.log(terminalLine(`! ${interview.problem}`));
         else if (interview?.questions) console.log(`${interview.questions} question${interview.questions === 1 ? "" : "s"}; open the Import page (dp serve).`);
         if (o.plan) process.stdout.write(`\n${analysisTable(analysis, bmoSizeFor(analysis, { creds: credentialStore(project.root), root: project.root }))}`);
@@ -750,12 +753,15 @@ export function program(): Command {
           console.log(`\nWrote the ${offer.task} prompt (${offer.promptVersion}, about ${offer.estTokens} tokens) to ${offer.folder}/:`);
           for (const name of offer.files) console.log(`  ${name}`);
           if (offer.split) console.log(`This can be asked in parts in the app (dp serve, the Import page): in this one prompt, ${offer.split.reason}.`);
+          if (offer.lost) console.log(`! Not in this prompt: ${offer.lost}, left out for size.`);
           console.log(`\nGive your coding agent this line:\n  ${offer.instruction}`);
           console.log("Then load result.json with dp serve (Import page), or check it by hand: dp import --check <result.json>.");
         }
       } catch (e) {
         if (e instanceof ModelError) {
           console.error(terminalLine(e.message));
+          // Only the prompt was refused, for its size or another reason: the scan before it is not lost.
+          if (scanned && o.prompt) console.error(`No prompt was written. The scan is done: it wrote ${written}.`);
           process.exit(1);
         }
         throw e;
@@ -1076,6 +1082,7 @@ function bmoCommands(p: Command): void {
       }
       if (r.route === "handoff") console.log("Ready through your own agent or chat app: dp writes the prompt to a file and reads the answer back.");
       else if (r.route === "command") console.log("Ready through your own agent program: dp runs the command above and reads its answer.");
+      else if (can.ok && runtime?.unusable) console.log(terminalLine(`A run is not possible now: ${runtime.reason}`));
       else console.log(can.ok ? "A run is possible." : `A run is not possible: ${can.reason}`);
     });
 
@@ -1434,9 +1441,10 @@ function bmoCommands(p: Command): void {
           err(`Files in the prompt: ${pv.files.length}${pv.files.length ? ` (${bytes} bytes)` : ""}.`);
           for (const f of pv.files) err(`  ${terminalLine(f.path)}  ${f.bytes} bytes, ${f.lines} lines${f.redactions ? `, ${f.redactions} value${f.redactions === 1 ? "" : "s"} hidden` : ""}`);
           err(sizeLine(pv));
-          if (dest.keepAliveSeconds !== undefined) err(`The model stays loaded ${dest.keepAliveSeconds} s after the run (keep-alive).`);
+          if (dest.keepAliveSeconds !== undefined)
+            err(dest.keepAliveSeconds === 0 ? "The model is unloaded at once after the run." : `The model stays loaded ${dest.keepAliveSeconds} s after the run (keep-alive).`);
           if (pv.redactions) err(`${pv.redactions} value${pv.redactions === 1 ? " in the text blocks was" : "s in the text blocks were"} hidden before sending.`);
-          for (const m of pv.notMasked) err(terminalLine(`Not masked (the project's "not a secret" list): ${m.file} line ${m.line}${m.key ? `, key ${m.key}` : ""}.`));
+          for (const m of pv.notMasked) err(terminalLine(`Not masked (the project's "not a secret" list): ${m.name ?? m.file} line ${m.line}${m.key ? `, key ${m.key}` : ""}.`));
           if (pv.notSecretProblem) err(pv.notSecretProblem);
           if (o.showPrompt) err(`\n--- system ---\n${terminalSafe(pv.system)}\n--- user ---\n${terminalSafe(pv.user)}\n--- end ---`);
           err(`Preview hash: ${pv.hash}`);
@@ -1450,6 +1458,7 @@ function bmoCommands(p: Command): void {
               : `This can be asked in parts in the app (dp serve): in one request, ${pv.split.reason}.`;
           if (tooLarge) die(`${tooLarge.message} ${split ? `${split} ` : ""}Nothing was sent.`);
           if (split) err(split);
+          if (pv.lost) err(`Not in this prompt: ${pv.lost}, left out for size.`);
           const runDeps = { env, settings, dpDir: path.join(project.root, ".dp"), who: gitUserName(project.dir) ?? null };
           let result;
           if (handoff && o.readResult) {

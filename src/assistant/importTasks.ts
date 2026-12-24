@@ -30,7 +30,7 @@ import { buildDigest, type Digest, type DigestScope } from "./codeExcerpts.js";
 import { LOCAL_FILE_KEY, type ContextPack } from "./contextPack.js";
 import { limitsFor } from "./contextWindow.js";
 import { fileGate, searchGate } from "./fileGate.js";
-import { importHintOf, importUnits } from "./importParts.js";
+import { importHintOf, importLossOf, importUnits } from "./importParts.js";
 import { handoffPrompt, openHandoffDir, readHandoffResult, readManifest, writeHandoff } from "./handoffBackend.js";
 import { modelText, unlabelledRelationships } from "./modelText.js";
 import { readNotSecret } from "./notSecret.js";
@@ -46,6 +46,7 @@ import {
   levelKinds,
   packBudget,
   preview,
+  narrowImport,
   sizeRefusal,
   type DescribeInput,
   type FeedbackNote,
@@ -388,12 +389,14 @@ export function buildInputs(
 }
 
 /** The most times the digest of one prompt is built. */
-const MAX_DIGEST_PASSES = 3;
+const MAX_DIGEST_PASSES = 4;
+/** Tokens the manifest may still grow by in the last pass, where it says what the digest left out: a longer count, a line for one more file that was cut. */
+const MANIFEST_ROOM = 30;
 
 /**
  * `buildInputs`, with the digest cut until the whole prompt fits in `inputTokens` (Wave 14a: what the model's context window
  * leaves; absent: the digest is not cut to fit). What the rest of the prompt takes is known only once it was built, so the
- * prompt is built and measured, and the digest is built again with what is left, up to three times in all. When it still does
+ * prompt is built and measured, and the digest is built again with what is left, up to four times in all. When it still does
  * not fit, the last one is returned and the size check refuses it (`sizeRefusal`).
  *
  * A redaction remembers what the inputs it saw masked and let through, so each pass reads the code under a new one (`fresh`),
@@ -423,7 +426,7 @@ export function fitInputs(
     }
     if (estTokens <= limit) return { inputs, redaction };
     // What is left for the digest once the rest is taken off (2: both numbers are rounded up).
-    max = Math.max(0, limit - (estTokens - digest.estTokens) - 2);
+    max = Math.max(0, limit - (estTokens - digest.estTokens) - 2 - (pass === MAX_DIGEST_PASSES - 1 ? MANIFEST_ROOM : 0));
   }
 }
 
@@ -448,7 +451,8 @@ export function writeImportHandoff(project: Project, drafts: Drafts, code: CodeS
   const sizes: Pick<TaskContext, "limits" | "maxInputTokens"> = limits ? { limits, maxInputTokens: limits.inputTokens } : {};
   const variant: Variant = req.chat ? "direct" : "handoff";
   const base = taskContext(project, code, variant);
-  const context = (redaction: RedactionScope): TaskContext => ({ ...base, ...sizes, redaction });
+  const narrow = req.task === "import-level" && req.level ? { narrow: narrowImport(req.level, !!limits) } : {};
+  const context = (redaction: RedactionScope): TaskContext => ({ ...base, ...sizes, ...narrow, redaction });
   const setup = req.task === "import-level" ? levelSetup(project, code, req) : undefined;
   const told: Told | undefined = setup && { interview: interviewFor(project, drafts, req) };
   const digestCap = setup && told && !limits ? digestCapOf({ setup, told, variant, sizes }) : undefined;
@@ -463,7 +467,7 @@ export function writeImportHandoff(project: Project, drafts: Drafts, code: CodeS
   let built;
   try {
     built = preview(task, inputs, context(redaction));
-    const tooLarge = sizeRefusal(task, built.estTokens, sizes);
+    const tooLarge = sizeRefusal(task, built.estTokens, { ...sizes, ...narrow });
     if (tooLarge) throw tooLarge;
   } catch (e) {
     if (e instanceof BmoError) throw new ModelError(e.message);
@@ -473,7 +477,9 @@ export function writeImportHandoff(project: Project, drafts: Drafts, code: CodeS
   const manifest = writeHandoff(project.root, task, built, how);
   const { text: _text, ...rest } = req;
   const units = setup ? importUnits({ setup }) : req.task === "suggest-labels" ? importUnits({ labels: (inputs as SuggestLabelsInput).relationships }) : null;
-  const split = units && importHintOf({ task, inputs, context: context(redaction), importUnits: units, ...(digestCap === undefined ? {} : { digestCap }) }, built.estTokens);
+  const measured = { task, inputs, context: context(redaction), ...(units ? { importUnits: units } : {}), ...(digestCap === undefined ? {} : { digestCap }) };
+  const split = importHintOf(measured, built.estTokens);
+  const lost = split ? null : importLossOf(measured);
   // Kept for the reply: only what does not fit in one prompt can be asked for in parts.
   atomicWrite(requestPath(project.root), stableJson({ ...rest, ...(split ? { split: true } : {}), hash: manifest.hash }));
   // The description is what a person typed: kept by the server so the draft made from the result can check the notes against it.
@@ -487,6 +493,7 @@ export function writeImportHandoff(project: Project, drafts: Drafts, code: CodeS
     estTokens: built.estTokens,
     ...(told ? { told: toldText(told.interview, inputs as ImportLevelInput, built.pack, { chat: !!req.chat, onList: checklistNotes(project, code, setup!).notes.length }) } : {}),
     ...(split ? { split } : {}),
+    ...(lost !== null ? { lost } : {}),
   };
 }
 

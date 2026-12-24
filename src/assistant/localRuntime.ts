@@ -113,12 +113,18 @@ export async function readRuntime(s: BmoSettings, opts: RuntimeOptions = {}): Pr
   if (!base) return none("The endpoint in the BMO settings is not allowed.");
   const { host } = new URL(base);
   const [show, ps] = await Promise.all([askShow(base, model, opts), ask(base, "/api/ps", null, opts)]);
-  if (!show && !ps) return none(`dp could not reach Ollama at ${host}, or it gave no answer in time.`);
+  const unusable = (reason: string): BmoRuntime => ({ ...none(reason), unusable: true });
+  if (!show && !ps) return unusable(`dp could not reach Ollama at ${host}, or it gave no answer in time.`);
   // Ollama's own 404 is {"error": "model '...' not found"}; a 404 in another shape comes from something else at that address.
-  if (show?.status === 404 && isObj(show.json) && typeof show.json.error === "string") return none(`Ollama at ${host} has no model "${model}".`);
+  if (show?.status === 404 && isObj(show.json) && typeof show.json.error === "string") return unusable(`Ollama at ${host} has no model "${model}".`);
   const window = windowIn(show);
   const at = loadedIn(ps, model);
-  if (at.loaded === null) return none(window === null ? `The server at ${host} did not answer in the format Ollama uses.` : "Ollama did not say whether the model is loaded.", window);
+  if (at.loaded === null && window === null) {
+    const reason = `The server at ${host} did not answer in the format Ollama uses.`;
+    // With an answer that is at least JSON a run may still work: nothing here says it would not.
+    return [show, ps].some((a) => a?.status === 200 && isObj(a.json)) ? none(reason) : unusable(reason);
+  }
+  if (at.loaded === null) return none("Ollama did not say whether the model is loaded.", window);
   // The window and the GPU share are shown from their own fields, so the sentence does not say them again.
   const reason = at.loaded ? "The model is loaded." : "The model is not loaded now: dp loads a model only when a run needs it.";
   return { provider: s.provider, model, window, ...at, reason };

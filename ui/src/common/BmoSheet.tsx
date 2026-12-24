@@ -30,9 +30,9 @@ import { MarkdownInline } from "./Markdown";
 import { BmoHandoffSteps } from "./BmoHandoff";
 import { BmoProposal } from "./BmoProposal";
 import { noRepeat } from "./bmoTurnsText";
-import { inParts, splitReason } from "./importPartsText";
+import { inParts, lostText, splitReason } from "./importPartsText";
 import { isTooLarge, RequestSize } from "./RequestSize";
-import { ALWAYS_HIDDEN_TEXT, alwaysHidden } from "./maskedText";
+import { ALWAYS_HIDDEN_TEXT, alwaysHidden, choiceAfter, itemText } from "./maskedText";
 import { llmMode } from "./bmoConnect";
 import { ConnectLlm } from "./ConnectLlm";
 import { CopyButton } from "./CopyButton";
@@ -160,6 +160,8 @@ export function BmoSheet({
   const hint = onSplit && (phase.name === "preview" || phase.name === "running") ? phase.preview.split : undefined;
   const needed = hint?.level === "needed";
   const over = phase.name === "preview" && isTooLarge(phase.preview);
+  // What it leaves out has to be said also where no split is offered. (One that is too large is not sent, and its preview says why.)
+  const lost = !hint && !over && (phase.name === "preview" || phase.name === "running") ? lostText(phase.preview) : null;
   const split = () => onSplit!(handoff ? "handoff" : "direct");
   // The guided import says what is wrong once, in plain words where it has them, and asks again: there is no agent here to paste errors to.
   const plain = !!request.into;
@@ -225,6 +227,11 @@ export function BmoSheet({
                 Split into parts
               </button>
             </div>
+          )}
+          {lost && (
+            <p className="warn-note small" id="bmo-lost" data-testid="bmo-lost">
+              {lost}
+            </p>
           )}
           <PreviewView
             status={status}
@@ -315,14 +322,14 @@ export function BmoSheet({
             </button>
             {!handoff && !(needed && over) && (
               <button
-                className={needed ? undefined : "primary"}
+                className={needed || lost ? undefined : "primary"}
                 onClick={() => (over ? undefined : void send(phase.preview))}
                 onKeyDown={noRepeat}
                 aria-disabled={over || undefined}
-                aria-describedby={over ? "bmo-too-large" : undefined}
+                aria-describedby={over ? "bmo-too-large" : lost ? "bmo-lost" : undefined}
                 data-testid="bmo-send"
               >
-                {needed ? "Send in one request anyway" : "Send to BMO"}
+                {needed ? "Send in one request anyway" : lost ? "Send it anyway" : "Send to BMO"}
               </button>
             )}
           </>
@@ -777,8 +784,7 @@ export function CommandShown({ preview }: { preview: BmoPreview }) {
   );
 }
 
-const itemKey = (i: { file: string; line: number; key?: string }) => `${i.file}\u0000${i.line}\u0000${i.key ?? ""}`;
-const itemText = (i: BmoMaskedItem) => `${i.file}:${i.line}${i.key ? ` · ${i.key}` : ""} · ${i.kind}`;
+const itemKey = (i: BmoMaskedItem) => [i.file, i.line, i.key ?? "", i.kind].join("\u0000");
 
 /**
  * Wave 25a (COD-03): the values hidden in the prompt, each by where it is and its kind, never the value, with a choice to send
@@ -791,12 +797,8 @@ export function MaskedValues({ preview, onChange, noAll }: { preview: BmoPreview
   if (!masked.length && !sentAsIs.length && !notMasked.length && !preview.notSecretProblem) return null;
   const all = preview.sendAsIs === "all";
   const chosen = new Set(sentAsIs.map(itemKey));
-  const toggle = (i: BmoMaskedItem, on: boolean) => {
-    const next = on ? [...sentAsIs, i] : sentAsIs.filter((x) => itemKey(x) !== itemKey(i));
-    onChange(next.length ? next.map(({ file, line, key }) => ({ file, line, ...(key ? { key } : {}) })) : undefined);
-  };
-  // With "all", what is still masked is what stays hidden.
-  const rows = [...masked, ...sentAsIs].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+  // With "all", what is still masked is what stays hidden. A row stays where it is when it is ticked.
+  const rows = [...masked, ...sentAsIs].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || itemKey(a).localeCompare(itemKey(b)));
   const choosable = rows.some((i) => !alwaysHidden(i.file));
   const someNever = rows.some((i) => alwaysHidden(i.file));
   return (
@@ -829,7 +831,7 @@ export function MaskedValues({ preview, onChange, noAll }: { preview: BmoPreview
                       type="checkbox"
                       checked={chosen.has(itemKey(i))}
                       disabled={all}
-                      onChange={(e) => toggle(i, e.target.checked)}
+                      onChange={(e) => onChange(choiceAfter(preview.sendAsIs, i, e.target.checked))}
                       data-testid="bmo-send-as-is"
                       aria-label={`Send as it is: ${itemText(i)}`}
                     />

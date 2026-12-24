@@ -181,6 +181,9 @@ const PROJECT_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/;
 
 export { isLinkLocal, isLoopback };
 
+/** What a person does to allow an address of their own: the page's box, or the option of the command. */
+const ALLOW_CUSTOM = 'tick "Allow a custom endpoint" in the BMO settings, or give dp bmo set the option --allow-custom-endpoint';
+
 /**
  * Check an endpoint for a provider. Returns the normalised base (no trailing slash) or an error message.
  * The rules are the same whether the endpoint is the default or a custom one, so a default can never be weaker.
@@ -189,12 +192,12 @@ export function checkEndpoint(provider: Provider, endpoint: string | undefined, 
   if (provider === "openai-compatible" && endpoint === undefined) return { error: "Give the address of the server (for example http://127.0.0.1:8080)." };
   const raw = endpoint ?? PROVIDER_BASE[provider as keyof typeof PROVIDER_BASE];
   if (endpoint !== undefined && (provider === "anthropic" || provider === "openai") && !allowCustom) {
-    return { error: `The ${provider === "anthropic" ? "Claude API" : "OpenAI API"} is reached at ${PROVIDER_BASE[provider]} only; another endpoint needs "allowCustomEndpoint": true as well.` };
+    return { error: `The ${provider === "anthropic" ? "Claude API" : "OpenAI API"} is reached at ${PROVIDER_BASE[provider]} only; for another endpoint, ${ALLOW_CUSTOM}.` };
   }
   try {
     const u = checkServiceUrl(raw, "endpoint");
     if (provider !== "openai-compatible") return { base: baseOf(u) };
-    if (!allowCustom && !isLoopback(u.hostname)) return { error: 'A server that is not this computer (127.0.0.1, ::1, localhost) needs "allowCustomEndpoint": true as well.' };
+    if (!allowCustom && !isLoopback(u.hostname)) return { error: `For a server that is not this computer (127.0.0.1, ::1, localhost), ${ALLOW_CUSTOM}.` };
     // These servers write their address with or without /v1; dp adds it to the path itself.
     return { base: baseOf(u).replace(/\/v1$/, "") };
   } catch (e) {

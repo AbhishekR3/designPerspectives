@@ -60,7 +60,7 @@ import { isHidden } from "../core/util.js";
 import type { Intake } from "../import/intake.js";
 import { compileGlob, globMatches } from "../import/globs.js";
 import { ENTROPY_MIN, MASK, TOKEN_SHAPES, entropy, isColumnType, isSecretName, secretLike } from "../shared/secretFields.js";
-import type { BmoMaskedItem, BmoNotMaskedItem, BmoNotSecretEntry, BmoSendAsIs } from "../shared/types.js";
+import type { BmoMaskedItem, BmoNotMaskedItem, BmoNotSecretEntry, BmoSendAsIs, BmoSentAsIsItem } from "../shared/types.js";
 import { entryMatches } from "./notSecret.js";
 
 // ------------------------------------------------------------------ which files
@@ -240,7 +240,7 @@ export interface Redacted {
 /**
  * How one redaction lets a value through (Wave 25a). `decide` is asked about each value the rules would mask (one that is
  * not already MASK) and answers true to mask it. `strip`: the line the last check (`secretLike`) looks at, with the values
- * already let through taken out.
+ * already let through masked.
  */
 interface RedactPolicy {
   decide(item: MaskItem, value: string): boolean;
@@ -253,21 +253,72 @@ interface Source {
   /** `read:<path>` (a file read through the gate) or `item:<pack key>` (an item of the pack). */
   via: string;
   code: boolean;
+  /** The text itself: how often a value stands on a line of it. */
+  text: string;
   /** The file and line a line of the text stands for (an excerpt numbered `N: ...`), or the text's own. */
   lineOf?: (line: number) => { file: string; line: number; code: boolean };
 }
+
+/** One item of the "send as it is" choice. */
+type Spot = Exclude<BmoSendAsIs, "all">[number];
 
 /** How a value let through went out: the status and entry of the first place that let it through in this build. */
 interface Passed {
   status: "sent" | "not-secret";
   entry?: BmoNotSecretEntry;
+  /** The items of the choice that let it through, at whatever place. */
+  by: ReadonlySet<Spot>;
 }
 
 interface Hit extends BmoMaskedItem {
   via: string;
   status: "masked" | "sent" | "not-secret";
   entry?: BmoNotSecretEntry;
+  /** The item of the choice that names it. */
+  chosen?: Spot;
+  /** Only a value let through is found by several rules. The findings (`hitId`) that let this one through on its line before: they stand for it. */
+  under?: readonly string[];
 }
+
+/** What a finding is listed as, whatever text it was found in. */
+const hitId = (h: BmoMaskedItem): string => JSON.stringify([h.file, h.line, h.key ?? null, h.kind]);
+
+/** What one build found and let through. */
+interface BuildState {
+  /** The lines of the values let through, each with how the first place holding it went out: in memory only. */
+  passed: Map<string, Passed>;
+  /** The same lines by the place they stand at (the text, the file and the line), each with the findings that let it through there. */
+  places: Map<string, readonly { text: string; first: BmoMaskedItem }[]>;
+  hits: Map<string, Hit>;
+  /** By finding: the values it let through (what the choice's other items let through of them is asked once all are known). */
+  values: Map<string, ReadonlySet<string>>;
+}
+
+const copyState = (s: BuildState): BuildState => ({
+  passed: new Map(s.passed),
+  places: new Map(s.places),
+  hits: new Map(s.hits),
+  values: new Map(s.values),
+});
+
+/** The lines of a value that hold something, trimmed, each with its number in the value (0: the first). */
+const linesOf = (value: string): { n: number; text: string }[] =>
+  value
+    .split("\n")
+    .map((l, n) => ({ n, text: l.trim() }))
+    .filter((l) => l.text);
+
+const unquoted = (text: string): string | undefined => /^(["'`])(.*)\1$/.exec(text)?.[2];
+
+/** Whether `text`, a line of a value, is `whole`, one that was let through, or a part of it. Some rules take the quotes around a value and some do not. */
+function isWithin(text: string, whole: string): boolean {
+  if (whole.includes(text)) return true;
+  const inside = unquoted(text);
+  return inside !== undefined && inside.length >= SENT_MIN && whole.includes(inside);
+}
+
+/** How often a value stands on a line, with or without quotes around it. */
+const timesOn = (line: string, text: string): number => line.split(unquoted(text) || text).length - 1;
 
 /** Never let through, whatever the choice or the list says: a value in a hidden path (what dp reads of one is always masked), under `.dp/`, or in a deny-listed name. */
 export function protectedPath(rel: string): boolean {
@@ -279,15 +330,17 @@ const cmpItem = (a: BmoMaskedItem, b: BmoMaskedItem): number => cmpStr(a.file, b
 const sameSpot = (s: { file: string; line: number; key?: string }, h: { file: string; line: number; key?: string }): boolean =>
   s.file === h.file && s.line === h.line && (s.key ?? null) === (h.key ?? null);
 
-/** `sendAsIs` in one canonical form (sorted, no repeats, fixed key order): what the hash covers. */
-export function canonicalSendAsIs(v: BmoSendAsIs): BmoSendAsIs {
-  if (v === "all") return "all";
-  const out: { file: string; line: number; key?: string }[] = [];
+/** Items of a choice sorted, without repeats and in one key order. */
+function sortedSpots(v: readonly Spot[]): Spot[] {
+  const out: Spot[] = [];
   for (const s of [...v].sort((a, b) => cmpStr(a.file, b.file) || a.line - b.line || cmpStr(a.key ?? "", b.key ?? ""))) {
     if (!out.some((o) => sameSpot(o, s))) out.push({ file: s.file, line: s.line, ...(s.key !== undefined ? { key: s.key } : {}) });
   }
   return out;
 }
+
+/** `sendAsIs` in one canonical form (sorted, no repeats, fixed key order): what the hash covers. */
+export const canonicalSendAsIs = (v: BmoSendAsIs): BmoSendAsIs => (v === "all" ? "all" : sortedSpots(v));
 
 /**
  * The values a person's "send as it is" choice let through, for one use: taking them out of an answer before it is stored
@@ -368,10 +421,10 @@ function sentParts(kind: string, value: string): string[] | null {
 /** What one prompt's build masked and let through, for the preview (only what the prompt holds). */
 export interface MaskReport {
   masked: BmoMaskedItem[];
-  sentAsIs: BmoMaskedItem[];
+  sentAsIs: BmoSentAsIsItem[];
   notMasked: BmoNotMaskedItem[];
   /** Items of `sendAsIs` that are not masked items of this prompt. */
-  unknown: { file: string; line: number; key?: string }[];
+  unknown: Spot[];
 }
 
 /**
@@ -385,14 +438,12 @@ export class RedactionScope {
   readonly sendAsIs: BmoSendAsIs | null;
   readonly notSecret: readonly BmoNotSecretEntry[];
   readonly notSecretProblem: string | null;
-  /** The lines of the values let through in this build, each with how the first place holding it went out: in memory only. */
-  #passed = new Map<string, Passed>();
-  #hits = new Map<string, Hit>();
+  #now: BuildState = { passed: new Map(), places: new Map(), hits: new Map(), values: new Map() };
   /** What the choice let through in any build of this scope (`sentValues`), and whether one of them could not be taken apart. */
   #sent = new Set<string>();
   #sentUnknown = false;
   /** The state before the first build of this scope (what reading the plan's inputs left), restored at the start of every build. */
-  #base: { passed: Map<string, Passed>; hits: Map<string, Hit> } | null = null;
+  #base: BuildState | null = null;
 
   constructor(o: { sendAsIs?: BmoSendAsIs | null; notSecret?: readonly BmoNotSecretEntry[]; notSecretProblem?: string | null } = {}) {
     this.sendAsIs = o.sendAsIs ? canonicalSendAsIs(o.sendAsIs) : null;
@@ -407,41 +458,62 @@ export class RedactionScope {
    * gate); every later build starts again from it.
    */
   beginBuild(): void {
-    if (!this.#base) this.#base = { passed: new Map(this.#passed), hits: new Map(this.#hits) };
-    else {
-      this.#passed = new Map(this.#base.passed);
-      this.#hits = new Map(this.#base.hits);
-    }
+    if (!this.#base) this.#base = copyState(this.#now);
+    else this.#now = copyState(this.#base);
   }
 
-  /** How the value went out when every line of it lies inside a value already let through in this build, else null. */
+  /**
+   * How the value went out when every line of it lies inside a value already let through in this build, else null; with every
+   * item of the choice that let one of those through (`by`).
+   */
   #coveredBy(value: string): Passed | null {
-    if (!this.#passed.size) return null;
-    const parts = value
-      .split("\n")
-      .map((l) => l.trim())
-      .filter(Boolean);
-    if (!parts.length) return null;
-    let by: Passed | null = null;
-    for (const p of parts) {
+    const { passed } = this.#now;
+    if (!passed.size) return null;
+    let first: Passed | null = null;
+    const by = new Set<Spot>();
+    for (const { text } of linesOf(value)) {
       let found: Passed | null = null;
-      for (const [x, how] of this.#passed) {
-        if (x.includes(p)) {
-          found = how;
-          break;
-        }
+      for (const [x, how] of passed) {
+        if (!isWithin(text, x)) continue;
+        found ??= how;
+        for (const s of how.by) by.add(s);
       }
       if (!found) return null;
-      by ??= found;
+      first ??= found;
     }
-    return by;
+    return first && { ...first, by };
   }
 
-  #pass(value: string, how: Passed): void {
-    for (const l of value.split("\n")) {
-      const p = l.trim();
-      if (p && !this.#passed.has(p)) this.#passed.set(p, how);
+  /**
+   * Remember a value let through, and how, at the places its lines stand at (`placeOf`; `lineAt`: the text of that line). Gives
+   * the findings that had let it through there before (`Hit.under`): all of it, or, for a finding under the same key, a part of
+   * it (a rule can take more of a line than another). A value that stands on the line more often than findings are listed for it
+   * may be another one, with a key of its own: it is no such finding, so it keeps its own row. Undefined when `hit` is the first
+   * or one of them.
+   */
+  #pass(value: string, how: Passed, hit: BmoMaskedItem, placeOf: (n: number) => string, lineAt: (n: number) => string): readonly string[] | undefined {
+    const { passed, places } = this.#now;
+    const under = new Set<string>();
+    const id = hitId(hit);
+    for (const { n, text } of linesOf(value)) {
+      const was = passed.get(text);
+      passed.set(text, was ? { ...was, by: new Set([...was.by, ...how.by]) } : how);
+      const place = placeOf(n);
+      const here = places.get(place) ?? [];
+      const holding = here.filter((x) => isWithin(text, x.text)).map((x) => x.first);
+      const ids = new Set(holding.map(hitId));
+      // Two rules can name one place in two ways (`--password`, `PASSWORD`), or without a key: that is one place, not two.
+      const names = new Set(holding.map((x) => (x.key ?? "").replace(/^-+/, "").toLowerCase()));
+      const times = timesOn(lineAt(n), text);
+      // Not found as it stands (it was written with escapes): only findings that cannot have two keys are one.
+      const known = times > 0 || holding.every((x) => x.key === undefined || hit.key === undefined || x.key === hit.key);
+      const one = ids.has(id)
+        ? hit
+        : (here.find((x) => sameSpot(x.first, hit) && (isWithin(text, x.text) || text.includes(x.text)))?.first ?? (known && names.size >= Math.max(times, 1) ? holding[0]! : hit));
+      if (!here.some((x) => x.text === text && hitId(x.first) === hitId(one))) places.set(place, [...here, { text, first: one }]);
+      under.add(hitId(one));
     }
+    return under.has(id) || !under.size ? undefined : [...under];
   }
 
   /** `numbered`: the value comes from an excerpt, whose lines start with their number. */
@@ -462,44 +534,70 @@ export class RedactionScope {
     return { values: [...this.#sent], complete: this.sendAsIs !== "all" && !this.#sentUnknown && this.#base !== null };
   }
 
+  /** The line as it reads with the values let through masked, so the last check sees what it sees when none is let through. */
   #strip(line: string): string {
     let out = line;
     // Short parts are not taken out of other lines: removing one or two characters could hide a real secret from the check.
-    for (const p of this.#passed.keys()) if (p.length >= 4) out = out.split(p).join("");
+    for (const p of this.#now.passed.keys()) if (p.length >= 4) out = out.split(p).join(MASK);
     return out;
   }
 
-  #status(file: string, line: number, item: MaskItem, code: boolean): { status: Hit["status"]; entry?: BmoNotSecretEntry } {
+  #status(file: string, line: number, item: MaskItem, code: boolean): Pick<Hit, "status" | "entry" | "chosen"> {
     if (code && protectedPath(file)) return { status: "masked" };
     if (item.key !== undefined) {
       const entry = this.notSecret.find((e) => entryMatches(e, file, item.key!));
       if (entry) return { status: "not-secret", entry };
     }
     if (this.sendAsIs === "all") return { status: "sent" };
-    if (this.sendAsIs?.some((s) => sameSpot(s, { file, line, ...(item.key !== undefined ? { key: item.key } : {}) }))) return { status: "sent" };
-    return { status: "masked" };
+    const chosen = this.sendAsIs?.find((s) => sameSpot(s, { file, line, ...(item.key !== undefined ? { key: item.key } : {}) }));
+    return chosen ? { status: "sent", chosen } : { status: "masked" };
   }
 
   /**
    * The policy of a redaction whose text comes from `src`: each would-be mask is decided and recorded. A value that another
    * place let through already goes out here too (the later passes over the assembled text must change nothing), so this
    * place is recorded with the status of the place that let it through (sent as it is, or not a secret, with that entry),
-   * unless its own choice or entry lets it through anyway: every place a value goes out unmasked is listed. A protected code
+   * unless its own choice or entry lets it through anyway: every place a value goes out unmasked is listed, once. (A value that
+   * is masked is found by one rule, one that stays in the text by every rule that knows its form: `Hit.under`.) A protected code
    * path is masked whatever another place let through, in the last check of its lines (`strip`) too.
    */
   policy(src: Source): RedactPolicy {
     const closed = src.code && protectedPath(src.file);
+    let lines: string[] | null = null;
     return {
       decide: (item, value) => {
-        const at = src.lineOf ? src.lineOf(item.line) : { file: src.file, line: item.line, code: src.code };
-        let { status, entry } = this.#status(at.file, at.line, item, at.code);
-        if (status === "masked" && !(at.code && protectedPath(at.file))) {
-          const by = this.#coveredBy(value);
-          if (by) ({ status, entry } = by);
+        const placeOf = (line: number) => (src.lineOf ? src.lineOf(line) : { file: src.file, line, code: src.code });
+        const at = placeOf(item.line);
+        const { chosen, ...own } = this.#status(at.file, at.line, item, at.code);
+        let { status, entry } = own;
+        const over = status === "masked" && !(at.code && protectedPath(at.file)) ? this.#coveredBy(value) : null;
+        if (over) ({ status, entry } = over);
+        const hit: Hit = {
+          file: at.file,
+          line: at.line,
+          ...(item.key !== undefined ? { key: item.key } : {}),
+          kind: item.kind,
+          via: src.via,
+          status,
+          ...(entry ? { entry } : {}),
+          ...(chosen ? { chosen } : {}),
+        };
+        if (status !== "masked") {
+          const id = hitId(hit);
+          this.#now.values.set(id, new Set([...(this.#now.values.get(id) ?? []), value]));
+          const by = chosen ? new Set([chosen]) : (over?.by ?? new Set<Spot>());
+          hit.under = this.#pass(
+            value,
+            { status, ...(entry ? { entry } : {}), by },
+            hit,
+            (n) => {
+              const p = placeOf(item.line + n);
+              return JSON.stringify([src.via, p.file, p.line]);
+            },
+            (n) => (lines ??= src.text.split("\n"))[item.line + n - 1] ?? "",
+          );
         }
-        const hit: Hit = { file: at.file, line: at.line, ...(item.key !== undefined ? { key: item.key } : {}), kind: item.kind, via: src.via, status, ...(entry ? { entry } : {}) };
-        this.#hits.set(JSON.stringify([hit.via, hit.file, hit.line, hit.key ?? null, hit.kind]), hit);
-        if (status !== "masked") this.#pass(value, entry ? { status, entry } : { status });
+        this.#now.hits.set(JSON.stringify([hit.via, hitId(hit)]), hit);
         if (status === "sent") this.#noteSent(item.kind, value, src.lineOf !== undefined);
         return status === "masked";
       },
@@ -515,6 +613,8 @@ export class RedactionScope {
   /**
    * What the prompt holds: the hits of the pack items it placed (`placed`, the pack's keys) and of the file lines it sent
    * (`files`: path, first line, line count), sorted and without repeats; and the items of `sendAsIs` none of them matched.
+   * A value on a line is one item before and after it is let through: what more rules found of it then is under that item, and
+   * an item of the choice that names one of those stands `with` it.
    */
   report(placed: ReadonlySet<string>, files: readonly { path: string; first?: number; lines: number }[]): MaskReport {
     const inPrompt = (h: Hit): boolean => {
@@ -522,15 +622,28 @@ export class RedactionScope {
       const p = h.via.slice(5);
       return files.some((f) => f.path === p && h.line >= (f.first ?? 1) && h.line < (f.first ?? 1) + f.lines);
     };
-    const hits = [...this.#hits.values()].filter(inPrompt);
+    const found = [...this.#now.hits.values()].filter(inPrompt);
+    const asListed = (h: Hit, id: string): string => `${h.status} ${id}`;
+    const listed = new Set(found.map((h) => asListed(h, hitId(h))));
+    const more = new Map<string, Spot[]>();
+    const hits = found.filter((h) => {
+      if (!h.under?.every((id) => listed.has(asListed(h, id)))) return true;
+      if (h.chosen) for (const id of h.under) more.set(id, [...(more.get(id) ?? []), h.chosen]);
+      return false;
+    });
     const uniq = <T extends BmoMaskedItem>(xs: T[]): T[] => {
       const out: T[] = [];
       for (const x of [...xs].sort(cmpItem)) if (!out.length || cmpItem(out[out.length - 1]!, x) !== 0) out.push(x);
       return out;
     };
     const plain = (h: Hit): BmoMaskedItem => ({ file: h.file, line: h.line, ...(h.key !== undefined ? { key: h.key } : {}), kind: h.kind });
-    const sent = uniq(hits.filter((h) => h.status === "sent").map(plain));
-    const unknown = this.sendAsIs === null || this.sendAsIs === "all" ? [] : this.sendAsIs.filter((s) => !sent.some((h) => sameSpot(s, h)));
+    const unknown = this.sendAsIs === null || this.sendAsIs === "all" ? [] : this.sendAsIs.filter((s) => !found.some((h) => h.status === "sent" && sameSpot(s, h)));
+    const sent = uniq(hits.filter((h) => h.status === "sent").map(plain)).map((x): BmoSentAsIsItem => {
+      const id = hitId(x);
+      const letBy = [...(this.#now.values.get(id) ?? [])].flatMap((v) => [...(this.#coveredBy(v)?.by ?? [])]);
+      const others = [...letBy, ...(more.get(id) ?? [])].filter((s) => !sameSpot(s, x));
+      return others.length ? { ...x, with: sortedSpots(others) } : x;
+    });
     return {
       masked: uniq(hits.filter((h) => h.status === "masked").map(plain)),
       sentAsIs: sent,
@@ -566,7 +679,7 @@ export function withRedaction<T>(scope: RedactionScope | null | undefined, fn: (
 
 /** A code file read for BMO: masked items carry its path and the file's own line numbers. */
 function redactFile(rel: string, text: string): Redacted {
-  return redactWith(text, active?.policy({ file: rel, via: `read:${rel}`, code: true }));
+  return redactWith(text, active?.policy({ file: rel, via: `read:${rel}`, code: true, text }));
 }
 
 /**
@@ -582,7 +695,7 @@ export function redactItem(item: { key: string; kind: string; path?: string }, t
     const nums = text.split("\n").map((l) => /^(\d+): /.exec(l)?.[1]);
     return redactWith(
       text,
-      active.policy({ file: item.key, via: `item:${item.key}`, code: false, lineOf: (n) => ({ file: item.key, line: nums[n - 1] ? Number(nums[n - 1]) : 0, code: false }) }),
+      active.policy({ file: item.key, via: `item:${item.key}`, code: false, text, lineOf: (n) => ({ file: item.key, line: nums[n - 1] ? Number(nums[n - 1]) : 0, code: false }) }),
       true,
     );
   }
@@ -595,12 +708,13 @@ export function redactItem(item: { key: string; kind: string; path?: string }, t
         file: item.key,
         via: `item:${item.key}`,
         code: false,
+        text,
         lineOf: (n) => (nums[n - 1] ? { file: p, line: Number(nums[n - 1]), code: true } : { file: item.key, line: n, code: false }),
       }),
       true,
     );
   }
-  return redactWith(text, active.policy({ file: item.key, via: `item:${item.key}`, code: false }));
+  return redactWith(text, active.policy({ file: item.key, via: `item:${item.key}`, code: false, text }));
 }
 
 /**
@@ -609,7 +723,7 @@ export function redactItem(item: { key: string; kind: string; path?: string }, t
  * masked items carry it and the file's own line numbers, and count for the prompt when that item is placed.
  */
 export function redactAttachmentText(key: string, text: string): Redacted {
-  return redactWith(text, active?.policy({ file: key, via: `item:${key}`, code: false }));
+  return redactWith(text, active?.policy({ file: key, via: `item:${key}`, code: false, text }));
 }
 
 /** Text that was redacted item by item already (an assembled block): the values this build let through stay. */
@@ -743,6 +857,7 @@ const AUTH_SCHEME =
   /(?<![A-Za-z0-9_.])(?<![A-Za-z0-9_.]-)([A-Za-z_][A-Za-z0-9_.-]{0,80})(\s{0,4}[:=]\s{0,4}(?:bearer|basic|token|digest|negotiate|apikey)[ \t]{1,4})(\$\{\{[^{}\n]{0,200}\}\}|\$\([^()\n]{0,200}\)|[^\s"'`\\,;]+)/gi;
 /** A scheme whose credential AUTH_SCHEME has masked, or that a reference follows. */
 const SCHEME_DONE = /^(?:bearer|basic|token|digest|negotiate|apikey)[ \t]{1,4}(?:•••|\$)/i;
+const SCHEME = /^(?:bearer|basic|token|digest|negotiate|apikey)[ \t]/i;
 /**
  * A key wherever it stands, for `maskOtherKeys`: also in the marks of Markdown (`**token**: …`, `**token:** …`). It ends in front of the
  * value, so that a word there can be the next key.
@@ -1210,6 +1325,15 @@ function highEntropy(run: string): boolean {
   return classes >= 2 && entropy(run) >= ENTROPY_MIN;
 }
 
+/**
+ * What of a run is the value: `KEY=value` is one run (`=` is a sign of base64 too), and a person who lets the value of `KEY` through
+ * lets it through there. The whole run is masked or stays all the same.
+ */
+function valueOfRun(run: string): string {
+  const m = /^-{0,2}([A-Za-z_][\w-]*)=(?!=)(.+)$/.exec(run);
+  return m && isSecretName(m[1]!) ? m[2]! : run;
+}
+
 const wordsOf = (name: string): string[] =>
   name
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
@@ -1661,13 +1785,17 @@ function redactUnsafe(text: string, policy: RedactPolicy | undefined, again: boo
     if (!isSecretName(key) || isSafe(value) || !hit("bearer", value, at5(off + m.length - value.length), key)) return m;
     return `${key}${sep}${MASK}`;
   });
+  // Both rules below; each needs the lines of the text it reads, as the first one's masks move what stands behind them.
+  let assignedAt = at5;
   const assigned = (m: string, q: string, key: string, sep: string, value: string, offset: number, all: string): string => {
     if (!isSecretName(key) || isSafe(value)) return m;
     const from = offset + m.length - value.length;
     if (ENV_REF_AT.test(all.slice(from)) || SCHEME_DONE.test(all.slice(from, from + 24))) return m;
+    // The same when its credential was let through: the scheme's name is no second value.
+    if (policy && SCHEME.test(all.slice(from, from + 24)) && SCHEME_DONE.test(policy.strip(all.slice(from).split("\n", 1)[0]!))) return m;
     // A key on the next line is not the value of this one.
     if (sep.includes("\n") && value.endsWith(":") && /^\s?$/.test(all.slice(from + value.length, from + value.length + 1))) return m;
-    if (!hit("key value", value, at5(from), key)) return m;
+    if (!hit("key value", value, assignedAt(from), key)) return m;
     return `${q}${key}${q}${sep}${quotedMask(value)}`;
   };
   t = t.replace(TIGHT_ASSIGN, (m, q: string, key: string, sep: string, value: string, offset: number, all: string) => {
@@ -1675,6 +1803,7 @@ function redactUnsafe(text: string, policy: RedactPolicy | undefined, again: boo
     if (/^["']/.test(value) && (JOINED.test(value) || !/^[\s;|(&"']?$/.test(all.slice(Math.max(0, offset - 1), offset)))) return m;
     return assigned(m, q, key, sep, value, offset, all);
   });
+  assignedAt = lineFinder(t);
   t = t.replace(INLINE_ASSIGN, assigned);
   const at6 = lineFinder(t);
   t = t.replace(BEARER, (m, word: string, sep: string, off: number) =>
@@ -1688,7 +1817,7 @@ function redactUnsafe(text: string, policy: RedactPolicy | undefined, again: boo
   }
   t = maskHex(t, hit);
   const at8 = lineFinder(t);
-  t = t.replace(RUN, (run, off: number) => (highEntropy(run) && hit("high entropy", run, at8(off)) ? MASK : run));
+  t = t.replace(RUN, (run, off: number) => (highEntropy(run) && hit("high entropy", valueOfRun(run), at8(off)) ? MASK : run));
   // Second net: a line the rules above missed but that still looks like it holds a secret is masked whole.
   t = t
     .split("\n")
