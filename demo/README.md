@@ -51,7 +51,7 @@ What is in the model:
 | Containers (inside Internet Banking System) | Single-Page Application, Mobile App, Web Application, API Application, Payments Service, Notification Service, Payment Events, Session Cache, Database, Statement Job, Statement Store                            |
 | Components                                  | Inside API Application, Payments Service, Notification Service, Statement Job (one per pipeline stage) and the analytics Pipeline Worker                                                                          |
 | Code                                        | Python files behind the API and pipeline components, TypeScript files behind the payments, notification and statement components                                                                                  |
-| Flows                                       | Sign in, View account balances, Make a payment, Payment confirmation, Publish usage event                                                                                                                         |
+| Flows                                       | Sign in, View account balances, Make a payment (two variants, A and B, see stop 23), Payment confirmation, Publish usage event                                                                                    |
 
 ### 1. The big picture
 
@@ -151,9 +151,9 @@ Backtrack also works from a flow step (the **Backtrack from this step** button i
 4. On the demo page, press **Pay**. The call pauses on the line in dp.
 5. In the paused call, change `amount` to `9000` and press **Continue**. The page shows the payment came back held for review (status 202), where the normal answer is accepted (201).
 
-In the demo the services follow open points by themselves: each one asks dp where to send its call, so opening a point takes effect at once. In your own system you set the calling service's base URL to the port dp shows. The line from the Payment Orchestrator to the Mainframe is a message queue in the model, so it shows as not live: only HTTP calls can be paused.
+In the demo the services follow open points by themselves: each one asks dp where to send its call, so opening a point takes effect at once. In your own system you set the calling service's base URL to the port dp shows. Only HTTP calls pass through a point, so only they can be paused: the line from the Payment Orchestrator to the Mainframe is a message queue in the model, and its step shows as not live when you play **Make a payment** with **Test** on.
 
-To try a live pause on a service of your own: set its **Address it runs at**, open an intercept point on one of its lines, and point the calling service's base URL at the port dp shows. Then set a breakpoint and watch the call pause on the diagram (see [System Testing mode](../README.md#system-testing-mode)).
+To try a live pause on a service of your own: set its **Address it runs at**, open an intercept point on one of its lines, and point the calling service's base URL at the port dp shows. Then set a breakpoint and watch the call pause on the diagram (see [System Testing mode](../docs/user-guide.md#system-testing-mode)).
 
 ### 10. Find anything
 
@@ -218,16 +218,16 @@ dp serve ../bank-from-code --code-root sample_code --port 8766
 1. The empty landscape asks "How do you want to start?". Press **From existing code, without an LLM**, then **Scan the code**. dp reads the files in `sample_code/` and sends nothing.
 2. **About the system.** Give it a name and one sentence, then for "Who uses it?" press 1 and tick **Customers or the public** and **Staff or admins**. For the rest press **I don't know**, or the key 0. The page counts the questions ("Question 3 of 12"), and the keys 1 to 4 pick an answer.
 3. **People and systems.** dp found SendGrid, Sentry, Stripe and Twilio in the build files, and a setting called `FRAUD_SCORING_URL`. "What dp saw" names the file and the line. Say what each one is. Then come questions about what no code shows, such as who else calls the system, and one page about what passes between your system and each of the others.
-4. Press **Build the draft**, then **Open the draft**. Your system, its people and the systems around it are drawn. In the review, what you answered is accepted already. What rests only on a word or two of yours, such as a person called "Customer", says "You accepted this; dp could not check it". **Apply** it.
+4. Press **Build the draft**, then **Open the draft**. Your system, its people and the systems around it are drawn. In the review, what you answered is accepted already. What rests only on a word or two of yours, such as a person called "Customer" who does "Pay bills", says "You accepted this; dp could not check it". **Apply** it.
 5. Press **Go on with the containers (C2)**. dp asks about the two programs, the database, the cache and the message broker of the Compose file, and which of them talk to each other. Stop when you have seen enough: your answers stay in `bank-from-code/architecture/import/interview.json`.
 6. **With BMO**, if you have a coding agent or a chat app. On a question of **Containers**, press the link **Ask BMO about this level**, then the button of that name. With no LLM connected dp offers to write the prompt: for a chat app tick **I use a chat app that cannot open files**. Press **Write the prompt**, give it to your app, paste its reply and press **Add it to the questions**. The questions now say "BMO suggests …" beside dp's own text. **Use this** fills it in, and nothing is saved until you answer. What only BMO found is on the last page of the part, and BMO's own questions are the last part. dp sends nothing itself; what your app gets is the demo's made-up code and your answers.
 
-**The manual steps.** Back in the demo, press **Import code** next to **Decisions**, and open **Advanced: the scan, the readiness report and the manual steps**.
+**The manual steps.** Back in the demo, press **Import code** (the code symbol) in the toolbar that also has **Decisions**, and open **Advanced: the scan, the readiness report and the manual steps**.
 
 1. **Run scan.** It reads only files, never BMO. You see how many facts it found at each level (C1 context, C2 containers, C3 components, C4 code), the limits it hit, the files it could not parse, and what it cannot see. The table below shows what is decided and, in words, what is left, with the rules behind the advice to go one level at a time.
 2. **About this system.** Fill in a name and a purpose; a mistake is shown at its field.
 3. **Bring in a level.** Under **Paste an import file**, press **Try the example**, then **Check**, then **Create draft**. The draft report says what was created, updated, kept as you had it, or not in the import. **Open the draft**.
-4. **Review import** (in the diagram's side panel while a draft is open). Items are _verified_, _partly verified_ or _unverified_, worked out from the files, never from what BMO says about itself. **Accept all verified** takes the first two groups; the _Low confidence_ items need one decision each. Reject one, accept another, and note something for BMO.
+4. **Review import** (in the diagram's side panel while a draft is open). Items are _verified_, _partly verified_ or _unverified_, worked out from the files, never from what BMO says about itself. **Accept all verified** takes the first two groups; the _Low confidence_ items need one decision each: here the box **Card Vault** and the line into it. Accept the box, reject the line, and note something for BMO. (Rejecting a box rejects its lines too.)
 5. **Apply.** The accepted items go into the main model and the rest stay in the draft. Accept them later and apply again.
 
 The tab **Use your own coding agent** writes a prompt and files to `architecture/import/handoff/` for any coding agent; paste its `result.json` back, or press **Read result.json**. Everything an import makes is a draft first.
@@ -252,19 +252,19 @@ When no LLM is connected, a run says "This needs an LLM: connect one", and when 
 
 #### BMO without a key
 
-A first visit needs no key to see what BMO does. The **Connect an LLM** card shows on the first screen (the home line reads "BMO has no LLM yet: Connect") and in any BMO button's sheet while no route is chosen. Choose **Use my own agent or chat app**. Then try the example in `bmo-example/`:
+A first visit needs no key to see what BMO does. While no route is chosen, every BMO button opens the **Connect an LLM** card, and the home page has a line "BMO has no LLM yet: **Connect**" that opens it too. Try it with the example in `bmo-example/`:
 
 1. Open the **Session Cache** (container diagram of the Internet Banking System) and press **Explain** in its panel. Choose **Use my own agent or chat app** and **Write the files**.
 2. Open **or paste the answer here**, paste the whole of `bmo-example/reply.json` and press **Read the answer**. Or copy `reply.json` to `architecture/import/handoff/bmo/result.json` and press **Read the answer**.
 3. dp checks that the files were written for this exact prompt (the hash), that the reply has the right format, and every citation. The statements are shown with chips that lead to the objects, the decision and the note they cite; nothing is stored.
 
-`bmo-example/prompt.md` is the prompt dp writes for that step, so you can read what a model would be given. `npm run make-demo` writes the folder again, so the hash always matches the shipped demo.
+`bmo-example/prompt.md` is the prompt dp writes for that step in the **Architect** lens, so you can read what a model would be given. (In another lens one block differs; the example answer is accepted all the same.) `npm run make-demo` writes the folder again, so the hash always matches the shipped demo.
 
 ### 16. Credentials
 
 Credentials are the keys dp uses to reach other services, such as the Claude API that BMO can call. Open **Credentials** from the side bar (the gear icon).
 
-1. Press **Add a credential**. Name it `claude-demo` and keep the provider **anthropic** (the Claude API), which is the default. Type the value `sk-ant-demo-not-a-real-key`. It is a fake key, so nothing will accept it.
+1. Press **Add a credential**. Name it `claude-demo` and keep the provider **Claude API**, which is the default. Type the value `sk-ant-demo-not-a-real-key`. It is a fake key, so nothing will accept it.
 2. The list shows the name, provider, scopes, the date saved, and "last used" and "last tested". The value is never shown again, and there is no hint of its end.
 3. Open `.dp/credentials.json` in the demo folder: it holds the sealed value, not the key. The key is a separate file, `credentials.key`, in `~/.config/dp/` (or `$XDG_CONFIG_HOME/dp/`), outside the demo folder. dp creates it on the first save.
 4. Press **Test**. The answer is **refused** when you are online (the provider rejects the fake key) or **can't reach** when you are offline. Either way the test makes one free request for the model list and nothing else: no cost.
@@ -274,7 +274,7 @@ Credentials are the keys dp uses to reach other services, such as the Claude API
 The demo ships no accounts or passwords. To try the page, work in a copy of the demo folder: run `dp users init` there (it prints a password for each of architect, engineer and viewer, once), then `dp serve` and sign in as **architect**.
 
 1. Open **People and permissions** from your name at the top right, or from the side bar.
-2. On the **People** tab, each person has a role in the project (a single project has one column). Press **What can viewer do here?** to see a plain list of what a Viewer can and cannot do. A role change shows its effect in words before you send it.
+2. On the **People** tab, each person has a role in the project (a single project has one column). Press **What can viewer do here?** to see a plain list of what a Viewer can do. A role change shows its effect in words before you send it.
 3. Open the **Roles** tab. Look at the three presets: Architect, Engineer and Viewer hold the rights the fixed roles of 0.6.0 had. Tick one permission for Viewer and press **Save**: a box lists the change in words (who gains what) and nothing is sent until you confirm. You can cancel.
 4. Try to make the architect a **Viewer**, a role that cannot manage people: the page refuses and says why, because every project keeps at least one person who can manage it.
 5. In your name's menu, **What can I do here?** lists your own role and permissions.
@@ -286,8 +286,8 @@ Work in a new folder for this stop, so nothing you already keep is touched.
 1. Run `dp serve --hub HUB` where `HUB` is a folder that does not exist yet. The new hub starts with the shared catalog and the **Demo bank** project. Open the home page.
 2. On the **Demo bank** card, press **Remove…** and choose **Remove from this hub** only. The project leaves the hub; its files stay: look at the folder.
 3. Add it back: **New project**, then **Demo bank**, with `demo`, the folder it had, as its folder and ID. The folder still holds a model, so the dialog asks before it uses that model. Once you add it back, dp no longer counts the folder as its own.
-4. Press **Remove…** again and choose **also delete the files**. The dialog lists every path before anything goes. Only `architecture/` and `.dp/` are deleted; the folder and any other files stay. (To see the whole folder go instead, skip steps 2 and 3 in a second new hub folder: on the demo card, choose **Remove…**, then **also delete the files** in the same dialog. The demo folder dp made is then deleted completely.)
-5. Press **New project** and read the seven ways to start: from existing code or by hand, each with or without an LLM, the demo, a model that is already in a folder, and a copy. Choose **A copy of another project**, pick a project and name the copy. It gets the model and its decision records, but not the roles, comments, drafts, code or git history.
+4. Press **New project** and read the seven ways to start: from existing code or by hand, each with or without an LLM, the demo, a model that is already in a folder, and a copy. Choose **A copy of another project**, pick the demo project and name the copy. It gets the model, its decision records and the files attached to the model, but not the roles, comments, drafts, code or git history.
+5. Back on the **Demo bank** card, press **Remove…** again and choose **also delete the files**. The dialog lists every path before anything goes. Only `architecture/` and `.dp/` are deleted; the folder and any other files stay. To see a whole folder go instead, do the same on the card of the copy: dp made that folder, so it deletes all of it.
 
 ### 19. Export a read-only snapshot
 
@@ -295,14 +295,14 @@ Work in a new folder for this stop. The demo folder itself is not a project, so 
 
 1. Run `dp init --demo bank-export`. It creates `bank-export/architecture/` with the demo model.
 2. Run `dp export html bank-export --out bank-site`, without `--yes`. The report prints what the export would hold: the counts, what commonly should not leave the team (the cost lines, the owners, the links, the run addresses, the sensitive-data markers), what was left out and the content hash. Nothing is written.
-3. Run the same command with `--yes`. The folder `bank-site/` is written. Double-click `bank-site/index.html` to open it from disk: every diagram reads, the banner says it is a read-only snapshot, and no control writes.
-4. Run it again with `--without costs --yes` to a new folder, and compare the report with the first one. Run it with `--model ref:HEAD` after committing `bank-export` to git to export the commit, with the commit's date.
+3. Run the same command with `--yes`. The folder `bank-site/` is written. Double-click `bank-site/index.html` to open it from disk: the diagrams and panels read as in dp, the banner says it is a read-only snapshot, and no control writes. The code diagrams are empty, because code files are not part of a snapshot.
+4. Run it again with `--without costs --yes` to a new folder, and compare the report with the first one. Run it with `--model ref:HEAD` to export the last commit, with the commit's date (`dp init --demo` made `bank-export` a git repository).
 
 The export is one project in one version, never a draft. Its folder holds no `.dp/` data, no credentials and no sign-in data. See [PRO-18](../docs/decisions.md) for the rules.
 
 ### 20. Sticky notes, comments and the Notes page
 
-1. Double-click **Internet Banking System**, then open the containers diagram. The sticky note stuck to **API Application** is about its rate limits. Drag **API Application** to a new place: the sticky moves with it.
+1. On the landscape, double-click **Internet Banking System**: its containers diagram opens. The sticky note stuck to **API Application** is about its rate limits. Drag **API Application** to a new place: the sticky moves with it.
 2. The landscape has a free sticky note on the empty canvas. It stays where it is, whatever you move.
 3. On the same diagram, a question comment is anchored to **API Application**. Click it to read the thread; a small sketch is attached to it.
 4. Press the **Notes** button in the toolbar. The page lists every object note and sticky by diagram. Type _rate_ in the search box, then click the row to open the diagram on its sticky.
@@ -335,7 +335,7 @@ No LLM is needed for any of these.
 
 ### 24. Technology on lines, owners, Used by, the CSV, Ctrl+S and recent versions
 
-1. Open the landscape. Its lines show no technology: the demo turns **Technology on lines** off here. Open the diagram panel and tick **Technology on lines**; the technology appears on every line. Untick it to turn it off again. Other diagrams show it, because the setting is per diagram.
+1. Open the landscape. Its lines show no technology: the demo turns **Technology on lines** off here. Open the diagram panel and tick **Technology on lines**; the technology appears on every line that has one in the model. Untick it to turn it off again. Other diagrams show it, because the setting is per diagram.
 2. Open the sidebar's tag groups and open **Risk**, **Lifecycle**, **Tier** or **Hosting** in the settings. Each has a short description. Hover a group's name in the sidebar to read it as a tooltip.
 3. Open the **API Application** components diagram and select **Security Component**. It has no owner of its own, so the Owner field shows "Digital Channels team" as a placeholder, with "Inherited from API Application". Press the link to select API Application. Nothing is stored: type an owner in the field and the placeholder goes.
 4. Select **Mainframe Banking System** and look at **Appears in** in its panel. Each entry opens that diagram with the system selected.
@@ -349,7 +349,7 @@ No LLM is needed for any of these.
 
 The demo has three comment threads. One is the question on the containers diagram (stop 20). The other two are new: a question on **E-mail System** with two replies, and an idea on the ATM's line to **Mainframe Banking System** that is already resolved.
 
-1. Open the bell in the top bar. The **Since you looked** section lists what is new to you: the three threads, and any decision that needs a look. Each thread's row says who wrote and when. Rows marked **New** came since you last opened the bell; opening it marks them seen, and the count on the bell goes.
+1. Open the bell in the top bar. The **Since you looked** section lists what is new to you: the three threads, and any decision that needs a look. Each thread's row says who wrote, and how long ago dp first saw it on this computer (in a new demo: "just now"). Rows marked **New** came since you last opened the bell; opening it marks them seen, and the count on the bell goes.
 2. Press a thread's row: the thread opens on its object. The row stays in the list until you take it off. Press **×** beside a row to dismiss it, or **Clear** to take every row off. A thread comes back only when someone writes in it again.
 3. Go to the home page. A project card shows an **N new** pill while that project has something you have not seen. Open the project's bell and the pill goes.
 4. In a terminal, in the demo folder, run `dp check`. Besides the model checks it prints a line like `Comments: 2 open threads, 1 resolved.` It is information only and never fails the check.

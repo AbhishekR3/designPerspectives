@@ -24,7 +24,7 @@
 9. **The answers are stored** in `architecture/import/interview.json` (`interviewState.ts`, at most 4 MB), committed with the project, with who answered and when. Nothing about the interview is written into the model. Two people's answers to different questions both stay.
 10. **From answers to a draft** (`fromInterview.ts`, `interviewBuild.ts`). dp turns the answers into an import file. The existing checks, importer and review do the rest. A build that fails leaves no draft.
 11. **An answer is written to the model once.** What a person later changes or deletes on main is not put back by the next draft. When the thing itself is gone, the question opens again and says so.
-12. **After a new scan**, answers stay with the things they are about. When what an answer would write has changed, the question is asked again. An answer whose thing left the scan is listed under "Answers without a question".
+12. **After a new scan**, answers stay with the things they are about. When what an answer would write has changed, the question is asked again. An answer whose thing left the scan is listed under "Answers without a question". (Since the 0.10.0 release change, also one whose thing left the model, with the answers about its line, description and owner in the same entry.)
 
 ### 15a: the wider scan
 

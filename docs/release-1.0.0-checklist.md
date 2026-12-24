@@ -117,7 +117,7 @@ _Fact:_ the security model is in [CONTRIBUTING.md](CONTRIBUTING.md); manual test
 
 ## 8. Documentation
 
-- [ ] README: version line says 1.0.0; the feature list matches what is built (no planned feature listed as working); install steps are the ones tested in section 4.
+- [ ] README: version line says 1.0.0; the text and every picture match what is built (no planned feature shown as working; pictures taken again with `npm run make-screenshots`), and someone who does not write code has read it from the top and could say what dp is for; the user guide lists every feature that is built; install steps are the ones tested in section 4.
 - [ ] [CHANGELOG.md](CHANGELOG.md) has a `## [1.0.0] - Month - DD - YYYY` section in the PRO-11 format, written from what shipped (see the wave review files, `docs/waves/wave-NN-review.md`), with no planned or unreleased work. It says that comments now allow 6,000 characters and that an older dp cuts longer comments back to 4,000 the next time it saves the file (REC-01).
 - [ ] [docs/README.md](README.md) index lists every file in `docs/`, including this checklist and `docs/determinism.md` (written by Wave 1).
 - [ ] [decisions.md](decisions.md): every design choice made for 1.0.0 has a decision entry; the index and the "Decided, not built" table are current; no entry contradicts the shipped behaviour.
