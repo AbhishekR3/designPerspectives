@@ -531,6 +531,74 @@ describe("containers", () => {
     expect(twin("Dockerfile.nightly").backed).toBe(false);
   });
 
+  it("does not ask about the second trace of a folder once the first one is no part", () => {
+    const image = dockerfile("demo/api", "demo/api/Dockerfile");
+    const pack = startedPackage("shop-api", "demo/api/package.json");
+    const code = [service("web", 2, { folder: "web" }), files("demo/api/a.ts", "web/a.ts")];
+    const [IMAGE, PACK] = ["c2:demo-api", "c2:shop-api"];
+    const start = (...pieces: Piece[]) => new Interview([...pieces, ...code], withShop());
+    const status = (i: Interview, id: string) => i.inputs().analysis.levels[1]!.items.find((c) => c.id === id)!.status;
+    const asked = (i: Interview) => like(i, "c2", "c2:").filter((id) => [IMAGE, PACK, "c2:api"].includes(id));
+
+    for (const no of ["no", "library"]) {
+      const i = start(service("api", 1, { folder: "demo/api" }), image, pack);
+      expect(asked(i)).toEqual(["c2:api", IMAGE, PACK]);
+      i.say("c2:api", i.card("c2:api").choices.some((c) => c.key === no) ? no : "library");
+      expect(asked(i)).toEqual(["c2:api"]);
+      // It counts as decided, by the same answer, so the level can be final and BMO is told.
+      expect([IMAGE, PACK].map((id) => status(i, id))).toEqual(["rejected", "rejected"]);
+      // Taken back, or changed: both are asked about again.
+      expect(asked(i.say("c2:api", "yes"))).toEqual(["c2:api", IMAGE, PACK]);
+      expect(status(i, PACK)).toBe("left");
+    }
+
+    // "The same part", and then the first one is no part: the answer to the second says no more than that.
+    const same = start(service("api", 1, { folder: "demo/api" }), pack)
+      .say(PACK, "same", { which: "card:c2:api" })
+      .say("c2:api", "library");
+    expect(asked(same)).toEqual(["c2:api"]);
+    expect(status(same, PACK)).toBe("rejected");
+    // Whatever else they said of it keeps its question.
+    const two = start(service("api", 1, { folder: "demo/api" }), pack)
+      .say(PACK, "yes")
+      .say("c2:api", "library");
+    expect(asked(two)).toEqual(["c2:api", PACK]);
+    expect(two.card(PACK).answer).toMatchObject({ choice: "yes" });
+
+    // The Dockerfile of a folder and the package in it, with no compose file.
+    expect(asked(start(image, pack).say(IMAGE, "library"))).toEqual([IMAGE]);
+
+    // Two services of the folder, said to be one part: the "no" to that one is about both.
+    const two1 = start(service("api", 1, { folder: "demo/api" }), service("worker", 2, { folder: "demo/api" }), image, pack);
+    two1.say(like(two1, "c2", "c2:shared:")[0]!, "one", { keep: "card:c2:api" });
+    expect(asked(two1)).toEqual(["c2:api", IMAGE, PACK]);
+    expect(asked(two1.say("c2:api", "library"))).toEqual(["c2:api"]);
+    expect([IMAGE, PACK].map((id) => status(two1, id))).toEqual(["rejected", "rejected"]);
+  });
+
+  it("still asks where the second one can have another answer", () => {
+    const left = (first: Piece[], no: string[], id: string) => {
+      const i = new Interview([...first, service("web", 9, { folder: "web" }), files("api/a.ts", "web/a.ts")], withShop());
+      for (const x of no) i.say(x, "library");
+      return i.find(id)?.state;
+    };
+    const api = service("api", 1, { folder: "api" });
+    const nightly = dockerfile("nightly", "api/Dockerfile.nightly");
+    const pack = startedPackage("shop-api", "api/package.json");
+    // Another Dockerfile starts something of its own, and what that is says nothing of the package.
+    expect(left([api, nightly], ["c2:api"], "c2:nightly")).toBe("open");
+    expect(left([nightly, pack], ["c2:nightly"], "c2:shop-api")).toBe("open");
+    // The other one of the folder may be the part the package belongs to.
+    expect(left([api, nightly, pack], ["c2:api"], "c2:shop-api")).toBe("open");
+    expect(left([api, nightly, pack], ["c2:api", "c2:nightly"], "c2:shop-api")).toBeUndefined();
+    // A job that only uses the folder's image is no part, and that says nothing of what else runs there.
+    const migrate = service("migrate", 1, { folder: "api" });
+    expect(left([migrate, dockerfile("api", "api/Dockerfile"), pack], ["c2:migrate"], "c2:api")).toBe("open");
+    expect(left([migrate, pack], ["c2:migrate"], "c2:shop-api")).toBe("open");
+    // Two packages in one folder: one is no part, the other can well be.
+    expect(left([startedPackage("a-tools", "api/package.json"), startedPackage("b-app", "api/pyproject.toml")], ["c2:a-tools"], "c2:b-app")).toBe("open");
+  });
+
   it("proposes the part at the top of the code for a folder no part has", () => {
     const pieces = [startedPackage("shop", "package.json"), service("jobs", 1, { folder: "jobs" }), files("src/a.ts", "src/b.ts", "jobs/x.ts")];
     const i = new Interview(pieces, withShop());

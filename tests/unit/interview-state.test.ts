@@ -407,6 +407,11 @@ describe("the values of a field", () => {
     expect(stored(f, "el:bank")).toBe("el:bank");
     expect(errors(f, "el:gone").who).toMatch(/not in the list any more/);
     expect(errors(f, "new:Tax office").who).toMatch(/not in the list any more/);
+    // Never by an ID: the page of another tab can still offer it.
+    const part = card("c2:demo-api", { name: "demo/api", fields: [f] });
+    expect(errorsOf(answer(part, { values: { who: "card:c2:demo-api" } }), part.id).who).toBe("“demo/api” is not in the list any more.");
+    expect(errors(f, "card:c2:folder:src/api").who).toBe("“folder src/api” is not in the list any more.");
+    expect(errors(f, "el:tax-office").who).toBe("“tax-office” is not in the list any more.");
     const typed: InterviewField = { ...f, typed: "Another one" };
     expect(stored(typed, "new: Tax  office ")).toBe("new:Tax  office");
     // Typing the name of something in the list means that thing.

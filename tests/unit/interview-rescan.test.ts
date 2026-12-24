@@ -367,6 +367,73 @@ describe("a new scan", () => {
     expect(w.card("c1:deps:Desk.Web").state).toBe("open");
   });
 
+  describe("folders left out by their name", () => {
+    const LEFT_OUT = "about:folders";
+    const repo: Repo = Object.fromEntries(
+      ["src/a.py", "src/b.py", "scripts/build.py", "scripts/check.py", "tests/run.py", "tests/unit/a.py", "tests/unit/b.py", "tests/browser/a.py", "tests/browser/b.py", "tools/x.py"].map((f) => [
+        f,
+        "x = 1\n",
+      ]),
+    );
+    const FOLDERS = ["scripts", "tests/browser", "tests/unit"];
+    const keep = { folders: Object.fromEntries(FOLDERS.map((f) => [f, "keep"])) };
+    const listed = (w: Walk): string[] => w.card(LEFT_OUT).fields.flatMap((f) => (f.kind === "each" ? f.items.map((x) => x.id) : []));
+    const asked = (w: Walk): string[] => w.ids("c2").filter((id) => id.startsWith("c2:folder:"));
+    /** The program in src is a container of main, and the code was scanned again. */
+    const withProgram = (w: Walk): Walk => {
+      w.bring("c1");
+      w.say("c2:ask:root", "several", { rows: [{ name: "Program", path: "src" }] }).bring("c2");
+      return w;
+    };
+
+    it("the answer stays once there is a container, and nobody is asked what such a folder is", () => {
+      const w = withProgram(start(repo).say(LEFT_OUT, "set", keep));
+      expect(w.element("Program").properties?.["dp.code.paths"]).toBe('["src"]');
+      expect(listed(w)).toEqual(FOLDERS);
+      expect(w.card(LEFT_OUT)).toMatchObject({ state: "answered", answer: { values: keep } });
+      // tests/run.py is one file in a folder that is kept out: it says no more than the folders beside it.
+      expect(asked(w)).toEqual(["c2:folder:tools"]);
+      expect(w.plan().dropped).toEqual([]);
+    });
+
+    it("without an answer it stays the question of step 1, and one added back is asked about as a part", () => {
+      const w = withProgram(start(repo));
+      expect(listed(w)).toEqual(FOLDERS);
+      expect(w.card(LEFT_OUT).state).toBe("open");
+      expect(asked(w)).toEqual(["c2:folder:tools"]);
+      w.say(LEFT_OUT, "set", { folders: { ...keep.folders, scripts: "back" } }).scan();
+      expect(listed(w)).toEqual(FOLDERS);
+      expect(asked(w)).toEqual(["c2:folder:scripts", "c2:folder:tools"]);
+      // The answer given there is kept, whatever step 1 says later.
+      w.say("c2:folder:scripts", "no").say(LEFT_OUT, "set", keep).scan();
+      expect(asked(w)).toEqual(["c2:folder:scripts", "c2:folder:tools"]);
+      expect(w.card("c2:folder:scripts").state).toBe("answered");
+    });
+
+    it("a folder's question counts the same files before and after its answer", () => {
+      const w = withProgram(start({ ...repo, "tools/scripts/a.py": "x = 1\n", "tools/scripts/b.py": "x = 1\n" }));
+      const asks = w.card("c2:folder:tools").question;
+      expect(asks).toContain("tools has 1 source file");
+      expect(w.say("c2:folder:tools", "no").card("c2:folder:tools").question).toBe(asks);
+    });
+
+    it("a folder a person kept out stays in sight where the last scan does not list it", () => {
+      // Two folders below the Dockerfile, three below the code folder.
+      const w = start({ ...repo, "apps/shop/Dockerfile": "FROM python\nCMD python main.py\n", "apps/shop/main.py": "x = 1\n", "apps/shop/tests/a.py": "x = 1\n", "apps/shop/tests/b.py": "x = 1\n" });
+      expect(listed(w)).toEqual(["apps/shop/tests", ...FOLDERS]);
+      const all = { folders: { ...keep.folders, "apps/shop/tests": "keep" } };
+      w.say(LEFT_OUT, "set", all).bring("c1");
+      w.say("c2:apps-shop", "library")
+        .say("c2:ask:root", "several", { rows: [{ name: "Program", path: "src" }] })
+        .bring("c2");
+      expect(listed(w)).toEqual(["apps/shop/tests", ...FOLDERS]);
+      expect(w.card(LEFT_OUT)).toMatchObject({ state: "answered", answer: { values: all } });
+      // Gone from the code: nothing is left to keep out.
+      w.change({ "apps/shop/tests/a.py": null, "apps/shop/tests/b.py": null });
+      expect(listed(w)).toEqual(FOLDERS);
+    });
+  });
+
   it("asks again for the files to open first when their folder went to another part", () => {
     const w = start();
     w.approve("c1");

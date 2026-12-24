@@ -25,6 +25,7 @@ import {
   goOn,
   Hints,
   ItsFiles,
+  KeysLine,
   NO_DRAFTS,
   NoteAndFiles,
   pageAt,
@@ -39,6 +40,7 @@ import {
   useHeadFocus,
   useHints,
   useKeys,
+  useKeyTarget,
   useTold,
   when,
   type View,
@@ -59,6 +61,7 @@ import {
   ofCard,
   ownAnswerText,
   pageBody,
+  rowsKeysText,
   rowsText,
   withField,
   type CardDraft,
@@ -202,6 +205,7 @@ export function RowsPage({ v, page, at, cards, row }: { v: View; page: Interview
     state: { view: "rows", locked, choices: 0, enter: null },
     act: (a) => (a.do === "save" ? send("mine") : a.do === "previous" || a.do === "next" ? step(a.do === "next" ? 1 : -1) : undefined),
   });
+  const focus = useKeyTarget();
   const own = ownAnswerText(all.own);
   const dps = takesDpsTexts(all.body.approve, v.hints);
   const suggested = cards.find((c) => (v.hints.get(c.id)?.list.length ?? 0) > 0);
@@ -211,7 +215,7 @@ export function RowsPage({ v, page, at, cards, row }: { v: View; page: Interview
   const taken = !locked && own !== null ? (all.body.approve ?? null) : null;
 
   return (
-    <article className="iv-card iv-wide" ref={box} data-testid="iv-rows" data-page={page.id}>
+    <article className="iv-card iv-wide" ref={box} onFocus={focus.onFocus} onBlur={focus.onBlur} data-testid="iv-rows" data-page={page.id}>
       <Position id={`${id}-p`} v={v} page={page} at={at} />
       <h2 className="iv-question" tabIndex={-1} ref={head} aria-describedby={`${id}-p`} data-testid="iv-question">
         {page.title}
@@ -288,9 +292,7 @@ export function RowsPage({ v, page, at, cards, row }: { v: View; page: Interview
             {mine.count > 0 ? `Save ${plural(mine.count, "answer")}` : "Save"}
           </button>
         )}
-        <span className="muted small" data-testid="iv-keys">
-          {canAnswer ? "Ctrl/Cmd+Enter: save · " : ""}← →: other questions
-        </span>
+        <KeysLine text={rowsKeysText(canAnswer, focus.at)} full={rowsKeysText(canAnswer)} />
       </Foot>
     </article>
   );

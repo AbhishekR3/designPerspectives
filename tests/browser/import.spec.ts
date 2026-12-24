@@ -110,7 +110,15 @@ test.describe("the import page", () => {
     // 3. About this system: a server error is shown at its field; a good answer is saved.
     await page.getByTestId("intake-must-not-open").fill("../secret");
     await page.getByTestId("intake-save").click();
-    await expect(page.getByTestId("intake-error-must-not-open")).toContainText('must not contain ".."');
+    await expect(page.getByTestId("intake-error-must-not-open")).toHaveText('Row 1: must not contain ".."');
+    await expect(page.getByTestId("readiness-unanswered")).toContainText("“System name”, “What is it for?”");
+    // A text that looks like a secret is refused at its field, and nothing is saved.
+    await page.getByTestId("intake-must-not-open").fill("");
+    await page.getByTestId("intake-audience").fill("password: hunter2hunter2");
+    await page.getByTestId("intake-save").click();
+    await expect(page.getByTestId("intake-error-audience")).toContainText("This looks like it holds a secret value");
+    await expect(page.getByTestId("intake-audience")).toHaveAttribute("aria-invalid", "true");
+    await page.getByTestId("intake-audience").fill("");
     await page.getByTestId("intake-must-not-open").fill(".env");
     await page.getByTestId("intake-name").fill("Internet Banking");
     await page.getByTestId("intake-purpose").fill("Lets customers bank online.");

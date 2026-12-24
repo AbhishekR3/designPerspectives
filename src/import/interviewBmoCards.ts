@@ -149,13 +149,13 @@ class Ends {
   nameOf(ref: string): string {
     if (ref === "own") return this.g.own.name || this.g.i.rootName;
     // By its ID: what is there under that name now is something else.
-    if (saidNo(this.g.i.file, ref.replace(/^card:/, ""))) return goneName(ref, this.g.i.model);
+    if (saidNo(this.g.i.file, ref.replace(/^card:/, ""))) return goneName(ref, this.g);
     const id = this.idOf(ref);
     const onMain = id === undefined ? undefined : this.g.model.byId.get(id)?.name;
     const card = ref.replace(/^card:/, "");
     const person = familyOf(card)?.parts.person;
     const said = onMain ?? this.#labels.get(this.build.listedAs(ref)) ?? this.named.get(card);
-    return said ?? (person === undefined ? goneName(ref, this.g.i.model) : (own(PEOPLE, person)?.name ?? person));
+    return said ?? (person === undefined ? goneName(ref, this.g) : (own(PEOPLE, person)?.name ?? person));
   }
 
   /** An end as the ID of a line has it: the ID of something on main, `own`, or the slug of a name (BMO's own finds have a card for it). */

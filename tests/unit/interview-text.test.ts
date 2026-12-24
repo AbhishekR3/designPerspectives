@@ -59,6 +59,7 @@ import {
   problemUnder,
   proposalText,
   rejectedText,
+  rowsKeysText,
   savedText,
   sectionWords,
   standingText,
@@ -910,9 +911,22 @@ describe("enterDoes", () => {
     expect(keysText("save", 2, true)).toBe("Enter: save · Ctrl/Cmd+Enter: save from any field · 1 to 2: pick · 0: I don't know · ← →: other questions");
     expect(keysText("next", 2, true)).not.toMatch(/Ctrl/);
     // In a text of several lines Enter, the digits and the arrows belong to the text.
-    expect(keysText("first", 4, true, true)).toBe("Ctrl/Cmd+Enter: save as the first answer");
-    expect(keysText("save", 4, true, true)).toBe("Ctrl/Cmd+Enter: save");
-    expect([keysText("next", 4, true, true), keysText(null, 4, true, true)]).toEqual(["", ""]);
+    expect(keysText("first", 4, true, "area")).toBe("Ctrl/Cmd+Enter: save as the first answer");
+    expect(keysText("save", 4, true, "area")).toBe("Ctrl/Cmd+Enter: save");
+    expect([keysText("next", 4, true, "area"), keysText(null, 4, true, "area")]).toEqual(["", ""]);
+    // A list opens or moves with them, a check box keeps the arrows for the page, a line of text has Enter as in any form.
+    expect(keysText("save", 3, true, "select")).toBe("Ctrl/Cmd+Enter: save");
+    expect(keysText("save", 3, true, "radio")).toBe("Ctrl/Cmd+Enter: save");
+    expect(keysText("save", 3, true, "tick")).toBe("Ctrl/Cmd+Enter: save · ← →: other questions");
+    expect(keysText("save", 3, true, "input")).toBe("Enter: save · Ctrl/Cmd+Enter: save from any field");
+    expect(keysText("save", 3, true, "answer")).toBe("1 to 3: pick · 0: I don't know · ← →: other questions");
+    for (const at of ["button", "page"] as const) expect(keysText("save", 3, true, at), at).toBe("← →: other questions");
+    expect([rowsKeysText(true, "select"), rowsKeysText(true, "input"), rowsKeysText(true, "tick"), rowsKeysText(false, "button")]).toEqual([
+      "Ctrl/Cmd+Enter: save",
+      "Ctrl/Cmd+Enter: save",
+      "Ctrl/Cmd+Enter: save · ← →: other questions",
+      "← →: other questions",
+    ]);
   });
 });
 
@@ -922,6 +936,31 @@ describe("interviewKey", () => {
   const act = (e: KeyPress, s: KeyState = state()) => interviewKey(e, s).action;
   const TARGETS: KeyTarget[] = ["question", "answer", "input", "tick", "radio", "area", "select", "button", "page"];
 
+  it("the line of keys promises what the keys do, wherever the focus is", () => {
+    for (const target of TARGETS)
+      for (const enter of ["first", "save", "next", null] as const)
+        for (const [choices, locked] of [
+          [3, false],
+          [0, true],
+        ] as const) {
+          // A card where nothing can be answered only goes on.
+          if (locked && enter !== "next") continue;
+          const at = `${target} ${enter} ${locked}`;
+          const s = state({ enter, choices, locked });
+          const line = keysText(enter, choices, true, target);
+          expect(/(^|· )Enter: /.test(line), `Enter, ${at}`).toBe(act(press("Enter", target), s) !== null);
+          expect(/: pick/.test(line), `digits, ${at}`).toBe(act(press("1", target), s) !== null);
+          expect(line.includes(`0: `), `0, ${at}`).toBe(act(press("0", target), s) !== null);
+          expect(line.includes("← →"), `arrows, ${at}`).toBe(act(press("ArrowRight", target), s) !== null);
+          // On the question the line names it for the fields that are open, where it works.
+          const mod = act(press("Enter", target, { mod: true }), s) !== null;
+          expect(line.includes("Ctrl/Cmd+Enter"), `Ctrl+Enter, ${at}`).toBe(target === "question" ? enter === "first" || enter === "save" : mod);
+          const rows = rowsKeysText(!locked, target);
+          const inRows = state({ view: "rows", enter: null, choices: 0, locked });
+          expect(rows.includes("Ctrl/Cmd+Enter"), `rows, Ctrl+Enter, ${at}`).toBe(act(press("Enter", target, { mod: true }), inRows) !== null);
+          expect(rows.includes("← →"), `rows, arrows, ${at}`).toBe(act(press("ArrowRight", target), inRows) !== null);
+        }
+  });
   it("Enter, by what has the focus and what it does on the card", () => {
     const table = TARGETS.map((t) => [t, ...(["first", "save", "next", null] as EnterDoes[]).map((enter) => act(press("Enter", t), state({ enter }))?.do ?? "-")]);
     expect(table).toEqual([

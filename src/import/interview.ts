@@ -4,7 +4,8 @@
  * made in interviewCards.ts, the stored answers are read and merged in interviewState.ts, and importStatus.ts does the disk work.
  *
  * A stored answer never leaves in silence: its card stays, is `inModel`, or says why it is `changed`; one whose candidate the
- * scan does not find any more is in `dropped`.
+ * scan does not find any more is in `dropped`. One case has no card: "the same part" said of the second trace of a folder whose
+ * first one is no part now (`settledTraces`), as that answer says no more than the one to the first.
  */
 
 import { buildIndex, elementSummary, splitTech } from "../core/modelEdits.js";
@@ -64,7 +65,7 @@ import {
   type FamilyKey,
   type OptionSource,
 } from "./interviewFamilies.js";
-import { cmp, dirOf, evidenceIndex, goneName, groundOf, isNamed, partKey, sharedMark, TOP, type EvidenceIndex, type Ground } from "./interviewGround.js";
+import { cmp, dirOf, evidenceIndex, goneName, groundOf, isNamed, partKey, settledTraces, sharedMark, TOP, type EvidenceIndex, type Ground } from "./interviewGround.js";
 import type { InterviewFile } from "./interviewState.js";
 import type { Ledger } from "./lastImport.js";
 import { SECTION_TITLES, TEXTS } from "./interviewTexts.js";
@@ -355,7 +356,7 @@ function lacks(
   values: Readonly<Record<string, InterviewValue>>,
   lists: InterviewLists,
   { offers, listedAs }: Pick<SectionBuild, "offers" | "listedAs">,
-  model: InterviewModel,
+  g: Ground,
 ): string | null {
   const empty = (label: string): string => fill(TEXTS.empty, { label });
   const isItself = (ref: string): boolean => ((id) => id === card || rowCard(id) === card)(listedAs(ref).replace(/^card:/, ""));
@@ -365,7 +366,7 @@ function lacks(
       const ids = new Set(optionsOf(options, lists).map((o) => o.id));
       const list = Array.isArray(options) ? undefined : options.list;
       return (id: string): string | null =>
-        ids.has(id) || (typed !== undefined && id.startsWith("new:")) || (offers(id, list) && !isItself(id)) ? null : fill(TEXTS.optionGone, { label: goneName(id, model) });
+        ids.has(id) || (typed !== undefined && id.startsWith("new:")) || (offers(id, list) && !isItself(id)) ? null : fill(TEXTS.optionGone, { label: goneName(id, g) });
     };
     let bad: string | null | undefined = null;
     if (f.kind === "text") bad = f.required && !(typeof v === "string" ? v : (f.value ?? "")).trim() ? empty(f.label) : null;
@@ -399,7 +400,7 @@ function lacks(
 const LEAVES_EMPTY = "whole";
 
 /** The state of a card, first that holds, and why it is `changed` or what it is in the model. */
-function judged(p: PlannedCard, of: string, a: InterviewAnswer | undefined, lists: InterviewLists, build: SectionBuild, model: InterviewModel): { state: InterviewCardState; note?: string } {
+function judged(p: PlannedCard, of: string, a: InterviewAnswer | undefined, lists: InterviewLists, build: SectionBuild, g: Ground): { state: InterviewCardState; note?: string } {
   const { card } = p;
   const changed = (note: string): { state: InterviewCardState; note: string } => ({ state: "changed", note });
   if (p.onMain) return { state: "inModel", note: p.onMain.note ?? (p.onMain.name ? fill(TEXTS.inModel, { name: p.onMain.name }) : TEXTS.inModelPlain) };
@@ -412,7 +413,7 @@ function judged(p: PlannedCard, of: string, a: InterviewAnswer | undefined, list
   const writes = choiceOf(card.id, a.choice)?.writes ?? [];
   // "Part of another one" is offered only while there is another one: what they picked says more than the choice.
   const picked = a.values?.which;
-  if (!choice) return changed(typeof picked === "string" && choiceOf(card.id, a.choice) ? fill(TEXTS.optionGone, { label: goneName(picked, model) }) : TEXTS.notOffered);
+  if (!choice) return changed(typeof picked === "string" && choiceOf(card.id, a.choice) ? fill(TEXTS.optionGone, { label: goneName(picked, g) }) : TEXTS.notOffered);
   const { compare } = familyOf(card.id)!.family;
   if (compare === "of" && writes.length && a.of !== of) return changed(TEXTS.proposalChanged);
   const fields = fieldsAsked(card, choice);
@@ -422,17 +423,17 @@ function judged(p: PlannedCard, of: string, a: InterviewAnswer | undefined, list
     return gone ? changed(fill(TEXTS.empty, { label: fields[0]?.label ?? choice.label })) : { state: "answered" };
   }
   if (compare === "items") return p.fresh ? changed(fill(TEXTS.newItems, { n: p.fresh })) : { state: "answered" };
-  const bad = lacks(card.id, fields, a.values ?? {}, lists, build, model);
+  const bad = lacks(card.id, fields, a.values ?? {}, lists, build, g);
   return bad ? changed(bad) : { state: "answered" };
 }
 
 /** The card as the page gets it. */
-function finished(p: PlannedCard, i: InterviewInputs, lists: InterviewLists, build: SectionBuild): InterviewCard {
+function finished(p: PlannedCard, g: Ground, lists: InterviewLists, build: SectionBuild): InterviewCard {
   const { id } = p.card;
   const family = familyOf(id)!.family;
   // Nothing dp proposes stands on these two: the person types it all.
   const of = family.key === "standing" || family.key === "c1:callers" ? "-" : markOf(p);
-  const stored = answerAt(i, id);
+  const stored = answerAt(g.i, id);
   let a = stored && answerNow(p.card, stored, lists, build.listedAs);
   if (a?.bmo) {
     // The page gets of it what the card shows: a path that was closed since stays in the file.
@@ -440,7 +441,7 @@ function finished(p: PlannedCard, i: InterviewInputs, lists: InterviewLists, bui
     const shown = fromBmo(id, p.proposal);
     a = { ...rest, ...(shown ? { bmo: shown } : {}) };
   }
-  const { state, note } = judged(p, of, a, lists, build, i.model);
+  const { state, note } = judged(p, of, a, lists, build, g);
   const closed = state === "inModel" ? { choices: [], fields: [], backed: false } : {};
   return { ...p.card, ...closed, of, state, ...(note === undefined ? {} : { note }), ...(a ? { answer: a } : {}), ...(p.onMain?.id === undefined ? {} : { modelId: p.onMain.id }) };
 }
@@ -503,7 +504,6 @@ const standingAnswered = (g: Ground, level: InterviewLevel, container?: string):
 
 /** A section with cards. `final`: they can only be read. */
 function asked(g: Ground, head: Head, state: Pick<InterviewSection, "state" | "waiting">): Part {
-  const { i } = g;
   const { id, level, container } = head;
   const build = buildSection(id, g, "stored");
   const planned = [...build.cards];
@@ -525,10 +525,10 @@ function asked(g: Ground, head: Head, state: Pick<InterviewSection, "state" | "w
   }
   const lists = (of: Parameters<typeof listsNamed>[0]): Record<string, InterviewOption[]> => Object.fromEntries(listsNamed(of).map((name) => [name, build.lists.all(name as OptionSource)]));
   const all = lists(planned.map((p) => p.card));
-  const cards = inOrder(id, planned).map((p) => finished(p, i, all, build));
+  const cards = inOrder(id, planned).map((p) => finished(p, g, all, build));
   // Last, and after everything of dp's is worked out: nothing of it changes with what BMO found.
   const found = level && (level !== "c3" || container) ? inOrder(id, bmoCards(id, g, build, state.state === "open")) : [];
-  cards.push(...found.map((p) => finished(p, i, all, build)));
+  cards.push(...found.map((p) => finished(p, g, all, build)));
   const byId = new Map(cards.map((c) => [c.id, c]));
   const pages = pagesOf(id, cards, rows);
   const used = new Set(pages.map((p) => p.group));
@@ -829,6 +829,11 @@ function outcomes(file: InterviewFile, open: Evidence, model: InterviewModel): M
       // The mark is made of the services alone: with another one in the list the answer says nothing of it.
       if (group && kept && a.of === sharedMark(group)) for (const p of group.parts) if (p !== kept) out.set(p.id, { outcome: "rejected", card: id });
     } else if (!(choice.key === "same" || choice.key === "part") || !choice.fields?.length || stands(text("which"))) out.set(id, { outcome: "rejected", card: id });
+  }
+  // Only an answer about a part can settle another one.
+  if ([...out.keys()].some((id) => familyOf(id)?.family.key === "c2:part")) {
+    const joined = new Set([...out].flatMap(([id, by]) => (familyOf(by.card)?.family.key === "c2:shared" ? [id] : [])));
+    for (const [id, first] of settledTraces((index ?? evidenceIndex(open)).parts.values(), file, (x) => joined.has(x))) out.set(id, { outcome: "rejected", card: first.id });
   }
   for (const [card, element] of Object.entries(file.made)) {
     const kinds = card.includes("#") ? undefined : KINDS_OF[familyOf(card)?.family.key ?? "standing"];

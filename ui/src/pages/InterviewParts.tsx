@@ -233,6 +233,22 @@ export function useHeadFocus(): RefObject<HTMLHeadingElement | null> {
   return head;
 }
 
+/** What the focus is on inside a view, for its line of keys, and the handlers for the view's outer element. */
+export function useKeyTarget() {
+  const [at, setAt] = useState<KeyTarget>("page");
+  return { at, onFocus: (e: { target: EventTarget }) => setAt(targetOf(e.target)), onBlur: () => setAt("page") };
+}
+
+/** The line of keys. It keeps the size it has on the question (`full`): "Next" must not move from under the pointer that moves the focus. */
+export function KeysLine({ text, full }: { text: string; full: string }) {
+  return (
+    <span className="muted small iv-keys">
+      <span data-testid="iv-keys">{text}</span>
+      {text !== full && <span aria-hidden="true">{full}</span>}
+    </span>
+  );
+}
+
 export function useKeys(keys: RefObject<KeyMap | null>, map: KeyMap) {
   // Every render: the keys act on what is on screen now. Cleaned up in the layout phase too: a later clean-up would come after the
   // next question has put its own keys here, and leave it with none.

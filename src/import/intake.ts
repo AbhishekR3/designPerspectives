@@ -13,6 +13,7 @@ import path from "node:path";
 import { ModelError } from "../core/modelEdits.js";
 import { insideFolder } from "../core/projectRemoval.js";
 import { atomicWrite, isObj, realLoose, stableJson, type Obj } from "../core/util.js";
+import { secretIn } from "../assistant/redact.js";
 import { fill } from "./interviewFamilies.js";
 import { TEXTS } from "./interviewTexts.js";
 import type { Intake, IntakeDepth, IntakeError, IntakeSettings, KnownService } from "../shared/types.js";
@@ -260,6 +261,48 @@ export function parseIntake(data: unknown): { intake: Intake; errors: IntakeErro
   return { intake: d, errors: ps.errors };
 }
 
+/**
+ * The texts of `next` that look like a secret, by field, in the words of the guided import: `intake.json` is committed. Asked
+ * where a person saves the intake, never of a stored file, which must still open. An entry of `services` that is stored as it is
+ * passes: the form does not show that list, so nobody could mend it there.
+ */
+export function intakeSecrets(next: Intake, stored: Intake): IntakeError[] {
+  const out: IntakeError[] = [];
+  const look = (p: string, text: string): boolean => {
+    const why = text ? secretIn(text) : null;
+    if (why) out.push({ path: p, message: fill(TEXTS.secret, { why }) });
+    return why !== null;
+  };
+  const list = (p: string, entries: readonly string[]): void => {
+    // Also as one text: a name on one line and its value on the next.
+    if (!entries.map((x, i) => look(`${p}[${i}]`, x)).includes(true)) look(p, entries.join("\n"));
+  };
+  look("system.name", next.system.name);
+  look("system.purpose", next.system.purpose);
+  look("audience", next.audience);
+  look("ownership", next.ownership);
+  look("runtime", next.runtime);
+  list("scope.include", next.scope.include);
+  list("scope.exclude", next.scope.exclude);
+  list("scope.otherRepos", next.scope.otherRepos);
+  next.glossary.forEach((g, i) => {
+    const term = look(`glossary[${i}].term`, g.term);
+    // "DB_PASSWORD" and "hunter2" pass one by one. Only for a single word, as for the glossary of the guided import.
+    if (!look(`glossary[${i}].means`, g.means) && !term && !/\s/.test(g.means)) look(`glossary[${i}].means`, `${g.term}: ${g.means}`);
+  });
+  list("mustNotOpen", next.mustNotOpen);
+  const kept = new Set(stored.services.map((s) => stableJson(s)));
+  next.services.forEach((s, i) => {
+    if (kept.has(stableJson(s))) return;
+    const p = `services[${i}]`;
+    look(`${p}.system`, s.system);
+    look(`${p}.category`, s.category);
+    look(`${p}.archType`, s.archType ?? "");
+    for (const k of MATCH_KEYS) list(`${p}.match.${k}`, s.match[k] ?? []);
+  });
+  return out;
+}
+
 /** The intake in its stored key order (stable, for a clean `git diff`). */
 export function intakeData(i: Intake): Obj {
   return {
@@ -408,8 +451,8 @@ export function intakeLoosened(old: Intake, next: Intake): string[] {
 export const loosenedText = (loosened: readonly string[]): string =>
   `Loosening what the scan and BMO may open needs \`import.final\`: ${loosened.join("; ")}. You can add to those lists and lower the limits; ask someone who holds it for the rest.`;
 
-/** The field errors of an intake in one sentence. */
-export const intakeErrorText = (errors: readonly IntakeError[]): string => errors.map((e) => (e.path ? `${e.path} ${e.message}` : e.message)).join("; ");
+/** The field errors of an intake in one sentence. One that is a sentence itself follows a colon. */
+export const intakeErrorText = (errors: readonly IntakeError[]): string => errors.map((e) => (e.path ? `${e.path}${/^[A-Z]/.test(e.message) ? ":" : ""} ${e.message}` : e.message)).join("; ");
 
 /**
  * Check and write the intake (atomic, stable key order). Throws a `ModelError` listing the field errors, or when the file that
