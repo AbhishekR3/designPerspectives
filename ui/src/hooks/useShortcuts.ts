@@ -4,6 +4,7 @@ import type { NodeActions } from "../canvas/BoxesAndLines";
 import { selectedNodeIds, type AppState, type Diagram, type Pt, type Selection } from "../types";
 import { dialogOpen, isTyping, undoBlocked } from "../panels/formParts";
 import { diagramEditable, relationshipToDelete } from "../contextMenus";
+import { unsavedMessages } from "../common/unsavedRegistry";
 
 /** A checkbox, a radio button or an input that is a button: it can have the focus, but nothing is typed into it (`isTyping` counts every input). */
 const plainInput = (target: EventTarget | null): boolean => target instanceof HTMLInputElement && ["checkbox", "radio", "button"].includes(target.type);
@@ -73,7 +74,9 @@ export function useShortcuts(p: {
     const onKey = (e: KeyboardEvent) => {
       if (undoBlocked()) return;
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
-      if (isTyping(e.target)) return;
+      // A check box or a choice that saved at once still has the focus and no undo of its own: the key takes that change back. Not in a
+      // form with a Save button: there the last change is not in the model yet, and the key would undo one the person does not see.
+      if (isTyping(e.target) && !((plainInput(e.target) || e.target instanceof HTMLSelectElement) && unsavedMessages().length === 0)) return;
       if (!state || !diagramEditable(state, diagram)) return;
       const k = e.key.toLowerCase();
       if (k === "z" && !e.shiftKey) doHistory("undo");

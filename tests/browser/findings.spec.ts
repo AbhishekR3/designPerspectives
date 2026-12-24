@@ -103,7 +103,7 @@ test.describe("the demo", () => {
     await expect(page.getByTestId("findings-group-info")).toContainText("Mainframe Banking System");
     await expect(page.getByTestId("findings-group-acknowledged")).toHaveCount(0);
     await expect.poll(() => stored(server.root).includes("dp.acks")).toBe(false);
-    await expect(page.getByTestId("findings-said")).toHaveText("Acknowledgement cleared. No warning is left to look at.");
+    await expect(page.getByTestId("findings-said")).toHaveText("Acknowledgement cleared. No finding is left to look at.");
     expect(await focusInPage(page)).toBe(true);
     // A suggestion has no number on the button.
     await expect(page.getByTestId("findings-btn").locator(".comments-count")).toHaveCount(0);
@@ -127,7 +127,7 @@ test.describe("acknowledging", () => {
     const f = await findingOf(server, "code/path-missing");
     await page.reload();
     await openDiagram(page, "landscape");
-    await expect(page.getByTestId("findings-btn")).toHaveAttribute("aria-label", "Findings: 1 warning to look at");
+    await expect(page.getByTestId("findings-btn")).toHaveAttribute("aria-label", "Findings: 1 to look at");
     await expect(page.getByTestId("findings-btn").locator(".comments-count")).toHaveText("1");
 
     await page.getByTestId("findings-btn").focus();
@@ -144,7 +144,7 @@ test.describe("acknowledging", () => {
 
     await expect(page.getByTestId("findings-group-acknowledged").getByTestId(`finding-${f.id}`)).toContainText("Moving next week.");
     await expect(page.getByTestId("findings-group-warning")).toHaveCount(0);
-    await expect(page.getByTestId("findings-said")).toHaveText("Acknowledged. No warning is left to look at.");
+    await expect(page.getByTestId("findings-said")).toHaveText("Acknowledged. No finding is left to look at.");
     await expect.poll(() => focusInPage(page)).toBe(true);
     await expect(page.getByTestId("findings-btn").locator(".comments-count")).toHaveCount(0);
     expect(stored(server.root)).toContain("dp.acks");
@@ -177,7 +177,7 @@ test.describe("acknowledging", () => {
     await page.getByTestId("findings-reload").click();
     await expect(page.getByTestId("findings-group-stale")).toContainText("Acknowledgements with no finding");
     await expect(stale).toContainText("For a while.");
-    await expect(stale).toContainText("code/path-missing");
+    await expect(stale).toContainText("Rule: Code paths that exist");
     expect(stored(server.root)).toContain("For a while.");
     await page.getByTestId(`finding-clear-${f.id}`).click();
     await confirmDialog(page);
@@ -243,6 +243,48 @@ test.describe("acknowledging", () => {
       .evaluateAll((buttons) => buttons.map((b) => b.getBoundingClientRect().height));
     expect(heights.length).toBeGreaterThan(5);
     expect(Math.min(...heights)).toBeGreaterThanOrEqual(24);
+  });
+});
+
+test.describe("many findings of one rule", () => {
+  /** Containers with a technology and no description. */
+  const addParts = (root: string, names: string[]): void =>
+    edit(root, (_el, ws) => {
+      const sys = ws.model.softwareSystems.find((s: any) => s.id === "internet-banking-system");
+      for (const name of names) sys.containers.push({ id: name.toLowerCase().replace(" ", "-"), name, technology: "Go", tags: "Element,Container", properties: {}, relationships: [] });
+    });
+  const part = (i: number) => `Part ${String(i).padStart(3, "0")}`;
+
+  test("are one closed block that says how many are not listed, and a reason being written stays when new findings push its own out of the list", async ({ page, server }) => {
+    addParts(
+      server.root,
+      Array.from({ length: 100 }, (_, i) => part(i + 1)),
+    );
+    await page.reload();
+    await openFindings(page);
+    const block = page.getByTestId("finding-block-descriptions");
+    const fold = page.getByTestId("finding-fold-descriptions");
+    await expect(fold).toHaveText(/Everything has a description \(100\)/);
+    await expect(fold).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByTestId("findings-btn")).toHaveAttribute("aria-label", "Findings");
+    await fold.click();
+    await expect(block.locator("[data-row]")).toHaveCount(100);
+    await expect(page.getByTestId("finding-more-descriptions")).toHaveCount(0);
+    const id = (await findings(server)).findings.find((f) => f.target.type === "element" && f.target.id === "part-100")!.id;
+    const last = page.getByTestId(`finding-${id}`);
+    await last.getByRole("button", { name: /^Acknowledge/ }).click();
+    await page.getByTestId("finding-reason").fill("It is going away.");
+
+    // Three more that come before it.
+    addParts(server.root, ["Part 000", "Early one", "Early two"]);
+    await page.getByTestId("findings-reload").click();
+    await expect(fold).toHaveText(/\(103\)/);
+    await expect(page.getByTestId("finding-more-descriptions")).toHaveText("and 2 more: dp check --json lists them all.");
+    await expect(last.getByTestId("finding-reason")).toHaveValue("It is going away.");
+    await page.getByTestId("finding-save").click();
+    await expect(page.getByTestId("findings-group-acknowledged").getByTestId(`finding-${id}`)).toContainText("It is going away.");
+    await expect(fold).toHaveText(/\(102\)/);
+    expect(await focusInPage(page)).toBe(true);
   });
 });
 

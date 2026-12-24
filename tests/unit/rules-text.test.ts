@@ -15,6 +15,7 @@ import {
   NO_COUNT,
   notesOfRule,
   ofRule,
+  otherNotChecked,
   OWN_RULES,
   PRESET_RULES,
   readLimit,
@@ -25,6 +26,7 @@ import {
   setLimit,
   severityReason,
   startersHelp,
+  stillChecking,
   switchRule,
   whyText,
 } from "../../ui/src/common/rulesText.js";
@@ -193,6 +195,24 @@ describe("the findings of a rule", () => {
     expect(countText(counts.get("code/unmapped")!)).toBe("Not checked");
     expect(countText({ ...counts.get("labels")!, notChecked: ["x"] })).toBe("2 open, 1 acknowledged, not all checked");
     expect(countText(NO_COUNT)).toBe("Nothing found");
+  });
+
+  it("are still to come for a rule that was switched on, or given another limit, after they were asked for", () => {
+    const now = DEFAULT_RULES;
+    expect(stillChecking(null, now, "labels")).toBe(true);
+    expect(stillChecking(now, now, "labels")).toBe(false);
+    expect(stillChecking(off, now, "labels")).toBe(true);
+    // Another rule was switched on meanwhile, or this one is more serious now: what was found of this one still holds.
+    expect(stillChecking(now, withRule("scan", { off: false }), "labels")).toBe(false);
+    expect(stillChecking(now, withRule("scan", { off: false }), "scan")).toBe(true);
+    expect(stillChecking(now, withRule("labels", { severity: "error" }), "labels")).toBe(false);
+    expect(stillChecking(now, withRule("structure/bottleneck", { params: { dependents: 2 } }), "structure/bottleneck")).toBe(true);
+  });
+
+  it("do not hide what was not checked when it is about no rule on the page: a mistyped preset, or a rule of a newer dp", () => {
+    expect(otherNotChecked(all)).toEqual([]);
+    const notChecked = [...all.notChecked, { rules: [], reason: "A mistyped preset." }, { rules: ["c9/new"], reason: "A rule of a newer dp." }];
+    expect(otherNotChecked({ ...all, notChecked })).toEqual(["A mistyped preset.", "A rule of a newer dp."]);
   });
 
   it("are the rule's part of the answer", () => {

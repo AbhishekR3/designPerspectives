@@ -181,6 +181,16 @@ export interface RuleCount {
   notChecked: string[];
 }
 
+/**
+ * Whether the count of a rule that is on is still to come: the findings at hand were asked for with other settings, in which it
+ * was off or had other limits. Null: there are no findings yet.
+ */
+export function stillChecking(askedWith: RulesSettings | null, settings: RulesSettings, rule: RuleId): boolean {
+  if (!askedWith) return true;
+  const was = ruleState(askedWith, rule);
+  return !was.on || JSON.stringify(was.params) !== JSON.stringify(ruleState(settings, rule).params);
+}
+
 export const NO_COUNT: RuleCount = { open: 0, acknowledged: 0, stale: 0, notChecked: [] };
 
 export function countByRule(r: FindingsResponse): Map<string, RuleCount> {
@@ -196,6 +206,9 @@ export function countByRule(r: FindingsResponse): Map<string, RuleCount> {
   for (const n of r.notChecked) for (const rule of n.rules) at(rule).notChecked.push(n.reason);
   return out;
 }
+
+/** Why something was not checked that is about no rule on the page: a preset or a rule the settings name and this dp does not know. */
+export const otherNotChecked = (r: FindingsResponse): string[] => r.notChecked.filter((n) => !n.rules.some(isRuleId)).map((n) => n.reason);
 
 /** "12 open, 1 acknowledged". A check that did not run never reads as a clean one. */
 export function countText(c: RuleCount): string {

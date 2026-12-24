@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { AppState, Diagram, ElementSummary, Finding, FindingSeverity, ObjectTarget } from "../../src/shared/types.js";
-import { emptyFields, findingMarks, findingsSummary, groupFindings, LOOSE_MAX, openFindings, targetNames, toLookAt } from "../../ui/src/common/findingsText.js";
+import { emptyFields, findingMarks, findingsSummary, groupFindings, LOOSE_MAX, openFindings, targetNames, toLookAt, withKept } from "../../ui/src/common/findingsText.js";
 import { counts, decodeSpec, encodeSpec, legendItems, matchesFilter, NONE, overlayOf, specExists, specLabel, type Filter } from "../../ui/src/colourOverlays.js";
 
 let n = 0;
@@ -55,6 +55,24 @@ describe("the words and the order", () => {
     expect([toLookAt(r), emptyFields(r)]).toEqual([3, 2]);
     expect(findingsSummary(r)).toBe("5 warnings");
     expect(findingMarks(r, elements).get("con")).toEqual({ severity: "warning", inside: true });
+  });
+
+  it("keeps the finding a reason is being written for whole when new ones push it out of the list, and the numbers with it", () => {
+    const kept = finding("warning", el("z"), false, "labels");
+    const more = { rule: "labels", severity: "warning" as const, targets: [el("y"), el("z"), el("z")] };
+    const other = { rule: "technology", severity: "warning" as const, targets: [el("z")] };
+    const pushed = { findings: [finding("warning", el("a"), false, "labels")], more: [more, other] };
+    const r = withKept(pushed, kept);
+    expect(r.findings.map((f) => f.id)).toEqual([pushed.findings[0]!.id, kept.id]);
+    // One of two findings about the same thing: the other is still not listed.
+    expect(r.more).toEqual([{ ...more, targets: [el("y"), el("z")] }, other]);
+    expect(openFindings(r)).toHaveLength(openFindings(pushed).length);
+    expect(withKept({ findings: [], more: [{ ...more, targets: [el("z")] }] }, kept)).toEqual({ findings: [kept], more: [] });
+
+    // Listed, acknowledged by someone else, or gone: the answer as it is.
+    for (const same of [{ findings: [kept] }, { findings: [{ ...kept, acknowledged: { reason: "r", date: "2026-12-24" } }], more: [more] }, { findings: [], more: [other] }, { findings: [] }])
+      expect(withKept(same, kept)).toBe(same);
+    expect(withKept(pushed, null)).toBe(pushed);
   });
 
   it("groups open findings by severity and object, the project last, and the acknowledged apart", () => {

@@ -6,6 +6,8 @@ interface GuardOptions {
   scope: GuardScope;
   /** The line under "Discard your unsaved changes?". */
   message?: string;
+  /** What to do about it, for a field with no Save button (Ctrl/Cmd+S says it); left out, that is "Use its Save button." */
+  fix?: string;
   /**
    * Called when the person discards the changes to move elsewhere (the navigation gate), so a form that stays on
    * screen does not keep the discarded text: a dialog closes, a form resets to its saved values. Not called by the
@@ -21,10 +23,10 @@ interface GuardOptions {
  * Cancel and close buttons: true at once when nothing is unsaved, else the answer to "Discard your unsaved changes?".
  * Once discarded, the form no longer counts as unsaved until it is clean again (saved or reset) and changes anew.
  */
-export function useUnsavedGuard(dirty: boolean, { scope, message = "This form has changes that are not saved.", onDiscard }: GuardOptions): () => Promise<boolean> {
+export function useUnsavedGuard(dirty: boolean, { scope, message = "This form has changes that are not saved.", fix, onDiscard }: GuardOptions): () => Promise<boolean> {
   // Every field is read when the gate asks, so a form that changes its scope, message or reset is asked about as it is now.
-  const state = useRef({ dirty, scope, message, onDiscard });
-  state.current = { dirty, scope, message, onDiscard };
+  const state = useRef({ dirty, scope, message, fix, onDiscard });
+  state.current = { dirty, scope, message, fix, onDiscard };
   const discarded = useRef(false);
   const entry = useRef<(GuardEntry & { confirmLeave(): Promise<boolean> }) | null>(null);
   entry.current ??= {
@@ -33,6 +35,7 @@ export function useUnsavedGuard(dirty: boolean, { scope, message = "This form ha
     },
     isDirty: () => state.current.dirty && !discarded.current,
     message: () => state.current.message,
+    fix: () => state.current.fix,
     discard: () => {
       discarded.current = true;
       state.current.onDiscard?.();

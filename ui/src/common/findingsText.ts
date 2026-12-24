@@ -16,6 +16,20 @@ const RANK: Record<FindingSeverity, number> = { info: 1, warning: 2, error: 3 };
 /** An answer of the server, or a part of one: the findings in full, and the open ones past the first of a rule by their target only. */
 export type Listed = Pick<FindingsResponse, "findings" | "more">;
 
+/**
+ * The answer with one finding still whole that it now only names the target of: new findings of the same rule came before it, and
+ * the reason being written for it must not go with its row. The numbers stay the same. An answer that has it, or has it no more, stays as it is.
+ */
+export function withKept(r: Listed, kept: Finding | null): Listed {
+  if (!kept || r.findings.some((f) => f.id === kept.id)) return r;
+  const target = JSON.stringify(kept.target);
+  const of = r.more?.find((m) => m.rule === kept.rule && m.targets.some((t) => JSON.stringify(t) === target));
+  if (!of) return r;
+  const gone = of.targets.findIndex((t) => JSON.stringify(t) === target);
+  const targets = of.targets.filter((_, i) => i !== gone);
+  return { findings: [...r.findings, { ...kept, severity: of.severity }], more: r.more!.flatMap((m) => (m !== of ? [m] : targets.length ? [{ ...of, targets }] : [])) };
+}
+
 export interface OpenFinding {
   rule: string;
   severity: FindingSeverity;

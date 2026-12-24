@@ -34,6 +34,8 @@ export interface GuardEntry {
   /** Has unsaved changes, and they were not discarded already. */
   isDirty(): boolean;
   message(): string;
+  /** What to do about it, said by Ctrl/Cmd+S, for a field that has no Save button of its own. */
+  fix?(): string | undefined;
   /** The person chose Discard: stop counting as unsaved (until the form changes again), and close or reset the form. */
   discard(): void;
 }
@@ -47,6 +49,9 @@ export function registerGuard(e: GuardEntry): () => void {
 
 /** The messages of every form that has unsaved changes, in registration order. */
 export const unsavedMessages = (): string[] => [...entries].filter((e) => e.isDirty()).map((e) => e.message());
+
+/** What to do about the first of them, when that is not its Save button. */
+export const unsavedFix = (): string | undefined => [...entries].find((e) => e.isDirty())?.fix?.();
 
 const dirtyIn = (leaves: Leaves): GuardEntry[] => [...entries].filter((e) => (leaves.includes("*") || leaves.includes(e.scope)) && e.isDirty());
 

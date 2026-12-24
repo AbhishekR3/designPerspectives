@@ -1,5 +1,5 @@
 import { notify } from "./notify";
-import { unsavedMessages } from "./unsavedRegistry";
+import { unsavedFix, unsavedMessages } from "./unsavedRegistry";
 import { isExport } from "../exportMode";
 
 /**
@@ -12,12 +12,12 @@ import { isExport } from "../exportMode";
  * `data-own-save` and left alone: the code editor, which saves to the draft (its handler calls `preventDefault`).
  */
 
-/** What Ctrl/Cmd+S does: the rules in order (see the Wave 27 file, item 7). Pure. */
-export function saveShortcutAction(s: { fieldUnsaved: boolean; dirtyMessages: string[]; isExport: boolean }): { kind: "save-field" } | { kind: "info" | "success"; message: string } {
+/** What Ctrl/Cmd+S does: the rules in order (see the Wave 27 file, item 7). `fix`: what to do about the first message, when it is no Save button. Pure. */
+export function saveShortcutAction(s: { fieldUnsaved: boolean; dirtyMessages: string[]; fix?: string; isExport: boolean }): { kind: "save-field" } | { kind: "info" | "success"; message: string } {
   if (s.fieldUnsaved) return { kind: "save-field" };
   if (s.dirtyMessages.length > 0) {
     const more = s.dirtyMessages.length - 1;
-    return { kind: "info", message: `${s.dirtyMessages[0]} Use its Save button.${more > 0 ? ` (and ${more} more)` : ""}` };
+    return { kind: "info", message: `${s.dirtyMessages[0]} ${s.fix ?? "Use its Save button."}${more > 0 ? ` (and ${more} more)` : ""}` };
   }
   if (s.isExport) return { kind: "info", message: "Nothing to save: this is a read-only snapshot." };
   return { kind: "success", message: "Everything is saved; nothing to do" };
@@ -47,7 +47,7 @@ export function installSaveShortcut(): void {
       e.preventDefault();
       const entry = focusedEntry();
       // A TextField marks unsaved text with data-unsaved: its own check and the server's answer say what became of it.
-      const action = saveShortcutAction({ fieldUnsaved: entry?.dataset.unsaved === "true", dirtyMessages: unsavedMessages(), isExport: isExport() });
+      const action = saveShortcutAction({ fieldUnsaved: entry?.dataset.unsaved === "true", dirtyMessages: unsavedMessages(), fix: unsavedFix(), isExport: isExport() });
       // Leaving and entering the field saves a field that saves when it is left, as Tab saves it; other fields ignore it.
       if (entry) {
         entry.blur();

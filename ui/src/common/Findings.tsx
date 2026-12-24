@@ -7,7 +7,7 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import { isRuleId, ruleDef } from "../../../src/shared/rules";
-import { SEVERITY_COLOR, SEVERITY_PLURAL, SEVERITY_WORD, groupFindings, toLookAt, type Listed, type RuleBlock } from "./findingsText";
+import { SEVERITY_COLOR, SEVERITY_PLURAL, SEVERITY_WORD, groupFindings, toLookAt, withKept, type Listed, type RuleBlock } from "./findingsText";
 import { ruleTitle } from "./rulesText";
 import { confirmDialog } from "./dialogs";
 import { Icon } from "./icons";
@@ -171,6 +171,7 @@ function RuleLinks({ rule, p, named = true }: { rule: string; p: FindingsListPro
 function ReasonForm({
   scope,
   about,
+  typed,
   onSave,
   onCancel,
   leave,
@@ -178,12 +179,15 @@ function ReasonForm({
   scope: GuardScope;
   /** The finding in words, for the field's description. */
   about: string;
+  /** What was typed, kept outside: the row can move into the block of its rule, and is a new one then. */
+  typed: RefObject<string>;
   onSave(reason: string): Promise<unknown>;
   onCancel(): void;
   /** Set to this form's question before it is closed, for the list to ask when another form is opened. */
   leave: RefObject<(() => Promise<boolean>) | null>;
 }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(typed.current);
+  typed.current = text;
   const [busy, setBusy] = useState(false);
   const id = useId();
   const confirmLeave = useUnsavedGuard(text.trim() !== "", { scope, message: "The reason is not saved.", onDiscard: onCancel });
@@ -262,12 +266,17 @@ function More({ n, rule }: { n: number; rule: string }) {
 }
 
 export function FindingsList(p: FindingsListProps) {
-  const { findings, more, stale, notChecked, can, oneRule = false } = p;
-  const { open, acknowledged } = groupFindings({ findings, more });
+  const { stale, notChecked, can, oneRule = false } = p;
   const level = p.level ?? 2;
   const uid = useId();
   const root = useRef<HTMLDivElement>(null);
   const [form, setForm] = useState<string | null>(null);
+  const typed = useRef("");
+  /** The finding of the open form as it was last seen. */
+  const worked = useRef<Finding | null>(null);
+  worked.current = form === null ? null : (p.findings.find((f) => f.id === form) ?? worked.current);
+  const { findings, more } = withKept({ findings: p.findings, more: p.more }, worked.current);
+  const { open, acknowledged } = groupFindings({ findings, more });
   /** The blocks a person opened or closed, by severity and rule. */
   const [folds, setFolds] = useState<Record<string, boolean>>({});
   const leaveForm = useRef<(() => Promise<boolean>) | null>(null);
@@ -293,6 +302,7 @@ export function FindingsList(p: FindingsListProps) {
 
   const openForm = async (id: string) => {
     if (form && form !== id && leaveForm.current && !(await leaveForm.current())) return;
+    typed.current = "";
     setForm(id);
   };
   const closeForm = (id: string) => {
@@ -356,7 +366,7 @@ export function FindingsList(p: FindingsListProps) {
         )}
         <div className="finding-foot">
           {form === f.id && can && !f.acknowledged ? (
-            <ReasonForm scope={p.guardScope} about={about} onSave={(reason) => acknowledge(f.id, reason, section)} onCancel={() => closeForm(f.id)} leave={leaveForm} />
+            <ReasonForm scope={p.guardScope} about={about} typed={typed} onSave={(reason) => acknowledge(f.id, reason, section)} onCancel={() => closeForm(f.id)} leave={leaveForm} />
           ) : (
             <div className="finding-actions">
               {f.severity === "error" && <span className="muted small">Has to be fixed.</span>}

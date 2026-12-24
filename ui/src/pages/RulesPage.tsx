@@ -40,6 +40,7 @@ import {
   limitWords,
   NO_COUNT,
   ofRule,
+  otherNotChecked,
   OWN_RULES,
   PRESET_RULES,
   PROBLEM_NOTE,
@@ -51,6 +52,7 @@ import {
   setLimit,
   severityReason,
   startersHelp,
+  stillChecking,
   switchRule,
   whyText,
   type RuleCount,
@@ -60,7 +62,7 @@ import type { FindingsApi } from "../hooks/useFindings";
 import { useFindingTargets, type FindingTargets } from "../hooks/useFindingTargets";
 import { useReferenceNotes, type ReferenceNotes } from "../hooks/useReferenceNotes";
 import { dialogOpen } from "../panels/formParts";
-import type { AppState, FindingSeverity, FindingsResponse } from "../types";
+import type { AppState, FindingSeverity } from "../types";
 
 interface Props {
   state: AppState;
@@ -88,8 +90,6 @@ interface Ctx {
   tagGroups: readonly string[];
   findings: FindingsApi;
   counts: Map<string, RuleCount> | null;
-  /** The rules as they were when the findings on screen were made: a rule switched on since then is still being checked. */
-  countedWith: RulesSettings | null;
   targets: FindingTargets;
   notes: ReferenceNotes;
   /** These people may add reference notes here. */
@@ -124,8 +124,7 @@ export function RulesPage({ state, findings, can, page, onPage, mutate, onClose,
   const targets = useFindingTargets(state, onReveal, onOpenDiagram);
   const notes = useReferenceNotes();
   const counts = useMemo(() => (data ? countByRule(data) : null), [data]);
-  const counted = useRef<{ data: FindingsResponse | null; settings: RulesSettings }>({ data, settings });
-  if (counted.current.data !== data) counted.current = { data, settings };
+  const others = data ? otherNotChecked(data) : [];
 
   // Escape closes the page, as on the Findings page: only for the page's own focus, so that what lies over it keeps its key,
   // and not while a reason or a limit is being typed, which take it themselves.
@@ -177,7 +176,6 @@ export function RulesPage({ state, findings, can, page, onPage, mutate, onClose,
     tagGroups: state.tagGroups.map((g) => g.name),
     findings,
     counts,
-    countedWith: data ? counted.current.settings : null,
     targets,
     notes,
     canNote: state.can.reference && !state.model.ref.startsWith("ref:"),
@@ -261,6 +259,16 @@ export function RulesPage({ state, findings, can, page, onPage, mutate, onClose,
             </button>
           </p>
         )}
+        {others.length > 0 && (
+          <div className="rules-others" data-testid="rules-not-checked">
+            <p>Not checked</p>
+            <ul>
+              {others.map((reason, i) => (
+                <li key={i}>{reason}</li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         <section aria-labelledby="rules-presets">
           <h2 id="rules-presets">Presets</h2>
@@ -279,7 +287,7 @@ export function RulesPage({ state, findings, can, page, onPage, mutate, onClose,
                   <h3 id={`preset-${id}`}>{def.title}</h3>
                   <span className="grow" />
                   <span className="muted small" data-testid={`preset-count-${id}`}>
-                    {running.length === 0 ? "" : checking ? "Checking…" : `${plural(open, "open finding")}`}
+                    {running.length === 0 ? "" : checking ? (error ? "" : "Checking…") : plural(open, "open finding")}
                   </span>
                 </div>
                 <p>{def.description}</p>
@@ -333,10 +341,10 @@ export function RulesPage({ state, findings, can, page, onPage, mutate, onClose,
   );
 }
 
-/** Switched on, and the findings on screen are from before that. */
-const isChecking = (ctx: Ctx, rule: RuleId): boolean => !ctx.countedWith || !ruleState(ctx.countedWith, rule).on;
+/** Switched on, or given another limit, and the findings on screen are from before that. */
+const isChecking = (ctx: Ctx, rule: RuleId): boolean => stillChecking(ctx.findings.askedWith, ctx.settings, rule);
 
-/** On or off: a check box, or the word where nothing can be changed. */
+/** On or off, in a word: with a check box, named after what it switches, where it can be changed. */
 function Switch({ on, name, can, onChange, testId }: { on: boolean; name: string; can: boolean; onChange(on: boolean): void; testId: string }) {
   if (!can)
     return (
@@ -346,8 +354,8 @@ function Switch({ on, name, can, onChange, testId }: { on: boolean; name: string
     );
   return (
     <label className="rule-switch small">
-      <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} aria-label={`On: ${name}`} data-testid={testId} />
-      On
+      <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} aria-label={name} data-testid={testId} />
+      <span aria-hidden="true">{on ? "On" : "Off"}</span>
     </label>
   );
 }
@@ -390,14 +398,13 @@ function Rule({ id, level, ctx }: { id: RuleId; level: 3 | 4; ctx: Ctx }) {
             <Icon name="chevron" size={12} className="fold-mark" /> {def.title}
           </button>
         </Title>
-        <span className="grow" />
         {st.on && (
-          <>
+          <span className="rule-stands">
             <span className="muted small" data-testid={`rule-count-${id}`}>
               {isChecking(ctx, id) ? (ctx.findings.error ? "" : "Checking…") : countText(count)}
             </span>
             <Severity severity={st.severity} />
-          </>
+          </span>
         )}
       </div>
       <div id={`${uid}-body`} className="rule-body" hidden={!open}>
@@ -437,7 +444,7 @@ function Body({ id, level, ctx, heading }: { id: RuleId; level: 3 | 4; ctx: Ctx;
         {def.means} {def.explain}
       </p>
       <dl className="rule-facts">
-        <dt>{st.on ? "On" : "Off"}</dt>
+        <dt>On or off</dt>
         <dd data-testid={`rule-why-${id}`}>{whyText(ctx.settings, id)}</dd>
         <dt id={`${uid}-severity`}>How serious</dt>
         <dd>
@@ -484,7 +491,7 @@ function Body({ id, level, ctx, heading }: { id: RuleId; level: 3 | 4; ctx: Ctx;
         <Limit key={p.id} p={p} value={st.params[p.id]!} can={ctx.can} tagGroups={ctx.tagGroups} testId={`rule-limit-${id}-${p.id}`} onSave={(v) => ctx.limit(id, p, v)} />
       ))}
       <div className="finding-actions">
-        {(anything || listed) && (
+        {st.on && (anything || listed) && (
           <button className="small" aria-expanded={listed} aria-controls={listed ? `${uid}-list` : undefined} onClick={() => setListed(!listed)} data-testid={`rule-list-${id}`}>
             {listed ? "Hide findings" : "Show findings"}
           </button>
@@ -496,7 +503,8 @@ function Body({ id, level, ctx, heading }: { id: RuleId; level: 3 | 4; ctx: Ctx;
         )}
       </div>
       {list && wasListed.current && (
-        <div id={`${uid}-list`} hidden={!listed}>
+        // Off, it finds nothing: an empty list would read as a clean one.
+        <div id={`${uid}-list`} hidden={!listed || !st.on}>
           <FindingsList
             {...list}
             can={ctx.findings.can && ctx.can}
@@ -580,7 +588,11 @@ function Limit({
   /** What is being typed; null while the field shows the stored value. */
   const [text, setText] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  /** The text that is on its way to the server. */
+  const [saving, setSaving] = useState<string | null>(null);
+  const busy = useRef(false);
+  /** What was entered or left while another text was on its way: saved after it. */
+  const next = useRef<string | null>(null);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -589,10 +601,12 @@ function Limit({
     };
   }, []);
   const reset = () => {
+    next.current = null;
     setText(null);
     setProblem(null);
   };
-  useUnsavedGuard(text !== null && text !== shown && !saving, { scope: "page:rules", message: `The limit “${p.label}” is not saved.`, onDiscard: reset });
+  const unsaved = text !== null && text !== shown && text !== saving;
+  useUnsavedGuard(unsaved, { scope: "page:rules", message: `The limit “${p.label}” is not saved.`, fix: "Correct it, or press Escape in its field.", onDiscard: reset });
   if (!can)
     return (
       <p data-testid={testId}>
@@ -601,19 +615,32 @@ function Limit({
     );
 
   const save = async (raw: string) => {
-    if (saving) return;
-    const got = readLimit(p, raw);
-    if ("problem" in got) return setProblem(got.problem);
-    if (sameLimit(got.value, value)) return reset();
-    setProblem(null);
-    setSaving(true);
-    const refused = await onSave(got.value);
-    // The page was left meanwhile: the field that would say it is gone.
-    if (!live.current) return void (refused && notify.error(refused));
-    setSaving(false);
-    setProblem(refused);
-    // What was typed on while it was being saved stays.
-    if (refused === null) setText((t) => (t === raw ? null : t));
+    if (busy.current) return void (next.current = raw);
+    busy.current = true;
+    let stored = value;
+    for (let now: string | null = raw; now !== null; now = next.current) {
+      next.current = null;
+      const sent: string = now;
+      const got = readLimit(p, sent);
+      if ("problem" in got) {
+        setProblem(got.problem);
+        continue;
+      }
+      setProblem(null);
+      let refused: string | null = null;
+      if (!sameLimit(got.value, stored)) {
+        setSaving(sent);
+        refused = await onSave(got.value);
+        if (refused === null) stored = got.value;
+        // The page was left meanwhile: the field that would say it is gone.
+        if (!live.current) return void (refused && notify.error(refused));
+        setSaving(null);
+        setProblem(refused);
+      }
+      // What was typed on while it was being saved stays, until the field is left.
+      if (refused === null) setText((t) => (t === sent ? null : t));
+    }
+    busy.current = false;
   };
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Enter" && text !== null) {
@@ -653,6 +680,8 @@ function Limit({
           {...common}
           {...(p.kind === "number" ? { type: "number", min: p.min, max: p.max, step: 1 } : { type: "text", autoComplete: "off" })}
           value={text ?? shown}
+          // Read by the Ctrl/Cmd+S listener (common/saveShortcut.ts), which saves such a field as leaving it does.
+          data-unsaved={unsaved ? "true" : undefined}
           onChange={(e) => setText(e.target.value)}
           onBlur={() => text !== null && void save(text)}
           onKeyDown={onKey}

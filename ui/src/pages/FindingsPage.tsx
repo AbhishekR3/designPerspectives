@@ -79,27 +79,28 @@ export function FindingsPage({ state, findings, can, onClose, onReveal, onOpenDi
           Findings
         </h1>
         <span className="muted small page-sub">{state.model.ref === "main" ? "Main model" : state.model.title}</span>
-        <span className="grow" />
-        <span className="muted small" data-testid="findings-count">
-          {data ? findingsSummary(data) : ""}
-        </span>
-        {onOpenRules && (
-          <button onClick={() => onOpenRules()} title="Rules: which checks run, how serious each one is, and their limits" data-testid="findings-rules">
-            Rules
+        <div className="page-actions">
+          <span className="muted small" data-testid="findings-count">
+            {data ? findingsSummary(data) : ""}
+          </span>
+          {onOpenRules && (
+            <button onClick={() => onOpenRules()} title="Rules: which checks run, how serious each one is, and their limits" data-testid="findings-rules">
+              Rules
+            </button>
+          )}
+          <button
+            onClick={() => {
+              setChecked("");
+              setAsked(true);
+              reload();
+            }}
+            aria-busy={loading}
+            title="Check again: a change of the code does not show by itself"
+            data-testid="findings-reload"
+          >
+            Reload
           </button>
-        )}
-        <button
-          onClick={() => {
-            setChecked("");
-            setAsked(true);
-            reload();
-          }}
-          aria-busy={loading}
-          title="Check again: a change of the code does not show by itself"
-          data-testid="findings-reload"
-        >
-          Reload
-        </button>
+        </div>
       </header>
       <div className="notes-body-wrap">
         <p className="visually-hidden" role="status" data-testid="findings-reloaded">

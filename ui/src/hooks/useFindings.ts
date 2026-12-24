@@ -7,6 +7,7 @@ import { api, requestedModel } from "../api";
 import { inSnapshot, isExport } from "../exportMode";
 import { errorMessage } from "../common/notify";
 import { dialogOpen, isTyping } from "../panels/formParts";
+import type { RulesSettings } from "../../../src/shared/rules";
 import type { AppState, FindingsResponse } from "../types";
 
 export interface FindingsApi {
@@ -14,6 +15,8 @@ export interface FindingsApi {
   shown: boolean;
   /** The findings of the version on screen; null until they are known. */
   data: FindingsResponse | null;
+  /** The rules settings as they were when `data` was asked for: a rule changed since then is not in it yet. */
+  askedWith: RulesSettings | null;
   /** Why the last load failed (what was loaded before stays in `data`). */
   error: string | null;
   loading: boolean;
@@ -35,7 +38,10 @@ export function useFindings(state: AppState | null, mutate: (fn: () => Promise<u
   ofRef.current = of;
   const shownModel = useRef<string | undefined>(undefined);
   shownModel.current = state?.model.ref;
-  const [held, setHeld] = useState<{ of: string; data: FindingsResponse } | null>(null);
+  // Read before a request goes out, never when its answer comes: a rule can be switched on in between.
+  const settings = useRef<RulesSettings | null>(null);
+  settings.current = state?.rulesSettings ?? null;
+  const [held, setHeld] = useState<{ of: string; data: FindingsResponse; askedWith: RulesSettings | null } | null>(null);
   const [failed, setFailed] = useState<{ of: string; text: string } | null>(null);
   const [loading, setLoading] = useState(false);
   // One request at a time: asked for again meanwhile, it runs once more when this one is done.
@@ -56,13 +62,14 @@ export function useFindings(state: AppState | null, mutate: (fn: () => Promise<u
         again.current = false;
         const asked = ofRef.current;
         const before = edits.current;
+        const askedWith = settings.current;
         // While another version is being opened, requests go to that one already: its answer is not for what is still shown.
         const sent = requestedModel() === shownModel.current;
         const current = () => sent && asked === ofRef.current && before === edits.current;
         try {
           const data = await api.findings();
           if (current()) {
-            setHeld({ of: asked, data });
+            setHeld({ of: asked, data, askedWith });
             setFailed(null);
           }
         } catch (e) {
@@ -95,9 +102,10 @@ export function useFindings(state: AppState | null, mutate: (fn: () => Promise<u
     async (fn: () => Promise<FindingsResponse>) => {
       const ok = await mutate(async () => {
         const asked = ofRef.current;
+        const askedWith = settings.current;
         const data = await fn();
         edits.current++;
-        if (asked === ofRef.current) setHeld({ of: asked, data });
+        if (asked === ofRef.current) setHeld({ of: asked, data, askedWith });
       });
       // A refusal can mean that the finding is gone (the code changed): look again.
       if (!ok) reload();
@@ -109,6 +117,7 @@ export function useFindings(state: AppState | null, mutate: (fn: () => Promise<u
   return {
     shown,
     data: held && held.of === of ? held.data : null,
+    askedWith: held && held.of === of ? held.askedWith : null,
     error: failed && failed.of === of ? failed.text : null,
     loading,
     can: !!state && !state.readOnly && !isExport(),
