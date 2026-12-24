@@ -263,7 +263,7 @@ export function currentScanMetrics(root: string): ScanMetricsResponse {
   // What such an intake closes is not known, so nothing of the scan is shown (COD-03).
   const problem = intakeProblem(root, errors, NO_FIGURES);
   if (problem) return { ...NO_SCAN_METRICS, scan, problem };
-  return { scan, ...scanMetrics(openOnly(evidence, intake)) };
+  return { scan, ...scanMetrics(openOnly(evidence, intake), intake.settings.maxFileBytes) };
 }
 
 // ---------------------------------------------------------------- the interview (COD-17)

@@ -161,7 +161,7 @@ export function modelMetrics(idx: Index, opts: { hidden?: ReadonlySet<string> } 
       if (a === null || b === null) continue;
       // Both ends in one box: a line inside it, which counts for nobody here, unless the box itself is both ends.
       if (a === b && !(sourceId === destinationId && a === sourceId && inScope(idx, ref, a))) continue;
-      const parts = [...new Set([a, b])].filter((box) => inScope(idx, ref, box));
+      const parts = [...new Set([a, b])].filter((box) => inScope(idx, ref, box) && !person(box)); // a line between two people measures nothing
       if (!parts.length) continue;
       const drawing = drawings.get(ref.key) ?? { ref, pairs: new Map<string, [string, string]>() };
       drawings.set(ref.key, drawing);
@@ -208,21 +208,33 @@ export function modelMetrics(idx: Index, opts: { hidden?: ReadonlySet<string> } 
   return { levels, examples: { system: example(best.system), container: example(best.container), component: example(best.component) } };
 }
 
-/** The elements of `now` whose figures are others in `then`, in the order of `now`: a cycle counts as another one when it has more or fewer members. */
+/** The elements of `now` whose figures are others in `then`, in the order of `now`: a cycle counts as another one when it has other members. */
 export function changedFigures(now: ModelMetrics, then: ModelMetrics): { id: string; was: MetricBefore | null }[] {
-  const figures = (m: ModelMetrics): Map<string, MetricBefore> => {
-    const out = new Map<string, MetricBefore>();
+  /** A number for each set of members, the same in both versions, so that the rows of a long cycle do not each compare its members. */
+  const groups = new Map<string, number>();
+  const groupOf = (members: readonly string[]): number => {
+    const key = members.join("\u0000");
+    return groups.get(key) ?? groups.set(key, groups.size).size - 1;
+  };
+  const figures = (m: ModelMetrics): Map<string, { is: MetricBefore; group: number | null }> => {
+    const out = new Map<string, { is: MetricBefore; group: number | null }>();
     for (const level of METRIC_LEVELS) {
       const { rows, cycles } = m.levels[level];
-      const size = new Map(cycles.map((c) => [c.id, c.members.length]));
-      for (const r of rows) out.set(r.id, { ca: r.ca, ce: r.ce, instability: r.instability, cycle: r.cycle === null ? 0 : size.get(r.cycle)! });
+      const cycleOf = new Map(cycles.map((c) => [c.id, { size: c.members.length, group: groupOf(c.members) }]));
+      for (const r of rows) {
+        const cycle = r.cycle === null ? undefined : cycleOf.get(r.cycle);
+        out.set(r.id, { is: { ca: r.ca, ce: r.ce, instability: r.instability, cycle: cycle?.size ?? 0 }, group: cycle?.group ?? null });
+      }
     }
     return out;
   };
   const before = figures(then);
-  return [...figures(now)].flatMap(([id, f]) => {
-    const was = before.get(id) ?? null;
-    return was && was.ca === f.ca && was.ce === f.ce && was.cycle === f.cycle ? [] : [{ id, was }];
+  return [...figures(now)].flatMap(([id, { is, group }]): { id: string; was: MetricBefore | null }[] => {
+    const old = before.get(id);
+    if (!old) return [{ id, was: null }];
+    const was = old.is;
+    if (was.ca === is.ca && was.ce === is.ce && old.group === group) return [];
+    return [{ id, was: was.cycle && was.cycle === is.cycle && old.group !== group ? { ...was, otherCycle: true } : was }];
   });
 }
 

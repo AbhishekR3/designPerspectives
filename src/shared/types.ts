@@ -1454,6 +1454,8 @@ export interface MetricBefore {
   instability: number | null;
   /** How many members its cycle had; 0: it was in none. */
   cycle: number;
+  /** The cycle had as many members as now, but others. */
+  otherCycle?: true;
 }
 
 /** `GET /api/metrics`: the figures of the version shown. */
@@ -1467,7 +1469,10 @@ export interface MetricsResponse {
   problem?: string;
 }
 
-/** The coupling of a folder or a container root in the scan's imports: null where dp reads the imports of none of its files. */
+/**
+ * The coupling of a folder or a container root in the scan's imports. Null where nothing could be counted: dp read the imports of
+ * none of its files, or, for a root, none of them is in a listed folder (an import is recorded between listed folders only).
+ */
 export interface ScanCoupling {
   ca: number | null;
   ce: number | null;

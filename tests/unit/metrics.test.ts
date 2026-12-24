@@ -289,6 +289,19 @@ describe("cycles", () => {
     ]);
   });
 
+  it("counts a line between two people, or of a person to itself, in no number of modelled lines", () => {
+    const ws = model(
+      ["@ana", "@bob", "s"],
+      [
+        ["ana", "bob"],
+        ["ana", "ana"],
+        ["bob", "s"],
+      ],
+    );
+    expect(measure(ws).levels.system.lines).toBe(1);
+    expect(rowOf(ws, "system", "s").lines).toBe(1);
+  });
+
   it("runs no cycle through a person, who still counts in Ca and Ce", () => {
     const ws = model(
       ["@ana", "a", "b"],
@@ -412,6 +425,19 @@ describe("metricsResponse", () => {
   it("lists nothing as changed when nothing changed", () => {
     expect(metricsResponse({ workspace: base() }, { workspace: base(), title: "main" }).before).toEqual({ title: "main", changed: [] });
     expect(metricsResponse({ workspace: base() }).before).toBeNull();
+  });
+
+  it("says that an element is in another cycle of the same size", () => {
+    const pairs = (...of: [string, string][]) =>
+      model(
+        ["a", "b", "c", "d"],
+        of.flatMap(([x, y]): [string, string][] => [
+          [x, y],
+          [y, x],
+        ]),
+      );
+    const before = metricsResponse({ workspace: pairs(["a", "c"], ["b", "d"]) }, { workspace: pairs(["a", "b"], ["c", "d"]), title: "Before" }).before!;
+    expect(before.changed).toEqual(["a", "b", "c", "d"].map((id) => ({ id, was: { ca: 1, ce: 1, instability: 0.5, cycle: 2, otherCycle: true } })));
   });
 
   it("lists only the rows that changed, a new element with was: null, and a cycle that is gone by its size", () => {

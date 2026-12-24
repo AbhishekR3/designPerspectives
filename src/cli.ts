@@ -596,7 +596,7 @@ export function program(): Command {
 
   p.command("metrics")
     .description(
-      `How the parts of the model depend on each other: per system, container and component Ca, Ce, instability and cycles, from the model's lines. Exit code: ${METRICS_EXIT.ok} OK, ${METRICS_EXIT.notMeasured} the model cannot be measured, ${METRICS_EXIT.noModel} no model.`,
+      `How the parts of the model depend on each other: per system, container and component Ca, Ce, instability and cycles, from the model's lines. Exit code: ${METRICS_EXIT.ok} OK, ${METRICS_EXIT.notMeasured} the model cannot be measured or the options do not fit together, ${METRICS_EXIT.noModel} no model.`,
     )
     .argument("[path]", "Project folder containing architecture/.", ".")
     .addOption(new Option("--level <level>", "Only this level (default: all).").choices([...METRIC_LEVELS]))

@@ -57,7 +57,7 @@ interface Tally {
   files: number;
   bytes: number;
   languages: Map<string, number>;
-  /** Whether dp reads the imports of one of its files at least. */
+  /** Whether dp read the imports of one of its files at least, and recorded them: only those of a file in a listed folder are. */
   read: boolean;
 }
 
@@ -94,7 +94,8 @@ const cyclesBy = (graph: CouplingGraph): Map<string, string[]> =>
     }),
   );
 
-export function scanMetrics(open: Evidence): ScanFigures {
+/** `maxFileBytes`: the intake's limit for a file, over which the scan did not read it. */
+export function scanMetrics(open: Evidence, maxFileBytes = Infinity): ScanFigures {
   const additions = additionsOf(open);
   const roots = new Set(additions.inputs.roots.map(folderOf));
   const addBack = new Set(additions.inputs.addBack.map(folderOf));
@@ -112,15 +113,18 @@ export function scanMetrics(open: Evidence): ScanFigures {
   const outside = tally();
   /** Files whose imports are not read, by language ID: dp reads none of that language, or could not read this one's. */
   const importsNotRead = new Map<string, number>();
-  const unread = new Set(open.notParsed.filter((n) => n.reason.startsWith(IMPORTS_NOT_READ)).map((n) => n.path));
+  const unread = new Set([
+    ...open.notParsed.filter((n) => n.reason.startsWith(IMPORTS_NOT_READ)).map((n) => n.path),
+    ...open.limits.filter((l) => l.kind === "file-too-large").map((l) => l.path), // the first 100; the size says the rest
+  ]);
   for (const f of facts) {
     if (f.kind !== "source-file") continue;
     const dir = dirOf(f.path);
     const { bytes, language } = sourceDetail(f.detail);
     const size = bytes ?? 0;
     const name = language && languageName(language);
-    const read = readsImports(f.path);
-    if (language && (!read || unread.has(f.path))) importsNotRead.set(language, (importsNotRead.get(language) ?? 0) + 1);
+    const read = readsImports(f.path) && !unread.has(f.path) && size <= maxFileBytes;
+    if (language && !read) importsNotRead.set(language, (importsNotRead.get(language) ?? 0) + 1);
     const root = rootOf(dir);
     if (root === null) {
       count(outside, size, name, read);
@@ -128,8 +132,8 @@ export function scanMetrics(open: Evidence): ScanFigures {
     }
     const at = ofRoot.get(root) ?? { all: tally(), elsewhere: tally() };
     ofRoot.set(root, at);
-    count(at.all, size, name, read);
     const folder = ownerOf(dir);
+    count(at.all, size, name, read && folder !== null);
     if (folder === null) count(at.elsewhere, size, name, read);
     else {
       const t = ofFolder.get(folder) ?? tally();

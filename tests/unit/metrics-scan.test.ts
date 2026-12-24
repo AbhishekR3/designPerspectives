@@ -124,6 +124,28 @@ describe("scanMetrics of several containers", () => {
     expect(out.importsNotRead).toEqual({ swift: 2 });
   });
 
+  it("gives null, not 0, where every file was too large to read, or its imports could not be read", () => {
+    const pages = ["web/pages/p1.ts", "web/pages/p2.ts"];
+    const web = { ca: null, ce: null, instability: null };
+    for (const ev of [
+      { ...evidence, imports: [], limits: pages.map((path) => ({ kind: "file-too-large", path, detail: "over the limit" })) },
+      { ...evidence, imports: [], notParsed: pages.map((path) => ({ path, reason: "imports not read: too large" })) },
+      // Past the listed limits only the size tells.
+      { ...evidence, imports: [], facts: evidence.facts.map((f) => (pages.includes(f.path) ? { ...f, detail: "900000 bytes; typescript" } : f)) },
+    ]) {
+      const r = scanMetrics(ev, 512_000);
+      const root = r.containers.find((c) => c.root === "web")!;
+      expect(root).toMatchObject(web);
+      expect(root.folders[0]).toMatchObject(web);
+      expect(r.importsNotRead).toEqual({ swift: 2, typescript: 2 });
+    }
+  });
+
+  it("gives null to a root with no listed folder, because an import is recorded between listed folders only", () => {
+    const flat = { ...evidence, facts: evidence.facts.filter((f) => f.path !== "web/pages"), imports: [] };
+    expect(scanMetrics(flat).containers.find((c) => c.root === "web")).toMatchObject({ files: 2, folders: [], ca: null, ce: null, instability: null });
+  });
+
   it("counts the files whose imports are not read from the open files, so none of a closed folder", () => {
     const closed = scanMetrics(openOnly(evidence, { ...defaultIntake(), mustNotOpen: ["ios"] }));
     expect(closed.importsNotRead).toEqual({});

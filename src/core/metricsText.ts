@@ -34,7 +34,7 @@ const PARENT: Record<MetricLevel, string | null> = { system: null, container: "S
 
 /** A longer cell pushes its own row out, not every row. */
 const WIDTH_MAX = 60;
-/** The names of a cycle that a line or a cell holds at most: a cell per member, each with every name, would grow with the square. */
+/** The names of a cycle that a cell of the CSV holds at most: each member's row names them, so all of them would grow with the square. The text names all, once. */
 const MEMBERS_MAX = 20;
 
 const cut = (names: readonly string[]): string => names.slice(0, MEMBERS_MAX).join(", ") + (names.length > MEMBERS_MAX ? ` and ${names.length - MEMBERS_MAX} more` : "");
