@@ -19,19 +19,26 @@ function git(dir: string, ...args: string[]): void {
   execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: dir, stdio: "ignore" });
 }
 
+/** What `dp check` says of the demo: the rule its team switched off, a decision that links to a file on the reader's own computer, and the containers without a decision. */
+const DEMO_NOTES = [
+  'i Switched off in this project: "Lines follow the layers".',
+  "i Decision 0006 links to ~/specs/data-masking-review.pdf, which is not on this computer.",
+  "i 3 containers have no decision behind them: Single-Page Application, Mobile App, Event Stream.",
+];
+
 describe("dp check", () => {
   it("passes on the demo, warns about missing code paths, fails with --strict", async () => {
     const dir = demoDir({ withSampleRecords: true });
     const okRun = dp("check", dir);
     expect(okRun.status, okRun.stderr).toBe(0);
-    // Only a note: the demo's masking decision links to a file on the reader's own computer.
-    expect(okRun.stdout.trim().split("\n")).toEqual(["i Decision 0006 links to ~/specs/data-masking-review.pdf, which is not on this computer.", "OK (1 acknowledged)"]);
+    // Only notes.
+    expect(okRun.stdout.trim().split("\n")).toEqual([...DEMO_NOTES, "OK (2 acknowledged)"]);
 
     await ok(client(dir).patch("/api/elements/atm", { codePaths: ["nowhere/atm.py"] }));
     const warn = dp("check", dir);
     expect(warn.status).toBe(0);
     expect(warn.stdout).toContain('! "ATM" points to "nowhere/atm.py"');
-    expect(warn.stdout.trim().split("\n").at(-1)).toBe("OK (1 warning, 1 acknowledged)");
+    expect(warn.stdout.trim().split("\n").at(-1)).toBe("OK (1 warning, 2 acknowledged)");
     expect(dp("check", dir, "--strict").status).toBe(1);
     expect(dp("validate", dir).status).toBe(0); // old name still works
   });
@@ -47,10 +54,10 @@ describe("dp check", () => {
     const r = dp("check", dir, "--strict");
     expect(r.status, r.stdout).toBe(0);
     expect(r.stdout).not.toMatch(/^! /m);
-    expect(r.stdout.trim().split("\n").at(-1)).toBe("OK (2 acknowledged)");
+    expect(r.stdout.trim().split("\n").at(-1)).toBe("OK (3 acknowledged)");
     const json = JSON.parse(dp("check", dir, "--json", "--strict").stdout);
     expect(json.warnings).toEqual([]);
-    expect(json.acknowledged).toBe(2);
+    expect(json.acknowledged).toBe(3);
     expect(json.findings.find((f: { id: string }) => f.id === missing.id).acknowledged.reason).toBe("The code is elsewhere.");
     expect(json.stale).toEqual([]);
     // The path goes: its acknowledgement is stale, a note that never fails.
@@ -105,7 +112,7 @@ describe("dp check", () => {
     expect(lines).toContain('i "ATM" key code "convert" in "kc/convert.ts" moved from line 1 to line 3.');
     // Closed by the intake: neither the file that is there nor the one that is not is named.
     expect(r.stdout).not.toContain("kc/private");
-    expect(lines.at(-1), r.stdout).toBe("OK (2 warnings, 1 acknowledged)");
+    expect(lines.at(-1), r.stdout).toBe("OK (2 warnings, 2 acknowledged)");
   });
 
   it("checks drafts too, and exits 2 without a model", async () => {
@@ -134,7 +141,7 @@ describe("dp check", () => {
     expect(notes.status, notes.stdout).toBe(0);
     expect(notes.stdout).toContain(`i Decision ${id} links to ~/no-such-dp-folder/design.pdf, which is not on this computer.`);
     expect(notes.stdout).not.toContain(here);
-    expect(notes.stdout.trim().split("\n").at(-1)).toBe("OK (1 acknowledged)");
+    expect(notes.stdout.trim().split("\n").at(-1)).toBe("OK (2 acknowledged)");
 
     const item = await ok(c.post("/api/checklist", { text: "It stays small", kind: "assumption" }));
     await ok(c.put(`/api/decisions/${id}`, { links: [...links, { title: "Code", kind: "code", target: "nowhere/handler.ts" }], assumptions: [item.id, "k-0123456789"] }));
@@ -145,7 +152,7 @@ describe("dp check", () => {
     expect(warn.stdout).not.toContain(item.id);
     // Notes come after the warnings.
     expect(warn.stdout.indexOf("i Decision")).toBeGreaterThan(warn.stdout.lastIndexOf("! "));
-    expect(warn.stdout.trim().split("\n").at(-1)).toBe("OK (2 warnings, 1 acknowledged)");
+    expect(warn.stdout.trim().split("\n").at(-1)).toBe("OK (2 warnings, 2 acknowledged)");
     expect(dp("check", dir, "--strict").status).toBe(1);
   });
 });
@@ -226,17 +233,13 @@ describe("dp check: comments", () => {
     await ok(c.patch(`/api/comments/${a.id}`, { status: "resolved" }));
     const r = dp("check", dir, "--strict");
     expect(r.status, r.stdout).toBe(0);
-    expect(r.stdout.trim().split("\n")).toEqual([
-      "i Decision 0006 links to ~/specs/data-masking-review.pdf, which is not on this computer.",
-      "i Comments: 1 open thread, 1 resolved.",
-      "OK (1 acknowledged)",
-    ]);
+    expect(r.stdout.trim().split("\n")).toEqual([...DEMO_NOTES, "i Comments: 1 open thread, 1 resolved.", "OK (2 acknowledged)"]);
   });
 
   it("with no threads and no unreadable file there is no line (the pinned output of dp check is unchanged)", () => {
     const r = dp("check", demoDir({ withSampleRecords: true }));
     expect(r.stdout).not.toContain("Comments");
-    expect(r.stdout.trim().split("\n")).toEqual(["i Decision 0006 links to ~/specs/data-masking-review.pdf, which is not on this computer.", "OK (1 acknowledged)"]);
+    expect(r.stdout.trim().split("\n")).toEqual([...DEMO_NOTES, "OK (2 acknowledged)"]);
   });
 
   it("counts the threads about objects the main model does not have, and which a draft still has", async () => {
@@ -265,7 +268,7 @@ describe("dp check: comments", () => {
     expect(r.status, r.stdout).toBe(0);
     expect(r.stdout).toContain("i Comments: 1 open thread, 0 resolved; 1 comment file could not be read.\n");
     expect(r.stdout).not.toMatch(/^[!-] .*comment/im);
-    expect(r.stdout.trim().split("\n").at(-1)).toBe("OK (1 acknowledged)");
+    expect(r.stdout.trim().split("\n").at(-1)).toBe("OK (2 acknowledged)");
     // Only an unreadable file still gives the line.
     const only = demoDir({ withSampleRecords: true });
     unreadable(only);

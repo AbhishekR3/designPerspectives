@@ -2,7 +2,7 @@
 kind: anti-pattern
 tags: [coupling, deployment]
 characteristics: [deployability, agility, fault tolerance]
-rules: []
+rules: [data/shared-database, data/several-writers, runtime/long-chain]
 sources: ["Fundamentals of Software Architecture (2nd ed.), Richards and Ford, p. 38 (named in passing)"]
 check: true
 ---

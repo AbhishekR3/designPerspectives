@@ -2,7 +2,7 @@
 kind: anti-pattern
 tags: [integration, coupling]
 characteristics: [maintainability, agility]
-rules: []
+rules: [structure/god-component]
 sources: ["Fundamentals of Software Architecture (2nd ed.), Richards and Ford, pp. 323-324"]
 check: true
 ---

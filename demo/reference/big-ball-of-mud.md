@@ -2,7 +2,7 @@
 kind: anti-pattern
 tags: [structure, governance]
 characteristics: [maintainability, modularity]
-rules: []
+rules: [structure/cycle, structure/god-component]
 sources: ["Fundamentals of Software Architecture (2nd ed.), Richards and Ford, pp. 133-134"]
 check: true
 ---

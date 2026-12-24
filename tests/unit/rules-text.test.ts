@@ -139,7 +139,7 @@ describe("the words", () => {
     expect(changedText(off, DEFAULT_RULES)).toBe("C4 basics is on.");
     expect(changedText(DEFAULT_RULES, withRule("labels", { off: true }))).toBe("Every line says what flows: off.");
     expect(changedText(withRule("labels", { off: true, severity: "error" }), DEFAULT_RULES)).toBe("Every line says what flows: on, Warning.");
-    expect(changedText(withRule("structure/bottleneck", { params: { dependents: 7 } }), DEFAULT_RULES)).toBe("Bottleneck candidates: Lines from 4.");
+    expect(changedText(withRule("structure/bottleneck", { params: { dependents: 7 } }), DEFAULT_RULES)).toBe("Bottleneck candidates: Others with a line to it, from 4.");
     expect(changedText(DEFAULT_RULES, { ...DEFAULT_RULES })).toBeNull();
     expect(changedText(DEFAULT_RULES, withRule("labels", { off: false }))).toBeNull();
     const many: RulesSettings = { presets: DEFAULT_RULES.presets, overrides: Object.fromEntries(["people", "containers", "flows", "scan"].map((r) => [r, { off: false }])) };

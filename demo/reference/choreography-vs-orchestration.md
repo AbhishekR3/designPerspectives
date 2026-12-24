@@ -2,7 +2,7 @@
 kind: pattern
 tags: [communication, workflow]
 characteristics: [scalability, recoverability]
-rules: []
+rules: [runtime/event-loop]
 sources: ["Fundamentals of Software Architecture (2nd ed.), Richards and Ford, pp. 375-378"]
 check: false
 ---

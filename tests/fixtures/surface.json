@@ -286,7 +286,7 @@
           "value": "none"
         },
         {
-          "choices": ["c4-basics"],
+          "choices": ["c4-basics", "structure", "data", "microservices", "event-driven", "security-basics"],
           "flags": "--preset <name>",
           "value": "required"
         },
