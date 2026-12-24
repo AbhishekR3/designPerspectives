@@ -293,7 +293,8 @@ describe("renames and copies", () => {
     const variant = makeVariant(ws, sc, "flow-sign-in", { label: "B", group: "Sign in", sourceLabel: "A" });
     expect(ws.views.dynamicViews.find((v) => v.key === variant)!.properties?.[ACKS_KEY]).toBeUndefined();
     expect(readAcks(buildIndex(ws).el("atm"))).toHaveLength(1);
-    expect(dumpWorkspace(ws).split(ACKS_KEY)).toHaveLength(6);
+    // The five above and the demo's own, on the mainframe.
+    expect(dumpWorkspace(ws).split(ACKS_KEY)).toHaveLength(7);
     withoutProperties(ws, [ACKS_KEY]);
     expect(dumpWorkspace(ws)).not.toContain(ACKS_KEY);
   });

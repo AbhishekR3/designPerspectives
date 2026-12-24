@@ -25,6 +25,8 @@ import { DRAFT_FILE, Drafts } from "../src/core/drafts.js";
 import type { DemoHistory } from "../src/demo/demoHistory.js";
 import * as decisions from "../src/core/decisions.js";
 import { addSticky } from "../src/core/stickies.js";
+import { acknowledgeFinding } from "../src/core/acknowledgements.js";
+import { findingId } from "../src/core/ackData.js";
 import { AttachmentStore, ATTACHMENTS_DIR } from "../src/core/attachments.js";
 import { attachTo } from "../src/core/attachmentRefs.js";
 import { CommentStore } from "../src/core/comments.js";
@@ -1090,6 +1092,11 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
   // The runbook the sticky note above points to, attached to the Payments Service (Wave 16a): the real edit, with a fixed who and when.
   if (files) attachTo(ws, { type: "element", id: DEMO_RUNBOOK.on }, { add: [{ hash: files.runbook.hash, name: files.runbook.name }] }, files.opts(DEMO_RUNBOOK));
 
+  // The one finding dp has about this model (the mainframe as a bottleneck candidate) was seen and answered (Wave 6): the real edit,
+  // with a fixed who and when. tests/unit/findings-demo.test.ts checks that dp still makes this finding, and no other.
+  const mainframeTarget = { type: "element", id: mainframe } as const;
+  acknowledgeFinding(ws, ops.buildIndex(ws), mainframeTarget, { finding: findingId("structure/bottleneck", mainframeTarget, []), ...DEMO_ACK });
+
   // The variant pair: variant B of "Make a payment" skips the synchronous fraud score.
   const keyB = flows.makeVariant(ws, sc, key3, { label: "B" });
   flows.updateFlow(ws, keyB, {
@@ -1396,6 +1403,12 @@ function demoTrace(): string {
 
 /** The sketch attached to the demo's comment thread: who attached it, when (the thread's own time) and its name. */
 const DEMO_SKETCH = { name: "mobile-to-api-sketch.png", by: "Sam (architect)", at: Date.parse("2026-11-10T09:30:00Z") };
+/** The demo's acknowledged finding: why it is fine that so much depends on the mainframe, who said so and when. */
+const DEMO_ACK = {
+  reason: "Known. Core banking stays on the mainframe for now, and it is the system we keep most available. Payments reach it over MQ, so a short stop makes them wait instead of fail.",
+  by: "Sam (architect)",
+  date: "2026-11-12",
+};
 /** The runbook attached to the Payments Service. Its one secret-looking line is made up and works nowhere: BMO masks it. */
 const DEMO_RUNBOOK = { name: "payments-runbook.md", on: "payments-service", by: "Alex (payments engineer)", at: Date.parse("2026-11-12T14:00:00Z") };
 const DEMO_RUNBOOK_TEXT = `# Payments Service runbook

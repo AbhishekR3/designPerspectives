@@ -8,36 +8,52 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { checklistPath, ChecklistStore } from "./checklist.js";
-import { expandPaths } from "./codeMap.js";
-import { cleanRel, DiskCode, type CodeGate, type CodeSource } from "./codeFiles.js";
+import { DiskCode } from "./codeFiles.js";
 import { ownFolderTest } from "./codeView.js";
-import { checkKeyCode, keyCodeEntriesOf, keyCodeListText } from "./keyCode.js";
-import { decisionWarnings } from "./decisions.js";
-import { closedInModel } from "./dotPaths.js";
+import { keyCodeListText } from "./keyCode.js";
+import { computeFindings, dataAccess, longSamples, type ComputedFindings, type FindingsInput } from "./findingChecks.js";
+import { checkLines, linesOf, targetText } from "./findings.js";
 import { Drafts } from "./drafts.js";
 import type { Snapshot } from "./diff.js";
-import { stepSamples } from "./flows.js";
-import { ACCESS_KEY, accessOf, buildIndex, CODE_KEY, elementSummary, EXAMPLE_KEY, getJson, relationshipSummary, STAGES_KEY, type Index } from "./modelEdits.js";
-import { isObj, str } from "./util.js";
+import { buildIndex, type Index } from "./modelEdits.js";
 import type { Workspace } from "./workspace.js";
-import { unmappedCodeWarnings } from "../import/unmappedCode.js";
-import { AttachmentStore, attachmentsPath, MAX_PROJECT_BYTES, nearCap } from "./attachments.js";
-import { keptHashes, projectRefs, type RefSources, type RefUse } from "./attachmentRefs.js";
+import { AttachmentStore, attachmentsPath } from "./attachments.js";
+import { projectRefs, type RefSources } from "./attachmentRefs.js";
 import { CommentStore, commentsPath, targetNamesIn, targetsIn } from "./comments.js";
 import { ReferenceStore, referencePath } from "./reference.js";
 import { usedRoles } from "./roles.js";
 import type { Project } from "./project.js";
 import { conditionText } from "../shared/conditions.js";
-import { accessCheck, accessListText, type AccessColumn, type AccessEntry } from "../shared/dataAccess.js";
-import { SAMPLE_MAX } from "../shared/samples.js";
-import { trimNewlines, trimSample } from "../shared/text.js";
-import type { AttachmentRef, ChangeSet, CommentCounts, CommentDiffCounts, CommentThread, Condition, DataAccess, FieldChange, ObjectChange } from "../shared/types.js";
+import { accessListText } from "../shared/dataAccess.js";
+import type {
+  AttachmentRef,
+  ChangeSet,
+  CommentCounts,
+  CommentDiffCounts,
+  CommentThread,
+  Condition,
+  DataAccess,
+  FieldChange,
+  Finding,
+  FindingsResponse,
+  ObjectChange,
+  StaleAcknowledgement,
+} from "../shared/types.js";
 
 export interface CheckResult {
   errors: string[];
+  /** One line per warning that is not acknowledged; several findings of one kind may share a line (stored files nothing uses). */
   warnings: string[];
-  /** Notes that never fail `dp check` (not even with `--strict`): things only this computer can tell. */
+  /** Notes that never fail `dp check` (not even with `--strict`): suggestions, stale acknowledgements and what only this computer can tell. */
   infos: string[];
+  /** What the lines stand for, the acknowledged ones included (src/core/findingChecks.ts), in the order of the checks: the warnings first, as they are printed. */
+  findings: Finding[];
+  /** How many findings are acknowledged, whatever their severity: they have no line, and a warning among them does not fail `--strict`. */
+  acknowledged: number;
+  /** Acknowledgements whose finding is gone (an info line each). */
+  stale: StaleAcknowledgement[];
+  /** Checks that did not run, or not on everything, and why. */
+  notChecked: FindingsResponse["notChecked"];
   /** Comment counts (information only); set only when `CheckOptions.comments` asked for them. */
   comments?: CommentCounts;
 }
@@ -53,39 +69,18 @@ export interface CheckOptions {
   /**
    * Check the key code of every element (`dp.code.key`, COD-15) against this code, through this gate (the caller builds it:
    * `projectCodeGate` in src/assistant/fileGate.ts; core never imports the assistant). Absent: no key-code lines at all (the
-   * home page card and the import status call `checkProject` without one). `{problem}`: why there is no gate; one info line
+   * home page card calls `checkProject` without one). `{problem}`: why there is no gate; one info line
    * says key code was not checked (only when some element has key code).
    */
-  keyCode?: { source: CodeSource; gate: CodeGate } | { problem: string };
+  keyCode?: FindingsInput["keyCode"];
 }
 
 /** `~/x` with the home folder; an absolute path as it is. */
 const expandHome = (p: string): string => (p.startsWith("~/") ? path.join(os.homedir(), p.slice(2)) : p);
 
-const OWN_FOLDERS = "one of the project's own folders (architecture/ or .dp/): dp never reads code there";
-
-/**
- * Whether a code path lies in the project's own folders (`ownFolders`). It may well exist, but no reader of code opens it, so
- * neither "does not exist" nor silence would be true. A path that leaves the code folder is not one of them.
- */
-function ownPathTest(main: Project): (p: string) => boolean {
-  const own = ownFolderTest(main, new DiskCode(main.codeRoot));
-  return (p) => cleanRel(p) !== null && own(p);
-}
-
-/** Model rule errors in the main model and every draft; warnings for code paths that do not exist, are hidden or lie in the
- *  project's own folders, for decisions about objects no longer in the model, decisions' `code:` links to files not in the code folder or in those folders,
- *  decisions citing assumptions the checklist does not have, (once an import was started) for source files under a
- *  container that no component maps, for the main model's data access (`dataAccessChecks`), for the main model's samples
- *  over the cap (`longSampleWarnings`), and for attachments (stored files nothing uses, a store near its cap, references
- *  to files the store does not hold). An info when no role of an accepted roles file holds `attach`, and when the model
- *  is too large for the check of sensitive data people can delete. With `localLinks`, infos for `local:` links whose file
- *  is not on this computer. */
-export function checkProject(main: Project, opts: CheckOptions = {}): CheckResult {
+/** The problems that fail `dp check`: rule errors of the main model and of every draft, and drafts that cannot be read. Nothing else is checked. */
+export function projectErrors(main: Project, drafts = new Drafts(main)): string[] {
   const errors = [...main.loadErrors];
-  const warnings: string[] = [];
-  const infos: string[] = [];
-  const drafts = new Drafts(main);
   for (const d of drafts.list()) {
     try {
       for (const e of drafts.get(d.id).loadErrors) errors.push(`Draft "${d.title}": ${e}`);
@@ -93,75 +88,82 @@ export function checkProject(main: Project, opts: CheckOptions = {}): CheckResul
       errors.push(`Draft "${d.title}" cannot be read: ${(e as Error).message}`);
     }
   }
-  let idx: Index | null = null;
+  return errors;
+}
+
+/**
+ * What `dp check` says: the errors of the main model and every draft (`projectErrors`), and the findings of the main model
+ * (src/core/findingChecks.ts) as lines, without those a person acknowledged. The checks behind the warnings, in the order of
+ * their lines: code paths that are hidden, in the project's own folders or missing, with each element's key code; decisions
+ * about objects no longer in the model; source files no component maps (once the code was scanned); data access; samples over
+ * the cap; decisions' links and assumptions; and attachments.
+ *
+ * The info lines, in order: key code that moved or was not checked; no role of an accepted roles file holds `attach`; with
+ * `localLinks`, `local:` links whose file is not on this computer; the findings that are only suggestions (a stage that names
+ * an element that is gone, bottleneck candidates); stale acknowledgements; and with `comments` the comment counts, always last.
+ */
+export function checkProject(main: Project, opts: CheckOptions = {}): CheckResult {
+  const drafts = new Drafts(main);
+  const errors = projectErrors(main, drafts);
+  let index: Index | null = null;
   try {
-    idx = buildIndex(main.workspace);
+    index = buildIndex(main.workspace);
   } catch {
     /* duplicate IDs: already an error */
   }
-  if (idx) {
-    const isOwn = ownPathTest(main);
-    /** Warns about code paths that are hidden, in the project's own folders or missing; gives those paths back. */
-    const check = (label: string, all: string[]): string[] => {
-      // A hidden path is closed unless dp's built-in list covers it (SEC-02): say so, rather than calling it missing. What this
-      // computer adds to that list does not count, so the answer is the same everywhere.
-      const hidden = all.filter((p) => closedInModel(cleanRel(String(p)) ?? String(p)));
-      for (const h of hidden) warnings.push(`${label} points to "${h}", a hidden path (a name starting with a dot) that cannot be mapped, so it maps nothing.`);
-      const shown = all.filter((p) => !hidden.includes(p));
-      const own = shown.filter(isOwn);
-      for (const o of own) warnings.push(`${label} points to "${o}", which is in ${OWN_FOLDERS}, so it maps nothing.`);
-      const paths = shown.filter((p) => !own.includes(p));
-      if (!paths.length) return [...hidden, ...own];
-      const [, missing] = expandPaths(main.codeRoot, paths);
-      for (const m of missing) warnings.push(`${label} points to "${m}", which does not exist in ${main.codeRoot}.`);
-      return [...hidden, ...own, ...missing];
-    };
-    const unchecked: string[] = [];
-    const keyed = opts.keyCode;
-    for (const el of idx.elements.values()) {
-      const gone = check(`"${el.name}"`, getJson<string>(el, CODE_KEY));
-      const entries = keyed ? keyCodeEntriesOf(el) : [];
-      if (!keyed || !entries.length) continue;
-      if ("problem" in keyed) {
-        unchecked.push(keyed.problem);
-        continue;
-      }
-      const found = checkKeyCode(keyed.source, keyed.gate, { codePaths: getJson<string>(el, CODE_KEY), keyCode: entries }, { missingPaths: gone });
-      for (const c of found) {
-        const who = `"${el.name}"`;
-        const what = c.entry.name === undefined || c.entry.name === "" ? `key code "${c.entry.path}"` : `key code "${c.entry.name}" in "${c.entry.path}"`;
-        if (c.status === "file-missing") warnings.push(`${who} has key code "${c.entry.path}", which is not in ${keyed.source.label}.`);
-        else if (c.status === "name-missing") warnings.push(`${who} has ${what}, which is not in the file any more.`);
-        else if (c.status === "outside-paths") warnings.push(`${who} has key code "${c.entry.path}", which is not under its code paths any more.`);
-        else if (c.status === "moved") infos.push(`${who} ${what} moved from line ${c.entry.line ?? "?"} to line ${c.line ?? "?"}.`);
-      }
-    }
-    if (unchecked[0] !== undefined) infos.push(`Key code was not checked: ${unchecked[0]}`);
-    for (const r of idx.relationships.values()) check(`Relationship "${lineName(idx, r)}"`, getJson<string>(r, CODE_KEY));
-    const i = idx;
-    warnings.push(...decisionWarnings(main.decisions, (id) => i.elements.has(id) || i.relationships.has(id)));
-    warnings.push(...unmappedCodeWarnings(main.root, main.workspace));
-    const access = dataAccessChecks(idx);
-    warnings.push(...access.warnings);
-    infos.push(...access.infos);
-    warnings.push(...longSampleWarnings(idx, main.workspace));
-  }
-  warnings.push(...decisionLinkWarnings(main));
   let comments: CommentStore | null = null;
   try {
     comments = new CommentStore(commentsPath(main.root), { readOnly: true });
   } catch {
     /* comments that cannot be read: their own checks report them */
   }
-  const files = attachmentChecks(main, drafts, comments);
-  warnings.push(...files.warnings);
-  infos.push(...files.infos);
-  if (opts.localLinks) infos.push(...localLinkInfos(main));
-  if (!opts.comments) return { errors, warnings, infos };
+  const source = new DiskCode(main.codeRoot);
+  const run = computeFindings({
+    workspace: main.workspace,
+    decisions: main.decisions,
+    index,
+    code: { source, own: ownFolderTest(main, source), folder: main.codeRoot },
+    keyCode: opts.keyCode,
+    scan: { root: main.root },
+    attachments: { store: new AttachmentStore(attachmentsPath(main.root), { readOnly: true }), sources: refSourcesOf(main, drafts, comments), refs: projectRefs },
+    checklist: { open: () => new ChecklistStore(checklistPath(main.root), { readOnly: true }) },
+  });
+  const infos = [...run.notes, ...attachRoleInfos(main), ...(opts.localLinks ? localLinkInfos(main) : []), ...checkLines(run.items, "info"), ...staleLines(main.workspace, index, run)];
+  const result: CheckResult = {
+    errors,
+    warnings: checkLines(run.items, "warning"),
+    infos,
+    findings: run.items.map((i) => i.finding),
+    acknowledged: run.items.filter((i) => i.finding.acknowledged).length,
+    stale: run.stale,
+    notChecked: run.notChecked,
+  };
+  if (!opts.comments) return result;
   const counts = commentCounts(main, drafts, comments);
   const line = commentsLine(counts);
   if (line) infos.push(line);
-  return { errors, warnings, infos, comments: counts };
+  return { ...result, comments: counts };
+}
+
+/** What may refer to a stored file, read from the disk (a running server has its own stores), or why it cannot be read. */
+function refSourcesOf(main: Project, drafts: Drafts, comments: CommentStore | null): RefSources | { problem: string } {
+  try {
+    if (comments) return { project: main, drafts, comments, reference: new ReferenceStore(referencePath(main.root), "project", { readOnly: true }), nameOf: targetNamesIn(main.workspace) };
+  } catch {
+    /* reference notes that cannot be read, or duplicate IDs: their own checks report them */
+  }
+  return { problem: "The comments or the reference notes cannot be read, so dp does not know which stored files they use." };
+}
+
+/** One info line per acknowledgement whose finding is gone. */
+const staleLines = (ws: Workspace, idx: Index | null, run: ComputedFindings): string[] =>
+  idx ? run.stale.map((s) => `The acknowledgement of ${s.rule} on ${targetText(ws, idx, s.target)} is stale: that finding is gone. Clear it on the Findings page.`) : [];
+
+/** An info line when the project has accepted roles and none of them may attach files. */
+function attachRoleInfos(main: Project): string[] {
+  const roles = usedRoles(main.root);
+  if (roles.source !== "accepted" || roles.problem || roles.roles.some((r) => r.permissions.includes("attach"))) return [];
+  return ["No role in this project holds `attach`, so nobody can attach files. A person with `people.manage` can add it to a role on the People and permissions page."];
 }
 
 /** The comment counts of `dp check`: threads by status, those about objects the main model does not have (and which of them a draft has), and thread files that could not be read. */
@@ -239,217 +241,17 @@ function commentDiffLine(c: CommentDiffCounts | null, baseLabel: string): string
   return parts.length ? `Comments: ${parts.join(", ")} since ${baseLabel}.` : null;
 }
 
-/** A relationship as `dp check` names it: "Source → Destination" (an ID for an end that is not in the model). */
-function lineName(idx: Index, r: { sourceId: string; destinationId: string }): string {
-  return `${idx.elements.get(r.sourceId)?.name ?? r.sourceId} → ${idx.elements.get(r.destinationId)?.name ?? r.destinationId}`;
-}
-
-/**
- * One warning per stored sample over SAMPLE_MAX (RUN-01): a relationship's own, a stage's and a flow step's, in that order,
- * each measured as an edit measures it (cleaned: `trimSample`, a flow step's `trimNewlines`). An edit refuses only a new or
- * changed sample, so these were stored by an older dp or by hand; they are kept, and nothing is changed on disk. Run on the
- * main model only, as the other model warnings are.
- */
-export function longSampleWarnings(idx: Index, ws: Workspace): string[] {
-  const out: string[] = [];
-  const warn = (holder: string, n: number) =>
-    out.push(`${holder}: its sample is ${n.toLocaleString("en-US")} characters; dp takes ${SAMPLE_MAX.toLocaleString("en-US")} at most. Nothing was changed.`);
-  for (const r of idx.relationships.values()) {
-    const own = trimSample(r.properties?.[EXAMPLE_KEY] ?? "");
-    if (own.length > SAMPLE_MAX) warn(`Relationship "${lineName(idx, r)}"`, own.length);
-    for (const st of getJson(r, STAGES_KEY)) {
-      if (!isObj(st) || typeof st.example !== "string") continue;
-      const text = trimSample(st.example);
-      if (text.length > SAMPLE_MAX) warn(`Relationship "${lineName(idx, r)}", stage "${str(st.name) || str(st.id)}"`, text.length);
-    }
-  }
-  for (const s of stepSamples(ws)) {
-    const text = trimNewlines(s.example);
-    if (text.length > SAMPLE_MAX) warn(`Flow "${s.flow}", step ${s.step}`, text.length);
-  }
-  return out;
-}
-
-const byName = (a: string, b: string): number => a.localeCompare(b, "en");
-const byId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-/** Holder name, then data name (IDs break ties): the order of the data access warnings within each check. */
-const byHolderAndData = (a: Pick<AccessColumn, "holderName" | "holderId" | "asset">, b: Pick<AccessColumn, "holderName" | "holderId" | "asset">): number =>
-  byName(a.holderName, b.holderName) || byId(a.holderId, b.holderId) || byName(a.asset, b.asset) || byId(a.asset, b.asset);
+/** The sample warnings of `dp check` (`longSamples` in findingChecks.ts), acknowledged or not. */
+export const longSampleWarnings = (idx: Index, ws: Workspace): string[] => linesOf(longSamples(idx, ws).found);
 
 /** The data access warnings of `dp check` (`dataAccessChecks`). */
 export function dataAccessWarnings(idx: Index, opts: { maxSteps?: number } = {}): string[] {
   return dataAccessChecks(idx, opts).warnings;
 }
 
-/**
- * The data access checks of `dp check` (Wave 4), on the main model only, as the Data access page's matrix has it
- * (src/shared/dataAccess.ts `accessCheck`, which reads the same rules without building the whole matrix) and without the
- * hub's catalog, which `dp check` cannot see. Warnings in this order, each by holder name, then data name:
- * 1. sensitive data that people can delete, on their own line or through what they can reach: one warning per data item,
- *    naming the first ACCESS_CHECK_NAMED (5) people in name order, each with their own line or the path, then how many more;
- * 2. data that lines read, update or delete but none creates; not when an entry for it is an old write (its letters were
- *    never chosen), nor when its holder is external or a linked catalog copy (its creators may be outside this model);
- * 3. data a line names that neither end lists (then by the line's name); not when an end is a linked catalog copy (its
- *    shared data is in the hub's catalog).
- * The first check walks the lines from every person, within a budget of steps (ACCESS_CHECK_STEPS, or `maxSteps`): on a
- * model too large for it, it is skipped and a warning says so, with the counts and where to look (a skipped check must not pass as a clean one). The other two read only the entries.
- * Nothing is built when no line names any data, so a large model without data access stays fast.
- */
+/** The data access checks of `dp check` (`dataAccess` in findingChecks.ts) as lines, acknowledged or not. They have no info lines. */
 export function dataAccessChecks(idx: Index, opts: { maxSteps?: number } = {}): { warnings: string[]; infos: string[] } {
-  const lines = [...idx.relationships.values()];
-  if (!lines.some((r) => r.properties?.[ACCESS_KEY] !== undefined && accessOf(r).length)) return { warnings: [], infos: [] };
-  const elements = [...idx.elements.keys()].map((id) => elementSummary(idx, id));
-  const m = accessCheck(elements, lines.map(relationshipSummary), null, { maxSteps: opts.maxSteps });
-  const nameOf = (id: string): string => m.names.get(id) ?? id;
-  const columns = [...m.columns].sort(byHolderAndData);
-  const out: string[] = [];
-  const infos: string[] = [];
-
-  const deletes = new Map(m.deletes.map((d) => [d.columnKey, d] as const));
-  for (const c of columns) {
-    const d = deletes.get(c.key);
-    if (!d) continue;
-    // The surest way first: letters someone chose (the person's own line, then a path), then an old write.
-    const who = d.people.map((x) => {
-      const where = x.own ? "on their own line" : `can reach, through ${x.example.through.map(nameOf).join(" → ")}`;
-      return `${x.name} (${where}${x.legacy ? ", an old write: choose its letters" : ""})`;
-    });
-    const more = d.count > who.length ? `; and ${d.count - who.length} more` : "";
-    out.push(`Sensitive data "${c.asset}" in ${c.holderName} can be deleted by ${d.count === 1 ? "1 person" : `${d.count} people`}: ${who.join("; ")}${more}.`);
-  }
-  if (m.skipped) {
-    const n = (x: number): string => x.toLocaleString("en-US");
-    const s = m.skipped;
-    out.push(
-      `The check for sensitive data that people can delete was skipped: the model is too large for it (${n(s.people)} people, ${n(s.elements)} elements and ${n(s.lines)} lines; following the lines from the people takes more than ${n(s.maxSteps)} steps). Nothing was checked for deletes. The Data access page still shows every letter: look there for who can reach which data.`,
-    );
-  }
-
-  const used = new Map<string, AccessEntry[]>();
-  for (const e of m.entries) {
-    const list = used.get(e.columnKey);
-    if (list) list.push(e);
-    else used.set(e.columnKey, [e]);
-  }
-  for (const c of columns) {
-    // Data neither end lists is the third check's; a linked copy's creators may be in other projects.
-    if (c.group !== "listed" || c.holderExternal || c.holderLinked) continue;
-    const list = used.get(c.key);
-    if (!list || list.some((e) => e.legacy || e.ops.includes("C"))) continue;
-    out.push(`Nobody creates "${c.asset}" of ${c.holderName}: lines read, update or delete it, but none creates it.`);
-  }
-
-  const group = new Map(m.columns.map((c) => [c.key, c.group] as [string, AccessColumn["group"]]));
-  const linked = new Set(elements.filter((e) => e.catalogId).map((e) => e.id));
-  const unlisted = m.entries
-    .filter((e) => group.get(e.columnKey) === "not-listed" && !linked.has(e.holderId) && !linked.has(e.actingId))
-    .map((e) => {
-      const r = idx.relationships.get(e.relationshipId);
-      return { ...e, holderName: nameOf(e.holderId), line: r ? lineName(idx, r) : e.relationshipId };
-    })
-    .sort((a, b) => byHolderAndData(a, b) || byName(a.line, b.line) || byId(a.relationshipId, b.relationshipId));
-  for (const x of unlisted) out.push(`Relationship "${x.line}" names the data "${x.asset}", which neither end lists.`);
-  return { warnings: out, infos };
-}
-
-/** Unused stored files named in full, then counted. */
-const UNUSED_SHOWN = 3;
-/** Missing files given a line each, then counted; places named per missing file. */
-const MISSING_SHOWN = 10;
-const PLACES_SHOWN = 3;
-
-const mb = (bytes: number): string => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-
-/** The attachment warnings of `dp check` (Wave 16a), and the info when no role can attach. Read only: nothing is written. */
-function attachmentChecks(main: Project, drafts: Drafts, comments: CommentStore | null): { warnings: string[]; infos: string[] } {
-  const warnings: string[] = [];
-  const infos: string[] = [];
-  const store = new AttachmentStore(attachmentsPath(main.root), { readOnly: true });
-  const files = store.list();
-  let src: RefSources | null = null;
-  try {
-    if (!comments) throw new Error("comments cannot be read");
-    src = {
-      project: main,
-      drafts,
-      comments,
-      reference: new ReferenceStore(referencePath(main.root), "project", { readOnly: true }),
-      nameOf: targetNamesIn(main.workspace),
-    };
-  } catch {
-    /* comments or reference notes that cannot be read: their own checks report them */
-  }
-  if (src && files.length) {
-    // Unused: nothing refers to it and it is past its grace (a file uploaded in the last day may be waiting for a save).
-    const gone = new Set(store.unused(keptHashes(src)));
-    const unused = files.filter((f) => gone.has(f.hash));
-    if (unused.length) {
-      const shown = unused.slice(0, UNUSED_SHOWN).map((f) => `${f.hash} (${f.type}, ${f.size} bytes)`);
-      const more = unused.length > UNUSED_SHOWN ? `, and ${unused.length - UNUSED_SHOWN} more` : "";
-      const n = unused.length === 1 ? "1 stored attachment is" : `${unused.length} stored attachments are`;
-      warnings.push(
-        `${n} not used by anything (the main model, a draft, a comment or a reference note): ${shown.join(", ")}${more}. Someone who holds \`edit\` can remove ${unused.length === 1 ? "it" : "them"} (POST /api/attachments/remove-unused removes every file nothing uses), or delete ${unused.length === 1 ? "it" : "them"} from architecture/attachments/.`,
-      );
-    }
-  }
-  const total = store.totalBytes();
-  if (nearCap(total)) {
-    warnings.push(
-      `The stored attachments take ${mb(total)}, at or above 80% of the ${mb(MAX_PROJECT_BYTES)} a project may hold. They are kept in the git repository, which makes it heavy to clone and pull: remove files nothing uses, or files no longer needed.`,
-    );
-  }
-  if (src) warnings.push(...missingWarnings(projectRefs(src), new Set(files.map((f) => f.hash))));
-  const roles = usedRoles(main.root);
-  if (roles.source === "accepted" && !roles.problem && !roles.roles.some((r) => r.permissions.includes("attach"))) {
-    infos.push("No role in this project holds `attach`, so nobody can attach files. A person with `people.manage` can add it to a role on the People and permissions page.");
-  }
-  return { warnings, infos };
-}
-
-/** One warning per stored file that is referred to but not stored, naming where it is referred to. */
-function missingWarnings(refs: RefUse[], held: ReadonlySet<string>): string[] {
-  const byHash = new Map<string, RefUse[]>();
-  for (const r of refs) if (!held.has(r.hash)) byHash.set(r.hash, [...(byHash.get(r.hash) ?? []), r]);
-  const out: string[] = [];
-  for (const [hash, uses] of byHash) {
-    if (out.length === MISSING_SHOWN - 1 && byHash.size > MISSING_SHOWN) {
-      out.push(`${byHash.size - out.length} more attached files are not in architecture/attachments/ either.`);
-      break;
-    }
-    const places = [...new Set(uses.map((u) => u.where))];
-    const name = uses.find((u) => u.name)?.name;
-    const more = places.length > PLACES_SHOWN ? ` and ${places.length - PLACES_SHOWN} more` : "";
-    out.push(
-      `The attached file ${name ? `"${name}" (${hash})` : hash} is not in architecture/attachments/ (not pulled yet, or removed by hand), but ${places.slice(0, PLACES_SHOWN).join("; ")}${more} ${places.length === 1 ? "refers" : "refer"} to it. Attach the file again, or take it off there.`,
-    );
-  }
-  return out;
-}
-
-/** Decisions' `code:` links whose file is not in the code folder, and cited assumptions that are not in the checklist. */
-function decisionLinkWarnings(main: Project): string[] {
-  const out: string[] = [];
-  const readable = main.decisions.filter((d) => d.error === undefined);
-  const isOwn = ownPathTest(main);
-  for (const d of readable) {
-    const code = [...new Set(d.links.filter((l) => l.kind === "code").map((l) => l.target))];
-    // The same reading as the code paths of elements: through the code folder's source, confined to it.
-    const own = code.filter(isOwn);
-    for (const o of own) out.push(`Decision ${d.id} links to "${o}", which is in ${OWN_FOLDERS}, so the link opens nothing.`);
-    const rest = code.filter((c) => !own.includes(c));
-    if (rest.length) for (const m of expandPaths(main.codeRoot, rest)[1]) out.push(`Decision ${d.id} links to "${m}", which does not exist in ${main.codeRoot}.`);
-  }
-  const cited = readable.filter((d) => d.assumptions.length);
-  if (cited.length) {
-    let ids: Set<string>;
-    try {
-      ids = new Set(new ChecklistStore(checklistPath(main.root), { readOnly: true }).list().map((i) => i.id));
-    } catch {
-      return out; // a checklist that cannot be read is not this check's business
-    }
-    for (const d of cited) for (const a of d.assumptions) if (!ids.has(a)) out.push(`Decision ${d.id} cites an assumption that is not in the checklist (${a}).`);
-  }
-  return out;
+  return { warnings: linesOf(dataAccess(idx, opts).found), infos: [] };
 }
 
 /** Decisions' `local:` links whose file is not on this computer (CLI only: it looks at paths outside the project). */

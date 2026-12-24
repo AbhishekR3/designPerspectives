@@ -27,7 +27,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { attachmentRefsIn } from "../shared/markdown.js";
 import { ATTACHMENTS_KEY, attachmentProblems, buildIndex, cleanAttachmentRefs, NOTES_KEY, setAttachments, type AttachOptions, type Index } from "./modelEdits.js";
-import { holderOf, type Holder } from "./targets.js";
+import { elementsOfTarget, holderOf, type Holder } from "./targets.js";
 import { parseKey, titleOf, validRef } from "./diagrams.js";
 import { readStickies, STICKIES_KEY, stickyProblems } from "./stickyData.js";
 import { allViews, type View, type Workspace } from "./workspace.js";
@@ -35,7 +35,7 @@ import type { CommentStore } from "./comments.js";
 import type { Drafts } from "./drafts.js";
 import { WORKSPACE_FILE, type ModelSource, type Project } from "./project.js";
 import type { ReferenceStore } from "./reference.js";
-import type { AttachmentChange, AttachmentRef, CommentTarget, CommentThread, Decision, ReferenceEntry, UnreadableFile } from "../shared/types.js";
+import type { AttachmentChange, AttachmentRef, AttachmentType, CommentTarget, CommentThread, Decision, ReferenceEntry, UnreadableFile } from "../shared/types.js";
 
 /** What files can be attached to through the attach routes: an element, a relationship, or a diagram or flow (its view). */
 export type AttachTarget = { type: "element" | "relationship" | "diagram"; id: string };
@@ -51,11 +51,16 @@ export function attachTo(ws: Workspace, target: AttachTarget, change: Attachment
   return setAttachments(holder, change, opts);
 }
 
-/** One reference to a stored file: its hash, where it is (in words), and the name it is attached under (none for Markdown). */
+/** One reference to a stored file: its hash, where it is (in words), and what it is attached under (none for Markdown). */
 export interface RefUse {
   hash: string;
   where: string;
+  /** The IDs of the elements `where` names: the element, the ends of a relationship, what a diagram or a comment is about. */
+  elements: string[];
   name?: string;
+  type?: AttachmentType;
+  /** Bytes. */
+  size?: number;
 }
 
 /** Any 64 hex digits: what something dp cannot read may hold as a hash. */
@@ -63,21 +68,21 @@ const ANY_HASH = /(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/g;
 /** Largest file searched when dp cannot read it (larger: no store caps let dp write one, so it is not dp's). */
 const LOOSE_MAX_BYTES = 20 * 1024 * 1024;
 
-/** Collects references; `loose` adds every hash that a text dp cannot read may hold. */
+/** Collects references; `loose` adds every hash that a text dp cannot read may hold. `elements`: the elements `where` names. */
 class Refs {
   readonly out: RefUse[] = [];
   constructor(private readonly prefix = "") {}
 
-  file(a: AttachmentRef, where: string): void {
-    if ("hash" in a) this.out.push({ hash: a.hash, where: this.prefix + where, name: a.name });
+  file(a: AttachmentRef, where: string, elements: string[] = []): void {
+    if ("hash" in a) this.out.push({ hash: a.hash, where: this.prefix + where, elements, name: a.name, type: a.type, size: a.size });
   }
 
-  text(text: string | null | undefined, where: string): void {
-    if (text) for (const hash of attachmentRefsIn(text)) this.out.push({ hash, where: this.prefix + where });
+  text(text: string | null | undefined, where: string, elements: string[] = []): void {
+    if (text) for (const hash of attachmentRefsIn(text)) this.out.push({ hash, where: this.prefix + where, elements });
   }
 
-  loose(text: string | null | undefined, where: string): void {
-    if (text) for (const m of text.matchAll(ANY_HASH)) this.out.push({ hash: m[0], where: this.prefix + where });
+  loose(text: string | null | undefined, where: string, elements: string[] = []): void {
+    if (text) for (const m of text.matchAll(ANY_HASH)) this.out.push({ hash: m[0], where: this.prefix + where, elements });
   }
 }
 
@@ -97,27 +102,28 @@ export function refsInVersion(ws: Workspace, decisions: readonly Decision[], opt
   } catch {
     return refsInRaw(ws, decisions, opts); // duplicate IDs: an error of its own; search the whole workspace instead
   }
-  const fromHolder = (h: Holder, where: string, notesWhere: string | null) => {
+  const fromHolder = (h: Holder, where: string, notesWhere: string | null, elements: string[]) => {
     const raw = h.properties?.[ATTACHMENTS_KEY];
     if (raw !== undefined) {
-      for (const a of cleanAttachmentRefs(raw)) refs.file(a, where);
-      if (opts.unreadable && attachmentProblems(raw).length) refs.loose(raw, where);
+      for (const a of cleanAttachmentRefs(raw)) refs.file(a, where, elements);
+      if (opts.unreadable && attachmentProblems(raw).length) refs.loose(raw, where, elements);
     }
-    if (notesWhere) refs.text(h.properties?.[NOTES_KEY], notesWhere);
+    if (notesWhere) refs.text(h.properties?.[NOTES_KEY], notesWhere, elements);
   };
-  for (const el of idx.elements.values()) fromHolder(el, `"${el.name}"`, `The notes of "${el.name}"`);
+  for (const el of idx.elements.values()) fromHolder(el, `"${el.name}"`, `The notes of "${el.name}"`, [el.id]);
   for (const r of idx.relationships.values()) {
     const name = `${idx.elements.get(r.sourceId)?.name ?? r.sourceId} → ${idx.elements.get(r.destinationId)?.name ?? r.destinationId}`;
-    fromHolder(r, `Relationship "${name}"`, `The notes of relationship "${name}"`);
+    fromHolder(r, `Relationship "${name}"`, `The notes of relationship "${name}"`, [r.sourceId, r.destinationId]);
   }
   const flows = new Set(ws.views.dynamicViews);
   for (const v of allViews(ws)) {
     const name = viewName(idx, v, flows.has(v));
-    fromHolder(v, name, null);
+    const about = elementsOfTarget(ws, idx, { type: "diagram", id: v.key });
+    fromHolder(v, name, null, about);
     const raw = v.properties?.[STICKIES_KEY];
     if (raw === undefined) continue;
-    for (const st of readStickies(v)) refs.text(st.text, `A sticky note on ${name.charAt(0).toLowerCase()}${name.slice(1)}`);
-    if (opts.unreadable && stickyProblems(raw).length) refs.loose(raw, `The sticky notes of ${name.charAt(0).toLowerCase()}${name.slice(1)}`);
+    for (const st of readStickies(v)) refs.text(st.text, `A sticky note on ${name.charAt(0).toLowerCase()}${name.slice(1)}`, about);
+    if (opts.unreadable && stickyProblems(raw).length) refs.loose(raw, `The sticky notes of ${name.charAt(0).toLowerCase()}${name.slice(1)}`, about);
   }
   refsInDecisions(refs, decisions, !!opts.unreadable);
   return refs.out;
@@ -149,18 +155,19 @@ function refsInDecisions(refs: Refs, decisions: readonly Decision[], unreadable:
   }
 }
 
-/** The references in comment threads and their replies. `nameOf`: what a thread is about, in words. */
-export function refsInThreads(threads: readonly CommentThread[], nameOf: (t: CommentTarget) => string): RefUse[] {
+/** The references in comment threads and their replies. `nameOf`: what a thread is about, in words; `elementsOf`: the elements that names. */
+export function refsInThreads(threads: readonly CommentThread[], nameOf: (t: CommentTarget) => string, elementsOf: (t: CommentTarget) => string[]): RefUse[] {
   const refs = new Refs();
   for (const t of threads) {
     const about = nameOf(t.target);
+    const elements = elementsOf(t.target);
     const where = `A comment about "${about}"`;
-    for (const a of t.attachments ?? []) refs.file(a, where);
-    refs.text(t.text, where);
+    for (const a of t.attachments ?? []) refs.file(a, where, elements);
+    refs.text(t.text, where, elements);
     for (const r of t.replies) {
       const rw = `A reply in a comment about "${about}"`;
-      for (const a of r.attachments ?? []) refs.file(a, rw);
-      refs.text(r.text, rw);
+      for (const a of r.attachments ?? []) refs.file(a, rw, elements);
+      refs.text(r.text, rw, elements);
     }
   }
   return refs.out;
@@ -252,7 +259,17 @@ function refsInKeptComments(kept: readonly { id: string; text: string }[]): RefU
 
 /** The comments' and reference notes' references, with what dp could not read in them. */
 function recordRefs(src: RefSources, unreadable: boolean): RefUse[] {
-  const out = [...refsInThreads(src.comments.list(), src.nameOf), ...refsInReference(src.reference.list())];
+  const ws = src.project.workspace;
+  let idx: Index | undefined; // made only for a thread about more than an element
+  const elementsOf = (t: CommentTarget): string[] => {
+    if (t.type === "element") return [t.id];
+    try {
+      return elementsOfTarget(ws, (idx ??= buildIndex(ws)), t);
+    } catch {
+      return []; // duplicate IDs: an error of its own
+    }
+  };
+  const out = [...refsInThreads(src.comments.list(), src.nameOf, elementsOf), ...refsInReference(src.reference.list())];
   if (unreadable) {
     out.push(...refsInUnreadable(src.project.root, [...src.comments.problems(), ...src.reference.problems()]));
     out.push(...refsInKeptComments(src.comments.keptAttachments()));

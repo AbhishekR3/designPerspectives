@@ -1045,7 +1045,7 @@ export function copyDemoHub(dir: string): void {
 }
 
 /** The result of `dp check --hub`; with `comments` asked for, the comment counts of each project that could be loaded (the catalog included), in the hub file's order. */
-export interface HubCheckResult extends CheckResult {
+export interface HubCheckResult extends Pick<CheckResult, "errors" | "warnings" | "infos" | "comments"> {
   commentsByProject?: Record<string, CommentCounts>;
 }
 

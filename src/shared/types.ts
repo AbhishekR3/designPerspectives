@@ -1395,7 +1395,7 @@ export interface StaleAcknowledgement extends Acknowledgement {
 export interface FindingsResponse {
   findings: Finding[];
   stale: StaleAcknowledgement[];
-  /** Checks that did not run, and why: no finding of theirs is listed, and no acknowledgement of theirs is stale. */
+  /** Checks that did not run, or not on everything (then what the rest gave is listed), and why. No acknowledgement of theirs is called stale. */
   notChecked: { rules: string[]; reason: string }[];
 }
 

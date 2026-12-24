@@ -2,7 +2,7 @@
  * Data access by person and by container (Wave 4, the data half of HUB-06): whose the letters C, R, U and D on each line
  * are, what a person or a container "can reach" by following lines, the matrix the Data access page (`p=access`) draws,
  * the letters in words, and the matrix as a long-form CSV table. `dp check` reads the same rules for its data access
- * warnings through `accessCheck` (src/core/cliReports.ts), which does not build the whole matrix.
+ * warnings through `accessCheck` (src/core/findingChecks.ts), which does not build the whole matrix.
  *
  * Pure: no Node and no DOM imports, so the page, the static export and `dp check` compute the same thing from the same
  * data. The inputs are the shapes of /api/state (`elements`; `relationships`, each line's `dataAccess` as modelEdits.ts
@@ -633,7 +633,7 @@ export interface AccessCheck {
 }
 
 /**
- * What the data access checks of `dp check` read (src/core/cliReports.ts), without the whole matrix, whose size grows with
+ * What the data access checks of `dp check` read (src/core/findingChecks.ts), without the whole matrix, whose size grows with
  * people times data: the columns and the entries, and for each sensitive data item that an entry deletes, the people who
  * can delete it, exactly as the matrix's cells say (own and reach letters, the surest example, the legacy letters). Only
  * people's walks are taken, and only the entries that delete sensitive listed data are read. Each data item names at

@@ -1019,7 +1019,8 @@
           "dp.tag.Risk": "High",
           "dp.tag.Lifecycle": "Live",
           "dp.tag.Tier": "Tier 1",
-          "dp.tag.Hosting": "On-premises"
+          "dp.tag.Hosting": "On-premises",
+          "dp.acks": "[{\"finding\": \"structure/bottleneck:7a57c5bacf-97d170e155\", \"reason\": \"Known. Core banking stays on the mainframe for now, and it is the system we keep most available. Payments reach it over MQ, so a short stop makes them wait instead of fail.\", \"by\": \"Sam (architect)\", \"date\": \"2026-11-12\"}]"
         },
         "relationships": [
           {

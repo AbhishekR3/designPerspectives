@@ -568,6 +568,18 @@ export class AttachmentStore {
     return file;
   }
 
+  /** Whether dp can tell which files are stored: a real folder it can list, or none yet. A link, a file by that name or a folder it may not list looks empty. */
+  readable(): boolean {
+    const folder = this.folder();
+    if (folder !== "ok") return folder === "missing";
+    try {
+      fs.accessSync(this.dir, fs.constants.R_OK | fs.constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /** The stored files as the folder holds them now (read again only when the folder changed). */
   private files(): Listing {
     if (this.folder() !== "ok") return EMPTY;

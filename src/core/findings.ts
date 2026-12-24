@@ -14,7 +14,9 @@
  * No title, detail, evidence or reason in a finding holds an absolute path; only a line of `dp check` may. Evidence names, by
  * element ID, every element whose name the title or the detail shows: `hidden` is applied to the target and the evidence.
  *
- * Here too are the two kinds computed from the model alone: broken connections and structural bottleneck candidates.
+ * Here too are the two kinds computed from the model alone: broken connections and structural bottleneck candidates. The
+ * checks that read code, decisions, data access, samples and stored files are in findingChecks.ts, with `computeFindings`,
+ * which runs them all on one version.
  *
  * Imports core and shared code only: never cliReports.ts (which imports this module) and nothing of src/assistant.
  */
@@ -24,6 +26,7 @@ import { ackHolders } from "./acknowledgements.js";
 import { targetNamesIn } from "./comments.js";
 import { parseKey, titleOf, validRef } from "./diagrams.js";
 import { getJson, STAGES_KEY, type Index } from "./modelEdits.js";
+import { elementsOfTarget } from "./targets.js";
 import { isObj, str } from "./util.js";
 import { VIEW_LISTS, type View, type Workspace } from "./workspace.js";
 import { KEY_CODE_RULES, type Finding, type FindingClass, type FindingEvidence, type FindingSeverity, type FindingsResponse, type ObjectTarget, type StaleAcknowledgement } from "../shared/types.js";
@@ -141,7 +144,10 @@ export interface ProducerResult {
   rules: readonly RuleId[];
   /** In the order `dp check` prints them. */
   found: Found[];
-  /** Rules that did not run at all this time, and why (no absolute path in the reason). */
+  /**
+   * Rules that did not run this time, or not on everything (one of several files could not be read: `found` then holds what the rest
+   * gave), and why, in a sentence for people with no absolute path. No acknowledgement of such a rule is called stale.
+   */
   notRun?: { rules: readonly RuleId[]; reason: string }[];
   /** Single findings it could not tell about: neither found nor gone. */
   skipped?: FindingKey[];
@@ -158,6 +164,7 @@ export interface FindingsRun {
   /** In the order found: the order of `dp check`. */
   items: FindingItem[];
   stale: StaleAcknowledgement[];
+  /** What was not checked, or not all of it: the rules of each reason together, in the order of the checks. */
   notChecked: { rules: string[]; reason: string }[];
 }
 
@@ -190,19 +197,7 @@ function hiddenTest(ws: Workspace, idx: Index | null, hidden: ReadonlySet<string
   if (!hidden.size) return () => false;
   if (!idx) return () => true;
   const isHidden = (id: string): boolean => idx.ancestors(id).some((a) => hidden.has(a));
-  const ends = (id: string): string[] => {
-    const r = idx.relationships.get(id);
-    return r ? [r.sourceId, r.destinationId] : [];
-  };
-  const elementsOf = (t: ObjectTarget): string[] => {
-    if (t.type === "project") return [];
-    if (t.type === "element") return [t.id];
-    if (t.type === "relationship") return ends(t.id);
-    const scope = parseKey(t.id)?.scope ?? ws.views.dynamicViews.find((v) => v.key === t.id)?.elementId;
-    if (!scope) return [];
-    return idx.elements.has(scope) ? [scope] : ends(scope);
-  };
-  return (target, named = []) => [...elementsOf(target), ...named].some(isHidden);
+  return (target, named = []) => [...elementsOfTarget(ws, idx, target), ...named].some(isHidden);
 }
 
 /** The findings of one run: with their IDs, the acknowledgements joined by ID, what is hidden left out, and the stale acknowledgements. */
@@ -252,7 +247,13 @@ export function finish(results: readonly ProducerResult[], input: FinishInput): 
       stale.push({ finding: ack.finding, reason: ack.reason, ...(ack.by === undefined ? {} : { by: ack.by }), date: ack.date, rule, target });
     }
   }
-  return { items, stale, notChecked: notRun.map((n) => ({ rules: [...n.rules], reason: n.reason })) };
+  const byReason = new Map<string, Set<string>>();
+  for (const n of notRun) {
+    const rules = byReason.get(n.reason) ?? new Set<string>();
+    for (const r of n.rules) rules.add(r);
+    byReason.set(n.reason, rules);
+  }
+  return { items, stale, notChecked: [...byReason].map(([reason, rules]) => ({ rules: [...rules], reason })) };
 }
 
 const SEVERITY_ORDER: Record<FindingSeverity, number> = { error: 0, warning: 1, info: 2 };
@@ -275,8 +276,10 @@ export function findingsResponse(run: FindingsRun, input: Pick<FinishInput, "wor
 }
 
 /** What `dp check` prints for the findings of one severity that are not acknowledged, in the order found; a group's lines stand where its first such finding does. */
-export function checkLines(items: readonly FindingItem[], severity: FindingSeverity): string[] {
-  const open = items.filter((i) => i.finding.severity === severity && !i.finding.acknowledged);
+export const checkLines = (items: readonly FindingItem[], severity: FindingSeverity): string[] => linesOf(items.filter((i) => i.finding.severity === severity && !i.finding.acknowledged));
+
+/** The lines of `open` in order, a group's together where its first one stands. For a check on its own, the lines of all it found. */
+export function linesOf(open: readonly { line: CheckLine | null }[]): string[] {
   const members = new Map<LineGroup, unknown[]>();
   for (const { line } of open) {
     if (line === null || typeof line === "string") continue;
@@ -320,6 +323,19 @@ function viewName(ws: Workspace, idx: Index, v: View): string {
   if (ws.views.dynamicViews.includes(v)) return `Flow "${v.title || v.description || v.key}"`;
   const r = parseKey(v.key);
   return `Diagram "${r && validRef(idx, r) ? titleOf(idx, r) : v.title || v.key}"`;
+}
+
+/** A target within a sentence: `"API"`, `the relationship "API → Database"`, `the flow "Sign in"`, `the project` (an ID for what the model does not have). */
+export function targetText(ws: Workspace, idx: Index, t: ObjectTarget): string {
+  if (t.type === "project") return "the project";
+  if (t.type === "element") return `"${idx.elements.get(t.id)?.name ?? t.id}"`;
+  if (t.type === "relationship") {
+    const r = idx.relationships.get(t.id);
+    return `the relationship "${r ? lineName(idx, r) : t.id}"`;
+  }
+  const v = VIEW_LISTS.flatMap((list) => ws.views[list]).find((x) => x.key === t.id);
+  const name = v ? viewName(ws, idx, v) : `Diagram "${t.id}"`;
+  return `the ${name.charAt(0).toLowerCase()}${name.slice(1)}`;
 }
 
 /**
@@ -394,6 +410,15 @@ export function brokenConnections(ws: Workspace, idx: Index): ProducerResult {
 export const BOTTLENECK_DEPENDENTS = 4;
 /** Dependents named in the text; the evidence names them all. */
 const NAMED = 5;
+/** Candidates `dp check` prints a line for: a dense model has hundreds, and each is only a suggestion. */
+export const BOTTLENECK_LINES = 10;
+
+const bottleneckLines: LineGroup<string> = {
+  lines: (open) => {
+    const more = open.length - BOTTLENECK_LINES;
+    return more > 0 ? [...open.slice(0, BOTTLENECK_LINES), `${more} more bottleneck ${more === 1 ? "candidate is" : "candidates are"} on the Findings page.`] : [...open];
+  },
+};
 
 /**
  * Structural bottleneck candidates: a container or software system that at least BOTTLENECK_DEPENDENTS other containers and
@@ -424,11 +449,14 @@ export function bottlenecks(idx: Index): ProducerResult {
     const parents = new Set(ids.map((id) => idx.parentOf(id)));
     return ids.filter((id) => !parents.has(id));
   };
+  const starts = new Set([...into.values()].flatMap((lines) => [...lines.keys()]));
   /** Everything that gets to `id` over the lines, however many it takes; not what `id` is in, nor what is in it. */
   const reach = (id: string): string[] => {
     const seen = new Set([id]);
     const queue = [id];
-    for (let i = 0; i < queue.length; i++) {
+    // Done once everything a line starts at was seen: in a dense model that is after a few of them.
+    const all = starts.size + (starts.has(id) ? 0 : 1);
+    for (let i = 0; i < queue.length && seen.size < all; i++) {
       for (const from of into.get(queue[i]!)?.keys() ?? []) {
         if (seen.has(from)) continue;
         seen.add(from);
@@ -472,7 +500,7 @@ export function bottlenecks(idx: Index): ProducerResult {
         "Queues and caches between it and the others that the model does not show.",
         "What longer chains add: those that get to it only through others are counted in the evidence, but only a line to it decides.",
       ],
-      line: `${title}: ${who} A suggested risk, not a proven bug.`,
+      line: inGroup(bottleneckLines, `${title}: ${who} A suggested risk, not a proven bug.`),
     });
   }
   return { rules: ["structure/bottleneck"], found };

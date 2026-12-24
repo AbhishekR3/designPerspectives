@@ -12,7 +12,7 @@ import { diffModels, type Snapshot } from "../../src/core/diff.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { createFlow, deleteFlow, syncFlows, updateFlow } from "../../src/core/flows.js";
 import { merge3, revertClosure, revertUnits } from "../../src/core/merge.js";
-import { buildIndex, createElement, createRelationship, deleteElement, deleteRelationship, updateElement } from "../../src/core/modelEdits.js";
+import { buildIndex, createElement, createRelationship, deleteElement, deleteRelationship, updateElement, withoutProperties } from "../../src/core/modelEdits.js";
 import { flatten, unflatten, unitLabel, type Units } from "../../src/core/modelUnits.js";
 import { Project } from "../../src/core/project.js";
 import { addSticky } from "../../src/core/stickies.js";
@@ -38,9 +38,12 @@ function say(ws: Workspace, t: ObjectTarget, reason: string, o: { by?: string; d
 }
 const clear = (ws: Workspace, t: ObjectTarget) => clearAcknowledgement(ws, buildIndex(ws), idOf(t));
 
+/** The demo without the acknowledgement it comes with. */
 function demo(): Snapshot {
   const dir = demoDir();
-  return { workspace: demoWs(dir), sidecar: parseSidecar(fs.readFileSync(path.join(dir, "architecture", "designperspectives.json"), "utf-8")) };
+  const workspace = demoWs(dir);
+  withoutProperties(workspace, [ACKS_KEY]);
+  return { workspace, sidecar: parseSidecar(fs.readFileSync(path.join(dir, "architecture", "designperspectives.json"), "utf-8")) };
 }
 
 /** A changed copy, synced as `Project.edit` would. */
