@@ -17,6 +17,7 @@ import { buildIndex, CATALOG_KEY, getProps } from "./modelEdits.js";
 import { checkProject } from "./cliReports.js";
 import { noticeScope } from "./notices.js";
 import type { Project } from "./project.js";
+import { importDir, REVIEWS_DIR } from "../import/lastImport.js";
 import { decisionFlags, isoDay } from "../shared/decisionAlerts.js";
 import { inTheNumber } from "../shared/rules.js";
 import { KEY_CODE_RULES, type AttentionItem, type DecisionSummary, type HomeSummary, type ProjectCard, type Thumb, type WatchItem } from "../shared/types.js";
@@ -104,18 +105,22 @@ const summaries = (project: Project): DecisionSummary[] => {
   return project.decisions.map((d) => decisionSummary(d, wrong));
 };
 
-/** The state of the code import's own files, which some rules read (the scan, the levels marked final). */
+/** The state of the code import's own files, which some rules read: the form, the scan and the levels marked final, and the review of each import draft. */
 function importStamp(modelDir: string): string {
-  const dir = path.join(modelDir, "import");
-  try {
-    const files = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile());
-    return files
-      .map(({ name }) => [name, fs.statSync(path.join(dir, name))] as const)
-      .map(([name, st]) => `${name}:${st.mtimeMs}:${st.size}`)
-      .join(",");
-  } catch {
-    return ""; // no import yet, or a folder that cannot be read: the checks say so
-  }
+  const stamp = (dir: string): string => {
+    try {
+      return fs
+        .readdirSync(dir, { withFileTypes: true })
+        .filter((e) => e.isFile())
+        .map(({ name }) => [name, fs.statSync(path.join(dir, name))] as const)
+        .map(([name, st]) => `${name}:${st.mtimeMs}:${st.size}`)
+        .join(",");
+    } catch {
+      return ""; // no import yet, or a folder that cannot be read: the checks say so
+    }
+  };
+  const dir = importDir(modelDir);
+  return `${stamp(dir)}/${stamp(path.join(dir, REVIEWS_DIR))}`;
 }
 
 /** A project's card, cached until its model, its drafts or its code import change, and its decision summaries. */

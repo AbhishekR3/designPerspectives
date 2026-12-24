@@ -2887,6 +2887,8 @@ button.fold[aria-expanded="false"] .fold-mark {
   font-size: 13px;
   font-weight: 500;
   margin: 0;
+  /* Scrolled to by an address: room for its focus ring under the page's bar. */
+  scroll-margin-top: var(--space-3);
 }
 .rule-text {
   padding: var(--space-1) 0;

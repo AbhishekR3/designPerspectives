@@ -35,11 +35,6 @@ export function FindingsPage({ state, findings, can, onClose, onReveal, onOpenDi
 
   const root = useRef<HTMLDivElement>(null);
 
-  // Opened by a link of another page, which is gone with its button: the focus comes along.
-  useEffect(() => {
-    if (document.activeElement === document.body) heading.current?.focus();
-  }, []);
-
   // What a Reload found is said: the page may look the same as before, or change far from the button.
   const [asked, setAsked] = useState(false);
   const [checked, setChecked] = useState("");

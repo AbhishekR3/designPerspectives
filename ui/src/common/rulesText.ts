@@ -24,7 +24,7 @@ import {
   type RulesSettings,
 } from "../../../src/shared/rules.js";
 import type { FindingClass, FindingSeverity, FindingsResponse, ReferenceListResponse, ReferenceSummary } from "../../../src/shared/types.js";
-import { openFindings } from "./findingsText.js";
+import { openFindings, SEVERITY_WORD } from "./findingsText.js";
 
 // ------------------------------------------------------------------ the address
 
@@ -121,6 +121,30 @@ export function keptText(settings: RulesSettings, preset: PresetId): string | nu
   const n = presetDef(preset).rules.filter((r) => isChanged(settings, r)).length;
   if (!n) return null;
   return n === 1 ? "1 of its rules has a change of its own. Switching the preset keeps it." : `${n} of its rules have changes of their own. Switching the preset keeps them.`;
+}
+
+/**
+ * What differs between two states of the settings, read out when the page did not make the change itself: undo and redo, or a change
+ * from elsewhere. A rule that only follows its preset is left out. Null: nothing.
+ */
+export function changedText(before: RulesSettings, after: RulesSettings): string | null {
+  const said: string[] = [];
+  for (const p of PRESET_IDS) {
+    const on = after.presets.includes(p);
+    if (on !== before.presets.includes(p)) said.push(`${presetDef(p).title} is ${on ? "on" : "off"}.`);
+  }
+  for (const rule of RULE_IDS) {
+    if (JSON.stringify(before.overrides[rule]) === JSON.stringify(after.overrides[rule])) continue;
+    const [was, is] = [ruleState(before, rule), ruleState(after, rule)];
+    const parts = [
+      ...(was.on !== is.on ? [is.on ? "on" : "off"] : []),
+      ...(was.severity !== is.severity ? [SEVERITY_WORD[is.severity]] : []),
+      ...(ruleDef(rule).params ?? []).filter((p) => !same(was.params[p.id]!, is.params[p.id]!)).map((p) => `${p.label} ${limitWords(p, is.params[p.id]!)}`),
+    ];
+    if (parts.length) said.push(`${ruleDef(rule).title}: ${parts.join(", ")}.`);
+  }
+  if (!said.length) return null;
+  return said.length > 3 ? "Several rules changed." : said.join(" ");
 }
 
 // ------------------------------------------------------------------ changes, as the server takes them (`PATCH /api/rules-settings`)

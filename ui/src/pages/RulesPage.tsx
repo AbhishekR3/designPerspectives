@@ -27,6 +27,7 @@ import { Icon } from "../common/icons";
 import { notify } from "../common/notify";
 import { plural } from "../common/plural";
 import {
+  changedText,
   CHECKLIST_ONLY,
   CHECKLIST_RULES_LISTED,
   chooseSeverity,
@@ -98,8 +99,8 @@ interface Ctx {
   /** Open or close a rule; `show` opens it, scrolls to it and moves the focus there. */
   toggle(rule: RuleId): void;
   show(rule: RuleId): void;
-  /** One change of one rule: whether it was saved. `said` is read out. */
-  change(rule: RuleId, change: RuleChange | null, said: string): Promise<boolean>;
+  /** One change of one rule. `said` is read out, and with `count` also what the rule found, once that is known. */
+  change(rule: RuleId, change: RuleChange | null, said: string, count?: boolean): Promise<void>;
   /** A limit of a rule: null when saved, else why it was refused, for the field. */
   limit(rule: RuleId, p: RuleParam, value: RuleParamValue): Promise<string | null>;
   onOpenNote(slug: string): void;
@@ -121,6 +122,10 @@ export function RulesPage({ state, findings, can, page, onPage, mutate, onClose,
   const heading = useRef<HTMLHeadingElement>(null);
   const [opened, setOpened] = useState<ReadonlySet<RuleId>>(new Set());
   const [said, setSaid] = useState("");
+  /** What a rule or a preset found is read out too, once it is known: after it was switched on or given another limit. */
+  const [counted, setCounted] = useState("");
+  const [awaited, setAwaited] = useState<{ rule: RuleId } | { preset: PresetId } | null>(null);
+  const [retried, setRetried] = useState(false);
   const targets = useFindingTargets(state, onReveal, onOpenDiagram);
   const notes = useReferenceNotes();
   const counts = useMemo(() => (data ? countByRule(data) : null), [data]);
@@ -163,13 +168,48 @@ export function RulesPage({ state, findings, can, page, onPage, mutate, onClose,
     arrived.current = true;
   }, [page, asked, goTo]);
 
+  const say = (what: string) => {
+    setSaid(what);
+    setCounted("");
+    setAwaited(null);
+  };
+  /** The changes made here, which say themselves what they did: those on their way, and one that was said since the last drawing. */
+  const own = useRef({ saving: 0, said: false });
   const save = async (fn: () => Promise<unknown>, what: string): Promise<boolean> => {
     // Emptied first: the same sentence twice in a row would not be read the second time.
-    setSaid("");
+    say("");
+    own.current.saving++;
     const ok = await mutate(fn);
+    own.current.saving--;
+    own.current.said = ok;
     if (ok) setSaid(what);
     return ok;
   };
+  // Changed by something else, such as undo: what was said last may no longer hold, and the change can be far from the focus.
+  const last = useRef({ settings, model: state.model.ref });
+  useEffect(() => {
+    const was = last.current;
+    last.current = { settings, model: state.model.ref };
+    const changed = was.model === state.model.ref && !own.current.saving && !own.current.said && changedText(was.settings, settings);
+    if (changed) say(changed);
+  }, [settings, state.model.ref]);
+  useEffect(() => {
+    own.current.said = false;
+  });
+  useEffect(() => {
+    if (!awaited || !counts || error || JSON.stringify(findings.askedWith) !== JSON.stringify(settings)) return;
+    if (!("rule" in awaited ? ruleState(settings, awaited.rule).on : settings.presets.includes(awaited.preset))) return;
+    setAwaited(null);
+    if ("rule" in awaited) setCounted(`${ruleTitle(awaited.rule)}: ${countText(counts.get(awaited.rule) ?? NO_COUNT)}.`);
+    else setCounted(`${presetDef(awaited.preset).title}: ${plural(openIn(counts, settings, awaited.preset), "open finding")}.`);
+  }, [awaited, counts, error, findings.askedWith, settings]);
+  // Retry goes with its message when it worked, so the focus goes to the head of the page.
+  useEffect(() => {
+    if (!retried || findings.loading) return;
+    setRetried(false);
+    say(error ? `Could not load the findings: ${error}` : "The findings are loaded.");
+    if (!error) heading.current?.focus();
+  }, [retried, findings.loading, error]);
   const ctx: Ctx = {
     settings,
     can,
@@ -195,7 +235,9 @@ export function RulesPage({ state, findings, can, page, onPage, mutate, onClose,
       write(rulesPage(rule));
       goTo(rule);
     },
-    change: (rule, change, what) => save(() => api.changeRules({ overrides: { [rule]: change } }), what),
+    change: async (rule, change, what, count = false) => {
+      if ((await save(() => api.changeRules({ overrides: { [rule]: change } }), what)) && count) setAwaited({ rule });
+    },
     limit: async (rule, p, value) => {
       let refused: string | null = null;
       const ok = await save(
@@ -210,15 +252,16 @@ export function RulesPage({ state, findings, can, page, onPage, mutate, onClose,
       if (refused !== null) return refused;
       if (!ok) return "Not saved.";
       setSaid(`Saved: ${p.label} ${limitWords(p, value)}.`);
+      if (ruleState(settings, rule).on) setAwaited({ rule });
       return null;
     },
     onOpenNote,
     onOpenFile,
   };
 
-  const switchPreset = (id: PresetId, on: boolean) => {
+  const switchPreset = async (id: PresetId, on: boolean) => {
     const kept = keptText(settings, id);
-    void save(() => api.changeRules({ presets: { [id]: on } }), `${presetDef(id).title} is ${on ? "on" : "off"}.${kept ? ` ${kept}` : ""}`);
+    if ((await save(() => api.changeRules({ presets: { [id]: on } }), `${presetDef(id).title} is ${on ? "on" : "off"}.${kept ? ` ${kept}` : ""}`)) && on) setAwaited({ preset: id });
   };
 
   return (
@@ -240,6 +283,9 @@ export function RulesPage({ state, findings, can, page, onPage, mutate, onClose,
         <p className="visually-hidden" role="status" data-testid="rules-said">
           {said}
         </p>
+        <p className="visually-hidden" role="status" data-testid="rules-counted">
+          {counted}
+        </p>
         <p className="muted">A rule never stops a save: what it finds is listed as a finding, here, on the Findings page and in dp check.</p>
         {!can && (
           <p className="muted" data-testid="rules-read-only">
@@ -254,7 +300,15 @@ export function RulesPage({ state, findings, can, page, onPage, mutate, onClose,
         {error && (
           <p className="error" role="alert">
             Could not load the findings: {error}{" "}
-            <button className="small" onClick={findings.reload}>
+            <button
+              className="small"
+              aria-busy={findings.loading}
+              onClick={() => {
+                say("");
+                setRetried(true);
+                findings.reload();
+              }}
+            >
               Retry
             </button>
           </p>
@@ -279,11 +333,11 @@ export function RulesPage({ state, findings, can, page, onPage, mutate, onClose,
             const kept = keptText(settings, id);
             const running = rules.filter((r) => ruleState(settings, r.id).on);
             const checking = !counts || running.some((r) => isChecking(ctx, r.id));
-            const open = running.reduce((n, r) => n + (counts?.get(r.id)?.open ?? 0), 0);
+            const open = counts ? openIn(counts, settings, id) : 0;
             return (
               <section key={id} className="preset" aria-labelledby={`preset-${id}`} data-testid={`preset-${id}`}>
                 <div className="rule-head">
-                  <Switch on={on} name={def.title} can={can} onChange={(v) => switchPreset(id, v)} testId={`preset-on-${id}`} />
+                  <Switch on={on} name={def.title} can={can} onChange={(v) => void switchPreset(id, v)} testId={`preset-on-${id}`} />
                   <h3 id={`preset-${id}`}>{def.title}</h3>
                   <span className="grow" />
                   <span className="muted small" data-testid={`preset-count-${id}`}>
@@ -341,6 +395,10 @@ export function RulesPage({ state, findings, can, page, onPage, mutate, onClose,
   );
 }
 
+/** The open findings of the rules of a preset that are on. */
+const openIn = (counts: Map<string, RuleCount>, settings: RulesSettings, preset: PresetId): number =>
+  presetDef(preset).rules.reduce((n, r) => n + (ruleState(settings, r).on ? (counts.get(r)?.open ?? 0) : 0), 0);
+
 /** Switched on, or given another limit, and the findings on screen are from before that. */
 const isChecking = (ctx: Ctx, rule: RuleId): boolean => stillChecking(ctx.findings.askedWith, ctx.settings, rule);
 
@@ -381,6 +439,14 @@ function Rule({ id, level, ctx }: { id: RuleId; level: 3 | 4; ctx: Ctx }) {
   const seen = useRef(false);
   if (open) seen.current = true;
   const heading = useRef<HTMLHeadingElement>(null);
+  // A button under the rule can go with what it did, or with an undo ("Back to the default", "Add starter entries"): the focus stays
+  // with the rule then. The list of findings sees to its own.
+  const inBody = useRef(false);
+  useEffect(() => {
+    if (!inBody.current || document.activeElement !== document.body) return;
+    inBody.current = false;
+    heading.current?.querySelector("button")?.focus();
+  });
   const Title = `h${level}` as "h3" | "h4";
   const count = ctx.counts?.get(id) ?? NO_COUNT;
   return (
@@ -390,7 +456,7 @@ function Rule({ id, level, ctx }: { id: RuleId; level: 3 | 4; ctx: Ctx }) {
           on={st.on}
           name={def.title}
           can={ctx.can && canSwitch(id)}
-          onChange={(on) => void ctx.change(id, switchRule(ctx.settings, id, on), `${def.title}: ${on ? "on" : "off"}.`)}
+          onChange={(on) => void ctx.change(id, switchRule(ctx.settings, id, on), `${def.title}: ${on ? "on" : "off"}.`, on)}
           testId={`rule-on-${id}`}
         />
         <Title ref={heading} className="rule-title" tabIndex={-1} data-rule-heading={id}>
@@ -407,7 +473,7 @@ function Rule({ id, level, ctx }: { id: RuleId; level: 3 | 4; ctx: Ctx }) {
           </span>
         )}
       </div>
-      <div id={`${uid}-body`} className="rule-body" hidden={!open}>
+      <div id={`${uid}-body`} className="rule-body" hidden={!open} onFocus={(e) => (inBody.current = !e.target.closest(".findings"))} onBlur={() => (inBody.current = false)}>
         {seen.current && <Body id={id} level={level} ctx={ctx} heading={heading} />}
       </div>
     </li>
@@ -435,9 +501,6 @@ function Body({ id, level, ctx, heading }: { id: RuleId; level: 3 | 4; ctx: Ctx;
   if (listed) wasListed.current = true;
   const list = useMemo(() => (data ? ofRule(data, id) : null), [data, id]);
   const anything = count.open + count.acknowledged + count.stale + count.notChecked.length > 0;
-  const back = async () => {
-    if (await ctx.change(id, null, `${def.title} is back to dp's own settings.`)) heading.current?.querySelector("button")?.focus();
-  };
   return (
     <>
       <p>
@@ -480,7 +543,7 @@ function Body({ id, level, ctx, heading }: { id: RuleId; level: 3 | 4; ctx: Ctx;
         <dd>{CLASS_TEXT[def.class]}</dd>
         <dt>Reference</dt>
         <dd>
-          <Notes id={id} ctx={ctx} heading={heading} />
+          <Notes id={id} ctx={ctx} />
         </dd>
         <dt>Name in dp check</dt>
         <dd>
@@ -492,12 +555,24 @@ function Body({ id, level, ctx, heading }: { id: RuleId; level: 3 | 4; ctx: Ctx;
       ))}
       <div className="finding-actions">
         {st.on && (anything || listed) && (
-          <button className="small" aria-expanded={listed} aria-controls={listed ? `${uid}-list` : undefined} onClick={() => setListed(!listed)} data-testid={`rule-list-${id}`}>
+          <button
+            className="small"
+            aria-expanded={listed}
+            aria-controls={listed ? `${uid}-list` : undefined}
+            onClick={() => setListed(!listed)}
+            aria-label={`${listed ? "Hide" : "Show"} findings: ${def.title}`}
+            data-testid={`rule-list-${id}`}
+          >
             {listed ? "Hide findings" : "Show findings"}
           </button>
         )}
         {ctx.can && isChanged(ctx.settings, id) && (
-          <button className="small" onClick={() => void back()} aria-label={`Back to the default: ${def.title}`} data-testid={`rule-default-${id}`}>
+          <button
+            className="small"
+            onClick={() => void ctx.change(id, null, `${def.title} is back to dp's own settings.`)}
+            aria-label={`Back to the default: ${def.title}`}
+            data-testid={`rule-default-${id}`}
+          >
             Back to the default
           </button>
         )}
@@ -525,7 +600,7 @@ function Body({ id, level, ctx, heading }: { id: RuleId; level: 3 | 4; ctx: Ctx;
 }
 
 /** The reference notes about a rule, or that there are none. */
-function Notes({ id, ctx, heading }: { id: RuleId; ctx: Ctx; heading: RefObject<HTMLHeadingElement | null> }) {
+function Notes({ id, ctx }: { id: RuleId; ctx: Ctx }) {
   const [busy, setBusy] = useState(false);
   const { list, of, addStarters } = ctx.notes;
   const found = of(id);
@@ -551,12 +626,9 @@ function Notes({ id, ctx, heading }: { id: RuleId; ctx: Ctx; heading: RefObject<
           className="small"
           aria-busy={busy}
           onClick={() => {
+            if (busy) return;
             setBusy(true);
-            void addStarters().then((ok) => {
-              setBusy(false);
-              // The button goes with the notes that came.
-              if (ok) heading.current?.querySelector("button")?.focus();
-            });
+            void addStarters().then(() => setBusy(false));
           }}
           data-testid={`rule-starters-${id}`}
         >

@@ -304,7 +304,13 @@ test.describe("the import page", () => {
     await page.getByTestId("bring-level").selectOption("c2");
     await page.getByTestId("bring-handoff-write").click();
     await expect(page.getByTestId("bring-handoff-offer")).toBeVisible();
-    // Meanwhile, in another window.
+    // Meanwhile, in another window. A line needs a label for dp to ask for one.
+    const relabelled = await fetch(`${server.url}api/relationships/atm--mainframe-banking-system`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ description: "Uses" }),
+    });
+    expect(relabelled.status, await relabelled.text()).toBe(200);
     const other = await fetch(`${server.url}api/import/handoff`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ task: "suggest-labels" }) });
     expect(other.status, await other.text()).toBe(200);
     await page.getByTestId("bring-handoff-result-text").fill(json(importFile()));

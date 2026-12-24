@@ -43,6 +43,8 @@ async function openRules(page: Page, rule?: string): Promise<void> {
 }
 
 const said = (page: Page) => page.getByTestId("rules-said");
+/** What a rule or a preset found, said once it is known. */
+const counted = (page: Page) => page.getByTestId("rules-counted");
 const headingOf = (page: Page, rule: string) => page.locator(`[data-rule-heading="${rule}"]`);
 
 test.describe("switches", () => {
@@ -110,6 +112,66 @@ test.describe("switches", () => {
     // It is no empty field, so it is in the number.
     await page.getByTestId("rules-close").click();
     await expect(page.getByTestId("findings-btn")).toHaveAttribute("aria-label", "Findings: 1 to look at");
+  });
+});
+
+test.describe("what is read out", () => {
+  test("what a rule or a preset found once it is on, what a new limit finds, and what undo and redo changed", async ({ page, server }) => {
+    dropDescription(server.root);
+    await page.reload();
+    await openRules(page, BOTTLENECK);
+    const rule = page.getByRole("checkbox", { name: "Everything has a description" });
+    await rule.press("Space");
+    await expect(said(page)).toHaveText("Everything has a description: off.");
+    await rule.press("Space");
+    await expect(counted(page)).toHaveText("Everything has a description: 1 open.");
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(said(page)).toHaveText("Everything has a description: off.");
+    // The number of a rule that is off again is not left standing.
+    await expect(counted(page)).toHaveText("");
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expect(said(page)).toHaveText("Everything has a description: on.");
+
+    const preset = page.getByRole("checkbox", { name: "C4 basics" });
+    await preset.press("Space");
+    await expect(said(page)).toHaveText("C4 basics is off.");
+    await preset.press("Space");
+    await expect(counted(page)).toHaveText("C4 basics: 1 open finding.");
+    // Far from the check box that has the focus.
+    const limit = page.getByTestId(LIMIT);
+    await limit.fill("1000");
+    await limit.press("Enter");
+    await expect(said(page)).toHaveText("Saved: Lines from 1000.");
+    await expect(counted(page)).toHaveText("Bottleneck candidates: Nothing found.");
+    await preset.focus();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(said(page)).toHaveText("Bottleneck candidates: Lines from 4.");
+  });
+
+  test("a button that goes leaves the focus on the page: Back to the default after an undo, and Retry once it worked", async ({ page }) => {
+    await openRules(page, BOTTLENECK);
+    // Scrolled to by its address, with room for its focus ring under the page's bar.
+    const top = await page.getByTestId(`rule-fold-${BOTTLENECK}`).evaluate((e) => e.getBoundingClientRect().top - document.querySelector(".page-head")!.getBoundingClientRect().bottom);
+    expect(top).toBeGreaterThanOrEqual(3);
+    const limit = page.getByTestId(LIMIT);
+    await limit.fill("5");
+    await limit.press("Enter");
+    const back = page.getByTestId(`rule-default-${BOTTLENECK}`);
+    await back.focus();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(back).toHaveCount(0);
+    await expect(page.getByTestId(`rule-fold-${BOTTLENECK}`)).toBeFocused();
+
+    await page.route("**/api/findings", (r) => r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ detail: "It broke." }) }));
+    await page.reload();
+    const retry = page.getByTestId("rules-page").getByRole("button", { name: "Retry" });
+    await retry.press("Enter");
+    await expect(said(page)).toHaveText("Could not load the findings: It broke.");
+    await expect(retry).toBeFocused();
+    await page.unroute("**/api/findings");
+    await retry.press("Enter");
+    await expect(said(page)).toHaveText("The findings are loaded.");
+    await expect(page.getByRole("heading", { level: 1, name: "Rules" })).toBeFocused();
   });
 });
 

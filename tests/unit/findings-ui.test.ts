@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { AppState, Diagram, ElementSummary, Finding, FindingSeverity, ObjectTarget } from "../../src/shared/types.js";
-import { emptyFields, findingMarks, findingsSummary, groupFindings, LOOSE_MAX, openFindings, targetNames, toLookAt, withKept } from "../../ui/src/common/findingsText.js";
+import { emptyFields, findingMarks, findingsSummary, groupFindings, leftText, LOOSE_MAX, openFindings, targetNames, toLookAt, withKept } from "../../ui/src/common/findingsText.js";
 import { counts, decodeSpec, encodeSpec, legendItems, matchesFilter, NONE, overlayOf, specExists, specLabel, type Filter } from "../../ui/src/colourOverlays.js";
 
 let n = 0;
@@ -41,6 +41,14 @@ describe("the words and the order", () => {
     expect(emptyFields({ findings: list })).toBe(1);
     const raised = { findings: [finding("error", el("a"), false, "descriptions")] };
     expect([toLookAt(raised), emptyFields(raised)]).toEqual([1, 0]);
+  });
+
+  it("says what is left after a change, with what is not in the number, since the focus may go to one of those", () => {
+    const [warning, gap, info] = [finding("warning", project), finding("warning", el("a"), false, "descriptions"), finding("info", project)];
+    expect(leftText({ findings: [finding("warning", project, true)] })).toBe("No finding is left to look at.");
+    expect(leftText({ findings: [warning] })).toBe("1 finding is left to look at.");
+    expect(leftText({ findings: [warning, finding("warning", project), gap] })).toBe("2 findings are left to look at, 1 other is open.");
+    expect(leftText({ findings: [gap, info] })).toBe("No finding is left to look at, 2 others are open.");
   });
 
   it("counts what the answer only names the target of", () => {

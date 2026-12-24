@@ -79,7 +79,7 @@ import { useFlowAutoplay, useFlowPlayer } from "./hooks/useFlowPlayer";
 import { inLens, useLens, useLensState } from "./hooks/useLens";
 import { useLinkedFilesOnly } from "./hooks/useLinkedFilesOnly";
 import { useModel } from "./hooks/useModel";
-import { revealTarget, useHashSync, useNavigation, usePage, useReveal, useTestingParam } from "./hooks/useNavigation";
+import { revealTarget, useHashSync, useNavigation, usePage, usePageFocus, useReveal, useTestingParam } from "./hooks/useNavigation";
 import { useTesting } from "./hooks/useTesting";
 import { DecisionsPage, needsLook } from "./pages/DecisionsPage";
 import { NotesPage } from "./pages/NotesPage";
@@ -145,6 +145,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const { key, setKey, keyRef, open: openKey, pickChange: pickChangeNow } = useNavigation(setSelection);
   // A page over the diagram (decision records), kept in the URL with the diagram under it.
   const { page, setPage } = usePage(keyRef);
+  usePageFocus(page);
   // Every move names the place it goes to (`Place`: version, diagram, page, selection); one rule in
   // unsavedRegistry says what it leaves (CAN-11). Moves the person starts go through `move` and ask about the unsaved
   // forms there; moves the app makes itself check `mayMove` and leave a part with unsaved work as it is.
@@ -1497,6 +1498,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                         title={`Decision records${decisionsToLook ? ` (${decisionsToLook} need a look)` : ""}`}
                         aria-label="Decisions"
                         aria-pressed={decisionsOpen}
+                        data-page="decisions"
                         data-testid="open-decisions"
                       >
                         <Icon name="document" size={14} /> <span className="diagrams-label">Decisions</span>
@@ -1508,6 +1510,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                         title="Notes: every note on a box or line, and every sticky note"
                         aria-label="Notes"
                         aria-pressed={notesOpen}
+                        data-page="notes"
                         data-testid="notes-btn"
                       >
                         <Icon name="document" size={14} /> <span className="diagrams-label">Notes</span>
@@ -1518,6 +1521,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                         title="Data access: who creates, reads, updates and deletes which data"
                         aria-label="Data access"
                         aria-pressed={accessOpen}
+                        data-page="access"
                         data-testid="access-btn"
                       >
                         <Icon name="document" size={14} /> <span className="diagrams-label">Data access</span>
@@ -1529,6 +1533,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                           title={`Findings: what dp found that needs a look${findingsToLook ? ` (${findingsToLook} to look at)` : ""}`}
                           aria-label={findingsToLook ? `Findings: ${findingsToLook} to look at` : "Findings"}
                           aria-pressed={findingsOpen}
+                          data-page="findings rules"
                           data-testid="findings-btn"
                         >
                           <Icon name="warning" size={14} /> <span className="diagrams-label">Findings</span>
@@ -1542,6 +1547,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                           title="Metrics: coupling, instability and dependency cycles"
                           aria-label="Metrics"
                           aria-pressed={metricsOpen}
+                          data-page="metrics"
                           data-testid="metrics-btn"
                         >
                           <Icon name="metrics" size={14} /> <span className="diagrams-label">Metrics</span>
@@ -1554,6 +1560,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                           title="Reference notes: patterns and anti-patterns"
                           aria-label="Reference notes"
                           aria-pressed={referenceOpen}
+                          data-page="reference"
                           data-testid="reference-btn"
                         >
                           <Icon name="book" size={14} /> <span className="diagrams-label">Reference notes</span>
@@ -1566,6 +1573,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                           title="Import code: scan a codebase and bring it into the model as a draft"
                           aria-label="Import code"
                           aria-pressed={importOpen}
+                          data-page="import"
                           data-testid="open-import"
                         >
                           <Icon name="code" size={14} /> <span className="diagrams-label">Import code</span>

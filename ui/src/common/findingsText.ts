@@ -48,6 +48,14 @@ export const toLookAt = (r: Listed): number => openFindings(r).filter(inTheNumbe
 /** The open warnings about an empty field: listed, and not in the number. */
 export const emptyFields = (r: Listed): number => openFindings(r).filter((f) => f.severity === "warning" && isGap(f.rule)).length;
 
+/** What is left after a change, read out: also what is not in the number, since the focus may go to one of those. */
+export function leftText(r: Listed): string {
+  const left = toLookAt(r);
+  const others = openFindings(r).length - left;
+  const look = `${left === 0 ? "No finding is" : `${left} ${left === 1 ? "finding is" : "findings are"}`} left to look at`;
+  return others ? `${look}, ${others} ${others === 1 ? "other is" : "others are"} open.` : `${look}.`;
+}
+
 /** More open findings of a rule than this are one block that can be folded. */
 export const LOOSE_MAX = 5;
 

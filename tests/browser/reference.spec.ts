@@ -42,12 +42,51 @@ test.describe("reference notes", () => {
     await page.getByTestId("reference-field-example").fill("# Not allowed");
     await page.getByTestId("reference-save").click();
     await expect(page.getByTestId("reference-error")).toBeVisible();
+    // The form that is open is not dropped for a new one.
+    await expect(page.getByTestId("reference-new")).toBeDisabled();
+    await expect(page.getByTestId("reference-field-example")).toHaveValue("# Not allowed");
 
     // Escape leaves the editor (asks first because of the unsaved text).
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("dialog")).toContainText("Discard your unsaved changes?");
     await page.getByTestId("dialog-confirm").click();
     await expect(page.getByTestId("reference-editor")).toHaveCount(0);
+  });
+
+  test("the list says which note is shown, and the focus is not lost when a form, a note or a button goes", async ({ page }) => {
+    await openDiagram(page, KEY);
+    await page.getByTestId("reference-btn").press("Enter");
+    const top = page.getByRole("heading", { level: 1, name: /^Reference notes/ });
+    await page.getByTestId("reference-starters").press("Enter");
+    await expect(page.getByTestId("reference-starters")).toHaveCount(0);
+    await expect(top).toBeFocused();
+
+    const cqrs = page.getByTestId("reference-project-cqrs");
+    await cqrs.press("Enter");
+    await expect(page.getByTestId("reference-said")).toHaveText("CQRS is shown.");
+    await expect(cqrs).toBeFocused();
+    await expect(cqrs).toHaveAttribute("aria-current", "true");
+    await expect(page.getByTestId("reference-list").locator("[aria-current]")).toHaveCount(1);
+
+    const edit = page.getByTestId("reference-edit");
+    await edit.press("Enter");
+    await expect(page.getByTestId("reference-title")).toBeFocused();
+    await page.getByTestId("reference-cancel").press("Enter");
+    await expect(edit).toBeFocused();
+    await edit.press("Enter");
+    await expect(page.getByTestId("reference-title")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(edit).toBeFocused();
+    await page.getByTestId("reference-new").press("Enter");
+    await expect(page.getByTestId("reference-title")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("reference-new")).toBeFocused();
+
+    await page.getByTestId("reference-delete").press("Enter");
+    await confirmDialog(page);
+    await expect(cqrs).toHaveCount(0);
+    await expect(page.getByTestId("reference-said")).toHaveText("The note is deleted.");
+    await expect(top).toBeFocused();
   });
 
   test("searching for ADR finds the Decisions page, which keeps its name", async ({ page }) => {
@@ -106,6 +145,39 @@ test.describe("the address of a note", () => {
     await confirmDialog(page);
     await expect(page).toHaveURL(/no-such-note$/);
     expect(fs.readFileSync(path.join(server.root, "architecture", "reference", "entity-trap.md"), "utf-8")).not.toContain("Half a thought");
+  });
+
+  test("Back from a form with nothing typed shows what the address says: the list, or the note before it, and no form", async ({ page }) => {
+    await openDiagram(page, KEY);
+    await page.getByTestId("reference-btn").click();
+    const form = page.getByTestId("reference-editor");
+    const entityTrap = page.getByTestId("reference-project-entity-trap");
+    await entityTrap.click();
+    await page.getByTestId("reference-edit").click();
+    await expect(form).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/p=reference$/);
+    await expect(form).toHaveCount(0);
+    await expect(page.getByTestId("reference-page").locator(".dec-intro")).toBeVisible();
+    // What had the focus is gone with the form.
+    await expect(page.getByRole("heading", { level: 1, name: /^Reference notes/ })).toBeFocused();
+
+    await entityTrap.click();
+    await expect(heading(page, "Entity Trap")).toBeVisible();
+    await page.getByTestId("reference-project-cqrs").click();
+    await expect(heading(page, "CQRS")).toBeVisible();
+    await page.getByTestId("reference-edit").click();
+    await expect(page.getByTestId("reference-title")).toHaveValue("CQRS");
+    await page.goBack();
+    await expect(form).toHaveCount(0);
+    await expect(heading(page, "Entity Trap")).toBeFocused();
+
+    // A new note is no other address: its form stays until one is gone to.
+    await page.getByTestId("reference-new").click();
+    await expect(form).toContainText("New note");
+    await expect(page).toHaveURL(/p=reference(\/|%2F)entity-trap$/);
+    await page.goBack();
+    await expect(form).toHaveCount(0);
   });
 
   test("Undo with the focus on a choice of the form does not take back a change of the model behind it", async ({ page, server }) => {
@@ -197,5 +269,15 @@ hubTest.describe("the notes of a hub", () => {
     await expect(page).toHaveURL(/p=reference(\/|%2F)hub(\/|%2F)shared-pattern/);
     await page.goBack();
     await expect(entry).toContainText("The project's words.");
+  });
+
+  hubTest("copied to a project keeps the focus on the note, whose button is gone", async ({ page, hub }) => {
+    await add(hub.url, null, "Shared pattern", "The hub's words.");
+    await page.goto(`${hub.url}#/d/landscape?pr=payments&p=reference/shared-pattern`);
+    await expect(heading(page, "Shared pattern")).toBeFocused();
+    await page.getByTestId("reference-copy").press("Enter");
+    await expect(page.getByTestId("reference-copy")).toHaveCount(0);
+    await expect(heading(page, "Shared pattern")).toBeFocused();
+    await expect(page.getByTestId("reference-project-shared-pattern")).toHaveAttribute("aria-current", "true");
   });
 });
