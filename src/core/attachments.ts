@@ -26,6 +26,8 @@
  * - A name in the folder that dp does not give (a file put there by hand, a part file) is not an attachment: it is never
  *   listed, counted or served.
  * - A read-only store (a --read-only server) never writes: no upload, no removal, no cleaning of part files.
+ * - `copyFrom` takes files over from another project's store (a project started as a copy, hub.ts), read and written by
+ *   the same rules: what `read` refuses is not copied, and the project cap holds.
  * - A file is uploaded first and referred to later, when the person saves what it goes in (a comment when it is posted, a
  *   note or a sticky note when it is saved, a decision on Save). So a file nothing refers to counts as unused (`unused`,
  *   `removeExcept`: what "Remove unused files" removes and dp check lists) only once it is older than UNUSED_GRACE_MS.
@@ -104,6 +106,8 @@ export class AttachmentError extends ModelError {
 
 export const TOO_LARGE = `The file is larger than ${mb(MAX_FILE_BYTES)} MB.`;
 export const OVER_CAP = `This project's attachments would pass ${mb(MAX_PROJECT_BYTES)} MB. Remove files that nothing uses first (dp check lists them).`;
+/** The refusal of a copy of a project whose attached files do not fit (`copyFrom`). */
+export const COPY_OVER_CAP = `The files attached in the model to copy would pass ${mb(MAX_PROJECT_BYTES)} MB, the most a project's attachments may take, so the project was not copied.`;
 export const SVG_REFUSED = "SVG files cannot be attached: a saved SVG can run script when opened.";
 const WEB_PAGE_REFUSED = "Web pages and XML files cannot be attached: a saved page can run script when opened.";
 const MARKUP_REFUSED = 'The file starts with "<", like a web page, SVG or XML file, so it cannot be attached as text: a browser can run script in those.';
@@ -678,8 +682,7 @@ export class AttachmentStore {
     this.writable();
     const clean = cleanAttachmentName(name);
     typeOfFileName(clean); // a name refused by its extension: nothing is read or written
-    fs.mkdirSync(this.dir, { recursive: true });
-    const part = path.join(this.dir, `tmp-${crypto.randomBytes(8).toString("hex")}.part`);
+    const part = this.newPart();
     const fh = await fs.promises.open(part, "wx", 0o644);
     let kept = false;
     try {
@@ -702,29 +705,67 @@ export class AttachmentStore {
       if (!bytes || bytes.length !== size) throw new Error("The upload's part file changed while it was written.");
       const type = attachmentType(bytes, clean);
       const hash = hasher.digest("hex");
-      const file = this.fileFor(hash, type);
-      const result = { hash, name: clean, type, size };
-      if (this.holds(file, hash)) {
-        this.stamp(file);
-        return { ...result, existed: true };
-      }
-      // A file of that name whose bytes do not match (changed outside dp) is replaced by the right bytes.
-      let replaced = 0;
-      try {
-        const s = fs.lstatSync(file);
-        if (s.isFile()) replaced = s.size;
-      } catch {
-        /* not there: the usual case */
-      }
-      this.listing = null;
-      if (this.files().total - replaced + size > MAX_PROJECT_BYTES) throw new AttachmentError(OVER_CAP, 413);
-      this.stamp(part);
-      fs.renameSync(part, file);
-      kept = true;
-      this.listing = null;
-      return { ...result, existed: false };
+      kept = this.keep(part, { hash, type, size }, OVER_CAP);
+      return { hash, name: clean, type, size, existed: !kept };
     } finally {
       if (!kept) fs.rmSync(part, { force: true });
+    }
+  }
+
+  /** The path of a new part file, in the folder (made when it is not there). */
+  private newPart(): string {
+    fs.mkdirSync(this.dir, { recursive: true });
+    return path.join(this.dir, `tmp-${crypto.randomBytes(8).toString("hex")}.part`);
+  }
+
+  /** The last step of storing a file, whose checked bytes are in `part`: the project cap (refused with `overCap`), then the
+   *  rename to its name. False when the same bytes were stored already: the caller deletes `part`. */
+  private keep(part: string, { hash, type, size }: AttachmentFile, overCap: string): boolean {
+    const file = this.fileFor(hash, type);
+    if (this.holds(file, hash)) {
+      this.stamp(file);
+      return false;
+    }
+    // A file of that name whose bytes do not match (changed outside dp) is replaced by the right bytes.
+    let replaced = 0;
+    try {
+      const s = fs.lstatSync(file);
+      if (s.isFile()) replaced = s.size;
+    } catch {
+      /* not there: the usual case */
+    }
+    this.listing = null;
+    if (this.files().total - replaced + size > MAX_PROJECT_BYTES) throw new AttachmentError(overCap, 413);
+    this.stamp(part);
+    fs.renameSync(part, file);
+    this.listing = null;
+    return true;
+  }
+
+  /**
+   * Store copies of the files `hashes` of another project's store. A file that `from` does not hold or that `read` refuses
+   * there (changed outside dp, a link) is left out: it cannot be opened in that project either, and dp check says so in
+   * both. Nothing is awaited, so the copy of a project (hub.ts `addProject`) stays one step. An AttachmentError when the
+   * files would pass the project cap, or when this folder cannot be written; the files stored before it stay, for the
+   * caller to remove.
+   */
+  copyFrom(from: AttachmentStore, hashes: Iterable<string>): void {
+    for (const hash of new Set(hashes)) {
+      let file: ReturnType<AttachmentStore["read"]>;
+      try {
+        file = from.read(hash);
+      } catch {
+        continue; // not the file its name says, or not readable
+      }
+      if (!file) continue;
+      this.writable();
+      const part = this.newPart();
+      try {
+        fs.writeFileSync(part, file.bytes, { flag: "wx", mode: 0o644, flush: true });
+        this.keep(part, file.info, COPY_OVER_CAP);
+      } finally {
+        fs.rmSync(part, { force: true }); // gone already when it was kept
+      }
     }
   }
 
