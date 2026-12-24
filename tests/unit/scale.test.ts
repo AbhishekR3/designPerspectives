@@ -11,6 +11,7 @@ import { checkProject, dataAccessWarnings } from "../../src/core/cliReports.js";
 import { ChecklistStore, checklistPath } from "../../src/core/checklist.js";
 import { CommentStore, commentsPath } from "../../src/core/comments.js";
 import { Drafts } from "../../src/core/drafts.js";
+import { reviewable } from "../../src/core/designReview.js";
 import { computeFindings } from "../../src/core/findingChecks.js";
 import { projectNotices } from "../../src/core/notices.js";
 import { checkRules } from "../../src/core/rules/checklist.js";
@@ -26,8 +27,8 @@ import { loadInterview, scanMark } from "../../src/import/importStatus.js";
 import { laterCards, planInterview } from "../../src/import/interview.js";
 import { scanRepo } from "../../src/import/scan.js";
 import { accessMatrix } from "../../src/shared/dataAccess.js";
-import { PRESET_IDS } from "../../src/shared/rules.js";
-import { CHECKLIST_RULES, type FindingsResponse, type ImportFile, type MetricsResponse } from "../../src/shared/types.js";
+import { PRESET_IDS, RULE_IDS } from "../../src/shared/rules.js";
+import { CHECKLIST_RULES, type DesignReviewResponse, type FindingsResponse, type ImportFile, type MetricsResponse } from "../../src/shared/types.js";
 import { stableJson } from "../../src/core/util.js";
 import { bmoSuggestionsPath, readKept, writeRun } from "../../src/assistant/interviewBmo.js";
 import { destinationOf, planOptionsOf, planTask, previewOf } from "../../src/assistant/runTask.js";
@@ -66,6 +67,8 @@ const BASE_BUDGET = {
   // the machine (load average 36 to 44): 137 to 237 ms and 120 to 165 ms.
   metricsLarge: 250, // measured 62 ms: GET /api/metrics, the first request of an app (it opens the model)
   componentDiagramLarge: 250, // measured 42 ms: GET /api/diagrams/components-s01-c01 (seconds when it computed every diagram)
+  // Wave 31, same machine, 2026-12-24, four runs of three looks each.
+  reviewLarge: 630, // measured 208 to 220 ms: GET /api/reviews/:id on model L, a review of one container with a row for every rule
   scan: 1_600, // measured 523 ms (5,000 files)
   access: 250, // measured about 82 ms (reach matrix and dp check warnings, 400 seeded lines on model M); 3x is 246 ms, the 250 ms floor
   // Wave 34, measured on the same machine, 2026-12-21, four runs: 5,000 comment threads (one in five with two replies) on model M.
@@ -393,6 +396,20 @@ describe.skipIf(!RUN_L)("model L: 5,000 elements and 20,000 lines", () => {
     // Opening one diagram asks where each line is drawn (`drawnInMap`), which is the part that grows with the model.
     const shown = await timedBest("L component diagram", BUDGET.componentDiagramLarge, () => app.request("/api/diagrams/components-s01-c01"));
     expect(shown.status).toBe(200);
+  });
+
+  it("opens a design review of one container with a row for every rule (Wave 31)", { timeout: 300_000 }, async () => {
+    const root = tmp();
+    writeLargeProject(root, SIZE_L);
+    const c = client(root);
+    const rules = RULE_IDS.filter(reviewable);
+    const made = await c.post("/api/reviews", { scope: { type: "element", id: "s01-c01" }, list: true, rules });
+    expect(made.status, made.text).toBe(200);
+    const { id } = (made.json() as DesignReviewResponse).review;
+    const { rows } = await timedBest("L design review", BUDGET.reviewLarge, async () => (await c.get(`/api/reviews/${id}`)).json() as DesignReviewResponse);
+    expect(rows).toHaveLength(rules.length + 12);
+    // Every rule ran over the whole model, and what is about this container was picked from it.
+    expect(rows.find((r) => r.item.review?.from.id === "c4/line-technology")?.dp.state).toBe("found");
   });
 });
 
