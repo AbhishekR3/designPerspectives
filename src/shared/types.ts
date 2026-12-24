@@ -3678,6 +3678,8 @@ export interface BmoRunFailure {
   problem?: "empty" | "cut-off" | "prose-wrapped" | "not-json" | "several-blocks" | "too-large";
   /** `problem` in a whole sentence, for a reply an LLM gave to dp itself. For a pasted one `detail` says it, and what to say to the chat app. */
   problemText?: string;
+  /** The answer to an Import hand-off that was cut off (`POST /api/import/handoff/result`): this can be asked for in parts, and `detail` says so. */
+  split?: true;
 }
 
 /** The start of every refusal that means no LLM is connected (the UI shows the rest as the detail). */

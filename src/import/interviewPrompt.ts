@@ -92,7 +92,7 @@ export function interviewForPrompt(l: LoadedInterview, section: string): Intervi
     const note = noteOf(answer);
     if (note === null || add(card.id, note)) refs.push(...(answer.files ?? []));
   }
-  const rule = l.inputs ? openPaths(l.inputs.intake) : null;
+  const rule = l.inputs ? openPaths(l.inputs.intake, l.inputs.ignore) : null;
   for (const { card, answer } of said(section)) {
     if (rule && !isOpen(card, answer, rule)) more++;
     else if (add(card.id, answerText(card, answer))) refs.push(...(answer.files ?? []));
@@ -122,6 +122,8 @@ const noteOf = (a: InterviewAnswer): string | null => (a.note?.trim() && !own(a.
 function answerText(card: InterviewCard, a: InterviewAnswer): string {
   const words = unfilledWords(card, a.choice);
   const out = [...(words.question ? [`asked (${words.question})`] : []), `answer ${a.choice}${words.answer ? ` (${words.answer})` : ""}`];
+  // The ID of BMO's line has the names of an earlier answer, which nobody who reads this has seen.
+  if (a.bmo?.kind === "line") out.push(`from ${quoted(a.bmo.from)}`, `to ${quoted(a.bmo.to)}`);
   const choice = card.choices.find((c) => c.key === a.choice);
   for (const f of choice ? fieldsAsked(card, choice) : []) {
     const v = own(a.values, f.key);
@@ -191,7 +193,7 @@ const same = (a: readonly string[], b: readonly string[]): boolean => {
 /** Whether the intake leaves open every path that the ID of the card and the values of its answer name. Free text is what a person chose to say. */
 function isOpen(card: InterviewCard, a: InterviewAnswer, rule: Rule): boolean {
   // `folder` for what can be either: with a scope of its own, a folder counts as open when something below it can be.
-  if (pathsOf(card.id).some((p) => !rule.folder(p))) return false;
+  if ([card.id, ...(a.bmo?.kind === "line" ? [a.bmo.from, a.bmo.to] : [])].flatMap(pathsOf).some((p) => !rule.folder(p))) return false;
   const choice = card.choices.find((c) => c.key === a.choice);
   return (choice ? fieldsAsked(card, choice) : []).every((f) => {
     const v = own(a.values, f.key);

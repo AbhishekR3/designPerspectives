@@ -820,7 +820,7 @@ export function buildPack(i: PackInput): ContextPack {
       .map((it) => (it.kind === "file" || it.kind === "doc" || it.kind === "help" || it.typed ? it : { ...it, text: withoutHidden(it.text, hidden) }));
     const red = visible.map((it) => {
       const r = redacted(b.name, it.text, it);
-      return { item: it, red: r.text, redactions: r.count + (it.premasked ?? 0), tokens: estimateTokens(r.text + joiner) };
+      return { item: it, red: r.text, redactions: r.count + (it.premasked ?? it.sent?.redactions ?? 0), tokens: estimateTokens(r.text + joiner) };
     });
     measured.set(b.name, red);
     if (t.shares[b.name] !== undefined) for (const x of red) if (forced(x.item.key)) asked += x.tokens;

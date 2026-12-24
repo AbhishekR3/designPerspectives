@@ -27,7 +27,7 @@ import type { Workspace } from "../core/workspace.js";
 import { analyse, defaultState, related, snapshotModel, type Candidate, type ModelObject, type ModelSnapshot } from "../import/analysis.js";
 import { checkImport, KIND_OF, type ModelView } from "../import/checks.js";
 import { applyImport } from "../import/importer.js";
-import { evidenceIndex, type SharedCode } from "../import/interviewGround.js";
+import { evidenceIndex, push, type SharedCode } from "../import/interviewGround.js";
 import { emptyLedger } from "../import/lastImport.js";
 import { mergeParts, type MergeOn, type MergePart } from "../import/mergeParts.js";
 import { pointer } from "../import/schema.js";
@@ -471,7 +471,8 @@ interface Known {
  * Finds the object a candidate became, in the model with the objects the parts propose. In this order:
  *
  * 1. its name (C2), or a folder of its own (`ownFolders`); at C3 the folder first, as folders often have the same last name ("api"),
- *    and a component that maps the folder of another candidate is not taken for its name;
+ *    and a component that maps the folder of another candidate is not taken for its name. Of several on that folder the first one,
+ *    but one that names only another candidate with the same code comes last;
  * 2. its evidence (`citedBy`), only for a candidate with no folder: a database of a compose file, seldom called what its service is
  *    ("db"), or a package at the top. What cites code can as well be a neighbour (a database cites the package file of its service),
  *    so where there is code only an object with code is taken. Not an object that is another candidate, and not when it could be
@@ -489,7 +490,8 @@ export function resolver(level: LevelUnits<UnitSetup>, ws: Workspace, model: Mod
   const here = (o: ModelObject): boolean => o.kind === kind && (!c3 || o.parent === setup.container?.id);
   const none: ReadonlySet<string> = new Set();
   const keyOf = (id: string): string => id.slice(id.indexOf(":") + 1);
-  let last: { objects: readonly ImportObject[]; all: Known[]; named: Map<string, Known>; mapped: Map<string, Known>; taken: Set<Known> | null; found: Map<string, string | null> } | null = null;
+  let last: { objects: readonly ImportObject[]; all: Known[]; named: Map<string, Known>; mapped: Map<string, Known[]>; taken: Map<Known, string[]> | null; found: Map<string, string | null> } | null =
+    null;
   const together = (objects: readonly ImportObject[]) => {
     if (last?.objects === objects) return last;
     const byId = new Map<string, Known>(model.elements.filter(here).map((o) => [o.id, { id: o.id, slug: slugify(o.name), codePaths: o.codePaths, cites: none }]));
@@ -499,11 +501,11 @@ export function resolver(level: LevelUnits<UnitSetup>, ws: Workspace, model: Mod
       byId.set(o.id, { id: o.id, slug: slugify(o.name), codePaths: was?.codePaths.length ? was.codePaths : (o.codePaths ?? []), cites: level.citedBy(o.evidence ?? []) });
     }
     const all = [...byId.values()];
-    const [named, mapped] = [new Map<string, Known>(), new Map<string, Known>()];
+    const [named, mapped] = [new Map<string, Known>(), new Map<string, Known[]>()];
     const first = (m: Map<string, Known>, k: string, o: Known) => void (m.has(k) || m.set(k, o));
     for (const o of all) {
       for (const k of c3 ? [o.slug] : [slugify(o.id), o.slug]) first(named, k, o);
-      for (const p of o.codePaths) first(mapped, trimSlashes(p), o);
+      for (const p of new Set(o.codePaths.map(trimSlashes))) push(mapped, p, o);
     }
     return (last = { objects, all, named, mapped, taken: null, found: new Map() });
   };
@@ -511,8 +513,10 @@ export function resolver(level: LevelUnits<UnitSetup>, ws: Workspace, model: Mod
   const mapsAnother = (o: Known, id: string): boolean => o.codePaths.some((p) => level.isAnothers(trimSlashes(p), id));
   const byFolder = (t: Together, id: string): Known | undefined => {
     const dirs = new Set(level.ownFolders(id));
-    if (dirs.size < 2) return t.mapped.get([...dirs][0] ?? "\u0000");
-    return t.all.find((o) => o.codePaths.some((p) => dirs.has(trimSlashes(p))));
+    const on = dirs.size < 2 ? (t.mapped.get([...dirs][0] ?? "\u0000") ?? []) : t.all.filter((o) => o.codePaths.some((p) => dirs.has(trimSlashes(p))));
+    if (on.length < 2) return on[0];
+    const others = level.sameCode(id);
+    return on.find((o) => !others.some((x) => o.cites.size === 1 && o.cites.has(x))) ?? on[0];
   };
   const byName = (t: Together, id: string): Known | undefined => {
     const key = keyOf(id);
@@ -531,13 +535,23 @@ export function resolver(level: LevelUnits<UnitSetup>, ws: Workspace, model: Mod
     });
   const byEvidence = (t: Together, id: string): Known | undefined => {
     if (level.codeFolders(id).length) return undefined;
-    const taken = (t.taken ??= new Set(level.units.flatMap((u) => plain(t, u.id) ?? [])));
+    if (!t.taken) {
+      t.taken = new Map();
+      for (const u of level.units) {
+        const o = plain(t, u.id);
+        if (o) push(t.taken, o, u.id);
+      }
+    }
+    const taken = t.taken;
     const code = level.hasCode(id);
     const citing = t.all.filter((o) => o.cites.has(id) && (!code || o.codePaths.length > 0) && !taken.has(o) && !mapsAnother(o, id) && [...o.cites].every((x) => x === id || plain(t, x)));
     const only = citing.filter((o) => o.cites.size === 1);
     // What runs a known product is found by that (`byProductOrNear`), and is no second program of a service.
     if (citing.length || level.productOf(id) !== undefined) return citing.length === 1 ? citing[0] : only.length === 1 ? only[0] : undefined;
-    const beside = t.all.filter((o) => o.cites.size === 1 && o.cites.has(id) && !taken.has(o) && isBeside(t, o, id));
+    const same = level.sameCode(id);
+    // One that only has the folder of a candidate with the same code can be this one all the same: it names this one.
+    const free = (o: Known): boolean => (taken.get(o) ?? []).every((u) => same.includes(u) && byName(t, u) !== o);
+    const beside = t.all.filter((o) => o.cites.size === 1 && o.cites.has(id) && free(o) && isBeside(t, o, id));
     return beside.length === 1 ? beside[0] : undefined;
   };
   const byProductOrNear = (t: Together, id: string): Known | undefined => {

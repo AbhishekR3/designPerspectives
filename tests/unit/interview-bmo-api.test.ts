@@ -114,6 +114,20 @@ function start(o: AppOptions & { signedIn?: true; answer?: FakeAnswer; shop?: Sh
   return { dir, backend, c: client(dir, { bmoBackend: backend, ...opts, ...(signedIn ? { users: PEOPLE } : {}) }) };
 }
 const settings = (dir: string, more: object = {}) => writeAll(dir, { ".dp/bmo.json": JSON.stringify({ enabled: true, backend: "direct", provider: "ollama", model: "m", ...more }) });
+/** So many lines with no label that these are asked in parts, with a window of `LABELS_WINDOW`. */
+function manyJobs(): string {
+  const dir = shopDir();
+  envOf(dir).project.edit((ws) => {
+    for (let i = 0; i < 130; i++)
+      createRelationship(ws, {
+        sourceId: createElement(ws, { kind: "container", parentId: "shop", name: `Job ${String(i).padStart(3, "0")}` }),
+        destinationId: "orders",
+        description: i % 2 ? "Uses" : "",
+      });
+  });
+  return dir;
+}
+const LABELS_WINDOW = 16_384;
 /** A copy of a project, so that each way starts from the same scan. */
 function copyOf(dir: string): string {
   const to = path.join(tmpDir(), "shop");
@@ -263,15 +277,7 @@ describe("the ways to the cards", () => {
   });
 
   it("labels go onto the cards of the lines from all of them too", async () => {
-    const from = shopDir();
-    envOf(from).project.edit((ws) => {
-      for (let i = 0; i < 130; i++)
-        createRelationship(ws, {
-          sourceId: createElement(ws, { kind: "container", parentId: "shop", name: `Job ${String(i).padStart(3, "0")}` }),
-          destinationId: "orders",
-          description: i % 2 ? "Uses" : "",
-        });
-    });
+    const from = manyJobs();
     const seen: unknown[] = [];
     const direct = start({ dir: copyOf(from) });
     const made = await send(direct.c, { ...LABELS, ...CARDS });
@@ -284,7 +290,7 @@ describe("the ways to the cards", () => {
     await ok(page.c.post("/api/import/handoff/result", { text: JSON.stringify(labels(prompt)), ...CARDS }));
     seen.push(await shown(page.c));
 
-    const parts = start({ dir: copyOf(from), window: 16_384 });
+    const parts = start({ dir: copyOf(from), window: LABELS_WINDOW });
     const { id, turns } = await split(parts.c, { ...LABELS, ...CARDS });
     expect(turns.length).toBeGreaterThan(1);
     await sendAll(parts.c, id);
@@ -413,6 +419,25 @@ describe("a reply to the prompt of another part", () => {
     await ok(c.post(HANDOFF, C3));
     new Project(dir).edit((ws) => void deleteElement(ws, "orders"));
     await other(c.post(RESULT, { text: "{}", for: C2, ...CARDS }), pasteAgain("a container that is not in the model any more"));
+  });
+
+  it("a right answer that belongs to another part is told where, and nothing else is", async () => {
+    const { c, dir } = start();
+    new Project(dir).edit((ws, sc) => void updateElement(ws, sc, "orders", { name: "Order desk" }));
+    const inside = importFile("c3", [folderObject("approval"), folderObject("booking")]);
+    const answer = (file: object, part: object) => c.post(RESULT, { text: JSON.stringify(file), for: part, ...CARDS });
+    await ok(c.post(HANDOFF, C3));
+    await other(answer(WHOLE, C3), "This answer is for the containers, not for inside Order desk. Paste it in that part instead.");
+    await refused(answer({ ...WHOLE, objects: [...WHOLE.objects, folderObject("approval")] }, C3), 422, /^The result was refused/);
+    expect((await ok(answer(inside, C3))).cards.stored).toBe(true);
+    await ok(c.post(HANDOFF, C2));
+    await other(answer(inside, C2), "This answer is for inside Order desk, not for the containers. Paste it in that part instead.");
+    // Where nobody can tell what an answer is for, its own problems are said.
+    const [first, ...rest] = WHOLE.objects;
+    for (const objects of [[...WHOLE.objects, folderObject("approval")], [{ ...first, type: "gadget" }, ...rest], [folderObject("approval", { parent: "no-such-part" })]])
+      await refused(answer({ ...inside, objects }, C2), 422, /^The result was refused: \d+ problems?\.$/);
+    await refused(answer({ ...inside, objects: [] }, C2), 422, /^The result was refused: 1 problem\.$/);
+    expect((await ok(answer(WHOLE, C2))).cards.stored).toBe(true);
   });
 
   it("the part is said in full and nothing else beside it; without it a reply goes to the last prompt, as before", async () => {
@@ -664,18 +689,61 @@ describe("what is refused", () => {
     expect(fs.existsSync(bmoSuggestionsPath(dir))).toBe(false);
   });
 
-  it("a reply that was cut off says to ask in parts, to a person who can", async () => {
-    const { c } = start({ signedIn: true });
+  it("a reply that was cut off says to ask in parts, to a person who can, and only where there is more than one", async () => {
     const cut = JSON.stringify(WHOLE).slice(0, 900);
-    for (const [name, parts] of [
-      ["answerer", true],
-      ["importer", false],
+    const advised: unknown[] = [];
+    for (const [what, window, dir] of [
+      [C2, 0, shopDir()],
+      [C2, WINDOW, shopDir()],
+      [LABELS, 0, manyJobs()],
+      [LABELS, LABELS_WINDOW, manyJobs()],
     ] as const) {
-      const who = await c.as(name);
-      await ok(who.post("/api/import/handoff", { ...C2, chat: true }));
-      const r = await who.post("/api/import/handoff/result", { text: cut, ...CARDS });
-      expect([r.status, r.json().problem, /in parts/.test(r.json().detail)]).toEqual([422, "cut-off", parts]);
+      const { c } = start({ signedIn: true, dir, window });
+      for (const name of ["answerer", "importer"]) {
+        const who = await c.as(name);
+        await ok(who.post("/api/import/handoff", { ...what, chat: true }));
+        const r = await who.post("/api/import/handoff/result", { text: cut, for: what, ...CARDS });
+        const { problem, detail, split } = r.json();
+        expect([r.status, problem]).toEqual([422, "cut-off"]);
+        // The advice can be followed: the same person gets the plan of the parts.
+        const planned = await who.post(LIST, { ...what, route: "handoff", ...CARDS });
+        expect([/in parts/.test(detail), split], `${name}, ${what.task}, ${window}`).toEqual(planned.status === 201 ? [true, true] : [false, undefined]);
+        if (split) advised.push([name, what.task, window]);
+      }
     }
+    expect(advised).toEqual([
+      ["answerer", "import-level", WINDOW],
+      ["answerer", "suggest-labels", LABELS_WINDOW],
+    ]);
+  });
+
+  it("a count of hidden values has those in the files too", async () => {
+    const { c } = start({ shop: withSecret });
+    const p = await preview(c, { ...C2, ...CARDS });
+    expect(p.masked).toEqual([expect.objectContaining(item)]);
+    expect(p.redactions).toBe(1);
+  });
+
+  it("an answer with no evidence is no warning about an accept: on the cards a person says yes to each thing", async () => {
+    const bare = structuredClone(WHOLE);
+    for (const x of [...bare.objects, ...bare.relationships]) delete x.evidence;
+    const { c } = start({ answer: JSON.stringify(bare) });
+    expect(await send(c, { ...C2, ...CARDS })).toMatchObject({ stored: true, warnings: [] });
+    await ok(c.post("/api/import/handoff", C2));
+    expect((await ok(c.post("/api/import/handoff/result", { text: JSON.stringify(bare), for: C2, ...CARDS }))).cards.warnings).toEqual([]);
+  });
+
+  it("key code that BMO made up is left out with words for something that never was there", async () => {
+    const { c } = start();
+    const [file, none] = ["index.ts", "nofile.ts"].map((f) => `${folderOf("approval")}/${f}`);
+    const answer = importFile("c3", [folderObject("approval", { keyCode: [{ path: file!, name: "Handle" }, { path: none! }] })]);
+    const C3 = { task: "import-level", level: "c3", container: "orders" };
+    await ok(c.post("/api/import/handoff", C3));
+    const { warnings } = (await ok(c.post("/api/import/handoff/result", { text: JSON.stringify(answer), for: C3, ...CARDS }))).cards;
+    expect(warnings.map((w: { message: string }) => w.message)).toEqual([
+      expect.stringMatching(/^Left out of the key code: .*index\.ts.* dp did not find "Handle" in the file\.$/),
+      expect.stringMatching(/^Left out of the key code: .*nofile\.ts.* There is no such file\.$/),
+    ]);
   });
 });
 

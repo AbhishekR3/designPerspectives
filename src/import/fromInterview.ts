@@ -14,6 +14,7 @@
  * nothing here writes what a linked copy has from the shared catalog, or a value a person emptied.
  */
 
+import { thingWords } from "../shared/interviewWords.js";
 import { numberedFrom, pathsCover, splitTech, unique } from "../core/modelEdits.js";
 import {
   DONT_KNOW,
@@ -36,7 +37,7 @@ import {
 import { CATALOG_FIELDS, isUses, KIND_OF } from "./checks.js";
 import type { CardProposal, InterviewInputs, InterviewObject, InterviewPlan, InterviewRel } from "./interview.js";
 import { READ_LABELS, rowsOf, STORE_LABELS, type StandingQuestion } from "./interviewBank.js";
-import { familyOf, fileKey, fill, idFrom, languagesOf, NAME_CHARS, nameSlug, rowCard, rowIn, standingOf, typedThings, writesDraft, type TypedThing } from "./interviewFamilies.js";
+import { cardIds, familyOf, fileKey, fill, idFrom, languagesOf, NAME_CHARS, nameSlug, rowCard, rowIn, standingOf, typedThings, writesDraft, type TypedThing } from "./interviewFamilies.js";
 import { saidNo } from "./interviewBmoCards.js";
 import { fileTitles } from "./interviewGround.js";
 import { TEXTS } from "./interviewTexts.js";
@@ -421,7 +422,7 @@ class Build {
     return (o && this.#rowNamed.get(nameKey(o.type, o.name))) ?? null;
   }
 
-  /** The words for something that is not there. */
+  /** The words for something that is not there, to begin a sentence with. */
   #refName(ref: string): string {
     if (ref === "own") return this.plan.own.name || "The system";
     const id = ref.slice(ref.indexOf(":") + 1);
@@ -429,7 +430,12 @@ class Build {
     const parts = familyOf(id)?.parts ?? {};
     const by = this.#cards.get(rowCard(id) ?? "");
     const typed = by?.answer && typedThings(by.id, by.answer).find((t) => t.key === id)?.name;
-    return typed ?? rowIn(id) ?? this.#cards.get(id)?.name ?? this.plan.proposals.get(id)?.object?.name ?? parts.system ?? parts.folder ?? parts.key ?? parts.slug ?? id;
+    // The name dp proposes for the code in the top folder is that of the system, and would read as the system here.
+    const top = id === cardIds.root || parts.folder === ".";
+    const name = typed ?? rowIn(id) ?? this.#cards.get(id)?.name ?? (top ? undefined : (this.plan.proposals.get(id)?.object?.name ?? parts.system ?? parts.folder ?? parts.key ?? parts.slug));
+    if (name !== undefined) return name;
+    const words = thingWords(id);
+    return words.charAt(0).toUpperCase() + words.slice(1);
   }
 
   #idOrHold(ref: string, card: string): string | null {

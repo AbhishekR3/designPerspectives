@@ -94,7 +94,7 @@ import { importExcerptOptions, importFiles } from "./importChoices.js";
 import { decisionItem, docItems, factItem, fieldLeftOuts, fileItem, LOCAL_FILE_KEY, NO_HIDDEN, type ContextPack, type LeftOut, type PackItem, type VisibilityRule } from "./contextPack.js";
 import { authorLookupFromFiles, commentItems, MAX_PICKED_THREADS, rolesItem, type AuthorLookup } from "./packComments.js";
 import { attachedFiles, localFileName, PICK_DIRECT_ONLY, PICK_NOT_ATTACHED, PICK_NOT_HERE, type AttachmentReader, type PickedFile } from "./packAttachments.js";
-import { checkPaste, replyProblemText } from "./pasteCheck.js";
+import { checkPaste, replyProblemText, type PasteCheck } from "./pasteCheck.js";
 import { diagramStickyItems, noteItems, objectStickyItems, objectWords } from "./packNotes.js";
 import { accessPhrase, conditionPhrase, diagramText, objectText, overviewText, parentChain, unlabelledRelationships } from "./modelText.js";
 import { fileGate, searchGate } from "./fileGate.js";
@@ -2128,13 +2128,16 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
   };
 
   let outcome;
-  let raw = "";
+  let read: PasteCheck | null = null;
   const backend: Backend = {
     id: deps.backend.id,
     run: async (req) => {
       const r = await deps.backend.run(req);
-      raw = typeof r?.text === "string" ? r.text : "";
-      return r;
+      // The answer to a handoff goes back to the agent that wrote it, with every problem; one that was pasted was looked at before.
+      if (deps.backend.id === "handoff") return r;
+      read = checkPaste(typeof r?.text === "string" ? r.text : "", { output: plan.task.output });
+      // What the paste box takes, a run takes too: a sentence behind the JSON is no reason to lose the answer.
+      return read.ok ? { ...r, text: read.json } : r;
     },
   };
   try {
@@ -2149,8 +2152,7 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
   const res = outcome.result;
   if (!res.ok) {
     log("invalid", { ...(usage ? { usage } : {}), error: `The answer had ${res.errors.length} problem${res.errors.length === 1 ? "" : "s"}.` });
-    // The answer to a handoff goes back to the agent that wrote it, with every problem; one that was pasted was looked at before.
-    const pc = backend.id === "handoff" ? null : checkPaste(raw, { output: plan.task.output });
+    const pc = read as PasteCheck | null;
     throw new BmoInvalid(res.errors, res.pasteBack, [], pc && !pc.ok ? { problem: pc.problem, problemText: replyProblemText(pc) } : {});
   }
   try {

@@ -35,6 +35,8 @@ const run = (minute: number, o: Partial<BmoRunKept> = {}): BmoRunKept => ({
 });
 const part = (name: string, o: Partial<ImportObject> = {}): ImportObject => ({ id: name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), type: "container", name, ...o });
 const rel = (source: string, target: string, description: string, o: Partial<ImportRelationship> = {}): ImportRelationship => ({ source, target, description, ...o });
+/** What the page says of a stored answer. */
+const seenOf = ({ at, by, model }: BmoRunKept) => ({ at, by, model });
 const mode = (p: string): number => fs.statSync(p).mode & 0o777;
 const cannot = { runs: {}, problem: CANNOT_READ };
 
@@ -288,6 +290,8 @@ describe("an answer of BMO's goes onto the cards", () => {
         { pointer: "/objects/0", message: "A warning." },
         // dp has a card for each line the code shows, so nobody is told that BMO left one out.
         { pointer: "/objects/0", message: 'The code of "Web" imports the code of "API" (1 import), but there is no relationship from "Web" to "API".' },
+        // And nothing waits for an accept: a person says yes to each thing.
+        { pointer: "/objects/0/evidence", message: '"web" has no evidence; it will be unverified and needs an explicit accept.' },
       ],
     });
     expect(made).toEqual({
@@ -351,6 +355,56 @@ describe("an answer of BMO's goes onto the cards", () => {
     expect(w.bmo!.suggestions).toEqual([]);
   });
 
+  it("says which files an answer counts to a part when the earlier one stays, since nothing else shows them", () => {
+    const w = new Kept();
+    put(w.dir, { "main.ts": "export {};\n", "docs/list.ts": "export {};\n" });
+    w.scan();
+    const own = part("Scripts", { codePaths: ["."] });
+    w.keep(file({ objects: [web, { ...api, codePaths: ["api", "docs"] }, own] }));
+    w.say("c2:folder:.", "own", { name: "Scripts" });
+    const seen = w.bmo;
+    const more = w.keep(file({ objects: [part("Web", { codePaths: ["web"] }), { ...api, codePaths: ["api", "docs", "tools"] }, { ...own, codePaths: [".", "tools"] }] }));
+    expect(more).toMatchObject({ text: "BMO made no new suggestions. Its earlier ones stay.", suggestions: 0, extras: 0 });
+    // Not what the earlier one says already. A part goes by its name, and the top folder, which has none, by dp's words for it.
+    expect((more as { warnings: FieldError[] }).warnings.map((x) => x.message)).toEqual([
+      "BMO also counts these files to “api”: tools. That is not kept beside the earlier suggestions.",
+      "BMO also counts these files to the top folder: tools. That is not kept beside the earlier suggestions.",
+    ]);
+    expect(w.bmo).toEqual(seen);
+    const whole = w.keep(file({ objects: [part("Web", { codePaths: ["web"] }), { ...api, codePaths: ["api", "docs", "."] }] }));
+    expect(whole).toMatchObject({ warnings: [{ message: "BMO also counts these files to “api”: the top folder. That is not kept beside the earlier suggestions." }] });
+    const same = w.keep(file({ objects: [part("Web", { codePaths: ["web"] }), { ...api, codePaths: ["api", "docs"] }] }));
+    expect(same).toMatchObject({ text: "This answer adds nothing new. BMO's earlier suggestions stay.", warnings: [] });
+  });
+
+  it("counts for the scan it was asked about when it adds nothing: the earlier answer is not called old any more, and keeps its time and who asked", () => {
+    const w = new Kept();
+    w.keep(file({ objects: [web] }));
+    w.keep(file({ level: "c1", objects: [part("Bank", { type: "system", description: "Takes the money." })] }), { run: { level: "c1" } });
+    const before = readKept(w.dir).runs;
+    w.change({ "jobs/run.ts": "export {};\n" });
+    expect(w.bmo!.runs.c2).toMatchObject({ old: true });
+    expect(w.keep(file(), { run: { by: "Bob" } })).toMatchObject({ stored: true, text: "This answer adds nothing new. BMO's earlier suggestions stay." });
+    expect(w.bmo!.runs).toEqual({ c1: expect.objectContaining({ old: true }) as unknown, c2: { ...seenOf(before.c2!), old: false } });
+    expect(w.bmo!.notes.map((n) => n.section)).toEqual(["c1"]);
+    expect(readKept(w.dir).runs).toEqual({ ...before, c2: { ...before.c2, scan: scanMark(w.dir) } });
+  });
+
+  it("an answer that adds nothing is no refusal when dp cannot write: what is there stays, and its questions still come", () => {
+    const w = new Kept();
+    w.keep(file({ objects: [web] }));
+    const { runs } = readKept(w.dir);
+    vi.spyOn(fs, "renameSync").mockImplementationOnce(() => {
+      throw Object.assign(new Error("no space"), { code: "ENOSPC" });
+    });
+    try {
+      expect(w.keep(file({ questions: ["Who runs it?"] }))).toMatchObject({ stored: true, text: "BMO made no new suggestions. Its earlier ones stay. It asks 1 question.", questionsAdded: 1 });
+    } finally {
+      vi.restoreAllMocks();
+    }
+    expect(readKept(w.dir).runs).toEqual(runs);
+  });
+
   it("is kept when the earlier one has nothing left to say, or none was for this part", () => {
     const w = new Kept();
     w.keep(file({ level: "c1", objects: [part("Bank", { type: "system", description: "Takes the money." })] }), { run: { level: "c1" } });
@@ -365,6 +419,20 @@ describe("an answer of BMO's goes onto the cards", () => {
       vi.useRealTimers();
     }
     expect(readKept(w.dir).runs.c2!.at > before).toBe(true);
+  });
+
+  it("starts in the part that was asked about, with a question that is still open", () => {
+    const w = new Kept();
+    w.say("about:purpose", "set", { purpose: "Sells tea." }).say("c2:web", "yes", { description: "Shows what there is." });
+    const c1 = file({ level: "c1", objects: [part("Shop", { type: "system", description: "Sells tea online." }), part("Bank", { type: "system", external: true })] });
+    const first = (made: BmoCardsMade) => (made.stored && made.first ? [made.first.section, w.section(made.first.section).pages.find((p) => p.id === made.first!.page)!.cards] : null);
+    expect(first(w.keep(c1, { run: { level: "c1" } }))).toEqual(["c1", ["bmo:c1:object:bank"]]);
+    expect(w.bmo!.suggestions.map((s) => s.card)).toEqual(["about:purpose"]);
+    expect(first(w.keep(file({ objects: [web, { ...api, description: "Knows what tea costs." }] })))).toEqual(["c2", expect.arrayContaining(["c2:api"])]);
+    expect(w.bmo!.suggestions.map((s) => s.card)).toEqual(expect.arrayContaining(["c2:api", "c2:web"]));
+    // One that is answered when no other is left, and another part when this one has none.
+    expect(first(w.keep(file({ objects: [web] })))).toEqual(["c2", expect.arrayContaining(["c2:web"])]);
+    expect(first(w.keep(file({ level: "c1", objects: [part("Shop", { type: "system", description: "Sells tea online." })] }), { run: { level: "c1" } }))).toEqual(["about", ["about:purpose"]]);
   });
 
   it("opens the page of its questions when that is all it brought", () => {
@@ -445,7 +513,8 @@ describe("an answer of BMO's goes onto the cards", () => {
     const messages = (made as { warnings: FieldError[] }).warnings.map((x) => x.message);
     expect(messages).toHaveLength(2);
     expect(messages.join("\n")).toMatch(/api\/src\/gone\.ts/);
-    expect(messages.join("\n")).toMatch(/Left out of the key code: .*discount/);
+    // Not that it is not there "any more": nothing says that it ever was.
+    expect(messages).toContain('Left out of the key code: api/src/prices.ts: discount. dp did not find "discount" in the file.');
   });
 
   it("is not kept when dp cannot tell what is closed, or the file cannot be written", () => {
@@ -569,6 +638,19 @@ describe("the page with BMO's answers", () => {
     expect(code()).toMatchObject({ card: "c3:api/src/prices~files", value: [{ path: "api/src/prices/sale.ts" }] });
     fs.rmSync(path.join(w.dir, "api/src/prices/sale.ts"));
     expect(code()).toBeUndefined();
+  });
+
+  it("an answer with only such key code has nothing left to say, so one that adds nothing takes its place", () => {
+    const w = new Kept();
+    w.change({ "api/src/orders/take.ts": "export {};\n", "api/src/prices/list.ts": "export {};\n", "api/src/prices/sale.ts": "export {};\n" });
+    w.say("c2:api", "yes").bring("c2");
+    const inApi = { run: { level: "c3", container: "api" } };
+    const prices = part("Prices", { type: "component", parent: "api", codePaths: ["api/src/prices"] });
+    w.keep(file({ level: "c3", objects: [{ ...prices, keyCode: [{ path: "api/src/prices/list.ts" }] }] }), inApi);
+    expect(w.keep(file({ level: "c3", objects: [prices] }), inApi)).toMatchObject({ text: "This answer adds nothing new. BMO's earlier suggestions stay." });
+    fs.rmSync(path.join(w.dir, "api/src/prices/list.ts"));
+    expect(w.keep(file({ level: "c3", objects: [prices] }), inApi)).toMatchObject({ text: "BMO's answer has no new suggestions." });
+    expect(w.stored.objects[0]!.keyCode).toBeUndefined();
   });
 
   it("says that a file cannot be read, and goes on without it", () => {

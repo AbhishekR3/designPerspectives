@@ -15,7 +15,7 @@ import { cleanPaths, ModelError, pathsCover } from "../core/modelEdits.js";
 import { lineBreaksAsSpaces } from "../core/util.js";
 import type { Workspace } from "../core/workspace.js";
 import { isUses, KIND_OF } from "../import/checks.js";
-import { laterCards, type BmoFound, type CardProposal, type InterviewInputs, type InterviewObject, type InterviewPlan, type InterviewRel } from "../import/interview.js";
+import { isLeft, laterCards, type BmoFound, type CardProposal, type InterviewInputs, type InterviewObject, type InterviewPlan, type InterviewRel } from "../import/interview.js";
 import { rowsOf } from "../import/interviewBank.js";
 import type { PlannedCard } from "../import/interviewCards.js";
 import {
@@ -115,7 +115,7 @@ export function suggest(i: SuggestInput): Suggested {
   const runs = Object.entries(i.kept.runs).sort(([a, x], [b, y]) => cmp(y.at, x.at) || cmp(a, b));
   for (const [key, stored] of runs) {
     const run = { ...stored, file: all.open(stored.file) };
-    if (run.scan !== i.scan) all.note(key, "BMO's answer is older than the last scan. Ask again if the code has changed.");
+    if (run.scan !== i.scan) all.old(key);
     if (key === "labels") {
       all.labels(run);
       continue;
@@ -222,7 +222,7 @@ class Cards {
     this.#kept = i.kept;
     this.#scan = i.scan;
     this.#there = i.there ?? (() => true);
-    this.#open = openPaths(i.inputs.intake);
+    this.#open = openPaths(i.inputs.intake, i.inputs.ignore);
     const { elements, relationships } = i.inputs.model;
     this.byId = new Map(elements.map((e) => [e.id, e]));
     this.#relationships = new Map(relationships.map((r) => [r.id, r]));
@@ -451,6 +451,14 @@ class Cards {
   note(key: string, text: string, rank = 0): void {
     const section = this.#home(key);
     if (!this.#notes.some((n) => n.section === section && n.text === text)) this.#notes.push({ section, rank, text });
+  }
+
+  /** An answer from before the last scan, in each part where BMO can be asked again: about the labels, where a line still waits for one. */
+  old(key: string): void {
+    const waits = (c: InterviewCard): boolean => isLeft(c) && familyOf(c.id)?.family.key === "~label";
+    for (const s of this.base.sections)
+      if (s.state === "open" && (key === "labels" ? s.cards.some(waits) : s.id === key))
+        this.note(s.id, `BMO's answer${key === "labels" ? " about the labels" : ""} is older than the last scan. Ask again if the code has changed.`);
   }
 
   /** What an answer can hold and no card takes, and where a person gets it. What there is none of is not named. */
@@ -760,7 +768,7 @@ class Level {
     if (!this.#kinds.includes(o.type)) return this.#lost(o);
     if (this.#isOwn(o)) return this.#own(o);
     const ids = candidates?.of.get(o.id);
-    if (candidates && ids) return this.#candidate(o, ids, candidates.units);
+    if (candidates && ids) return this.#candidate(o, ids, candidates);
     const slug = nameSlug(o.name);
     const folders = foldersOf(o);
     const row = this.#rows.get(slug) ?? folders.map((p) => this.#rowFolders.get(p)).find((r) => r !== undefined);
@@ -856,14 +864,34 @@ class Level {
     return at;
   }
 
+  /**
+   * Which one of the services that run the same code this is: the one it is called after, else the one BMO points to. `ids` can have
+   * another of them for its folder, whose card is dp's guess. null: nothing tells them apart, or that one is another thing of the
+   * answer. What is alone on a folder with a card of its own is that service, also when it points to its job.
+   */
+  #cited(o: ImportObject, ids: readonly string[], { units, of }: Candidates): string | null {
+    if (this.#level !== "c2") return null;
+    const cites = units.citedBy(o.evidence ?? []);
+    const id = ids.find((x) => [o.id, o.name].some((name) => nameSlug(name) === familyOf(x)?.parts.key)) ?? (cites.size === 1 ? [...cites][0]! : null);
+    if (id === null) return null;
+    const beside = units.sameCode(id);
+    if (!ids.every((x) => x === id || beside.includes(x))) return null;
+    if (ids.includes(id)) return id;
+    if ([...of.values()].some((its) => its.includes(id))) return null;
+    const folders = foldersOf(o);
+    const alone = !this.run.file.objects.some((other) => other !== o && foldersOf(other).some((p) => folders.includes(p)));
+    return alone && ids.some((x) => this.#sameAs(x) === `card:${x}`) ? null : id;
+  }
+
   /** It is what the scan has these candidates for. */
-  #candidate(o: ImportObject, ids: readonly string[], level: LevelUnits<UnitSetup>): Thing {
+  #candidate(o: ImportObject, ids: readonly string[], candidates: Candidates): Thing {
     const { byId } = this.all;
-    const live = new Set(level.units.map((u) => u.id));
+    const live = new Set(candidates.units.units.map((u) => u.id));
     const asked = ids.filter((id) => live.has(id));
     // On the ignore list: nobody wants it.
     if (!asked.length) return this.#not(o, "gone");
-    let refs = [...new Set(asked.map((id) => this.#norm(this.#sameAs(id))))];
+    const cited = this.#cited(o, asked, candidates);
+    let refs = [...new Set((cited === null ? asked : [cited]).map((id) => this.#norm(this.#sameAs(id))))];
     const nameOf = (ref: string): string => byId.get(ref.slice(3))?.name ?? this.all.card(ref.slice(5))?.name ?? familyOf(ref.slice(5))?.parts.key ?? "";
     if (refs.length > 1) refs = refs.filter((r) => nameSlug(nameOf(r)) === nameSlug(o.name));
     const [ref] = refs;
@@ -982,6 +1010,9 @@ class Level {
       const { choice, bmo } = answers[asked]!;
       if (asked !== id && bmo?.kind === "object" && this.#apart(o, bmo.codePaths)) return this.#lost(o);
       if (choice === "no") return this.#not(o, "gone");
+      // On main it goes by its ID and the name it has there, as in dp's own questions about it.
+      const main = this.all.onMain(`card:${asked}`);
+      if (main !== null) return this.#main(o, byId.get(main)!);
       // Where a person wrote something else, the card says what BMO said, as a card of dp's does. So a text they put back is known as BMO's.
       this.all.text(this.#by(o), asked, "name", o.name);
       this.#values(o, [asked], null);

@@ -16,7 +16,7 @@ import { STANDING, type StandingQuestion } from "../../src/import/interviewBank.
 import { cardIds, FAMILIES, unfilledWords } from "../../src/import/interviewFamilies.js";
 import { ANSWERS_MAX, interviewData, interviewForPrompt, interviewSection, parseInterviewData, type InterviewForPrompt } from "../../src/import/interviewPrompt.js";
 import { emptyInterview, interviewPath } from "../../src/import/interviewState.js";
-import type { BmoPreview, InterviewAnswer, InterviewLevel, InterviewValue } from "../../src/shared/types.js";
+import type { BmoPreview, InterviewAnswer, InterviewEnd, InterviewLevel, InterviewValue } from "../../src/shared/types.js";
 import { tmpDir } from "./helpers.js";
 import { envOf, shopDir } from "./importPartsFixture.js";
 import { SHOP_CODE } from "./interviewDraftFixture.js";
@@ -58,6 +58,10 @@ function preview(dir: string, sel: Selectors, opts: PlanOptions = {}): BmoPrevie
 const block = (user: string, name: string): string | undefined => new RegExp(`<<<DATA name="${name}" fence="([0-9a-f]{16})">>>\\n([\\s\\S]*?)\\n<<<END DATA fence="\\1">>>`).exec(user)?.[2];
 const blockNames = (user: string): string[] => [...user.matchAll(/^<<<DATA name="([^"]+)"/gm)].map((m) => m[1]!);
 const outside = (user: string): string => user.replace(/<<<DATA name="[^"]+" fence="([0-9a-f]{16})">>>[\s\S]*?<<<END DATA fence="\1">>>/g, "");
+/** A person's "yes" to a line that only BMO found, as a save stores it. */
+function drawn(i: Interview, id: string, from: InterviewEnd, to: InterviewEnd): void {
+  i.answers = { ...i.answers, [id]: { choice: "yes", values: { label: "Asks for stock" }, bmo: { kind: "line", from, to }, by: "Ann", at: "2026-12-23T09:00:00.000Z" } };
+}
 /** What a line says outside its strings: dp's own words. */
 const own = (text: string): string =>
   text
@@ -108,6 +112,16 @@ describe("an answer as BMO reads it", () => {
       "c3:api/orders | answer dont-know",
       'c3:api/util | answer part; which "card:c3:api/orders"',
       'c3:api/orders~files | answer set; code "api/orders/a.ts" at "placeOrder", "api/orders/b.ts"',
+    ]);
+  });
+
+  it("a line that only BMO found: where it goes from and to, since its ID has the names BMO gave the two then", () => {
+    const i = new Interview(API, onMain());
+    drawn(i, "bmo:c2:line:shop-api>orders", "el:api", "card:c2:db");
+    drawn(i, "bmo:c2:line:shop-api>till", "el:api", "own");
+    expect(lines(told(i, "c2"))).toEqual([
+      'bmo:c2:line:shop-api>orders | answer yes; from "el:api"; to "card:c2:db"; label: "Asks for stock"',
+      'bmo:c2:line:shop-api>till | answer yes; from "el:api"; to "own"; label: "Asks for stock"',
     ]);
   });
 
@@ -238,7 +252,7 @@ describe("what is not sent", () => {
     expect(lines(told(i, "c1"))).toContain('c1:system:Stripe~line | answer yes; label: "Asks for a payment"; way "in"');
   });
 
-  it("what of BMO's an answer keeps", () => {
+  it("what of BMO's an answer keeps, but for the ends of a line", () => {
     const i = new Interview(API, onMain());
     i.say("c2:db", "yes");
     change(i, "c2:db", { taken: { technology: "scan", description: "scan" }, bmo: { why: "BMO's own reasons" } as unknown as InterviewAnswer["bmo"] });
@@ -343,6 +357,45 @@ describe("what stays out", () => {
     const p = make(["api/clients/**", "api/orders/clients.ts"]);
     expect(p).toMatchObject({ notes: [{ id: "c3:api/billing" }], more: 2 });
     expect(JSON.stringify(p)).not.toMatch(/clients|Acme/);
+  });
+
+  it("a line that only BMO found is counted and not named when one of its ends is a closed folder", () => {
+    const make = (globs: string[], ignore: string[] = []) => {
+      const i = new Interview(API, { ...onMain(), inputs: { ignore } });
+      drawn(i, "bmo:c3:api:line:clients>orders", "card:c3:api/billing", "card:c3:api/orders");
+      drawn(i, "bmo:c3:api:line:orders>api", "card:c3:api/orders", "el:api");
+      i.intake.mustNotOpen = globs;
+      return told(i, "c3:api");
+    };
+    expect(lines(make([]))).toEqual([
+      'bmo:c3:api:line:clients>orders | answer yes; from "card:c3:api/billing"; to "card:c3:api/orders"; label: "Asks for stock"',
+      'bmo:c3:api:line:orders>api | answer yes; from "card:c3:api/orders"; to "el:api"; label: "Asks for stock"',
+    ]);
+    for (const p of [make(["api/billing/**"]), make([], ["api/billing"]), make([], ["./api/billing/"])]) {
+      expect(p).toMatchObject({ notes: [{ id: "bmo:c3:api:line:orders>api" }], more: 1 });
+      expect(JSON.stringify(p)).not.toMatch(/billing|clients/);
+    }
+    // The ID of a candidate stands on that list too, and is no path.
+    expect(make([], ["c3:api/billing"]).more).toBe(0);
+  });
+
+  it("the ends of a line are masked and counted as what is typed is: a folder can look like a secret, or have a very long name", () => {
+    const i = new Interview(API, onMain());
+    drawn(i, "bmo:c3:api:line:a>b", "card:c3:api/orders", "card:c3:api/token=abcDEF123456ghiJKL7890");
+    drawn(i, "bmo:c3:api:line:b>c", "card:c3:api/orders", `card:c3:api/${"x".repeat(ANSWERS_MAX)}`);
+    const p = told(i, "c3:api");
+    expect(p).toMatchObject({ notes: [{ id: "bmo:c3:api:line:a>b" }], more: 1 });
+    expect(JSON.stringify(p)).not.toContain("abcDEF123456");
+    const all = `- about ${jsonText(p.notes[0]!.id!)}: ${p.notes[0]!.text}\n`;
+    expect(own(all)).toBe('- about "": answer yes; from ""; to ""; label: ""\n');
+    expect(redactText(all).text).toBe(all);
+  });
+
+  it("an answer about a folder on the ignore list, which closes it for BMO too, is counted and not named", () => {
+    const i = new Interview(API, { ...onMain(), inputs: { ignore: ["api/clients/"] } });
+    say(i, "c3:api/billing", "no");
+    say(i, "c3:ask:api:missing", "some", { rows: [{ name: "Acme importer", path: "api/clients/acme" }] });
+    expect(told(i, "c3:api")).toMatchObject({ notes: [{ id: "c3:api/billing" }], more: 1 });
   });
 
   it("a secret that was typed: masked before it is quoted, so no part of it is left and no string is broken open", () => {

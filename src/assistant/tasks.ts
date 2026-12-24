@@ -618,14 +618,19 @@ function textValidate<I>(task: Task<I>): Task<I>["validate"] {
   return (raw, ctx, inputs, b) => validateCited(task.id, raw, ctx, b ?? buildWithRedaction(ctx.redaction, () => task.build(inputs, ctx)));
 }
 
-const levelKinds: Record<"c1" | "c2" | "c3", ImportObjectType[]> = { c1: ["person", "system"], c2: ["container"], c3: ["component"] };
+/** What an answer about a level can propose. */
+export const levelKinds: Record<"c1" | "c2" | "c3", ImportObjectType[]> = { c1: ["person", "system"], c2: ["container"], c3: ["component"] };
+
+const UNPROVEN = "has no evidence; it will be unverified and needs an explicit accept.";
+/** Whether it is the warning below, which is about the review of a draft: in the guided import a person says yes to each thing. */
+export const isUnproven = (w: FieldError): boolean => w.message.endsWith(UNPROVEN);
 
 function evidenceRules(file: ImportFile, warn: (p: string, m: string) => void): void {
   file.objects.forEach((o, i) => {
-    if (!o.evidence?.length) warn(pointer(pointer("/objects", i), "evidence"), `"${o.id}" has no evidence; it will be unverified and needs an explicit accept.`);
+    if (!o.evidence?.length) warn(pointer(pointer("/objects", i), "evidence"), `"${o.id}" ${UNPROVEN}`);
   });
   file.relationships.forEach((r, i) => {
-    if (!r.evidence?.length) warn(pointer(pointer("/relationships", i), "evidence"), `"${r.source}" -> "${r.target}" has no evidence; it will be unverified and needs an explicit accept.`);
+    if (!r.evidence?.length) warn(pointer(pointer("/relationships", i), "evidence"), `"${r.source}" -> "${r.target}" ${UNPROVEN}`);
   });
 }
 
@@ -654,7 +659,7 @@ const importLevel: Task<ImportLevelInput> = {
       ...(variant === "handoff"
         ? [one("must-not-open", plainItem("must-not-open", "the must-not-open list", mustNotOpen.length ? mustNotOpen.map((g) => `- ${g}`).join("\n") + "\n" : "(none beyond the fixed rules)\n"))]
         : []),
-      one("evidence-digest", plainItem("evidence-digest", "the evidence digest", i.digest.text)),
+      one("evidence-digest", { ...plainItem("evidence-digest", "the evidence digest", i.digest.text), premasked: i.digest.attachments.reduce((n, a) => n + a.redactions, 0) }),
       ...(i.part ? [one("other-parts", plainItem("other-parts", "the block about the other parts", i.part.others)), one("part", plainItem("part", "the part block", i.part.covers))] : []),
     ];
     const b = built(t, t.system(variant, i.level), ctx, blocks, people?.leftOut.length ? { extras: { leftOut: people.leftOut } } : {});

@@ -447,7 +447,7 @@ function finished(p: PlannedCard, i: InterviewInputs, lists: InterviewLists, bui
 
 // ---------------------------------------------------------------- pages and counts
 
-const isLeft = (c: Pick<InterviewCard, "state">): boolean => c.state === "open" || c.state === "changed";
+export const isLeft = (c: Pick<InterviewCard, "state">): boolean => c.state === "open" || c.state === "changed";
 
 const NO_COUNTS: InterviewCounts = { total: 0, answered: 0, unknown: 0, left: 0, standing: 0, cards: { total: 0, left: 0 } };
 

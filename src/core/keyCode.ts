@@ -121,6 +121,16 @@ export function nearestLine(lines: readonly number[], stored: number | undefined
   return best;
 }
 
+/** `text` for key code somebody proposes: nothing says that it was ever there. */
+export const proposedText = (c: KeyCodeCheck): string =>
+  c.status === "name-missing"
+    ? `dp did not find "${c.entry.name}" in the file.`
+    : c.status === "file-missing"
+      ? "There is no such file."
+      : c.status === "outside-paths"
+        ? "The file is not under this element's code paths."
+        : c.text;
+
 /** Each entry of the element checked against `source` (see the top of this file). `missingPaths`: its code paths that are missing or hidden (`dp check` says so already). */
 export function checkKeyCode(source: CodeSource, gate: CodeGate, el: KeyCodeElement, opts: { missingPaths?: readonly string[] } = {}): KeyCodeCheck[] {
   return withRealpathMemo(() => checkEntries(source, gate, el, opts));

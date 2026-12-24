@@ -189,6 +189,48 @@ describe("accepted after it was rejected", () => {
     expect((await r.section("c1")).cards.find((c) => c.id === foo)).toMatchObject({ state: "answered" });
   });
 
+  describe("the line of a package that a scan knows by its system, after the draft was made", () => {
+    const dep = cardIds.package("npm", "libfoo");
+    const [there, here] = [cardIds.line(dep), cardIds.line(cardIds.system("Foo"))];
+    const known = (w: Walk): Walk => w.say(dep, "system", { name: "Foo", remember: { yes: ["yes"], no: [] } });
+    const booked = async (): Promise<Reviewed> => {
+      const w = known(new Walk(tmpDir(), REPO).begin().say(cardIds.packages("."), "some", { items: { yes: ["npm:libfoo"], no: [] } }));
+      const r = new Reviewed(w.say(there, "yes", { label: "Books parcels with", way: "out" }));
+      await r.build("c1");
+      w.scan();
+      expect(r.choices(there, here)).toEqual([undefined, "yes"]);
+      return r;
+    };
+
+    it("rejected alone, it is not built again", async () => {
+      const r = await booked();
+      await r.decide("relationship:shop--foo", "reject");
+      expect(r.choices(there, here)).toEqual([undefined, REJECTED_IN_REVIEW]);
+      await ok(r.c.delete(`/api/drafts/${r.draft}`));
+      const again = await r.build("c1");
+      expect(again.report.created.filter((x) => x.id === "shop--foo")).toEqual([]);
+      expect(Object.keys(await r.items())).not.toContain("relationship:shop--foo");
+    });
+
+    it("accepted after all, it has the answer again that moved", async () => {
+      const r = await booked();
+      const before = r.answers(here);
+      await r.decide("relationship:shop--foo", "reject");
+      await r.undo();
+      await r.decide("relationship:shop--foo", "accept");
+      expect(r.answers(there, here)).toEqual([undefined, ...before]);
+    });
+
+    it("rejected while the answer about the package was taken back, it stays rejected once that is given again", async () => {
+      const r = await booked();
+      r.w.save({ answers: { [dep]: null } });
+      r.w.scan();
+      await r.decide("relationship:shop--foo", "reject");
+      known(r.w).scan();
+      expect(r.choices(here)).toEqual([REJECTED_IN_REVIEW]);
+    });
+  });
+
   it("a question that had no answer of its own has none again", async () => {
     // The name of the system stands in the intake, from before there were questions.
     const w = new Walk(tmpDir(), REPO).scan();

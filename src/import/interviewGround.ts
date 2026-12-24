@@ -4,6 +4,7 @@
  * is made again on each look at the page and each save. Pure: no file is read. The cards are in interviewCards.ts.
  */
 
+import { thingWords } from "../shared/interviewWords.js";
 import { sha1 } from "../core/codeFiles.js";
 import { isTestFile } from "../core/codeReader.js";
 import { languageName, languageOf } from "../core/fileTypes.js";
@@ -178,7 +179,7 @@ export interface ScannedPart {
 export interface SharedCode {
   /** The folder, or `image:<image>`. */
   what: string;
-  /** The parts, sorted by ID. */
+  /** The parts, sorted by ID; the ones that build the image the others run come first, as they have the code. */
   parts: ScannedPart[];
 }
 
@@ -207,7 +208,7 @@ export const partKey = (name: string): string => (name === TOP ? "root" : slugif
 const STARTED_BY = ["dockerfile", "package-entry", "python-script", "serverless-function"];
 const WEAK = new Set(["dockerfile", "package-entry"]);
 
-function push<K, V>(map: Map<K, V[]>, key: K, value: V): void {
+export function push<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   const list = map.get(key);
   if (list) list.push(value);
   else map.set(key, [value]);
@@ -222,11 +223,15 @@ function sharedCode(parts: Iterable<ScannedPart>, runs: ReadonlyMap<string, stri
   const [folders, images] = [new Map<string, ScannedPart[]>(), new Map<string, ScannedPart[]>()];
   for (const p of parts) {
     if (p.service && p.folder !== null) push(folders, p.folder, p);
-    const image = runs.get(p.id) ?? (p.service && p.folder === null ? p.image : null);
+    const image = runs.get(p.id) ?? (p.service ? p.image : null);
     if (image && !p.facts.some((f) => f.kind === "datastore" || f.kind === "queue") && !isInfra(matchService("image", image))) push(images, image, p);
   }
   const groups: SharedCode[] = [...folders].flatMap(([what, list]) => (list.length > 1 ? [{ what, parts: list }] : []));
-  for (const [image, list] of [...images].sort((a, b) => cmp(a[0], b[0]))) {
+  for (const [image, all] of [...images].sort((a, b) => cmp(a[0], b[0]))) {
+    // An image stands here without its tag, so services built from several folders can have one name for theirs: then they share nothing.
+    const builds = all.filter((p) => p.folder !== null && !runs.has(p.id));
+    const others = all.filter((p) => !builds.includes(p));
+    const list = new Set(builds.map((p) => p.folder)).size === 1 ? [...builds, ...others] : others;
     const wider = groups.filter((g) => g.parts.length < list.length && g.parts.every((p) => list.includes(p)));
     for (const g of wider) groups.splice(groups.indexOf(g), 1);
     const free = list.filter((p) => !groups.some((g) => g.parts.includes(p)));
@@ -338,8 +343,11 @@ export function goneName(ref: string, { elements }: InterviewModel): string {
   const there = ref.startsWith("el:") ? elements.find((e) => e.id === ref.slice(3)) : undefined;
   if (there) return there.name;
   const id = ref.replace(/^card:/, "");
-  const parts = familyOf(id)?.parts ?? {};
-  return rowIn(id) ?? parts.system ?? parts.host ?? parts.variable ?? parts.folder ?? parts.key ?? parts.name ?? parts.slug ?? ref.replace(/^(el|card):/, "");
+  const card = familyOf(id);
+  const parts = card?.parts ?? {};
+  const name = rowIn(id) ?? parts.system ?? parts.host ?? parts.variable ?? parts.folder ?? parts.key ?? parts.name ?? parts.slug;
+  if (name !== undefined && name !== TOP) return name;
+  return card ? thingWords(id) : id.replace(/^el:/, "");
 }
 
 /** An element has this name, or an ID made of it. */
@@ -436,7 +444,7 @@ export function groundOf(i: InterviewInputs, own: OwnSystem): Ground {
   const model = modelIndex(i.model);
   const ofImage = remember((image) => matchService("image", image, i.intake.services));
   const factsOf = remember((of) => new Map((of === "open" ? i.open : i.evidence).facts.map((f) => [f.id, f] as const)));
-  const rule = remember(() => openPaths(i.intake));
+  const rule = remember(() => openPaths(i.intake, i.ignore));
   return {
     i,
     own,

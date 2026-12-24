@@ -57,7 +57,7 @@ function bmoWords(id: string): string | null {
 const folder = (path: string): string => (path === "." ? "the top folder" : `folder ${path}`);
 
 /** The same for what a line ends at, or what a description or an owner is of: there a card stands for the thing it makes, and a row of a layers card can be one. */
-const thingWords = (id: string): string => (id === "c2:ask:root" ? "the code in the top folder" : (/^c3:layers:.*#([^#/]+)$/s.exec(id)?.[1] ?? cardWords(id)));
+export const thingWords = (id: string): string => (id === "c2:ask:root" ? "the code in the top folder" : (/^c3:layers:.*#([^#/]+)$/s.exec(id)?.[1] ?? cardWords(id)));
 
 /**
  * What a card ID holds, in words: "npm package left-pad", "folder api/orders", "setting FRAUD_URL". The ID of a card is no text for

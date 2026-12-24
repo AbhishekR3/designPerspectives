@@ -5,6 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { createElement, deleteElement } from "../../src/core/modelEdits.js";
 import { ChecklistStore, checklistPath } from "../../src/core/checklist.js";
+import { changeIgnore } from "../../src/import/importStatus.js";
 import { laterCards, planInterview } from "../../src/import/interview.js";
 import { InterviewBuildRefused } from "../../src/import/interviewBuild.js";
 import { bmoIds, cardIds, familyOf } from "../../src/import/interviewFamilies.js";
@@ -391,6 +392,27 @@ describe("the ends of a line (S4)", () => {
     expect(w.build("c2").held.map((h) => h.card)).toContain(l.id);
   });
 
+  it("a line to the code in the top folder never shows a card ID, and ends at what that code becomes", () => {
+    const w = new BmoWalk(tmpDir(), { "main.py": "A = 1\n", "web/page.py": "B = 1\n" }).begin({ depth: "c2" });
+    w.bring("c1");
+    const web = thing("c2", "container", "Web app", { codePaths: ["web"] });
+    const [ROOT, TOP] = [cardIds.root, cardIds.folder(".")];
+    const line = between("c2", `card:${web.id}`, `card:${ROOT}`, "Sends orders to");
+    w.found = { c2: [web, line] };
+    expect(w.ids("c2")).toContain(ROOT);
+    yes(w, web.id);
+    yes(w, line.id);
+    const r = w.build("c2");
+    expect(r.held).toEqual([{ card: line.id, why: "The code in the top folder is not approved and not in the model." }]);
+    w.apply(r.draftId).scan();
+    // With other code on main, the rest is asked about as a folder.
+    expect(w.ids("c2")).not.toContain(ROOT);
+    expect(w.card(line.id).question).toBe('BMO found a line from "Web app" to "the code in the top folder". Is it right?');
+    w.say(TOP, "own", { name: "Server" }).bring("c2");
+    expect(w.lines()).toEqual(["Web app -> Server: Sends orders to"]);
+    expect(w.section("c2").ready).toBe(0);
+  });
+
   /** What a build with nothing to write says. */
   const held = (w: BmoWalk, section: string): unknown => {
     try {
@@ -480,6 +502,30 @@ describe("closed and gone paths (S8)", () => {
     expect(w.importFile(r.draftId).objects.find((o) => o.name === "Old site")!.codePaths).toEqual(["tools"]);
     expect(file).not.toContain("legacy/");
     expect(file).not.toContain("Only legacy");
+  });
+
+  it("one on the ignore list is closed for BMO too, however the entry is written: not shown, not stored, not built", () => {
+    for (const entry of ["legacy", "legacy/", "./legacy/**"]) {
+      const w = made();
+      yes(w, old.id);
+      yes(w, only.id);
+      changeIgnore(w.main, entry, false);
+      expect(w.card(old.id).codePaths, entry).toEqual(["tools"]);
+      expect(
+        w.card(old.id).saw.map((s) => s.path),
+        entry,
+      ).toEqual(["tools/run.js"]);
+      expect(w.find(only.id), entry).toBeUndefined();
+      const r = w.build("c2");
+      expect(w.importFile(r.draftId).objects.find((o) => o.name === "Old site")!.codePaths, entry).toEqual(["tools"]);
+      expect(JSON.stringify(w.importFile(r.draftId)), entry).not.toMatch(/legacy\/|Only legacy/);
+    }
+  });
+
+  it("the ID of a candidate on the ignore list closes no path", () => {
+    const w = made();
+    changeIgnore(w.main, "c2:legacy", false);
+    expect(w.card(old.id).codePaths).toEqual(["legacy", "tools"]);
   });
 
   it("secrets files, dot folders and paths outside the code folder are never on a card", () => {

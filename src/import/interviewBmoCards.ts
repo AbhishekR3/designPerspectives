@@ -10,11 +10,21 @@ import { cleanPaths, ModelError } from "../core/modelEdits.js";
 import { cleanRel } from "../core/codeFiles.js";
 import { BUILT_IN_DOTS } from "../core/dotPaths.js";
 import { lineBreaksAsSpaces, ONE_LINE_BAD } from "../core/util.js";
-import { DONT_KNOW, REJECTED_IN_REVIEW, type ChecklistItem, type ImportEvidence, type ImportObjectType, type InterviewAnswer, type InterviewCard, type InterviewFromBmo } from "../shared/types.js";
+import {
+  DONT_KNOW,
+  REJECTED_IN_REVIEW,
+  type ChecklistItem,
+  type ImportEvidence,
+  type ImportObjectType,
+  type InterviewAnswer,
+  type InterviewCard,
+  type InterviewEnd,
+  type InterviewFromBmo,
+} from "../shared/types.js";
 import { KIND_OF } from "./checks.js";
 import type { BmoFound } from "./interview.js";
 import { elementFor, make, onMainId, sawFacts, saysWhat, type Make, type PlannedCard, type SectionBuild } from "./interviewCards.js";
-import { bmoIds, familyOf, LABEL_CHARS, NAME_CHARS, PEOPLE, readBmoId, TECHNOLOGY_CHARS, TEXT_CHARS, type OptionSource } from "./interviewFamilies.js";
+import { bmoIds, cardIds, familyOf, LABEL_CHARS, NAME_CHARS, PEOPLE, readBmoId, TECHNOLOGY_CHARS, TEXT_CHARS, type OptionSource } from "./interviewFamilies.js";
 import { goneName, type Ground } from "./interviewGround.js";
 import { SAW } from "./interviewTexts.js";
 
@@ -131,6 +141,11 @@ class Ends {
     return onMainId(this.g, at) ?? (at === card ? undefined : (elementFor(this.g, card, "person", "softwareSystem", "container", "component")?.id ?? this.#onMain.get(card)));
   }
 
+  /** Where the line ends today: the question about the code as a whole gives way to one about the top folder. */
+  now(ref: InterviewEnd): InterviewEnd {
+    return ref === `card:${cardIds.root}` ? (this.build.listedAs(ref) as InterviewEnd) : ref;
+  }
+
   nameOf(ref: string): string {
     if (ref === "own") return this.g.own.name || this.g.i.rootName;
     // By its ID: what is there under that name now is something else.
@@ -221,7 +236,7 @@ function lineCard(section: string, g: Ground, id: string, ref: { from: string; t
       words: { a: k.ends?.from || ends.nameOf(bmo.from), b: k.ends?.to || ends.nameOf(bmo.to) },
       saw: shown.saw,
       fields: filled(k, "label", "technology"),
-      proposal: { base: "", line: { from: bmo.from, to: bmo.to, technologies: [] }, now: {}, evidence: shown.cites },
+      proposal: { base: "", line: { from: ends.now(bmo.from), to: ends.now(bmo.to), technologies: [] }, now: {}, evidence: shown.cites },
       ...(there ? { onMain: { id: there.id } } : {}),
       place: { rank: 1 },
     }),

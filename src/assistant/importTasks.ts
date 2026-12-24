@@ -43,6 +43,7 @@ import { redactAttachmentText, RedactionScope, withRedaction, type FileSelector 
 import { windowOptionsOf, type BmoSettings } from "./settings.js";
 import {
   getTask,
+  levelKinds,
   packBudget,
   preview,
   sizeRefusal,
@@ -155,15 +156,42 @@ export function samePart(a: HandoffPart, b: HandoffPart): boolean {
   return a.task === b.task && (a.task !== "import-level" || interviewSection(a) === interviewSection(b));
 }
 
+/**
+ * The part an answer is for when all of it is about another one: a level with only things of that level, and at C3 those of one other
+ * container. null: it is for `asked`, or nobody can tell, and then the task's own checks say what is wrong with it.
+ */
+export function answerOfAnother(json: string, asked: HandoffPart, ws: Workspace): HandoffPart | null {
+  if (asked.task !== "import-level") return null;
+  let v: unknown;
+  try {
+    v = JSON.parse(json);
+  } catch {
+    return null;
+  }
+  if (!isObj(v) || !Array.isArray(v.objects) || !v.objects.length) return null;
+  const objects = v.objects as unknown[];
+  const each = (key: string, of: readonly unknown[]): boolean => objects.every((o) => isObj(o) && of.includes(o[key]));
+  const level = (["c1", "c2", "c3"] as const).find((l) => l === v.level);
+  if (!level || !each("type", levelKinds[level])) return null;
+  if (level !== "c3") return level === asked.level ? null : { task: "import-level", level };
+  const container = isObj(objects[0]) ? objects[0].parent : undefined;
+  if (typeof container !== "string" || !isContainer(ws, container) || !each("parent", [container])) return null;
+  const of: HandoffPart = { task: "import-level", level, container };
+  return samePart(of, asked) ? null : of;
+}
+
+const isContainer = (ws: Workspace, id: string): boolean => {
+  const idx = buildIndex(ws);
+  return idx.elements.has(id) && idx.kindOf(id) === "container";
+};
+
 /** The part of a prompt in the words of the guided import, as they stand behind "was for". */
 export function partWords({ task, level, container }: HandoffPart, ws: Workspace): string {
   if (task === "suggest-labels") return "the labels";
   if (task === "describe-to-model") return "a description of the system";
   if (level === "c1") return "people and systems";
   if (level === "c2") return "the containers";
-  const idx = buildIndex(ws);
-  const known = container !== undefined && idx.elements.has(container) && idx.kindOf(container) === "container";
-  return known ? `inside ${idx.el(container).name}` : "a container that is not in the model any more";
+  return container !== undefined && isContainer(ws, container) ? `inside ${buildIndex(ws).el(container).name}` : "a container that is not in the model any more";
 }
 
 /**
@@ -444,12 +472,13 @@ export function writeImportHandoff(project: Project, drafts: Drafts, code: CodeS
   const how = { template: built.template, ...(req.chat ? { chat: true as const } : {}) };
   const manifest = writeHandoff(project.root, task, built, how);
   const { text: _text, ...rest } = req;
-  atomicWrite(requestPath(project.root), stableJson({ ...rest, hash: manifest.hash }));
+  const units = setup ? importUnits({ setup }) : req.task === "suggest-labels" ? importUnits({ labels: (inputs as SuggestLabelsInput).relationships }) : null;
+  const split = units && importHintOf({ task, inputs, context: context(redaction), importUnits: units, ...(digestCap === undefined ? {} : { digestCap }) }, built.estTokens);
+  // Kept for the reply: only what does not fit in one prompt can be asked for in parts.
+  atomicWrite(requestPath(project.root), stableJson({ ...rest, ...(split ? { split: true } : {}), hash: manifest.hash }));
   // The description is what a person typed: kept by the server so the draft made from the result can check the notes against it.
   if (req.task === "describe-to-model") atomicWrite(descriptionPath(project.root), req.text ?? "");
   else fs.rmSync(descriptionPath(project.root), { force: true });
-  const units = setup ? importUnits({ setup }) : req.task === "suggest-labels" ? importUnits({ labels: (inputs as SuggestLabelsInput).relationships }) : null;
-  const split = units && importHintOf({ task, inputs, context: context(redaction), importUnits: units, ...(digestCap === undefined ? {} : { digestCap }) }, built.estTokens);
   return {
     ...manifest,
     prompt: handoffPrompt(task, built, how),
@@ -502,6 +531,8 @@ function toldText(i: InterviewForPrompt, inputs: ImportLevelInput, pack: Context
 
 interface StoredRequest extends Omit<HandoffRequest, "text"> {
   hash: string;
+  /** It could be asked for in parts (`HandoffOffer.split`). */
+  split?: true;
 }
 
 /** What the last handoff asked for, or null: none yet, not one dp wrote, or a link out of the project. */
@@ -516,15 +547,16 @@ export function readRequest(root: string): StoredRequest | null {
       ...(typeof v.level === "string" ? { level: v.level as "c1" | "c2" | "c3" } : {}),
       ...(typeof v.container === "string" ? { container: v.container } : {}),
       ...(v.chat === true ? { chat: true as const } : {}),
+      ...(v.split === true ? { split: true as const } : {}),
     };
   } catch {
     return null;
   }
 }
 
-/** What a pasted reply to the last prompt should be (`checkPaste`). One that was cut off can be asked for in parts, but for C1, which has none. */
-export function pasteExpected(req: Pick<HandoffRequest, "task" | "level"> | null): PasteExpected {
-  const parts = req?.task === "suggest-labels" ? "labels" : req?.task === "import-level" && req.level !== "c1" ? "level" : null;
+/** What a pasted reply to the last prompt should be (`checkPaste`). One that was cut off can be asked for in parts, where the prompt had more than one part. */
+export function pasteExpected(req: Pick<StoredRequest, "task" | "split"> | null): PasteExpected {
+  const parts = !req?.split ? null : req.task === "suggest-labels" ? "labels" : "level";
   return { output: "import-file", ...(parts ? { parts } : {}) };
 }
 

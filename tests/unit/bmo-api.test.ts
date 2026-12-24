@@ -521,6 +521,26 @@ describe("failures", () => {
     expect(e.run.json().errors[0].message).toMatch(/empty/);
   });
 
+  it("takes what the paste box takes: a sentence before and after the JSON is ignored, for every kind of answer", async () => {
+    const around = (reply: string): string[] => [
+      `${reply}\n\nLet me know if you want more detail.`,
+      `Here it is:\n${reply}\nI hope it helps.`,
+      `Here it is:\n\`\`\`json\n${reply}\n\`\`\`\nI hope it helps.`,
+    ];
+    for (const n of [0, 1, 2]) {
+      const { c } = app({ answers: Object.fromEntries(Object.entries(answers()).map(([task, reply]) => [task, around(reply as string)[n]!])) });
+      await ok(c.post("/api/import/scan"));
+      const { on } = await draftWithChange(c);
+      const runs = [
+        await previewRun(c, BODY.explain!),
+        await previewRun(c, { ...BODY["import-level"]!, into: "cards" }),
+        await previewRun(c, BODY["import-level"]!),
+        await previewRun(on, BODY["decision-from-draft"]!),
+      ];
+      expect(runs.map(({ run }) => [run.status, run.json().output ?? run.json()])).toEqual(["text", "import-cards", "import-file", "decision"].map((output) => [200, output]));
+    }
+  });
+
   it("a reply with no usable JSON says so in the words of the paste box, with nothing about a chat app; an answer with other faults does not", async () => {
     const good = json(c2File());
     const cut = good.slice(0, 200);

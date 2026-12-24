@@ -36,6 +36,7 @@ import path from "node:path";
 import type { Context, Hono } from "hono";
 import { gitUserName } from "../../core/git.js";
 import {
+  answerOfAnother,
   parseAnswerFor,
   parseHandoffRequest,
   partWords,
@@ -55,7 +56,7 @@ import { ownFolderTest, withoutOwnFolders } from "../../core/codeView.js";
 import { KEY_CODE_HINTS_MAX, keyCodeHints } from "../../core/keyCode.js";
 import { withRealpathMemo } from "../../core/util.js";
 import { projectCodeGate, searchGate } from "../../assistant/fileGate.js";
-import { checkPaste, pasteProblemBack } from "../../assistant/pasteCheck.js";
+import { checkPaste, pasteProblemBack, type PasteExpected } from "../../assistant/pasteCheck.js";
 import { PROMPT_VERSION } from "../../assistant/prompts.js";
 import { requireLlmOn } from "../../assistant/settings.js";
 import { pasteBackText } from "../../assistant/tasks.js";
@@ -89,6 +90,7 @@ import { ModelError } from "../../core/modelEdits.js";
 import { DEMO_DIR } from "../../core/project.js";
 import type {
   AcceptAllResult,
+  BmoRunFailure,
   CodeSearchResult,
   FieldError,
   ImportCardsResult,
@@ -392,15 +394,21 @@ export function registerImport(app: Hono, ctx: Ctx): void {
     let notes: string[] = [];
     if (text !== undefined) {
       // Only who may run BMO has the button that asks for a level in parts.
-      const pc = checkPaste(text, decide("bmo.run", ctx.who(c), "main") === null ? pasteExpected(asked) : { output: "import-file" });
+      const expected: PasteExpected = decide("bmo.run", ctx.who(c), "main") === null ? pasteExpected(asked) : { output: "import-file" };
+      const pc = checkPaste(text, expected);
       if (!pc.ok)
         return refuse(c, pc.message, {
           errors: [{ pointer: "", message: pc.message }],
           pasteBack: pasteProblemBack(asked?.task ?? "import-level", PROMPT_VERSION, pc.message),
           problem: pc.problem,
-        });
+          ...(pc.problem === "cut-off" && expected.parts ? { split: true } : {}),
+        } satisfies Omit<BmoRunFailure, "detail">);
       json = pc.json;
       notes = pc.notes;
+      // Right, but for another part: the agent that wrote it has nothing to correct.
+      project.reloadIfChanged();
+      const other = here && asked && answerOfAnother(json, asked, project.workspace);
+      if (other) throw new HttpError(409, `This answer is for ${partWords(other, project.workspace)}, not for ${partWords(asked, project.workspace)}. Paste it in that part instead.`);
     }
     const { task, request, result } = checkHandoffResult(project, drafts, disk, json);
     if (!result.ok) return refuse(c, `The result was refused: ${result.errors.length} problem${result.errors.length === 1 ? "" : "s"}.`, { errors: result.errors, pasteBack: result.pasteBack });

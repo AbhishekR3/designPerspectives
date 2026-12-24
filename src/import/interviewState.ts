@@ -1166,8 +1166,9 @@ export function mergeInterview(file: InterviewFile, save: InterviewSave, m: Merg
 /**
  * The answers after a scan that knows a package by what a person said of it ("know this package in every scan"). Its question gives
  * way to the one about the system, which has its answer already. What they said next, of the line and in words, moves to the cards of
- * the system. An answer that somebody gave there stays. A line only BMO found that ends at the package ends at the system, unless what
- * the package became is on main: that is the end then, whatever it is called by now. `plan` and `model`: made from that scan.
+ * the system. Where somebody gave an answer there, the newer one stays. A line only BMO found that ends at the package ends at the
+ * system, unless what the package became is on main: that is the end then, whatever it is called by now. `plan` and `model`: made from
+ * that scan.
  */
 export function movedToSystems(file: InterviewFile, plan: InterviewPlan, model: InterviewModel): InterviewFile {
   const cards = new Map(plan.sections.flatMap((s) => s.cards.map((c) => [c.id, c] as const)));
@@ -1181,7 +1182,8 @@ export function movedToSystems(file: InterviewFile, plan: InterviewPlan, model: 
     if (cards.has(to) && !onMain.has(own(file.made, id) ?? "")) ends.set(`card:${id}`, `card:${to}`);
     const [line, about] = [answers.get(cardIds.line(id)), answers.get(cardIds.about(id))];
     const asked = cards.get(cardIds.line(to));
-    if (asked && line && !answers.has(asked.id)) {
+    const given = asked && answers.get(asked.id);
+    if (asked && line && (!given || given.at < line.at)) {
       answers.set(asked.id, { ...line, of: asked.of });
       answers.delete(cardIds.line(id));
     }
@@ -1218,9 +1220,18 @@ export function movedToSystems(file: InterviewFile, plan: InterviewPlan, model: 
   return { ...file, answers: record(answers) };
 }
 
+/** The cards with this answer now: that of a package can be with its system since a scan (`movedToSystems`), and a review made before has the old ID. */
+function nowAt(answers: ReadonlyMap<string, InterviewAnswer>, id: string): string[] {
+  const ref = familyOf(id);
+  const on = ref?.family.key === "c1:~line" ? cardIds.line : ref?.family.key === "~about" ? cardIds.about : null;
+  const system = on && knownBy(ref!.parts.object!, answers.get(ref!.parts.object!))?.system;
+  const moved = system ? on(cardIds.system(system)) : id;
+  return moved === id || !answers.has(moved) ? [id] : answers.has(id) ? [id, moved] : [moved];
+}
+
 /** These cards, and what dp answered itself for a package known in every scan: that is rejected with it, or the next scan would bring it back. */
 const withTwins = (answers: ReadonlyMap<string, InterviewAnswer>, cards: readonly string[]): Set<string> =>
-  new Set([...cards, ...cards.flatMap((id) => ((k) => (k && twinOf(answers, k)?.id) ?? [])(knownBy(id, answers.get(id))))]);
+  new Set([...cards.flatMap((id) => nowAt(answers, id)), ...cards.flatMap((id) => ((k) => (k && twinOf(answers, k)?.id) ?? [])(knownBy(id, answers.get(id))))]);
 
 /** The answers with these cards set to "rejected in the review": no card offers that choice, so each is asked again and never built. */
 export function withRejected(file: InterviewFile, cards: readonly string[], who: string | null, now: string): InterviewFile {

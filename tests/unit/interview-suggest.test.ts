@@ -388,6 +388,48 @@ describe("C2: the parts", () => {
     expect(found(r)).toEqual([]);
   });
 
+  it("tells a service and its job in one folder apart by what each points to, when BMO calls both otherwise, whichever stands first", () => {
+    const composed = [service("web", 2, { folder: "app" }), service("celery", 6, { folder: "app" }), dockerfile("app", "app/Dockerfile")];
+    const image = [service("booking", 2, { folder: "booking", image: "acme/booking" }), service("nightly-refunds", 7, { image: "acme/booking" }), dockerfile("booking", "booking/Dockerfile")];
+    // The last one: what a job with nothing beside it is. A folder with a card of its own is that service's.
+    for (const [pieces, folder, first, second, alone] of [
+      [composed, "app", "web", "celery", "celery"],
+      [image, "booking", "booking", "nightly-refunds", "booking"],
+    ] as const) {
+      const i = new Interview(pieces, { model: modelOf(shop) });
+      i.say(
+        i.ids("c2").find((id) => id.startsWith("c2:shared:"))!,
+        "each",
+      );
+      const at = first === "web" ? [2, 6] : [2, 7];
+      const front = part("Front end", { codePaths: [folder], evidence: [inFile("compose.yml", at[0])] });
+      const jobs = part("Background jobs", { codePaths: [folder], evidence: [inFile("compose.yml", at[1])] });
+      for (const objects of [
+        [front, jobs],
+        [jobs, front],
+      ]) {
+        const r = asked(i, "c2", { objects });
+        expect(all(r).filter((x) => x.includes("name"))).toEqual(expect.arrayContaining([`c2:${first} / rename / name = Front end`, `c2:${second} / rename / name = Background jobs`]));
+        expect(found(r)).toEqual([]);
+      }
+      expect(all(asked(i, "c2", { objects: [jobs] }))).toEqual([`c2:${alone} / rename / name = Background jobs`]);
+    }
+  });
+
+  it("knows a service and its job by their names, though what each points to is the other", () => {
+    const i = new Interview([service("web", 2, { folder: "app" }), service("celery", 6, { folder: "app" })], { model: modelOf(shop) });
+    i.say("c2:shared:app", "each");
+    const web = part("Web", { codePaths: ["app"], description: "Serves the pages.", evidence: [inFile("compose.yml", 6)] });
+    const celery = part("Celery", { codePaths: ["app"], description: "Runs what takes long.", evidence: [inFile("compose.yml", 2)] });
+    for (const objects of [
+      [web, celery],
+      [celery, web],
+    ])
+      expect(all(asked(i, "c2", { objects })).sort()).toEqual(["c2:celery / description = Runs what takes long.", "c2:web / description = Serves the pages."]);
+    // Also with another thing beside it, and no job in the answer.
+    expect(all(asked(i, "c2", { objects: [web, part("Tea tools", { codePaths: ["app"] })] }))).toEqual(["c2:web / description = Serves the pages."]);
+  });
+
   it("does not bring back a part a person rejected or left out, nor its lines", () => {
     const said = { objects: [web, api], relationships: [rel("web", "api")] };
     expect(found(asked(c2().say("c2:api", "library"), "c2", said))).toEqual([]);
@@ -726,6 +768,24 @@ describe("what only BMO found", () => {
     expect(notes(lines)).toEqual(["c2: 1 more is not shown."]);
   });
 
+  it("goes by what it is on main once it is there, so a line at it is asked about once, by dp, with BMO's label", () => {
+    const refunds: InterviewAnswer = { choice: "yes", values: { name: "Refunds" }, by: "Ann", at: at(0), bmo: { kind: "object", type: "container", name: "Refund job", codePaths: ["booking"] } };
+    const i = new Interview([service("booking", 2, { folder: "booking" }), uses("Stripe", "booking/package.json", 9), files("booking/refund.js")], {
+      model: modelOf(
+        shop,
+        outside("stripe", { name: "Stripe" }),
+        line("shop", "stripe", "Sends payments to"),
+        container("booking", ["booking"], { name: "Booking" }),
+        container("refunds", ["booking"], { name: "Refunds" }),
+      ),
+      answers: { "bmo:c2:object:refund-job": refunds },
+      made: { "bmo:c2:object:refund-job": "refunds" },
+    });
+    expect(i.ids("c2")).toContain("c2:line:el:refunds>system:Stripe");
+    const r = asked(i, "c2", { objects: [part("Refund job", { codePaths: ["booking"] })], relationships: [rel("refund-job", "stripe", "Sends refunds to")] });
+    expect(outcome(r)).toEqual({ ...nothing, suggestions: ["c2:line:el:refunds>system:Stripe / label = Sends refunds to"] });
+  });
+
   it("is left out when a name leaves nothing of an ID, or looks like a secret", () => {
     const r = asked(c2(), "c2", { objects: [part("AKIAIOSFODNN7EXAMPLE", { id: "x-1" }), part("支払い", { id: "x-2" })] });
     expect(found(r)).toEqual(["bmo:c2:object:支払い"]);
@@ -778,6 +838,9 @@ describe("a path that was closed after BMO answered", () => {
     expect(r.bmo.also).toEqual([{ card: "c2:web", paths: ["tools"] }]);
     expect(found(r)).toEqual(["bmo:c2:object:search"]);
     expect(notes(r)).toEqual([]);
+    // The ignore list closes a path for BMO too, however the entry is written. The ID of a candidate on it is no path.
+    for (const entry of ["secret", "secret/", "./secret/**"]) expect(asked(c2({ inputs: { ignore: [entry] } }), "c2", said), entry).toEqual(r);
+    expect(asked(c2({ inputs: { ignore: ["c2:secret"] } }), "c2", said)).toEqual(open);
   });
 
   it("is key code no more", () => {
@@ -807,13 +870,39 @@ describe("all answers together", () => {
   });
 
   it("says once for each section that BMO answered before the last scan, and keeps who asked", () => {
-    const r = from(c2().inputs(), { c2: run({}, { scan: "b".repeat(40) }), labels: run({}, { task: "suggest-labels", scan: "", by: null }), c1: run({}) });
-    expect(notes(r)).toEqual(["", "c2"].map((s) => `${s}: BMO's answer is older than the last scan. Ask again if the code has changed.`));
+    const old = { scan: "b".repeat(40) };
+    const r = from(c2().inputs(), { c2: run({}, old), labels: run({}, { task: "suggest-labels", scan: "", by: null }), c1: run({}) });
+    // No line waits for a label, so there is no part to ask for them again in.
+    expect(notes(r)).toEqual(["c2: BMO's answer is older than the last scan. Ask again if the code has changed."]);
     expect(r.bmo.runs).toEqual({
       c1: { at: at(1), by: "Ann", model: "a model", old: false },
       c2: { at: at(1), by: "Ann", model: "a model", old: true },
       labels: { at: at(1), by: null, model: "a model", old: true },
     });
+  });
+
+  it("says of old labels where a line still waits for one, and which answer it means", () => {
+    const text = "c2: BMO's answer about the labels is older than the last scan. Ask again if the code has changed.";
+    const i = c2({ model: modelOf(shop, container("web", ["web"]), container("api", ["api"]), line("web", "api", "")) });
+    const labels = run({}, { task: "suggest-labels", scan: "b".repeat(40) });
+    expect(notes(from(i.inputs(), { labels }))).toEqual([text]);
+    i.say("rel:web-api~label", "set", { label: "Asks for prices" });
+    expect(notes(from(i.inputs(), { labels }))).toEqual([]);
+  });
+
+  it("says nothing of an old answer where BMO cannot be asked again: a container nobody looks inside any more", () => {
+    const old = { [SECTION]: run({ level: "c3" }, { scan: "b".repeat(40) }) };
+    const inside = (yes: string[], no: string[], depth: Intake["depth"] = "c3") => {
+      const model = modelOf(shop, container("api", ["api"]), container("web", ["web"]));
+      const i = new Interview([folders("api/src/orders", "api/src/prices", "web/src/list", "web/src/cart")], { model, intake: (x) => void (x.depth = depth) });
+      return notes(from((depth === "c3" ? i.say("c3:ask:choose", "set", { containers: ticks(yes, no) }) : i).inputs(), old));
+    };
+    expect(inside(["el:api"], ["el:web"])).toEqual([`${SECTION}: BMO's answer is older than the last scan. Ask again if the code has changed.`]);
+    expect(inside(["el:web"], ["el:api"])).toEqual([]);
+    expect(inside(["el:api"], ["el:web"], "c2")).toEqual([]);
+    // Nor in a level somebody made final.
+    const final = c2({ inputs: { levels: { c1: false, c2: true, c3: false, c4: false } } });
+    expect(notes(from(final.inputs(), { c2: run({}, { scan: "b".repeat(40) }) }))).toEqual([]);
   });
 
   it("names what no card takes, in the right number, and nothing there is none of (F20)", () => {

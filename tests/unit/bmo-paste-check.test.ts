@@ -55,7 +55,7 @@ describe("checkPaste", () => {
     expect(s.message).toContain("it ends inside a string at line 3");
   });
 
-  it("cut off, where the answer can be asked for in parts: that comes first (Wave 15b); C1 has no parts", () => {
+  it("cut off, where the answer can be asked for in parts: that comes first (Wave 15b); what fits in one prompt has no parts", () => {
     const message = (req: Parameters<typeof pasteExpected>[0]): string => {
       const r = checkPaste('{"schemaVersion": 1, "objects": [', pasteExpected(req));
       if (r.ok) throw new Error("expected a problem");
@@ -64,9 +64,9 @@ describe("checkPaste", () => {
     };
     const again = 'to the chat app: "Your reply was cut off. Send the whole answer again as one fenced ```json block, nothing else."';
     const cut = "Your reply looks cut off: it ends at line 1 with brackets still open.";
-    for (const level of ["c2", "c3"] as const) expect(message({ task: "import-level", level })).toBe(`${cut} Ask for this level in parts instead. Or say ${again}`);
-    expect(message({ task: "suggest-labels" })).toBe(`${cut} Ask for the labels in parts instead. Or say ${again}`);
-    for (const req of [{ task: "import-level", level: "c1" }, { task: "describe-to-model" }, null] as const) expect(message(req)).toBe(`${cut} Say ${again}`);
+    expect(message({ task: "import-level", split: true })).toBe(`${cut} Ask for this level in parts instead. Or say ${again}`);
+    expect(message({ task: "suggest-labels", split: true })).toBe(`${cut} Ask for the labels in parts instead. Or say ${again}`);
+    for (const req of [{ task: "import-level" }, { task: "suggest-labels" }, { task: "describe-to-model" }, null] as const) expect(message(req)).toBe(`${cut} Say ${again}`);
   });
 
   it("a reply over several lines, with no fence: the objects inside it are never taken for the answer, whether it is cut off or has an error", () => {

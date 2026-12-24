@@ -1434,6 +1434,10 @@ function c2Section(s: Scope): SectionBuild {
     }
   }
 
+  // Once other code is on main, what is left at the top is asked as a folder: what ended at the first question ends at what that became.
+  const top: EndRef = `card:${cardIds.folder(TOP)}`;
+  if (!rootShown && !rootMain && (things.has(top) || joined.has(top))) joined.set(`card:${root}`, top);
+
   // ---- a package inside another part: that part has the whole folder, so nothing above asks about it
   const ownNow = model.containers.filter((c) => c.parent === g.own.id);
   const mainAt = new Map<string, InterviewObject>();

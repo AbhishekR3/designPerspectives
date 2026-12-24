@@ -511,6 +511,20 @@ describe("what a candidate became", () => {
     expect([folder.sure("c2:db", [payments, worker]), folder.resolve("c2:db", [payments, worker])]).toEqual([null, null]);
   });
 
+  it("C2: a service and its job built from one folder, both called otherwise, are told apart by what each cites, whichever stands first", () => {
+    const { sure, fact } = shopWith("c2", {
+      "docker-compose.yml": "services:\n  till:\n    build: ./tools/till\n  nightly-count:\n    build: ./tools/till\n    command: count\n",
+      "tools/till/main.ts": "export const open = true;\n",
+    });
+    const on = (id: string, service: string) => serviceObject(id, { id, name: `The ${id}`, codePaths: ["tools/till"], evidence: [fact("compose-service", service)] });
+    const [desk, job] = [on("desk", "till"), on("counting", "nightly-count")];
+    for (const objects of [
+      [desk, job],
+      [job, desk],
+    ])
+      expect(["c2:till", "c2:nightly-count"].map((id) => sure(id, objects))).toEqual(["desk", "counting"]);
+  });
+
   it("C3: the component with the folder's name comes before one that only cites the folder", () => {
     const { resolve, fact } = shopWith("c3", {});
     const booking = componentOf("booking");

@@ -44,7 +44,7 @@ const AROUND = /[\s"'`“”‘’«»,;:!?|=#<>{}*]+/;
  */
 export function namesClosed(code: CodeSource, g: Gate, open: OpenNow = openNow(code, g)): (text: string) => boolean {
   const { mustNotOpen, scope } = g.intake;
-  const globs = openPaths({ mustNotOpen: [...mustNotOpen, ...scope.exclude, ...g.ignore.filter((x) => !x.includes(":"))], scope: { ...scope, include: [], exclude: [] } });
+  const globs = openPaths({ mustNotOpen, scope: { ...scope, include: [] } }, g.ignore);
   const closed = (written: string): boolean => {
     let [from, to] = [0, written.length];
     while (to > 0 && written[to - 1] === ".") to--;

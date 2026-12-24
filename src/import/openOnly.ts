@@ -24,10 +24,12 @@ const top = (rel: string): boolean => rel === "" || rel === ".";
 /**
  * The rule of this file for one path: whether the intake leaves it open. `file` for a file; `folder` for a folder, and for a path that
  * can be either (a code path): it is entered when something below it can still be in the scope. For whatever names paths and is no
- * scan, as an answer of BMO's that was stored before a path was closed. Each path is judged once.
+ * scan, as an answer of BMO's that was stored before a path was closed. `ignore`: the import's ignore list, which closes its paths for
+ * BMO too (`fileGate`). Each path is judged once.
  */
-export function openPaths(intake: Pick<Intake, "mustNotOpen" | "scope">): { file: (rel: string) => boolean; folder: (rel: string) => boolean } {
-  return pathRule([...intake.mustNotOpen, ...intake.scope.exclude], intake.scope.include);
+export function openPaths(intake: Pick<Intake, "mustNotOpen" | "scope">, ignore: readonly string[] = []): { file: (rel: string) => boolean; folder: (rel: string) => boolean } {
+  // An entry with a colon is the ID of a candidate ("c2:redis").
+  return pathRule([...intake.mustNotOpen, ...intake.scope.exclude, ...ignore.filter((x) => !x.includes(":"))], intake.scope.include);
 }
 
 function pathRule(closes: readonly string[], includes: readonly string[]): ReturnType<typeof openPaths> {
