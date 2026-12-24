@@ -5,9 +5,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { formatReport, readAnswers } from "../../src/export/exportReport.js";
-import type { FindingsResponse } from "../../src/shared/types.js";
+import type { FindingsResponse, MetricsResponse } from "../../src/shared/types.js";
 import { filesWith, PLANT, richProject, runExport, smallProject, stateOf } from "./exportFixture.js";
-import { ok } from "./helpers.js";
+import { client, ok, tmpDir } from "./helpers.js";
 
 const heading = (r: Awaited<ReturnType<typeof runExport>>["report"], h: string) => r.mayNotLeave.find((m) => m.heading === h)!;
 
@@ -133,6 +133,55 @@ describe("--with checklist", () => {
     expect(filesWith(on.files, PLANT.checklist)).toContain("data/index.js");
     expect(on.report.counts.checklistItems).toBe(1);
     expect(on.report.leftOut.byDefault.join("\n")).not.toContain("the checklist");
+  });
+});
+
+describe("--with metrics", () => {
+  const metricsOf = (files: ReadonlyMap<string, Buffer>) => readAnswers(files).answers.get("/metrics") as MetricsResponse | undefined;
+
+  it("leaves the figures out by default, and the report lists the Metrics page as left out", async () => {
+    const { dir } = await richProject();
+    const off = await runExport(dir);
+    expect(metricsOf(off.files)).toBeUndefined();
+    expect(off.report.counts.measuredElements).toBeNull();
+    expect(off.report.leftOut.byDefault.join("\n")).toContain("the Metrics page");
+    expect(formatReport(off.report)).not.toContain("Metrics: the figures of");
+  });
+
+  it("adds the figures of the model, with nothing compared, and counts the measured elements", async () => {
+    const { dir, c, ids } = await richProject();
+    const on = await runExport(dir, { with: ["metrics"] });
+    const answer = metricsOf(on.files)!;
+    expect(answer).toEqual(await ok(c.get("/api/metrics")));
+    expect(answer.before).toBeNull();
+    expect(answer.levels.container.rows.find((r) => r.id === ids.api)).toMatchObject({ ca: 1, ce: 1 });
+    // 1 system, 3 containers, 2 components; people have no figures.
+    expect(on.report.counts.measuredElements).toBe(6);
+    expect(formatReport(on.report)).toContain("Metrics: the figures of 6 elements");
+    expect(on.report.leftOut.byDefault.join("\n")).not.toContain("the Metrics page");
+  });
+
+  it("never holds the figures of the code scan, though the project has a scan", async () => {
+    const { dir } = await richProject();
+    const code = tmpDir();
+    fs.mkdirSync(path.join(code, "plantedscanfolder", "a"), { recursive: true });
+    fs.writeFileSync(path.join(code, "plantedscanfolder", "package.json"), '{"name":"plantedscanpkg","main":"index.js"}');
+    for (const n of [1, 2]) fs.writeFileSync(path.join(code, "plantedscanfolder", "a", `f${n}.ts`), "export const a = 1;\n");
+    const scanner = client(dir, { codeRoot: code });
+    await ok(scanner.post("/api/import/scan"));
+    expect((await ok(scanner.get("/api/metrics/scan"))).containers).toHaveLength(1);
+    const { files } = await runExport(dir, { with: ["metrics"] });
+    expect(metricsOf(files)).toBeDefined();
+    expect([...readAnswers(files).answers.keys()]).not.toContain("/metrics/scan");
+    expect(filesWith(files, "plantedscan")).toEqual([]);
+  });
+
+  it("gives the same bytes for the same input", async () => {
+    const { dir } = await richProject();
+    const a = await runExport(dir, { with: ["metrics"] });
+    const b = await runExport(dir, { with: ["metrics"] });
+    expect(a.report.hash).toBe(b.report.hash);
+    expect([...a.files]).toEqual([...b.files]);
   });
 });
 

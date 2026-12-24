@@ -163,6 +163,20 @@ describe("characteristics and cost", () => {
     expect(lensErrors([makeLens({ id: "c", name: "C", defaultOverlay: "@char:Nope" })]).some((e) => e.includes("Nope"))).toBe(true);
   });
 
+  test("lens default overlay may be one of the four metric figures, and nothing else after @metric:", () => {
+    const ws = demoWs();
+    const problemsOf = (defaultOverlay: string) => {
+      const sc = emptySidecar();
+      sc.lenses = [makeLens({ id: "m", name: "M", defaultOverlay })];
+      return errors(ws, sc).filter((e) => e.includes("Lens"));
+    };
+    for (const f of ["ca", "ce", "instability", "cycle"]) expect(problemsOf(`@metric:${f}`), f).toEqual([]);
+    for (const overlay of ["@metric:lcom", "@metric:"]) {
+      const found = problemsOf(overlay);
+      expect(found, overlay).toEqual([`Lens "M" uses "${overlay}", which is no figure: use @metric:ca, @metric:ce, @metric:instability, @metric:cycle.`]);
+    }
+  });
+
   test("create typed element with unique name", async () => {
     const c = client();
     const a = await ok(c.post("/api/elements", { kind: "container", parentId: "internet-banking-system", name: "Database", archType: "database", uniqueName: true }));

@@ -6,9 +6,10 @@ import { describe, expect, it } from "vitest";
 import { DiskCode } from "../../src/core/codeFiles.js";
 import { defaultIntake } from "../../src/import/intake.js";
 import { openOnly } from "../../src/import/openOnly.js";
-import { scanRepo } from "../../src/import/scan.js";
+import { scanRepo, type Evidence } from "../../src/import/scan.js";
 import { scanMetrics } from "../../src/import/scanMetrics.js";
 import { tmpDir } from "./helpers.js";
+import { scaleFactor } from "./largeModel.js";
 
 function code(): string {
   const dir = tmpDir();
@@ -49,5 +50,171 @@ describe("scanMetrics", () => {
   it("does not crash on a scan without the later lists", () => {
     const old = { ...evidence, inputs: undefined, composeParts: undefined };
     expect(scanMetrics(old).containers).toEqual([]);
+  });
+});
+
+/** Two roots that import each other, a root inside a root, Swift (whose imports dp does not read), a tests folder, a compose file and files outside every root. */
+function shop(): string {
+  const dir = tmpDir();
+  const put = (rel: string, text: string) => {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), text);
+  };
+  put("docker-compose.yml", "services:\n  backend:\n    build: ./api\n  db:\n    image: postgres:16\n");
+  put("api/package.json", '{"name":"api","main":"index.js"}');
+  put("web/package.json", '{"name":"web","main":"index.js"}');
+  for (const n of [1, 2]) put(`api/routes/r${n}.ts`, 'import { p } from "../../web/pages/p1.js";\nexport const r = p;\n');
+  for (const n of [1, 2]) put(`web/pages/p${n}.ts`, 'import { r } from "../../api/routes/r1.js";\nexport const p = r;\n');
+  put("api/routes/tests/a.test.ts", "export const t = 1;\n");
+  put("api/routes/tests/b.test.ts", "export const t = 2;\n");
+  put("api/plugin/package.json", '{"name":"plugin","main":"index.js"}');
+  for (const n of [1, 2]) put(`api/plugin/core/c${n}.ts`, "export const c = 1;\n");
+  put("ios/package.json", '{"name":"ios","main":"index.js"}');
+  for (const n of [1, 2]) put(`ios/views/V${n}.swift`, "import Foundation\nstruct V {}\n");
+  put("scripts/seed.ts", "export const seed = 1;\n");
+  put("top.ts", "export const top = 1;\n");
+  return dir;
+}
+
+describe("scanMetrics of several containers", () => {
+  const code = new DiskCode(shop());
+  const evidence = scanRepo(code, defaultIntake());
+  const out = scanMetrics(evidence);
+  const roots = new Map(out.containers.map((c) => [c.root, c]));
+  const folder = (root: string, p: string) => roots.get(root)!.folders.find((f) => f.path === p)!;
+  const sources = evidence.facts.filter((f) => f.kind === "source-file");
+
+  it("counts the coupling of two roots that import each other, and of their folders", () => {
+    for (const r of ["api", "web"]) expect(roots.get(r)).toMatchObject({ ca: 1, ce: 1, instability: 0.5, cycle: ["api", "web"] });
+    expect(folder("api", "api/routes")).toMatchObject({ ca: 1, ce: 1, instability: 0.5, cycle: ["api/routes", "web/pages"] });
+    expect(folder("web", "web/pages")).toMatchObject({ ca: 1, ce: 1, cycle: ["api/routes", "web/pages"] });
+  });
+
+  it("adds up: folders and elsewhere to the root, roots and outside to every source file", () => {
+    for (const c of out.containers) {
+      for (const k of ["files", "bytes"] as const)
+        expect(
+          c.folders.reduce((n, f) => n + f[k], c.elsewhere[k]),
+          `${c.root} ${k}`,
+        ).toBe(c[k]);
+    }
+    const bytes = sources.reduce((n, f) => n + Number(/^(\d+) bytes/.exec(f.detail!)![1]), 0);
+    expect(out.containers.reduce((n, c) => n + c.files, out.outside.files)).toBe(sources.length);
+    expect(out.containers.reduce((n, c) => n + c.bytes, out.outside.bytes)).toBe(bytes);
+    expect(bytes).toBeGreaterThan(0);
+  });
+
+  it("counts a file for the nearest root, and one outside every root in none", () => {
+    expect(roots.get("api/plugin")).toMatchObject({ files: 2 });
+    expect(roots.get("api/plugin")!.folders.map((f) => f.path)).toEqual(["api/plugin/core"]);
+    expect(roots.get("api")!.folders.map((f) => f.path)).toEqual(["api/routes"]);
+    expect(roots.get("api")!.files).toBe(4);
+    expect(out.outside.files).toBe(2);
+  });
+
+  it("counts a tests folder inside a component folder elsewhere", () => {
+    expect(folder("api", "api/routes").files).toBe(2);
+    expect(roots.get("api")!.elsewhere.files).toBe(2);
+  });
+
+  it("gives null, not 0, where dp reads the imports of no file", () => {
+    expect(roots.get("ios")).toMatchObject({ files: 2, ca: null, ce: null, instability: null, cycle: [] });
+    expect(folder("ios", "ios/views")).toMatchObject({ ca: null, ce: null, instability: null });
+    expect(roots.get("api/plugin")).toMatchObject({ ca: 0, ce: 0, instability: null });
+    expect(out.importsNotRead).toEqual({ swift: 2 });
+  });
+
+  it("counts the files whose imports are not read from the open files, so none of a closed folder", () => {
+    const closed = scanMetrics(openOnly(evidence, { ...defaultIntake(), mustNotOpen: ["ios"] }));
+    expect(closed.importsNotRead).toEqual({});
+    expect(JSON.stringify(closed)).not.toContain("ios");
+  });
+
+  it("counts a file whose imports could not be read, once, and not other notes about a file", () => {
+    const noted = (reason: string) => ({ ...evidence, notParsed: [...evidence.notParsed, { path: "web/pages/p1.ts", reason }] });
+    expect(scanMetrics(noted("imports not read: too large")).importsNotRead).toEqual({ swift: 2, typescript: 1 });
+    expect(scanMetrics(noted("too large to read")).importsNotRead).toEqual({ swift: 2 });
+    const closed = { ...defaultIntake(), mustNotOpen: ["web"] };
+    expect(scanMetrics(openOnly(noted("imports not read: too large"), closed)).importsNotRead).toEqual({ swift: 2 });
+  });
+
+  it("names a database image as without code, and not a service that is built from a folder", () => {
+    expect(out.withoutCode).toEqual(["db"]);
+    expect(roots.get("api")!.names).toContain("backend");
+    // A candidate named after its folder is not repeated beside it.
+    expect(roots.get("api")!.names).not.toContain("api");
+  });
+});
+
+/** Evidence by hand: one root "app" with `n` component folders that import each other in a ring, a source file in each. */
+function ring(n: number): Evidence {
+  const name = (i: number) => `app/d${String(i).padStart(5, "0")}`;
+  const facts = Array.from({ length: n }, (_, i) => [
+    { id: `component-dir:${name(i)}`, level: "c3" as const, kind: "component-dir", name: name(i), path: name(i) },
+    { id: `source-file:${name(i)}/f.ts`, level: "c4" as const, kind: "source-file", name: "f.ts", path: `${name(i)}/f.ts`, detail: "10 bytes; typescript" },
+  ]).flat();
+  const base = scanRepo(new DiskCode(tmpDir()), defaultIntake());
+  return { ...base, facts, imports: Array.from({ length: n }, (_, i): [string, string, number] => [name(i), name((i + 1) % n), 1]), inputs: { base: "", roots: ["app"], addBack: [] } };
+}
+
+describe("a long cycle of folders", () => {
+  it("names the first 20 members, sorted, and says how many there are", () => {
+    const folders = scanMetrics(ring(50)).containers[0]!.folders;
+    const first = Array.from({ length: 20 }, (_, i) => `app/d${String(i).padStart(5, "0")}`);
+    expect(folders).toHaveLength(50);
+    for (const f of folders) expect([f.cycleSize, f.cycle]).toEqual([50, first]);
+  });
+
+  it("says size 0 for a folder in no cycle", () => {
+    const open = ring(3);
+    open.imports.pop();
+    for (const f of scanMetrics(open).containers[0]!.folders) expect([f.cycleSize, f.cycle]).toEqual([0, []]);
+  });
+
+  it("stays small and quick for a ring of 5,000 folders", () => {
+    const big = ring(5_000);
+    const t = performance.now();
+    const text = JSON.stringify(scanMetrics(big));
+    expect(performance.now() - t).toBeLessThan(2_000 * scaleFactor);
+    expect(text.length).toBeLessThan(3_000_000);
+  }, 60_000);
+});
+
+describe("evidence from a file nobody checked", () => {
+  const deep = (n: number) => Array.from({ length: n }, () => "a").join("/");
+  const file = (p: string) => ({ id: `source-file:${p}`, level: "c4" as const, kind: "source-file", name: "x.ts", path: p, detail: "5 bytes; typescript" });
+  const folder = (p: string) => ({ id: `component-dir:${p}`, level: "c3" as const, kind: "component-dir", name: p, path: p });
+  const tooLong = `app/${deep(3_000)}/x.ts`;
+  const odd = [
+    file("/etc/x.ts"),
+    file("../../x.ts"),
+    file("../.."),
+    file("//x.ts"),
+    file(`app/${deep(2_000)}/x.ts`),
+    folder(`app/${deep(1_999)}`),
+    folder("/etc"),
+    file(tooLong),
+    folder(`app/${deep(3_000)}`),
+  ];
+
+  it.each([
+    ["nothing closed", defaultIntake()],
+    ["a folder closed", { ...defaultIntake(), mustNotOpen: ["secret/**"] }],
+  ])("neither throws nor hangs, with %s, and leaves out a path longer than 4,096 characters", (_name, intake) => {
+    expect(tooLong.length).toBeGreaterThan(4_096);
+    const base = ring(2);
+    const crafted: Evidence = {
+      ...base,
+      facts: [...base.facts, ...odd],
+      imports: [...base.imports, ["/etc", "app/d00000", 1], ["..", "/", 1]],
+      inputs: { base: "", roots: ["app", "/", "..", deep(3_000)], addBack: ["/", "..", "", deep(3_000)] },
+    };
+    const t = performance.now();
+    const out = scanMetrics(openOnly(crafted, intake));
+    expect(performance.now() - t).toBeLessThan(2_000 * scaleFactor);
+    const counted = out.containers.reduce((n, c) => n + c.files, out.outside.files);
+    // The two files of the ring and the five odd ones of a path that dp can read; the one that is too long is not there.
+    expect(counted).toBe(7);
+    expect(JSON.stringify(out)).not.toContain(deep(3_000));
   });
 });
