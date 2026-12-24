@@ -1583,10 +1583,12 @@ function demoComments(files: DemoFiles): Map<string, string> {
         kind: "question",
         target: { type: "diagram", id: "containers-internet-banking-system" },
         diagram: "containers-internet-banking-system",
-        // Above and to the right of the API Application, beside the Mobile App it asks about, where it covers no box (see the sticky notes above).
+        // To the right of the Mobile App it asks about, where it covers no box (see the sticky notes above): not in the main model, and not in the
+        // sample draft, whose new box stands nearer when a person comes from the main model and elsewhere when the draft is opened first. It follows
+        // the Single-Page Application, the one box from which the same distance is free, and in sight, in all three layouts.
         // The containers diagram has no stored positions, so `position` is the fallback point: where the automatic layout puts the same place.
-        position: { x: 1518, y: 615 },
-        anchor: { id: "api-application", dx: 590, dy: -310 },
+        position: { x: 1825, y: 665 },
+        anchor: { id: "single-page-application", dx: 897, dy: 20 },
         text: "Should the mobile app call the API Application directly, or go through the gateway?",
         author: "Sam (architect)",
         attachments: { add: [{ hash: files.sketch.hash, name: files.sketch.name }] },
