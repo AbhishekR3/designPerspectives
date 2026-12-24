@@ -76,44 +76,63 @@ const clears = (page: Page) => page.locator('[data-testid^="finding-clear-"]');
 const focusInPage = (page: Page) => page.evaluate(() => !!document.activeElement && document.activeElement !== document.body && !!document.activeElement.closest('[data-testid="findings-page"]'));
 
 test.describe("the demo", () => {
-  test("opens from the toolbar with the one acknowledged suggestion, what was not checked, and no number; Clear asks, and Ctrl/Cmd+Z brings it back", async ({ page, server }) => {
+  test("opens from the toolbar with its three suggestions, the two acknowledged findings, what was not checked, and no number; Clear asks, and Ctrl/Cmd+Z brings it back", async ({ page, server }) => {
     await openDiagram(page, "landscape");
     await expect(page.getByTestId("findings-btn")).toHaveAttribute("aria-label", "Findings");
     await expect(page.getByTestId("findings-btn").locator(".comments-count")).toHaveCount(0);
     await page.getByTestId("findings-btn").click();
     await expect(page).toHaveURL(/p=findings/);
     await expect(page.getByTestId("findings-btn")).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByTestId("findings-count")).toHaveText("Nothing open, 1 acknowledged");
-    const done = page.getByTestId("findings-group-acknowledged");
+    await expect(page.getByTestId("findings-count")).toHaveText("3 suggestions, 2 acknowledged");
+    const suggested = page.getByTestId("findings-group-info");
+    await expect(suggested.locator("[data-row]")).toHaveCount(3);
+    for (const name of ["Event Stream", "Mobile App", "Single-Page Application"]) await expect(suggested).toContainText(`No decision is about "${name}"`);
+    await expect(page.getByTestId("findings-group-acknowledged").locator("[data-row]")).toHaveCount(2);
+    const done = page.locator('[data-section="acknowledged"] [data-rule="structure/bottleneck"]');
     await expect(done).toContainText("Mainframe Banking System");
     await expect(done).toContainText("Acknowledged by Sam (architect) on 2026-11-12");
     await expect(done).toContainText("Known. Core banking stays on the mainframe for now");
     await expect(done).toContainText("What dp could not see");
+    const loop = page.locator('[data-section="acknowledged"] [data-rule="structure/cycle"]');
+    await expect(loop).toContainText("Internet Banking System");
+    await expect(loop).toContainText("Meant to be so.");
     await expect(page.getByTestId("findings-group-not-checked")).toContainText(/scan/i);
-    for (const g of ["error", "warning", "info", "stale"]) await expect(page.getByTestId(`findings-group-${g}`)).toHaveCount(0);
+    for (const g of ["error", "warning", "stale"]) await expect(page.getByTestId(`findings-group-${g}`)).toHaveCount(0);
 
     // Clear asks first; Cancel changes nothing.
     const before = stored(server.root);
-    await clears(page).click();
+    const clear = done.getByRole("button", { name: /^Clear/ });
+    await clear.click();
     await expect(page.getByTestId("dialog")).toContainText("Clear this acknowledgement?");
     await page.getByTestId("dialog-cancel").click();
     expect(stored(server.root)).toBe(before);
-    await clears(page).click();
+    await clear.click();
     await confirmDialog(page);
-    await expect(page.getByTestId("findings-group-info")).toContainText("Mainframe Banking System");
-    await expect(page.getByTestId("findings-group-acknowledged")).toHaveCount(0);
-    await expect.poll(() => stored(server.root).includes("dp.acks")).toBe(false);
-    await expect(page.getByTestId("findings-said")).toHaveText("Acknowledgement cleared. No finding is left to look at, 1 other is open.");
+    await expect(suggested).toContainText("Mainframe Banking System");
+    await expect(done).toHaveCount(0);
+    await expect(loop).toHaveCount(1);
+    await expect.poll(() => stored(server.root).includes("Core banking stays on the mainframe")).toBe(false);
+    await expect(page.getByTestId("findings-said")).toHaveText("Acknowledgement cleared. No finding is left to look at, 4 others are open.");
     expect(await focusInPage(page)).toBe(true);
     // A suggestion has no number on the button.
     await expect(page.getByTestId("findings-btn").locator(".comments-count")).toHaveCount(0);
+    // A warning has one.
+    await loop.getByRole("button", { name: /^Clear/ }).click();
+    await confirmDialog(page);
+    await expect(page.getByTestId("findings-said")).toHaveText("Acknowledgement cleared. 1 finding is left to look at, 4 others are open.");
+    await expect(page.getByTestId("findings-btn").locator(".comments-count")).toHaveText("1");
+    await expect(page.getByTestId("findings-group-acknowledged")).toHaveCount(0);
+    await expect.poll(() => stored(server.root).includes("dp.acks")).toBe(false);
 
     await page.getByTestId("findings-close").click();
     await expect(page.getByTestId("findings-page")).toHaveCount(0);
     await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(() => stored(server.root)).toContain("Meant to be so.");
+    await page.keyboard.press("ControlOrMeta+z");
     await expect.poll(() => stored(server.root)).toBe(before);
     await page.getByTestId("findings-btn").click();
-    await expect(page.getByTestId("findings-group-acknowledged")).toContainText("Sam (architect) on 2026-11-12");
+    await expect(done).toContainText("Sam (architect) on 2026-11-12");
+    await expect(loop).toContainText("Sam (architect) on 2026-12-10");
 
     // Escape closes the page.
     await page.keyboard.press("Escape");
@@ -167,7 +186,7 @@ test.describe("acknowledging", () => {
 
     await expect(page.getByTestId("findings-group-acknowledged").getByTestId(`finding-${f.id}`)).toContainText("Moving next week.");
     await expect(page.getByTestId("findings-group-warning")).toHaveCount(0);
-    await expect(page.getByTestId("findings-said")).toHaveText("Acknowledged. No finding is left to look at.");
+    await expect(page.getByTestId("findings-said")).toHaveText("Acknowledged. No finding is left to look at, 3 others are open.");
     await expect.poll(() => focusInPage(page)).toBe(true);
     await expect(page.getByTestId("findings-btn").locator(".comments-count")).toHaveCount(0);
     expect(stored(server.root)).toContain("dp.acks");
@@ -363,7 +382,7 @@ test.describe("Reload and the targets", () => {
     fs.mkdirSync(path.join(server.root, MISSING));
     await expect(page.getByTestId("findings-reloaded")).toHaveText("");
     await page.getByTestId("findings-reload").click();
-    await expect(page.getByTestId("findings-reloaded")).toHaveText("Checked again: Nothing open, 1 acknowledged.");
+    await expect(page.getByTestId("findings-reloaded")).toHaveText("Checked again: 3 suggestions, 2 acknowledged.");
     await expect(page.getByTestId(`finding-${f.id}`)).toHaveCount(0);
     await expect(page.getByTestId("findings-group-warning")).toHaveCount(0);
   });
@@ -567,6 +586,8 @@ test.describe("a narrow window", () => {
 interface Sites {
   full: string;
   without: string;
+  /** The export without the reference notes. */
+  noNotes: string;
   /** Every file of the export without findings, as text. */
   withoutText: string;
 }
@@ -594,7 +615,8 @@ const exported = plain.extend<object, { sites: Sites | null }>({
       };
       const full = await make("full", []);
       const without = await make("without", ["findings"]);
-      await use({ full: full.url, without: without.url, withoutText: without.text });
+      const noNotes = await make("no-notes", ["library"]);
+      await use({ full: full.url, without: without.url, noNotes: noNotes.url, withoutText: without.text });
       fs.rmSync(dir, { recursive: true, force: true });
     },
     { scope: "worker" },
@@ -615,6 +637,24 @@ exported.describe("the static export", () => {
     await expect(acks(page)).toHaveCount(0);
     await expect(clears(page)).toHaveCount(0);
     expect(await page.evaluate(() => (window as any).__DP_EXPORT_MISSES__ ?? [])).toEqual([]);
+    expect(w.bad).toEqual([]);
+    expect(w.errors).toEqual([]);
+  });
+
+  exported("a finding links to the note about its rule only when the notes are in it, and never to the Rules page", async ({ page, sites }) => {
+    exported.skip(!sites, "The export UI is not built (static-export/)");
+    const w = watch(page);
+    const rule = page.getByTestId("finding-rule-structure/cycle");
+    await openSite(page, { url: sites!.noNotes, project: "", out: "" }, "#/d/landscape?p=findings");
+    await expect(rule).toHaveText("Rule: No loops of dependencies");
+    await expect(page.getByTestId("findings").locator(".finding-rule button")).toHaveCount(0);
+
+    await openSite(page, { url: sites!.full, project: "", out: "" }, "#/d/landscape?p=findings");
+    await expect(rule.getByRole("button", { name: /^(Rule|Show rule)/ })).toHaveCount(0);
+    await rule.getByRole("button", { name: "Big Ball of Mud" }).click();
+    await expect(page.getByTestId("reference-entry").getByRole("heading", { level: 2, name: "Big Ball of Mud" })).toBeVisible();
+    // The note names its rules, and there is no page to open for one.
+    await expect(page.locator('button[data-testid^="reference-rule-"]')).toHaveCount(0);
     expect(w.bad).toEqual([]);
     expect(w.errors).toEqual([]);
   });

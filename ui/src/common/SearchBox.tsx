@@ -25,7 +25,7 @@ export const SEARCH_PAGES: { page: string; label: string; sub: string; keywords:
     page: "rules",
     label: "Rules",
     sub: "Page · which checks run, how serious each is, and its limits",
-    keywords: ["rules", "rule", "presets", "c4 basics", "checks", "severity", "limits", "switch off"],
+    keywords: ["rules", "rule", "presets", "c4 basics", "microservices", "event-driven", "security basics", "layers", "checks", "severity", "limits", "switch off"],
   },
   {
     page: "metrics",

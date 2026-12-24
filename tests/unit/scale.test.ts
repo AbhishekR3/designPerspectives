@@ -11,6 +11,7 @@ import { checkProject, dataAccessWarnings } from "../../src/core/cliReports.js";
 import { ChecklistStore, checklistPath } from "../../src/core/checklist.js";
 import { CommentStore, commentsPath } from "../../src/core/comments.js";
 import { Drafts } from "../../src/core/drafts.js";
+import { computeFindings } from "../../src/core/findingChecks.js";
 import { projectNotices } from "../../src/core/notices.js";
 import { checkRules } from "../../src/core/rules/checklist.js";
 import { DiskCode, GitCode } from "../../src/core/codeFiles.js";
@@ -25,6 +26,7 @@ import { loadInterview, scanMark } from "../../src/import/importStatus.js";
 import { laterCards, planInterview } from "../../src/import/interview.js";
 import { scanRepo } from "../../src/import/scan.js";
 import { accessMatrix } from "../../src/shared/dataAccess.js";
+import { PRESET_IDS } from "../../src/shared/rules.js";
 import { CHECKLIST_RULES, type FindingsResponse, type ImportFile, type MetricsResponse } from "../../src/shared/types.js";
 import { stableJson } from "../../src/core/util.js";
 import { bmoSuggestionsPath, readKept, writeRun } from "../../src/assistant/interviewBmo.js";
@@ -93,6 +95,9 @@ const BASE_BUDGET = {
   findingsLarge: 250, // measured 44 to 55 ms (model L); 68 to 85 ms with the C4 basics rules of Wave 8 (20,000 lines without a technology); floor
   // Wave 8, same machine, 2026-12-24, four runs, while other programs ran beside them.
   findingsEmpty: 420, // measured 118 to 140 ms: model L with no description, technology or label anywhere, 50,000 findings
+  // The same day, ten runs beside a browser test run (load average 10 to 15): 212 to 272 ms, when findingsEmpty took 246 ms. About
+  // 140 ms alone when the rules were written; 3x of that.
+  findingsPresets: 420, // model L with every preset on: computeFindings itself, the index included (no code, scan, files or decisions)
   // Wave 33b, same machine, 2026-12-22, one run each when written: about 10x, so only a change of the order of the work fails.
   planParts: 11_000, // measured 1,104 ms: the parts of C2 of a scan with 200 services (400 candidates) in a window of 64,000 tokens (8 parts)
   mergeLargePart: 3_000, // see below: an answer near what an import file may hold, every line to one candidate nobody has an object for
@@ -360,6 +365,21 @@ describe.skipIf(!RUN_L)("model L: 5,000 elements and 20,000 lines", () => {
     expect(body.findings.length).toBeLessThan(1_000); // the first 100 of each rule in full
     expect(all("descriptions")).toBe(5_020);
     expect(all("labels")).toBeGreaterThanOrEqual(20_000);
+  });
+
+  it("computes the findings with every preset on (Wave 8)", { timeout: 300_000 }, async () => {
+    const root = tmp();
+    writeLargeProject(root, SIZE_L);
+    const { workspace, decisions, sidecar } = new Project(root);
+    const notHere = { problem: "Not looked at here." };
+    const rules = { presets: [...PRESET_IDS], overrides: {} };
+    const r = await timedBest("L findings, every preset", BUDGET.findingsPresets, () =>
+      computeFindings({ workspace, decisions, index: buildIndex(workspace), rules, tagGroups: sidecar.tagGroups, code: notHere, scan: notHere, attachments: notHere, checklist: notHere }),
+    );
+    const count = (rule: string): number => r.items.filter((i) => i.finding.rule === rule).length;
+    // The rules that walk every line found something: loops, coupling, and lines without a technology.
+    for (const rule of ["structure/cycle", "structure/many-dependents", "structure/god-component"]) expect(count(rule), rule).toBeGreaterThan(0);
+    expect(count("c4/line-technology")).toBeGreaterThanOrEqual(20_000);
   });
 
   it("measures every system, container and component through GET /api/metrics, and opens a component diagram", { timeout: 300_000 }, async () => {

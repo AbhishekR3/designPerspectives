@@ -184,7 +184,9 @@ test.describe("the address of a note", () => {
     const rules = () => JSON.parse(fs.readFileSync(path.join(server.root, "architecture", "designperspectives.json"), "utf-8")).rules;
     const r = await fetch(`${server.url}api/rules-settings`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ presets: { "c4-basics": false } }) });
     expect(r.ok, await r.text()).toBe(true);
-    expect(rules()).toEqual({ presets: [] });
+    // The demo's own rules, without that preset.
+    const changed = rules();
+    expect(changed.presets).toEqual(["structure"]);
     await page.reload();
     await openDiagram(page, KEY);
     await page.getByTestId("reference-btn").click();
@@ -194,7 +196,7 @@ test.describe("the address of a note", () => {
     await kind.selectOption("pattern");
     await kind.press("ControlOrMeta+z");
     await page.waitForTimeout(400);
-    expect(rules()).toEqual({ presets: [] });
+    expect(rules()).toEqual(changed);
     await expect(kind).toHaveValue("pattern");
   });
 
