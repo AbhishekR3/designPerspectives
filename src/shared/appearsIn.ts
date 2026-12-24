@@ -9,39 +9,39 @@
  * that can draw it (rule 4), in the order of the lists. Each diagram is given its place in that order once, and an
  * element's list is sorted by it.
  *
- * The rules, with the line of src/core/diagrams.ts each comes from:
- * 1. Static diagrams (`candidateRefs` :247-255, `validRef` :90-98): the landscape; `context-S` and `containers-S` for each
+ * The rules, with the function of src/core/diagrams.ts each comes from:
+ * 1. Static diagrams (`candidateRefs`, `validRef`): the landscape; `context-S` and `containers-S` for each
  *    software system S; `components-C` for each container C.
- * 2. Boxes in scope (`mapper` :111-141, `compute` :147): every person and software system on the landscape, S on
+ * 2. Boxes in scope (`scopeOf`, `compute`): every person and software system on the landscape, S on
  *    `context-S`, the containers of S on `containers-S`, the components of C on `components-C`. They are boxes there with
  *    or without a relationship.
- * 3. Ends (`mapper` :111-141): each end of a relationship is mapped to the box that stands for it, or to nothing.
- *    - The landscape and `context-S` (:112-116): the end's top-level element (its software system, or the person).
- *    - `containers-S` (:117-127): an end inside S, to the container of S that holds it (itself, for a container); S itself,
+ * 3. Ends (`boxOn`): each end of a relationship is mapped to the box that stands for it, or to nothing.
+ *    - The landscape and `context-S`: the end's top-level element (its software system, or the person).
+ *    - `containers-S`: an end inside S, to the container of S that holds it (itself, for a container); S itself,
  *      to nothing; an end outside S, to its top-level element.
- *    - `components-C`, with C in the system S (:128-140): an end inside C, to the component of C that holds it; C itself,
+ *    - `components-C`, with C in the system S: an end inside C, to the component of C that holds it; C itself,
  *      to nothing; an end elsewhere in S, to the container of S that holds it; S itself, to nothing; an end outside S, to
  *      its top-level element.
- * 4. Drawn (`compute` :155-162): a relationship is not drawn on a diagram when an end maps to nothing, when both ends map
+ * 4. Drawn (`compute`): a relationship is not drawn on a diagram when an end maps to nothing, when both ends map
  *    to one box, or, off the landscape, when neither end maps to a box in scope. Otherwise both mapped ends are boxes there.
- *    So only seven diagrams can draw a relationship: the landscape; the context and the containers diagrams of each end's
+ *    So only seven diagrams can draw a relationship (`diagramsOfLine`): the landscape; the context and the containers diagrams of each end's
  *    top-level element, when it is a software system; the components diagram of each end's parent, when it is a container.
- * 5. Lines (`compute` :163-215). When both ends map to themselves, the relationship is a line of its own: `line.own` is
- *    true and `line.edgeId` is its ID (:163). Otherwise it is part of the derived line `derived:<a>-><b>` between the boxes
- *    a and b it maps to (:183-185, :198), and `line.own` is false. A derived line is dropped when an explicit relationship
- *    joins the same two boxes in the same direction (:189-192). A box drawn on a diagram maps to itself there, so that
+ * 5. Lines (`compute`). When both ends map to themselves, the relationship is a line of its own: `line.own` is
+ *    true and `line.edgeId` is its ID. Otherwise it is part of the derived line `derived:<a>-><b>` between the boxes
+ *    a and b it maps to, and `line.own` is false. A derived line is dropped when an explicit relationship
+ *    joins the same two boxes in the same direction. A box drawn on a diagram maps to itself there, so that
  *    explicit relationship is any relationship from a to b, and the relationships of a dropped line are not on that
  *    diagram as any line.
- * 6. Listed only (`diagramList` :470-526): a static or connector diagram counts only when /api/state lists it in
+ * 6. Listed only (`diagramList`): a static or connector diagram counts only when /api/state lists it in
  *    `diagrams`. Code diagrams are left out.
  * 7. Connector diagrams (src/core/connectors.ts `connectorDiagram`): `connector-<relId>`, where listed, holds the
  *    relationship's two ends as boxes and the relationship itself as its inside (its stages), not as one line. The
  *    relationship's entry has no `line`: the diagram opens on its connector panel. A stage linked to an element is a stage
  *    box, not the element's box, so the element does not appear there for it.
- * 8. Flows (src/core/flows.ts `endpoints` :105-113, `flowDiagram`): a flow's boxes are both ends of each step's
+ * 8. Flows (src/core/flows.ts `endpoints`, `flowDiagram`): a flow's boxes are both ends of each step's
  *    relationship, and each of those relationships is a line of its own (`line.edgeId` its ID); a step whose relationship
  *    is gone is skipped. A flow whose key names a static diagram, listed or not, is not drawn (src/core/diff.ts
- *    `diagramOf` tries the static diagram first, `parseKey` :74-80 and `validRef` :90-98), and of two flows with one key
+ *    `diagramOf` tries the static diagram first, `parseKey` and `validRef`), and of two flows with one key
  *    only the first is.
  * 9. A relationship with an end that is not an element (validate.ts: "points to a missing element") is drawn nowhere here:
  *    core cannot draw a diagram that holds it.
@@ -182,7 +182,7 @@ export function appearsInIndex(input: AppearsInInput): (id: string) => AppearsIn
     shown.set(d.key, s);
     if (d.level === "connector" && d.key.startsWith("connector-")) connectorOf.set(d.key.slice("connector-".length), s);
   }
-  // A key that names a static diagram (diagrams.ts `parseKey` :74-80 and `validRef` :90-98, connector and code included).
+  // A key that names a static diagram (diagrams.ts `parseKey` and `validRef`, connector and code included).
   const kindIs = (kind: string) => (id: string) => els.get(id)?.kind === kind;
   const scopeTests: [string, (scope: string) => boolean][] = [
     ["context-", kindIs("softwareSystem")],

@@ -105,55 +105,59 @@ export function keyIsValid(ws: Workspace, idx: Index, key: string): boolean {
 
 // --------------------------------------------------------------------------- content
 
-type Mapper = (e: string) => string | null;
+/** The boxes a diagram draws by itself, with or without a line: everybody on the landscape, else what is directly inside its subject (a context diagram: the system). */
+function scopeOf(idx: Index, r: DiagramRef): string[] {
+  if (r.level === "landscape") return [...idx.ws.model.people.map((p) => p.id), ...idx.ws.model.softwareSystems.map((s) => s.id)];
+  if (r.level === "context") return [r.scope!];
+  return [...idx.childrenOf(r.scope!)];
+}
 
-/** (in-scope ids, map function element -> shown node or null) */
-function mapper(idx: Index, r: DiagramRef): [string[], Mapper] {
-  if (r.level === "landscape") {
-    const inScope = [...idx.ws.model.people.map((p) => p.id), ...idx.ws.model.softwareSystems.map((s) => s.id)];
-    return [inScope, (e) => idx.top(e)];
-  }
-  if (r.level === "context") return [[r.scope!], (e) => idx.top(e)];
-  if (r.level === "container") {
-    const system = r.scope!;
-    return [
-      [...idx.childrenOf(system)],
-      (e) => {
-        const chain = idx.ancestors(e);
-        if (chain[chain.length - 1] === system) return e === system ? null : chain[chain.length - 2]!; // the container
-        return chain[chain.length - 1]!;
-      },
-    ];
-  }
+/** Whether a box of a static diagram is one of `scopeOf`. */
+export const inScope = (idx: Index, r: DiagramRef, box: string): boolean => (r.level === "landscape" ? true : r.level === "context" ? box === r.scope : idx.parentOf(box) === r.scope);
+
+/**
+ * The box of a static diagram that stands for an element, or null when none does (the diagram's own subject, and the system it is
+ * in). The one rule by which a line of the model is lifted to a diagram: `compute`, `drawnInMap` and the metrics (metrics.ts) ask it.
+ * src/shared/appearsIn.ts mirrors it for the page.
+ */
+export function boxOn(idx: Index, r: DiagramRef, elementId: string): string | null {
+  if (r.level === "landscape" || r.level === "context") return idx.top(elementId);
+  const chain = idx.ancestors(elementId);
+  const top = chain[chain.length - 1]!;
+  if (r.level === "container") return top !== r.scope ? top : elementId === r.scope ? null : chain[chain.length - 2]!; // the container
   // component
-  const container = r.scope!;
-  const system = idx.parentOf(container);
-  return [
-    [...idx.childrenOf(container)],
-    (e) => {
-      const chain = idx.ancestors(e);
-      const at = chain.indexOf(container);
-      if (at >= 0) return e === container ? null : chain[at - 1]!;
-      if (chain[chain.length - 1] === system) return e === system ? null : chain[chain.length - 2]!; // a sibling container
-      return chain[chain.length - 1]!;
-    },
-  ];
+  const at = chain.indexOf(r.scope!);
+  if (at >= 0) return at === 0 ? null : chain[at - 1]!;
+  const system = idx.parentOf(r.scope!);
+  return top !== system ? top : elementId === system ? null : chain[chain.length - 2]!; // a sibling container
+}
+
+/**
+ * The static diagrams that can draw a line between two elements, seven at most: the landscape; the context and the container diagram
+ * of the system each end is in (or is); the component diagram of the container each end is directly in. No other has an end in its
+ * scope. Whether one of them does draw it is for `boxOn` to say.
+ */
+export function diagramsOfLine(idx: Index, sourceId: string, destinationId: string): DiagramRef[] {
+  const refs = [ref("landscape", null)];
+  const systems = new Set([idx.top(sourceId), idx.top(destinationId)]);
+  for (const s of systems) if (idx.kindOf(s) === "softwareSystem") refs.push(ref("context", s), ref("container", s));
+  const parents = new Set([idx.parentOf(sourceId), idx.parentOf(destinationId)]);
+  for (const c of parents) if (c !== null && idx.kindOf(c) === "container") refs.push(ref("component", c));
+  return refs;
 }
 
 /** Node IDs and edges shown on a diagram. */
 export function compute(idx: Index, r: DiagramRef): [string[], RawEdge[]] {
-  const [inScope, m] = mapper(idx, r);
-  const scopeSet = new Set(inScope);
-  const nodes = [...inScope];
+  const nodes = scopeOf(idx, r);
   const seen = new Set(nodes);
   const explicit: RawEdge[] = [];
   const derived = new Map<string, { a: string; b: string; ids: string[] }>();
 
   for (const rel of idx.relationships.values()) {
-    const a = m(rel.sourceId);
-    const b = m(rel.destinationId);
+    const a = boxOn(idx, r, rel.sourceId);
+    const b = boxOn(idx, r, rel.destinationId);
     if (a === null || b === null || a === b) continue;
-    if (r.level !== "landscape" && !scopeSet.has(a) && !scopeSet.has(b)) continue;
+    if (!inScope(idx, r, a) && !inScope(idx, r, b)) continue;
     for (const n of [a, b]) {
       if (!seen.has(n)) {
         seen.add(n);
@@ -254,20 +258,34 @@ function candidateRefs(idx: Index): DiagramRef[] {
   return refs;
 }
 
-/** For each relationship, the most detailed diagram that draws it as a line of its own
- *  (or, failing that, one that shows it as part of a derived line). */
+/**
+ * For each relationship, the most detailed diagram that draws it as a line of its own (or, failing that, one that shows it as part
+ * of a derived line). Each is tried on the few diagrams that can draw it, not on every diagram of the model: that made opening one
+ * diagram of a large model as slow as computing all of them. Of two diagrams of one level, the first in the order of the model.
+ */
 export function drawnInMap(idx: Index): Map<string, string> {
+  const rank = new Map(candidateRefs(idx).map((r, i) => [r.key, i]));
+  const pair = (a: string, b: string): string => `${a}\u0000${b}`;
+  // A box stands for itself where it is drawn, so a derived line gives way (see `compute`) wherever a relationship joins its two boxes.
+  const explicit = new Set([...idx.relationships.values()].map((rel) => pair(rel.sourceId, rel.destinationId)));
   const drawn = new Map<string, string>();
-  const fallback = new Map<string, string>();
-  for (const r of candidateRefs(idx)) {
-    const [, edges] = compute(idx, r);
-    for (const e of edges) {
-      if (e.derived) {
-        for (const rid of e.relationshipIds) if (!fallback.has(rid)) fallback.set(rid, r.key);
-      } else if (!drawn.has(e.id)) drawn.set(e.id, r.key);
+  for (const rel of idx.relationships.values()) {
+    const refs = diagramsOfLine(idx, rel.sourceId, rel.destinationId).sort((x, y) => rank.get(x.key)! - rank.get(y.key)!);
+    let derived: string | null = null;
+    for (const r of refs) {
+      const a = boxOn(idx, r, rel.sourceId);
+      const b = boxOn(idx, r, rel.destinationId);
+      if (a === null || b === null || a === b || (!inScope(idx, r, a) && !inScope(idx, r, b))) continue;
+      if (a === rel.sourceId && b === rel.destinationId) {
+        derived = null;
+        drawn.set(rel.id, r.key);
+        break;
+      }
+      if (derived === null && !explicit.has(pair(a, b))) derived = r.key;
     }
+    if (derived !== null) drawn.set(rel.id, derived);
   }
-  return new Map([...fallback, ...drawn]);
+  return drawn;
 }
 
 export function drillKey(idx: Index, elementId: string): string | null {
@@ -371,7 +389,7 @@ export function diagram(ws: Workspace, key: string, sidecar?: Sidecar | null, co
 function staticDiagram(ws: Workspace, idx: Index, r: DiagramRef, drawn: Map<string, string>): RawDiagram {
   const [nodeIds, edges] = compute(idx, r);
   const pos = positionsOf(findView(ws, r.key));
-  const scopeSet = new Set(mapper(idx, r)[0]);
+  const scopeSet = new Set(scopeOf(idx, r));
   const nodes: RawNode[] = nodeIds.map((n) => ({
     ...elementSummary(idx, n),
     inScope: scopeSet.has(n),
@@ -637,8 +655,8 @@ function placement(ws: Workspace, sc: Sidecar): Placement {
   const out: Placement = new Map();
   for (const r of laidOutRefs(ws, idx, sc)) {
     const [nodeIds, edges] = compute(idx, r);
-    const inScope = new Set(mapper(idx, r)[0]);
-    out.set(r.key, { nodes: new Map(nodeIds.map((n) => [n, inScope.has(n)])), edges: new Set(edges.map((e) => e.id)) });
+    const scope = new Set(scopeOf(idx, r));
+    out.set(r.key, { nodes: new Map(nodeIds.map((n) => [n, scope.has(n)])), edges: new Set(edges.map((e) => e.id)) });
   }
   return out;
 }
