@@ -21,6 +21,21 @@ function git(server: Server, ...args: string[]): void {
   execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: server.root, stdio: "ignore" });
 }
 
+test("a draft that no import made asks for no import review, on the page or in its Apply dialog", async ({ page, server }) => {
+  const id = await createDraft(server, "Plain");
+  await call(server, "PATCH", "/elements/atm", { draft: id, body: { description: "Changed in the draft" } });
+  const asked: string[] = [];
+  page.on("request", (r) => r.url().includes("/api/import/review") && asked.push(r.url()));
+  await openDiagram(page, "landscape");
+  await page.getByTestId(`draft-${id}`).click();
+  await expect(page.getByTestId("draft-banner")).toContainText("Draft: Plain");
+  await page.getByTestId("node-atm").click();
+  await expect(page.getByTestId("field-name")).toHaveValue("ATM");
+  await page.getByTestId("draft-apply").click();
+  await expect(page.getByTestId("apply-confirm")).toBeVisible();
+  expect(asked).toEqual([]);
+});
+
 test("plan a change in a draft, apply it, undo it, discard another", async ({ page, server }) => {
   await openDiagram(page, "containers-internet-banking-system");
 

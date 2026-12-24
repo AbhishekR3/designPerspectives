@@ -107,6 +107,9 @@ test.describe("decisions", () => {
         { title: "Design doc", kind: "web", target: "https://example.com/design", note: "the proposal" },
         { title: "The pipeline", kind: "code", target: "demo/sample_code/pipeline/dag.py", lines: { from: 1, to: 3 }, note: "" },
         { title: "Spec", kind: "local", target: "~/specs/design.pdf", note: "private copy" },
+        { title: "~/specs/other.pdf", kind: "local", target: "~/specs/other.pdf", note: "" },
+        { title: "https://example.com/plain", kind: "web", target: "https://example.com/plain", note: "" },
+        { title: "demo/sample_code/pipeline/dag.py", kind: "code", target: "demo/sample_code/pipeline/dag.py", lines: { from: 1, to: 3 }, note: "" },
       ],
     });
     expect(r.status).toBeLessThan(300);
@@ -119,7 +122,14 @@ test.describe("decisions", () => {
     await expect(web).toHaveAttribute("target", "_blank");
     await expect(web).toHaveAttribute("rel", /noopener/);
     await expect(page.getByTestId("decision-link-copy-2")).toBeVisible();
-    await expect(record).toContainText("~/specs/design.pdf");
+    // Where a link leads stands once: beside a title of its own, else in the title's place.
+    const line = async (i: number) => (await page.getByTestId("decision-links").locator("li").nth(i).innerText()).replace(/\s+/g, " ").trim();
+    expect(await line(0)).toBe("Design doc https://example.com/design — the proposal");
+    expect(await line(1)).toBe("The pipeline demo/sample_code/pipeline/dag.py:1-3");
+    expect(await line(2)).toBe("Spec ~/specs/design.pdf Copy path — private copy");
+    expect(await line(3)).toBe("~/specs/other.pdf Copy path");
+    expect(await line(4)).toBe("https://example.com/plain");
+    expect(await line(5)).toBe("demo/sample_code/pipeline/dag.py:1-3");
     await expect(page.getByTestId("decision-assumption-" + item.id)).toContainText("Traffic stays under");
     await page.getByTestId("decision-link-1").click();
     await expect(page.getByRole("dialog", { name: "demo/sample_code/pipeline/dag.py" })).toBeVisible();

@@ -84,6 +84,11 @@ export interface CommentsApi {
   askFor(t: CommentTarget): void;
   request: { seq: number; key: string } | null;
   claimed: { current: number };
+  /** Bring this thread into sight in the discussion of its object or diagram, a resolved one too (from the bell, a cite of BMO).
+   *  `inList`: in the list of the diagram on screen, for a thread whose object has no panel here. */
+  show(id: string, inList?: boolean): void;
+  shown: { seq: number; id: string; inList: boolean } | null;
+  shownDone: { current: number };
   add(kind: CommentKind, target: CommentTarget, diagram: string | null, text: string, author: string, position?: Pt, anchor?: CommentAnchor, files?: Uploaded[]): Promise<boolean>;
   /** Place the note of a diagram thread at a point of that diagram (canvas units), or take it off the diagram (null).
    *  `anchor`: the box or line it follows (REC-02); null removes it; left out keeps what it has. */
@@ -111,6 +116,8 @@ export function useComments(state: AppState | null): CommentsApi {
   const [unreadable, setUnreadable] = useState<UnreadableFile[]>(NONE);
   const [request, setRequest] = useState<{ seq: number; key: string } | null>(null);
   const claimed = useRef(0);
+  const [shown, setShown] = useState<CommentsApi["shown"]>(null);
+  const shownDone = useRef(0);
   const viewCentre = useRef<{ key: string; centre(): Pt } | null>(null);
   const seq = useRef(0);
   const loaded = !!state;
@@ -177,6 +184,9 @@ export function useComments(state: AppState | null): CommentsApi {
     claimed,
     viewCentre,
     askFor: (t) => setRequest((r) => ({ seq: (r?.seq ?? 0) + 1, key: targetKey(t) })),
+    show: (id, inList = false) => setShown((s) => ({ seq: (s?.seq ?? 0) + 1, id, inList })),
+    shown,
+    shownDone,
     add: (kind, target, diagram, text, author, position, anchor, files) =>
       act(() => api.addComment({ kind, target, diagram, text, ...(position ? { position } : {}), ...(anchor ? { anchor } : {}), ...(author ? { author } : {}), ...addOf(files) })),
     place: (id, position, anchor) => act(() => api.updateComment(id, { position, ...(anchor !== undefined ? { anchor } : {}) })),
@@ -641,6 +651,28 @@ export function UnreadableFiles({ files, noun, testId }: { files: readonly Unrea
 
 // ---------------------------------------------------------------- the block in a details panel
 
+/**
+ * The thread asked for with `CommentsApi.show`, once a list that holds it (`among`) is on screen: `bring` makes the list show it
+ * (`listed` says whether it does), then it is scrolled to and marked, once. The answer is the ref of the element around the list.
+ */
+function useShownThread<E extends HTMLElement>(c: CommentsApi | null, inList: boolean, among: CommentThread[], listed: (t: CommentThread) => boolean, bring: (t: CommentThread) => void) {
+  const root = useRef<E>(null);
+  const asked = c?.shown?.inList === inList ? c.shown : null;
+  const thread = asked ? among.find((t) => t.id === asked.id) : undefined;
+  const there = !!thread && listed(thread);
+  useEffect(() => {
+    if (!c || !asked || !thread || c.shownDone.current === asked.seq) return;
+    if (!there) return bring(thread);
+    c.shownDone.current = asked.seq;
+    const el = root.current?.querySelector(`[data-testid="thread-${thread.id}"]`);
+    el?.scrollIntoView({ block: "nearest" });
+    el?.classList.add("flash");
+    window.setTimeout(() => el?.classList.remove("flash"), 1600);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per request, as soon as the thread is in the list
+  }, [asked?.seq, thread?.id, there]);
+  return root;
+}
+
 /** Comments about one object (or one diagram), with a place to write a new one. */
 export function Discussion({ target, diagramKey, title = "Discussion" }: { target: CommentTarget; diagramKey: string; title?: string }) {
   const c = useCommentsApi();
@@ -656,13 +688,20 @@ export function Discussion({ target, diagramKey, title = "Discussion" }: { targe
       setComposing(true);
     }
   }, [c, c?.request, key]);
+  const mine = (c?.threads ?? EMPTY).filter((t) => sameTarget(t.target, target));
+  const root = useShownThread<HTMLElement>(
+    c,
+    false,
+    mine,
+    (t) => t.status === "open" || showResolved,
+    () => setShowResolved(true),
+  );
   if (!c) return null;
-  const mine = c.threads.filter((t) => sameTarget(t.target, target));
   const open = mine.filter((t) => t.status === "open");
   const resolved = mine.filter((t) => t.status === "resolved");
   if (!c.can && mine.length === 0) return null;
   return (
-    <section className="discussion" data-testid="discussion" aria-label={title}>
+    <section className="discussion" data-testid="discussion" aria-label={title} ref={root}>
       <h4>
         <Icon name="comment" size={13} /> {title}
         {open.length > 0 && <span className="count">{open.length}</span>}
@@ -729,15 +768,26 @@ export function DiagramComments({
   onSelect,
   onReveal,
   onOpen,
+  onShowThread,
 }: {
   state: AppState;
   diagram: Diagram;
   onSelect(s: Selection): void;
   onReveal(elementId: string): void;
   onOpen(key: string): void;
+  /** Show a thread where its line is drawn, on another diagram if need be. */
+  onShowThread(threadId: string): void;
 }) {
   const c = useCommentsApi();
   const [filter, setFilter] = useState<Filter>("open");
+  const others = (c?.threads ?? EMPTY).filter((t) => t.target.type !== "diagram" || t.target.id !== diagram.key);
+  const root = useShownThread<HTMLDivElement>(
+    c,
+    true,
+    others,
+    (t) => passes(t, filter),
+    (t) => setFilter(t.status),
+  );
   if (!c) return null;
   const elName = (id: string) => state.elements.find((e) => e.id === id)?.name ?? id;
   const relLabel = (id: string) => {
@@ -747,7 +797,6 @@ export function DiagramComments({
   const nodeIds = new Set(diagram.nodes.map((n) => n.id));
   const edgeOf = (relId: string) => diagram.edges.find((e) => !e.derived && e.relationshipIds.includes(relId));
   const here = (t: CommentThread) => (t.target.type === "element" ? nodeIds.has(t.target.id) : t.target.type === "relationship" ? !!edgeOf(t.target.id) : false);
-  const others = c.threads.filter((t) => t.target.type !== "diagram" || t.target.id !== diagram.key);
   const onThis = others.filter(here).filter((t) => passes(t, filter));
   const elsewhere = others.filter((t) => !here(t) && !t.missing).filter((t) => passes(t, filter));
   const gone = others.filter((t) => !here(t) && t.missing).filter((t) => passes(t, filter));
@@ -788,7 +837,7 @@ export function DiagramComments({
       return (
         <p className="about">
           About the connection{" "}
-          <button className="link" onClick={() => (e ? onSelect({ type: "edge", id: e.id }) : onReveal(state.relationships.find((r) => r.id === id)?.sourceId ?? id))} data-testid={`about-${t.id}`}>
+          <button className="link" onClick={() => (e ? onSelect({ type: "edge", id: e.id }) : onShowThread(t.id))} data-testid={`about-${t.id}`}>
             {relLabel(id)}
           </button>
         </p>
@@ -813,7 +862,7 @@ export function DiagramComments({
   );
 
   return (
-    <div className="diagram-comments" data-testid="diagram-comments">
+    <div className="diagram-comments" data-testid="diagram-comments" ref={root}>
       <UnreadableFiles files={c.unreadable} noun="comment" testId="comments-unreadable" />
       <Discussion target={{ type: "diagram", id: diagram.key }} diagramKey={diagram.key} title="About this diagram" />
       <section className="discussion" aria-label="Comments on what this diagram shows">

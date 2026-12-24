@@ -161,7 +161,10 @@ const REFERENCE_LIST: Clean<ReferenceListResponse> = {
 export function nameOnly(l: DecisionLink): DecisionLink {
   if (l.kind !== "local") return l;
   const parts = l.target.split("/").filter((p) => p && p !== "~");
-  return { ...l, target: parts[parts.length - 1] ?? "(file)", pathRemoved: true };
+  const name = parts[parts.length - 1] ?? "(file)";
+  // The title can be the path itself, and a title or a note can hold it.
+  const cut = (text: string) => text.split(l.target).join(name);
+  return { ...l, title: cut(l.title), target: name, note: cut(l.note), pathRemoved: true };
 }
 
 /** A `local:` path written as text (in a section dp does not parse): up to white space, a closing bracket or a quote. */

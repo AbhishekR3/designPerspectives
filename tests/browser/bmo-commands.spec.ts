@@ -64,6 +64,25 @@ test.describe("chat commands, no LLM connected", () => {
   test("find, free text searched instead, notes and decisions about", async ({ page }) => {
     await commandsWork(page, true);
   });
+
+  test("a chip of a relationship the open diagram does not draw opens one that does, with the line selected; so does a chip of its thread", async ({ page }) => {
+    const line = page.locator(".react-flow__edge.selected");
+    const thread = page.getByTestId("thread-c-0de0000003");
+    const pick = async (to: string, label: string) => {
+      await page.reload();
+      await openChat(page);
+      await run(page, "find ATM uses Mainframe Banking System", 1);
+      await page.locator(`[data-testid="bmo-command-chip"][data-cite-to="${to}"]`).getByText(label, { exact: true }).click();
+      await expect(page).toHaveURL(/#\/d\/landscape/);
+      await expect(line).toHaveAttribute("data-id", "atm--mainframe-banking-system");
+      await expect(page.getByTestId("edge-panel")).toContainText("Mainframe Banking System");
+    };
+    await pick("object", "ATM → Mainframe Banking System");
+    await expect(page.getByTestId("edge-panel")).toContainText("Show 1 resolved"); // only a thread that was asked for opens them
+    await expect(thread).toHaveCount(0);
+    await pick("comment", "idea by Ana Lima about ATM → Mainframe Banking System");
+    await expect(thread).toBeInViewport();
+  });
 });
 
 test.describe("chat commands, LLM use off", () => {
@@ -105,19 +124,64 @@ test.describe("chat commands, an LLM connected", () => {
 });
 
 test.describe("help card search", () => {
-  test("search results show headings and can be reached with the keyboard", async ({ page }) => {
+  test("a result is reached with the keyboard, opens to its whole section and closes again, one at a time", async ({ page }) => {
     await page.getByTestId("breadcrumb").waitFor();
     await page.getByTestId("canvas").waitFor();
     await page.keyboard.press("?");
     await expect(page.getByTestId("help-card")).toBeVisible();
-    await page.getByTestId("help-search").fill("apply a draft");
-    const hit = page.getByTestId("help-result-0");
-    await expect(hit).toBeVisible();
-    await expect(hit.locator("strong")).not.toHaveText("");
-    await page.getByTestId("help-search").press("Tab");
-    await expect(hit).toBeFocused();
-    await page.getByTestId("help-search").fill("zzzqqqxxyy");
+    const search = page.getByTestId("help-search");
+    const hit = (i: number) => page.getByTestId(`help-result-${i}`).getByRole("button");
+    const text = page.getByTestId("help-result-text");
+    await search.fill("apply a draft");
+    await expect(hit(0)).toBeVisible();
+    await expect(hit(0).locator("strong")).not.toHaveText("");
+    await expect(hit(0)).toHaveAttribute("aria-expanded", "false");
+    await expect(text).toHaveCount(0);
+    const excerpt = (await hit(0).locator(".help-excerpt").textContent())!;
+    await search.press("Tab");
+    await expect(hit(0)).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(hit(0)).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByTestId("help-result-0").getByTestId("help-result-text")).toBeVisible();
+    expect((await text.textContent())!.length).toBeGreaterThan(excerpt.length);
+    await page.keyboard.press("Space");
+    await expect(hit(0)).toHaveAttribute("aria-expanded", "false");
+    await expect(text).toHaveCount(0);
+
+    // Opening another one closes the first, and its button stays in sight.
+    await hit(0).click();
+    await hit(2).click();
+    await expect(hit(0)).toHaveAttribute("aria-expanded", "false");
+    await expect(text).toHaveCount(1);
+    await expect(page.getByTestId("help-result-2").getByTestId("help-result-text")).toBeVisible();
+    await expect(hit(2)).toBeInViewport();
+
+    // Another question starts closed again.
+    await search.fill("zzzqqqxxyy");
     await expect(page.getByTestId("help-search-empty")).toBeVisible();
+    await expect(text).toHaveCount(0);
+  });
+
+  test("a table, a code block, emphasis and a link into the repository are readable text, not raw Markdown", async ({ page }) => {
+    await page.getByTestId("breadcrumb").waitFor();
+    await page.getByTestId("canvas").waitFor();
+    await page.keyboard.press("?");
+    /** Search, open the result with this heading, and give its text. */
+    const openSection = async (query: string, heading: string) => {
+      await page.getByTestId("help-search").fill(query);
+      const li = page.locator('[data-testid^="help-result-"]', { has: page.getByRole("button").filter({ has: page.locator("strong", { hasText: heading }) }) }).first();
+      await li.getByRole("button").click();
+      const body = li.getByTestId("help-result-text");
+      await expect(body).toBeVisible();
+      expect(await body.innerText()).not.toMatch(/\*\*|\]\(|\|\s*-{3}/);
+      // Nothing is wider than the card.
+      expect(await body.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      return body;
+    };
+    const table = await openSection("the pieces draft folder", "The pieces");
+    expect(await table.locator("dl dt").count()).toBeGreaterThan(2);
+    const code = await openSection("install npm", "Install");
+    await expect(code.locator("pre").first()).toBeVisible();
   });
 });
 

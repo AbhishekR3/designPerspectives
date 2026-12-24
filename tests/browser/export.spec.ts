@@ -230,9 +230,45 @@ test.describe("an exported page", () => {
     await expect(links).toContainText("Security review notes");
     await expect(links.locator(".dec-link-path").first()).toHaveText("~/specs/data-masking-review.pdf");
     await expect(page.getByTestId("decision-link-copy-2")).toBeVisible();
+    // The path stands once, beside the link's own title.
+    expect((await links.textContent())!.split("~/specs/data-masking-review.pdf")).toHaveLength(2);
+    // The checklist is not in this export: the page says so, not that the item does not exist.
+    await expect(page.getByTestId("decision-assumptions")).toHaveText("This decision rests on 1 item of the checklist. No item of the checklist is part of this snapshot.");
+    await expect(page.getByTestId("decision-record")).not.toContainText("Not in the checklist");
     expect(await page.evaluate(() => window.__DP_EXPORT_MISSES__ ?? [])).toEqual([]);
     expect(w.bad).toEqual([]);
     expect(w.errors).toEqual([]);
+  });
+
+  test("with the checklist in it, a decision names the items it rests on and says which one is not there; a link without its path stands once", async ({ page, site: _site }) => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), "dp-e2e-export-choices-"));
+    try {
+      const root = path.join(base, "project");
+      initProject(root, { demo: true });
+      const decisions = path.join(root, "architecture", "decisions");
+      const file = path.join(
+        decisions,
+        fs.readdirSync(decisions).find((f) => f.startsWith("0006-"))!,
+      );
+      const text = fs.readFileSync(file, "utf-8").replace("assumptions: [k-0de0000001]", "assumptions: [k-0de0000001, k-0de00000ff]");
+      fs.writeFileSync(file, `${text.trimEnd()}\n- [design.pdf](local:~/specs/design.pdf)\n`);
+      const out = path.join(base, "site");
+      const result = await exportHtml({ root, out, date: "2026-12-01", with: ["checklist"], without: ["local-paths"] });
+      writeExport(result.outDir, result.files);
+      const w = watch(page);
+      await page.goto(`file://${out}/index.html#/d/landscape?p=decisions/0006`);
+      await expect(page.getByTestId("decision-assumption-k-0de0000001")).toBeVisible();
+      await expect(page.getByTestId("decision-assumption-k-0de0000001")).not.toContainText("k-0de0000001");
+      await expect(page.getByTestId("decision-assumption-k-0de0000001")).not.toContainText("Not in the checklist");
+      await expect(page.getByTestId("decision-assumption-k-0de00000ff")).toHaveText("Not in the checklist");
+      const links = page.getByTestId("decision-links").locator("li");
+      await expect(links.nth(2)).toHaveText("Security review notes data-masking-review.pdf (file name only) — Kept by the security team; ask them for a copy");
+      await expect(links.nth(3)).toHaveText("design.pdf (file name only)");
+      expect(w.bad).toEqual([]);
+      expect(w.errors).toEqual([]);
+    } finally {
+      fs.rmSync(base, { recursive: true, force: true });
+    }
   });
 
   test("opens Data access, downloads the same CSV as the app, and the help card has no People link", async ({ page, site }) => {
@@ -275,6 +311,10 @@ test.describe("an exported page", () => {
     await page.keyboard.press("?");
     await expect(page.locator(".hints")).toContainText("Data access: the Data access button");
     await expect(page.getByTestId("help-link-hint-data-access-page")).toHaveCount(0);
+    // The snapshot has no search of dp's help, and says so.
+    await page.getByTestId("help-search").fill("apply a draft");
+    await expect(page.getByTestId("help-search-problem")).toHaveText("Search is not available in this snapshot.");
+    await expect(page.getByTestId("help-result-0")).toHaveCount(0);
     expect(w.bad).toEqual([]);
     expect(w.errors).toEqual([]);
   });

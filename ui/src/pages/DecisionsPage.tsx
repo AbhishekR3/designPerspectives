@@ -12,6 +12,7 @@ import { confirmDialog } from "../common/dialogs";
 import { move } from "../common/unsavedRegistry";
 import { Icon } from "../common/icons";
 import { errorMessage, notify, run } from "../common/notify";
+import { plural } from "../common/plural";
 import { isExport } from "../exportMode";
 import { useLocalFiles } from "../common/LocalFiles";
 import { DecisionEditor, type DecisionBody } from "./DecisionEditor";
@@ -426,24 +427,25 @@ function LinksSection({ links, onOpenFile }: { links: DecisionLink[]; onOpenFile
       <h3>Links</h3>
       <ul className="dec-links" data-testid="decision-links">
         {links.map((l, i) => {
-          const differs = !l.pathRemoved && l.title.trim() !== l.target && l.title.trim() !== linkTarget(l);
+          // The target stands once: beside a title of its own, else in the title's place.
+          const target = linkTarget(l);
+          const named = l.title.trim() !== l.target && l.title.trim() !== target;
           return (
             <li key={i} data-kind={l.kind}>
               {l.kind === "web" && (
                 <a href={l.target} target="_blank" rel="noopener noreferrer" data-testid={`decision-link-${i}`}>
-                  {l.title || l.target}
+                  {named ? l.title : target}
                 </a>
               )}
               {l.kind === "code" && (
                 <button className="link" onClick={() => onOpenFile(l.target, l.lines)} title="Open the file in dp (read only)" data-testid={`decision-link-${i}`}>
-                  {l.title || l.target}
+                  {named ? l.title : target}
                 </button>
               )}
-              {l.kind === "local" && <span data-testid={`decision-link-${i}`}>{l.title || l.target}</span>}
-              {differs && <span className="muted small dec-link-target"> {linkTarget(l)}</span>}
+              {l.kind !== "local" && named && <span className="muted small dec-link-target"> {target}</span>}
+              {l.kind === "local" && named && <span data-testid={`decision-link-${i}`}>{l.title} </span>}
               {l.kind === "local" && !l.pathRemoved && (
                 <>
-                  {" "}
                   <code className="small dec-link-path">{l.target}</code> <CopyButton text={l.target} label="Copy path" className="tiny" testId={`decision-link-copy-${i}`} />
                   {canOpen && !isExport() && (
                     <button
@@ -460,7 +462,6 @@ function LinksSection({ links, onOpenFile }: { links: DecisionLink[]; onOpenFile
               )}
               {l.kind === "local" && l.pathRemoved && (
                 <span className="muted small dec-link-path" data-testid={`decision-link-name-${i}`} title="This snapshot keeps only the file name, not where the file is">
-                  {" "}
                   {l.target} (file name only)
                 </span>
               )}
@@ -474,6 +475,16 @@ function LinksSection({ links, onOpenFile }: { links: DecisionLink[]; onOpenFile
 }
 
 function AssumptionsSection({ d, items }: { d: Decision; items: ChecklistItem[] | null }) {
+  // An export without the checklist (the default) answers with no item at all: that says nothing about the item cited here.
+  if (isExport() && items?.length === 0)
+    return (
+      <>
+        <h3>Assumptions</h3>
+        <p className="muted" data-testid="decision-assumptions">
+          This decision rests on {plural(d.assumptions.length, "item")} of the checklist. No item of the checklist is part of this snapshot.
+        </p>
+      </>
+    );
   return (
     <>
       <h3>Assumptions</h3>
