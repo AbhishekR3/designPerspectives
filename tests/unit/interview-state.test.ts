@@ -128,7 +128,7 @@ const FULL: InterviewFile = {
     "about:folders": { choice: "set", values: { folders: { "b/tests": "back", "a/tests": "keep" } }, by: "Ann", at: NOW },
   },
   context: { c2: { text: "two", by: "Ann", at: NOW }, c1: { text: "one", files: [{ code: "README.md" }], by: "Ann", at: NOW } },
-  drafts: { c1: { draftId: "import-c1-interview", at: NOW } },
+  drafts: { c2: { draftId: "import-c2-interview-2", at: NOW, before: "2026-01-01T00:00:00Z" }, c1: { draftId: "import-c1-interview", at: NOW } },
   made: { "c1:system:Stripe": "stripe", "c1:ask:outside#bank": "bank" },
 };
 
@@ -141,6 +141,8 @@ describe("the file", () => {
     expect(Object.keys(answers["c1:system:Stripe"]!)).toEqual(["choice", "values", "taken", "note", "files", "of", "all", "by", "at"]);
     expect(answers["about:users"]!.values!.who).toEqual({ yes: ["customers", "new:Auditors"], no: ["developers", "staff", "systems"] });
     expect(Object.keys(answers["about:folders"]!.values!.folders!)).toEqual(["a/tests", "b/tests"]);
+    // When a section was built before stands last, and only where it was.
+    expect(JSON.stringify(data.drafts)).toBe(`{"c1":{"draftId":"import-c1-interview","at":"${NOW}"},"c2":{"draftId":"import-c2-interview-2","at":"${NOW}","before":"2026-01-01T00:00:00Z"}}`);
     // Rows and files are a person's own order.
     expect((answers["c1:ask:outside"]!.values!.rows as { name: string }[]).map((r) => r.name)).toEqual(["Bank", "Axe"]);
     expect(answers["c1:system:Stripe"]!.files![0]).toEqual({ local: "~/notes/pay.md", name: "pay.md" });
@@ -187,6 +189,7 @@ describe("the file", () => {
     expect(one({ values: { files: [{ path: "a", line: 0 }] } })).toEqual(["answers.x.values.files[0].line"]);
     expect(at({ schemaVersion: 1, context: { c1: { text: "a", by: null } } })).toEqual(["context.c1.at"]);
     expect(at({ schemaVersion: 1, drafts: { c1: "d" } })).toEqual(["drafts.c1"]);
+    expect(at({ schemaVersion: 1, drafts: { c1: { draftId: "d", at: NOW, before: 1 } } })).toEqual(["drafts.c1.before"]);
     expect(at({ schemaVersion: 1, made: { x: 1 } })).toEqual(["made.x"]);
   });
 
@@ -407,6 +410,11 @@ describe("the values of a field", () => {
     expect(stored(f, "el:bank")).toBe("el:bank");
     expect(errors(f, "el:gone").who).toMatch(/not in the list any more/);
     expect(errors(f, "new:Tax office").who).toMatch(/not in the list any more/);
+    // Never by an ID: the page of another tab can still offer it.
+    const part = card("c2:demo-api", { name: "demo/api", fields: [f] });
+    expect(errorsOf(answer(part, { values: { who: "card:c2:demo-api" } }), part.id).who).toBe("“demo/api” is not in the list any more.");
+    expect(errors(f, "card:c2:folder:src/api").who).toBe("“folder src/api” is not in the list any more.");
+    expect(errors(f, "el:tax-office").who).toBe("“tax-office” is not in the list any more.");
     const typed: InterviewField = { ...f, typed: "Another one" };
     expect(stored(typed, "new: Tax  office ")).toBe("new:Tax  office");
     // Typing the name of something in the list means that thing.

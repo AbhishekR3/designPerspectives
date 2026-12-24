@@ -35,7 +35,7 @@ import { checklistPath, ChecklistStore } from "../core/checklist.js";
 import { DiskCode, type CodeGate, type CodeSource } from "../core/codeFiles.js";
 import { withoutOwnFolders } from "../core/codeView.js";
 import { projectCodeGate } from "../assistant/fileGate.js";
-import { createDecision, today } from "../core/decisions.js";
+import { createDecision } from "../core/decisions.js";
 import type { Drafts } from "../core/drafts.js";
 import { createFlow, listFlows, updateFlow } from "../core/flows.js";
 import {
@@ -58,6 +58,7 @@ import {
 import { WORKSPACE_FILE, type Project } from "../core/project.js";
 import type { Sidecar } from "../core/designPerspectivesFile.js";
 import type { Element, Kind, Relationship, Workspace } from "../core/workspace.js";
+import { isoDay } from "../shared/decisionAlerts.js";
 import type { Decision, FieldError, ImportFile, ImportKept, ImportKeptReason, ImportLevel, ImportObject, ImportReport, ImportReportItem } from "../shared/types.js";
 import { CATALOG_FIELDS, checkImport, KIND_OF, planRelationships, relIdentity, resolveRelRef, techNormaliser, type PlannedRel } from "./checks.js";
 import {
@@ -409,7 +410,7 @@ export function applyImport(
       createDecision(decs, {
         title,
         status: "proposed",
-        date: opts.date ?? today(),
+        date: opts.date ?? isoDay(),
         context: d.context,
         decision: d.decision,
         alternatives: (d.alternatives ?? []).map((a) => ({ name: a.name, whyNot: a.whyNot ?? "", wouldChooseIf: [], notes: "" })),
@@ -471,7 +472,7 @@ export function importToDraft(drafts: Drafts, file: ImportFile, opts: ImportOpti
   if (check.errors.length) throw new ImportRejected(check.errors, check.warnings);
   refuseLinkedOut(main.dir); // before the draft: a refusal leaves nothing behind
   const ledger = settleLedger(main.dir, (id) => fs.existsSync(path.join(drafts.dir, id, WORKSPACE_FILE)));
-  const date = opts.date ?? today();
+  const date = opts.date ?? isoDay();
   const id = drafts.create(opts.title, opts.description ?? "", opts.author, date);
   try {
     const { report, written, origins } = drafts

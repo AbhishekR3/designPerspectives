@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "../api";
-import { connectChoice, routeLine, setConnectChoice } from "../common/bmoConnect";
+import { connectChoice, llmConnected, routeLine, setConnectChoice, switchTo } from "../common/bmoConnect";
 import { errorMessage, notify } from "../common/notify";
 import type { BmoNotSecretEntry, BmoNotSecretList, BmoRouteTest, BmoStatus, CredentialTestResult } from "../types";
 
@@ -16,6 +16,7 @@ export function BmoRoute({ status, projects = [] }: { status: BmoStatus; project
   // In a hub the not-a-secret list and the handoff test belong to a project: one is picked here (no picker in a single project).
   const [project, setProject] = useState(projects[0]?.id ?? "");
   const inHub = projects.length > 0;
+  const connected = llmConnected(status);
   const [, again] = useState(0);
   const [testing, setTesting] = useState(false);
   const [test, setTest] = useState<BmoRouteTest | { error: string } | null>(null);
@@ -36,7 +37,10 @@ export function BmoRoute({ status, projects = [] }: { status: BmoStatus; project
   return (
     <div className="home-box bmo-route" data-testid="bmo-route">
       <h3>How BMO reaches an LLM</h3>
-      <p data-testid="bmo-route-line">{routeLine(status)}</p>
+      <p data-testid="bmo-route-line">
+        {routeLine(status)}
+        {connected && connectChoice() === "handoff" && ". In this browser you chose your own agent or chat app instead."}
+      </p>
       <div className="row wrap">
         {status.canAdmin && (
           <button onClick={() => void runTest()} disabled={testing || !status.enabled} aria-busy={testing} data-testid="bmo-route-test">
@@ -47,15 +51,31 @@ export function BmoRoute({ status, projects = [] }: { status: BmoStatus; project
           onClick={() => {
             setConnectChoice(null);
             again((n) => n + 1);
-            notify.success("BMO will ask again where it needs an LLM.");
+            notify.success(connected ? "BMO uses the connected LLM in this browser." : "BMO will ask again where it needs an LLM.");
           }}
           disabled={connectChoice() === null}
           data-testid="bmo-ask-again"
         >
           Ask again
         </button>
+        {/* The steps for the own agent need `bmo.run` too. In a hub the status knows no project's role. */}
+        {connected && (inHub || status.canRun.ok) && connectChoice() !== "handoff" && (
+          <button
+            onClick={() => {
+              switchTo("own");
+              again((n) => n + 1);
+              notify.success("BMO uses your own agent or chat app in this browser.");
+            }}
+            data-testid="bmo-use-own"
+          >
+            Use my own agent or chat app
+          </button>
+        )}
       </div>
-      <p className="muted small">Ask again forgets, in this browser, that you chose your own agent or chat app or pressed Not now, so the Connect an LLM card and the home line show again.</p>
+      <p className="muted small">
+        Ask again forgets, in this browser, that you chose your own agent or chat app or pressed Not now. BMO then uses the connected LLM; without one, the Connect an LLM card and the home line show
+        again.
+      </p>
       {test && (
         <p className={"error" in test ? "error-text" : "small"} role="status" data-testid="bmo-route-test-result">
           {"error" in test ? test.error : `${RESULT_WORD[test.result]}: ${test.reason}`}

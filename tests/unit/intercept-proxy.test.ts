@@ -18,7 +18,7 @@ afterEach(async () => {
   for (const f of cleanup.splice(0).reverse()) await f();
 });
 
-async function setup(opts: { presenceMs?: number; dir?: string } = {}) {
+async function setup(opts: { presenceMs?: number; upstreamMs?: number; dir?: string } = {}) {
   const target = await startStandIn();
   cleanup.push(() => target.close());
   const dir = opts.dir ?? demoDir();
@@ -27,6 +27,7 @@ async function setup(opts: { presenceMs?: number; dir?: string } = {}) {
   await ok(c.patch("/api/elements/payments-service", { runUrl: target.url }));
   const session = built.ctx.testing;
   if (opts.presenceMs !== undefined) (session as unknown as { presenceMs: number }).presenceMs = opts.presenceMs;
+  if (opts.upstreamMs !== undefined) (session as unknown as { upstreamMs: number }).upstreamMs = opts.upstreamMs;
   cleanup.push(() => session.close());
   const point = await session.openPoint(PAY);
   return { dir, c, session, target, point, base: point.url! };
@@ -287,6 +288,21 @@ describe("pausing a call", () => {
     await new Promise((res) => setTimeout(res, 200));
     expect((await post(base, "/api/payments", { amount: 2 })).status).toBe(200);
     expect(session.state().calls.at(-1)!.note).toMatch(/not paused: no testing page is open/);
+  });
+
+  test("a target that waits for a call dp holds is given more time, and a slow one is not", async () => {
+    const { session, base } = await setup({ upstreamMs: 100 });
+    // Nothing is paused: 100 ms are over before /slow answers.
+    const late = await fetch(base + "/slow");
+    expect(late.status).toBe(504);
+    expect(late.headers.get("x-dp-intercept")).toBe("timeout");
+    session.setBreakpoints([bp()]);
+    const held = post(base, "/api/payments", { amount: 1 });
+    const id = await paused(session);
+    session.setBreakpoints([]);
+    expect((await fetch(base + "/slow")).status).toBe(200);
+    session.release(id, { do: "continue" });
+    expect((await held).status).toBe(200);
   });
 
   test("the hold time is an option, and a held call past it goes on unchanged", async () => {

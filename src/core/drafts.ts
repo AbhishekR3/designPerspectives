@@ -39,13 +39,14 @@ import { syncFlows } from "./flows.js";
 import { logError } from "./logContext.js";
 import { isObj, stableJson } from "./util.js";
 import { changedKeys, merge3, revertClosure, revertUnits, type ClosureOptions } from "./merge.js";
-import { dropPending, dropReview, foldApplied, reviewPath } from "../import/lastImport.js";
+import { dropPending, dropReview, foldApplied, importFilePath, pendingPath, reviewPath } from "../import/lastImport.js";
 import { ModelError, slugify, unique } from "./modelEdits.js";
 import { FileSnapshot, NotFound, Project, SIDECAR_FILE, WORKSPACE_FILE, atomicWrite } from "./project.js";
 import { flatten, isLayoutUnit, sameUnit, unflatten, unitLabel, UnitError, type Units } from "./modelUnits.js";
 import type { Sidecar } from "./designPerspectivesFile.js";
 import type { Workspace } from "./workspace.js";
 import { addedErrors, errors } from "./validate.js";
+import { isoDay } from "../shared/decisionAlerts.js";
 import type { ApplyHeld, ApplyOutcome, ApplyPreview, CodingPlan, Conflict, Decision, DecisionRenumber, DraftInfo } from "../shared/types.js";
 
 export const DRAFTS_DIR = "drafts";
@@ -141,6 +142,11 @@ function parseChanged(v: unknown): { by: string; at: string } | null {
   return { by: v.by, at: v.at };
 }
 
+/** Whether the draft was made by an import: dp keeps the import file (or the pending ledger) for it. */
+export function isImportDraft(modelDir: string, draftId: string): boolean {
+  return fs.existsSync(importFilePath(modelDir, draftId)) || fs.existsSync(pendingPath(modelDir, draftId));
+}
+
 export class Drafts {
   readonly dir: string;
   private open = new Map<string, Project>();
@@ -233,6 +239,7 @@ export class Drafts {
       link: s(meta.link),
       plannedFiles: new CodePlan(f).files().size,
       ...(changed ? { changed } : {}),
+      ...(fs.existsSync(reviewPath(this.main.dir, id)) || isImportDraft(this.main.dir, id) ? { imported: true } : {}),
     };
   }
 
@@ -285,7 +292,7 @@ export class Drafts {
     return b;
   }
 
-  /** `created`: the date recorded (YYYY-MM-DD; default today), so a generated draft can be made byte for byte again. */
+  /** `created`: the date recorded (YYYY-MM-DD; default today on this computer), so a generated draft can be made byte for byte again. */
   create(title: string, description = "", author?: string | null, created?: string): string {
     const t = title.trim();
     if (!t) throw new ModelError("A draft needs a name.");
@@ -307,7 +314,7 @@ export class Drafts {
         atomicWrite(path.join(dir, SIDECAR_FILE), sc);
         if (fs.existsSync(decs)) fs.cpSync(decs, path.join(dir, DECISIONS_DIR), { recursive: true });
       }
-      atomicWrite(path.join(f, DRAFT_FILE), stableJson({ title: t, description: description.trim(), created: created ?? new Date().toISOString().slice(0, 10), ...(by ? { author: by } : {}) }));
+      atomicWrite(path.join(f, DRAFT_FILE), stableJson({ title: t, description: description.trim(), created: created ?? isoDay(), ...(by ? { author: by } : {}) }));
     } catch (e) {
       // Half a draft is none: without draft.json no list shows it, so nobody could remove it.
       fs.rmSync(f, { recursive: true, force: true });

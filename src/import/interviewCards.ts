@@ -80,11 +80,14 @@ import {
   isInfra,
   isNamed,
   isReadable,
+  isTraceOf,
   lastName,
   offersOf,
   partKey,
+  partsByFolder,
   pathIndex,
   serviceRef,
+  settledTraces,
   sharedMark,
   TOP,
   upward,
@@ -388,7 +391,10 @@ export function elementFor(g: Ground, card: string, ...kinds: InterviewObject["k
   return null;
 }
 
-const isIgnored = (g: Ground, id: string): boolean => g.candidates.get(id)?.status === "ignored" || !g.candidates.has(id);
+/** Of several cards with one element, the lowest has it, and of two alike the first by ID: the one that made it, else one with its name. */
+export const claimRank = (g: Ground, card: string, name: string, e: InterviewObject): number => (own(g.i.file.made, card) === e.id ? 0 : isNamed(e, name) ? 1 : 2);
+
+export const isIgnored = (g: Ground, id: string): boolean => g.candidates.get(id)?.status === "ignored" || !g.candidates.has(id);
 
 /** Something a line, a list or a card about a value can name. */
 interface Thing {
@@ -422,7 +428,7 @@ interface Thing {
 const onMain = (e: InterviewObject): PlannedCard["onMain"] => ({ id: e.id, name: e.name });
 
 /** The first of its code paths that is a folder with code. */
-const codeFolder = (g: Ground, e: InterviewObject): string | null => e.codePaths.find((p) => g.ev.sources.count(p) > 0) ?? null;
+export const codeFolder = (g: Pick<Ground, "ev">, e: Pick<InterviewObject, "codePaths">): string | null => e.codePaths.find((p) => g.ev.sources.count(p) > 0) ?? null;
 
 /** A thing on main. `card`: the card it keeps. */
 function mainThing(g: Ground, e: InterviewObject, card: string | null, folder: string | null, more: Partial<Thing> = {}): Thing {
@@ -453,7 +459,7 @@ function typedThing(g: Ground, by: string, key: string, t: Pick<Thing, "name"> &
     by,
     el: null,
     added: true,
-    folder: paths.map(cleanPath).find((p) => g.ev.sources.count(p) > 0) ?? null,
+    folder: codeFolder(g, { codePaths: paths.map(cleanPath) }),
     description: "",
     technology: "",
     ...(paths.length ? { place: { path: paths[0]! } } : {}),
@@ -695,6 +701,46 @@ const RUNTIMES: readonly [choice: string, text: string][] = [
   ["laptop", "Only on a laptop or desktop"],
 ];
 
+/** The folder whose name keeps one out of the components: the highest of these below the container root above it, as the scan has it. */
+function namedOut(folder: string, roots: ReadonlySet<string>): string | null {
+  let found: string | null = null;
+  for (const at of upward(folder)) {
+    if (at === TOP || roots.has(at)) break;
+    if (skippedName(at) !== null) found = at;
+  }
+  return found;
+}
+
+/**
+ * The folders `about:folders` is about: the ones the scan left out by name, the ones that were added back, and the ones a person
+ * said to keep out while the containers were others, so that the last scan does not list them. Such a decision stays in sight as
+ * long as the folder has source files and is no component by now. `kept`: the places nobody is asked about as a part, because of
+ * the name of a folder here.
+ */
+export function foldersOut(g: Ground): { listed: Map<string, { files: number; segment: string }>; kept: Set<string>; isBack(rel: string): boolean } {
+  const { ev } = g;
+  const { skippedComponents, inputs } = ev.more;
+  const said = Object.entries((own(g.i.file.answers, "about:folders")?.values?.folders ?? {}) as Record<string, string>);
+  const roots = new Set(inputs.roots);
+  const scanned = new Set(inputs.addBack);
+  const isBack = (rel: string): boolean => scanned.size > 0 && [...upward(rel)].some((at) => scanned.has(at));
+  const listed = new Map(skippedComponents.map((f) => [f.path, { files: f.files, segment: f.segment }]));
+  const kept = new Set(skippedComponents.map((f) => namedOut(f.path, new Set([...roots, f.root])) ?? f.path));
+  const add = (folder: string, segment: string): boolean => {
+    const files = listed.has(folder) ? 0 : ev.sources.direct(folder);
+    if (files > 0) listed.set(folder, { files, segment });
+    return files > 0;
+  };
+  // The ones the last scan added back are no left-out folders now: without them here, saving the card again would drop them.
+  for (const folder of [...scanned, ...said.flatMap(([f, v]) => (v === "back" ? [f] : []))]) add(folder, lastName(folder));
+  for (const [folder, v] of said) {
+    if (v !== "keep" || ev.folders.has(folder) || roots.has(folder) || isBack(folder)) continue;
+    const at = namedOut(folder, roots);
+    if (at !== null && add(folder, lastName(at))) kept.add(folder);
+  }
+  return { listed, kept, isBack };
+}
+
 function aboutSection(s: Scope): SectionBuild {
   const { g } = s;
   const { ev, i } = g;
@@ -710,13 +756,8 @@ function aboutSection(s: Scope): SectionBuild {
   const owner = g.owner(TOP);
   const [how, where] = RUNTIMES.flatMap(([choice, t]) => (intake.runtime === t ? [[choice, ""]] : intake.runtime.startsWith(`${t}: `) ? [[choice, intake.runtime.slice(t.length + 2)]] : []))[0] ?? [];
 
-  // The ones the last scan added back are no left-out folders now: without them here, saving the card again would drop them.
-  const back = new Set(ev.more.inputs.addBack);
   const said = (s.stored("about:folders")?.values?.folders ?? {}) as Record<string, string>;
-  for (const [folder, v] of Object.entries(said)) if (v === "back") back.add(folder);
-  const skipped = new Map(ev.more.skippedComponents.map((f) => [f.path, { files: f.files, segment: f.segment }]));
-  for (const folder of back) if (!skipped.has(folder) && ev.sources.direct(folder) > 0) skipped.set(folder, { files: ev.sources.direct(folder), segment: lastName(folder) });
-  const folders = [...skipped]
+  const folders = [...foldersOut(g).listed]
     .sort((a, b) => cmp(a[0], b[0]))
     .slice(0, SKIPPED_SHOWN)
     .map(([path, f]) => ({ id: path, label: path, detail: fill(SKIPPED, { files: counted(f.files, "source file"), segment: f.segment }) }));
@@ -1142,16 +1183,44 @@ function listedIn(end: (ref: string) => Thing | null, gone: readonly EndRef[]): 
   return (ref) => (stay.has(ref) ? ref : (end(ref)?.ref ?? ref));
 }
 
+/** Its code is not here. A compose service without a folder says so; the image of a Kubernetes workload only when dp knows the product. */
+export const isReadyMade = (g: Ground, p: ScannedPart): boolean => p.folder === null && (p.service || p.devOnly || g.product(p) !== null);
+
+/** A part starts below the top of the code: then one that starts at the top has only the files that start it. */
+export const startsBelow = (parts: readonly ScannedPart[]): boolean => parts.some((p) => p.folder !== null && p.folder !== TOP);
+
+/** The code paths of a part. `below`: `startsBelow` of the parts it is one of. */
+export function partPaths(p: ScannedPart, below: boolean): string[] {
+  if (p.folder === null) return [];
+  // The whole code folder only for the one that has it to itself; else the files that start it.
+  if (p.folder !== TOP) return [p.folder];
+  return below ? [...new Set(p.facts.filter((f) => f.kind !== "compose-service" && f.kind !== "k8s-workload").map((f) => f.path))].sort(cmp) : [TOP];
+}
+
+/** Whether a part has a file, one that the ignore list leaves out too. No folder is asked about for such a file, whatever the answers are. */
+export function startedIn(parts: Iterable<ScannedPart>, below: boolean): (file: string) => boolean {
+  const at = pathIndex([...parts], (p) => partPaths(p, below));
+  return (file) => at(file).length > 0;
+}
+
+/** The source files in each of these folders, without those of what starts further down (`taken`). */
+export function filesIn(folders: readonly string[], files: readonly string[], taken: (folder: string) => boolean): ReadonlyMap<string, readonly string[]> {
+  const out = new Map<string, string[]>(folders.map((dir) => [dir, []]));
+  if (out.size)
+    for (const f of files)
+      for (const dir of upward(f)) {
+        out.get(dir)?.push(f);
+        if (taken(dir)) break;
+      }
+  return out;
+}
+
 /** The other part with the same folder that a Dockerfile or a package most likely belongs to, or null. */
 function twinsIn(parts: readonly ScannedPart[]): (p: ScannedPart, there: (id: string) => boolean) => ScannedPart | null {
-  const at = new Map<string, ScannedPart[]>();
-  for (const p of parts) if (p.folder !== null && !p.devOnly) at.set(p.folder, [...(at.get(p.folder) ?? []), p]);
-  const rank = (p: ScannedPart): number => (p.weak ? (p.facts.some((f) => f.kind === "dockerfile") ? 1 : 2) : 0);
-  const order = (a: ScannedPart, b: ScannedPart): number => rank(a) - rank(b) || cmp(a.id, b.id);
-  for (const list of at.values()) list.sort(order);
+  const at = partsByFolder(parts);
   return (p, there) => {
-    const first = p.weak && p.folder !== null ? at.get(p.folder)?.find((x) => x.id !== p.id && there(x.id)) : undefined;
-    return first && order(first, p) < 0 ? first : null;
+    const first = p.weak && p.folder !== null ? at.get(p.folder)?.find((x) => x.id === p.id || there(x.id)) : undefined;
+    return first && first.id !== p.id ? first : null;
   };
 }
 
@@ -1178,8 +1247,7 @@ function c2Section(s: Scope): SectionBuild {
   };
 
   // ---- parts with the same code
-  /** Its code is not here. A compose service without a folder says so; the image of a Kubernetes workload only when dp knows the product. */
-  const readyMade = (p: ScannedPart): boolean => p.folder === null && (p.service || p.devOnly || g.product(p) !== null);
+  const readyMade = (p: ScannedPart): boolean => isReadyMade(g, p);
   const sharedBy = new Map<string, SharedCode>();
   /** Parts whose card waits for the answer to that question. */
   const hidden = new Set<string>();
@@ -1219,14 +1287,12 @@ function c2Section(s: Scope): SectionBuild {
     }
   }
 
+  /** Parts that are out with the one they are a second trace of. */
+  const settled = s.used === "stored" ? settledTraces(ev.parts.values(), i.file, (x) => merged.has(x)) : new Map<string, ScannedPart>();
+  for (const id of settled.keys()) merged.add(id);
+
   // ---- what each part would be
-  const below = parts.some((p) => p.folder !== null && p.folder !== TOP);
-  const pathsOf = (p: ScannedPart): string[] => {
-    if (p.folder === null) return [];
-    // The whole code folder only for the one that has it to itself; else the files that start it.
-    if (p.folder !== TOP) return [p.folder];
-    return below ? [...new Set(p.facts.filter((f) => f.kind !== "compose-service" && f.kind !== "k8s-workload").map((f) => f.path))].sort(cmp) : [TOP];
-  };
+  const below = startsBelow(parts);
   const writtenBy = (p: ScannedPart) => {
     const product = g.product(p);
     const infra = isInfra(product);
@@ -1239,7 +1305,7 @@ function c2Section(s: Scope): SectionBuild {
       offers,
       technology: product?.system ?? (p.folder === null ? "" : ev.sources.language(p.folder)),
       description: (several ? "" : offers[0]?.text) ?? (infra ? categoryWords(product!.category).description : ""),
-      codePaths: pathsOf(p),
+      codePaths: partPaths(p, below),
     };
   };
   const written = new Map(parts.map((p) => [p.id, writtenBy(p)]));
@@ -1258,7 +1324,7 @@ function c2Section(s: Scope): SectionBuild {
   };
   const onMainNow = parts.flatMap((p) => {
     const e = main(p.id);
-    return e ? [{ p, e, first: own(i.file.made, p.id) === e.id ? 0 : isNamed(e, p.key) ? 1 : 2 }] : [];
+    return e ? [{ p, e, first: claimRank(g, p.id, p.key, e) }] : [];
   });
   for (const { p, e } of onMainNow.sort((a, b) => a.first - b.first || cmp(a.p.id, b.p.id))) {
     const w = written.get(p.id)!;
@@ -1302,8 +1368,14 @@ function c2Section(s: Scope): SectionBuild {
   );
   const codeOnMain = files.some((f) => byMain(f).length > 0);
   const rejected = (p: ScannedPart): boolean => ["no", "library", "same"].includes(s.choice(p.id) ?? "");
-  /** A person made a part of a folder already, so that question is behind them: asked now, it would take their answer away. */
-  const folderAnswered = !s.stored(root) && Object.keys(i.file.answers).some((id) => familyOf(id)?.family.key === "c2:folder" && s.given(id)?.choice === "own");
+  /** A person made a part of a folder already, so that question is behind them: asked now, it would take their answer away. Not of one that is gone. */
+  const hasFiles = (dir: string): boolean => (dir === TOP ? ev.sources.direct(dir) : ev.sources.count(dir)) > 0;
+  const folderAnswered =
+    !s.stored(root) &&
+    Object.keys(i.file.answers).some((id) => {
+      const { family, parts } = familyOf(id) ?? {};
+      return family?.key === "c2:folder" && s.given(id)?.choice === "own" && hasFiles(parts!.folder!); // the ID of this family has a folder
+    });
   /** Every part that may stay is a ready-made image: nothing says how the code here is run. */
   const bare = files.length > 0 && !folderAnswered && parts.every((p) => merged.has(p.id) || rejected(p) || readyMade(p));
   const rootMain = main(root);
@@ -1421,23 +1493,30 @@ function c2Section(s: Scope): SectionBuild {
       });
   };
   if (!rootAsked) {
-    const scanned = pathIndex([...parts.map(pathsOf), [...ev.parts.values()].filter((p) => isIgnored(g, p.id)).flatMap(pathsOf), ev.more.skippedComponents.map((f) => f.path)], (l) => l);
-    const loose = new Map<string, { open: string[]; onMain: number }>();
+    const started = startedIn(ev.parts.values(), below);
+    // "What is it?" of a folder left out by its name was asked in step 1. Where a person answered it here, it stays here.
+    const { kept, isBack } = foldersOut(g);
+    const heldBack = pathIndex([[...kept]], (l) => l);
+    const loose = new Map<string, { open: string[]; held: string[]; onMain: number }>();
     for (const f of files) {
-      if (scanned(f).length) continue;
+      if (started(f)) continue;
       const slash = f.indexOf("/");
       const top = slash < 0 ? TOP : f.slice(0, slash);
+      const held = heldBack(f).length > 0 && !isBack(f);
+      if (held && !s.stored(cardIds.folder(top))) continue;
       let at = loose.get(top);
-      if (!at) loose.set(top, (at = { open: [], onMain: 0 }));
+      if (!at) loose.set(top, (at = { open: [], held: [], onMain: 0 }));
       if (byMain(f).length) at.onMain++;
-      else at.open.push(f);
+      else (held ? at.held : at.open).push(f);
     }
     for (const [dir, at] of [...loose].sort((a, b) => cmp(a[0], b[0]))) {
       const id = cardIds.folder(dir);
       if (!readsBack(id, "c2:folder")) continue;
       // A package that containers of main have by now is asked about as such, below.
       const isPackage = dir !== TOP && ev.packages.has(dir);
-      if (at.open.length || (!isPackage && (main(id) || s.stored(id)))) askFolder(dir, dir === TOP ? i.rootName : dir, at.open, at.open.length || at.onMain);
+      // The question names the same files before and after its answer: those kept out by a name only where there are no others.
+      const open = at.open.length ? at.open : at.held;
+      if (open.length || (!isPackage && (main(id) || s.stored(id)))) askFolder(dir, dir === TOP ? i.rootName : dir, open, open.length || at.onMain);
     }
   }
 
@@ -1469,7 +1548,7 @@ function c2Section(s: Scope): SectionBuild {
     const there = (partsAt.get(dir) ?? []).filter((p) => !p.devOnly);
     const live = there.filter((p) => !isIgnored(g, p.id));
     if (live.some((p) => hidden.has(p.id))) return "waits";
-    const part = live.find((p) => !["no", "library"].includes(s.choice(p.id) ?? ""));
+    const part = live.find((p) => !settled.has(p.id) && !["no", "library"].includes(s.choice(p.id) ?? ""));
     if (part) {
       const shared = s.used === "stored" ? sharedBy.get(part.id) : undefined;
       return { ref: serviceRef(part), ...(shared ? { after: cardIds.shared(shared.what) } : {}) };
@@ -1481,13 +1560,7 @@ function c2Section(s: Scope): SectionBuild {
   };
   const nested = [...ev.packages.keys()].filter((dir) => dir !== TOP && !askedFolders.has(dir) && !partsAt.has(dir) && readsBack(cardIds.folder(dir), "c2:folder")).sort(cmp);
   /** The source files of each, without those of a part or a container further down. */
-  const filesOf = new Map<string, string[]>(nested.map((dir) => [dir, []]));
-  if (nested.length)
-    for (const f of files)
-      for (const dir of upward(f)) {
-        filesOf.get(dir)?.push(f);
-        if (partsAt.has(dir) || mainAt.has(dir)) break;
-      }
+  const filesOf = filesIn(nested, files, (dir) => partsAt.has(dir) || mainAt.has(dir));
   /** How many could have a name: of two packages called "ui", each is proposed under its whole path, and so is one called "app". */
   const named = new Map<string, number>();
   for (const name of [...parts.map(nameOf), ...askedFolders, ...nested.map(lastName)]) named.set(nameSlug(name), (named.get(nameSlug(name)) ?? 0) + 1);
@@ -1605,9 +1678,7 @@ function c2Section(s: Scope): SectionBuild {
         words: { name, file: first.path, other: t ? nameOf(t) : "", image: p.image ?? "", what: p.image && slugify(p.image) !== slugify(name) ? `${name} (${p.image})` : name },
         name,
         saw: sawFacts(p.facts, i.rootName),
-        // The package of the folder a part is built from is that part, and so is the Dockerfile a compose file builds from when it
-        // names none. Any other Dockerfile there may well start another one.
-        backed: variant !== "twin" || p.facts.every((f) => f.kind === "package-entry" || (t!.service && f.kind === "dockerfile" && lastName(f.path) === "Dockerfile")),
+        backed: variant !== "twin" || isTraceOf(p, t!),
         ...(shared && s.used === "stored" && !el ? { after: cardIds.shared(shared.what) } : {}),
         fields: {
           technology: { value: w.technology },
@@ -1743,6 +1814,17 @@ interface Places {
   waits(at: { path: string; line?: number }): boolean;
 }
 
+/** `Places.setting` of a scan. */
+export function settingsIn(ev: Ground["ev"]): Places["setting"] {
+  const at = new Map<string, { variable: string; service: string }>();
+  for (const [variable, facts] of ev.variables)
+    for (const f of facts) {
+      const service = /^compose service ([^;]+)/.exec(f.detail ?? "")?.[1];
+      if (service) at.set(`${f.path}\u0000${f.line ?? 0}`, { variable, service: service.trim() });
+    }
+  return (f) => at.get(`${f.path}\u0000${f.line ?? 0}`);
+}
+
 /** `others`: parts that are no ends, whose code is still theirs. `waiting`: those of them that may be one with another. */
 function placesOf(g: Ground, things: ReadonlyMap<EndRef, Thing>, end: (ref: string) => Thing | null, others: readonly ScannedPart[], waiting: readonly ScannedPart[]): Places {
   const { ev } = g;
@@ -1780,13 +1862,7 @@ function placesOf(g: Ground, things: ReadonlyMap<EndRef, Thing>, end: (ref: stri
       : -1;
     return [...new Set([...(mine >= theirs ? here.filter((t): t is Thing => t !== null) : []), ...(theirs >= mine ? more.map((x) => x.t) : [])])];
   };
-  const settingAt = new Map<string, { variable: string; service: string }>();
-  for (const [variable, facts] of ev.variables)
-    for (const f of facts) {
-      const service = /^compose service ([^;]+)/.exec(f.detail ?? "")?.[1];
-      if (service) settingAt.set(`${f.path}\u0000${f.line ?? 0}`, { variable, service: service.trim() });
-    }
-  const setting: Places["setting"] = (f) => settingAt.get(`${f.path}\u0000${f.line ?? 0}`);
+  const setting = settingsIn(ev);
   const waitsFor = new Set(waiting.map((p) => p.id));
   const waitsAt = pathIndex(
     waiting.filter((p) => p.folder !== null),
@@ -1949,7 +2025,8 @@ type Ways = { out: boolean; back: boolean };
 function c2Touch(s: Scope, end: (ref: string) => Thing | null, places: Places, lists: SectionLists, asked: { out: ReadonlySet<string | null>; back: ReadonlySet<string | null> }): PlannedCard[] {
   const { g } = s;
   const { model } = g;
-  const ours = model.byId.get(g.own.id!)!;
+  const ours = model.byId.get(g.own.id ?? "");
+  if (!ours) return [];
   const signs = signsOf(g);
   /** The first line of main between a part, or what is in it, and each system: to it, and from it. */
   const joined = { out: new Map<string, string>(), back: new Map<string, string>() };
@@ -2030,6 +2107,11 @@ function lineOf(s: Scope, id: string, a: Thing, b: Thing, evidence: ImportEviden
 }
 
 // ---------------------------------------------------------------- C3
+
+/** The paths of a part with those of the folders that went into it: each brings its files. */
+export const withPieces = (paths: readonly string[], pieces: readonly string[]): string[] => [...paths, ...pieces.filter((f) => !pathsCover(paths, f))];
+/** There is a file to pick: with one alone nobody is asked which to open first. */
+export const hasSeveralFiles = (ev: Ground["ev"], paths: readonly string[]): boolean => paths.reduce((n, p) => n + ev.sources.readable(p), 0) > 1;
 
 /** The containers of our own system that hold code, and the ones that lose all of theirs to another with the same paths. */
 export function containersWithCode(g: Ground): { offered: InterviewObject[]; lost: ReadonlyMap<string, InterviewObject> } {
@@ -2250,7 +2332,7 @@ function c3Section(s: Scope, containerId: string): SectionBuild {
   const shown = folders.filter((f) => !covered.has(f));
   const onMainNow = shown.flatMap((f) => {
     const e = mainOf(f);
-    return e ? [{ f, e, first: own(g.i.file.made, cardIds.component(f)) === e.id ? 0 : isNamed(e, lastName(f)) ? 1 : 2 }] : [];
+    return e ? [{ f, e, first: claimRank(g, cardIds.component(f), lastName(f), e) }] : [];
   });
   const goesBy = otherName(s, typed, "component");
   for (const { f, e } of onMainNow.sort((a, b) => a.first - b.first || cmp(a.f, b.f))) {
@@ -2428,9 +2510,11 @@ function c3Section(s: Scope, containerId: string): SectionBuild {
     const id = cardIds.files(t.card);
     const keyCode = t.el?.keyCode ?? [];
     if (keyCode.length && !s.stored(id)) continue;
-    // A folder that goes into this part brings its files.
-    const paths = [...t.paths, ...part.flatMap(({ f }) => (end(refOf(f)) === t && !pathsCover(t.paths, f) ? [f] : []))];
-    if (!keyCode.length && paths.reduce((n, p) => n + ev.sources.readable(p), 0) < 2) continue;
+    const paths = withPieces(
+      t.paths,
+      part.flatMap(({ f }) => (end(refOf(f)) === t ? [f] : [])),
+    );
+    if (!keyCode.length && !hasSeveralFiles(ev, paths)) continue;
     cards.push(
       make(s.section, {
         id,

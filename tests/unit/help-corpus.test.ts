@@ -11,7 +11,7 @@ const corpus = buildRepoCorpus();
 describe("help corpus", () => {
   it("has sections from every source and ids with the documented scheme", () => {
     const files = new Set(corpus.map((s) => s.file));
-    for (const f of ["README.md", "docs/planned-change.md", "docs/CONTRIBUTING.md", "docs/CHANGELOG.md", "docs/decisions.md", "cli", "ui"]) expect(files.has(f), f).toBe(true);
+    for (const f of ["README.md", "docs/user-guide.md", "docs/planned-change.md", "docs/CONTRIBUTING.md", "docs/CHANGELOG.md", "docs/decisions.md", "cli", "ui"]) expect(files.has(f), f).toBe(true);
     expect(corpus.some((s) => s.id === "docs/decisions.md#rec---03---sticky-notes-are-model-data-and-bmo-reads-notes-and-comments")).toBe(true);
     expect(corpus.some((s) => s.id === "cli#dp-init")).toBe(true);
     expect(corpus.some((s) => s.id.startsWith("ui#hint-"))).toBe(true);

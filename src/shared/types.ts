@@ -1418,6 +1418,8 @@ export interface DraftInfo {
   canEdit?: boolean;
   /** The last change by someone other than the author (`changed` in draft.json; written only with sign-in on, DRF-03). */
   changed?: { by: string; at: string };
+  /** An import made it, so it has a review (`GET /api/import/review`); absent for any other draft. */
+  imported?: true;
 }
 
 export interface ApplyPreview {
@@ -1972,7 +1974,7 @@ export interface HistoryChange {
   /** The commit's parent (null: the first commit), to open the comparison. */
   parent: string | null;
   summary: ChangeSummary;
-  /** Up to 12 changed objects. */
+  /** Up to 12 changed objects, of the `added + changed + removed` that `summary` counts. */
   items: HistoryItem[];
 }
 
@@ -2524,6 +2526,8 @@ export interface HandoffOffer extends HandoffManifest {
   estTokens: number;
   /** Wave 33, an import or labels asked in one prompt: it leaves something out for its size that parts would hold. */
   split?: BmoSplitHint;
+  /** As `BmoPreview.lost`. */
+  lost?: string;
   /** Wave 15b, a level of an import: what of the guided import is in the prompt. */
   told?: HandoffTold;
 }
@@ -2820,12 +2824,16 @@ export interface InterviewContext {
   at: string;
 }
 
-/** An answer whose candidate the scan does not find any more. */
+/** An answer whose question is gone, because the scan or the model does not have what it was about any more. */
 export interface InterviewDropped {
   id: string;
   choice: string;
   by: string | null;
   at: string;
+  /** The other answers about the same thing (its line, its owner, its description, its files) that lost their question too, by ID. They are shown with it, and go with it. */
+  also?: string[];
+  /** It is about a container of the model that has no code of its own at its code paths: with the path put right, the question comes back. */
+  noCode?: boolean;
 }
 
 export interface InterviewRejected {
@@ -3235,7 +3243,7 @@ export interface BmoPreview {
    */
   masked: BmoMaskedItem[];
   /** Values this prompt sends as they are because the person chose so (`sendAsIs`). */
-  sentAsIs: BmoMaskedItem[];
+  sentAsIs: BmoSentAsIsItem[];
   /** Values this prompt sends as they are because an entry of the project's "not a secret" list says so. */
   notMasked: BmoNotMaskedItem[];
   /** The choice the prompt was built with (echoed; the hash covers it), when one was given. */
@@ -3244,6 +3252,11 @@ export interface BmoPreview {
   notSecretProblem?: string;
   /** Wave 33: this request can be split into turns and a split would help. Absent: nothing to gain, or it cannot be split. */
   split?: BmoSplitHint;
+  /**
+   * A level of an import that fits only because facts of the scan or main files were left out for their size, where no split is offered
+   * (`split`): what is left out, in words ("16 scan facts and 38 main files"). Absent: nothing, or the prompt is too large anyway.
+   */
+  lost?: string;
   /** Wave 33: the stored turn this prompt was built from, when the preview was asked for one (`conversation` with `turn`). */
   turn?: BmoTurnRef;
 }
@@ -3257,9 +3270,17 @@ export interface BmoPreview {
  */
 export interface BmoMaskedItem {
   file: string;
+  /** What a person calls `file` when it is dp's own key of an attached file or of a file picked on their computer: its name. */
+  name?: string;
   line: number;
   key?: string;
   kind: string;
+}
+
+/** A value the "send as it is" choice let through. A value let through at one place goes out at the places after it too, so an item can be here that the choice does not name. */
+export interface BmoSentAsIsItem extends BmoMaskedItem {
+  /** The other items of the choice that let this value through: whoever takes this item back takes those back with it. Absent: none. */
+  with?: { file: string; line: number; key?: string }[];
 }
 
 /** A value the "not a secret" list let through, and the entry that did it. */
@@ -3307,6 +3328,8 @@ export interface BmoRuntime {
   loadedContext: number | null;
   /** The result in plain words (what was read, or why nothing was). */
   reason: string;
+  /** A run would fail now: Ollama cannot be reached or does not have the model, or something else answers at its address. Absent: nothing says so. */
+  unusable?: true;
 }
 
 /** A comment thread about the scope that BMO reads only when a person picks it in the preview (REC-03). */
@@ -3946,7 +3969,19 @@ export interface BmoCommandResult {
 /** `GET /api/help/search`: the best sections of dp's own docs for a query. */
 export interface HelpSearchResponse {
   query: string;
-  hits: { id: string; file: string; heading: string; snippet: string; score: number }[];
+  hits: HelpSearchHit[];
+}
+export interface HelpSearchHit {
+  id: string;
+  file: string;
+  heading: string;
+  /** A short excerpt, as plain text. */
+  snippet: string;
+  score: number;
+  /** The section's text as its file has it (Markdown, or a command's help), at most `HELP_TEXT_MAX` characters (helpText.ts). */
+  text?: string;
+  /** The section is longer than `text`. */
+  textCut?: true;
 }
 
 /** `GET /api/find`: the ranked results of a search over the version shown. */

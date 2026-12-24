@@ -1,6 +1,6 @@
 {
   "name": "designperspectives",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Open-source, model-based C4 architecture tool with lenses for different audiences.",
   "license": "MIT",
   "author": "Abhishek Ramesh",
@@ -38,6 +38,7 @@
     "hooks:install": "tsx scripts/install-hooks.ts",
     "dp": "tsx src/cli.ts",
     "make-demo": "tsx scripts/make-demo.ts",
+    "make-screenshots": "tsx scripts/make-screenshots.ts",
     "surface:update": "tsx scripts/surface.ts --write",
     "surface:check": "tsx scripts/surface.ts --check",
     "ui:install": "npm --prefix ui ci",

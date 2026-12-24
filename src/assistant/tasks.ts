@@ -634,6 +634,24 @@ function evidenceRules(file: ImportFile, warn: (p: string, m: string) => void): 
   });
 }
 
+/** The most files of a digest the preview lists one by one. */
+const DIGEST_LEFT_OUT_MAX = 100;
+
+/** What the evidence digest left out, for the manifest and the preview: a digest is one item of the pack, so the pack cannot tell. */
+export function digestLeftOut(d: Digest): LeftOut[] {
+  const block = "evidence-digest" as const;
+  const size = "budget: did not fit in the evidence digest";
+  const files = d.leftOut.slice(0, DIGEST_LEFT_OUT_MAX).map((l): LeftOut => ({ what: l.path, reason: l.bySize ? `budget: ${l.reason}` : l.reason, block, inDigest: 1 }));
+  const more = d.leftOut.length - files.length;
+  return [
+    ...(d.facts.leftOut ? [{ what: `${d.facts.leftOut} scan fact${d.facts.leftOut === 1 ? "" : "s"}`, reason: size, block }] : []),
+    ...(d.edges.leftOut ? [{ what: `${d.edges.leftOut} line${d.edges.leftOut === 1 ? "" : "s"} of imports between component folders`, reason: size, block }] : []),
+    ...d.cut.map((c) => ({ what: `${c.path}, lines ${c.sent + 1}-${c.lines}`, reason: `budget: cut after line ${c.sent}`, block, cut: true })),
+    ...files,
+    ...(more > 0 ? [{ what: `${more} more file${more === 1 ? "" : "s"}`, reason: "budget, or not opened: not listed here", block, inDigest: more }] : []),
+  ];
+}
+
 // ------------------------------------------------------------------ the tasks
 
 const importLevel: Task<ImportLevelInput> = {
@@ -662,7 +680,7 @@ const importLevel: Task<ImportLevelInput> = {
       one("evidence-digest", { ...plainItem("evidence-digest", "the evidence digest", i.digest.text), premasked: i.digest.attachments.reduce((n, a) => n + a.redactions, 0) }),
       ...(i.part ? [one("other-parts", plainItem("other-parts", "the block about the other parts", i.part.others)), one("part", plainItem("part", "the part block", i.part.covers))] : []),
     ];
-    const b = built(t, t.system(variant, i.level), ctx, blocks, people?.leftOut.length ? { extras: { leftOut: people.leftOut } } : {});
+    const b = built(t, t.system(variant, i.level), ctx, blocks, { extras: { leftOut: [...(people?.leftOut ?? []), ...digestLeftOut(i.digest)] } });
     // The digest is one item of the pack, so its excerpts are added here to what the preview lists.
     b.attachments = [...i.digest.attachments, ...b.attachments];
     // A part goes through BMO's own handoff, whose prompt holds everything. What it was told is kept beside it: the prompt is built
@@ -735,7 +753,7 @@ const suggestLabels: Task<SuggestLabelsInput> = {
     const blocks: PackBlockInput[] = [one("relationships", modelItem("relationships", "the relationships", list + "\n"))];
     if (i.digest) blocks.push(one("evidence-digest", plainItem("evidence-digest", "the evidence digest", i.digest.text)));
     const variant = ctx.variant ?? "direct";
-    const b = built(t, i.part ? suggestLabelsSystem(variant, BMO_HANDOFF_FOLDER) : t.system(variant), ctx, blocks);
+    const b = built(t, i.part ? suggestLabelsSystem(variant, BMO_HANDOFF_FOLDER) : t.system(variant), ctx, blocks, i.digest ? { extras: { leftOut: digestLeftOut(i.digest) } } : {});
     b.attachments = i.digest?.attachments ?? [];
     return b;
   },
@@ -1134,9 +1152,10 @@ export function answerSchema(output: TaskOutput): object | undefined {
 /**
  * What a person can make smaller when a prompt of the task does not fit (`TooLarge.narrow`), a whole sentence each. Only the
  * parts that are never left out count: notes, decisions, docs, code excerpts and earlier turns are cut to their share already.
+ * A plan that knows what its prompt is about says it itself (`TaskContext.narrow`), so nothing is advised that cannot help.
  */
 const NARROW: Record<TaskId, string> = {
-  "import-level": "Leave more folders out in the intake, lower its digest budget (settings.passBudgetTokens in architecture/import/intake.json) or, for C3, choose a smaller container.",
+  "import-level": narrowImport("c2", false),
   "describe-to-model": "Shorten the description or send it in parts; the whole model goes in with it.",
   "suggest-labels": 'Give some of the lines a label yourself first: every line with no label, or only "Uses", is listed.',
   explain: "Explain one object or a smaller diagram, or pick a lens that shows less.",
@@ -1148,8 +1167,16 @@ const NARROW: Record<TaskId, string> = {
   "propose-key-code": "Choose a smaller element, such as one component of it.",
   "resolve-imports": "Choose a smaller element, such as one component of it.",
 };
-/** import-level with a known window: the digest is cut to what fits already (`fitInputs`), so only the rest can be made smaller. */
-const NARROW_IMPORT_WINDOW = "The model as text, the intake and the feedback always go in whole: shorten the intake or choose a smaller container for C3.";
+/**
+ * The same for a level of an import; only C3 has a container to choose. `window`: it is known, so the digest is cut to what fits
+ * already (`fitInputs`) and only the rest can be made smaller.
+ */
+export function narrowImport(level: ImportLevelInput["level"], window: boolean): string {
+  const container = level === "c3" ? ["choose a smaller container"] : [];
+  if (window) return `The model as text, the intake and the feedback always go in whole: ${["shorten the intake", ...container].join(" or ")}.`;
+  const digest = "lower its digest budget (settings.passBudgetTokens in architecture/import/intake.json)";
+  return container.length ? `Leave more folders out in the intake, ${digest}, or ${container[0]}.` : `Leave more folders out in the intake, or ${digest}.`;
+}
 
 /**
  * The refusal of a prompt over its limit (`TaskContext.maxInputTokens`), or of one the window leaves without what the task is
@@ -1165,7 +1192,7 @@ export function sizeRefusal(task: { id: TaskId }, estTokens: number, ctx: Pick<T
     estTokens,
     limit,
     limits,
-    narrow: ctx.narrow ?? (limits && task.id === "import-level" ? NARROW_IMPORT_WINDOW : NARROW[task.id]),
+    narrow: ctx.narrow ?? NARROW[task.id],
     ...(!over && ctx.noRoomFor ? { noRoomFor: ctx.noRoomFor } : {}),
   };
   return new BmoError("too-large", tooLargeText(x), { tooLarge: x });

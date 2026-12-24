@@ -1,10 +1,12 @@
-/** Wave 25a in the browser: the Connect an LLM card, the handoff steps, the home line, hidden values in the preview and the route settings. No model, no network. */
+/** Wave 25a in the browser: the Connect an LLM card, the handoff steps, the home line, hidden values in the preview, the route settings, the own agent chosen here while the project has an LLM, and a role that may not run BMO. No model, no network. */
 
 import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { citedAnswer } from "../../src/assistant/fakeBackend.js";
-import { expect, node, openDiagram, test, type Server } from "./fixtures.js";
+import { presetRoles, saveRoles } from "../../src/core/roles.js";
+import type { ProjectPermission, RoleDef } from "../../src/shared/permissions.js";
+import { callAs, expect, node, openAdvanced, openDiagram, ROLE_USERS, signIn, test, type Server } from "./fixtures.js";
 
 const KEY = "containers-internet-banking-system";
 const CHOICE = "dp.bmoConnect";
@@ -92,6 +94,8 @@ test.describe("the handoff steps", () => {
     await page.getByTestId("bmo-paste").fill("");
     await page.getByTestId("bmo-handoff-read").click();
     await expect(page.getByTestId("bmo-statement").first()).toContainText("lets customers bank online");
+    // Which model the person's own agent runs is not known, and nothing stands in its place.
+    await expect(page.getByTestId("bmo-answer-label")).toHaveText("BMO · 1 of 1 statement cited · not checked by a person");
 
     // Remembered after a reload; the settings page can ask again.
     await page.reload();
@@ -259,6 +263,36 @@ test.describe("hidden values in the preview", () => {
       .catch(() => undefined);
     if (before !== null) await expect(hash).not.toHaveText(before);
   });
+
+  test("a ticked value stays the same one row, and one untick takes it back", async ({ page, server }) => {
+    const file = path.join(server.root, "sample_code", "api", "sign_in.py");
+    test.skip(!fs.existsSync(file), "the demo has no sample code here");
+    // Hidden for two reasons, its name and its form, which were two rows once the first was ticked.
+    const value = "sk-demo-not-a-real-key-0000000000";
+    fs.appendFileSync(file, `\nDB_PASSWORD = "${value}"\n`);
+    await page.evaluate((k) => window.localStorage.setItem(k, "handoff"), CHOICE);
+    await page.reload();
+    await openDiagram(page, "components-api-application");
+    await node(page, "sign-in-controller").click();
+    if (await page.getByTestId("panel-open").isVisible()) await page.getByTestId("panel-open").click();
+    await page.getByTestId("explain-element").click();
+    const all = page.getByTestId("bmo-masked-item");
+    const mine = all.filter({ hasText: "DB_PASSWORD" });
+    const box = mine.getByTestId("bmo-send-as-is");
+    await expect(mine).toHaveCount(1);
+    const before = await all.allTextContents();
+    // The last line of the file, so its rows are the ones with the highest line number.
+    expect(before.filter((t) => t.includes(`sign_in.py:${fs.readFileSync(file, "utf-8").split("\n").length - 1} `))).toHaveLength(1);
+    await box.click();
+    await expect(box).toBeChecked();
+    await expect(page.getByTestId("bmo-sheet")).toContainText(value);
+    expect(await all.allTextContents()).toEqual(before);
+    await box.click();
+    await expect(box).not.toBeChecked();
+    await expect(page.getByTestId("bmo-sheet")).not.toContainText(value);
+    expect(await all.allTextContents()).toEqual(before);
+    await expect(page.getByTestId("bmo-clear-as-is")).toHaveCount(0);
+  });
 });
 
 test.describe("send as it is belongs to one question", () => {
@@ -304,5 +338,305 @@ test.describe("the route settings and the not-a-secret list", () => {
     await page.reload();
     await expect(page.getByTestId("bmo-ns-pattern").first()).toHaveValue("*_TOKEN");
     expect(fs.existsSync(path.join(server.root, ".dp", "bmo-not-secret.json"))).toBe(true);
+  });
+});
+
+/** Direct, on Ollama. With a window typed a preview asks nobody, so any call of the server is a prompt that went out. */
+const OLLAMA = { enabled: true, backend: "direct", provider: "ollama", model: "m", contextWindows: { "ollama/m": 32768 } };
+
+test.describe("the own agent chosen in this browser, and an LLM connected for the project", () => {
+  const connected = (page: Page) => page.getByTestId("bmo-connected");
+  const swap = (page: Page) => page.getByTestId("bmo-connected-switch");
+  const openSettings = async (page: Page) => {
+    await page.evaluate(() => (window.location.hash = "#/settings/credentials"));
+    await expect(page.getByTestId("bmo-settings")).toBeVisible();
+  };
+  /** From the settings page, which has no breadcrumb for openDiagram to wait for. */
+  const backAndExplain = async (page: Page) => {
+    await page.evaluate((k) => (window.location.hash = `#/d/${k}`), KEY);
+    await openExplain(page);
+  };
+  const save = async (page: Page) => {
+    await page.getByTestId("bmo-save").click();
+    await expect(page.getByTestId("bmo-settings").getByText("Saved", { exact: true })).toBeVisible();
+  };
+  const connect = async (server: Server, settings: object = OLLAMA) => {
+    const r = await fetch(`${server.url}api/bmo/settings`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(settings) });
+    expect(r.ok, await r.clone().text()).toBe(true);
+  };
+
+  test("saving a route that is ready ends the own agent in this browser, one that is not ready does not; it can be chosen again", async ({ page }) => {
+    await openExplain(page);
+    await page.getByTestId("bmo-connect-use-handoff").click();
+    await expect(page.getByTestId("bmo-handoff-write")).toBeVisible();
+    await page.getByTestId("bmo-cancel").click();
+
+    await openSettings(page);
+    await page.getByTestId("bmo-backend-direct").check();
+    await page.getByTestId("bmo-provider").selectOption("anthropic");
+    await save(page);
+    expect(await choice(page)).toBe("handoff");
+    await expect(page.getByTestId("bmo-ask-again")).toBeEnabled();
+    await page.getByTestId("bmo-provider").selectOption("ollama");
+    await page.getByTestId("bmo-model").fill("m");
+    await page.getByTestId("bmo-window").fill("32768");
+    await save(page);
+    expect(await choice(page)).toBeNull();
+    await expect(page.getByTestId("bmo-route-line")).toHaveText(/called by dp — ready$/);
+    await expect(page.getByTestId("bmo-ask-again")).toBeDisabled();
+    await backAndExplain(page);
+    await expect(page.getByTestId("bmo-send")).toBeVisible();
+    await expect(page.getByTestId("bmo-handoff")).toHaveCount(0);
+    await expect(connected(page)).toHaveCount(0);
+    await page.getByTestId("bmo-cancel").click();
+
+    // Back to the handoff: the card offers the own agent again, and it holds.
+    await openSettings(page);
+    await page.getByTestId("bmo-backend-handoff").check();
+    await save(page);
+    await backAndExplain(page);
+    await page.getByTestId("bmo-connect-use-handoff").click();
+    await expect(page.getByTestId("bmo-handoff-write")).toBeVisible();
+    expect(await choice(page)).toBe("handoff");
+  });
+
+  test("the sheet keeps the steps and says that an LLM is connected; Use it instead shows its preview and sends nothing; the way back works", async ({ page, server }) => {
+    await connect(server);
+    await page.evaluate((k) => window.localStorage.setItem(k, "handoff"), CHOICE);
+    await openExplain(page);
+    await expect(page.getByTestId("bmo-handoff-write")).toBeVisible();
+    await expect(connected(page)).toContainText("You use your own agent or chat app. An LLM is connected for this project.");
+    await expect(swap(page)).toHaveText("Use it instead");
+    await swap(page).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("bmo-send")).toHaveText("Send to BMO");
+    await expect(page.getByTestId("bmo-destination")).toContainText("ollama · m");
+    await expect(page.getByTestId("bmo-handoff")).toHaveCount(0);
+    expect(await choice(page)).toBeNull();
+    expect(server.outgoing).toEqual([]);
+
+    await expect(swap(page)).toBeFocused();
+    await expect(swap(page)).toHaveText("Use my own agent or chat app");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("bmo-handoff-write")).toBeVisible();
+    await expect(page.getByTestId("bmo-send")).toHaveCount(0);
+    expect(await choice(page)).toBe("handoff");
+    expect(server.outgoing).toEqual([]);
+  });
+
+  test("the way back stays after a run that was cancelled or failed and in the settings, and a pasted reply is still there", async ({ page, server }) => {
+    await connect(server);
+    await page.evaluate((k) => window.localStorage.setItem(k, "handoff"), CHOICE);
+    await openExplain(page);
+    await page.getByTestId("bmo-chat-app").selectOption("chat");
+    await page.getByTestId("bmo-handoff-write").click();
+    const reply = page.getByTestId("bmo-paste");
+    await reply.fill("A long reply of my chat app");
+    await swap(page).click();
+    await expect(page.getByTestId("bmo-send")).toBeVisible();
+    await swap(page).click();
+    // The files are written again (the folder holds the last prompt only); the reply is still there.
+    await expect(page.getByTestId("bmo-handoff-offer")).toHaveCount(0);
+    await page.getByTestId("bmo-handoff-write").click();
+    await expect(reply).toHaveValue("A long reply of my chat app");
+    // The stand-in for the provider refuses the call: the run fails.
+    await swap(page).click();
+    await page.getByTestId("bmo-send").click();
+    await expect(page.getByTestId("bmo-failed")).toBeVisible();
+    await expect(swap(page)).toHaveText("Use my own agent or chat app");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("bmo-sheet")).toHaveCount(0);
+    await openExplain(page);
+    await expect(swap(page)).toHaveText("Use my own agent or chat app");
+    await page.keyboard.press("Escape");
+
+    await page.reload(); // the page remembers no switch now; the settings have the way back for everyone
+    await page.getByTestId("breadcrumb").waitFor();
+    await openSettings(page);
+    await page.getByTestId("bmo-use-own").click();
+    await expect(page.getByTestId("bmo-use-own")).toHaveCount(0);
+    expect(await choice(page)).toBe("handoff");
+    await expect(page.getByTestId("bmo-route-line")).toContainText("In this browser you chose your own agent or chat app instead.");
+    await backAndExplain(page);
+    await expect(page.getByTestId("bmo-handoff-write")).toBeVisible();
+  });
+
+  test("files written for another preview are not offered: a value that was unticked is not in what the agent is pointed to", async ({ page, server }) => {
+    fs.appendFileSync(path.join(server.root, "sample_code", "api", "sign_in.py"), '\nDB_PASSWORD = "hunter2hunter2"\n');
+    await page.evaluate((k) => window.localStorage.setItem(k, "handoff"), CHOICE);
+    await openDiagram(page, "components-api-application");
+    await node(page, "sign-in-controller").click();
+    if (await page.getByTestId("panel-open").isVisible()) await page.getByTestId("panel-open").click();
+    await page.getByTestId("explain-element").click();
+    const box = page.getByTestId("bmo-masked-item").filter({ hasText: "DB_PASSWORD" }).getByTestId("bmo-send-as-is");
+    const written = () => fs.readFileSync(path.join(server.root, "architecture", "import", "handoff", "bmo", "prompt.md"), "utf-8");
+    await page.getByTestId("bmo-handoff-write").click();
+    await expect(page.getByTestId("bmo-handoff-offer")).toBeVisible();
+    await box.click();
+    await expect(box).toBeChecked();
+    await expect(page.getByTestId("bmo-handoff-offer")).toHaveCount(0);
+    await page.getByTestId("bmo-handoff-write").click();
+    await expect(page.getByTestId("bmo-handoff-offer")).toBeVisible();
+    expect(written()).toContain("hunter2hunter2");
+    await box.click();
+    await expect(box).not.toBeChecked();
+    await expect(page.getByTestId("bmo-prompt-user")).not.toContainText("hunter2hunter2");
+    await expect(page.getByTestId("bmo-handoff-offer")).toHaveCount(0);
+    await page.getByTestId("bmo-handoff-write").click();
+    await expect(page.getByTestId("bmo-handoff-offer")).toBeVisible();
+    expect(written()).not.toContain("hunter2hunter2");
+  });
+
+  test("the chat: a value let through for the own agent is hidden again when the way was switched in a sheet over the chat", async ({ page, server }) => {
+    fs.appendFileSync(path.join(server.root, "sample_code", "api", "sign_in.py"), '\nDB_PASSWORD = "hunter2hunter2"\n');
+    await connect(server);
+    await page.evaluate((k) => window.localStorage.setItem(k, "handoff"), CHOICE);
+    await openDiagram(page, "components-api-application");
+    await page.getByTestId("bmo-menu").click();
+    await page.getByTestId("bmo-ask").click();
+    const chat = page.getByTestId("bmo-chat");
+    const input = page.getByTestId("bmo-chat-input");
+    await input.fill("How does [Sign In Controller] work?");
+    await input.press("Enter");
+    const box = chat.getByTestId("bmo-masked-item").filter({ hasText: "DB_PASSWORD" }).getByTestId("bmo-send-as-is");
+    await box.click();
+    await expect(box).toBeChecked();
+    await node(page, "sign-in-controller").click();
+    if (await page.getByTestId("panel-open").isVisible()) await page.getByTestId("panel-open").click();
+    await page.getByTestId("explain-element").click();
+    const sheet = page.getByTestId("bmo-sheet");
+    await sheet.getByTestId("bmo-connected-switch").click();
+    await expect(sheet.getByTestId("bmo-send")).toBeVisible();
+    await sheet.getByTestId("bmo-cancel").click();
+    await input.click();
+    await input.press("Enter");
+    await expect(page.getByTestId("bmo-chat-send")).toBeVisible();
+    await expect(box).not.toBeChecked();
+    await expect(chat).not.toContainText("hunter2hunter2");
+    expect(server.outgoing).toEqual([]);
+  });
+
+  test("a value let through for the own agent is hidden again in the preview for the LLM", async ({ page, server }) => {
+    fs.appendFileSync(path.join(server.root, "sample_code", "api", "sign_in.py"), '\nDB_PASSWORD = "hunter2hunter2"\n');
+    await connect(server);
+    await page.evaluate((k) => window.localStorage.setItem(k, "handoff"), CHOICE);
+    await openDiagram(page, "components-api-application");
+    await node(page, "sign-in-controller").click();
+    if (await page.getByTestId("panel-open").isVisible()) await page.getByTestId("panel-open").click();
+    await page.getByTestId("explain-element").click();
+    const mine = page.getByTestId("bmo-masked-item").filter({ hasText: "DB_PASSWORD" });
+    await mine.getByTestId("bmo-send-as-is").click();
+    await expect(page.getByTestId("bmo-prompt-user")).toContainText("hunter2hunter2");
+    await swap(page).click();
+    await expect(page.getByTestId("bmo-send")).toBeVisible();
+    await expect(mine.getByTestId("bmo-send-as-is")).not.toBeChecked();
+    await expect(page.getByTestId("bmo-prompt-user")).not.toContainText("hunter2hunter2");
+  });
+
+  test("the chat: the message stays, and its preview is built again for the LLM", async ({ page, server }) => {
+    await connect(server);
+    await page.evaluate((k) => window.localStorage.setItem(k, "handoff"), CHOICE);
+    await openDiagram(page, KEY);
+    await page.getByTestId("bmo-menu").click();
+    await page.getByTestId("bmo-ask").click();
+    const input = page.getByTestId("bmo-chat-input");
+    await expect(connected(page)).toContainText("An LLM is connected for this project.");
+    await input.fill("What does [Mobile App] do?");
+    await input.press("Enter");
+    await expect(page.getByTestId("bmo-chat-handoff-write")).toBeVisible();
+    await swap(page).click();
+    await expect(page.getByTestId("bmo-chat-send")).toBeVisible();
+    await expect(page.getByTestId("bmo-chat-preview")).toContainText("Ready to send");
+    await expect(input).toHaveValue("What does [Mobile App] do?");
+    await expect(page.getByTestId("bmo-chat-message")).toHaveCount(0);
+    expect(await choice(page)).toBeNull();
+    expect(server.outgoing).toEqual([]);
+    await swap(page).click();
+    await expect(page.getByTestId("bmo-chat-handoff-write")).toBeVisible();
+    expect(await choice(page)).toBe("handoff");
+  });
+
+  test("a task that makes an import file: the line leads to a connected provider, never to a command, which does not run it", async ({ page, server }) => {
+    const describeIt = async () => {
+      await page.reload(); // the status of BMO is read again
+      await openDiagram(page, "landscape");
+      await page.evaluate(() => (window.location.hash = "#/d/landscape?p=import"));
+      await openAdvanced(page);
+      await page.getByTestId("describe-text").fill("A shop that sells books.");
+      await page.getByTestId("describe-bmo").click();
+      await expect(page.getByTestId("bmo-explainer-reason")).toContainText("makes an import file");
+    };
+    await page.evaluate((k) => window.localStorage.setItem(k, "handoff"), CHOICE);
+    await connect(server, { enabled: true, backend: "command", command: { argv: ["cat"] } });
+    await describeIt();
+    await expect(connected(page)).toHaveCount(0);
+    await connect(server);
+    await describeIt();
+    await swap(page).click();
+    await expect(page.getByTestId("bmo-send")).toBeVisible();
+    expect(server.outgoing).toEqual([]);
+  });
+
+  test.describe("with sign-in", () => {
+    test.use({ users: { list: ROLE_USERS } });
+    test("an LLM another person connects leaves this browser's choice alone, and the line is there", async ({ page, server }) => {
+      await signIn(page, "engineer");
+      await openExplain(page);
+      await page.getByTestId("bmo-connect-use-handoff").click();
+      // The project hands prompts to agents: there is nothing to switch to.
+      await expect(page.getByTestId("bmo-handoff-write")).toBeVisible();
+      await expect(connected(page)).toHaveCount(0);
+      await page.getByTestId("bmo-cancel").click();
+      expect((await callAs(server, "architect", "PUT", "/bmo/settings", { body: OLLAMA })).status).toBe(200);
+      await openExplain(page);
+      await expect(page.getByTestId("bmo-handoff-write")).toBeVisible();
+      await expect(connected(page)).toBeVisible();
+      expect(await choice(page)).toBe("handoff");
+    });
+  });
+});
+
+test.describe("a role without bmo.run", () => {
+  const role = (id: string, permissions: ProjectPermission[]): RoleDef => ({ id, name: id, permissions, defaultLens: "architect", cannotSee: [] });
+  test.use({
+    users: {
+      list: [
+        { name: "rita", role: "reader" },
+        { name: "kim", role: "keeper" },
+      ] as never,
+    },
+  });
+  test.beforeEach(async ({ page, server }) => {
+    saveRoles(server.root, [...presetRoles(), role("reader", ["open"]), role("keeper", ["open", "people.manage"])], null);
+    await page.reload();
+  });
+  const why = (page: Page) => page.getByTestId("bmo-explainer");
+
+  test("the sheet and the chat name the Roles tab and who may change it, whatever the browser chose; no way to an LLM is offered", async ({ page }) => {
+    await signIn(page, "rita");
+    for (const chosen of [null, "handoff"]) {
+      await page.evaluate(([k, v]) => (v ? window.localStorage.setItem(k!, v) : window.localStorage.removeItem(k!)), [CHOICE, chosen]);
+      await openExplain(page);
+      await expect(page.getByTestId("bmo-explainer-reason")).toContainText("You need `bmo.run` here");
+      await expect(why(page)).toContainText("Someone with the people.manage permission can change this on the Roles tab of People and permissions.");
+      await expect(why(page)).not.toContainText("BMO settings");
+      await expect(page.getByTestId("bmo-connect")).toHaveCount(0);
+      await expect(page.getByTestId("bmo-roles-link")).toHaveCount(0);
+      await page.getByTestId("bmo-close").click();
+    }
+    await page.getByTestId("bmo-menu").click();
+    await page.getByTestId("bmo-ask").click();
+    await expect(page.getByTestId("bmo-chat")).toContainText("Someone with the people.manage permission can change this on the Roles tab of People and permissions.");
+    await expect(page.getByTestId("bmo-chat")).not.toContainText("BMO settings");
+    await expect(page.getByTestId("bmo-chat-connect-line")).toHaveCount(0);
+  });
+
+  test("a person who manages people gets the link to that tab", async ({ page }) => {
+    await signIn(page, "kim");
+    await openExplain(page);
+    await expect(why(page)).toContainText("You can change this on the Roles tab of People and permissions.");
+    await page.getByTestId("bmo-roles-link").click();
+    await expect(page).toHaveURL(/#\/people\?tab=roles$/);
+    await expect(page.getByTestId("people-tab-roles")).toHaveAttribute("aria-selected", "true");
   });
 });

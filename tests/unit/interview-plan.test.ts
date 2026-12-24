@@ -7,7 +7,7 @@ import { buildIndex } from "../../src/core/modelEdits.js";
 import { DEMO_DIR, initProject, Project } from "../../src/core/project.js";
 import { toWorkspace } from "../../src/core/workspace.js";
 import { analyse, defaultState } from "../../src/import/analysis.js";
-import { defaultIntake } from "../../src/import/intake.js";
+import { defaultIntake, type Intake } from "../../src/import/intake.js";
 import { interviewModel, interviewSummary, outcomesOf, planInterview, type InterviewInputs } from "../../src/import/interview.js";
 import { emptyInterview } from "../../src/import/interviewState.js";
 import { TEXTS } from "../../src/import/interviewTexts.js";
@@ -18,6 +18,7 @@ import {
   at,
   component,
   container,
+  dockerfile,
   files,
   folders,
   host,
@@ -38,6 +39,7 @@ import {
   uses,
   valueIn,
   type Piece,
+  unknown,
 } from "./interviewPlanFixture.js";
 
 /** Pages, cards and what the floor added. */
@@ -301,6 +303,25 @@ describe("the state of a card", () => {
     expect(i.card("c2:web")).toMatchObject({ state: "changed", note: "“api” is not in the list any more." });
     i.say("c2:api", "rename", { name: "" });
     expect(i.card("c2:api")).toMatchObject({ state: "changed", note: "“Name” is still empty." });
+  });
+
+  it("calls a picked part that is gone as the page does, not by its ID", () => {
+    const parts = [
+      dockerfile("demo/sample_code/api", "demo/sample_code/api/Dockerfile"),
+      dockerfile(".", "Dockerfile"),
+      service("web", 1, { folder: "web" }),
+      files("demo/sample_code/api/a.ts", "web/a.ts", "src/a.ts"),
+    ];
+    const id = "c2:demo-sample-code-api";
+    const i = new Interview(parts, { model: modelOf(SHOP) }).say("c2:web", "same", { which: `card:${id}` }).say(id, "no");
+    expect(i.card(id).name).toBe("demo/sample_code/api");
+    expect(i.card("c2:web")).toMatchObject({ state: "changed", note: "“demo/sample_code/api” is not in the list any more." });
+    // The part at the top of the code has the name of the code folder.
+    i.say("c2:web", "same", { which: "card:c2:root" }).say("c2:root", "no");
+    expect(i.card("c2:web").note).toBe(`“${i.card("c2:root").name}” is not in the list any more.`);
+    // Once it left the scan, its ID is all there is.
+    const later = new Interview(parts.slice(1), { model: modelOf(SHOP) }).say("c2:web", "same", { which: `card:${id}` });
+    expect(later.card("c2:web").note).toBe("“demo-sample-code-api” is not in the list any more.");
   });
 
   it("asks again only for what is new in a list", () => {
@@ -567,14 +588,17 @@ describe("answers that lost their question", () => {
     expect(j.plan().dropped).toEqual([]);
   });
 
-  it("are not listed for a service that is in the intake", () => {
-    const i = new Interview([files("a.ts")], { intake: (x) => void (x.services = [{ match: { npm: ["libfoo"] }, system: "Foo", category: "other" }]) });
+  it("are not listed for a package that was named and waits for the next scan, but are once the package is gone", () => {
+    const intake = (x: Intake) => void (x.services = [{ match: { npm: ["libfoo"] }, system: "Foo", category: "other" }]);
+    const i = new Interview([files("a.ts"), unknown("package.json", "libfoo")], { intake });
     i.answers = {
       "c1:system:Foo": { choice: "yes", by: "Ann", at: at(0) },
       "c1:dep:npm:libfoo": { choice: "system", by: "Ann", at: at(0) },
       "c1:dep:npm:bar": { choice: "system", by: "Ann", at: at(0) },
     };
     expect(i.plan().dropped.map((d) => d.id)).toEqual(["c1:dep:npm:bar"]);
+    const gone = new Interview([files("a.ts")], { intake, answers: i.answers });
+    expect(gone.plan().dropped.map((d) => d.id)).toEqual(["c1:dep:npm:bar", "c1:dep:npm:libfoo", "c1:system:Foo"]);
   });
 });
 

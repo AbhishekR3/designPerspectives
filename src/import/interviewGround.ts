@@ -20,6 +20,7 @@ import { ownersOf, type OwnerMatch } from "./ownerRules.js";
 import { additionsOf, type Evidence, type Fact } from "./scan.js";
 
 export const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+const own = <T>(map: Readonly<Record<string, T>>, key: string): T | undefined => (Object.hasOwn(map, key) ? map[key] : undefined);
 
 // ---------------------------------------------------------------- folders
 
@@ -214,6 +215,47 @@ export function push<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   else map.set(key, [value]);
 }
 
+/** The parts of each folder, but those of a test tool: first what runs there, then its Dockerfile, then its package. */
+export function partsByFolder(parts: Iterable<ScannedPart>): ReadonlyMap<string, readonly ScannedPart[]> {
+  const at = new Map<string, ScannedPart[]>();
+  for (const p of parts) if (p.folder !== null && !p.devOnly) push(at, p.folder, p);
+  const rank = (p: ScannedPart): number => (p.weak ? (p.facts.some((f) => f.kind === "dockerfile") ? 1 : 2) : 0);
+  for (const list of at.values()) list.sort((a, b) => rank(a) - rank(b) || cmp(a.id, b.id));
+  return at;
+}
+
+/** The Dockerfile a build takes when nothing names another one. */
+const isUsual = (f: Fact): boolean => f.kind === "dockerfile" && lastName(f.path) === "Dockerfile";
+
+/**
+ * Whether all that says there is a part `p` says it of `first`, a part with the same folder: the package of the folder a part is
+ * built from is that part, and so is the Dockerfile a compose file builds from when it names none. Any other Dockerfile there may
+ * well start another one.
+ */
+export const isTraceOf = (p: ScannedPart, first: ScannedPart): boolean => p.facts.every((f) => f.kind === "package-entry" || (first.service && isUsual(f)));
+
+/**
+ * The parts that the answer to another one settles, each with that one. A person said "no" to what is built from a folder, and the
+ * same folder has a second trace of it: whether that is a part has only the answer they gave. Not where the folder has a part that
+ * may stay, not where the "no" was about a service with another name than the folder (a job that only uses its image says nothing
+ * of what else runs there), and not where they said something of the second one itself, but for "the same as the first".
+ * `joined`: parts that are out because they are one with another part (`c2:shared`).
+ */
+export function settledTraces(parts: Iterable<ScannedPart>, { answers }: Pick<InterviewInputs["file"], "answers">, joined: (id: string) => boolean): ReadonlyMap<string, ScannedPart> {
+  const out = new Map<string, ScannedPart>();
+  const saidNo = (p: ScannedPart): boolean => ["no", "library"].includes(own(answers, p.id)?.choice ?? "");
+  for (const [folder, list] of partsByFolder(parts))
+    for (const [n, p] of list.entries()) {
+      const ahead = list.slice(0, n).filter((x) => !out.has(x.id) && !joined(x.id));
+      const first = ahead[0];
+      if (!first || !p.weak || !ahead.every(saidNo) || !(first.service || first.facts.some(isUsual)) || !isTraceOf(p, first)) continue;
+      if (first.service && first.key !== partKey(lastName(folder)) && first.key !== p.key) continue;
+      const said = own(answers, p.id);
+      if (!said || (said.choice === "same" && said.values?.which === serviceRef(first))) out.set(p.id, first);
+    }
+  return out;
+}
+
 /**
  * The parts that run the same code: compose services built from one folder, and parts that run one image that is not a database
  * or a queue (two of those are two databases, from one ready-made image). A part is in one group: that of the image when it has
@@ -339,12 +381,18 @@ export function modelIndex(model: InterviewModel): ModelIndex {
   };
 }
 
-/** The name of a picked thing that is gone: the one it has on main, where it only left the list, else as well as its ID tells it. */
-export function goneName(ref: string, { elements }: InterviewModel): string {
-  const there = ref.startsWith("el:") ? elements.find((e) => e.id === ref.slice(3)) : undefined;
+/**
+ * The name of a picked thing that is gone: the one it has on main or in the scan, where it only left the list, else as well as its
+ * ID tells it.
+ */
+export function goneName(ref: string, { i, candidates }: Pick<Ground, "i" | "candidates">): string {
+  const there = ref.startsWith("el:") ? i.model.elements.find((e) => e.id === ref.slice(3)) : undefined;
   if (there) return there.name;
   const id = ref.replace(/^card:/, "");
   const card = familyOf(id);
+  // The ID of a part has its name as a slug, which stands nowhere on the page.
+  const scanned = card?.family.key === "c2:part" ? candidates.get(id)?.name : undefined;
+  if (scanned !== undefined) return scanned === TOP ? i.rootName : scanned;
   const parts = card?.parts ?? {};
   const name = rowIn(id) ?? parts.system ?? parts.host ?? parts.variable ?? parts.folder ?? parts.key ?? parts.name ?? parts.slug;
   if (name !== undefined && name !== TOP) return name;
@@ -416,7 +464,8 @@ function insideOf(ev: EvidenceIndex, imports: Evidence["imports"], model: ModelI
   return out;
 }
 
-const idsNamed = (card: string): string[] => [...card.matchAll(/(?:^|[:>])el:([^>~]+)/g)].map((m) => m[1]!);
+/** The elements of main that the ID of a card names by their own ID. */
+export const idsNamed = (card: string): string[] => [...card.matchAll(/(?:^|[:>])el:([^>~]+)/g)].map((m) => m[1]!);
 
 /** By section, the cards of what BMO found that somebody answered. */
 function bmoAnswered(file: InterviewInputs["file"]): Map<string, string[]> {

@@ -1,5 +1,5 @@
 /**
- * Refresh demo/bmo-eval/help-corpus.json, the frozen help corpus of the BMO evaluation, from the live docs (README, planned-change, the security model, the
+ * Refresh demo/bmo-eval/help-corpus.json, the frozen help corpus of the BMO evaluation, from the live docs (README, the user guide, planned-change, the security model, the
  * changelog, the decisions, the CLI help and the help card's hints). Run on purpose, from the repository root:  npx tsx scripts/make-help-corpus.ts
  * Then run `npm run dp -- bmo eval --canned` and fix any canned answer under demo/bmo-eval/answers/help/ that no longer scores as its kind says.
  */

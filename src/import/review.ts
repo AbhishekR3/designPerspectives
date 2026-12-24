@@ -49,7 +49,7 @@ import { END_FILES_MAX, filesBehind } from "../core/codeMap.js";
 import { cleanRel, sha1, type CodeSource } from "../core/codeFiles.js";
 import { withoutOwnFolders } from "../core/codeView.js";
 import { BUILT_IN_DOTS } from "../core/dotPaths.js";
-import { registerDraftHooks, type DraftHooks, type Drafts } from "../core/drafts.js";
+import { isImportDraft, registerDraftHooks, type DraftHooks, type Drafts } from "../core/drafts.js";
 import { ImportReader, type ImportEdge } from "../core/importReader.js";
 import { buildIndex, CODE_KEY, getJson, ModelError } from "../core/modelEdits.js";
 import { NotFound } from "../core/project.js";
@@ -73,8 +73,10 @@ import {
 import { ensureImportGitignore, OUTSIDE, readIntake } from "./intake.js";
 import { family } from "./interviewFamilies.js";
 import { interviewPath, readInterview, takenIntake } from "./interviewState.js";
-import { importDir, importFilePath, linkedOut, pendingPath, refuseLinkedOut, reviewPath, sourceTextPath } from "./lastImport.js";
+import { importDir, importFilePath, linkedOut, refuseLinkedOut, reviewPath, sourceTextPath } from "./lastImport.js";
 import { readEvidence, type Evidence, type Fact } from "./scan.js";
+
+export { isImportDraft };
 
 export const REVIEW_SCHEMA_VERSION = 1;
 /** Typed feedback (per item, or for the whole draft), in characters. */
@@ -763,11 +765,6 @@ function itemOf(state: ReviewState, key: string): ReviewItem {
   const item = state.items[key];
   if (!item) throw new NotFound(`No review item "${key}" in this draft.`);
   return item;
-}
-
-/** Whether the draft was made by an import: dp keeps the import file (or the pending ledger) for it. */
-export function isImportDraft(modelDir: string, draftId: string): boolean {
-  return fs.existsSync(importFilePath(modelDir, draftId)) || fs.existsSync(pendingPath(modelDir, draftId));
 }
 
 const slugOf = (s: string): string =>

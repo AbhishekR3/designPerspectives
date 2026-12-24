@@ -27,6 +27,7 @@ import type { Intake } from "../import/intake.js";
 import { openOnly } from "../import/openOnly.js";
 import type { Evidence, Fact } from "../import/scan.js";
 import { estimateTokens } from "./backend.js";
+import { oneRow } from "./modelText.js";
 import { selectFiles } from "./redact.js";
 
 const posix = path.posix;
@@ -48,6 +49,8 @@ export interface LeftOut {
   reason: string;
   /** It was left out for its size (and not because a rule closed it). */
   bySize?: true;
+  /** It is one the level is about: behind a fact, a README at the top, or read first for a part. The others only fill the room. */
+  main?: true;
 }
 
 /** What of a level one part of it reads (Wave 33, `importParts.ts`): the rest is another part's, and not listed as left out. */
@@ -84,6 +87,8 @@ export interface Digest {
   text: string;
   attachments: Sent[];
   leftOut: LeftOut[];
+  /** The files of `attachments` that hold more than what was taken of one file, with their number of lines. */
+  cut: { path: string; sent: number; lines: number }[];
   estTokens: number;
   budgetTokens: number;
   /** Facts written / facts for the level that did not fit. */
@@ -104,7 +109,7 @@ const bytesOf = (s: string): number => Buffer.byteLength(s, "utf-8");
 
 export function factLine(f: Fact): string {
   const at = f.line ? `${f.path}:${f.line}` : f.path;
-  return `- ${f.id} | ${f.kind} ${JSON.stringify(f.name)} at ${at}${f.detail ? ` (${f.detail})` : ""}${f.system ? ` -> known service ${JSON.stringify(f.system)}` : ""}`;
+  return oneRow(`- ${f.id} | ${f.kind} ${JSON.stringify(f.name)} at ${at}${f.detail ? ` (${f.detail})` : ""}${f.system ? ` -> known service ${JSON.stringify(f.system)}` : ""}`);
 }
 
 /** Cut `text` to at most `max` bytes at a line end; returns the kept lines and the total line count. */
@@ -144,7 +149,7 @@ export function buildDigest(scanned: Evidence, code: CodeSource, intake: Pick<In
   const facts = scope ? all.filter((f) => scope.fact(f)) : all;
   const head: string[] = [`# Evidence digest: ${LEVEL_TITLE[level]}`];
   if (level === "c3") {
-    if (opts.container) head.push(`Container: ${opts.container.id} ${JSON.stringify(opts.container.name)}; code paths: ${roots.length ? roots.join(", ") : "(none mapped)"}`);
+    if (opts.container) head.push(oneRow(`Container: ${opts.container.id} ${JSON.stringify(opts.container.name)}; code paths: ${roots.length ? roots.join(", ") : "(none mapped)"}`));
     else head.push("No container given: there is nothing to read at C3 without one.");
   }
   const f = evidence.files;
@@ -198,6 +203,7 @@ export function buildDigest(scanned: Evidence, code: CodeSource, intake: Pick<In
     .sort(cmp);
   readmes.forEach(push);
   scope?.first.forEach(push);
+  const main = new Set(ranked);
   // 2. entry points, shallow first.
   sources
     .filter((p) => ENTRY.test(posix.basename(p)))
@@ -219,7 +225,7 @@ export function buildDigest(scanned: Evidence, code: CodeSource, intake: Pick<In
   }
 
   // ---- excerpts within the budget
-  type Ex = { sent: Sent; block: string };
+  type Ex = { sent: Sent; block: string; total: number };
   const included: Ex[] = [];
   const leftOut: LeftOut[] = [];
   const assemble = (): string => {
@@ -227,13 +233,13 @@ export function buildDigest(scanned: Evidence, code: CodeSource, intake: Pick<In
     if (included.length) parts.push("", `## File excerpts (${included.length}); values that looked secret are shown as •••`, ...included.map((e) => e.block));
     if (leftOut.length) {
       parts.push("", `## Left out (${leftOut.length})`);
-      leftOut.slice(0, MAX_LEFT_OUT_LINES).forEach((l) => parts.push(`- ${l.path} (${l.reason})`));
+      leftOut.slice(0, MAX_LEFT_OUT_LINES).forEach((l) => parts.push(oneRow(`- ${l.path} (${l.reason})`)));
       if (leftOut.length > MAX_LEFT_OUT_LINES) parts.push(`- and ${leftOut.length - MAX_LEFT_OUT_LINES} more`);
     }
     return parts.join("\n") + "\n";
   };
   let used = bytesOf(assemble());
-  const budgetNote = `did not fit in the budget of ${opts.budgetTokens} tokens`;
+  const tooMuch = (rel: string): LeftOut => ({ path: rel, reason: `did not fit in the budget of ${opts.budgetTokens} tokens`, bySize: true, ...(main.has(rel) ? { main: true as const } : {}) });
   for (const rel of ranked) {
     const r = gate.read(rel);
     if ("refused" in r) {
@@ -247,18 +253,18 @@ export function buildDigest(scanned: Evidence, code: CodeSource, intake: Pick<In
     const block = `\n${title}\n\`\`\`\n${body}\n\`\`\``;
     const add = bytesOf(block) + 1 + (included.length ? 0 : 80);
     if (used + add > budgetBytes) {
-      leftOut.push({ path: rel, reason: budgetNote, bySize: true });
+      leftOut.push(tooMuch(rel));
       continue;
     }
     const excerpt = lines.join("\n");
-    included.push({ sent: { path: rel, bytes: bytesOf(excerpt), lines: lines.length, redactions: r.redactions }, block });
+    included.push({ sent: { path: rel, bytes: bytesOf(excerpt), lines: lines.length, redactions: r.redactions }, block, total });
     used += add;
   }
   // The "Left out" list takes room too: drop the last excerpts until the whole fits.
   let text = assemble();
   while (bytesOf(text) > budgetBytes && included.length) {
     const last = included.pop()!;
-    leftOut.push({ path: last.sent.path, reason: budgetNote, bySize: true });
+    leftOut.push(tooMuch(last.sent.path));
     text = assemble();
   }
   return {
@@ -266,6 +272,7 @@ export function buildDigest(scanned: Evidence, code: CodeSource, intake: Pick<In
     text,
     attachments: included.map((e) => e.sent),
     leftOut,
+    cut: included.filter((e) => e.sent.lines < e.total).map((e) => ({ path: e.sent.path, sent: e.sent.lines, lines: e.total })),
     estTokens: estimateTokens(text),
     budgetTokens: opts.budgetTokens,
     facts: { shown: factsShown, leftOut: facts.length - factsShown },
@@ -479,7 +486,7 @@ export function objectExcerptText(entries: ObjectExcerpt[], leftOut: LeftOut[]):
   const parts = [`File excerpts (${entries.length}); values that looked secret are shown as •••`, ...entries.map((e) => `\n${e.block}`)];
   if (leftOut.length) {
     parts.push("", `Left out (${leftOut.length}):`);
-    leftOut.slice(0, MAX_LEFT_OUT_LINES).forEach((l) => parts.push(`- ${l.path} (${l.reason})`));
+    leftOut.slice(0, MAX_LEFT_OUT_LINES).forEach((l) => parts.push(oneRow(`- ${l.path} (${l.reason})`)));
     if (leftOut.length > MAX_LEFT_OUT_LINES) parts.push(`- and ${leftOut.length - MAX_LEFT_OUT_LINES} more`);
   }
   return parts.join("\n") + "\n";

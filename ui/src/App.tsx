@@ -45,6 +45,7 @@ import { FlowCard } from "./canvas/FlowPlayer";
 import { FlowPanel } from "./panels/FlowPanel";
 import { HelpCard } from "./common/HelpCard";
 import { Icon } from "./common/icons";
+import { lineToShow } from "./common/lineToShow";
 import { UserChip } from "./common/UserChip";
 import { peopleLink } from "./pages/PeoplePage";
 import type { LineShape } from "./canvas/lineShapes";
@@ -374,7 +375,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     [revealOnDiagram, setPage, state, diagram, keyRef],
   );
   /** Show an element on its diagram, started by the person; a page over the diagram closes, or the element would be selected unseen. */
-  const reveal = useCallback((id: string, opts: { home?: boolean } = {}) => void move(revealPlace(id, opts), () => revealNow(id, opts)), [revealPlace, revealNow]);
+  const reveal = useCallback((id: string, opts: { home?: boolean } = {}) => move(revealPlace(id, opts), () => revealNow(id, opts)), [revealPlace, revealNow]);
   /** The same, made by the app (after a paste or a move, a link's element at start): not while it would leave unsaved work. */
   const revealApp = useCallback(
     (id: string, opts: { home?: boolean } = {}) => {
@@ -760,6 +761,13 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     setFocusName,
     openChoiceMenu: (at: Pt, items: MenuItem[]) => setChoiceMenu({ x: at.x, y: at.y, items, seq: ++choiceSeq.current }),
   });
+  /** A resized box: its size, and its new place when it also moved, in one request, so that they are one undo step. */
+  const saveResize = (id: string, size: { w: number; h: number }, place: Pt | null) => {
+    if (!key || state.readOnly || testingOn) return;
+    const inLayout = diagram?.level === "connector" || diagram?.level === "code";
+    const sizes = { [id]: size };
+    void mutate(() => (place && !inLayout ? api.placeAndSize(key, { [id]: place }, sizes) : api.layout(key, { sizes, ...(place ? { positions: { [id]: place } } : {}) })));
+  };
   // A server that is read-only for everyone (dp serve --read-only): nobody can change anything, signed in or not.
   const exportView = isExport();
   const serverReadOnly = state.readOnlyServer && !state.model.ref.startsWith("ref:");
@@ -837,40 +845,45 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     if (target) setChatSeed((s) => ({ text: `[${target.name}] `, picks: [{ token: target.name, id: target.id }], n: (s?.n ?? 0) + 1 }));
     openChat();
   };
-  /** Show an object the chat refers to: an element (on its diagram), or a relationship (its line here, else its source). */
+  /** Select a relationship's line, on this diagram or another one (`lineToShow`): whether the move went ahead; null when no diagram draws it. */
+  const revealLine = (id: string, own = false): Promise<boolean> | null => {
+    const line = lineToShow(id, diagram?.key === key ? diagram : null, appearsIn?.(id) ?? [], (level) => inLens(lens, level), own);
+    if (!line) return null;
+    const edge = { type: "edge", id: line.edgeId } as const;
+    return line.key === key && !page ? select(edge) : open(line.key, edge);
+  };
+  /** Show an object the chat refers to: an element (on its diagram), or a relationship (its line, here or on a diagram that draws it; else its source). */
   const revealRef = (id: string) => {
-    if (state.elements.some((e) => e.id === id)) reveal(id);
-    else {
-      const edge = diagram?.edges.find((e) => e.relationshipIds.includes(id));
+    if (state.elements.some((e) => e.id === id)) void reveal(id);
+    else if (!revealLine(id)) {
       const rel = state.relationships.find((r) => r.id === id);
-      if (edge) void select({ type: "edge", id: edge.id });
-      else if (rel) reveal(rel.sourceId);
+      if (rel) void reveal(rel.sourceId);
     }
     if (!rightOpen) toggleRight();
   };
 
-  /** From a BMO cite (REC-03): show a comment thread. A thread about a diagram opens that diagram; one about an object reveals the object; then the thread is shown in the discussion. */
-  const openThread = (id: string) => {
+  /**
+   * From the bell or a BMO cite (REC-03): show a comment thread. One about a diagram opens that diagram; one about an object
+   * selects the object, whose panel holds its discussion. What has no panel here (a relationship that no diagram draws as a line of
+   * its own, an object that is not in this version) is shown in the list of the open diagram. Nothing is shown when the person stays
+   * with unsaved changes.
+   */
+  const openThread = async (id: string) => {
     const t = comments.threads.find((x) => x.id === id);
     if (!t) return;
-    if (t.target.type === "diagram") {
-      if (t.target.id !== key) open(t.target.id);
-      openNote(id);
-      return;
-    }
-    revealRef(t.target.id);
-    window.setTimeout(() => {
-      const el = document.querySelector<HTMLElement>(`[data-testid="thread-${id}"]`);
-      el?.scrollIntoView({ block: "nearest" });
-      el?.classList.add("flash");
-      window.setTimeout(() => el?.classList.remove("flash"), 1600);
-    }, 150);
+    const { type, id: about } = t.target;
+    const line = type === "relationship" && !t.missing ? revealLine(about, true) : null;
+    const inList = !!t.missing || (type === "relationship" && !line);
+    const went = line ?? (inList ? (key ? open(key) : true) : type === "element" ? reveal(about) : open(about));
+    if (!(await went)) return;
+    if (!rightOpen) toggleRight();
+    comments.show(id, inList);
   };
 
   /** From the bell (Wave 34): show what a notice is about. */
   const openNotice = (n: Notice) => {
     const t = n.target;
-    if (t.type === "thread") openThread(t.id);
+    if (t.type === "thread") void openThread(t.id);
     else if (t.type === "draft") switchTo(`draft:${t.id}`, "base");
     else if (t.type === "decision") void openDecision(t.id);
     else openChecklist();
@@ -971,25 +984,26 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   };
   /** The review of an import draft stays visible whatever is selected: in the diagram's own panel when nothing is, above the object's details otherwise. */
   const reviewInDefault = !selection && !!diagram && !flow && diagram.level !== "connector" && diagram.level !== "code";
-  const reviewBlock = draftId ? (
-    <ImportReview
-      key={draftId}
-      draftId={draftId}
-      canEdit={state.can.editThis}
-      me={state.me?.name ?? null}
-      version={state.version}
-      // Once the diagram is there too: another level can put the review in another place of the panel.
-      takeFocus={reviewFocus === draftId && diagram?.key === key}
-      onFocused={() => setReviewFocus(null)}
-      onPick={pickReviewItem}
-      onChanged={() =>
-        refresh().then(
-          () => undefined,
-          () => undefined,
-        )
-      }
-    />
-  ) : null;
+  const reviewBlock =
+    draftId && state.drafts.find((d) => d.id === draftId)?.imported ? (
+      <ImportReview
+        key={draftId}
+        draftId={draftId}
+        canEdit={state.can.editThis}
+        me={state.me?.name ?? null}
+        version={state.version}
+        // Once the diagram is there too: another level can put the review in another place of the panel.
+        takeFocus={reviewFocus === draftId && diagram?.key === key}
+        onFocused={() => setReviewFocus(null)}
+        onPick={pickReviewItem}
+        onChanged={() =>
+          refresh().then(
+            () => undefined,
+            () => undefined,
+          )
+        }
+      />
+    ) : null;
   const decisionsToLook = state.decisions.filter((d) => needsLook(d, state.today)).length;
   const bmoWaiting = checklist.data?.summary.fromBmo ?? 0;
   // What holds now, for the bell: a model that did not load cleanly, drafts behind the main model, decisions that wait.
@@ -1354,6 +1368,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                     onConnect={connect}
                     onPositions={savePositions}
                     onLayout={(patch, auto) => key && !state.readOnly && !testingOn && mutate(() => api.layout(key, patch, auto))}
+                    onResized={saveResize}
                     onOpenFile={openFilePlain}
                     onContextMenu={testingOn ? () => undefined : openMenuAsk}
                     handleRef={canvasRef}
@@ -1874,7 +1889,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                 {!selection && diagram && !diagram.compare?.removed && (
                   <div className="panel-body">
                     <StickyList diagram={diagram} />
-                    <DiagramComments state={state} diagram={diagram} onSelect={select} onReveal={reveal} onOpen={open} />
+                    <DiagramComments state={state} diagram={diagram} onSelect={select} onReveal={reveal} onOpen={open} onShowThread={openThread} />
                   </div>
                 )}
               </ReadOnlyContext.Provider>
@@ -1938,6 +1953,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
               title={modal.title}
               branch={state.drafts.find((d) => d.id === modal.draftId)?.branch || undefined}
               guided={state.can.import}
+              permissions={state.permissions}
               onClose={() => setModal(null)}
               onApplied={(r, accepted, next) => {
                 setModal(null);
@@ -1986,6 +2002,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
             <BmoSheet
               title={bmoSheet.title}
               request={bmoSheet.request}
+              permissions={state.permissions}
               onClose={() => setBmoSheet(null)}
               onOpenDecisions={() => openDecision(null)}
               onReveal={revealRef}

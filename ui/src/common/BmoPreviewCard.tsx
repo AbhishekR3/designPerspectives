@@ -1,14 +1,15 @@
 /** The chat's preview card (what will be sent, before it is sent) and the result of a fixed command. */
 
-import { type Ref } from "react";
+import type { Ref, RefObject } from "react";
 import type { BmoRequest } from "../hooks/useBmo";
 import type { BmoCommandResult, BmoPreview, BmoRunResult, BmoSendAsIs } from "../types";
 import { chipAction, chipTitle, type ChipHandlers } from "./BmoAnswer";
-import { BmoHandoffSteps } from "./BmoHandoff";
+import { BmoHandoffSteps, type KeptReplies } from "./BmoHandoff";
 import { BmoLocalFilePick } from "./BmoLocalFile";
 import { CommandShown, destinationText, kb, MaskedValues, PreviewMeta, type AskAgainWith } from "./BmoSheet";
 import { plural } from "./plural";
 import { noRepeat } from "./bmoTurnsText";
+import { splitReason } from "./importPartsText";
 import { isTooLarge, RequestSize } from "./RequestSize";
 
 /** A fixed command's result: its lines with chips that lead to the objects. It is computed, so it carries no BMO label. */
@@ -75,7 +76,7 @@ export function PreviewCard({
   localPick: string | null;
   onPickLocal(path: string | null): void;
   /** Your own agent or chat app: the handoff steps replace Send. */
-  handoff?: { request: BmoRequest; onResult(r: BmoRunResult): void; onPreviewAgain(): void };
+  handoff?: { request: BmoRequest; onResult(r: BmoRunResult): void; onPreviewAgain(): void; kept?: RefObject<KeptReplies> };
   /** A stored turn: what it is called. Focus goes to this heading, never to Send. */
   title?: string;
   headingRef?: Ref<HTMLHeadingElement>;
@@ -91,7 +92,7 @@ export function PreviewCard({
   const hint = split ? preview.split : undefined;
   const needed = hint?.level === "needed";
   const over = isTooLarge(preview);
-  const reason = hint?.reason.replace(/\.$/, "");
+  const reason = hint && splitReason(hint);
   const viewed = preview.scope.diagram ? `“${preview.scope.diagram.title}”` : "you are viewing";
   const onePart = (preview.turn?.part?.of ?? 1) > 1;
   // A part's answer, and the parts' combination, have to be stored for the turns after them.
@@ -218,7 +219,7 @@ export function PreviewCard({
         </p>
       )}
       {handoff && !(needed && over) && (
-        <BmoHandoffSteps request={handoff.request} preview={preview} onResult={handoff.onResult} onPreviewAgain={handoff.onPreviewAgain} idPrefix="bmo-chat" overId={overId} />
+        <BmoHandoffSteps request={handoff.request} preview={preview} onResult={handoff.onResult} onPreviewAgain={handoff.onPreviewAgain} idPrefix="bmo-chat" overId={overId} kept={handoff.kept} />
       )}
     </div>
   );

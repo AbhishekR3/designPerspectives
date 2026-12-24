@@ -194,16 +194,17 @@ describe("the state of the model in the runtime", () => {
   it("not there, not reachable, or not Ollama: each in its own words, nothing of an answer repeated", async () => {
     const PAGE = "INTERNAL-ADMIN-PAGE";
     const down = { throws: new TypeError(`connect ${PAGE}`) };
-    const cases: [string, { show?: Reply; ps?: Reply }, string, number | null][] = [
-      ["no model", { show: { status: 404, body: { error: `model '${PAGE}' not found` } }, ps: ps() }, 'Ollama at 127.0.0.1:11434 has no model "gemma3:1b".', null],
-      ["down", { show: down, ps: down }, "dp could not reach Ollama at 127.0.0.1:11434, or it gave no answer in time.", null],
-      ["another service", { show: { status: 404, body: PAGE }, ps: { status: 404, body: PAGE } }, "The server at 127.0.0.1:11434 did not answer in the format Ollama uses.", null],
+    const cases: [string, { show?: Reply; ps?: Reply }, string, number | null, true?][] = [
+      ["no model", { show: { status: 404, body: { error: `model '${PAGE}' not found` } }, ps: ps() }, 'Ollama at 127.0.0.1:11434 has no model "gemma3:1b".', null, true],
+      ["down", { show: down, ps: down }, "dp could not reach Ollama at 127.0.0.1:11434, or it gave no answer in time.", null, true],
+      ["another service", { show: { status: 404, body: PAGE }, ps: { status: 404, body: PAGE } }, "The server at 127.0.0.1:11434 did not answer in the format Ollama uses.", null, true],
       ["odd lists", { show: { body: { note: PAGE } }, ps: { body: { models: PAGE } } }, "The server at 127.0.0.1:11434 did not answer in the format Ollama uses.", null],
       ["no list", { show: show(GEMMA), ps: { body: PAGE } }, "Ollama did not say whether the model is loaded.", 32_768],
     ];
-    for (const [what, replies, reason, window] of cases) {
+    // `unusable`: a run would fail now, so `dp bmo status` does not say that one is possible.
+    for (const [what, replies, reason, window, unusable] of cases) {
       const { r } = await read(replies);
-      expect(r, what).toEqual({ provider: "ollama", model: "gemma3:1b", window, loaded: null, gpuPercent: null, loadedContext: null, reason });
+      expect(r, what).toEqual({ provider: "ollama", model: "gemma3:1b", window, loaded: null, gpuPercent: null, loadedContext: null, reason, ...(unusable ? { unusable } : {}) });
     }
     const slow = await readRuntime(settings(), { ...fake({ show: { hang: true }, ps: { hang: true } }), timeoutMs: 30 });
     expect(slow.reason).toMatch(/gave no answer in time/);

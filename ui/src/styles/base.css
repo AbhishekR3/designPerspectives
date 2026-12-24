@@ -176,6 +176,15 @@ button[aria-busy="true"]::after {
 .help-card {
   overflow-wrap: anywhere;
 }
+/* A button keeps its words whole: with `anywhere`, handed down from above, a narrow row squeezed "Add" to a letter a line.
+   Not the links and chips: they hold names and paths, which may have to break. */
+:where(.panel-body, .modal, .pop-menu, .help-card) button:where(:not(.link, .chip)) {
+  overflow-wrap: break-word;
+}
+/* The field beside a button gives up the room, not the button. */
+:where(.panel-body, .modal) .row > :where(input, select, .field) ~ button {
+  flex-shrink: 0;
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -1,4 +1,4 @@
-/** Removing a project from a hub (Wave 24, HUB-05): the "made by dp" flag in hub.json, what the delete step may take (whole folder or only architecture/ and .dp/), links never followed, refusals, unlisting before deleting, and a copy of a project. */
+/** Removing a project from a hub (Wave 24, HUB-05): the "made by dp" flag in hub.json, what the delete step may take (whole folder or only architecture/ and .dp/), links never followed, refusals, unlisting before deleting, and a copy of a project with the attached files its model refers to. */
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -6,8 +6,11 @@ import { copyDemoHub, createHubApp, HUB_FILE, initHub, readHubFile, RemovalChang
 import { deletePaths, removalPlan } from "../../src/core/projectRemoval.js";
 import { initProject, NotFound, Project } from "../../src/core/project.js";
 import { ModelError } from "../../src/core/modelEdits.js";
+import { AttachmentStore, attachmentsPath, COPY_OVER_CAP, MAX_PROJECT_BYTES } from "../../src/core/attachments.js";
+import { checkProject } from "../../src/core/cliReports.js";
 import { caseInsensitiveDisk } from "../../src/core/util.js";
-import { Client, tmpDir } from "./helpers.js";
+import { JPEG, PDF, PNG } from "./attachmentFiles.js";
+import { Client, ok, tmpDir } from "./helpers.js";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -331,7 +334,7 @@ describe("the routes", () => {
 });
 
 describe("start from a copy of a project", () => {
-  it("copies the workspace, sidecar and decisions into a new folder made by dp, and nothing else", async () => {
+  it("copies the workspace, sidecar, decisions and the files they refer to into a new folder made by dp, and nothing else", async () => {
     const dir = newHub();
     const { app } = createHubApp(dir);
     const c = new Client("", {}, app);
@@ -348,7 +351,16 @@ describe("start from a copy of a project", () => {
     expect(src.decisions.length).toBeGreaterThan(0);
     expect(dst.decisions).toEqual(src.decisions);
     expect(fs.readdirSync(path.join(dir, "copy")).sort()).toEqual(["architecture"]);
-    expect(fs.readdirSync(path.join(dir, "copy", "architecture")).sort()).toEqual(["decisions", "designperspectives.json", "workspace.json"]);
+    expect(fs.readdirSync(path.join(dir, "copy", "architecture")).sort()).toEqual(["attachments", "decisions", "designperspectives.json", "workspace.json"]);
+    // The runbook on the Payments Service is there and opens; the sketch, which only a comment uses, stays behind.
+    const runbook = src.workspace.model.softwareSystems.flatMap((s) => s.containers ?? []).find((x) => x.id === "payments-service")!.properties!["dp.attachments"]!;
+    const { hash } = JSON.parse(runbook)[0] as { hash: string };
+    expect(storedIn(demo)).toHaveLength(2);
+    expect(storedIn(path.join(dir, "copy"))).toEqual([`${hash}.txt`]);
+    const opened = await new Client("", {}, app, { "X-DP-Project": "copy" }).get(`/api/attachments/${hash}`);
+    expect(opened.status).toBe(200);
+    expect(opened.text).toBe(fs.readFileSync(path.join(attachmentsPath(demo), `${hash}.txt`), "utf-8"));
+    expect(attachmentWarnings(path.join(dir, "copy"))).toEqual([]);
     expect(readHubFile(dir).projects.find((p) => p.id === "copy")).toEqual({ id: "copy", path: "copy", name: "Copy", madeByDp: true });
     // The catalog, an unknown project and a folder that already holds a model are refused.
     expect((await c.post("/api/hub/projects", { id: "x", template: "copy", from: "catalog" })).status).toBe(422);
@@ -357,5 +369,97 @@ describe("start from a copy of a project", () => {
     initProject(path.join(dir, "taken"));
     expect((await c.post("/api/hub/projects", { id: "taken", template: "copy", from: "demo", adopt: true })).status).toBe(422);
     expect(listed(dir)).toEqual(["demo", "copy"]);
+  });
+});
+
+/** The names of the stored files of the project at `root`. */
+const storedIn = (root: string): string[] => (fs.existsSync(attachmentsPath(root)) ? fs.readdirSync(attachmentsPath(root)).sort() : []);
+/** What dp check says about the attached files of the project at `root`. */
+const attachmentWarnings = (root: string) => checkProject(new Project(root)).warnings.filter((w) => w.includes("attach"));
+
+/** A hub with the project `src`: a note that shows a PNG, a decision with a JPEG, and a PDF that nothing refers to. */
+async function hubWithFiles() {
+  const dir = newHub();
+  const { app, hub } = createHubApp(dir);
+  hub.addProject("src", "Source", null, "empty");
+  const src = path.join(dir, "src");
+  const store = new AttachmentStore(attachmentsPath(src));
+  const [png, jpeg, pdf] = [await store.put(PNG, "a.png"), await store.put(JPEG, "b.jpg"), await store.put(PDF, "c.pdf")].map((r) => r.hash) as [string, string, string];
+  const c = new Client("", {}, app, { "X-DP-Project": "src" });
+  const { id } = await ok(c.post("/api/elements", { kind: "softwareSystem", name: "Shop" }));
+  await ok(c.patch(`/api/elements/${id}`, { notes: `![The shop](attachment:${png})` }));
+  await ok(c.post("/api/decisions", { title: "Use a queue", attachments: { add: [{ hash: jpeg, name: "queue.jpg" }] } }));
+  return { dir, hub, src, png, jpeg, pdf, copy: (body: object = {}) => c.post("/api/hub/projects", { id: "copy", template: "copy", from: "src", ...body }) };
+}
+
+describe("the attached files of a copied project", () => {
+  it("come along when the copied model refers to them (a note's text, a decision), and only those", async () => {
+    const { dir, src, png, jpeg, copy } = await hubWithFiles();
+    expect((await copy()).status).toBe(200);
+    expect(storedIn(path.join(dir, "copy"))).toEqual([`${jpeg}.jpg`, `${png}.png`].sort());
+    expect(attachmentWarnings(path.join(dir, "copy"))).toEqual([]);
+    expect(storedIn(src)).toHaveLength(3);
+  });
+
+  it("a file that is missing, or that is not what its name says, is left out and the copy is made: dp check says so in both", async () => {
+    const { dir, src, png, jpeg, copy } = await hubWithFiles();
+    fs.rmSync(path.join(attachmentsPath(src), `${png}.png`));
+    fs.writeFileSync(path.join(attachmentsPath(src), `${jpeg}.jpg`), Buffer.concat([JPEG, Buffer.from("changed")]));
+    expect((await copy()).status).toBe(200);
+    expect(fs.existsSync(attachmentsPath(path.join(dir, "copy")))).toBe(false); // nothing to store, so no folder
+    expect(attachmentWarnings(path.join(dir, "copy")).filter((w) => w.includes("is not in architecture/attachments/"))).toHaveLength(2);
+  });
+
+  it("nothing is read through a link: neither a stored file that is one, nor an attachments folder that is one", async () => {
+    const { dir, src, png, jpeg, copy } = await hubWithFiles();
+    const outside = path.join(tmpDir(), "outside");
+    fs.renameSync(path.join(attachmentsPath(src), `${png}.png`), outside);
+    fs.symlinkSync(outside, path.join(attachmentsPath(src), `${png}.png`));
+    expect((await copy()).status).toBe(200);
+    expect(storedIn(path.join(dir, "copy"))).toEqual([`${jpeg}.jpg`]);
+    const moved = path.join(tmpDir(), "attachments");
+    fs.renameSync(attachmentsPath(src), moved);
+    fs.symlinkSync(moved, attachmentsPath(src));
+    expect((await copy({ id: "copy2" })).status).toBe(200);
+    expect(storedIn(path.join(dir, "copy2"))).toEqual([]);
+  });
+
+  it("files that pass the project's cap refuse the copy, and the one stored before the cap was met is taken away again", async () => {
+    const { dir, copy } = await hubWithFiles();
+    const before = hubText(dir);
+    // A folder with stored files and no model, with room for either file but not for both.
+    const own = `${"0".repeat(64)}.png`;
+    const there = attachmentsPath(path.join(dir, "copy"));
+    fs.mkdirSync(there, { recursive: true });
+    fs.writeFileSync(path.join(there, own), "");
+    fs.truncateSync(path.join(there, own), MAX_PROJECT_BYTES - Math.max(PNG.length, JPEG.length));
+    const r = await copy();
+    expect([r.status, r.json().detail]).toEqual([413, COPY_OVER_CAP]);
+    expect(fs.readdirSync(path.join(dir, "copy", "architecture"))).toEqual(["attachments"]);
+    expect(storedIn(path.join(dir, "copy"))).toEqual([own]);
+    expect(hubText(dir)).toBe(before);
+  });
+
+  it("a copy that fails after its files were stored takes them away again, and leaves the files that were there", async () => {
+    const { dir, hub, copy } = await hubWithFiles();
+    const own = `${"0".repeat(64)}.png`;
+    const there = attachmentsPath(path.join(dir, "copy"));
+    fs.mkdirSync(there, { recursive: true });
+    fs.writeFileSync(path.join(there, own), "mine");
+    const failed = (id: string, stored: number) => {
+      const fail = () => {
+        expect(storedIn(path.join(dir, id))).toHaveLength(stored);
+        throw new ModelError("No room for people.");
+      };
+      expect(() => hub.addProject(id, "Copy", null, "copy", false, fail, { copyFrom: hub.sourceModel("src") })).toThrow("No room for people.");
+    };
+    failed("fresh", 2);
+    expect(fs.existsSync(path.join(dir, "fresh"))).toBe(false);
+    failed("copy", 3);
+    expect(fs.readdirSync(path.join(dir, "copy", "architecture"))).toEqual(["attachments"]);
+    expect(storedIn(path.join(dir, "copy"))).toEqual([own]);
+    // The same request can be sent again.
+    expect((await copy()).status).toBe(200);
+    expect(storedIn(path.join(dir, "copy"))).toHaveLength(3);
   });
 });

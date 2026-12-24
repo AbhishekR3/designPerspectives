@@ -205,6 +205,12 @@ test.describe("with your own agent or chat app", () => {
     await page.getByTestId("bmo-chat-paste-check").click();
     await expect(page.getByTestId("bmo-turns-answer-title")).toHaveText("Part 1 of 3");
     await expect(nextButton(page)).toBeFocused();
+    // The same part once more has the same prompt: neither its old files nor its old reply come back.
+    await page.getByTestId("bmo-turns-again").click();
+    await expect(page.getByTestId("bmo-chat-handoff-write")).toHaveText("Write the files");
+    await expect(page.getByTestId("bmo-chat-handoff-offer")).toHaveCount(0);
+    await page.getByTestId("bmo-chat-handoff-write").click();
+    await expect(page.getByTestId("bmo-chat-paste")).toHaveValue("");
   });
 });
 

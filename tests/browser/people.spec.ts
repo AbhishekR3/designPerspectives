@@ -8,7 +8,7 @@ import { serve } from "@hono/node-server";
 import { test as base, expect, type Browser, type Page } from "@playwright/test";
 import { fixedKey } from "../../src/core/credentials.js";
 import { staticDir } from "../../src/core/project.js";
-import { serializeRoles } from "../../src/core/roles.js";
+import { saveRoles, serializeRoles } from "../../src/core/roles.js";
 import { hashPassword, usersPath, writeUsers } from "../../src/core/users.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
 import { PRESETS } from "../../src/shared/permissions.js";
@@ -505,6 +505,17 @@ test("the bell notice for changed role definitions comes when the model shown ch
   await expect(page.getByTestId("ws-name")).toHaveText("Payments (pulled)");
   await page.getByTestId("notifications").click();
   await expect(page.getByTestId("notifications-panel")).toContainText("The role definitions changed on disk: review and accept");
+});
+
+test("BMO refused by a role leads to the Roles tab of that project", async ({ page, hub }) => {
+  const roles = PRESETS.map((r) => (r.id === "architect" ? { ...r, permissions: r.permissions.filter((p) => p !== "bmo.run") } : r));
+  saveRoles(path.join(hub.root, "payments"), roles, null);
+  await signInHub(page, hub.url, "architect", undefined, "#/d/landscape?pr=payments");
+  await page.getByTestId("bmo-menu").click();
+  await page.getByTestId("bmo-explain").click();
+  await page.getByTestId("bmo-roles-link").click();
+  await expect(page).toHaveURL(/#\/people\?tab=roles&project=payments$/);
+  await expect(page.getByTestId("roles-project")).toHaveValue("payments");
 });
 
 test.describe("What can I do here?", () => {

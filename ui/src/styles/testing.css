@@ -228,6 +228,10 @@
   flex-wrap: wrap;
   gap: var(--space-2);
 }
+/* One of them names the path of the call, which may have to break. */
+.call-actions button {
+  overflow-wrap: anywhere;
+}
 
 /* The intercept points dialog. */
 .setup-body {

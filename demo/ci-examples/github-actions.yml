@@ -23,8 +23,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      # Pin a release tag or commit instead of the default branch for repeatable runs.
-      - run: npm install -g github:AbhishekR3/designPerspectives
+      # The package of one release, so every run uses the same version. To update, change the version in the link (twice).
+      - run: npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.10.0/designperspectives-0.10.0.tgz
       - name: Check the model
         run: dp check
       - name: Describe the changes

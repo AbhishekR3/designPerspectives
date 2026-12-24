@@ -41,6 +41,11 @@ describe.runIf(hasGit)("history", () => {
     expect(first.changes[0].parent).toBeNull();
     expect(first.changes[0].summary.added).toBeGreaterThan(20); // the whole demo, from nothing
     expect((await ok(c.get("/api/history", { limit: "1" }))).commits).toHaveLength(1);
+    // The list is cut at 12 and the summary is not, so the page can say how many more there are: both count the same things.
+    const total = (ch: any) => ch.summary.added + ch.summary.changed + ch.summary.removed;
+    expect(first.changes[0].items).toHaveLength(12);
+    expect(total(first.changes[0])).toBeGreaterThan(12);
+    expect(latest.changes[0].items).toHaveLength(total(latest.changes[0]));
   });
 
   it("a hub: one list across projects, each commit with the projects it changed", async () => {

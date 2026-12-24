@@ -23,25 +23,30 @@ import {
   type BmoStatus,
   BMO_CONVERSATION_LIMITS,
   type BmoLeftOut,
+  type Permission,
 } from "../types";
 import { BmoAnswer } from "./BmoAnswer";
 import { BmoCardsResult } from "./BmoCards";
 import { MarkdownInline } from "./Markdown";
-import { BmoHandoffSteps } from "./BmoHandoff";
+import { BmoHandoffSteps, type KeptReplies } from "./BmoHandoff";
 import { BmoProposal } from "./BmoProposal";
 import { noRepeat } from "./bmoTurnsText";
-import { inParts, splitReason } from "./importPartsText";
+import { inParts, lostText, splitReason } from "./importPartsText";
 import { isTooLarge, RequestSize } from "./RequestSize";
-import { ALWAYS_HIDDEN_TEXT, alwaysHidden } from "./maskedText";
+import { ALWAYS_HIDDEN_TEXT, alwaysHidden, choiceAfter, itemText } from "./maskedText";
 import { llmMode } from "./bmoConnect";
-import { ConnectLlm } from "./ConnectLlm";
+import { ConnectedLlm, ConnectLlm } from "./ConnectLlm";
 import { CopyButton } from "./CopyButton";
+import { fromHash } from "../hooks/useNavigation";
+import { peopleLink } from "../pages/PeoplePage";
 
 export const kb = (bytes: number): string => (bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`);
 
 interface Props {
   title: string;
   request: BmoRequest;
+  /** What the person may do in this project (`state.permissions`). */
+  permissions: readonly Permission[];
   onClose(): void;
   /** For a task that has a handoff: said when BMO cannot run it for this person. */
   handoffNote?: ReactNode;
@@ -74,11 +79,14 @@ interface Props {
   refusedActions?(detail: string): ReactNode;
   /** An answer for the questions of the guided import: to the first of them. The sheet closes first. */
   onGoTo?(section: string, page: string): void;
+  /** The person took the other way to an LLM, and the page has steps of its own for it (the guided import): the page draws again. */
+  onRerouted?(): void;
 }
 
 export function BmoSheet({
   title,
   request,
+  permissions,
   onClose,
   handoffNote,
   textActions,
@@ -98,11 +106,13 @@ export function BmoSheet({
   endName,
   refusedActions,
   onGoTo,
+  onRerouted,
 }: Props) {
   const { status, error: statusError } = useBmoStatus();
   // Wave 25a: how this sheet reaches an LLM. "connect": none is chosen on this machine yet (the Connect an LLM card first).
   const [, chose] = useState(0);
-  const mode = !status ? null : route && status.enabled ? route : llmMode(status);
+  // Without `bmo.run` no way to an LLM is theirs: connecting one, or their own agent, would be refused too.
+  const mode = !status ? null : !permissions.includes("bmo.run") ? "blocked" : route && status.enabled ? route : llmMode(status);
   const blocked = status && (mode === "off" || mode === "blocked") ? status.canRun.reason || status.routeReady.reason || "BMO is not available." : null;
   const handoff = mode === "handoff";
   // Threads the person picked in the preview: the preview is built again with them, so its hash covers them.
@@ -113,6 +123,12 @@ export function BmoSheet({
   // The one file on this computer picked for this run (covered by the hash); nothing keeps it after the sheet closes.
   const [localPick, setLocalPick] = useState<string | null>(null);
   const seenLocal = useRef(new Map<string, BmoPickableLocalFile>());
+  /** Another way to the LLM: what was let through for one is not let through for the other. The new preview comes by itself. */
+  const rerouted = () => {
+    setAsIs(undefined);
+    setLocalPick(null);
+    chose((n) => n + 1);
+  };
   const sent = useMemo<BmoRequest>(
     () => ({
       ...request,
@@ -123,6 +139,7 @@ export function BmoSheet({
     }),
     [request, picked, localPick, handoff, asIs],
   );
+  const keptReplies = useRef<KeptReplies>(new Map());
   const [result, setResult] = useState<BmoRunResult | null>(null);
   const { phase: runPhase, send, cancel, previewAgain } = useBmoRun(sent, !!status && (mode === "direct" || mode === "handoff"));
   // Showing the preview again starts without a "send as it is" choice (the hash covers it, and the items may have changed).
@@ -133,6 +150,9 @@ export function BmoSheet({
   };
   // A handoff answer is shown through the same result view as a direct one.
   const phase = useMemo(() => (result ? ({ name: "done", result } as const) : runPhase), [result, runPhase]);
+  // Where the answer comes from: a run goes where its preview said (the hash covers it).
+  const provider = useRef<string | null>(null);
+  if (phase.name === "preview" || phase.name === "running") provider.current = phase.preview.destination.provider;
   if (phase.name === "preview" || phase.name === "running") for (const t of phase.preview.pickableThreads ?? []) seen.current.set(t.id, t);
   if (phase.name === "preview" || phase.name === "running") for (const f of phase.preview.pickableLocalFiles ?? []) seenLocal.current.set(f.path, f);
   const togglePick = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
@@ -160,6 +180,8 @@ export function BmoSheet({
   const hint = onSplit && (phase.name === "preview" || phase.name === "running") ? phase.preview.split : undefined;
   const needed = hint?.level === "needed";
   const over = phase.name === "preview" && isTooLarge(phase.preview);
+  // What it leaves out has to be said also where no split is offered. (One that is too large is not sent, and its preview says why.)
+  const lost = !hint && !over && (phase.name === "preview" || phase.name === "running") ? lostText(phase.preview) : null;
   const split = () => onSplit!(handoff ? "handoff" : "direct");
   // The guided import says what is wrong once, in plain words where it has them, and asks again: there is no agent here to paste errors to.
   const plain = !!request.into;
@@ -172,7 +194,10 @@ export function BmoSheet({
     <Modal title={title} onClose={onClose} wide testId="bmo-sheet">
       {!status && !statusError && <p className="muted">Checking BMO…</p>}
       {statusError && <p className="error-text">Could not read the BMO status: {statusError}</p>}
-      {status && blocked && <Explainer status={status} reason={blocked} handoffNote={handoffNote} />}
+      {status && blocked && <Explainer status={status} reason={blocked} permissions={permissions} handoffNote={handoffNote} />}
+      {status && !blocked && !route && phase.name !== "running" && phase.name !== "done" && (
+        <ConnectedLlm status={status} makesImport={status.tasks.find((t) => t.id === request.task)?.output === "import-file"} onChange={onRerouted ?? rerouted} />
+      )}
       {status && mode === "connect" && (
         <div data-testid="bmo-explainer">
           <ConnectLlm status={status} reason={status.canRun.reason ?? status.routeReady.reason} onHandoff={() => chose((n) => n + 1)} onNotNow={onClose} />
@@ -190,7 +215,7 @@ export function BmoSheet({
       )}
       {status && !blocked && mode !== "connect" && phase.name === "refused" && (
         <>
-          <Explainer status={status} reason={request.turn !== undefined && request.task !== "ask" ? inParts(phase.detail) : phase.detail} handoffNote={handoffNote} />
+          <Explainer status={status} reason={request.turn !== undefined && request.task !== "ask" ? inParts(phase.detail) : phase.detail} permissions={permissions} handoffNote={handoffNote} />
           {refusedActions?.(phase.detail)}
           {/* Your own agent has no preview of a whole import that could offer the split. */}
           {onSplit && handoff && (
@@ -225,6 +250,11 @@ export function BmoSheet({
                 Split into parts
               </button>
             </div>
+          )}
+          {lost && (
+            <p className="warn-note small" id="bmo-lost" data-testid="bmo-lost">
+              {lost}
+            </p>
           )}
           <PreviewView
             status={status}
@@ -269,6 +299,7 @@ export function BmoSheet({
       {phase.name === "done" && (
         <ResultView
           result={phase.result}
+          provider={provider.current}
           endName={endName}
           onClose={onClose}
           textActions={textActions}
@@ -304,7 +335,7 @@ export function BmoSheet({
       )}
 
       {handoff && runPhase.name === "preview" && (phase.name === "preview" || notKept) && !(needed && over) && (
-        <BmoHandoffSteps request={sent} preview={runPhase.preview} onResult={setResult} onPreviewAgain={againClear} overId="bmo-too-large" />
+        <BmoHandoffSteps request={sent} preview={runPhase.preview} onResult={setResult} onPreviewAgain={againClear} overId="bmo-too-large" kept={keptReplies} />
       )}
 
       <div className="modal-actions" ref={actions}>
@@ -315,14 +346,14 @@ export function BmoSheet({
             </button>
             {!handoff && !(needed && over) && (
               <button
-                className={needed ? undefined : "primary"}
+                className={needed || lost ? undefined : "primary"}
                 onClick={() => (over ? undefined : void send(phase.preview))}
                 onKeyDown={noRepeat}
                 aria-disabled={over || undefined}
-                aria-describedby={over ? "bmo-too-large" : undefined}
+                aria-describedby={over ? "bmo-too-large" : lost ? "bmo-lost" : undefined}
                 data-testid="bmo-send"
               >
-                {needed ? "Send in one request anyway" : "Send to BMO"}
+                {needed ? "Send in one request anyway" : lost ? "Send it anyway" : "Send to BMO"}
               </button>
             )}
           </>
@@ -360,7 +391,8 @@ export function BmoSheet({
   );
 }
 
-export function Explainer({ status, reason, handoffNote }: { status: BmoStatus; reason: string; handoffNote?: ReactNode }) {
+/** Why BMO cannot run, and who can change it: the person's role (it lacks `bmo.run`, given on the Roles tab), or the BMO settings. */
+export function Explainer({ status, reason, permissions, handoffNote }: { status: BmoStatus; reason: string; permissions: readonly Permission[]; handoffNote?: ReactNode }) {
   const needsLlm = reason.startsWith(NEEDS_LLM);
   return (
     <div data-testid="bmo-explainer">
@@ -368,7 +400,19 @@ export function Explainer({ status, reason, handoffNote }: { status: BmoStatus; 
         <strong>{needsLlm ? NEEDS_LLM.replace(/\.$/, "") : "BMO cannot run this here."}</strong>
       </p>
       <p data-testid="bmo-explainer-reason">{needsLlm ? reason.slice(NEEDS_LLM.length).trim() : reason}</p>
-      {status.canAdmin ? (
+      {!permissions.includes("bmo.run") ? (
+        permissions.includes("people.manage") ? (
+          <p className="small">
+            You can change this on the{" "}
+            <a href={peopleLink("roles", fromHash().project)} data-testid="bmo-roles-link">
+              Roles tab of People and permissions
+            </a>
+            .
+          </p>
+        ) : (
+          <p className="small muted">Someone with the people.manage permission can change this on the Roles tab of People and permissions.</p>
+        )
+      ) : status.canAdmin ? (
         <p className="small">
           {needsLlm ? "" : "You can change this in the "}
           <a href="#/settings/credentials" data-testid="bmo-settings-link">
@@ -615,6 +659,7 @@ const focusHere = (el: HTMLElement | null) => el?.focus();
 
 function ResultView({
   result,
+  provider,
   endName,
   onClose,
   textActions,
@@ -631,6 +676,8 @@ function ResultView({
   into,
 }: {
   result: BmoRunResult;
+  /** Where it was asked; the result names the model only. */
+  provider: string | null;
   onGoTo?(section: string, page: string): void;
   into?: "cards";
   endName?(id: string): string;
@@ -663,6 +710,7 @@ function ResultView({
           <BmoAnswer
             answer={result.answer}
             model={result.model}
+            provider={provider}
             onReveal={onReveal}
             onOpenFile={onOpenFile}
             onOpenDecision={onOpenDecision}
@@ -777,8 +825,7 @@ export function CommandShown({ preview }: { preview: BmoPreview }) {
   );
 }
 
-const itemKey = (i: { file: string; line: number; key?: string }) => `${i.file}\u0000${i.line}\u0000${i.key ?? ""}`;
-const itemText = (i: BmoMaskedItem) => `${i.file}:${i.line}${i.key ? ` · ${i.key}` : ""} · ${i.kind}`;
+const itemKey = (i: BmoMaskedItem) => [i.file, i.line, i.key ?? "", i.kind].join("\u0000");
 
 /**
  * Wave 25a (COD-03): the values hidden in the prompt, each by where it is and its kind, never the value, with a choice to send
@@ -791,12 +838,8 @@ export function MaskedValues({ preview, onChange, noAll }: { preview: BmoPreview
   if (!masked.length && !sentAsIs.length && !notMasked.length && !preview.notSecretProblem) return null;
   const all = preview.sendAsIs === "all";
   const chosen = new Set(sentAsIs.map(itemKey));
-  const toggle = (i: BmoMaskedItem, on: boolean) => {
-    const next = on ? [...sentAsIs, i] : sentAsIs.filter((x) => itemKey(x) !== itemKey(i));
-    onChange(next.length ? next.map(({ file, line, key }) => ({ file, line, ...(key ? { key } : {}) })) : undefined);
-  };
-  // With "all", what is still masked is what stays hidden.
-  const rows = [...masked, ...sentAsIs].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+  // With "all", what is still masked is what stays hidden. A row stays where it is when it is ticked.
+  const rows = [...masked, ...sentAsIs].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || itemKey(a).localeCompare(itemKey(b)));
   const choosable = rows.some((i) => !alwaysHidden(i.file));
   const someNever = rows.some((i) => alwaysHidden(i.file));
   return (
@@ -829,7 +872,7 @@ export function MaskedValues({ preview, onChange, noAll }: { preview: BmoPreview
                       type="checkbox"
                       checked={chosen.has(itemKey(i))}
                       disabled={all}
-                      onChange={(e) => toggle(i, e.target.checked)}
+                      onChange={(e) => onChange(choiceAfter(preview.sendAsIs, i, e.target.checked))}
                       data-testid="bmo-send-as-is"
                       aria-label={`Send as it is: ${itemText(i)}`}
                     />

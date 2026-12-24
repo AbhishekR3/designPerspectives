@@ -11,8 +11,8 @@ architecture:
   variables:
     GIT_DEPTH: 0 # dp diff reads the target branch's model from git history
   script:
-    # Pin a release tag or commit instead of the default branch for repeatable runs.
-    - npm install -g github:AbhishekR3/designPerspectives
+    # The package of one release, so every run uses the same version. To update, change the version in the link (twice).
+    - npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.10.0/designperspectives-0.10.0.tgz
     - git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
     - dp check
     - dp diff --base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --out dp-diff.md

@@ -8,6 +8,7 @@ import {
   getNodesBounds,
   getViewportForBounds,
   useReactFlow,
+  useStoreApi,
   type Connection,
   type Edge,
   type Node,
@@ -58,7 +59,7 @@ export interface CanvasHandle {
   spotAt(center: Pt, size: Size): Pt;
   relayout(): Promise<void>;
   exportImage(format: "svg" | "png"): Promise<void>;
-  /** Move boxes by a step; several boxes are saved in one request. */
+  /** Move boxes by a step; several boxes are saved in one request. The new place is said to a screen reader. */
   nudge(ids: string[], dx: number, dy: number): void;
   /**
    * Add space between boxes. "room": only where boxes, lines or labels are too close (nothing is saved when nothing is).
@@ -118,6 +119,8 @@ interface Props {
   onPositions(positions: Record<string, Pt>, auto?: boolean): void;
   /** `auto`: a detail of the edit just made (hand-set line corners carried along with moved boxes), not an undo step of its own. */
   onLayout(patch: LayoutPatch, auto?: boolean): void;
+  /** A box was resized: its new size, and its new place when the resize moved it (null: it did not). One undo step for both. */
+  onResized(id: string, size: Size, place: Pt | null): void;
   onOpenFile(path: string): void;
   onContextMenu(target: ContextTarget, client: Pt): void;
   handleRef: Ref<CanvasHandle>;
@@ -192,6 +195,7 @@ export function Canvas({
   onConnect,
   onPositions,
   onLayout,
+  onResized,
   onOpenFile,
   onContextMenu,
   handleRef,
@@ -209,6 +213,7 @@ export function Canvas({
   children,
 }: Props) {
   const rf = useReactFlow();
+  const store = useStoreApi();
   const [positions, setPositions] = useState<P>({});
   const [sizeOverride, setSizeOverride] = useState<Record<string, Size>>({});
   const wrapper = useRef<HTMLDivElement>(null);
@@ -219,6 +224,8 @@ export function Canvas({
   selRef.current = selection;
   const boxing = useRef(false);
   const addDown = useRef(false);
+  /** What was selected when each of the last two presses on the canvas began, oldest first: for a double-click, its two presses. */
+  const pressedWith = useRef<[Selection, Selection]>([null, null]);
   const multiIds = useMemo(() => (selection?.type === "nodes" ? new Set(selection.ids) : null), [selection]);
   /** Ghosts (boxes of the compared version), stages and files cannot be part of a multi-selection. */
   const multiOk = useCallback(
@@ -373,16 +380,17 @@ export function Canvas({
     return new Set(e ? [e.source, e.target] : []);
   }, [step, diagram.edges]);
 
-  const onResize = useCallback((id: string, r: Rect4) => {
+  const onResize = useCallback((id: string, r: Rect4, from: Rect4) => {
     setSizeOverride((s) => ({ ...s, [id]: { w: Math.round(r.width), h: Math.round(r.height) } }));
-    setPositions((p) => ({ ...p, [id]: { x: Math.round(r.x), y: Math.round(r.y) } }));
+    if (r.x !== from.x || r.y !== from.y) setPositions((p) => ({ ...p, [id]: { x: Math.round(r.x), y: Math.round(r.y) } }));
   }, []);
   const onResizeEnd = useCallback(
-    (id: string, r: Rect4) => {
-      onLayout({ sizes: { [id]: { w: Math.round(r.width), h: Math.round(r.height) } } });
-      onPositions({ [id]: { x: Math.round(r.x), y: Math.round(r.y) } });
+    (id: string, r: Rect4, from: Rect4) => {
+      const moved = r.x !== from.x || r.y !== from.y;
+      if (!moved && r.width === from.width && r.height === from.height) return; // a click on the edge: nothing to save
+      onResized(id, { w: Math.round(r.width), h: Math.round(r.height) }, moved ? { x: Math.round(r.x), y: Math.round(r.y) } : null);
     },
-    [onLayout, onPositions],
+    [onResized],
   );
 
   const nodes: Node[] = useMemo(() => {
@@ -698,6 +706,10 @@ export function Canvas({
         onGeom: (id, layout) => onLayout({ edges: { [id]: layout } }),
         onSelect: (id) => onSelect({ type: "edge", id }),
         onOpen: openEdge,
+        doubleClickBeganSelected: (id) => {
+          const first = pressedWith.current[0];
+          return first?.type === "edge" && first.id === id;
+        },
         onContextMenu: (id, client) => onContextMenu({ type: "edge", id }, client),
       };
       return {
@@ -810,9 +822,13 @@ export function Canvas({
           const n = nodes.find((x) => x.id === id);
           if (n && !ghosts.has(id)) moved[id] = { x: Math.round(n.position.x + dx), y: Math.round(n.position.y + dy) };
         }
-        if (!Object.keys(moved).length) return;
+        const [first] = Object.values(moved);
+        if (!first) return;
         setPositions((prev) => ({ ...prev, ...moved }));
         onPositions(moved);
+        // What the canvas library says after a step of its own, which it no longer makes (see useShortcuts).
+        const direction = dx < 0 ? "left" : dx > 0 ? "right" : dy < 0 ? "up" : "down";
+        store.setState({ ariaLiveMessage: store.getState().ariaLabelConfig["node.a11yDescription.ariaLiveMessage"]({ direction, ...first }) });
         const by = { x: Math.round(dx), y: Math.round(dy) };
         carryPoints((e, pts) => (moved[e.source] && moved[e.target] ? pts.map((p) => ({ x: p.x + by.x, y: p.y + by.y })) : null));
       },
@@ -912,11 +928,31 @@ export function Canvas({
         });
       },
     }),
-    [rf, diagram, nodes, positions, onPositions, rects, sizeOf, direction, editable, ghosts, savable, carryPoints],
+    [rf, store, diagram, nodes, positions, onPositions, rects, sizeOf, direction, editable, ghosts, savable, carryPoints],
   );
 
   return (
-    <div className="canvas" ref={wrapper} tabIndex={-1} role="group" aria-label="Diagram" data-testid="canvas" onPointerDownCapture={(e) => (addDown.current = addsToSelection(e))}>
+    <div
+      className="canvas"
+      ref={wrapper}
+      tabIndex={-1}
+      role="group"
+      aria-label="Diagram"
+      data-testid="canvas"
+      onPointerDownCapture={(e) => {
+        addDown.current = addsToSelection(e);
+        pressedWith.current = [pressedWith.current[1], selRef.current];
+      }}
+      onKeyDown={(e) => {
+        // Enter or Space on a box that has the focus selects it and nothing else, as a click does. The canvas library only reports the key, and
+        // selecting is ours (see onNodesChange); this runs after its report, so it also counts while several boxes are selected.
+        if ((e.key !== "Enter" && e.key !== " ") || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+        const id = e.target instanceof Element && e.target.matches(".react-flow__node") ? e.target.getAttribute("data-id") : null;
+        if (!id) return;
+        e.preventDefault();
+        onSelect({ type: "node", id });
+      }}
+    >
       <ReactFlow
         nodes={nodes}
         edges={edges}

@@ -493,6 +493,7 @@ export function ImportParts({ ref, of, state, bmo, onChanged, onOpenDraft, onOpe
           title={`Ask BMO: ${partTitle(sheet.turn).toLowerCase()}`}
           heading={`${partTitle(sheet.turn)} · ${conv.title}`}
           request={{ task: of.task, conversation: conv.id, turn: sheet.turn.n, ...(sheet.again ? { again: true as const } : {}), ...into }}
+          permissions={state.permissions}
           route={route}
           endName={nameOf}
           onClose={() => void closeSheet()}

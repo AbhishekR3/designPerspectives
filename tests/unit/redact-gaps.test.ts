@@ -1,7 +1,7 @@
 /** Security review: redaction gaps (every form below is masked), what is deliberately kept, and the time limits (no pattern is quadratic). */
 
 import { describe, expect, it } from "vitest";
-import { deniedName, redactAgain, RedactionScope, redactItem, redactText, redactValue, secretIn, withRedaction } from "../../src/assistant/redact.js";
+import { buildWithRedaction, deniedName, redactAgain, RedactionScope, redactItem, redactText, redactValue, secretIn, withRedaction } from "../../src/assistant/redact.js";
 import { SECRET_FIELD, secretLike } from "../../src/shared/secretFields.js";
 import { scaleFactor } from "./largeModel.js";
 
@@ -583,6 +583,290 @@ describe("redactText: a key that stands where another key has its value", () => 
   });
 });
 
+/** [what stands under the empty variable, the text, the text as sent, the masked items]. */
+const NEXT_VARIABLE: [string, string, string, { line: number; key: string }[]][] = [
+  ["the next variable", "API_KEY=\nLOG_LEVEL=debug\n", "API_KEY=\nLOG_LEVEL=debug\n", []],
+  ["a name of one word", "DB_PASSWORD=\nPORT=5432\nDEBUG=true\n", "DB_PASSWORD=\nPORT=5432\nDEBUG=true\n", []],
+  ["names with digits", "API_KEY=\nOAUTH2_URL=x1\nB_KEY=\nK8S_NS=y2\n", "API_KEY=\nOAUTH2_URL=x1\nB_KEY=\nK8S_NS=y2\n", []],
+  ["blanks behind the =", "API_KEY= \t\nLOG_LEVEL=debug\n", "API_KEY= \t\nLOG_LEVEL=debug\n", []],
+  ["blank lines between", "API_KEY=\n\n  \nLOG_LEVEL=debug\n", "API_KEY=\n\n  \nLOG_LEVEL=debug\n", []],
+  ["Windows line ends", "API_KEY=\r\nLOG_LEVEL=debug\r\nPORT=1\r\n", "API_KEY=\r\nLOG_LEVEL=debug\r\nPORT=1\r\n", []],
+  ["export", "export API_KEY=\nexport LOG_LEVEL=debug\n", "export API_KEY=\nexport LOG_LEVEL=debug\n", []],
+  ["a properties file", "db.password=\ndb.host=localhost\n", "db.password=\ndb.host=localhost\n", []],
+  ["the same indent", "  API_KEY=\n  LOG_LEVEL=debug\n", "  API_KEY=\n  LOG_LEVEL=debug\n", []],
+  ["a quoted value", 'API_KEY=\nAPP_NAME="My App"\n', 'API_KEY=\nAPP_NAME="My App"\n', []],
+  ["a secret", "API_KEY=\nDB_PASSWORD=hunter2\n", "API_KEY=\nDB_PASSWORD=•••\n", [{ line: 2, key: "DB_PASSWORD" }]],
+  ["a secret, Windows line ends", "API_KEY=\r\nDB_PASSWORD= letmein\r\n", "API_KEY=\r\nDB_PASSWORD= •••\r\n", [{ line: 2, key: "DB_PASSWORD" }]],
+  ["several empty secrets", "A_KEY=\nB_SECRET=\nC_TOKEN=realsecret\n", "A_KEY=\nB_SECRET=\nC_TOKEN=•••\n", [{ line: 3, key: "C_TOKEN" }]],
+  ["empty secrets of one word", "API_KEY=\nSECRET=\nTOKEN=realsecret\n", "API_KEY=\nSECRET=\nTOKEN=•••\n", [{ line: 3, key: "TOKEN" }]],
+  ["an empty secret and a value under both", "A_KEY=\nB_SECRET=\nhunter2abc\n", "A_KEY=\nB_SECRET=\n•••\n", [{ line: 3, key: "B_SECRET" }]],
+  ["an empty secret under a plain variable", "LOG_LEVEL=\nB_SECRET=\nhunter2abc\n", "LOG_LEVEL=\nB_SECRET=\n•••\n", [{ line: 3, key: "B_SECRET" }]],
+  ["an empty secret and a comment", "A_KEY=\nB_SECRET=\n\n# Logging\nLOG_LEVEL=debug\n", "A_KEY=\nB_SECRET=\n\n# Logging\nLOG_LEVEL=debug\n", []],
+];
+
+/** [what stands there, the text, the text as sent]: a value, or what cannot be told from one. */
+const VALUE_BELOW: [string, string, string][] = [
+  ["a YAML value", "password:\n  hunter2\n", "password:\n  •••\n"],
+  ["a YAML value with an =", "password:\n  my_word=b\n", "password:\n  •••\n"],
+  ["a YAML block", "password: |\n  a=b\n  c_d=e\n", "password: •••\n  •••\n  •••\n"],
+  ["a line that goes on", "PASSWORD = \\\n abc=def\n", "PASSWORD = •••\n •••\n"],
+  ["lines that go on", "API_KEY=\\\nLOG_LEVEL=debug\\\nabc\nPORT=1\n", "API_KEY=•••\n•••\n•••\nPORT=1\n"],
+  ["a line that goes on, Windows line ends", "PASSWORD=\\\r\nabc=def\r\n", "PASSWORD=•••\r\n•••\r\n"],
+  ["an INI value that goes on, indented", "api_key=\n  my_word=b\n", "api_key=\n  •••\n"],
+  ["blanks around the =", "api_key =\nlog_level=debug\n", "api_key =\n•••\n"],
+  ["base64 with one =", "API_KEY=\nQUJDREVGR0g=\n", "API_KEY=\n•••\n"],
+  ["base64 with two =", "API_KEY=\nQUJDREVGR0hJSg==\n", "API_KEY=\n•••\n"],
+  ["base64 in capitals", "API_KEY=\nQUJDREVGR0VBQUJD=\n", "API_KEY=\n•••\n"],
+  ["base64 of one case", "API_KEY=\nQUJD=\n", "API_KEY=\n•••\n"],
+  ["base32", "API_KEY=\nMFRGGZDFMZTWQ2L=\n", "API_KEY=\n•••\n"],
+  ["base32 that holds the name of a secret", "API_KEY=\nMQNDIVDACVVSZO5=\n", "API_KEY=\n•••\n"],
+  ["two = behind a name", "API_KEY=\nLOG_LEVEL==\n", "API_KEY=\n•••\n"],
+  ["random text with an = in it", "API_KEY=\nx7Gh2=kL9\n", "API_KEY=\n•••\n"],
+  ["random text with capitals in front of the =", "API_KEY=\nQWK=8sK2x7Lm\n", "API_KEY=\n•••\n"],
+  ["random letters behind the =", "password=\nhwi=OYBAodaBXfpPT\n", "password=\n•••\n"],
+  ["another letter case", "PASSWORD=\nabc=def\n", "PASSWORD=\n•••\n"],
+  ["a connection string", "DB_SECRET=\nAccountName=shop\n", "DB_SECRET=\n•••\n"],
+  ["a quoted value", 'API_KEY=\n"abc=def"\nX=1\n', 'API_KEY=\n"•••"\nX=1\n'],
+  ["a quoted key", '"API_KEY"=\nLOG_LEVEL=debug\n', '"API_KEY"=\n•••\n'],
+  ["JSON", '{"password":\n  "abc=def"}\n', '{"password":\n  "•••"}\n'],
+  ["a JS object", "const o = { password:\n  my_word=b };\n", "const o = { password:\n  ••• };\n"],
+  ["a call", "connect(password=\nmy_word=b)\n", "connect(password=\n•••)\n"],
+  ["a diff", "+API_KEY=\n+LOG_LEVEL=debug\n", "+API_KEY=\n•••\n"],
+  ["a list", "- API_KEY=\n  LOG_LEVEL=debug\n", "- API_KEY=\n  •••\n"],
+  ["what looks like a sign and is none", "API_KEY=\n#hunter2\nX=1\n", "API_KEY=\n•••\nX=1\n"],
+  ["a value that starts with signs", "API_KEY=\n%%;hunter2\n", "API_KEY=\n•••;hunter2\n"],
+];
+
+/** [what it is, the text, the text as sent, the lines of the masked items]. */
+const OVER_LINES: [string, string, string, number[]][] = [
+  // What code joins to a string that ends on a later line, and a quote with a \ in front of it.
+  ["pieces joined with a \\", 'SECRET_KEY = "django-insecure-8f3k\\\n    29dkq0zmx1" \\\n    "p4vqw7tn"\n', 'SECRET_KEY = "•••\n" \\\n    •••\n', [1, 3]],
+  ["pieces joined with a +", 'const password = "abcd1234\\\n    efgh5678" +\n    "ijkl9012";\n', 'const password = "•••\n" +\n    •••\n', [1, 3]],
+  ["a quote behind a \\ on a later line", 'password: "abcd1234\\\n  ef\\"gh5678\\\n  ijkl9012"\n', 'password: "•••\n"•••\n  •••\n', [1, 2, 3]],
+  ["a quote behind a \\ on the first line", 'password:\n  "hunt\\"er\n  2secret"\n', 'password:\n  "•••\n"\n', [2]],
+  ["the same behind the key", 'PASSWORD="hunt\\"er\n2secret"\nX=1\n', 'PASSWORD="•••\n"\nX=1\n', [1]],
+  // A key that stands first under another one.
+  ["a key under a key", "db:\n  password:\n    hunter2abc\n", "db:\n  password:\n    •••\n", [3]],
+  ["a secret key under a secret key", "a_secret:\n  b_secret:\n    hunter2abc\n", "a_secret:\n  b_secret:\n    •••\n", [3]],
+  ["a quoted key under a key", 'db:\n  "password":\n    hunter2abc\n', 'db:\n  "password":\n    •••\n', [3]],
+  // An empty secret above another one, whose name does not say that it is one.
+  ["mixed letter case", "dbPassword=\napiToken=\nhunter2abc\n", "dbPassword=\n•••\n•••\n", [2, 3]],
+  ["a name with a -", "API_KEY=\nclient-secret=\nhunter2abc", "API_KEY=\n•••\n•••", [2, 3]],
+  ["a short name", "API_KEY=\nPASS=\nhunter2abc", "API_KEY=\n•••\n•••", [2, 3]],
+  ["a name of one word", "API_KEY=\nSESSION=\nhunter2abc", "API_KEY=\n•••\n•••", [2, 3]],
+  // A value with a \ right behind it.
+  ["a value that goes on behind a \\", "API_KEY=abcd1234\\\nefgh5678\nX=1\n", "API_KEY=•••\n•••\nX=1\n", [1, 2]],
+  ["a value over three lines", "export API_KEY=abcd\\\nefgh\\\nijkl\nX=1\n", "export API_KEY=•••\n•••\n•••\nX=1\n", [1, 2, 3]],
+  ["a quoted value that goes on behind a \\", 'PASSWORD="hunter\\\n2secret"\nX=1\n', 'PASSWORD="•••\n"\nX=1\n', [1]],
+  ["single quotes", "PASSWORD='hunter\\\n2secret' \\\n  LOG=1\n", "PASSWORD='•••\n' \\\n  LOG=1\n", [1]],
+  ["quotes that do not close", 'PASSWORD="hunter\\\n2secret\nX=1\n', 'PASSWORD="•••\n•••\nX=1\n', [1, 2]],
+  ["another secret behind it", "API_KEY=abcd\\\nefgh\nDB_PASSWORD= \\\n  hunter2\n", "API_KEY=•••\n•••\nDB_PASSWORD= •••\n  •••\n", [1, 2, 3, 4]],
+  ["a key with nothing but a \\ on such a line", "API_KEY=abcd\\\nDB_PASSWORD=\\\n  one \\\n  two\nX=1\n", "API_KEY=•••\n•••\n  •••\n  •••\nX=1\n", [1, 2, 3, 4]],
+  // A quoted value on the next line.
+  ["quotes on the next line", "password=\n  'first\n  second'\nX=1\n", "password=\n  '•••\n'\nX=1\n", [2]],
+  ["quotes on the next line, over three lines", 'password:\n\n  "first\n  middle\n  second"\nx: 1\n', 'password:\n\n  "•••\n•••\n"\nx: 1\n', [3]],
+  ["triple quotes on the next line", 'api_key =\n"""\nab cd\n"""\nx = 1\n', 'api_key =\n"""•••\n•••\n"""\nx = 1\n', [2]],
+  ["quotes on the next line that do not close", 'password:\n  "first\n  second\nx: 1\n', 'password:\n  "•••\n  •••\nx: 1\n', [2, 3]],
+  // Where the next quote ends no string.
+  ["the quote of another secret", "DB_PASSWORD='hunter\nLOG=1\nAPI_KEY='a b' # x\n", "DB_PASSWORD='•••\n•••\nAPI_KEY='•••'\n", [1, 3]],
+  ["the quote of another key", 'token: "hunter\n"db_password": "a b"\n', 'token: "•••\n"db_password": "•••"\n', [1, 2]],
+  ["the quote of another text", 'DB_PASSWORD="hunter\\\ntool --password "a b"\n', 'DB_PASSWORD="•••\n"•••\n', [1, 2]],
+  ["a word that goes on behind the quotes", 'PASSWORD="hunter\n2sec"ret LOG=1\n', 'PASSWORD="•••\n"•••\n', [1, 2]],
+];
+
+/** A sign on the line under an empty key, with no letter or digit: no value, so nothing is masked. */
+/** What stands behind a sign under a key, and looks like a secret: [form, text, sent, the lines listed]. */
+const BEHIND_SIGN: [string, string, string, number[]][] = [
+  ["a list", "apiKeys:\n  - hunter2abc\n  - Zq8sk2xx\nx: 1\n", "apiKeys:\n  - •••\n  - •••\nx: 1\n", [2, 3]],
+  ["a list that is not indented", "PASSWORD=\n- hunter2abc", "PASSWORD=\n- •••", [2]],
+  ["a list in a text", "The password:\n\n- hunter2abc\n", "The password:\n\n- •••\n", [3]],
+  ["quoted entries", "token:\n  - \"hunter2abc\"\n  - 'Zq8sk2xx'", "token:\n  - \"•••\"\n  - '•••'", [2, 3]],
+  ["a sentence in quotes", 'password:\n  - "correct horse battery"\n', 'password:\n  - "•••"\n', [2]],
+  ["a list in brackets", 'client_secret:\n  [ "hunter2abc", Zq8sk2xx1 ] # two', 'client_secret:\n  [ "•••", ••• ] # two', [2, 2]],
+  ["a list with a comment and an entry that is no secret", "password:\n  - one\n  - hunter2abc # old\n", "password:\n  - one\n  - ••• # old\n", [3]],
+  ["a value in a comment", "PASSWORD=\n# hunter2abc\nPORT=1\n", "PASSWORD=\n# •••\nPORT=1\n", [2]],
+  ["base64 in a list", "secret_key:\n  - QUJDREVGR0g5==\n  - QUJDREVGR0g1Mjg=\n", "secret_key:\n  - •••\n  - •••\n", [2, 3]],
+];
+const SIGN_BELOW = [
+  "API_KEY=\n# get one at https://x.example/keys/12345678\n",
+  "API_KEY=\n# https://x.example/keys/12345678\n",
+  "- API_KEY=\n- LOG_LEVEL=debug1\n- PORT=54321234",
+  "secrets:\n  - db_password\n  - api_key\n",
+  "password:\n  - use at least 12 characters\n",
+  "API_KEY=\n\n# Logging\nLOG_LEVEL=debug\n",
+  "- API_KEY=\n- LOG_LEVEL=debug",
+  "| API_KEY=\n| LOG_LEVEL=debug\n",
+  "A_KEY=\nB_SECRET=\n# Logging\nLOG_LEVEL=debug\n",
+  "password:\n  - one\n  - two\n",
+  "token:\n---\nx: 1\n",
+  "API_KEY=\n'\n",
+];
+
+describe("redactText: the line under a key with nothing behind it", () => {
+  /** Prompts are redacted twice: the second time changes nothing, also behind the line numbers of an excerpt. */
+  const staysAsSent = (sent: string) => {
+    expect(redactText(sent)).toMatchObject({ text: sent, items: [] });
+    const numbered = sent
+      .split("\n")
+      .map((l) => `7: ${l}`)
+      .join("\n");
+    expect(redactAgain(numbered).text).toBe(numbered);
+  };
+  for (const [form, text, sent, items] of NEXT_VARIABLE) {
+    it(`is another variable and no value: ${form}`, () => {
+      const r = redactText(text);
+      expect(r.text).toBe(sent);
+      expect(r.items).toEqual(items.map((i) => ({ ...i, kind: "key value" })));
+      staysAsSent(sent);
+    });
+  }
+  for (const [form, text, sent] of VALUE_BELOW) {
+    it(`stays hidden: ${form}`, () => {
+      expect(redactText(text).text).toBe(sent);
+      expect(secretIn(text)).not.toBeNull();
+      staysAsSent(sent);
+    });
+  }
+  for (const [form, text, sent, rows] of OVER_LINES) {
+    it(`is hidden over the lines: ${form}`, () => {
+      const r = redactText(text);
+      expect(r.text).toBe(sent);
+      expect([...new Set(r.items.map((i) => i.line))].sort((a, b) => a - b)).toEqual(rows);
+      staysAsSent(sent);
+    });
+  }
+  it("a sign there is no value: it stays and is not listed", () => {
+    for (const text of SIGN_BELOW) {
+      expect(redactText(text), text).toMatchObject({ text, count: 0, items: [] });
+      staysAsSent(text);
+    }
+    // Not in quotes, and not behind an "=": there it is the value.
+    expect(redactText('password:\n  "!#%"\n').text).toBe('password:\n  "•••"\n');
+    expect(redactText("password=!#%\n").text).toBe("password=•••\n");
+    // What the other rules find behind it is hidden as before.
+    expect(redactText("API_KEY=\n# DB_PASSWORD=hunter2\n")).toMatchObject({ text: "API_KEY=\n# DB_PASSWORD=•••\n", items: [{ line: 2, key: "DB_PASSWORD" }] });
+  });
+  it.each(BEHIND_SIGN)("behind a sign: %s", (_form, text, sent, rows) => {
+    const r = redactText(text);
+    expect(r.text).toBe(sent);
+    expect(r.items.map((i) => i.line)).toEqual(rows);
+    expect(secretIn(text)).toMatch(/holds a secret value/);
+    staysAsSent(sent);
+  });
+  it("a key that only holds other keys stays readable", () => {
+    for (const text of ["password:\n  rules:\n    value: 8", "db:\n  password:\n    rules:\n      value: 8\n", "secrets:\n  password:\n    description: The word\n", "x:\n  token:\n  name: a\n"])
+      expect(redactText(text), text).toMatchObject({ text, count: 0 });
+  });
+  it("a \\ behind a blank ends the value: the command that follows is none of it", () => {
+    expect(redactText("API_KEY=abcd1234 \\\n  LOG=1 \\\n  ./run.sh\n").text).toBe("API_KEY=•••\n  LOG=1 \\\n  ./run.sh\n");
+  });
+
+  it("what any other rule hides there is still hidden", () => {
+    const random = "q7Zp2LxV9cT4mW8rB3nK6sD1fG5hJ0yA";
+    for (const [value, sent] of [
+      ["postgres://app:hunter2@db/x", "postgres://•••@db/x"],
+      ["Bearer abcdefghij1234", "Bearer •••"],
+      ["AKIAABCDEFGHIJKLMNOP", "•••"],
+      [`ghp_${random}`, "•••"],
+      ["eyJhbGciOiJI.eyJzdWIiOiIx.c2lnbmF0dXJl", "•••"],
+      ["0123456789abcdef0123456789abcdef", "•••"],
+      ["https://hooks.slack.com/services/T000/B000/XXXX", "https://hooks.slack.com/services/•••"],
+    ] as const)
+      expect(redactText(`API_KEY=\nMY_VALUE=${value}\n`).text, value).toBe(`API_KEY=\nMY_VALUE=${sent}\n`);
+    // The name and the value are one run of random text for that rule.
+    expect(redactText(`API_KEY=\nMY_VALUE=${random}\n`).text).toBe("API_KEY=\n•••\n");
+  });
+
+  it("the rows, and a choice to send one value as it is, are about the values there are", () => {
+    const text = "A_KEY=\nB_SECRET=\nC_TOKEN=realsecret\nLOG_LEVEL=debug";
+    const spot = { file: "note", line: 3, key: "C_TOKEN" };
+    const built = (scope: RedactionScope) => {
+      const sent = buildWithRedaction(scope, () => redactAgain(redactItem({ key: "note", kind: "note" }, text).text).text);
+      return { sent, ...scope.report(new Set(["note"]), []) };
+    };
+    const plain = new RedactionScope();
+    const first = built(plain);
+    expect(first).toMatchObject({ sent: text.replace("realsecret", "•••"), masked: [{ ...spot, kind: "key value" }], sentAsIs: [] });
+    expect(built(plain)).toEqual(first);
+    // The line of the value is not hidden once more as the value of the empty variable above it.
+    expect(built(new RedactionScope({ sendAsIs: [spot] }))).toMatchObject({ sent: text, masked: [], sentAsIs: [spot], unknown: [] });
+  });
+
+  it("a key that is no secret lets no other secret through on the lines behind its \\", () => {
+    const scope = new RedactionScope({ notSecret: [{ pattern: "API_KEY" }] });
+    const text = "API_KEY= \\\n  DB_PASSWORD=hunter2 \\\n  LOG=1 C_TOKEN=realsecret ./run.sh\n";
+    const sent = withRedaction(scope, () => redactItem({ key: "note", kind: "note" }, text).text);
+    expect(sent).toBe("API_KEY= \\\n  DB_PASSWORD=•••\n  LOG=1 C_TOKEN=••• ./run.sh\n");
+  });
+});
+
+describe("redactText: a file from Windows", () => {
+  const windows = (text: string): string => text.replace(/\n/g, "\r\n");
+  const built = (scope: RedactionScope, text: string) => {
+    const sent = buildWithRedaction(scope, () => redactAgain(redactItem({ key: "note", kind: "note" }, text).text).text);
+    return { sent, ...scope.report(new Set(["note"]), []) };
+  };
+
+  for (const [form, text, sent] of [
+    ["a Kubernetes Secret", "kind: Secret\ndata:\n  db: aHVudGVyMg==\n", "kind: Secret\ndata:\n  db: •••\n"],
+    ["a name and its value", "- name: DB_PASSWORD\n  value: hunter2\n", "- name: DB_PASSWORD\n  value: •••\n"],
+    ["a YAML block", "password: |\n  hunter2abc\n", "password: •••\n  •••\n"],
+    ["a value of several words", "PASSWORD=correct horse battery\n", "PASSWORD=•••\n"],
+    ["a Dockerfile", "ENV DB_PASSWORD correct horse\n", "ENV DB_PASSWORD •••\n"],
+    ["a key block", "a: 1\n-----BEGIN KEY-----\nabc\n-----END KEY-----\nb: 2\n", "a: 1\n•••\n•••\n•••\nb: 2\n"],
+    ["a line hidden whole", "x\n// sk-abcdefghijklmnopqrstuvwx token: a1b2c3d4 e\n", "x\n// ••• token: ••• e\n"],
+  ] as const) {
+    it(`is masked like any other, and every line keeps its end: ${form}`, () => {
+      expect(redactText(text).text).toBe(sent);
+      expect(redactText(windows(text)).text).toBe(windows(sent));
+    });
+  }
+  it("every text of this file is masked as it is with the line ends of other systems, with the same rows", () => {
+    const texts = [MASKED, COMMANDS, NAMED_VALUES, OTHER_KEYS, NEXT_VARIABLE, VALUE_BELOW, OVER_LINES].flatMap((list) => list.map((x) => (list === OTHER_KEYS ? x[0] : x[1]) as string));
+    for (const text of [...texts, ...NOT_SURE, ...SIGN_BELOW]) {
+      const lf = redactText(text);
+      expect(redactText(windows(text)), text).toEqual({ ...lf, text: windows(lf.text) });
+    }
+  });
+  it("mixed and doubled line ends, and one at the end of the text, stay as they are", () => {
+    expect(redactText("a\r\nPASSWORD=correct horse\r\r\nb\nTOKEN=a b\r").text).toBe("a\r\nPASSWORD=•••\r\r\nb\nTOKEN=•••\r");
+    expect(redactText("\r\n\r\nx\r\n")).toMatchObject({ text: "\r\n\r\nx\r\n", count: 0 });
+  });
+  it("the rows, a choice to send a value as it is and the list of what is no secret are about the lines of the file", () => {
+    const text = windows("a: 1\nPASSWORD=correct horse battery\nb: 2\ntoken: |\n  hunter2abc\nclient_secret:\n  'first\n  second'\n");
+    const spot = { file: "note", line: 2, key: "PASSWORD" };
+    const block = { file: "note", line: 5, key: "token" };
+    const string = { file: "note", line: 7, key: "client_secret" };
+    const plain = built(new RedactionScope(), text);
+    expect(plain.masked).toEqual([spot, { ...block, line: 4 }, block, string].map((s) => ({ ...s, kind: "key value" })));
+    expect(plain.sent).toBe(windows("a: 1\nPASSWORD=•••\nb: 2\ntoken: •••\n  •••\nclient_secret:\n  '•••\n'\n"));
+    const one = built(new RedactionScope({ sendAsIs: [spot] }), text);
+    expect(one).toMatchObject({ sent: plain.sent.replace("•••", "correct horse battery"), sentAsIs: [spot], unknown: [] });
+    expect(built(new RedactionScope({ sendAsIs: [block, string] }), text)).toMatchObject({
+      sent: windows("a: 1\nPASSWORD=•••\nb: 2\ntoken: •••\n  hunter2abc\nclient_secret:\n  'first\n  second'\n"),
+      sentAsIs: [block, string],
+      unknown: [],
+    });
+    const listed = built(new RedactionScope({ notSecret: [{ pattern: "PASSWORD" }] }), text);
+    expect(listed).toMatchObject({ sent: one.sent, notMasked: [spot] });
+    expect(built(new RedactionScope({ sendAsIs: "all" }), text).sent).toBe(text);
+  });
+  it("a row names the line of a value also behind a value that was masked above it", () => {
+    const text = "run: token=Bearer abcdefghijklmnopqrstuvwxyz0123 make\nx: 1\ntool DB_PASSWORD=hunter2 x\n";
+    expect(redactText(text).items.map((i) => [i.line, i.key])).toEqual([
+      [1, "token"],
+      [3, "DB_PASSWORD"],
+    ]);
+  });
+  it("a choice to send a string as it is lets nothing of what follows its quotes through", () => {
+    const text = 'PASSWORD="hunter\\\n2sec"ret x\n';
+    expect(built(new RedactionScope({ sendAsIs: [{ file: "note", line: 1, key: "PASSWORD" }] }), text)).toMatchObject({
+      sent: 'PASSWORD="hunter\\\n2sec"•••\n',
+      masked: [{ line: 2, key: "PASSWORD" }],
+    });
+  });
+});
+
 describe("redactText: what is deliberately kept", () => {
   const KEPT = [
     "password: ${DB_PASSWORD}",
@@ -750,6 +1034,12 @@ describe("no pattern is quadratic", () => {
     ["URL with many at signs", "https://" + "a@".repeat(N / 2)],
     ["URL with many slashes then no at sign", "https://u:p" + "/a".repeat(N / 2)],
     ["list entries", "- name: password\n".repeat(Math.floor(N / 17))],
+    ["a list under a key", `password:\n${"- hunter2abc\n".repeat(Math.floor(N / 13))}`],
+    ["keys that are list entries", "- password:\n".repeat(Math.floor(N / 12))],
+    ["a long list in brackets", `password:\n[ ${"hunter2abc, ".repeat(Math.floor(N / 12))}x y`],
+    ["one long entry", `password:\n- ${"ab]".repeat(Math.floor(N / 3))} x`],
+    ["blanks behind a sign", `password:\n-${" ".repeat(N)}x y`],
+    ["blanks behind an entry", `password:\n- hunter2abc${" ".repeat(N)}x`],
     ["quotes", '"' + "\\a".repeat(N / 2)],
     ["equals chain", "a=".repeat(N / 2)],
     ["dotted keys", "a.".repeat(N / 2) + "=1"],
@@ -792,6 +1082,40 @@ describe("no pattern is quadratic", () => {
     // A key where another key has its value.
     ...["a: ", "x: token: ", "x: token := ", "x: token = a(", "(token:a(", "x: token: a1(,", "x: token: abc12345(", "x: password: a.", 'x: token = \\"', "x: token = `", "**token:** "].map(line),
     ...["x: token: abc12345\n", "a:\n"].map(lines),
+    // An empty variable and the lines under it.
+    ...["API_KEY=\n", "LOG_LEVEL=\n", "API_KEY=\nLOG_LEVEL=debug\n", "API_KEY=\nLOG_LEVEL=\n", "API_KEY=\n\n\nabc\n", "API_KEY= \\\n", "export API_KEY=\r\n"].map(lines),
+    ["an empty variable and blank lines", "API_KEY=" + " \n".repeat(N / 2) + "LOG_LEVEL=debug"],
+    ["an empty variable and spaces", "API_KEY=" + " ".repeat(N) + "\nLOG_LEVEL=debug"],
+    ["an indented empty variable", " ".repeat(N) + "API_KEY=\nLOG_LEVEL=debug"],
+    ["blank lines and an empty variable", " \n".repeat(N / 2) + "API_KEY=\nLOG_LEVEL=debug"],
+    ["an empty variable and a long name", "API_KEY=\n" + "A_".repeat(N / 2) + "=1"],
+    ["an empty variable and a long word", "API_KEY=\n" + "A".repeat(N) + "=1"],
+    ["a \\ behind spaces", "API_KEY =" + " ".repeat(N) + "\\" + " ".repeat(100) + "\nabc=def"],
+    // Lines of a file from Windows, keys under keys, and values that go on.
+    ...[
+      "\r\n",
+      "\r\r\n",
+      "password: a b\r\n",
+      "password: |\r\n a\r\n",
+      "a:\n  password:\n",
+      "a:\n",
+      "apiToken=\n",
+      "API_KEY=a\\\n",
+      "a\\\n",
+      "password=\n'a\n",
+      "password=\n'a\\\n",
+      'password="a\\\n',
+    ].map(lines),
+    ...["password=\n\"a\npassword=\n'b\n", "password='a\npassword=\"b\\\n", "password:\n#\n", "password=\n'''\n"].map(lines),
+    ["CRs in front of a text", "password: " + "\r".repeat(N) + "x"],
+    ["CRs at the end of a line", "password: x" + "\r".repeat(N) + "\ny"],
+    ["an empty key and spaces", "password" + " ".repeat(N) + ":" + " ".repeat(N) + "\nx"],
+    ["an empty key and signs", "password:\n" + "#".repeat(N)],
+    ["an empty key and signs with ends of values", "password:\n" + "#;".repeat(N / 2)],
+    ["one open quote and backslashes", 'password="' + "\\".repeat(N)],
+    ["one open quote on the next line", "password:\n'" + "\\a".repeat(N / 2) + "\\"],
+    ["a value, spaces and a \\", "API_KEY=a" + " \\".repeat(N / 2) + " x"],
+    ["one string over long lines", "password='a\n" + ("b".repeat(1000) + "\n").repeat(N / 1000)],
     ["another key and spaces", "x: token" + " ".repeat(N) + "= a"],
     ["another key and one long value", "x: token: a1" + "b".repeat(N)],
     ["another key and one long word", "x: password: " + "a".repeat(N)],

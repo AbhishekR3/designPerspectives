@@ -32,6 +32,16 @@ const EXPECTED_CHECK: Record<string, { errors: string[]; warnings: string[]; mis
     missingCodePaths: 58,
   },
   "0.9.0/small": { errors: [], warnings: [], missingCodePaths: 0 },
+  "0.10.0/demo": {
+    errors: [],
+    // The fixture holds the model files only: not the checklist the decision cites, nor the attached file.
+    warnings: [
+      "Decision 0006 cites an assumption that is not in the checklist (k-0de0000001).",
+      'The attached file "payments-runbook.md" (ed1f7739364f2173e3ed9ea3905b237ab08a165a8c088349ded66e3e306b0e50) is not in architecture/attachments/ (not pulled yet, or removed by hand), but "Payments Service" refers to it. Attach the file again, or take it off there.',
+    ],
+    missingCodePaths: 58,
+  },
+  "0.10.0/small": { errors: [], warnings: [], missingCodePaths: 0 },
 };
 
 /** Text that must stay in the files: unknown fields and properties, and the section name of the removed linked work. */

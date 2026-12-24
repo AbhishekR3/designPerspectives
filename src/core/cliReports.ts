@@ -9,7 +9,8 @@ import os from "node:os";
 import path from "node:path";
 import { checklistPath, ChecklistStore } from "./checklist.js";
 import { expandPaths } from "./codeMap.js";
-import { cleanRel, type CodeGate, type CodeSource } from "./codeFiles.js";
+import { cleanRel, DiskCode, type CodeGate, type CodeSource } from "./codeFiles.js";
+import { ownFolderTest } from "./codeView.js";
 import { checkKeyCode, keyCodeEntriesOf, keyCodeListText } from "./keyCode.js";
 import { decisionWarnings } from "./decisions.js";
 import { closedInModel } from "./dotPaths.js";
@@ -61,8 +62,19 @@ export interface CheckOptions {
 /** `~/x` with the home folder; an absolute path as it is. */
 const expandHome = (p: string): string => (p.startsWith("~/") ? path.join(os.homedir(), p.slice(2)) : p);
 
-/** Model rule errors in the main model and every draft; warnings for code paths that do not exist or are
- *  hidden, for decisions about objects no longer in the model, decisions' `code:` links to files not in the code folder,
+const OWN_FOLDERS = "one of the project's own folders (architecture/ or .dp/): dp never reads code there";
+
+/**
+ * Whether a code path lies in the project's own folders (`ownFolders`). It may well exist, but no reader of code opens it, so
+ * neither "does not exist" nor silence would be true. A path that leaves the code folder is not one of them.
+ */
+function ownPathTest(main: Project): (p: string) => boolean {
+  const own = ownFolderTest(main, new DiskCode(main.codeRoot));
+  return (p) => cleanRel(p) !== null && own(p);
+}
+
+/** Model rule errors in the main model and every draft; warnings for code paths that do not exist, are hidden or lie in the
+ *  project's own folders, for decisions about objects no longer in the model, decisions' `code:` links to files not in the code folder or in those folders,
  *  decisions citing assumptions the checklist does not have, (once an import was started) for source files under a
  *  container that no component maps, for the main model's data access (`dataAccessChecks`), for the main model's samples
  *  over the cap (`longSampleWarnings`), and for attachments (stored files nothing uses, a store near its cap, references
@@ -88,17 +100,21 @@ export function checkProject(main: Project, opts: CheckOptions = {}): CheckResul
     /* duplicate IDs: already an error */
   }
   if (idx) {
-    /** Warns about hidden and missing code paths; gives those paths back. */
+    const isOwn = ownPathTest(main);
+    /** Warns about code paths that are hidden, in the project's own folders or missing; gives those paths back. */
     const check = (label: string, all: string[]): string[] => {
       // A hidden path is closed unless dp's built-in list covers it (SEC-02): say so, rather than calling it missing. What this
       // computer adds to that list does not count, so the answer is the same everywhere.
       const hidden = all.filter((p) => closedInModel(cleanRel(String(p)) ?? String(p)));
       for (const h of hidden) warnings.push(`${label} points to "${h}", a hidden path (a name starting with a dot) that cannot be mapped, so it maps nothing.`);
-      const paths = all.filter((p) => !hidden.includes(p));
-      if (!paths.length) return hidden;
+      const shown = all.filter((p) => !hidden.includes(p));
+      const own = shown.filter(isOwn);
+      for (const o of own) warnings.push(`${label} points to "${o}", which is in ${OWN_FOLDERS}, so it maps nothing.`);
+      const paths = shown.filter((p) => !own.includes(p));
+      if (!paths.length) return [...hidden, ...own];
       const [, missing] = expandPaths(main.codeRoot, paths);
       for (const m of missing) warnings.push(`${label} points to "${m}", which does not exist in ${main.codeRoot}.`);
-      return [...hidden, ...missing];
+      return [...hidden, ...own, ...missing];
     };
     const unchecked: string[] = [];
     const keyed = opts.keyCode;
@@ -414,10 +430,14 @@ function missingWarnings(refs: RefUse[], held: ReadonlySet<string>): string[] {
 function decisionLinkWarnings(main: Project): string[] {
   const out: string[] = [];
   const readable = main.decisions.filter((d) => d.error === undefined);
+  const isOwn = ownPathTest(main);
   for (const d of readable) {
     const code = [...new Set(d.links.filter((l) => l.kind === "code").map((l) => l.target))];
     // The same reading as the code paths of elements: through the code folder's source, confined to it.
-    if (code.length) for (const m of expandPaths(main.codeRoot, code)[1]) out.push(`Decision ${d.id} links to "${m}", which does not exist in ${main.codeRoot}.`);
+    const own = code.filter(isOwn);
+    for (const o of own) out.push(`Decision ${d.id} links to "${o}", which is in ${OWN_FOLDERS}, so the link opens nothing.`);
+    const rest = code.filter((c) => !own.includes(c));
+    if (rest.length) for (const m of expandPaths(main.codeRoot, rest)[1]) out.push(`Decision ${d.id} links to "${m}", which does not exist in ${main.codeRoot}.`);
   }
   const cited = readable.filter((d) => d.assumptions.length);
   if (cited.length) {

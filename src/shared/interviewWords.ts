@@ -4,7 +4,7 @@
  */
 
 import { readBmoId } from "./interviewIds.js";
-import type { LevelAnalysis, ScanEcosystem } from "./types.js";
+import type { InterviewDropped, LevelAnalysis, ScanEcosystem } from "./types.js";
 
 /** The packages of each kind of build file, as people call them. */
 const PACKAGE: Readonly<Record<ScanEcosystem, string>> = {
@@ -114,6 +114,30 @@ export function cardWords(id: string): string {
   }
   // A folder can have a ":" in its name.
   return kind === "layers" ? `layers in ${folder(name)}` : folder(rest);
+}
+
+/** What an answer says of another thing, with that thing's ID in front: "its line". null for an answer about the thing itself. */
+function partOfThing(id: string): { of: string; what: string } | null {
+  for (const [suffix, words, on] of SUFFIXES) {
+    const of = id.slice(0, -suffix.length);
+    if (id.endsWith(suffix) && on.test(of)) return { of, what: `its ${words.replace(/ (with|of|in)$/, "")}` };
+  }
+  return null;
+}
+
+/**
+ * What an entry under "Answers without a question" is about. Everything that was said of one thing is one entry: "system Stripe, with
+ * its line and its description".
+ */
+export function droppedWords({ id, also = [] }: Pick<InterviewDropped, "id" | "also">): string {
+  if (!also.length) return cardWords(id);
+  // The questions about the parts of one container differ only in what they ask.
+  const container = /^c3:ask:(.+):[^:]*$/s.exec(id)?.[1];
+  if (container !== undefined) return `questions about the parts of ${container}`;
+  const about = partOfThing(id);
+  const list = [...(about ? [id] : []), ...also].flatMap((x) => partOfThing(x)?.what ?? []);
+  const said = list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`;
+  return about ? `${thingWords(about.of)}: ${said}` : `${cardWords(id)}, with ${said}`;
 }
 
 /**

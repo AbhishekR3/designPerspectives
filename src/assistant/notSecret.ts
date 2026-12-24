@@ -17,6 +17,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { ensureGitignored } from "../core/users.js";
 import { atomicWrite, isObj } from "../core/util.js";
 import type { BmoNotSecretEntry, FieldError } from "../shared/types.js";
 
@@ -113,7 +114,7 @@ export function notSecretText(entries: BmoNotSecretEntry[]): string {
   return JSON.stringify({ entries: sortEntries(entries) }, null, 2) + "\n";
 }
 
-/** Write the project's list (checked with `parseNotSecret` first), mode 0600; `.dp/` is made (0700) when missing. */
+/** Write the project's list (checked with `parseNotSecret` first), mode 0600; `.dp/` is made (0700) when missing and added to .gitignore. */
 export function writeNotSecret(projectRoot: string, entries: BmoNotSecretEntry[]): void {
   const dir = path.join(path.resolve(projectRoot), ".dp");
   let st: fs.Stats | null = null;
@@ -123,6 +124,7 @@ export function writeNotSecret(projectRoot: string, entries: BmoNotSecretEntry[]
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
   }
   if (st && (st.isSymbolicLink() || !st.isDirectory())) throw new Error(".dp must be a plain folder (not a link or a file).");
+  ensureGitignored(projectRoot);
   if (!st) fs.mkdirSync(dir, { mode: 0o700 });
   const file = notSecretPath(projectRoot);
   try {

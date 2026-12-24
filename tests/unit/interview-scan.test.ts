@@ -517,6 +517,22 @@ describe("folders left out of the components by name", () => {
     expect(components(scan(java("com/examples/shop")))).toEqual([]);
     expect(components(scan(java("app/example/shop")))).toEqual([]);
   });
+  it("are listed where no container is above them too, counted from the code folder", () => {
+    const files = two("src/a", "scripts", "tests/unit", "tests/unit/deep", "web", "web/tests/e2e", "examples/shop/cart", "examples/shop/tests/x");
+    const ev = scan(files, { containerRoots: ["src", "examples/shop"] });
+    // A folder that belongs to no container and has another name is no component, and is asked about as a part (C2).
+    expect(components(ev)).toEqual(["examples/shop/cart", "src/a"]);
+    expect(additionsOf(ev).skippedComponents).toEqual([
+      { path: "examples/shop/tests/x", segment: "tests", root: "examples/shop", files: 2 },
+      { path: "scripts", segment: "scripts", root: ".", files: 2 },
+      { path: "tests/unit", segment: "tests", root: ".", files: 2 },
+    ]);
+    // The last two were in the list before there was a container, with the same root.
+    const before = additionsOf(scan(files)).skippedComponents.map((s) => `${s.path} ${s.root}`);
+    expect(before).toEqual(["examples/shop/cart .", "scripts .", "tests/unit ."]);
+    const back = additionsOf(scan(files, { containerRoots: ["src", "examples/shop"], addBack: ["tests"] }));
+    expect(back.skippedComponents.map((s) => s.path)).toEqual(["examples/shop/tests/x", "scripts"]);
+  });
   it("come back with what is below them when a person adds them back", () => {
     const files = two("tests/unit", "tests/fixtures", "docs", "shop");
     const ev = scan(files, { addBack: ["tests"] });

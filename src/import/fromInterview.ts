@@ -311,7 +311,7 @@ class Build {
   readonly #idle = new Set<string>();
   readonly #undone = new Map<string, string>();
   readonly #ledger: Ledger;
-  /** When the section was last built. null: never, or that draft is still open, and main has nothing of it yet. */
+  /** When the section's last closed draft was built: main has nothing yet of one that is still open. null: there was none. */
   readonly #builtAt: string | null;
   /** The own system's ID: on main, or made here (C1). */
   #own: string | null;
@@ -334,7 +334,8 @@ class Build {
     for (const r of i.model.relationships) this.#relAt.set(`${r.source}\u0000${r.target}\u0000${r.description.trim()}`, r);
     this.#own = plan.own.id;
     this.#ledger = i.ledger ?? emptyLedger();
-    this.#builtAt = Object.hasOwn(i.file.drafts, section.id) && !Object.hasOwn(i.openDrafts, section.id) ? i.file.drafts[section.id]!.at : null;
+    const last = Object.hasOwn(i.file.drafts, section.id) ? i.file.drafts[section.id] : undefined;
+    this.#builtAt = (Object.hasOwn(i.openDrafts, section.id) ? last?.before : last?.at) ?? null;
   }
 
   file(): InterviewBuild {

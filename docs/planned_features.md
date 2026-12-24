@@ -73,7 +73,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Current Implementation: Built in Wave 25a and Wave 25b.
   - `DEFAULT_SETTINGS.enabled` is `true` and the default backend is `handoff` (`src/assistant/settings.ts`). A run with no LLM connected is refused with "This needs an LLM: connect one".
   - Route status: `GET /api/bmo` answers `route` (`direct`, `handoff` or `none`) and `routeReady`; `dp bmo status` prints `route:`.
-  - Asking: a quiet home-page line "BMO has no LLM yet: Connect" and a "Connect an LLM" card (`ui/src/common/ConnectLlm.tsx`); both show until a route is chosen on this machine. "Not now" and the choice "my own agent or chat app" are kept in this browser (`dp.bmoConnect`, `ui/src/common/bmoConnect.ts`); "Ask again" in the BMO settings clears it.
+  - Asking: a quiet home-page line "BMO has no LLM yet: Connect" and a "Connect an LLM" card (`ui/src/common/ConnectLlm.tsx`); both show until a route is chosen on this machine. "Not now" and the choice "my own agent or chat app" are kept in this browser (`dp.bmoConnect`, `ui/src/common/bmoConnect.ts`); saving a ready route, "Ask again" in the BMO settings or "Use it instead" beside a connected LLM ends that choice, and "Use my own agent or chat app" makes it again.
   - Handoff for every task that is not an import, the chat included: the folder is `architecture/import/handoff/bmo/` (git-ignored); the routes are `POST /api/bmo/preview` with `route: "handoff"`, `POST /api/bmo/handoff` and `POST /api/bmo/handoff/result` (optional `reply`), all `bmo.run` (`src/server/routes/bmo.ts`, `src/assistant/handoffBackend.ts`; the steps are `ui/src/common/BmoHandoff.tsx`). The answer is checked as a direct one is. The CLI: `dp bmo run` with the handoff backend, `--yes-send`, `--read-result`, `--question`. The text templates are `@4`, `help@2` and `decision-from-draft@2`.
   - Masked values: the preview lists them and the person may send them as they are; the "not a secret" list is `.dp/bmo-not-secret.json` (COD-03). Test per route: `POST /api/bmo/test`.
   - Demo: `demo/bmo-example/` holds one prompt and a reply to try (`scripts/make-demo-bmo.ts`).
@@ -712,7 +712,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
   - Size: L.
   - Links: MOD-17 (the condition the split can use until then).
   - Open: whether the share belongs on the line's condition or on the node.
-- Non-Technical Notes: Until then, the split is modelled as a condition on the line and a note, as the README's section on A/B tests and feature flags says.
+- Non-Technical Notes: Until then, the split is modelled as a condition on the line and a note, as the section on A/B tests and feature flags of the [user guide](user-guide.md) says.
 
 ---
 

@@ -774,6 +774,10 @@ export function wander(w: Walk, code: Repo, seed: number, o: { life?: number; lo
     const inside = new Map(w.elements().flatMap((e) => (e.kind === "component" ? [[e.id, e.parent] as const] : [])));
     problems.push(...planProblems(p, (ref, s) => ((at) => at !== undefined && at !== s.container?.id)(inside.get(w.file.made[ref.slice(5)] ?? "")), hand.away()));
     problems.push(...wayInProblems(w, p));
+    // Only a row they took out of an answer again can be gone while the code and main are left alone, and the question what the code as
+    // a whole is, once a draft of theirs made a part of it.
+    const lost = o.life ? [] : p.dropped.filter((d) => rowCard(familyOf(d.id)?.parts.object ?? "") === null && !(d.id === cardIds.root && w.elements().some((e) => e.kind === "container")));
+    problems.push(...lost.map((d) => `${d.id} is listed without a question, and nothing was taken away`));
     const open = p.sections.filter((s) => s.state === "open");
     const todo = open.flatMap((s) => s.cards.filter(isLeft).map((x) => x.id));
     const at = placesOf(repo);

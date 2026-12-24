@@ -238,6 +238,10 @@
 .react-flow__node.connecting .connect-handle.react-flow__handle {
   opacity: 1;
 }
+/* no line can be drawn here (a connector or code diagram): no dot, and the edge below it resizes */
+.connect-handle.react-flow__handle:not(.connectable) {
+  visibility: hidden;
+}
 .react-flow__connection .react-flow__connection-path {
   stroke: var(--accent);
   stroke-width: 2;
@@ -871,7 +875,7 @@
   padding: 4px 6px;
   border-left: 3px solid #d9b83a;
 }
-.sticky-row-main {
+button.sticky-row-main {
   display: flex;
   flex-direction: column;
   align-items: flex-start;

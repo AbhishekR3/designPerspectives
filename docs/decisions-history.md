@@ -466,6 +466,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14 | Kept: the Add palette starts collapsed on a narrow canvas (from PRO-15); thresholds named as constants.                                                                           |
 | 2026-12-15 | Changed: the screen-size limits move into one limits file and CSS variables with a tuning panel for development; page chrome is relative and clamped, diagram units are absolute. |
 | 2026-12-20 | Built in Wave 32a: the limits in one file (`ui/src/layoutLimits.ts`) with the window-size rules as attributes on `<html>` and CSS variables, clamped default panel widths, and a tuning panel under `npm run dev`; nothing on screen changed. |
+| 2026-12-23 | Changed: Alt+Left and Alt+Right (back and forward) also go first to the app while the tuning panel has the focus. |
 
 ## CAN-06 - Lines use right angles, go around boxes and spread out on each side of a box
 
@@ -615,6 +616,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-21 | Changed (Wave 5a): the project's own `architecture/` folder and BMO's hand-off folder are not code: the tree, the viewer, the code diagram, search, key code, BMO, the import digest, the import scan, open-local and the coding plan's progress check skip them, by real path, on disk, in a draft and at a git version (owner's answer). The read allow-list stays not built, now named Wave 5b; the entries a person adds will count on this machine only (owner's answer). |
 | 2026-12-22 | Changed (Wave 5b): the read allow-list is built. Built in: `.github/` at the top of the code folder and five file names (the CI file, two example settings files, `.dockerignore`, `.editorconfig`). A person with `people.manage` adds up to 50 entries per project, and they count only on the computer that saved them (owner's answer). What checks the model or writes a file for git goes by the built-in list alone (owner's answer). A hidden path is read only under its own real name, read-only and masked, in the code viewer too; a never-list no project can change. A hub's users file is never code. |
 | 2026-12-22 | Changed (Wave 33b): the check and the review of an import file skip the project's own folders too; a code path or evidence there reads as missing. |
+| 2026-12-23 | Changed: `dp check` warns about a code path into the project's own folders, which no reader of code opens; with `--strict` that warning fails the check. |
 
 ## SEC-03 - A referenced local file opens in the system's default app, with limits
 
@@ -746,6 +748,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14 | Kept; takes in HUB-02.                                                                                                                                                                             |
 | 2026-12-15 | Changed: takes in HUB-02; a "How do you want to start?" step offers code with an LLM, code without one, by hand, by hand with LLM help, the demo, adopting a folder, or a copy of another project. |
 | 2026-12-23 | Built (Wave 15a): "How do you want to start?" in the New project dialog and on an empty landscape; a start from code or from a model in a folder uses a folder inside the hub (`GET /api/hub/folders`). Changed: Adopt refuses a folder without a model (`expectModel`), a folder with a link that leads out of it is refused, and a folder that brings its own accepted roles or "not a secret" list asks first (`brought`). |
+| 2026-12-23 | Changed: a copy of another project also gets the stored files that the copied model refers to, so that no reference in it is broken; other attached files stay behind. |
 
 ## HUB-02 - New project asks before it uses a model that is already in the folder
 
@@ -847,6 +850,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-22 | Changed (Wave 33b): the answer to a part of an import is stored whole, or not at all when it holds what looks like a secret or a value sent as it is. |
 | 2026-12-23 | Changed (Wave 15a): the entry names which intake texts count as typed, and a text that dp or the repository wrote and a person only took is none of them; a path closed in the intake takes effect without a new scan; files of `architecture/import/` that lead out of the project through a link are neither read nor written; an intake that cannot be read is never written over. Built: the review says "You accepted this; dp could not check it". |
 | 2026-12-23 | Changed (Wave 15b): the entry says what of the guided import reaches BMO (answers, each with what dp asked and what the answer means in dp's own words, without names; notes; the general context; files of the code folder that people named; all masked, the answers at most 30,000 characters) and what does not; masking also reads a key behind another key on the same line and in the marks of Markdown; a text taken from BMO is no typed text; a file on this computer that is named there can be picked for one direct run of a level or a part (`localFile`); the link guard covers the files of an import draft, the handoff folders with the two files beside them, and `.gitignore`. |
+| 2026-12-23 | Changed: a file with Windows line ends is masked like any other (most rules for whole lines did not run on one); a value on the lines under a key with nothing behind it is masked in more forms (under a nested key, in quotes over several lines, after a `\`, in a list); the next variable and the "#" or "-" under an empty `API_KEY=` are no value of it. |
 
 ## COD-04 - Backtracking from a step: data, code, functions and history
 
@@ -906,6 +910,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-22    | Changed (Wave 33a): turns are built for chat questions, so a question too large for one prompt is split instead of refused; a too-long reply from a provider carries the window to try. |
 | 2026-12-22 | Changed (Wave 33b): imports of C2 and C3 and label suggestions are split into parts instead of refused; a part's handoff uses BMO's own routes and folder and needs `draft.create` and `import` too. |
 | 2026-12-23 | Changed (Wave 15b): an answer for a level or for labels can go beside the questions of the guided import (`into: "cards"`; `bmo.run` and `import`, no `draft.create`), and `POST /api/bmo/conversations/:id/cards` puts the answers of an import in parts there. The Import page's hand-off writes a prompt for a chat app that opens no files (`chat: true`), and the prompt for a level has the block `person-context`. A reply sent with `for` is refused with 409 when the last written prompt was for another part, or when the answer itself belongs to another one. A direct run takes what the paste box takes, and says what is wrong with any other reply in its words. |
+| 2026-12-23 | Changed: the choice "my own agent or chat app" of one browser ends when a ready route is saved there, and no longer hides an LLM that somebody connected later: one line says so and leads there and back. The label over an answer names the provider with the model. A person whose role may not run BMO is led to the Roles tab. |
 
 ## COD-09 - BMO chat: questions about named objects, every message previewed
 
@@ -1015,6 +1020,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14    | Kept and cut to about 200 words: masking to RUN-02, forwarding rules to RUN-07; "later: saved test cases and `dp test`" to the private local notes; the hidden-by-default switch is pending.                                                                                                                                                                                       |
 | 2026-12-15    | Changed: basic testing of calls between services is on by default and is never called debugging; a flow is the plan and System Testing the run; "Send this call to BMO"; about 1,000 calls in memory and an optional metadata-only log file; paused-call limit is a setting (default 50); one shared session per project that shows who paused or changed a call; main model only. |
 | 2026-12-15    | Changed: the trace view is part of System Testing's screens, with the trace picker in the testing strip.                                                                                                                                                                                                                                                                           |
+| 2026-12-23 | Changed: a target has 30 seconds to answer, and more while dp holds another call and for 30 seconds after that, because it may be waiting for that call (two open points in a row). |
 
 ## RUN-07 - Where something runs: `dp.run.url`
 
@@ -1158,6 +1164,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | ---------- | ------ |
 | 2026-12-18 | Added as a new entry and built (Wave 2b): dp's own docs and command help are a corpus searched without a model (`dp help`, the help card, `dp find`); "Ask about dp" answers from its top sections and cites them; `dp context` prints a pack. (This row was written on 2026-12-21: the entry had no section here until then.) |
 | 2026-12-21 | Changed (Wave 5a): `where` joins the commands, `dp find --code`, `GET /api/code/search` and `GET /api/code/key` are named, and the text output of `dp find`, `dp help`, `dp context`, `dp bmo run` and `dp check` shows control and direction characters as spaces (`--json` exact). The help task's version is corrected to the code, `help@4` (the entry said `help@2`). |
+| 2026-12-23 | Changed: the corpus also holds the user guide, which took the detailed parts of the README; a result in the help card opens and shows its whole section (at most 12,000 characters). |
 
 ## COD-15 - A component keeps its key code: files and named things a person pins, checked against the code
 
@@ -1167,6 +1174,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-22 | Changed (Wave 5b): the checks go by the definition of the name when the file has one; the hint signal `entry` (looks like an entry point) is new and test files are never suggested as the longest; the section counts the element's code files per language. |
 | 2026-12-23 | Changed (Wave 15a): the guided import asks for the files to open first, and an object of an import file may carry `keyCode`; dp checks every entry and leaves out what it does not find. |
 | 2026-12-23 | Built (Wave 15b): at C3 BMO's prompt asks for up to 5 files per component to open first; they are key code in a draft, or suggestions in the guided import, where a file that is gone is not offered. The finding for a pin that stops matching stays not built (Wave 6). |
+| 2026-12-23 | Changed: the reason "longest" of a suggested file is given only to the longest file of the element that no earlier signal named, among all its files, and not to the longest one left after others were pinned. |
 
 ## COD-16 - Local model runtimes are supported, and each model has one context window
 
@@ -1183,6 +1191,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-23 | Added as a new entry and built (Wave 15a), from the owner's answers Q15.1 to Q15.5 (word for word in the [wave review](waves/wave-15-review.md)); it was part of COD-02 (the guided interview, "not built (Wave 15)"). Not built: BMO's proposals as cards and BMO's own questions as the last group (part 15b). |
 | 2026-12-23 | Built (Wave 15b): BMO's part. Its suggestions stand beside dp's proposals and are never approved by themselves; what only BMO found becomes a question ("BMO found these too", at most 50 per section); its own questions are the last section and are answered on the checklist. The newest answer per section is kept in `architecture/import/bmo-suggestions.json`, sealed with this computer's key and git-ignored (4 MB, 200 answers). With an answer that adds a thing only BMO found, `interview.json` stores what the question showed; with "No" only the choice. The entry said "No LLM takes part"; that now holds for dp's own questions. An answer that gives nothing new leaves the earlier suggestions. Closed paths, those on the import ignore list included, are judged by one rule when an answer is stored and on every look, also for what BMO says on dp's own questions. Changed: a rejection in the review of the draft keeps the answer it replaces (`was` in `interview.json`), and accepting the item gives it back; before, only what was typed stayed and the question had to be answered again. |
 | 2026-12-23 | Changed (answer to OQ-COD-4): the keys 1 to 4 and 0 get no off switch, because they act only while the focus is on the question or on one of its answers. |
+| 2026-12-23 | Changed (0.10.0): "Answers without a question" has every answer that hangs on a thing that is gone (its line, its description, its owner, its files), one entry per thing, and none that can count again by an answer or a new scan. While a draft is open, a question about something deleted on main stays open (`before` in `interview.json`). |
 
 ## Answered questions and where they went
 

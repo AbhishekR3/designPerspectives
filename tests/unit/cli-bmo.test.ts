@@ -13,6 +13,8 @@ import { demoDir } from "./helpers.js";
 
 const tsx = path.resolve("node_modules", ".bin", "tsx");
 const KEY = "sk-ant-api03-PLANTEDKEY0123456789abcdefghijkl";
+/** What `dp scan --prompt` says beside a refusal of the prompt alone. */
+const SCAN_KEPT = `No prompt was written. The scan is done: it wrote ${path.join("architecture", "import", "evidence.json")} and analysis.json.`;
 
 interface Out {
   status: number | null;
@@ -67,7 +69,7 @@ afterEach(() => {
 async function ollama(
   answer: () => string,
   status?: number,
-  runtime: { window?: number; loaded?: { size: number; size_vram: number }; read?: number } = {},
+  runtime: { window?: number; loaded?: { size: number; size_vram: number }; read?: number; /** It does not have the model. */ missing?: boolean } = {},
 ): Promise<{ endpoint: string; requests: { url: string; body: any }[]; asked: { url: string; body: any }[] }> {
   const requests: { url: string; body: any }[] = [];
   const asked: { url: string; body: any }[] = [];
@@ -80,6 +82,11 @@ async function ollama(
       const body = JSON.parse(raw || "null");
       if (url === "/api/show" || url === "/api/ps") {
         asked.push({ url, body });
+        if (runtime.missing && url === "/api/show") {
+          res.statusCode = 404;
+          res.end(JSON.stringify({ error: "model 'llama3' not found" }));
+          return;
+        }
         const show = runtime.window === undefined ? {} : { model_info: { "general.architecture": "llama", "llama.context_length": runtime.window } };
         res.end(JSON.stringify(url === "/api/show" ? show : { models: runtime.loaded ? [{ name: "llama3:latest", ...runtime.loaded }] : [] }));
         return;
@@ -153,7 +160,9 @@ describe("dp bmo status and set", () => {
     expect((await dp("bmo", "set", dir, "--clear-endpoint", "--provider", "anthropic")).status).toBe(0);
     const cloud = await dp("bmo", "set", dir, "--endpoint", "https://gateway.example.com/anthropic");
     expect(cloud.status).toBe(1);
-    expect(cloud.stderr).toMatch(/allowCustomEndpoint/);
+    // What a person can use: the page's box and the option, not the field of the settings file.
+    expect(cloud.stderr).toMatch(/api\.anthropic\.com only; for another endpoint, tick "Allow a custom endpoint" in the BMO settings, or give dp bmo set the option --allow-custom-endpoint\./);
+    expect(cloud.stderr).not.toContain("allowCustomEndpoint");
     const gateway = await dp("bmo", "set", dir, "--endpoint", "https://gateway.example.com/anthropic", "--allow-custom-endpoint");
     expect(gateway.status, gateway.stderr).toBe(0);
     expect(readSettingsFile(dir)).toMatchObject({ endpoint: "https://gateway.example.com/anthropic", allowCustomEndpoint: true });
@@ -212,6 +221,9 @@ describe("dp bmo and the model's context window (Wave 14a)", () => {
     const small = await dp("scan", dir, "--prompt", "--level", "c1");
     expect(small.status).toBe(1);
     expect(small.stderr).toContain("The model's context window is 8,000 tokens (set in the BMO settings)");
+    // C1 has no container to choose.
+    expect(small.stderr).toContain("go in whole: shorten the intake.");
+    expect(small.stderr).toContain(SCAN_KEPT);
     expect((await ok("bmo", "set", dir, "--clear-handoff-window")).stdout).toContain("Removed the context window typed for your own agent or chat app (handoff).");
     expect(readSettingsFile(dir).contextWindows).toEqual({ "anthropic/claude-opus-5-5": 500000 });
     await ok("scan", dir, "--prompt", "--level", "c1");
@@ -260,9 +272,34 @@ describe("dp bmo and the model's context window (Wave 14a)", () => {
     const json = JSON.parse((await ok("bmo", "status", dir, "--runtime", "--json")).stdout);
     expect(json).toMatchObject({ window: null, windowKey: "ollama/llama3", keepAliveSeconds: 600, runtime: { window: 32768, loaded: true, gpuPercent: 60 } });
     expect(stand.requests).toEqual([]);
+    expect(asked.stdout).toMatch(/\nA run is possible\.\n$/);
 
     await ok("bmo", "set", dir, "--clear-keep-alive");
     expect(readSettingsFile(dir).keepAliveSeconds).toBeUndefined();
+  });
+
+  it("status --runtime does not call a run possible when Ollama cannot be reached or has no such model; without --runtime nothing was asked", async () => {
+    const dir = demoDir();
+    const none = await ollama(() => "never asked", undefined, { missing: true });
+    await ok("bmo", "set", dir, "--backend", "direct", "--provider", "ollama", "--model", "llama3", "--endpoint", none.endpoint);
+    expect((await ok("bmo", "status", dir)).stdout).toMatch(/\nA run is possible\.\n$/);
+    const missing = (await ok("bmo", "status", dir, "--runtime")).stdout;
+    expect(missing).toMatch(/\nA run is not possible now: Ollama at \S+ has no model "llama3"\.\n$/);
+    expect(missing).not.toContain("A run is possible.");
+    server!.closeAllConnections();
+    await new Promise((r) => server!.close(r));
+    server = null;
+    const down = (await ok("bmo", "status", dir, "--runtime")).stdout;
+    expect(down).toMatch(/\nA run is not possible now: dp could not reach Ollama at \S+, or it gave no answer in time\.\n$/);
+  });
+
+  it("run says of a keep-alive of 0 what the page says: the model is unloaded at once", async () => {
+    const dir = demoDir();
+    const stand = await ollama(() => "never asked", undefined, { window: 32768 });
+    await ok("bmo", "set", dir, "--backend", "direct", "--provider", "ollama", "--model", "llama3", "--endpoint", stand.endpoint, "--keep-alive", "0");
+    const { stderr } = await dp("bmo", "run", "explain", dir, "--diagram", "landscape");
+    expect(stderr).toContain("The model is unloaded at once after the run.");
+    expect(stderr).not.toContain("stays loaded");
   });
 
   it("run shows the prompt's size against the window Ollama reports, and sends what was shown", async () => {
@@ -304,10 +341,18 @@ describe("dp bmo and the model's context window (Wave 14a)", () => {
     const dir = demoDir();
     await ok("bmo", "set", dir, "--context-window", "1024");
     const prompt = path.join(dir, "architecture", "import", "handoff", "prompt.md");
+    const evidence = path.join(dir, "architecture", "import", "evidence.json");
+    expect(fs.existsSync(evidence)).toBe(false);
     const refused = await dp("scan", dir, "--prompt", "--level", "c2");
     expect(refused.status).toBe(1);
     expect(refused.stderr).toContain("The model's context window is 1,024 tokens (set in the BMO settings)");
+    expect(refused.stderr).toContain(SCAN_KEPT);
     expect(fs.existsSync(prompt)).toBe(false);
+    expect(fs.existsSync(evidence)).toBe(true);
+    // A refusal before the scan says nothing of one.
+    const early = await dp("scan", dir, "--level", "c2");
+    expect(early.status).toBe(1);
+    expect(early.stderr).not.toContain("The scan is done");
     await ok("bmo", "eval", dir, "--canned", "--case", CASE_UNDER_A_WINDOW);
     await ok("bmo", "set", dir, "--context-window", "200000");
     await ok("scan", dir, "--prompt", "--level", "c2");
@@ -363,7 +408,8 @@ describe("dp bmo and the model's context window (Wave 14a)", () => {
     expect(missing.stderr).toContain("Give the address of the server");
     const far = await dp(...set, "--endpoint", "https://models.example.com");
     expect(far.status).toBe(1);
-    expect(far.stderr).toContain("allowCustomEndpoint");
+    expect(far.stderr).toContain("--allow-custom-endpoint");
+    expect(far.stderr).not.toContain("allowCustomEndpoint");
 
     const stand = await ollama(() => citedAnswer([{ text: "Two boxes talk to each other." }]));
     await ok(...set, "--endpoint", `${stand.endpoint}/v1`);

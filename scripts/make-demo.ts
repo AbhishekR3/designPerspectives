@@ -1077,13 +1077,15 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
   syncViews(ws);
 
   // Sticky notes (Wave 2a): one stuck to a box, one free on the landscape. Fixed IDs keep the demo the same on every run.
+  // A note is never drawn below 75% of its size while the boxes shrink to fit, so on a laptop it is as wide as three boxes: both
+  // stand where that covers no box (above the API Application, also in the sample draft, and beside the Back Office Staff). tests/browser/demo-notes.spec.ts checks it.
   addSticky(
     ws,
     "containers-internet-banking-system",
-    { text: "**Rate limits** live at the gateway.\nSee the runbook before changing them.", x: 240, y: 0, on: "api-application" },
+    { text: "**Rate limits** live at the gateway.\nSee the runbook before changing them.", x: 170, y: -740, on: "api-application" },
     { id: "st-demo-rate-limits" },
   );
-  addSticky(ws, "landscape", { text: "Grey boxes are systems run by other banks.", x: -200, y: -120 }, { id: "st-demo-landscape" });
+  addSticky(ws, "landscape", { text: "Grey boxes are systems run by other banks.", x: 1270, y: 960 }, { id: "st-demo-landscape" });
 
   // The runbook the sticky note above points to, attached to the Payments Service (Wave 16a): the real edit, with a fixed who and when.
   if (files) attachTo(ws, { type: "element", id: DEMO_RUNBOOK.on }, { add: [{ hash: files.runbook.hash, name: files.runbook.name }] }, files.opts(DEMO_RUNBOOK));
@@ -1581,9 +1583,12 @@ function demoComments(files: DemoFiles): Map<string, string> {
         kind: "question",
         target: { type: "diagram", id: "containers-internet-banking-system" },
         diagram: "containers-internet-banking-system",
-        // The containers diagram has no stored positions, so this is the fallback point, near the API Application box.
-        position: { x: 420, y: 120 },
-        anchor: { id: "api-application", dx: 180, dy: 60 },
+        // To the right of the Mobile App it asks about, where it covers no box (see the sticky notes above): not in the main model, and not in the
+        // sample draft, whose new box stands nearer when a person comes from the main model and elsewhere when the draft is opened first. It follows
+        // the Single-Page Application, the one box from which the same distance is free, and in sight, in all three layouts.
+        // The containers diagram has no stored positions, so `position` is the fallback point: where the automatic layout puts the same place.
+        position: { x: 1825, y: 665 },
+        anchor: { id: "single-page-application", dx: 897, dy: 20 },
         text: "Should the mobile app call the API Application directly, or go through the gateway?",
         author: "Sam (architect)",
         attachments: { add: [{ hash: files.sketch.hash, name: files.sketch.name }] },

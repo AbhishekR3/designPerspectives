@@ -1,731 +1,146 @@
 # designPerspectives
 
-designPerspectives is an open-source (MIT) architecture tool based on the [C4 model](https://c4model.com).
-You describe your system once, as a model: people, software systems, containers, components and the
-connections between them. Every diagram is a view of that model, so a change made once shows
-everywhere.
+A free, open-source tool that shows how software is built (its architecture). You describe yours once: its parts, how they connect, who looks after them and why they were built that way. Every diagram is drawn from that one description.
 
-- **Start from an empty canvas.** Build the model by adding and connecting boxes.
-- **Or start from your code.** dp scans it, shows what it found and asks you about the rest, one question at a time. Your answers become a draft. No LLM is needed.
-- **Plan a change in a draft.** Edit a copy of the model, see what was added, changed and removed,
-  then apply it to the main model.
-- **Lenses** show the same model differently for different audiences.
-- **Comments, ideas and questions** on any box, line or diagram, with replies and a resolved state.
-- **Since you looked.** The bell lists what is new to you: replies and threads by others, a draft someone changed or that fell behind main, a decision that needs a look and open questions from BMO. The home page shows an "N new" pill on a project with something new. Which of them you have seen is kept by your browser; the server keeps no record of who read what. `dp check` and `dp diff` count comments as information lines, never as errors.
-- **Images and files** attached to boxes, lines, diagrams, decisions, notes and comments: PNG, JPEG, GIF, WebP, PDF, text and Office files, up to 10 MB each, stored in the project. BMO gets the text of text files only.
-- **Files on your computer.** Reference a file on this computer from a box, a line, a diagram, a comment or a decision: dp keeps only the path. Where dp runs on your computer, one click opens it in its default app, within fixed limits (documents and images only, never programs or scripts). BMO can read one picked text file for one run.
-- **Code search and key code.** Find a function, class or file name in the code (`dp find NAME --code`, or `where NAME` in the BMO chat): the files and lines that hold it, in three labelled tiers, the lines that look like its definition marked and their files first, with secret-looking values masked, no LLM and nothing sent. A component keeps **Key code**: the main files and named things in them that you pin (at most 12), checked against the code each time, with a warning in `dp check` when one is gone. **Suggest files** lists files dp thinks may matter, and BMO can propose rows that dp checks before you pin them.
-- **Code files** open in dp labelled as the original or as a planned change, with a compare view in a draft, and **Open in your editor** opens a source file in your own editor. dp changes code files only when a draft is applied.
-- **Sticky notes** in Markdown, stuck to a box or line or to the diagram; they are part of the model, so they go through drafts and show in the change list. The **Notes** page lists every note and sticky. Applying a draft that removes objects offers to delete the comment threads about them.
-- **A checklist beside the diagram** for starting a project or importing a codebase. Items that dp can
-  check (labels, descriptions, the scan, the import review) tick themselves.
-- **Decisions (architecture decision records, ADRs)** explain why the architecture is the way it is: the choice, the alternatives,
-  and when another option would win. One Markdown file per decision, reviewed in drafts like the rest. A decision can link to web pages, code and local files, and a person without edit rights can propose one ([docs/decisions.md](docs/decisions.md), REC-04).
-- **Reference notes**: a library of patterns, anti-patterns and checklists kept beside the model, per project and shared across a hub. Fifteen starter entries can be added with one click ([docs/decisions.md](docs/decisions.md), REC-06).
-- **Your files, on your machine.** The model is two JSON files in your repository (`architecture/`),
-  written for a clean `git diff`. Nothing is sent anywhere unless you connect an LLM, and then only what you previewed (see BMO below).
+It is for everyone who works with the software, whether or not they write code.
 
-![A container diagram with the object panel open](docs/images/canvas.png)
+**[Look without installing](#look-without-installing)** · **[Install it](#install-it-and-try-the-demo)** · **[User guide](docs/user-guide.md)**
 
-![A draft compared with the main model: one container added, one changed](docs/images/draft-changes.png)
+![A diagram of a bank's internet banking: labelled boxes for the apps, services and databases, joined by lines that say what one part does with another. One box, "Payments Service", is chosen, and a panel at the right shows its description, technology, owner and tags. A note on the diagram asks a question.](docs/images/overview.png)
 
-Version **0.9.0**. Changes per version: [docs/CHANGELOG.md](docs/CHANGELOG.md). How to contribute, the code of conduct
-and how to report a security problem: [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
+_The demo that comes with the app: the internet banking of a made-up bank. Each box is a part. The panel at the right says what the chosen part does, what it is made with and which team owns it. A colleague has put a question right on the diagram. Select a picture to see it larger._
 
-This page describes what is built today. The plan to 1.0.0 is in [docs/product-vision.md](docs/product-vision.md),
-the settled decisions in [docs/decisions.md](docs/decisions.md) and the run order of the work in
-[docs/waves/README.md](docs/waves/README.md). Where a feature below is about to change or leave 1.0.0, a note says so.
+## What it is
 
-## Install
+Even one product is many pieces: internet banking is an app, a website, databases, a payments service, and outside companies that send the text messages. Often only a few people know how it fits together.
 
-dp runs on macOS and Linux only; Windows is not supported. You need Node.js 20.11 or later. The browser UI ships inside the package, so nothing else is needed.
+In a drawing tool, each diagram is a separate picture, and each goes out of date on its own. Here your team keeps one description, which the app calls the **model**. Change a part once, and every diagram that shows it changes too. You can look at the big picture, or double-click a box to see what is inside.
+
+The diagrams follow the [C4 model](https://c4model.com), a common way to draw software from far away to close up.
+
+## Who it is for
+
+- **Product owners and managers** see which parts a change touches and which decisions are still open.
+- **Architects** keep one model behind all diagrams, try a change before anyone builds it, and write down the reasons.
+- **Developers** go from a box to the code files behind it, and get a list of the work that a planned change asks for.
+- **Operations** sees which parts must never stop working, who owns them, and where to read what to do when one fails.
+- **Finance and security** see what each part costs a month, which data is sensitive and who can reach it.
+- **Someone new to the team** starts with the big picture, searches for any name and reads why things are the way they are.
+
+Your team types in the costs and owners. The app does not measure them.
+
+## What you can do
+
+Most of the pictures are about one problem of the made-up bank. A payment that looks like fraud is held back until a person has checked it, and customers call to ask where their payment is.
+
+### Show each person what they need
+
+A **lens** shows the same boxes with the colours and details that matter to one group. The demo has six. A new project starts with two, and you add your own.
+
+| Operations: how critical is each part? | Finance: what does each part cost? |
+| --- | --- |
+| ![Five boxes of the bank in the Operations lens. Each is red and marked Tier 1. At the edges are parts of two orange ones; the left one is marked Tier 2.](docs/images/lens-operations.png) | ![The same five boxes in the Finance lens, each marked with its cost a month. The API Application, 1,210 dollars, and the Database, 4,580 dollars, are orange. The cheaper ones are yellow.](docs/images/lens-finance.png) |
+
+_The same boxes, twice. Tier 1 marks the parts that must never stop. The amounts are the cost a month._
+
+### Follow what happens, step by step
+
+A **flow** plays an action on the diagram. Press **Next**, and the app lights up the two parts at work and says what happens between them.
+
+![A flow called "Make a payment", at step 4 of 16. Two boxes and the line between them are lit up, and the others are dark. A card at the left names the step and has the buttons Restart, Back and Next.](docs/images/flow.png)
+
+_A payment at step 4 of 16._
+
+### Try a change before anyone builds it
+
+A **draft** is a copy in which you change what you like. It shows what is new, what is different and what goes away. When your team agrees, you apply it to the main model. If not, you throw it away.
+
+![A draft called "Tell customers when a payment is held". A new box, "Held Payment Notifier", is green and marked Added. The box "Payments Service" is orange and marked Changed. The other boxes are faded.](docs/images/draft.png)
+
+_The proposal: a new part, marked Added, sends the customer a message. The part marked Changed tells it when a payment is held._
+
+### Remember why
+
+Each decision is kept with the model: the reason, what else was considered and which parts it is about. You can also put a question or an idea on any box, and others can reply there.
+
+![The Decisions page. The decision "Choose a fraud scoring provider" is open. It is marked Proposed, has a date to decide by, a short background, and two choices with the reason against each.](docs/images/decisions.png)
+
+_A decision that is still open: which company should check payments for fraud, and by which date to decide._
+
+### Start from the code you have
+
+You do not have to draw it all yourself. The app reads your code, shows what it found and asks you about the rest, one question at a time. Some questions are for people who know the business and not the code, and "I don't know" is an answer too. Your answers become a draft that you check. This needs no AI.
+
+![The app asks "Does this system use Stripe (payments)?" and shows the file and line where it saw the name. The answers are: Yes, add it; Yes, under another name; Not used; It is part of our system; I don't know.](docs/images/import.png)
+
+_The app found a payment company's name in the code of a small made-up shop, and asks if the shop really uses it. In the app, "dp" is short for designPerspectives._
+
+### Ask a question
+
+You can search for any name. If your team connects an AI, you can also ask **BMO**, the optional assistant. BMO shows where each statement about your system comes from. It can be wrong, so its answers are marked as not checked by a person.
+
+![A chat beside the diagram. The question is "What happens when a payment looks suspicious?" BMO answers that the Fraud Detection System scores every payment and suspicious ones are held for review, and that a Fraud Analyst releases or blocks them. Each statement ends with a link to the part it comes from.](docs/images/ask.png)
+
+_An example answer. The label after a statement takes you to that part of the diagram._
+
+## Look without installing
+
+A web browser on a computer is enough if a colleague has the app. They can:
+
+- **Send you a read-only copy.** It is a folder: open the file `index.html` in it. You can look around, switch lenses, play flows and read decisions, and you cannot break anything.
+- **Run the app for the team,** and send you the address and a sign-in. Then you can also leave comments.
+
+Nobody has it yet? Send this page to a developer and ask: _"Please install this, run the demo and send me the read-only copy."_
+
+## Install it and try the demo
+
+**This part is technical.** You type these commands in a terminal, on macOS or Linux (Windows is not supported). You need [Node.js](https://nodejs.org) 20.11 or later, the free program that runs the app. The app's command is `dp`.
 
 ```bash
-npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.9.0/designperspectives-0.9.0.tgz
-dp --version
-```
-
-Each [release](https://github.com/AbhishekR3/designPerspectives/releases) carries the package as a `.tgz` file; install the one you want by its link. A global install from the git URL (`npm install -g github:AbhishekR3/designPerspectives`) does not work: npm 10 builds the clone without its development tools, so the build stops at `tsc: command not found`.
-
-From a clone of the repository instead:
-
-```bash
-npm ci
-npm link
-```
-
-## Five-minute start
-
-Try the sample first. Make an empty folder and start the demo in it:
-
-```bash
+npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.10.0/designperspectives-0.10.0.tgz
 mkdir bank-demo && cd bank-demo
 dp serve --demo
 ```
 
-This creates the sample model, its sample code and a made-up git history, then opens the app at
-`http://127.0.0.1:8765`. It also starts a small demo system: five services on ports 4200 to 4204
-that call each other over real HTTP, with a banking page at `http://127.0.0.1:4200/`, so System Testing
-mode has something live to pause (see [the demo tour](demo/README.md)).
+Your browser opens the made-up bank. It is your own copy, so change what you like:
 
-The app opens on the **System landscape**: every person and software system, and how they connect.
-Then try three things:
+1. Click the box **Payments Service** to read about it. Double-click it to look inside.
+2. At the top right, change the lens from **Engineer** to **Finance**.
+3. Open **Flows** and play **Make a payment**.
+4. In the list at the left, click **Internet Banking System** (the one marked C2). Then, under **Drafts**, open _Tell customers when a payment is held_: the new part is green, the changed one orange.
 
-1. **Open a container diagram.** Double-click **Internet Banking System**. Its containers are the
-   things you deploy: the web app, the payments service, a Kafka topic, a cache and a database.
-2. **See a draft.** Under **Drafts**, open _Tell customers when a payment is held_. It adds a container,
-   changes a description and proposes a decision. Turn on the changes view to see each change, and
-   switch between **Since it started** and **Against main now**.
-3. **Search.** Press **Ctrl/Cmd+K** and type `fraud`, `redis` or `kafka`.
+**Your own software:** run `dp serve` in your project's folder. It asks if you want to start from the code or by hand.
 
-[demo/README.md](demo/README.md) is a guided tour of the demo, about 30 minutes, with a stop for
-each feature.
+**A read-only copy for a colleague:** run `dp export html --out ../for-colleagues`. It lists what the copy would hold and writes nothing until you add `--yes`.
 
-To start your own model, run `dp serve` in your project folder. It starts empty and asks "How do you want to
-start?": from the code in that folder, or by hand. `dp serve PATH` does the same in another folder.
+**For the whole team:** the user guide explains [sign-in](docs/user-guide.md#sign-in-and-roles-optional) and how to [serve the app to other computers](docs/user-guide.md#commands).
 
-## Bring in an existing codebase
+**In your build:** `dp check` finds mistakes in the model and links to code files that no longer exist, and `dp diff` sums up what a pull request changes in the model ([example build files](demo/ci-examples/)).
 
-You do not have to draw a system that exists already. dp reads its code, shows what it found and asks you about
-the rest. No LLM is needed for this, and nothing leaves your computer unless you ask BMO.
+## Good to know
 
-1. **Scan.** Run `dp serve` in the folder with the code, press **Import code**, then **Guide me**, then
-   **Scan the code**. dp reads build and package files (JavaScript, Python, Go, Java, Kotlin, Rust, Ruby, PHP
-   and .NET), Dockerfiles, compose and Kubernetes files, code owners, folders and imports.
-2. **Answer the questions.** They come one page at a time ("Question 3 of 12"). First what no code can say: what the
-   system is called, what it is for, who uses it. Then what dp found: is this a part of the system, what is it, what
-   passes along this line? dp shows the file and line behind each proposal. Approve it, correct it, or say
-   **I don't know**; an open fact then goes onto your checklist. A long list of similar things shares one page, and
-   **Approve all of these** takes what the code backs. You can stop and come back at any time.
-3. **Build a draft.** Do it once for the people and systems (C1), then for the containers (C2), then inside
-   each container you choose (C3). The draft holds what you approved.
-4. **Review it.** Each item is marked _verified_, _partly verified_ or _unverified_, from what dp can check
-   in the files. What you answered one by one is accepted already, and the review says what dp could not check.
-   Reject what looks wrong; its question opens again.
-5. **Apply.** The accepted items go into the model, and dp offers the next level. What is not accepted stays in the
-   draft; accept it later and apply again.
+- **Your information stays with you.** The model is text files in your project's folder, so your team can store it together with the code. There is no online service behind it and nothing to sign up for.
+- **Nothing goes to an AI** unless you connect one and say so. The app shows you the exact text first, with values that look like passwords hidden.
+- **A lens is not a lock.** Everyone who can open a project can read all of it, costs and notes included.
+- **It is not live editing.** Share the files the way your team shares its code (for example with git), or run the app on one computer for the team. If two people change the same thing at once, the last one counts.
+- **It is not finished.** This is Version **0.10.0**. What this page shows works today. The [plan for 1.0.0](docs/product-vision.md) says what comes next.
 
-Your answers are kept in `architecture/import/interview.json`, with the names of the people who answered, and the facts
-about the system itself in `intake.json` beside it. Both go into git. dp refuses a text that looks like a password or a key.
+## Words you will see in the app
 
-**With BMO.** BMO can add suggestions to these questions. Press **Ask BMO about this level** on the page of a level: with an
-LLM connected you see the prompt first and send it, else dp writes the prompt for your own coding agent or chat app. BMO is
-told what you answered so far. Its suggestions then stand beside dp's ("BMO suggests …"), and **Use this** fills one in. What only
-BMO found comes as questions of its own, and what BMO wants to know comes last. BMO can be wrong: nothing of it is taken until you answer.
-Everyone who can open the project sees the suggestions. They stay on the computer dp runs on and do not go into git; your answers do.
+C1, C2 and C3 are the levels of the diagrams, from the big picture to close up.
 
-**More control.** The Import code page has the rest under **Advanced**: the scan report, a readiness table (per
-level what is decided and what is left), and other ways to bring in a level: give it to your own coding agent (dp
-writes the prompt and the files), paste an import file, or ask BMO. These end in a draft too.
+- **System** (C1): a whole piece of software with a purpose, such as internet banking.
+- **Container** (C2): a part of a system that runs or stores data on its own, such as the mobile app or a database.
+- **Component** (C3): a building block inside a container, such as the piece that checks a payment.
 
-- Folders more than two deep under a container are not proposed as components unless you raise
-  `settings.componentDepth` in `architecture/import/intake.json`; the scan says when that happens. A folder that only
-  leads to one other folder is not counted, so long package paths need no setting.
-- Folders named as tests, docs, examples, scripts, migrations, fixtures, generated or third-party code are not proposed
-  either. The page lists them, and you can add one back.
-- The questions and assumptions in an import file go onto the checklist. Your answers count as typed text
-  in the review and go to BMO in its next turn. The **Importing a codebase** checklist (press **L**) follows the steps.
+## Where to go next
 
-Nothing imported is labelled in the model: there is no "imported" or "confidence" field. What came from
-the code, and the review, is kept in `architecture/import/`. Commands: `dp scan [PATH]`, which also says how many questions wait, `dp import FILE`,
-and `dp import --schema`, which prints the JSON Schema of the import file.
-
-## BMO, the optional assistant
-
-BMO is the assistant in dp. It is **on by default, with the handoff backend: no LLM is called until one is connected, and every send is previewed.**
-With no LLM connected, a quiet line on the home page ("BMO has no LLM yet: Connect") and a **Connect an LLM** card list the ways to reach one; "Not now" hides the line, and the choice of your own agent or chat app is remembered on this machine. To send prompts directly, an architect connects an LLM under **Credentials**, in the BMO section, or with `dp bmo set`. It works in one of two ways:
-
-- **Handoff.** dp writes the prompt and its files into `architecture/import/handoff/` (an import) or
-  `architecture/import/handoff/bmo/` (every other task, the chat included). You give the one line it shows to
-  your own agent or chat app and bring the result back; dp checks it as it checks a direct answer. dp calls no
-  model, needs no key and makes no network call. `demo/bmo-example/` has one prompt and reply to try.
-- **Paste box.** For a chat app that cannot read files, paste its reply into dp. dp checks it and says what is wrong (cut off, wrapped in prose, not valid JSON, several blocks, too large, or written for another prompt) in a message you can paste back to the chat app. The chat app limit you type is kept in this browser.
-- **Command.** dp runs your own agent program from a list of arguments you set (`dp bmo set --backend command --command-arg ARG --command-timeout SECONDS`, or the BMO settings): no shell, a cleaned environment, the prompt on standard input, output and time capped. Anyone who can change BMO settings can make dp run this program on the machine dp runs on.
-- **Direct.** dp calls the Claude API, the OpenAI API, Ollama, or another server that speaks the OpenAI chat API
-  (see Local models below). The cloud providers need a
-  key, which you store in the credentials store (Test connection checks it with one free call); Ollama needs none.
-
-BMO can import a level of the model from the code, make a draft from a description of up to 60 KB of text,
-explain a diagram, an element or a relationship, challenge a diagram, propose a decision inside a draft,
-summarise a draft for a pull request, suggest labels for relationships that say only "Uses", and say which
-file is meant when an import matches several. The chat
-(**Ask BMO...**) answers questions about named objects, up to 50 in one question; each message is previewed too.
-
-A question stays one turn unless you split it. When material would be left out for its size, the preview offers **Split into turns**. When one turn would be refused, or would lose an object you named, the chat plans the turns first. Each part is previewed and sent on its own, with every way of reaching a model, and a last turn combines the parts' cited statements into one answer. Your chats are kept as past conversations under `.dp/`, with secret-looking values masked. Only you can open them in dp; the newest 50 per project are kept, and you can delete any of them ([security model](docs/CONTRIBUTING.md#code-import-and-bmo)).
-
-An import of C2 or C3, and the label suggestions (on the Import code page, in the guided import or under **Advanced**), can be asked in parts when one request is too small. The preview says when parts are needed or would help, and **Use your own coding agent** has **Split into parts**. Each part is previewed and sent, or written for your own agent, on its own. **Make the draft** then puts the answers together with no LLM, from all the parts or from those answered so far; in the guided import **Add the answers to the questions** makes them suggestions instead. Where two parts give different values, the first wins and a warning says so. Your imports in parts are listed on the Import code page and count among your past conversations. C1, a description and the other tasks are still one request. The command line does not split.
-
-With **Use an LLM** off in the BMO settings, BMO builds no prompt, sends nothing and writes no handoff file. Its commands need no LLM: `find` searches the model, notes, comments, roles, decisions and dp's own docs, `help` searches the docs, and `show`, `notes` and `decisions about` read one object. `where NAME` lists the files of the code that hold a name, with their lines. With no LLM the chat answers by search. The help card has a search box over the same docs.
-
-Before anything is sent, a sheet shows where it goes, which files and how many bytes, how many values were
-hidden, the size of the request against the model's context window (or "limit not set"), and the full prompt. Each hidden value is listed by file, line and key name (never the value); you can send one as it is, or add a key name to a "not a secret" list (a value from a hidden file is always hidden). You send it or cancel. Code excerpts leave the machine only in direct mode, and
-only after this step. A text answer comes as short statements, each with citations: an object or line of the model, a file with its lines, a decision or a document. dp checks every citation against what was actually sent, so a made-up file or object is refused. A statement about your system with no valid citation is held back under "N claims without a valid citation"; a general remark is shown and marked "general". The answer says how many statements are cited and that no person has checked it. A citation chip only moves you to something inside dp. [docs/determinism.md](docs/determinism.md) says what dp computes and what BMO proposes. Answers are proposals: a text answer is shown and not stored, except a chat answer, which stays in your past conversations, as the answered parts of an import do; an import file or a
-decision goes into a draft that you review and apply, and what BMO suggests in the guided import waits there for your answer.
-
-`dp bmo eval` measures BMO on fixed cases in `demo/bmo-eval/` over a temporary copy of the demo model: `--canned` scores the shipped answers with no network, `--preview` writes every prompt and one combined hash, and `--yes-send HASH` sends them; a case over the model's context window is not sent. Answers are scored on citations and expected facts, never on wording; reports go to `.dp/bmo/eval/`.
-
-The settings live on the server in `.dp/bmo.json`, outside git, and only people with the `bmo.settings`
-permission change them. Who may run BMO is the permission `bmo.run` of each project's roles; all three
-presets hold it by default. Text tasks (explain, challenge, the summary) work for every role that holds it,
-viewers included. Tasks that make a draft need the right to create one, so viewers cannot run them.
-A `.dp/bmo.json` from 0.6.0 that limited the roles is moved into the roles once, when a server that may
-write starts (this can create `architecture/roles.json`).
-
-### Local models
-
-dp runs no model and has no GPU code. The runtime you use does that work. The points about hardware below are Ollama's
-own documentation's claims; dp has not tested them.
-
-- **Apple Silicon:** Ollama uses Metal by itself.
-- **NVIDIA:** Ollama needs the NVIDIA driver to use the card (version 550 or newer, 570 or newer for older cards;
-  [Ollama's list](https://docs.ollama.com/gpu)).
-- **CPU only:** it works without a GPU, more slowly.
-
-**Ollama.** Pull a model, then `dp bmo set --backend direct --provider ollama --model NAME`. dp asks Ollama for the
-model's context window, and asks it to refuse a prompt that is too long and not cut it. `--keep-alive SECONDS` says how long the
-model stays loaded after a run (0 to 86400).
-
-**Is my model on the GPU?** Run `dp bmo status --runtime`, or press **Check** in the BMO settings. Both show the share on
-the GPU as Ollama reports it, for a model that is loaded. The number can be too low. Nothing is sent to the model, so
-run a task first if it says the model is not loaded.
-
-**Another local server.** `dp bmo set --backend direct --provider openai-compatible --endpoint http://127.0.0.1:8080
---model NAME --context-window N`. It must speak the OpenAI chat API (for example LM Studio, llama-server or vLLM; dp has
-been run only against Ollama's own `/v1`). dp reads no window or GPU share from it, so type the window yourself. A server
-on this computer needs no key. One on another computer needs `--allow-custom-endpoint`, https and `--credential NAME`.
-
-**The context window** is how much a model can read and write in one request. dp uses the number you type
-(`--context-window N`, or the BMO settings), else what Ollama reports, else a table of known Claude API and OpenAI
-models, else it says "limit not set". Your own agent or chat app has a window of its own, `--handoff-window N`. It keeps part of the window for the reply and 10% as a margin, and refuses a
-prompt that does not fit before sending it. The size is an estimate that can be about 30% low.
-
-## Commands
-
-| Command                               | What it does                                                                                                                                                                                                                                                                                                              | Main options                                                                                                                                                                                                                                                                                                         |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dp serve [PATH]`                     | Serve the model in the browser. Creates an empty model if the folder has none.                                                                                                                                                                                                                                            | `--demo` sample model, code and history; `--port` (8765); `--host` (127.0.0.1); `--read-only`; `--insecure`; `--users FILE`; `--code-root DIR`; `--hub` serve a hub folder; `--allow-host NAME`; `--allow-target-host NAME` (System Testing: let intercept points forward to that host); `--traces DIR`; `--log-requests` (one JSON line per request on standard error); `--no-open` |
-| `dp init [PATH]`                      | Create the model without starting the server.                                                                                                                                                                                                                                                                             | `--demo`; `--empty` (default); `--name NAME`; `--hub` create a hub (with `--demo`, the demo hub)                                                                                                                                                                                                                     |
-| `dp check [PATH]`                     | Check the model, its drafts and its code mapping. Also `dp validate`. Exit code 0 OK, 1 problems, 2 no model. One information line counts the comment threads (never a warning or an error).                                                                                                                                                                                                             | `--strict` also fail on warnings; `--json` print errors, warnings, infos and the comment counts as JSON; `--code-root DIR`; `--hub` check every project and the catalog                                                                                                                                                                                                                     |
-| `dp diff [PATH]`                      | What changed since a git branch, tag or commit, with the count of new comment threads and replies.                                                                                                                                                                                                                                                                           | `--base REF`; `--head REF`; `--format md\|json`; `--out FILE`; `--exit-code`; `--no-code`; `--code-root DIR`                                                                                                                                                                                                         |
-| `dp export html [PATH]`               | Write a read-only snapshot of one project as a folder that opens in a browser with no server (from a web host or from disk). Without `--yes` it only prints the report of what the export holds and writes nothing. Exit code 0 OK, 1 refused, 2 no model or unreadable version. | `--out DIR` (required); `--model main\|ref:<git ref>`; `--as ROLE`; `--with` / `--without` lists; `--date YYYY-MM-DD`; `--allow-secret-looking FIELD`; `--code-root DIR`; `--yes` to write |
-| `dp export csv [PATH]`                | Write the model's elements as CSV: ID, name, type, parent, technology, owner (shown, with where it is inherited from) and one column per tag group. Exit code 0 OK, 1 refused, 2 no model or unreadable version. | `--model main\|ref:<git ref>`; `--out FILE` (with a byte order mark; without it the text goes to standard output) |
-| `dp plan DRAFT [PATH]`                | The coding plan of a draft: what to build, connect, change or remove.                                                                                                                                                                                                                                                     | `--check` how much the code already does (exit 1 while steps are open); `--against REF`; `--format md\|json`; `--out FILE`; `--code-root DIR`                                                                                                                                                                        |
-| `dp scan [PATH]`                      | Scan the code for what a C4 model needs: dependencies, Dockerfiles, compose, folders and imports. No network, no model. Writes `architecture/import/evidence.json` and `analysis.json`, and says how many questions of the guided import wait. Exit code 0 OK, 1 problem, 2 no model.                                                                                            | `--plan` print the readiness table; `--prompt` write the handoff files for one level; `--level c1\|c2\|c3` (with `--prompt`); `--container ID` (with `--prompt --level c3`); `--json`; `--code-root DIR`                                                                                                             |
-| `dp import FILE [PATH]`               | Check a JSON import file and bring it into the model as a draft. Nothing reaches the main model until its items are accepted and the draft is applied. Exit code 0 OK, 1 problems, 2 no model.                                                                                                                            | `--check` check only, create nothing; `--title TITLE`; `--schema` print the JSON Schema and exit (no file needed); `--code-root DIR`                                                                                                                                                                                 |
-| `dp bmo status [PATH]`                | Show the BMO settings, the context window dp knows and whether a run is possible. Never prints a key. | `--runtime` (also ask Ollama for the window and the share on the GPU); `--json` |
-| `dp bmo set [PATH]`                   | Change the BMO settings in `.dp/bmo.json`. Only the options given change.                                                                                                                                                                                                                                                 | `--enabled` / `--disabled`; `--backend handoff\|direct\|command`; `--provider anthropic\|openai\|ollama\|openai-compatible`; `--model NAME`; `--endpoint URL`; `--clear-endpoint`; `--allow-custom-endpoint`; `--credential NAME`; `--budget TOKENS`; `--context-window N`; `--clear-context-window`; `--handoff-window N`; `--clear-handoff-window`; `--keep-alive SECONDS`; `--clear-keep-alive`; `--command-arg ARG` (repeat); `--command-timeout SECONDS`; `--clear-command`                                               |
-| `dp bmo run TASK [PATH]`              | Run one BMO task: `import-level`, `describe-to-model`, `explain`, `decision-from-draft`, `draft-summary`, `challenge`, `suggest-labels`, `propose-key-code` or `resolve-imports` (the last two with `--element ID`; the rows dp checked are printed on standard output, the rest on standard error, and nothing is pinned, drawn or saved). Shows what would be sent and sends nothing without `--yes-send` (exit code 1).                                                                                                 | `--yes-send`; `--show-prompt`; `--level c1\|c2\|c3`; `--container ID`; `--diagram KEY`; `--element ID`; `--relationship ID`; `--lens NAME`; `--draft ID`; `--text-file FILE` (at most 60 KB); `--code-root DIR`                                                                                                      |
-| `dp find WORDS... [PATH]`             | Search the model, notes, sticky notes, comments, decisions, roles and dp's own docs. Computed, no LLM. Exit 1 when nothing matches. With `--code` (and `--scope ID`, `--limit N`, `--json`): search the code folder only, through BMO's file gate, with masked lines. |
-| `dp help [WORDS...]`                  | Search dp's own docs and command help; `dp help <command>` prints that command's help. Needs no project. |
-| `dp context TARGET [PATH]`            | Print the context pack BMO would read for an object or diagram, as Markdown or `--json`, without the system text. Nothing is sent. |
-| `dp users init [PATH]`                | Turn on sign-in: create architect, engineer and viewer with random passwords (printed once). The architect holds the hub permissions.                                                                                                                                                                                                                              | `--users FILE`                                                                                                                                                                                                                                                                                                       |
-| `dp users add NAME [PATH]`            | Add a user.                                                                                                                                                                                                                                                                                                               | `--role ROLE` (architect, engineer, viewer, or a role the project defines); `--password-stdin`                                                                                                                                                                                                                                                             |
-| `dp users passwd NAME [PATH]`         | Set a new password. Signs that user out.                                                                                                                                                                                                                                                                                  | `--password-stdin`                                                                                                                                                                                                                                                                                                   |
-| `dp users remove NAME [PATH]`         | Remove a user (not the last one who can manage a project or the hub). Their stored BMO conversations are removed too.                                                                                                                                                                                                                                   |                                                                                                                                                                                                                                                                                                                      |
-| `dp users role NAME ROLE [PATH]`      | Set a role (a role ID of the project) everywhere, or in one hub project.                                                                                                                                                                                                                                                                             | `--project ID`: `none` (no access) or `default` (remove the project role)                                                                                                                                                                                                                                            |
-| `dp users list [PATH]`                | List users and roles.                                                                                                                                                                                                                                                                                                     |                                                                                                                                                                                                                                                                                                                      |
-| `dp users hub NAME [PATH]`            | Set the hub permissions a user holds (`hub.admin`, `credentials`, `bmo.settings`); the hub keeps one `hub.admin` holder.                                                                                                                                                                                                  | `--set LIST` (or `none`)                                                                                                                                                                                                                                                                                             |
-| `dp roles list [PATH]`                | Show the roles in use (`architecture/roles.json`, the accepted copy, or the presets), and a change on disk that waits.                                                                                                                                                                                                    | `--project ID`; `--users FILE`                                                                                                                                                                                                                                                                                       |
-| `dp roles accept [PATH]`              | Accept a changed `architecture/roles.json`: until then it grants nothing. Exit 1 when refused (for example, nobody would be left to manage the project).                                                                                                                                                                  | `--project ID`; `--users FILE`                                                                                                                                                                                                                                                                                       |
-| `dp credentials list [FOLDER]`        | List credentials: names, providers and scopes, never values.                                                                                                                                                                                                                                                              |                                                                                                                                                                                                                                                                                                                      |
-| `dp credentials add NAME [FOLDER]`    | Add a credential. The value is read from standard input.                                                                                                                                                                                                                                                                  | `--provider NAME`; `--scopes LIST`; `--note TEXT`                                                                                                                                                                                                                                                                    |
-| `dp credentials rotate NAME [FOLDER]` | Give a credential a new value, read from standard input.                                                                                                                                                                                                                                                                  |                                                                                                                                                                                                                                                                                                                      |
-| `dp credentials remove NAME [FOLDER]` | Remove a credential.                                                                                                                                                                                                                                                                                                      |                                                                                                                                                                                                                                                                                                                      |
-| `dp credentials test NAME [FOLDER]`   | Test a credential with one free call (the model list of the provider). Prints works, refused, can't reach or locked. Exit 0 when it works, 1 otherwise. The value is never printed. |                                                                                                                                                                                                                                                                                                                      |
-| `dp credentials backup --to PATH`     | Write one passphrase-protected file with the key, the sealed credentials and the BMO settings. The passphrase is typed at a prompt. PATH must be absolute and outside projects, hubs and git working trees. |                                                                                                                                                                                                                                                                                                                      |
-| `dp credentials restore PATH [--yes]` | Restore a backup file. Asks for the passphrase; lists what it would add or replace, and replaces nothing without `--yes` (or a typed yes).                                                                                                                                                                              |                                                                                                                                                                                                                                                                                                                      |
-| `dp --version`                        | Show the version.                                                                                                                                                                                                                                                                                                         |                                                                                                                                                                                                                                                                                                                      |
-
-Examples:
-
-```bash
-dp serve --port 9000 --no-open
-dp serve --code-root ../my-service     # the folder the components' code paths point into
-dp serve --read-only                   # nobody can change anything
-dp check --strict                      # warnings (missing or hidden code paths) also fail
-dp check --json                        # the same result as JSON, with the comment counts
-dp diff --base origin/main --exit-code # exit code 1 when the model changed
-dp plan tell-customers-when-a-payment-is-held --check
-dp users add sam --role engineer --password-stdin < password.txt
-dp users role sam viewer --project payments
-dp credentials add claude-key --provider anthropic < key.txt   # the value stays out of your shell history
-```
-
-**Network access.** `dp serve` listens on `127.0.0.1` by default, and the server answers only requests
-addressed to localhost. A `--host` on any other interface (for example `0.0.0.0`) is refused unless one
-of these holds:
-
-- sign-in is on (`dp users init`), so every change needs a user;
-- `--read-only` is given, so nothing can be changed; or
-- `--insecure` is given, which says that anyone who can reach the server can change everything.
-
-Even with sign-in, the server speaks plain HTTP. Put a TLS proxy in front before you use a network.
-Of the hidden files and folders (names starting with a dot) in the code folder, dp opens only a short list, read
-only with secret values masked: `.github/` and files such as `.env.example` and `.gitlab-ci.yml`, plus what
-someone adds under **Dot files dp may read** on the Roles tab, for that computer only. `.env`, `.git`, `.dp`
-and files that hold keys are never opened, and dp never writes a hidden file.
-
-File format promise: the `workspace.json` and `designperspectives.json` files written from 0.6.0 on keep opening in later versions.
-dp's own files (comments, checklist, decision records and `architecture/roles.json`) keep opening from the
-1.0.0 release candidate on. Fixtures that a test opens and saves are planned (Wave 28a).
-
-## Home page, hub and shared catalog
-
-`#/home` (the house link at the top of the sidebar) is the home page: a card per project with a
-picture of its landscape, what needs a look (model problems, drafts behind main, decisions due or
-with a trigger met, shared tables written by several projects, copies that drifted from the
-catalog), what is being watched, and the latest decisions.
-
-The **Data** page (`#/catalog`) lists each shared table with the elements that read it (R) and the
-elements that write it (C, U or D), and shows the letters next to each name. "Written by several"
-counts every project with a create, update or delete on the table, including an old write whose
-letters were never chosen.
-
-A **hub** serves several projects from one folder:
-
-```json
-// hub.json
-{
-  "version": 1,
-  "name": "Acme Retail Bank",
-  "catalog": "catalog",
-  "projects": [
-    { "id": "onboarding", "path": "onboarding" },
-    { "id": "payments", "path": "payments" }
-  ]
-}
-```
-
-Each project is an ordinary project folder, inside the hub folder. Architects add one from the
-home page with **New project**. It asks how to start: from existing code (with or without an LLM), by hand (with
-or without LLM help), the demo, a model that is already in a folder, or a copy of another project's model. For existing
-code or an existing model, put its folder into the hub's folder first, and pick it from the list. Every other start
-makes a new folder. When a folder brings settings of its own (roles, a "not a secret" list), dp says what they
-change and asks before it uses them. An architect (the hub permission `hub.admin`) can remove a project from the home
-page: first it is unlisted from the hub and its files stay; then, in a separate confirmed step, its
-files can be deleted too. Only a folder dp made inside the hub goes whole; for any other project only
-`architecture/` and `.dp/` are deleted, and links are never followed. A `hub.json` you write by
-hand is trusted: its paths are checked when the hub loads, but only write entries for folders you
-trust (see the [security model](docs/CONTRIBUTING.md#security-model)).
-
-`catalog/` holds the elements several projects share (people, systems, databases). A project keeps a
-**linked copy** of each one it uses: its name, description and technology come from the catalog and
-are copied into every project as soon as the catalog changes; the rest is the project's own. Elements
-list their **data** (tables, topics, buckets; shared on a catalog element, private on a project's
-copy), and each relationship says which data it **reads or writes**. The **Shared catalog** page shows
-who uses each shared element and who reads and writes each table.
-
-One sign-in (`<hub>/.dp/users.json`) covers every project, and a person's role can differ per project (each project defines its roles)
-(`dp users role NAME ROLE HUB --project ID`), including `none`: no access, and the project is hidden
-from that person everywhere in the hub.
-
-**History** (`#/history`) lists the git commits that changed the models, each with what it changed
-(added, changed, removed objects, by project) and a link to that version compared with the one
-before, plus what is not committed yet. dp only reads git; commit with your usual tools.
-
-**Credentials** (architects): keys and tokens dp uses to reach other services. Values are always sealed
-(AES-256-GCM) in `.dp/credentials.json`, never in git, and never shown again after saving; the list shows
-name, provider, scopes, dates and whether a value is locked. The sealing key is `DP_SECRET_KEY` when you
-set it; otherwise dp creates a key file on the first save at `~/.config/dp/credentials.key` (or under
-`$XDG_CONFIG_HOME/dp/`), outside every project. Each row has **Test**, which makes one free call to the
-provider. **Back up…** and **Restore…** write and read one file protected by a passphrase you type.
-
-## Sign-in and roles (optional)
-
-Sign-in is off by default. A project turns it on by having a users file at `.dp/users.json`, which
-`dp users init` creates. The app then asks for a name and password, and the person's role in the project
-decides what they can change. The server checks every change, so the browser cannot bypass the rules.
-
-Each project defines its roles in `architecture/roles.json` (in git). A role is a name, a list of permissions
-(such as `edit`, `draft.apply`, `bmo.run`, `people.manage`) and the lens its holders start in. A person holds
-one role per project, or none. A new project has three presets, which hold the rights that the three fixed
-roles of 0.6.0 had. You can change, add or delete them on the **People and permissions** page (open it from your name at the top
-right, or from the side bar; it is for people who can manage a project's people or the hub): the **People** tab
-shows who holds which role in which project, the **Roles** tab shows what each role allows in plain words, and
-every change is shown in words before it is sent. "What can I do here?" in the same menu lists your own rights.
-You can also edit the file and run `dp roles accept`: dp uses a changed file only after it is accepted (the page
-has an Accept button, and people who manage the project get a notice in the bell), so a `git pull` cannot grant
-anyone more rights.
-
-When you make a project in a hub with sign-in on, tick **Only people I add** in the New project dialog: nobody
-else has access to it until you give them a role, people added later included.
-
-| Preset    | Can do                                                                                                                                               |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Architect | Everything: the main model, any draft (change, discard, apply), planned code edits in drafts, people and roles; with a hub-wide Architect role also the hub permissions |
-| Engineer  | Reads everything; comments and attaches files to comments; creates drafts; changes and discards only the drafts they started; cannot change the main model or apply a draft; plans code edits only in their own drafts |
-| Viewer    | Reads everything; comments and attaches files to comments; changes nothing                                                                           |
-
-Three permissions belong to a person, not to a role: `hub.admin` (add and remove projects and accounts, reset
-passwords), `credentials` and `bmo.settings`. `dp users hub NAME --set LIST` changes them. Every project keeps
-at least one person who can manage its people, and the hub one with `hub.admin`; a change that would leave none is refused.
-
-Drafts made before sign-in was turned on have no author, so only people who may change any draft can change them. Every
-preset can write comments and attach files to them. Comments are visible to everyone who can open the project; no role hides one. Architects and engineers change the checklist; a viewer reads it. Git versions are read-only for everyone. Sessions end after
-12 hours without activity and are lost when the server restarts. Five failed sign-ins lock a name for
-30 seconds.
-
-What it is not:
-
-- Not real-time. Two people editing the same thing: the last write wins, and the other sees it when the window regains focus.
-- Not data hiding today. A lens chooses what is shown first; a viewer can still read costs and notes through the API. Hiding by tag, enforced on the server, is planned (Wave 19).
-- Not safe on a network without HTTPS. Passwords travel in clear text, so put a TLS proxy in front of the server.
-
-The users file holds password hashes and must not be committed. `.dp/` is added to `.gitignore`.
-
-## Files
-
-| File                                   | What it holds                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `architecture/workspace.json`          | A [Structurizr](https://github.com/structurizr/structurizr) workspace: elements, relationships, views, positions, flows. Readable IDs (`api-application`), stable formatting for `git diff`.                                                                                                                                                                                                                                          |
-| `architecture/attachments/<sha256>.<ext>` | An image, PDF, text or Office file attached to the model, named by the hash of its bytes, so the same bytes are stored once. Beside the model, not part of it: the model refers to a file by its hash. A file that nothing refers to is listed by `dp check` and can be removed. |
-| `architecture/checklist/<id>.json`     | One checklist item each: a task, question or assumption, with its answer and who ticked it. The folder is created with the first item; a `checklist.json` from an earlier dp is split into these files once. Not part of the model.                                                                                                                                                                                                   |
-| `architecture/comments/<id>.json`      | One comment thread each: a comment, idea or question about an element, relationship or diagram, with replies and resolved state. The folder is created with the first comment; a `comments.json` from an earlier dp is split into these files once. Not part of the model.                                                                                                                                                            |
-| `architecture/designperspectives.json` | Tag groups, lenses, the list of characteristics and cost settings (data Structurizr has no place for).                                                                                                                                                                                                                                                                                                                                |
-| `architecture/decisions/NNNN-title.md` | One decision record each: a short front matter (`status`, `kind`, `date`, `deciders`, `affects`, `supersedes`, `tags`, `review-by`, `decide-by`, `expires`, `applies-to`), then `# Title` and the sections Context, Decision, Alternatives (`### Option` with "Why not now" and "Would choose if"), Consequences and Revisit triggers (a checklist). Other sections are kept. Part of the model: drafts, diffs and undo include them. |
-| `architecture/reference/<slug>.md`     | One reference note each (a pattern, anti-pattern, principle, checklist or note): a short front matter (`kind`, `tags`, `characteristics`, `rules`, `sources`, `check`), then its sections. Beside the model, not part of it: no drafts or undo. A hub keeps shared notes in `<hub>/reference/`. |
-| `architecture/drafts/<id>/`            | A draft (planned change): its own `workspace.json`, `designperspectives.json` and `decisions/`, `draft.json` (title, description, date, and optional `branch`, `link` and `changed`: who last changed the draft when it was not its author, and when; written only with sign-in on) and `base/` (the main model when the draft was made, used when applying it). `code.json` and `code/` hold planned code edits, kept out of your code folder until apply.                                                                                     |
-| `hub.json` (hub folder)                | The projects of a hub and its catalog folder.                                                                                                                                                                                                                                                                                                                                                                                         |
-| `.dp/users.json`                       | Sign-in users, password hashes, roles per project and hub permissions. Not in git.                                                                                                                                                                                                                                                                                                                                                                                        |
-| `.dp/roles-accepted.json`              | The role definitions dp acts on (a changed `architecture/roles.json` waits until accepted). Not in git.                                                                                                                                                                                                                                                                                                                                                                   |
-| `.dp/credentials.json`                 | Integration credentials, every value sealed. Not in git; mode 0600.                                                                                                                                                                                                                                                                                                                                      |
-| `~/.config/dp/credentials.key`         | The key that seals credentials when `DP_SECRET_KEY` is not set (32 random bytes, mode 0600). Created on the first save; outside every project and hub. Back it up with `dp credentials backup`. |
-| `.dp/bmo.json`                         | BMO settings (on or off, backend, provider, model, endpoint, the credential to use, typed context windows, the keep-alive). Not in git; mode 0600; changed only with the `bmo.settings` permission.                                                                                                                                                                                                                                                                  |
-| `.dp/bmo/runs/`                        | A record of each direct BMO run. Not in git; it holds code excerpts.                                                                                                                                                                                                                                                                                                                                                                  |
-| `.dp/bmo/conversations/`               | Past BMO chats and imports in parts, one folder per person, the newest 50 each. Not in git; only their owner can open them in dp. Their key is outside the project, so chats copied to another computer cannot be read there.                                                                                                                                                                                                                               |
-| `architecture/roles.json`              | The project's roles: permissions, default lens, the "cannot see" list. In git; dp uses it after `dp roles accept`.                                                                                                                                                                                                                                                                                                                    |
-| `architecture/import/`                 | Code import review data, kept out of the model: `evidence.json`, `analysis.json`, `intake.json`, `interview.json` (the answers of the guided import, with who gave them), `ignore.json`, `levels.json`, `ledger.json`, `reviews/`, `files/`, and `bmo-suggestions.json` (BMO's suggestions in the guided import). Committable, except `handoff/`, the typed description and `bmo-suggestions.json`, which `.gitignore` lists. The last one is sealed for this computer: on another one, ask BMO again.                                                                                                                                                                               |
-
-The workspace file uses Structurizr's format. Opening dp's files in Structurizr's own tools is checked once before 1.0.0 and has not been
-checked yet; this page will state what that check found.
-
-designPerspectives data stored inside the workspace as Structurizr element properties:
-`dp.owner`, `dp.links`, `dp.tag.<Group>` (e.g. `dp.tag.Risk = High`), `dp.archType` (symbol),
-`dp.notes`, `dp.tradeoffs`, `dp.usage`, `dp.sensitive`, `dp.code.paths`, `dp.code.key` (key code: at most 12 `{path, name?, line?, note?}`), `dp.characteristics`, `dp.cost`,
-and on relationships `dp.kind`, `dp.stages` (the steps inside a pipeline or protocol, each with
-optional sample data), `dp.example` and `dp.format` (a sample of the data the relationship carries),
-`dp.endpoints` (HTTP calls it carries; System Testing matches calls to them), `dp.data.access` (which data at either
-end it reads or writes); elements can have `dp.run.url` (the address it runs at; `dp.ui.url`
-is still read if it is the only one), `dp.data` (the
-tables, topics or buckets they hold) and `dp.catalog` (the shared catalog element they are a copy of).
-
-The sidecar also holds per-object `styles` (colours, line style, text size) and per-diagram
-`layouts` (box sizes, line anchors/bends/label positions, the default line shape; box positions for
-connector and code diagrams).
-
-## Features
-
-### Model and diagrams
-
-- Model people, software systems, containers, components and relationships.
-- Landscape, context, container and component diagrams. Double-click to go down a level; the breadcrumb
-  goes back. Connections between elements inside boxes show at higher levels as dashed _derived_ lines.
-- The sidebar lists the levels: C1 (landscape, context), C2 (containers), C3 (components, connector
-  detail), C4 (code), each indented under its parent. Every software system is listed; one with no
-  containers is marked "(empty)".
-- Moves: a container can move to another software system, and a component to another container. A
-  move is refused when the name is already taken there.
-- Readable IDs: the first rename of a new box also renames its ID, so `new-system` becomes `loans`.
-- Object panel: name, description, technology, owner, links, tags, details tables, incoming and outgoing
-  connections, decisions about the object.
-- **Inherited owner**: an element with no owner of its own shows its nearest ancestor's owner, with a link
-  to it. It is shown only, never stored.
-- **Appears in**: the element and relationship panels list the diagrams that show the object; each entry
-  opens that diagram with the object selected.
-- **Used by**: a shared resource that three or more software elements use shows a "Used by N" badge, and its
-  panel lists the users at the top of Incoming.
-- **Tag group descriptions**: a tag group can have a short description (200 characters at most), shown as a
-  tooltip in the sidebar, the overlay dock and the panel's tag selects.
-- Technology as tags (suggestions from the model), **symbols** per architecture type (database, queue,
-  pipeline, web, mobile, cache, storage, cloud, document, service), **notes**, **tradeoffs**, **usage**
-  (who, how often), and **sensitive** labels (public to restricted) on objects.
-- **Data access letters**: a line can say what it does with each data item it touches: **C** creates,
-  **R** reads, **U** updates, **D** deletes. Set them in the line's Data section.
-- **Data access page** (the **Data access** button in the toolbar, `p=access`): a grid of the people of
-  your model, or of the containers, against the data. Each cell shows the letters on the row's own
-  lines and, greyed, the letters it **can reach** through the containers it uses. A cell's detail shows
-  the path behind each letter and **Show on diagram**. Filters: **Sensitive data only** and **Held by**.
-  **CSV** downloads what the filters show; arrow keys move between cells.
-  - The people are the roles of the model, not dp's own sign-in roles (those are on the People and
-    permissions page). "Can reach" says what a path allows, not what a role may do, and it stops at a
-    software system: draw the line to a container to see further.
-  - An old `write` that has no letters shows as "legacy write, not yet narrowed" until you choose its
-    letters.
-- Export a diagram as SVG or PNG, or the model's elements as a CSV file (**Elements as CSV**), from the
-  Download menu. `dp export csv` writes the same file.
-
-### Editing on the canvas
-
-- Start empty. A new landscape asks "How do you want to start?" and has buttons to add a person or a software
-  system. `dp serve --demo` loads the sample.
-- Add palette (left of the canvas): Container, Service / API, Web app, Mobile app, Database, Cache,
-  Queue / stream, Pipeline / job, File storage, Cloud service, Document, and, where they fit, Component,
-  Software system, External system, Person, Stage. Drag one onto the diagram, or click it to add it in
-  the nearest free spot. Its name is ready to type.
-- Connect to empty space: drag from a box's dot to an empty part of the diagram to add a new box there,
-  already connected. A person or software system added on a context, container or component diagram
-  comes with its line. Dragging a line onto empty canvas offers the kinds the diagram can add.
-- Rename: select a box, then click its name (or press F2). The bar above a selected box changes its
-  symbol, opens what is inside, duplicates or deletes it.
-- Several boxes: Shift+click or Ctrl/Cmd+click boxes, or Shift+drag over empty canvas, to select them.
-  Move, nudge or delete them together, with one undo step. Ctrl/Cmd+click and Shift+click do the same.
-  The selection panel also sets their fill, border and text colours together (boxes with different
-  colours show "Mixed"), with a Reset, as one undo step.
-- Direct editing: resize boxes, connect from any side, drag line ends to any point on a box, bend lines,
-  slide a line's label, colours, line style and width, text size, arrows, duplicate, undo/redo
-  (Ctrl/Cmd+Z), copy/paste (Ctrl/Cmd+C/V/D), arrow-key nudge, Back/Forward between diagrams, drag the
-  sidebar edges.
-- Right-click menus on a box, a line and empty canvas. Items that do not apply (read-only server, flows,
-  objects from a compared version) are left out. Arrow keys, Enter and Escape work in the menu.
-- Auto-layout is layered (ELK) with room for labels; new boxes go in the nearest free spot; a box dropped
-  on another moves to the nearest free spot. **Make room** and **Spread out** move boxes that are too
-  close: the selected boxes when two or more are selected, otherwise the whole diagram. Each is one undo step.
-
-### Lines
-
-- Automatic lines are drawn with rounded right angles, go around other boxes, and spread their ends along
-  each side of a box. Lines that share a gap are kept apart, and labels avoid other lines.
-- Each diagram can show or hide the technology on its lines (**Technology on lines**, on by default, in the
-  diagram details panel).
-- Each diagram has a default line shape (set in the diagram details panel). A line can have its own:
-  straight, curved through a bend point, smooth S-curve, right angles, rounded right angles.
-- Line patterns: solid, dashed, dotted, dash-dot, long dash. Arrowheads: filled, open, diamond, open
-  diamond, circle, bar.
-- Line labels slide along their line only.
-- Click a line for its details; double-click a line to open its connector.
-
-### Connectors, sample data and flows
-
-- **Connectors have an inside**: double-click a line to open its connector detail: the stages of a
-  pipeline or protocol (e.g. consume, mask, load), each optionally linked to the component that
-  implements it. A line drawn between higher-level boxes opens where its relationship is drawn.
-- **Sample data**: click a line to see a sample of what it carries. For a pipeline, the sample entering
-  it and the sample leaving each stage, with the fields each stage adds, removes or changes marked.
-- **Flows**: ordered steps over relationships, with a step-through player (Introduction, Step n of N,
-  Conclusion; Restart, Back, Next). Each step can carry example data.
-- **Conditions on lines**: a line can carry a condition: a flag and a value (such as `checkout-v2` = `on`),
-  or a text (such as "10% of users"). It shows as a chip under the line's label. The diagram panel's
-  **Show lines** select shows all lines, only lines without a condition, only lines with a condition, or
-  only the lines of one flag; a note on the canvas says how many lines the filter hides. The filter is
-  not saved. dp does not evaluate a condition: it is a note for people.
-- **Variant flows**: one flow can be a variant of another, with a label (A, B or control) and a group
-  name. The flows menu lists a group's variants under the group's name. The flow player shows the
-  variants as tabs and keeps the step number when you switch; **Compare with** marks the steps that only
-  one variant has. **Make a variant** copies a flow into a new variant, with its steps, example data and
-  positions.
-
-### Modelling A/B tests and feature flags
-
-C4 shows structure, not which path a request takes at run time. dp models a conditional path in these
-places:
-
-- **A flag or experiment service** is a box. If you run it, it is a container; if a third party runs it,
-  it is an external software system. Each service that reads flags has a line to it.
-- **A condition on a line** says when the line is used: a line from the router to the checkout
-  service, with the flag `checkout-v2` = `on`, or the text "10% of users".
-- **Each variant is its own flow**, for example "Checkout, variant A" and "Checkout, variant B", in one
-  group, so the player shows them as tabs and **Compare with** marks the steps that differ. A flow is
-  a sequence: there is no "else" branch inside one flow.
-- **A variant deployed as its own service** is its own container, and the line to it carries the
-  condition. A variant that is an `if` inside one component is not shown as a box; show it in a flow step
-  or a note.
-- **Measuring the experiment** (exposure and conversion events) is an ordinary data flow to an analytics
-  store.
-- **Canary and blue/green releases** split traffic between two copies of one container in one
-  environment, so they belong on a deployment diagram. dp has no deployment diagrams yet. [Proposal]
-  Model them there when deployment diagrams are built, after 1.0.0.
-
-The decision behind these rules is MOD-17 in [docs/decisions.md](docs/decisions.md).
-
-### Lenses and overlays
-
-- Lenses: the built-in **Architect** (all levels and sections), and **Engineer**. The default is the lens named by the person's role (with sign-in on), else Architect until the model has a container, then
-  Engineer. A remembered Overview (the lens of 0.6.0, now removed) opens Architect. You can add your own (visible levels, default overlay, hidden tag groups, what each box
-  shows). Your pick is remembered per project folder. A lens is a default view: it hides no data.
-- Overlay dock (bottom left): **Tags**, **Technology**, **Characteristics** and **Cost**
-  colour the boxes by one property at a time, with a count per value. **Focus** dims the rest;
-  **Hide** removes those boxes. Overlays stay on while a flow plays. Every coloured box also carries a
-  text badge.
-- Architecture characteristics ("-ilities"): rate an object 1–5 (in steps of 0.25) on scalability, deployability,
-  testability and others (the 1–5 scale Richards & Ford use for architecture styles), mark the
-  _driving_ ones, and note why. The list is editable.
-- Cost: monthly cost lines per object; systems and containers show the total of everything inside them.
-  Cost bands (Free to Very high) and the currency are editable.
-
-### Code level
-
-- Map a component or connector to files or folders. The C4 code diagram shows the files as boxes and the
-  imports between them. Imports are found by pattern, with no parser (Python, JavaScript, TypeScript, Java,
-  Kotlin, Scala, C#, Go, Rust, C, C++, Ruby, PHP), so some are missed. An import that matches several files
-  draws no line and is listed, with **Ask BMO**. Tick **Only files on a line to another element** to hide the
-  rest.
-- **Key code** (element panel): pin an element's main files and named things in them (at most 12), by searching
-  for a name or picking a file. The section also counts the element's files per language. dp checks each pin against the code on every look and says when the file or name
-  is gone or has moved; it never removes a pin. Pinned rows are shown as text in a static export.
-- The code viewer, the tree and search skip the project's own `architecture/`, `.dp/` and BMO hand-off folders.
-- Double-click a file to open it. On the main model it is read only, with **Open in your editor** for a source file
-  where dp runs on your computer.
-- In a draft, you can edit it; it saves to the draft (`code/`), not to your code folder.
-
-### System Testing mode
-
-System Testing is basic testing of calls between services, and it stays on by default. Click **Test** in the
-toolbar to see live calls on the diagram and change them before they reach their target. Model editing is off while the mode is on. Steps:
-
-1. Set **Address it runs at** on the service you test (`dp.run.url`: http or https, host and port, no path).
-2. Select a line to it and open an intercept point. dp listens on a port on 127.0.0.1 and forwards to that address.
-3. Set the calling service's base URL to the port shown. One point covers every line from that caller to that address.
-4. Set a breakpoint on a line, an object, a flow step or a pipeline stage, optionally with a method, path or condition.
-5. When a call pauses, change it, continue it, drop it, or answer it by hand. A paused reply can be changed or dropped.
-
-Keys: F8 continue, F10 step, F9 breakpoint. The run log lists the newest 200 calls, and a logged call can be
-sent again. A call that matches no endpoint is flagged, with an endpoint to add. Basic trace files are in 1.0.0; detailed trace analysis comes after. You can pick a trace file in the mode
-to mark its hops as watched on the lines, and hops the model lacks on the boxes. Flows and pipelines follow the
-paused call. Only architects and engineers can use the mode. It is meant for local or test targets.
-
-With `dp serve --demo` the demo system gives you live calls to try this on, and its services follow open points
-by themselves, so there is no base URL to change. In your own system you set it.
-
-Limits: plain HTTP/1.1 only, so no HTTPS, HTTP/2 or gRPC intercept points. A caller in a container cannot reach
-127.0.0.1 on the host. Bodies over 1 MB, compressed requests, event streams and WebSocket upgrades pass through
-and cannot be paused. A signed request fails once it is edited, and a call held past the caller's timeout fails
-at the caller. Masking is by field name only. One session per project is shared by everyone testing. Not in a
-hub, and not against a draft.
-
-### Live data
-
-- **Traces** (basic trace files are in 1.0.0; detailed trace analysis, such as other formats, a live collector, durations and backtracking from a trace, is planned for after 1.0.0): dp reads OpenTelemetry trace files (OTLP JSON, as the Collector's file exporter writes
-  them, in `PATH/traces` by default, or `--traces DIR`). Pick one in System Testing mode to see the path a
-  request really took through the model, element by element, marking steps and services the model does not have.
-- **Backtrack**: from any pipeline stage or flow step, go back through the earlier steps: each step's
-  sample data, one field's value through every step, the code behind each step with its functions, each
-  file shown whole with the lines that are **Pinned**, **Changed** or **Used by step N** marked (pin or unpin
-  there; **Used by** is found by pattern), and
-  the git commits that changed that code (the last 3 within the window: 7, 14, 30 or a chosen number of
-  days, 7 by default) or that part of the model. Recent changes are marked.
-
-### Drafts and review
-
-- **Drafts**: start a draft from the sidebar (Drafts → + New draft). It is a copy of the model you edit
-  like the main one, with its own undo history. The main model is not touched. A draft has a title, an
-  optional description, an author (from `git config user.name` without sign-in) and a date. Rename,
-  edit the description or discard it from the row menu.
-- **Changes overlay**: boxes and lines are coloured added / changed / changed inside / removed against
-  the main model. Removed objects stay on the diagram as faded, read-only ghosts. The panel lists every
-  change; a changed object shows its fields before and after.
-- **Compare**: the draft strip compares the draft in one of two ways. **Since it started** shows only what
-  the draft changed. **Against main now** also shows what main has changed since the draft started
-  (the draft row shows "main +N").
-- **Apply or discard**: Apply merges the draft into the main model as one undoable step. Changes made to
-  the main model since the draft was made are kept; if both changed the same object, Apply is refused and
-  lists the conflicts. The apply dialog can also write the planned code edits ("Also write the planned
-  code edits"); it starts unticked when the draft has a branch. Discard deletes the draft.
-- **Coding plan**: the draft strip → **Coding plan…** lists the work the draft implies (build, remove,
-  change, connect, disconnect, flow, file). Paths and imports are checked automatically (where dp cannot tell
-  whether an import exists, the step is listed to check by hand). Set the branch
-  the code will be written on, check against the code folder or a branch, or copy the plan as Markdown.
-  On the command line: `dp plan <draft>`.
-- **Recent versions**: the browser remembers the last five versions and comparisons you opened in each
-  project, and lists them first in the version picker. It never opens one by itself.
-- **Compare with git**: when the project is in a git repository, pick a branch, tag or commit under
-  Drafts → Git (or **Other…** to type any ref) and press **Compare** to see what changed since then.
-  **Open** shows that version read-only. Needs the `git` command.
-- **Decision records**: the **Decisions** page lists the model's decisions with filters, each decision's
-  record, and a form to write one. Six kinds: choice, conditional, deferred (decide by a date),
-  time-boxed (expires), policy (applies to) and reversal (accepting it marks the decisions it replaces
-  as superseded). A decision can be watched through its revisit triggers. Accepted decisions stay editable.
-  A decision can link to web pages, code and local files (a local file is only its path, never read or
-  uploaded), cite checklist assumptions, and carry a Compliance section. Ctrl/Cmd+K finds the page by "ADR".
-- **Reference notes**: the **Reference notes** button in the toolbar (`p=reference`) lists the project's
-  notes, and a hub has a page for the shared ones. Each note has a kind (pattern, anti-pattern, principle,
-  checklist or note), tags, sources and its own sections. A project's note with the same name replaces the
-  hub's. Kept in `architecture/reference/`, outside drafts and undo.
-- **Comments, ideas and questions**: right-click a box, a line or empty space and choose **Comment…**.
-  Threads can be replied to and resolved. Comments are stored separately from the model, in
-  `architecture/comments/` (one file per thread), with no undo step and no place in drafts. A comment
-  can be up to 6,000 characters. New replies by others show in the bell under **Since you looked**; `dp check`
-  counts the open and resolved threads and `dp diff` the new threads and replies.
-- **Unsaved work is not lost by accident**: every form with a Save button asks before its changes are
-  dropped, when you move to another diagram, page or selection, press Back, or reload the page.
-- **Checklist**: **Checklist** in the top bar, or press **L**. Start from a list (_Starting a project_,
-  _Importing a codebase_) or add your own items. Tick, skip, answer, edit in place, link an item to the
-  selected box or line, and clear done items. Items that dp checks itself (no line says "Uses", every
-  container has a technology, the code is scanned, ...) tick themselves and can show what still fails, for
-  the version on screen. Right-click a box, a line or the canvas and choose **Add to checklist…** to add an
-  item about it. Kept in `architecture/checklist/` (one file per item), next to the model and not part of it.
-  Architects and engineers change it; viewers read it.
-- **In CI**: `dp check` fails the build on model problems; `dp diff --base <ref>` writes a Markdown summary
-  for a pull request comment. Sample workflows are in [demo/ci-examples/](demo/ci-examples/).
-
-### Using the app
-
-- **Search**: Ctrl/Cmd+K opens a search dialog over names, descriptions and technology.
-- **Keyboard**: press `?` for every shortcut. Ctrl/Cmd+S never opens the browser's Save dialog: it saves
-  the field you are in, or says that everything is already saved.
-- **Static export**: `dp export html PATH --out DIR` writes one project (the model on disk, or a git commit with
-  `--model ref:HEAD`) as a read-only folder: `index.html` and its files, with no server and no request to another site.
-  It prints a report first (counts, what usually should not leave the team, what was left out, the content hash) and
-  writes only with `--yes`. A secret-looking value or a role with a hiding rule refuses the export (exit 1). The page
-  shows a banner that it is a snapshot, and no control writes. Drafts, sign-in data, `.dp/` and code files are never in it.
-- **Newer versions picked up**: when the window regains focus, the UI reloads if the model changed, for
-  example after a git checkout, in another tab or from the CLI.
-- **Safer version switching**: a draft or git ref that cannot load keeps the previous version on screen,
-  with the error shown.
-- **Read-only**: `dp serve --read-only` allows reading and BMO text tasks only: the model cannot be changed. Your own BMO conversations are still stored under `.dp/` and can be deleted.
-- **Request log**: `dp serve --log-requests` writes one JSON line per request to standard error (time, person,
-  project, method, route, status, milliseconds). It holds no value from the path, query string, headers or body.
-- **Catalog links**: in a hub, a linked copy's panel has **Open in catalog**, and the Catalog page names the
-  copies that use each entry.
-- **Sample cap**: a sample on a line, a stage or a flow step is at most 1,000 characters; a longer new sample
-  is refused, never cut.
-
-Plan and limits: [docs/planned-change.md](docs/planned-change.md). Future work: [docs/planned_features.md](docs/planned_features.md) (planned work in a fixed format and in compact tables). Open questions are in [docs/open_questions.md](docs/open_questions.md); how each decision changed is in [docs/decisions-history.md](docs/decisions-history.md).
-
-## Develop
-
-Everything is TypeScript: the server, the CLI and the browser UI share one set of API types
-(`src/shared/types.ts`), so a change to a response shape is checked on both sides by the compiler.
-
-```bash
-npm ci                          # server, CLI and test tools (also builds dist/)
-npm run typecheck
-npm run lint
-npm run format:check            # Prettier (npm run format writes)
-npm test                        # unit, API and CLI tests (vitest, tests/unit/)
-npm run dp -- serve             # run the CLI from source (tsx), e.g. `npm run dp -- check`
-
-cd ui && npm ci && npm run dev  # UI dev server on :5173, proxies /api to dp serve on :8765
-npm run build                   # (in ui/) writes the UI into static/ (committed)
-
-npx playwright install chromium # or set DP_E2E_CHROME to a Chrome/Chromium binary
-npm run test:browser            # browser tests (Playwright, tests/browser/; need the built UI)
-npm run test:list               # regenerate tests/TESTS.csv, the list of every test
-npm run make-demo               # regenerate the bundled demo model (demo/)
-```
-
-Contributor steps, the Git process and the rules that surprise people are in
-[docs/CONTRIBUTING.md](docs/CONTRIBUTING.md). Tool settings (TypeScript, ESLint, Prettier, Vitest, Playwright) are in `config/`.
-
-Layout:
-
-| Path                  | What it holds                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `src/shared/types.ts` | API types and constants used by both the server and the UI                                                                                                                                                                                                                                                                                                                                                                     |
-| `src/core/`           | The model: `workspace.ts` file format, `designPerspectivesFile.ts` (designperspectives.json), `modelEdits.ts` all edits and rules, `diagrams.ts` what each level shows, `connectors.ts`, `flows.ts`, `validate.ts`, `project.ts` files and undo, `drafts.ts`, `merge.ts`, `diff.ts`, `codeMap.ts` code mapping, `codeReader.ts`, `importReader.ts`, `languagePacks/` imports and definitions by pattern, `codeFiles.ts`, `decisions.ts`, `catalog.ts`, `credentials.ts`, `users.ts`, `history.ts`, `git.ts` (read-only) |
-| `src/server/`         | `app.ts` the HTTP app (Hono), `routeContext.ts` the shared context, `requestProtection.ts` request checks, `auth.ts` sign-in and roles, `hub.ts` the hub of projects, `interceptProxy.ts` and `testSession.ts` System Testing, `routes/` one module per area (readModel, drafts, model, sidecar, code, decisions, traces, testing, comments, checklist, hub, import, bmo, ui)                                                  |
-| `src/import/`         | Codebase import (COD-02): `scan.ts`, `knownServices.ts`, `intake.ts`, `analysis.ts`, `interview*.ts` and `fromInterview.ts` (the guided import, COD-17), `schema.ts`, `checks.ts`, `importer.ts`, `lastImport.ts`, `review.ts`, `importStatus.ts`, `unmappedCode.ts`                                                                                                                                                                                                                               |
-| `src/assistant/`      | BMO, the optional assistant: `tasks.ts`, `prompts.ts`, `runTask.ts`, `backend.ts`, `handoffBackend.ts`, `providerBackend.ts` (Claude API, OpenAI API, Ollama, OpenAI-compatible servers), `contextWindow.ts`, `localRuntime.ts`, `settings.ts`, `redact.ts`, `codeExcerpts.ts`, `modelText.ts`, `importTasks.ts`, `interviewKeep.ts`, `interviewBmo.ts` and `interviewSuggest.ts` (BMO's suggestions in the guided import), `fakeBackend.ts` (tests)                                                                                                                                                       |
-| `src/cli.ts`          | the `dp` command                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `src/demo/`           | the made-up git history of the demo                                                                                                                                                                                                                                                                                                                                                                                            |
-| `ui/src/`             | React UI with xyflow and elkjs. Folders: `canvas/` (drawing, line routing, palette, overlay dock), `panels/` (property panels), `pages/` (home, catalog, credentials, history, decisions, sign-in), `drafts/` (draft list, change list, apply dialog), `testing/` (System Testing mode), `inspect/` (backtrack, samples), `hooks/`, `common/` (shared dialogs and widgets), `styles/`; builds into `static/`                   |
-| `demo/`               | everything for learning the tool: the demo model, its sample code, a sample draft, a demo hub, an example import file, example CI jobs and the guided tour ([demo/README.md](demo/README.md))                                                                                                                                                                                                                                  |
-| `scripts/`            | `make-demo.ts` and `make-demo-hub.ts` (regenerate `demo/`), `list-tests.ts` (writes `tests/TESTS.csv`)                                                                                                                                                                                                                                                                                                                         |
-| `tests/`              | `unit/` (Vitest: logic, API, CLI; no browser) and `browser/` (Playwright: the real UI in Chromium); `TESTS.csv` lists every test ([tests/README.md](tests/README.md))                                                                                                                                                                                                                                                          |
-| `config/`             | tool settings: TypeScript, ESLint, Prettier, Vitest, Playwright                                                                                                                                                                                                                                                                                                                                                                |
-| `docs/`               | decisions, decisions history, open questions, product vision, planned features, the waves (`docs/waves/`), planned-change guide, manual test plan, changelog, contributing guide, notes                                                                                                                                                                                                                                        |
+- [Demo tour](demo/README.md): the made-up bank, stop by stop, in about 30 minutes.
+- [User guide](docs/user-guide.md): every feature, command and file.
+- [Changelog](docs/CHANGELOG.md): what is new in each version.
+- [Contributing](docs/CONTRIBUTING.md): how to help, and [how to report a security problem](docs/CONTRIBUTING.md#reporting-a-security-problem) in private.
+- [Licence](LICENSE): MIT.
 
 ## Credits
 
-The demo model starts from the Internet Banking System ("Big Bank plc") example of the C4 model by Simon
-Brown (Apache License 2.0); see [demo/README.md](demo/README.md#credits) for the full attribution. The licence text
-is in [demo/LICENSE-APACHE-2.0](demo/LICENSE-APACHE-2.0).
+The demo bank starts from the Internet Banking System ("Big Bank plc") example of the C4 model by Simon Brown, under the [Apache License 2.0](demo/LICENSE-APACHE-2.0). The [demo's credits](demo/README.md#credits) say what was used and what was added.

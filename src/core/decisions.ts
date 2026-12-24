@@ -68,6 +68,7 @@ import { atomicWrite, isHidden, isObj, joinLines, localPathProblem, type Obj } f
 import { applyAttachmentChange, attachmentChange, attachmentEntry, ModelError, publicRef, refKey, slugify, type AttachOptions } from "./modelEdits.js";
 import { cleanRel } from "./codeFiles.js";
 import { joinFrontMatter, list, parseList, parseScalar, scalar, splitFrontMatter } from "./frontMatter.js";
+import { isoDay } from "../shared/decisionAlerts.js";
 import { safeLinkUrl } from "../shared/markdown.js";
 import {
   ATTACHMENTS_PER_OBJECT,
@@ -123,7 +124,7 @@ const WHY_NOT = "Why not now:";
 const WOULD = "Would choose if:";
 const ARROW = " (→ ";
 
-export function blankDecision(id: string, file: string, title: string, kind: DecisionKind = "choice", date = today()): Decision {
+export function blankDecision(id: string, file: string, title: string, kind: DecisionKind = "choice", date = isoDay()): Decision {
   return {
     id,
     file,
@@ -154,8 +155,6 @@ export function blankDecision(id: string, file: string, title: string, kind: Dec
     metaNotes: [],
   };
 }
-
-export const today = (): string => new Date().toISOString().slice(0, 10);
 
 // ------------------------------------------------------------------ parse
 

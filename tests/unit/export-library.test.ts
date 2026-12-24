@@ -119,6 +119,13 @@ describe("the decisions' local links", () => {
     expect((await runExport(dir, { without: ["local-paths"] })).report.hash).toBe(report.hash);
   });
 
+  it("--without local-paths also takes the path out of a link's own title and note", () => {
+    const link = (title: string, target: string, note = "") => nameOnly({ title, kind: "local", target, note });
+    expect(link("~/specs/other.pdf", "~/specs/other.pdf")).toEqual({ title: "other.pdf", kind: "local", target: "other.pdf", note: "", pathRemoved: true });
+    expect(link("Old (~/specs/other.pdf)", "~/specs/other.pdf", "copied from ~/specs/other.pdf")).toMatchObject({ title: "Old (other.pdf)", note: "copied from other.pdf" });
+    expect(link("notes.txt", "notes.txt")).toMatchObject({ title: "notes.txt", target: "notes.txt" });
+  });
+
   it("the guard still refuses the same path anywhere else, the project folder and the temporary folder", async () => {
     const { dir, c } = await smallProject();
     const { id } = await ok(c.post("/api/decisions", { title: "Linked", links }));

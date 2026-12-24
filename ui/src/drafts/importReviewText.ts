@@ -3,7 +3,7 @@
  * said so. An answer of the guided import is accepted when the draft is made, so the review has to say plainly what that means.
  */
 
-import type { ReviewItem } from "../../../src/shared/types.js";
+import type { ChangeSet, Decision, ReviewItem, ReviewState } from "../../../src/shared/types.js";
 
 /** Accepted by a person, and nothing dp could check backs it. */
 export const acceptedUnchecked = (item: Pick<ReviewItem, "decision" | "level">): boolean => item.decision === "accepted" && item.level === "unverified";
@@ -18,3 +18,22 @@ const listed = (names: readonly string[]): string => (names.length < 3 ? names.j
 
 /** Who gave the answers the item comes from, where that is someone else than who made the draft. Null: nothing to add. */
 export const answeredText = (item: Pick<ReviewItem, "answeredBy">): string | null => (item.answeredBy?.length ? `Answered by ${listed(item.answeredBy)} in the guided import.` : null);
+
+/**
+ * The items that change nothing in the draft any more (rejected, undone, or deleted by hand): dp refuses to accept them. Told from what
+ * the draft changes against its base, by the same rule as `liveItems` in src/import/review.ts. `decisions`: the draft's own.
+ */
+export function goneItems(
+  items: ReviewState["items"],
+  changes: Pick<ChangeSet, "elements" | "relationships" | "flows" | "decisions">,
+  decisions: readonly Pick<Decision, "id" | "title" | "file">[],
+): Set<string> {
+  const changed = new Set([...changes.elements.map((c) => `object:${c.id}`), ...changes.relationships.map((c) => `relationship:${c.id}`), ...changes.flows.map((c) => `flow:${c.id}`)]);
+  // A decision's item is named by its file, a change by number and title.
+  const names = new Set(changes.decisions.filter((c) => c.change !== "removed").map((c) => c.name));
+  for (const d of decisions) if (names.has(`${d.id} ${d.title}`)) changed.add(`decision:${d.file.replace(/^\d{4}-/, "").replace(/\.md$/, "")}`);
+  return new Set(Object.keys(items).filter((k) => !changed.has(k)));
+}
+
+/** What stands with such an item in place of Accept. */
+export const goneText = (mayEdit: boolean): string => `Not in the draft any more.${mayEdit ? " Undo in the draft, or import again, to bring it back." : ""}`;

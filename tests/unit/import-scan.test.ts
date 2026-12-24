@@ -1,10 +1,11 @@
 /** Stage S4: the deterministic scan, the known-services list, the readiness analysis and the intake (no model, no network). */
 
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { checkProject } from "../../src/core/cliReports.js";
-import { DiskCode } from "../../src/core/codeFiles.js";
+import { DiskCode, GitCode, type CodeSource } from "../../src/core/codeFiles.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { ModelError } from "../../src/core/modelEdits.js";
 import { Project } from "../../src/core/project.js";
@@ -256,6 +257,30 @@ describe("scan: C1 evidence", () => {
       "urls.py": 'path("webhooks/stripe/", h)\npath("/webhook/<int:id>", h)\npath("/webhook/{id:int}/x", h)\npath("/webhook/:id", h)\npath("/webhook.php", h)\n',
     });
     expect(scan(none).facts.flatMap((f) => (f.kind === "webhook-route" ? [f.name] : []))).toEqual(["webhooks/stripe/", "/webhook/<int:id>", "/webhook/{id:int}/x", "/webhook/:id", "/webhook.php"]);
+    const routes = (files: Record<string, string>) => scan(repo(files)).facts.flatMap((f) => (f.kind === "webhook-route" ? [`${f.path}:${f.line}:${f.name}`] : []));
+    // An address in a comment is an example or a route that is gone. What looks like a comment in a string is none, and the rest
+    // of a page around its code is none either.
+    expect(
+      routes({
+        "a.ts": '// app.post("/webhooks/:id", h)\r\n/* old:\r\n * "/webhooks/old" */ app.post("/webhooks/new", h);\r\nget("https://a.example"); post("/webhooks/after", h); // "/webhooks/gone"\r\n',
+        "b.py": '# path("/webhooks/py-old")\npath("/webhooks/py", h)  # was "/webhooks/x"\n',
+        "c.php": '<form action="/webhooks/form">\n<?php\n# "/webhooks/hash"\nroute("/webhooks/php"); /* "/webhooks/block" */ ?>\n<a href="/webhooks/link">x</a>\n',
+        "d.go": '/*\n"/webhooks/in-block"\n*/\nmux.Handle("/webhooks/go", h)\nmux.Handle(`/webhooks/raw`, h)\n',
+        "e.rb": '=begin\npost "/webhooks/doc"\n=end\npost "/webhooks/rb" do\n',
+      }),
+    ).toEqual([
+      "a.ts:3:/webhooks/new",
+      "a.ts:4:/webhooks/after",
+      "b.py:2:/webhooks/py",
+      "c.php:1:/webhooks/form",
+      "c.php:4:/webhooks/php",
+      "c.php:5:/webhooks/link",
+      "d.go:4:/webhooks/go",
+      "d.go:5:/webhooks/raw",
+      "e.rb:4:/webhooks/rb",
+    ]);
+    // Marks that never close: no comment, and the address stays.
+    expect(routes({ "f.ts": 'post("/webhooks/a", h); /* not closed\npost("/webhooks/b", h);\n' })).toEqual(["f.ts:1:/webhooks/a", "f.ts:2:/webhooks/b"]);
     expect(names("codeowner")).toEqual(["docs/CODEOWNERS:@acme/platform", "docs/CODEOWNERS:dev@acme.io", "docs/CODEOWNERS:@acme/api"]);
     expect(ev.facts.find((f) => f.name === "DB_PASSWORD")?.detail).toBe("secret-like name, value not kept");
     expect(ev.notParsed).toEqual([]);
@@ -529,6 +554,33 @@ describe("scan: caps and confinement", () => {
     expect(ev.files.binary).toBe(2);
     expect(ids(ev, "c4")).toContain("source-file:big.py:big.py");
     expect(ids(ev, "c4")).not.toContain("source-file:bin.py:bin.py");
+  });
+  it("says the true size of a file over the limit, also where dp reads only its start or cannot ask for the size", () => {
+    const dir = repo({
+      // 3,000,042 bytes: a read gives the first 1,000,000 characters.
+      "big.ts": "x".repeat(3_000_042),
+      // Few bytes on the disk, three times as many as text: no UTF-8.
+      "latin.ts": "x = 1;\n",
+      "over.ts": "y".repeat(600),
+      "small.ts": "z = 1;\n",
+    });
+    fs.writeFileSync(path.join(dir, "latin.ts"), Buffer.alloc(400, 0xe9));
+    const git = (...args: string[]) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { encoding: "utf-8" }).trim();
+    git("init", "-q", "-b", "main");
+    git("add", "-A");
+    git("commit", "-q", "-m", "files");
+    const intake = defaultIntake();
+    intake.settings.maxFileBytes = 500;
+    const of = (code: CodeSource) =>
+      scanRepo(code, intake)
+        .limits.filter((l) => l.kind === "file-too-large")
+        .map((l) => `${l.path}: ${l.detail}`);
+    const said = ["big.ts: 3000042 bytes is over 500: not parsed", "over.ts: 600 bytes is over 500: not parsed"];
+    const disk = new DiskCode(dir);
+    expect(of(disk)).toEqual(said);
+    expect(of(new GitCode(dir, "", git("rev-parse", "HEAD"), "HEAD"))).toEqual(said);
+    const noSize: CodeSource = { hasRoot: true, label: "test", kind: (rel) => disk.kind(rel), list: (rel) => disk.list(rel), read: (rel) => disk.read(rel) };
+    expect(of(noSize)).toEqual(["big.ts: more than 1,000,000 bytes is over 500: not parsed", "latin.ts: 1200 bytes is over 500: not parsed", said[1]]);
   });
   it("does not follow a link that leaves the code folder, and of the hidden paths reads only .github/CODEOWNERS and a sample environment file", () => {
     const outside = repo({ "package.json": JSON.stringify({ dependencies: { stripe: "1" } }), "secret.py": "x = 1\n" });

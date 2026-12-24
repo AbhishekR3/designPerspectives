@@ -7,6 +7,7 @@ import type { CodeSource } from "../core/codeFiles.js";
 import type { Drafts } from "../core/drafts.js";
 import { ModelError } from "../core/modelEdits.js";
 import type { Project } from "../core/project.js";
+import { isoDay } from "../shared/decisionAlerts.js";
 import type { FieldError, ImportReport, InterviewBuildResult, InterviewSection, ReviewItem } from "../shared/types.js";
 import { cardsToBuild, importFileFrom, type InterviewBuild } from "./fromInterview.js";
 import { ImportRejected, importToDraft, ImportUnchanged, type ImportResult } from "./importer.js";
@@ -63,14 +64,18 @@ export function buildFromLoaded(drafts: Drafts, code: CodeSource, l: LoadedInter
     made = importToDraft(drafts, file, {
       title,
       ...(o.author === undefined ? {} : { author: o.author }),
-      date: o.now.slice(0, 10),
+      date: isoDay(new Date(o.now)),
       code,
       evidence: inputs.evidence,
       seeds: b.seeds,
       replaceFields: b.replace,
       settled: b.settled,
       refuseUnchanged: TEXTS.nothingNew,
-      finish: (draftId) => writeInterview(root, { ...l.file, drafts: { ...l.file.drafts, [section.id]: { draftId, at: o.now } }, made: { ...l.file.made, ...b.made } }),
+      finish: (draftId) => {
+        const last = Object.hasOwn(l.file.drafts, section.id) ? l.file.drafts[section.id] : undefined;
+        const draft = { draftId, at: o.now, ...(last ? { before: last.at } : {}) };
+        writeInterview(root, { ...l.file, drafts: { ...l.file.drafts, [section.id]: draft }, made: { ...l.file.made, ...b.made } });
+      },
     });
   } catch (e) {
     if (e instanceof ImportRejected) throw refusedBy(e.errors, e.warnings, b);

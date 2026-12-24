@@ -10,7 +10,7 @@ import { Icon } from "../common/icons";
 import { errorMessage, notify } from "../common/notify";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import type { ImportReviewResponse, ReviewCheck, ReviewItem, ReviewRule, ReviewState } from "../types";
-import { acceptedText, acceptedUnchecked, answeredText } from "./importReviewText";
+import { acceptedText, acceptedUnchecked, answeredText, goneItems, goneText } from "./importReviewText";
 
 const LEVEL_LABEL: Record<ReviewItem["level"], string> = { verified: "Verified", partly: "Partly verified", unverified: "Unverified" };
 
@@ -91,6 +91,16 @@ function CheckLine({ c }: { c: ReviewCheck }) {
   );
 }
 
+/** The items of the review that are not in the draft any more (`goneItems`). When that cannot be read: the rejected ones. */
+async function goneOf(draftId: string, items: ReviewState["items"]): Promise<ReadonlySet<string>> {
+  try {
+    const [changes, decisions] = await Promise.all([api.draftChanges(draftId), Object.values(items).some((i) => i.kind === "decision") ? api.decisions() : []]);
+    return goneItems(items, changes, decisions);
+  } catch {
+    return new Set(Object.keys(items).filter((k) => items[k]!.decision === "rejected"));
+  }
+}
+
 interface Props {
   draftId: string;
   /** May the signed-in person change this draft (its reviewer)? Without it the block is read-only. */
@@ -110,6 +120,7 @@ interface Props {
 
 export function ImportReview({ draftId, canEdit, me, version, takeFocus = false, onFocused, onPick, onChanged }: Props) {
   const [data, setData] = useState<ImportReviewResponse | null>(null);
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const [none, setNone] = useState(false);
   /** The draft was made by an import, but its review file is missing or unreadable (the server refuses to apply it until it is made again). */
   const [lost, setLost] = useState<string | null>(null);
@@ -119,22 +130,30 @@ export function ImportReview({ draftId, canEdit, me, version, takeFocus = false,
   const [skipped, setSkipped] = useState<number | null>(null);
   const [showAll, setShowAll] = useState(false);
 
+  /** The newest load: an older answer that comes later is dropped. */
+  const newest = useRef(0);
   const load = useCallback(async () => {
+    const my = ++newest.current;
     try {
       const r = await api.importReview();
+      // Read again with every change of the draft (`version`), so an undo that brings an item back offers Accept again.
+      const without = await goneOf(draftId, r.review.items);
+      if (my !== newest.current) return;
       setData(r);
+      setGone(without);
       setNone(false);
       setLost(null);
       setError(null);
     } catch (e) {
+      if (my !== newest.current) return;
       if (e instanceof ApiError && e.status === 404) setNone(true);
       else if (e instanceof ApiError && e.status === 422 && /review of this draft is missing/i.test(e.message)) setLost(e.message);
       else setError(errorMessage(e));
     }
-  }, []);
+  }, [draftId]);
   useEffect(() => {
     void load();
-  }, [load, draftId, version]);
+  }, [load, version]);
 
   const head = useRef<HTMLHeadingElement>(null);
   const there = data !== null || lost !== null || none || error !== null;
@@ -277,9 +296,9 @@ export function ImportReview({ draftId, canEdit, me, version, takeFocus = false,
               <CheckLine key={i} c={ck} />
             ))}
           </ul>
-          {canEdit && nextStep(item) && (
+          {canEdit && (gone.has(key) || nextStep(item)) && (
             <p className="muted small review-next-step" data-testid="review-next-step">
-              {nextStep(item)}
+              {gone.has(key) ? goneText(canEdit) : nextStep(item)}
             </p>
           )}
           {canEdit && (
@@ -288,9 +307,11 @@ export function ImportReview({ draftId, canEdit, me, version, takeFocus = false,
                 <button className="small" onClick={() => void decide(key, "verify")} disabled={busy} data-testid="review-verify">
                   Verify again
                 </button>
-                <button className="small primary" onClick={() => void decide(key, "accept")} disabled={busy} data-testid="review-accept">
-                  Accept
-                </button>
+                {!gone.has(key) && (
+                  <button className="small primary" onClick={() => void decide(key, "accept")} disabled={busy} data-testid="review-accept">
+                    Accept
+                  </button>
+                )}
                 <button className="small danger" onClick={() => void decide(key, "reject")} disabled={busy} data-testid="review-reject">
                   Reject
                 </button>
@@ -362,9 +383,14 @@ export function ImportReview({ draftId, canEdit, me, version, takeFocus = false,
               </span>
               <WasLabel item={it} />
               <AcceptedLine item={it} me={me} />
+              {gone.has(k) && (
+                <div className="muted small" data-testid={`review-row-gone-${k}`}>
+                  {goneText(canEdit)}
+                </div>
+              )}
               {canEdit && (
                 <span className="row">
-                  {it.decision !== "accepted" && (
+                  {it.decision !== "accepted" && !gone.has(k) && (
                     <button className="tiny" onClick={() => void decide(k, "accept")} disabled={busy} data-testid={`review-row-accept-${k}`}>
                       Accept
                     </button>

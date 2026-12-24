@@ -34,12 +34,13 @@ import { pointer } from "../import/schema.js";
 import type { BmoPartProposal, BmoSplitHint, FieldError, ImportEvidence, ImportFile, ImportObject, ImportRelationship, KeyCodeEntry } from "../shared/types.js";
 import { estimateTokens } from "./backend.js";
 import { DIGEST_FILE_BYTES, ENTRY, factLine, type DigestScope } from "./codeExcerpts.js";
+import { leftOutLines } from "./contextPack.js";
 import type { LevelSetup } from "./importTasks.js";
 import { labelText, unlabelledRelationships, type LabelCandidate } from "./modelText.js";
 import { TEMPLATES } from "./prompts.js";
 import type { PartSelector, Planned } from "./runTask.js";
 import type { Size } from "./turns.js";
-import { sizeRefusal, type Covered, type ImportLevelInput, type ImportPartText } from "./tasks.js";
+import { digestLeftOut, sizeRefusal, type Covered, type ImportLevelInput, type ImportPartText } from "./tasks.js";
 
 const posix = path.posix;
 /** The folder of a path, "" at the top. "/" is the top too: a path of a changed evidence file can be absolute, and a walk up has to end. */
@@ -391,7 +392,9 @@ export function measureImport(p: Measured, estTokens: number, u: ImportUnits): I
   const systems = estimateTokens(TEMPLATES["import-level-part"].system(variant, l)) - estimateTokens(TEMPLATES["import-level"].system(variant, l));
   const lists = u.units.reduce((n, x) => n + lineTokens(x.id.length + x.name.length + 8), 0) + 200;
   const growth = Math.min(GROWTH * u.units.length, limit === Infinity ? Infinity : GROWTH_SHARE * limit);
-  const fixed = Math.ceil(estTokens - digest.estTokens + systems + lists + growth);
+  // What the manifest says the digest of the one turn left out is no part's either.
+  const lost = estimateTokens(leftOutLines(digestLeftOut(digest)).join("\n")) - estimateTokens(leftOutLines([]).join("\n"));
+  const fixed = Math.ceil(estTokens - digest.estTokens - lost + systems + lists + growth);
   // The digest of the one turn may have been cut to fit: what a part's may take is worked out anew.
   const room = Math.max(0, Math.min(level.setup.intake.settings.passBudgetTokens, p.digestCap ?? Infinity, limit - fixed));
   const half = room / 2 - DIGEST_HEAD;
@@ -451,6 +454,26 @@ export function importHintOf(p: Measured, estTokens: number): BmoSplitHint | nul
   return replyFits(p, ids.length, each)
     ? null
     : hint("offered", `the answer about ${plural(ids.length, u.level ? "candidate" : "relationship")} would be longer than the model may write in one reply`);
+}
+
+/**
+ * What an import prompt leaves out for its size although it is about it ("16 scan facts and 38 main files"), or null. For a prompt that
+ * `importHintOf` offers no parts for (C1, one candidate, a part, or a window too small for any part): it goes as it is or not at all,
+ * so the person has to be told.
+ */
+export function importLossOf(p: Measured): string | null {
+  if (p.task.id !== "import-level") return null;
+  const d = (p.inputs as ImportLevelInput).digest;
+  const u = p.importPart ? undefined : p.importUnits;
+  const ids = (u?.units ?? []).map((x) => x.id);
+  const core = new Set(u?.level?.coreOf(ids, true) ?? []);
+  const files = d.leftOut.filter((x) => x.bySize && (x.main || core.has(x.path))).length;
+  const lost = [
+    ...(d.facts.leftOut ? [plural(d.facts.leftOut, "scan fact")] : []),
+    ...(d.edges.leftOut ? [plural(d.edges.leftOut, "import line")] : []),
+    ...(files ? [plural(files, "main file")] : []),
+  ];
+  return lost.length ? [lost.slice(0, -1).join(", "), lost.at(-1)].filter(Boolean).join(" and ") : null;
 }
 
 // ------------------------------------------------------------------ what a candidate became

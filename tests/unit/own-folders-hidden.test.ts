@@ -7,6 +7,8 @@ import { describe, expect, it } from "vitest";
 import { hideFolders } from "../../src/core/codeView.js";
 import { ownFolderTest } from "../../src/assistant/fileGate.js";
 import { DiskCode } from "../../src/core/codeFiles.js";
+import { checkProject } from "../../src/core/cliReports.js";
+import { Project } from "../../src/core/project.js";
 import { atomicWrite } from "../../src/core/util.js";
 import { dumpWorkspace, readWorkspace } from "../../src/core/workspace.js";
 import { Client, client, demoDir, ok } from "./helpers.js";
@@ -125,6 +127,51 @@ describe.skipIf(!hasGit)("at a git ref", () => {
     const sha = git(dir, "rev-parse", "HEAD");
     expect(git(dir, "ls-files", HANDOFF)).toBe(HANDOFF);
     await check(client(dir).at(`ref:${sha}`), null);
+  });
+});
+
+describe("dp check", () => {
+  const WHY = "which is in one of the project's own folders (architecture/ or .dp/): dp never reads code there";
+  /** The demo with these code paths on the API Application. */
+  const withPaths = (paths: string[], dir = project()): string => {
+    const file = path.join(dir, "architecture", "workspace.json");
+    const ws = readWorkspace(file);
+    const api = ws.model.softwareSystems.flatMap((s) => s.containers ?? []).find((c) => c.id === "api-application")!;
+    api.properties = { ...(api.properties ?? {}), "dp.code.paths": JSON.stringify(paths) };
+    atomicWrite(file, dumpWorkspace(ws));
+    return dir;
+  };
+  const warningsOf = (dir: string, codeRoot?: string) => checkProject(new Project(dir, codeRoot)).warnings.filter((w) => w.startsWith('"API Application" points to'));
+
+  it("warns about a code path in the project's own folders, there or not, folder or file, and says why", () => {
+    const paths = ["architecture", HANDOFF, "architecture/not-there.md", CODE, ".", "nowhere"];
+    const dir = withPaths(paths);
+    expect(warningsOf(dir)).toEqual([
+      ...paths.slice(0, 3).map((p) => `"API Application" points to "${p}", ${WHY}, so it maps nothing.`),
+      `"API Application" points to "nowhere", which does not exist in ${new Project(dir).codeRoot}.`,
+    ]);
+  });
+
+  it("warns when a link leads there, and not about a path that only leaves the code folder", () => {
+    const dir = withPaths(["notes_link/zebra-notes.txt", "../elsewhere"]);
+    fs.symlinkSync(path.join(dir, "architecture"), path.join(dir, "notes_link"));
+    const [link, out] = warningsOf(dir);
+    expect(link).toBe(`"API Application" points to "notes_link/zebra-notes.txt", ${WHY}, so it maps nothing.`);
+    expect(out).toContain('"../elsewhere", which does not exist in');
+  });
+
+  it("does not take a folder of the same name in another code root for the project's own", () => {
+    const dir = project();
+    const src = path.join(dir, "sample_code");
+    fs.mkdirSync(path.join(src, "architecture"));
+    fs.writeFileSync(path.join(src, "architecture", "a.ts"), "export const a = 1;\n");
+    expect(warningsOf(withPaths(["architecture/a.ts", "architecture"], dir), src)).toEqual([]);
+  });
+
+  it("warns about a decision's code: link there too: the link opens nothing", async () => {
+    const dir = project();
+    const { id } = await ok(client(dir).post("/api/decisions", { title: "Linked", links: [{ title: "Prompt", kind: "code", target: HANDOFF }] }));
+    expect(checkProject(new Project(dir)).warnings).toContain(`Decision ${id} links to "${HANDOFF}", ${WHY}, so the link opens nothing.`);
   });
 });
 

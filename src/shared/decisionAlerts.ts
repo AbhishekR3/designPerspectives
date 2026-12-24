@@ -33,7 +33,7 @@ export function decisionNeedsLook(d: Parameters<typeof decisionFlags>[0], now: s
   return decisionFlags(d, now).length > 0;
 }
 
-/** YYYY-MM-DD in local time. */
+/** YYYY-MM-DD in local time. The one way dp writes a plain day from the clock: a UTC day would be tomorrow's in the evening west of UTC. */
 export function isoDay(d = new Date()): string {
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;

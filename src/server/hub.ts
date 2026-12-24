@@ -54,6 +54,8 @@ import type {
 } from "../shared/types.js";
 import { ARCH_DIR, atomicWrite, DEMO_DIR, initProject, NotFound, Project, SIDECAR_FILE, WORKSPACE_FILE } from "../core/project.js";
 import { DECISIONS_DIR } from "../core/decisions.js";
+import { ATTACHMENTS_DIR, attachmentsPath, AttachmentStore } from "../core/attachments.js";
+import { refsInVersion } from "../core/attachmentRefs.js";
 import { readDemoHistory, writeDemoHistory } from "../demo/demoHistory.js";
 import { Auth } from "./auth.js";
 import { buildApp, onError, type ServerOptions } from "./app.js";
@@ -77,6 +79,14 @@ export const HUB_FILE = "hub.json";
 export const CATALOG_ID = "catalog";
 
 export class HubError extends Error {}
+
+/** What a copy of a project starts from (`Hub.sourceModel`): its main model, and the store its attached files are in. */
+export interface CopySource {
+  workspace: Workspace;
+  sidecar: Sidecar;
+  decisions: Decision[];
+  attachments: AttachmentStore;
+}
 
 /** `POST /api/hub/projects` with `onlyPeopleIAdd` while sign-in is off. */
 export const ONLY_PEOPLE_I_ADD_OFF =
@@ -606,12 +616,11 @@ export class Hub {
   }
 
   /** The main model of project `id` (not the catalog), as its routes read it: what "Start from a copy" copies. */
-  sourceModel(id: string): { workspace: Workspace; sidecar: Sidecar; decisions: Decision[]; root: string } {
+  sourceModel(id: string): CopySource {
     const p = this.listed(id, "copied");
-    const root = path.resolve(this.dir, p.path);
-    const project = this.load(id, root).ctx.project;
+    const { project, attachments } = this.load(id, path.resolve(this.dir, p.path)).ctx;
     project.reloadIfChanged();
-    return { workspace: project.workspace, sidecar: project.sidecar, decisions: project.decisions, root };
+    return { workspace: project.workspace, sidecar: project.sidecar, decisions: project.decisions, attachments };
   }
 
   app(id: string): Hono {
@@ -632,9 +641,11 @@ export class Hub {
    * the settings in the folder's `.dp/` the person confirmed (`broughtSettings`); while the folder brings some and it is not
    * their hash, `BroughtSettings` is thrown, whatever the template. Every refusal comes before anything is written.
    *
-   * `"copy"` copies only the model: the workspace, the sidecar and the decision records, written as any edit writes them.
-   * Not the role definitions (the copy starts with the starter roles), comments, checklist, drafts, import review, `.dp/`,
-   * git history or code.
+   * `"copy"` copies only the model: the workspace, the sidecar and the decision records, written as any edit writes them, and
+   * the stored files that model refers to (`AttachmentStore.copyFrom`; a file only a comment, a reference note or a draft
+   * uses stays behind, and one the source does not hold or whose bytes do not match its name is left out). Not the role
+   * definitions (the copy starts with the starter roles), comments, checklist, drafts, import review, `.dp/`, git history
+   * or code.
    *
    * People's roles (HUB-05): when dp makes the model here (it did not adopt one), every person's own role for this ID is
    * taken out of the users file first (`clearProjectRoles`), so a new project inherits nobody's role from a removed
@@ -659,7 +670,7 @@ export class Hub {
     opts: {
       onlyPeopleIAdd?: boolean;
       keepFiles?: readonly string[];
-      copyFrom?: { workspace: Workspace; sidecar: Sidecar; decisions: Decision[] };
+      copyFrom?: CopySource;
       expectModel?: boolean;
       brought?: string | null;
     } = {},
@@ -706,12 +717,21 @@ export class Hub {
     const brings = broughtSettings(root, readNotSecret(root).entries);
     if (brings && opts.brought !== brings.hash) throw new BroughtSettings(rel, brings);
     if (!adopted) {
-      made = newPaths(this.dir, root);
+      const from = template === "copy" ? opts.copyFrom : undefined;
+      // Every file the copied model refers to, with what it holds that dp cannot read (as no removal touches those either).
+      const files = from ? [...new Set(refsInVersion(from.workspace, from.decisions, { unreadable: true }).map((r) => r.hash))] : [];
+      made = newPaths(
+        this.dir,
+        root,
+        files.flatMap((h) => from?.attachments.path(h) ?? []).map((f) => path.join(attachmentsPath(root), path.basename(f))),
+      );
       try {
         initProject(root, { demo: template === "demo", name: name.trim() || id });
-        const from = opts.copyFrom;
-        // The copy is named for the new project, not after its source.
-        if (template === "copy" && from) new Project(root).write({ ...structuredClone(from.workspace), name: name.trim() || id }, structuredClone(from.sidecar), structuredClone(from.decisions));
+        if (from) {
+          // The copy is named for the new project, not after its source.
+          new Project(root).write({ ...structuredClone(from.workspace), name: name.trim() || id }, structuredClone(from.sidecar), structuredClone(from.decisions));
+          new AttachmentStore(attachmentsPath(root)).copyFrom(from.attachments, files);
+        }
       } catch (e) {
         removePaths(made);
         throw e;
@@ -773,12 +793,13 @@ function restoreFile(file: string, bytes: Buffer, mode: number): void {
 const present = (p: string): boolean => fs.lstatSync(p, { throwIfNoEntry: false }) !== undefined;
 
 /**
- * What `initProject(root)` may make that is not there now, to remove when the new project is not listed: the first folder
+ * What making the model in `root` may add that is not there now, to remove when the new project is not listed: the first folder
  * on the way from the hub folder to `root` that does not exist (everything in it will be new), or, when `root` exists, the
  * parts of a model that do not exist in it yet (`architecture/` or its files and folders, the demo's `sample_code/` and
- * `traces/sample.jsonl`). Never anything that exists now.
+ * `traces/sample.jsonl`) and `files` (the attached files of a copy, listed one by one: their folder may be there with other
+ * files in it). Never anything that exists now.
  */
-function newPaths(hubDir: string, root: string): string[] {
+function newPaths(hubDir: string, root: string, files: readonly string[]): string[] {
   const rel = path.relative(hubDir, root);
   if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
     let at = hubDir;
@@ -790,8 +811,8 @@ function newPaths(hubDir: string, root: string): string[] {
   const arch = path.join(root, ARCH_DIR);
   const traces = path.join(root, "traces");
   const demoParts = [path.join(root, "sample_code"), present(traces) ? path.join(traces, "sample.jsonl") : traces];
-  const model = present(arch) ? [WORKSPACE_FILE, SIDECAR_FILE, DECISIONS_DIR, "drafts"].map((f) => path.join(arch, f)) : [arch];
-  return [...model, ...demoParts].filter((p) => !present(p));
+  const model = present(arch) ? [WORKSPACE_FILE, SIDECAR_FILE, DECISIONS_DIR, "drafts", ATTACHMENTS_DIR].map((f) => path.join(arch, f)) : [arch];
+  return [...model, ...demoParts, ...files].filter((p) => !present(p));
 }
 
 /** Remove what `newPaths` listed (each was not there before; a failure is logged, not thrown). */
@@ -917,8 +938,7 @@ export function createHubApp(dir: string, opts: ServerOptions = {}): { app: Hono
       if (auth.access(user, src.id, src.root)?.cannotSee.length) throw new HttpError(403, `Your role in ${src.id} cannot see part of its model, so a copy would silently leave it out.`);
     }
     try {
-      const { workspace, sidecar, decisions } = hub.sourceModel(src.id);
-      return { workspace, sidecar, decisions };
+      return hub.sourceModel(src.id);
     } catch (e) {
       if (e instanceof HttpError) throw e;
       throw new HttpError(422, `Project ${src.id} cannot be copied: its model cannot be loaded (${(e as Error).message}).`);

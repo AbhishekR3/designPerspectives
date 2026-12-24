@@ -1,6 +1,6 @@
 /**
  * The help corpus (Wave 2b, Q2.4): the text `dp help`, the help card's search box and BMO's help answers search. No network and no model.
- * Sections are `{ id, file, heading, text }` from README.md, docs/planned-change.md, the "Security model" part of docs/CONTRIBUTING.md,
+ * Sections are `{ id, file, heading, text }` from README.md, docs/user-guide.md, docs/planned-change.md, the "Security model" part of docs/CONTRIBUTING.md,
  * docs/CHANGELOG.md and docs/decisions.md (split at `##` and `###` headings), the generated CLI help (one section per `dp` command) and the
  * help card's hints. Planned features, open questions, the wave reviews and the book notes are not in it.
  *
@@ -25,7 +25,7 @@ export interface HelpSection {
 }
 
 /** Repo-relative files in the corpus (CONTRIBUTING is cut to its security model). */
-export const HELP_FILES = ["README.md", "docs/planned-change.md", "docs/CONTRIBUTING.md", "docs/CHANGELOG.md", "docs/decisions.md"] as const;
+export const HELP_FILES = ["README.md", "docs/user-guide.md", "docs/planned-change.md", "docs/CONTRIBUTING.md", "docs/CHANGELOG.md", "docs/decisions.md"] as const;
 
 /** GitHub-style heading slug: lowercase, punctuation removed (letters, digits, "-" and "_" kept), spaces to "-". */
 export function slugify(heading: string): string {

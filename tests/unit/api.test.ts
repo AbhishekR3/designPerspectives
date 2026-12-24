@@ -173,6 +173,25 @@ describe("API", () => {
     expect((await ok(c.get("/api/state"))).version).toBe(v2);
   });
 
+  test("place and size of a box in one request are one undo step", async () => {
+    const c = client();
+    const box = async () => (await ok(c.get("/api/diagrams/landscape"))).nodes.find((n: { id: string }) => n.id === "atm");
+    const [before, undo] = [await box(), (await ok(c.get("/api/state"))).undo];
+    await ok(c.put("/api/diagrams/landscape/positions", { positions: { atm: { x: 5, y: 5 } }, sizes: { atm: { w: 300, h: 10 } } }));
+    const after = await box();
+    expect([after.position, after.size]).toEqual([
+      { x: 5, y: 5 },
+      { w: 300, h: 50 }, // a box is at least 80 by 50
+    ]);
+    await ok(c.post("/api/undo"));
+    expect(await box()).toEqual(before);
+    expect((await ok(c.get("/api/state"))).undo).toEqual(undo);
+    for (const sizes of [[], "big", { atm: 3 }, { atm: { w: "wide", h: 60 } }]) {
+      expect((await c.put("/api/diagrams/landscape/positions", { positions: { atm: { x: 9, y: 9 } }, sizes })).status, JSON.stringify(sizes)).toBe(422);
+    }
+    expect(await box()).toEqual(before);
+  });
+
   test("delete element and relationship", async () => {
     const c = client();
     await ok(c.delete("/api/relationships/security-component--database"));

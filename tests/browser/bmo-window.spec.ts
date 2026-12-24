@@ -236,7 +236,31 @@ test.describe("the size of a request", () => {
     // Only the press of Send reaches the model: had Enter sent, there would be two calls.
     await page.getByTestId("bmo-send").click();
     await expect(page.getByTestId("bmo-statement").first()).toContainText("lets customers bank online");
+    await expect(page.getByTestId("bmo-answer-label")).toHaveText("BMO · ollama/m · 1 of 1 statement cited · not checked by a person");
     expect(chats(stand)).toBe(1);
+  });
+
+  test("the header of a chat answer names the provider and the model, stored or not", async ({ page, server }) => {
+    await putSettings(server, ollama(stand));
+    const label = page.getByTestId("bmo-answer-label").last();
+    const askIn = async () => {
+      await openDiagram(page, KEY);
+      await page.getByTestId("bmo-menu").click();
+      await page.getByTestId("bmo-ask").click();
+      await page.getByTestId("bmo-chat-input").fill("What is it for?");
+      await page.getByTestId("bmo-chat-input").press("Enter");
+      await page.getByTestId("bmo-chat-send").click();
+      await expect(label).toHaveText("BMO · ollama/m · 1 of 1 statement cited · not checked by a person");
+    };
+    await askIn();
+    await expect(page.getByTestId("bmo-turns-not-stored")).toHaveCount(0);
+    await page.reload();
+    // Where dp keeps conversations is a file now, so the next one stays in the tab.
+    const kept = path.join(server.root, ".dp", "bmo", "conversations");
+    fs.rmSync(kept, { recursive: true, force: true });
+    fs.writeFileSync(kept, "");
+    await askIn();
+    await expect(page.getByTestId("bmo-turns-not-stored")).toBeVisible();
   });
 
   test("with no window anywhere the sheet says the limit is not set", async ({ page, server }) => {

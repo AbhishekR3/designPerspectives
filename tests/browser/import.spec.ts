@@ -110,7 +110,15 @@ test.describe("the import page", () => {
     // 3. About this system: a server error is shown at its field; a good answer is saved.
     await page.getByTestId("intake-must-not-open").fill("../secret");
     await page.getByTestId("intake-save").click();
-    await expect(page.getByTestId("intake-error-must-not-open")).toContainText('must not contain ".."');
+    await expect(page.getByTestId("intake-error-must-not-open")).toHaveText('Row 1: must not contain ".."');
+    await expect(page.getByTestId("readiness-unanswered")).toContainText("“System name”, “What is it for?”");
+    // A text that looks like a secret is refused at its field, and nothing is saved.
+    await page.getByTestId("intake-must-not-open").fill("");
+    await page.getByTestId("intake-audience").fill("password: hunter2hunter2");
+    await page.getByTestId("intake-save").click();
+    await expect(page.getByTestId("intake-error-audience")).toContainText("This looks like it holds a secret value");
+    await expect(page.getByTestId("intake-audience")).toHaveAttribute("aria-invalid", "true");
+    await page.getByTestId("intake-audience").fill("");
     await page.getByTestId("intake-must-not-open").fill(".env");
     await page.getByTestId("intake-name").fill("Internet Banking");
     await page.getByTestId("intake-purpose").fill("Lets customers bank online.");
@@ -221,6 +229,30 @@ test.describe("the import page", () => {
     await expect(page.getByTestId("apply-nothing-accepted")).toContainText("Nothing is accepted yet");
     await expect(page.getByTestId("apply-confirm")).toBeDisabled();
     await expect(page.getByTestId("apply-held-summary")).toContainText("stay in the draft");
+  });
+
+  test("a rejected item offers no Accept while it is not in the draft and says how it comes back; Undo brings both back", async ({ page, server }) => {
+    const made = await callAs(server, "architect", "POST", "/import/file", { body: { text: json(importFile()) } });
+    expect(made.status).toBe(200);
+    await page.goto(`${server.url}#/d/landscape?m=draft:${made.json.draftId}&c=base`);
+    await expect(page.getByTestId("review-item")).toContainText("Audit Log");
+    await page.getByTestId("review-reject").click();
+    await expect(page.getByTestId("review-count-rejected")).toContainText("1 rejected");
+    await page.getByTestId("review-all-toggle").click();
+    const row = page.getByTestId("review-row-object:audit-log");
+    const accept = page.getByTestId("review-row-accept-object:audit-log");
+    await expect(page.getByTestId("review-row-gone-object:audit-log")).toHaveText("Not in the draft any more. Undo in the draft, or import again, to bring it back.");
+    await expect(row).toContainText("rejected");
+    await expect(accept).toHaveCount(0);
+    // The items that are still there keep theirs.
+    await expect(page.getByTestId("review-row-accept-object:ledger-events")).toBeVisible();
+    await expect(page.getByTestId("review-row-gone-object:ledger-events")).toHaveCount(0);
+
+    await page.getByTestId("undo").click();
+    await expect(page.getByTestId("review-row-gone-object:audit-log")).toHaveCount(0);
+    await accept.click();
+    await expect(page.getByTestId("review-count-accepted")).toHaveText("1 accepted");
+    await expect(page.getByTestId("error")).toHaveCount(0);
   });
 
   test("the handoff tab writes the files and accepts a pasted result; an empty paste reads result.json", async ({ page, server, context }) => {

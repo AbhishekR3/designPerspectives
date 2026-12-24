@@ -53,10 +53,10 @@ import {
 import { FieldText, FieldView, FileRefs, firstClick, PathLink, type OpenFile } from "./InterviewFields";
 import {
   ABOUT_SECTION,
+  answerLabel,
   BMO_SECTION,
   bmoWords,
   byWhom,
-  choiceLabel,
   draftOf,
   fieldProblems,
   fieldsWith,
@@ -231,6 +231,22 @@ export function useHeadFocus(): RefObject<HTMLHeadingElement | null> {
     head.current?.focus();
   }, []);
   return head;
+}
+
+/** What the focus is on inside a view, for its line of keys, and the handlers for the view's outer element. */
+export function useKeyTarget() {
+  const [at, setAt] = useState<KeyTarget>("page");
+  return { at, onFocus: (e: { target: EventTarget }) => setAt(targetOf(e.target)), onBlur: () => setAt("page") };
+}
+
+/** The line of keys. It keeps the size it has on the question (`full`): "Next" must not move from under the pointer that moves the focus. */
+export function KeysLine({ text, full }: { text: string; full: string }) {
+  return (
+    <span className="muted small iv-keys">
+      <span data-testid="iv-keys">{text}</span>
+      {text !== full && <span aria-hidden="true">{full}</span>}
+    </span>
+  );
 }
 
 export function useKeys(keys: RefObject<KeyMap | null>, map: KeyMap) {
@@ -565,7 +581,7 @@ export function ReadAnswer({ card, onOpenFile }: { card: FilledCard; onOpenFile:
   const d = draftOf({ answer: a, state: "answered" });
   // What only BMO found has its fields on the first answer: a reader sees what it would write, as the others do.
   const values = a ? (a.choice === DONT_KNOW ? [] : fieldsWith(card, a.choice)) : isBmoCard(card) ? fieldsWith(card, card.choices[0]?.key ?? null) : card.fields;
-  const label = a ? choiceLabel(card, a.choice) : null;
+  const label = a ? answerLabel(card, a.choice) : null;
   const { read } = PROPOSED[proposedBy(card)];
   return (
     <div className="iv-read" data-testid="iv-read">
