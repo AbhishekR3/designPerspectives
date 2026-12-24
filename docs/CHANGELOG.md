@@ -38,6 +38,8 @@ This file follows [Semantic Versioning](https://semver.org). Every version is `#
 - Security: the files in `architecture/import/` are no longer read or written through a link that leads out of the project (COD-03).
 - Security: the code viewer, the code tree, the code diagram and the import checks no longer show or read the project's own `architecture/` and `.dp/` folders or BMO's hand-off folder when the code folder holds them (SEC-02).
 - Security: a secret behind another key on the same line, or anywhere in an object that names it, is masked in prompts (COD-03).
+- **Security: secrets in a file with Windows line ends are masked like in any other file.** Before, many went to the LLM as they were, such as the values of a Kubernetes Secret and passwords of several words. The preview showed them in clear. If you sent such a file to an LLM, change the secrets in it (COD-03).
+- Security: a secret is also masked on a line of its own under a nested key, in a list, in quotes over several lines, and behind a `\` (COD-03).
 - Security: text that `dp check`, `dp find`, `dp help`, `dp context`, `dp plan`, `dp import`, `dp scan` and `dp bmo run` print shows control and direction characters as spaces (COD-03).
 - A table, topic or field that is only named like a secret, such as `credentials`, no longer stops an export or an import, and `className` or `span` is no longer masked (COD-03).
 - A folder that only leads to one other folder no longer counts toward the scan's depth, so projects with long package paths give components without a setting (COD-02).
@@ -56,7 +58,7 @@ This file follows [Semantic Versioning](https://semver.org). Every version is `#
 - Choosing another provider for BMO no longer keeps the typed address, so a key cannot go to the old one (COD-08).
 - The form "About this system" refuses a text that looks like a secret, because its answers are committed with the project (COD-03).
 - A hidden value that was ticked to go to the LLM as it is can be unticked again, and its tick box in the chat can be seen (COD-03).
-- An empty secret in an `.env` file no longer hides the name on the next line from BMO (COD-03).
+- An empty secret in an `.env` file no longer hides the name on the next line, or the "#" of a comment there, from BMO (COD-03).
 - BMO's run log is ignored by git from the first run with your own agent (COD-09).
 - Connecting an LLM works in a browser where "my own agent or chat app" was chosen before (COD-08).
 - The header of an answer names the provider and the model, and a person whose role may not run BMO is told where that is set (COD-08).
