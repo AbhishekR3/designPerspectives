@@ -55,6 +55,17 @@ const EXPECTED_CHECK: Record<string, { errors: string[]; warnings: string[]; mis
     missingCodePaths: 58,
   },
   "0.10.0/small": { errors: [], warnings: GAPS_OF_SMALL, missingCodePaths: 0 },
+  "0.11.0/demo": {
+    errors: [],
+    // As in 0.10.0. Its two findings are acknowledged (dp.acks), and it has the preset Structure on (Wave 8).
+    warnings: [
+      "Decision 0006 cites an assumption that is not in the checklist (k-0de0000001).",
+      'The attached file "payments-runbook.md" (ed1f7739364f2173e3ed9ea3905b237ab08a165a8c088349ded66e3e306b0e50) is not in architecture/attachments/ (not pulled yet, or removed by hand), but "Payments Service" refers to it. Attach the file again, or take it off there.',
+    ],
+    missingCodePaths: 58,
+  },
+  // One empty field is acknowledged, and the rule about labels is only a hint in this project, so nothing is a warning.
+  "0.11.0/small": { errors: [], warnings: [], missingCodePaths: 0 },
 };
 
 /** Text that must stay in the files: unknown fields and properties, and the section name of the removed linked work. */

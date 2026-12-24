@@ -2,6 +2,50 @@
 
 This file follows [Semantic Versioning](https://semver.org). Every version is `## [x.y.z] - Month - DD - YYYY`, newest first, with the sections `Added`, `Fixed`, `Changed`, `Deprecated` and `Remove` in that order. A section with nothing in it is left out. Only what is built, tested and working in the repository is listed; planned work is not announced here (see `docs/planned_features.md` and `docs/waves/`).
 
+## [0.11.0] - December - 24 - 2026
+
+### Added
+- **The Findings page** (MOD-19): everything dp's checks found, by how serious it is, with what to do about it and what dp could not check. The number of warnings nobody has looked at stands on the **Findings** button, in the bell and on the home page of a hub.
+- **Acknowledge a finding** (MOD-19): say why it is fine. The reason, your name and the date are kept in the model, so they go through drafts, undo, `dp diff` and git like any other change. When the finding is gone, dp says that the acknowledgement has nothing left to stand on, and never removes it by itself.
+- A Findings overlay colours each box by its most serious open finding and says it in words. A lens can start with it (MOD-19).
+- Two new checks: a step of a connector that names an element which is not in the model, and bottleneck candidates, which are parts that at least four others have a line to (MOD-19).
+- **The Rules page** (MOD-20): switch each check on or off, say how serious it is, and set its limits. The choice belongs to the project. No rule ever stops a save.
+- **C4 basics**, a set of rules that is on by default: every element has a description, containers and components name their technology, every line says what flows, and a flow stays on one level. "TBD" counts as filled in (MOD-16, MOD-20).
+- **Five sets of rules to switch on** (MOD-20): Structure (loops, layers, a front end that goes straight to a database), Data (who writes the same data, who can read sensitive data), Microservices, Event-driven and Security basics. They read the model only, and each says what it could not judge.
+- `dp check --preset NAME` also runs a set of rules, this once, and `dp check --fail-on warn|error` says when to fail (MOD-20).
+- **The Metrics page** (COD-12): how many others depend on each system, container and component, on how many it depends, its instability, and loops of dependencies, counted from the lines of the model. Each figure has its formula and an example from your model. The element panel has them under **Coupling**, and four overlays show them on the diagram.
+- `dp metrics` prints the same figures as a table, JSON or CSV (COD-12).
+- A tab on the Metrics page shows files, languages, size and coupling from the last code scan, marked as approximate (COD-12).
+- **Design review by hand** (REC-05): go through 12 common design problems, reference notes, open findings and rules for the whole model, a system or a container, on main or in a draft. Each row takes one of four answers and a note, and shows what dp's own checks say beside it. No LLM is needed.
+- An answer of a review can become a comment or a task on the checklist (REC-01, REC-05).
+- `dp checklist` prints the checklist with the state and answer of each item, and the design reviews (REC-05).
+- Each reference note has an address of its own. A rule links to its notes, and a note names the rules it explains (REC-06).
+- `dp check --json` lists every finding, what is acknowledged, acknowledgements with no finding, and what was not checked (MOD-19).
+- `dp diff` and the change list of a draft show acknowledgements and changed rules (MOD-19, MOD-20).
+- `dp export html --without findings` leaves findings and acknowledgements out, `--with metrics` adds the Metrics page, and `--with checklist` shows the design reviews of main as text (PRO-18).
+- The demo has a finding to acknowledge and a rule to break, and its tour has stops for findings, metrics and design reviews.
+
+### Fixed
+- **Security: BMO's challenge no longer sends the full path of your code folder.** When a code path was missing, the prompt named the folder on your computer. The preview showed it (COD-03).
+- **Security: the example workflow for GitHub Actions no longer puts the name of the base branch into a command.** If you copied `github-actions.yml` before, copy the step "Describe the changes" again.
+- Security: `dp diff` and the report of `dp export html` print control and direction characters as spaces. `--json` and `--out` stay exact (COD-03).
+- A flow step whose number is stored as a number no longer stops `dp check` and the flows from being read (MOD-17).
+- One project that dp cannot read no longer takes the home page of a hub away from the others: it gets a card that says so (HUB-04).
+- Opening a diagram of a very large model no longer computes every other diagram first (COD-12).
+- With the keyboard, opening a page over the diagram moves the focus into it, and closing it gives the focus back.
+- The counts and the empty values in the overlay dock are easier to read.
+
+### Changed
+- **`dp check --strict` can fail on a model that passed before,** because empty fields are warnings now. Fill them in, write "TBD", acknowledge them, switch the rule or **C4 basics** off, or use `--fail-on error` in place of `--strict` (MOD-16, MOD-20).
+- Empty fields are listed on the Findings page and not counted in the number on its button (MOD-20).
+- `dp check` does not print an acknowledged warning, and `--strict` does not fail on it. The last line counts them. New notes say which rules a project switched off or made less serious (MOD-19, MOD-20).
+- "Uses 2", "Uses 3" and so on count as no label, also on the checklist (MOD-16).
+- Code that was closed for the import after the last scan is no longer named as not mapped to a component (MOD-19).
+- BMO's challenge is told what the rules found on the diagram, and BMO's prompts say that coupling figures are not in them (COD-11).
+- A static export holds the open findings and the acknowledgements, with their reasons and names, unless you leave them out (PRO-18).
+- **Do not mix 0.10.0 and 0.11.0 in a project that has design reviews.** 0.10.0 drops the answers of a review row that it saves, and its "Clear done" deletes answered rows (REC-05). It also reports a lens that starts with a Findings or Coupling overlay as a problem.
+- The checklist keeps fields it does not know, so that files of a newer dp stay whole (REC-05).
+
 ## [0.10.0] - December - 23 - 2026
 
 ### Added
