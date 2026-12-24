@@ -25,7 +25,7 @@ A person reviews a design without an LLM: a list of problems to look for, answer
 
 1. **Found, acknowledged, nothing found, gone, not checked and why, switched off, or no check for this.** One run of the checks for each request, never stored. dp's word and the person's answer stand side by side, and neither changes the other.
 2. **A rule that the project has not on runs for this review only.** One that a person switched off does not run, and the row says so.
-3. **dp never says "nothing found" where it could not look.** For that, a finding records every element it is about now (its evidence names the first 20), and a run lists what it could not tell.
+3. **dp never says "nothing found" where it could not look.** So each finding records every element it is about, also those its evidence has no room for, and a run lists what it could not tell.
 
 ### From an answer to something to do
 
@@ -70,11 +70,11 @@ REC-05 holds the decision. REC-01, REC-06, MOD-19, MOD-20, COD-03 and PRO-18 say
 
 An answer and a note go through `PATCH /api/checklist/:id`, which takes `verdict` now. No `dp.*` key, command or flag is new. Item files of older versions open and save byte for byte as before (`tests/fixtures/compat/` is untouched).
 
-**README:** "See what needs a look" says that you can review a design yourself, and the picture of the Findings page was taken again, because it has a new button. Eight sentences elsewhere are a little shorter, so that the page stays within its limit of 1,500 words.
+**README:** "See what needs a look" says that you can review a design yourself, and the picture of the Findings page was taken again, because it has a new button. Some sentences elsewhere are shorter and one caption is gone, so that the page stays within its limit of 1,500 words.
 
 ## How it was checked
 
-- **CI.** Every step passed on `@@SHA@@`: @@UNIT@@ unit, API and CLI tests, @@BROWSER@@ browser tests, the demo, the package. The first full run, before the last code review, passed too (7,629 and 922).
+- **CI.** Every step passed on `5cc4bf2`: 7,632 unit, API and CLI tests, 925 browser tests, the demo, the package. The first full run, before the last code review, passed too (7,629 and 922).
 - **Time budgets.** The three test files with time budgets ran alone, as before. In a run beside other programs, one of them was over its budget by 0.3 ms ("L findings, every preset", 420 ms); alone it takes 222 to 241 ms.
 - **Tests.** `tests/TESTS.csv` went from 6,471 rows to 6,674. Ten new unit test files (`tests/unit/review-*.test.ts`) and `tests/browser/review.spec.ts`, written by agents that did not build the feature. The tests for the last code review's findings were written with their fixes.
   - 24 deliberate breaks of the code, one at a time (the version checks, the four permissions, the rollback of a comment, the filter that keeps a review out of an import, and others), were each caught by a test.
@@ -84,7 +84,8 @@ An answer and a note go through `PATCH /api/checklist/:id`, which takes `verdict
   - six exports with different `--with` and `--without` choices, with the written files searched for the texts of rows, notes, follow-ups and comments: what the report says is what is there;
   - `dp checklist` as text and JSON;
   - the prompt of an import built after the reviews: nothing of a review is in it;
-  - in the built app, by scripts in a browser: about 100 checks, the focus at five window sizes, with answers of the server held back while the person went elsewhere.
+  - in the built app, by scripts in a browser: about 100 checks, the focus at five window sizes, with answers of the server held back while the person went elsewhere;
+  - stop 28 of the tour, step by step, on a new demo folder.
 - **BMO.** No prompt changed. `dp bmo eval --canned`: every canned answer scored as its kind says (180 answers, 32 cases).
 
 ### The reviews
@@ -118,7 +119,7 @@ An answer and a note go through `PATCH /api/checklist/:id`, which takes `verdict
 2. **The first rename of a new element changes its ID.** A row about it then says that it is not in this version. Checklist items and comments behave so already.
 3. **Comments made from a row leave with an export** also where the row does not. The report counts them, and `--without comments` leaves all comments out. Once a review is deleted, its follow-ups and comments are like any other, and the report does not count them.
 4. **BMO's context packs mark such a comment as typed by a person,** although it starts with the row's text, which dp wrote. The note for [Wave 19](wave-19-lenses-for-roles.md) says so.
-5. **Who can read sensitive data:** the check names one way for each of the first five people. For a container that is on none of these ways dp says "not checked", although it may know that nothing leads through it.
+5. **Who can read sensitive data:** the check names one way for each of the first five people. For every other container dp says "not checked", also when no person's way leads through it.
 6. **A person with `comment` and without `checklist`** can read a review and cannot turn a row into a comment on the page. The route would allow it.
 7. **A single row cannot be deleted.** "Does not apply" sets it aside.
 8. **Two people on one row:** the page asks only about what it knows. A note that somebody saved a moment ago, and that the page has not loaded yet, is replaced without a question, as everywhere in dp: the last one counts.
