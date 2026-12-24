@@ -123,8 +123,14 @@ export interface RowGroup {
   parts: { title: string | null; rows: DesignReviewRow[] }[];
 }
 
-const GROUP_TITLE: Record<string, string> = { list: "Design review list", note: "Reference notes", finding: "Findings", rule: "Rules" };
-const GROUP_ORDER = ["list", "note", "finding", "rule"];
+/** The groups in their order. A map, since the word is from a file: "constructor" is a source dp does not know, too. */
+const GROUP_TITLE: ReadonlyMap<string, string> = new Map([
+  ["list", "Design review list"],
+  ["note", "Reference notes"],
+  ["finding", "Findings"],
+  ["rule", "Rules"],
+]);
+const GROUP_ORDER = [...GROUP_TITLE.keys()];
 
 /** The rows by where they come from, in the order they have. A source this dp does not know comes last, under its own word. */
 export function groupRows(rows: readonly DesignReviewRow[]): RowGroup[] {
@@ -132,7 +138,7 @@ export function groupRows(rows: readonly DesignReviewRow[]): RowGroup[] {
   for (const row of rows) {
     const key = row.item.review?.from.type ?? "other";
     let g = groups.get(key);
-    if (!g) groups.set(key, (g = { key, title: GROUP_TITLE[key] ?? key, parts: [] }));
+    if (!g) groups.set(key, (g = { key, title: GROUP_TITLE.get(key) ?? key, parts: [] }));
     const title = key === "list" ? row.source : null;
     const part = g.parts.find((p) => p.title === title);
     if (part) part.rows.push(row);

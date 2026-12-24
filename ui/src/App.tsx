@@ -568,8 +568,17 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
       setSelection(null);
       setPage(reviewPage(), { replace: decisionsOpen || notesOpen || importOpen || accessOpen || referenceOpen || findingsOpen || metricsOpen || rulesOpen || reviewOpen });
     });
-  /** Another address of the Review page. What the page does by itself (a review just started or deleted, another scope in the form) is no step of its own, and asks nothing. */
+  /** Another address of the Review page. Another scope in its form is no step of its own. */
   const goToReview = (next: string, o: { replace?: boolean } = {}) => (o.replace ? setPage(next, { replace: true }) : followTo(next));
+  /**
+   * The Review page goes on by itself: a review was started or deleted, which was asked for at `from`. A person who went elsewhere
+   * while the server worked stays there, and so does one with unsaved work on the way. True when it went.
+   */
+  const goOnToReview = (next: string, from: Place): boolean => {
+    if (leaves(from, placeOf(window.location.href)).length > 0 || !mayMove({ page: next })) return false;
+    setPage(next, { replace: true });
+    return true;
+  };
   /** Open the Rules page (the selection goes). */
   const openRules = () =>
     void move({ page: "rules", selection: null }, () => {
@@ -674,6 +683,12 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
       setChatOpen(false);
       setPage(null, { replace: true });
       setChecklistOpen(true);
+    });
+  /** The same, at one item of it. */
+  const openTask = (id: string) =>
+    void move({ page: null }, () => {
+      openChecklist();
+      checklist.show(id);
     });
   const openChat = () => {
     setChecklistOpen(false);
@@ -957,9 +972,9 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
    * From the bell or a BMO cite (REC-03): show a comment thread. One about a diagram opens that diagram; one about an object
    * selects the object, whose panel holds its discussion. What has no panel here (a relationship that no diagram draws as a line of
    * its own, an object that is not in this version) is shown in the list of the open diagram. Nothing is shown when the person stays
-   * with unsaved changes.
+   * with unsaved changes. `focus`: the thread takes the focus (from the Review page, which closes with the button).
    */
-  const openThread = async (id: string) => {
+  const openThread = async (id: string, focus = false) => {
     const t = comments.threads.find((x) => x.id === id);
     if (!t) return;
     const { type, id: about } = t.target;
@@ -968,7 +983,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     const went = line ?? (inList ? (key ? open(key) : true) : type === "element" ? reveal(about) : open(about));
     if (!(await went)) return;
     if (!rightOpen) toggleRight();
-    comments.show(id, inList);
+    comments.show(id, inList, focus);
   };
 
   /** From the bell (Wave 34): show what a notice is about. */
@@ -1824,6 +1839,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                   canAcknowledge={findings.can && !testingOn}
                   canRules={!panelState.readOnly}
                   onGo={goToReview}
+                  onGoOn={goOnToReview}
                   onClose={closePage}
                   onOpenVersion={(model) => switchTo(model, model === "main" ? null : "base")}
                   onReveal={revealRef}
@@ -1832,8 +1848,8 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                   onOpenRule={openRule}
                   onOpenNote={openReferenceNote}
                   onOpenReference={() => followTo(notePage(null))}
-                  onOpenThread={(id) => void openThread(id)}
-                  onOpenChecklist={openChecklist}
+                  onOpenThread={(id) => void openThread(id, true)}
+                  onOpenTask={openTask}
                 />
               )}
               {metricsOpen && (

@@ -1,10 +1,11 @@
 // One design review (REC-05, Wave 31), for the Review page: its rows with what dp says about each, and the changes of them.
 // The server runs dp's checks at each load, so it is asked again when the model, its version or its rules change, and when the rows
 // changed on the checklist without this page. An answer or a note saved here changes its row from the server's reply: no check runs
-// for it. Saves go one after another; what was chosen meanwhile is sent when its turn comes, the last choice of a row only.
+// for it. Saves go one after another, each to the version it was made in; what was chosen meanwhile is sent when its turn comes,
+// the last choice of a row only.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError, requestedModel } from "../api";
+import { api, ApiError, madeIn, requestedModel, type MadeIn } from "../api";
 import { errorMessage, run } from "../common/notify";
 import { countRows, reviewStamp } from "../common/reviewText";
 import type { ChecklistApi } from "./useChecklist";
@@ -31,10 +32,14 @@ export interface ReviewApi {
   note(row: string, text: string): Promise<boolean>;
   followUp(row: string, text: string): Promise<boolean>;
   comment(row: string, body: { text: string; kind: CommentKind; target?: CommentTarget; author?: string }): Promise<boolean>;
-  /** Start a review: its ID, or null when it was refused (the error is shown). */
-  start(body: DesignReviewRequest): Promise<string | null>;
+  /** Start a review: null when it was refused (the error is shown). */
+  start(body: DesignReviewRequest): Promise<DesignReviewResponse | null>;
+  /** The page goes to a review that was just started: its rows are here already, so it is not asked for again. */
+  show(made: DesignReviewResponse): void;
   /** Delete the review shown. */
   remove(): Promise<boolean>;
+  /** The review of the address was deleted here. */
+  removed: boolean;
 }
 
 interface Held {
@@ -58,6 +63,7 @@ export function useReview(state: AppState, checklist: ChecklistApi, id: string |
   const [held, setHeld] = useState<Held | null>(null);
   const [failed, setFailed] = useState<{ of: string; id: string; text: string; gone: boolean } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [removed, setRemoved] = useState<string | null>(null);
   /** The answers chosen and not yet stored. */
   const [wanted, setWanted] = useState<ReadonlyMap<string, string | null>>(new Map());
   const wantedNow = useRef(wanted);
@@ -111,7 +117,7 @@ export function useReview(state: AppState, checklist: ChecklistApi, id: string |
     return work;
   }, []);
 
-  /** The review that was just started: its rows are here already. */
+  /** The review the page is about to show (`show`). */
   const started = useRef<string | null>(null);
   const { version } = state;
   const rules = JSON.stringify(state.rulesSettings);
@@ -133,10 +139,11 @@ export function useReview(state: AppState, checklist: ChecklistApi, id: string |
   }, [list, reload]);
 
   const queue = useRef<Promise<unknown>>(Promise.resolve());
-  /** One after another; a failure is shown, and gives undefined. */
-  const save = <T>(fn: () => Promise<T>): Promise<T | undefined> => {
+  /** One after another; a failure is shown, and gives undefined. `fn` sends to the version on screen now, whichever is there at its turn. */
+  const save = <T>(fn: (at: MadeIn) => Promise<T>): Promise<T | undefined> => {
     saving.current++;
-    const mine = queue.current.then(() => run(fn)).finally(() => saving.current--);
+    const at = madeIn(now.current.model);
+    const mine = queue.current.then(() => run(() => fn(at))).finally(() => saving.current--);
     queue.current = mine;
     return mine;
   };
@@ -157,7 +164,7 @@ export function useReview(state: AppState, checklist: ChecklistApi, id: string |
     return done !== undefined;
   };
   const patch = async (row: string, body: Parameters<typeof api.checklistPatch>[1]): Promise<boolean> => {
-    const item = await save(() => api.checklistPatch(row, body));
+    const item = await save((at) => api.checklistPatch(row, body, at));
     if (item) stored(row, item);
     return after(item);
   };
@@ -174,7 +181,7 @@ export function useReview(state: AppState, checklist: ChecklistApi, id: string |
     verdictOf: (item) => (wanted.has(item.id) ? wanted.get(item.id)! : (item.verdict ?? null)),
     answer: async (row, verdict) => {
       want(new Map(wantedNow.current).set(row, verdict));
-      const item = await save(async () => (wantedNow.current.get(row) === verdict ? api.checklistPatch(row, { verdict }) : null));
+      const item = await save(async (at) => (wantedNow.current.get(row) === verdict ? api.checklistPatch(row, { verdict }, at) : null));
       // Another choice for the row followed: that one is sent, and says what became of it.
       if (item === null) return false;
       if (item) stored(row, item);
@@ -189,12 +196,12 @@ export function useReview(state: AppState, checklist: ChecklistApi, id: string |
     skip: (row, on) => patch(row, { status: on ? "skipped" : "open" }),
     note: (row, text) => patch(row, { answer: text }),
     followUp: async (row, text) => {
-      const task = await save(() => api.reviewFollowUp(row, text));
+      const task = await save((at) => api.reviewFollowUp(row, text, at));
       if (task) change(row, (r) => ({ ...r, followUps: [...r.followUps, task] }));
       return after(task);
     },
     comment: async (row, body) => {
-      const made = await save(() => api.reviewComment(row, body));
+      const made = await save((at) => api.reviewComment(row, body, at));
       if (made) {
         change(row, (r) => ({ ...r, item: { ...made.item, ...(r.item.missing ? { missing: true } : {}) }, thread: { id: made.thread.id, status: made.thread.status } }));
         onComment();
@@ -202,21 +209,28 @@ export function useReview(state: AppState, checklist: ChecklistApi, id: string |
       return after(made);
     },
     start: async (body) => {
-      const made = await run(() => api.startReview(body));
+      const at = madeIn(now.current.model);
+      const made = await run(() => api.startReview(body, at));
       if (!made) return null;
+      void checklist.reload();
+      return made;
+    },
+    show: (made) => {
       edits.current++;
       setHeld({ of: now.current.of, id: made.review.id, data: made });
       started.current = made.review.id;
-      void checklist.reload();
-      return made.review.id;
     },
     remove: async () => {
       if (id === null) return false;
-      const done = await run(() => api.deleteReview(id));
-      // Its rows leave the checklist now: nothing is to be asked about them again.
-      if (done !== undefined) setHeld(null);
+      const done = await save((at) => api.deleteReview(id, at));
+      if (done !== undefined) {
+        setRemoved(id);
+        // Its rows leave the checklist now: nothing is to be asked about them again. Another review may be on screen by now.
+        setHeld((h) => (h?.id === id ? null : h));
+      }
       await checklist.reload();
       return done !== undefined;
     },
+    removed: id !== null && removed === id,
   };
 }

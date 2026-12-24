@@ -33,6 +33,11 @@ export interface ChecklistApi {
   askFor(target: CommentTarget | null): void;
   /** The card has handled the request. */
   clearAsk(): void;
+  /** Bring this item into sight on the card, with the focus on it (from the task a row of a design review was followed up with). */
+  show(id: string): void;
+  /** The item to bring into sight, until the card did (`clearShow`). */
+  toShow: string | null;
+  clearShow(): void;
   reload(): Promise<void>;
   add(body: { text: string; kind?: ChecklistKind; section?: string; target?: CommentTarget }): Promise<ChecklistItem | undefined>;
   patch(id: string, patch: ChecklistPatch): Promise<boolean>;
@@ -45,6 +50,7 @@ export interface ChecklistApi {
 export function useChecklist(state: AppState | null, onChanged?: () => void): ChecklistApi {
   const [data, setData] = useState<ChecklistResponse | null>(null);
   const [ask, setAsk] = useState<ChecklistAsk | null>(null);
+  const [toShow, setToShow] = useState<string | null>(null);
   const seq = useRef(0);
   const loaded = !!state;
   const version = state?.version;
@@ -86,6 +92,9 @@ export function useChecklist(state: AppState | null, onChanged?: () => void): Ch
     ask,
     askFor: (target) => setAsk((a) => ({ seq: (a?.seq ?? 0) + 1, target })),
     clearAsk: () => setAsk(null),
+    show: setToShow,
+    toShow,
+    clearShow: () => setToShow(null),
     reload,
     add: (body) => act(() => api.checklistAdd(body)),
     patch: async (id, patch) => (await act(() => api.checklistPatch(id, patch))) !== undefined,

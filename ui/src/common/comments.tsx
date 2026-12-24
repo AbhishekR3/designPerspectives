@@ -88,9 +88,10 @@ export interface CommentsApi {
   request: { seq: number; key: string } | null;
   claimed: { current: number };
   /** Bring this thread into sight in the discussion of its object or diagram, a resolved one too (from the bell, a cite of BMO).
-   *  `inList`: in the list of the diagram on screen, for a thread whose object has no panel here. */
-  show(id: string, inList?: boolean): void;
-  shown: { seq: number; id: string; inList: boolean } | null;
+   *  `inList`: in the list of the diagram on screen, for a thread whose object has no panel here. `focus`: the thread takes the
+   *  focus, for a page that closes with the button that asked for it. */
+  show(id: string, inList?: boolean, focus?: boolean): void;
+  shown: { seq: number; id: string; inList: boolean; focus: boolean } | null;
   shownDone: { current: number };
   add(kind: CommentKind, target: CommentTarget, diagram: string | null, text: string, author: string, position?: Pt, anchor?: CommentAnchor, files?: Uploaded[]): Promise<boolean>;
   /** Place the note of a diagram thread at a point of that diagram (canvas units), or take it off the diagram (null).
@@ -188,7 +189,7 @@ export function useComments(state: AppState | null): CommentsApi {
     claimed,
     viewCentre,
     askFor: (t) => setRequest((r) => ({ seq: (r?.seq ?? 0) + 1, key: targetKey(t) })),
-    show: (id, inList = false) => setShown((s) => ({ seq: (s?.seq ?? 0) + 1, id, inList })),
+    show: (id, inList = false, focus = false) => setShown((s) => ({ seq: (s?.seq ?? 0) + 1, id, inList, focus })),
     shown,
     shownDone,
     add: (kind, target, diagram, text, author, position, anchor, files) =>
@@ -671,8 +672,12 @@ function useShownThread<E extends HTMLElement>(c: CommentsApi | null, inList: bo
     if (!c || !asked || !thread || c.shownDone.current === asked.seq) return;
     if (!there) return bring(thread);
     c.shownDone.current = asked.seq;
-    const el = root.current?.querySelector(`[data-testid="thread-${thread.id}"]`);
+    const el = root.current?.querySelector<HTMLElement>(`[data-testid="thread-${thread.id}"]`);
     el?.scrollIntoView({ block: "nearest" });
+    if (el && asked.focus) {
+      el.tabIndex = -1;
+      el.focus({ preventScroll: true });
+    }
     el?.classList.add("flash");
     window.setTimeout(() => el?.classList.remove("flash"), 1600);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per request, as soon as the thread is in the list

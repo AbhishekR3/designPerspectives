@@ -52,7 +52,7 @@ export interface RowCtx {
   onOpenRule(rule: string): void;
   onOpenNote(slug: string): void;
   onOpenThread(id: string): void;
-  onOpenChecklist(): void;
+  onOpenTask(id: string): void;
 }
 
 export function ReviewRow({ row, level, ctx }: { row: DesignReviewRow; level: 3 | 4; ctx: RowCtx }) {
@@ -105,6 +105,7 @@ export function ReviewRow({ row, level, ctx }: { row: DesignReviewRow; level: 3 
       ref={root}
       className="dreview-row"
       data-testid={`review-row-${id}`}
+      data-review-row={id}
       data-state={state}
       onFocus={(e) => (inRow.current = !e.target.closest(".findings"))}
       // A button that is disabled while it sends loses the focus, and nobody left the row.
@@ -209,7 +210,7 @@ export function ReviewRow({ row, level, ctx }: { row: DesignReviewRow; level: 3 
           )}
           {row.followUps.map((t) => (
             <li key={t.id} data-testid={`review-follow-up-of-${id}-${t.id}`}>
-              <button className="link" onClick={ctx.onOpenChecklist} title="Open the checklist" data-testid={t.status === "open" ? `review-task-${id}` : undefined}>
+              <button className="link" onClick={() => ctx.onOpenTask(t.id)} title="Show it on the checklist" data-testid={t.status === "open" ? `review-task-${id}` : undefined}>
                 Follow-up: {t.text}
               </button>{" "}
               <span className="muted small">{t.status === "done" ? "done" : t.status === "skipped" ? "skipped" : "open"}</span>
@@ -359,7 +360,7 @@ function Dp({ row, level, ctx, heading }: { row: DesignReviewRow; level: 3 | 4; 
               <>
                 <span className="muted">Checked with the rule</span>{" "}
                 {open ? (
-                  <button className="link small" onClick={open} title={`${r.id}: show it on the Rules page`}>
+                  <button className="link small" onClick={open} title={`${r.id}: show it on the Rules page`} aria-label={`${title}, the rule for: ${text}`}>
                     {title}
                   </button>
                 ) : (
@@ -424,10 +425,10 @@ function Note({ item, ctx }: { item: ChecklistItem; ctx: RowCtx }) {
       </label>
       {dirty && (
         <div className="dreview-actions">
-          <button className="small primary" aria-busy={busy} onClick={() => void save()} title="Ctrl/Cmd+S" data-testid={`review-note-save-${id}`}>
+          <button className="small primary" aria-busy={busy} onClick={() => void save()} title="Ctrl/Cmd+S" aria-label={`Save the note: ${item.text}`} data-testid={`review-note-save-${id}`}>
             Save the note
           </button>
-          <button className="small" onClick={() => void cancel()} data-testid={`review-note-cancel-${id}`}>
+          <button className="small" onClick={() => void cancel()} aria-label={`Cancel the note: ${item.text}`} data-testid={`review-note-cancel-${id}`}>
             Cancel
           </button>
         </div>
@@ -443,9 +444,9 @@ function Note({ item, ctx }: { item: ChecklistItem; ctx: RowCtx }) {
 }
 
 /** A small form of a row, that says where its text goes. */
-function ActForm({ label, testId, children }: { label: string; testId: string; children: ReactNode }) {
+function ActForm({ label, about, testId, children }: { label: string; about: string; testId: string; children: ReactNode }) {
   return (
-    <div className="dreview-form" role="group" aria-label={label} data-testid={testId}>
+    <div className="dreview-form" role="group" aria-label={`${label}: ${about}`} data-testid={testId}>
       <p className="strong">{label}</p>
       {children}
     </div>
@@ -461,7 +462,7 @@ function CommentForm({ row, ctx, onSend, onDone }: { row: DesignReviewRow; ctx: 
   const made = useRef(false);
   const place = places[Math.min(at, places.length - 1)]!;
   return (
-    <ActForm label="Turn into a comment" testId={`review-comment-form-${id}`}>
+    <ActForm label="Turn into a comment" about={row.item.text} testId={`review-comment-form-${id}`}>
       {places.length > 1 ? (
         <label className="field">
           <span>Put the comment on</span>
@@ -521,7 +522,7 @@ function FollowUpForm({ item, ctx, onSend, onDone }: { item: ChecklistItem; ctx:
       onDone(true);
     });
   return (
-    <ActForm label="Follow up" testId={`review-follow-up-form-${item.id}`}>
+    <ActForm label="Follow up" about={item.text} testId={`review-follow-up-form-${item.id}`}>
       <p>It goes on the checklist as an open task, in the section “Follow-ups from design reviews”.</p>
       <label className="field">
         <span>What is to be done</span>

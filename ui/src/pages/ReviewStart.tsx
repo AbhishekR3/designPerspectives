@@ -4,7 +4,7 @@
  * and the version shown; another scope loads them again, and the ticks that still have a row stay.
  */
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { SEVERITY_COLOR, SEVERITY_WORD } from "../common/findingsText";
 import { errorMessage } from "../common/notify";
@@ -19,8 +19,8 @@ interface Props {
   scope: string | null;
   /** Another scope was chosen: write it to the address. */
   onScope(id: string | null): void;
-  /** Resolves when the review is there, or was refused. */
-  onStart(body: DesignReviewRequest): Promise<void>;
+  /** Resolves whether the review was started; a refusal is shown. */
+  onStart(body: DesignReviewRequest): Promise<boolean>;
   onOpenReference(): void;
 }
 
@@ -34,7 +34,9 @@ export function ReviewStart({ state, scope, onScope, onStart, onOpenReference }:
   const [busy, guard] = useBusy();
   const [retry, setRetry] = useState(0);
 
-  const of = JSON.stringify([state.model.ref, state.version, asked]);
+  const scopeField = useRef<HTMLSelectElement>(null);
+
+  const of = JSON.stringify([state.model.ref, state.version, asked, retry]);
   useEffect(() => {
     let live = true;
     api.reviewChoices(asked).then(
@@ -50,7 +52,7 @@ export function ReviewStart({ state, scope, onScope, onStart, onOpenReference }:
     return () => {
       live = false;
     };
-  }, [of, asked, retry]);
+  }, [of, asked]);
 
   const data = choices?.data ?? null;
   const loading = !error && choices?.of !== of;
@@ -83,13 +85,17 @@ export function ReviewStart({ state, scope, onScope, onStart, onOpenReference }:
       data-testid="review-form"
       onSubmit={(e) => {
         e.preventDefault();
-        if (request && ready) void guard(() => onStart(request));
+        if (!request || !ready) return;
+        void guard(async () => {
+          // Refused: what can be chosen may have changed, so it is loaded again. The ticks that still have a row stay.
+          if (!(await onStart(request))) setRetry((n) => n + 1);
+        });
       }}
     >
       <p className="muted">A review is a list of rows, each a problem to look for. Look at the design, answer each row and note what you saw. The answers are kept with the checklist, for the team.</p>
       <label className="field dreview-scope">
         <span>What is reviewed</span>
-        <select value={asked ?? ""} onChange={(e) => onScope(e.target.value || null)} data-testid="review-scope">
+        <select ref={scopeField} value={asked ?? ""} onChange={(e) => onScope(e.target.value || null)} data-testid="review-scope">
           <option value="">The whole model</option>
           {groups.map((g) => (
             <optgroup key={g.label} label={g.label}>
@@ -117,15 +123,22 @@ export function ReviewStart({ state, scope, onScope, onStart, onOpenReference }:
             type="button"
             className="small"
             onClick={() => {
+              // The button goes with the error.
+              scopeField.current?.focus();
               setError(null);
-              setRetry(retry + 1);
+              setRetry((n) => n + 1);
             }}
+            data-testid="review-choices-retry"
           >
             Retry
           </button>
         </p>
       )}
-      {!data && !error && <p className="muted">Loading…</p>}
+      {!data && !error && (
+        <p className="muted" role="status">
+          Loading…
+        </p>
+      )}
       {data && picked && request && (
         <>
           <Part title="Design review list" chosen={request.list ? data.list.length : 0} of={data.list.length} testId="list">
@@ -271,7 +284,8 @@ export function ReviewStart({ state, scope, onScope, onStart, onOpenReference }:
           </Part>
 
           <div className="dreview-go">
-            <button type="submit" className="primary" disabled={!ready} aria-busy={busy} aria-describedby="review-total" data-testid="review-start">
+            {/* Kept focusable (`aria-disabled`): it waits for the choices after a refused start, with the focus on it. */}
+            <button type="submit" className="primary" aria-disabled={!ready || undefined} aria-busy={busy} aria-describedby="review-total" data-testid="review-start">
               Start the review
             </button>
             <span id="review-total" role="status" data-testid="review-total">

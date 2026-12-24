@@ -108,6 +108,22 @@ export function ChecklistCard({ state, api, selected, onReveal, onOpenDiagram, o
   const starters = data?.starters ?? [];
   const empty = !!data && items.length === 0;
 
+  // An item asked for from elsewhere (`ChecklistApi.show`): once it is on the card and the filter shows it, it takes the focus.
+  const list = useRef<HTMLDivElement>(null);
+  const { toShow, clearShow } = api;
+  const inItems = toShow !== null && items.some((i) => i.id === toShow);
+  const inSight = inItems && shownItems.some((i) => i.id === toShow);
+  useEffect(() => {
+    if (!inItems) return;
+    if (!inSight) return setFilter("all");
+    const row = list.current?.querySelector<HTMLElement>(`[data-testid="checklist-item-${CSS.escape(toShow!)}"]`);
+    if (row) {
+      row.tabIndex = -1;
+      row.focus();
+    }
+    clearShow();
+  }, [toShow, inItems, inSight]); // eslint-disable-line react-hooks/exhaustive-deps -- one request is handled once
+
   const [text, setText] = useState("");
   const [kind, setKind] = useState<ChecklistKind>("task");
   const [busy, setBusy] = useState(false);
@@ -190,7 +206,7 @@ export function ChecklistCard({ state, api, selected, onReveal, onOpenDiagram, o
         </div>
       )}
 
-      <div className="bmo-chat-log cl-list" data-testid="checklist-list">
+      <div ref={list} className="bmo-chat-log cl-list" data-testid="checklist-list">
         <UnreadableFiles files={data?.unreadable ?? []} noun="checklist" testId="checklist-unreadable" />
         {!data && <p className="muted small">Loading…</p>}
         {data && (
@@ -370,14 +386,14 @@ function Reviews({
   );
   return (
     <div className="cl-section" data-testid="checklist-reviews">
-      <h3 className="cl-section-head">
-        <span>Design reviews</span>
+      <div className="cl-section-head">
+        <h3>Design reviews</h3>
         {canStart && onOpen && (
           <button className="link small" onClick={() => onOpen(newReviewPage())} data-testid="checklist-review-new">
             Start a review
           </button>
         )}
-      </h3>
+      </div>
       {reviews.length > 0 && (
         <ul role="list" className="cl-items">
           {reviews.slice(0, REVIEWS_SHOWN).map(line)}
