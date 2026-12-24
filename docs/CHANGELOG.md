@@ -2,6 +2,72 @@
 
 This file follows [Semantic Versioning](https://semver.org). Every version is `## [x.y.z] - Month - DD - YYYY`, newest first, with the sections `Added`, `Fixed`, `Changed`, `Deprecated` and `Remove` in that order. A section with nothing in it is left out. Only what is built, tested and working in the repository is listed; planned work is not announced here (see `docs/planned_features.md` and `docs/waves/`).
 
+## [0.10.0] - December - 23 - 2026
+
+### Added
+- **The guided import** (COD-17): **Guide me** on the Import page asks questions about what the scan found and what the code cannot say, one page at a time, and turns the answers into one draft per level. No LLM is needed. "I don't know" is an answer, and it goes on the checklist.
+- **"How do you want to start?"** (HUB-01): the New project dialog offers seven starts (from code with an LLM or without one, by hand or by hand with LLM help, the demo, a model that is already in a folder, a copy of another project), and an empty landscape offers the first four.
+- **BMO in the guided import** (COD-17): "Ask BMO about this level" puts BMO's names, descriptions, labels and files beside dp's own proposal, each with a button that fills the field. Nothing is saved or drawn until a person says so. What only BMO found, and BMO's own questions, are pages of the guided import.
+- BMO's import prompts say what people answered and wrote in the guided import, and can hold files that they name (COD-03, COD-17).
+- One prompt to copy into a chat app, for people without a coding agent or a key (COD-08).
+- The scan also reads README lines, package descriptions, owners from a CODEOWNERS file, links between compose services, and Maven, Gradle, Cargo, Bundler, Composer and .NET project files. It asks about packages it does not know instead of leaving them out (COD-02).
+- Folders with tests, documentation, examples and the like are no longer proposed as components. The Import page lists them, each with "Add back" (COD-02).
+- `dp scan` says how many questions of the guided import wait (COD-17).
+- An import file can carry key code, and an import by BMO can propose it. dp checks each entry (COD-02, COD-15).
+- **Code search** (COD-06): `dp find NAME --code` on the command line, and `where NAME` in BMO, find a name in the code folder with no LLM. Definitions come first, and secrets are masked.
+- **Key code** (COD-15): pin up to 12 files and named places on an element. dp checks them against the code, on the element and in `dp check`, and suggests files on request. BMO can propose them, and only a place that dp verified can be pinned. `--without keycode` leaves key code out of the static export.
+- **More languages at the code level** (COD-06): import lines, function lists and import checks for Java, Kotlin, Scala, C#, Go, Rust, C, C++, Ruby and PHP, and function lists for Swift.
+- Backtracking shows whole code files with highlights (pinned, changed, used by another step), and code can be pinned and unpinned there (COD-04).
+- The code diagram has "Only files on a line to another element", and lists the imports that match several files (COD-05, COD-06).
+- BMO can say which file such an import means (`resolve-imports`). dp checks the answer and only shows it (COD-06).
+- dp reads `.github/`, `.gitlab-ci.yml`, `.env.example` and a few more hidden paths, masked and never written. A project can add up to 50 more on the Roles tab (SEC-02).
+- An element shows how many of its files are in each language (COD-06).
+- **Local model servers that speak the OpenAI chat API** can be used for BMO, beside Ollama (`openai-compatible`; COD-16).
+- **One context window per model** (COD-16): typed, reported by Ollama, or from dp's table. The size of a request is shown before a run, and a prompt that does not fit is refused.
+- **Check** in the BMO settings and `dp bmo status --runtime` show Ollama's window for a model and its GPU share, and a keep-alive for Ollama can be set (COD-16).
+- **BMO's chats are kept** (COD-09): open, continue or delete them. Only you see yours. The newest 50 per project are kept, sealed on this computer, with secrets masked.
+- **A question that is too large is split into turns** (COD-13). Each is previewed and confirmed on its own, and a last turn combines the answers.
+- "Ask again with X included", for something BMO was not shown because of its size (COD-13).
+- **Imports in parts** (COD-13): containers, the inside of a container and label suggestions can be asked in parts. dp puts the answers into one draft by fixed rules, with no LLM, and names every difference in a warning.
+- The prompt for your own coding agent says when it left something out for its size and parts would hold it (COD-13).
+
+### Fixed
+- **Security: a scan no longer writes the address of a compose `build:` into the committed `evidence.json`.** If a compose file of yours had a token in such an address, replace the token where it was issued and scan again (COD-03).
+- Security: a repository's own git settings can no longer start a program when dp reads it (DRF-05).
+- Security: the files in `architecture/import/` are no longer read or written through a link that leads out of the project (COD-03).
+- Security: the code viewer, the code tree, the code diagram and the import checks no longer show or read the project's own `architecture/` and `.dp/` folders or BMO's hand-off folder when the code folder holds them (SEC-02).
+- Security: a secret behind another key on the same line, or anywhere in an object that names it, is masked in prompts (COD-03).
+- Security: text that `dp check`, `dp find`, `dp help`, `dp context`, `dp plan`, `dp import`, `dp scan` and `dp bmo run` print shows control and direction characters as spaces (COD-03).
+- A table, topic or field that is only named like a secret, such as `credentials`, no longer stops an export or an import, and `className` or `span` is no longer masked (COD-03).
+- A folder that only leads to one other folder no longer counts toward the scan's depth, so projects with long package paths give components without a setting (COD-02).
+- JavaScript and TypeScript imports in comments no longer draw lines, `import("x")` does, and `./x.js` finds `x.ts` (COD-06).
+- Changed lines in backtracking are those of the version shown (COD-04).
+- A relationship is no longer marked as contradicted when dp could not read the imports (COD-02).
+- A git version of a code folder that is a subfolder of its repository is no longer empty (DRF-05).
+- In a draft, a file can be mapped to an element whose code path is `.` (DRF-02).
+- A scan is refused, and BMO reads no file, while dp cannot read the import's intake. Before, they went on as if no path were closed (COD-03).
+- Label suggestions that come back through the Import page's hand-off replace "Uses" (COD-02).
+- An import for one container no longer lists the components of other containers as missing (COD-02).
+- An import with a relationship that asks for an ID is no longer refused because an earlier relationship of the same file took it (COD-02).
+- A changed scan file with an absolute path no longer hangs the Import page.
+- The draft of a container with thousands of files is made in seconds; with 10,000 files it took about 50 (COD-02).
+- A long prompt to Ollama is no longer cut without an error (COD-16).
+- Choosing another provider for BMO no longer keeps the typed address, so a key cannot go to the old one (COD-08).
+
+### Changed
+- The Import page starts with the guided import. The other steps are under **Advanced**, each marked "no LLM" or "needs an LLM" (COD-17).
+- **A project scanned before needs one new scan** (COD-02).
+- The import's readiness report counts and names what is left. The estimate in minutes and the percent are gone, also from `dp scan --json` (COD-02).
+- The review of an import says "You accepted this; dp could not check it" where that is so (COD-03).
+- A folder that is added to a hub with its own accepted roles or "not a secret" list needs a confirmation (HUB-01).
+- Security: a `GET` or `HEAD` to `/api/*` that a browser sends from another site or another port of this computer is refused with 403. The app, the CLI, scripts and typed addresses are not affected (SEC-01).
+- A question to BMO can name up to 50 objects (10 before), and the chat has no fixed limit on code: it follows the model's context window (COD-09).
+- Ollama is asked to refuse a prompt that is too long, and the cloud models in dp's table have a window limit in place of the budget refusal (COD-16).
+- What BMO reads about an object says when each of its relationships is used and what data it accesses (COD-11).
+- `dp users remove` also deletes the person's stored conversations (COD-09).
+- A code file at a hidden path is shown masked in every version (SEC-02).
+- Model files saved by 0.10.0 open in 0.9.0, which keeps key code. 0.9.0 asks for a scan of its own, refuses an import file with key code, and refuses a `.dp/bmo.json` that holds the new settings for the context window, the keep-alive or the `openai-compatible` provider (STK-04, COD-16).
+
 ## [0.9.0] - December - 21 - 2026
 
 ### Added
