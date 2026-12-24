@@ -1110,6 +1110,7 @@
     "version": 1
   },
   "dpPropertyKeys": [
+    "dp.acks",
     "dp.archType",
     "dp.attachments",
     "dp.catalog",

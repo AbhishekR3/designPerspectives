@@ -59,6 +59,10 @@
  *                    attachments.ts) or a file on the reader's computer (its path only: opened on request, or read
  *                    once for BMO when picked, only where dp runs on that computer, Wave 16b). Changed only by
  *                    `setAttachments` (never by updateElement / updateRelationship); the server sets type, size, by, at
+ *   dp.acks          JSON [{"finding","reason","by","date"}]     elements, relationships, views and the workspace itself;
+ *                    findings about it that someone acknowledged, in the order given ("finding": the finding's ID, made and
+ *                    checked by ackData.ts). Changed only by acknowledgements.ts; the server sets by and date. A copy of the
+ *                    object does not carry them, and `reslugElement` keeps their IDs in step with the object's
  *
  * and on views:
  *   dp.level         C4 level of a view dp keeps (C1 to C4)        views (diagrams.ts LEVEL_PROPERTY)
@@ -76,7 +80,7 @@
  *                    and code diagrams have no view, so they hold none). An unreadable value is reported by validate.ts
  *                    and never written over, as dp.stickies
  *
- * `withoutProperties` removes chosen keys (and, with `urls`, the Structurizr `url` of elements and relationships) from every element, relationship and view: the `--without` choices of a
+ * `withoutProperties` removes chosen keys (and, with `urls`, the Structurizr `url` of elements and relationships) from every element, relationship and view and from the workspace itself: the `--without` choices of a
  * static export (src/export/options.ts maps each name to its keys), run on the export's own copy of the model.
  *
  * DP_PROPERTY_KEYS below lists the same keys: keep the two in step (tests/unit/surface.test.ts checks that
@@ -86,6 +90,7 @@
 import path from "node:path";
 import { BUILT_IN_DOTS, closedInModel, hiddenInModel } from "./dotPaths.js";
 import { attachmentNameProblem, cleanAttacher, inlineJson, isObj, lineBreaksAsSpaces, localPathProblem, ONE_LINE_BAD, round2, str, trimEndSlashes, type Obj } from "./util.js";
+import { ACKS_KEY, retargetAcks } from "./ackData.js";
 import { anchorOn, freeStickies } from "./stickyData.js";
 import { STYLE_KEYS, type Sidecar } from "./designPerspectivesFile.js";
 import { tagsFor, VIEW_LISTS, type Element, type Kind, type Relationship, type Workspace } from "./workspace.js";
@@ -102,6 +107,7 @@ import {
   type AttachmentChange,
   type AttachmentRef,
   type AttachmentType,
+  type CommentTarget,
   type Condition,
   type DataAccess,
   type DataAsset,
@@ -163,6 +169,7 @@ export const CONDITION_KEY = "dp.condition";
  * The same list as the header comment of this file; part of the public surface (scripts/surface.ts).
  */
 export const DP_PROPERTY_KEYS: readonly string[] = [
+  "dp.acks",
   "dp.archType",
   "dp.attachments",
   "dp.catalog",
@@ -1457,7 +1464,8 @@ const RELATIONSHIP_KEY_PREFIXES = ["connector-", "code-"];
  * Relationship IDs made from the old ID (`<source>--<destination>`, possibly numbered) are renamed
  * too. References rewritten: relationship ends, connector stage links (`dp.stages`), every diagram
  * and flow view (key, scope, element and relationship lists), sidecar styles and layouts (diagram
- * keys and the IDs inside: elements, relationships, `derived:a->b`, `stage:`/`conn:` boxes).
+ * keys and the IDs inside: elements, relationships, `derived:a->b`, `stage:`/`conn:` boxes), and the IDs of the
+ * acknowledged findings on each object that gets a new ID or key (`dp.acks`).
  * If an old ID is still found anywhere afterwards (e.g. a deployment instance or another tool's
  * view refers to it), nothing is changed and the old ID is kept. Returns the element's ID.
  */
@@ -1508,10 +1516,15 @@ export function reslugElement(ws: Workspace, sidecar: Sidecar, oldId: string, na
   };
   const mapRecord = <T>(rec: Record<string, T>, f: (k: string) => string) => Object.fromEntries(Object.entries(rec).map(([k, v]) => [f(k), v]));
 
+  /** The object's new ID or key; the findings acknowledged on it follow. */
+  const renamed = (o: { properties?: Record<string, string> | null }, type: CommentTarget["type"], was: string, now: string): string => {
+    if (now !== was) retargetAcks(o, { type, id: was }, { type, id: now });
+    return now;
+  };
   for (const el of buildIndex(w).elements.values()) {
-    el.id = mapId(el.id);
+    el.id = renamed(el, "element", el.id, mapId(el.id));
     for (const r of el.relationships) {
-      r.id = mapId(r.id);
+      r.id = renamed(r, "relationship", r.id, mapId(r.id));
       r.sourceId = mapId(r.sourceId);
       r.destinationId = mapId(r.destinationId);
       const stages = getJson<Stage>(r, STAGES_KEY);
@@ -1523,7 +1536,7 @@ export function reslugElement(ws: Workspace, sidecar: Sidecar, oldId: string, na
   }
   for (const list of VIEW_LISTS) {
     for (const v of w.views[list]) {
-      v.key = mapKey(v.key);
+      v.key = renamed(v, "diagram", v.key, mapKey(v.key));
       for (const f of ["softwareSystemId", "containerId", "elementId"] as const) if (typeof v[f] === "string") v[f] = mapId(v[f]);
       for (const e of v.elements) e.id = mapId(e.id);
       for (const r of v.relationships) r.id = mapId(r.id);
@@ -1592,7 +1605,8 @@ export function moveElement(ws: Workspace, elementId: string, parentId: string):
 }
 
 /** Copy one element (not its children or connections) next to the original. The copy keeps cost, tags, attachments
- *  and the rest, but not the code paths (it would map to the same files). */
+ *  and the rest, but not the code paths (it would map to the same files) and not the acknowledged findings (nobody has looked
+ *  at the copy). */
 export function duplicateElement(ws: Workspace, sidecar: Sidecar, elementId: string): string {
   const idx = buildIndex(ws);
   const src = idx.el(elementId);
@@ -1611,6 +1625,7 @@ export function duplicateElement(ws: Workspace, sidecar: Sidecar, elementId: str
   copy.url = src.url ?? null;
   copy.properties = src.properties ? { ...src.properties } : null;
   setProp(copy, "dp.work", null); // linked work was removed; an old model's hidden dp.work is not copied
+  setProp(copy, ACKS_KEY, null);
   setProp(copy, CATALOG_KEY, null); // a copy named "X copy" is not the catalog's "X"
   setJson(copy, CODE_KEY, []);
   setJson(copy, KEY_CODE_KEY, []); // the copy maps no code, so it pins none (key code must lie inside the code paths)
@@ -2392,7 +2407,7 @@ export function removeTagGroupEverywhere(ws: Workspace, sidecar: Sidecar, group:
 }
 
 /**
- * Remove property keys from every element, relationship and view (the `--without` choices of a static export,
+ * Remove property keys from every element, relationship and view and from the workspace's own properties (the `--without` choices of a static export,
  * PRO-18: run on the export's own copy of the model, never on a project's model). A properties map left empty is
  * dropped, as `setProp` does. View lists dp does not model (deployment, filtered, image views) are cleaned too.
  */
@@ -2404,6 +2419,7 @@ export function withoutProperties(ws: Workspace, keys: readonly string[], opts: 
     for (const k of keys) delete props[k];
     o.properties = Object.keys(props).length ? props : null;
   };
+  clean(ws);
   const idx = buildIndex(ws);
   for (const el of idx.elements.values()) {
     clean(el);

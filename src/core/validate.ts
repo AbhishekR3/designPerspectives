@@ -6,6 +6,7 @@
  * so a file we write should load in Structurizr. Sidecar rules are ours.
  */
 
+import { ackProblems, ACKS_KEY } from "./ackData.js";
 import { decisionErrors } from "./decisions.js";
 import {
   ACCESS_KEY,
@@ -148,6 +149,11 @@ function modelErrors(ws: Workspace, sidecar: Sidecar): string[] {
   for (const el of idx.elements.values()) for (const p of attachmentProblems(el.properties?.[ATTACHMENTS_KEY])) out.push(`"${el.name}": ${p}`);
   for (const r of idx.relationships.values()) for (const p of attachmentProblems(r.properties?.[ATTACHMENTS_KEY])) out.push(`Relationship "${relName(r)}": ${p}`);
   for (const v of allViews(ws)) for (const p of attachmentProblems(v.properties?.[ATTACHMENTS_KEY])) out.push(`The view with key "${v.key}": ${p}`);
+  // Acknowledgements (dp.acks on elements, relationships, views and the workspace): readable, within the caps, each finding once.
+  for (const p of ackProblems(ws.properties?.[ACKS_KEY])) out.push(`The workspace: ${p}`);
+  for (const el of idx.elements.values()) for (const p of ackProblems(el.properties?.[ACKS_KEY])) out.push(`"${el.name}": ${p}`);
+  for (const r of idx.relationships.values()) for (const p of ackProblems(r.properties?.[ACKS_KEY])) out.push(`Relationship "${relName(r)}": ${p}`);
+  for (const v of allViews(ws)) for (const p of ackProblems(v.properties?.[ACKS_KEY])) out.push(`The view with key "${v.key}": ${p}`);
   // Data access (dp.data.access on relationships): a list of rows with an asset, letters from C, R, U, D and a mode that agrees
   // with them, since an older dp reads only the mode (an edit refuses anything else, a hand-edited file may hold it).
   for (const r of idx.relationships.values()) for (const p of accessProblems(r.properties?.[ACCESS_KEY])) out.push(`Relationship "${relName(r)}": ${p}`);

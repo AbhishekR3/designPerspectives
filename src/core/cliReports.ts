@@ -493,6 +493,13 @@ function fieldText(c: ObjectChange): string {
   return c.fields.map((f) => (f.field === "on" ? `${f.label}: ${String(f.before)} → ${String(f.after)}` : f.label)).join(", ");
 }
 
+/** An acknowledgement's reason for a table cell: before and after when it changed; the other fields that changed when it did not. */
+function ackReason(c: ObjectChange): string {
+  const f = c.fields.find((x) => x.field === "reason");
+  if (!f) return `(the same reason; changed: ${fields(c)})`;
+  return c.change === "changed" ? `${String(f.before)} → ${String(f.after)}` : String(f.after ?? f.before);
+}
+
 /**
  * The change set as Markdown, for a pull request comment. `comments`: what `dp diff` counted of the comment threads (a line
  * after the summary when something is new), null when git could not read them (a line that says so); left out: no line.
@@ -557,6 +564,12 @@ export function diffMarkdown(cs: ChangeSet, before: Snapshot, after: Snapshot, b
   if (cs.stickies.length) {
     out.push("### Sticky notes", "", "| Change | Sticky note | What changed |", "|---|---|---|");
     for (const c of cs.stickies) out.push(`| ${SIGN[c.change]} | ${cell(c.name)} | ${cell(fieldText(c))} |`);
+    out.push("");
+  }
+  if (cs.acks.length) {
+    // Who acknowledged is not in the text: it also goes to BMO (the task that sums up a draft).
+    out.push("### Acknowledgements", "", "| Change | Finding and object | Reason |", "|---|---|---|");
+    for (const c of cs.acks) out.push(`| ${SIGN[c.change]} | ${cell(c.name.replace(/^Acknowledgement of /, ""))} | ${cell(ackReason(c))} |`);
     out.push("");
   }
   if (settings.length) {

@@ -1,15 +1,17 @@
 /**
- * What changed between two versions of a model: elements, relationships, flows, decisions, sticky notes and settings,
- * each added / changed / removed, with the fields that differ. Objects are matched by ID (IDs do
+ * What changed between two versions of a model: elements, relationships, flows, decisions, sticky notes, acknowledgements
+ * and settings, each added / changed / removed, with the fields that differ. Objects are matched by ID (IDs do
  * not change on rename or move). An element moved to another parent is "changed", with a "parent"
  * field (old and new parent by name). The files attached to a diagram (`dp.attachments` on its view, Wave 16a) are a
- * setting of kind "diagram" with the field Attachments; other changes to a diagram's view are not reported.
+ * setting of kind "diagram" with the field Attachments; other changes to a diagram's view are not reported. An
+ * acknowledgement of a finding (`dp.acks`, ackData.ts) is a change of its own: the object that holds it is not changed by it.
  *
  * Fields are compared on the summaries the UI shows (`elementSummary`, `relationshipSummary`),
  * so a change is reported in the same terms the property panel uses. Positions, sizes, line
  * shapes and styles are counted as layout changes only.
  */
 
+import { ruleOf, type StoredAck } from "./ackData.js";
 import { asSource, expandPaths, importsAmong, type CodeInput } from "./codeMap.js";
 import { readFiles, sha1, type CodeSource } from "./codeFiles.js";
 import { diagram as staticDiagram, drawnInMap, findView, homeKey, keyFor, parseKey, titleOf, validRef } from "./diagrams.js";
@@ -17,7 +19,7 @@ import { flowDiagram, listFlows } from "./flows.js";
 import { ImportReader } from "./importReader.js";
 import { attachmentsOf, buildIndex, CODE_KEY, elementSummary, getJson, relationshipSummary, type Index } from "./modelEdits.js";
 import type { Sidecar } from "./designPerspectivesFile.js";
-import { canon, flatten, isLayoutUnit, sameUnit, stickyExcerpt, unitLabel, type Unit, type Units } from "./modelUnits.js";
+import { canon, flatten, isLayoutUnit, PROJECT_HOLDER, sameUnit, stickyExcerpt, unitLabel, type Unit, type Units } from "./modelUnits.js";
 import type { StoredSticky } from "./stickyData.js";
 import { diffRoles, presetRoles, roleChangeText } from "./roles.js";
 import type { RoleDef } from "../shared/permissions.js";
@@ -158,6 +160,7 @@ export function diffModels(before: Snapshot, after: Snapshot, against: string, c
   const decisions: ObjectChange[] = [];
   const settings: ObjectChange[] = [];
   const stickies: ObjectChange[] = [];
+  const acks: ObjectChange[] = [];
   let layout = 0;
 
   // Elements, in the order of the newer version, then removed ones.
@@ -264,6 +267,12 @@ export function diffModels(before: Snapshot, after: Snapshot, against: string, c
       stickies.push(stickyChange(u.view, sa, sb, ia, ib, before.workspace, after.workspace));
       continue;
     }
+    if (u.t === "ack") {
+      const aa = a?.t === "ack" ? a.v : null;
+      const ab = b?.t === "ack" ? b.v : null;
+      acks.push(ackChange(u.holder, aa, ab, ab ? { idx: ib, ws: after.workspace, drawn: drawnB } : { idx: ia, ws: before.workspace, drawn: drawnA }));
+      continue;
+    }
     if (u.t === "view" && u.mode !== "flow") {
       // A diagram's view: only the files attached to the diagram are reported (a side without the view has none).
       const fa = attachmentsOf(a?.t === "view" ? (a.v as { properties?: Record<string, string> }) : null);
@@ -319,7 +328,7 @@ export function diffModels(before: Snapshot, after: Snapshot, against: string, c
     }
   }
 
-  const all = [...elements, ...relationships, ...flows, ...decisions, ...settings, ...stickies];
+  const all = [...elements, ...relationships, ...flows, ...decisions, ...settings, ...stickies, ...acks];
   const count = (c: string) => all.filter((x) => x.change === c).length;
   const codeFiles = new Set(codeChanges.flatMap((c) => c.files.map((f) => f.path)));
   return {
@@ -330,6 +339,7 @@ export function diffModels(before: Snapshot, after: Snapshot, against: string, c
     decisions,
     settings,
     stickies,
+    acks,
     inner: [...inner].filter((id) => ib.elements.has(id)),
     code: codeChanges,
     summary: { added: count("added"), changed: count("changed"), removed: count("removed"), layout, code: codeFiles.size },
@@ -353,6 +363,36 @@ function stickyChange(view: string, a: StoredSticky | null, b: StoredSticky | nu
   }
   const shownIn = b ? { idx: ib, ws: wb } : { idx: ia, ws: wa };
   return objChange("sticky", "sticky", s.id, `Sticky note "${stickyExcerpt(s.text)}" on ${diagramName(shownIn.ws, shownIn.idx, view)}`, !a ? "added" : !b ? "removed" : "changed", fields, view);
+}
+
+/**
+ * An acknowledgement of a finding added, changed or removed, named by the rule and the object that holds it (in the version
+ * where it is). A changed one has the fields that differ: Reason, By and Date. An added or removed one has its Reason as a
+ * field too, on the side where it is: what was said is what a reader of the change must judge.
+ */
+function ackChange(holder: string, a: StoredAck | null, b: StoredAck | null, at: { idx: Index; ws: Workspace; drawn: () => Map<string, string> }): ObjectChange {
+  const ack = (b ?? a)!;
+  const fields: FieldChange[] = [];
+  if (a?.reason !== b?.reason) fields.push({ field: "reason", label: "Reason", before: a?.reason ?? null, after: b?.reason ?? null });
+  if (a && b) {
+    if (a.by !== b.by) fields.push({ field: "by", label: "By", before: a.by ?? null, after: b.by ?? null });
+    if (a.date !== b.date) fields.push({ field: "date", label: "Date", before: a.date, after: b.date });
+    if (!fields.length) fields.push(OTHER);
+  }
+  const id = holder.slice(holder.indexOf(":") + 1);
+  let on = "the project";
+  let home: string | null = null;
+  if (holder.startsWith("el:")) {
+    on = `"${at.idx.elements.get(id)?.name ?? id}"`;
+    home = at.idx.elements.has(id) ? homeKey(at.idx, id) : null;
+  } else if (holder.startsWith("rel:")) {
+    on = `"${at.idx.relationships.has(id) ? relName(at.idx, id) : id}"`;
+    home = at.drawn().get(id) ?? null;
+  } else if (holder !== PROJECT_HOLDER) {
+    on = diagramName(at.ws, at.idx, id);
+    home = id;
+  }
+  return objChange("acknowledgement", "acknowledgement", ack.finding, `Acknowledgement of ${ruleOf(ack.finding)} on ${on}`, !a ? "added" : !b ? "removed" : "changed", fields, home);
 }
 
 function stuckTo(idx: Index, on: string | undefined): string {

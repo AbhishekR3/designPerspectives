@@ -235,6 +235,7 @@ export const PACK_FIELDS: Record<string, { scopes: FieldScope[]; pack: FieldPack
   "sticky notes": { scopes: ["element", "relationship", "diagram", "flow"], pack: "always" },
   // Wave 16a: listed with who and when; a text file's contents redacted, images, PDFs and Office files listed only (packAttachments.ts).
   attachments: { scopes: ["element", "relationship"], pack: "always" },
+  "dp.acks": { scopes: ["element", "relationship", "diagram", "flow"], pack: { leftOut: "left out on purpose: an acknowledgement of a finding names who wrote it" } },
   "dp.archType": { scopes: ["element"], pack: "always" },
   "dp.attachments": { scopes: ["element", "relationship", "diagram", "flow"], pack: "always" },
   "dp.catalog": { scopes: ["element"], pack: "always" },
