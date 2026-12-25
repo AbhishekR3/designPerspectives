@@ -74,6 +74,62 @@
       ]
     }
   ],
+  "characteristics": [
+    {
+      "name": "Scalability",
+      "description": "Keeps working as the number of users or requests grows."
+    },
+    {
+      "name": "Elasticity",
+      "description": "Copes with sudden bursts of load."
+    },
+    {
+      "name": "Performance",
+      "description": "Response time and throughput."
+    },
+    {
+      "name": "Availability",
+      "description": "Share of time the system is up and usable.",
+      "measure": "Share of minutes in a month in which customers can sign in and pay."
+    },
+    {
+      "name": "Fault tolerance",
+      "description": "Keeps working when part of it fails."
+    },
+    {
+      "name": "Deployability",
+      "description": "How easy, frequent and low-risk deployments are."
+    },
+    {
+      "name": "Testability",
+      "description": "How completely and easily it can be tested."
+    },
+    {
+      "name": "Maintainability",
+      "description": "How easy it is to change and enhance."
+    },
+    {
+      "name": "Evolvability",
+      "description": "How well it accommodates new requirements over time."
+    },
+    {
+      "name": "Modularity",
+      "description": "How well it is divided into independent parts."
+    },
+    {
+      "name": "Security",
+      "description": "Protection of data and functions from misuse."
+    },
+    {
+      "name": "Simplicity",
+      "description": "How easy it is to understand."
+    },
+    {
+      "name": "Extensibility",
+      "description": "How easily new functions can be added without changing what is there.",
+      "category": "quality"
+    }
+  ],
   "lenses": [
     {
       "id": "security-review",

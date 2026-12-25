@@ -350,6 +350,10 @@ describe("start from a copy of a project", () => {
     const acked = expected.model.softwareSystems.filter((x) => x.properties?.["dp.acks"]);
     expect(acked.map((x) => x.id).sort()).toEqual(["internet-banking-system", "mainframe-banking-system"]);
     for (const x of acked) delete x.properties!["dp.acks"];
+    // Nor with anybody named on a rating (MOD-14): the demo has one such row, on the Payments Service.
+    const rated = expected.model.softwareSystems.flatMap((x) => x.containers ?? []).filter((x) => x.properties?.["dp.characteristics"]?.includes('"by"'));
+    expect(rated.map((x) => x.id)).toEqual(["payments-service"]);
+    for (const x of rated) x.properties!["dp.characteristics"] = x.properties!["dp.characteristics"]!.replace(', "by": "Ana Lima", "date": "2026-11-10"', "");
     expect(dst.workspace).toEqual({ ...expected, name: "Copy" });
     expect(dst.sidecar).toEqual(src.sidecar);
     expect(src.decisions.length).toBeGreaterThan(0);
