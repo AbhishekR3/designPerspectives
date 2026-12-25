@@ -1,5 +1,5 @@
 /** The pure rules and words of "Update from main…" (`MergeEditor.tsx`): counts, what each choice is called, and which choices are sent. */
-import type { Conflict, RebaseChoice, RebaseOption, RebaseResponse, RebaseRow, RebaseSide } from "../types";
+import type { Conflict, RebaseChoice, RebaseOption, RebaseResponse, RebaseRow, RebaseSide } from "../../../src/shared/types.js";
 
 /** The choices made so far, by the row's key. */
 export type Choices = Readonly<Record<string, RebaseChoice>>;
