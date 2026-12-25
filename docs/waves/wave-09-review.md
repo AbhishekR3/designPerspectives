@@ -5,7 +5,7 @@
 | **Wave**      | 9, characteristics table (decision MOD-14; changes to MOD-20, REC-04, DRF-01, DRF-04, PRO-18, STK-04 and COD-11) |
 | **Release**   | 0.12.0 (with Waves 11, 18, 17, 19)                                                                    |
 | **Branch**    | `feat/w09-characteristics-table`, in its own worktree                                                 |
-| **Merge**     | not merged yet                                                                                        |
+| **Merge**     | PR #88, merge commit `b792aef`, December 24, 2026                                                     |
 | **Size**      | planned M; built as M: about 4,000 lines added in `src/` and `ui/src/` (77 files), about 5,100 in the tests |
 | **Real runs** | One hand-off run and one local run with Ollama, because the prompts change. See "BMO" below           |
 
