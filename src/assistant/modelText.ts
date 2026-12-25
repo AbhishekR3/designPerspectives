@@ -12,7 +12,9 @@ import { accessOf, buildIndex, CODE_FROM_KEY, CODE_KEY, CODE_TO_KEY, conditionOf
 import type { Sidecar } from "../core/designPerspectivesFile.js";
 import type { Kind, Workspace } from "../core/workspace.js";
 import { saysNothing } from "../shared/text.js";
-import type { ChangeSet, Condition, Diagram, KeyCodeEntry, ObjectChange } from "../shared/types.js";
+import { isStars, withoutPerson } from "../shared/characteristics.js";
+import { isObj } from "../core/util.js";
+import type { ChangeSet, Condition, Diagram, KeyCodeEntry, ObjectChange, Rating } from "../shared/types.js";
 
 const KIND_LABEL: Record<Kind, string> = { person: "person", softwareSystem: "system", container: "container", component: "component" };
 const DEPTH_KINDS: Record<string, Kind[]> = {
@@ -140,6 +142,13 @@ function elementLine(idx: Index, id: string): string {
 /** One key code entry on one line: "path" or "path: name (line N)", with the person's note in quotes. */
 const keyCodeText = (e: KeyCodeEntry): string => `${e.path}${e.name ? `: ${e.name}` : ""}${e.line ? ` (line ${e.line})` : ""}${e.note ? ` ${q(oneLine(e.note, 200))}` : ""}`;
 
+/** The needed stars a container takes from its system where it has none of its own (MOD-14), as its panel and the table show them. */
+const neededOfSystem = (system: readonly Rating[], own: readonly Rating[] = []): string =>
+  system
+    .filter((r) => isStars(r.target) && !own.some((o) => o.name === r.name && isStars(o.target)))
+    .map((r) => `${oneLine(r.name, 100)} ${r.target}`)
+    .join(", ");
+
 /**
  * One element in detail: its fields, what it contains and its relationships, for "explain this object". Its note is not
  * here: notes go in the pack's notes block, whole and whatever the lens (`packNotes.ts`, REC-03).
@@ -159,7 +168,11 @@ export function objectText(ws: Workspace, sc: Sidecar | null, id: string, sectio
   const tags = Object.entries(s.tags);
   if (tags.length) out.push(`Tags: ${tags.map(([g, v]) => `${g}=${v}`).join(", ")}`);
   if (show.has("tradeoffs") && s.tradeoffs.length) out.push("Trade-offs:", ...s.tradeoffs.map((t) => `- ${JSON.stringify(t)}`));
-  if (show.has("characteristics") && s.characteristics.length) out.push("Characteristics:", ...s.characteristics.map((c) => `- ${JSON.stringify(c)}`));
+  if (show.has("characteristics") && s.characteristics.length) out.push("Characteristics:", ...withoutPerson(s.characteristics).map((c) => `- ${JSON.stringify(c)}`));
+  if (show.has("characteristics") && s.kind === "container" && parent) {
+    const needed = neededOfSystem(elementSummary(idx, parent).characteristics, s.characteristics);
+    if (needed) out.push(`Needed stars it takes from ${parent}, having none of its own: ${needed}`);
+  }
   if (show.has("usage") && s.usage.length)
     out.push("Usage:", ...s.usage.map((u) => `- users ${q(oneLine(u.users, 200))}, how often ${q(oneLine(u.frequency, 100))}${u.volume ? `, volume ${q(oneLine(u.volume, 200))}` : ""}`));
   if (show.has("cost") && s.cost.length)
@@ -202,6 +215,10 @@ export function diagramText(d: Diagram, lens: { sections?: readonly string[]; sh
   const names = new Map(d.nodes.map((n) => [n.id, n.name]));
   const out = [`Diagram: ${q(d.title)} (${d.c4 || d.level}; key ${d.key})`];
   if (d.boundary) out.push(`Inside: ${KIND_LABEL[d.boundary.kind]} ${d.boundary.id} ${q(d.boundary.name)}`);
+  if (show.has("characteristics") && ws && d.boundary?.kind === "softwareSystem") {
+    const needed = neededOfSystem(elementSummary(buildIndex(ws), d.boundary.id).characteristics);
+    if (needed) out.push(`Needed stars of ${d.boundary.id} (a container inside it takes those it has no "target" of its own for): ${needed}`);
+  }
   out.push("", "Boxes:");
   for (const n of d.nodes) {
     const parts = [`- ${n.kind} ${n.id} ${q(n.name)}`];
@@ -211,7 +228,12 @@ export function diagramText(d: Diagram, lens: { sections?: readonly string[]; sh
     if (desc && n.description) parts.push(`: ${oneLine(n.description)}`);
     if (n.filePath) parts.push(`file ${n.filePath}`);
     out.push(parts.join(" "));
-    if (show.has("characteristics") && n.characteristics?.length) out.push(`  characteristics: ${n.characteristics.map((c) => JSON.stringify(c)).join("; ")}`);
+    if (show.has("characteristics") && n.characteristics?.length)
+      out.push(
+        `  characteristics: ${withoutPerson(n.characteristics)
+          .map((c) => JSON.stringify(c))
+          .join("; ")}`,
+      );
     if (show.has("tradeoffs") && n.tradeoffs?.length) out.push(`  trade-offs: ${n.tradeoffs.map((t) => JSON.stringify(t)).join("; ")}`);
     if (show.has("cost") && n.costTotal) out.push(`  cost: ${n.costTotal}`);
     if (show.has("code") && n.codePaths?.length) out.push(`  code: ${n.codePaths.join(", ")}`);
@@ -257,6 +279,10 @@ export function accessPhrase(a: { asset: string; mode: string; ops?: string; leg
 
 const value = (v: unknown): string => (v === null || v === undefined || v === "" ? "(empty)" : typeof v === "string" ? q(oneLine(v, 300)) : oneLine(JSON.stringify(v), 300));
 
+/** A changed field's value as a prompt may hold it: rows of ratings without who set them and when (MOD-14). */
+const fieldValue = (field: string, v: unknown): string =>
+  value(field === "characteristics" && Array.isArray(v) ? withoutPerson(v.filter((x): x is Rating => isObj(x) && typeof x.name === "string")) : v);
+
 /** A change set (a draft against its base or main) as text: added, changed and removed objects with their field changes. */
 export function changesText(cs: ChangeSet): string {
   const out = [`Changes against ${cs.against}: ${cs.summary.added} added, ${cs.summary.changed} changed, ${cs.summary.removed} removed.`];
@@ -265,7 +291,7 @@ export function changesText(cs: ChangeSet): string {
     out.push("", `${title}:`);
     for (const c of list) {
       out.push(`- ${c.change} ${c.kind} ${c.id} ${q(c.name)}`);
-      if (c.change === "changed") for (const f of c.fields) out.push(`  - ${f.label}: ${value(f.before)} -> ${value(f.after)}`);
+      if (c.change === "changed") for (const f of c.fields) out.push(`  - ${f.label}: ${fieldValue(f.field, f.before)} -> ${fieldValue(f.field, f.after)}`);
     }
   };
   group("Elements", cs.elements);

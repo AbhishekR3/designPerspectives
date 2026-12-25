@@ -155,7 +155,7 @@ The owner's list, one line each, with where it is planned today.
 - [ ] Overall UI improvement: [Wave 32](waves/wave-32-ui-improvement.md) (32a built: the layout limits in one file and a development tuning panel; 32b, the polish pass, runs before the accessibility audit).
 - [ ] The real-run gate of [Wave 1](waves/wave-01-review.md) comes first, then Wave 30's evaluation.
 - [x] Metrics such as instability: [Wave 7](waves/wave-07-review.md) computes coupling, instability and cycles from the model, with a Metrics page and a tab of figures from the code scan; LCOM only with a parser dependency, not in 1.0.0; reading in a metrics report is after 1.0.0.
-- [ ] Qualities that diagrams do not show, such as extensibility: [Wave 9](waves/wave-09-characteristics-table.md) adds the characteristics table, extensibility as a rated characteristic and a computed vitality row.
+- [x] Qualities that diagrams do not show, such as extensibility: [Wave 9](waves/wave-09-review.md) has the characteristics table with needed and current stars, Extensibility as a rated quality in new projects, and vitality as five separate figures, not a row and not one number.
 - [x] Using an LLM subscription so data moves between BMO and a chat or local app more easily, and a `command` backend for a person's own agent (A4): [Wave 25](waves/wave-25-review.md).
 - [ ] System design review, by hand or by an LLM: [Wave 31](waves/wave-31-review.md) (by hand, built) and [Wave 11](waves/wave-11-bmo-reviews.md) (adds BMO).
 - [ ] System Testing as basic testing, on by default: [Wave 29](waves/wave-29-system-testing-basic.md).

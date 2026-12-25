@@ -178,6 +178,12 @@ const SHOTS: Record<string, Shot> = {
     prefs: FOLDED,
     open: (at) => `${at.bank}#/d/landscape?p=metrics`,
   },
+  characteristics: {
+    size: { width: 1000, height: 560 },
+    prefs: FOLDED,
+    open: (at) => `${at.bank}#/d/landscape?p=characteristics/api-application`,
+    stage: (page) => page.getByTestId("characteristics-table").waitFor(),
+  },
   decisions: { size: { width: 1200, height: 700 }, prefs: FOLDED, open: (at) => `${at.bank}#/d/landscape?p=decisions/0004` },
   ask: {
     size: { width: 1100, height: 700 },

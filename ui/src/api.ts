@@ -80,6 +80,8 @@ import type {
   ScanLevel,
   ChecklistItem,
   ChecklistKind,
+  CharacteristicDef,
+  CharacteristicsResponse,
   ChecklistResponse,
   ChecklistStatus,
   CommentKind,
@@ -177,12 +179,21 @@ export const SESSION_ENDED = "Your session ended. Sign in again.";
  * - 403 on a change (the role or the version no longer allows it, e.g. the role changed while the page was
  *   open): the caller shows the server's message as usual, and the app reloads its state so the controls match.
  */
-const handlers: { sessionEnded: (() => void) | null; forbidden: (() => void) | null } = { sessionEnded: null, forbidden: null };
+const handlers: { sessionEnded: (() => void) | null; forbidden: (() => void) | null; comparedMissing: (() => void) | null } = {
+  sessionEnded: null,
+  forbidden: null,
+  comparedMissing: null,
+};
 export function onSessionEnded(fn: (() => void) | null): void {
   handlers.sessionEnded = fn;
 }
 export function onForbidden(fn: (() => void) | null): void {
   handlers.forbidden = fn;
+}
+
+/** A request that compares with a draft answered 404: the draft may be gone (discarded or applied), and then every request will. */
+export function onComparedMissing(fn: (() => void) | null): void {
+  handlers.comparedMissing = fn;
 }
 
 /** The query of the notices routes (Wave 34): only the set parameters. */
@@ -219,7 +230,8 @@ async function request<T>(
   const headers: Record<string, string> = {};
   if (!opts.hubLevel) {
     headers["X-DP-Model"] = opts.main ? "main" : (opts.at?.model ?? context.model);
-    if (context.compare && !opts.main && !opts.at) headers["X-DP-Compare"] = context.compare;
+    // Only what is read can be compared. A change does not carry it, so it is not refused when the compared draft is gone.
+    if (method === "GET" && context.compare && !opts.main && !opts.at) headers["X-DP-Compare"] = context.compare;
   }
   const pr = opts.at ? opts.at.project : opts.project === undefined ? project : opts.project;
   if (pr) headers["X-DP-Project"] = pr;
@@ -244,6 +256,7 @@ async function request<T>(
     } catch {
       /* keep status text */
     }
+    if (res.status === 404 && headers["X-DP-Compare"]?.startsWith("draft:")) handlers.comparedMissing?.();
     // Sign-in calls answer 401 themselves ("Wrong name or password"): they are not an ended session.
     if (res.status === 401 && !opts.auth) {
       notify.suspend(true);
@@ -256,10 +269,9 @@ async function request<T>(
 
 const enc = encodeURIComponent;
 
-/** The headers every project request carries: the model version, the compare version and the hub project. */
-function contextHeaders(): Record<string, string> {
+/** The headers of a call for a stored file: the model version and the hub project. A file is never compared (see `request`). */
+function fileHeaders(): Record<string, string> {
   const headers: Record<string, string> = { "X-DP-Model": context.model };
-  if (context.compare) headers["X-DP-Compare"] = context.compare;
   if (project) headers["X-DP-Project"] = project;
   return headers;
 }
@@ -286,7 +298,7 @@ async function uploadAttachment(file: Blob, name: string): Promise<UploadAnswer>
   const res = await fetch("/api/attachments", {
     method: "POST",
     body: file,
-    headers: { ...contextHeaders(), "Content-Type": "application/octet-stream", "X-DP-Upload": "1", "X-DP-Name": enc(name) },
+    headers: { ...fileHeaders(), "Content-Type": "application/octet-stream", "X-DP-Upload": "1", "X-DP-Name": enc(name) },
   });
   if (!res.ok) throw await failure(res, "POST");
   return (await res.json()) as UploadAnswer;
@@ -295,7 +307,7 @@ async function uploadAttachment(file: Blob, name: string): Promise<UploadAnswer>
 /** A stored file's bytes, with the type the server worked out. Never fetched in a snapshot (the files are not in it). */
 async function attachmentBlob(hash: string): Promise<Blob> {
   if (isExport()) throw new ApiError("Not in this snapshot", 404);
-  const res = await fetch(`/api/attachments/${enc(hash)}`, { headers: contextHeaders() });
+  const res = await fetch(`/api/attachments/${enc(hash)}`, { headers: fileHeaders() });
   if (!res.ok) throw await failure(res, "GET");
   return res.blob();
 }
@@ -331,8 +343,8 @@ export const api = {
   style: (target: string, style: Style | null) => request("PUT", `/styles/${target.split("/").map(enc).join("/")}`, style),
   /** Copy an element; with `place`, put the copy at that point of a diagram (one undo step). */
   duplicate: (id: string, place?: { diagramKey: string; position: Pt }) => request<{ id: string }>("POST", `/elements/${enc(id)}/duplicate`, place),
-  undo: () => request<{ ok: boolean }>("POST", "/undo"),
-  redo: () => request<{ ok: boolean }>("POST", "/redo"),
+  undo: (at: MadeIn) => request<{ ok: boolean }>("POST", "/undo", undefined, { at }),
+  redo: (at: MadeIn) => request<{ ok: boolean }>("POST", "/redo", undefined, { at }),
   codeTree: (path = "") => request<{ entries: { name: string; path: string; type: "dir" | "file" }[] }>("GET", `/code/tree?path=${enc(path)}`),
   /** The files behind an element's code paths (folders expanded). */
   codeFiles: (owner: string) => request<{ files: string[] }>("GET", `/code/files?owner=${enc(owner)}`),
@@ -352,7 +364,7 @@ export const api = {
   /** With `connectTo` / `connectFrom` (an element id) the new element and its relationship are one edit. */
   createElement: (body: object) => request<{ id: string; relationshipId?: string }>("POST", "/elements", body),
   /** `reslug` (with a rename): the first rename of a new element also makes its ID from the new name; the answer has the ID, which may be new. */
-  updateElement: (id: string, patch: object) => request<{ ok: boolean; id: string }>("PATCH", `/elements/${enc(id)}`, patch),
+  updateElement: (id: string, patch: object, at?: MadeIn) => request<{ ok: boolean; id: string }>("PATCH", `/elements/${enc(id)}`, patch, { at }),
   deleteElement: (id: string) => request("DELETE", `/elements/${enc(id)}`),
   /** Change several elements as one undo step (one patch each, as in `updateElement`); an error on any of them changes none. */
   updateElements: (updates: { id: string; patch: object }[]) => request<{ ok: boolean; updated: string[] }>("POST", "/elements/update", { updates }),
@@ -415,6 +427,8 @@ export const api = {
   findingClear: (finding: string) => request<FindingsResponse>("POST", "/findings/clear", { finding }),
   /** Switch presets and rules of the version shown on or off, and set their severity and limits (MOD-20). What is not named stays; null: back to dp's own. */
   changeRules: (change: RulesChange) => request("PATCH", "/rules-settings", change),
+  /** The characteristics table of the version shown (MOD-14): the whole model. */
+  characteristics: () => request<CharacteristicsResponse>("GET", "/characteristics"),
   /** Model metrics of the version shown (COD-12), and the figures from the last code scan. */
   metrics: () => request<MetricsResponse>("GET", "/metrics"),
   metricsScan: () => request<ScanMetricsResponse>("GET", "/metrics/scan"),
@@ -444,7 +458,7 @@ export const api = {
   createTagGroup: (body: object) => request("POST", "/tag-groups", body),
   updateTagGroup: (name: string, body: object) => request("PUT", `/tag-groups/${enc(name)}`, body),
   deleteTagGroup: (name: string) => request("DELETE", `/tag-groups/${enc(name)}`),
-  setCharacteristics: (body: { name: string; description: string; previousName?: string | null }[]) => request("PUT", "/characteristics", body),
+  setCharacteristics: (body: (CharacteristicDef & { previousName?: string | null })[]) => request("PUT", "/characteristics", body),
   setCostSettings: (body: object) => request("PUT", "/cost-settings", body),
   createLens: (body: object) => request<{ id: string }>("POST", "/lenses", body),
   updateLens: (id: string, body: object) => request("PUT", `/lenses/${enc(id)}`, body),

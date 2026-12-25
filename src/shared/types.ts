@@ -48,11 +48,26 @@ export interface SensitiveItem {
   item: string;
   level: string;
 }
+/** One row of `dp.characteristics`: how well a part does on one characteristic, and how well it has to (Waves 2 and 9, MOD-14). */
 export interface Rating {
   name: string;
+  /** Current stars, 1 to 5 in steps of 0.25. */
   rating?: number;
+  /** Needed stars, 1 to 5 in steps of 0.25. */
+  target?: number;
   driving?: boolean;
   note?: string;
+  /** Who last changed the current or the needed stars, and the day (YYYY-MM-DD). Set by the server only; not there for older rows. */
+  by?: string;
+  date?: string;
+}
+/** A change of one row, as an edit sends it (`characteristic` of an element patch): a key left out stays, null clears it. */
+export interface RatingPatch {
+  name: string;
+  rating?: number | null;
+  target?: number | null;
+  driving?: boolean | null;
+  note?: string | null;
 }
 /** Names any object that can hold per-object data: the targets of comments and checklist items (an element,
  *  a relationship or a diagram; a flow is a diagram, `flow-<name>`), plus the project itself. A diagram needs a
@@ -67,6 +82,10 @@ export interface CostItem {
 export interface CharacteristicDef {
   name: string;
   description: string;
+  /** "quality": shown in the group Qualities, for what no diagram shows. Another value is kept and changes nothing. */
+  category?: string;
+  /** How the project measures it, in its own words. It shows in the details of a row; dp computes nothing from it. */
+  measure?: string;
 }
 export interface CostBand {
   name: string;
@@ -723,6 +742,11 @@ export interface Decision {
   compliance: string;
   /** `assumptions:`: IDs of the checklist items the decision rests on (`k-<10 hex>`). */
   assumptions: string[];
+  /** `impacts:`: how many stars the decision should move a characteristic, each item as written (`Scalability:+1`; `readImpact`
+   *  in src/shared/characteristics.ts reads one). */
+  impacts: string[];
+  /** The value of `impacts:` as written, when it is no list. Written back as it is until an edit sets `impacts`. */
+  impactsRaw?: string;
   /** `proposed-by:`: who filed the proposed decision, or "". Set by the server only, never from a client's input. */
   proposedBy: string;
   /** `#` lines and blank lines of the front matter, written back on every rewrite. Not shown. */
@@ -761,7 +785,7 @@ export interface DecisionSummary {
  *  `attachments`: POST /api/decisions and PUT /api/decisions/:id take `attachments` as an AttachmentChange (what to attach
  *  and take off: `DecisionInput & { attachments?: AttachmentChange }`), so a client never sets who attached a file, when,
  *  or its type and size. */
-export type DecisionInput = Partial<Omit<Decision, "id" | "file" | "error" | "raw" | "supersededBy" | "proposedBy" | "metaNotes" | "assumptionsWrong" | "attachments">>;
+export type DecisionInput = Partial<Omit<Decision, "id" | "file" | "error" | "raw" | "supersededBy" | "proposedBy" | "metaNotes" | "assumptionsWrong" | "attachments" | "impactsRaw">>;
 
 // ------------------------------------------------------------------ comments (REC-01)
 
@@ -1624,6 +1648,60 @@ export interface MetricsResponse {
   /** With a version to compare with: the elements whose figures are others there (`was` null: it was not there). */
   before: { title: string; changed: { id: string; was: MetricBefore | null }[] } | null;
   /** Why there are no figures, or none to compare with: the model has a problem that must be fixed first. */
+  problem?: string;
+}
+
+// ---- the characteristics table (Wave 9, MOD-14): needed and current stars of each part, computed from the model and its decisions
+
+/** A decision that expects to move a characteristic of some part. Only proposed and accepted ones are listed. */
+export interface CharacteristicDecision {
+  id: string;
+  /** Its file name, which tells it apart: two decision files can have one number until somebody renumbers them. */
+  file: string;
+  title: string;
+  status: DecisionStatus;
+  /** It is proposed, or new or changed against the version compared with: its expected change is still to come, or is this version's. */
+  expected: boolean;
+}
+
+/** What a row had in the version compared with; the target may be inherited there. */
+export interface CharacteristicBefore {
+  rating?: number;
+  target?: number;
+  driving?: true;
+  note?: string;
+}
+
+/** One characteristic of one part. */
+export interface CharacteristicRow {
+  name: string;
+  rating?: number;
+  target?: number;
+  /** The ID of the system the target comes from, when the part (a container) has none of its own. */
+  targetFrom?: string;
+  /** Needed minus current: above 0, that many stars short. null when one of them is missing. */
+  gap: number | null;
+  driving?: true;
+  note?: string;
+  by?: string;
+  date?: string;
+  /** What decisions about the part, or about something inside it, expect: the decision (`file` as in `CharacteristicDecision`) and the stars. */
+  decisions: { id: string; file: string; change: number }[];
+  /**
+   * Only when the current or needed stars, "driving" or the reason were others in the version compared with; null: that version
+   * had none of them. What decisions expect is no part of it. A row that only that version had is here too, with nothing but `was`.
+   */
+  was?: CharacteristicBefore | null;
+}
+
+/** `GET /api/characteristics`: every part with at least one row, in the order of the model, each row in the order of the table. */
+export interface CharacteristicsResponse {
+  parts: { id: string; rows: CharacteristicRow[] }[];
+  /** The decisions that the rows name, by file name. */
+  decisions: CharacteristicDecision[];
+  /** With a version to compare with: its title, and the parts with such rows there that are not in the version shown. */
+  before: { title: string; gone: { id: string; name: string }[] } | null;
+  /** Why there is no table, or none to compare with: the model has a problem that must be fixed first. */
   problem?: string;
 }
 

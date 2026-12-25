@@ -8,7 +8,8 @@
  * cannot fetch):
  *
  *   data/index.js         window.__DP_EXPORT__ = {"format":1,"meta":…,"answers":{"/me","/hub","/state","/catalog",
- *                         "/comments","/checklist","/decisions","/notes","/findings","/metrics","/reference"},
+ *                         "/comments","/checklist","/decisions","/notes","/findings","/metrics","/characteristics",
+ *                         "/reference"},
  *                         "lazy":{"/diagrams/<key>":"data/d-<hex>.js","/reference/<slug>":"data/d-<hex>.js",…}};
  *   data/d-<hex16>.js     window.__DP_EXPORT__.answers["/diagrams/<key>"] = …;   one per diagram and flow, and one
  *                         per reference note ("/reference/<slug>"), where <hex16> is the first 16 hex digits of the
@@ -32,6 +33,9 @@
  * Metrics (Wave 7): the `/metrics` answer (the figures of the model) only with `--with metrics`. `/metrics/scan`, the figures of
  * the code scan, is never asked for.
  *
+ * Characteristics (Wave 9): the `/characteristics` answer, the table of needed and current stars, is always there: it shows what
+ * `/state` holds, who set the stars and when included. Nothing is compared in an export.
+ *
  * Attached files (Wave 16a): the answers list them as the server sends them (`attachments` of the elements,
  * relationships, diagrams and flows, decisions, comment threads and replies), by name, type, size, who and when; the
  * files themselves are never exported (`--with attachments` is not available yet). A file on someone's computer
@@ -52,6 +56,7 @@ import type { KeySource } from "../core/credentials.js";
 import type {
   AppState,
   CatalogEntry,
+  CharacteristicsResponse,
   ChecklistResponse,
   CommentList,
   Decision,
@@ -74,7 +79,7 @@ export type { ExportMeta } from "../shared/types.js";
 
 /** The paths of the small answers, in the order `data/index.js` lists them. `/reference` is there only when the project has
  *  reference notes (the page then shows its Reference notes button), `/metrics` only with `--with metrics`. */
-export const SNAPSHOT_PATHS = ["/me", "/hub", "/state", "/catalog", "/comments", "/checklist", "/decisions", "/notes", "/findings", "/metrics", "/reference"] as const;
+export const SNAPSHOT_PATHS = ["/me", "/hub", "/state", "/catalog", "/comments", "/checklist", "/decisions", "/notes", "/findings", "/metrics", "/characteristics", "/reference"] as const;
 
 export const INDEX_FILE = "data/index.js";
 
@@ -168,6 +173,14 @@ const FINDINGS: Clean<FindingsResponse> = {
 const METRICS: Clean<MetricsResponse> = {
   levels: "keep",
   examples: "keep",
+  before: () => null,
+  problem: "keep",
+};
+
+/** `/characteristics`: the table of the model on disk; nothing is compared with it. `problem` says why there is none. */
+const CHARACTERISTICS: Clean<CharacteristicsResponse> = {
+  parts: "keep",
+  decisions: "keep",
   before: () => null,
   problem: "keep",
 };
@@ -354,6 +367,7 @@ export async function buildSnapshot(dir: string, meta: ExportMeta, opts: Snapsho
   answers["/notes"] = await need<NotesResponse>("/notes");
   if (opts.findings !== false) answers["/findings"] = clean(FINDINGS, await need<FindingsResponse>("/findings"), meta, "/api/findings");
   if (opts.metrics) answers["/metrics"] = clean(METRICS, await need<MetricsResponse>("/metrics"), meta, "/api/metrics");
+  answers["/characteristics"] = clean(CHARACTERISTICS, await need<CharacteristicsResponse>("/characteristics"), meta, "/api/characteristics");
   const reference = clean(REFERENCE_LIST, await need<ReferenceListResponse>("/reference"), meta, "/api/reference");
   if (reference.entries.length || reference.unreadable?.length) answers["/reference"] = reference;
 

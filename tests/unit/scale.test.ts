@@ -20,7 +20,7 @@ import { searchCode } from "../../src/core/codeSearch.js";
 import { keyCodeResponse } from "../../src/core/keyCode.js";
 import { searchGate } from "../../src/assistant/fileGate.js";
 import { diagram, diagramList } from "../../src/core/diagrams.js";
-import { ACCESS_KEY, buildIndex, createElement, DATA_KEY, deleteElement, elementSummary, relationshipSummary, setProp, updateElement } from "../../src/core/modelEdits.js";
+import { ACCESS_KEY, buildIndex, CHARS_KEY, createElement, DATA_KEY, deleteElement, elementSummary, relationshipSummary, setProp, updateElement } from "../../src/core/modelEdits.js";
 import { initProject, Project } from "../../src/core/project.js";
 import { defaultIntake } from "../../src/import/intake.js";
 import { loadInterview, scanMark } from "../../src/import/importStatus.js";
@@ -28,8 +28,10 @@ import { laterCards, planInterview } from "../../src/import/interview.js";
 import { scanRepo } from "../../src/import/scan.js";
 import { accessMatrix } from "../../src/shared/dataAccess.js";
 import { PRESET_IDS, RULE_IDS } from "../../src/shared/rules.js";
-import { CHECKLIST_RULES, type DesignReviewResponse, type FindingsResponse, type ImportFile, type MetricsResponse } from "../../src/shared/types.js";
+import { CHECKLIST_RULES, type CharacteristicsResponse, type DesignReviewResponse, type FindingsResponse, type ImportFile, type MetricsResponse } from "../../src/shared/types.js";
 import { stableJson } from "../../src/core/util.js";
+import { dumpWorkspace, readWorkspace } from "../../src/core/workspace.js";
+import { DEFAULT_CHARACTERISTICS } from "../../src/core/designPerspectivesFile.js";
 import { bmoSuggestionsPath, readKept, writeRun } from "../../src/assistant/interviewBmo.js";
 import { destinationOf, planOptionsOf, planTask, previewOf } from "../../src/assistant/runTask.js";
 import { parseSettings } from "../../src/assistant/settings.js";
@@ -67,6 +69,10 @@ const BASE_BUDGET = {
   // the machine (load average 36 to 44): 137 to 237 ms and 120 to 165 ms.
   metricsLarge: 250, // measured 62 ms: GET /api/metrics, the first request of an app (it opens the model)
   componentDiagramLarge: 250, // measured 42 ms: GET /api/diagrams/components-s01-c01 (seconds when it computed every diagram)
+  // Wave 9, same machine, 2026-12-24: model L, the 10 systems and 200 containers rated on 12 characteristics, compared with a draft
+  // that rates every container otherwise. Three looks each.
+  // The first look opens the draft (623 to 865 ms), which is not this route's work and does not repeat; the budget is for a later one.
+  characteristicsLarge: 250, // measured 25 to 79 ms (load average 15 to 23): GET /api/characteristics; the 250 ms floor
   // Wave 31, same machine, 2026-12-24, four runs of three looks each.
   reviewLarge: 630, // measured 208 to 220 ms: GET /api/reviews/:id on model L, a review of one container with a row for every rule
   scan: 1_600, // measured 523 ms (5,000 files)
@@ -377,7 +383,18 @@ describe.skipIf(!RUN_L)("model L: 5,000 elements and 20,000 lines", () => {
     const notHere = { problem: "Not looked at here." };
     const rules = { presets: [...PRESET_IDS], overrides: {} };
     const r = await timedBest("L findings, every preset", BUDGET.findingsPresets, () =>
-      computeFindings({ workspace, decisions, index: buildIndex(workspace), rules, tagGroups: sidecar.tagGroups, code: notHere, scan: notHere, attachments: notHere, checklist: notHere }),
+      computeFindings({
+        workspace,
+        decisions,
+        index: buildIndex(workspace),
+        rules,
+        tagGroups: sidecar.tagGroups,
+        characteristics: sidecar.characteristics,
+        code: notHere,
+        scan: notHere,
+        attachments: notHere,
+        checklist: notHere,
+      }),
     );
     const count = (rule: string): number => r.items.filter((i) => i.finding.rule === rule).length;
     // The rules that walk every line found something: loops, coupling, and lines without a technology.
@@ -396,6 +413,30 @@ describe.skipIf(!RUN_L)("model L: 5,000 elements and 20,000 lines", () => {
     // Opening one diagram asks where each line is drawn (`drawnInMap`), which is the part that grows with the model.
     const shown = await timedBest("L component diagram", BUDGET.componentDiagramLarge, () => app.request("/api/diagrams/components-s01-c01"));
     expect(shown.status).toBe(200);
+  });
+
+  it("answers GET /api/characteristics with every system and container rated, compared with a draft (Wave 9)", { timeout: 300_000 }, async () => {
+    const root = tmp();
+    writeLargeProject(root, SIZE_L);
+    const file = path.join(root, "architecture", "workspace.json");
+    const rate = (where: string, rating: number): void => {
+      const ws = readWorkspace(where);
+      const rows = DEFAULT_CHARACTERISTICS.map((c) => ({ name: c.name, rating, target: 4, by: "ana", date: "2026-01-01" }));
+      for (const s of ws.model.softwareSystems) for (const el of [s, ...(s.containers ?? [])]) setProp(el, CHARS_KEY, JSON.stringify(rows));
+      fs.writeFileSync(where, dumpWorkspace(ws));
+    };
+    rate(file, 2);
+    const c = client(root);
+    const made = await c.post("/api/drafts", { title: "Plan" });
+    expect(made.status, made.text).toBe(200);
+    const { id } = made.json() as { id: string };
+    rate(path.join(root, "architecture", "drafts", id, "workspace.json"), 3);
+    const draft = c.at(`draft:${id}`, "main");
+    const body = await timedBest("L characteristics, compared with a draft", BUDGET.characteristicsLarge, async () => (await draft.get("/api/characteristics")).json() as CharacteristicsResponse);
+    expect(body.problem).toBeUndefined();
+    expect(body.parts).toHaveLength(210);
+    for (const part of body.parts) expect(part.rows).toHaveLength(12);
+    expect(body.parts.every((part) => part.rows.every((r) => r.was?.rating === 2 && r.rating === 3))).toBe(true);
   });
 
   it("opens a design review of one container with a row for every rule (Wave 31)", { timeout: 300_000 }, async () => {

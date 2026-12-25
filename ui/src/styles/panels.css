@@ -362,32 +362,78 @@ button.key-code-chip:focus-visible {
   padding: 6px 0;
   border-bottom: 1px solid var(--line);
 }
-/* In the narrowest panel "Driving" and the remove button go below the stars. */
+/* In the narrowest panel the buttons go below the name. */
 .char-row > .row {
   flex-wrap: wrap;
 }
+/* The name keeps its words whole: the buttons go below it first. */
 .char-name {
-  flex: 1;
+  flex: 1 0 auto;
+  max-width: 100%;
   font-weight: 500;
-  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.char-row button.tiny,
+.char-row button.link {
+  min-height: 24px;
+}
+/* "Current" and "Needed", each with its stars. */
+.char-stars {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  align-items: baseline;
+}
+.stars-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+.stars-field .rating-value {
+  width: 64px;
+  flex: none;
+}
+.stars-bad {
+  flex-basis: 100%;
 }
 .stars {
   display: inline-flex;
 }
 .star {
-  min-height: 0;
+  min-height: 24px;
+  min-width: 24px;
+  justify-content: center;
   background: none;
   border: none;
-  padding: 0 1px;
+  padding: 0;
   font-size: 16px;
   line-height: 1;
-  color: #3d424a;
+  color: var(--muted);
+}
+/* Needed stars are not coloured by their number: needing 5 is not "good". Current ones are, by the style of each star. */
+.star.on {
+  color: var(--text);
 }
 .star:hover:not(:disabled) {
   background: none;
-  color: #9ca3af;
+  color: var(--text);
+}
+.stars-read {
+  letter-spacing: 2px;
+}
+.rating-details {
+  margin: 0;
+  font-size: 12px;
+}
+.rating-details dt {
+  font-weight: 600;
+  margin-top: var(--space-2);
+}
+.rating-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 .cost-sum {
   border-top: 1px solid var(--line);

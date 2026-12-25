@@ -14,12 +14,11 @@ import {
   attachmentProblems,
   ATTACHMENTS_KEY,
   buildIndex,
-  CHARS_KEY,
   CONDITION_KEY,
   conditionProblems,
-  getJson,
   getProps,
   ModelError,
+  storedRatings,
   TAG_PREFIX,
   toRating,
   type Index,
@@ -29,6 +28,7 @@ import { BUILTIN_LENSES, LEVELS, type Sidecar } from "./designPerspectivesFile.j
 import { readStickies, STICKIES_KEY, stickyProblems } from "./stickyData.js";
 import { allViews, VIEW_LISTS, type Workspace } from "./workspace.js";
 import type { Decision } from "../shared/types.js";
+import { overlayCharacteristic } from "../shared/characteristics.js";
 import { isMetricFigure, METRIC_FIGURES, METRIC_OVERLAY } from "../shared/metricFigures.js";
 
 function counts<T>(items: T[], key: (t: T) => string = String): Map<string, number> {
@@ -180,12 +180,12 @@ function modelErrors(ws: Workspace, sidecar: Sidecar): string[] {
       else if (!allowed.has(val)) out.push(`"${el.name}" has "${val}" for tag group "${group}", which is not one of its values.`);
     }
   }
-  // A stored rating must be 1 to 5 in steps of 0.25 (an edit refuses anything else, a hand-edited file may hold it).
+  // Stored stars, current and needed, must be 1 to 5 in steps of 0.25 (an edit refuses anything else, a hand-edited file may hold it).
+  const odd = (v: unknown): boolean => v !== undefined && (typeof v !== "number" || toRating(v) === null);
   for (const el of idx.elements.values()) {
-    for (const r of getJson<{ name?: string; rating?: unknown }>(el, CHARS_KEY)) {
-      if (r.rating !== undefined && (typeof r.rating !== "number" || toRating(r.rating) === null)) {
-        out.push(`"${el.name}" has a rating of ${JSON.stringify(r.rating)} for ${r.name}, which is not from 1 to 5 in steps of 0.25.`);
-      }
+    for (const r of storedRatings(el)) {
+      if (odd(r.rating)) out.push(`"${el.name}" has a rating of ${JSON.stringify(r.rating)} for ${r.name}, which is not from 1 to 5 in steps of 0.25.`);
+      if (odd(r.target)) out.push(`"${el.name}" needs ${JSON.stringify(r.target)} stars for ${r.name}, which is not from 1 to 5 in steps of 0.25.`);
     }
   }
   for (const [n, c] of counts(sidecar.lenses, (l) => l.id)) if (c > 1) out.push(`Two lenses have the ID "${n}".`);
@@ -195,11 +195,12 @@ function modelErrors(ws: Workspace, sidecar: Sidecar): string[] {
     if (builtin) out.push(`The lens ID "${builtin.id}" is reserved for the built-in ${builtin.name} lens.`);
     const bad = lens.visibleLevels.filter((lv) => !(LEVELS as readonly string[]).includes(lv));
     if (bad.length) out.push(`Lens "${lens.name}" has unknown levels: ${bad.join(", ")}.`);
-    // Default overlay: a tag group name, "@cost", "@tech", "@findings", "@char:<characteristic>" or "@metric:<figure>".
+    // Default overlay: a tag group name, "@cost", "@tech", "@findings", "@char:<characteristic>", "@gap:<characteristic>" or "@metric:<figure>".
     const ov = lens.defaultOverlay;
     if (!ov || ov === "@cost" || ov === "@tech" || ov === "@findings") continue;
-    if (ov.startsWith("@char:")) {
-      if (!charNames.has(ov.slice(6))) out.push(`Lens "${lens.name}" uses characteristic "${ov.slice(6)}", which is not defined.`);
+    const char = overlayCharacteristic(ov);
+    if (char) {
+      if (!charNames.has(char.name)) out.push(`Lens "${lens.name}" uses characteristic "${char.name}", which is not defined.`);
     } else if (ov.startsWith(METRIC_OVERLAY)) {
       if (!isMetricFigure(ov.slice(METRIC_OVERLAY.length))) out.push(`Lens "${lens.name}" uses "${ov}", which is no figure: use ${METRIC_FIGURES.map((f) => METRIC_OVERLAY + f).join(", ")}.`);
     } else if (!groups.has(ov)) out.push(`Lens "${lens.name}" uses tag group "${ov}", which is not defined.`);

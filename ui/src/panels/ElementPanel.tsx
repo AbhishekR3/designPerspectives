@@ -17,6 +17,7 @@ import { AppearsInSection } from "./AppearsInSection";
 import { CouplingSection } from "./CouplingSection";
 import { KIND_LABEL, type ElementSummary } from "../types";
 import type { Common } from "./panelProps";
+import { rateOne } from "../common/rateOne";
 import { NotesEditor, DetailsEditor, TradeoffsEditor, UsageEditor, SensitiveEditor, ConnectionList, CharacteristicsEditor, CostEditor } from "./listEditors";
 
 export function ObjectPanel({ element, ...p }: Common & { element: ElementSummary }) {
@@ -148,8 +149,26 @@ export function ObjectPanel({ element, ...p }: Common & { element: ElementSummar
       )}
 
       {has("characteristics") && element.kind !== "person" && (
-        <Section title="Characteristics" count={element.characteristics.length} testId="sec-characteristics">
-          <CharacteristicsEditor rows={element.characteristics} defs={state.characteristics} onSave={(r) => save({ characteristics: r })} />
+        <Section
+          title="Characteristics"
+          count={element.characteristics.length}
+          testId="sec-characteristics"
+          plain
+          footer={
+            p.onOpenTable &&
+            (element.kind === "softwareSystem" || element.kind === "container") && (
+              <button className="link" onClick={() => p.onOpenTable!(element.id)} data-testid="open-characteristics">
+                Open the table
+              </button>
+            )
+          }
+        >
+          <CharacteristicsEditor
+            element={element}
+            system={element.kind === "container" ? byId.get(element.parentId ?? "") : undefined}
+            defs={state.characteristics}
+            onRate={(patch) => rateOne(mutate, state.model.ref, element.id, patch)}
+          />
         </Section>
       )}
       {has("cost") && element.kind !== "person" && (

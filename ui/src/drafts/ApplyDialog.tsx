@@ -29,6 +29,7 @@ export function ApplyDialog({
   title,
   branch,
   guided = false,
+  note = null,
   permissions,
   onClose,
   onApplied,
@@ -39,6 +40,8 @@ export function ApplyDialog({
   branch?: string;
   /** The person may answer in the guided import: after a draft of it, the dialog offers its next part. */
   guided?: boolean;
+  /** Which of two compared drafts is applied (`applyNote`). */
+  note?: string | null;
   /** What the person may do in this project, for BMO's summary. */
   permissions: AppState["permissions"];
   onClose(): void;
@@ -176,6 +179,7 @@ export function ApplyDialog({
   return (
     <>
       <Modal title={`Apply "${title}" to the main model`} onClose={onClose} wide>
+        {note && <p data-testid="apply-which">{note}</p>}
         {!preview && !error && <p className="muted">Checking…</p>}
         {preview && preview.code.length > 0 && (
           <label className="check" title="Without this, only the model changes are applied; write the code yourself (see the coding plan)">

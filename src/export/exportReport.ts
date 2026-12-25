@@ -389,6 +389,8 @@ export function buildReport(input: ReportInput): ExportReport {
     count(t.resolvedBy);
     for (const r of t.replies ?? []) count(r.author);
   }
+  // Who set the stars of a rating (MOD-14): each name once.
+  const raters = [...new Set(state.elements.flatMap((e) => e.characteristics.flatMap((r) => (typeof r.by === "string" && r.by ? [r.by] : []))))].sort(byText);
   const cur = state.costSettings?.currency ?? "";
   const costs = state.elements.flatMap((e) => e.cost.map((c) => `${e.name}: ${shown(c.item)} ${c.monthly}${cur ? ` ${cur}` : ""}/month`));
   const sensitive = [
@@ -450,6 +452,7 @@ export function buildReport(input: ReportInput): ExportReport {
       [...authors].map(([a, n]) => `${shown(a)}: ${n} comment${n === 1 ? "" : "s"}, replies or resolutions`),
       "Leave the comments out with --without comments.",
     ),
+    list("Names of people who set stars", raters.map(shown), "There is no switch: change the model to leave them out."),
     list("Cost lines", costs, "Leave them out with --without costs."),
     list("Sensitive-data markers", sensitive, "There is no switch: change the model to leave them out."),
     list("Data and its owners", data, "There is no switch: change the model to leave them out."),

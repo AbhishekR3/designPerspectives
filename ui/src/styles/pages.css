@@ -3237,3 +3237,238 @@ button.fold[aria-expanded="false"] .fold-mark {
   flex-direction: column;
   gap: var(--space-2);
 }
+
+/* ---------------------------------------------------------------- characteristics (Wave 9) */
+
+.char-pick,
+.version-pick {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.version-pickers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+/* Three pickers in one head: a long title does not get a row to itself. */
+.char-pick select,
+.version-pick select {
+  max-width: 200px;
+}
+.char-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: center;
+  margin-bottom: var(--space-3);
+}
+.char-bar input[type="search"],
+.char-files button,
+.char-pick select,
+.version-pick select,
+.char-hint,
+.vitality button.tiny,
+.char-check,
+.char-table .link,
+.char-table button.tiny {
+  min-height: 24px;
+}
+.char-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.char-files {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-left: auto;
+}
+/* Narrow columns: with both side panels open the table should not have to scroll sideways at a usual width. */
+.char-table {
+  width: 100%;
+}
+.char-table th,
+.char-table td {
+  padding-right: var(--space-2);
+}
+/* Every cell starts at the top, its first line where the others have theirs: the controls are 24px high, so text gets as much. */
+.char-table td,
+.char-table tbody th {
+  vertical-align: top;
+  line-height: 24px;
+}
+/* A name of several lines keeps them close; its first one stays level with the rest. */
+.char-table tbody .char-part {
+  line-height: 1.3;
+  padding-top: calc(var(--space-2) + 1px);
+}
+.char-table .stars-field,
+.char-table .char-decisions,
+.char-table .char-kind,
+.char-table .char-was,
+.char-table .rating-details,
+.char-table .char-tools,
+.char-table .char-hints {
+  line-height: normal;
+}
+.char-part .link {
+  display: inline;
+  text-align: left;
+  line-height: inherit;
+}
+.char-table .stars-field {
+  align-content: flex-start;
+}
+.char-table .char-part {
+  min-width: 120px;
+}
+.char-table .stars-field {
+  max-width: 128px;
+}
+.char-kind {
+  display: block;
+  font-weight: 400;
+}
+/* Wide enough for "Driving" and "Details" side by side, so that a row has one height whether the decisions are filled or not. */
+.char-table .char-cell {
+  min-width: 148px;
+}
+/* The labels that only a screen reader says stay inside the box that scrolls. */
+.char-wrap .table-wrap {
+  position: relative;
+}
+/* Past a long table by keyboard: it shows when it has the focus. */
+.char-skip:not(:focus) {
+  position: absolute;
+  clip-path: inset(50%);
+}
+.char-skip {
+  align-self: flex-start;
+}
+.char-title {
+  font-weight: 500;
+}
+.char-mark {
+  margin-left: var(--space-2);
+}
+.char-hints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+/* A hint, not a rating: dashed, quiet, and it says "Hint". */
+.char-hint {
+  border: 1px dashed var(--line-strong);
+  white-space: nowrap;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+}
+.char-tools {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+.char-was {
+  display: block;
+}
+.char-gap {
+  white-space: nowrap;
+}
+.char-why {
+  width: 30%;
+  min-width: 120px;
+}
+.char-why input {
+  width: 100%;
+}
+/* Its text starts level with the stars beside it. */
+.char-table .char-why input {
+  height: 28px;
+  margin-top: -2px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.char-decisions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.char-group th {
+  padding-top: var(--space-4);
+  border-bottom-color: var(--line-strong);
+}
+.char-details-row td {
+  background: var(--panel);
+}
+.char-details-row .rating-details {
+  max-width: 900px;
+}
+.vitality {
+  margin-top: var(--space-5);
+  max-width: 900px;
+}
+.vitality h2 {
+  margin: 0;
+}
+.vitality ul {
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+}
+.vitality li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--line);
+}
+.vitality-label {
+  min-width: 200px;
+}
+.vitality-value {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.vitality button.tiny {
+  margin-left: auto;
+}
+.vitality-how {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* ---------------------------------------------------------------- expected impact of a decision (Wave 9) */
+
+.impact-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.impact-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+}
+.impact-row select,
+.impact-row input,
+.impact-row button {
+  min-height: 24px;
+}
+.impact-row input {
+  width: 90px;
+}
+.impact-written {
+  overflow-wrap: anywhere;
+}
+.impact-problem {
+  flex-basis: 100%;
+}

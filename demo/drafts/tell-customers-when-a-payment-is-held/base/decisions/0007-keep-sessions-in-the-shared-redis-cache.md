@@ -5,6 +5,7 @@ date: 2026-05-12
 deciders: [Ana Lima, Site reliability]
 affects: [session-cache, web-application, api-application]
 supersedes: [0001]
+impacts: [Availability:+1, Simplicity:-0.5]
 ---
 
 # Keep sessions in the shared Redis cache

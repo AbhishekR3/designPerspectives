@@ -27,7 +27,10 @@
  *   dp.tradeoffs     JSON [{"kind","text"}]                      elements
  *   dp.usage         JSON [{"users","frequency","volume"}]       elements
  *   dp.sensitive     JSON [{"item","level"}]                     elements, relationships
- *   dp.characteristics JSON [{"name","rating","driving","note"}] elements; rating 1 to 5 in steps of 0.25 per characteristic
+ *   dp.characteristics JSON [{"name","rating","target","driving","note","by","date"}]   elements; one row per characteristic: current
+ *                    stars ("rating") and needed stars ("target"), both 1 to 5 in steps of 0.25, and why ("note"). The server sets
+ *                    "by" and "date" (a day) when the stars of the row change, never a request; a copy of the element does not
+ *                    carry them, and no diff, prompt or table shows them (MOD-14). Keys dp does not know are kept
  *   dp.cost          JSON [{"item","monthly","note"}]            elements; monthly cost line items
  *   dp.code.paths    JSON ["path/relative/to/code/root", ...]    elements, relationships
  *   dp.code.key      JSON [{"path","name"?,"line"?,"note"?}]       elements; key code: main files and named things in them (at most KEY_CODE_MAX)
@@ -115,7 +118,9 @@ import {
   type DataKind,
 } from "../shared/types.js";
 import type {
+  CharacteristicDef,
   CostItem,
+  Decision,
   DetailTable,
   ElementSummary,
   Endpoint,
@@ -130,6 +135,7 @@ import type {
   Usage,
 } from "../shared/types.js";
 import { nameTypeProblem } from "../shared/attachmentNames.js";
+import { CATEGORY_MAX, impactHalves, LIST_MAX, MEASURE_MAX, NAME_MAX, nameFinder, overlayCharacteristic, renamedImpacts, withoutPerson } from "../shared/characteristics.js";
 import { CONDITION_FLAG_MAX, CONDITION_TEXT_MAX, CONDITION_VALUE_MAX } from "../shared/conditions.js";
 import { SAMPLE_MAX, sampleTooLong } from "../shared/samples.js";
 import { trimNewlines, trimSample } from "../shared/text.js";
@@ -664,29 +670,146 @@ export function toRating(v: unknown): number | null {
   return Number.isFinite(n) && n >= 1 && n <= 5 && Number.isInteger(n * 4) ? n : null;
 }
 
-/** Ratings of architecture characteristics: 1 (weak) to 5 (strong) in steps of 0.25, one row per characteristic.
- *  A rating equal to the one already stored (`stored`) passes as it is, so an odd stored value does not block edits to other rows. */
-export function cleanCharacteristics(items: unknown, allowed: Set<string>, stored: Rating[] = []): Rating[] {
+/** Whether a stored entry is a rating row at all; its values are not looked at. */
+export const isRatingRow = (x: unknown): x is Rating => isObj(x) && typeof x.name === "string";
+
+/**
+ * An element's stored rating rows that are rows: a hand-edited entry with no name is left out, so no reader fails on it. The
+ * values of a row are as the file has them: whether they are stars is for `isStars` (shared/characteristics.ts) and validate.ts.
+ */
+export const storedRatings = (el: HasProps | undefined | null): Rating[] => getJson<unknown>(el, CHARS_KEY).filter(isRatingRow);
+
+/** Who changes the stars of a row, and the day (YYYY-MM-DD). The server's own: a request never sets it. */
+export interface RatingStamp {
+  by: string;
+  date: string;
+}
+
+/** The part of a row that a person sets. */
+const RATING_FIELDS = ["rating", "target", "driving", "note"] as const;
+type RatingChange = Partial<Record<(typeof RATING_FIELDS)[number], unknown>>;
+
+/** What a stored value of stars means: null for none, a number typed as text is that number, and an odd value is only itself. */
+const starsOf = (v: unknown): unknown => (blank(v) ? null : (toRating(v) ?? v));
+
+/** Whether two rows have the same current and needed stars, whatever else they say. */
+export const sameStars = (a: Partial<Rating> | undefined, b: Partial<Rating> | undefined): boolean => starsOf(a?.rating) === starsOf(b?.rating) && starsOf(a?.target) === starsOf(b?.target);
+
+/** The row with who set its stars and when as `who` has it, its keys in the order dp writes them; keys dp does not know come last. */
+export function ratingBy(row: Rating, who: Pick<Rating, "by" | "date">): Rating {
+  const { name, rating, target, driving, note, by: _by, date: _date, ...more } = row;
+  const starred = !blank(rating) || !blank(target);
+  return {
+    name,
+    ...(blank(rating) ? {} : { rating }),
+    ...(blank(target) ? {} : { target }),
+    ...(driving ? { driving: true } : {}),
+    ...(note ? { note } : {}),
+    // Without stars there is nothing that somebody set.
+    ...(starred && who.by !== undefined ? { by: who.by } : {}),
+    ...(starred && who.date !== undefined ? { date: who.date } : {}),
+    ...more,
+  };
+}
+
+/** Stars as a request sends them, or undefined for none. A stored number that comes back as it is passes, so an odd one does not block a change of something else. */
+function sentStars(v: unknown, stored: unknown, what: string): number | undefined {
+  if (blank(v)) return undefined;
+  const n = toRating(v);
+  if (n !== null) return n;
+  if (typeof v === "number" && v === stored) return v;
+  throw new ModelError(`${what} must be from 1 to 5 in steps of 0.25.`);
+}
+
+/**
+ * One row after a change, or null when nothing of it is left. Only the keys `change` has are read: one that is there and empty
+ * clears. A row that says the same afterwards is the stored one itself, so its text in the file does not change. Who and when
+ * follow the stars alone: from `stamp` when they changed (gone without one: a script, the importer), else as stored.
+ */
+function ratingRow(name: string, stored: Rating | undefined, change: RatingChange, stamp: RatingStamp | undefined): Rating | null {
+  const next: Rating = { ...stored, name };
+  if ("rating" in change) next.rating = sentStars(change.rating, stored?.rating, `Rating for ${name}`);
+  if ("target" in change) next.target = sentStars(change.target, stored?.target, `Needed stars for ${name}`);
+  if ("driving" in change && !change.driving !== !stored?.driving) next.driving = !!change.driving;
+  if ("note" in change && s(change.note) !== s(stored?.note)) next.note = s(change.note);
+  if (blank(next.rating) && blank(next.target) && !next.driving && !s(next.note)) return null;
+  const same = (key: "rating" | "target"): boolean => next[key] === stored?.[key] || (blank(next[key]) && blank(stored?.[key]));
+  if (stored && same("rating") && same("target") && next.driving === stored.driving && next.note === stored.note) return stored;
+  return ratingBy(next, sameStars(next, stored) ? next : (stamp ?? {}));
+}
+
+/** The first row of each name: the one every reader of the rows takes. */
+export function firstRows(rows: readonly Rating[]): Map<string, Rating> {
   const out = new Map<string, Rating>();
+  for (const r of rows) if (!out.has(r.name)) out.set(r.name, r);
+  return out;
+}
+
+const notListed = (name: string): ModelError => new ModelError(`"${name}" is not in the list of characteristics.`);
+
+/**
+ * The rating rows of an element from the whole list (`characteristics` of an element patch): current and needed stars from 1
+ * (weak) to 5 (strong) in steps of 0.25, one row per characteristic. `stored`: the rows as they are now. Who set a row, when, and
+ * the keys dp does not know are taken from there, never from the list sent; so is a row that did not change. Of two rows with
+ * one name the first counts, as it does for every reader.
+ */
+export function cleanCharacteristics(items: unknown, allowed: ReadonlySet<string>, stored: readonly Rating[] = [], stamp?: RatingStamp): Rating[] {
+  const was = firstRows(stored);
+  const seen = new Set<string>();
+  const out: Rating[] = [];
   for (const x of asRows(items)) {
     const name = s(x.name);
-    if (!name) continue;
-    if (!allowed.has(name)) throw new ModelError(`"${name}" is not in the list of characteristics.`);
-    let rating: number | null = null;
-    if (!blank(x.rating)) {
-      rating = toRating(x.rating);
-      const was = stored.find((r) => r.name === name)?.rating;
-      if (rating === null && typeof was === "number" && typeof x.rating === "number" && x.rating === was) rating = was;
-      if (rating === null) throw new ModelError(`Rating for ${name} must be from 1 to 5 in steps of 0.25.`);
-    }
-    const row: Rating = { name };
-    if (rating !== null) row.rating = rating;
-    if (x.driving) row.driving = true;
-    const note = s(x.note);
-    if (note) row.note = note;
-    if (Object.keys(row).length > 1) out.set(name, row);
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    if (!allowed.has(name)) throw notListed(name);
+    const row = ratingRow(name, was.get(name), { rating: x.rating, target: x.target, driving: x.driving, note: x.note }, stamp);
+    if (row) out.push(row);
   }
-  return [...out.values()];
+  return out;
+}
+
+/**
+ * Change one rating row (`characteristic` of an element patch, a `RatingPatch`): a key left out stays and null clears it; a row
+ * with nothing left goes. Every other entry stays as stored, also one that dp cannot read, so two people at two rows do not undo
+ * each other's work. A name that is not in the list can only be cleared.
+ */
+function changeCharacteristic(el: Element, sent: unknown, allowed: ReadonlySet<string>, stamp?: RatingStamp): void {
+  if (!isObj(sent)) throw new ModelError('"characteristic" must be an object: the name of a characteristic and what changes.');
+  const name = typeof sent.name === "string" ? sent.name.trim() : "";
+  if (!name) throw new ModelError('"characteristic" needs the name of a characteristic.');
+  const change: RatingChange = {};
+  for (const key of RATING_FIELDS) if (sent[key] !== undefined) change[key] = sent[key];
+  const raw = getProps(el)[CHARS_KEY];
+  const rows = getJson<unknown>(el, CHARS_KEY);
+  if (raw && !rows.length && raw.replace(/\s/g, "") !== "[]")
+    throw new ModelError(`The ratings of "${el.name}" (${CHARS_KEY}) cannot be read, so dp will not write over them. Fix them in the model file first.`);
+  const at = rows.findIndex((r) => isRatingRow(r) && r.name === name);
+  const found = rows[at];
+  const stored = isRatingRow(found) ? found : undefined;
+  if (!allowed.has(name) && !(stored && Object.values(change).every((v) => !v || !s(v)))) throw notListed(name);
+  const row = ratingRow(name, stored, change, stamp);
+  if (row === (stored ?? null)) return;
+  if (!stored) rows.push(row);
+  else rows.splice(at, 1, ...(row ? [row] : []));
+  setJson(el, CHARS_KEY, rows);
+}
+
+/** Take who set the stars, and when, off the rating rows of an element that is a copy: nobody has rated the copy. */
+function dropRaters(el: HasProps): void {
+  const rows = getJson<unknown>(el, CHARS_KEY);
+  if (!rows.some((r) => isRatingRow(r) && ("by" in r || "date" in r))) return;
+  const next = rows.flatMap((r) => (isRatingRow(r) ? withoutPerson([r]) : [r]));
+  setJson(el, CHARS_KEY, next);
+}
+
+/** `dropRaters` for every element of a model that is a copy (a project started from another one). */
+export function withoutRaters(ws: Workspace): void {
+  // Without an index: a model where two objects share an ID is copied as it is.
+  const visit = (el: Element): void => {
+    dropRaters(el);
+    for (const inside of [...(el.containers ?? []), ...(el.components ?? [])]) visit(inside);
+  };
+  for (const el of [...ws.model.people, ...ws.model.softwareSystems]) visit(el);
 }
 
 function toFloat(v: unknown): number | null {
@@ -1177,7 +1300,7 @@ export function elementSummary(idx: Index, elementId: string): ElementSummary {
     sensitivityLevel: maxSensitivity(sensitive),
     codePaths: storedCodePaths(el),
     keyCode: storedKeyCode(el),
-    characteristics: getJson<Rating>(el, CHARS_KEY),
+    characteristics: storedRatings(el),
     cost: getJson<CostItem>(el, COST_KEY),
     costTotal: costTotal(el),
     costRollup: costRollup(idx, el.id),
@@ -1337,6 +1460,8 @@ export interface UpdateOptions {
   /** Give the element a new ID from its new name if it still has the ID made from its old name
    *  (see `reslugElement`). Meant for the first rename right after creation. */
   reslug?: boolean;
+  /** Who makes the change and on which day, for the rating rows whose stars it changes; without it they say neither. */
+  stamp?: RatingStamp;
 }
 
 function codeOwner(ws: Workspace, ownerId: string): Element | Relationship {
@@ -1417,9 +1542,11 @@ export function updateElement(ws: Workspace, sidecar: Sidecar, elementId: string
   if ("codePaths" in patch) setJson(el, CODE_KEY, cleanPaths(patch.codePaths, getJson<string>(el, CODE_KEY)));
   // after codePaths, so the new paths count
   if ("keyCode" in patch) setJson(el, KEY_CODE_KEY, cleanKeyCode(patch.keyCode, storedKeyCode(el), getJson<string>(el, CODE_KEY)));
-  if ("characteristics" in patch) {
+  if ("characteristic" in patch || "characteristics" in patch) {
+    if ("characteristic" in patch && "characteristics" in patch) throw new ModelError('Send "characteristic" (one row) or "characteristics" (the whole list), not both.');
     const allowed = new Set(sidecar.characteristics.map((c) => c.name));
-    setJson(el, CHARS_KEY, cleanCharacteristics(patch.characteristics, allowed, getJson<Rating>(el, CHARS_KEY)));
+    if ("characteristic" in patch) changeCharacteristic(el, patch.characteristic, allowed, opts.stamp);
+    else setJson(el, CHARS_KEY, cleanCharacteristics(patch.characteristics, allowed, storedRatings(el), opts.stamp));
   }
   if ("cost" in patch) setJson(el, COST_KEY, cleanCost(patch.cost));
   if ("data" in patch) setJson(el, DATA_KEY, cleanData(patch.data));
@@ -1601,8 +1728,8 @@ export function moveElement(ws: Workspace, elementId: string, parentId: string):
 }
 
 /** Copy one element (not its children or connections) next to the original. The copy keeps cost, tags, attachments
- *  and the rest, but not the code paths (it would map to the same files) and not the acknowledged findings (nobody has looked
- *  at the copy). */
+ *  and the rest, but not the code paths (it would map to the same files), not the acknowledged findings (nobody has looked
+ *  at the copy) and not who set its stars, and when (nobody has rated the copy; the stars stay). */
 export function duplicateElement(ws: Workspace, sidecar: Sidecar, elementId: string): string {
   const idx = buildIndex(ws);
   const src = idx.el(elementId);
@@ -1622,6 +1749,7 @@ export function duplicateElement(ws: Workspace, sidecar: Sidecar, elementId: str
   copy.properties = src.properties ? { ...src.properties } : null;
   setProp(copy, "dp.work", null); // linked work was removed; an old model's hidden dp.work is not copied
   setProp(copy, ACKS_KEY, null);
+  dropRaters(copy);
   setProp(copy, CATALOG_KEY, null); // a copy named "X copy" is not the catalog's "X"
   setJson(copy, CODE_KEY, []);
   setJson(copy, KEY_CODE_KEY, []); // the copy maps no code, so it pins none (key code must lie inside the code paths)
@@ -2381,18 +2509,153 @@ export function rewriteTagValues(ws: Workspace, group: string, renames: Map<stri
   }
 }
 
+// --------------------------------------------------------------------------- the list of characteristics
+
+/** An entry of the list as an edit sends it. `previousName`: what it was called. The other fields: left out stays as stored, "" clears. */
+export interface CharacteristicEntry {
+  name: string;
+  previousName?: string | null;
+  description?: string;
+  category?: string;
+  measure?: string;
+}
+
+/** The new names of the characteristics that were renamed, by their old ones: all at once, so two can swap names. */
+type Renames = ReadonlyMap<string, string>;
+
+/** What `name` is called after a change of the list, or null when it is no longer in it. A name that was given to another one and not renamed itself is gone. */
+function followName(name: string, renames: Renames, allowed: ReadonlySet<string>, given: ReadonlySet<string>): string | null {
+  const next = renames.get(name);
+  if (next !== undefined) return allowed.has(next) ? next : null;
+  return allowed.has(name) && !given.has(name) ? name : null;
+}
+
 /** Apply renames of characteristics to every element's ratings and drop removed ones. */
-export function rewriteCharacteristics(ws: Workspace, renames: Map<string, string>, allowed: Set<string>): void {
+export function rewriteCharacteristics(ws: Workspace, renames: Renames, allowed: ReadonlySet<string>): void {
+  const given = new Set(renames.values());
   for (const el of buildIndex(ws).elements.values()) {
-    const rows = getJson<Rating>(el, CHARS_KEY);
+    const rows = getJson<unknown>(el, CHARS_KEY);
     if (!rows.length) continue;
-    const next: Rating[] = [];
-    for (const r of rows) {
-      const name = renames.get(r.name ?? "") ?? r.name ?? "";
-      if (allowed.has(name)) next.push({ ...r, name });
-    }
+    const next = rows.flatMap((r) => {
+      if (!isRatingRow(r)) return [r]; // not a row dp can read: left as it is
+      const name = followName(r.name, renames, allowed, given);
+      return name === null ? [] : name === r.name ? [r] : [{ ...r, name }];
+    });
     if (JSON.stringify(next) !== JSON.stringify(rows)) setJson(el, CHARS_KEY, next);
   }
+}
+
+/**
+ * What else names a characteristic follows a change of the list: a lens that starts on its overlay (`@char:`, `@gap:`) goes with a
+ * rename and starts on none when it was removed; the expected impact of a decision goes with a rename and keeps the name of a
+ * removed one, since it says what was expected then. `names`: the list as it was, which the decisions' names are read with. A
+ * decision dp cannot read is left alone.
+ */
+export function followCharacteristics(sidecar: Sidecar, decisions: readonly Decision[], names: readonly string[], renames: Renames, allowed: ReadonlySet<string>): void {
+  const given = new Set(renames.values());
+  for (const lens of sidecar.lenses) {
+    const on = overlayCharacteristic(lens.defaultOverlay);
+    if (!on) continue;
+    const name = followName(on.name, renames, allowed, given);
+    lens.defaultOverlay = name === null ? null : on.prefix + name;
+  }
+  if (renames.size) for (const d of decisions) if (d.error === undefined) d.impacts = renamedImpacts(d.impacts, renames, names);
+}
+
+/**
+ * Refuse a rename that would make a decision say something of another characteristic: its `impacts` name the one that has the new
+ * name now and is removed, or name both the renamed one and one of that name which was removed before. Nobody could tell the two apart afterwards.
+ */
+function refuseMixedImpacts(decisions: readonly Decision[], names: readonly string[], renames: Renames): void {
+  if (!renames.size) return;
+  const listed = nameFinder(names);
+  for (const d of decisions) {
+    if (d.error !== undefined) continue;
+    const about = new Set<string>();
+    const gone = new Set<string>();
+    for (const item of d.impacts) {
+      const name = impactHalves(item)?.name;
+      if (name === undefined) continue;
+      const known = listed(name);
+      if (known === null) gone.add(name.toLowerCase());
+      else about.add(known);
+    }
+    // Names are read without case where only one fits, so a new name in other capitals takes over what is said of the old one too.
+    for (const [old, next] of renames) {
+      const taken = (name: string) => name !== old && !renames.has(name) && name.toLowerCase() === next.toLowerCase();
+      if ([...about].some(taken) || (about.has(old) && gone.has(next.toLowerCase())))
+        throw new ModelError(`"${old}" cannot be renamed to "${next}": decision ${d.id} expects a change of another characteristic of that name. Choose another name, or change the decision first.`);
+    }
+  }
+}
+
+/** A name that is new in the list: one line, since it is written into the decisions that name it. */
+function newName(name: string): void {
+  if (ONE_LINE_BAD.test(name)) throw new ModelError("The name of a characteristic must be one line of plain text.");
+  if (name.length > NAME_MAX) throw new ModelError(`The name of a characteristic is at most ${NAME_MAX} characters (yours is ${name.length.toLocaleString("en-US")}).`);
+}
+
+/** A one-line text of a list entry; the stored one sent back as it is stays, however long (a hand edit), as with a tag group's description. */
+function entryText(raw: string, stored: unknown, max: number, what: string): string {
+  if (raw === stored) return raw;
+  const text = lineBreaksAsSpaces(raw);
+  if (text.length > max) throw new ModelError(`${what} is at most ${max} characters (yours is ${text.length.toLocaleString("en-US")}).`);
+  return text;
+}
+
+/**
+ * Replace the list of characteristics. Each entry starts from the stored one it was (by `previousName`, else by its name), so what
+ * the edit does not send stays, keys dp does not know included. Ratings, lenses and decisions follow the renames and removals.
+ */
+export function replaceCharacteristics(ws: Workspace, sidecar: Sidecar, decisions: readonly Decision[], entries: readonly CharacteristicEntry[]): void {
+  const names = sidecar.characteristics.map((c) => c.name);
+  const stored = new Map(sidecar.characteristics.map((c) => [c.name, c]));
+  const rows = entries.map((e) => ({ ...e, name: e.name.trim() })).filter((e) => e.name);
+  if (rows.length > Math.max(LIST_MAX, stored.size)) throw new ModelError(`The list can hold at most ${LIST_MAX} characteristics (yours has ${rows.length.toLocaleString("en-US")}).`);
+  // What each stored one is called now, also one that keeps its name: two entries that were the same one cannot share its ratings.
+  const called = new Map<string, string>();
+  for (const { name, previousName: old } of rows) {
+    if (!stored.has(name)) newName(name);
+    if (!old || !stored.has(old)) continue;
+    if (called.has(old)) throw new ModelError(`"${old}" cannot have two names: "${called.get(old)!}" and "${name}".`);
+    called.set(old, name);
+  }
+  const renames: Renames = new Map([...called].filter(([old, name]) => old !== name));
+  refuseMixedImpacts(decisions, names, renames);
+  const out = new Map<string, CharacteristicDef>();
+  for (const e of rows) {
+    const { name, previousName: old } = e;
+    if (out.has(name)) throw new ModelError(`The characteristic "${name}" is listed twice.`);
+    // A name that another entry gave up is free for a new one, which does not start from the entry that left.
+    const was = (old ? stored.get(old) : undefined) ?? (renames.has(name) ? undefined : stored.get(name));
+    const def: CharacteristicDef = { ...was, name, description: (e.description ?? was?.description ?? "").trim() };
+    for (const [key, max] of [
+      ["category", CATEGORY_MAX],
+      ["measure", MEASURE_MAX],
+    ] as const) {
+      const sent = e[key];
+      if (sent === undefined) continue;
+      const text = entryText(sent, was?.[key], max, `The ${key} of "${name}"`);
+      if (text) def[key] = text;
+      else delete def[key];
+    }
+    out.set(name, def);
+  }
+  // Two names that differ only by case cannot be told apart in a decision's `impacts`; a list that has such a pair keeps it.
+  const spelled = new Map<string, string[]>();
+  for (const name of out.keys()) {
+    const same = spelled.get(name.toLowerCase());
+    if (same) same.push(name);
+    else spelled.set(name.toLowerCase(), [name]);
+  }
+  for (const name of out.keys()) {
+    const other = stored.has(name) ? undefined : spelled.get(name.toLowerCase())?.find((n) => n !== name);
+    if (other !== undefined) throw new ModelError(`"${name}" differs from "${other}" only by capital letters. Choose another name.`);
+  }
+  const allowed = new Set(out.keys());
+  rewriteCharacteristics(ws, renames, allowed);
+  followCharacteristics(sidecar, decisions, names, renames, allowed);
+  sidecar.characteristics = [...out.values()];
 }
 
 export function removeTagGroupEverywhere(ws: Workspace, sidecar: Sidecar, group: string): void {

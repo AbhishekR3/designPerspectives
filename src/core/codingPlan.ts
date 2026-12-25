@@ -19,6 +19,7 @@ import type { Snapshot } from "./diff.js";
 import { ImportReader } from "./importReader.js";
 import { keyCodeListText } from "./keyCode.js";
 import { buildIndex, CODE_KEY, getJson, relationshipSummary, splitTech, type Index } from "./modelEdits.js";
+import { ratingsChangeText } from "../shared/characteristics.js";
 import { CODE_COVERAGE, type ChangeSet, type CodingPlan, type DraftInfo, type PlanItem } from "../shared/types.js";
 
 const KIND: Record<string, string> = { person: "person", softwareSystem: "software system", container: "container", component: "component" };
@@ -106,7 +107,10 @@ export function buildPlanItems(base: Snapshot, draft: Snapshot, cs: ChangeSet, p
     } else {
       const codeFields = c.fields.filter((f) => CODE_FIELDS.has(f.field));
       const el = ib.el(c.id);
-      const detail = c.fields.map((f) => `${f.label}: ${valueText(f.field, f.before)} → ${valueText(f.field, f.after)}`);
+      const detail = c.fields.map((f) => {
+        const words = f.field === "characteristics" ? ratingsChangeText(f.before, f.after) : { before: valueText(f.field, f.before), after: valueText(f.field, f.after) };
+        return `${f.label}: ${words.before} → ${words.after}`;
+      });
       if (!codeFields.length) {
         items.push({
           id: `el:${c.id}:doc`,

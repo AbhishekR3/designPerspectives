@@ -696,6 +696,17 @@ button.link.tree-link .tree-mark {
 }
 .draft-menu-wrap .pop-menu {
   margin-top: 2px;
+  width: max-content;
+  max-width: 240px;
+}
+/* The other drafts, under "Compare with…". */
+.draft-compare-list {
+  display: flex;
+  flex-direction: column;
+  padding-left: var(--space-4);
+}
+.draft-compare-list button {
+  min-height: 24px;
 }
 .draft-row .draft-sub {
   grid-column: 1 / -1;

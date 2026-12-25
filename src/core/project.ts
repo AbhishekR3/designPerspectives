@@ -22,7 +22,7 @@ import { DECISIONS_DIR, decisionsDir, decisionsStamp, readDecisions, writeDecisi
 import { syncFlows } from "./flows.js";
 import { atomicWrite, stableJson } from "./util.js";
 import { ModelError } from "./modelEdits.js";
-import { emptySidecar, parseSidecar, sidecarData, type Sidecar } from "./designPerspectivesFile.js";
+import { emptySidecar, NEW_PROJECT_CHARACTERISTICS, parseSidecar, sidecarData, type Sidecar } from "./designPerspectivesFile.js";
 import { addedErrors, errors } from "./validate.js";
 import { dumpWorkspace, emptyWorkspace, readWorkspace, type Workspace } from "./workspace.js";
 import type { Decision } from "../shared/types.js";
@@ -284,7 +284,7 @@ export function initProject(root: string, opts: { demo?: boolean; name?: string 
     scText = fs.readFileSync(path.join(DEMO_DIR, SIDECAR_FILE), "utf-8");
   } else {
     wsText = dumpWorkspace(emptyWorkspace(opts.name || path.basename(path.resolve(root)) || "Workspace"));
-    scText = stableJson(sidecarData(emptySidecar()));
+    scText = stableJson(sidecarData({ ...emptySidecar(), characteristics: NEW_PROJECT_CHARACTERISTICS.map((c) => ({ ...c })) }));
   }
   atomicWrite(wsPath, wsText);
   atomicWrite(path.join(arch, SIDECAR_FILE), scText);

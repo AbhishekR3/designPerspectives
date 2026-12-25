@@ -8,6 +8,8 @@ import { errorMessage } from "../common/notify";
 import { TagInput } from "../panels/formParts";
 import { Icon } from "../common/icons";
 import { useChanged, useUnsavedGuard } from "../common/useUnsavedGuard";
+import { impactItems, impactProblem, impactRows, untouched } from "../common/impactText";
+import { ImpactFields } from "./ImpactFields";
 import { objectName } from "../common/objectName";
 import {
   DECISION_KIND_INFO,
@@ -72,7 +74,16 @@ export function DecisionEditor({ d, state, all, items, canChecklist, onChecklist
   const [busy, setBusy] = useState(false);
   const [newAssumption, setNewAssumption] = useState("");
   const [addError, setAddError] = useState<string | null>(null);
-  const confirmLeave = useUnsavedGuard(useChanged([f, conds, newAssumption.trim()]), { scope: "page:decisions", message: "This decision has changes that are not saved.", onDiscard });
+  const characteristics = state.characteristics.map((c) => c.name);
+  const [impacts, setImpacts] = useState(() => impactRows(d.impacts, characteristics));
+  // A stored `impacts:` that is no list, which the person chose to replace.
+  const [replaced, setReplaced] = useState(false);
+  const [tried, setTried] = useState(0);
+  const confirmLeave = useUnsavedGuard(useChanged([f, conds, impacts, replaced, newAssumption.trim()]), {
+    scope: "page:decisions",
+    message: "This decision has changes that are not saved.",
+    onDiscard,
+  });
   const cancel = async () => (await confirmLeave()) && onCancel();
   useEffect(() => {
     escapeRef.current = () => void cancel();
@@ -127,6 +138,8 @@ export function DecisionEditor({ d, state, all, items, canChecklist, onChecklist
     const remove = [...before].filter((k) => !now.has(k));
     return add.length || remove.length ? { ...(add.length ? { add } : {}), ...(remove.length ? { remove } : {}) } : undefined;
   };
+  // Sent only when it was changed: any `impacts` in a request replaces a hand-written line that is no list.
+  const impactsChanged = replaced || (d.impactsRaw === undefined && JSON.stringify(impactItems(impacts)) !== JSON.stringify(d.impacts));
   const body = (): DecisionBody => ({
     title: f.title,
     status: f.status,
@@ -148,6 +161,7 @@ export function DecisionEditor({ d, state, all, items, canChecklist, onChecklist
     links: f.links.filter((l) => l.title.trim() || l.target.trim()).map(cleanLink),
     assumptions: f.assumptions,
     triggers: f.triggers.filter((t) => t.text.trim()),
+    ...(impactsChanged ? { impacts: impactItems(impacts) } : {}),
     ...(attachmentChange() ? { attachments: attachmentChange() } : {}),
   });
   const secret = SECRET_TEXT.test(JSON.stringify(body()));
@@ -170,6 +184,8 @@ export function DecisionEditor({ d, state, all, items, canChecklist, onChecklist
       onSubmit={(e) => {
         e.preventDefault();
         if (busy) return;
+        // A row with nothing in it is nothing, but not in place of a line that is replaced: that would delete the line without a word.
+        if (impactsChanged && impacts.some((r) => (replaced || !untouched(r)) && impactProblem(r, impacts))) return setTried((n) => n + 1);
         setBusy(true);
         void onSave(body()).finally(() => setBusy(false));
       }}
@@ -405,6 +421,19 @@ export function DecisionEditor({ d, state, all, items, canChecklist, onChecklist
           </button>
         </div>
       </div>
+
+      <ImpactFields
+        rows={impacts}
+        names={characteristics}
+        unread={d.impactsRaw}
+        replaced={replaced}
+        tried={tried}
+        onRows={setImpacts}
+        onReplace={(on) => {
+          setReplaced(on);
+          if (!on) setImpacts([]);
+        }}
+      />
 
       <label className="field">
         <span>Compliance</span>

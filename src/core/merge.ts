@@ -16,6 +16,11 @@
  * conflict: both say the finding is fine. One removed on one side and changed on the other conflicts as usual. One whose
  * holder (the element, relationship or diagram it is about) is gone after the merge goes with it, without a word.
  *
+ * The same stars set by two people, on main and in the draft, are no conflict (MOD-14): who set a rating and when is not what the
+ * rating says, and neither is the order the rows were saved in. When an element differs from the base in that alone on one side,
+ * the other side's element is taken; where the draft's is, its rows with main's stars name who set them in main, since main has
+ * said so already. Any other difference in the element is compared as before.
+ *
  * Presets of rules and changes of single rules are units of their own (rulesData.ts), so two sides that switch on different
  * presets, or change different rules, do not conflict; the same rule changed differently on both sides does. When one version
  * holds the rules settings in a form dp does not write, they are one unit in all three versions (`sameRulesForm`).
@@ -34,7 +39,7 @@
  */
 
 import { parseKey } from "./diagrams.js";
-import { isLayoutUnit, PROJECT_HOLDER, sameRulesForm, sameUnit, unitLabel, type Unit, type Units } from "./modelUnits.js";
+import { isLayoutUnit, onlyRatersDiffer, PROJECT_HOLDER, sameRulesForm, sameUnit, unitLabel, withRatersOf, type Unit, type Units } from "./modelUnits.js";
 import type { Conflict } from "../shared/types.js";
 
 export interface MergeNames {
@@ -62,6 +67,9 @@ export function merge3(baseUnits: Units, ourUnits: Units, theirUnits: Units, nam
     if (sameUnit(o, t)) pick = o;
     else if (sameUnit(b, o)) pick = t;
     else if (sameUnit(b, t)) pick = o;
+    else if (onlyRatersDiffer(o, t)) pick = o;
+    else if (onlyRatersDiffer(b, o)) pick = withRatersOf(t, o);
+    else if (onlyRatersDiffer(b, t)) pick = o;
     else if (isLayoutUnit((t ?? o)!)) pick = t;
     else if (b?.t === "stk" && (!o || !t) && onlyPlaced(b, (o ?? t)!)) pick = undefined;
     else if (b?.t === "stk" && o?.t === "stk" && t?.t === "stk" && (b.v.text === o.v.text || b.v.text === t.v.text || o.v.text === t.v.text)) pick = mergeSticky(b, o, t);

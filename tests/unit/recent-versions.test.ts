@@ -153,3 +153,35 @@ describe("recentLabel", () => {
     expect(recentLabel({ m: "main", c: "main" }, name)).toBeNull();
   });
 });
+
+describe("a compared draft", () => {
+  it("is kept as a comparison of main, a git version or another draft", () => {
+    const list = [
+      { m: "draft:cards", c: "draft:sepa" },
+      { m: "main", c: "draft:sepa" },
+      { m: "ref:v1", c: "draft:sepa" },
+    ];
+    expect(readRecent(JSON.stringify(list))).toEqual(list);
+  });
+  it("needs an ID of a usable length", () => {
+    expect(
+      readRecent(
+        JSON.stringify([
+          { m: "main", c: "draft:" },
+          { m: "main", c: `draft:${"x".repeat(400)}` },
+        ]),
+      ),
+    ).toEqual([]);
+  });
+  it("a draft compared with itself is read as the draft alone", () => {
+    expect(readRecent(JSON.stringify([{ m: "draft:cards", c: "draft:cards" }]))).toEqual([{ m: "draft:cards" }]);
+  });
+  it("is named in the label", () => {
+    expect(recentLabel({ m: "draft:cards", c: "draft:sepa" }, name)).toBe("Draft Cards compared with draft SEPA");
+    expect(recentLabel({ m: "main", c: "draft:sepa" }, name)).toBe("Main compared with draft SEPA");
+    expect(recentLabel({ m: "ref:v1", c: "draft:sepa" }, name)).toBe("Git: v1 compared with draft SEPA");
+  });
+  it("that is gone leaves no label, so that the entry drops out of the list", () => {
+    for (const m of ["draft:cards", "main", "ref:v1"]) expect(recentLabel({ m, c: "draft:gone" }, name), m).toBeNull();
+  });
+});

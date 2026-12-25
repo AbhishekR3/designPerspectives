@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
-import { api, ApiError, onForbidden, setContext } from "../api";
+import { api, ApiError, madeIn, onComparedMissing, onForbidden, setContext } from "../api";
+import { ratingsSent } from "../common/rateOne";
 import { dialogOpen, typingNow } from "../panels/formParts";
 import { inLens, lensOverlay, pickLens, savedLens } from "./useLens";
 import { addRecent, lensKey, readRecent, recentVersionsKey, storage, type RecentVersion } from "../preferences";
 import { isExport } from "../exportMode";
-import { errorMessage, notify, useErrorSlot, type ErrorAction } from "../common/notify";
+import { errorMessage, errorsSoFar, notify, useErrorSlot, type ErrorAction } from "../common/notify";
 import { fromHash, hashFor } from "./useNavigation";
 import { mayMove, versionKey, watchUnsaved } from "../common/unsavedRegistry";
 import type { Filter, OverlaySpec } from "../colourOverlays";
@@ -21,6 +22,9 @@ export function versionLabel(ref: string): string {
   if (ref.startsWith("ref:")) return `git version "${ref.slice("ref:".length)}"`;
   return `"${ref}"`;
 }
+
+/** Whether a version is compared with a draft, which anyone may discard or apply meanwhile. */
+const comparesDraft = (v: Version): boolean => !!v.compare?.startsWith("draft:");
 
 /** Replace the current history entry's hash (no new entry); nothing if it is already that. */
 function replaceHash(h: string): void {
@@ -80,6 +84,8 @@ export function useModel(p: {
   const [loadError, setLoadError] = useState<string | null>(null);
   // Diagram and version switches in flight (edits are not counted: they have their own feedback). Shown as a thin loading bar.
   const [pending, setPending] = useState(0);
+  // Edits and undos whose reload is not on screen yet (`settled`, see common/chosen.ts).
+  const [edits, setEdits] = useState(0);
   const track = useCallback(async <T>(work: () => Promise<T>): Promise<T> => {
     setPending((n) => n + 1);
     try {
@@ -149,6 +155,12 @@ export function useModel(p: {
     } catch (e) {
       // Not while the version itself has not loaded: then the version's error is what counts.
       if (!current() || committed.current !== v) return;
+      // With the compared draft gone every request answers 404: that says nothing about the diagram. Asked for on its own, the
+      // state tells which it is; the look it sets off ends the comparison.
+      if (e instanceof ApiError && e.status === 404 && comparesDraft(versionRef.current)) {
+        const there = await api.state().then(Boolean, () => false);
+        if (!there || !current()) return;
+      }
       if (e instanceof ApiError && e.status === 404 && k !== "landscape") {
         // The diagram is gone (deleted, or not in this version): the landscape takes its place in the history too,
         // so Back does not land on the missing diagram again and again. A move the app makes: not while it would leave
@@ -224,6 +236,7 @@ export function useModel(p: {
     async (model: string, compare: string | null, opts: { key?: string | null } = {}) => {
       if (left.current) return;
       const my = ++switchSeq.current;
+      const before = errorsSoFar();
       restorePoint.current ??= { v: versionRef.current, key: keyRef.current, overlay: overlayRef.current, filters: filtersRef.current };
       const prev = restorePoint.current;
       const nextKey = opts.key ?? keyRef.current;
@@ -249,7 +262,7 @@ export function useModel(p: {
           storage.set(k, JSON.stringify(next));
           setRecent(next);
         }
-        setError(null);
+        if (errorsSoFar() === before) setError(null);
       } catch (e) {
         if (my !== switchSeq.current) return;
         restorePoint.current = null;
@@ -275,6 +288,7 @@ export function useModel(p: {
   /** An edit or undo is done: when a focus recheck was skipped meanwhile and nothing else is in flight, run it now. */
   const endFlight = useCallback(() => {
     inFlight.current--;
+    setEdits((n) => n - 1);
     if (inFlight.current === 0 && recheckPending.current) {
       recheckPending.current = false;
       setTimeout(() => recheck.current?.(), 0); // after the state set by the reload has rendered
@@ -287,6 +301,9 @@ export function useModel(p: {
       // Responses already on their way may predate this edit: drop them (the reload after it shows it).
       ++epoch.current;
       inFlight.current++;
+      setEdits((n) => n + 1);
+      // An edit that worked takes away an older message, and not one that came while it was on its way (the refusal of another edit).
+      const before = errorsSoFar();
       try {
         try {
           await fn();
@@ -296,7 +313,7 @@ export function useModel(p: {
           return false;
         }
         if (left.current) return true;
-        setError(null);
+        if (errorsSoFar() === before) setError(null);
         try {
           await refresh();
         } catch (e) {
@@ -311,7 +328,22 @@ export function useModel(p: {
     [refresh, retryRefresh, endFlight],
   );
 
-  // First load. A version in the URL that cannot be opened falls back to the main model with a notice;
+  /**
+   * The version shown, without its comparison: for a compared draft that is gone. Not a move to another version, so the
+   * selection and what is typed stay. Rejects when the version shown cannot be loaded either.
+   */
+  const endComparison = useCallback(async () => {
+    if (left.current) return;
+    const { model } = versionRef.current;
+    applyVersion({ model, compare: null });
+    setFilters((fs) => fs.filter((f) => f.spec !== "@changes"));
+    setOverlay((o) => (o?.kind === "changes" ? null : o));
+    if (keyRef.current) replaceHash(hashFor(keyRef.current, model, null));
+    await refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- applyVersion, keyRef and the setters use refs and state setters only
+  }, [refresh]);
+
+  // First load. A version in the URL that cannot be opened is given up, first its comparison and then itself, with a notice;
   // only a main model that cannot load is shown full-screen (with Retry).
   const firstLoad = useCallback(async () => {
     setLoadError(null);
@@ -324,6 +356,18 @@ export function useModel(p: {
         setLoadError(errorMessage(e));
         return;
       }
+      if (v.model !== "main" && v.compare) {
+        try {
+          await endComparison();
+          setError(`Could not open ${versionLabel(v.compare)}: ${errorMessage(e)}. Showing ${versionLabel(v.model)} without a comparison.`);
+          return;
+        } catch (again) {
+          if (!unopenable(again)) {
+            setLoadError(errorMessage(again));
+            return;
+          }
+        }
+      }
       applyVersion({ model: "main", compare: null });
       if (keyRef.current) replaceHash(hashFor(keyRef.current, "main", null));
       setError(`Could not open ${versionLabel(v.model !== "main" ? v.model : v.compare!)}: ${errorMessage(e)}. Showing the main model.`);
@@ -334,7 +378,7 @@ export function useModel(p: {
       setLoadError(errorMessage(e));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyRef, setError are stable (state setters or refs), so it is safe to leave out of the dependencies
-  }, [refresh]);
+  }, [refresh, endComparison]);
 
   // Declared before the first load: the context must be set before that load's request reads it.
   // The version context is module-wide: when the project view goes (the hub pages take over), it goes back
@@ -361,10 +405,17 @@ export function useModel(p: {
     async (dir: "undo" | "redo") => {
       ++epoch.current;
       inFlight.current++;
+      setEdits((n) => n + 1);
+      const before = errorsSoFar();
+      // The version on screen, also when another one is by the time the ratings on their way are stored.
+      const at = madeIn(stateRef.current?.model.ref ?? versionRef.current.model);
       try {
+        const stored = await ratingsSent();
         try {
-          await (dir === "undo" ? api.undo() : api.redo());
-          setError(null);
+          // A star that was refused changed nothing: what the person saw is gone already, and an undo would take back the edit before it.
+          if (dir === "undo" && !stored) return;
+          await (dir === "undo" ? api.undo(at) : api.redo(at));
+          if (!left.current && errorsSoFar() === before) setError(null);
         } catch (e) {
           setError(errorMessage(e));
         }
@@ -377,36 +428,71 @@ export function useModel(p: {
     [refresh, endFlight],
   );
 
+  useEffect(() => {
+    onComparedMissing(() => window.setTimeout(() => recheck.current?.(), 0));
+    return () => onComparedMissing(null);
+  }, []);
+
   // The model can change on disk (git checkout, another tab, the CLI). When the window comes back,
   // ask for the state once and reload only if it changed. Not while an edit or a version switch is
   // under way (it then runs when the edit is done), nor while the user types or a dialog is open: then the next focus checks again.
+  // A compared draft that is gone is dealt with even then, since ending the comparison closes and loses nothing.
   useEffect(() => {
     /** The version shown is gone, and a form with unsaved text keeps it on the screen. */
     let heldBack = false;
-    const check = async () => {
+    /** A look is under way: its own requests must not start another. */
+    let looking = false;
+    const look = async () => {
       const cur = stateRef.current;
       if (inFlight.current > 0) {
         recheckPending.current = true; // retried when the edit in flight is done
         return;
       }
-      if (!cur || restorePoint.current || dialogOpen() || typingNow()) return;
-      const ep = epoch.current;
       const v = versionRef.current;
+      const busy = () => dialogOpen() || typingNow();
+      if (!cur || restorePoint.current || (busy() && !comparesDraft(v))) return;
+      const ep = epoch.current;
       let s: AppState;
       try {
         s = await api.state();
       } catch (e) {
+        const missing = (x: unknown): boolean => x instanceof ApiError && x.status === 404;
+        if (left.current) return;
+        // Another version is being opened, or is there already: this answer says nothing about it.
+        if (!missing(e) || restorePoint.current || versionRef.current.model !== v.model) return;
+        if (inFlight.current > 0) {
+          recheckPending.current = true;
+          return;
+        }
+        let why = errorMessage(e);
+        if (comparesDraft(v)) {
+          if (versionRef.current !== v) return; // compared with something else by now
+          const title = cur.drafts.find((d) => `draft:${d.id}` === v.compare)?.title;
+          try {
+            await endComparison();
+            if (left.current) return;
+            setError(`The ${title ? `draft "${title}"` : versionLabel(v.compare!)} is gone: it was discarded or applied. The comparison has ended.`);
+            return;
+          } catch (again) {
+            if (!missing(again)) {
+              setError(`The view could not be refreshed: ${errorMessage(again)}`, retryRefresh);
+              return;
+            }
+            // The version shown is gone too.
+            why = errorMessage(again);
+          }
+        }
         // The version shown is gone (a draft discarded elsewhere): back to the main model.
         // Not over a form that this would close with unsaved text in it: that stays, until the text is given up.
-        if (ep === epoch.current && v.model !== "main" && e instanceof ApiError && e.status === 404) {
-          const why = `Could not open ${versionLabel(v.model)}: ${errorMessage(e)}.`;
+        if (!busy() && v.model !== "main") {
+          const said = `Could not open ${versionLabel(v.model)}: ${why}.`;
           if (mayMove({ version: versionKey("main", null) })) {
             heldBack = false;
             await switchVersion("main", null);
-            setError(`${why} Showing the main model.`);
+            setError(`${said} Showing the main model.`);
           } else if (!heldBack) {
             heldBack = true;
-            setError(`${why} What you typed is still here, but it cannot be saved: copy it, then discard it.`);
+            setError(`${said} What you typed is still here, but it cannot be saved: copy it, then discard it.`);
           }
         }
         return;
@@ -416,12 +502,21 @@ export function useModel(p: {
         recheckPending.current = true;
         return;
       }
-      if (ep !== epoch.current) return; // something newer has reloaded already
+      if (ep !== epoch.current || busy()) return; // something newer has reloaded already, or the person is at work
       if (s.version === cur.version && JSON.stringify(s) === JSON.stringify(cur)) return;
       try {
         await refresh();
       } catch (e) {
         setError(`The view could not be refreshed: ${errorMessage(e)}`, retryRefresh);
+      }
+    };
+    const check = async () => {
+      if (looking) return;
+      looking = true;
+      try {
+        await look();
+      } finally {
+        looking = false;
       }
     };
     recheck.current = () => void check();
@@ -438,7 +533,27 @@ export function useModel(p: {
       document.removeEventListener("visibilitychange", onVisible);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- setError is stable (a state setter or ref), so it is safe to leave out of the dependencies
-  }, [refresh, switchVersion, retryRefresh]);
+  }, [refresh, switchVersion, retryRefresh, endComparison]);
 
-  return { recent, state, diagram, gone, version, versionRef, loading: pending > 0, changes, error, loadError, retryLoad: firstLoad, setError, loadDiagram, refresh, switchVersion, mutate, doHistory };
+  return {
+    endComparison,
+    recent,
+    state,
+    diagram,
+    gone,
+    version,
+    versionRef,
+    loading: pending > 0,
+    settled: edits === 0,
+    changes,
+    error,
+    loadError,
+    retryLoad: firstLoad,
+    setError,
+    loadDiagram,
+    refresh,
+    switchVersion,
+    mutate,
+    doHistory,
+  };
 }

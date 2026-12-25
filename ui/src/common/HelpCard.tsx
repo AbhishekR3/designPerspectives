@@ -17,7 +17,7 @@ const withMod = (t: string) => t.replaceAll("{MOD}", MOD);
 /** Whether the page has what a hint speaks of. Outside a static export: everything. In one: what the snapshot holds. */
 function pageHas(need: HintNeed): boolean {
   if (!isExport()) return true;
-  if (need === "findings" || need === "metrics" || need === "reference") return inSnapshot(`/${need}`);
+  if (need === "findings" || need === "metrics" || need === "reference" || need === "characteristics") return inSnapshot(`/${need}`);
   // The snapshot always has a checklist answer: an export without the checklist has no items in it.
   if (need === "checklist") return !!(exportData()?.answers["/checklist"] as ChecklistResponse | undefined)?.items.length;
   return false;

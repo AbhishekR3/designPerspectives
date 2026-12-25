@@ -13,6 +13,7 @@
  * Pure: no Node and no DOM imports.
  */
 
+import { MANY_DRIVING } from "./characteristics.js";
 import { KEY_CODE_RULES, type FindingClass, type FindingSeverity } from "./types.js";
 
 export type RuleCategory = "c4" | "structure" | "data" | "security" | "runtime" | "code" | "records" | "checklist";
@@ -210,6 +211,16 @@ export const RULES = {
     class: "computed",
     means: "A decision cites an assumption that is not in the checklist.",
     explain: "Cite the item that took its place, or take it out of the decision.",
+  },
+
+  // Second: the name as written under `impacts:`, or the item (or the whole value) as written when it cannot be read.
+  "decision/impact-unknown": {
+    title: "Expected impacts name characteristics that exist",
+    category: "records",
+    severity: "warning",
+    class: "computed",
+    means: "A decision expects a change that dp cannot put beside a characteristic.",
+    explain: "Name a characteristic of the list and the stars, like Scalability:+1, or take the item out of the decision.",
   },
 
   // ---- data access. Target: the element that holds the data. Key fact: the name of the data.
@@ -478,6 +489,27 @@ export const RULES = {
       "Each one is deployed, watched and secured on its own, and that work grows with every service. See which ones always change together, and make one of them. A container counts by its symbol, Service / application.",
     params: [{ id: "from", kind: "number", label: "Services, from", hint: "How many services one system has. A starting value, not a measured one.", default: 20, min: 2, max: 1000 }],
     reference: "grains-of-sand",
+  },
+  // Target: the element. Key facts: (none).
+  "structure/many-driving": {
+    title: "Not everything about a part is driving",
+    category: "structure",
+    severity: "warning",
+    class: "computed",
+    means: "A part has many driving characteristics.",
+    explain:
+      "When everything is the most important, nothing is, and each one a design must be good at costs something. The usual advice is about seven at most: keep those that would change the design.",
+    params: [
+      {
+        id: "from",
+        kind: "number",
+        label: "Driving characteristics, from",
+        hint: "How many driving characteristics one part has. A starting value, not a measured one.",
+        default: MANY_DRIVING,
+        min: 2,
+        max: 100,
+      },
+    ],
   },
 
   // ---- at run time (Wave 8).

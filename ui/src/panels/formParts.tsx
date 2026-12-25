@@ -43,6 +43,7 @@ export function Fields({ loose = false, className = "", children }: { loose?: bo
 /** Text input that saves on blur or Enter (Escape reverts). */
 export function TextField({
   label,
+  hideLabel = false,
   value,
   onCommit,
   multiline = false,
@@ -56,6 +57,8 @@ export function TextField({
   check,
 }: {
   label: string;
+  /** The label is for a screen reader only (a column header names the field to the eye). */
+  hideLabel?: boolean;
   value: string;
   /** Shown below the field, with a function that puts text at the cursor and focuses the field again (the attach button of a note). */
   tools?(insert: (text: string) => void): React.ReactNode;
@@ -170,7 +173,7 @@ export function TextField({
   const field = (
     <>
       <label className="field">
-        {label && <span>{label}</span>}
+        {label && <span className={hideLabel ? "visually-hidden" : undefined}>{label}</span>}
         {multiline ? <textarea rows={rows} {...common} /> : <input type="text" {...common} />}
       </label>
       {problem && (
@@ -390,6 +393,7 @@ export function Section({
   children,
   footer,
   defaultOpen = false,
+  plain = false,
   testId,
 }: {
   title: string;
@@ -397,6 +401,8 @@ export function Section({
   children: React.ReactNode;
   /** Shown below the controls, and usable also when the panel is read-only (a button that opens something). */ footer?: React.ReactNode;
   defaultOpen?: boolean;
+  /** The content sees to a read-only panel itself: some of its buttons stay usable. */
+  plain?: boolean;
   testId?: string;
 }) {
   const [open, setOpen] = useState(defaultOpen || (count ?? 0) > 0);
@@ -408,7 +414,7 @@ export function Section({
       </button>
       {open && (
         <div className="p-section-body">
-          <Fields>{children}</Fields>
+          {plain ? children : <Fields>{children}</Fields>}
           {footer}
         </div>
       )}

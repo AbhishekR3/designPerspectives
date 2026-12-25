@@ -53,17 +53,28 @@ import {
 } from "./findings.js";
 import { STEP_DATA_PROPERTY, stepSamples } from "./flows.js";
 import { checkKeyCodes, keyCodeEntriesOf, type KeyCodeBudget, type KeyCodeCheckInput } from "./keyCode.js";
-import { ACCESS_KEY, CODE_KEY, DATA_KEY, EXAMPLE_KEY, getJson, KEY_CODE_KEY, SENSITIVE_KEY, STAGES_KEY, storedCodePaths, type Index } from "./modelEdits.js";
+import { ACCESS_KEY, CHARS_KEY, CODE_KEY, DATA_KEY, EXAMPLE_KEY, getJson, KEY_CODE_KEY, SENSITIVE_KEY, STAGES_KEY, storedCodePaths, type Index } from "./modelEdits.js";
 import { accessFacts, ruleContext, type AccessFacts } from "./rules/context.js";
 import { runRules, type OrProblem, type ReviewFiles, type RuleContext } from "./rules/index.js";
 import { isObj, sha1, str } from "./util.js";
 import type { Workspace } from "./workspace.js";
 import { unmappedCode } from "../import/unmappedCode.js";
 import { accessWords, type AccessColumn, type AccessEntry } from "../shared/dataAccess.js";
+import { nameFinder, readImpact } from "../shared/characteristics.js";
 import type { RuleId, RulesSettings } from "../shared/rules.js";
 import { SAMPLE_MAX } from "../shared/samples.js";
 import { trimNewlines, trimSample } from "../shared/text.js";
-import { KEY_CODE_RULES, type AttachmentFile, type AttachmentType, type Decision, type FindingEvidence, type KeyCodeCheck, type ObjectTarget, type TagGroup } from "../shared/types.js";
+import {
+  KEY_CODE_RULES,
+  type AttachmentFile,
+  type AttachmentType,
+  type CharacteristicDef,
+  type Decision,
+  type FindingEvidence,
+  type KeyCodeCheck,
+  type ObjectTarget,
+  type TagGroup,
+} from "../shared/types.js";
 
 // ------------------------------------------------------------------ what a caller gives
 
@@ -83,6 +94,8 @@ export interface FindingsInput {
   rules: RulesSettings;
   /** The tag groups of the version's sidecar, for the rule about layers. */
   tagGroups: readonly TagGroup[];
+  /** The list of characteristics of the version's sidecar, which the expected impacts of decisions name. */
+  characteristics: readonly CharacteristicDef[];
   /** Element IDs the reader may not see (Wave 19); empty until then. */
   hidden?: ReadonlySet<string>;
   /**
@@ -172,6 +185,7 @@ export function ownChecks(input: FindingsInput, { state, access }: RuleContext, 
     withIndex(index, DATA_RULES, (idx) => dataAccess(idx, access())),
     withIndex(index, ["sample/too-long"], (idx) => longSamples(idx, workspace)),
     { rules: DECISION_RULES, run: () => decisionReferences(input) },
+    { rules: ["decision/impact-unknown"], run: () => decisionImpacts(input) },
     { rules: FILE_RULES, run: () => storedFiles(input) },
     withIndex(index, CONNECTION_RULES, (idx) => brokenConnections(workspace, idx)),
     withIndex(index, ["structure/bottleneck"], (idx) => bottlenecks(idx, typeof dependents === "number" ? { dependents } : {})),
@@ -188,6 +202,7 @@ function unmapped(input: FindingsInput, idx: Index): ProducerResult {
 const LISTS: readonly { key: string; what: string; rules: readonly RuleId[] }[] = [
   { key: CODE_KEY, what: "code paths", rules: ["code/path-hidden", "code/path-own-folder", "code/path-missing", "code/unmapped", "code-paths", ...Object.values(KEY_CODE_RULES)] },
   { key: KEY_CODE_KEY, what: "key code", rules: Object.values(KEY_CODE_RULES) },
+  { key: CHARS_KEY, what: "characteristics", rules: ["structure/many-driving"] },
   { key: STAGES_KEY, what: "stages", rules: ["connection/stage-element", "sample/too-long"] },
   ...[DATA_KEY, ACCESS_KEY].map((key) => ({
     key,
@@ -417,6 +432,36 @@ function decisionSubjects(input: FindingsInput, idx: Index): ProducerResult {
     evidence: [decisionFact(d), { fact: `Not in the model: ${id}` }],
     line,
   }));
+  return { rules, found, notRun: unreadDecisions(input, rules) };
+}
+
+/** Expected impacts (`impacts:`) on a characteristic that is not in the list, and those dp cannot read. */
+function decisionImpacts(input: FindingsInput): ProducerResult {
+  const rules = ["decision/impact-unknown"] as const;
+  const decisionKey = decisionKeys(input.decisions);
+  const listed = nameFinder(input.characteristics.map((c) => c.name));
+  const found = input.decisions.flatMap((d): Found[] => {
+    if (d.error !== undefined) return [];
+    // The key fact of each, once: the name, or the text that cannot be read. true: it cannot be read.
+    const wrong = new Map<string, boolean>();
+    if (d.impactsRaw !== undefined) wrong.set(d.impactsRaw, true);
+    for (const item of d.impacts) {
+      const read = readImpact(item);
+      if (!read) wrong.set(item, true);
+      else if (listed(read.name) === null) wrong.set(read.name, false);
+    }
+    return [...wrong].map(([text, unread]): Found => ({
+      rule: "decision/impact-unknown",
+      target: PROJECT,
+      facts: [decisionKey(d), text],
+      title: unread ? `Decision ${d.id} has an expected impact that dp cannot read` : `Decision ${d.id} expects a change of "${text}", which is not in the list of characteristics`,
+      detail: unread
+        ? `"${d.title}" says "${text}" under impacts. Write the characteristic, a colon and the stars from -4 to +4 in steps of 0.25, like Scalability:+1.`
+        : `"${d.title}" names "${text}" under impacts, and the list of characteristics has no such name. Use a name of the list, add this one to it, or take it out of the decision.`,
+      evidence: [decisionFact(d), { fact: `${unread ? "Cannot be read" : "Not in the list"}: ${text}` }],
+      line: unread ? `Decision ${d.id} has an expected impact that cannot be read ("${text}").` : `Decision ${d.id} expects a change of "${text}", which is not in the list of characteristics.`,
+    }));
+  });
   return { rules, found, notRun: unreadDecisions(input, rules) };
 }
 

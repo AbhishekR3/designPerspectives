@@ -7,7 +7,7 @@
  * What a hint needs to hold on the page: `edit` (a change can be made), `bmo`, `testing` and `rules` are never in a static export;
  * the others are there when the export holds them. No `needs`: it holds everywhere.
  */
-export type HintNeed = "edit" | "bmo" | "testing" | "rules" | "reference" | "findings" | "metrics" | "checklist";
+export type HintNeed = "edit" | "bmo" | "testing" | "rules" | "reference" | "findings" | "metrics" | "checklist" | "characteristics";
 
 export interface HelpHint {
   id: string;
@@ -115,6 +115,11 @@ export const HELP_HINTS: HelpHint[] = [
     id: "hint-metrics-page",
     needs: "metrics",
     text: "Metrics: the Metrics button in the top bar shows, for each system, container and component, how many depend on it (Ca), how many it depends on (Ce), its instability and the dependency cycles, with how each figure is calculated.",
+  },
+  {
+    id: "hint-characteristics-page",
+    needs: "characteristics",
+    text: "Characteristics: the Characteristics tab at the bottom left opens a table of the needed and current stars of each system and container, the gap between them, why, and the decisions about it.",
   },
   { id: "hint-dashed-lines", text: "Dashed lines are derived from relationships between elements inside the boxes." },
   { id: OVERLAYS, text: overlayHintText(() => true) },

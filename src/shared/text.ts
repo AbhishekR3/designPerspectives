@@ -54,3 +54,9 @@ export function trimTrailingNewlines(s: string): string {
  * (MOD-16). A label that is no text, which only a file edited by hand holds, does not count as saying nothing.
  */
 export const saysNothing = (label: unknown): boolean => (typeof label === "string" ? /^(uses( \d+)?)?$/i.test(label.trim()) : label === undefined || label === null);
+
+/** `text` on one line: every kind of line break is a space. */
+export const withoutLineBreaks = (text: string): string => text.replace(/\r\n?|[\n\u0085\u2028\u2029]/g, " ");
+
+/** Text for one cell of a Markdown table, at most `max` characters of it. Every kind of line break is a space: one would end the row. */
+export const markdownCell = (text: string, max = 300): string => withoutLineBreaks(text.replace(/\\/g, "\\\\").replace(/\|/g, "\\|")).replace(/</g, "&lt;").slice(0, max);

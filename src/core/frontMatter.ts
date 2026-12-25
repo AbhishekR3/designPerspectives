@@ -48,8 +48,9 @@ export class FrontMatterError extends Error {
 
 // ------------------------------------------------------------------ values
 
+/** A carriage return ends a line when the file is read back, as a line feed does: written bare, the rest of the value would be a line of its own. */
 function needsQuote(v: string, inList: boolean): boolean {
-  return v === "" || /^\s|\s$|^["[]|\n/.test(v) || (inList && /[,\]"]/.test(v));
+  return v === "" || /^\s|\s$|^["[]|[\r\n]/.test(v) || (inList && /[,\]"]/.test(v));
 }
 
 /** A scalar value as written: bare when it can be, a JSON string otherwise. */

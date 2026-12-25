@@ -1,6 +1,6 @@
 /** Model routes: diagram positions, workspace, elements and relationships, plus flows and linked catalog copies. */
 
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import { emptyLayout } from "../../core/designPerspectivesFile.js";
 import * as diagrams from "../../core/diagrams.js";
 import * as flows from "../../core/flows.js";
@@ -8,10 +8,15 @@ import * as stickies from "../../core/stickies.js";
 import { isObj, str, type Obj } from "../../core/util.js";
 import * as ops from "../../core/modelEdits.js";
 import { ModelError } from "../../core/modelEdits.js";
+import { isoDay } from "../../shared/decisionAlerts.js";
 import { body, HttpError, needStr, objBody, optStr, point, setSizes, updateList, type Ctx } from "../routeContext.js";
 
 export function registerModel(app: Hono, ctx: Ctx): void {
   const { edit, ok } = ctx;
+
+  /** Who changes ratings, and the day, for the rows whose stars these patches change (`by` and `date` of a `Rating`): never what a request says. Only worked out when there are ratings in them, since the name can come from git. */
+  const stampFor = (c: Context, patches: readonly (Obj | null)[]): ops.RatingStamp | undefined =>
+    patches.some((p) => p && ("characteristic" in p || "characteristics" in p)) ? { by: ctx.attachOptions(c).by, date: isoDay(new Date(ctx.now())) } : undefined;
 
   /** Where boxes stand. `sizes` (optional) are saved in the same edit: a box resized at its top or left side also moves, and that is one undo step. */
   app.put("/api/diagrams/:key/positions", async (c) => {
@@ -118,7 +123,8 @@ export function registerModel(app: Hono, ctx: Ctx): void {
     const known =
       ref !== "main" &&
       (ops.buildIndex(ctx.project.workspace).elements.has(elementId) || (ref.startsWith("draft:") && ops.buildIndex(ctx.drafts.base(ctx.draftId(ref)).workspace).elements.has(elementId)));
-    const id = edit((ws, sc) => ops.updateElement(ws, sc, elementId, patch, { reslug: reslug === true && !known }));
+    const stamp = stampFor(c, [patch]);
+    const id = edit((ws, sc) => ops.updateElement(ws, sc, elementId, patch, { reslug: reslug === true && !known, stamp }));
     return c.json({ ok: true, id });
   });
 
@@ -139,8 +145,12 @@ export function registerModel(app: Hono, ctx: Ctx): void {
   app.post("/api/elements/update", async (c) => {
     const b = await objBody(c);
     const updates = updateList(b, { idKey: "id", idWhat: "an element ID", patchWhat: "an object", nullPatch: false, listedTwice: (id) => `The element "${id}" is listed twice.` });
+    const stamp = stampFor(
+      c,
+      updates.map((u) => u.patch),
+    );
     edit((ws, sc) => {
-      for (const u of updates) ops.updateElement(ws, sc, u.id, u.patch as Obj);
+      for (const u of updates) ops.updateElement(ws, sc, u.id, u.patch as Obj, { stamp });
     });
     return c.json({ ok: true, updated: updates.map((u) => u.id) });
   });

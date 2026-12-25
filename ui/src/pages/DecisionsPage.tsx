@@ -13,6 +13,7 @@ import { dialogOpen, isTyping } from "../panels/formParts";
 import { move } from "../common/unsavedRegistry";
 import { Icon } from "../common/icons";
 import { objectName } from "../common/objectName";
+import { impactWords } from "../common/impactText";
 import { errorMessage, notify, run } from "../common/notify";
 import { plural } from "../common/plural";
 import { isExport } from "../exportMode";
@@ -754,6 +755,18 @@ function DecisionRecord({
         <>
           <h3>Consequences</h3>
           <Prose text={d.consequences} />
+        </>
+      )}
+      {(d.impacts.length > 0 || d.impactsRaw !== undefined) && (
+        <>
+          <h3>Expected impact</h3>
+          {d.impactsRaw === undefined ? (
+            <p data-testid="decision-impacts">{impactWords(d.impacts)}</p>
+          ) : (
+            <p data-testid="decision-impacts">
+              This cannot be read as a list: <code>{d.impactsRaw}</code>
+            </p>
+          )}
         </>
       )}
       {d.compliance && (

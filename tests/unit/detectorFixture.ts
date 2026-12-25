@@ -153,7 +153,7 @@ export function ruleOn(rule: RuleId, params: Record<string, RuleParamValue> = {}
 /** Every check over the model, as `dp check` runs them; there are no files here, only the model. */
 export function run(workspace: Workspace, rules: RulesSettings, over: Partial<FindingsInput> = {}): ComputedFindings {
   const none = { problem: "There are no files here." };
-  return computeFindings({ workspace, decisions: [], index: buildIndex(workspace), rules, tagGroups: [], code: none, scan: none, attachments: none, checklist: none, ...over });
+  return computeFindings({ workspace, decisions: [], index: buildIndex(workspace), rules, tagGroups: [], characteristics: [], code: none, scan: none, attachments: none, checklist: none, ...over });
 }
 
 /** What one rule says about a model. */

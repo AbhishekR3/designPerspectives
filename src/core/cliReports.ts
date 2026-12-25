@@ -25,8 +25,10 @@ import { usedRoles } from "./roles.js";
 import { accessFacts, firstNames } from "./rules/context.js";
 import { readRules } from "./rules/settings.js";
 import type { Project } from "./project.js";
+import { ratingsChangeText } from "../shared/characteristics.js";
 import { conditionText } from "../shared/conditions.js";
 import { accessListText } from "../shared/dataAccess.js";
+import { markdownCell } from "../shared/text.js";
 import { CHOSEN_RULES, DEFAULT_PRESETS, isRuleId, presetDef, RULE_IDS, ruleDef, ruleState, ruleTitle, type PresetId, type RuleId, type RulesSettings } from "../shared/rules.js";
 import type {
   AttachmentRef,
@@ -170,6 +172,7 @@ export function checkProject(main: Project, opts: CheckOptions = {}): CheckResul
     index,
     rules,
     tagGroups: main.sidecar.tagGroups,
+    characteristics: main.sidecar.characteristics,
     code: { source, own: ownFolderTest(main, source), folder: opts.noFolderPath ? undefined : main.codeRoot },
     keyCode: opts.keyCode,
     scan: { root: main.root },
@@ -344,16 +347,18 @@ const KIND: Record<string, string> = { person: "Person", softwareSystem: "Softwa
 /** Text for one Markdown table cell, at most `max` characters of it. Every kind of line break is a space: one would end the row. */
 function cell(v: unknown, max = 300): string {
   const s = v === null || v === undefined ? "" : typeof v === "string" ? v : JSON.stringify(v);
-  return s
-    .replace(/\\/g, "\\\\")
-    .replace(/\|/g, "\\|")
-    .replace(/\r\n?|[\n\u0085\u2028\u2029]/g, " ")
-    .replace(/</g, "&lt;")
-    .slice(0, max);
+  return markdownCell(s, max);
 }
 
 function fields(c: ObjectChange): string {
   return c.fields.map((f) => f.label).join(", ");
+}
+
+/** What a field was and is, for two table cells: ratings in words, only the rows that differ; the others each on their own. */
+function fieldValues(f: FieldChange): [before: unknown, after: unknown] {
+  if (f.field !== "characteristics") return [fieldValue(f, f.before), fieldValue(f, f.after)];
+  const { before, after } = ratingsChangeText(f.before, f.after);
+  return [before, after];
 }
 
 /** A field's value for a table cell: attachments by their names. */
@@ -476,7 +481,11 @@ export function diffMarkdown(cs: ChangeSet, before: Snapshot, after: Snapshot, b
   if (detailed.length) {
     out.push("<details><summary>Before and after</summary>", "", "| Object | Field | Before | After |", "|---|---|---|---|");
     for (const c of detailed) {
-      for (const f of c.fields) if (f.field !== "other") out.push(`| ${cell(c.name)} | ${cell(f.label)} | ${cell(fieldValue(f, f.before))} | ${cell(fieldValue(f, f.after))} |`);
+      for (const f of c.fields) {
+        if (f.field === "other") continue;
+        const [before, after] = fieldValues(f);
+        out.push(`| ${cell(c.name)} | ${cell(f.label)} | ${cell(before)} | ${cell(after)} |`);
+      }
     }
     out.push("", "</details>", "");
   }

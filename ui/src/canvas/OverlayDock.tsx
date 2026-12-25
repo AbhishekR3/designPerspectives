@@ -9,6 +9,7 @@ import {
   isRated,
   legendItems,
   overlayable,
+  overlayOf,
   sameSpec,
   specLabel,
   techColors,
@@ -43,7 +44,7 @@ const TAB_HINT: Record<Tab, string> = {
 };
 const CHANGES_TAB = { id: "changes" as Tab, label: "Changes", icon: "layers" };
 
-const tabOf = (s: OverlaySpec | null): Tab | null => (s ? (s.kind === "tag" ? "tags" : s.kind === "metric" ? "coupling" : s.kind) : null);
+const tabOf = (s: OverlaySpec | null): Tab | null => (s ? (s.kind === "tag" ? "tags" : s.kind === "metric" ? "coupling" : s.kind === "gap" ? "char" : s.kind) : null);
 
 /** The level whose lines a diagram's figures are counted from; null where boxes of several levels can stand side by side. */
 const levelOf = (d: Diagram): MetricLevel | null => (d.level === "landscape" || d.level === "context" ? "system" : d.level === "container" || d.level === "component" ? d.level : null);
@@ -63,6 +64,7 @@ export function Dock({
   onEditTagGroup,
   onNewTagGroup,
   onEditCharacteristics,
+  onOpenCharacteristics,
   onEditCost,
   findings,
   metrics,
@@ -77,6 +79,8 @@ export function Dock({
   onEditTagGroup(g: TagGroup): void;
   onNewTagGroup(): void;
   onEditCharacteristics(): void;
+  /** Open the characteristics table. Absent in a static export without it. */
+  onOpenCharacteristics?(): void;
   onEditCost(): void;
   /** The findings overlay: its marks, and the number of open findings no box shows. Absent: no tab. */
   findings?: { marks: FindingMarks; elsewhere: number; onOpen(): void };
@@ -87,9 +91,18 @@ export function Dock({
   // The Focus / Hide menu of a value chip. It is fixed to the window (placed from the chip), so the dock panel's own scrolling does not clip it.
   const [menu, setMenu] = useState<{ key: string; label: string; style: React.CSSProperties } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  // What the Characteristics tab colours by: the current stars, or how far they are from what is needed.
+  const [reading, setReading] = useState<"char" | "gap">(overlay?.kind === "gap" ? "gap" : "char");
   useEffect(() => {
     if (overlay) setTab(tabOf(overlay));
+    if (overlay?.kind === "char" || overlay?.kind === "gap") setReading(overlay.kind);
   }, [overlay]);
+  /** The other reading, of the characteristic already chosen. */
+  const readAs = (kind: "char" | "gap") => {
+    setReading(kind);
+    setMenu(null);
+    if ((overlay?.kind === "char" || overlay?.kind === "gap") && overlay.kind !== kind) setOverlay({ kind, name: overlay.name });
+  };
   // The figures are computed only while something shows them: the dock says when its tab does.
   const onTab = metrics?.onTab;
   const coupling = tab === "coupling";
@@ -137,10 +150,12 @@ export function Dock({
           }))
         : tab === "char"
           ? state.characteristics.map((c) => ({
-              spec: { kind: "char", name: c.name },
+              spec: { kind: reading, name: c.name },
               label: c.name,
               title: c.description,
-              count: els.filter((n) => n.characteristics?.some((r) => r.name === c.name && isRated(r.rating))).length,
+              count: els.filter((n) =>
+                reading === "gap" ? overlayOf({ kind: "gap", name: c.name }, n, state, techs).key !== null : n.characteristics?.some((r) => r.name === c.name && isRated(r.rating)),
+              ).length,
             }))
           : tab === "cost"
             ? [{ spec: { kind: "cost" }, label: "Monthly cost", count: els.filter((n) => n.cost.length || n.costRollup > 0).length }]
@@ -221,6 +236,8 @@ export function Dock({
               onClick={() => setTab(tab === t.id ? null : t.id)}
               title={TAB_HINT[t.id]}
               data-testid={`dock-${t.id}`}
+              // The page of the characteristics gives the focus back here when it closes.
+              data-page={t.id === "char" && onOpenCharacteristics ? "characteristics" : undefined}
               aria-expanded={tab === t.id}
             >
               <Icon name={t.icon} size={14} /> {t.label}
@@ -229,6 +246,27 @@ export function Dock({
       </div>
       {tab && (
         <div className="dock-panel float">
+          {tab === "char" && (
+            <div className="dock-reading seg" role="group" aria-label="Colour by">
+              {(
+                [
+                  ["char", "Current stars"],
+                  ["gap", "Gap"],
+                ] as const
+              ).map(([kind, label]) => (
+                <button
+                  key={kind}
+                  type="button"
+                  className={`small${reading === kind ? " active" : ""}`}
+                  aria-pressed={reading === kind}
+                  onClick={() => readAs(kind)}
+                  data-testid={`dock-reading-${kind}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="dock-groups">
             {subTabs.map((s) => (
               <button
@@ -272,6 +310,13 @@ export function Dock({
               </button>
             )}
           </div>
+          {tab === "char" && onOpenCharacteristics && (
+            <div className="dock-note small">
+              <button className="link" onClick={onOpenCharacteristics} data-testid="dock-characteristics">
+                Open the table of needed and current stars
+              </button>
+            </div>
+          )}
           {tab === "cost" && (
             <div className="dock-note small" data-testid="cost-total">
               This diagram: <strong>{formatMoney(cost.total, state.costSettings.currency)}/mo</strong>
@@ -314,15 +359,17 @@ export function Dock({
                 NONE,
                 active.kind === "char"
                   ? "Not rated"
-                  : active.kind === "cost"
-                    ? "No cost"
-                    : active.kind === "changes"
-                      ? "Unchanged"
-                      : active.kind === "findings"
-                        ? "No finding"
-                        : active.kind === "metric"
-                          ? noneLabel(active.name)
-                          : "No value",
+                  : active.kind === "gap"
+                    ? "Not rated, or none needed"
+                    : active.kind === "cost"
+                      ? "No cost"
+                      : active.kind === "changes"
+                        ? "Unchanged"
+                        : active.kind === "findings"
+                          ? "No finding"
+                          : active.kind === "metric"
+                            ? noneLabel(active.name)
+                            : "No value",
                 null,
                 c.none,
               )}
