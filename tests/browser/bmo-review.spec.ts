@@ -126,18 +126,23 @@ test("a review of the whole model is asked part by part, and each answer says it
   const review = await start(server, { type: "project" });
   const id = rowId(review, "chatty-pair");
   await open(page, `review/${review.review.id}`);
-  for (const part of [BANKING, APP]) {
-    if (part === BANKING) await page.getByTestId("review-ask-bmo").click();
+  const parts = [`element:${BANKING}`, `element:${APP}`, "diagram:containers-internet-banking-system"];
+  for (const part of parts) {
+    if (part === parts[0]) await page.getByTestId("review-ask-bmo").click();
     await page.getByTestId("review-bmo-part").selectOption(part);
     await page.getByTestId("review-bmo-send").click();
     await send(page);
     await page.getByTestId("bmo-close").click();
   }
   const row = page.getByTestId(`review-row-${id}`);
-  await expect(row.getByTestId("bmo-review-row")).toHaveCount(2);
+  await expect(row.getByTestId("bmo-review-row")).toHaveCount(3);
   await expect(row.getByTestId("bmo-review-row").nth(1).getByTestId("bmo-review-verdict")).toHaveText("BMO, about API Application: Present");
-  await expect(page.getByTestId("review-bmo-asked").locator("summary")).toContainText("Asked: 2.");
-  await expect(page.getByTestId("review-bmo-part").locator("option", { hasText: "(asked)" })).toHaveCount(2);
+  await expect(row.getByTestId("bmo-review-row").nth(2).getByTestId("bmo-review-verdict")).toHaveText("BMO, about Internet Banking System — containers: Present");
+  await expect(page.getByTestId("review-bmo-asked").locator("summary")).toContainText("Asked: 3 parts.");
+  await expect(page.getByTestId("review-bmo-part").locator("option", { hasText: "(asked)" })).toHaveCount(3);
+  // The note of an answer that is taken over names its part.
+  await row.getByTestId("bmo-review-use").nth(2).click();
+  await expect(page.getByTestId(`review-use-note-${id}`)).toHaveValue(/^Internet Banking System — containers: /);
 });
 
 test("the BMO menu opens the form for the diagram, which only BMO can be asked about; the Rules page opens it too", async ({ page }) => {

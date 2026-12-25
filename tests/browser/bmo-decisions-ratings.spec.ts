@@ -77,7 +77,7 @@ test.describe("with a fake BMO", () => {
     await page.getByTestId("decision-edit").click();
     await page.getByTestId("decision-add-rule").selectOption("structure/cycle");
     await expect(page.getByTestId("decision-compliance")).toHaveValue(/`structure\/cycle` \(No loops of dependencies\)$/);
-    await expect(page.getByTestId("decision-rules-named")).toHaveText("dp checks: No loops of dependencies");
+    await expect(page.getByTestId("decision-rules-named")).toHaveText("dp checks: One container writes each piece of data, No loops of dependencies");
     await page.getByTestId("decision-compliance").fill("See src/structure/cycle.");
     await expect(page.getByTestId("decision-rules-named")).toHaveText("dp finds no rule in this text.");
     await page.getByTestId("decision-compliance").fill("Checked by structure/cycle.");

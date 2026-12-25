@@ -3,7 +3,7 @@
  * the checklist or into a comment, and which answers stand beside a row of a started review. Pure.
  */
 
-import { bmoVerdictLabel, entryKey, namesProblem } from "../../../src/shared/bmoReview.js";
+import { BMO_SUGGESTED, bmoVerdictLabel, entryKey, namesProblem } from "../../../src/shared/bmoReview.js";
 import { FROM_SYSTEM, isStars, neededFor } from "../../../src/shared/characteristics.js";
 import {
   ANSWER_MAX,
@@ -18,9 +18,10 @@ import {
   type DecisionStatus,
   type DesignReviewCheck,
   type DesignReviewRow,
+  type DiagramInfo,
 } from "../../../src/shared/types.js";
 import { plural } from "./plural.js";
-import { dpText, FOLLOW_UP_MAX, rowState } from "./reviewText.js";
+import { dpText, FOLLOW_UP_MAX, rowState, scopeGroups } from "./reviewText.js";
 
 // ------------------------------------------------------------------ one row in words
 
@@ -88,7 +89,7 @@ const remedyText = (row: BmoReviewRow, answer: Pick<BmoCitedAnswer, "shown">): s
 export const taskText = (row: BmoReviewRow, answer: Pick<BmoCitedAnswer, "shown">): string => cut(oneLine([row.text, remedyText(row, answer)].filter(Boolean).join(". ")), FOLLOW_UP_MAX);
 
 /** The text of a comment made from a row. */
-export const commentText = (row: BmoReviewRow, answer: Pick<BmoCitedAnswer, "shown">): string => [`BMO suggested: ${row.text}`, remedyText(row, answer)].filter(Boolean).join("\n\n");
+export const commentText = (row: BmoReviewRow, answer: Pick<BmoCitedAnswer, "shown">): string => [`${BMO_SUGGESTED}${row.text}`, remedyText(row, answer)].filter(Boolean).join("\n\n");
 
 /** The note "Use this answer" starts with: BMO's reasons as plain text, after the part's name when the review is of the whole model. */
 export function noteFromBmo(row: BmoReviewRow, answer: Pick<BmoCitedAnswer, "shown">, part: string | null): string {
@@ -181,6 +182,33 @@ export function selectionLabel(ids: readonly string[], isElement: (id: string) =
 
 // ------------------------------------------------------------------ asking from a started review
 
+/** A part of the design as the answers of a review keep it. */
+export type AskedPart = Pick<BmoReviewScope, "type" | "id">;
+export const partKey = ({ type, id }: AskedPart): string => `${type}:${id ?? ""}`;
+
+/** A part BMO can look at for the rows of a review of the whole model. */
+export interface AskPart {
+  type: "element" | "diagram";
+  id: string;
+  name: string;
+}
+
+/** The diagrams that draw the design itself; the code of an element and the inside of a line are asked about with their element. */
+const DRAWS_DESIGN: ReadonlySet<DiagramInfo["level"]> = new Set<DiagramInfo["level"]>(["landscape", "context", "container", "component"]);
+
+/** The parts to choose from: the systems, the containers of each, and the diagrams that have something on them. */
+export function askGroups(
+  elements: readonly Pick<ElementSummary, "id" | "name" | "kind" | "parentId">[],
+  diagrams: readonly Pick<DiagramInfo, "key" | "level" | "scope" | "title">[],
+): { label: string; options: AskPart[] }[] {
+  const parents = new Set(elements.map((e) => e.parentId));
+  const drawn = diagrams.filter((d) => DRAWS_DESIGN.has(d.level) && (d.level === "landscape" || d.level === "context" || parents.has(d.scope)));
+  return [
+    ...scopeGroups(elements).map((g) => ({ label: g.label, options: g.options.map((o): AskPart => ({ type: "element", ...o })) })),
+    { label: "Diagrams", options: drawn.map((d): AskPart => ({ type: "diagram", id: d.key, name: d.title })) },
+  ].filter((g) => g.options.length);
+}
+
 export type AskKind = "problems" | "decisions";
 
 /** Whether BMO can be asked about a row: dp's own list, a reference note that is there, an accepted decision that is there. */
@@ -242,7 +270,7 @@ export interface KeptAnswer {
   answer: BmoCitedAnswer;
 }
 
-const sameAnswer = (a: KeptAnswer, b: KeptAnswer): boolean => a.review === b.review && a.ref === b.ref && a.part.id === b.part.id && entryKey(a.row.from) === entryKey(b.row.from);
+const sameAnswer = (a: KeptAnswer, b: KeptAnswer): boolean => a.review === b.review && a.ref === b.ref && partKey(a.part) === partKey(b.part) && entryKey(a.row.from) === entryKey(b.row.from);
 
 /** The answers with the new ones in: the latest per row and part. A row BMO said nothing about keeps what was said of it before. */
 export function keepAnswers(before: readonly KeptAnswer[], made: readonly KeptAnswer[]): KeptAnswer[] {

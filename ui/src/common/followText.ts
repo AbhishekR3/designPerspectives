@@ -37,7 +37,7 @@ export function namedRuleNote(title: string, state: DesignReviewCheck["rules"][n
 
 /** The text of the Compliance section with a rule added at its end. */
 export function withRule(text: string, rule: RuleId): string {
-  const before = text.replace(/\s+$/, "");
+  const before = text.trimEnd();
   return before ? `${before}\n${complianceRuleText(rule)}` : complianceRuleText(rule);
 }
 

@@ -5,6 +5,7 @@
  */
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { reviewRowTitle } from "../../../src/shared/bmoReview";
 import { api } from "../api";
 import type { ChecklistApi } from "../hooks/useChecklist";
 import { useFindingTargets } from "../hooks/useFindingTargets";
@@ -311,7 +312,7 @@ function ReviewRows({
       <ul className="bmo-review-rows" role="list">
         {review.rows.map((row) => (
           <li key={`${row.from.type}:${row.from.id}`} data-testid="bmo-review-row" data-from={`${row.from.type}:${row.from.id}`}>
-            <h3>{row.text}</h3>
+            <h3>{reviewRowTitle(row)}</h3>
             <BmoRowBody row={row} answer={answer} handlers={handlers} who="BMO says" dp>
               {!tools.kept && canKeep(row) && <RowActions row={row} answer={answer} scope={review.scope} tools={tools} onTyping={onTyping} />}
             </BmoRowBody>

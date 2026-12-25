@@ -163,7 +163,7 @@ export function ReviewRow({ row, level, ctx }: { row: DesignReviewRow; level: 3 
         <UseForm
           item={item}
           answer={using}
-          part={ctx.bmo.whole ? partName(ctx.bmo.state, using.part.id) : null}
+          part={ctx.bmo.whole ? partName(ctx.bmo.state, using.part) : null}
           gone={ctx.gone}
           typed={typedNote.current}
           scope={SCOPE}

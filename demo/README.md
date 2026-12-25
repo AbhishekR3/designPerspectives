@@ -413,7 +413,7 @@ BMO can look at the same problems as a review by hand (stop 28), and dp shows it
 1. On the containers of **Internet Banking System**, right-click **API Application** and choose **Review this design**.
 2. Press **None** beside **Reference notes**, so that only dp's list of 12 is ticked. Press **Start the review**: the rows are on the checklist, for the team.
 3. Press **Ask BMO about these rows**, then **Look at the request**. The sheet shows where the prompt would go and what is in it. Your own answers and notes are not sent. Choose **Use my own agent or chat app** (dp asks only while no other way is chosen), then **Write the files**.
-4. Open **or paste the answer here**, paste the whole of `bmo-example/review-reply.json` and press **Read the answer**. Each row now has a block under **BMO**: a verdict, reasons with chips that lead to what they cite, and on one row what BMO would do.
+4. Open **or paste the answer here**, paste the whole of `bmo-example/review-reply.json` and press **Read the answer**. The sheet shows a verdict for each problem, reasons with chips that lead to what they cite, and on one row what BMO would do. Press **Close**: each row of the review now has the same under **BMO**.
 5. Look at **People or systems outside can reach something they should not**. BMO says **Possible**, and dp's own check found nothing: it counts only a line that goes straight from a person or system outside to this container, and here the customers come in through the apps. On **Parts depend on each other in a loop** it is the other way round: BMO looked at the lines between the components and says **Not found**, and dp found a loop between the systems, which the team has acknowledged (stop 26). Neither word changes the other. Read both.
 6. On the row about people outside, press **Use this answer**. BMO's verdict and reasons are filled in. Change the note as you like and press **Save as my answer**. It is your answer now: dp does not store that BMO proposed it.
 
@@ -424,7 +424,7 @@ To ask without keeping rows on the checklist, press **Ask BMO about 12 problems*
 A decision can name a rule of dp in its **Compliance** section. dp then says when the model breaks it. No LLM is needed.
 
 1. Press **Decisions** and open _Let the Payments Service use the main database until it has its own_. Its **Compliance** section names the rule `data/several-writers`: no table is written by two containers. Under **Is it followed?** dp says that its checks found nothing, which does not prove that the decision is followed.
-2. Break it. Press **← Diagram**, open the containers of **Internet Banking System** and drag a line from **Payments Service** to **Database**. In its panel, under **Data access**, tick **U** beside `users`.
+2. Break it. Press **← Diagram**, open the containers of **Internet Banking System** and drag a line from **Payments Service** to **Database**. In its panel, open **Data access** and tick **U** beside `users`.
 3. Open **Decisions** again. The decision reads **Possibly violated**: two containers write `users`. The project has this rule off, so dp ran it for the decision only, and it is not on the Findings page.
 4. Press Ctrl+Z (Cmd+Z on a Mac) twice to take the letter and the line back.
 

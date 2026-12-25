@@ -7,17 +7,31 @@ import { useEffect, useId, useRef, useState } from "react";
 import { asRowVerdict, entryKey } from "../../../src/shared/bmoReview";
 import { BmoRowBody } from "../common/BmoReview";
 import type { ChipHandlers } from "../common/BmoStatements";
-import { askDecisionsLabel, askProblemsLabel, fromOf, NOT_ASKED, reviewAsk, reviewAskText, noteFromBmo, type AskKind, type KeptAnswer } from "../common/bmoReviewText";
+import {
+  askDecisionsLabel,
+  askGroups,
+  askProblemsLabel,
+  fromOf,
+  NOT_ASKED,
+  noteFromBmo,
+  partKey,
+  reviewAsk,
+  reviewAskText,
+  type AskedPart,
+  type AskKind,
+  type KeptAnswer,
+} from "../common/bmoReviewText";
 import { confirmDialog } from "../common/dialogs";
 import { plural } from "../common/plural";
-import { rowState, scopeGroups } from "../common/reviewText";
+import { rowState } from "../common/reviewText";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import type { BmoRequest } from "../hooks/useBmo";
 import { useBusy } from "../panels/formParts";
 import { ANSWER_MAX, REVIEW_VERDICTS, verdictLabel, type AppState, type ChecklistItem, type DesignReviewRow, type DesignReviewSummary, type DesignReviewVerdict } from "../types";
 
-/** A part of the design by its ID, in words. */
-export const partName = (state: AppState, id: string | undefined): string => state.elements.find((e) => e.id === id)?.name ?? "a part that is not in this version";
+/** A part of the design in words: its name in the version shown. */
+export const partName = (state: AppState, { type, id }: AskedPart): string =>
+  (type === "diagram" ? state.diagrams.find((d) => d.key === id)?.title : state.elements.find((e) => e.id === id)?.name) ?? "a part that is not in this version";
 
 export function ReviewAskPanel({
   state,
@@ -36,14 +50,18 @@ export function ReviewAskPanel({
 }) {
   const uid = useId();
   const whole = review.scope.type === "project";
-  const groups = whole ? scopeGroups(state.elements) : [];
+  const groups = whole ? askGroups(state.elements, state.diagrams) : [];
   const parts = groups.flatMap((g) => g.options);
-  const asked = new Set(answers.map((a) => a.part.id));
-  const [chosen, setChosen] = useState(() => (parts.find((p) => !asked.has(p.id)) ?? parts[0])?.id);
-  const part = whole ? (parts.some((p) => p.id === chosen) ? chosen : parts[0]?.id) : review.scope.type === "element" ? review.scope.id : undefined;
+  const asked = new Map(answers.map((a) => [partKey(a.part), a.part]));
+  const isAsked = (p: AskedPart) => asked.has(partKey(p));
+  const [chosen, setChosen] = useState(() => {
+    const next = parts.find((p) => !isAsked(p)) ?? parts[0];
+    return next && partKey(next);
+  });
+  const part: AskedPart | undefined = whole ? (parts.find((p) => partKey(p) === chosen) ?? parts[0]) : review.scope.type === "element" ? { type: "element", id: review.scope.id } : undefined;
 
   const statusOf = (id: string) => state.decisions.find((d) => d.id === id)?.status;
-  const answered = new Set(answers.filter((a) => a.part.id === part && a.row.verdict !== null).map((a) => entryKey(a.row.from)));
+  const answered = new Set(answers.filter((a) => part && partKey(a.part) === partKey(part) && a.row.verdict !== null).map((a) => entryKey(a.row.from)));
   const asks = { problems: reviewAsk(rows, "problems", answered, statusOf), decisions: reviewAsk(rows, "decisions", answered, statusOf) };
   const kinds = (["problems", "decisions"] as const).filter((k) => asks[k].total + asks[k].skipped > 0);
   const [wanted, setWanted] = useState<AskKind>("problems");
@@ -51,15 +69,19 @@ export function ReviewAskPanel({
   const ask = asks[kind];
   const ready = !!part && ask.ids.length > 0;
   const ownChecks = rows.some((r) => r.item.review?.from.type === "finding" || r.item.review?.from.type === "rule");
-  const notAsked = parts.filter((p) => !asked.has(p.id));
+  // The systems and containers are the whole model; a diagram shows some of them again.
+  const notAsked = parts.filter((p) => p.type === "element" && !isAsked(p));
 
   const first = useRef<HTMLDivElement>(null);
   useEffect(() => first.current?.focus(), []);
 
   const send = () => {
-    if (!ready) return;
+    if (!ready || !part) return;
     const title = `${kind === "problems" ? askProblemsLabel(ask.ids.length) : askDecisionsLabel(ask.ids.length)}: ${partName(state, part)}`;
-    onAsk(title, { element: part, ...(kind === "problems" ? { task: "antipattern-review", entries: ask.ids } : { task: "check-decisions", decisions: ask.ids }) });
+    onAsk(title, {
+      ...(part.type === "diagram" ? { diagram: part.id } : { element: part.id }),
+      ...(kind === "problems" ? { task: "antipattern-review", entries: ask.ids } : { task: "check-decisions", decisions: ask.ids }),
+    });
   };
 
   return (
@@ -81,13 +103,13 @@ export function ReviewAskPanel({
         (parts.length ? (
           <label className="field">
             <span>Which part BMO looks at</span>
-            <select value={part ?? ""} onChange={(e) => setChosen(e.target.value)} data-testid="review-bmo-part">
+            <select value={part ? partKey(part) : ""} onChange={(e) => setChosen(e.target.value)} data-testid="review-bmo-part">
               {groups.map((g) => (
                 <optgroup key={g.label} label={g.label}>
                   {g.options.map((o) => (
-                    <option key={o.id} value={o.id}>
+                    <option key={o.id} value={partKey(o)}>
                       {o.name}
-                      {asked.has(o.id) ? " (asked)" : ""}
+                      {isAsked(o) ? " (asked)" : ""}
                     </option>
                   ))}
                 </optgroup>
@@ -127,9 +149,9 @@ export function ReviewAskPanel({
       {whole && answers.length > 0 && (
         <details data-testid="review-bmo-asked">
           <summary>
-            Asked: {parts.filter((p) => asked.has(p.id)).length}. Not asked: {plural(notAsked.length, "part")}.
+            Asked: {plural(asked.size, "part")}. Not asked: {plural(notAsked.length, "system or container", "systems and containers")}.
           </summary>
-          <p className="small">Asked: {[...asked].map((id) => partName(state, id)).join(", ")}</p>
+          <p className="small">Asked: {[...asked.values()].map((p) => partName(state, p)).join(", ")}</p>
           {notAsked.length > 0 && <p className="small">Not asked: {notAsked.map((p) => p.name).join(", ")}</p>}
         </details>
       )}
@@ -163,9 +185,9 @@ export function RowAnswers({ row, bmo, usable, onUse }: { row: DesignReviewRow; 
   return (
     <>
       {mine.map((a) => {
-        const name = partName(bmo.state, a.part.id);
+        const name = partName(bmo.state, a.part);
         return (
-          <div key={a.part.id} className="dreview-bmo" role="group" aria-label={`BMO about ${name}: ${row.item.text}`} data-testid="bmo-review-row">
+          <div key={partKey(a.part)} className="dreview-bmo" role="group" aria-label={`BMO about ${name}: ${row.item.text}`} data-testid="bmo-review-row">
             {a.version !== bmo.state.version && (
               <p className="muted small" data-testid="bmo-review-stale">
                 The model has changed since this answer.
