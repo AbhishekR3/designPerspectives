@@ -344,7 +344,7 @@ export function parseSelectors(b: unknown, extra: readonly string[] = []): Selec
   }
   if (b.decisions !== undefined) {
     if (task !== "check-decisions") throw new ModelError('"decisions" is only for the task "check-decisions".');
-    out.decisions = [...new Set(parseAsked(b.decisions, "decisions", DECISION_NUMBER, 'the number of a decision, such as "0003"').map((d) => d.padStart(4, "0")))];
+    out.decisions = parseAsked(b.decisions, "decisions", DECISION_NUMBER, 'the number of a decision, such as "0003"', (d) => d.padStart(4, "0"));
   }
   if (b.conversation !== undefined) {
     if (task !== "ask") throw new ModelError('"conversation" is only for the task "ask".');
@@ -458,13 +458,13 @@ const ENTRY = /^(?:list|note):[a-z0-9][a-z0-9-]{0,79}$/;
 const DECISION_NUMBER = /^\d{1,6}$/;
 
 /** What one review asks about (Wave 11): 1 to BMO_REVIEW_LIMITS.asked different ones, each of them written as `what` says. */
-function parseAsked(v: unknown, field: "entries" | "decisions", each: RegExp, what: string): string[] {
+function parseAsked(v: unknown, field: "entries" | "decisions", each: RegExp, what: string, as: (x: string) => string = (x) => x): string[] {
   const max = BMO_REVIEW_LIMITS.asked;
   if (!Array.isArray(v) || !v.length) throw new ModelError(`"${field}" must be a list of 1 to ${max}: ${what}. Choose at least one.`);
   const out: string[] = [];
   for (const x of v) {
     if (typeof x !== "string" || !each.test(x)) throw new ModelError(`Every entry of "${field}" must be ${what}.`);
-    if (!out.includes(x)) out.push(x);
+    if (!out.includes(as(x))) out.push(as(x));
   }
   if (out.length > max) throw new ModelError(`"${field}" holds ${out.length}; one request asks about at most ${max}. Choose fewer, and ask about the others after that.`);
   return out;
@@ -1783,6 +1783,8 @@ function planReview(
     return check(from, rulesFor(from), about && { ...about, reasons: [...about.reasons, ...scope.unchecked] });
   };
 
+  const list = ratings && sel.element !== undefined ? characteristicsItem(idx, sel.element, defs) : null;
+
   const objects = [...scope.elements, ...scope.lines];
   const { decisions: near, ...extras } = extrasFor(env, {
     ids: [...new Set([...objects, ...scope.elements.flatMap((id) => idx.ancestors(id)), ...scope.removed])],
@@ -1805,14 +1807,14 @@ function planReview(
     findings: findingItems(run, scope),
     coupling: couplingItems(idx, measureModel(idx), scope),
     extras: {
-      ...withExtra(extras, [...asked.flatMap((a) => a.leftOut), ...(part.leftOut ?? []), NOT_READ]),
+      ...withExtra(extras, [...asked.flatMap((a) => a.leftOut), ...(list?.leftOut ?? []), ...(part.leftOut ?? []), NOT_READ]),
       ...(others?.length ? { decisions: others } : {}),
       ...people.extras,
     },
   };
   const inputs: ReviewInput | RatingsInput =
-    ratings && sel.element !== undefined
-      ? { ...material, element: sel.element, characteristics: characteristicsItem(idx, sel.element, defs), names: defs.map((d) => d.name) }
+    list && sel.element !== undefined
+      ? { ...material, element: sel.element, characteristics: list.item, names: defs.map((d) => d.name) }
       : { ...material, scope: scope.shown, asked: asked.map(({ from, key, text, title }) => ({ from, key, text, title, dp: dpSays(from) })), toCheck: asked.map((a) => a.item) };
   return {
     inputs,

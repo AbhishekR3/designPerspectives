@@ -30,7 +30,7 @@ export interface AskedEntry {
 
 export const NO_ANSWER = "No answer.";
 export const NO_CITATION = "No citation dp could check.";
-export const ONLY_THE_DECISION = "It cites only the decision, and nothing of the design that goes against it.";
+export const ONLY_DECISIONS = "It cites only decisions, and nothing of the design that goes against this one.";
 export const NO_STARS = "BMO proposes no stars.";
 export const OFF_SCALE = `is not on the scale: ${STARS_MIN} to ${STARS_MAX} stars in steps of ${STARS_STEP}.`;
 
@@ -49,7 +49,7 @@ const quoted = (s: string): string => `"${clipped(s)}"`;
 
 /**
  * Which of the things asked about BMO means: its key as the prompt writes it or as a request does, or, where only one can be meant,
- * that key without its first part, the title, or the row's text; a heading copied with its marks counts too. Undefined: none, or more
+ * that key without its first part, the title, or the row's text; a heading or a bold text copied with its marks counts too. Undefined: none, or more
  * than one.
  */
 function finder(asked: readonly AskedEntry[]): (written: string) => AskedEntry | undefined {
@@ -66,8 +66,10 @@ function finder(asked: readonly AskedEntry[]): (written: string) => AskedEntry |
     const w = written
       .trim()
       .replace(/^#{1,6}\s+/, "")
-      .replace(/^["'`]|["'`]$/g, "")
+      .replace(/^["'`*]{1,2}|["'`*]{1,2}$/g, "")
       .toLowerCase();
+    // What more than one of them is called is not taken for the one that its first word names.
+    if (names.get(w) === null && !keys.has(w)) return undefined;
     const first = w.split(/\s/, 1)[0] ?? "";
     for (const c of [w, first, first.replace(/[:.,]$/, "")]) {
       const hit = keys.get(c) ?? names.get(c);
@@ -78,9 +80,9 @@ function finder(asked: readonly AskedEntry[]): (written: string) => AskedEntry |
   };
 }
 
-/** Whether one of these statements is shown and has a cite that holds. `but`: a decision that is no proof here, by its number. */
-const provenBy = (checked: BmoCitedAnswer, indexes: readonly number[], but?: string): boolean =>
-  checked.shown.some((s) => indexes.includes(s.index) && s.cites.some((c) => c.ok && !(but !== undefined && c.target?.to === "decision" && c.target.id === but)));
+/** Whether one of these statements is shown and has a cite that holds. `ofDesign`: of something else than a decision. */
+const provenBy = (checked: BmoCitedAnswer, indexes: readonly number[], ofDesign = false): boolean =>
+  checked.shown.some((s) => indexes.includes(s.index) && s.cites.some((c) => c.ok && !(ofDesign && c.target?.to === "decision")));
 
 export function reviewRows(a: Pick<ReviewAnswer, "results">, checked: BmoCitedAnswer, asked: readonly AskedEntry[], scope: BmoReviewScope): BmoReview {
   const find = finder(asked);
@@ -97,9 +99,9 @@ export function reviewRows(a: Pick<ReviewAnswer, "results">, checked: BmoCitedAn
     const { from, text, dp } = e;
     const r = given.get(e);
     if (!r) return { from, text, verdict: null, statements: [], ok: false, problem: NO_ANSWER, dp };
-    // A decision does not show that the design goes against it. What a draft removes has nothing else to cite, so there it counts.
-    const itself = from.type === "decision" && scope.type !== "changes" ? from.id : undefined;
-    const problem = !namesProblem(r.verdict) || provenBy(checked, r.reasons, itself) ? null : provenBy(checked, r.reasons) ? ONLY_THE_DECISION : NO_CITATION;
+    // A decision does not show that the design goes against one. What a draft removes has nothing else to cite, so there it counts.
+    const ofDesign = from.type === "decision" && scope.type !== "changes";
+    const problem = !namesProblem(r.verdict) || provenBy(checked, r.reasons, ofDesign) ? null : provenBy(checked, r.reasons) ? ONLY_DECISIONS : NO_CITATION;
     const remedy = r.remedy ?? r.suggestion?.reason;
     const apart = disagreement(dp.state, r.verdict);
     return {
