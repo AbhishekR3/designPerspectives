@@ -151,6 +151,7 @@ export function blankDecision(id: string, file: string, title: string, kind: Dec
     links: [],
     compliance: "",
     assumptions: [],
+    impacts: [],
     proposedBy: "",
     metaNotes: [],
   };

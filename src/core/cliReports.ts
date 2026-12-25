@@ -27,6 +27,7 @@ import { readRules } from "./rules/settings.js";
 import type { Project } from "./project.js";
 import { conditionText } from "../shared/conditions.js";
 import { accessListText } from "../shared/dataAccess.js";
+import { markdownCell } from "../shared/text.js";
 import { CHOSEN_RULES, DEFAULT_PRESETS, isRuleId, presetDef, RULE_IDS, ruleDef, ruleState, ruleTitle, type PresetId, type RuleId, type RulesSettings } from "../shared/rules.js";
 import type {
   AttachmentRef,
@@ -344,12 +345,7 @@ const KIND: Record<string, string> = { person: "Person", softwareSystem: "Softwa
 /** Text for one Markdown table cell, at most `max` characters of it. Every kind of line break is a space: one would end the row. */
 function cell(v: unknown, max = 300): string {
   const s = v === null || v === undefined ? "" : typeof v === "string" ? v : JSON.stringify(v);
-  return s
-    .replace(/\\/g, "\\\\")
-    .replace(/\|/g, "\\|")
-    .replace(/\r\n?|[\n\u0085\u2028\u2029]/g, " ")
-    .replace(/</g, "&lt;")
-    .slice(0, max);
+  return markdownCell(s, max);
 }
 
 function fields(c: ObjectChange): string {
