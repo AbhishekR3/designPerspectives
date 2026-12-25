@@ -4,11 +4,12 @@
  * edits the draft's decisions.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { CopyButton } from "../common/CopyButton";
 import { Markdown } from "../common/Markdown";
 import { confirmDialog } from "../common/dialogs";
+import { dialogOpen, isTyping } from "../panels/formParts";
 import { move } from "../common/unsavedRegistry";
 import { Icon } from "../common/icons";
 import { objectName } from "../common/objectName";
@@ -105,6 +106,26 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, on
 
   useEffect(() => setEditingId(null), [state.model.ref]);
 
+  // Escape, taken on the way down and only for the page's own focus (as on the Findings page). In the editor it is the
+  // editor's Cancel, which asks first when something was changed; else it closes the page, but never from a field or the
+  // New decision form.
+  const root = useRef<HTMLDivElement>(null);
+  const editorEscape = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || dialogOpen()) return;
+      const t = e.target instanceof Element ? e.target : null;
+      if (t !== document.body && !root.current?.contains(t) && !t?.closest('[data-testid="open-decisions"]')) return;
+      if (creating || t?.closest("[data-typing]")) return;
+      if (editorEscape.current) editorEscape.current();
+      else if (isTyping(t)) return;
+      else onClose();
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [creating, onClose]);
+
   const summaries = state.decisions;
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -141,7 +162,7 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, on
   };
 
   return (
-    <div className="page" data-testid="decisions-page">
+    <div ref={root} className="page" data-testid="decisions-page">
       <header className="page-head">
         <button className="ghost" onClick={onClose} title="Back to the diagram" data-testid="decisions-close">
           <Icon name="back" size={14} /> Diagram
@@ -215,13 +236,21 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, on
             <ul className="dec-items">
               {shown.map((d) => (
                 <li key={d.file}>
-                  <button className={`dec-item${d.id === selected ? " on" : ""}`} onClick={() => d.id !== selected && void onSelect(d.id)} data-testid={`decision-${d.id}`}>
+                  <button
+                    className={`dec-item${d.id === selected ? " on" : ""}`}
+                    onClick={() => {
+                      // A record that is picked is shown, in place of the New decision form (as its Cancel).
+                      setCreating(false);
+                      if (d.id !== selected) void onSelect(d.id);
+                    }}
+                    data-testid={`decision-${d.id}`}
+                  >
                     <span className="dec-item-top">
                       <span className="dec-num">{d.id}</span>
                       <StatusBadge status={d.status} />
                       <span className="muted small">{DECISION_KIND_INFO[d.kind]?.label}</span>
                       <span className="grow" />
-                      <span className="muted small">{d.date}</span>
+                      <span className="muted small dec-item-date">{d.date}</span>
                     </span>
                     <span className="dec-item-title">{d.title}</span>
                     {decisionFlags(d, state.today).filter((f) => f.tone === "warn").length > 0 && (
@@ -311,9 +340,14 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, on
                   () => undefined,
                 )
               }
-              onCancel={() => setEditingId(null)}
+              onCancel={() => {
+                setEditing(false);
+                // The focus goes back to the button that opened the editor, once that is there again.
+                window.setTimeout(() => document.activeElement === document.body && root.current?.querySelector<HTMLElement>('[data-testid="decision-edit"]')?.focus(), 0);
+              }}
               onSave={(body) => save(current.id, body)}
               onDiscard={() => setEditingId(null)}
+              escapeRef={editorEscape}
             />
           )}
         </section>

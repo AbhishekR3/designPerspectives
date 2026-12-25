@@ -675,3 +675,24 @@ exported.describe("the static export", () => {
     expect(sites!.withoutText).not.toContain("7a57c5bacf");
   });
 });
+
+test.describe("evidence and arriving", () => {
+  test("every evidence row that is about an element names it, also the one the finding is about", async ({ page, server }) => {
+    const all = await findings(server);
+    const state = await api(server, "/state");
+    const names = new Map<string, string>(state.elements.map((e: { id: string; name: string }) => [e.id, e.name]));
+    const loop = all.findings.find((f) => f.rule === "structure/cycle")!;
+    await openFindings(page);
+    const rows = page.getByTestId(`finding-${loop.id}`).getByRole("list", { name: "Evidence" }).getByRole("listitem");
+    const about = loop.evidence.filter((e) => e.element !== undefined);
+    expect(about.length).toBeGreaterThan(1);
+    for (const e of about) await expect(rows.filter({ hasText: names.get(e.element!)! }).first()).toBeVisible();
+    await expect(rows.first()).toContainText(names.get(about[0]!.element!)!);
+  });
+
+  test("a page that is open when the screen opens has the focus on its heading", async ({ page, server }) => {
+    await page.goto(`${server.url}#/d/landscape?p=findings`);
+    await page.reload();
+    await expect(page.getByTestId("findings-page").getByRole("heading", { level: 1 })).toBeFocused();
+  });
+});

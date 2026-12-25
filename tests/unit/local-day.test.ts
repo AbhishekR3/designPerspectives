@@ -1,14 +1,17 @@
-/** The plain day dp writes from the clock (a draft's date, a decision's, an import's) is the day of the computer dp runs on, not the UTC day: the evening west of UTC and the morning east of it. */
+/** The plain day dp writes from the clock (a draft's date, a decision's, an import's, an acknowledgement's, a scan's, a design review's in `dp checklist`) is the day of the computer dp runs on, not the UTC day: the evening west of UTC and the morning east of it. */
 
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { checklistLines } from "../../src/core/checklistView.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { Project } from "../../src/core/project.js";
 import { importToDraft } from "../../src/import/importer.js";
+import { currentScanMetrics } from "../../src/import/importStatus.js";
 import { client, demoDir, ok } from "./helpers.js";
 import { sampleImport } from "./importFixture.js";
 import { build, shop } from "./interviewDraftFixture.js";
+import { start } from "./reviewFixture.js";
 
 const ZONE = process.env.TZ;
 
@@ -61,5 +64,30 @@ describe.each(CASES)("in %s", (zone, offset, iso, day) => {
     const s = shop();
     const made = build(s, "c1", [{ id: "c1:host:bank.example", choice: "system", values: { name: "Bank" } }], { opts: { now: iso } });
     expect(createdOf(s.dir, made.draftId)).toBe(day);
+  });
+
+  it("so does the acknowledgement of a finding", async () => {
+    at(zone, offset, iso);
+    const c = client(demoDir({ unlabelled: true }));
+    const open = (await ok(c.get("/api/findings"))).findings.find((f: { acknowledged?: unknown; severity: string }) => !f.acknowledged && f.severity !== "error");
+    const after = await ok(c.post("/api/findings/acknowledge", { finding: open.id, reason: "Fine in the evening too." }));
+    expect(after.findings.find((f: { id: string }) => f.id === open.id).acknowledged.date).toBe(day);
+  });
+
+  it("so does the date of the code scan, which is that of its file", async () => {
+    at(zone, offset, iso);
+    const s = shop();
+    await ok(client(s.dir).post("/api/import/scan", {}));
+    const file = path.join(s.dir, "architecture", "import", "evidence.json");
+    fs.utimesSync(file, new Date(iso), new Date(iso));
+    expect(currentScanMetrics(s.dir).scan?.date).toBe(day);
+  });
+
+  it("so does a design review in the text of `dp checklist`", async () => {
+    at(zone, offset, iso);
+    const c = client(demoDir());
+    await start(c, { rules: ["descriptions"] });
+    const lines = checklistLines(await ok(c.get("/api/checklist")));
+    expect(lines.filter((l) => l.startsWith("Design review: "))).toEqual([expect.stringContaining(`, ${day}, `)]);
   });
 });

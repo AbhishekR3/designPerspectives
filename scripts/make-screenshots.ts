@@ -219,6 +219,8 @@ async function take(browser: Browser, name: string, shot: Shot, at: Places): Pro
   await page.goto(shot.open(at));
   await settle(page, 1800);
   const undo = await shot.stage?.(page);
+  // A page opened from its address has the keyboard focus on its heading; a picture does not need the ring.
+  await page.evaluate(() => document.activeElement instanceof HTMLHeadingElement && document.activeElement.blur());
   const file = path.join(OUT, `${name}.png`);
   await page.screenshot({ path: file, ...(shot.clip ? { clip: shot.clip } : {}) });
   console.log(`${path.relative(process.cwd(), file)}  ${Math.round(fs.statSync(file).size / 1024)} KB`);

@@ -93,3 +93,22 @@ test("the Engineer lens leaves out the landscape and the contexts and says how m
   await expect(page.getByTestId("appears-in-containers-internet-banking-system")).toBeVisible();
   await expect(page.getByTestId("appears-in-all")).toHaveCount(0);
 });
+
+test("after an entry opened its diagram the focus is on the same entry, or on the panel's heading where there is none", async ({ page }) => {
+  await openDiagram(page, "landscape");
+  await useLens(page, "architect");
+  await node(page, "atm").click();
+  await page.getByTestId("appears-in-context-atm").focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#\/d\/context-atm/);
+  await expect(page.getByTestId("appears-in-context-atm")).toBeFocused();
+
+  // A connector's panel has no "Appears in": its heading takes the focus.
+  await openDiagram(page, "containers-analytics-platform");
+  await page.getByTestId("edge-event-stream--data-warehouse").click();
+  const connector = page.locator('[data-testid^="appears-in-connector-"]');
+  await connector.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#\/d\/connector-/);
+  await expect(page.getByTestId("connector-panel").locator(".panel-title")).toBeFocused();
+});

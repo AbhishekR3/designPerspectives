@@ -321,6 +321,12 @@ const STATUS: Record<string, { icon: string; label: string; cls: string }> = {
 };
 
 /** The draft's coding plan: what to build, and how much of it the code already does. */
+/** A line of the coding plan, which is Markdown too: what stands between backticks is code. A backtick without its pair stays as it is. */
+function withCode(line: string) {
+  const parts = line.split("`");
+  return parts.length % 2 ? parts.map((t, n) => (n % 2 ? <code key={n}>{t}</code> : t)) : line;
+}
+
 export function PlanDialog({ state, draftId, onClose, onSaved }: { state: AppState; draftId: string; onClose(): void; onSaved(): void }) {
   const draft = state.drafts.find((d) => d.id === draftId);
   const [branch, setBranch] = useState(draft?.branch ?? "");
@@ -445,7 +451,7 @@ export function PlanDialog({ state, draftId, onClose, onSaved }: { state: AppSta
                         <div className="plan-title">{i.title}</div>
                         {i.details.map((d, k) => (
                           <div key={k} className="muted small">
-                            {d}
+                            {withCode(d)}
                           </div>
                         ))}
                         {i.evidence && <div className="small plan-evidence">{i.evidence}</div>}

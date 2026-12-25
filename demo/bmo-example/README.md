@@ -7,7 +7,7 @@ This folder lets you see what BMO does without connecting an LLM or holding a ke
 
 ## Use it
 
-1. Serve the demo (`dp serve --demo`) and open the **Session Cache** (container diagram of the Internet Banking System). In its panel press **Explain**.
+1. Serve the demo (`dp serve --demo`), choose the **Architect** lens and open the **Session Cache** (container diagram of the Internet Banking System). In its panel press **Explain**.
 2. In the sheet choose **Use my own agent or chat app**, then **Write the files**. dp writes the prompt to `architecture/import/handoff/bmo/`.
 3. Open **or paste the answer here**, paste the whole of `reply.json` into the box and press **Read the answer**. Or copy `reply.json` to `architecture/import/handoff/bmo/result.json` and press **Read the answer**.
 

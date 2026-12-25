@@ -1,0 +1,10 @@
+{
+  "title": "Keep the order history",
+  "description": "Orders are kept for a year.",
+  "created": "2026-12-24",
+  "author": "engineer",
+  "changed": {
+    "by": "architect",
+    "at": "2026-12-24T23:20:55.898Z"
+  }
+}

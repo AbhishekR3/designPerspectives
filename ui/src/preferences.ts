@@ -58,7 +58,7 @@ export function addRecent(list: readonly RecentVersion[], entry: RecentVersion):
 export function recentLabel(r: RecentVersion, draftName: (id: string) => string | null): string | null {
   const draft = r.m.startsWith("draft:") ? draftName(r.m.slice("draft:".length)) : null;
   if (r.m.startsWith("draft:") && draft === null) return null;
-  const compared = r.c?.startsWith("ref:") ? r.c.slice(4) : null;
+  const compared = r.c?.startsWith("ref:") ? `Git: ${r.c.slice(4)}` : null;
   if (r.m === "main") return compared ? `Main compared with ${compared}` : null;
   if (draft !== null) return r.c === "main" ? `Draft ${draft} compared with main` : compared ? `Draft ${draft} compared with ${compared}` : `Draft: ${draft}`;
   const ref = r.m.slice(4);

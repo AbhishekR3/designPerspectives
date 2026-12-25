@@ -624,6 +624,10 @@ describe("who may", () => {
       draft: () => eng.post(`${LIST}/${id}/draft`, {}),
     }))
       expect([what, (await r()).status]).toEqual([what, 403]);
+    // The way without a call of dp's own, as each task has it: `dp scan --prompt` writes the prompt of a level only.
+    const refusal = async (body: object) => (await eng.post("/api/bmo/preview", body)).json().detail as string;
+    expect(await refusal({ task: "import-level", level: "c2" })).toContain("write its prompt with dp scan --prompt, or on the Import page of the app");
+    expect(await refusal({ task: "suggest-labels" })).toContain('For your own coding agent, write its prompt on the Import page of the app, under "Use your own coding agent instead";');
     expect(backend.calls).toHaveLength(sent);
     // What is stored stays the person's: it can be read and deleted.
     expect((await open(eng, id)).turns[0]!.state).toBe("answered");

@@ -166,6 +166,120 @@ test.describe("checklist", () => {
     await expect(labels).toContainText("Skipped");
   });
 
+  test("a skipped item can be read, and so can its menu", async ({ page, server }) => {
+    const made = (await (await post(server, "/checklist", { text: "Ask about the cache", kind: "question" })).json()) as { id: string };
+    await post(server, "/checklist", { text: "The item under it" });
+    const patched = await fetch(`${server.url}api/checklist/${made.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: "skipped", answer: "Not now" }),
+    });
+    expect(patched.ok).toBe(true);
+    await page.reload();
+    await openDiagram(page, KEY);
+    await page.keyboard.press("l");
+    await page.getByTestId("checklist-filter-all").click();
+    const row = page.getByTestId(`checklist-item-${made.id}`);
+    await expect(row).toContainText("Skipped");
+    await page.getByTestId(`checklist-menu-${made.id}`).click();
+    // Seen through by nothing: no element around the menu is see-through.
+    const opacity = await page.getByTestId("checklist-menu").evaluate((e) => {
+      let o = 1;
+      for (let p: Element | null = e; p; p = p.parentElement) o *= Number(getComputedStyle(p).opacity);
+      return o;
+    });
+    expect(opacity).toBe(1);
+    // The item has the pointer or the focus in it: its background is the lighter one then.
+    const contrast = await row.evaluate((li) => {
+      const rgb = (c: string) => c.match(/[\d.]+/g)!.map(Number);
+      const light = (c: string) => {
+        const [r, g, b] = rgb(c)
+          .slice(0, 3)
+          .map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)) as [number, number, number];
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const back = light(getComputedStyle(li).backgroundColor);
+      return [...li.querySelectorAll(".cl-text, .cl-chip, .cl-answer-text")].map((e) => {
+        const text = light(getComputedStyle(e).color);
+        return (Math.max(text, back) + 0.05) / (Math.min(text, back) + 0.05);
+      });
+    });
+    expect(contrast.length).toBeGreaterThanOrEqual(4);
+    expect(Math.min(...contrast)).toBeGreaterThanOrEqual(4.5);
+    // It still looks different from an item that is open.
+    const colour = (l: import("@playwright/test").Locator) => l.locator(".cl-text").evaluate((e) => getComputedStyle(e).color);
+    expect(await colour(row)).not.toBe(await colour(item(page, "The item under it")));
+  });
+
+  test("by keyboard: the focus is never lost with what an action takes away", async ({ page, server }) => {
+    const ids: string[] = [];
+    for (const text of ["First", "Second", "Third"]) ids.push(((await (await post(server, "/checklist", { text })).json()) as { id: string }).id);
+    const [first, second, third] = ids as [string, string, string];
+    await page.reload();
+    await openDiagram(page, KEY);
+    await page.keyboard.press("l");
+    const menu = (id: string) => page.getByTestId(`checklist-menu-${id}`);
+    const choose = async (id: string, what: string) => {
+      await menu(id).press("Enter");
+      await page.getByTestId(`checklist-menu-${what}`).press("Enter");
+    };
+
+    // Escape closes the menu and gives the focus back to its button.
+    await menu(second).press("Enter");
+    await page.getByTestId("checklist-menu-edit").focus();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("checklist-menu")).toHaveCount(0);
+    await expect(menu(second)).toBeFocused();
+
+    // Edit and Add a note: in the field that opens, and with the item again after it.
+    await choose(second, "edit");
+    await expect(page.getByTestId(`checklist-edit-${second}`)).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(menu(second)).toBeFocused();
+    await choose(second, "answer");
+    await expect(page.getByTestId(`checklist-answer-edit-${second}`)).toBeFocused();
+    await page.keyboard.type("A note");
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(page.getByTestId(`checklist-answer-${second}`)).toContainText("A note");
+    await expect(menu(second)).toBeFocused();
+
+    // Skipped, it leaves the list of open items: the one that takes its place has the focus. Under "All" it stays, and so does the focus.
+    await choose(second, "skip");
+    await expect(page.getByTestId(`checklist-item-${second}`)).toHaveCount(0);
+    await expect(menu(third)).toBeFocused();
+    await page.getByTestId("checklist-filter-all").press("Enter");
+    await choose(first, "skip");
+    await expect(page.getByTestId(`checklist-item-${first}`)).toHaveAttribute("data-status", "skipped");
+    await expect(menu(first)).toBeFocused();
+
+    // Moved to another section, the item keeps it.
+    await choose(first, "move");
+    await page.getByTestId("checklist-menu-new-section").fill("Later");
+    await page.keyboard.press("Enter");
+    await expect(page.locator('[data-testid="checklist-section"][data-section="Later"]')).toContainText("First");
+    await expect(menu(first)).toBeFocused();
+
+    // Delete: Cancel gives it back, a Yes gives it to a neighbour.
+    await choose(third, "delete");
+    await page.keyboard.press("Escape");
+    await expect(menu(third)).toBeFocused();
+    await choose(third, "delete");
+    await page.getByTestId("dialog-confirm").press("Enter");
+    await expect(page.getByTestId(`checklist-item-${third}`)).toHaveCount(0);
+    await expect(page.getByTestId("checklist-list").locator(".cl-menu-btn:focus")).toHaveCount(1);
+
+    // The last one, and Clear done, which goes with the items: the heading of the card.
+    await choose(first, "delete");
+    await page.getByTestId("dialog-confirm").press("Enter");
+    await expect(menu(second)).toBeFocused();
+    await page.getByTestId(`checklist-check-${second}`).press("Space");
+    await expect(page.getByTestId(`checklist-item-${second}`)).toHaveAttribute("data-status", "done");
+    await page.getByTestId("checklist-clear-done").press("Enter");
+    await page.getByTestId("dialog-confirm").press("Enter");
+    await expect(page.getByTestId("checklist-empty")).toBeVisible();
+    await expect(page.getByTestId("checklist-card").getByText("Checklist", { exact: true })).toBeFocused();
+  });
+
   test("the import page adds the import list and opens the checklist", async ({ page }) => {
     await openDiagram(page, KEY);
     await page.getByTestId("open-import").click();

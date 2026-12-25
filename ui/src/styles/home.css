@@ -99,6 +99,10 @@
   right: 16px;
   z-index: var(--z-toast);
 }
+:root:has(.bell-panel) .hub-toasts .toasts {
+  top: auto;
+  bottom: 16px;
+}
 .page-pad {
   padding: 32px;
 }

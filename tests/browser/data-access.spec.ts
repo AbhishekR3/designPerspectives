@@ -116,6 +116,18 @@ test.describe("the Data access page", () => {
     await expect(page.getByTestId("access-legend")).toContainText("How to read this");
   });
 
+  test("Show on diagram selects the line that has the letters", async ({ page }) => {
+    await openDiagram(page, "landscape");
+    await openAccess(page);
+    await page.getByTestId("access-tab-container").click();
+    await page.getByTestId("access-cell-api-application-access_log-database").focus();
+    await page.keyboard.press("Enter");
+    await page.getByTestId("access-detail").locator('[data-testid^="access-show-"]').first().click();
+    await expect(page.getByTestId("access-page")).toHaveCount(0);
+    await expect(page.getByTestId("edge-panel")).toBeVisible();
+    await expect(page.getByTestId("access-access_log")).toBeVisible();
+  });
+
   test("Sensitive data only and Held by narrow the grid", async ({ page }) => {
     await openDiagram(page, "landscape");
     await openAccess(page);

@@ -160,3 +160,69 @@ test.describe("decisions", () => {
     await expect(page.getByTestId("decision-record")).toContainText("Marked wrong");
   });
 });
+
+test("Escape closes the Decisions page, but not from a field or a form; a changed editor asks first", async ({ page }) => {
+  await openDiagram(page, KEY);
+  const button = page.getByTestId("open-decisions");
+  const view = page.getByTestId("decisions-page");
+  // The list, then an open decision: one Escape each, and the focus is on the toolbar button.
+  await button.press("Enter");
+  await expect(view).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(view).toHaveCount(0);
+  await expect(button).toBeFocused();
+  await button.press("Enter");
+  await page.getByTestId("decision-0002").press("Enter");
+  await expect(page.getByTestId("decision-record")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(view).toHaveCount(0);
+  await expect(button).toBeFocused();
+
+  // A field and the New decision form keep the page.
+  await button.press("Enter");
+  await page.getByTestId("decisions-search").press("Escape");
+  await expect(view).toBeVisible();
+  await page.getByTestId("decision-new").click();
+  await page.getByTestId("decision-new-title").fill("Half typed");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("decision-new-title")).toHaveValue("Half typed");
+
+  // A record picked in the list takes the place of the form.
+  await page.getByTestId("decision-0002").click();
+  await expect(page.getByTestId("decision-new-form")).toHaveCount(0);
+  await expect(page.getByTestId("decision-record")).toBeVisible();
+
+  // The editor with nothing changed closes, and the focus is on the button that opened it.
+  await page.getByTestId("decision-edit").press("Enter");
+  await page.getByTestId("decision-title").press("Escape");
+  await expect(page.getByTestId("decision-editor")).toHaveCount(0);
+  await expect(page.getByTestId("decision-edit")).toBeFocused();
+
+  // A half-typed name or tag keeps the editor, and a half-typed assumption is asked about.
+  await page.getByTestId("decision-edit").click();
+  const tag = page.getByTestId("decision-editor").locator(".chip-input").first();
+  await tag.fill("Ali");
+  await tag.press("Escape");
+  await expect(tag).toHaveValue("Ali");
+  await tag.fill("");
+  await page.getByTestId("decision-assumption-new").fill("One region is enough");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("dialog")).toContainText("Discard your unsaved changes?");
+  await page.getByTestId("dialog-cancel").click();
+  await expect(page.getByTestId("decision-assumption-new")).toHaveValue("One region is enough");
+  await page.getByTestId("decision-assumption-new").fill("");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("decision-editor")).toHaveCount(0);
+
+  // The editor with a change asks; Cancel keeps the text, Discard goes back to the record, not out of the page.
+  await page.getByTestId("decision-edit").click();
+  await page.getByTestId("decision-title").fill("Changed title");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("dialog")).toContainText("Discard your unsaved changes?");
+  await page.getByTestId("dialog-cancel").click();
+  await expect(page.getByTestId("decision-title")).toHaveValue("Changed title");
+  await page.getByTestId("decision-title").press("Escape");
+  await page.getByTestId("dialog-confirm").click();
+  await expect(page.getByTestId("decision-editor")).toHaveCount(0);
+  await expect(page.getByTestId("decision-record")).toBeVisible();
+});

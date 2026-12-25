@@ -22,7 +22,7 @@ import { STEP_DATA_PROPERTY } from "../../src/core/flows.js";
 import { defaultIntake, type Intake } from "../../src/import/intake.js";
 import { readEvidence, type Evidence } from "../../src/import/scan.js";
 import { unmappedCodeWarnings } from "../../src/import/unmappedCode.js";
-import { DEFAULT_RULES, RULE_IDS, RULES, ruleState, type RuleId } from "../../src/shared/rules.js";
+import { DEFAULT_RULES, RULE_IDS, RULES, ruleState, ruleTitle, type RuleId } from "../../src/shared/rules.js";
 import type { Finding, ObjectTarget } from "../../src/shared/types.js";
 import { ageStoredFiles } from "./attachmentFiles.js";
 import { acknowledge, acknowledgedShop, brokenShop, byHand, check, DECISION, decisionFile, inputOf, LONG, MISSING, NEAR_CAP, put, storeFile, UNUSED, writeIntake, wsFile } from "./findingsFixture.js";
@@ -295,7 +295,7 @@ describe("stale acknowledgements", () => {
     expect(r).toMatchObject({ warnings: [], findings: [], acknowledged: 0, notChecked: [] });
     expect(r.stale.map((s) => s.finding).sort()).toEqual([...ids].sort());
     expect(r.infos).toHaveLength(ids.length);
-    const line = (rule: string, name: string): string => `The acknowledgement of ${rule} on ${name} is stale: it stands for no finding dp has now. Clear it on the Findings page.`;
+    const line = (rule: string, name: string): string => `The acknowledgement of "${ruleTitle(rule)}" on ${name} is stale: it stands for no finding dp has now. Clear it on the Findings page.`;
     for (const want of [
       line("code/path-hidden", '"API"'),
       line("data/not-listed", 'the relationship "API → Cards"'),
@@ -827,7 +827,7 @@ describe("information lines", () => {
       "Decision 0007 links to ~/no-such-folder-of-dp/notes.txt, which is not on this computer.",
       'Stage "Mask" of "API → Cards" names an element that is not in the model (nowhere): the stage leads nowhere.',
       'Many parts depend on "Cards": 5 containers and software systems have a line to it: API, B, C, D, E. A suggested risk, not a proven bug.',
-      'The acknowledgement of data/not-listed on the relationship "API → Cards" is stale: it stands for no finding dp has now. Clear it on the Findings page.',
+      `The acknowledgement of "${ruleTitle("data/not-listed")}" on the relationship "API → Cards" is stale: it stands for no finding dp has now. Clear it on the Findings page.`,
       expect.stringMatching(/^Comments: .*1 comment file could not be read\.$/),
     ]);
   });

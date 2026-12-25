@@ -303,6 +303,64 @@ test.describe("two people on one row", () => {
     );
   });
 
+  test("the answer of another person shows when the window has the focus again, also right after an answer of one's own", async ({ page, server }) => {
+    const { row, other } = await answered(page, server, "no-owner");
+    await look(page, other);
+    await expect(page.getByTestId(`review-answered-${other}`)).toContainText("Possible");
+    await page.waitForTimeout(500); // what the page asks for after its own answer is in
+    await expect(verdict(page, other, "possible")).toBeFocused();
+    await send(server, "PATCH", `/checklist/${row}`, { verdict: "not-found" });
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.getByTestId(`review-answered-${row}`)).toContainText("Not found");
+
+    // Not while a text is being written.
+    await page.getByTestId(`review-note-${other}`).focus();
+    await send(server, "PATCH", `/checklist/${row}`, { verdict: "possible" });
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.waitForTimeout(500);
+    await expect(page.getByTestId(`review-answered-${row}`)).toContainText("Not found");
+  });
+
+  test("a review that another person deletes while a note is half typed: the page says so, and the text stays to be copied", async ({ page, server }) => {
+    const { row, other } = await answered(page, server, "no-owner");
+    const review = (await itemOf(server, row)).review!.id;
+    const note = page.getByTestId(`review-note-${row}`);
+    await note.fill("A long note");
+    await send(server, "DELETE", `/reviews/${review}`);
+    await note.press("ControlOrMeta+s");
+    const gone = page.getByTestId("review-gone");
+    await expect(gone).toContainText("This review was deleted. What you typed is not saved");
+    await expect(page.getByTestId(`review-gone-${row}`)).toContainText("so the note cannot be saved. Copy your text");
+    await expect(note).toHaveValue("A long note");
+    // The page asks again when the window gets the focus: the text is still there.
+    await page.getByTestId("review-filter-all").focus();
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.waitForTimeout(500);
+    await expect(note).toHaveValue("A long note");
+    await expect(page.getByTestId(`review-row-${other}`)).toBeVisible();
+
+    // Leaving asks as always, and nothing of the review is left then.
+    await page.getByTestId("review-back").click();
+    await confirmDialog(page);
+    await expect(page.getByTestId("review-none")).toBeVisible();
+    await page.goBack();
+    await expect(gone).toContainText("There is no review");
+    await expect(rows(page)).toHaveCount(0);
+  });
+
+  test("a deleted review goes from the page as soon as the text typed in it is given up", async ({ page, server }) => {
+    const { row } = await answered(page, server, "no-owner");
+    const review = (await itemOf(server, row)).review!.id;
+    const note = page.getByTestId(`review-note-${row}`);
+    await note.fill("A long note");
+    await send(server, "DELETE", `/reviews/${review}`);
+    await note.press("ControlOrMeta+s");
+    await expect(page.getByTestId(`review-gone-${row}`)).toBeVisible();
+    await note.fill("");
+    await expect(page.getByTestId("review-gone")).toContainText("There is no review");
+    await expect(rows(page)).toHaveCount(0);
+  });
+
   test("a note that another person changes meanwhile is shown, and replaced only after a question", async ({ page, server }) => {
     const { row, other } = await answered(page, server, "no-owner");
     const note = page.getByTestId(`review-note-${row}`);
@@ -418,9 +476,11 @@ test.describe("a draft's review", () => {
     await expect(rows(page)).toHaveCount(12);
     await expect(page.locator('[data-testid^="review-answer-"], [data-testid^="review-note-"], [data-testid^="review-dp-"]')).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Open the draft" }).click();
+    const heading = page.getByRole("heading", { level: 1, name: "Review: " });
+    await page.getByRole("button", { name: "Open the draft" }).press("Enter");
     await expect(page.getByTestId("draft-banner")).toContainText("Try a cache");
     await expect(where).toHaveCount(0);
+    await expect(heading).toBeFocused();
     await verdict(page, row, "present").check();
     await waitUntil(async () => (await itemOf(server, row)).verdict === "present");
 
@@ -433,6 +493,16 @@ test.describe("a draft's review", () => {
     await expect(rows(page)).toHaveCount(12);
     await expect(page.getByTestId(`review-answered-${row}`)).toContainText("Present");
     await expect(page.locator('[data-testid^="review-answer-"], [data-testid^="review-note-"]')).toHaveCount(0);
+  });
+
+  test("a review of the main model, looked at from a draft: Open the main model leaves the focus on the heading", async ({ page, server }) => {
+    const draft = (await send<{ id: string }>(server, "POST", "/drafts", { title: "Try a cache" })).id;
+    const review = await start(server);
+    await page.reload();
+    await openReview(page, `review/${review.review.id}`, `m=draft:${draft}&`);
+    await page.getByRole("button", { name: "Open the main model" }).press("Enter");
+    await expect(page.getByTestId("review-where")).toHaveCount(0);
+    await expect(page.getByRole("heading", { level: 1, name: "Review: " })).toBeFocused();
   });
 });
 
@@ -512,6 +582,7 @@ test.describe("a read-only server", () => {
     await page.getByTestId("checklist-open").click();
     await expect(page.getByTestId(`checklist-review-${made.id}`)).toContainText("1 of 12 answered");
     await expect(page.getByTestId("checklist-review-new")).toHaveCount(0);
+    await expect(page.getByTestId("checklist-readonly")).toHaveText("This server is read-only, so the checklist can only be read.");
     await page.getByTestId(`checklist-review-open-${made.id}`).click();
     await expectReadOnly(page, made, "This server is read-only, so reviews can only be read.");
   });
@@ -605,6 +676,7 @@ plain.describe("a static export with the checklist", () => {
       await expect(line.getByRole("button")).toHaveCount(0);
       await expect(line.locator("input, textarea, select")).toHaveCount(0);
       await expect(page.getByTestId("checklist-review-new")).toHaveCount(0);
+      await expect(page.getByTestId("checklist-readonly")).toHaveText("This is a read-only snapshot, so the checklist can only be read.");
       await page.getByTestId("checklist-close").click();
 
       await node(page, APP).click({ button: "right" });

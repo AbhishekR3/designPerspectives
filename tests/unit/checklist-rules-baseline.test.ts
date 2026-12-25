@@ -203,8 +203,8 @@ describe("a model in which two objects share an ID", () => {
       intake: failing(5, "Not answered yet: “System name”, “What is it for?”, “Who are the diagrams for?”, “Who owns what”, “Where it runs”."),
       scan: passing("The code was scanned."),
       "level-c1": failing(1, "The system context (C1) is not marked final yet (Import code page)."),
-      "level-c2": failing(1, "The containers (C2) is not marked final yet (Import code page)."),
-      "level-c3": failing(1, "The components (C3) is not marked final yet (Import code page)."),
+      "level-c2": failing(1, "The containers (C2) are not marked final yet (Import code page)."),
+      "level-c3": failing(1, "The components (C3) are not marked final yet (Import code page)."),
       review: passing("No unverified import item waits."),
       unmapped: passing("No source file is left outside the components."),
     });
@@ -244,13 +244,13 @@ describe("import rules", () => {
   });
 
   it.each([
-    ["c1", "The system context (C1)"],
-    ["c2", "The containers (C2)"],
-    ["c3", "The components (C3)"],
+    ["c1", "The system context (C1) is"],
+    ["c2", "The containers (C2) are"],
+    ["c3", "The components (C3) are"],
   ] as const)("level-%s: passes once the level is marked final", (level, what) => {
     const rule = `level-${level}` as const;
-    expect(check(rule, { root: project({ "levels.json": { [level]: true } }) })).toEqual(passing(`${what} is marked final.`));
-    expect(check(rule, { root: project({ "levels.json": { [level]: false } }) })).toEqual(failing(1, `${what} is not marked final yet (Import code page).`));
+    expect(check(rule, { root: project({ "levels.json": { [level]: true } }) })).toEqual(passing(`${what} marked final.`));
+    expect(check(rule, { root: project({ "levels.json": { [level]: false } }) })).toEqual(failing(1, `${what} not marked final yet (Import code page).`));
     expect(check(rule, { root: project({ "levels.json": "nonsense" }) })).toEqual(failing(1, "The import state cannot be read: levels.json is not valid JSON."));
     expect(check(rule, { root: project({ "ignore.json": [] }) })).toEqual(failing(1, 'The import state cannot be read: ignore.json must look like {"ignore": ["path", ...]}.'));
   });

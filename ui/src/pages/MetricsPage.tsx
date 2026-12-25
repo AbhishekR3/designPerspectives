@@ -317,12 +317,16 @@ function MetricTable({ data, level, elements, onReveal }: { data: MetricsRespons
                         <button className="link" aria-expanded={open === row.id} onClick={() => setOpen(open === row.id ? null : row.id)} data-testid={`metrics-cycle-${row.id}`}>
                           {cycleText(cycle)}
                         </button>
+                        {/* Before the chips: it is the end of the cycle's sentence (", was in none"). */}
+                        <span className="muted">{cycleWas}</span>
                         {open === row.id && <MetricMembers ids={members.get(row.cycle) ?? []} label="Members of the cycle" name={(id) => elements.get(id)?.name ?? id} onOpen={onReveal} />}
                       </>
                     ) : (
-                      <span className="muted">No</span>
+                      <>
+                        <span className="muted">No</span>
+                        <span className="muted">{cycleWas}</span>
+                      </>
                     )}
-                    <span className="muted">{cycleWas}</span>
                   </td>
                 </tr>
               );
@@ -595,7 +599,7 @@ function ScanTab({ state, onOpenFindings, onOpenImport }: { state: AppState; onO
                         </th>
                         <td className="num">{c.files}</td>
                         <td>{languagesText(c.languages)}</td>
-                        <td className="num">{sizeText(c.bytes)}</td>
+                        <td className="num metrics-size">{sizeText(c.bytes)}</td>
                         <ScanCells at={c} names={paths} />
                       </tr>
                       {open &&
@@ -606,7 +610,7 @@ function ScanTab({ state, onOpenFindings, onOpenImport }: { state: AppState; onO
                             </th>
                             <td className="num">{f.files}</td>
                             <td>{languagesText(f.languages)}</td>
-                            <td className="num">{sizeText(f.bytes)}</td>
+                            <td className="num metrics-size">{sizeText(f.bytes)}</td>
                             <ScanCells at={f} names={paths} />
                           </tr>
                         ))}
@@ -617,7 +621,7 @@ function ScanTab({ state, onOpenFindings, onOpenImport }: { state: AppState; onO
                           </th>
                           <td className="num">{c.elsewhere.files}</td>
                           <td />
-                          <td className="num">{sizeText(c.elsewhere.bytes)}</td>
+                          <td className="num metrics-size">{sizeText(c.elsewhere.bytes)}</td>
                           <td colSpan={4} />
                         </tr>
                       )}
@@ -629,8 +633,8 @@ function ScanTab({ state, onOpenFindings, onOpenImport }: { state: AppState; onO
           )}
           {data.outside.files > 0 && (
             <p className="small" data-testid="metrics-outside">
-              {plural(data.outside.files, "source file")} ({sizeText(data.outside.bytes)}) {data.outside.files === 1 ? "lies" : "lie"} in none of these containers, so no figure counts{" "}
-              {data.outside.files === 1 ? "it" : "them"}.
+              {plural(data.outside.files, "source file")} (<span className="metrics-size">{sizeText(data.outside.bytes)}</span>) {data.outside.files === 1 ? "lies" : "lie"} in none of these
+              containers, so no figure counts {data.outside.files === 1 ? "it" : "them"}.
             </p>
           )}
           {data.ambiguousImports > 0 && (

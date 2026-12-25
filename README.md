@@ -113,7 +113,7 @@ Nobody has it yet? Send this page to a developer and ask: _"Please install this,
 **This part is technical.** You type these commands in a terminal, on macOS or Linux (Windows is not supported). You need [Node.js](https://nodejs.org) 20.11 or later, the free program that runs the app. The app's command is `dp`.
 
 ```bash
-npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.10.0/designperspectives-0.10.0.tgz
+npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.11.0/designperspectives-0.11.0.tgz
 mkdir bank-demo && cd bank-demo
 dp serve --demo
 ```
@@ -139,7 +139,7 @@ Your browser opens the made-up bank. It is your own copy, so change what you lik
 - **Nothing goes to an AI** unless you connect one and say so. The app shows you the exact text first, with values that look like passwords hidden.
 - **A lens is not a lock.** Everyone who can open a project can read all of it, costs and notes included.
 - **It is not live editing.** Share the files the way your team shares its code, or run the app on one computer for the team. If two people change the same thing at once, the last one counts.
-- **It is not finished.** This is Version **0.10.0**. What this page shows works today. The [plan for 1.0.0](docs/product-vision.md) says what comes next.
+- **It is not finished.** This is Version **0.11.0**. What this page shows works today. The [plan for 1.0.0](docs/product-vision.md) says what comes next.
 
 ## Words you will see in the app
 
@@ -151,7 +151,7 @@ C1, C2 and C3 are the levels of the diagrams, from the big picture to close up.
 
 ## Where to go next
 
-- [Demo tour](demo/README.md): the made-up bank, stop by stop, in about 30 minutes.
+- [Demo tour](demo/README.md): the made-up bank, stop by stop. The first eight take 30 minutes.
 - [User guide](docs/user-guide.md): every feature, command and file.
 - [Changelog](docs/CHANGELOG.md): what is new in each version.
 - [Contributing](docs/CONTRIBUTING.md): how to help, and [how to report a security problem](docs/CONTRIBUTING.md#reporting-a-security-problem) in private.

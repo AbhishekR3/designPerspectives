@@ -229,8 +229,11 @@ function InlineName({ value, fontSize, onDone, onDouble }: { value: string; font
       onChange={(e) => setV(e.target.value)}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.key === "Enter") finish(true);
-        if (e.key === "Escape") finish(false);
+        if (e.key !== "Enter" && e.key !== "Escape") return;
+        // Ended by a key: the box keeps the keyboard (the field, which had it, goes away).
+        const box = e.currentTarget.closest<HTMLElement>(".react-flow__node");
+        finish(e.key === "Enter");
+        box?.focus({ preventScroll: true });
       }}
       onBlur={() => finish(true)}
       onDoubleClick={(e) => {
@@ -401,7 +404,7 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
         </div>
       )}
       {el.drillKey && el.childCount === 0 && (
-        <div className="drill-mark open-mark" title="Nothing inside yet; double-click to open and add" data-testid={`open-mark-${el.id}`}>
+        <div className="drill-mark open-mark" title={el.kind === "component" ? "Double-click to open its code" : "Nothing inside yet; double-click to open and add"} data-testid={`open-mark-${el.id}`}>
           <Icon name="search" size={11} /> open
         </div>
       )}

@@ -82,6 +82,7 @@ import { inLens, useLens, useLensState } from "./hooks/useLens";
 import { useLinkedFilesOnly } from "./hooks/useLinkedFilesOnly";
 import { useModel } from "./hooks/useModel";
 import { revealTarget, useHashSync, useNavigation, usePage, usePageFocus, useReveal, useTestingParam } from "./hooks/useNavigation";
+import { useAppearsInFocus } from "./panels/AppearsInSection";
 import { useTesting } from "./hooks/useTesting";
 import { DecisionsPage, needsLook } from "./pages/DecisionsPage";
 import { NotesPage } from "./pages/NotesPage";
@@ -248,6 +249,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     if (there) setSelection(p.select);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- setSelection is stable
   }, [key, diagram, pendingTick]);
+  useAppearsInFocus(diagram?.key, selection);
   const usedBy = useMemo(() => (state ? usedByIndex(state.elements, state.relationships) : null), [state]);
   const appearsIn = useMemo(() => (state ? appearsInIndex(state) : null), [state]);
   // A diagram that is not in the model any more stays out of reach until the person moves on (nothing is sent for its key).
@@ -650,11 +652,6 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
       void switchVersion(`draft:${id}`, "base", { key });
     });
   };
-  /** From the decisions page: show an element or relationship (by its source) on its diagram. */
-  const revealFromPage = (id: string) => {
-    const rel = state?.relationships.find((r) => r.id === id);
-    reveal(rel ? rel.sourceId : id);
-  };
   // A page closes with the move that opens another diagram (open, pickChange, reveal); a browser move takes the page
   // its address names, so a link to another diagram with a page open keeps it.
   const linkedOnly = useLinkedFilesOnly(state, diagram);
@@ -966,6 +963,13 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
       if (rel) void reveal(rel.sourceId);
     }
     if (!rightOpen) toggleRight();
+  };
+
+  /** From a page over the diagram: show an element on its diagram, or a relationship's own line (else a line it is part of, else its source). */
+  const revealFromPage = (id: string) => {
+    const rel = state.relationships.find((r) => r.id === id);
+    if (!rel) void reveal(id);
+    else if (!revealLine(id, true) && !revealLine(id)) void reveal(rel.sourceId);
   };
 
   /**

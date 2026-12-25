@@ -62,6 +62,10 @@ import {
 export const HANDOFF_TASKS = ["import-level", "describe-to-model", "suggest-labels"] as const;
 export type HandoffTask = (typeof HANDOFF_TASKS)[number];
 
+/** Who writes the prompt of an import task for a person's own agent: the Import page all of them, `dp scan --prompt` a level only. */
+export const importPromptBy = (task: string): string =>
+  task === "import-level" ? "write its prompt with dp scan --prompt, or on the Import page of the app" : 'write its prompt on the Import page of the app, under "Use your own coding agent instead"';
+
 export interface HandoffRequest {
   task: HandoffTask;
   level?: "c1" | "c2" | "c3";

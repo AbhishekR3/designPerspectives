@@ -40,6 +40,18 @@ test("edit code in a draft, read the coding plan, apply with code", async ({ pag
   await expect.poll(() => fs.readFileSync(file, "utf-8")).toBe("# planned rewrite\n");
 });
 
+test("the coding plan shows a file name as code, without the marks of Markdown", async ({ page, server }) => {
+  const id = await createDraft(server, "No e-mail");
+  const r = await fetch(server.url + "api/elements/e-mail-component", { method: "DELETE", headers: { "X-DP-Model": `draft:${id}` } });
+  expect(r.status).toBe(200);
+  await openDiagram(page, "containers-internet-banking-system");
+  await page.getByTestId(`draft-${id}`).click();
+  await page.getByTestId("draft-plan").click();
+  const item = page.getByTestId("plan-el:e-mail-component:remove");
+  await expect(item).toContainText("Code to remove: sample_code/api/email_sender.py");
+  await expect(item.locator("code").first()).toHaveText("sample_code/api/email_sender.py");
+});
+
 test("a draft with a branch does not write its planned code to the working copy unless asked", async ({ page, server }) => {
   const id = await createDraft(server, "Accounts on a branch");
   const file = path.join(server.root, "sample_code", "api", "accounts.py");

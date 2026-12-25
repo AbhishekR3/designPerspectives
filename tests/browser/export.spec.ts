@@ -219,7 +219,8 @@ test.describe("an exported page", () => {
     const w = watch(page);
     await open(page, site);
     await page.getByTestId("reference-btn").click();
-    await expect(page.getByTestId("reference-page")).toBeVisible();
+    await expect(page.getByTestId("reference-page")).toContainText("Pattern and anti-pattern write-ups");
+    await expect(page.getByTestId("reference-page")).not.toContainText("Edit or delete");
     await page.getByTestId("reference-project-entity-trap").click();
     await expect(page.getByTestId("reference-entry")).toContainText("Entity Trap");
     await expect(page.getByTestId("reference-entry")).toContainText("Summary");
@@ -317,6 +318,23 @@ test.describe("an exported page", () => {
     await expect(page.getByTestId("help-result-0")).toHaveCount(0);
     expect(w.bad).toEqual([]);
     expect(w.errors).toEqual([]);
+  });
+
+  test("has no Reload on Findings, and a help card that speaks only of what the page holds", async ({ page, site }) => {
+    await open(page, site);
+    await page.getByTestId("findings-btn").click();
+    await expect(page.getByTestId("findings")).toBeVisible();
+    await expect(page.getByTestId("findings-reload")).toHaveCount(0);
+    await page.getByTestId("findings-close").click();
+    await page.keyboard.press("?");
+    const hints = page.locator(".hints");
+    await expect(hints).toContainText("Findings: the Findings button");
+    await expect(hints).toContainText("characteristic, cost or findings;");
+    for (const gone of ["Metrics:", "Rules:", "Checklist:", "Comments:", "Your own agent", "Add: drag"]) await expect(hints).not.toContainText(gone);
+    const keys = page.getByTestId("help-shortcuts");
+    await expect(keys).toContainText("Find an object");
+    for (const gone of ["Undo", "Rename", "Delete the selected", "Copy, paste", "checklist"]) await expect(keys).not.toContainText(gone);
+    await expect(page.getByTestId("help-testing-shortcuts")).toHaveCount(0);
   });
 
   test("filters and keys on the exported Data access page, and a condition and a variant flow are shown read-only", async ({ page, site }) => {

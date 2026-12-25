@@ -9,7 +9,7 @@ import { test as base, type Page } from "@playwright/test";
 import { fixedKey } from "../../src/core/credentials.js";
 import { staticDir } from "../../src/core/project.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
-import { confirmDialog, expect, openDiagram, test } from "./fixtures.js";
+import { confirmDialog, expect, openDiagram, sizeTo, test } from "./fixtures.js";
 
 const KEY = "containers-internet-banking-system";
 /** The heading of the note that is shown. */
@@ -87,6 +87,44 @@ test.describe("reference notes", () => {
     await expect(cqrs).toHaveCount(0);
     await expect(page.getByTestId("reference-said")).toHaveText("The note is deleted.");
     await expect(top).toBeFocused();
+  });
+
+  test("Escape does not close the form over a half-typed tag", async ({ page }) => {
+    await openDiagram(page, KEY);
+    await page.getByTestId("reference-btn").click();
+    await page.getByTestId("reference-new").click();
+    const tag = page.getByTestId("reference-tags-input");
+    await tag.fill("integr");
+    await tag.press("Escape");
+    await expect(tag).toHaveValue("integr");
+  });
+
+  test("an open note keeps a readable width whatever the panels take, and the check box of the form sits by its label", async ({ page }) => {
+    await openDiagram(page, KEY);
+    await page.getByTestId("reference-btn").click();
+    await page.getByTestId("reference-starters").click();
+    await page.getByTestId("reference-project-accidental-soa").click();
+    const entry = page.getByTestId("reference-entry");
+    for (const [w, h] of [
+      [1440, 900],
+      [1100, 800],
+      [1024, 768],
+      [800, 700],
+    ] as const) {
+      await sizeTo(page, w, h);
+      // A compact window starts without the details panel only at load: here it is as open as the window allows.
+      await expect.poll(async () => (await entry.boundingBox())!.width, { message: `${w} px` }).toBeGreaterThan(300);
+    }
+
+    await sizeTo(page, 1440, 900);
+    await page.getByTestId("reference-edit").click();
+    const label = page.locator("label.field.row");
+    const box = (await label.locator("input").boundingBox())!;
+    const text = (await label.locator("span").boundingBox())!;
+    const form = (await page.getByTestId("reference-editor").boundingBox())!;
+    expect(box.x - form.x).toBeLessThan(40);
+    expect(text.x).toBeGreaterThan(box.x + box.width);
+    expect(Math.abs(text.y + text.height / 2 - (box.y + box.height / 2))).toBeLessThan(5);
   });
 
   test("searching for ADR finds the Decisions page, which keeps its name", async ({ page }) => {
@@ -271,6 +309,17 @@ hubTest.describe("the notes of a hub", () => {
     await expect(page).toHaveURL(/p=reference(\/|%2F)hub(\/|%2F)shared-pattern/);
     await page.goBack();
     await expect(entry).toContainText("The project's words.");
+  });
+
+  hubTest("that a project replaces offers its own note and no copy", async ({ page, hub }) => {
+    await add(hub.url, null, "Shared pattern", "The hub's words.");
+    await add(hub.url, "payments", "Shared pattern", "The project's words.");
+    await page.goto(`${hub.url}#/d/landscape?pr=payments&p=reference/hub/shared-pattern`);
+    await expect(page.getByTestId("reference-hub-note")).toContainText("This project has its own note, which is used instead.");
+    await expect(page.getByTestId("reference-copy")).toHaveCount(0);
+    await page.getByTestId("reference-open-own").press("Enter");
+    await expect(page.getByTestId("reference-entry")).toContainText("The project's words.");
+    await expect(heading(page, "Shared pattern")).toBeFocused();
   });
 
   hubTest("copied to a project keeps the focus on the note, whose button is gone", async ({ page, hub }) => {

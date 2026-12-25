@@ -129,7 +129,7 @@ export function buildBmoExample(): BmoExample {
       disk,
       view: { src: project, ref: "main", code: disk },
     };
-    // As the sheet sends it: no lens chosen means the Architect lens (`dp bmo run` and the object panel do the same).
+    // The Architect lens: what `dp bmo run` takes when none is named. The sheet takes the lens the app shows, so the steps of the README name it.
     const plan = planTask(
       env,
       parseSelectors({
@@ -164,7 +164,7 @@ This folder lets you see what BMO does without connecting an LLM or holding a ke
 
 ## Use it
 
-1. Serve the demo (\`dp serve --demo\`) and open the **Session Cache** (container diagram of the Internet Banking System). In its panel press **Explain**.
+1. Serve the demo (\`dp serve --demo\`), choose the **Architect** lens and open the **Session Cache** (container diagram of the Internet Banking System). In its panel press **Explain**.
 2. In the sheet choose **Use my own agent or chat app**, then **Write the files**. dp writes the prompt to \`architecture/import/handoff/bmo/\`.
 3. Open **or paste the answer here**, paste the whole of \`reply.json\` into the box and press **Read the answer**. Or copy \`reply.json\` to \`architecture/import/handoff/bmo/result.json\` and press **Read the answer**.
 

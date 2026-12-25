@@ -230,3 +230,18 @@ test("flow side panel shows step data", async ({ page }) => {
   await page.waitForTimeout(400);
   await expect(page.getByTestId("step-example")).toContainText("alice");
 });
+
+test("typing a technology adds no chip until Enter, also past a known one", async ({ page, server }) => {
+  await openDiagram(page, "containers-internet-banking-system");
+  await node(page, "api-application").click();
+  const state = await api(server, "/state");
+  const own: string[] = state.elements.find((e: { id: string }) => e.id === "api-application").technologies;
+  const known = (state.technologies as string[]).find((t) => !own.includes(t))!;
+  const typed = `${known} Server`;
+  await page.getByTestId("field-technology-input").pressSequentially(typed);
+  await expect(page.getByTestId("field-technology-input")).toHaveValue(typed);
+  await expect(page.getByTestId("field-technology").locator(".chip")).toHaveCount(own.length);
+  await page.getByTestId("field-technology-input").press("Enter");
+  await expect(page.getByTestId("field-technology").locator(".chip")).toHaveCount(own.length + 1);
+  await expect(page.getByTestId("field-technology").locator(".chip").last()).toContainText(typed);
+});

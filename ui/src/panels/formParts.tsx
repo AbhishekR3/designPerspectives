@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
+import { isPickedFromList } from "./tagText";
 
 /**
  * For a button that starts a request: `busy` is true while it runs (show it with aria-busy, which draws a spinner and
@@ -197,6 +198,12 @@ export const undoBlocked = (): boolean => document.querySelector('[aria-modal="t
 /** True when the keyboard event is aimed at something the user types into (input, textarea, select, contenteditable, the code editor). */
 export const isTyping = (target: EventTarget | null): boolean => target instanceof Element && target.closest("input, textarea, select, [contenteditable], .cm-editor") !== null;
 
+/** A checkbox, a radio button or an input that is a button: it can have the focus, but nothing is typed into it (`isTyping` counts every input). */
+export const plainInput = (target: EventTarget | null): boolean => target instanceof HTMLInputElement && ["checkbox", "radio", "button"].includes(target.type);
+
+/** True while the focus is in something the user types into: what is shown is then not loaded again when the window gets the focus. */
+export const typingNow = (): boolean => isTyping(document.activeElement) && !plainInput(document.activeElement);
+
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
 
@@ -332,7 +339,8 @@ export function TagInput({
     setText("");
   };
   return (
-    <div className="field" data-testid={testId}>
+    // A half-typed name is no value yet, so no form counts it as a change: `data-typing` keeps a page's Escape from closing over it.
+    <div className="field" data-typing={!!text.trim() || undefined} data-testid={testId}>
       <span>{label}</span>
       <div className="chips">
         {value.map((t) => (
@@ -351,8 +359,8 @@ export function TagInput({
           onChange={(e) => {
             const v = e.target.value;
             setText(v);
-            // Picking a suggestion from the list adds it at once.
-            if (suggestions.includes(v) && !value.includes(v)) add(v);
+            // Picking a suggestion from the list adds it at once. Typing never does: "SQL Server" starts with "SQL".
+            if (isPickedFromList((e.nativeEvent as InputEvent).inputType) && suggestions.includes(v) && !value.includes(v)) add(v);
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === ",") {

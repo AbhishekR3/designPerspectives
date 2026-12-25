@@ -373,3 +373,17 @@ exported.describe("the static export", () => {
     expect(w.errors).toEqual([]);
   });
 });
+
+test("a cycle's text stays before its members, their chips are padded evenly, and a size does not break", async ({ page, server }) => {
+  await stubScan(page, SCAN);
+  await openDiagram(page, "landscape");
+  await page.goto(`${server.url}#/d/landscape?p=metrics`);
+  const open = page.locator('[data-testid^="metrics-cycle-"][aria-expanded]').first();
+  await open.click();
+  const cell = open.locator("xpath=..");
+  expect(await cell.evaluate((td) => [...td.children].map((c) => c.tagName))).toEqual(["BUTTON", "SPAN", "UL"]);
+  const chip = cell.locator("button.metric-chip").first();
+  expect(await chip.evaluate((c) => [getComputedStyle(c).paddingLeft, getComputedStyle(c).paddingRight])).toEqual(["8px", "8px"]);
+  await page.getByTestId("metrics-tab-scan").click();
+  await expect(page.getByTestId("scan-root-services/api").locator(".metrics-size")).toHaveCSS("white-space", "nowrap");
+});

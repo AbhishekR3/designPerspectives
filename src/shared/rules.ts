@@ -686,6 +686,8 @@ export type RuleId = keyof typeof RULES;
 export const RULE_IDS = Object.keys(RULES) as RuleId[];
 export const isRuleId = (id: string): id is RuleId => Object.hasOwn(RULES, id);
 export const ruleDef = (id: RuleId): RuleDef => RULES[id];
+/** A rule in words: its title, or the ID as it is for a rule this dp does not know (a newer dp's, or a typing slip). */
+export const ruleTitle = (rule: string): string => (isRuleId(rule) ? ruleDef(rule).title : rule);
 
 /** An empty field (MOD-16): a warning that the number on the Findings button, the bell and the home page leaves out. */
 export const isGap = (rule: string): boolean => isRuleId(rule) && ruleDef(rule).gap === true;

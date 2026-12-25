@@ -132,6 +132,23 @@ test("menu keys: arrows, Escape; canvas shortcuts stay off while it is open", as
   await expect(menu(page)).toHaveCount(0);
 });
 
+test("Space held down on Delete in the menu does not answer the question; a new Space does", async ({ page, server }) => {
+  await openDiagram(page, KEY);
+  const there = async () => (await elements(server)).some((e) => e.id === "mobile-app");
+  await node(page, "mobile-app").click({ button: "right" });
+  for (let i = 0; i < 30 && !(await page.getByTestId("ctx-delete").evaluate((b) => b.classList.contains("on"))); i++) await page.keyboard.press("ArrowDown");
+  await page.keyboard.down(" ");
+  await expect(page.getByTestId("dialog-confirm")).toBeFocused();
+  for (let i = 0; i < 3; i++) await page.keyboard.down(" ");
+  await page.keyboard.up(" ");
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId("dialog")).toBeVisible();
+  expect(await there()).toBe(true);
+  await page.keyboard.press(" ");
+  await expect(page.getByTestId("dialog")).toHaveCount(0);
+  await waitUntil(async () => !(await there()));
+});
+
 test("flow diagrams: no editing items on lines", async ({ page }) => {
   // A flow is shown, not edited: its lines have no line or delete items.
   await openDiagram(page, "flow-sign-in");

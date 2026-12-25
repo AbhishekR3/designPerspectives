@@ -1,12 +1,36 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { AppearsIn } from "../../../src/shared/appearsIn";
 import { inLens } from "../hooks/useLens";
-import { LEVEL_LABEL } from "../types";
+import { LEVEL_LABEL, type Selection } from "../types";
 import { Section } from "./formParts";
 import type { Common } from "./panelProps";
 
 /** Entries shown before "Show all N". */
 const SHOWN = 10;
+
+/** The entry that was pressed, until the diagram it opens is shown: the panel is drawn anew there and the focus would be lost. */
+let pressed: { key: string; selected: string | null; all: boolean } | null = null;
+
+/**
+ * After an entry of "Appears in" opened its diagram: the focus goes to the same entry of the panel, else (a connector has no such
+ * section) to the panel's heading. Called by the screen, which lasts while the panel is replaced.
+ */
+export function useAppearsInFocus(diagramKey: string | undefined, selection: Selection): void {
+  useEffect(() => {
+    const p = pressed;
+    const selected = selection && selection.type !== "nodes" ? selection.id : null;
+    if (!p || diagramKey !== p.key || selected !== p.selected) return;
+    pressed = null;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const panel = document.querySelector('[data-testid="panel"]');
+    const entry = panel?.querySelector<HTMLElement>(`[data-testid="appears-in-${CSS.escape(p.key)}"]`);
+    if (entry) return entry.focus();
+    const heading = panel?.querySelector<HTMLElement>(".panel-title") ?? panel?.querySelector<HTMLElement>(".panel-kind");
+    if (!heading) return;
+    heading.tabIndex = -1;
+    heading.focus();
+  }, [diagramKey, selection]);
+}
 
 /**
  * "Appears in" (MOD-08): the diagrams an element is drawn on, or a relationship is drawn on as a line. Each entry opens that
@@ -14,7 +38,7 @@ const SHOWN = 10;
  * are left out and counted. The buttons sit in the section's footer: its body is a fieldset that read-only disables.
  */
 export function AppearsInSection({ id, element, appearsIn, lens, diagram, onOpen }: { id: string; element: boolean } & Pick<Common, "appearsIn" | "lens" | "diagram" | "onOpen">) {
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useState(() => !!pressed?.all);
   const entries = appearsIn(id);
   const shown = entries.filter((e) => inLens(lens, e.level));
   const hidden = entries.length - shown.length;
@@ -32,7 +56,18 @@ export function AppearsInSection({ id, element, appearsIn, lens, diagram, onOpen
             <ul className="rel-list">
               {list.map((e) => (
                 <li key={e.key}>
-                  <button className="link" onClick={() => onOpen(e.key, select(e))} data-testid={`appears-in-${e.key}`}>
+                  <button
+                    className="link"
+                    onClick={() => {
+                      const to = select(e);
+                      pressed = { key: e.key, selected: to?.id ?? null, all };
+                      // A move that was refused (unsaved changes) leaves nothing to come back to.
+                      void onOpen(e.key, to).then((went) => {
+                        if (!went) pressed = null;
+                      });
+                    }}
+                    data-testid={`appears-in-${e.key}`}
+                  >
                     {e.title}
                   </button>{" "}
                   <span className="muted small">

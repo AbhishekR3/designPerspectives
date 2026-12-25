@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "tagGroups": [],
+  "lenses": [],
+  "rules": {
+    "presets": [
+      "c4-basics",
+      "structure"
+    ],
+    "overrides": {
+      "labels": {
+        "severity": "info"
+      },
+      "structure/bottleneck": {
+        "params": {
+          "dependents": 6
+        }
+      },
+      "structure/no-decision": {
+        "off": true
+      }
+    }
+  },
+  "xUnknownSidecarField": {
+    "kept": true
+  }
+}

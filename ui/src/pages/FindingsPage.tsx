@@ -12,6 +12,7 @@ import type { FindingsApi } from "../hooks/useFindings";
 import { useFindingTargets } from "../hooks/useFindingTargets";
 import { useReferenceNotes } from "../hooks/useReferenceNotes";
 import type { AppState } from "../types";
+import { isExport } from "../exportMode";
 
 interface Props {
   state: AppState;
@@ -90,18 +91,21 @@ export function FindingsPage({ state, findings, can, onClose, onReveal, onOpenDi
               Review a design
             </button>
           )}
-          <button
-            onClick={() => {
-              setChecked("");
-              setAsked(true);
-              reload();
-            }}
-            aria-busy={loading}
-            title="Check again: a change of the code does not show by itself"
-            data-testid="findings-reload"
-          >
-            Reload
-          </button>
+          {/* Not in a static export: nothing can be checked again there. */}
+          {!isExport() && (
+            <button
+              onClick={() => {
+                setChecked("");
+                setAsked(true);
+                reload();
+              }}
+              aria-busy={loading}
+              title="Check again: a change of the code does not show by itself"
+              data-testid="findings-reload"
+            >
+              Reload
+            </button>
+          )}
         </div>
       </header>
       <div className="notes-body-wrap">

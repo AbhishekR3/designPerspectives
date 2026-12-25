@@ -19,7 +19,8 @@ export interface Common {
   onDeleteElement(id: string): void;
   onDeleteRelationship(id: string): void;
   /** Open a diagram; with `select`, the box or line is selected there once it has loaded (a box or line that is not there is ignored). */
-  onOpen(key: string, select?: { type: "node" | "edge"; id: string }): void;
+  /** Answers false when the move did not happen (unsaved changes, answered "stay"). */
+  onOpen(key: string, select?: { type: "node" | "edge"; id: string }): Promise<boolean>;
   /** The diagrams an element or a relationship appears in, in display order (the lists are shared: read them, do not change them). */
   appearsIn(id: string): readonly AppearsIn[];
   /** The IDs of the elements that use this element (MOD-02): sorted, empty for none. */

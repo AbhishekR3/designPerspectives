@@ -18,7 +18,7 @@ import { TagInput } from "../panels/formParts";
 import { noteAt, noteOfHash, notePage, readNote } from "./referenceRoute";
 import { REFERENCE_KIND_LABEL, REFERENCE_KINDS, type ReferenceEntry, type ReferenceEntryInput, type ReferenceKind, type ReferenceListResponse, type ReferenceSummary } from "../types";
 
-const EXPLAIN = "Pattern and anti-pattern write-ups in our own words, with book and page references. Edit or delete them freely.";
+const EXPLAIN = "Pattern and anti-pattern write-ups in our own words, with book and page references.";
 
 const lines = (s: string) =>
   s
@@ -143,6 +143,7 @@ export function ReferencePage({ mode, onClose, readOnly = false, at, onAt, onOpe
   };
 
   const canEdit = !readOnly && !!list && (hub ? list.canEditHub : list.canEdit);
+  const explain = canEdit ? `${EXPLAIN} Edit or delete them freely.` : EXPLAIN;
   const q = query.trim().toLowerCase();
   const shown = useMemo(
     () =>
@@ -217,9 +218,9 @@ export function ReferencePage({ mode, onClose, readOnly = false, at, onAt, onOpe
   const editorEscape = useRef<(() => void) | null>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.isComposing) return;
       const t = e.target as HTMLElement | null;
-      if (t && t.closest("[role=dialog]")) return;
+      if (t && t.closest("[role=dialog], [data-typing]")) return;
       if (editing) editorEscape.current?.();
       else if (onClose) onClose();
     };
@@ -325,7 +326,7 @@ export function ReferencePage({ mode, onClose, readOnly = false, at, onAt, onOpe
           {empty && !editing && (
             <div className="empty-start" data-testid="reference-empty">
               <h2>No reference notes yet</h2>
-              <p>{EXPLAIN}</p>
+              <p>{explain}</p>
               {canEdit && starterLeft > 0 && (
                 <button className="primary" onClick={addStarters} disabled={busy} data-testid="reference-starters-empty">
                   Add starter entries ({starterLeft})
@@ -336,7 +337,7 @@ export function ReferencePage({ mode, onClose, readOnly = false, at, onAt, onOpe
           {!empty && !editing && !entry && !entryError && (
             <div className="dec-intro">
               <h2>Reference notes</h2>
-              <p className="muted">{EXPLAIN}</p>
+              <p className="muted">{explain}</p>
               <p className="muted">Pick a note on the left to read it.</p>
             </div>
           )}
@@ -350,6 +351,8 @@ export function ReferencePage({ mode, onClose, readOnly = false, at, onAt, onOpe
               onEdit={() => setEditing(entry)}
               onDelete={() => void remove()}
               onCopy={copyToProject}
+              replaced={!hub && !!list?.entries.some((x) => x.scope === "hub" && x.slug === entry.slug && x.overridden)}
+              onOpenOwn={() => onAt(entry.slug)}
               projectCanEdit={!hub && !readOnly && !!list?.canEdit}
               title={title}
               onOpenRule={onOpenRule}
@@ -386,6 +389,8 @@ function EntryView({
   onEdit,
   onDelete,
   onCopy,
+  replaced,
+  onOpenOwn,
   title,
   onOpenRule,
 }: {
@@ -397,6 +402,9 @@ function EntryView({
   onEdit(): void;
   onDelete(): void;
   onCopy(): void;
+  /** A hub's note that the project's own note of the same name is used instead of. */
+  replaced: boolean;
+  onOpenOwn(): void;
   title: React.RefObject<HTMLHeadingElement | null>;
   onOpenRule?(rule: string): void;
 }) {
@@ -435,11 +443,22 @@ function EntryView({
       </h2>
       {hubEntryInProject && (
         <div className="ref-hubnote" data-testid="reference-hub-note">
-          <span>This note belongs to the hub. Copy it to this project to change it here.</span>
-          {projectCanEdit && (
-            <button className="small" onClick={onCopy} disabled={busy} data-testid="reference-copy">
-              Copy to this project
-            </button>
+          {replaced ? (
+            <>
+              <span>This note belongs to the hub. This project has its own note, which is used instead.</span>
+              <button className="small" onClick={onOpenOwn} data-testid="reference-open-own">
+                Open this project&apos;s note
+              </button>
+            </>
+          ) : (
+            <>
+              <span>This note belongs to the hub. Copy it to this project to change it here.</span>
+              {projectCanEdit && (
+                <button className="small" onClick={onCopy} disabled={busy} data-testid="reference-copy">
+                  Copy to this project
+                </button>
+              )}
+            </>
           )}
         </div>
       )}

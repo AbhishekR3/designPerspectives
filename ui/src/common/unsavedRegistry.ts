@@ -42,9 +42,20 @@ export interface GuardEntry {
 
 const entries = new Set<GuardEntry>();
 
+const watchers = new Set<() => void>();
+/** Tells who watches (`watchUnsaved`) that a form changed, was saved or was discarded. */
+export const unsavedChanged = (): void => watchers.forEach((w) => w());
+export function watchUnsaved(w: () => void): () => void {
+  watchers.add(w);
+  return () => void watchers.delete(w);
+}
+
 export function registerGuard(e: GuardEntry): () => void {
   entries.add(e);
-  return () => void entries.delete(e);
+  return () => {
+    entries.delete(e);
+    unsavedChanged();
+  };
 }
 
 /** The messages of every form that has unsaved changes, in registration order. */
@@ -54,6 +65,9 @@ export const unsavedMessages = (): string[] => [...entries].filter((e) => e.isDi
 export const unsavedFix = (): string | undefined => [...entries].find((e) => e.isDirty())?.fix?.();
 
 const dirtyIn = (leaves: Leaves): GuardEntry[] => [...entries].filter((e) => (leaves.includes("*") || leaves.includes(e.scope)) && e.isDirty());
+
+/** True while a form that lives in `scope` has unsaved changes. */
+export const unsavedIn = (scope: GuardScope): boolean => dirtyIn([scope]).length > 0;
 
 /**
  * Where the person is: a page of the server (`hub`), or a project's diagram in a model version, with the page over it
