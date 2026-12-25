@@ -162,6 +162,8 @@ test("a box or line with the keyboard shows a ring, and keeps the keyboard after
   await box.click();
   expect(await ring()).toBe("none");
   await page.keyboard.press("Escape");
+  // React Flow takes the focus off the box a frame later: a focus set before that is lost.
+  await expect(box).not.toBeFocused();
 
   await box.focus();
   await page.keyboard.press("Shift+Tab");
