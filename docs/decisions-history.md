@@ -419,6 +419,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-11-21 | Renumbered from DEC-013 to MOD-14 (commit 3038bbe).                                                                                                                             |
 | 2026-12-14 | Kept and rewritten: 1.0.0 is dark only; the cost overlay is kept; ratings in 0.25 steps (decided, not built). A light theme is planned (no entry text).                         |
 | 2026-12-15 | Changed: ratings go in quarter steps (1 to 5); the control takes whole-star clicks plus a number field, and colours follow the nearest whole band; an invalid step is an error. |
+| 2026-12-24 | Answers to OQ-MOD-2 and OQ-MOD-3 (word for word in the [plan of Wave 9](waves/wave-09-characteristics-table.md)): who set a rating, and when, is stored, and shows only when a person asks for it (the recommendation was a column of its own); vitality is separate figures, not one number (the recommendation). Decided, not built. The row under "Decided, not built" no longer lists the quarter steps and the number field, which are built. |
 
 ## MOD-15 - A diagram has colour of its own: lines by connection kind, a hue per pipeline, a tint per kind of box
 
@@ -1231,6 +1232,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Added as a new entry and built in part (Wave 8a), from the owner's answers Q8.1 to Q8.5 (in the [review file](waves/wave-08-review.md)): one table with the 41 rules of the findings and the checklist; the preset "C4 basics", on by default; the block `rules` in `designperspectives.json`; the Rules page; `dp check --preset` and `--fail-on`. Not built: the structural detectors and the other five presets (part b). |
 | 2026-12-24 | Changed (Wave 8b): the five other presets are built, each off until a project switches it on, with 18 rules that read the model only: Structure, Data, Microservices, Event-driven and Security basics. The table has 59 rules. Taken from the list of further candidates: none, with the reasons in the entry. |
 | 2026-12-24 | Changed (Wave 31): a design review runs the rules its rows need also where they are not on, never one a person switched off. |
+| 2026-12-24 | Answer to OQ-MOD-4, the recommendation: the rule about waiting lines between containers that scale differently is planned feature A42, and not part of Wave 9. |
 
 ## REC-06 - Reference notes beside the model: a library of patterns and anti-patterns, with a project's entry over the hub's
 
