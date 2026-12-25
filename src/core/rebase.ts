@@ -781,6 +781,15 @@ export function planRebase(input: RebaseInput, choices: readonly RebaseChoice[])
 
   const drift = { main: diffModels(base, main, "base"), draft: diffModels(base, draft, "base") };
   const changed = { main: byUnit(drift.main, first.B, first.O), draft: byUnit(drift.draft, first.B, first.T) };
+  /** The fields that main's and the draft's version of a unit differ in: worked out only when both sides added something. */
+  let between: Map<string, ObjectChange> | null = null;
+  const sideOf = (key: string, side: "main" | "draft"): ObjectChange | null => {
+    const own = changed[side].get(key) ?? null;
+    if (changed.main.get(key)?.change !== "added" || changed.draft.get(key)?.change !== "added") return own;
+    between ??= byUnit(diffModels(main, draft, "base"), first.O, first.T);
+    const fields = between.get(key)?.fields.map((f) => ({ ...f, before: null, after: side === "main" ? f.before : f.after }));
+    return own && fields ? { ...own, fields } : own;
+  };
   const kept = [...inUse].filter(([k, take]) => take === "both" && isTwin(k)).map(([k]) => k);
   const keys = new Set([...atFirst, ...now.open.keys(), ...now.clash.keys(), ...[...wanted.keys()].filter((k) => rows.has(k))]);
   const shown = inOrder(keys, [first.O, first.T, first.B, now.world.T]).map((key): RebaseRow => {
@@ -799,8 +808,8 @@ export function planRebase(input: RebaseInput, choices: readonly RebaseChoice[])
       key,
       label: world.label(world.any(key)!),
       reasons,
-      main: changed.main.get(key) ?? null,
-      draft: changed.draft.get(key) ?? null,
+      main: sideOf(key, "main"),
+      draft: sideOf(key, "draft"),
       options,
       of: print,
       taken: clash === undefined ? (inUse.get(key) ?? null) : null,
@@ -816,10 +825,10 @@ export function planRebase(input: RebaseInput, choices: readonly RebaseChoice[])
     if ("problems" in built) shown.push(...built.problems.map(ruleRow));
     else merged = built.model;
   }
-  const { added, changed: altered, removed } = drift.main.summary;
+  const { summary } = drift.main;
   const numbered = draft.decisions.flatMap((d) => (now.numbers.has(d.file) ? [{ from: d.id, to: now.numbers.get(d.file)!, title: d.title }] : []));
   const preview: RebasePreview = {
-    behind: added + altered + removed,
+    behind: summary.added + summary.changed + summary.removed,
     rows: shown,
     open: shown.filter((r) => r.open).length,
     changes: merged && diffModels(main, merged, "main"),

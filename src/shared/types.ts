@@ -1931,7 +1931,7 @@ export interface RebaseRow {
   label: string;
   /** Plain sentences, each about one thing in conflict: the object itself, or something that hangs on it. */
   reasons: string[];
-  /** What main changed on the object since the draft started. */
+  /** What main changed on the object since the draft started. Of an object that both sides added: what main's has where the two differ (`before` is null). */
   main: ObjectChange | null;
   /** What the draft changed on it. */
   draft: ObjectChange | null;

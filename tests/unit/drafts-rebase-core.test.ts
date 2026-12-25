@@ -388,6 +388,22 @@ describe("two objects added under one ID", () => {
     const s = twins();
     const r = row(s.drafts.rebasePreview(s.id), "el:cache");
     expect(r.reasons).toEqual(["Added in both main and the draft, differently."]);
+    // Each side says what it has where the two differ: "added" alone would be the same twice.
+    const has = (c: typeof r.main) => ({ change: c!.change, fields: c!.fields.map((f) => [f.label, f.before, f.after]) });
+    expect(has(r.main)).toEqual({
+      change: "added",
+      fields: expect.arrayContaining([
+        ["Parent", null, "Bank"],
+        ["Description", null, "Main's cache"],
+      ]),
+    });
+    expect(has(r.draft)).toEqual({
+      change: "added",
+      fields: expect.arrayContaining([
+        ["Parent", null, "Shop"],
+        ["Description", null, "The draft's cache"],
+      ]),
+    });
     expect(optionOf(r, "both").newId).toBe("cache-2");
     const { idx, renamed } = update(s, { "el:cache": "both" });
     expect(renamed).toEqual([

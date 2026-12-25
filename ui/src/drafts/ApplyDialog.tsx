@@ -9,6 +9,7 @@ import { interviewPath } from "../pages/importRoute";
 import { goOnText, nextOpen, nextSection } from "../pages/interviewText";
 import { ChangeList } from "./ChangeList";
 import { SummaryChips } from "./DraftList";
+import { updateHelps } from "./mergeEditorText";
 
 /** The part of the guided import (COD-17) a draft was made from, or null. Quiet: a dialog about a draft says nothing about it. */
 const partOf = (draftId: string): Promise<string | null> =>
@@ -34,6 +35,8 @@ export function ApplyDialog({
   onClose,
   onApplied,
   beforeApply,
+  behind = 0,
+  onUpdate,
 }: {
   draftId: string;
   title: string;
@@ -47,6 +50,10 @@ export function ApplyDialog({
   onClose(): void;
   /** Asked before the draft is applied (the main model opens after it): false applies nothing. */
   beforeApply?(): Promise<boolean>;
+  /** How far main has moved since the draft was started or last updated. */
+  behind?: number;
+  /** Set for a person who may edit the draft: update it from main, to decide the conflicts there. */
+  onUpdate?(): void;
   /** `next`: the address in the guided import the person goes on at. The dialog has said already that the draft is applied. */
   onApplied(r: ApplyResponse, acceptedItems: number | null, next?: string): void;
 }) {
@@ -221,6 +228,14 @@ export function ApplyDialog({
                 </li>
               ))}
             </ul>
+            {onUpdate && updateHelps(behind, conflicts) && (
+              <p className="apply-update">
+                <span>You can decide each conflict there. Then apply.</span>
+                <button type="button" onClick={onUpdate} data-testid="apply-update-first">
+                  Update this draft first
+                </button>
+              </p>
+            )}
           </div>
         )}
         {threads.length > 0 && conflicts.length === 0 && (

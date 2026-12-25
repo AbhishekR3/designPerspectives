@@ -21,6 +21,8 @@ import { draftDiagram } from "./drafts/draftDiagram";
 import { applyNote } from "./common/versions";
 import { VersionPickers } from "./common/VersionPickers";
 import { DraftDialog, DraftList, VersionStrip } from "./drafts/DraftList";
+import { MergeEditor } from "./drafts/MergeEditor";
+import { updatedNotice } from "./drafts/mergeEditorText";
 import { ImportReview } from "./drafts/ImportReview";
 import { BmoSheet } from "./common/BmoSheet";
 import { BmoChat, type BmoChatSeed } from "./common/BmoChat";
@@ -127,6 +129,8 @@ type ModalState =
   | { type: "chars" }
   | { type: "cost" }
   | { type: "apply"; draftId: string; title: string }
+  /** `thenApply`: opened from the Apply dialog, so the person is offered to go on with applying. */
+  | { type: "update"; draftId: string; title: string; thenApply?: boolean }
   | { type: "plan"; draftId: string }
   | { type: "draft"; mode: "new" }
   | { type: "draft"; mode: "rename" | "description"; draftId: string }
@@ -926,6 +930,21 @@ export default function App({
   };
   // A server that is read-only for everyone (dp serve --read-only): nobody can change anything, signed in or not.
   const exportView = isExport();
+  /** Who may update a draft from main: who may edit it (the same check as the draft's Rename in its menu). */
+  const mayUpdate = (id: string) => {
+    const d = state.drafts.find((x) => x.id === id);
+    return !!d && !exportView && !state.readOnlyServer && (d.canEdit ?? state.can.createDraft);
+  };
+  const openUpdate = (id: string, title: string, thenApply = false) => setModal({ type: "update", draftId: id, title, thenApply });
+  /** The button that opened the dialog can be gone (the strip's, once the draft is up to date): the focus then goes to the strip. */
+  const keepFocus = () =>
+    window.setTimeout(() => {
+      if (document.activeElement === document.body) document.querySelector<HTMLElement>('[data-testid="draft-plan"]')?.focus();
+    }, 0);
+  const closeUpdate = () => {
+    setModal(null);
+    keepFocus();
+  };
   if (!page) {
     const ids =
       selection?.type === "node"
@@ -1480,6 +1499,7 @@ export default function App({
                     onDiscard={(d) => void discardDraft(d.id, d.title)}
                     onCompareRef={(r) => switchTo(version.model.startsWith("ref:") ? "main" : version.model, `ref:${r}`)}
                     onCompare={(id, other) => switchTo(`draft:${id}`, `draft:${other}`)}
+                    onUpdate={state.readOnlyServer ? undefined : (d) => openUpdate(d.id, d.title)}
                   />
                 )
               }
@@ -1528,6 +1548,7 @@ export default function App({
                 onDiscard={() => void discardDraft()}
                 onStopCompare={() => switchTo(version.model, null)}
                 onExit={() => switchTo("main", null)}
+                onUpdate={draftId && mayUpdate(draftId) ? () => openUpdate(draftId, state.model.title.replace(/^Draft: /, "")) : undefined}
               />
             )}
             {testingOn && (
@@ -2351,6 +2372,8 @@ export default function App({
               note={applyNote(state)}
               permissions={state.permissions}
               onClose={() => setModal(null)}
+              behind={state.drafts.find((d) => d.id === modal.draftId)?.behind ?? 0}
+              onUpdate={mayUpdate(modal.draftId) ? () => openUpdate(modal.draftId, modal.title, true) : undefined}
               onApplied={(r, accepted, next) => {
                 setModal(null);
                 if (r.kept) {
@@ -2363,6 +2386,26 @@ export default function App({
                 }
                 if (!next) notify.success(`Applied "${modal.title}" to the main model.`);
                 void switchVersion("main", null).then(() => (next ? openImportAt(next) : undefined));
+              }}
+            />
+          )}
+          {modal?.type === "update" && (
+            <MergeEditor
+              key={modal.draftId}
+              draftId={modal.draftId}
+              title={modal.title}
+              onClose={closeUpdate}
+              beforeUpdate={() => confirmMove({ version: versionKey(`draft:${modal.draftId}`, "base"), selection: null })}
+              onApply={modal.thenApply ? () => setModal({ type: "apply", draftId: modal.draftId, title: modal.title }) : undefined}
+              onUpdated={(r) => {
+                const ref = `draft:${modal.draftId}`;
+                // The draft shown keeps what it is compared with; another draft opens with its changes.
+                void switchVersion(ref, version.model === ref ? version.compare : "base").then(() => {
+                  if (!modal.thenApply) keepFocus();
+                });
+                if (modal.thenApply) return;
+                closeUpdate();
+                notify.info(updatedNotice(r));
               }}
             />
           )}

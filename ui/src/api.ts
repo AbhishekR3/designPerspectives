@@ -48,6 +48,9 @@ import type {
   AppState,
   ApplyPreviewResponse,
   ApplyResponse,
+  RebaseChoice,
+  RebasePreview,
+  RebaseResponse,
   BmoCommandResult,
   BmoConversation,
   BmoConversationList,
@@ -158,7 +161,7 @@ export interface HandoffPart {
   container?: string;
 }
 
-/** An error from the server; `conflicts` is set when applying a draft was refused; `data` is the whole JSON answer (import and BMO refusals carry `errors`, `pasteBack`, `unmet`). */
+/** An error from the server; `conflicts` is set when applying or updating a draft was refused (`rebase`: the rows of the update); `data` is the whole JSON answer (import and BMO refusals carry `errors`, `pasteBack`, `unmet`). */
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -167,6 +170,9 @@ export class ApiError extends Error {
     readonly data: Record<string, unknown> | null = null,
   ) {
     super(message);
+  }
+  get rebase(): RebasePreview | null {
+    return (this.data?.rebase as RebasePreview | undefined) ?? null;
   }
 }
 
@@ -539,6 +545,9 @@ export const api = {
   createDraft: (body: { title: string; description?: string }) => request<{ id: string }>("POST", "/drafts", body),
   updateDraft: (id: string, body: { title?: string; description?: string; branch?: string; link?: string }) => request("PATCH", `/drafts/${enc(id)}`, body),
   deleteDraft: (id: string) => request("DELETE", `/drafts/${enc(id)}`),
+  // Update a draft from main. About the draft in the path, so the version on screen (a git version, say) says nothing about it.
+  rebasePreview: (id: string, choices: RebaseChoice[]) => request<RebasePreview>("POST", `/drafts/${enc(id)}/rebase-preview`, { choices }, { main: true }),
+  rebaseDraft: (id: string, choices: RebaseChoice[]) => request<RebaseResponse>("POST", `/drafts/${enc(id)}/rebase`, { choices }, { main: true }),
   applyPreview: (id: string, code = true) => request<ApplyPreviewResponse>("GET", `/drafts/${enc(id)}/apply-preview${code ? "" : "?code=0"}`),
   applyDraft: (id: string, code = true, deleteThreads: string[] = []) => request<ApplyResponse>("POST", `/drafts/${enc(id)}/apply`, { code, deleteThreads }),
   plan: (id: string, against: string | null) => request<CodingPlan>("GET", `/drafts/${enc(id)}/plan${against ? `?against=${enc(against)}` : ""}`),

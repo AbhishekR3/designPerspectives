@@ -110,8 +110,9 @@ export function ChangeDetails({ change, against }: { change: ObjectChange; again
   );
 }
 
-function FieldDiff({ f }: { f: FieldChange }) {
-  if (f.field === "other") return <div className="small muted">Other stored data changed.</div>;
+/** `added`: the object was not there before, so there is only what it has. */
+export function FieldDiff({ f, added = false }: { f: FieldChange; added?: boolean }) {
+  if (f.field === "other") return <div className="small muted">{added ? "Other stored data is different." : "Other stored data changed."}</div>;
   if (f.field === "ratingsSetAgain")
     return (
       <div className="field-diff small">
@@ -124,10 +125,12 @@ function FieldDiff({ f }: { f: FieldChange }) {
   return (
     <div className={`field-diff small${f.field === "reason" ? " as-typed" : ""}`}>
       <div className="muted">{f.label}</div>
-      <div className="before" title="Before">
-        {words ? words.before : fieldShown(f, f.before)}
-      </div>
-      <div className="after" title="After">
+      {!added && (
+        <div className="before" title="Before">
+          {words ? words.before : fieldShown(f, f.before)}
+        </div>
+      )}
+      <div className="after" title={added ? undefined : "After"}>
         {words ? words.after : fieldShown(f, f.after)}
       </div>
     </div>
