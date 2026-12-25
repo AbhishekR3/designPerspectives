@@ -929,7 +929,8 @@ then stands on each row, under **What dp found**. Rows marked **Does not apply**
 
 **What is sent, and what is kept.** BMO gets the part and what is in it, dp's open findings and coupling figures, decisions, notes,
 comments and code excerpts, as the request shows. It never gets your answers and notes, the checklist, "My notes" of a reference note, acknowledged
-findings, who set stars, the names of data marked sensitive, or attached files. dp does not store the answer: on a started review it is
+findings, who set stars, what you list under **Sensitive information**, or attached files. (Data that an element lists goes in by name, marked
+sensitive where you ticked it, as in every request to BMO.) dp does not store the answer: on a started review it is
 gone when you reload the page or sign out, else when you close the window. The run log keeps that you asked, and with your own agent
 the prompt and its answer stay in the hand-off folder until the next one.
 

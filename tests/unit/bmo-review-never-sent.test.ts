@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { AuthorLookup } from "../../src/assistant/packComments.js";
 import type { CommentThread } from "../../src/shared/types.js";
 import { API, SYSTEM, blocks, demo, env, shown } from "./bmoReviewFixture.js";
-import { box, boxes, line } from "./detectorFixture.js";
+import { box, boxes, line, store } from "./detectorFixture.js";
 import { client, ok } from "./helpers.js";
 import { projectOf } from "./reviewFixture.js";
 
@@ -33,6 +33,22 @@ describe("names of sensitive items", () => {
       expect(pv.system).not.toContain("ZEBRA");
       if (body.task === "antipattern-review") expect(blocks(pv.user).findings).toContain(TITLE);
     }
+  });
+
+  it("a finding about who can read or delete sensitive data is told by its check and the boxes, not by the name of the data", () => {
+    const dir = projectOf(
+      {
+        people: boxes("ana"),
+        containers: [...boxes("app"), store("db", "database", [{ name: "ZEBRA-cards", kind: "table", sensitive: true }])],
+        lines: [line("ana", "app", {}, { technology: "HTTPS" }), line("app", "db", { "ZEBRA-cards": "CRUD" })],
+      },
+      { presets: { data: true } },
+    );
+    const { pv } = shown(env(dir), { task: "antipattern-review", element: "shop", entries: ["list:loop"] });
+    const { findings } = blocks(pv.user);
+    expect(findings).toContain('- found by the check "People who can delete sensitive data", about db, ana, app');
+    expect(findings).toContain('- found by the check "Who can read sensitive data", about db, ana, app');
+    expect(findings).not.toContain("ZEBRA");
   });
 
   it("are in no prompt about what a draft changes, adds or removes", async () => {

@@ -7,7 +7,8 @@
  * - What a person wrote (a reference note, a decision, the meaning of a characteristic) stands in data blocks only. A note's text is
  *   indented, so no line of it looks like the heading of an entry.
  * - A finding is told by its title and the IDs of what it is about, never with who acknowledged one or why. The names of sensitive
- *   items (`dp.sensitive`) are in the titles of one rule, and no prompt has them: of that rule only its own title is told.
+ *   items (`dp.sensitive`) are in no prompt: of the rules about sensitive data only the title of the rule is told. Data that an
+ *   element lists (`dp.data`) goes in with the element, marked sensitive, as in every pack.
  */
 
 import { REVIEW_LIST, involvedIn, inScope, noteRow, reviewRuleState, rulesOfRow, type CheckScope, type ReviewRun } from "../core/designReview.js";
@@ -267,8 +268,8 @@ export function characteristicsItem(idx: Index, id: string, defs: readonly Chara
 
 export const FINDINGS_HEAD = "What dp's own checks found in this part, by fixed rules, from the model alone (cite the objects by their IDs):";
 const NAMED_MAX = 12;
-/** Of these a prompt has only the title of the rule: their titles name sensitive items. */
-const NAMELESS: ReadonlySet<string> = new Set<RuleId>(["security/unencrypted-sensitive"]);
+/** Of these a prompt has only the title of the rule: their own titles name what is sensitive. */
+const NAMELESS: ReadonlySet<string> = new Set<RuleId>(["security/unencrypted-sensitive", "data/sensitive-delete", "data/sensitive-readers"]);
 
 /**
  * The open findings of the scope. A rule that the project has off runs only when something that was asked about has it as its check;

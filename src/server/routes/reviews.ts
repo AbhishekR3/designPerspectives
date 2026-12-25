@@ -46,7 +46,6 @@ import {
   rulesOfRow,
   scopeName,
   type ReviewItem,
-  type RowDecision,
 } from "../../core/designReview.js";
 import { inPageOrder, SHARED_ID } from "../../core/findings.js";
 import type { Index } from "../../core/modelEdits.js";
@@ -62,6 +61,7 @@ import {
   REVIEW_ROWS_MAX,
   type ChecklistItem,
   type CommentTarget,
+  type Decision,
   type DesignReviewChoices,
   type DesignReviewCommentResponse,
   type DesignReviewResponse,
@@ -112,8 +112,15 @@ export function registerReviews(app: Hono, ctx: Ctx): void {
   /** The reference notes a person reads here, by slug: the project's, and those of the hub it does not have itself. */
   const library = (): Map<string, ReferenceEntry> => new Map(mergedList(ctx.reference, ctx.hubReference).flatMap((e) => (e.overridden ? [] : [[e.slug, e] as const])));
 
-  /** The decisions of the version shown, by number; of two files with one number, the first. */
-  const decisionsById = (): Map<string, RowDecision> => new Map([...sel().src.decisions].reverse().map((d) => [d.id, d] as const));
+  /** The decisions of the version shown, by number; of two files with one number, the first that is in force, else the first. */
+  const decisionsById = (): Map<string, Decision> => {
+    const byId = new Map<string, Decision>();
+    for (const d of sel().src.decisions) {
+      const had = byId.get(d.id);
+      if (!had || (notInForce(had) !== null && notInForce(d) === null)) byId.set(d.id, d);
+    }
+    return byId;
+  };
 
   /** The rows for decisions; refused when one is not there, not in force or not about the scope. */
   const decisionRows = (ids: readonly string[], ws: Workspace, idx: Index, scope: ObjectTarget): NewReviewRow[] => {
@@ -193,8 +200,8 @@ export function registerReviews(app: Hono, ctx: Ctx): void {
       findings: open.slice(0, REVIEW_ROWS_MAX).map(({ finding: { id, rule, title, severity } }) => ({ id, rule, title, severity })),
       moreFindings: Math.max(0, open.length - REVIEW_ROWS_MAX),
       rules: RULE_IDS.filter(reviewable).map((rule) => ({ id: rule, title: ruleDef(rule).title, text: ruleRow(rule).text, state: reviewRuleState(settings, rule) })),
-      decisions: sel()
-        .src.decisions.filter((d) => notInForce(d) === null && decisionInScope(ws, idx, scope, d))
+      decisions: [...decisionsById().values()]
+        .filter((d) => notInForce(d) === null && decisionInScope(ws, idx, scope, d))
         .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
         .map((d) => ({ id: d.id, title: d.title, text: decisionRow(d).text, rules: complianceRules(d.compliance) })),
     } satisfies DesignReviewChoices);

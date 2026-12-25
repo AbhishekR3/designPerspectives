@@ -19,6 +19,7 @@ import { ruleOf } from "./ackData.js";
 import { TEXT_MAX, type NewReviewRow } from "./checklist.js";
 import { inPageOrder, SHARED_ID, targetText, type FindingItem, type FindingsRun } from "./findings.js";
 import { buildIndex, type Index } from "./modelEdits.js";
+import { boxOf } from "./rules/context.js";
 import { elementsOfTarget } from "./targets.js";
 import type { Workspace } from "./workspace.js";
 import { NOT_FOLLOWED } from "../shared/bmoReview.js";
@@ -137,7 +138,7 @@ export const decisionElements = (ws: Workspace, idx: Index, { affects }: Pick<De
 
 const evidenceElements = (f: Finding): string[] => f.evidence.flatMap((e) => (e.element === undefined ? [] : [e.element]));
 
-/** The elements a finding names or is about beside its target, those its evidence has no room for included. */
+/** The elements a finding names or is about beside its target, those its evidence has no room for included, and the lines of one that is about several. */
 export const involvedIn = (i: FindingItem): string[] => [...evidenceElements(i.finding), ...(i.involved ?? [])];
 
 /** The row of a finding: its title as it is now, what it is about, and the elements it names. */
@@ -175,13 +176,15 @@ function scopeTest(ws: Workspace, idx: Index, scope: CheckScope): (target: Objec
   const ends = [...lines].flatMap((id) => idx.relationships.get(id) ?? []);
   return (target, involved) => {
     if (target.type === "relationship" && lines.has(target.id)) return true;
+    if (involved.some((id) => lines.has(id))) return true;
     if (target.type === "diagram" && target.id === scope.diagram) return true;
     const named = new Set([...elementsOfTarget(ws, idx, target), ...involved]);
     if (within.size && [...named].some((id) => idx.ancestors(id).some((a) => within.has(a)))) return true;
     // A line that the scope does not have is not in it because one of its ends is; nor is another diagram because of the box it is about.
     if (target.type === "element" && elements.has(target.id)) return true;
     if (target.type !== "relationship" && involved.some((id) => elements.has(id))) return true;
-    return ends.some((r) => named.has(r.sourceId) && named.has(r.destinationId));
+    // Nor is another line between the same two boxes the one that the scope has.
+    return target.type !== "relationship" && ends.some((r) => named.has(r.sourceId) && named.has(r.destinationId));
   };
 }
 
@@ -238,6 +241,20 @@ export function decisionInScope(ws: Workspace, idx: Index, scope: ObjectTarget, 
 
 /** Rules that follow the lines from a person to the data: a finding names one way for each of the first people, and the scope can be on another. */
 const ON_THE_WAY: ReadonlySet<string> = new Set<RuleId>(["data/sensitive-delete", "data/sensitive-readers"]);
+
+/** Rules whose finding stands on the first of the lines between two boxes, and is about all of them. */
+const OF_A_PAIR: ReadonlySet<string> = new Set<RuleId>(["runtime/chatty-pair"]);
+
+/** Whether `scope` has a line between the two boxes that the line `id` goes between, in either direction. */
+function hasLineOfPair(idx: Index, scope: CheckScope, id: string): boolean {
+  const pairOf = (line: string): string | null => {
+    const r = idx.relationships.get(line);
+    const [a, b] = r ? [boxOf(idx, r.sourceId), boxOf(idx, r.destinationId)] : [null, null];
+    return a === null || b === null ? null : JSON.stringify([a, b].sort());
+  };
+  const pair = pairOf(id);
+  return pair !== null && scope.type === "parts" && scope.relationships.some((line) => pairOf(line) === pair);
+}
 
 /** Why dp cannot say what is in `scope`; null when it can. */
 function scopeProblem(idx: Index | null, scope: CheckScope): string | null {
@@ -340,7 +357,8 @@ function narrowed(ws: Workspace, idx: Index, { here, unsure }: Seen, scope: Chec
   }
   // Nothing says which elements a skipped finding would name: one about an element can name what has a line to it or from it.
   const beside = besideScope(idx, scope);
-  const maybe = ({ rule, target: t }: Pick<Finding, "rule" | "target">): boolean => t.type === "project" || ON_THE_WAY.has(rule) || isIn(t, []) || (t.type === "element" && beside.has(t.id));
+  const maybe = ({ rule, target: t }: Pick<Finding, "rule" | "target">): boolean =>
+    t.type === "project" || ON_THE_WAY.has(rule) || isIn(t, []) || (t.type === "element" && beside.has(t.id)) || (OF_A_PAIR.has(rule) && hasLineOfPair(idx, scope, t.id));
   return { here: inside, unsure: [...onTheWay, ...unsure.filter(maybe)] };
 }
 

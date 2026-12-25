@@ -88,6 +88,7 @@ function chattyPairs(idx: Index, from: number): ProducerResult {
             18,
           ),
         ],
+        involved: lines.map((r) => r.id),
         line: inGroup(pairLine, `${one} and ${other}`),
       },
     ];

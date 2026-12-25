@@ -1,17 +1,19 @@
 /** Decisions and rules (Wave 11): which rules a Compliance section names, what is in a scope of several parts, what dp says about an accepted decision that names a rule (the compliance route), and decisions as rows of a design review. */
 
+import fs from "node:fs";
+import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { decisionInScope, decisionPart, inScope, reviewChecker, type PartsScope } from "../../src/core/designReview.js";
 import { modelRun } from "../../src/core/modelRun.js";
 import { buildIndex } from "../../src/core/modelEdits.js";
 import { Project } from "../../src/core/project.js";
 import { COMPLIANCE_RULES, complianceRules, complianceRuleText } from "../../src/shared/compliance.js";
-import { RULE_IDS, ruleDef } from "../../src/shared/rules.js";
+import { RULE_IDS, ruleDef, type RuleId } from "../../src/shared/rules.js";
 import { REVIEW_ROWS_MAX, type DecisionComplianceResponse, type DesignReviewChoices, type ObjectTarget } from "../../src/shared/types.js";
-import { model } from "./detectorFixture.js";
+import { model, times, type Parts } from "./detectorFixture.js";
 import { gitCommit } from "./exportFixture.js";
 import { client, ok, type Client } from "./helpers.js";
-import { at, filesIn, findingsOf, LOOP, patch, PROJECT, projectOf, refused, review, start, watched } from "./reviewFixture.js";
+import { at, filesIn, findingsOf, LOOP, patch, PROJECT, projectOf, refused, review, says, start, watched } from "./reviewFixture.js";
 
 const CYCLE = "structure/cycle";
 
@@ -74,6 +76,31 @@ describe("a scope of several parts", () => {
     expect(has(scope, { type: "relationship", id: "a--b" })).toBe(true);
     expect(has(scope, PROJECT, ["a", "b"])).toBe(true);
     expect([has(scope, PROJECT, ["a"]), has(scope, at("a")), has(scope, { type: "relationship", id: "b--c" })]).toEqual([false, false, false]);
+  });
+
+  it("has not another line between the same two boxes, but what is about several lines when one of them is its own", () => {
+    const twice = model({ ...LOOP, lines: [...(LOOP.lines ?? []), says("a", "b")] });
+    const [first, second] = ["a--b", "a--b-2"] as const;
+    const about = (line: string, target: string, involved: string[]) => inScope(twice, buildIndex(twice), parts({ relationships: [line] }), { type: "relationship", id: target }, involved);
+    expect([about(second, first, []), about(second, first, ["a", "b"]), about(second, second, ["a", "b"])]).toEqual([false, false, true]);
+    expect(about(second, first, ["a", "b", first, second])).toBe(true);
+  });
+
+  it("two containers with many lines between them: found from each of the lines, and never clear when dp could not count them all", () => {
+    const rule = "runtime/chatty-pair";
+    const many: Parts = { ...LOOP, lines: [...(LOOP.lines ?? []), ...times(4, "a", "b"), says("a1", "b")] };
+    const dir = projectOf(many, { overrides: { [rule]: { off: false } } });
+    const run = modelRun(new Project(dir));
+    const lines = [...run.index!.relationships.values()];
+    const between = lines.filter((r) => ["a", "a1"].includes(r.sourceId) && r.destinationId === "b").map((r) => r.id);
+    const state = (line: string, r = run) => reviewChecker(r, parts({ relationships: [line] }))({ type: "rule", id: rule }, [rule]).state;
+    expect(between).toHaveLength(6);
+    expect(between.map((id) => state(id))).toEqual(Array(6).fill("found"));
+    expect(state("b--c")).toBe("clear");
+    const [found] = run.run.items.filter((i) => i.finding.rule === rule);
+    const unsure = { ...run, run: { ...run.run, items: [], skipped: [{ id: found!.finding.id, rule: rule as RuleId, target: found!.finding.target }], notChecked: [] } };
+    expect(between.map((id) => state(id, unsure))).toEqual(Array(6).fill("not-checked"));
+    expect(state("b--c", unsure)).toBe("clear");
   });
 
   it("has what is found on the diagram itself, and no other diagram", () => {
@@ -207,6 +234,18 @@ describe("a decision as a row of a design review", () => {
     const read = await review(c, made.review.id);
     expect(read.review).toMatchObject({ answered: 1 });
     expect(read.rows[0]!.item.review?.from).toEqual({ type: "decision", id });
+  });
+
+  it.each(["aa-older", "zz-older"])("of two files with one number the accepted one is offered, starts a review and stands beside its row (the other file: %s)", async (slug) => {
+    const id = await decide("No loops");
+    const other = await decide("Not yet", { status: "proposed" });
+    const folder = path.join(dir, "architecture", "decisions");
+    const file = fs.readdirSync(folder).find((f) => f.startsWith(other))!;
+    fs.renameSync(path.join(folder, file), path.join(folder, `${id}-${slug}.md`));
+    expect(await choices()).toEqual([{ id, title: "No loops", text: "Not followed: No loops", rules: [CYCLE] }]);
+    const made = await startWith(PROJECT, id);
+    expect(made.rows).toHaveLength(1);
+    expect(made.rows[0]).toMatchObject({ source: "No loops", decision: { id, title: "No loops" }, dp: { state: "found" }, item: { text: "Not followed: No loops" } });
   });
 
   it("has a fixed sentence without a Compliance section, and no check of dp's", async () => {
