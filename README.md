@@ -151,7 +151,7 @@ C1, C2 and C3 are the levels of the diagrams, from the big picture to close up.
 
 ## Where to go next
 
-- [Demo tour](demo/README.md): the made-up bank, stop by stop. The first eight take half an hour.
+- [Demo tour](demo/README.md): the made-up bank, stop by stop. The first eight take 30 minutes.
 - [User guide](docs/user-guide.md): every feature, command and file.
 - [Changelog](docs/CHANGELOG.md): what is new in each version.
 - [Contributing](docs/CONTRIBUTING.md): how to help, and [how to report a security problem](docs/CONTRIBUTING.md#reporting-a-security-problem) in private.
