@@ -88,7 +88,7 @@ Every result is cited, labelled and shown next to what dp found by itself. Nothi
    - Takes a scope.
    - For each characteristic it proposes current and needed stars, with a cited reason.
    - Proposed values are in steps of 0.25, like all ratings.
-   - Each row is accepted on its own, into `dp.characteristics`, with the one-row patch (`characteristic`): accepting needs `edit` on main, or `draft.edit` into a draft. The server stores the person who accepted it and the day, as for a typed rating (not where the accepted stars are the ones already stored); both show only in the details of the row ([Wave 9](wave-09-characteristics-table.md), Design 3). That BMO proposed it is not stored.
+   - Each row is accepted on its own, into `dp.characteristics`, with the one-row patch (`characteristic`): accepting needs `edit` on main, or `draft.edit` into a draft. The server stores the person who accepted it and the day, as for a typed rating (not where the accepted stars are the ones already stored); both show only in the details of the row ([Wave 9](wave-09-review.md), Design 3). That BMO proposed it is not stored.
 4. **Task `check-decisions`** (questions C7, option 3).
    - **Selectors:** `decisions` (accepted decisions; all in scope by default) and `scope`, required, as in task 1.
    - **Computed signal first.** A decision whose Compliance section names a rule shows "possibly violated" when that rule has a Finding on one of the decision's targets. This is computed, with no BMO.

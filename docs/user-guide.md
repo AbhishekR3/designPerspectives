@@ -806,7 +806,8 @@ hub, and not against a draft.
     capital letters is refused. A characteristic cannot be renamed to a name that a decision uses for another one that was removed.
   - An older dp (0.6.0 to 0.11.0) drops the needed stars, the name and the day from an element when you edit its ratings there, and drops
     **Quality** and how it is measured when you save the list there. It keeps the expected impacts of decisions. A lens on a gap reads there
-    as a tag group that is not defined. 0.6.0 also cuts a rating such as 3.25 to 3. A team that shares a model should upgrade together.
+    as a tag group that is not defined. It also puts the names and days of ratings into BMO's prompts and `dp diff`. 0.6.0 cuts a rating such
+    as 3.25 to 3. A team that shares a model should upgrade together.
 - **In CI**: `dp check` fails the build on model problems and on the findings of a rule your team made a problem;
   `--fail-on warn` (or `--strict`) also on warnings that nobody acknowledged, empty fields among them.
   `dp diff --base <ref>` writes a Markdown summary for a pull request comment. Sample workflows are in [demo/ci-examples/](../demo/ci-examples/).
