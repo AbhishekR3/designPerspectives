@@ -102,7 +102,7 @@ export function byGap<T extends Pick<CharacteristicRow, "gap" | "rating" | "targ
 export const IMPACT_MAX = 4;
 
 /** The two halves of an item, split at the last colon (a name may hold one); null when it has none or a half is empty. */
-function halves(item: string): { name: string; value: string; at: number } | null {
+export function impactHalves(item: string): { name: string; value: string; at: number } | null {
   const at = item.lastIndexOf(":");
   const name = item.slice(0, Math.max(0, at)).trim();
   const value = item.slice(at + 1).trim();
@@ -114,7 +114,7 @@ export const isImpact = (n: number): boolean => Number.isFinite(n) && n !== 0 &&
 
 /** One item of `impacts:` (`Scalability:+1`); null when it cannot be read. A minus may be the hyphen or the minus sign. */
 export function readImpact(item: string): { name: string; change: number } | null {
-  const h = halves(item);
+  const h = impactHalves(item);
   if (!h || !/^[+\-\u2212]?\d{1,3}(\.\d{1,4})?$/.test(h.value)) return null;
   const change = Number(h.value.replace("\u2212", "-"));
   return isImpact(change) ? { name: h.name, change } : null;
@@ -145,7 +145,7 @@ export function listedName(names: Iterable<string>, name: string): string | null
 export function renamedImpacts(items: string[], renames: ReadonlyMap<string, string>, names: readonly string[]): string[] {
   let changed = false;
   const out = items.map((item) => {
-    const h = halves(item);
+    const h = impactHalves(item);
     const old = h && listedName(names, h.name);
     const next = old && renames.get(old);
     if (!h || !next || next === h.name) return item;

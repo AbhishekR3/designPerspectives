@@ -127,7 +127,17 @@ export function findingsRunner(ctx: Ctx): FindingsRunner {
     return {
       workspace,
       index,
-      run: computeFindings({ workspace, decisions, decisionsDir, index, rules: rules ?? readRules(sidecar), tagGroups: sidecar.tagGroups, hidden: hiddenFor(c), ...inputs(first) }),
+      run: computeFindings({
+        workspace,
+        decisions,
+        decisionsDir,
+        index,
+        rules: rules ?? readRules(sidecar),
+        tagGroups: sidecar.tagGroups,
+        characteristics: sidecar.characteristics,
+        hidden: hiddenFor(c),
+        ...inputs(first),
+      }),
     };
   };
 }

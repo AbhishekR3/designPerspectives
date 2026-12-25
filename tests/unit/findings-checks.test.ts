@@ -39,9 +39,11 @@ const PROJECT: ObjectTarget = { type: "project" };
 const KEY_RULES: RuleId[] = ["key-code/file-missing", "key-code/name-missing", "key-code/outside-paths"];
 const PATH_RULES: RuleId[] = ["code/path-hidden", "code/path-own-folder", "code/path-missing"];
 const LINK_RULES: RuleId[] = ["decision/link-missing", "decision/link-own-folder"];
-const DECISION_RULES: RuleId[] = ["decision/about-gone", ...LINK_RULES, "decision/assumption-gone"];
+const DECISION_RULES: RuleId[] = ["decision/about-gone", ...LINK_RULES, "decision/assumption-gone", "decision/impact-unknown"];
+/** The warnings the shop has none of: the two of the characteristics table (Wave 9) have tests of their own. */
+const NOT_IN_THE_SHOP: RuleId[] = ["structure/many-driving", "decision/impact-unknown"];
 /** dp's own warnings; the empty fields per C4 level and the rules of the checklist have tests of their own (rules-*.test.ts). */
-const WARNINGS = RULE_IDS.filter((r) => ruleState(DEFAULT_RULES, r).on && RULES[r].severity === "warning" && RULES[r].category !== "c4");
+const WARNINGS = RULE_IDS.filter((r) => ruleState(DEFAULT_RULES, r).on && RULES[r].severity === "warning" && RULES[r].category !== "c4" && !NOT_IN_THE_SHOP.includes(r));
 
 /** What is found in the shop, in the order of the lines: the rule, what it is about, its key facts, and the line `dp check` prints. */
 const inTheShop = (dir: string): [RuleId, ObjectTarget, string[], string][] => {
@@ -472,7 +474,8 @@ describe("a check that did not run", () => {
     expect(r.findings.map((f) => f.rule)).toEqual(["decision/link-own-folder", "decision/link-missing", "decision/assumption-gone", "attachment/store-near-cap"]);
     expect(r.stale).toEqual([]);
     const on = RULE_IDS.filter((x) => ruleState(DEFAULT_RULES, x).on);
-    expect(notCheckedRules(r)).toEqual(on.filter((x) => !r.findings.some((f) => f.rule === x)).sort());
+    // The expected impacts of decisions need no index, so that rule ran and found nothing.
+    expect(notCheckedRules(r)).toEqual(on.filter((x) => x !== "decision/impact-unknown" && !r.findings.some((f) => f.rule === x)).sort());
     expect(r.notChecked).toEqual([{ rules: expect.any(Array), reason: "Two objects of the model share an ID, so dp cannot tell its objects apart." }]);
   });
 
@@ -615,7 +618,7 @@ describe("a single finding a check could not tell about is not gone", () => {
     expect(notCheckedRules(r)).toEqual([...DECISION_RULES].sort());
     // No folder at all is a project without decisions.
     fs.rmSync(folder);
-    expect(check(dir).stale.map((s) => s.rule)).toEqual(expect.arrayContaining([...DECISION_RULES]));
+    expect(check(dir).stale.map((s) => s.rule)).toEqual(expect.arrayContaining(DECISION_RULES.filter((r) => !NOT_IN_THE_SHOP.includes(r))));
   });
 
   it("data of a holder that is outside the model or a linked copy now", () => {

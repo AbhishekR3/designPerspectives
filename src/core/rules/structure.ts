@@ -10,7 +10,8 @@
 import { decisionsUnlisted } from "../decisions.js";
 import { DECISIONS_UNLISTED, decisionsUnread, inGroup, lineName, notRun, withIndex, type Check, type Found, type ProducerResult } from "../findings.js";
 import { coupling } from "../metrics.js";
-import { elementTags, splitTech, type Index } from "../modelEdits.js";
+import { CHARS_KEY, elementTags, getJson, splitTech, type Index } from "../modelEdits.js";
+import { isObj } from "../util.js";
 import type { Relationship } from "../workspace.js";
 import { ruleDef, type RuleId } from "../../shared/rules.js";
 import { METRIC_LEVELS, type FindingEvidence, type MetricRow } from "../../shared/types.js";
@@ -550,6 +551,32 @@ function tooManyServices(ctx: RuleContext, idx: Index): ProducerResult {
   return { rules, found, notRun: [{ rules, reason }] };
 }
 
+// ------------------------------------------------------------------ driving characteristics
+
+/** A part with `from` or more driving characteristics of its own. A person is not a part that is designed. */
+function manyDriving(ctx: RuleContext, idx: Index): Found[] {
+  const rule = "structure/many-driving";
+  const from = limitOf(ctx, rule, "from");
+  return [...idx.elements].flatMap(([id, el]): Found[] => {
+    if (isPerson(idx, id)) return [];
+    const driving = [...new Set(getJson<unknown>(el, CHARS_KEY).flatMap((r) => (isObj(r) && r.driving === true && typeof r.name === "string" ? [r.name] : [])))];
+    if (driving.length < from) return [];
+    const names = driving.slice(0, LISTED).join(", ") + (driving.length > LISTED ? ` and ${driving.length - LISTED} more` : "");
+    const title = `"${nameOf(idx, id)}" has ${driving.length} driving characteristics`;
+    return [
+      {
+        rule,
+        target: { type: "element", id },
+        facts: [],
+        title,
+        detail: `They are ${names}. When everything is the most important, nothing is, and the usual advice is about seven at most. Keep those that would change the design, and take the mark off the others. The limit is ${from}.`,
+        evidence: [{ element: id, fact: `driving: ${names}` }],
+        line: `${title}: ${names}. The limit is ${from}.`,
+      },
+    ];
+  });
+}
+
 // ------------------------------------------------------------------ the checks
 
 /** The checks of the preset, in the order `dp check` prints them. */
@@ -566,5 +593,6 @@ export function structureChecks(ctx: RuleContext): Check[] {
     check("structure/entity-trap", (idx) => entityTraps(ctx, idx)),
     check("structure/no-decision", (idx) => withoutDecision(ctx, idx)),
     check("structure/too-many-services", (idx) => tooManyServices(ctx, idx)),
+    finds("structure/many-driving", (idx) => manyDriving(ctx, idx)),
   ];
 }

@@ -112,18 +112,19 @@ export function registerDecisions(app: Hono, ctx: Ctx): void {
     const status = b.status ?? "proposed";
     const proposedBy = status === "proposed" ? (me ?? proposerOf(c)) : undefined;
     const attach = attachOf(c, b);
-    const create = (decs: Decision[]) => decisions.createDecision(decs, b, { taken, proposedBy, attach });
-    const id = edit((ws, sc, decs) =>
-      me
+    const create = (decs: Decision[], characteristics: string[]) => decisions.createDecision(decs, b, { taken, proposedBy, attach, characteristics });
+    const id = edit((ws, sc, decs) => {
+      const names = sc.characteristics.map((x) => x.name);
+      return me
         ? onlyOneDecision(
             ws,
             sc,
             decs,
-            () => create(decs),
+            () => create(decs, names),
             (x) => x,
           )
-        : create(decs),
-    );
+        : create(decs, names);
+    });
     return c.json({ id });
   });
 
@@ -134,13 +135,14 @@ export function registerDecisions(app: Hono, ctx: Ctx): void {
     if (me && b.status !== undefined && b.status !== "proposed") throw new HttpError(403, ONLY_PROPOSED);
     const attach = attachOf(c, b);
     edit((ws, sc, decs) => {
-      if (!me) return decisions.updateDecision(decs, id, b, attach);
+      const names = sc.characteristics.map((x) => x.name);
+      if (!me) return decisions.updateDecision(decs, id, b, attach, names);
       needOwnProposal(decs, id, me);
       onlyOneDecision(
         ws,
         sc,
         decs,
-        () => decisions.updateDecision(decs, id, b, attach),
+        () => decisions.updateDecision(decs, id, b, attach, names),
         () => id,
       );
       needOwnProposal(decs, id, me); // still proposed, still theirs
