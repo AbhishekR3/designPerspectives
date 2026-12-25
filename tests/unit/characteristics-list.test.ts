@@ -149,8 +149,33 @@ describe("a rename", () => {
       [def("One", {}), def("Two")].map((d) => ({ ...d, previousName: "Alpha" })),
     );
     expect(r.status).toBe(422);
-    expect(r.json().detail).toContain("cannot be renamed to two names");
+    expect(r.json().detail).toContain("cannot have two names");
+    // Kept and renamed at once is two names as well: which one would have the stars?
+    const both = await c.put("/api/characteristics", [
+      { ...def("One"), previousName: "Alpha" },
+      { ...def("Alpha"), previousName: "Alpha" },
+    ]);
+    expect(both.status).toBe(422);
+    expect(both.json().detail).toContain("cannot have two names");
     expect(sidecarText(dir)).toBe(before);
+  });
+
+  it("onto a name that a decision uses for another characteristic is refused, in one save or in two", async () => {
+    const { dir, c, impacts, decisionText } = await setup();
+    const [before, decision] = [sidecarText(dir), decisionText()];
+    // Beta goes and Alpha takes its name: "Beta:-0.5" would then be about Alpha.
+    const once = await c.put("/api/characteristics", [{ ...def("Beta"), previousName: "Alpha" }, def("Gamma")]);
+    expect(once.status).toBe(422);
+    expect(once.json().detail).toMatch(/"Alpha" cannot be renamed to "Beta": decision \d{4} expects a change of another characteristic of that name/);
+    expect([sidecarText(dir), decisionText()]).toEqual([before, decision]);
+
+    await ok(c.put("/api/characteristics", [def("Alpha"), def("Gamma")]));
+    const twice = await c.put("/api/characteristics", [{ ...def("beta"), previousName: "Alpha" }, def("Gamma")]);
+    expect(twice.status).toBe(422);
+    expect(decisionText()).toBe(decision);
+    // Gamma is in no decision, so with its new name it is what the decision names.
+    await ok(c.put("/api/characteristics", [def("Alpha"), { ...def("Beta"), previousName: "Gamma" }]));
+    expect(await impacts()).toEqual(["Alpha:+1", "Beta:-0.5"]);
   });
 
   it("can be undone in one step, files and all", async () => {
@@ -175,6 +200,44 @@ describe("a rename", () => {
     expect(overlays()).toEqual([null, "@gap:Beta", "@tech"]);
     expect(await impacts()).toEqual(["Alpha:+1", "Beta:-0.5"]);
     expect(decisionText()).toBe(before);
+  });
+});
+
+describe("a name that is new", () => {
+  it.each([
+    ["a carriage return", "Al\rproposed-by: Somebody Else\rx", /one line/],
+    ["a line feed inside", "Al\npha", /one line/],
+    ["a character that turns the direction of text", "Al\u202epha", /one line/],
+    ["81 characters", "x".repeat(81), /at most 80 characters/],
+  ])("is refused with %s, as a rename and as an addition, and no decision is written", async (_what, name, why) => {
+    const { dir, c, sys } = await project([def("Alpha")]);
+    const { id } = await ok(c.post("/api/decisions", { title: "Faster", status: "accepted", affects: [sys], impacts: ["Alpha:+1"] }));
+    const before = sidecarText(dir);
+    for (const list of [[{ name, previousName: "Alpha" }], [def("Alpha"), { name }]]) {
+      const r = await c.put("/api/characteristics", list);
+      expect(r.status).toBe(422);
+      expect(r.json().detail).toMatch(why);
+    }
+    expect(sidecarText(dir)).toBe(before);
+    // A second look reads the files again.
+    expect(await ok(client(dir).get(`/api/decisions/${id}`))).toMatchObject({ impacts: ["Alpha:+1"] });
+  });
+
+  it("does not stop an edit of a list that has such a name already", async () => {
+    const long = "x".repeat(200);
+    const { dir, c } = await project([def(long), def("Cost")]);
+    await ok(c.put("/api/characteristics", [def(long, { description: "new" }), def("Cost")]));
+    expect(readSidecar(dir).characteristics[0]).toMatchObject({ name: long, description: "new" });
+  });
+
+  it("is refused beyond 200 entries, and a list that is longer already can still be saved", async () => {
+    const many = (n: number) => Array.from({ length: n }, (_x, i) => def(`C${i}`));
+    const { c } = await project(many(200));
+    const r = await c.put("/api/characteristics", many(201));
+    expect(r.status).toBe(422);
+    expect(r.json().detail).toContain("at most 200 characteristics (yours has 201)");
+    const longer = await project(many(205));
+    await ok(longer.c.put("/api/characteristics", many(205)));
   });
 });
 

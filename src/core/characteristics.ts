@@ -14,7 +14,7 @@
 import { firstRows, buildIndex, ModelError, storedRatings, type Index } from "./modelEdits.js";
 import { canon } from "./modelUnits.js";
 import type { Workspace } from "./workspace.js";
-import { gapOf, isStars, listedName, neededFor, readImpact, tableOrder } from "../shared/characteristics.js";
+import { gapOf, impactHalves, isStars, nameFinder, neededFor, readImpact, rowOrder } from "../shared/characteristics.js";
 import type { CharacteristicBefore, CharacteristicDecision, CharacteristicDef, CharacteristicRow, CharacteristicsResponse, Decision, Rating } from "../shared/types.js";
 
 /** A version of the model as the table reads it. `hidden`: elements that a person may not see (Wave 19), with what is inside them. */
@@ -45,6 +45,8 @@ interface VersionRows {
   decisions: Decision[];
 }
 
+type NameFinder = ReturnType<typeof nameFinder>;
+
 const NONE: ReadonlySet<string> = new Set();
 const words = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
 
@@ -63,11 +65,11 @@ function partRow(name: string, own: Rating | undefined, system: { id: string; ro
 }
 
 /** What a decision expects of each characteristic in the list, by its name there; items on the same one add up, and one that cannot be read or names none is left out. */
-function impactsOf(d: Decision, names: readonly string[]): Map<string, number> {
+function impactsOf(d: Decision, listed: NameFinder): Map<string, number> {
   const out = new Map<string, number>();
   for (const item of d.impacts) {
     const read = readImpact(item);
-    const name = read && listedName(names, read.name);
+    const name = read && listed(read.name);
     if (read && name !== null) out.set(name, (out.get(name) ?? 0) + read.change);
   }
   return out;
@@ -96,10 +98,10 @@ function versionRows(v: TableVersion): VersionRows {
     parts.set(id, rows);
   }
 
-  const names = v.characteristics.map((c) => c.name);
+  const listed = nameFinder(v.characteristics.map((c) => c.name));
   const decisions = v.decisions.filter((d) => {
     if (d.error !== undefined || (d.status !== "proposed" && d.status !== "accepted")) return false;
-    const impacts = impactsOf(d, names);
+    const impacts = impactsOf(d, listed);
     if (!impacts.size) return false;
     const about = new Set<string>();
     for (const id of d.affects) {
@@ -125,7 +127,7 @@ const saysSomething = (v: CharacteristicBefore): boolean => Object.keys(v).lengt
 const sameValues = (a: CharacteristicBefore, b: CharacteristicBefore): boolean => a.rating === b.rating && a.target === b.target && a.driving === b.driving && a.note === b.note;
 
 /** The rows of a part of the version shown. `then`: its rows in the version compared with, or null when nothing is compared. */
-function rowsOf(now: ReadonlyMap<string, PartRow>, then: ReadonlyMap<string, PartRow> | null, defs: readonly CharacteristicDef[]): CharacteristicRow[] {
+function rowsOf(now: ReadonlyMap<string, PartRow>, then: ReadonlyMap<string, PartRow> | null, order: ReturnType<typeof rowOrder>): CharacteristicRow[] {
   const nothing: CharacteristicBefore = {};
   const out = [...now].map(([name, row]): CharacteristicRow => {
     const { rating, target, driving, note } = row.values;
@@ -145,7 +147,21 @@ function rowsOf(now: ReadonlyMap<string, PartRow>, then: ReadonlyMap<string, Par
     };
   });
   for (const [name, old] of then ?? []) if (!now.has(name) && saysSomething(old.values)) out.push({ name, gap: null, decisions: [], was: old.values });
-  return tableOrder(out, defs);
+  return order(out);
+}
+
+/**
+ * Whether a decision expects the same in both versions: the same status, about the same parts, and the same changes. A
+ * characteristic that was renamed is the same one: its old name is not in the new list, and its new name was not in the old one.
+ */
+function expectsTheSame(a: Decision, listedA: NameFinder, b: Decision, listedB: NameFinder): boolean {
+  if (a.status !== b.status || canon(a.affects) !== canon(b.affects) || a.impacts.length !== b.impacts.length) return false;
+  return a.impacts.every((item, i) => {
+    const other = b.impacts[i]!;
+    if (item === other) return true;
+    const [x, y] = [impactHalves(item), impactHalves(other)];
+    return !!x && !!y && readImpact(item)?.change === readImpact(other)?.change && listedB(x.name) === null && listedA(y.name) === null;
+  });
 }
 
 /** The answer when there is no table. */
@@ -169,13 +185,19 @@ export function characteristicsResponse(shown: TableVersion, compared?: (TableVe
   const other = compared ? read(compared) : null;
   const then = typeof other === "string" ? null : other;
 
+  const order = rowOrder(shown.characteristics);
   const parts = [...now.parts].flatMap(([id, rows]) => {
-    const all = rowsOf(rows, then && (then.parts.get(id) ?? new Map<string, PartRow>()), shown.characteristics);
+    const all = rowsOf(rows, then && (then.parts.get(id) ?? new Map<string, PartRow>()), order);
     return all.length ? [{ id, rows: all }] : [];
   });
-  const old = then && compared ? new Map(compared.decisions.map((d) => [d.file, d])) : null;
-  /** Its change is still to come, or is part of what this version brings: it is not in the other version, or is another one there. */
-  const expected = (d: Decision): boolean => d.status === "proposed" || (old !== null && canon(old.get(d.file)) !== canon(d));
+  const old = then && compared ? { byFile: new Map(compared.decisions.map((d) => [d.file, d])), listed: nameFinder(compared.characteristics.map((c) => c.name)) } : null;
+  const listed = nameFinder(shown.characteristics.map((c) => c.name));
+  /** Its change is still to come, or is part of what this version brings: it is not in the other version, or expects something else there. */
+  const expected = (d: Decision): boolean => {
+    if (d.status === "proposed" || !old) return d.status === "proposed";
+    const was = old.byFile.get(d.file);
+    return !was || !expectsTheSame(was, old.listed, d, listed);
+  };
   const decisions = now.decisions.map((d): CharacteristicDecision => ({ id: d.id, file: d.file, title: d.title, status: d.status, expected: expected(d) }));
   if (typeof other === "string") return { parts, decisions, before: null, problem: `The version compared with has no table: ${other}` };
   if (!then || !compared) return { parts, decisions, before: null };

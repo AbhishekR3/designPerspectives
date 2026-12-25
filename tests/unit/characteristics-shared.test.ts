@@ -23,6 +23,7 @@ import {
   movedText,
   neededFor,
   noGapText,
+  OTHER_DETAILS,
   ratingsChangeText,
   ratingText,
   readImpact,
@@ -228,7 +229,9 @@ describe("comparing two versions", () => {
       { name: "C", target: 4 },
     ];
     expect(ratingsChangeText(before, after)).toEqual({ before: "B 2", after: "B 3; C not rated, needs 4" });
-    expect(ratingsChangeText(undefined, "garbage")).toEqual({ before: "none", after: "none" });
+    // Rows that differ in nothing dp has a word for: a key of a newer dp.
+    expect(ratingsChangeText([{ name: "A", rating: 1, xFuture: 1 }], [{ name: "A", rating: 1, xFuture: 2 }])).toEqual({ before: "", after: OTHER_DETAILS });
+    expect(ratingText({ name: "A", rating: 1, note: "one\n- two\r\nthree\u2028four" })).toBe('A 1 ("one - two three four")');
     expect(ratingsChangeText([null, 5, {}, { name: 3 }], [{ name: "A", rating: 1 }])).toEqual({ before: "none", after: "A 1" });
   });
 

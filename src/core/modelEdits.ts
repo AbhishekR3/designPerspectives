@@ -135,7 +135,7 @@ import type {
   Usage,
 } from "../shared/types.js";
 import { nameTypeProblem } from "../shared/attachmentNames.js";
-import { CATEGORY_MAX, MEASURE_MAX, overlayCharacteristic, renamedImpacts, withoutPerson } from "../shared/characteristics.js";
+import { CATEGORY_MAX, impactHalves, LIST_MAX, MEASURE_MAX, NAME_MAX, nameFinder, overlayCharacteristic, renamedImpacts, withoutPerson } from "../shared/characteristics.js";
 import { CONDITION_FLAG_MAX, CONDITION_TEXT_MAX, CONDITION_VALUE_MAX } from "../shared/conditions.js";
 import { SAMPLE_MAX, sampleTooLong } from "../shared/samples.js";
 import { trimNewlines, trimSample } from "../shared/text.js";
@@ -750,19 +750,22 @@ const notListed = (name: string): ModelError => new ModelError(`"${name}" is not
 /**
  * The rating rows of an element from the whole list (`characteristics` of an element patch): current and needed stars from 1
  * (weak) to 5 (strong) in steps of 0.25, one row per characteristic. `stored`: the rows as they are now. Who set a row, when, and
- * the keys dp does not know are taken from there, never from the list sent; so is a row that did not change.
+ * the keys dp does not know are taken from there, never from the list sent; so is a row that did not change. Of two rows with
+ * one name the first counts, as it does for every reader.
  */
 export function cleanCharacteristics(items: unknown, allowed: ReadonlySet<string>, stored: readonly Rating[] = [], stamp?: RatingStamp): Rating[] {
   const was = firstRows(stored);
-  const out = new Map<string, Rating>();
+  const seen = new Set<string>();
+  const out: Rating[] = [];
   for (const x of asRows(items)) {
     const name = s(x.name);
-    if (!name) continue;
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
     if (!allowed.has(name)) throw notListed(name);
     const row = ratingRow(name, was.get(name), { rating: x.rating, target: x.target, driving: x.driving, note: x.note }, stamp);
-    if (row) out.set(name, row);
+    if (row) out.push(row);
   }
-  return [...out.values()];
+  return out;
 }
 
 /**
@@ -2559,6 +2562,36 @@ export function followCharacteristics(sidecar: Sidecar, decisions: readonly Deci
   if (renames.size) for (const d of decisions) if (d.error === undefined) d.impacts = renamedImpacts(d.impacts, renames, names);
 }
 
+/**
+ * Refuse a rename that would make a decision say something of another characteristic: its `impacts` name the one that has the new
+ * name now and is removed, or name both the renamed one and one of that name which was removed before. Nobody could tell the two apart afterwards.
+ */
+function refuseMixedImpacts(decisions: readonly Decision[], names: readonly string[], renames: Renames): void {
+  if (!renames.size) return;
+  const listed = nameFinder(names);
+  for (const d of decisions) {
+    if (d.error !== undefined) continue;
+    const about = new Set<string>();
+    const gone = new Set<string>();
+    for (const item of d.impacts) {
+      const name = impactHalves(item)?.name;
+      if (name === undefined) continue;
+      const known = listed(name);
+      if (known === null) gone.add(name.toLowerCase());
+      else about.add(known);
+    }
+    for (const [old, next] of renames)
+      if ((about.has(next) && !renames.has(next)) || (about.has(old) && gone.has(next.toLowerCase())))
+        throw new ModelError(`"${old}" cannot be renamed to "${next}": decision ${d.id} expects a change of another characteristic of that name. Choose another name, or change the decision first.`);
+  }
+}
+
+/** A name that is new in the list: one line, since it is written into the decisions that name it. */
+function newName(name: string): void {
+  if (ONE_LINE_BAD.test(name)) throw new ModelError("The name of a characteristic must be one line of plain text.");
+  if (name.length > NAME_MAX) throw new ModelError(`The name of a characteristic is at most ${NAME_MAX} characters (yours is ${name.length.toLocaleString("en-US")}).`);
+}
+
 /** A one-line text of a list entry; the stored one sent back as it is stays, however long (a hand edit), as with a tag group's description. */
 function entryText(raw: string, stored: unknown, max: number, what: string): string {
   if (raw === stored) return raw;
@@ -2575,12 +2608,17 @@ export function replaceCharacteristics(ws: Workspace, sidecar: Sidecar, decision
   const names = sidecar.characteristics.map((c) => c.name);
   const stored = new Map(sidecar.characteristics.map((c) => [c.name, c]));
   const rows = entries.map((e) => ({ ...e, name: e.name.trim() })).filter((e) => e.name);
-  const renames = new Map<string, string>();
+  if (rows.length > Math.max(LIST_MAX, stored.size)) throw new ModelError(`The list can hold at most ${LIST_MAX} characteristics (yours has ${rows.length.toLocaleString("en-US")}).`);
+  // What each stored one is called now, also one that keeps its name: two entries that were the same one cannot share its ratings.
+  const called = new Map<string, string>();
   for (const { name, previousName: old } of rows) {
-    if (!old || old === name || !stored.has(old)) continue;
-    if (renames.has(old)) throw new ModelError(`"${old}" cannot be renamed to two names: "${renames.get(old)!}" and "${name}".`);
-    renames.set(old, name);
+    if (!stored.has(name)) newName(name);
+    if (!old || !stored.has(old)) continue;
+    if (called.has(old)) throw new ModelError(`"${old}" cannot have two names: "${called.get(old)!}" and "${name}".`);
+    called.set(old, name);
   }
+  const renames: Renames = new Map([...called].filter(([old, name]) => old !== name));
+  refuseMixedImpacts(decisions, names, renames);
   const out = new Map<string, CharacteristicDef>();
   for (const e of rows) {
     const { name, previousName: old } = e;
@@ -2602,7 +2640,11 @@ export function replaceCharacteristics(ws: Workspace, sidecar: Sidecar, decision
   }
   // Two names that differ only by case cannot be told apart in a decision's `impacts`; a list that has such a pair keeps it.
   const spelled = new Map<string, string[]>();
-  for (const name of out.keys()) spelled.set(name.toLowerCase(), [...(spelled.get(name.toLowerCase()) ?? []), name]);
+  for (const name of out.keys()) {
+    const same = spelled.get(name.toLowerCase());
+    if (same) same.push(name);
+    else spelled.set(name.toLowerCase(), [name]);
+  }
   for (const name of out.keys()) {
     const other = stored.has(name) ? undefined : spelled.get(name.toLowerCase())?.find((n) => n !== name);
     if (other !== undefined) throw new ModelError(`"${name}" differs from "${other}" only by capital letters. Choose another name.`);

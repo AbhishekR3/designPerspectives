@@ -11,7 +11,7 @@
 import { toCsv, type CsvCell } from "./csv.js";
 import type { MetricFigureId } from "./metricFigures.js";
 import { instabilityText } from "./metricFigures.js";
-import { markdownCell } from "./text.js";
+import { markdownCell, withoutLineBreaks } from "./text.js";
 import type { CharacteristicBefore, CharacteristicDecision, CharacteristicDef, CharacteristicRow, MetricRow, Rating } from "./types.js";
 
 // ------------------------------------------------------------------ stars and the gap
@@ -69,7 +69,9 @@ export function overlayCharacteristic(overlay: string | null | undefined): { pre
 export const QUALITY = "quality";
 export const isQuality = (def: Pick<CharacteristicDef, "category"> | undefined): boolean => def?.category === QUALITY;
 
-/** The longest `category` and `measure` of an entry of the list, in characters. */
+/** The most entries the list can be given, and the longest `name`, `category` and `measure` of one, in characters. */
+export const LIST_MAX = 200;
+export const NAME_MAX = 80;
 export const CATEGORY_MAX = 40;
 export const MEASURE_MAX = 500;
 
@@ -78,19 +80,21 @@ export const MANY_DRIVING = 8;
 
 /**
  * The order of the rows of one part: driving ones first, then the order of the project's list, names that are not in the list after
- * those; the Qualities are a group of their own at the end, in the same order.
+ * those; the Qualities are a group of their own at the end, in the same order. For many parts, `rowOrder` reads the list once.
  */
-export function tableOrder<T extends { name: string; driving?: boolean }>(rows: readonly T[], defs: readonly CharacteristicDef[]): T[] {
+export function rowOrder(defs: readonly CharacteristicDef[]): <T extends { name: string; driving?: boolean }>(rows: readonly T[]) => T[] {
   const at = new Map(defs.map((d, i) => [d.name, { i, quality: isQuality(d) }]));
-  const key = (r: T): [number, number, number] => {
+  const key = (r: { name: string; driving?: boolean }): [number, number, number] => {
     const def = at.get(r.name);
     return [def?.quality ? 1 : 0, r.driving ? 0 : 1, def?.i ?? defs.length];
   };
-  return rows
-    .map((row, i) => ({ row, i, k: key(row) }))
-    .sort((a, b) => a.k[0] - b.k[0] || a.k[1] - b.k[1] || a.k[2] - b.k[2] || a.i - b.i)
-    .map((x) => x.row);
+  return (rows) =>
+    rows
+      .map((row, i) => ({ row, i, k: key(row) }))
+      .sort((a, b) => a.k[0] - b.k[0] || a.k[1] - b.k[1] || a.k[2] - b.k[2] || a.i - b.i)
+      .map((x) => x.row);
 }
+export const tableOrder = <T extends { name: string; driving?: boolean }>(rows: readonly T[], defs: readonly CharacteristicDef[]): T[] => rowOrder(defs)(rows);
 
 /** The order of the whole model: the biggest gap first, then what is needed and not rated, then the rest; equal ones stay in the order given. */
 export function byGap<T extends Pick<CharacteristicRow, "gap" | "rating" | "target">>(rows: readonly T[]): T[] {
@@ -128,19 +132,16 @@ export function readImpact(item: string): { name: string; change: number } | nul
 export const signed = (n: number): string => (n > 0 ? `+${n}` : String(n));
 export const impactItem = (name: string, change: number): string => `${name}:${signed(change)}`;
 
-/** The name of the list that `name` stands for: the same one, else the only one that differs just by case; null when there is none or more. */
-export function listedName(names: Iterable<string>, name: string): string | null {
-  const low = name.toLowerCase();
-  let found: string | null = null;
-  let more = false;
-  for (const n of names) {
-    if (n === name) return n;
-    if (n.toLowerCase() !== low) continue;
-    more = found !== null;
-    found ??= n;
-  }
-  return more ? null : found;
+/** The name of the list that a written name stands for: the same one, else the only one that differs just by case; null when there is none or more. Reads the list once. */
+export function nameFinder(names: Iterable<string>): (name: string) => string | null {
+  const all = new Set(names);
+  // null: more than one name reads so.
+  const byCase = new Map<string, string | null>();
+  for (const n of all) byCase.set(n.toLowerCase(), byCase.has(n.toLowerCase()) ? null : n);
+  return (name) => (all.has(name) ? name : (byCase.get(name.toLowerCase()) ?? null));
 }
+/** `nameFinder` for one name. */
+export const listedName = (names: Iterable<string>, name: string): string | null => nameFinder(names)(name);
 
 /**
  * The items after a rename in the list of characteristics: `renames` from old to new names, all at once (two names can be swapped),
@@ -148,9 +149,10 @@ export function listedName(names: Iterable<string>, name: string): string | null
  */
 export function renamedImpacts(items: string[], renames: ReadonlyMap<string, string>, names: readonly string[]): string[] {
   let changed = false;
+  const listed = nameFinder(names);
   const out = items.map((item) => {
     const h = impactHalves(item);
-    const old = h && listedName(names, h.name);
+    const old = h && listed(h.name);
     const next = old && renames.get(old);
     if (!h || !next || next === h.name) return item;
     changed = true;
@@ -228,15 +230,18 @@ export const withoutPerson = (rows: readonly Rating[]): Rating[] => rows.map(({ 
 
 export const SAME_STARS = "the same stars, set again";
 
-/** One row in words: `Scalability 3, needs 4.5, driving ("Stateless")`. */
+/** What differs in the rows is nothing dp has a word for: a key of a newer dp, or a second row of the same name. */
+export const OTHER_DETAILS = "other details changed";
+
+/** One row in words, on one line: `Scalability 3, needs 4.5, driving ("Stateless")`. */
 export function ratingText(r: Rating): string {
   const parts = [r.rating === undefined ? "not rated" : String(r.rating)];
   if (r.target !== undefined) parts.push(`needs ${r.target}`);
   if (r.driving) parts.push("driving");
-  return `${r.name} ${parts.join(", ")}${r.note ? ` ("${r.note}")` : ""}`;
+  return withoutLineBreaks(`${r.name} ${parts.join(", ")}${r.note ? ` ("${r.note}")` : ""}`);
 }
 
-/** Two versions of a part's rows in words, only the rows that are not the same in both; "none" for a side that has none of them. */
+/** Two versions of a part's rows that are not the same, in words: only the rows that differ, "none" for a side that has none of them. */
 export function ratingsChangeText(before: unknown, after: unknown): { before: string; after: string } {
   const read = (v: unknown): Map<string, string> => {
     const rows = Array.isArray(v) ? v.filter((x): x is Rating => typeof x === "object" && x !== null && typeof (x as Rating).name === "string") : [];
@@ -245,7 +250,8 @@ export function ratingsChangeText(before: unknown, after: unknown): { before: st
   const a = read(before);
   const b = read(after);
   const words = (side: Map<string, string>, other: Map<string, string>): string => [...side].flatMap(([name, text]) => (other.get(name) === text ? [] : [text])).join("; ") || "none";
-  return { before: words(a, b), after: words(b, a) };
+  const [was, is] = [words(a, b), words(b, a)];
+  return was === "none" && is === "none" ? { before: "", after: OTHER_DETAILS } : { before: was, after: is };
 }
 
 /** Who last changed the stars of a row, and when. Shown only where a person asked for the details of the row (MOD-14). */

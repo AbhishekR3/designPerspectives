@@ -196,6 +196,25 @@ describe("what decisions expect", () => {
     expect(expected(await table(c.at(`draft:${id}`, "main")))).toEqual({ [same]: false, [changed]: true, [open]: true, [added]: true });
     expect(expected(await table(d))).toEqual({ [same]: false, [changed]: false, [open]: true, [added]: false });
   });
+
+  it("does not mark as expected an accepted decision that expects the same: other words, or a characteristic that is renamed", async () => {
+    const { c, sys, web, decide, draft } = await shop();
+    const worded = await decide("Worded", { status: "accepted", affects: [sys], impacts: ["Security:+1"] });
+    const renamed = await decide("Renamed", { status: "accepted", affects: [sys], impacts: ["Simplicity:+1", "Security:-1"] });
+    const moved = await decide("Moved", { status: "accepted", affects: [sys], impacts: ["Security:+1"] });
+    const { id, d } = await draft("Plan");
+    await ok(d.put(`/api/decisions/${worded}`, { title: "In other words", context: "More." }));
+    await ok(d.put(`/api/decisions/${moved}`, { affects: [web] }));
+    const defs = (await ok(d.get("/api/state"))).characteristics as { name: string }[];
+    await ok(
+      d.put(
+        "/api/characteristics",
+        defs.map((x) => (x.name === "Simplicity" ? { ...x, name: "Plainness", previousName: "Simplicity" } : x)),
+      ),
+    );
+    const t = await table(c.at(`draft:${id}`, "main"));
+    expect(Object.fromEntries(t.decisions.map((x) => [x.id, x.expected]))).toEqual({ [worded]: false, [renamed]: false, [moved]: true });
+  });
 });
 
 describe("comparing two versions", () => {

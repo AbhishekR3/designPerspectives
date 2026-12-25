@@ -75,7 +75,7 @@ import { applyAttachmentChange, attachmentChange, attachmentEntry, ModelError, p
 import { cleanRel } from "./codeFiles.js";
 import { joinFrontMatter, list, parseList, parseScalar, scalar, splitFrontMatter } from "./frontMatter.js";
 import { isoDay } from "../shared/decisionAlerts.js";
-import { impactHalves, impactItem, listedName, readImpact } from "../shared/characteristics.js";
+import { impactHalves, impactItem, nameFinder, readImpact } from "../shared/characteristics.js";
 import { safeLinkUrl } from "../shared/markdown.js";
 import {
   ATTACHMENTS_PER_OBJECT,
@@ -700,25 +700,33 @@ const MAX_IMPACT_LENGTH = 200;
  */
 function impactsInput(stored: readonly string[], v: unknown, names: readonly string[]): string[] {
   if (!Array.isArray(v)) throw new ModelError("Expected impacts must be a list.");
-  if (v.length > MAX_IMPACTS) throw new ModelError(`A decision can name at most ${MAX_IMPACTS} expected impacts.`);
-  const kept = new Set(stored);
+  if (v.length > Math.max(MAX_IMPACTS, stored.length)) throw new ModelError(`A decision can name at most ${MAX_IMPACTS} expected impacts.`);
   const items = v.map((x, i) => {
     if (typeof x !== "string") throw new ModelError(`Expected impact ${i + 1} must be text.`);
     return x;
   });
+  // Each stored item passes as often as it is stored: a file written by hand can hold one twice, and its sum stays.
+  const left = new Map<string, number>();
+  for (const x of stored) left.set(x, (left.get(x) ?? 0) + 1);
+  const kept = items.map((x) => {
+    const n = left.get(x) ?? 0;
+    if (n) left.set(x, n - 1);
+    return n > 0;
+  });
+  const listed = nameFinder(names);
   /** The characteristic an item is about, as far as it can be told. */
   const about = (item: string): string | null => {
     const name = impactHalves(item)?.name;
-    return name === undefined ? null : (listedName(names, name) ?? name);
+    return name === undefined ? null : (listed(name) ?? name);
   };
-  const taken = new Set(items.filter((x) => kept.has(x)).map(about));
+  const taken = new Set(items.filter((_x, i) => kept[i]).map(about));
   const out = items.map((item, i) => {
-    if (kept.has(item) || !item.trim()) return item;
+    if (kept[i] || !item.trim()) return item;
     if (item.length > MAX_IMPACT_LENGTH) throw new ModelError(`Expected impact ${i + 1} is longer than ${MAX_IMPACT_LENGTH} characters.`);
     if (/[\r\n\u2028\u2029]/.test(item)) throw new ModelError(`Expected impact ${i + 1} must be one line.`);
     const h = impactHalves(item);
     if (!h) throw new ModelError(`"${item}" is not an expected impact: write the characteristic, a colon and the stars, like Scalability:+1.`);
-    const name = listedName(names, h.name);
+    const name = listed(h.name);
     const read = readImpact(item);
     if (!read) throw new ModelError(`The expected impact on ${name ?? h.name} must be from -4 to +4 in steps of 0.25, and not 0.`);
     if (name === null) throw new ModelError(`"${h.name}" is not in the list of characteristics.`);
@@ -726,7 +734,7 @@ function impactsInput(stored: readonly string[], v: unknown, names: readonly str
     taken.add(name);
     return impactItem(name, read.change);
   });
-  return [...new Set(out.filter((x) => x.trim()))];
+  return out.filter((x) => x.trim());
 }
 
 /** Checklist item IDs (`checklist.ts`, prefix "k"). */
