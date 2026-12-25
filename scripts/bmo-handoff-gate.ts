@@ -8,13 +8,16 @@
  *   npx tsx scripts/bmo-handoff-gate.ts check <projectDir> <task> <the same selectors>
  *
  * For ask, --question is the question and --element / --relationship become its "refs".
+ * The reviews (Wave 11): --entries (antipattern-review) and --decisions (check-decisions) are lists with commas between
+ * (`list:loop,note:entity-trap`, `0002,0005`); --relationship becomes the `refs` of one line.
  * --local-file (Wave 16b): the `localFile` selector, a file on this computer that a local attachment of the scope names,
  * read for this one run as the server reads it where dp runs on this computer (packAttachments.ts `readPickedFile`).
  *
  * `write` prints the folder and the template; give `prompt.md` to the agent ("Read this file and follow it").
  * `check` rebuilds the same prompt (a changed model or code makes the handoff refuse the result), then prints the
  * label, every statement with its status and where its cites lead, the held-back claims with the reasons, and
- * BMO's questions back; for propose-key-code and resolve-imports also the verified and not verified rows. It never calls a network and never changes the BMO settings; `check` writes one run record
+ * BMO's questions back; for propose-key-code and resolve-imports also the verified and not verified rows, and for the reviews the
+ * row of each thing asked about, with dp's own word. It never calls a network and never changes the BMO settings; `check` writes one run record
  * to `<projectDir>/.dp/bmo/runs/` like any run.
  *
  * The import tasks (Wave 15b) go the way of the Import page's own prompt and its check (server/routes/import.ts):
@@ -49,9 +52,10 @@ import { ModelError } from "../src/core/modelEdits.js";
 import { NotFound, Project } from "../src/core/project.js";
 import { terminalLine } from "../src/core/util.js";
 import { loadInterview } from "../src/import/importStatus.js";
+import { bmoVerdictLabel, entryKey } from "../src/shared/bmoReview.js";
 import type { BmoCheckedCite, BmoStatement, ImportChoice, InterviewCard, InterviewSuggestion, KeyCodeProposal } from "../src/shared/types.js";
 
-const USAGE = `usage: npx tsx scripts/bmo-handoff-gate.ts write|check <projectDir> <task> [--element ID | --relationship ID | --diagram KEY] [--lens L] [--question TEXT] [--local-file PATH]
+const USAGE = `usage: npx tsx scripts/bmo-handoff-gate.ts write|check <projectDir> <task> [--element ID | --relationship ID | --diagram KEY] [--lens L] [--question TEXT] [--local-file PATH] [--entries KEY,...] [--decisions NUMBER,...]
        npx tsx scripts/bmo-handoff-gate.ts write <projectDir> --task import-level --level c1|c2|c3 [--container ID] [--chat]
        npx tsx scripts/bmo-handoff-gate.ts write <projectDir> --task suggest-labels [--chat]
        npx tsx scripts/bmo-handoff-gate.ts check <projectDir>`;
@@ -84,14 +88,24 @@ function parseArgs(argv: string[]): { mode: "write" | "check"; dir: string; body
     }
     return { mode, dir: path.resolve(dir), body };
   }
-  const flags: Record<string, string> = { "--element": "element", "--relationship": "relationship", "--diagram": "diagram", "--lens": "lens", "--question": "text", "--local-file": "localFile" };
+  const flags: Record<string, string> = {
+    "--element": "element",
+    "--relationship": "relationship",
+    "--diagram": "diagram",
+    "--lens": "lens",
+    "--question": "text",
+    "--local-file": "localFile",
+    "--entries": "entries",
+    "--decisions": "decisions",
+  };
+  const review = task === "antipattern-review" || task === "check-decisions";
   for (let i = 0; i < rest.length; i += 2) {
     const key = flags[rest[i]!];
     const value = rest[i + 1];
     if (!key || value === undefined) fail(USAGE);
     // ask refers to objects through "refs" (it refuses "element" and "relationship").
-    if (task === "ask" && (key === "element" || key === "relationship")) body.refs = [...((body.refs as string[] | undefined) ?? []), value];
-    else body[key] = value;
+    if ((task === "ask" && key === "element") || ((task === "ask" || review) && key === "relationship")) body.refs = [...((body.refs as string[] | undefined) ?? []), value];
+    else body[key] = key === "entries" || key === "decisions" ? value.split(",") : value;
   }
   // As `dp bmo run`: explain reads the model through a lens, the Architect lens unless one is named.
   if (task === "explain" && body.lens === undefined) body.lens = "architect";
@@ -244,6 +258,18 @@ async function main(): Promise<void> {
     if (no.length) console.log("Not verified (cannot be pinned):");
     for (const p of no) console.log(row(p));
   }
+  // The reviews: a row for each thing that was asked about (nothing is saved).
+  if (result.review) {
+    console.log("");
+    for (const r of result.review.rows) {
+      const word = r.verdict === null ? "no answer" : bmoVerdictLabel(r.verdict);
+      console.log(
+        terminalLine(`- ${entryKey(r.from)} · ${word}${r.problem ? ` (${r.problem})` : ""}${r.status ? ` · ${r.status}?` : ""} · dp: ${r.dp.state}${r.disagreement ? ` · ${r.disagreement}` : ""}`),
+      );
+    }
+  }
+  for (const r of result.ratings?.rows ?? []) console.log(terminalLine(`- ${r.name} · current ${r.current ?? "none"}, needed ${r.needed ?? "none"}${r.problem ? ` (${r.problem})` : ""}`));
+  for (const x of (result.review ?? result.ratings)?.ignored ?? []) console.log(terminalLine(`Left out: ${x}`));
   // resolve-imports: the rows dp checked (shown only; nothing is saved and no line is drawn).
   if (result.imports) {
     const row = (r: ImportChoice) => `- ${r.file}:${r.line} imports "${r.spec}"${r.target ? ` -> ${r.target}` : ""} · ${r.why.slice(0, 120)}${r.problem ? ` · ${r.problem}` : ""}`;

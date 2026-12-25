@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { fakeBackend, citedAnswer } from "../../src/assistant/fakeBackend.js";
-import { CITE_KINDS, CITED_TEXT_SCHEMA, TEMPLATES } from "../../src/assistant/prompts.js";
+import { CITE_KINDS, CITED_TEXT_SCHEMA, REVIEW_CITE_KINDS, TEMPLATES } from "../../src/assistant/prompts.js";
 import { BmoInvalid, planTask, previewOf, runBmo, type BmoEnv, type Selectors } from "../../src/assistant/runTask.js";
 import { defaultSettings } from "../../src/assistant/settings.js";
 import { DiskCode } from "../../src/core/codeFiles.js";
@@ -48,7 +48,7 @@ describe("cite kinds of a text answer", () => {
     expect(result.answer.shown.every((s) => s.cites.every((c) => c.ok))).toBe(true);
   });
 
-  it("CITE_KINDS is the schema's cites.kind enum, same list and order, and holds the 9 kinds of material; only the combine template takes the kind answer (Wave 33)", () => {
+  it("CITE_KINDS is the schema's cites.kind enum, same list and order, and holds the 9 kinds of material; only the combine template takes the kind answer (Wave 33), and the reviews only what their packs hold (Wave 11)", () => {
     const kind = (CITED_TEXT_SCHEMA as any).properties.statements.items.properties.cites.items.properties.kind as { enum: string[] };
     expect(kind.enum).toEqual([...CITE_KINDS]);
     const all: BmoCiteKind[] = ["model", "file", "decision", "note", "doc", "fact", "sticky", "comment", "attachment"];
@@ -57,7 +57,8 @@ describe("cite kinds of a text answer", () => {
     for (const t of Object.values(TEMPLATES)) {
       const own = t.id === "ask-combine";
       expect(JSON.stringify(t.schema ?? {}).includes('"enum":["answer"]'), t.id).toBe(own);
-      expect(t.citeKinds, t.id).toEqual(own ? ["answer"] : undefined);
+      const review = t.id === "antipattern-review" || t.id === "check-decisions" || t.id === "propose-ratings";
+      expect(t.citeKinds, t.id).toEqual(own ? ["answer"] : review ? [...REVIEW_CITE_KINDS] : undefined);
     }
   });
 

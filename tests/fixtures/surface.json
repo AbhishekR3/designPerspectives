@@ -68,7 +68,22 @@
           "value": "none"
         },
         {
-          "choices": ["import-level", "describe-to-model", "explain", "decision-from-draft", "draft-summary", "challenge", "suggest-labels", "ask", "help", "propose-key-code", "resolve-imports"],
+          "choices": [
+            "import-level",
+            "describe-to-model",
+            "explain",
+            "decision-from-draft",
+            "draft-summary",
+            "challenge",
+            "suggest-labels",
+            "ask",
+            "help",
+            "propose-key-code",
+            "resolve-imports",
+            "antipattern-review",
+            "check-decisions",
+            "propose-ratings"
+          ],
           "flags": "--task <task>",
           "value": "required"
         },

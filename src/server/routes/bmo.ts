@@ -111,7 +111,7 @@ import {
   writeBmoHandoff,
 } from "../../assistant/handoffBackend.js";
 import { HANDOFF_TASKS, importPromptBy } from "../../assistant/importTasks.js";
-import { checkPaste, pasteProblemBack } from "../../assistant/pasteCheck.js";
+import { checkPaste, pasteExpectedOf, pasteProblemBack } from "../../assistant/pasteCheck.js";
 import { BMO_HANDOFF_FOLDER, PROMPT_VERSION, templateRef } from "../../assistant/prompts.js";
 import type { Fetch } from "../../core/util.js";
 import { directBackend, directFetchOf } from "../../assistant/providerBackend.js";
@@ -152,6 +152,7 @@ import {
 } from "../../assistant/settings.js";
 import { MAX_ANSWER_BYTES, preview, sizeRefusal } from "../../assistant/tasks.js";
 import { ModelError } from "../../core/modelEdits.js";
+import { mergedList } from "../../core/reference.js";
 import type {
   BmoDestination,
   BmoNotSecretList,
@@ -494,6 +495,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       view: { src: s.src, ref: s.ref, code: s.code },
       comments: ctx.comments.list(),
       authors: authorLookupOf(ctx.auth, ctx.projectId ?? null, project.root),
+      notes: () => mergedList(ctx.reference, ctx.hubReference),
       // A file on this computer is read for one run only where that is allowed (and only the one the person picked).
       ...(localReadRefusal(c) === null ? { readLocal: (stored: string) => readPickedFile(stored) } : {}),
     };
@@ -699,7 +701,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       let json: string | undefined;
       let notes: string[] = [];
       if (reply !== undefined) {
-        const pc = checkPaste(reply, { output: plan.task.output });
+        const pc = checkPaste(reply, pasteExpectedOf(plan.task));
         if (!pc.ok) {
           const pasteBack = pasteProblemBack(plan.task.id, PROMPT_VERSION, pc.message);
           return c.json(

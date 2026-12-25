@@ -10,7 +10,8 @@
  *   nothing cleverer), then `parseImportFile`, the task's own rules, and `checkImport`;
  * - "decision": a strict JSON object checked by the import schema's decision rules;
  * - "text": the citation contract (`CITED_TEXT_SCHEMA`): statements with cites, checked against the context pack
- *   that was sent (`citations.ts`). Shown; a chat turn is kept in the person's own conversation (`conversations.ts`, Wave 33).
+ *   that was sent (`citations.ts`). The reviews (Wave 11) have their statements under a verdict or under stars, and give rows beside
+ *   the checked statements (`reviewAnswer.ts`, `reviewRows.ts`). Shown; a chat turn is kept in the person's own conversation (`conversations.ts`, Wave 33).
  * Every prompt is built from a template of the registry (`prompts.ts`, `templateFor`) and a context pack
  * (`contextPack.ts`): the template gives the system text, the block order and the budget shares; the pack the blocks.
  * Problems come back as `{ok: false, errors, pasteBack}`: the text a person copies back to BMO. Nothing is
@@ -29,9 +30,11 @@ import { joinLines, stableJson } from "../core/util.js";
 
 import type {
   AmbiguousImport,
-  BmoCite,
   BmoCitedAnswer,
   BmoCiteKind,
+  BmoRatings,
+  BmoReview,
+  BmoReviewScope,
   BmoRunLimits,
   BmoStatementStatus,
   ChangeSet,
@@ -41,6 +44,7 @@ import type {
   ImportObjectType,
   KeyCodeProposal,
 } from "../shared/types.js";
+import { AnswerShape, type AnswerStatement } from "./answerShape.js";
 import { asBmoError, BmoError, estimateTokens, promptHash, type Backend } from "./backend.js";
 import { answerLines, namesOf, squashSpace, verifyAnswer, type CombineInput, type Matchable } from "./citations.js";
 import type { Digest, Sent } from "./codeExcerpts.js";
@@ -51,15 +55,17 @@ import { proposalsFrom } from "./keyCodeProposals.js";
 import { changesText, labelText, type LabelCandidate } from "./modelText.js";
 import { ATTACHED_FILES_HEAD, type PickedFile } from "./packAttachments.js";
 import {
+  antipatternSchema,
   BMO_HANDOFF_FOLDER,
-  CITE_KINDS,
   CITED_TEXT_SCHEMA,
+  decisionsSchema,
   DECISION_FIELDS,
   DECISION_SCHEMA,
   EARLIER_ANSWERS,
   intakeText,
   jsonText,
   PROMPT_VERSION,
+  REVIEW_CITE_KINDS,
   suggestLabelsSystem,
   TEMPLATES,
   templateRef,
@@ -69,6 +75,9 @@ import {
   type Variant,
 } from "./prompts.js";
 import { buildWithRedaction, redactValue, secretIn, type RedactionScope } from "./redact.js";
+import { readRatings, readReview } from "./reviewAnswer.js";
+import { COUPLING_HEAD, FINDINGS_HEAD } from "./reviewBlocks.js";
+import { ratingRows, ratingsMarkdown, reviewMarkdown, reviewRows, type AskedEntry } from "./reviewRows.js";
 
 export type { Sent };
 
@@ -141,11 +150,24 @@ export interface DecisionProposal {
   affects: string[];
 }
 
+export interface TextResult {
+  ok: true;
+  output: "text";
+  /** The shown statements as Markdown (for Copy): bullets, or grouped under the rows of a review. */
+  text: string;
+  /** Every statement with its citation status. */
+  answer: BmoCitedAnswer;
+  proposals?: KeyCodeProposal[];
+  imports?: ImportChoice[];
+  /** antipattern-review and check-decisions, propose-ratings (Wave 11). */
+  review?: BmoReview;
+  ratings?: BmoRatings;
+}
+
 export type TaskResult =
   | { ok: true; output: "import-file"; file: ImportFile; warnings: FieldError[] }
   | { ok: true; output: "decision"; decision: DecisionProposal; warnings: FieldError[] }
-  /** `text`: the shown statements as Markdown bullets (for Copy); `answer`: every statement with its citation status. */
-  | { ok: true; output: "text"; text: string; answer: BmoCitedAnswer; proposals?: KeyCodeProposal[]; imports?: ImportChoice[] }
+  | TextResult
   | { ok: false; output: TaskOutput; errors: FieldError[]; pasteBack: string };
 
 export interface Task<I> {
@@ -154,6 +176,8 @@ export interface Task<I> {
   title: string;
   promptVersion: string;
   output: TaskOutput;
+  /** A text answer whose statements stand in a list of other things (Wave 11): that list, and the whole object in short, as the hand-off and an error show it. */
+  answers?: { list: "results" | "ratings"; shape: string };
   maxOutputTokens: number;
   build(inputs: I, ctx: TaskContext): BuiltPrompt;
   /** The template `build` uses for these inputs. */
@@ -346,6 +370,34 @@ export interface AskCombine {
   decisions: ReadonlySet<string>;
 }
 
+/** What the three tasks of Wave 11 send besides what is asked: items of their own blocks, made once for the plan (`reviewBlocks.ts`). */
+export interface ReviewMaterial {
+  subject: PackItem[];
+  /** Details of the boxes and lines of the subject. */
+  objects: PackItem[];
+  findings: PackItem[];
+  coupling: PackItem[];
+  extras?: PackExtras;
+}
+
+/** antipattern-review and check-decisions (Wave 11, COD-18). */
+export interface ReviewInput extends ReviewMaterial {
+  scope: BmoReviewScope;
+  /** What is asked about, with dp's own word about it. The answer is read against these: the prompt was made of them. */
+  asked: AskedEntry[];
+  /** One item for each of `asked`, in the same order. */
+  toCheck: PackItem[];
+}
+
+/** propose-ratings (Wave 11, MOD-14). */
+export interface RatingsInput extends ReviewMaterial {
+  /** The element's ID. */
+  element: string;
+  characteristics: PackItem;
+  /** The names of the project's list. */
+  names: string[];
+}
+
 /** One help section as the help task sends it (`help.ts`). */
 export interface HelpSectionInput {
   id: string;
@@ -374,6 +426,9 @@ export interface TaskInputs {
   help: HelpInput;
   "propose-key-code": ProposeKeyCodeInput;
   "resolve-imports": ResolveImportsInput;
+  "antipattern-review": ReviewInput;
+  "check-decisions": ReviewInput;
+  "propose-ratings": RatingsInput;
 }
 export type TaskId = keyof TaskInputs;
 
@@ -407,6 +462,8 @@ interface BuiltOptions {
   namedDecisions?: ReadonlySet<string>;
   /** Items that always go in (`PackInput.must`). */
   must?: ReadonlySet<string>;
+  /** The template's own schema, narrowed to what this prompt asks about. */
+  schema?: object;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -454,7 +511,8 @@ function built(template: Template<any>, system: string, ctx: TaskContext, blocks
   if (opts.handoffFiles) out.handoffFiles = opts.handoffFiles;
   if (template.citeKinds) {
     out.citeKinds = template.citeKinds;
-    if (template.schema) out.schema = template.schema;
+    const schema = opts.schema ?? template.schema;
+    if (schema) out.schema = schema;
   }
   return out;
 }
@@ -475,7 +533,7 @@ export function pasteBackText(taskId: TaskId, errors: FieldError[]): string {
   return [`dp could not use your answer (task ${taskId}, prompt ${PROMPT_VERSION}). Fix these problems and send the whole corrected answer again, in the same format:`, ...lines].join("\n") + "\n";
 }
 
-const fail = (taskId: TaskId, output: TaskOutput, errors: FieldError[]): TaskResult => ({ ok: false, output, errors, pasteBack: pasteBackText(taskId, errors) });
+const fail = (taskId: TaskId, output: TaskOutput, errors: FieldError[]): TaskResult & { ok: false } => ({ ok: false, output, errors, pasteBack: pasteBackText(taskId, errors) });
 
 /**
  * The JSON text in an answer: the answer itself, the first fenced code block that holds an object, or
@@ -520,97 +578,63 @@ function validateImport(taskId: TaskId, raw: string, ctx: TaskContext, rules: (f
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
-/**
- * The schema errors of a cited answer (CITED_TEXT_SCHEMA, checked by hand: unknown fields, wrong types, too many). `own`: the cite
- * kinds of a template with its own (the combine turn). There a kind of material is let through too: it finds nothing in that
- * turn's index, so its statement is held back, and the rest of the answer is not lost for it.
- */
-function citedErrors(v: unknown, own?: readonly BmoCiteKind[]): FieldError[] {
-  const kinds: readonly string[] = own ? [...own, ...CITE_KINDS] : CITE_KINDS;
-  const errs: FieldError[] = [];
-  const e = (p: string, m: string) => errs.push({ pointer: p, message: m });
-  const only = (o: Record<string, unknown>, at: string, keys: string[]) => {
-    for (const k of Object.keys(o)) if (!keys.includes(k)) e(pointer(at, k), `Unknown field "${k}". Allowed here: ${keys.join(", ")}.`);
-  };
-  const str = (x: unknown, at: string, min: number, max: number) => {
-    if (typeof x !== "string") return e(at, "Must be text (a JSON string).");
-    if (x.trim().length < min) e(at, "Must not be empty.");
-    if (x.length > max) e(at, `At most ${max} characters (this has ${x.length}).`);
-  };
-  if (!isRecord(v)) return [{ pointer: "", message: 'Must be one JSON object: {"statements": [...], "unknowns": [...]}.' }];
-  only(v, "", ["statements", "unknowns"]);
-  for (const k of ["statements", "unknowns"]) if (!(k in v)) e(pointer("", k), `"${k}" is required.`);
-  if ("statements" in v) {
-    const ss = v.statements;
-    if (!Array.isArray(ss)) e("/statements", "Must be a list.");
-    else if (ss.length > 60) e("/statements", `At most 60 items (this has ${ss.length}).`);
-    else
-      ss.forEach((s, i) => {
-        const at = pointer("/statements", i);
-        if (!isRecord(s)) return e(at, "Must be an object.");
-        only(s, at, ["text", "cites"]);
-        if (!("text" in s)) e(pointer(at, "text"), '"text" is required.');
-        else str(s.text, pointer(at, "text"), 1, 2000);
-        if (!("cites" in s)) return e(pointer(at, "cites"), '"cites" is required.');
-        if (!Array.isArray(s.cites)) return e(pointer(at, "cites"), "Must be a list.");
-        if (s.cites.length > 8) return e(pointer(at, "cites"), `At most 8 items (this has ${s.cites.length}).`);
-        s.cites.forEach((c: unknown, j: number) => {
-          const ca = pointer(pointer(at, "cites"), j);
-          if (!isRecord(c)) return e(ca, "Must be an object.");
-          only(c, ca, ["kind", "ref", "lines", "quote"]);
-          if (!kinds.includes(c.kind as string)) e(pointer(ca, "kind"), `Must be one of: ${(own ?? CITE_KINDS).join(", ")}.`);
-          if (!("ref" in c)) e(pointer(ca, "ref"), '"ref" is required.');
-          else str(c.ref, pointer(ca, "ref"), 1, 500);
-          if (c.lines !== undefined && (typeof c.lines !== "string" || !/^[0-9]{1,6}(-[0-9]{1,6})?$/.test(c.lines)))
-            e(pointer(ca, "lines"), 'Must be a line or a range of lines, such as "12" or "12-20".');
-          if (c.quote !== undefined) str(c.quote, pointer(ca, "quote"), 0, 300);
-        });
-      });
+/** A cited answer as CITED_TEXT_SCHEMA has it, checked by hand. `own`: the cite kinds of a template with its own (the combine turn). */
+function readCited(v: unknown, own?: readonly BmoCiteKind[]): { statements: AnswerStatement[]; unknowns: string[]; errors: FieldError[] } {
+  const s = new AnswerShape(own);
+  if (!isRecord(v)) {
+    s.error("", 'Must be one JSON object: {"statements": [...], "unknowns": [...]}.');
+    return { statements: [], unknowns: [], errors: s.errors };
   }
-  if ("unknowns" in v) {
-    const us = v.unknowns;
-    if (!Array.isArray(us)) e("/unknowns", "Must be a list.");
-    else if (us.length > 10) e("/unknowns", `At most 10 items (this has ${us.length}).`);
-    else us.forEach((u, i) => str(u, pointer("/unknowns", i), 0, 500));
-  }
-  return errs;
+  s.only(v, "", ["statements", "unknowns"]);
+  const there = { statements: s.has(v, "", "statements"), unknowns: s.has(v, "", "unknowns") };
+  const statements = there.statements ? s.statements(v.statements, "/statements", 60) : [];
+  const unknowns = there.unknowns ? s.unknowns(v.unknowns) : [];
+  return { statements, unknowns, errors: s.errors };
 }
 
 /** The shown statements as Markdown, one bullet each (what Copy takes). */
 export const answerMarkdown = (a: BmoCitedAnswer): string => a.shown.map((s) => `- ${joinLines(s.text).trim()}`).join("\n");
 
-/**
- * A text answer (the citation contract): the JSON is taken from the answer (a fence or leading prose is tolerated),
- * checked against CITED_TEXT_SCHEMA, then every cite is checked against the pack that was sent (`verifyAnswer`).
- * A plain-text answer, the old {"text": ...} or a schema error is refused with the text to paste back.
- */
-function validateCited(taskId: TaskId, raw: string, ctx: TaskContext, b: BuiltPrompt): TaskResult {
+/** The JSON of a text answer (a fence or leading prose is tolerated), or why there is none. `shape`: what to answer with, a whole sentence. */
+function textJson(taskId: TaskId, raw: string, shape: string): { json: unknown } | { failed: TaskResult } {
+  const failed = (message: string) => ({ failed: fail(taskId, "text", [{ pointer: "", message }]) });
   const big = tooLong(raw);
-  if (big) return fail(taskId, "text", [big]);
+  if (big) return failed(big.message);
   const t = raw.replace(/^\uFEFF/, "").trim();
-  if (!t) return fail(taskId, "text", [{ pointer: "", message: "The answer is empty." }]);
-  const shape = 'Answer with one JSON object: {"statements": [{"text": ..., "cites": [{"kind": ..., "ref": ..., "lines": ..., "quote": ...}]}], "unknowns": [...]}.';
-  let v: unknown;
+  if (!t) return failed("The answer is empty.");
   try {
-    v = JSON.parse(extractJson(t));
+    return { json: JSON.parse(extractJson(t)) };
   } catch (e) {
-    return fail(taskId, "text", [{ pointer: "", message: `Not valid JSON (${(e as Error).message.slice(0, 200)}). ${shape}` }]);
+    return failed(`Not valid JSON (${(e as Error).message.slice(0, 200)}). ${shape}`);
   }
-  if (isRecord(v) && "text" in v && !("statements" in v))
-    return fail(taskId, "text", [{ pointer: "", message: `An answer is a list of statements with their citations now, not {"text": ...}. ${shape}` }]);
-  const errs = citedErrors(v, b.citeKinds);
-  if (errs.length) return fail(taskId, "text", errs.slice(0, 50));
-  const o = v as { statements: { text: string; cites: BmoCite[] }[]; unknowns: string[] };
-  if (!o.statements.some((s) => s.text.trim()) && !o.unknowns.some((u) => u.trim())) return fail(taskId, "text", [{ pointer: "", message: "The answer is empty." }]);
+}
+
+/** The statements of an answer whose shape is right: every cite is checked against the pack that was sent (`verifyAnswer`). `at`: where they are in the answer. */
+function checkStatements(taskId: TaskId, o: { statements: AnswerStatement[]; unknowns: string[] }, at: string, ctx: TaskContext, b: BuiltPrompt): (TaskResult & { ok: false }) | TextResult {
   const chars = o.statements
     .map((s) => s.text.trim())
     .filter(Boolean)
     .join("\n").length;
-  if (chars > MAX_TEXT_ANSWER)
-    return fail(taskId, "text", [{ pointer: "/statements", message: `The statements have ${chars} characters together; at most ${MAX_TEXT_ANSWER} are read. Answer more briefly.` }]);
+  if (chars > MAX_TEXT_ANSWER) return fail(taskId, "text", [{ pointer: at, message: `The statements have ${chars} characters together; at most ${MAX_TEXT_ANSWER} are read. Answer more briefly.` }]);
   const m = buildIndex(ctx.model.workspace);
   const answer = verifyAnswer({ statements: o.statements, unknowns: o.unknowns }, b.pack.index, { template: b.template, inVersion: (id) => m.elements.has(id) || m.relationships.has(id) });
   return { ok: true, output: "text", text: answerMarkdown(answer), answer };
+}
+
+/**
+ * A text answer (the citation contract), checked against CITED_TEXT_SCHEMA and then cite by cite. A plain-text answer, the old
+ * {"text": ...} or a schema error is refused with the text to paste back.
+ */
+function validateCited(taskId: TaskId, raw: string, ctx: TaskContext, b: BuiltPrompt): TaskResult {
+  const shape = 'Answer with one JSON object: {"statements": [{"text": ..., "cites": [{"kind": ..., "ref": ..., "lines": ..., "quote": ...}]}], "unknowns": [...]}.';
+  const j = textJson(taskId, raw, shape);
+  if ("failed" in j) return j.failed;
+  if (isRecord(j.json) && "text" in j.json && !("statements" in j.json))
+    return fail(taskId, "text", [{ pointer: "", message: `An answer is a list of statements with their citations now, not {"text": ...}. ${shape}` }]);
+  const o = readCited(j.json, b.citeKinds);
+  if (o.errors.length) return fail(taskId, "text", o.errors.slice(0, 50));
+  if (!o.statements.some((s) => s.text.trim()) && !o.unknowns.some((u) => u.trim())) return fail(taskId, "text", [{ pointer: "", message: "The answer is empty." }]);
+  return checkStatements(taskId, o, "/statements", ctx, b);
 }
 
 /** The validate of a text task: against the prompt that was sent, or the one these inputs build. */
@@ -1121,6 +1145,87 @@ const resolveImports: Task<ResolveImportsInput> = {
   },
 };
 
+// ---- the reviews (Wave 11)
+
+/** The blocks of a review: the part it is about, what dp computed, and what is asked. */
+const reviewBlocks = (i: ReviewMaterial, asked: PackBlockInput): PackBlockInput[] => [
+  { name: "subject", items: i.subject },
+  ...(i.objects.length ? [{ name: "objects" as const, items: i.objects }] : []),
+  ...(i.findings.length ? [{ name: "findings" as const, items: i.findings, head: FINDINGS_HEAD }] : []),
+  ...(i.coupling.length ? [{ name: "coupling" as const, items: i.coupling, head: COUPLING_HEAD }] : []),
+  asked,
+];
+
+const STATEMENTS_SHAPE = '"statements": [{"text", "cites": [{"kind", "ref", "lines", "quote"}]}]';
+/** Room for reasons about BMO_REVIEW_LIMITS.asked entries. */
+const REVIEW_REPLY_TOKENS = 12_000;
+
+const answerWith = (task: { answers?: { shape: string } }): string => `Answer with one JSON object: ${task.answers?.shape ?? ""}.`;
+/** The prompt that was sent, or the one these inputs build. */
+const sentFor = <I>(task: Task<I>, ctx: TaskContext, i: I, b: BuiltPrompt | undefined): BuiltPrompt => b ?? buildWithRedaction(ctx.redaction, () => task.build(i, ctx));
+
+/**
+ * antipattern-review: which of the problems a person chose are in one part of the design. check-decisions: whether that part follows
+ * the accepted decisions; a status it suggests for one is only shown. The answer becomes a row for each thing that was asked about.
+ * Nothing is saved by either.
+ */
+function reviewTask(id: "antipattern-review" | "check-decisions", title: string, of: "problems" | "decisions", schemaOf: (keys: readonly string[]) => object, extra: string): Task<ReviewInput> {
+  const task: Task<ReviewInput> = {
+    id,
+    title,
+    promptVersion: PROMPT_VERSION,
+    output: "text",
+    answers: { list: "results", shape: `{"results": [{"entry", "verdict", ${STATEMENTS_SHAPE}, ${extra}}], "unknowns": [...]}` },
+    maxOutputTokens: REVIEW_REPLY_TOKENS,
+    templateOf: () => TEMPLATES[id],
+    build: (i, ctx) =>
+      built(TEMPLATES[id], TEMPLATES[id].system(ctx.variant ?? "direct"), ctx, reviewBlocks(i, { name: "to-check", items: i.toCheck }), {
+        ...(i.extras ? { extras: i.extras } : {}),
+        schema: schemaOf(i.asked.map((e) => e.key)),
+      }),
+    validate(raw, ctx, i, b) {
+      const j = textJson(id, raw, answerWith(task));
+      if ("failed" in j) return j.failed;
+      const a = readReview(j.json, of, REVIEW_CITE_KINDS);
+      if (a.errors.length) return fail(id, "text", a.errors.slice(0, 50));
+      if (!a.results.length && !a.unknowns.some((u) => u.trim())) return fail(id, "text", [{ pointer: "", message: "The answer is empty." }]);
+      const r = checkStatements(id, a, "/results", ctx, sentFor(task, ctx, i, b));
+      if (!r.ok) return r;
+      const review = reviewRows(a, r.answer, i.asked, i.scope);
+      return { ...r, text: reviewMarkdown(review, r.answer), review };
+    },
+  };
+  return task;
+}
+const antipatternReview = reviewTask("antipattern-review", "Check for problems", "problems", antipatternSchema, '"remedy": {"text", "cites"}');
+const checkDecisions = reviewTask("check-decisions", "Check the decisions", "decisions", decisionsSchema, '"suggestion": {"status", "text", "cites"}');
+
+/** propose-ratings: stars for one element. A person accepts a row with the normal edit (`edit`, or `draft.edit` in a draft). */
+const proposeRatings: Task<RatingsInput> = {
+  id: "propose-ratings",
+  title: "Propose stars",
+  promptVersion: PROMPT_VERSION,
+  output: "text",
+  answers: { list: "ratings", shape: `{"ratings": [{"name", "current", "needed", ${STATEMENTS_SHAPE}}], "unknowns": [...]}` },
+  maxOutputTokens: 8_000,
+  templateOf: () => TEMPLATES["propose-ratings"],
+  build(i, ctx) {
+    const t = proposeRatings.templateOf(i);
+    return built(t, t.system(ctx.variant ?? "direct"), ctx, reviewBlocks(i, one("characteristics", i.characteristics)), i.extras ? { extras: i.extras } : {});
+  },
+  validate(raw, ctx, i, b) {
+    const j = textJson("propose-ratings", raw, answerWith(proposeRatings));
+    if ("failed" in j) return j.failed;
+    const a = readRatings(j.json, REVIEW_CITE_KINDS);
+    if (a.errors.length) return fail("propose-ratings", "text", a.errors.slice(0, 50));
+    if (!a.ratings.length && !a.unknowns.some((u) => u.trim())) return fail("propose-ratings", "text", [{ pointer: "", message: "The answer is empty." }]);
+    const r = checkStatements("propose-ratings", a, "/ratings", ctx, sentFor(proposeRatings, ctx, i, b));
+    if (!r.ok) return r;
+    const ratings = ratingRows(a, r.answer, i.element, i.names);
+    return { ...r, text: ratingsMarkdown(ratings, r.answer), ratings };
+  },
+};
+
 /** Every task, by ID. */
 export const TASKS: { [K in TaskId]: Task<TaskInputs[K]> } = {
   "import-level": importLevel,
@@ -1134,6 +1239,9 @@ export const TASKS: { [K in TaskId]: Task<TaskInputs[K]> } = {
   help,
   "propose-key-code": proposeKeyCode,
   "resolve-imports": resolveImports,
+  "antipattern-review": antipatternReview,
+  "check-decisions": checkDecisions,
+  "propose-ratings": proposeRatings,
 };
 export const TASK_IDS = Object.keys(TASKS) as TaskId[];
 
@@ -1166,6 +1274,9 @@ const NARROW: Record<TaskId, string> = {
   help: "Shorten the question.",
   "propose-key-code": "Choose a smaller element, such as one component of it.",
   "resolve-imports": "Choose a smaller element, such as one component of it.",
+  "antipattern-review": "Choose fewer problems, or check a smaller part, such as one container.",
+  "check-decisions": "Choose fewer decisions, or check a smaller part, such as one container.",
+  "propose-ratings": "Choose a smaller element, such as one container or one component of it.",
 };
 /**
  * The same for a level of an import; only C3 has a container to choose. `window`: it is known, so the digest is cut to what fits

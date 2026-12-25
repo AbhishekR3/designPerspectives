@@ -4666,7 +4666,7 @@ export interface BmoReviewRow {
   verdict: BmoReviewVerdict | null;
   /** Its reasons: `index` of the statements of `BmoCitedAnswer`, those held back included. */
   statements: number[];
-  /** What BMO would do about it: the `index` of a statement. */
+  /** What BMO would do about it, or why it suggests `status` (check-decisions): the `index` of a statement, which can be one that is held back. */
   remedy?: number;
   /** check-decisions: BMO suggests this status for the decision. Shown with a question mark, never applied. */
   status?: "superseded" | "deprecated";

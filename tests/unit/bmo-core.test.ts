@@ -134,8 +134,10 @@ describe("prompts", () => {
     const p2 = preview(TASKS["import-level"], levelInputs(dir, project), ctx);
     expect(p2).toEqual(p1);
     expect(TASK_IDS.sort()).toEqual([
+      "antipattern-review",
       "ask",
       "challenge",
+      "check-decisions",
       "decision-from-draft",
       "describe-to-model",
       "draft-summary",
@@ -143,6 +145,7 @@ describe("prompts", () => {
       "help",
       "import-level",
       "propose-key-code",
+      "propose-ratings",
       "resolve-imports",
       "suggest-labels",
     ]);
@@ -531,6 +534,9 @@ const TEMPLATE_HASHES: Record<string, string> = {
   "resolve-imports@1": "79ebc305f5d30cb66b12e089705fc6dac9ee4763",
   "ask-part@1": "37ded77680f436b41c7625f60bec5974b6f29bfb",
   "ask-combine@1": "7670a09a2dd6a0322e98b923e0ad9bcec8244efa",
+  "antipattern-review@1": "bbc6b23244f046ae99531d1b978c15e1b985309c",
+  "check-decisions@1": "9ea6e23a7dffe3a73b7c80909c2580e02dad827e",
+  "propose-ratings@1": "cef62c7f1c38d59486cd520cbec09bf4a024ee96",
 };
 
 function systemHash(id: (typeof TEMPLATE_IDS)[number]): string {
@@ -541,12 +547,14 @@ function systemHash(id: (typeof TEMPLATE_IDS)[number]): string {
 }
 
 describe("the template registry", () => {
-  it("has the sixteen templates of the design, each with a numbered version, in the registry only", () => {
+  it("has the nineteen templates of the design, each with a numbered version, in the registry only", () => {
     expect([...TEMPLATE_IDS].sort()).toEqual([
+      "antipattern-review",
       "ask",
       "ask-combine",
       "ask-part",
       "challenge",
+      "check-decisions",
       "decision-from-draft",
       "describe-to-model",
       "draft-summary",
@@ -557,6 +565,7 @@ describe("the template registry", () => {
       "import-level",
       "import-level-part",
       "propose-key-code",
+      "propose-ratings",
       "resolve-imports",
       "suggest-labels",
     ]);
@@ -596,6 +605,9 @@ describe("the template registry", () => {
       "draft-summary",
       "propose-key-code",
       "resolve-imports",
+      "antipattern-review",
+      "check-decisions",
+      "propose-ratings",
     ] as const) {
       const t = TEMPLATES[id];
       expect(t.output).toBe("text");
