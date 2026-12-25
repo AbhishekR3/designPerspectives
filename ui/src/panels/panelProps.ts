@@ -42,6 +42,8 @@ export interface Common {
   onAsk?(target: { element?: string; relationship?: string }): void;
   /** The hub's shared catalog elements; null when this project is not in a hub with a catalog (or is the catalog). */
   catalog: CatalogEntry[] | null;
+  /** Open the characteristics table of a system or a container; absent in a static export without it. */
+  onOpenTable?(id: string): void;
   /** The figures of the Coupling section; absent in a static export without them. */
   coupling?: Coupling;
   /** How often the name field was asked for (0: not asked); see `useSelection`. */

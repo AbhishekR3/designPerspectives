@@ -5,8 +5,10 @@ import { api } from "../api";
 import { confirmDeleteRelationship } from "../common/dialogs";
 import { AttachButton, attachmentMarkdown, pastedImages, useUploader } from "../common/Attachments";
 import { Icon } from "../common/icons";
-import { RATING_COLORS, formatMoney, isRated, nearestRating } from "../colourOverlays";
-import { TagInput, TextField, useBusy } from "./formParts";
+import { DrivingToggle, RatingDetails } from "../common/RatingParts";
+import { StarsField } from "../common/StarsField";
+import { formatMoney } from "../colourOverlays";
+import { TagInput, TextField, useBusy, useReadOnly } from "./formParts";
 import {
   type AppState,
   KIND_LABEL,
@@ -15,6 +17,7 @@ import {
   type DetailTable,
   type ElementSummary,
   type Rating,
+  type RatingPatch,
   type Relationship,
   type SensitiveItem,
   type Tradeoff,
@@ -23,6 +26,7 @@ import {
 import { sameKeys, type Common } from "./panelProps";
 import { sampleProblem } from "../../../src/shared/samples";
 import { trimSample } from "../../../src/shared/text";
+import { gapOf, gapText, isStars, neededFor, noGapText } from "../../../src/shared/characteristics";
 
 // ------------------------------------------------------------------ small editors
 
@@ -551,127 +555,74 @@ function AddConnection({ direction, self, state, mutate }: { direction: "incomin
 
 // ------------------------------------------------------------------ value lists (characteristics, cost)
 
-/** A typed rating: empty clears it, a number is sent as a number; null when the text is not a number. */
-function parseTypedRating(raw: string): { value: number | undefined } | null {
-  const v = raw.trim();
-  if (v === "") return { value: undefined };
-  const n = Number(v);
-  return Number.isFinite(n) ? { value: n } : null;
-}
-
-const BAD_RATING = "Type a number from 1 to 5 in steps of 0.25.";
-
-export function CharacteristicsEditor({ rows, defs, onSave }: { rows: Rating[]; defs: CharacteristicDef[]; onSave(r: Rating[]): void | Promise<boolean> }) {
-  const [notes, setNotes] = useState<Record<string, string>>({});
-  const [typed, setTyped] = useState<Record<string, string>>({});
-  // Fields whose text the browser could not read as a number (a number field then reports an empty value).
-  const [bad, setBad] = useState<Record<string, boolean>>({});
-  useEffect(() => setNotes(Object.fromEntries(rows.map((r) => [r.name, r.note ?? ""]))), [rows]);
-  useEffect(() => {
-    setTyped(Object.fromEntries(rows.map((r) => [r.name, r.rating === undefined ? "" : String(r.rating)])));
-    setBad({});
-  }, [rows]);
-  const put = async (name: string, patch: Partial<Rating>) => {
-    // With the notes and ratings as typed: a value saved on blur just before (a click on a star or Driving blurs the field first) is not in
-    // `rows` yet, and a save built from `rows` alone would take it out again.
-    const now = rows.map((r) => {
-      let out = r;
-      if (notes[r.name] !== undefined && notes[r.name] !== (r.note ?? "")) out = { ...out, note: notes[r.name] };
-      const p = bad[r.name] || typed[r.name] === undefined ? null : parseTypedRating(typed[r.name]);
-      if (p && p.value !== r.rating) out = { ...out, rating: p.value };
-      return out;
-    });
-    const has = now.some((r) => r.name === name);
-    const saved = await onSave(has ? now.map((r) => (r.name === name ? { ...r, ...patch } : r)) : [...now, { name, ...patch }]);
-    // A refused save: the fields show what is stored again, so the refused value is not sent with the next save.
-    if (saved === false) {
-      setTyped(Object.fromEntries(rows.map((r) => [r.name, r.rating === undefined ? "" : String(r.rating)])));
-      setBad({});
-    }
-  };
+export function CharacteristicsEditor({
+  element,
+  system,
+  defs,
+  onRate,
+}: {
+  element: ElementSummary;
+  /** The system of a container, whose needed stars it shows where it has none of its own. */
+  system: ElementSummary | undefined;
+  defs: CharacteristicDef[];
+  onRate(patch: RatingPatch): Promise<boolean>;
+}) {
+  const readOnly = useReadOnly();
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const own = new Map(element.characteristics.map((r) => [r.name, r]));
+  const rows: Rating[] = [...element.characteristics, ...(system?.characteristics ?? []).filter((r) => isStars(r.target) && !own.has(r.name)).map((r) => ({ name: r.name }))];
+  const at = new Map(defs.map((d, i) => [d.name, i]));
+  rows.sort((a, b) => (at.get(a.name) ?? defs.length) - (at.get(b.name) ?? defs.length));
   const unrated = defs.filter((d) => !rows.some((r) => r.name === d.name));
-  const order = new Map(defs.map((d, i) => [d.name, i]));
-  const sorted = [...rows].sort((a, b) => (order.get(a.name) ?? 99) - (order.get(b.name) ?? 99));
   return (
     <div data-testid="characteristics">
-      {sorted.map((r) => {
-        // The star that shows as current (a quarter rating shows as its nearest whole one); clicking it clears the rating.
-        const near = isRated(r.rating) ? nearestRating(r.rating) : undefined;
+      {rows.map((r) => {
+        const { name } = r;
+        const needed = neededFor(name, element.characteristics, system?.characteristics ?? null);
+        const inherited = needed?.inherited ? needed.target : undefined;
+        const gap = gapOf(r.rating, needed?.target);
+        const save = readOnly ? undefined : (patch: Omit<RatingPatch, "name">) => onRate({ name, ...patch });
+        const details = `char-details-${name}`;
+        const shown = open.has(name);
         return (
-          <div className="char-row" key={r.name}>
+          <div className="char-row" key={name}>
             <div className="row">
-              <span className="char-name" title={defs.find((d) => d.name === r.name)?.description}>
-                {r.name}
-              </span>
-              <span className="stars" role="radiogroup" aria-label={`${r.name} rating`}>
-                {[1, 2, 3, 4, 5].map((v) => (
-                  <button
-                    key={v}
-                    className={`star${near !== undefined && near >= v ? " on" : ""}`}
-                    style={near !== undefined && near >= v ? { color: RATING_COLORS[near] } : undefined}
-                    onClick={() => put(r.name, { rating: near === v ? undefined : v })}
-                    role="radio"
-                    aria-checked={near === v}
-                    aria-label={`${v} of 5`}
-                    title={`${v} of 5`}
-                    data-testid={`rate-${r.name}-${v}`}
-                  >
-                    ★
-                  </button>
-                ))}
-              </span>
-              <input
-                type="number"
-                min={1}
-                max={5}
-                step={0.25}
-                className="small rating-value"
-                style={{ width: 64, flex: "none" }}
-                value={typed[r.name] ?? ""}
-                aria-label={`${r.name} rating`}
-                data-testid={`rating-value-${r.name}`}
-                aria-invalid={bad[r.name] || undefined}
-                aria-describedby={bad[r.name] ? `rating-bad-${r.name}` : undefined}
-                onChange={(e) => {
-                  setTyped({ ...typed, [r.name]: e.target.value });
-                  setBad({ ...bad, [r.name]: e.target.validity.badInput });
-                }}
-                onBlur={() => {
-                  if (bad[r.name]) return; // text that is not a number: say so and send nothing
-                  const p = parseTypedRating(typed[r.name] ?? "");
-                  if (p && p.value !== r.rating) put(r.name, { rating: p.value });
-                }}
-                onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-              />
+              <span className="char-name">{name}</span>
+              <DrivingToggle name={name} driving={!!r.driving} onSave={save && ((driving) => void save({ driving: driving || null }))} />
               <button
-                className={`tiny${r.driving ? " on" : ""}`}
-                onClick={() => put(r.name, { driving: !r.driving })}
-                title="A driving characteristic: one this object must be good at"
-                aria-pressed={!!r.driving}
+                className="tiny"
+                aria-expanded={shown}
+                aria-controls={shown ? details : undefined}
+                aria-label={`Details: ${name}`}
+                onClick={() => setOpen(new Set(shown ? [...open].filter((n) => n !== name) : [...open, name]))}
+                data-testid={`char-more-${name}`}
               >
-                Driving
+                Details
               </button>
-              <button className="icon edit-only" aria-label={`Remove ${r.name}`} title={`Remove ${r.name}`} onClick={() => onSave(rows.filter((x) => x.name !== r.name))}>
-                ×
-              </button>
+              {save && own.has(name) && (
+                <button className="icon" aria-label={`Remove ${name}`} title={`Remove ${name}`} onClick={() => void save({ rating: null, target: null, driving: null, note: null })}>
+                  ×
+                </button>
+              )}
             </div>
-            {bad[r.name] && (
-              <p className="error-text small" role="alert" id={`rating-bad-${r.name}`} data-testid={`rating-bad-${r.name}`}>
-                {BAD_RATING}
-              </p>
+            <div className="char-stars">
+              <span aria-hidden="true">Current</span>
+              <StarsField kind="current" label={`${name}, current stars`} ids={name} value={r.rating} onSave={save && ((rating) => save({ rating }))} />
+              <span aria-hidden="true">Needed</span>
+              <StarsField kind="needed" label={`${name}, needed stars`} ids={name} value={r.target} inherited={inherited} onSave={save && ((target) => save({ target }))} />
+            </div>
+            <span className="small">{gap !== null ? `Gap: ${gapText(gap)}` : <span className="muted">{noGapText(r.rating, needed?.target)}</span>}</span>
+            {save ? (
+              <TextField label={`${name}, why`} hideLabel value={r.note ?? ""} placeholder="Why this rating? (optional)" onCommit={(note) => save({ note: note.trim() ? note : null })} />
+            ) : (
+              r.note && <span className="small">{r.note}</span>
             )}
-            <input
-              className={`small${notes[r.name] ? "" : " edit-only"}`}
-              value={notes[r.name] ?? ""}
-              placeholder="Why this rating? (optional)"
-              onChange={(e) => setNotes({ ...notes, [r.name]: e.target.value })}
-              onBlur={() => (notes[r.name] ?? "") !== (r.note ?? "") && put(r.name, { note: notes[r.name] })}
-            />
+            {shown && <RatingDetails id={details} stored={isStars(r.rating) || isStars(r.target)} row={r} def={defs.find((d) => d.name === name)} />}
           </div>
         );
       })}
-      {unrated.length > 0 && (
-        <select className="edit-only" value="" onChange={(e) => e.target.value && put(e.target.value, { rating: 3 })} data-testid="char-add-rating">
+      {!readOnly && unrated.length > 0 && (
+        <select value="" aria-label="Rate a characteristic" onChange={(e) => e.target.value && void onRate({ name: e.target.value, rating: 3 })} data-testid="char-add-rating">
           <option value="">+ Rate a characteristic…</option>
           {unrated.map((d) => (
             <option key={d.name} value={d.name} title={d.description}>
@@ -680,7 +631,7 @@ export function CharacteristicsEditor({ rows, defs, onSave }: { rows: Rating[]; 
           ))}
         </select>
       )}
-      <p className="muted small edit-only">1: weak · 5: one of its strongest features. Driving: one it must be good at.</p>
+      {!readOnly && <p className="muted small">1: weak · 5: one of its strongest features. Driving: one it must be good at.</p>}
     </div>
   );
 }

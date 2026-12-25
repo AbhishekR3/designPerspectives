@@ -90,7 +90,7 @@ export const versionKey = (model: string, compare: string | null): string => `${
 export function placeOf(href: string, selection: string | null = null): Place {
   const hash = new URL(href).hash;
   const m = /^#\/d\/([^?]+)(?:\?(.*))?$/.exec(hash);
-  const bare = /^#\/((?:decisions|findings|metrics|rules|review)(?:\/[^?]*)?)(?:\?(.*))?$/.exec(hash);
+  const bare = /^#\/((?:decisions|findings|metrics|rules|review|characteristics)(?:\/[^?]*)?)(?:\?(.*))?$/.exec(hash);
   // The People and permissions page: its tab and project are part of the place (an unsaved role edit is asked about when either changes).
   const people = /^#\/people(?:\?(.*))?$/.exec(hash);
   if (people) {
@@ -122,7 +122,8 @@ export function leaves(from: Place, to: Place, by: "app" | "browser" = "app"): L
   const page = pageScope(from.page);
   // The Import page is one place, whatever level its address names (`importPlace`).
   const otherPage = importPlace(from.page) !== importPlace(to.page);
-  if (page && (otherPage || (otherVersion && (page === "page:decisions" || page === "page:findings" || page === "page:rules" || page === "page:review")))) out.push(page);
+  if (page && (otherPage || (otherVersion && (page === "page:decisions" || page === "page:findings" || page === "page:rules" || page === "page:review" || page === "page:characteristics"))))
+    out.push(page);
   if (by === "browser" || otherVersion || otherDiagram || otherPage) out.push("dialog");
   return out;
 }

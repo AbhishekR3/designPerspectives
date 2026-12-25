@@ -3237,3 +3237,99 @@ button.fold[aria-expanded="false"] .fold-mark {
   flex-direction: column;
   gap: var(--space-2);
 }
+
+/* ---------------------------------------------------------------- characteristics (Wave 9) */
+
+.char-pick {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.char-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: center;
+  margin-bottom: var(--space-3);
+}
+.char-bar input[type="search"],
+.char-files button,
+.char-pick select,
+.char-check,
+.char-table .link,
+.char-table button.tiny {
+  min-height: 24px;
+}
+.char-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.char-files {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-left: auto;
+}
+/* Narrow columns: with both side panels open the table should not have to scroll sideways at a usual width. */
+.char-table {
+  width: 100%;
+}
+.char-table th,
+.char-table td {
+  padding-right: var(--space-2);
+}
+.char-table th[scope="row"] {
+  min-width: 96px;
+}
+.char-table .stars-field {
+  max-width: 128px;
+}
+.char-kind {
+  display: block;
+  font-weight: 400;
+}
+.char-cell {
+  min-width: 112px;
+}
+.char-title {
+  font-weight: 500;
+}
+.char-mark {
+  margin-left: var(--space-2);
+}
+.char-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+.char-was {
+  display: block;
+}
+.char-gap {
+  white-space: nowrap;
+}
+.char-why {
+  width: 30%;
+  min-width: 120px;
+}
+.char-why input {
+  width: 100%;
+}
+.char-decisions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.char-group th {
+  padding-top: var(--space-4);
+  border-bottom-color: var(--line-strong);
+}
+.char-details-row td {
+  background: var(--panel);
+}
+.char-details-row .rating-details {
+  max-width: 900px;
+}

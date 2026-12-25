@@ -4,7 +4,7 @@ import type { AppState, Diagram, Selection } from "../types";
 
 /**
  * The URL hash: `#/d/<diagram>`, plus `?m=<model version>&c=<compared version>` when not the main model,
- * and `p=<page>` while a page covers the diagram (`decisions` or `decisions/<id>`, `rules/<rule>`, `review/<id>`). The diagram stays in the
+ * and `p=<page>` while a page covers the diagram (`decisions` or `decisions/<id>`, `rules/<rule>`, `review/<id>`, `characteristics/<element>`). The diagram stays in the
  * hash under a page, so closing the page (or Back) returns to it, in the same model version.
  */
 export interface HashState {
@@ -31,7 +31,7 @@ export function fromHash(): HashState {
   const h = window.location.hash;
   const m = /^#\/d\/([^?]+)(?:\?(.*))?$/.exec(h);
   // A page with no diagram yet: `#/decisions...` (a link someone typed or shared).
-  const bare = /^#\/((?:decisions|notes|findings|metrics|rules|review)(?:\/[^?]*)?)(?:\?(.*))?$/.exec(h);
+  const bare = /^#\/((?:decisions|notes|findings|metrics|rules|review|characteristics)(?:\/[^?]*)?)(?:\?(.*))?$/.exec(h);
   const q = new URLSearchParams(m?.[2] ?? bare?.[2] ?? "");
   return {
     key: m?.[1] ? safeDecode(m[1]) : null,

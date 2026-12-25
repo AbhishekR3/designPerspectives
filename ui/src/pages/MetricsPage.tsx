@@ -70,9 +70,11 @@ interface Props {
   onOpenFindings?(): void;
   /** Absent: this person cannot import code. */
   onOpenImport?(): void;
+  /** Absent: the characteristics table is not here. */
+  onOpenCharacteristics?(): void;
 }
 
-export function MetricsPage({ state, metrics, page, onPage, onClose, onReveal, onOpenDiagram, onOpenFindings, onOpenImport }: Props) {
+export function MetricsPage({ state, metrics, page, onPage, onClose, onReveal, onOpenDiagram, onOpenFindings, onOpenImport, onOpenCharacteristics }: Props) {
   const sub = page.slice("metrics/".length);
   const scanShown = !isExport();
   const tab = scanShown && sub === "scan" ? "scan" : "model";
@@ -133,6 +135,15 @@ export function MetricsPage({ state, metrics, page, onPage, onClose, onReveal, o
             </button>
           ))}
         </div>
+        {onOpenCharacteristics && (
+          <p className="muted small">
+            These figures are computed. The stars that people give each part are in the{" "}
+            <button className="link" onClick={onOpenCharacteristics} data-testid="metrics-to-characteristics">
+              characteristics table
+            </button>
+            .
+          </p>
+        )}
         <div id="metrics-panel" role="tabpanel" aria-labelledby={`metrics-tab-${tab}`}>
           {tab === "model" ? (
             <ModelTab state={state} metrics={metrics} level={level} setLevel={setLevel} figure={figure} onReveal={onReveal} onOpenDiagram={onOpenDiagram} />

@@ -34,6 +34,12 @@ export const SEARCH_PAGES: { page: string; label: string; sub: string; keywords:
     keywords: ["metrics", "metric", "coupling", "instability", "cycle", "cycles", "afferent", "efferent", "depends"],
   },
   {
+    page: "characteristics",
+    label: "Characteristics",
+    sub: "Page · needed and current stars of each part",
+    keywords: ["characteristics", "characteristic", "stars", "rating", "ratings", "needed", "gap", "qualities", "quality", "ilities"],
+  },
+  {
     page: "review",
     label: "Design review",
     sub: "Page · go through a design row by row and answer each",

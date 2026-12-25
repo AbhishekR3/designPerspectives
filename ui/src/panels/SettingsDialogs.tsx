@@ -1,4 +1,5 @@
 import { FIGURES, METRIC_FIGURES, METRIC_OVERLAY } from "../../../src/shared/metricFigures";
+import { isQuality, MEASURE_MAX, QUALITY } from "../../../src/shared/characteristics";
 import { useId, useState } from "react";
 import { api } from "../api";
 import { Modal, useBusy } from "./formParts";
@@ -264,16 +265,39 @@ export function CharacteristicsEditor({ items, onClose, mutate }: { items: Chara
   return (
     <Modal title="Architecture characteristics" onClose={onClose} guard={confirmLeave}>
       <p className="muted small">
-        Objects are rated 1–5 on these (1: weak, 5: one of its strongest features), the scale Richards &amp; Ford use for architecture styles. Renaming keeps existing ratings; removing one deletes its
-        ratings.
+        Objects are rated 1–5 on these (1: weak, 5: one of its strongest features), the scale Richards &amp; Ford use for architecture styles. When you rename one, its ratings, its lenses and the
+        expected impacts of decisions follow. When you remove one, its ratings and needed stars are deleted, and decisions that name it get a finding.
+      </p>
+      <p className="muted small" id="char-quality-hint">
+        A quality is something that diagrams do not show, such as Extensibility. Qualities are grouped at the end of the table.
       </p>
       {rows.map((r, i) => (
         <div className="rowed" key={i}>
           <div className="stack">
-            <input value={r.name} onChange={(e) => set(i, { name: e.target.value })} placeholder="Name, e.g. Observability" data-testid={`char-name-${i}`} />
-            <input value={r.description} onChange={(e) => set(i, { description: e.target.value })} placeholder="What it means here (optional)" className="small" />
+            <label className="field">
+              <span>Name</span>
+              <input value={r.name} onChange={(e) => set(i, { name: e.target.value })} placeholder="e.g. Observability" data-testid={`char-name-${i}`} />
+            </label>
+            <label className="field">
+              <span>What it means here (optional)</span>
+              <input value={r.description} onChange={(e) => set(i, { description: e.target.value })} className="small" />
+            </label>
+            <label className="field">
+              <span>How it is measured (optional)</span>
+              <input value={r.measure ?? ""} onChange={(e) => set(i, { measure: e.target.value })} className="small" maxLength={MEASURE_MAX} data-testid={`char-measure-${i}`} />
+            </label>
+            <label className="char-check">
+              <input
+                type="checkbox"
+                checked={isQuality(r)}
+                onChange={(e) => set(i, { category: e.target.checked ? QUALITY : "" })}
+                aria-describedby="char-quality-hint"
+                data-testid={`char-quality-${i}`}
+              />
+              Quality
+            </label>
           </div>
-          <button className="icon" aria-label="Remove" title="Remove" onClick={() => setRows(rows.filter((_, j) => j !== i))}>
+          <button className="icon" aria-label={`Remove ${r.name || "this entry"}`} title="Remove" onClick={() => setRows(rows.filter((_, j) => j !== i))}>
             ×
           </button>
         </div>

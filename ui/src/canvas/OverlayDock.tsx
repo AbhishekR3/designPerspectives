@@ -63,6 +63,7 @@ export function Dock({
   onEditTagGroup,
   onNewTagGroup,
   onEditCharacteristics,
+  onOpenCharacteristics,
   onEditCost,
   findings,
   metrics,
@@ -77,6 +78,8 @@ export function Dock({
   onEditTagGroup(g: TagGroup): void;
   onNewTagGroup(): void;
   onEditCharacteristics(): void;
+  /** Open the characteristics table. Absent in a static export without it. */
+  onOpenCharacteristics?(): void;
   onEditCost(): void;
   /** The findings overlay: its marks, and the number of open findings no box shows. Absent: no tab. */
   findings?: { marks: FindingMarks; elsewhere: number; onOpen(): void };
@@ -221,6 +224,8 @@ export function Dock({
               onClick={() => setTab(tab === t.id ? null : t.id)}
               title={TAB_HINT[t.id]}
               data-testid={`dock-${t.id}`}
+              // The page of the characteristics gives the focus back here when it closes.
+              data-page={t.id === "char" && onOpenCharacteristics ? "characteristics" : undefined}
               aria-expanded={tab === t.id}
             >
               <Icon name={t.icon} size={14} /> {t.label}
@@ -272,6 +277,13 @@ export function Dock({
               </button>
             )}
           </div>
+          {tab === "char" && onOpenCharacteristics && (
+            <div className="dock-note small">
+              <button className="link" onClick={onOpenCharacteristics} data-testid="dock-characteristics">
+                Open the table of needed and current stars
+              </button>
+            </div>
+          )}
           {tab === "cost" && (
             <div className="dock-note small" data-testid="cost-total">
               This diagram: <strong>{formatMoney(cost.total, state.costSettings.currency)}/mo</strong>

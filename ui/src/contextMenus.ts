@@ -137,6 +137,8 @@ export interface MenuContext {
   addToChecklist?(target: CommentTarget, selectAs: Selection): void;
   /** Start a design review of a software system or a container (absent: the role cannot change the checklist, a git version, a static export). */
   reviewDesign?(id: string): void;
+  /** Open the characteristics table of a software system or a container (absent in a static export without it). */
+  openCharacteristics?(id: string): void;
   /** Open the BMO chat about an element or a relationship. */
   askBmo?(target: { element?: string; relationship?: string }): void;
 }
@@ -184,6 +186,10 @@ export function menuItems(menu: MenuState | null, c: MenuContext): MenuItem[] {
         !n.ghost &&
         (el.kind === "softwareSystem" || el.kind === "container") &&
         c.reviewDesign && { label: "Review this design", icon: "checklist", testId: "ctx-review", onSelect: () => c.reviewDesign!(n.id) },
+      el &&
+        !n.ghost &&
+        (el.kind === "softwareSystem" || el.kind === "container") &&
+        c.openCharacteristics && { label: "Characteristics table", icon: "gauge", testId: "ctx-characteristics", onSelect: () => c.openCharacteristics!(n.id) },
       el && !n.ghost && c.askBmo && { label: "Ask BMO about this…", testId: "ctx-ask-bmo", onSelect: () => c.askBmo!({ element: n.id }) },
       { sep: true },
       canEditEl && { label: "Rename", icon: "edit", shortcut: "F2", testId: "ctx-rename", onSelect: () => setRenameId(n.id) },
