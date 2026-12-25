@@ -339,8 +339,11 @@ const NO_DAY = "not counted: this export has no date";
 export function vitality(input: VitalityInput): VitalityFigure[] {
   const { parts, decisions, findings } = input;
   const today = countingDay(input.today);
-  const figure = (id: VitalityFigureId, label: string, how: string, value: string | NotCounted, note = ""): VitalityFigure =>
-    isNotCounted(value) ? { id, label, how, value: `not counted: ${value.notCounted}`, counted: false, note: "" } : { id, label, how, value, counted: !value.startsWith("not counted"), note };
+  const figure = (id: VitalityFigureId, label: string, how: string, value: string | NotCounted, note = ""): VitalityFigure => {
+    const text = isNotCounted(value) ? `not counted: ${value.notCounted}` : value;
+    const counted = !text.startsWith("not counted");
+    return { id, label, how, value: text, counted, note: counted ? note : "" };
+  };
 
   const dated = input.ratingDays.filter((d) => DAY.test(d));
   const undated = input.ratingDays.length - dated.length;
