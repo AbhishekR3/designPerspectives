@@ -1,10 +1,14 @@
 import { api, madeIn } from "../api";
 import type { RatingPatch } from "../types";
 
-/** The saves so far: each rating save waits for the one before it, so that the last choice is the one that stays. */
-let queue: Promise<unknown> = Promise.resolve();
-/** Done when every rating save asked for so far has been answered: an undo waits for it, else it would undo the edit before. */
-export const ratingsSent = (): Promise<unknown> => queue;
+/** The saves so far: each rating save waits for the one before it, so that the last choice is the one that stays. False when the last was refused. */
+let queue: Promise<boolean> = Promise.resolve(true);
+let waiting = 0;
+/**
+ * Done when every rating save asked for so far has been answered: an undo waits for it, else it would undo the edit before. False
+ * when the last one that was still on its way is refused: then there is nothing to undo of what the person saw.
+ */
+export const ratingsSent = (): Promise<boolean> => (waiting ? queue : Promise.resolve(true));
 
 /**
  * Save a change of one rating row, only what changed: a whole list would undo what another person rated meanwhile. It goes to the
@@ -15,7 +19,12 @@ export function rateOne(mutate: (fn: () => Promise<unknown>) => Promise<boolean>
   const at = madeIn(shown);
   return mutate(() => {
     const sent = queue.then(() => api.updateElement(id, { characteristic: patch }, at));
-    queue = sent.catch(() => undefined);
+    waiting++;
+    queue = sent.then(
+      () => true,
+      () => false,
+    );
+    void queue.then(() => waiting--);
     return sent;
   });
 }

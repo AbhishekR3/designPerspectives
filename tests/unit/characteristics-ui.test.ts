@@ -53,10 +53,15 @@ let newImpactRow: (rows: readonly ImpactRow[]) => ImpactRow;
 let impactItems: (rows: readonly ImpactRow[]) => string[];
 let impactProblem: (row: ImpactRow, rows: readonly ImpactRow[]) => string | null;
 let listKey: (version: { model: string; compare: string | null }, sort: Sort, query: string, onlyGaps: boolean, defs: readonly { name: string; description: string }[]) => string;
-let ratingsSent: () => Promise<unknown>;
+let ratingsSent: () => Promise<boolean>;
 let rateOne: (mutate: (fn: () => Promise<unknown>) => Promise<boolean>, shown: string, id: string, patch: Record<string, unknown>) => Promise<boolean>;
 let pageApi: {
-  api: { updateElement: (id: string, patch: object, at?: { model: string; project: string | null }) => Promise<unknown> };
+  api: {
+    updateElement: (id: string, patch: object, at?: { model: string; project: string | null }) => Promise<unknown>;
+    characteristics: () => Promise<unknown>;
+    uploadAttachment: (file: Blob, name: string) => Promise<unknown>;
+    attachmentBlob: (hash: string) => Promise<unknown>;
+  };
   setContext(model: string, compare: string | null): void;
   setProject(id: string | null): void;
 };
@@ -632,6 +637,16 @@ describe("saving one rating", () => {
     await sent;
     expect(await Promise.all(both)).toEqual([false, true]);
   });
+
+  it("says whether the last one on its way was stored: there is nothing to undo of a refused one, and an old refusal does not count", async () => {
+    expect(await ratingsSent()).toBe(true);
+    vi.spyOn(pageApi.api, "updateElement").mockResolvedValueOnce({}).mockRejectedValueOnce(new Error("422"));
+    void rateOne(mutate, "main", "shop", { name: "Security", rating: 3 });
+    void rateOne(mutate, "main", "shop", { name: "Security", rating: 9 });
+    expect(await ratingsSent()).toBe(false);
+    await settled();
+    expect(await ratingsSent()).toBe(true);
+  });
 });
 
 // ------------------------------------------------------------------ the right-click menu
@@ -674,5 +689,30 @@ describe("the right-click entry Characteristics table", () => {
     expect(entry("gone")).toBeUndefined();
     expect(entry("sys", { selection: { type: "nodes", ids: ["sys", "con"] } })).toBeUndefined();
     expect(entry("sys", { openCharacteristics: undefined })).toBeUndefined();
+  });
+});
+
+describe("what a request says it is compared with", () => {
+  it("only a question about the model carries it: a change and a file do not, so none is refused when the compared draft is gone", async () => {
+    const asked: Record<string, string>[] = [];
+    vi.stubGlobal("fetch", (_url: string, init: { headers: Record<string, string> }) => {
+      asked.push(init.headers);
+      return Promise.resolve(new Response("{}"));
+    });
+    try {
+      pageApi.setProject("one");
+      pageApi.setContext("draft:cards", "draft:cash");
+      await pageApi.api.characteristics();
+      await pageApi.api.updateElement("shop", { name: "Shop" });
+      await pageApi.api.uploadAttachment(new Blob(["x"]), "x.txt");
+      await pageApi.api.attachmentBlob("abc.txt");
+      expect(asked.map((h) => h["X-DP-Compare"])).toEqual(["draft:cash", undefined, undefined, undefined]);
+      expect(asked.map((h) => h["X-DP-Model"])).toEqual(Array(4).fill("draft:cards"));
+      expect(asked.map((h) => h["X-DP-Project"])).toEqual(Array(4).fill("one"));
+    } finally {
+      vi.unstubAllGlobals();
+      pageApi.setProject(null);
+      pageApi.setContext("main", null);
+    }
   });
 });

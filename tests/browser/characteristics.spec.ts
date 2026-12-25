@@ -9,7 +9,7 @@ import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
 import type { MetricsResponse } from "../../src/shared/types.js";
 import { api, callAs, expect, node, openDiagram, ROLE_USERS, signIn, test, waitUntil } from "./fixtures.js";
 import { openSite, watch } from "./exportSite.js";
-import { APP, BANK, decisionFile, gapCell, openTable, PAY, rate, repo, send, stored, storedRow, tableRows, writeRatings } from "./characteristicsHelpers.js";
+import { APP, BANK, decisionFile, gapCell, gate, newDraft, openTable, PAY, quiet, rate, repo, send, stored, storedRow, tableRows, writeRatings } from "./characteristicsHelpers.js";
 
 const KEY = "containers-internet-banking-system";
 
@@ -175,7 +175,12 @@ test.describe("stars", () => {
     await page.keyboard.press("Space");
     await waitUntil(async () => storedRow(server, APP, "Elasticity")?.rating === 4);
     await expect(page.getByTestId("rate-Elasticity-4")).toHaveAttribute("aria-checked", "true");
+    let sent = 0;
+    page.on("request", (r) => void (r.method() === "PATCH" && sent++));
     await page.keyboard.press("Space");
+    await quiet(page);
+    expect(sent).toBe(0);
+    await expect(page.getByTestId("rate-Elasticity-4")).toHaveAttribute("aria-checked", "true");
     const field = page.getByTestId("rating-value-Elasticity");
     await field.fill("4.25");
     await field.press("Enter");
@@ -184,8 +189,6 @@ test.describe("stars", () => {
     // Five stars are not what it has: none is said to be chosen, and the nearest whole one is where the group is entered.
     await expect(page.getByTestId("char-row-Elasticity").locator('[data-testid^="rate-"][aria-checked="true"]')).toHaveCount(0);
     await expect(page.getByTestId("rate-Elasticity-4")).toHaveAttribute("tabindex", "0");
-    // The second Space sent nothing.
-    expect(storedRow(server, APP, "Elasticity")?.rating).toBe(4.25);
   });
 
   test("Escape on a text that is no number takes it back and leaves the page open", async ({ page }) => {
@@ -243,6 +246,81 @@ test.describe("stars", () => {
     release();
     await expect(page.getByTestId("rating-value-Elasticity")).toHaveValue("2");
     await waitUntil(async () => storedRow(server, APP, "Elasticity")?.rating === 2);
+  });
+
+  test("an undo that waits for a star goes to the version it was pressed in, also when another is on screen by then", async ({ page, server }) => {
+    const draft = await newDraft(server, "Option A");
+    await rate(server, APP, { name: "Elasticity", rating: 3 }, draft);
+    await page.reload();
+    await openTable(page, APP);
+    await page.getByTestId("rate-Elasticity-2").click();
+    await waitUntil(async () => storedRow(server, APP, "Elasticity")?.rating === 2);
+    await quiet(page);
+    const save = gate();
+    await page.route("**/api/elements/**", async (route) => {
+      await save.until;
+      await route.continue();
+    });
+    await page.getByTestId("rate-Elasticity-5").click();
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.getByTestId("version-showing").selectOption(`draft:${draft}`);
+    await expect(page.getByTestId("rating-value-Elasticity")).toHaveValue("3");
+    const undone = page.waitForResponse("**/api/undo");
+    save.open();
+    expect((await undone).ok()).toBe(true);
+    expect(storedRow(server, APP, "Elasticity")?.rating).toBe(2);
+    expect(storedRow(server, APP, "Elasticity", draft)?.rating).toBe(3);
+  });
+
+  test("an undo pressed before a star is refused takes back nothing else", async ({ page, server }) => {
+    await openTable(page, APP);
+    await page.getByTestId("rate-Elasticity-2").click();
+    await waitUntil(async () => storedRow(server, APP, "Elasticity")?.rating === 2);
+    await quiet(page);
+    const save = gate();
+    let undone = 0;
+    page.on("request", (r) => void (r.url().endsWith("/api/undo") && undone++));
+    await page.route("**/api/elements/**", async (route) => {
+      await save.until;
+      await route.fulfill({ status: 422, json: { detail: "Not today" } });
+    });
+    await page.getByTestId("rate-Elasticity-5").click();
+    await page.keyboard.press("ControlOrMeta+z");
+    save.open();
+    await expect(page.getByTestId("error")).toContainText("Not today");
+    await quiet(page);
+    expect(undone).toBe(0);
+    expect(storedRow(server, APP, "Elasticity")?.rating).toBe(2);
+    await expect(page.getByTestId("rating-value-Elasticity")).toHaveValue("2");
+    // The next undo is one again.
+    await page.keyboard.press("ControlOrMeta+z");
+    await waitUntil(async () => storedRow(server, APP, "Elasticity") === undefined);
+  });
+
+  test("the reason of a refused save stays when Back opens another version meanwhile", async ({ page, server }) => {
+    const draft = await newDraft(server, "Option A");
+    await page.reload();
+    await openTable(page, APP);
+    await page.evaluate((to) => (window.location.hash = to), `#/d/landscape?m=draft:${draft}&p=characteristics/${APP}`);
+    await expect(page.getByTestId("version-showing")).toHaveValue(`draft:${draft}`);
+    await quiet(page);
+    const [save, state] = [gate(), gate()];
+    await page.route("**/api/elements/**", async (route) => {
+      await save.until;
+      await route.fulfill({ status: 422, json: { detail: "Not today" } });
+    });
+    await page.route("**/api/state", async (route) => {
+      await state.until;
+      await route.continue();
+    });
+    await page.getByTestId("rating-value-Elasticity").fill("2.5");
+    await page.goBack();
+    save.open();
+    await expect(page.getByTestId("error")).toContainText("Not today");
+    state.open();
+    await expect(page.getByTestId("version-showing")).toHaveValue("main");
+    await quiet(page);
+    await expect(page.getByTestId("error")).toContainText("Not today");
   });
 
   test("two quick edits of two rows are both kept, and somebody else's edit of a third row stays", async ({ page, server }) => {
@@ -532,9 +610,14 @@ test.describe("the list of characteristics", () => {
     await page.getByTestId("char-save").click();
     await expect(page.getByRole("dialog")).toContainText('"Simplicity" needs a name.');
     expect(await indexOf(server, "Simplicity")).toBe(simplicity);
-    // An added entry with nothing in it is nothing.
+    // An added entry that only says it is a quality says something.
     await page.getByTestId(`char-name-${simplicity}`).fill("Simplicity");
     await page.getByTestId("char-add").click();
+    await page.getByTestId(`char-quality-${before}`).check();
+    await page.getByTestId("char-save").click();
+    await expect(page.getByRole("dialog")).toContainText("This entry needs a name.");
+    // One with nothing in it is nothing.
+    await page.getByTestId(`char-quality-${before}`).uncheck();
     await page.getByTestId("char-save").click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     expect(((await api(server, "/state")).characteristics as unknown[]).length).toBe(before);
@@ -652,6 +735,18 @@ test.describe("expected impact in a decision", () => {
     const text = fs.readFileSync(file, "utf-8");
     expect(text).toContain("Keep sessions in the shared cache");
     expect(text).toMatch(/^impacts: nonsense$/m);
+
+    // Replaced with nothing it goes, and the editor says so before.
+    await page.getByTestId("decision-edit").click();
+    await page.getByTestId("impact-replace").click();
+    await expect(page.getByTestId("impact-gone")).toContainText("saving takes away what is written");
+    await page.getByTestId("impact-add").click();
+    await expect(page.getByTestId("impact-gone")).toHaveCount(0);
+    await page.getByTestId("impact-0-remove").click();
+    await expect(page.getByTestId("impact-gone")).toBeVisible();
+    await page.getByTestId("decision-save").click();
+    await expect(page.getByTestId("decision-editor")).toHaveCount(0);
+    expect(fs.readFileSync(file, "utf-8")).not.toMatch(/^impacts:/m);
   });
 
   test("a name that is no longer in the list can stay", async ({ page, server }) => {

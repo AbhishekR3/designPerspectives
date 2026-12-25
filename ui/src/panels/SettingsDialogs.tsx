@@ -270,7 +270,7 @@ export function CharacteristicsEditor({ items, onClose, mutate }: { items: Chara
     return was && !isQuality(was) ? (was.category ?? "") : "";
   };
   // An added entry with nothing in it is nothing. One without a name that says more would go, with its ratings, without a word.
-  const nameless = (r: (typeof rows)[number]) => !r.name.trim() && (r.previousName !== null || !!r.description.trim() || !!r.measure?.trim());
+  const nameless = (r: (typeof rows)[number]) => !r.name.trim() && (r.previousName !== null || !!r.description.trim() || !!r.measure?.trim() || isQuality(r));
   const [busy, guard] = useBusy();
   const confirmLeave = useUnsavedGuard(useChanged(rows), { scope: "dialog", onDiscard: onClose });
   const cancel = async () => (await confirmLeave()) && onClose();

@@ -113,6 +113,11 @@ export function ImpactFields({
           <button type="button" className="add" onClick={() => onRows([...rows, newImpactRow(rows)])} data-testid="impact-add">
             + Add an expected impact
           </button>
+          {unread !== undefined && rows.length === 0 && (
+            <p className="warn-note" role="status" data-testid="impact-gone">
+              With no impact added here, saving takes away what is written.
+            </p>
+          )}
           {unread !== undefined && (
             <button type="button" className="add" onClick={() => replace(false)} data-testid="impact-keep">
               Keep it as written

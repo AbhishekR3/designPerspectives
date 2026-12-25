@@ -57,8 +57,10 @@ function logged(kind: LogEntry["kind"], message: string): Pick<Snapshot, "log" |
   return { log: [{ id: nextId++, kind, message, at: Date.now() }, ...snap.log].slice(0, LOG_MAX), unread: snap.unread + 1 };
 }
 
+let reported = 0;
 const setError = (message: string | null, action: ErrorAction | null = null) => {
   if (suspended && message !== null) return;
+  if (message !== null) reported++;
   if (snap.error !== message || snap.errorAction !== action)
     set({ error: message, errorAction: message === null ? null : action, ...(message !== null && snap.error !== message ? logged("error", message) : {}) });
 };
@@ -106,8 +108,11 @@ export async function run<T>(action: () => Promise<T>, opts?: { success?: string
   }
 }
 
-/** The error shown now, also between two renders. */
-export const shownError = (): string | null => getSnapshot().error;
+/**
+ * How many errors were reported so far, also between two renders. What worked takes away an older error only while this has not
+ * moved on: an error that came meanwhile is about something else, also when it says the same.
+ */
+export const errorsSoFar = (): number => reported;
 
 /** The current error and a setter for it (null clears it; an optional action is offered as a button). */
 export function useErrorSlot(): [string | null, (message: string | null, action?: ErrorAction | null) => void] {

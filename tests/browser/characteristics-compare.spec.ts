@@ -2,7 +2,7 @@
 
 import type { Page } from "@playwright/test";
 import { expect, node, openDiagram, test, waitUntil, type Server } from "./fixtures.js";
-import { APP, gapCell, newDraft, openTable, quiet, rate, repo, send, storedRow } from "./characteristicsHelpers.js";
+import { APP, gapCell, gate, newDraft, openTable, quiet, rate, repo, send, storedRow } from "./characteristicsHelpers.js";
 
 const KEY = "containers-internet-banking-system";
 
@@ -169,11 +169,6 @@ test.describe("a compared draft that goes", () => {
     await page.reload();
     await openTable(page, APP, `m=draft:${a}&c=draft:${b}&`);
     await expect(page.getByTestId("characteristics-compared")).toContainText("Option B");
-    const gate = () => {
-      let open = (): void => undefined;
-      const until = new Promise<void>((resolve) => (open = resolve));
-      return { open, until };
-    };
     const [state, save] = [gate(), gate()];
     let asked = false;
     await page.route("**/api/state", async (route) => {
@@ -198,6 +193,29 @@ test.describe("a compared draft that goes", () => {
     await expect(gapCell(page, "Elasticity")).toHaveText("Nothing needed");
     await expect(page.getByTestId("rating-value-Elasticity")).toHaveValue("4");
     await expect(page.getByTestId("error")).toContainText('The draft "Option B" is gone');
+  });
+
+  test("discarded elsewhere, and the project was left before the answer came: Home stays as it is", async ({ page, server }) => {
+    const { b } = await comparing(page, server);
+    await quiet(page);
+    const state = gate();
+    let asked = 0;
+    await page.route("**/api/state", async (route) => {
+      asked++;
+      await state.until;
+      await route.continue();
+    });
+    await send(server, "DELETE", `/drafts/${b}`);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await waitUntil(async () => asked === 1);
+    await page.evaluate(() => (window.location.hash = "#/home"));
+    await expect(page.getByTestId("home-page")).toBeVisible();
+    const answered = page.waitForResponse("**/api/state");
+    state.open();
+    expect((await answered).status()).toBe(404);
+    await quiet(page);
+    expect(await page.evaluate(() => window.location.hash)).toBe("#/home");
+    await expect(page.getByTestId("error")).toHaveCount(0);
   });
 
   test("discarded elsewhere while the table is open: the next save ends the comparison and is kept", async ({ page, server }) => {

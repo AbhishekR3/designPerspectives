@@ -12,7 +12,7 @@ import { loadInterview, scanProject } from "../../src/import/importStatus.js";
 import { createApp } from "../../src/server/app.js";
 import type { ChecklistItem, ImportFile, InterviewCard, InterviewResponse } from "../../src/shared/types.js";
 import { api, callAs, expect, ROLE_USERS, signIn, sizeTo, test, type Server } from "./fixtures.js";
-import { answered, answersOf, at, brought, cardOf, interview, openAt, opened, part, row, scanned, STRIPE, tabTo, type Said } from "./interviewHelpers.js";
+import { answered, answersOf, at, brought, cardOf, interview, openAt, opened, part, question, row, scanned, STRIPE, tabTo, type Said } from "./interviewHelpers.js";
 
 test.use({ project: "empty" });
 
@@ -173,6 +173,8 @@ test("with the keyboard: Use this fills the field and saves nothing, the next sa
   expect((await cardOf(server, STRIPE))!.answer).toMatchObject({ choice: "yes", values: { description: REFUNDS }, taken: { description: "bmo" } });
 
   // Later it still says whose words they are, until a person writes others.
+  // First the page has moved on: an address set before that is the one it has, and the question would not be opened again.
+  await expect(question(page, STRIPE)).toHaveCount(0);
   await openAt(page, `c1|${STRIPE}`);
   await at(page, STRIPE);
   await expect(page.getByTestId("iv-from-bmo-description")).toHaveText("from BMO");
