@@ -21,7 +21,7 @@ _Fact:_ the twelve features A to L of [product-vision.md](product-vision.md), th
 
 - [x] 0.6.0 released: version bump in `package.json` and the README, changelog section, tag, GitHub release (PRO-11, "Making a release"). Checked on 2026-12-23: the tag is on `main`, `package.json` at the tag says 0.6.0, and the release notes are the changelog section word for word. It has no package attached; that began with 0.6.1.
 - [ ] Waves of each group built, merged to `main`, with a review file `docs/waves/wave-NN-review.md` and the wave file deleted ([waves/README.md](waves/README.md#closing-a-wave)): 0.6.1 (23, 28a), 0.7.0 (26, 24, 21a), 0.8.0 (1, 30, 2, 25), 0.9.0 (3, 16, 4, 27, 32a, 34), 0.10.0 (5, 14a, 33, 15), 0.11.0 (6, 7, 8, 31), 0.12.0 (9, 11, 18, 17, 19), 0.13.0 (14b, 13, 22, 20), 0.14.0 (21b, 29), 0.15.0 (32b, 35, 28b). Wave 28a has no release of its own: it ships with the next release after it is merged.
-- [ ] 0.6.1, 0.7.0, 0.8.0, 0.9.0, 0.10.0, 0.11.0, 0.12.0, 0.13.0, 0.14.0 and 0.15.0 each released the same way, in order. Checked on 2026-12-23 for 0.6.1, 0.7.0, 0.8.0, 0.9.0 and 0.10.0: each has its tag on `main`, a GitHub release with the changelog section word for word, and the package attached.
+- [ ] 0.6.1, 0.7.0, 0.8.0, 0.9.0, 0.10.0, 0.11.0, 0.12.0, 0.13.0, 0.14.0 and 0.15.0 each released the same way, in order. Checked on 2026-12-24 for 0.6.1, 0.7.0, 0.8.0, 0.9.0, 0.10.0 and 0.11.0: each has its tag on `main`, a GitHub release with the changelog section word for word, and the package attached.
 - [ ] Each feature, one line each, works end to end on the demo and on a real project:
   - [ ] A C4 modelling (five levels, flows, conditions and variants)
   - [ ] B Single source of truth (every diagram computed from the one model)

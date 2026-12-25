@@ -2,11 +2,11 @@
 
 |                 |                                                                                                                                                                                                    |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Status**      | Owner answers applied. Ratings take quarter steps (the rule is built before the waves; this wave builds the UI). Ready to run after Waves 7 and 8                                                  |
-| **Branch**      | `feat/w09-characteristics-table`, from `main` after Wave 8 is merged                                                                                                                               |
+| **Status**      | Owner answers applied. Waves 7 (PR #78) and 8 (PRs #80, #81) are built. Ready to run; OQ-MOD-2, OQ-MOD-3 and OQ-MOD-4 are waited for only where they matter                                        |
+| **Branch**      | `feat/w09-characteristics-table`, from `main` after the 0.11.0 release                                                                                                                             |
 | **Size**        | M                                                                                                                                                                                                  |
 | **Release**     | 0.12.0 (with Waves 11, 18, 17, 19)                                                                                                                                                                 |
-| **Depends on**  | Wave 7 (coupling hints from the model, and the Metrics page its hint chips link to). Works without it if the hints are left out. The 0.25-step rating rule is already in place (pre-wave item C-1) |
+| **Depends on**  | Wave 7 (built: coupling hints from the model, and the Metrics page its hint chips link to). The 0.25-step rating rule is already in place (pre-wave item C-1)                                      |
 | **Owner items** | 7 ([README.md](README.md#where-each-item-went))                                                                                                                                                    |
 
 Read [README.md](README.md) first: its rules, agents and checks apply to this wave.
@@ -33,58 +33,73 @@ Ratings come from people. BMO's proposed ratings come in Wave 11.
 
 **Ratings**
 
-- Ratings are `dp.characteristics` entries `[{name, rating 1 to 5 in steps of 0.25, driving, note}]`, on elements only. People and relationships have none (`src/shared/types.ts:47-52`). A value that is not a multiple of 0.25 is an error, never truncated (pre-wave item C-1).
-- `cleanCharacteristics` drops any other key (`src/core/modelEdits.ts`).
-- `rewriteCharacteristics` handles renames (`:1541-1552`).
+- Ratings are `dp.characteristics` entries `[{name, rating 1 to 5 in steps of 0.25, driving, note}]`, on elements only. People and relationships have none (`src/shared/types.ts:51-56`). A value that is not a multiple of 0.25 is an error, never truncated (pre-wave item C-1). An entry has no date and no person.
+- `cleanCharacteristics` drops any other key (`src/core/modelEdits.ts:669`).
+- `rewriteCharacteristics` handles renames, on elements only (`:2385`).
 
 **The characteristics list**
 
-- It lives in the sidecar, with 12 defaults (`src/core/designPerspectivesFile.ts:42-55`, `:175`).
-- Extra keys survive on disk (`:227-231`, `:338`).
-- `PUT /api/characteristics` drops them (`src/server/routes/sidecar.ts:114-135`).
+- It lives in the sidecar, with 12 defaults (`src/core/designPerspectivesFile.ts:26-39`). A list equal to the default is left out of the file (`:302-310`) and filled in on reading (`:156`).
+- Extra keys survive on disk (`:168-174`, `:296`).
+- `PUT /api/characteristics` drops them (`src/server/routes/sidecar.ts:122-143`), and the state sends only name and description (`src/server/routeContext.ts:130`).
 
 **UI**
 
-- The star widget (`ui/src/panels/listEditors.tsx:535-605`, stars at `:556-571`): whole stars today.
-- The `@char:<name>` overlay (`ui/src/colourOverlays.ts:33-51`, `:130`, `:152-155`).
-- The badge for driving characteristics (`ui/src/canvas/BoxesAndLines.tsx:325`, `:467-469`).
+- `CharacteristicsEditor` (`ui/src/panels/listEditors.tsx:564-686`): whole-star clicks (`:606-622`) and a number field for quarters (`:623-645`).
+- The `@char:<name>` overlay, one for every listed characteristic, coloured by the nearest whole rating, with the exact value on the chip (`ui/src/colourOverlays.ts:31-71`, `:124-132`, `:147-180`).
+- The badge for driving characteristics (`ui/src/canvas/BoxesAndLines.tsx:350`, `:506`).
 
 **Comparing versions**
 
-- The diff reports the characteristics field before and after (`src/core/diff.ts:53`, `:106-112`, `:133-149`).
-- `resolveCompare` falls back to `resolve`, so comparing two drafts already works on the server (`src/server/routeContext.ts:313-322`).
+- The diff reports the characteristics field before and after (`src/core/diff.ts:74`, `:138-144`, `:171-187`).
+- `resolveCompare` falls back to `resolve`, so comparing two drafts already works on the server (`src/server/routeContext.ts:451-460`). The UI does not offer it (`ui/src/drafts/DraftList.tsx`, `ui/src/preferences.ts`).
 
 **Decisions and the book**
 
-- Decisions keep their front matter in `META` (`src/core/decisions.ts:59-72`). An `impacts` key can be added there.
+- Decisions keep their front matter in `META` (`src/core/decisions.ts:95-110`). An `impacts` key can be added there. An unknown key is kept as written.
 - The book suggests about seven driving characteristics (notes `fundamentals-of-software-architecture-richards-ford.md:89`), with the worksheet at `:95`.
+
+**To reuse**
+
+- Compare in one GET: `metricsResponse(shown, compared)` with the old figures (`src/core/metrics.ts:224`, `:263`; `src/server/routes/metrics.ts`).
+- The page: `ui/src/pages/MetricsPage.tsx` (an address per figure, Escape, 200 rows then "Show all", a table that scrolls by keyboard). The figures' words are in `src/shared/metricFigures.ts`. `useFindings` and `useMetrics` ask only while something shows them.
+- `shownOwner` (`src/shared/owner.ts`), `decisionNeedsLook` (`src/shared/decisionAlerts.ts`), `toCsv` (`src/shared/csv.ts`), rule limits (`RuleDef.params`, `src/shared/rules.ts`), `inScope` and `involvedIn` (`src/core/designReview.ts`), `findingsRunner` (`src/server/findingsRun.ts`).
 
 ## Design
 
-1. **Needed stars.** A `target` (1 to 5, steps of 0.25) on each rating entry (★Q9.1).
+1. **Needed stars.** A `target` (1 to 5, steps of 0.25) on each rating entry (★Q9.1), in `dp.characteristics`: no new `dp.*` key. Update the key's line in the `modelEdits.ts` header.
    - A container without its own target shows its system's, labelled "from the system".
-   - Gap = target − rating; it can be fractional and is shown to two decimals.
-   - **Quarter-star UI.** A click sets a whole star; a number field beside the stars takes quarters (3.25 yes, 3.3 refused with the reason). The stars show the number beside them, and the colour follows the nearest whole band (3.25 is a 3). The `@char` and gap overlay bands use the same rule. Keyboard editable.
-2. **Keep extra keys.** Fix `PUT /api/characteristics` so definitions keep keys such as `measure` and `category`.
-   - **Extensibility.** `DEFAULT_CHARACTERISTICS` gains "Extensibility" (only new projects get a new default; existing projects keep their list, and the wave says so). A "Qualities" row group in the table holds characteristics that no diagram or overlay can show.
-   - **Vitality** is a computed health row, not a rating: the share of objects rated, the age of ratings and of decisions, and the number of open findings and "needs a look" items. Its formula is shown in the row ("How it is calculated") and the inputs are listed; it never sets stars. Class computed.
-3. **The table page** (`p=characteristics`). Editing ratings needs `edit` on main or `draft.edit` in a draft; viewing needs `open`.
-   - Scope: a system, a container, or the current selection.
-   - Rows: the characteristics, driving ones first. More than 7 driving gives a warning (Q9.4).
+   - Gap = target − rating; it can be fractional and is shown to two decimals. "Needed but not rated" is "not rated".
+   - A row with only a target survives `cleanCharacteristics`; `validate.ts` checks `target` as it checks `rating`.
+   - **Quarter stars.** Reuse the control of `CharacteristicsEditor` for needed stars and in the table. The number field, the nearest-band colour and the chip exist. Keyboard editable.
+2. **Keep extra keys.** Fix `PUT /api/characteristics` so definitions keep keys such as `measure` and `category`, through a rename too. Send them in the state and add them to `CharacteristicDef`.
+   - **Extensibility.** `DEFAULT_CHARACTERISTICS` keeps its 12: it is what a file with no list means. A second list of 13 is written by `initProject` for new projects. Existing projects do not change. The demo sets the list itself (`scripts/make-demo.ts`).
+   - **Qualities.** Definitions with `category: "quality"` are grouped as Qualities. The Characteristics dialog gets a choice for it, so that a project that adds Extensibility by hand can group it too.
+   - **Renames** also reach lenses (`@char:<name>`, `@gap:<name>`) and `impacts`. From the code, renaming a characteristic that a lens starts on looks refused today (`validate.ts`); test it.
+   - **Vitality** is computed health, not a rating: the share of objects rated, the age of ratings and of decisions, and the number of open findings and "needs a look" items. Each shows its formula ("How it is calculated") and its inputs; none sets stars. An input that a version or an export cannot give is "not counted", with the reason, never 0. Recommended and built this way, waiting for OQ-MOD-3: separate figures, no single score.
+3. **The table page** (`p=characteristics[/<element>]`: the scope is in the address, because opening a page clears the selection). Editing ratings needs `edit` on main or `draft.edit` in a draft; viewing needs access to the project and no permission of its own.
+   - Scope: a system or a container, or the whole model.
+   - Rows: the characteristics, driving ones first. More than 7 driving gives a warning (item 8).
    - Columns: Needed ★, Current ★, Gap, Why (the note), Source, and Decisions.
-     - Source is a person, or a BMO proposal that was accepted (Wave 11).
+     - Source is who set the rating and when (`by`, `at`, set by the server, never by a request), or "not recorded" for older ratings. An accepted BMO proposal (Wave 11) shows the person who accepted it. Recommended, waiting for OQ-MOD-2.
      - Decisions lists the decisions that affect it, with their expected impact.
-   - Stars are edited in place. The table exports as CSV and Markdown.
+   - Stars are edited in place. The table exports as CSV and Markdown; gaps and impacts are number cells in CSV.
 4. **Compare.**
-   - A version picker on each side: main, a draft, or a git ref. Two drafts can be compared (option A against option B).
+   - One GET, `/api/characteristics`, over a pure `src/shared/characteristics.ts`, built as `metricsResponse` is. The server computes both sides: the page does not have the other version's inherited targets or list.
+   - A version picker on each side: main, a draft, or a git ref. Two drafts can be compared (option A against option B): extend `validCompare`, `recentLabel` and the compare control.
    - Each row shows ▲, ▼ or ● for its change.
    - A summary line, for example "This draft: Scalability ▲1, Simplicity ▼1".
 5. **Expected impact in decisions** (Q9.2).
-   - The decision front matter gets `impacts: [scalability:+1, simplicity:-1]`, checked against the characteristics list.
+   - The decision front matter gets `impacts: [scalability:+1, simplicity:-1]`. A name is matched without case and split at the last ":". The range and step follow from the stars: from -4 to +4, in steps of 0.25. An edit refuses an unknown name; a name that goes later is a finding, never a `decisionErrors` entry, and a hand-written value never makes the file unreadable.
    - The table shows "expected by ADR-0007" next to the draft's real change.
-   - The diff gets a field and a label for it.
-6. **Hints** (Q9.3). From Wave 7's coupling numbers, for example modularity from cycles and instability. Shown as hint chips, never written into the stars. Each chip links to the Metrics page's "How it is calculated" panel for its figure (`p=metrics/ca`, `ce`, `instability` or `cycle`, built in Wave 7). (Distance from the main sequence is not available: Wave 7 does not compute it.)
-7. **Overlay.** A "gap" mode for the `@char:<name>` overlay, coloured by needed − current.
+   - The diff gets the field and its label (`DECISION_FIELDS`).
+6. **Hints** (Q9.3). From Wave 7's coupling numbers, for example modularity from cycles and instability. Shown as neutral hint chips (COD-12: a high number is not bad in itself), never written into the stars. Each chip opens the Metrics page's "How it is calculated" panel for its figure (`p=metrics/ca`, `ce`, `instability` or `cycle`). (Distance from the main sequence is not available: Wave 7 does not compute it.)
+7. **Overlay.** `@gap:<name>`, a spec of its own (an unknown `@` name reads as a tag group). Add it to `colourOverlays.ts`, `validate.ts`, the lens dialog (`SettingsDialogs.tsx`) and `OverlayDock.tsx`. Bands: met or above; short by up to 1; by up to 2; by more; no key when not rated or nothing is needed.
+8. **The warning** (Q9.4) is a rule in `RULES` (MOD-19): dp's own, on, warning, one finding per element, counting its own ratings only. It has a limit "from", default 8, because a limit counts from itself on (MOD-20).
+9. **What goes where.**
+   - `target` is in the element's unit and the field "Characteristics". An element is one merge unit, so two drafts that rate the same element conflict; this stays.
+   - One shared function words ratings, for `fieldShown` (`ChangeList.tsx`) and `fieldValue` (`cliReports.ts`), as conditions and data access have. Today the page drops the keys' names and `dp diff` prints JSON.
+   - BMO context packs already carry the rating rows as JSON, so the golden packs change. Only stored values are sent.
 
 ## Determinism
 
@@ -102,7 +117,7 @@ The owner answered Part A and left Part B blank, so every Q below uses its recom
 - **Q9.2:** a decision can state its expected impact on characteristics.
 - **Q9.3:** metric hints only; they never set stars.
 - **Q9.4:** more than seven driving characteristics gives a warning.
-- **Q9.5:** an older dp drops the new value when it saves, and refuses to save an element whose rating is not a whole number (for example 3.25); the release notes say so.
+- **Q9.5:** dp 0.6.1 to 0.11.0 drop `target` from an element when its ratings are edited there, and keep `impacts`; only 0.6.0 refuses a rating such as 3.25. The release notes say so.
 - Q9.1 to Q9.5 hold as recommended. Hints come from the model's coupling and cycles, because Wave 7 measures the model.
 - **Extensibility** is a rated characteristic and **vitality** a computed health row with its formula shown.
 - **Vision:** feature L, the "-ilities". Risk storming, which was to follow this wave, is a planned feature with no release.
@@ -160,13 +175,13 @@ _The owner's words as written. Every question here is answered and applied. When
 
 ### Q9.5 Older versions of dp
 
-**Analysis** [Fact]. An older dp drops the new "needed" value when it saves, because it drops keys it doesn't know.
+**Analysis** [Fact]. dp 0.6.1 to 0.11.0 drop the new "needed" value from an element when its ratings are edited there, because they drop keys of a rating they don't know.
 
 **Recommended.** Accept it and say so in the release notes. A team should upgrade together.
 
 **Owner's thinking:** Go with what you think is best.
 
-**Applied.** As recommended: accept it and say so in the release notes. An older dp also refuses an element rated 3.25.
+**Applied.** As recommended: accept it and say so in the release notes. Only 0.6.0 also refuses an element rated 3.25.
 
 ## Carried over
 
@@ -179,40 +194,46 @@ _The owner's words as written. Every question here is answered and applied. When
 
 ## Steps and agents
 
-| #   | Step                                                                                     | Agent · model            | Files                                                                                                                                           | Done when                                                       |
-| --- | ---------------------------------------------------------------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| 1   | Re-anchor                                                                                | Explore · Haiku          | The files above                                                                                                                                 | Anchors confirmed                                               |
-| 2   | Target, inheritance, the PUT fix, `impacts`, Extensibility default, vitality computation | general-purpose · Sonnet | `modelEdits.ts`, `types.ts`, `routes/sidecar.ts`, `decisions.ts`, `diff.ts`                                                                     | Round trips are byte-stable; the diff shows targets and impacts |
-| 3   | Table page, compare, quarter-star widget (number field, nearest-band colour)             | general-purpose · Sonnet | `ui/src/pages/CharacteristicsPage.tsx` (new), `ui/src/panels/listEditors.tsx`, `App.tsx`, `useNavigation.ts`, `useModel.ts` (two versions)      | Edits in place work; the compare works across drafts and refs   |
-| 4   | Hints and the gap overlay                                                                | general-purpose · Sonnet | `colourOverlays.ts`, `src/core/metrics.ts` (read)                                                                                               | Hints are never written to stars                                |
-| 5   | Tests by another agent                                                                   | general-purpose · Sonnet | `tests/unit/`, `tests/browser/`                                                                                                                 | Tests as listed below                                           |
-| 6   | Demo and docs                                                                            | general-purpose · Haiku  | `scripts/make-demo.ts` (targets in the demo), decisions.md, the review file (notes for the release entry, not the CHANGELOG), README, CLAUDE.md | `make-demo` result committed                                    |
-| 7   | Review                                                                                   | main session             | —                                                                                                                                               | `/code-review` (high) findings fixed                            |
+| #   | Step                                                                                                              | Agent · model            | Files                                                                                                                                                                                   | Done when                                                       |
+| --- | ----------------------------------------------------------------------------------------------------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| 1   | Re-anchor                                                                                                         | Explore · Haiku          | The files above                                                                                                                                                                         | Anchors confirmed                                               |
+| 2   | Target, inheritance, the PUT fix, `impacts`, the new-project list, vitality, the rule, the GET, the words for diffs | general-purpose · Sonnet | `modelEdits.ts`, `types.ts`, `shared/characteristics.ts` (new), `designPerspectivesFile.ts`, `project.ts`, `routes/`, `routeContext.ts`, `decisions.ts`, `diff.ts`, `cliReports.ts`, `shared/rules.ts`, `core/rules/`, `validate.ts` | Round trips are byte-stable; the diff shows targets and impacts |
+| 3   | Table page, compare, export                                                                                       | general-purpose · Sonnet | `ui/src/pages/CharacteristicsPage.tsx` (new), `listEditors.tsx`, `App.tsx`, `useNavigation.ts` (address, heading and focus), `useModel.ts`, `DraftList.tsx`, `preferences.ts`, `ChangeList.tsx`, `src/export/snapshot.ts` | Edits in place work; the compare works across drafts and refs   |
+| 4   | Hints and the gap overlay                                                                                         | general-purpose · Sonnet | `colourOverlays.ts`, `OverlayDock.tsx`, `SettingsDialogs.tsx`, `validate.ts`, `src/core/metrics.ts` (read)                                                                             | Hints are never written to stars                                |
+| 5   | Tests by another agent                                                                                            | general-purpose · Sonnet | `tests/unit/`, `tests/browser/`                                                                                                                                                         | Tests as listed below                                           |
+| 6   | Demo and docs                                                                                                     | general-purpose · Haiku  | `scripts/make-demo.ts` (the list and targets in the demo), the docs listed below                                                                                                        | `make-demo` result committed                                    |
+| 7   | Review                                                                                                            | main session             | —                                                                                                                                                                                       | `/code-review` (high) findings fixed                            |
 
 ## Required in this wave
 
-- **Routes.** Edits go through the existing element update and characteristics routes (permission `edit`, or `draft.edit` in a draft). Any new route gets a `ROUTE_RULES` entry.
-- **Hub.** The project's permissions apply; the table never shows an element hidden from the person by their role.
+- **Routes.** Edits go through the existing element update and characteristics routes (permission `edit`, or `draft.edit` in a draft). A new GET needs no `ROUTE_RULES` entry; a new changing route does.
+- **Hub.** The project's permissions apply. The computation takes a `hidden` set, empty until Wave 19.
 - **Read-only mode.** The table can be viewed but not edited.
-- **Model data.** `target` and `impacts` need units, diff labels, merge, the change list and `dp diff`.
-- **Static export.** It includes the table.
-- **Notes for the release entry** (in the review file; the release change writes the CHANGELOG): an older dp drops `target` when it saves and refuses an element rated 3.25 (Q9.5).
+- **Model data.** `target` and `impacts` need diff labels, merge, the change list and `dp diff` (Design 5 and 9).
+- **Static export.** It includes the table, with no switch: the new answer joins `SNAPSHOT_PATHS` with a cleaning table (`src/export/snapshot.ts`). An export without `--date` has no date, so no ages. Hint chips link only with `--with metrics`.
+- **Surface.** The public-surface snapshot changes and the review file says why. Compat fixtures never change.
+- **Notes for the release entry** (in the review file; the release change writes the CHANGELOG): what an older dp does with `target` and `impacts` (Q9.5); existing projects do not gain Extensibility.
 
 ## Tests
 
-- **Targets and ratings.** Cleaning (1 to 5 in steps of 0.25; 3.3 is an error, not truncated); inheritance from the system; the gap with two decimals; the colour band of 3.25.
-- **Extensibility and vitality.** A new project lists Extensibility, an existing one does not gain it; the vitality row shows its formula and changes when ratings or findings change; it never sets stars.
-- **The characteristics PUT** keeps extra keys.
-- **`impacts`.** It parses and serializes byte-identically, and a name not in the list is refused.
-- **Compare.** Two drafts; a draft against a git ref.
+- **Targets and ratings.** Cleaning (1 to 5 in steps of 0.25; 3.3 is an error, not truncated); a row with only a target stays; editing a rating keeps the target; inheritance from the system; the gap with two decimals; the colour band of 3.25; two drafts that rate one element conflict.
+- **Extensibility and vitality.** A new project lists Extensibility; a project with no stored list still has 12; vitality shows its formulas, changes when ratings or findings change, says "not counted" where it cannot look, and never sets stars.
+- **The characteristics PUT** keeps extra keys. A rename reaches lenses and `impacts`, also the one a lens starts on.
+- **`impacts`.** It parses and serializes byte-identically; an edit refuses an unknown name; a name removed later is a finding.
+- **The rule.** 7 driving gives nothing and 8 a warning; a project's limit changes it.
+- **Source** (if OQ-MOD-2 is answered a). `by` and `at` are set by the server only, and no context pack holds the name.
+- **Compare and export.** Two drafts; a draft against a git ref; the exported table, with and without a date.
+- **Scale.** One `timedBest` case beside "L metrics" (`tests/unit/scale.test.ts`).
 - **Browser.** Edit stars in the table (a click and the number field); open the compare view; use the gap overlay; a hint chip opens the Metrics page's panel.
 
 ## Docs
 
-- **New decision entry:** needed and current; inheritance; `impacts` in decisions; hints are never written into ratings.
-- **README:** the table.
-- **CLAUDE.md:** `CharacteristicsPage.tsx`.
-- **The review file** (not the CHANGELOG, which the release change writes): this wave's entries.
+- **`docs/decisions.md`** (edit entries, no new entry for what an entry already covers): MOD-14 (needed and current, inheritance, the list, hints never written, what an older dp does) and its row under "Decided, not built"; REC-04 (`impacts`); DRF-04 (compare with `draft:<id>`); PRO-18 (the table in the export); STK-04 (`target`, additive); MOD-20 (the new rules, its counts, and the sentence on waiting lines, which follows OQ-MOD-4). Record the changes in `decisions-history.md`.
+- **OQ-MOD-4**, recommended and waiting for the question: the wave adds no rule about waiting lines; it moves to `planned_features.md`.
+- **README:** the table; the review file has its **README:** line.
+- **`user-guide.md`, `manual-test-plan.md`, `release-1.0.0-checklist.md`** (the Qualities item).
+- **CLAUDE.md:** `CharacteristicsPage.tsx`, `shared/characteristics.ts`.
+- **The review file** (not the CHANGELOG, which the release change writes): this wave's entries. Close the wave as `README.md`, "Closing a wave", says.
 - **Demo:** targets and one quarter-star rating in the demo; the demo tour says where.
 - **`docs/determinism.md`:** rows for this wave.
 
