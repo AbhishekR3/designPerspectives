@@ -105,7 +105,7 @@ export interface Found extends FindingKey {
   title: string;
   detail: string;
   evidence: FindingEvidence[];
-  /** The IDs of all elements it is about, where the evidence may name only the first ones. Not sent; a design review of one part looks at them. */
+  /** The IDs of all elements it is about, where the evidence may name only the first ones, and of all lines where it is about several. Not sent; a design review of one part looks at them. */
   involved?: readonly string[];
   couldNotCheck?: string[];
   /** What `dp check` prints (it may hold an absolute path; nothing else here may); null when it prints nothing for it. */

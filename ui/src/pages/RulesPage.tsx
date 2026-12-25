@@ -86,6 +86,8 @@ interface Props {
   onReveal(id: string): void;
   onOpenDiagram(key: string): void;
   onOpenFile(path: string, lines?: { from: number; to: number }): void;
+  /** Open the form that asks BMO about patterns; absent when this person may not run BMO. */
+  onAskBmo?(): void;
 }
 
 /** What each rule on the page needs of the page. */
@@ -118,7 +120,7 @@ function readOnlyText(state: AppState): string {
   return "You can read the rules here, not change them.";
 }
 
-export function RulesPage({ state, findings, can, page, onPage, mutate, onClose, onOpenFindings, onOpenNote, onReveal, onOpenDiagram, onOpenFile }: Props) {
+export function RulesPage({ state, findings, can, page, onPage, mutate, onClose, onOpenFindings, onOpenNote, onReveal, onOpenDiagram, onOpenFile, onAskBmo }: Props) {
   const { data, error } = findings;
   const settings = state.rulesSettings;
   const asked = ruleOfPage(page) ?? null;
@@ -297,6 +299,11 @@ export function RulesPage({ state, findings, can, page, onPage, mutate, onClose,
         </h1>
         <span className="muted small page-sub">{state.model.ref === "main" ? "Main model" : state.model.title}</span>
         <span className="grow" />
+        {onAskBmo && (
+          <button onClick={onAskBmo} title="Ask BMO about patterns and anti-patterns in a part of the design" data-testid="rules-ask-bmo">
+            Ask BMO about patterns
+          </button>
+        )}
         <button onClick={onOpenFindings} title="Findings: what the rules found in this version" data-testid="rules-findings">
           Findings
         </button>

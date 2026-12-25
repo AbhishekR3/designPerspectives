@@ -6,6 +6,7 @@
  */
 
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import type { KeptAnswer, ReviewPreset } from "../common/bmoReviewText";
 import { timeAgo, type CommentsApi } from "../common/comments";
 import { confirmDialog } from "../common/dialogs";
 import { Icon } from "../common/icons";
@@ -16,11 +17,14 @@ import { placeOf, unsavedIn, watchUnsaved, type Place } from "../common/unsavedR
 import type { ChecklistApi } from "../hooks/useChecklist";
 import type { FindingsApi } from "../hooks/useFindings";
 import { useFindingTargets } from "../hooks/useFindingTargets";
+import type { BmoRequest } from "../hooks/useBmo";
+import type { BmoReviewsApi } from "../hooks/useBmoReviews";
 import { useReview, type ReviewApi } from "../hooks/useReview";
 import { dialogOpen } from "../panels/formParts";
 import type { AppState, DesignReviewRequest, DesignReviewResponse, DesignReviewRow, DesignReviewSummary } from "../types";
+import { ReviewAskPanel } from "./ReviewBmo";
 import { ReviewRow, type RowCtx } from "./ReviewRow";
-import { ReviewStart } from "./ReviewStart";
+import { ReviewStart, type FormBmo } from "./ReviewStart";
 
 interface Props {
   state: AppState;
@@ -49,6 +53,18 @@ interface Props {
   onOpenThread(id: string): void;
   /** Show a task on the checklist card. */
   onOpenTask(id: string): void;
+  onOpenDecision(id: string): void;
+  onOpenSticky(diagram: string, id: string): void;
+  onOpenDoc(id: string, heading: string): void;
+  /** BMO's answers about started reviews, kept while the app is open. */
+  answers: BmoReviewsApi;
+  /** Asking BMO from the form; null when this person may not run BMO. */
+  formBmo: FormBmo | null;
+  /** What the way into the form chose; `formKey` changes with each way in that chose something. */
+  preset?: ReviewPreset;
+  formKey: number;
+  /** Show the request about a started review in the BMO sheet. */
+  onAskReview(review: string, title: string, request: BmoRequest): void;
 }
 
 export function ReviewPage(p: Props) {
@@ -72,7 +88,7 @@ export function ReviewPage(p: Props) {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || dialogOpen()) return;
       const t = e.target instanceof Element ? e.target : null;
-      if (!(t === document.body || !!root.current?.contains(t)) || t?.closest(".finding-form, .dreview-form, .dreview-start, [data-typing]")) return;
+      if (!(t === document.body || !!root.current?.contains(t)) || t?.closest(".finding-form, .dreview-form, .dreview-start, [data-typing], [data-own-escape]")) return;
       e.preventDefault();
       onClose();
     };
@@ -117,7 +133,7 @@ export function ReviewPage(p: Props) {
     else setSaid(what);
   };
 
-  const title = at.view === "list" ? "Design reviews" : at.view === "new" ? "Start a review" : summary ? `Review: ${summary.name}` : "Design review";
+  const title = at.view === "list" ? "Design reviews" : at.view === "new" ? (lock && p.formBmo ? "Ask BMO about a part" : "Start a review") : summary ? `Review: ${summary.name}` : "Design review";
   return (
     <div ref={root} className="page" data-testid="review-page">
       <header className="page-head">
@@ -134,6 +150,11 @@ export function ReviewPage(p: Props) {
             <Icon name="plus" size={14} /> Start a review
           </button>
         )}
+        {at.view === "list" && lock && p.formBmo && (
+          <button onClick={() => onGo(newReviewPage())} data-testid="review-new-bmo">
+            Ask BMO about a part
+          </button>
+        )}
         {at.view !== "list" && (
           <button onClick={() => onGo(reviewPage())} data-testid="review-back">
             All reviews
@@ -147,11 +168,22 @@ export function ReviewPage(p: Props) {
         {lock && (
           <p className="muted" data-testid="review-read-only">
             {lock}
+            {at.view === "new" && p.formBmo ? " You can still ask BMO: nothing goes on the checklist." : ""}
           </p>
         )}
         {at.view === "list" && <Reviews reviews={reviews} onOpen={(r) => onGo(reviewPage(r))} />}
-        {at.view === "new" && !lock && (
-          <ReviewStart state={state} scope={at.scope} onScope={(scope) => onGo(newReviewPage(scope), { replace: true })} onStart={start} onOpenReference={p.onOpenReference} />
+        {at.view === "new" && (!lock || p.formBmo) && (
+          <ReviewStart
+            key={p.formKey}
+            state={state}
+            scope={at.scope}
+            onScope={(scope) => onGo(newReviewPage(scope), { replace: true })}
+            onStart={start}
+            onOpenReference={p.onOpenReference}
+            canStart={!lock}
+            bmo={p.formBmo}
+            preset={p.preset}
+          />
         )}
         {id !== null && review.gone && (
           <p role="alert" className={kept ? "warning" : undefined} data-testid="review-gone">
@@ -262,6 +294,12 @@ function OneReview({ data, review, lock, say, onDeleted, root, onOpener, page: p
     [...(root.current?.querySelectorAll<HTMLElement>("[data-review-row]") ?? [])].filter((r) => r.querySelector(".finding-form, .dreview-form, [data-typing]")).map((r) => r.dataset.reviewRow!);
   const listed = filter === "all" ? rows : rows.filter((x) => kept.has(x.item.id) || rowState(x.item) === "open");
   const allButton = useRef<HTMLButtonElement>(null);
+  const askButton = useRef<HTMLButtonElement>(null);
+  const [asking, setAsking] = useState(false);
+  /** What the review is about is still in the model. */
+  const { scope } = r;
+  const inModel = scope.type !== "element" || state.elements.some((e) => e.id === scope.id);
+  const answers: KeptAnswer[] = here ? p.answers.of(r.id, state.model.ref) : [];
   const targets = useFindingTargets(state, p.onReveal, p.onOpenDiagram);
 
   // A comment is changed on its diagram: its state is read from the comments, and one that was there and is not any more was deleted.
@@ -291,6 +329,20 @@ function OneReview({ data, review, lock, say, onDeleted, root, onOpener, page: p
     can,
     gone: review.gone,
     dpHere: here,
+    bmo: {
+      state,
+      answers,
+      whole: r.scope.type === "project",
+      handlers: {
+        onReveal: p.onReveal,
+        onOpenFile: p.onOpenFile,
+        onOpenDecision: p.onOpenDecision,
+        onOpenComment: p.onOpenThread,
+        onOpenSticky: p.onOpenSticky,
+        onOpenDoc: p.onOpenDoc,
+      },
+    },
+    onOpenDecision: p.onOpenDecision,
     comments,
     canAcknowledge: p.canAcknowledge && here,
     acknowledge: (f, reason) => settled(findings.acknowledge(f, reason)),
@@ -381,12 +433,44 @@ function OneReview({ data, review, lock, say, onDeleted, root, onOpener, page: p
             </button>
           </div>
           <span className="grow" />
+          {p.formBmo && here && !review.gone && inModel && (
+            <button
+              ref={askButton}
+              className="small"
+              aria-expanded={asking}
+              onClick={() => setAsking((a) => !a)}
+              // While the panel is open, Escape here closes the panel and not the page.
+              data-own-escape={asking || undefined}
+              onKeyDown={(e) => e.key === "Escape" && asking && (e.preventDefault(), setAsking(false))}
+              data-testid="review-ask-bmo"
+            >
+              Ask BMO about these rows
+            </button>
+          )}
           {!lock && !review.gone && (
             <button className="small danger" onClick={() => void remove()} data-testid="review-delete">
               Delete this review
             </button>
           )}
         </div>
+        {asking && here && (
+          <ReviewAskPanel
+            state={state}
+            review={r}
+            rows={rows}
+            answers={answers}
+            onAsk={(title, request) => p.onAskReview(r.id, title, request)}
+            onClose={() => {
+              setAsking(false);
+              askButton.current?.focus();
+            }}
+          />
+        )}
+        {answers.length > 0 && (
+          <p className="muted small" data-testid="review-bmo-kept">
+            BMO&apos;s answers are gone when you reload the page.
+          </p>
+        )}
       </div>
       {listed.length === 0 && (
         <p className="muted" data-testid="review-no-open">

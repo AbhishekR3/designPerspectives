@@ -68,7 +68,22 @@
           "value": "none"
         },
         {
-          "choices": ["import-level", "describe-to-model", "explain", "decision-from-draft", "draft-summary", "challenge", "suggest-labels", "ask", "help", "propose-key-code", "resolve-imports"],
+          "choices": [
+            "import-level",
+            "describe-to-model",
+            "explain",
+            "decision-from-draft",
+            "draft-summary",
+            "challenge",
+            "suggest-labels",
+            "ask",
+            "help",
+            "propose-key-code",
+            "resolve-imports",
+            "antipattern-review",
+            "check-decisions",
+            "propose-ratings"
+          ],
           "flags": "--task <task>",
           "value": "required"
         },
@@ -100,6 +115,10 @@
           "value": "required"
         },
         {
+          "flags": "--decisions <list>",
+          "value": "required"
+        },
+        {
           "flags": "--diagram <key>",
           "value": "required"
         },
@@ -109,6 +128,10 @@
         },
         {
           "flags": "--element <id>",
+          "value": "required"
+        },
+        {
+          "flags": "--entries <list>",
           "value": "required"
         },
         {
@@ -1776,6 +1799,11 @@
       "method": "PATCH",
       "path": "/api/decisions/:id/status",
       "permission": "edit"
+    },
+    {
+      "method": "GET",
+      "path": "/api/decisions/compliance",
+      "permission": "open"
     },
     {
       "method": "GET",

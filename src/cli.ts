@@ -42,6 +42,7 @@ import {
   type RoleScope,
 } from "./core/users.js";
 import { ReferenceStore, referencePath } from "./core/reference.js";
+import { REVIEW_LIST } from "./core/designReview.js";
 import { acceptRoles, pendingRoles, projectScopes, RolesError, rolesFor, rolesOnDisk, usedRoles } from "./core/roles.js";
 import { HUB_PERMISSIONS, type RoleDef } from "./shared/permissions.js";
 import { isPresetId, PRESET_IDS, type PresetId } from "./shared/rules.js";
@@ -53,7 +54,8 @@ import { confirmationFor, readBackup, restoreBackup, restorePlan, writeBackup } 
 import { testCredential } from "./assistant/connectionTest.js";
 import { confirmYes, readSecret } from "./cliPrompt.js";
 import { buildIndex, ModelError, storedCodePaths } from "./core/modelEdits.js";
-import { CODE_SEARCH_LIMIT_MAX, CREDENTIAL_PROVIDERS, METRIC_LEVELS, type CodeSearchResult, type ImportChoice, type KeyCodeEntry, type MetricLevel } from "./shared/types.js";
+import { reviewRowTitle } from "./shared/bmoReview.js";
+import { BMO_REVIEW_LIMITS, CODE_SEARCH_LIMIT_MAX, CREDENTIAL_PROVIDERS, METRIC_LEVELS, type CodeSearchResult, type ImportChoice, type KeyCodeEntry, type MetricLevel } from "./shared/types.js";
 import { directBackend, directFetchOf } from "./assistant/providerBackend.js";
 import {
   buildCases,
@@ -115,6 +117,7 @@ import { loadCorpus } from "./assistant/help.js";
 import { authorLookupFromFiles } from "./assistant/packComments.js";
 import { CommentStore, commentsPath } from "./core/comments.js";
 import { citeMark, citedCountText } from "./assistant/citations.js";
+import { ratingsMarkdown, reviewMarkdown } from "./assistant/reviewRows.js";
 import { preview as buildPreview, sizeRefusal, TASK_IDS } from "./assistant/tasks.js";
 import { readState, snapshotModel } from "./import/analysis.js";
 import { checkImport, missingContainers } from "./import/checks.js";
@@ -1063,6 +1066,28 @@ function sizeLine(pv: BmoPreview): string {
 const overWindow = (n: number, fate: [one: string, many: string]): string =>
   n === 1 ? `1 prompt is larger than the model's context window and ${fate[0]}.` : `${n} prompts are larger than the model's context window and ${fate[1]}.`;
 
+/** The reference notes `dp bmo run` reads: the project's own (a hub's are the server's). */
+const projectNotes = (root: string) => new ReferenceStore(referencePath(root), "project", { readOnly: true }).list();
+
+/** What an antipattern-review looks for when `--entries` is left out: the notes marked for review, else dp's own list. */
+function defaultEntries(root: string): string[] {
+  const marked = projectNotes(root)
+    .filter((n) => n.check)
+    .map((n) => `note:${n.slug}`);
+  return marked.length ? marked : REVIEW_LIST.map((p) => `list:${p.key}`);
+}
+
+/** Refuses what only this command can say better than the plan: a note it does not read, and too many to leave to the default. */
+function checkEntries(root: string, entries: readonly string[], given: boolean): void {
+  if (!given && entries.length > BMO_REVIEW_LIMITS.asked)
+    throw new ModelError(
+      `${entries.length} reference notes are marked "Pre-selected for review", and one request asks about at most ${BMO_REVIEW_LIMITS.asked}. Say which ones with --entries, for example --entries ${entries.slice(0, 2).join(",")}.`,
+    );
+  const slugs = new Set(projectNotes(root).map((n) => n.slug));
+  const unknown = entries.find((e) => e.startsWith("note:") && !slugs.has(e.slice("note:".length)));
+  if (unknown) throw new ModelError(`There is no reference note "${unknown.slice("note:".length)}" among this project's own notes (dp bmo run does not read the notes of a hub).`);
+}
+
 /** `dp bmo ...`: BMO's settings (`<path>/.dp/bmo.json`) and one-off runs. On by default; nothing is sent without a connected LLM and `--yes-send`. */
 function bmoCommands(p: Command): void {
   const bmo = p
@@ -1398,17 +1423,22 @@ function bmoCommands(p: Command): void {
   bmo
     .command("run")
     .description(
-      `Run one BMO task: ${TASK_IDS.join(", ")}. Prints what would be sent (where, which files, how large) and sends no prompt without --yes-send (Ollama is asked for the model's context window when none is typed: only the model's name goes out). With the backend handoff, --yes-send writes the prompt to ${BMO_HANDOFF_FOLDER}/ for your own agent or chat app (the prompt of an import task comes from the Import page of the app; dp scan --prompt writes that of a level) and --read-result checks the answer it wrote. With the backend command, --yes-send runs your own agent program (dp bmo status shows it) with the prompt on its standard input. A text answer goes to standard output and is not stored; an import file or a decision goes into a draft. Everything else is printed to standard error.`,
+      `Run one BMO task: ${TASK_IDS.join(", ")}. Prints what would be sent (where, which files, how large) and sends no prompt without --yes-send (Ollama is asked for the model's context window when none is typed: only the model's name goes out). With the backend handoff, --yes-send writes the prompt to ${BMO_HANDOFF_FOLDER}/ for your own agent or chat app (the prompt of an import task comes from the Import page of the app; dp scan --prompt writes that of a level) and --read-result checks the answer it wrote. With the backend command, --yes-send runs your own agent program (dp bmo status shows it) with the prompt on its standard input. A review (antipattern-review, check-decisions, propose-ratings) is about one part of the design: --element, --diagram or --relationship (propose-ratings: --element). A text answer goes to standard output and is not stored; a review prints one row for each thing asked, with dp's own word beside it. An import file or a decision goes into a draft. Everything else is printed to standard error.`,
     )
     .argument("<task>", "The task.")
     .argument("[path]", "Project folder containing architecture/.", ".")
     .addOption(new Option("--level <level>", "import-level: the level.").choices(["c1", "c2", "c3"]))
     .option("--container <id>", "import-level at c3: the container's ID.")
-    .option("--diagram <key>", "explain, challenge: the diagram key (for example context-internet-banking-system).")
-    .option("--element <id>", "explain, propose-key-code, resolve-imports: an element ID.")
-    .option("--relationship <id>", "explain: a relationship ID.")
+    .option("--diagram <key>", "explain, challenge, antipattern-review, check-decisions: the diagram key (for example context-internet-banking-system).")
+    .option("--element <id>", "explain, propose-key-code, resolve-imports, antipattern-review, check-decisions, propose-ratings: an element ID.")
+    .option("--relationship <id>", "explain, antipattern-review, check-decisions: a relationship ID.")
     .option("--lens <name>", "explain: the lens whose sections are sent (default architect).")
-    .option("--draft <id>", "decision-from-draft and draft-summary: the draft (and the version diagrams are read from).")
+    .option("--draft <id>", "decision-from-draft and draft-summary: the draft. With any task, its model is read instead of the main model.")
+    .option(
+      "--entries <list>",
+      "antipattern-review: what to look for, comma separated: list:<key> (dp's own list) and note:<slug> (a reference note of the project). Left out: the notes marked \"Pre-selected for review\", or dp's own list when there is none.",
+    )
+    .option("--decisions <list>", "check-decisions: decision numbers, comma separated. Left out: the accepted decisions about that part or about the whole model.")
     .option("--text-file <file>", "describe-to-model: a file with the description (at most 60 KB).")
     .option("--question <text>", "ask, help: the question (ask: --element and --relationship name the objects it refers to).")
     .option("--code-root <folder>", "Folder holding the source code (default: the project folder).")
@@ -1430,6 +1460,8 @@ function bmoCommands(p: Command): void {
           relationship?: string;
           lens?: string;
           draft?: string;
+          entries?: string;
+          decisions?: string;
           textFile?: string;
           question?: string;
           codeRoot?: string;
@@ -1483,8 +1515,16 @@ function bmoCommands(p: Command): void {
             ? { project, drafts, disk, view: { src: drafts.get(o.draft), ref: `draft:${o.draft}`, code: drafts.code(o.draft, dots) } }
             : { project, drafts, disk, view: { src: project, ref: "main", code: new DiskCode(project.codeRoot, dots) } };
           if (o.question !== undefined) text = o.question;
-          // ask refers to objects through "refs" (it takes no "element" or "relationship").
-          const refs = task === "ask" ? [o.element, o.relationship].filter((x): x is string => !!x) : [];
+          const listed = (v: string): string[] =>
+            v
+              .split(",")
+              .map((x) => x.trim())
+              .filter(Boolean);
+          const entries = o.entries !== undefined ? listed(o.entries) : task === "antipattern-review" ? defaultEntries(project.root) : undefined;
+          if (task === "antipattern-review" && entries) checkEntries(project.root, entries, o.entries !== undefined);
+          // ask refers to objects through "refs" (it takes no "element" or "relationship"), and a review to a line.
+          const lineOnly = task === "antipattern-review" || task === "check-decisions";
+          const refs = [...(task === "ask" ? [o.element] : []), ...(task === "ask" || lineOnly ? [o.relationship] : [])].filter((x): x is string => !!x);
           const selectors = parseSelectors({
             task,
             ...(o.level ? { level: o.level } : {}),
@@ -1492,8 +1532,10 @@ function bmoCommands(p: Command): void {
             ...(text !== undefined ? { text } : {}),
             ...(o.diagram ? { diagram: o.diagram } : {}),
             ...(task !== "ask" && o.element ? { element: o.element } : {}),
-            ...(task !== "ask" && o.relationship ? { relationship: o.relationship } : {}),
+            ...(task !== "ask" && !lineOnly && o.relationship ? { relationship: o.relationship } : {}),
             ...(refs.length ? { refs } : {}),
+            ...(entries ? { entries } : {}),
+            ...(o.decisions !== undefined ? { decisions: listed(o.decisions) } : {}),
             ...(task === "explain" ? { lens: o.lens ?? "architect" } : o.lens ? { lens: o.lens } : {}),
           });
           // What Ollama reports counts when no window is typed (only the model's name is sent). One plan is shown and sent.
@@ -1611,11 +1653,18 @@ function bmoCommands(p: Command): void {
                 `BMO · ${handoff ? "handoff" : command ? `command/${dest.model ?? "?"}` : `${dest.provider ?? "?"}/${result.model ?? dest.model ?? "?"}`} · ${citedCountText(a.counts)} · not checked by a person`,
               ),
             );
-            for (const st of a.shown) {
+            const mark = (st: (typeof a.shown)[number]): string => {
               const marks = st.cites.filter((c) => c.ok).map(citeMark);
               const tail = st.status === "general" ? " (general)" : st.status === "partly-cited" ? " (partly cited)" : "";
-              process.stdout.write(`${terminalLine(`- ${st.text}${marks.length ? ` ${marks.join(" ")}` : ""}${tail}`)}\n`);
-            }
+              return `${marks.length ? ` ${marks.join(" ")}` : ""}${tail}`;
+            };
+            // A review is printed row by row, with dp's own word in it; every other answer statement by statement.
+            const rows = result.review ? reviewMarkdown(result.review, a, mark) : result.ratings ? ratingsMarkdown(result.ratings, a, mark) : null;
+            if (rows === null) for (const st of a.shown) process.stdout.write(`${terminalLine(`- ${st.text}${mark(st)}`)}\n`);
+            else if (rows) process.stdout.write(`${rows.split("\n").map(terminalLine).join("\n")}\n`);
+            for (const row of result.review?.rows ?? []) if (row.problem !== undefined) err(terminalLine(`! ${reviewRowTitle(row)}: ${row.problem}`));
+            for (const row of result.ratings?.rows ?? []) if (row.problem !== undefined) err(terminalLine(`! ${row.name}: ${row.problem}`));
+            for (const line of (result.review ?? result.ratings)?.ignored ?? []) err(terminalLine(`! ${line}`));
             if (a.unknowns.length) process.stdout.write(`\nBMO asks:\n${a.unknowns.map((u) => terminalLine(`- ${u}`)).join("\n")}\n`);
             if (a.heldBack.length) {
               err(`${a.heldBack.length} claim${a.heldBack.length === 1 ? "" : "s"} without a valid citation (not shown):`);

@@ -37,7 +37,7 @@ import { effectiveCommand } from "./settings.js";
 import { isCommandAccepted, NOT_ACCEPTED } from "./commandAccept.js";
 import { BmoError, promptHash, type Backend } from "./backend.js";
 import { handoffPrompt, openBmoHandoffDir, readHandoffResultAt, writeBmoHandoff } from "./handoffBackend.js";
-import { checkPaste } from "./pasteCheck.js";
+import { checkPaste, pasteExpectedOf } from "./pasteCheck.js";
 import { BMO_HANDOFF_FOLDER } from "./prompts.js";
 import { redactText } from "./redact.js";
 import { MAX_ANSWER_BYTES, type Preview, type Task } from "./tasks.js";
@@ -342,7 +342,7 @@ export function commandBackend<I>(settings: BmoSettings, prompt: CommandPrompt<I
         return { text: file.raw };
       }
       if (!r.stdout.trim()) throw new BmoError("invalid-output", `The command wrote no answer: nothing on its standard output and no ${BMO_HANDOFF_FOLDER}/result.json.`);
-      const pc = checkPaste(r.stdout, { output: prompt.task.output });
+      const pc = checkPaste(r.stdout, pasteExpectedOf(prompt.task));
       if (!pc.ok) throw new BmoError("invalid-output", `The command's answer could not be read: ${pc.message}`);
       return { text: pc.json };
     },

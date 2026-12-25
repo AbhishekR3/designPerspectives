@@ -17,7 +17,9 @@ import { ruleTitle } from "../common/rulesText";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import type { FindingTargets } from "../hooks/useFindingTargets";
 import type { ReviewApi } from "../hooks/useReview";
+import { partKey, type KeptAnswer } from "../common/bmoReviewText";
 import { useBusy } from "../panels/formParts";
+import { partName, RowAnswers, UseForm, type RowBmo } from "./ReviewBmo";
 import { ANSWER_MAX, canActOn, isDesignReviewVerdict, REVIEW_VERDICTS, verdictLabel, type ChecklistItem, type CommentTarget, type DesignReviewRow, type Finding, type ObjectTarget } from "../types";
 
 const SCOPE = "page:review" as const;
@@ -37,6 +39,9 @@ export interface RowCtx {
   gone: boolean;
   /** What dp says is about the version shown, and that is the one the review is about. */
   dpHere: boolean;
+  /** BMO's answers about the rows. */
+  bmo: RowBmo;
+  onOpenDecision(id: string): void;
   comments: CommentsApi;
   /** This person may acknowledge findings here. */
   canAcknowledge: boolean;
@@ -65,10 +70,23 @@ export function ReviewRow({ row, level, ctx }: { row: DesignReviewRow; level: 3 
   const root = useRef<HTMLLIElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [form, setForm] = useState<"comment" | "follow-up" | null>(null);
+  /** The answer of BMO being taken over. */
+  const [using, setUsing] = useState<KeptAnswer | null>(null);
+  /** What is typed in the row's own note and not saved, and the note saved with BMO's answer meanwhile. */
+  const typedNote = useRef<string | null>(null);
+  const usedNote = useRef<string | null>(null);
   // A button can go with what it did ("Take the answer back"): the focus goes to what comes next, else it stays with the row. The list
   // of findings sees to its own.
   const next = useRef<string | null>(null);
   const inRow = useRef(false);
+  /** The part whose "Use this answer" opened the form that was cancelled: the button is back once the form is gone. */
+  const backTo = useRef<string | null>(null);
+  useEffect(() => {
+    if (!backTo.current) return;
+    const button = root.current?.querySelector<HTMLElement>(`[data-part="${CSS.escape(backTo.current)}"]`);
+    backTo.current = null;
+    (button ?? heading.current)?.focus();
+  }, [using]);
   useEffect(() => {
     if (!inRow.current || document.activeElement !== document.body) return;
     const to = next.current ? root.current?.querySelector<HTMLElement>(`[data-testid="${CSS.escape(next.current)}"]`) : null;
@@ -119,7 +137,17 @@ export function ReviewRow({ row, level, ctx }: { row: DesignReviewRow; level: 3 
       </Title>
       <div className="dreview-meta">
         <span className="muted small" data-testid={`review-source-${id}`}>
-          {sourceText(row)}
+          {row.decision ? (
+            <>
+              Accepted decision “
+              <button className="link" onClick={() => ctx.onOpenDecision(row.decision!.id)} data-testid={`review-decision-${id}`}>
+                {row.decision.title}
+              </button>
+              ”
+            </>
+          ) : (
+            sourceText(row, ctx.dpHere)
+          )}
         </span>
         {item.target &&
           (item.missing ? (
@@ -138,60 +166,86 @@ export function ReviewRow({ row, level, ctx }: { row: DesignReviewRow; level: 3 
       </div>
       {(row.look || row.note) && <Look row={row} ctx={ctx} />}
       {ctx.dpHere && <Dp row={row} level={level} ctx={ctx} heading={heading} />}
+      {ctx.dpHere && <RowAnswers row={row} bmo={ctx.bmo} usable={can && state !== "skipped" && !using} onUse={setUsing} />}
+      {using && (
+        <UseForm
+          item={item}
+          answer={using}
+          part={ctx.bmo.whole ? partName(ctx.bmo.state, using.part) : null}
+          gone={ctx.gone}
+          typed={typedNote.current}
+          scope={SCOPE}
+          onSave={async (verdict, note) => {
+            ctx.say("");
+            usedNote.current = note;
+            const saved = await review.use(id, verdict, note);
+            if (saved) ctx.say(`Saved as your answer: ${verdictLabel(verdict)}.`);
+            return saved;
+          }}
+          onDone={(saved) => {
+            if (saved) heading.current?.focus();
+            else backTo.current = partKey(using.part);
+            setUsing(null);
+          }}
+        />
+      )}
 
-      {can ? (
-        <div className="dreview-own">
-          {state !== "skipped" && (
-            <fieldset className="dreview-answer" data-testid={`review-answer-${id}`}>
-              <legend>
-                Your answer<span className="visually-hidden">: {item.text}</span>
-              </legend>
-              <div className="dreview-verdicts">
-                {REVIEW_VERDICTS.map((v) => (
-                  <label key={v}>
-                    <input type="radio" name={`review-${id}`} checked={chosen === v} onChange={() => void answer(v)} data-testid={`review-verdict-${id}-${v}`} />
-                    {verdictLabel(v)}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-          )}
-          <div className="dreview-actions">
+      {/* Hidden, not taken away, while BMO's answer is taken over: two answers would stand under each other, and typed text stays. */}
+      <div hidden={!!using}>
+        {can ? (
+          <div className="dreview-own">
+            {state !== "skipped" && (
+              <fieldset className="dreview-answer" data-testid={`review-answer-${id}`}>
+                <legend>
+                  Your answer<span className="visually-hidden">: {item.text}</span>
+                </legend>
+                <div className="dreview-verdicts">
+                  {REVIEW_VERDICTS.map((v) => (
+                    <label key={v}>
+                      <input type="radio" name={`review-${id}`} checked={chosen === v} onChange={() => void answer(v)} data-testid={`review-verdict-${id}-${v}`} />
+                      {verdictLabel(v)}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+            <div className="dreview-actions">
+              <Answered item={item} />
+              {chosen !== null && (
+                <button className="small" onClick={() => void answer(null)} aria-label={`Take the answer back: ${item.text}`} data-testid={`review-undo-${id}`}>
+                  Take the answer back
+                </button>
+              )}
+              {state === "open" && (
+                <button className="small" onClick={() => void skip(true)} aria-label={`Does not apply: ${item.text}`} data-testid={`review-skip-${id}`}>
+                  Does not apply
+                </button>
+              )}
+              {state === "skipped" && (
+                <button className="small" onClick={() => void skip(false)} aria-label={`Ask again: ${item.text}`} data-testid={`review-ask-${id}`}>
+                  Ask again
+                </button>
+              )}
+            </div>
+            <Note item={item} ctx={ctx} onTyped={(t) => (typedNote.current = t)} usedNote={usedNote} />
+          </div>
+        ) : (
+          <div className="dreview-own">
             <Answered item={item} />
-            {chosen !== null && (
-              <button className="small" onClick={() => void answer(null)} aria-label={`Take the answer back: ${item.text}`} data-testid={`review-undo-${id}`}>
-                Take the answer back
-              </button>
-            )}
             {state === "open" && (
-              <button className="small" onClick={() => void skip(true)} aria-label={`Does not apply: ${item.text}`} data-testid={`review-skip-${id}`}>
-                Does not apply
-              </button>
+              <p className="muted" data-testid={`review-unanswered-${id}`}>
+                Not answered.
+              </p>
             )}
-            {state === "skipped" && (
-              <button className="small" onClick={() => void skip(false)} aria-label={`Ask again: ${item.text}`} data-testid={`review-ask-${id}`}>
-                Ask again
-              </button>
+            {item.answer && (
+              <div className="dreview-note" data-testid={`review-note-text-${id}`}>
+                <span className="muted small">Note{item.answeredBy ? ` by ${item.answeredBy}` : ""}</span>
+                <p>{item.answer}</p>
+              </div>
             )}
           </div>
-          <Note item={item} ctx={ctx} />
-        </div>
-      ) : (
-        <div className="dreview-own">
-          <Answered item={item} />
-          {state === "open" && (
-            <p className="muted" data-testid={`review-unanswered-${id}`}>
-              Not answered.
-            </p>
-          )}
-          {item.answer && (
-            <div className="dreview-note" data-testid={`review-note-text-${id}`}>
-              <span className="muted small">Note{item.answeredBy ? ` by ${item.answeredBy}` : ""}</span>
-              <p>{item.answer}</p>
-            </div>
-          )}
-        </div>
-      )}
+        )}
+      </div>
 
       {(thread || row.followUps.length > 0) && (
         <ul className="dreview-made" role="list" aria-label="Made from this row">
@@ -391,7 +445,7 @@ function Dp({ row, level, ctx, heading }: { row: DesignReviewRow; level: 3 | 4; 
 }
 
 /** The note of a row: a small form, so that a half-typed text is asked about before the page goes on without it. */
-function Note({ item, ctx }: { item: ChecklistItem; ctx: RowCtx }) {
+function Note({ item, ctx, onTyped, usedNote }: { item: ChecklistItem; ctx: RowCtx; onTyped(text: string | null): void; usedNote: React.RefObject<string | null> }) {
   const { id } = item;
   const stored = item.answer ?? "";
   /** What is being typed, and the note it was started from; null while the field shows the stored note. */
@@ -401,6 +455,11 @@ function Note({ item, ctx }: { item: ChecklistItem; ctx: RowCtx }) {
   const dirty = typed !== null && typed.text !== stored;
   /** Another person saved a note since this one was started. */
   const changed = dirty && typed.from !== stored;
+  /** The other note is the one saved here with BMO's answer: nobody else wrote it. */
+  const own = changed && stored === usedNote.current;
+  useEffect(() => {
+    onTyped(dirty ? typed.text : null);
+  });
   const reset = () => setTyped(null);
   const confirmLeave = useUnsavedGuard(dirty, { scope: SCOPE, message: "The note of a row is not saved.", onDiscard: reset });
   const save = () =>
@@ -410,7 +469,9 @@ function Note({ item, ctx }: { item: ChecklistItem; ctx: RowCtx }) {
       if (changed) {
         const yes = await confirmDialog({
           title: "Replace the other note?",
-          message: `${item.answeredBy ?? "Somebody"} changed this note while you were typing. Saving replaces it with yours.`,
+          message: own
+            ? "You saved a note with BMO's answer while this one was not saved. Saving replaces it with this one."
+            : `${item.answeredBy ?? "Somebody"} changed this note while you were typing. Saving replaces it with yours.`,
           lists: [{ title: "The other note", items: [stored || "(empty: the note was taken away)"] }],
           confirmLabel: "Replace it",
           danger: true,
@@ -462,7 +523,9 @@ function Note({ item, ctx }: { item: ChecklistItem; ctx: RowCtx }) {
       </label>
       {changed && (
         <div role="status" data-testid={`review-note-other-${id}`}>
-          <span className="muted small">{item.answeredBy ?? "Somebody"} changed this note while you were typing. It says now:</span>
+          <span className="muted small">
+            {own ? "You saved a note with BMO's answer while this one was not saved. It says now:" : `${item.answeredBy ?? "Somebody"} changed this note while you were typing. It says now:`}
+          </span>
           <p>{stored || "(empty)"}</p>
         </div>
       )}

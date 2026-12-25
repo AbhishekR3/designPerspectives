@@ -1300,6 +1300,9 @@ export function demoDecisions(): Decision[] {
     decision: "The Payments Service reads and writes its own tables in the main schema, and reads the accounts tables. No other service may write its tables.",
     alternatives: [{ name: "Separate payments database now", whyNot: "Needs a data migration during the busiest quarter." }],
     consequences: "A schema change to the accounts tables must be checked with the payments team until the split is done.",
+    // Names a rule of dp, so the Decisions page can say whether the model breaks it.
+    compliance:
+      "`data/several-writers` (One container writes each piece of data): no table of the Database is written by two containers. dp sees only the tables and data letters that the model has, so the payments team still checks each change of the schema.",
   });
   add({
     title: "Mask personal data before it leaves the bank's own systems",

@@ -33,7 +33,7 @@ import { ATTACHMENT_HASH_RE, type BmoPackInfo, type Decision, type DecisionLink,
 import { BmoError, estimateTokens } from "./backend.js";
 import type { CiteAnswer, CiteFile, CiteIndex, Matchable } from "./citations.js";
 import type { ObjectExcerpt, Sent } from "./codeExcerpts.js";
-import { oneRow } from "./modelText.js";
+import { asLines, oneRow } from "./modelText.js";
 import { dataBlock, type Block, type BlockName, type Template } from "./prompts.js";
 import { MASK } from "../shared/secretFields.js";
 import { readImpact, signed } from "../shared/characteristics.js";
@@ -278,10 +278,10 @@ export const PACK_FIELDS: Record<string, { scopes: FieldScope[]; pack: FieldPack
 export const CORE_FIELDS = ["name", "description", "technology", "tags", "url", "parent", "relationships", "decisions", "comments", "sticky notes", "attachments"] as const;
 
 /**
- * Kinds of data no pack carries yet, named once in every text pack's manifest. Notes, sticky notes and comments are carried
- * since Wave 2b (REC-03): notes whatever the lens, comments by the rule of `packComments.ts`; attached files since Wave 16a
- * (`packAttachments.ts`). The coupling figures of Wave 7 are not carried until Wave 11 (COD-11: named here). A kind of data
- * added later that packs do not carry yet is named here too.
+ * Kinds of data most packs do not carry, named once in the manifest of every text pack without a block for them. Notes, sticky notes
+ * and comments are carried since Wave 2b (REC-03): notes whatever the lens, comments by the rule of `packComments.ts`; attached files
+ * since Wave 16a (`packAttachments.ts`). The coupling figures of Wave 7 go into the reviews only (Wave 11, COD-11: their coupling
+ * block). A kind of data added later that packs do not carry yet is named here too.
  */
 export const NOT_CARRIED_YET: readonly string[] = ["coupling figures (who depends on whom as numbers, instability, dependency cycles)"];
 
@@ -347,29 +347,51 @@ export function webOriginPath(target: string): string {
   }
 }
 
-/** One decision record as an item: its number, title, status and the text a person wrote. */
-export function decisionItem(d: Decision): PackItem {
-  const out = [`### Decision ${d.id}: ${oneLineOf(d.title, 300)}`, `Status: ${d.status} (${d.kind})`];
+/** How much of one section of a decision goes in: beside the subject, and when the decision itself is what is asked about (Wave 11). */
+const DECISION_SECTION_MAX = 1500;
+export const DECISION_SECTION_FULL = 6000;
+
+/**
+ * One decision record as an item: its number, title, status and the text a person wrote. `full`: the decision is checked against the
+ * design, so it goes in with longer sections, what would make a rejected option right, and when to look at it again; `onCut` hears of
+ * a text that is longer still.
+ */
+export function decisionItem(d: Decision, full = false, onCut: () => void = () => undefined): PackItem {
+  const cut = (s: string | undefined, max: number): string => {
+    if (oneLineOf(s, Infinity).length > max) onCut();
+    return oneLineOf(s, max);
+  };
+  const max = full ? DECISION_SECTION_FULL : DECISION_SECTION_MAX;
+  const out = [`### Decision ${d.id}: ${cut(d.title, 300)}`, `Status: ${d.status} (${d.kind})`];
   // Who wrote it (COD-11: text written by people carries its author); the record names deciders, not roles.
-  if (d.deciders.length) out.push(`Decided by: ${d.deciders.map((x) => oneLineOf(x, 100)).join(", ")}`);
+  if (d.deciders.length) out.push(`Decided by: ${d.deciders.map((x) => cut(x, 100)).join(", ")}`);
   if (d.date) out.push(`Date: ${d.date}`);
   if (d.affects.length) out.push(`About: ${d.affects.join(", ")}`);
-  if (d.context.trim()) out.push(`Context: ${oneLineOf(d.context, 1500)}`);
-  if (d.decision.trim()) out.push(`Decision: ${oneLineOf(d.decision, 1500)}`);
-  if (d.alternatives.length) out.push("Alternatives:", ...d.alternatives.map((a) => `- ${oneLineOf(a.name, 200)}${a.whyNot ? `: ${oneLineOf(a.whyNot, 400)}` : ""}`));
+  if (d.context.trim()) out.push(`Context: ${cut(d.context, max)}`);
+  if (d.decision.trim()) out.push(`Decision: ${cut(d.decision, max)}`);
+  if (d.alternatives.length)
+    out.push(
+      "Alternatives:",
+      ...d.alternatives.map(
+        (a) =>
+          `- ${cut(a.name, 200)}${a.whyNot ? `: ${cut(a.whyNot, full ? 1000 : 400)}` : ""}${full && a.wouldChooseIf.length ? ` (would be chosen if: ${cut(a.wouldChooseIf.join("; "), 1000)})` : ""}`,
+      ),
+    );
   const impacts = d.impacts.map((item) => {
     const read = readImpact(item);
     return read ? `${read.name} ${signed(read.change)}` : item;
   });
   if (d.impactsRaw !== undefined) impacts.push(d.impactsRaw);
-  if (impacts.length) out.push(`Expected impact: ${oneLineOf(impacts.join(", "), 1500)}`);
-  if (d.consequences.trim()) out.push(`Consequences: ${oneLineOf(d.consequences, 1500)}`);
-  if (d.compliance?.trim()) out.push(`Compliance: ${oneLineOf(d.compliance, 1500)}`);
+  if (impacts.length) out.push(`Expected impact: ${cut(impacts.join(", "), max)}`);
+  if (d.consequences.trim()) out.push(`Consequences: ${cut(d.consequences, max)}`);
+  if (d.compliance?.trim()) out.push(`Compliance: ${cut(d.compliance, max)}`);
+  if (full && d.appliesTo) out.push(`Applies to: ${cut(d.appliesTo, 400)}`);
+  if (full && d.triggers.length) out.push("Look at it again when:", ...d.triggers.map((t) => `- ${cut(t.text, 500)}${t.met ? " (marked as happened)" : ""}`));
   // Links as path text only: a code or local file is never read here.
-  if (d.links?.length) out.push("Links:", ...d.links.map((l) => `- ${oneLineOf(l.title, 200)} (${l.kind}: ${oneLineOf(decisionLinkPath(l), 600)})${l.note ? `: ${oneLineOf(l.note, 500)}` : ""}`));
+  if (d.links?.length) out.push("Links:", ...d.links.map((l) => `- ${cut(l.title, 200)} (${l.kind}: ${cut(decisionLinkPath(l), 600)})${l.note ? `: ${cut(l.note, 500)}` : ""}`));
   if (d.supersedes.length) out.push(`Replaces: ${d.supersedes.join(", ")}`);
   if (d.supersededBy.length) out.push(`Replaced by: ${d.supersededBy.join(", ")}`);
-  return { key: `decision:${d.id}`, what: `decision ${d.id}`, text: out.join("\n") + "\n", kind: "decision", id: d.id, title: d.title };
+  return { key: `decision:${d.id}`, what: `decision ${d.id}`, text: asLines(out), kind: "decision", id: d.id, title: d.title };
 }
 
 /** One scan fact (its line as the evidence digest writes it) as an item. */
@@ -639,6 +661,24 @@ interface Placed {
   redactions: number;
 }
 
+/** An ID that is one run of these characters, as dp makes them; a file edited by hand can have others. */
+const PLAIN_ID = /^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/;
+
+/** The text with each of these IDs as a space, where it stands on its own (a dot can follow it), so their digits are not taken for numbers. */
+function withoutIds(text: string, ids: ReadonlySet<string>): string {
+  // One look at each run of characters, whatever number of IDs there is: a whole system in one item has thousands.
+  let longest = 0;
+  for (const id of ids) longest = Math.max(longest, id.length);
+  let rest = text.replace(/[A-Za-z0-9_.-]+/g, (run) => {
+    // An ID ends where the run does, or before a dot.
+    let end = run.length <= longest ? run.length : run.lastIndexOf(".", longest);
+    for (; end > 0; end = run.lastIndexOf(".", end - 1)) if (ids.has(run.slice(0, end))) return ` ${run.slice(end)}`;
+    return run;
+  });
+  for (const id of ids) if (!PLAIN_ID.test(id)) rest = rest.replace(new RegExp(`(?<![A-Za-z0-9_.-])${escapeRe(id)}(?![A-Za-z0-9_-])`, "g"), " ");
+  return rest;
+}
+
 /** The cite index of the placed items (see `CiteIndex`): from the redacted text exactly as sent. */
 function indexOf(placed: Placed[], ws: Workspace | undefined, i: Pick<PackInput, "names" | "namedDecisions">): CiteIndex {
   const idx: CiteIndex = {
@@ -654,22 +694,23 @@ function indexOf(placed: Placed[], ws: Workspace | undefined, i: Pick<PackInput,
     numbers: new Set(),
   };
   const m = ws ? buildIndex(ws) : null;
-  const objectTexts = new Map<string, string[]>();
+  // Added up, never joined: many objects can share one long text, and adding makes no copy of it.
+  const objectTexts = new Map<string, string>();
   const names = new Map<string, Matchable>();
+  const addText = (id: string, text: string) => {
+    const had = objectTexts.get(id);
+    objectTexts.set(id, had === undefined ? text : `${had}\n${text}`);
+  };
   const addName = (x: Matchable) => names.set(`${x.ref}\u0000${x.text}`, x);
   for (const p of placed) {
     const { item, red } = p;
     if (item.kind === "model") {
       const ids = new Set<string>();
       if (m) for (const t of idTokens(red)) if (m.elements.has(t) || m.relationships.has(t)) ids.add(t);
-      let rest = red;
-      for (const id of ids) {
-        objectTexts.set(id, [...(objectTexts.get(id) ?? []), red]);
-        rest = rest.replace(new RegExp(`(?<![A-Za-z0-9_.-])${escapeRe(id)}(?![A-Za-z0-9_-])`, "g"), " ");
-      }
+      for (const id of ids) addText(id, red);
       addNumbers(
         idx.numbers,
-        rest
+        withoutIds(red, ids)
           .split("\n")
           .map((l) => l.replace(/^\s*(?:[-*]|\d+\.)\s+/, ""))
           .join("\n"),
@@ -689,7 +730,7 @@ function indexOf(placed: Placed[], ws: Workspace | undefined, i: Pick<PackInput,
     } else if (item.kind === "note" && item.id) {
       // The note as sent; its object counts as sent too (a model cite may quote its note).
       idx.notes.set(item.id, red);
-      if (m && (m.elements.has(item.id) || m.relationships.has(item.id))) objectTexts.set(item.id, [...(objectTexts.get(item.id) ?? []), red]);
+      if (m && (m.elements.has(item.id) || m.relationships.has(item.id))) addText(item.id, red);
       addNumbers(idx.numbers, red.split("\n").slice(1).join("\n"));
     } else if (item.kind === "sticky" && item.id && item.diagram) {
       idx.stickies!.set(item.id, { text: red, diagram: item.diagram });
@@ -731,8 +772,7 @@ function indexOf(placed: Placed[], ws: Workspace | undefined, i: Pick<PackInput,
   for (const x of i.names ?? []) addName(x);
   if (i.namedDecisions?.size) idx.namedDecisions = i.namedDecisions;
   if (m) {
-    for (const id of [...objectTexts.keys()].sort(cmp)) {
-      const text = objectTexts.get(id)!.join("\n");
+    for (const [id, text] of [...objectTexts].sort(([a], [b]) => cmp(a, b))) {
       const el = m.elements.get(id);
       if (el) {
         idx.objects.set(id, { name: el.name, kind: m.kindOf(id), text });
@@ -941,7 +981,7 @@ export function buildPack(i: PackInput): ContextPack {
       budget,
     });
   }
-  if (t.output === "text") for (const w of NOT_CARRIED_YET) leftOut.push({ what: w, reason: NOT_YET });
+  if (t.output === "text" && !order.has("coupling")) for (const w of NOT_CARRIED_YET) leftOut.push({ what: w, reason: NOT_YET });
 
   const included: PackManifest["included"] = built.map((b) => ({ block: b.name, items: b.items, tokens: b.tokens, budget: b.budget }));
   const manifest = redacted("manifest", manifestText(included, leftOut, ruleSet), { key: "manifest", kind: "plain" });

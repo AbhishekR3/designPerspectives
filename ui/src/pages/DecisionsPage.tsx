@@ -19,9 +19,13 @@ import { plural } from "../common/plural";
 import { isExport } from "../exportMode";
 import { useLocalFiles } from "../common/LocalFiles";
 import { DecisionEditor, type DecisionBody } from "./DecisionEditor";
+import { FollowedSection, Violated, type Followed } from "./FollowedSection";
+import { isViolated, namedRules } from "../common/followText";
+import { useVersionAnswer } from "../hooks/useVersionAnswer";
 import { AttachmentStrip } from "../common/Attachments";
 import { decisionFlags as sharedFlags, decisionNeedsLook } from "../../../src/shared/decisionAlerts";
 import {
+  BMO_REVIEW_LIMITS,
   DECISION_KIND_INFO,
   DECISION_KINDS,
   DECISION_STATUS_LABEL,
@@ -56,9 +60,18 @@ interface Props {
   /** Open a file of the repository in dp, for reading only, at a line range. */
   onOpenFile(path: string, lines?: { from: number; to: number }): void;
   mutate(fn: () => Promise<unknown>): Promise<boolean>;
+  /** A version or a diagram is being opened. */
+  opening: boolean;
+  /** The review form with these decisions ticked; absent where it is not offered. */
+  onCheck?(ids: string[]): void;
+  /** Ask BMO about one decision; absent for a person who may not run BMO. */
+  onAskFollowed?(d: Decision): void;
+  onOpenFindings?(): void;
+  onOpenRule?(rule: string): void;
+  onOpenDiagram(key: string): void;
 }
 
-export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, onOpenFile, mutate }: Props) {
+export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, onOpenFile, mutate, opening, onCheck, onAskFollowed, onOpenFindings, onOpenRule, onOpenDiagram }: Props) {
   const [all, setAll] = useState<Decision[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -128,6 +141,13 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, on
   }, [creating, onClose]);
 
   const summaries = state.decisions;
+  // Asked only while a decision here names a rule, and never in a static export.
+  const named = !isExport() && (all ?? []).some((d) => d.status === "accepted" && namedRules(d.compliance).length > 0);
+  const compliance = useVersionAnswer(state, "/decisions/compliance", api.decisionCompliance, named, opening);
+  const checks = useMemo(() => new Map((named ? (compliance.data?.decisions ?? []) : []).map((d) => [d.id, d.dp])), [named, compliance.data]);
+  const violated = (d: { id: string; status: DecisionStatus }) => d.status === "accepted" && isViolated(checks.get(d.id));
+  const followed: Followed = { checks, error: compliance.error, retry: compliance.reload, onAsk: onAskFollowed, onOpenFindings, onOpenRule, onOpenDiagram };
+  const accepted = summaries.filter((d) => d.status === "accepted" && !d.error).map((d) => d.id);
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     const full = new Map((all ?? []).map((d) => [d.id, d]));
@@ -173,6 +193,15 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, on
         </h1>
         <span className="muted small page-sub">{state.model.ref === "main" ? "Main model" : state.model.title}</span>
         <span className="grow" />
+        {onCheck && accepted.length > 0 && (
+          <button
+            onClick={() => onCheck(accepted.slice(0, BMO_REVIEW_LIMITS.asked))}
+            title={`Start a review with the ${accepted.length > BMO_REVIEW_LIMITS.asked ? `first ${BMO_REVIEW_LIMITS.asked} ` : ""}accepted decisions ticked`}
+            data-testid="decisions-check"
+          >
+            Check decisions
+          </button>
+        )}
         {(canEdit || canPropose) && (
           <button className="primary" onClick={() => void move({ page: "decisions" }, () => setCreating(true))} data-testid="decision-new">
             <Icon name="plus" size={14} /> {canEdit ? "New decision" : "Propose a decision"}
@@ -254,8 +283,9 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, on
                       <span className="muted small dec-item-date">{d.date}</span>
                     </span>
                     <span className="dec-item-title">{d.title}</span>
-                    {decisionFlags(d, state.today).filter((f) => f.tone === "warn").length > 0 && (
+                    {(violated(d) || decisionFlags(d, state.today).some((f) => f.tone === "warn")) && (
                       <span className="dec-flags">
+                        {violated(d) && <Violated />}
                         {decisionFlags(d, state.today)
                           .filter((f) => f.tone === "warn")
                           .map((f) => (
@@ -304,6 +334,7 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, on
             <DecisionRecord
               d={current}
               state={state}
+              followed={followed}
               canEdit={canEdit}
               mine={isMine(current)}
               items={items}
@@ -537,6 +568,7 @@ function AssumptionsSection({ d, items }: { d: Decision; items: ChecklistItem[] 
 function DecisionRecord({
   d,
   state,
+  followed,
   canEdit,
   mine,
   items,
@@ -550,6 +582,7 @@ function DecisionRecord({
 }: {
   d: Decision;
   state: AppState;
+  followed: Followed;
   canEdit: boolean;
   /** A person who may only propose, and this is their own proposed decision. */
   mine: boolean;
@@ -565,6 +598,7 @@ function DecisionRecord({
   const title = (id: string) => state.decisions.find((x) => x.id === id)?.title;
   const flags = decisionFlags(state.decisions.find((x) => x.id === d.id) ?? { ...d, triggers: { open: 0, met: d.triggers.filter((t) => t.met).length } }, state.today);
   const conditional = d.kind === "conditional";
+  const violated = d.status === "accepted" && isViolated(followed.checks.get(d.id));
   return (
     <article className="dec-record" data-testid="decision-record">
       <div className="dec-record-top">
@@ -609,8 +643,9 @@ function DecisionRecord({
         )}
       </div>
       <h2 className="dec-title">{d.title}</h2>
-      {flags.some((f) => f.tone === "warn") && (
+      {(violated || flags.some((f) => f.tone === "warn")) && (
         <div className="dec-flags big">
+          {violated && <Violated />}
           {flags
             .filter((f) => f.tone === "warn")
             .map((f) => (
@@ -775,6 +810,7 @@ function DecisionRecord({
           <Prose text={d.compliance} />
         </>
       )}
+      {d.status === "accepted" && !isExport() && <FollowedSection d={d} state={state} canEdit={canEdit || mine} followed={followed} onReveal={onReveal} />}
       {d.assumptions.length > 0 && <AssumptionsSection d={d} items={items} />}
       {d.links.length > 0 && <LinksSection links={d.links} onOpenFile={onOpenFile} />}
       {(d.attachments?.length ?? 0) > 0 && (

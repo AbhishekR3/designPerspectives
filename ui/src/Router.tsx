@@ -14,6 +14,7 @@ import { isExport } from "./exportMode";
 import { HubShell, type HubPage } from "./pages/Shell";
 import { errorMessage, notify } from "./common/notify";
 import type { HubInfo } from "./types";
+import { useBmoReviewStore } from "./hooks/useBmoReviews";
 import { fromHash, setHashProject } from "./hooks/useNavigation";
 
 function pageOf(hash: string): HubPage | null {
@@ -32,6 +33,7 @@ export function Root({ onSignOut }: { onSignOut(): void }) {
   const [hub, setHub] = useState<HubInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hash, setHash] = useState(window.location.hash);
+  const bmoReviews = useBmoReviewStore();
 
   /** Ask the server for the projects again. Resolves with the answer, or null when it failed (`quiet`: the list on screen stays, no error page). */
   const refresh = useCallback(
@@ -120,5 +122,5 @@ export function Root({ onSignOut }: { onSignOut(): void }) {
   const project = isHub ? h.project : null;
   setProject(project);
   setHashProject(project);
-  return <App key={project ?? "single"} hub={hub} project={project} initialReveal={h.reveal} onSignOut={onSignOut} />;
+  return <App key={project ?? "single"} hub={hub} project={project} initialReveal={h.reveal} bmoReviews={bmoReviews} onSignOut={onSignOut} />;
 }

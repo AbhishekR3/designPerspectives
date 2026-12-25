@@ -22,7 +22,7 @@ export function registerChecklist(app: Hono, ctx: Ctx): void {
 
   app.post("/api/checklist", async (c) => {
     const b = await objBody(c);
-    return c.json(one(checklist.add({ text: b.text, kind: b.kind, section: b.section, target: b.target, author: nameOf(c) })));
+    return c.json(one(checklist.add({ text: b.text, kind: b.kind, section: b.section, target: b.target, source: b.source, author: nameOf(c) })));
   });
 
   /** Add the items of a starter list that are not on the checklist yet; answers the whole checklist. */

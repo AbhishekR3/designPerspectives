@@ -111,3 +111,39 @@ describe("what waits for an answer", () => {
     expect(await waiting(client(dir))).toEqual(one);
   });
 });
+
+describe("a task added with BMO's words", () => {
+  const WORDS = "QUOKKA-BMO";
+
+  it("is no evidence, goes into no prompt and is no question from BMO, whatever is done with it", async () => {
+    const dir = projectOf(LOOP);
+    const c = client(dir);
+    const task = (await ok(c.post("/api/checklist", { text: `Split it. ${WORDS}`, source: "bmo" }))) as ChecklistItem;
+    expect(task).toMatchObject({ source: "bmo", kind: "task", status: "open" });
+    await patch(c, task, { answer: `Yes. ${WORDS}`, status: "done" });
+    const read = (): string => JSON.stringify([typedAnswers(dir), answerNotes(dir), importFeedback(new Drafts(new Project(dir)))]);
+    expect(read()).not.toContain(WORDS);
+    const turned = await c.patch(`/api/checklist/${task.id}`, { kind: "question" });
+    expect([turned.status, (turned.json() as { detail: string }).detail]).toEqual([422, "A task with BMO's words stays a task."]);
+    await patch(c, task, { status: "open" });
+    expect(read()).not.toContain(WORDS);
+    expect(new ChecklistStore(checklistPath(dir)).fromBmo()).toEqual([]);
+    expect((await ok(c.get("/api/checklist"))).summary.fromBmo).toBe(0);
+    expect(((await ok(c.get("/api/notices"))).notices as Notice[]).filter((n) => n.kind === "bmo")).toEqual([]);
+  });
+
+  it("is a person's own text without a source, and no other source can be sent", async () => {
+    const dir = projectOf(LOOP);
+    const c = client(dir);
+    expect(await ok(c.post("/api/checklist", { text: "Mine" }))).toMatchObject({ source: "person" });
+    expect(await ok(c.post("/api/checklist", { text: "Mine too", source: "person" }))).toMatchObject({ source: "person" });
+    expect(typedAnswers(dir)).toEqual(["Mine", "Mine too"]);
+    for (const source of ["starter", "BMO", 1, null]) {
+      const r = await c.post("/api/checklist", { text: "No", source });
+      expect([r.status, (r.json() as { detail: string }).detail]).toEqual([422, 'The source of an item must be "person" or "bmo".']);
+    }
+    const q = await c.post("/api/checklist", { text: "Who?", kind: "question", source: "bmo" });
+    expect(q.status).toBe(422);
+    expect((await ok(c.get("/api/checklist"))).items).toHaveLength(2);
+  });
+});

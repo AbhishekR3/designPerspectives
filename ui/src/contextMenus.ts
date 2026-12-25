@@ -137,6 +137,8 @@ export interface MenuContext {
   addToChecklist?(target: CommentTarget, selectAs: Selection): void;
   /** Start a design review of a software system or a container (absent: the role cannot change the checklist, a git version, a static export). */
   reviewDesign?(id: string): void;
+  /** The review form with a part chosen for BMO (absent: this person may not run BMO, a static export). */
+  reviewWithBmo?(o: { pick?: "diagram" | "refs"; scope?: string }): void;
   /** Open the characteristics table of a software system or a container (absent in a static export without it). */
   openCharacteristics?(id: string): void;
   /** Open the BMO chat about an element or a relationship. */
@@ -160,7 +162,9 @@ export function menuItems(menu: MenuState | null, c: MenuContext): MenuItem[] {
   const multiMenu = (ids: string[]): MenuItem[] => {
     const canEdit = !state.readOnly && !frozen;
     const deletable = ids.filter((id) => diagram?.nodes.some((n) => n.id === id && !n.ghost) && state.elements.some((x) => x.id === id));
+    const askable = ids.some((id) => diagram?.nodes.some((n) => n.id === id && !n.ghost) && state.elements.some((x) => x.id === id && x.kind !== "person"));
     return tidy([
+      askable && c.reviewWithBmo && { label: "Review the selection with BMO…", icon: "checklist", testId: "ctx-review-bmo", onSelect: () => c.reviewWithBmo!({ pick: "refs" }) },
       canEdit && deletable.length > 0 && { label: `Delete ${deletable.length} objects`, icon: "trash", shortcut: "Del", danger: true, testId: "ctx-delete", onSelect: () => deleteMany(deletable) },
       canEdit && { label: "Auto-layout", icon: "layout", testId: "ctx-auto-layout", onSelect: () => void canvasRef.current?.relayout() },
       canSpread(state, diagram) && { label: spreadLabels(selection).room, icon: "room", testId: "ctx-make-room", onSelect: () => void canvasRef.current?.spread("room") },
@@ -186,6 +190,10 @@ export function menuItems(menu: MenuState | null, c: MenuContext): MenuItem[] {
         !n.ghost &&
         (el.kind === "softwareSystem" || el.kind === "container") &&
         c.reviewDesign && { label: "Review this design", icon: "checklist", testId: "ctx-review", onSelect: () => c.reviewDesign!(n.id) },
+      el &&
+        !n.ghost &&
+        (el.kind === "softwareSystem" || el.kind === "container" || el.kind === "component") &&
+        c.reviewWithBmo && { label: "Review with BMO…", icon: "checklist", testId: "ctx-review-bmo", onSelect: () => c.reviewWithBmo!({ scope: n.id }) },
       el &&
         !n.ghost &&
         (el.kind === "softwareSystem" || el.kind === "container") &&
@@ -341,6 +349,7 @@ export function menuItems(menu: MenuState | null, c: MenuContext): MenuItem[] {
       c.canComment && { label: "Add comment here…", icon: "comment", testId: "ctx-add-note", onSelect: () => c.placeNote(at) },
       c.canComment && { label: "Comment on this diagram…", icon: "comment", testId: "ctx-comment", onSelect: () => c.comment({ type: "diagram", id: diagram.key }, null) },
       c.addToChecklist && { label: "Add to checklist…", icon: "checklist", testId: "ctx-checklist", onSelect: () => c.addToChecklist!({ type: "diagram", id: diagram.key }, null) },
+      !frozen && c.reviewWithBmo && { label: "Review this diagram with BMO…", icon: "checklist", testId: "ctx-review-bmo", onSelect: () => c.reviewWithBmo!({ pick: "diagram" }) },
       addable.length > 0 && {
         label: "Add here",
         icon: "plus",

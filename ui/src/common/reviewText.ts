@@ -105,14 +105,16 @@ export function reviewLock(s: { ref: string; readOnlyServer: boolean; can: boole
 
 // ------------------------------------------------------------------ the rows
 
-/** Where the text of a row comes from, in words. */
-export function sourceText(row: Pick<DesignReviewRow, "source"> & { item: Pick<ChecklistItem, "review"> }): string {
+/** Where the text of a row comes from, in words. `here`: the review is about the version shown. */
+export function sourceText(row: Pick<DesignReviewRow, "source"> & { item: Pick<ChecklistItem, "review"> }, here = true): string {
   const { source } = row;
   const type = row.item.review?.from.type;
   if (type === "list") return source ? `Design review list, ${source}` : "Design review list";
   if (type === "note") return source ? `Reference note “${source}”` : "A reference note that is no longer in the library";
   if (type === "finding") return source ? `A finding of the rule “${source}”` : "A finding of dp";
   if (type === "rule") return source ? `Rule “${source}”` : "A rule of dp";
+  // A number can be another decision's in another version, so it is no name there.
+  if (type === "decision") return source ? `Accepted decision “${source}”` : here ? "A decision that is not in this version any more" : `Decision ${row.item.review?.from.id}`;
   return source ?? type ?? "";
 }
 
@@ -127,6 +129,7 @@ export interface RowGroup {
 const GROUP_TITLE: ReadonlyMap<string, string> = new Map([
   ["list", "Design review list"],
   ["note", "Reference notes"],
+  ["decision", "Decisions"],
   ["finding", "Findings"],
   ["rule", "Rules"],
 ]);
@@ -240,15 +243,24 @@ export interface Picked {
   notes: ReadonlySet<string>;
   findings: ReadonlySet<string>;
   rules: ReadonlySet<string>;
+  decisions: ReadonlySet<string>;
 }
-export type PickedPart = "notes" | "findings" | "rules";
+export type PickedPart = "notes" | "decisions" | "findings" | "rules";
 
-/** The ticks a form starts with: the list, and the notes marked "Pre-selected for review". */
-export const firstPicks = (c: DesignReviewChoices): Picked => ({ list: true, notes: new Set(c.notes.filter((n) => n.check).map((n) => n.slug)), findings: new Set(), rules: new Set() });
+/** The ticks a form starts with: the list, and the notes marked "Pre-selected for review". `decisions`: the form was opened to check these. */
+export const firstPicks = (c: DesignReviewChoices, decisions?: readonly string[]): Picked => ({
+  list: !decisions,
+  notes: new Set(decisions ? [] : c.notes.filter((n) => n.check).map((n) => n.slug)),
+  findings: new Set(),
+  rules: new Set(),
+  decisions: new Set(decisions),
+});
 
 /** The request that starts the review: only what the choices still have. */
 export function reviewRequest(c: DesignReviewChoices, p: Picked): DesignReviewRequest {
+  const decisions = c.decisions.map((d) => d.id).filter((x) => p.decisions.has(x));
   return {
+    ...(decisions.length ? { decisions } : {}),
     scope: c.scope,
     list: p.list && c.list.length > 0,
     notes: c.notes.map((n) => n.slug).filter((x) => p.notes.has(x)),
@@ -257,7 +269,7 @@ export function reviewRequest(c: DesignReviewChoices, p: Picked): DesignReviewRe
   };
 }
 
-export const rowsOf = (c: DesignReviewChoices, r: DesignReviewRequest): number => (r.list ? c.list.length : 0) + r.notes.length + r.findings.length + r.rules.length;
+export const rowsOf = (c: DesignReviewChoices, r: DesignReviewRequest): number => (r.list ? c.list.length : 0) + r.notes.length + (r.decisions?.length ?? 0) + r.findings.length + r.rules.length;
 
 /** What a rule's state means for a review that is still to be started; null for a rule the project has on. */
 export const ruleChoiceNote = (state: DesignReviewChoices["rules"][number]["state"]): string | null =>

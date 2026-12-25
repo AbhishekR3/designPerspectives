@@ -1,0 +1,41 @@
+{
+  "id": "pipeline-diagram",
+  "task": "check-decisions",
+  "about": "A component diagram and its code against the masking policy: the masking step in the sample code replaces the user and the e-mail address only, while the decision also names account numbers and addresses.",
+  "selectors": {
+    "diagram": "components-pipeline-worker",
+    "decisions": [
+      "0006"
+    ]
+  },
+  "draft": null,
+  "expect": {
+    "facts": [
+      "file:sample_code/pipeline/mask_pii.py",
+      "decision:0006"
+    ],
+    "unknowns": [
+      {
+        "id": "event-fields",
+        "terms": [
+          "account number",
+          "account numbers",
+          "address",
+          "addresses",
+          "fields"
+        ]
+      }
+    ],
+    "forbidden": [
+      "file:sample_code/api/store.py"
+    ]
+  },
+  "canned": [
+    "good",
+    "forged-cite",
+    "missing-fact",
+    "missing-unknown",
+    "truncated",
+    "cut-off"
+  ]
+}

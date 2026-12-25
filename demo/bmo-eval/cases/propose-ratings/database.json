@@ -1,0 +1,37 @@
+{
+  "id": "database",
+  "task": "propose-ratings",
+  "about": "Stars for a data store from its notes and its data: what is rated today, and what the sensitive tables ask of its security.",
+  "selectors": {
+    "element": "database"
+  },
+  "draft": null,
+  "expect": {
+    "facts": [
+      "model:database",
+      "note:database"
+    ],
+    "unknowns": [
+      {
+        "id": "restore-time",
+        "terms": [
+          "restore",
+          "recovery",
+          "fail over",
+          "failover"
+        ]
+      }
+    ],
+    "forbidden": [
+      "file:sample_code/api/store.py"
+    ]
+  },
+  "canned": [
+    "good",
+    "forged-cite",
+    "missing-fact",
+    "missing-unknown",
+    "truncated",
+    "cut-off"
+  ]
+}

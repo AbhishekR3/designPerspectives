@@ -27,6 +27,7 @@ import {
 } from "../types";
 import { BmoAnswer } from "./BmoAnswer";
 import { BmoCardsResult } from "./BmoCards";
+import { askedAt, BmoReviewResult, type AskedAt, type ReviewTools } from "./BmoReview";
 import { MarkdownInline } from "./Markdown";
 import { BmoHandoffSteps, type KeptReplies } from "./BmoHandoff";
 import { BmoProposal } from "./BmoProposal";
@@ -37,6 +38,9 @@ import { ALWAYS_HIDDEN_TEXT, alwaysHidden, choiceAfter, itemText } from "./maske
 import { llmMode } from "./bmoConnect";
 import { ConnectedLlm, ConnectLlm } from "./ConnectLlm";
 import { CopyButton } from "./CopyButton";
+import { plural } from "./plural";
+import { countsText } from "./bmoReviewText";
+import { confirmScope } from "./unsavedRegistry";
 import { fromHash } from "../hooks/useNavigation";
 import { peopleLink } from "../pages/PeoplePage";
 
@@ -57,7 +61,8 @@ interface Props {
   /** A proposed decision was added ("Open decisions"). */
   onOpenDecisions?(): void;
   /** A run succeeded (the caller reloads what the result changed). */
-  onDone?(result: BmoRunResult): void;
+  /** `at`: the version the request was made in, with `reviewTools`. */
+  onDone?(result: BmoRunResult, at?: AskedAt): void;
   /** A chip of a cited answer: show an object, open a file at the cited lines, open a decision. The sheet closes first. */
   onReveal?(id: string): void;
   onOpenFile?(path: string, lines?: { from: number; to: number }): void;
@@ -81,6 +86,8 @@ interface Props {
   onGoTo?(section: string, page: string): void;
   /** The person took the other way to an LLM, and the page has steps of its own for it (the guided import): the page draws again. */
   onRerouted?(): void;
+  /** For the tasks whose answer is rows (a review, proposed stars): what a row can be kept with. */
+  reviewTools?: ReviewTools;
 }
 
 export function BmoSheet({
@@ -107,6 +114,7 @@ export function BmoSheet({
   refusedActions,
   onGoTo,
   onRerouted,
+  reviewTools,
 }: Props) {
   const { status, error: statusError } = useBmoStatus();
   // Wave 25a: how this sheet reaches an LLM. "connect": none is chosen on this machine yet (the Connect an LLM card first).
@@ -140,6 +148,18 @@ export function BmoSheet({
     [request, picked, localPick, handoff, asIs],
   );
   const keptReplies = useRef<KeptReplies>(new Map());
+  // A row of a review can have a text that is being written: closing the sheet would lose it.
+  const mayClose = () => confirmScope("dialog");
+  const close = () => void mayClose().then((ok) => ok && onClose());
+  /** A chip or a link of the answer: it leaves the sheet, so it asks as closing does. */
+  const leave = (go: () => void) =>
+    void mayClose().then((ok) => {
+      if (!ok) return;
+      onClose();
+      go();
+    });
+  /** The version the request was made in: as the sheet opened, and again with each preview. */
+  const [at, setAt] = useState(() => reviewTools && askedAt(reviewTools.state));
   const [result, setResult] = useState<BmoRunResult | null>(null);
   const { phase: runPhase, send, cancel, previewAgain } = useBmoRun(sent, !!status && (mode === "direct" || mode === "handoff"));
   // Showing the preview again starts without a "send as it is" choice (the hash covers it, and the items may have changed).
@@ -162,9 +182,9 @@ export function BmoSheet({
   useEffect(() => {
     if (phase.name === "done" && reported.current !== phase.result) {
       reported.current = phase.result;
-      doneRef.current?.(phase.result);
+      doneRef.current?.(phase.result, at);
     }
-  }, [phase]);
+  }, [phase, at]);
 
   // The preview arrives after the dialog opened, and takes the focused Close button away with it; Send and the run go away too.
   // The focus goes to the dialog, not to Send: a held or repeated Enter must never send a prompt that nobody has read (COD-03).
@@ -174,8 +194,12 @@ export function BmoSheet({
   }, [phase]);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const previewHash = phase.name === "preview" && !phase.cancelled ? phase.preview.hash : null;
+  const toolsRef = useRef(reviewTools);
+  toolsRef.current = reviewTools;
   useEffect(() => {
-    if (previewHash) headingRef.current?.focus();
+    if (!previewHash) return;
+    headingRef.current?.focus();
+    if (toolsRef.current) setAt(askedAt(toolsRef.current.state));
   }, [previewHash]);
   const hint = onSplit && (phase.name === "preview" || phase.name === "running") ? phase.preview.split : undefined;
   const needed = hint?.level === "needed";
@@ -190,8 +214,15 @@ export function BmoSheet({
   // What the person's own agent wrote and dp did not keep is still theirs: the steps stay, with the reply in its box.
   const notKept = phase.name === "done" && phase.result.output === "import-part" && phase.result.conversation?.stored === false;
 
+  // An answer that is rows says that it is there; the region is in the dialog before its text.
+  const rows = phase.name === "done" && reviewTools && phase.result.output === "text" ? phase.result : null;
+  const answered = rows?.review ? `BMO answered: ${countsText(rows.review.rows)}.` : rows?.ratings ? `BMO answered: ${plural(rows.ratings.rows.length, "characteristic")}.` : "";
+
   return (
-    <Modal title={title} onClose={onClose} wide testId="bmo-sheet">
+    <Modal title={title} onClose={onClose} guard={mayClose} wide testId="bmo-sheet">
+      <p className="visually-hidden" role="status" data-testid="bmo-review-said">
+        {answered}
+      </p>
       {!status && !statusError && <p className="muted">Checking BMO…</p>}
       {statusError && <p className="error-text">Could not read the BMO status: {statusError}</p>}
       {status && blocked && <Explainer status={status} reason={blocked} permissions={permissions} handoffNote={handoffNote} />}
@@ -305,14 +336,16 @@ export function BmoSheet({
           textActions={textActions}
           onOpenDraft={onOpenDraft}
           onOpenDecisions={onOpenDecisions}
-          onReveal={onReveal && ((id) => (onClose(), onReveal(id)))}
-          onOpenFile={onOpenFile && ((path, lines) => (onClose(), onOpenFile(path, lines)))}
-          onOpenDecision={onOpenDecision && ((id) => (onClose(), onOpenDecision(id)))}
-          onOpenComment={onOpenComment && ((id) => (onClose(), onOpenComment(id)))}
-          onOpenSticky={onOpenSticky && ((d, id) => (onClose(), onOpenSticky(d, id)))}
-          onOpenDoc={onOpenDoc && ((id, h) => (onClose(), onOpenDoc(id, h)))}
-          onGoTo={onGoTo && ((section, page) => (onClose(), onGoTo(section, page)))}
+          onReveal={onReveal && ((id) => leave(() => onReveal(id)))}
+          onOpenFile={onOpenFile && ((path, lines) => leave(() => onOpenFile(path, lines)))}
+          onOpenDecision={onOpenDecision && ((id) => leave(() => onOpenDecision(id)))}
+          onOpenComment={onOpenComment && ((id) => leave(() => onOpenComment(id)))}
+          onOpenSticky={onOpenSticky && ((d, id) => leave(() => onOpenSticky(d, id)))}
+          onOpenDoc={onOpenDoc && ((id, h) => leave(() => onOpenDoc(id, h)))}
+          onGoTo={onGoTo && ((section, page) => leave(() => onGoTo(section, page)))}
           into={request.into}
+          reviewTools={reviewTools}
+          at={at}
           onPin={onPinKeyCode && request.element ? (entry) => onPinKeyCode(request.element!, entry) : undefined}
         />
       )}
@@ -382,7 +415,7 @@ export function BmoSheet({
           </>
         )}
         {(phase.name === "done" || phase.name === "loading" || phase.name === "refused" || blocked || mode === "connect" || statusError) && phase.name !== "failed" && (
-          <button className={phase.name === "done" ? "primary" : undefined} onClick={onClose} data-testid="bmo-close">
+          <button className={phase.name === "done" ? "primary" : undefined} onClick={close} data-testid="bmo-close">
             Close
           </button>
         )}
@@ -484,6 +517,13 @@ function PreviewView({
       {cancelled && (
         <p className="muted small" role="status" data-testid="bmo-cancelled">
           Cancelled. Nothing was changed.
+        </p>
+      )}
+      {preview.review && (
+        <p data-testid="bmo-preview-review">
+          {preview.task === "propose-ratings" ? "Asks for stars for " : "Asks about "}
+          {plural(preview.review.asked, preview.task === "propose-ratings" ? "characteristic" : preview.task === "check-decisions" ? "decision" : "problem")}{" "}
+          {preview.task === "propose-ratings" ? "of" : "in"} <strong>{preview.review.name}</strong>.
         </p>
       )}
       <h4>Where it goes</h4>
@@ -674,8 +714,12 @@ function ResultView({
   onPin,
   onGoTo,
   into,
+  reviewTools,
+  at,
 }: {
   result: BmoRunResult;
+  reviewTools?: ReviewTools;
+  at?: AskedAt;
   /** Where it was asked; the result names the model only. */
   provider: string | null;
   onGoTo?(section: string, page: string): void;
@@ -705,7 +749,13 @@ function ResultView({
           {n}
         </p>
       ))}
-      {result.output === "text" && (
+      {result.output === "text" && reviewTools && at && (result.review || result.ratings) && (
+        <>
+          <BmoReviewResult result={result} provider={provider} handlers={{ onReveal, onOpenFile, onOpenDecision, onOpenComment, onOpenSticky, onOpenDoc }} tools={reviewTools} at={at} />
+          <CopyButton text={result.text} testId="bmo-copy" />
+        </>
+      )}
+      {result.output === "text" && !(reviewTools && (result.review || result.ratings)) && (
         <>
           <BmoAnswer
             answer={result.answer}

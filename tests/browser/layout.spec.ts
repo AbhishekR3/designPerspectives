@@ -35,6 +35,14 @@ async function openPalette(page: Page) {
   if ((await t.getAttribute("aria-expanded")) !== "true") await t.click();
   await expect(byId(page, "add-container")).toBeVisible();
 }
+/**
+ * Press Apply… of a draft with a new box. The strip above the diagram fills in while the draft loads, and its buttons move with it: a
+ * click in that moment can miss. The number of layout changes comes last, once the page has placed the new boxes.
+ */
+async function pressApply(page: Page) {
+  await expect(byId(page, "draft-banner").getByTestId("change-summary")).toContainText("layout");
+  await byId(page, "draft-apply").click();
+}
 async function openRightPanel(page: Page) {
   if (await byId(page, "panel-open").isVisible()) await byId(page, "panel-open").click();
   await expect(byId(page, "panel")).toBeVisible();
@@ -382,7 +390,7 @@ test.describe("dialogs at 1024x640", () => {
     await page.reload();
     await openDiagram(page, KEY);
     await byId(page, `draft-${id}`).click();
-    await byId(page, "draft-apply").click();
+    await pressApply(page);
     const dialog = page.getByRole("dialog");
     await expect(byId(page, "apply-confirm")).toBeVisible();
     await expect(dialog.getByTestId("change-list")).toBeVisible();
@@ -442,7 +450,7 @@ test.describe("feedback", () => {
     await page.reload();
     await openDiagram(page, "landscape");
     await byId(page, `draft-${id}`).click();
-    await byId(page, "draft-apply").click();
+    await pressApply(page);
     await expect(byId(page, "apply-confirm")).toBeEnabled();
     await page.route("**/api/drafts/*/apply", async (route) => {
       await new Promise((r) => setTimeout(r, 900));

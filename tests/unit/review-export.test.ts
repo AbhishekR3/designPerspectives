@@ -262,3 +262,37 @@ describe("the single file of an earlier dp", () => {
     expect(formatReport(r.report)).not.toMatch(/^ {2}Design reviews:/m);
   });
 });
+
+describe("the row of a decision", () => {
+  it("is left out with its follow-up when the decisions are left out, and only then", async () => {
+    const dir = projectOf(LOOP);
+    const c = client(dir);
+    const { id } = await ok(c.post("/api/decisions", { title: "Wombat rule", status: "accepted" }));
+    const made = await start(c, { decisions: [id], rules: [CYCLE] });
+    const row = made.rows[0]!.item;
+    await patch(c, row, { verdict: "present" });
+    await ok(c.post(`/api/checklist/${row.id}/follow-up`, { text: "WOMBAT-TASK" }));
+    const kept = await exported(dir, { with: ["checklist"] });
+    expect(filesWith(kept.files, "Not followed: Wombat rule").length).toBeGreaterThan(0);
+    expect(saidOfReviews(kept)).toEqual([]);
+    const left = await exported(dir, { with: ["checklist"], without: ["decisions"] });
+    expect([filesWith(left.files, "Wombat"), filesWith(left.files, "WOMBAT-TASK")]).toEqual([[], []]);
+    expect(left.list.items.map((i) => i.review?.from.type)).toEqual(["rule"]);
+    expect(saidOfReviews(left)).toEqual([rowsOut(1), tasksOut(1)]);
+  });
+});
+
+describe("what was made from BMO's answers", () => {
+  it("is kept, and the report says that it can repeat what is left out", async () => {
+    const dir = projectOf(LOOP);
+    const c = client(dir);
+    await ok(c.post("/api/checklist", { text: "Not followed: Wombat rule", kind: "task", source: "bmo" }));
+    await ok(c.post("/api/comments", { kind: "comment", text: "BMO suggested: Not followed: Wombat rule", target: { type: "element", id: "a" } }));
+    await ok(c.post("/api/checklist", { text: "Buy milk", kind: "task" }));
+    const said = async (choices: Parameters<typeof exported>[1]) => formatReport((await exported(dir, choices)).report).match(/NOT left out: .* made from BMO's answers/g);
+    expect(await said({ with: ["checklist"] })).toBeNull();
+    expect(await said({ with: ["checklist"], without: ["decisions"] })).toEqual(["NOT left out: 2 tasks and comments made from BMO's answers"]);
+    expect(await said({ without: ["library"] })).toEqual(["NOT left out: 1 task or comment made from BMO's answers"]);
+    expect(await said({ without: ["library", "comments"] })).toBeNull();
+  });
+});

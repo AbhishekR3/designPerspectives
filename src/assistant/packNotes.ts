@@ -15,6 +15,7 @@ import { buildIndex, NOTES_KEY, type Index } from "../core/modelEdits.js";
 import { readStickies } from "../core/stickyData.js";
 import { VIEW_LISTS, type Workspace } from "../core/workspace.js";
 import type { PackItem } from "./contextPack.js";
+import { oneRow } from "./modelText.js";
 
 const KIND_WORD: Record<string, string> = { person: "person", softwareSystem: "system", container: "container", component: "component" };
 const q = (s: string): string => JSON.stringify(s);
@@ -39,7 +40,7 @@ export function noteItems(ws: Workspace, ids: readonly string[]): PackItem[] {
     const obj = idx.elements.get(id) ?? idx.relationships.get(id);
     const text = obj?.properties?.[NOTES_KEY];
     if (!text?.trim()) continue;
-    out.push({ key: `note:${id}`, what: `the note of ${id}`, text: `### Note on ${objectWords(idx, id)}\n${asWritten(text)}\n`, kind: "note", id, ids: [id] });
+    out.push({ key: `note:${id}`, what: `the note of ${id}`, text: `${oneRow(`### Note on ${objectWords(idx, id)}`)}\n${asWritten(text)}\n`, kind: "note", id, ids: [id] });
   }
   return out;
 }
@@ -79,7 +80,7 @@ function stickyItem(idx: Index, s: PlacedSticky): PackItem {
   return {
     key: `sticky:${s.id}`,
     what: `the sticky note ${s.id}`,
-    text: `### Sticky note ${s.id} on the diagram ${q(s.title)} (key ${s.diagram})${on}\n${asWritten(s.text)}\n`,
+    text: `${oneRow(`### Sticky note ${s.id} on the diagram ${q(s.title)} (key ${s.diagram})${on}`)}\n${asWritten(s.text)}\n`,
     kind: "sticky",
     id: s.id,
     diagram: s.diagram,

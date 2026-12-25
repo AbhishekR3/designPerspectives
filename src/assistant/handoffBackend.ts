@@ -191,14 +191,15 @@ function withTag(schema: object, tag: string): object {
 /** The one line a person gives their own agent or chat app for BMO's handoff. */
 export const BMO_HANDOFF_INSTRUCTION = `Read ${BMO_HANDOFF_FOLDER}/prompt.md and follow it; write your answer to ${BMO_HANDOFF_FOLDER}/${RESULT_FILE}.`;
 
-function resultSection(output: TaskOutput): string {
+function resultSection({ output, answers }: { output: TaskOutput; answers?: { shape: string } }): string {
   if (output === "import-file")
     return [
       "Write one import file (JSON) to `result.json`. It must follow `schema.json` in this folder. dp checks it when it is loaded; if it has problems, dp lists them in a form you can paste back to the agent, and nothing reaches the model until a person accepts it in a draft.",
     ].join("\n");
   if (output === "decision")
     return 'Write one JSON object to `result.json`: `{"title": ..., "context": ..., "decision": ..., "alternatives": [{"name": ..., "whyNot": ...}], "affects": [IDs]}`, following `schema.json` in this folder. dp adds it to the draft as a proposed decision when a person accepts it.';
-  return 'Write one JSON object to `result.json` following `schema.json`: {"statements": [{"text", "cites": [{"kind","ref","lines","quote"}]}], "unknowns": [...]}. Cite only the material in this file; dp checks every cite and holds back statements about the model, code, docs or decisions without a valid one.';
+  const shape = answers?.shape ?? '{"statements": [{"text", "cites": [{"kind","ref","lines","quote"}]}], "unknowns": [...]}';
+  return `Write one JSON object to \`result.json\` following \`schema.json\`: ${shape}. Cite only the material in this file; dp checks every cite and holds back statements about the model, code, docs or decisions without a valid one.`;
 }
 
 export interface HandoffOptions {
@@ -229,7 +230,7 @@ export function handoffPrompt<I>(task: Task<I>, built: BuiltPrompt, opts: Handof
     "",
     "## The result",
     "",
-    resultSection(task.output),
+    resultSection(task),
     "",
     ...(opts.tag ? [tagSection(opts.tag), ""] : []),
     "If you cannot write files (a chat app in a browser or on a desktop), reply with the same JSON as one fenced ```json block and nothing else: no text before or after it, and the whole answer in that one block.",

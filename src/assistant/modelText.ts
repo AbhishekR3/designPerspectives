@@ -10,7 +10,7 @@ import { accessWords } from "../shared/dataAccess.js";
 import { CONDITION_FLAG_MAX, CONDITION_TEXT_MAX, CONDITION_VALUE_MAX, conditionText } from "../shared/conditions.js";
 import { accessOf, buildIndex, CODE_FROM_KEY, CODE_KEY, CODE_TO_KEY, conditionOf, elementSummary, getJson, OWNER_KEY, getProps, splitTech, type Index } from "../core/modelEdits.js";
 import type { Sidecar } from "../core/designPerspectivesFile.js";
-import type { Kind, Workspace } from "../core/workspace.js";
+import type { Kind, Relationship, Workspace } from "../core/workspace.js";
 import { saysNothing } from "../shared/text.js";
 import { isStars, withoutPerson } from "../shared/characteristics.js";
 import { isObj } from "../core/util.js";
@@ -30,6 +30,8 @@ export interface ModelScope {
   root?: string;
   /** The deepest level written: c1 (people and systems), c2 (and containers), c3/c4 (and components). Default c3. */
   depth?: "c1" | "c2" | "c3" | "c4";
+  /** The data each relationship accesses, too (the reviews, Wave 11). */
+  access?: boolean;
 }
 
 export const oneLine = (s: string | null | undefined, max = 400): string => {
@@ -108,8 +110,9 @@ export function modelText(ws: Workspace, sc: Sidecar | null, scope: ModelScope =
     const tech = splitTech(r.technology);
     const paths = getJson<string>(r, CODE_KEY);
     const cond = conditionPhrase(conditionOf(r));
+    const data = scope.access ? dataPhrase(r) : "";
     out.push(
-      `- ${r.id} ${r.sourceId} -> ${r.destinationId} ${q(r.description || "")}${tech.length ? ` [${tech.join(", ")}]` : ""}${paths.length ? ` code: ${paths.join(", ")}` : ""}${cond ? ` when ${cond}` : ""}`,
+      `- ${r.id} ${r.sourceId} -> ${r.destinationId} ${q(r.description || "")}${tech.length ? ` [${tech.join(", ")}]` : ""}${paths.length ? ` code: ${paths.join(", ")}` : ""}${cond ? ` when ${cond}` : ""}${data}`,
     );
   }
   if (!m) out.push("- (none)");
@@ -149,24 +152,37 @@ const neededOfSystem = (system: readonly Rating[], own: readonly Rating[] = []):
     .map((r) => `${oneLine(r.name, 100)} ${r.target}`)
     .join(", ");
 
+/** The data a line accesses, behind its text: ` (data: creates "users")`, or "". */
+const dataPhrase = (r: Relationship): string => {
+  const acc = accessOf(r);
+  return acc.length ? ` (data: ${acc.map(accessPhrase).join("; ")})` : "";
+};
+
+/**
+ * What of an element `objectText` writes. "fields": without what it contains and its relationships, where the text beside it has them
+ * (`modelText`). "details": the fields that a line of `modelText` or `diagramText` does not have; "" when it has none of them.
+ */
+export type ObjectPart = "all" | "fields" | "details";
+
 /**
  * One element in detail: its fields, what it contains and its relationships, for "explain this object". Its note is not
  * here: notes go in the pack's notes block, whole and whatever the lens (`packNotes.ts`, REC-03).
  */
-export function objectText(ws: Workspace, sc: Sidecar | null, id: string, sections: readonly string[] = []): string {
+export function objectText(ws: Workspace, sc: Sidecar | null, id: string, sections: readonly string[] = [], part: ObjectPart = "all"): string {
   const idx = buildIndex(ws);
   const s = elementSummary(idx, id);
   const show = new Set(sections);
   const out = [`Object: ${KIND_LABEL[s.kind as Kind] ?? s.kind} ${s.id} ${q(s.name)}${s.external ? " (external)" : ""}`];
   const parent = idx.parentOf(id);
-  if (parent) out.push(`Inside: ${parent} ${q(idx.el(parent).name)}`);
-  if (s.description) out.push(`Description: ${oneLine(s.description, 2000)}`);
-  if (s.technologies.length) out.push(`Technology: ${s.technologies.join(", ")}`);
+  const basics = part !== "details";
+  if (basics && parent) out.push(`Inside: ${parent} ${q(idx.el(parent).name)}`);
+  if (basics && s.description) out.push(`Description: ${oneLine(s.description, 2000)}`);
+  if (basics && s.technologies.length) out.push(`Technology: ${s.technologies.join(", ")}`);
   if (s.archType) out.push(`Type: ${s.archType}`);
-  if (s.owner) out.push(`Owner: ${s.owner}`);
+  if (basics && s.owner) out.push(`Owner: ${s.owner}`);
   if (s.catalogId) out.push(`Linked copy of the shared catalog entry ${s.catalogId}`);
   const tags = Object.entries(s.tags);
-  if (tags.length) out.push(`Tags: ${tags.map(([g, v]) => `${g}=${v}`).join(", ")}`);
+  if (basics && tags.length) out.push(`Tags: ${tags.map(([g, v]) => `${g}=${v}`).join(", ")}`);
   if (show.has("tradeoffs") && s.tradeoffs.length) out.push("Trade-offs:", ...s.tradeoffs.map((t) => `- ${JSON.stringify(t)}`));
   if (show.has("characteristics") && s.characteristics.length) out.push("Characteristics:", ...withoutPerson(s.characteristics).map((c) => `- ${JSON.stringify(c)}`));
   if (show.has("characteristics") && s.kind === "container" && parent) {
@@ -177,7 +193,7 @@ export function objectText(ws: Workspace, sc: Sidecar | null, id: string, sectio
     out.push("Usage:", ...s.usage.map((u) => `- users ${q(oneLine(u.users, 200))}, how often ${q(oneLine(u.frequency, 100))}${u.volume ? `, volume ${q(oneLine(u.volume, 200))}` : ""}`));
   if (show.has("cost") && s.cost.length)
     out.push(`Cost: ${s.costTotal} (with children ${s.costRollup})`, ...s.cost.map((c) => `- ${q(oneLine(c.item, 200))}: ${c.monthly} a month${c.note ? ` (${oneLine(c.note, 200)})` : ""}`));
-  if (show.has("code") && s.codePaths.length) out.push(`Code: ${s.codePaths.join(", ")}`);
+  if (basics && show.has("code") && s.codePaths.length) out.push(`Code: ${s.codePaths.join(", ")}`);
   if (show.has("code") && s.keyCode.length) out.push(`Key code: ${s.keyCode.map(keyCodeText).join("; ")}`);
   if (show.has("code") && s.otelService) out.push(`Service name in trace files: ${s.otelService}`);
   if (s.data.length)
@@ -188,6 +204,7 @@ export function objectText(ws: Workspace, sc: Sidecar | null, id: string, sectio
           `- ${a.kind} ${q(oneLine(a.name, 200))}${a.description ? `: ${oneLine(a.description, 300)}` : ""}${a.owner ? ` (owner ${q(oneLine(a.owner, 100))})` : ""}${a.sensitive ? " (marked sensitive)" : ""}`,
       ),
     );
+  if (part !== "all") return basics || out.length > 1 ? asLines(out) : "";
   const kids = idx.childrenOf(id);
   if (kids.length) out.push("Contains:", ...kids.map((c) => `- ${elementLine(idx, c)}`));
   const rels = [...idx.relationships.values()].filter((r) => r.sourceId === id || r.destinationId === id);
@@ -197,10 +214,7 @@ export function objectText(ws: Workspace, sc: Sidecar | null, id: string, sectio
       const other = r.sourceId === id ? r.destinationId : r.sourceId;
       const dir = r.sourceId === id ? "->" : "<-";
       const cond = conditionPhrase(conditionOf(r));
-      const acc = accessOf(r);
-      out.push(
-        `- ${r.id} ${dir} ${other} ${q(idx.elements.get(other)?.name ?? other)} ${q(r.description || "")}${cond ? ` when ${cond}` : ""}${acc.length ? ` (data: ${acc.map(accessPhrase).join("; ")})` : ""}`,
-      );
+      out.push(`- ${r.id} ${dir} ${other} ${q(idx.elements.get(other)?.name ?? other)} ${q(r.description || "")}${cond ? ` when ${cond}` : ""}${dataPhrase(r)}`);
     }
   }
   if (sc?.tagGroups.length && tags.length) out.push(`Tag groups: ${sc.tagGroups.map((g) => g.name).join(", ")}`);

@@ -65,7 +65,7 @@ _Fact:_ these are in the manual test plan, section 29 ("Unverified facts"), and 
 - [ ] Run the C3 candidate task on a real repository to check the folder-skip list, and record whether BMO was on (U26).
 - [x] Read the context window from a running Ollama server before dp relies on it (U27): done on 2026-12-22 with Ollama 0.40.23 and gemma3:1b ([manual-test-plan.md](manual-test-plan.md), U27).
 - [ ] **Blocks.** A BMO evaluation run with a real model ([Wave 30](waves/wave-30-review.md)): `dp bmo eval --preview` and `--yes-send HASH` for each backend you ship (handoff, the Claude API, the OpenAI API, Ollama), with the summary of each written into the release notes or the review, and the harness section of `docs/determinism.md` written and current.
-- [ ] A design review is walked both by hand ([Wave 31](waves/wave-31-review.md), built) and with BMO ([Wave 11](waves/wave-11-bmo-reviews.md)) on the demo.
+- [ ] A design review is walked both by hand ([Wave 31](waves/wave-31-review.md), built) and with BMO ([Wave 11](waves/wave-11-review.md), built) on the demo.
 
 **Git hosting** (feature J)
 
@@ -157,7 +157,7 @@ The owner's list, one line each, with where it is planned today.
 - [x] Metrics such as instability: [Wave 7](waves/wave-07-review.md) computes coupling, instability and cycles from the model, with a Metrics page and a tab of figures from the code scan; LCOM only with a parser dependency, not in 1.0.0; reading in a metrics report is after 1.0.0.
 - [x] Qualities that diagrams do not show, such as extensibility: [Wave 9](waves/wave-09-review.md) has the characteristics table with needed and current stars, Extensibility as a rated quality in new projects, and vitality as five separate figures, not a row and not one number.
 - [x] Using an LLM subscription so data moves between BMO and a chat or local app more easily, and a `command` backend for a person's own agent (A4): [Wave 25](waves/wave-25-review.md).
-- [ ] System design review, by hand or by an LLM: [Wave 31](waves/wave-31-review.md) (by hand, built) and [Wave 11](waves/wave-11-bmo-reviews.md) (adds BMO).
+- [ ] System design review, by hand or by an LLM: [Wave 31](waves/wave-31-review.md) (by hand, built) and [Wave 11](waves/wave-11-review.md) (adds BMO, built).
 - [ ] System Testing as basic testing, on by default: [Wave 29](waves/wave-29-system-testing-basic.md).
 - [x] Broken connections and structural bottleneck candidates: findings of [Wave 6](waves/wave-06-review.md); a bottleneck candidate is marked as a suggested risk, not a proven bug.
 - [x] Checks of the model that a team chooses: [Wave 8](waves/wave-08-review.md) has one table of rules, six presets (C4 basics is on by default) and detectors for known anti-patterns. They read the model only.

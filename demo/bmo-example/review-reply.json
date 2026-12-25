@@ -1,0 +1,246 @@
+{
+  "results": [
+    {
+      "entry": "list:no-clear-job",
+      "verdict": "not-found",
+      "statements": [
+        {
+          "text": "The components of the API Application have one job each, such as signing in or giving a summary of accounts.",
+          "cites": [
+            {
+              "kind": "model",
+              "ref": "sign-in-controller",
+              "quote": "Allows users to sign in to the Internet Banking System."
+            },
+            {
+              "kind": "model",
+              "ref": "accounts-summary-controller",
+              "quote": "Provides customers with a summary of their bank accounts."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "entry": "list:no-owner",
+      "verdict": "not-found",
+      "statements": [
+        {
+          "text": "The Digital Channels team owns the API Application.",
+          "cites": [
+            {
+              "kind": "model",
+              "ref": "api-application",
+              "quote": "Digital Channels team"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "entry": "list:loop",
+      "verdict": "not-found",
+      "statements": [
+        {
+          "text": "The lines between the components lead from the controllers to the Security Component, the facade and the e-mail component, and none leads back.",
+          "cites": [
+            {
+              "kind": "model",
+              "ref": "sign-in-controller--security-component"
+            },
+            {
+              "kind": "model",
+              "ref": "accounts-summary-controller--mainframe-banking-system-facade"
+            },
+            {
+              "kind": "model",
+              "ref": "reset-password-controller--e-mail-component"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "entry": "list:chatty-pair",
+      "verdict": "cannot-tell",
+      "statements": [
+        {
+          "text": "The model shows which parts call each other, and not how often they do.",
+          "cites": []
+        }
+      ]
+    },
+    {
+      "entry": "list:shared-store",
+      "verdict": "not-found",
+      "statements": [
+        {
+          "text": "Of the parts shown, only the Security Component has a line to the Database.",
+          "cites": [
+            {
+              "kind": "model",
+              "ref": "security-component--database",
+              "quote": "Reads from and writes to"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "entry": "list:unclear-copy",
+      "verdict": "cannot-tell",
+      "statements": [
+        {
+          "text": "The Mainframe Banking System stores the core information about customers, and the Database stores user registration information. The material does not say whether the two hold the same customer data.",
+          "cites": [
+            {
+              "kind": "model",
+              "ref": "mainframe-banking-system",
+              "quote": "Stores all of the core banking information about customers"
+            },
+            {
+              "kind": "model",
+              "ref": "database",
+              "quote": "Stores user registration information"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "entry": "list:no-failure-behaviour",
+      "verdict": "present",
+      "statements": [
+        {
+          "text": "The line to the Monitoring Platform, which is external, says what is sent and not what happens when the platform is down.",
+          "cites": [
+            {
+              "kind": "model",
+              "ref": "api-application--monitoring-platform",
+              "quote": "Sends metrics, logs and traces to"
+            },
+            {
+              "kind": "model",
+              "ref": "monitoring-platform"
+            }
+          ]
+        },
+        {
+          "text": "The call to the mainframe has no protection either: the facade has no circuit breaker.",
+          "cites": [
+            {
+              "kind": "model",
+              "ref": "mainframe-banking-system-facade",
+              "quote": "No circuit breaker yet"
+            }
+          ]
+        }
+      ],
+      "remedy": {
+        "text": "Write on the line to the mainframe how long the facade waits, whether it tries again and what customers see then, and add a circuit breaker.",
+        "cites": [
+          {
+            "kind": "model",
+            "ref": "mainframe-banking-system-facade--mainframe-banking-system"
+          }
+        ]
+      }
+    },
+    {
+      "entry": "list:single-point",
+      "verdict": "possible",
+      "statements": [
+        {
+          "text": "The API Application is noted as a single point of failure for all digital channels.",
+          "cites": [
+            {
+              "kind": "model",
+              "ref": "api-application",
+              "quote": "Single point of failure for all digital channels."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "entry": "list:outside-reach",
+      "verdict": "possible",
+      "statements": [
+        {
+          "text": "The web and mobile apps that customers use call the controllers of the API Application, and the model does not say who may call what.",
+          "cites": [
+            {
+              "kind": "model",
+              "ref": "single-page-application--sign-in-controller"
+            },
+            {
+              "kind": "model",
+              "ref": "mobile-app--sign-in-controller"
+            }
+          ]
+        },
+        {
+          "text": "A note says that rate limiting is set at a gateway, which the material does not show as a part of the design.",
+          "cites": [
+            {
+              "kind": "note",
+              "ref": "api-application",
+              "quote": "Rate limiting is configured at the gateway, not here."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "entry": "list:unencrypted",
+      "verdict": "cannot-tell",
+      "statements": [
+        {
+          "text": "The line that carries users and sign-in details to the Database says SQL/TCP, which does not say whether it is encrypted.",
+          "cites": [
+            {
+              "kind": "model",
+              "ref": "security-component--database",
+              "quote": "SQL/TCP"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "entry": "list:no-decision",
+      "verdict": "not-found",
+      "statements": [
+        {
+          "text": "Decision 0007 records where the API Application keeps sessions, and why.",
+          "cites": [
+            {
+              "kind": "decision",
+              "ref": "0007",
+              "quote": "Sessions are kept in the Session Cache (Redis)."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "entry": "list:no-rejected-options",
+      "verdict": "present",
+      "statements": [
+        {
+          "text": "Decision 0007 is accepted and names no option that was rejected.",
+          "cites": [
+            {
+              "kind": "decision",
+              "ref": "0007",
+              "quote": "Any server can serve any customer."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    "How long does the facade wait for an answer of the mainframe, and does it try again?"
+  ]
+}

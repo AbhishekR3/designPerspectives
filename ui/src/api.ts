@@ -19,6 +19,7 @@ import type {
   CredentialRestoreAnswer,
   CredentialTestAnswer,
   Decision,
+  DecisionComplianceResponse,
   DecisionInput,
   DecisionStatus,
   HistoryList,
@@ -433,7 +434,8 @@ export const api = {
   metrics: () => request<MetricsResponse>("GET", "/metrics"),
   metricsScan: () => request<ScanMetricsResponse>("GET", "/metrics/scan"),
   checklist: () => request<ChecklistResponse>("GET", "/checklist"),
-  checklistAdd: (body: { text: string; kind?: ChecklistKind; section?: string; target?: CommentTarget }) => request<ChecklistItem>("POST", "/checklist", body),
+  /** `source` "bmo": a task whose text is BMO's, which never counts as typed by a person. */
+  checklistAdd: (body: { text: string; kind?: ChecklistKind; section?: string; target?: CommentTarget; source?: "bmo" }) => request<ChecklistItem>("POST", "/checklist", body),
   checklistStarter: (id: string) => request<ChecklistResponse>("POST", `/checklist/starters/${enc(id)}`, {}),
   /** `verdict`: on a row of a design review only (null takes the answer back). */
   checklistPatch: (
@@ -471,6 +473,8 @@ export const api = {
   /** What a draft changes, whatever version is shown. */
   draftChanges: (id: string) => request<ChangeSet>("GET", "/changes", undefined, { headers: { "X-DP-Model": `draft:${id}`, "X-DP-Compare": "base" } }),
   decisions: () => request<Decision[]>("GET", "/decisions"),
+  /** What dp's checks find for the accepted decisions that name a rule. Never asked in a static export. */
+  decisionCompliance: () => request<DecisionComplianceResponse>("GET", "/decisions/compliance"),
   // Hub-level: the same in a hub and for one project (HUB-03, HUB-04, HUB-06 and SEC-06).
   // About the server, not a project or a model version: asked the same way whatever is open (a refresh while a project or a draft is shown).
   // Reference notes (Wave 3): the project's (with the hub's), and the hub's own (`hubReference*`, a hub only).

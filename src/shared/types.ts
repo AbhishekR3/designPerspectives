@@ -1302,8 +1302,8 @@ export const verdictLabel = (v: string): string => (isDesignReviewVerdict(v) ? R
 /** Whether a row with this verdict can be turned into a comment or followed up: not before it is answered, and not when nothing was found. */
 export const canActOn = (verdict: string | undefined): boolean => verdict !== undefined && verdict !== "not-found";
 
-/** Where the rows of a review come from: dp's own "Design review" list, a reference note, an open finding, a rule. */
-export const REVIEW_SOURCES = ["list", "note", "finding", "rule"] as const;
+/** Where the rows of a review come from: dp's own "Design review" list, a reference note, an open finding, a rule, an accepted decision (Wave 11). */
+export const REVIEW_SOURCES = ["list", "note", "finding", "rule", "decision"] as const;
 export type DesignReviewSource = (typeof REVIEW_SOURCES)[number];
 
 /** Most rows of one review. */
@@ -1313,11 +1313,11 @@ export const REVIEW_ROWS_MAX = 200;
 export interface DesignReviewOfRow {
   /** `r-` and 10 hex digits. */
   id: string;
-  /** What is reviewed: the project, a software system or a container (Wave 11 adds more). */
+  /** What is reviewed: the project, a software system or a container. */
   scope: ObjectTarget;
   /** The draft that is reviewed; absent: the main model. */
   draft?: { id: string; title: string };
-  /** `type`: one of REVIEW_SOURCES, or a word of a newer dp. `id`: the key in the list, the slug of the note, the ID of the finding or of the rule. */
+  /** `type`: one of REVIEW_SOURCES, or a word of a newer dp. `id`: the key in the list, the slug of the note, the ID of the finding or of the rule, the number of the decision. */
   from: { type: string; id: string };
   /** The elements the row's text names (a finding's title), so that hiding by role can hide the row (Wave 19). */
   elements?: string[];
@@ -1381,6 +1381,8 @@ export interface DesignReviewRow {
   look: string;
   /** The reference note to open: of a note row, or the note a rule names, when it is in the library. */
   note?: { slug: string; scope: ReferenceScope };
+  /** The decision to open, of a row about one that the version shown has (Wave 11). */
+  decision?: { id: string; title: string };
   dp: DesignReviewCheck;
   /** The tasks made from it with "Follow up" that are still on the checklist. */
   followUps: ChecklistItem[];
@@ -1406,6 +1408,8 @@ export interface DesignReviewChoices {
   moreFindings: number;
   /** Every rule that can be a row, in the order of the table (`shared/rules.ts`); `text` is what the row will say. */
   rules: { id: string; title: string; text: string; state: "on" | "review-only" | "switched-off" }[];
+  /** The accepted decisions about the scope or something in it, by number; for the project every accepted one (Wave 11). `rules`: those its Compliance section names. */
+  decisions: { id: string; title: string; text: string; rules: string[] }[];
 }
 
 /** `POST /api/reviews`. The draft is the one the request shows (`X-DP-Model`), never a field. The texts of the rows are the server's. */
@@ -1417,6 +1421,17 @@ export interface DesignReviewRequest {
   notes: string[];
   findings: string[];
   rules: string[];
+  /** Decision numbers (Wave 11); left out: none. */
+  decisions?: string[];
+}
+
+/**
+ * `GET /api/decisions/compliance` (Wave 11, REC-04): what dp's own checks say about the accepted decisions of the version shown whose
+ * Compliance section names a rule. Computed at each request, never stored, no LLM. `dp.state` `found`: possibly violated. `clear`: the
+ * rules found nothing on what the decision is about, which does not say that the decision holds. A decision that names no rule is not listed.
+ */
+export interface DecisionComplianceResponse {
+  decisions: { id: string; rules: string[]; dp: DesignReviewCheck }[];
 }
 
 /** `POST /api/checklist/:id/comment`: the row, now with its thread, and the thread. */
@@ -2942,7 +2957,20 @@ export interface Analysis {
 }
 
 export type BmoTaskId =
-  "import-level" | "describe-to-model" | "explain" | "decision-from-draft" | "draft-summary" | "challenge" | "suggest-labels" | "ask" | "help" | "propose-key-code" | "resolve-imports";
+  | "import-level"
+  | "describe-to-model"
+  | "explain"
+  | "decision-from-draft"
+  | "draft-summary"
+  | "challenge"
+  | "suggest-labels"
+  | "ask"
+  | "help"
+  | "propose-key-code"
+  | "resolve-imports"
+  | "antipattern-review"
+  | "check-decisions"
+  | "propose-ratings";
 export type BmoTaskOutput = "import-file" | "text" | "decision";
 
 /** `architecture/import/handoff/handoff.json`: which task and prompt the handoff folder is for. */
@@ -3666,6 +3694,8 @@ export interface BmoPreview {
   estCost: BmoCost | null;
   /** The ask task only: what the question carries besides itself. */
   ask?: BmoAskInfo;
+  /** antipattern-review, check-decisions, propose-ratings (Wave 11): which part of the design the prompt is about, in words, and how many things it asks about. */
+  review?: { name: string; asked: number };
   /**
    * The comment threads about the scope that the pack did not take (their author does not hold `edit` here, REC-03), in the
    * order they were started: a person may pick some (the `threads` selector), and the preview is built again with them.
@@ -4127,6 +4157,10 @@ export type BmoRunResult = BmoRunInfo &
         proposals?: KeyCodeProposal[];
         /** resolve-imports (Wave 5b, COD-10): the rows made from the answer, each checked by dp; shown only, nothing is saved and no line is drawn from them. */
         imports?: ImportChoice[];
+        /** antipattern-review and check-decisions (Wave 11): one row for each thing asked about, in the order asked. Shown only: nothing is stored. */
+        review?: BmoReview;
+        /** propose-ratings (Wave 11): one row for each characteristic BMO proposes stars for. A person accepts them one by one. */
+        ratings?: BmoRatings;
       }
     | ({ output: "import-file" } & ImportDraftResult)
     | { output: "import-part"; proposal: BmoPartProposal }
@@ -4596,6 +4630,83 @@ export interface ImportChoice {
   verified: boolean;
   /** Why the row does not hold, in words. */
   problem?: string;
+}
+
+// ---- BMO's reviews (Wave 11): antipattern-review, check-decisions, propose-ratings
+
+/** What one request of BMO's reviews may ask about (the words and rules around the answers are in `shared/bmoReview.ts`). */
+export const BMO_REVIEW_LIMITS = {
+  /** Problems or decisions in one request: each needs a verdict with reasons, and a reply has a limit. */
+  asked: 20,
+  /** Selected elements and lines that make one scope. */
+  refs: 50,
+} as const;
+
+/** What BMO says about a decision. */
+export const DECISION_VERDICTS = ["holds", "possibly-violated", "cannot-tell"] as const;
+export type DecisionVerdict = (typeof DECISION_VERDICTS)[number];
+export type BmoReviewVerdict = DesignReviewVerdict | DecisionVerdict;
+
+/** The part of the design a request was about. */
+export interface BmoReviewScope {
+  type: "element" | "diagram" | "refs" | "changes";
+  /** In words: the element's name, the diagram's title, "3 boxes", "What the draft \"x\" changes". */
+  name: string;
+  /** element: its ID. diagram: its key. */
+  id?: string;
+}
+
+/** One thing BMO was asked about, with its verdict after dp's checks. BMO's own texts are the statements of the answer, by their index. */
+export interface BmoReviewRow {
+  /** As the `from` of a design review's row. */
+  from: { type: "list" | "note" | "decision"; id: string };
+  /** dp's text of the row, which names the problem; for a decision "Not followed: <title>". */
+  text: string;
+  /** Null: the answer says nothing about it. */
+  verdict: BmoReviewVerdict | null;
+  /** Its reasons: `index` of the statements of `BmoCitedAnswer`, those held back included. */
+  statements: number[];
+  /** What BMO would do about it, or why it suggests `status` (check-decisions): the `index` of a statement, which can be one that is held back. */
+  remedy?: number;
+  /** check-decisions: BMO suggests this status for the decision. Shown with a question mark, never applied. */
+  status?: "superseded" | "deprecated";
+  /** Whether the verdict may be used: a verdict that says something is wrong needs a reason with a valid cite. */
+  ok: boolean;
+  /** Why it may not, or why there is no verdict, in words. */
+  problem?: string;
+  /** What dp's own checks say about the same thing in the same part of the design. */
+  dp: DesignReviewCheck;
+  /** Where dp and BMO do not agree, as a sentence (`disagreement` in shared/bmoReview.ts). */
+  disagreement?: string;
+}
+
+export interface BmoReview {
+  scope: BmoReviewScope;
+  rows: BmoReviewRow[];
+  /** Results of the answer that dp left out, in words: about something that was not asked, or a second one about the same thing. */
+  ignored: string[];
+}
+
+/** The stars BMO proposes for one characteristic of the element, after dp's checks. */
+export interface BmoRatingRow {
+  /** As the project's list writes it. */
+  name: string;
+  /** Null: BMO proposes none. */
+  current: number | null;
+  needed: number | null;
+  /** Its reasons: `index` of the statements of `BmoCitedAnswer`, those held back included. */
+  statements: number[];
+  /** Only such a row can be accepted: at least one proposed value, and a reason with a valid cite. */
+  ok: boolean;
+  problem?: string;
+}
+
+export interface BmoRatings {
+  /** The element the stars are for. */
+  element: string;
+  rows: BmoRatingRow[];
+  /** As in `BmoReview`. */
+  ignored: string[];
 }
 
 // ------------------------------------------------------------------ reference notes (Wave 3)

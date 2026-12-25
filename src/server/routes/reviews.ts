@@ -12,7 +12,7 @@
  * A review is about main or about one draft: the version the request that starts it shows, never a field. It is answered in that
  * version only; elsewhere it can be read and deleted. A git version cannot be reviewed.
  *
- * A request names what a review is made of (notes, findings, rules) by ID. The texts of the rows are the server's, and so is what
+ * A request names what a review is made of (notes, decisions, findings, rules) by ID. The texts of the rows are the server's, and so is what
  * they are about. What dp says is computed at each request, in one run of the rules the rows need (`reviewRules`): those the project
  * has off run for that answer only, except the ones a person switched off.
  */
@@ -22,6 +22,10 @@ import { ruleOf } from "../../core/ackData.js";
 import { REVIEW_GONE, type NewReviewRow } from "../../core/checklist.js";
 import { cleanTarget, targetsIn } from "../../core/comments.js";
 import {
+  decisionElements,
+  decisionInScope,
+  decisionRow,
+  decisionRowCheck,
   findingRow,
   indexOrNull,
   inScope,
@@ -30,6 +34,7 @@ import {
   listRows,
   noteRow,
   notHere,
+  notInForce,
   REVIEW_LIST,
   reviewable,
   reviewChecker,
@@ -49,12 +54,14 @@ import { mergedList, referenceSummary } from "../../core/reference.js";
 import { readRules } from "../../core/rules/settings.js";
 import { isObj, type Obj } from "../../core/util.js";
 import type { Workspace } from "../../core/workspace.js";
+import { complianceRules } from "../../shared/compliance.js";
 import { RULE_IDS, ruleDef } from "../../shared/rules.js";
 import {
   canActOn,
   REVIEW_ROWS_MAX,
   type ChecklistItem,
   type CommentTarget,
+  type Decision,
   type DesignReviewChoices,
   type DesignReviewCommentResponse,
   type DesignReviewResponse,
@@ -105,6 +112,29 @@ export function registerReviews(app: Hono, ctx: Ctx): void {
   /** The reference notes a person reads here, by slug: the project's, and those of the hub it does not have itself. */
   const library = (): Map<string, ReferenceEntry> => new Map(mergedList(ctx.reference, ctx.hubReference).flatMap((e) => (e.overridden ? [] : [[e.slug, e] as const])));
 
+  /** The decisions of the version shown, by number; of two files with one number, the first that is in force, else the first. */
+  const decisionsById = (): Map<string, Decision> => {
+    const byId = new Map<string, Decision>();
+    for (const d of sel().src.decisions) {
+      const had = byId.get(d.id);
+      if (!had || (notInForce(had) !== null && notInForce(d) === null)) byId.set(d.id, d);
+    }
+    return byId;
+  };
+
+  /** The rows for decisions; refused when one is not there, not in force or not about the scope. */
+  const decisionRows = (ids: readonly string[], ws: Workspace, idx: Index, scope: ObjectTarget): NewReviewRow[] => {
+    const byId = decisionsById();
+    return ids.map((id) => {
+      const d = byId.get(id);
+      if (!d) throw new HttpError(409, `The decision "${id}" is not in this version of the model any more. Load the choices again.`);
+      if (notInForce(d) !== null) throw new HttpError(409, `This decision is not accepted, or its file cannot be read: ${d.title}. Load the choices again.`);
+      if (!decisionInScope(ws, idx, scope, d)) throw new HttpError(422, `This decision is not about the part you want to review: ${d.title}.`);
+      const elements = decisionElements(ws, idx, d);
+      return { ...decisionRow(d), ...(elements.length ? { elements } : {}) };
+    });
+  };
+
   /** Whether dp cannot read the file of a comment thread, as the folder is now. */
   const unreadable = (): ((thread: string) => boolean) => {
     const names = new Set(comments.problems().map((p) => p.file.slice(p.file.lastIndexOf("/") + 1)));
@@ -132,14 +162,26 @@ export function registerReviews(app: Hono, ctx: Ctx): void {
     const isUnreadable = linked ? unreadable() : () => false;
     // A thread whose file cannot be read is not gone; whether it is resolved is not known.
     const threadOf = (thread: string) => threads.get(thread) ?? (isUnreadable(thread) ? { id: thread, status: "open" as const } : undefined);
-    const facts = { noteOf, threadOf, followUps };
+    const decisions = decisionsById();
+    const decisionOf = (decision: string) => decisions.get(decision);
+    const facts = { noteOf, threadOf, decisionOf, followUps };
 
-    // In another version than its own, what dp says and what is missing would be about the wrong model.
-    if (where !== "here") return { review, rows: reviewRows(rows, facts, () => notHere(where, draft)) };
+    // In another version than its own, what dp says and what is missing would be about the wrong model, and a number can be another decision's.
+    if (where !== "here") return { review, rows: reviewRows(rows, { ...facts, decisionOf: () => undefined }, () => notHere(where, draft)) };
     const settings = own();
-    const needed = new Map(rows.map((r) => [r.id, rulesOfRow(r.review.from, noteOf)] as const));
-    const check = reviewChecker({ ...findings(c, { first, rules: reviewRules(settings, [...needed.values()].flat()) }), own: settings }, scope);
-    return { review, rows: reviewRows(annotate(rows).filter(isReviewItem), facts, (r) => check(r.review.from, needed.get(r.id) ?? [])) };
+    // A decision that is not in force asks for no rule.
+    const inForce = (decision: string) => {
+      const d = decisions.get(decision);
+      return d && notInForce(d) === null ? d : undefined;
+    };
+    const needed = new Map(rows.map((r) => [r.id, rulesOfRow(r.review.from, noteOf, inForce)] as const));
+    const run = findings(c, { first, rules: reviewRules(settings, [...needed.values()].flat()) });
+    const check = reviewChecker({ ...run, own: settings }, scope);
+    const dp = ({ id: row, review: { from } }: ReviewItem) => {
+      const rules = needed.get(row) ?? [];
+      return from.type === "decision" ? decisionRowCheck(check, run.index, from, rules, decisions.get(from.id)) : check(from, rules);
+    };
+    return { review, rows: reviewRows(annotate(rows).filter(isReviewItem), facts, dp) };
   };
 
   app.get("/api/reviews/choices", (c) => {
@@ -158,6 +200,10 @@ export function registerReviews(app: Hono, ctx: Ctx): void {
       findings: open.slice(0, REVIEW_ROWS_MAX).map(({ finding: { id, rule, title, severity } }) => ({ id, rule, title, severity })),
       moreFindings: Math.max(0, open.length - REVIEW_ROWS_MAX),
       rules: RULE_IDS.filter(reviewable).map((rule) => ({ id: rule, title: ruleDef(rule).title, text: ruleRow(rule).text, state: reviewRuleState(settings, rule) })),
+      decisions: [...decisionsById().values()]
+        .filter((d) => notInForce(d) === null && decisionInScope(ws, idx, scope, d))
+        .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+        .map((d) => ({ id: d.id, title: d.title, text: decisionRow(d).text, rules: complianceRules(d.compliance) })),
     } satisfies DesignReviewChoices);
   });
 
@@ -186,13 +232,13 @@ export function registerReviews(app: Hono, ctx: Ctx): void {
     const b = await objBody(c);
     const { ref } = sel();
     if (ref.startsWith("ref:")) throw new HttpError(409, "A git version cannot be reviewed. Open the main model or a draft.");
-    onlyFields(b, ["scope", "list", "notes", "findings", "rules"]);
+    onlyFields(b, ["scope", "list", "notes", "findings", "rules", "decisions"]);
     const scope = sentScope(b.scope);
     if (b.list !== undefined && typeof b.list !== "boolean") throw new HttpError(422, '"list" must be true or false.');
     /** The IDs under `key`, each once. */
     const ids = (key: string): string[] => (b[key] === undefined ? [] : [...new Set(strList(b[key], `"${key}"`))]);
-    const picked = { notes: ids("notes"), findings: ids("findings"), rules: ids("rules") };
-    const count = (b.list ? REVIEW_LIST.length : 0) + picked.notes.length + picked.findings.length + picked.rules.length;
+    const picked = { notes: ids("notes"), findings: ids("findings"), rules: ids("rules"), decisions: ids("decisions") };
+    const count = (b.list ? REVIEW_LIST.length : 0) + picked.notes.length + picked.decisions.length + picked.findings.length + picked.rules.length;
     if (!count) throw new HttpError(422, "Choose at least one thing to look for.");
     if (count > REVIEW_ROWS_MAX) throw new HttpError(422, `A design review can have at most ${REVIEW_ROWS_MAX} rows, and this one would have ${count}. Choose fewer, or review one part at a time.`);
 
@@ -206,6 +252,7 @@ export function registerReviews(app: Hono, ctx: Ctx): void {
         if (!note) throw new HttpError(409, `The reference note "${slug}" is not in the library any more. Load the choices again.`);
         return noteRow(note);
       }),
+      ...decisionRows(picked.decisions, ws, idx, scope),
       ...findingRows(c, picked.findings, ws, idx, scope),
       ...picked.rules.map((rule) => {
         if (!reviewable(rule)) throw new HttpError(422, `"${rule}" is not a rule a design review can ask about.`);

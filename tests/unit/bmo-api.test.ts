@@ -125,8 +125,10 @@ describe("on by default (no LLM connected), and the settings", () => {
     expect(st).toMatchObject({ enabled: true, backend: "handoff", provider: null, fake: false, canAdmin: true, problem: null });
     expect(st.canRun).toEqual({ ok: false, reason: `${NEEDS_LLM} BMO hands prompts to your own coding agent; dp calls no model.` });
     expect(st.tasks.map((t: any) => t.id).sort()).toEqual([
+      "antipattern-review",
       "ask",
       "challenge",
+      "check-decisions",
       "decision-from-draft",
       "describe-to-model",
       "draft-summary",
@@ -134,6 +136,7 @@ describe("on by default (no LLM connected), and the settings", () => {
       "help",
       "import-level",
       "propose-key-code",
+      "propose-ratings",
       "resolve-imports",
       "suggest-labels",
     ]);

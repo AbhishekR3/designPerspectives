@@ -30,6 +30,10 @@
  * An import of a level and a list of labels are split in the same way (`Planned.importUnits`, `importParts.ts`). A part of one makes
  * no draft: its checked file is given to the caller (`RunDeps.onImportPart`), which keeps it until the draft is made of all parts.
  *
+ * The reviews (Wave 11, COD-18: `antipattern-review`, `check-decisions`, `propose-ratings`) are about one part of the design
+ * (`planReview`). Their plan holds what was asked and what dp's own checks say about it, from one run of the checks, so the rows made
+ * from the answer (`reviewRows.ts`) and the prompt are about the same version of the model.
+ *
  * What a text prompt holds is decided here, as items for the context pack (`contextPack.ts`): the subject, the decisions
  * about it, scan facts, code excerpts and Markdown doc sections through the file gate, and what was left out and why.
  */
@@ -44,7 +48,10 @@ import * as decisions from "../core/decisions.js";
 import type { Drafts } from "../core/drafts.js";
 import { logError } from "../core/logContext.js";
 import { keyCodeHints } from "../core/keyCode.js";
-import { buildIndex, elementSummary, ModelError, pathsCover, relationshipSummary } from "../core/modelEdits.js";
+import { decisionPart, decisionRow, listRows, noteRow, reviewable, reviewChecker, reviewRules, reviewRuleState, rulesOfRow } from "../core/designReview.js";
+import { measureModel } from "../core/metrics.js";
+import { buildIndex, elementSummary, ModelError, pathsCover, relationshipSummary, type Index } from "../core/modelEdits.js";
+import { modelRun } from "../core/modelRun.js";
 import { extOf, PICK_TEXT } from "../core/openTypes.js";
 import { isHidden, LOCAL_PATH_MAX, realLoose, trimSlashes, withRealpathMemo } from "../core/util.js";
 import { NotFound, ownFolders, type ModelSource, type Project } from "../core/project.js";
@@ -53,16 +60,19 @@ import { ARCHITECT, BUILTIN_LENSES, REMOVED_LENS_IDS, SECTIONS } from "../core/d
 import { ImportRejected, importToDraft } from "../import/importer.js";
 import { AttachmentStore, attachmentsPath } from "../core/attachments.js";
 import { CommentStore, commentsPath, targetNamesIn, targetsIn } from "../core/comments.js";
+import { ReferenceStore, referencePath } from "../core/reference.js";
 import { rolesFor } from "../core/roles.js";
+import { readRules } from "../core/rules/settings.js";
 import { readIntake } from "../import/intake.js";
 import type { InterviewForPrompt } from "../import/interviewPrompt.js";
 import { readEvidence } from "../import/scan.js";
-import { CHOSEN_RULES } from "../shared/rules.js";
+import { CHOSEN_RULES, RULE_IDS } from "../shared/rules.js";
 import { saysNothing } from "../shared/text.js";
 import {
   AMBIGUOUS_MAX,
   BMO_ASK_LIMITS,
   BMO_CONVERSATION_LIMITS,
+  BMO_REVIEW_LIMITS,
   type AmbiguousImport,
   type BmoAskInfo,
   type BmoCardsMade,
@@ -85,6 +95,7 @@ import {
   type ImportDraftResult,
   type ImportFile,
   type Lens,
+  type ReferenceEntry,
 } from "../shared/types.js";
 import { asBmoError, BmoError, estimateTokens, type Backend } from "./backend.js";
 import { answerNames, type CombineInput } from "./citations.js";
@@ -103,6 +114,7 @@ import {
   fieldLeftOuts,
   fileItem,
   LOCAL_FILE_KEY,
+  modelItem,
   NO_HIDDEN,
   type ContextPack,
   type LeftOut,
@@ -111,14 +123,31 @@ import {
 } from "./contextPack.js";
 import { authorLookupFromFiles, commentItems, MAX_PICKED_THREADS, rolesItem, type AuthorLookup } from "./packComments.js";
 import { attachedFiles, localFileName, PICK_DIRECT_ONLY, PICK_NOT_ATTACHED, PICK_NOT_HERE, type AttachmentReader, type PickedFile } from "./packAttachments.js";
-import { checkPaste, replyProblemText, type PasteCheck } from "./pasteCheck.js";
+import { checkPaste, pasteExpectedOf, replyProblemText, type PasteCheck } from "./pasteCheck.js";
 import { diagramStickyItems, noteItems, objectStickyItems, objectWords } from "./packNotes.js";
-import { accessPhrase, asLines, conditionPhrase, diagramText, objectText, overviewText, parentChain, unlabelledRelationships } from "./modelText.js";
+import { accessPhrase, asLines, changesText, conditionPhrase, diagramText, modelText, objectText, overviewText, parentChain, unlabelledRelationships } from "./modelText.js";
 import { fileGate, searchGate } from "./fileGate.js";
 import { keyCodeBlockText } from "./keyCodeProposals.js";
-import { templateFor, TEMPLATES, type BlockName, type Template, type Variant } from "./prompts.js";
+import { noteKey, templateFor, TEMPLATES, type BlockName, type Template, type Variant } from "./prompts.js";
 import { buildWithRedaction, canonicalSendAsIs, RedactionScope, withRedaction, type MaskReport } from "./redact.js";
 import { readNotSecret } from "./notSecret.js";
+import {
+  changesScope,
+  characteristicsItem,
+  couplingItems,
+  decisionEntry,
+  decisionsFor,
+  diagramScope,
+  elementScope,
+  findingItems,
+  listEntry,
+  noteEntry,
+  refsScope,
+  scopeBehind,
+  toldChanges,
+  type ReviewScope,
+} from "./reviewBlocks.js";
+import type { AskedEntry } from "./reviewRows.js";
 import { STORED_KEYS, STORED_PART } from "./storedSelectors.js";
 import { estimateCost, effectiveCommand, effectiveModel, runTokenLimit, windowOptionsOf, destination as settingsBase, type BmoSettings, type WindowOptions } from "./settings.js";
 import {
@@ -143,6 +172,9 @@ import {
   type ProposeKeyCodeInput,
   type HelpInput,
   type ImportLevelInput,
+  type RatingsInput,
+  type ReviewInput,
+  type ReviewMaterial,
   type Task,
   type ResolveImportsInput,
   type TaskContext,
@@ -188,8 +220,14 @@ export interface Selectors {
   relationship?: string;
   /** explain, ask: a lens, by ID or name (ask: the Architect lens when not given). */
   lens?: string;
-  /** ask: the IDs of the elements and relationships the person referred to (at most BMO_ASK_LIMITS.refs). */
+  /** ask: the IDs of the elements and relationships the person referred to (at most BMO_ASK_LIMITS.refs). antipattern-review, check-decisions: the selected ones to look at (at most BMO_REVIEW_LIMITS.refs). */
   refs?: string[];
+  /** antipattern-review, check-decisions (Wave 11): look at what the draft shown changes. */
+  changes?: true;
+  /** antipattern-review: the problems to look for, 1 to BMO_REVIEW_LIMITS.asked: `list:<key>` of dp's own list or `note:<slug>` of a reference note. */
+  entries?: string[];
+  /** check-decisions: the numbers of accepted decisions, at most as many; left out: those about the part looked at, and those that name nothing. */
+  decisions?: string[];
   /** ask: earlier turns of the chat, oldest first (at most BMO_ASK_LIMITS.turns). */
   history?: AskTurn[];
   /** ask: the stored conversation the question belongs to (Wave 33; the route looks it up). Recorded in the run log; never in the prompt. */
@@ -247,6 +285,9 @@ const SELECTOR_KEYS = [
   "localFile",
   "sendAsIs",
   "include",
+  "changes",
+  "entries",
+  "decisions",
 ] as const;
 /** The most items one run may send as they are (more: send "all"). */
 export const MAX_SEND_AS_IS = 200;
@@ -283,9 +324,28 @@ export function parseSelectors(b: unknown, extra: readonly string[] = []): Selec
     if (typeof b.text !== "string") throw new ModelError('"text" must be text.');
     out.text = b.text;
   }
-  if ((b.refs !== undefined || b.history !== undefined) && task !== "ask") throw new ModelError('"refs" and "history" are only for the task "ask".');
-  if (b.refs !== undefined) out.refs = parseRefs(b.refs);
-  if (b.history !== undefined) out.history = parseHistory(b.history);
+  const reviews = task === "antipattern-review" || task === "check-decisions";
+  if (b.refs !== undefined) {
+    if (task !== "ask" && !reviews) throw new ModelError('"refs" is only for the task "ask" and for the reviews "antipattern-review" and "check-decisions".');
+    out.refs = reviews ? parseRefs(b.refs, BMO_REVIEW_LIMITS.refs, "one review") : parseRefs(b.refs, BMO_ASK_LIMITS.refs, "one question");
+  }
+  if (b.history !== undefined) {
+    if (task !== "ask") throw new ModelError('"history" is only for the task "ask".');
+    out.history = parseHistory(b.history);
+  }
+  if (b.changes !== undefined) {
+    if (!reviews) throw new ModelError('"changes" is only for the tasks "antipattern-review" and "check-decisions".');
+    if (b.changes !== true) throw new ModelError('"changes" must be true: what the draft shown changes.');
+    out.changes = true;
+  }
+  if (b.entries !== undefined) {
+    if (task !== "antipattern-review") throw new ModelError('"entries" is only for the task "antipattern-review".');
+    out.entries = parseAsked(b.entries, "entries", ENTRY, 'a problem of dp\'s list ("list:<key>") or a reference note ("note:<slug>")');
+  }
+  if (b.decisions !== undefined) {
+    if (task !== "check-decisions") throw new ModelError('"decisions" is only for the task "check-decisions".');
+    out.decisions = parseAsked(b.decisions, "decisions", DECISION_NUMBER, 'the number of a decision, such as "0003"', (d) => d.padStart(4, "0"));
+  }
   if (b.conversation !== undefined) {
     if (task !== "ask") throw new ModelError('"conversation" is only for the task "ask".');
     if (typeof b.conversation !== "string" || !CONVERSATION_ID.test(b.conversation)) throw new ModelError('"conversation" must be 1 to 40 lower-case letters, digits or dashes.');
@@ -394,10 +454,25 @@ function parseSendAsIs(v: unknown): BmoSendAsIs {
   );
 }
 
-function parseRefs(v: unknown): string[] {
-  const L = BMO_ASK_LIMITS;
+const ENTRY = /^(?:list|note):[a-z0-9][a-z0-9-]{0,79}$/;
+const DECISION_NUMBER = /^\d{1,6}$/;
+
+/** What one review asks about (Wave 11): 1 to BMO_REVIEW_LIMITS.asked different ones, each of them written as `what` says. */
+function parseAsked(v: unknown, field: "entries" | "decisions", each: RegExp, what: string, as: (x: string) => string = (x) => x): string[] {
+  const max = BMO_REVIEW_LIMITS.asked;
+  if (!Array.isArray(v) || !v.length) throw new ModelError(`"${field}" must be a list of 1 to ${max}: ${what}. Choose at least one.`);
+  const out: string[] = [];
+  for (const x of v) {
+    if (typeof x !== "string" || !each.test(x)) throw new ModelError(`Every entry of "${field}" must be ${what}.`);
+    if (!out.includes(as(x))) out.push(as(x));
+  }
+  if (out.length > max) throw new ModelError(`"${field}" holds ${out.length}; one request asks about at most ${max}. Choose fewer, and ask about the others after that.`);
+  return out;
+}
+
+function parseRefs(v: unknown, max: number, where: string): string[] {
   if (!Array.isArray(v)) throw new ModelError('"refs" must be a list of element or relationship IDs.');
-  if (v.length > L.refs) throw new ModelError(`"refs" holds ${v.length} IDs; at most ${L.refs} objects can be referenced in one question.`);
+  if (v.length > max) throw new ModelError(`"refs" holds ${v.length} IDs; at most ${max} objects can be referenced in ${where}.`);
   const out: string[] = [];
   for (const x of v) {
     if (typeof x !== "string" || !x.trim() || x.length > MAX_SELECTOR) throw new ModelError(`Every entry of "refs" must be an ID (text up to ${MAX_SELECTOR} characters).`);
@@ -443,6 +518,10 @@ export const EFFECT: Record<TaskId, Effect> = {
   "propose-key-code": "none",
   // Shown only: nothing is saved and no line is drawn from the answer.
   "resolve-imports": "none",
+  // Shown only. What a person makes of a row (a review, a task, stars) is an edit of its own, with its own permission.
+  "antipattern-review": "none",
+  "check-decisions": "none",
+  "propose-ratings": "none",
 };
 
 /** The model version a task reads (explain, challenge, the draft tasks): `ref` is `main` or `draft:<id>`. */
@@ -472,6 +551,8 @@ export interface BmoEnv {
    * pick is refused.
    */
   readLocal?: (stored: string) => { text: string; bytes: number };
+  /** The reference notes a person reads here (Wave 11): the project's, and those of its hub that it has not replaced. Default: the project's own, from `architecture/reference/`. */
+  notes?: () => readonly ReferenceEntry[];
 }
 
 export interface Planned {
@@ -513,6 +594,8 @@ export interface Planned {
   /** The file on the person's computer this plan's pack read (the `localFile` selector); the preview says whether its text
    *  made it into the prompt (`localFileShown`). */
   localFile?: PickedFile;
+  /** The reviews (Wave 11): which part of the design it is about, and how many things it asks about. */
+  review?: NonNullable<BmoPreview["review"]>;
 }
 
 /** What a question can be split by (Wave 33): its objects, the children of its one object, or the boxes of its diagram. */
@@ -1392,6 +1475,12 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
       const inputs: HelpInput = { question, sections: hits.map((h) => ({ id: h.section.id, heading: h.section.heading, text: h.section.text })) };
       return done({ task, inputs, context: mainContext(), effect, scope: noScope });
     }
+    case "antipattern-review":
+    case "check-decisions":
+    case "propose-ratings": {
+      const { narrow, diagram, ...review } = planReview(env, sel, sel.task, { codeRoom, limits: sizes.limits });
+      return done({ task, context: { ...viewContext(), narrow }, effect, scope: { diagram, lens: null }, ...review });
+    }
     case "ask":
       return planAsk(env, sel, { ...(passBudgetTokens === undefined ? {} : { passBudgetTokens }), ...sizes, fixedPrompt: !!opts.fixedPrompt, variant, redaction, measure: !!opts.measure });
   }
@@ -1450,6 +1539,316 @@ function askRelationshipText(src: ModelSource, id: string, sections: readonly st
     return `${label}: ${el ? `${idx.kindOf(e)} ${e} ${JSON.stringify(el.name)}` : e}${chain ? ` inside ${chain}` : ""}`;
   };
   return relationshipText(src, id, sections) + `${end("Source", r.sourceId)}\n${end("Destination", r.destinationId)}\n`;
+}
+
+// ------------------------------------------------------------------ the reviews (Wave 11)
+
+type ReviewTaskId = "antipattern-review" | "check-decisions" | "propose-ratings";
+
+const ONE_PART = 'exactly one of "element" (a software system, a container or a component), "diagram", "refs" (selected boxes and lines) or "changes" (what the draft shown changes)';
+const PART_BY_PART = "The whole model is looked at one part at a time, for example one diagram after the other.";
+/** Tokens of the reply that one result of a review takes, with its reasons. */
+const REPLY_RESULT = 150;
+const NOT_READ: LeftOut = { what: "attached files and Markdown documents", reason: "not carried yet: a review does not read them" };
+
+/** What a request about one part of the design is made of: the part, its text, and the details of what is in it. */
+interface ReviewPart {
+  scope: ReviewScope;
+  subject: PackItem[];
+  objects: PackItem[];
+  /** The people's texts of a diagram; any other part: of everything in it. */
+  people?: PeopleScope;
+  leftOut?: LeftOut[];
+  diagram?: Planned["scope"]["diagram"];
+}
+
+/** An element of a review: a person is none, whose panel has no containers, no decisions to follow and no stars. */
+function reviewElement(idx: Index, id: string): string {
+  if (!idx.elements.has(id)) throw new ModelError(`There is no element "${id}" in this version of the model.`);
+  if (idx.kindOf(id) === "person") throw new ModelError(`"${idx.el(id).name}" is a person: choose a software system, a container or a component.`);
+  return id;
+}
+
+/** The part of the design a review is about, from its selectors: exactly one. */
+function reviewPart(env: BmoEnv, sel: Selectors, sections: readonly string[]): ReviewPart {
+  const src = env.view.src;
+  const { workspace: ws, sidecar: sc } = src;
+  const idx = buildIndex(ws);
+  const given = [sel.element, sel.diagram, sel.refs, sel.changes].filter((x) => x !== undefined).length;
+  if (given !== 1) throw new ModelError(`${given ? "Choose one part of the design" : "Say which part of the design to look at"}: ${ONE_PART}. ${PART_BY_PART}`);
+
+  const whole = (id: string): PackItem => modelItem(`object:${id}`, `the details of ${id}`, objectText(ws, sc, id, SECTIONS), [id]);
+  const details = (id: string): PackItem[] => {
+    const text = objectText(ws, sc, id, SECTIONS, "details");
+    return text ? [modelItem(`object:${id}`, `the details of ${id}`, text, [id])] : [];
+  };
+  const line = (id: string): PackItem => modelItem(`object:${id}`, `the details of the line ${id}`, relationshipText(src, id, SECTIONS), [id]);
+  /** Lines that have more to say than their text beside the boxes does. */
+  const lineDetails = (ids: readonly string[]): PackItem[] =>
+    ids
+      .filter((id) => {
+        const r = relationshipSummary(idx.rel(id));
+        return r.stages.length || r.endpoints.length || r.format || r.kind;
+      })
+      .map(line);
+
+  const ofElement = (scope: ReviewScope, id: string): ReviewPart => {
+    const [, ...inside] = scope.elements;
+    const text = inside.length ? `${objectText(ws, sc, id, sections, "fields")}\n${modelText(ws, sc, { root: id, access: true })}` : askElementText(src, id, sections);
+    // The text of an element with nothing inside it lists its lines without their technology.
+    return { scope, subject: [modelItem("subject", "the subject", text, [id])], objects: [...inside.flatMap(details), ...(inside.length ? lineDetails(scope.lines) : scope.lines.map(line))] };
+  };
+  const ofRefs = (scope: ReviewScope, refs: readonly string[]): ReviewPart => {
+    const mine = new Set(refs);
+    const ends = refs.flatMap((id) => {
+      const r = idx.relationships.get(id);
+      return r ? [r.sourceId, r.destinationId] : [];
+    });
+    return {
+      scope,
+      subject: refs.map((id) => modelItem(`subject:${id}`, `the selected ${id}`, idx.elements.has(id) ? askElementText(src, id, SECTIONS) : askRelationshipText(src, id, SECTIONS), [id])),
+      objects: [...scope.elements, ...new Set(ends)].filter((id) => !mine.has(id) && mine.add(id)).map(whole),
+    };
+  };
+
+  if (sel.element !== undefined) return ofElement(elementScope(idx, reviewElement(idx, sel.element)), sel.element);
+  if (sel.refs) {
+    if (!sel.refs.length) throw new ModelError(`"refs" is empty: select at least one box or line. ${PART_BY_PART}`);
+    for (const id of sel.refs) if (!idx.elements.has(id) && !idx.relationships.has(id)) throw new ModelError(`There is no element or relationship "${id}" in this version of the model.`);
+    return ofRefs(refsScope(idx, sel.refs), sel.refs);
+  }
+  if (sel.diagram !== undefined) {
+    const behind = scopeBehind(idx, sel.diagram);
+    if (behind) {
+      const [id] = behind.check.type === "parts" ? behind.check.relationships : behind.elements;
+      const part = id === undefined ? null : idx.elements.has(id) ? ofElement(behind, reviewElement(idx, id)) : ofRefs(behind, [id]);
+      if (part) return { ...part, diagram: { key: sel.diagram, title: behind.shown.name } };
+    }
+    const d = diagramOf(src, sel.diagram, env.view.code);
+    if (!d) throw new ModelError(`There is no diagram "${sel.diagram}" in this version of the model.`);
+    const scope = diagramScope(idx, d);
+    return {
+      scope,
+      subject: [modelItem("subject", "the subject", diagramText(d, { sections: ["code"] }, ws))],
+      objects: [...scope.elements.flatMap(details), ...lineDetails(d.edges.filter((e) => !e.derived && !e.ghost).flatMap((e) => e.relationshipIds))],
+      people: diagramPeople(d),
+      leftOut: flowLeftOut(d),
+      diagram: { key: d.key, title: d.title },
+    };
+  }
+  if (!env.view.ref.startsWith("draft:")) throw new ModelError('Only a draft has "changes": open the draft first, or choose another part of the design.');
+  const id = draftOf(env);
+  const base = env.drafts.base(id);
+  const { changes, untold } = toldChanges(diffModels(base, src, "base"));
+  const { title } = env.drafts.info(id);
+  if (!changes.elements.length && !changes.relationships.length)
+    throw new ModelError(`The draft "${title}" changes no box and no line, so there is nothing to look at. Moved boxes, styles and fields that are never sent (such as links) do not count.`);
+  const was = buildIndex(base.workspace);
+  const scope = changesScope(idx, was, changes, title);
+  const gone = scope.removed.flatMap((id) =>
+    was.elements.has(id) || was.relationships.has(id)
+      ? [
+          modelItem(
+            `removed:${id}`,
+            `what the draft removes: ${id}`,
+            `Removed by the draft. This is how it was.\n${was.elements.has(id) ? objectText(base.workspace, base.sidecar, id, SECTIONS) : relationshipText(base, id, SECTIONS)}`,
+          ),
+        ]
+      : [],
+  );
+  return {
+    scope,
+    subject: [modelItem("subject", "the changes", changesText(changes))],
+    objects: [...scope.elements.map(whole), ...scope.lines.map(line), ...gone],
+    leftOut: untold
+      ? [
+          {
+            what: `fields that ${plural(untold, "changed object")} ${untold === 1 ? "has" : "have"} and no prompt gets`,
+            reason: "left out on purpose: links, addresses, details, examples, files and sensitive data",
+          },
+        ]
+      : [],
+  };
+}
+
+/** The code behind a part of the design: the paths of its elements and lines, and the files a person pinned as key code, which go first. */
+function codeOf(idx: Index, scope: ReviewScope): { codePaths: string[]; firstFiles: string[]; files: Pick<ObjectExcerptOptions, "maxFiles"> } {
+  const elements = scope.elements.map((id) => elementSummary(idx, id));
+  const lines = scope.lines.map((id) => relationshipSummary(idx.rel(id)));
+  return {
+    codePaths: [...new Set([...elements.flatMap((e) => e.codePaths), ...lines.flatMap((r) => [...r.codePaths, r.codeFrom, r.codeTo])])].filter(Boolean),
+    firstFiles: [...new Set(elements.flatMap((e) => e.keyCode.map((k) => k.path)))],
+    files: { maxFiles: askFiles(elements.filter((e) => e.codePaths.length).length) },
+  };
+}
+
+/** What a review asks about: the entries of the `to-check` block, and for each what its row says. */
+type Asked = Omit<AskedEntry, "dp"> & { item: PackItem; leftOut: LeftOut[] };
+
+/** The problems of an antipattern-review, each known: a problem of dp's own list, or a reference note. */
+function askedProblems(sel: Selectors, notes: ReadonlyMap<string, ReferenceEntry>): Asked[] {
+  if (!sel.entries?.length) throw new ModelError('Choose at least one problem to look for ("entries").');
+  let n = 0;
+  return sel.entries.map((entry): Asked => {
+    const id = entry.slice(entry.indexOf(":") + 1);
+    if (entry.startsWith("list:")) {
+      const row = listRows().find((r) => r.from.id === id);
+      const item = listEntry(id);
+      if (!row || !item)
+        throw new ModelError(
+          `dp's list has no problem "${id}". It has: ${listRows()
+            .map((r) => r.from.id)
+            .join(", ")}.`,
+        );
+      return { from: { type: "list", id }, key: entry, text: row.text, title: row.text, item, leftOut: [] };
+    }
+    const note = notes.get(id);
+    if (!note) throw new ModelError(`There is no reference note "${id}" in the library of this project.`);
+    const key = noteKey(++n);
+    return { from: { type: "note", id }, key, text: noteRow(note).text, title: note.title, ...noteEntry(note, key) };
+  });
+}
+
+/** The decisions of a check-decisions: those that were chosen, else all accepted ones this part has to follow. */
+function askedDecisions(sel: Selectors, src: ModelSource, idx: Index, scope: ReviewScope): { asked: Asked[]; of: ReadonlyMap<string, Decision> } {
+  const max = BMO_REVIEW_LIMITS.asked;
+  const byId = new Map<string, Decision>();
+  if (sel.decisions) {
+    for (const id of sel.decisions) {
+      const same = src.decisions.filter((d) => d.id === id);
+      const d = same.find((x) => !x.error && x.status === "accepted");
+      if (!same.length) throw new ModelError(`There is no decision ${id} in this version of the model.`);
+      if (!d) throw new ModelError(`Decision ${id} is not accepted, so nothing has to follow it yet. Choose accepted decisions only.`);
+      byId.set(id, d);
+    }
+  } else {
+    const found = decisionsFor(src.decisions, idx, scope);
+    if (!found.length) throw new ModelError("No accepted decision is about this part of the design or about the whole model, so there is nothing to check.");
+    for (const d of found) if (!byId.has(d.id)) byId.set(d.id, d);
+    if (byId.size > max)
+      throw new ModelError(
+        `${byId.size} accepted decisions are about this part of the design or about the whole model, and one request asks about at most ${max}. Choose which ones ("decisions"), or a smaller part.`,
+      );
+  }
+  const asked = [...byId.values()].map((d): Asked => ({ from: { type: "decision", id: d.id }, key: d.id, text: decisionRow(d).text, title: d.title, ...decisionEntry(d) }));
+  return { asked, of: byId };
+}
+
+/** The reference notes, by slug (`BmoEnv.notes`). */
+function notesOf(env: BmoEnv): Map<string, ReferenceEntry> {
+  const list = env.notes ? env.notes() : new ReferenceStore(referencePath(env.project.root), "project", { readOnly: true }).list();
+  return new Map(list.flatMap((e) => (e.overridden ? [] : [[e.slug, e] as const])));
+}
+
+/** What to make smaller when a review does not fit. */
+function narrowReview(src: ModelSource, sel: Selectors, asked: number): string {
+  const inside = sel.element === undefined ? null : insideOf(src, sel.element);
+  const smaller = inside ? `choose one ${inside} of it instead` : sel.element === undefined ? "choose a smaller part of the design, such as one container" : null;
+  const fewer = asked > 1 ? `ask about fewer ${sel.task === "check-decisions" ? "decisions" : "problems"} at once` : null;
+  const ways = [fewer, smaller].filter((x) => x !== null);
+  const text = ways.length ? ways.join(", or ") : "shorten the description of the element, which always goes in whole";
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
+}
+
+/**
+ * A review of one part of the design (Wave 11, COD-18). dp's own checks run once: the rules that are on in the project, and those that
+ * something asked about has as its check, also where the project has them off (as in a review by hand; a rule a person switched off
+ * stays off). The run gives dp's word beside BMO's, and the open findings the prompt tells of.
+ */
+function planReview(
+  env: BmoEnv,
+  sel: Selectors,
+  task: ReviewTaskId,
+  { codeRoom, limits }: { codeRoom: number | undefined; limits: BmoRunLimits | undefined },
+): Pick<Planned, "inputs" | "review"> & { narrow: string; diagram: Planned["scope"]["diagram"] } {
+  for (const k of ["level", "container", "text", "relationship", "lens"] as const)
+    if (sel[k] !== undefined) throw new ModelError(`"${k}" is not used by "${task}"${k === "relationship" ? ': give the line with "refs"' : ""}.`);
+  const src = env.view.src;
+  const idx = buildIndex(src.workspace);
+  const defs = src.sidecar.characteristics;
+  const ratings = task === "propose-ratings";
+  if (ratings) {
+    if (sel.diagram !== undefined || sel.element === undefined)
+      throw new ModelError('Stars are proposed for one element at a time: say which with "element" (a software system, a container or a component).');
+    if (!defs.length) throw new ModelError("The project's list of characteristics is empty, so there is nothing to give stars for.");
+  }
+  // The stars of the element stand in the characteristics block.
+  const part = reviewPart(env, sel, ratings ? SECTIONS.filter((s) => s !== "characteristics") : SECTIONS);
+  const { scope } = part;
+
+  const notes = task === "antipattern-review" ? notesOf(env) : new Map<string, ReferenceEntry>();
+  const { asked, of } = task === "check-decisions" ? askedDecisions(sel, src, idx, scope) : { asked: ratings ? [] : askedProblems(sel, notes), of: new Map<string, Decision>() };
+  // An answer that is cut off is lost as a whole, so it is not asked for.
+  const answers = limits ? Math.max(1, Math.floor(limits.replyTokens / REPLY_RESULT)) : Infinity;
+  if (limits && asked.length > answers)
+    throw new ModelError(
+      `The model's context window of ${limits.window.tokens.toLocaleString("en-US")} tokens leaves room for about ${plural(answers, "answer")}, and this asks about ${asked.length}. Ask about at most ${answers} at once, or use a model with a larger context window.`,
+    );
+  const rulesFor = (from: AskedEntry["from"]) =>
+    rulesOfRow(
+      from,
+      (slug) => notes.get(slug),
+      (id) => of.get(id),
+    );
+
+  const own = readRules(src.sidecar);
+  const run = modelRun(src, { rules: reviewRules(own, [...RULE_IDS.filter((r) => reviewable(r) && reviewRuleState(own, r) === "on"), ...asked.flatMap((a) => rulesFor(a.from))]) });
+  const check = reviewChecker(run, scope.check);
+  const dpSays = (from: AskedEntry["from"]) => {
+    const d = of.get(from.id);
+    const about = d ? decisionPart(idx, d) : scope.unchecked.length ? { scope: { type: "project" as const }, reasons: [] } : undefined;
+    // A person can ask about any decision; one about another part has nothing here that dp could find.
+    const elsewhere = d && !decisionsFor([d], idx, scope).length ? ["The decision is not about this part of the design, so dp did not check it here."] : [];
+    return check(from, rulesFor(from), about && { ...about, reasons: [...about.reasons, ...elsewhere, ...scope.unchecked] });
+  };
+
+  const list = ratings && sel.element !== undefined ? characteristicsItem(idx, sel.element, defs) : null;
+
+  const objects = [...scope.elements, ...scope.lines];
+  const { decisions: near, ...extras } = extrasFor(env, {
+    ids: [...new Set([...objects, ...scope.elements.flatMap((id) => idx.ancestors(id)), ...scope.removed, ...(scope.removedFrom ?? [])])],
+    fieldsOf: sel.element !== undefined ? [sel.element] : (sel.refs ?? []),
+    ...codeOf(idx, scope),
+    codeRoom,
+    terms: [],
+    sections: SECTIONS,
+    lensName: null,
+    code: true,
+    facts: false,
+    docs: false,
+  });
+  // A decision that is asked about is in the block of what is asked already.
+  const others = near?.filter((d) => d.id === undefined || !of.has(d.id));
+  const people = peopleExtras(env, part.people ?? { noteIds: objects, stickyOn: objects, threadIds: objects, ...(scope.diagram ? { diagram: scope.diagram } : {}) });
+  const unheard: LeftOut[] = people.pickable.length
+    ? [
+        {
+          what: `${plural(people.pickable.length, "comment thread")} by people who may not edit the model`,
+          reason: "left out on purpose: a review takes the comments of people who may change the model",
+        },
+      ]
+    : [];
+  const material: ReviewMaterial = {
+    subject: part.subject,
+    objects: part.objects,
+    findings: findingItems(run, scope),
+    coupling: couplingItems(idx, measureModel(idx), scope),
+    extras: {
+      ...withExtra(extras, [...asked.flatMap((a) => a.leftOut), ...(list?.leftOut ?? []), ...(part.leftOut ?? []), ...unheard, NOT_READ]),
+      ...(others?.length ? { decisions: others } : {}),
+      ...people.extras,
+    },
+  };
+  const inputs: ReviewInput | RatingsInput =
+    list && sel.element !== undefined
+      ? { ...material, element: sel.element, characteristics: list.item, names: defs.map((d) => d.name) }
+      : { ...material, scope: scope.shown, asked: asked.map(({ from, key, text, title }) => ({ from, key, text, title, dp: dpSays(from) })), toCheck: asked.map((a) => a.item) };
+  return {
+    inputs,
+    review: { name: scope.shown.name, asked: ratings ? defs.length : asked.length },
+    narrow: narrowReview(src, sel, asked.length),
+    diagram: part.diagram ?? null,
+  };
 }
 
 /** The preview's words for what a question's pack left out (the wording the chat has shown since before the packs). */
@@ -2078,6 +2477,7 @@ export function previewOf(plan: Planned, s: BmoSettings, dest: Destination): Bmo
     ...(plan.ask ? { ask: plan.ask } : {}),
     ...(plan.pickableThreads ? { pickableThreads: plan.pickableThreads } : {}),
     ...(plan.pickableLocalFiles ? { pickableLocalFiles: plan.pickableLocalFiles } : {}),
+    ...(plan.review ? { review: plan.review } : {}),
     ...(plan.localFile ? { localFile: localFileShown(plan.localFile, p.pack.placed, plan.task.id) } : {}),
     masked: m.masked.map(named),
     sentAsIs: m.sentAsIs.map(named),
@@ -2236,7 +2636,7 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
       const r = await deps.backend.run(req);
       // The answer to a handoff goes back to the agent that wrote it, with every problem; one that was pasted was looked at before.
       if (deps.backend.id === "handoff") return r;
-      read = checkPaste(typeof r?.text === "string" ? r.text : "", { output: plan.task.output });
+      read = checkPaste(typeof r?.text === "string" ? r.text : "", pasteExpectedOf(plan.task));
       // What the paste box takes, a run takes too: a sentence behind the JSON is no reason to lose the answer.
       return read.ok && read.json.startsWith("{") ? { ...r, text: read.json } : r;
     },
@@ -2258,9 +2658,10 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
   }
   try {
     let result: BmoRunResult;
-    if (res.output === "text")
-      result = { output: "text", text: res.text, answer: res.answer, ...(res.proposals ? { proposals: res.proposals } : {}), ...(res.imports ? { imports: res.imports } : {}), ...info };
-    else if (res.output === "import-file" && plan.importPart) {
+    if (res.output === "text") {
+      const { ok: _ok, ...text } = res;
+      result = { ...text, ...info };
+    } else if (res.output === "import-file" && plan.importPart) {
       deps.onImportPart?.(res.file, res.warnings);
       result = { output: "import-part", proposal: proposalOf(res.file, res.warnings), ...info };
     } else if (res.output === "import-file" && deps.onImportFile) result = { output: "import-cards", ...deps.onImportFile(res.file, res.warnings), ...info };

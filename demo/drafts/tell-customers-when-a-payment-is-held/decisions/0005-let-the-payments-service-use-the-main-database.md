@@ -27,3 +27,7 @@ The Payments Service reads and writes its own tables in the main schema, and rea
 ## Consequences
 
 A schema change to the accounts tables must be checked with the payments team until the split is done.
+
+## Compliance
+
+`data/several-writers` (One container writes each piece of data): no table of the Database is written by two containers. dp sees only the tables and data letters that the model has, so the payments team still checks each change of the schema.

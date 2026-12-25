@@ -4,7 +4,7 @@
  * code, never from a request.
  */
 
-import type { BmoCite } from "../shared/types.js";
+import type { BmoCite, BmoReviewVerdict } from "../shared/types.js";
 import { BmoError, type Backend, type BmoRequest } from "./backend.js";
 
 export type FakeAnswer = string | ((req: BmoRequest) => string);
@@ -34,7 +34,36 @@ export function fakeBackend(answers: Record<string, FakeAnswer>, id = "fake"): F
   };
 }
 
+interface FakeStatement {
+  text: string;
+  cites?: BmoCite[];
+}
+
+const withCites = (s: FakeStatement) => ({ text: s.text, cites: s.cites ?? [] });
+
+/** The JSON text of an answer of `antipattern-review` or `check-decisions`: `entry` is a key of the prompt (`list:loop`, `note:god-container`) or the number of a decision. */
+export function reviewAnswer(
+  results: { entry: string; verdict: BmoReviewVerdict; statements?: FakeStatement[]; remedy?: FakeStatement; suggestion?: FakeStatement & { status: "superseded" | "deprecated" } }[],
+  unknowns: string[] = [],
+): string {
+  return JSON.stringify({
+    results: results.map(({ entry, verdict, statements = [], remedy, suggestion }) => ({
+      entry,
+      verdict,
+      statements: statements.map(withCites),
+      ...(remedy ? { remedy: withCites(remedy) } : {}),
+      ...(suggestion ? { suggestion: { status: suggestion.status, ...withCites(suggestion) } } : {}),
+    })),
+    unknowns,
+  });
+}
+
+/** The JSON text of an answer of `propose-ratings`. */
+export function ratingsAnswer(ratings: { name: string; current: number | null; needed: number | null; statements?: FakeStatement[] }[], unknowns: string[] = []): string {
+  return JSON.stringify({ ratings: ratings.map(({ statements = [], ...r }) => ({ ...r, statements: statements.map(withCites) })), unknowns });
+}
+
 /** The JSON text of a cited text answer (the citation contract), for canned answers in tests. */
-export function citedAnswer(statements: { text: string; cites?: BmoCite[] }[], unknowns: string[] = []): string {
-  return JSON.stringify({ statements: statements.map((s) => ({ text: s.text, cites: s.cites ?? [] })), unknowns });
+export function citedAnswer(statements: FakeStatement[], unknowns: string[] = []): string {
+  return JSON.stringify({ statements: statements.map(withCites), unknowns });
 }

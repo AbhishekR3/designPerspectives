@@ -15,8 +15,16 @@ export type PasteProblem = "empty" | "cut-off" | "prose-wrapped" | "not-json" | 
 
 export type PasteCheck = { ok: true; json: string; notes: string[] } | { ok: false; problem: PasteProblem; message: string };
 
-/** `parts`: what the answer was asked for can be asked for in parts too (Wave 33), which is worth saying when a reply is cut off. */
-export type PasteExpected = { output: "text" | "import-file" | "decision"; parts?: "level" | "labels" };
+/**
+ * `parts`: what the answer was asked for can be asked for in parts too (Wave 33), which is worth saying when a reply is cut off.
+ * `list`: what a text answer is a list of, when that is not statements (`Task.answers`, Wave 11).
+ */
+export type PasteExpected = { output: "text" | "import-file" | "decision"; parts?: "level" | "labels"; list?: "results" | "ratings" };
+/** What a reply to a task must hold. */
+export const pasteExpectedOf = (task: { output: PasteExpected["output"]; answers?: { list: "results" | "ratings" } }): PasteExpected => ({
+  output: task.output,
+  ...(task.answers ? { list: task.answers.list } : {}),
+});
 
 export const PASTE_WRAPPED_NOTE = "dp read the JSON inside your reply and ignored the text around it.";
 const AGAIN = "Send the whole answer again as one fenced ```json block, nothing else.";
@@ -26,6 +34,7 @@ const WHAT: Record<PasteExpected["output"], string> = {
   "import-file": "the answer",
   decision: "the decision",
 };
+const whatOf = ({ output, list }: PasteExpected): string => (list ? `the ${list} and unknowns` : WHAT[output]);
 
 const LINE_CAP = 120;
 const shown = (line: string): string => {
@@ -227,7 +236,7 @@ export function checkPaste(text: string, expected: PasteExpected): PasteCheck {
           return {
             ok: false,
             problem: "not-json",
-            message: `Your reply is a list, and dp needs ${WHAT[expected.output]} as one JSON object, not a list. Say to the chat app: "Send one JSON object, not a list. ${AGAIN}"`,
+            message: `Your reply is a list, and dp needs ${whatOf(expected)} as one JSON object, not a list. Say to the chat app: "Send one JSON object, not a list. ${AGAIN}"`,
           };
         return { ok: true, json: tt, notes: [] };
       } catch {
@@ -269,7 +278,7 @@ export function checkPaste(text: string, expected: PasteExpected): PasteCheck {
       return {
         ok: false,
         problem: "prose-wrapped",
-        message: `There is no JSON answer in this reply: it is text only. dp needs ${WHAT[expected.output]} as a JSON object. Say to the chat app: "That is not the format I asked for. ${AGAIN}"`,
+        message: `There is no JSON answer in this reply: it is text only. dp needs ${whatOf(expected)} as a JSON object. Say to the chat app: "That is not the format I asked for. ${AGAIN}"`,
       };
     }
     const s = scan(t, from);

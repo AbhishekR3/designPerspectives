@@ -13,7 +13,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { wrongIds } from "./checklist.js";
+import { askedByBmo, wrongIds } from "./checklist.js";
 import { targetNamesIn, targetsIn, type CommentStore } from "./comments.js";
 import { decisionSummary } from "./decisions.js";
 import { parseKey } from "./diagrams.js";
@@ -316,7 +316,7 @@ const bmoSource: NoticeSource = {
   kind: "bmo",
   collect(input) {
     // The same rule as the checklist's `fromBmo`: items BMO asked that are still open. The count only, never the text.
-    const open = input.checklist.filter((i) => i.source === "bmo" && i.status === "open" && !i.review);
+    const open = input.checklist.filter((i) => askedByBmo(i) && i.status === "open" && !i.review);
     if (!open.length) return [];
     const newest = latest(open.map((i) => Date.parse(i.at)));
     if (!Number.isFinite(newest)) return [];
