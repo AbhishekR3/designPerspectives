@@ -74,7 +74,8 @@ MOD-14 holds the decision. MOD-20, REC-04, DRF-01, DRF-04, PRO-18, STK-04 and CO
 
 ## How it was checked
 
-- **CI.** @@CI@@
+- **CI.** Every step passed on `f9c42b1`: 7,989 unit, API and CLI tests, 1,015 browser tests, the demo, the package. After that commit only documents changed, and the unit tests ran once more.
+- **Time budgets.** The three test files with time budgets ran alone, as before. In the last run beside all other tests, two of their tests were over budget; alone they pass.
 - **Tests.** `tests/TESTS.csv` went from 6,714 rows to 7,031. New: ten unit test files (eight `tests/unit/characteristics-*.test.ts`, `decision-impacts.test.ts` and `version-pickers.test.ts`) and two browser files (`tests/browser/characteristics.spec.ts`, `characteristics-compare.spec.ts`). Agents that did not build the feature wrote most of them. The tests for the findings below were written with the fixes.
   - The six browser tests for the last repairs of the page were run on the build from before those repairs too. Each failed there.
   - `tests/unit/scale.test.ts` asks for the table of the large generated model (210 rated parts with 12 characteristics each) compared with a draft. A look takes 25 to 79 ms once the draft is open (the first one opens it: 623 to 865 ms); the budget is 250 ms.
