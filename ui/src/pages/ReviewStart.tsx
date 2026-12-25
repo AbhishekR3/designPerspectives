@@ -17,7 +17,7 @@ import { firstPicks, reviewRequest, rowsOf, ruleChoiceNote, ruleGroups, scopeGro
 import { ruleTitle } from "../common/rulesText";
 import type { BmoRequest } from "../hooks/useBmo";
 import { useBusy } from "../panels/formParts";
-import { BMO_REVIEW_LIMITS, REVIEW_ROWS_MAX, type AppState, type DesignReviewChoices, type DesignReviewRequest } from "../types";
+import { REVIEW_ROWS_MAX, type AppState, type DesignReviewChoices, type DesignReviewRequest } from "../types";
 
 /** Asking BMO from the form: what it can be asked about besides a system or a container, and the way to ask. */
 export interface FormBmo {
@@ -65,6 +65,8 @@ export function ReviewStart({ state, scope, onScope, onStart, onOpenReference, c
   const [choices, setChoices] = useState<{ of: string; data: DesignReviewChoices } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [picked, setPicked] = useState<Picked | null>(null);
+  /** The decisions the way in asked for, as the first choices had them: BMO can be asked about them for any part. */
+  const [wanted, setWanted] = useState<DesignReviewChoices["decisions"]>([]);
   const [busy, guard] = useBusy();
   const [retry, setRetry] = useState(0);
 
@@ -80,6 +82,7 @@ export function ReviewStart({ state, scope, onScope, onStart, onOpenReference, c
         setError(null);
         // The first choices say what is ticked to begin with; later ones change no tick.
         setPicked((p) => p ?? firstPicks(data, preset?.decisions));
+        setWanted((w) => (w.length ? w : data.decisions.filter((d) => preset?.decisions?.includes(d.id))));
       },
       (e) => live && setError(errorMessage(e)),
     );
@@ -97,23 +100,17 @@ export function ReviewStart({ state, scope, onScope, onStart, onOpenReference, c
   const ready = !loading && !error && !bmoOnly && rows > 0 && rows <= REVIEW_ROWS_MAX;
 
   const problems = data && request ? [...(request.list ? data.list.map((r) => `list:${r.key}`) : []), ...request.notes.map((n) => `note:${n}`)] : [];
-  const decisions = request?.decisions ?? [];
-  const part =
-    pick === "diagram"
-      ? { diagram: bmo!.diagram!.key }
-      : pick === "refs"
-        ? { refs: selected.slice(0, BMO_REVIEW_LIMITS.refs) }
-        : pick === "changes"
-          ? { changes: true as const }
-          : asked
-            ? { element: asked }
-            : null;
+  const elsewhere = bmo && data ? wanted.filter((w) => !data.decisions.some((d) => d.id === w.id)) : [];
+  const decisions = [...(request?.decisions ?? []), ...elsewhere.map((d) => d.id).filter((id) => picked?.decisions.has(id))];
+  const offered = data ? [...data.decisions, ...elsewhere] : [];
+  const part = pick === "diagram" ? { diagram: bmo!.diagram!.key } : pick === "refs" ? { refs: selected } : pick === "changes" ? { changes: true as const } : asked ? { element: asked } : null;
+  const refs = pick === "refs" ? selected.length : 0;
   const asks = [
     { testId: "review-ask-bmo", task: "antipattern-review" as const, n: problems.length, label: askProblemsLabel(problems.length), more: { entries: problems } },
     { testId: "review-ask-bmo-decisions", task: "check-decisions" as const, n: decisions.length, label: askDecisionsLabel(decisions.length), more: { decisions } },
   ].filter((a) => a.n > 0);
   const shownAsks = asks.length ? asks : [{ testId: "review-ask-bmo", task: "antipattern-review" as const, n: 0, label: "Ask BMO", more: {} }];
-  const whys = [...new Set(shownAsks.map((a) => askBlocked(!!part, a.n)).filter((w) => w !== null))];
+  const whys = [...new Set(shownAsks.map((a) => askBlocked(!!part, a.n, refs)).filter((w) => w !== null))];
 
   const set = (part: PickedPart, ids: readonly string[], on: boolean) =>
     setPicked((p) => {
@@ -136,7 +133,7 @@ export function ReviewStart({ state, scope, onScope, onStart, onOpenReference, c
   return (
     <form
       className="dreview-start"
-      aria-label="Start a review"
+      aria-label={canStart ? "Start a review" : "Ask BMO about a part"}
       data-testid="review-form"
       onSubmit={(e) => {
         e.preventDefault();
@@ -150,7 +147,7 @@ export function ReviewStart({ state, scope, onScope, onStart, onOpenReference, c
       <p className="muted">
         {canStart
           ? "A review is a list of rows, each a problem to look for. Look at the design, answer each row and note what you saw. The answers are kept with the checklist, for the team."
-          : "Choose a part of the design and what to look for. BMO answers here only, and nothing is added to the checklist unless you choose it."}
+          : "Choose a part of the design and what to look for. BMO answers here only. The answer is gone when you close it: copy it if you need it."}
       </p>
       <label className="field dreview-scope">
         <span>What is reviewed</span>
@@ -285,28 +282,29 @@ export function ReviewStart({ state, scope, onScope, onStart, onOpenReference, c
           <Part
             title="Decisions"
             chosen={decisions.length}
-            of={data.decisions.length}
+            of={offered.length}
             testId="decisions"
             onAll={(on) =>
               set(
                 "decisions",
-                data.decisions.map((d) => d.id),
+                offered.map((d) => d.id),
                 on,
               )
             }
           >
-            {data.decisions.length === 0 ? (
+            {offered.length === 0 ? (
               <p className="muted">No accepted decision is about this.</p>
             ) : (
               <details open={!!preset?.decisions || undefined}>
                 <summary>Choose decisions</summary>
                 <ul role="list" className="dreview-ticks">
-                  {data.decisions.map((d) =>
+                  {offered.map((d) =>
                     tick(
                       "decisions",
                       d.id,
                       <>
                         {d.title}
+                        {elsewhere.includes(d) && <span className="muted small"> For BMO only: it names nothing in this part.</span>}
                         {d.rules.length > 0 && <span className="muted small"> dp checks: {d.rules.map(ruleTitle).join(", ")}</span>}
                       </>,
                     ),
@@ -415,7 +413,7 @@ export function ReviewStart({ state, scope, onScope, onStart, onOpenReference, c
             )}
             {bmo &&
               shownAsks.map((a) => {
-                const why = askBlocked(!!part, a.n);
+                const why = askBlocked(!!part, a.n, refs);
                 const off = loading || !!error || !!why;
                 return (
                   <button

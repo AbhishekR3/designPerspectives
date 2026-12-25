@@ -9,6 +9,7 @@ import { BmoRowBody } from "../common/BmoReview";
 import type { ChipHandlers } from "../common/BmoStatements";
 import {
   askDecisionsLabel,
+  askedText,
   askGroups,
   askProblemsLabel,
   fromOf,
@@ -69,7 +70,6 @@ export function ReviewAskPanel({
   const ask = asks[kind];
   const ready = !!part && ask.ids.length > 0;
   const ownChecks = rows.some((r) => r.item.review?.from.type === "finding" || r.item.review?.from.type === "rule");
-  // The systems and containers are the whole model; a diagram shows some of them again.
   const notAsked = parts.filter((p) => p.type === "element" && !isAsked(p));
 
   // Why "Look at the request" waits: the line that says it.
@@ -153,9 +153,7 @@ export function ReviewAskPanel({
       </p>
       {whole && answers.length > 0 && (
         <details data-testid="review-bmo-asked">
-          <summary>
-            Asked: {plural(asked.size, "part")}. Not asked: {plural(notAsked.length, "system or container", "systems and containers")}.
-          </summary>
+          <summary>{askedText(asked.size, notAsked.length)}</summary>
           <p className="small">Asked: {[...asked.values()].map((p) => partName(state, p)).join(", ")}</p>
           {notAsked.length > 0 && <p className="small">Not asked: {notAsked.map((p) => p.name).join(", ")}</p>}
         </details>
@@ -198,7 +196,7 @@ export function RowAnswers({ row, bmo, usable, onUse }: { row: DesignReviewRow; 
                 The model has changed since this answer.
               </p>
             )}
-            <BmoRowBody row={a.row} answer={a.answer} handlers={bmo.handlers} who={bmo.whole ? `BMO, about ${name}` : "BMO says"}>
+            <BmoRowBody row={a.row} answer={a.answer} handlers={bmo.handlers} who={bmo.whole ? `BMO, about ${name}` : "BMO says"} dp={bmo.whole}>
               {usable && a.row.ok && a.row.verdict !== null && (
                 <div>
                   <button

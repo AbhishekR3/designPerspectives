@@ -168,7 +168,7 @@ export function ReviewPage(p: Props) {
         {lock && (
           <p className="muted" data-testid="review-read-only">
             {lock}
-            {at.view === "new" && p.formBmo ? " You can still ask BMO: nothing is kept." : ""}
+            {at.view === "new" && p.formBmo ? " You can still ask BMO: nothing goes on the checklist." : ""}
           </p>
         )}
         {at.view === "list" && <Reviews reviews={reviews} onOpen={(r) => onGo(reviewPage(r))} />}
@@ -296,6 +296,9 @@ function OneReview({ data, review, lock, say, onDeleted, root, onOpener, page: p
   const allButton = useRef<HTMLButtonElement>(null);
   const askButton = useRef<HTMLButtonElement>(null);
   const [asking, setAsking] = useState(false);
+  /** What the review is about is still in the model. */
+  const { scope } = r;
+  const inModel = scope.type !== "element" || state.elements.some((e) => e.id === scope.id);
   const answers: KeptAnswer[] = here ? p.answers.of(r.id, state.model.ref) : [];
   const targets = useFindingTargets(state, p.onReveal, p.onOpenDiagram);
 
@@ -430,7 +433,7 @@ function OneReview({ data, review, lock, say, onDeleted, root, onOpener, page: p
             </button>
           </div>
           <span className="grow" />
-          {p.formBmo && here && !review.gone && (
+          {p.formBmo && here && !review.gone && inModel && (
             <button
               ref={askButton}
               className="small"

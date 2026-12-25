@@ -190,6 +190,26 @@ test("Escape in a row's small form cancels it, and a chip asks before it takes t
   await expect(page.getByTestId("bmo-sheet")).toHaveCount(0);
 });
 
+test("typed text is not lost: the other action waits, Cancel and Escape ask, and Ctrl/Cmd+S says what to press", async ({ page }) => {
+  await askFromForm(page);
+  const row = sheetRow(page, "chatty-pair");
+  await row.getByTestId("bmo-review-comment").click();
+  await expect(row.getByTestId("bmo-review-add")).toHaveCount(0);
+  const text = row.getByTestId("bmo-review-comment-new-text");
+  await text.fill("My own words");
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect(page.getByText("What you typed here is not added yet. Press “Add the comment”.")).toBeVisible();
+  await text.press("Escape");
+  await page.getByTestId("dialog").getByRole("button", { name: "Cancel" }).click();
+  await expect(text).toHaveValue("My own words");
+  await row.getByTestId("bmo-review-comment-new").getByRole("button", { name: "Cancel" }).click();
+  await confirmDialog(page);
+  await expect(row.getByTestId("bmo-review-comment")).toBeFocused();
+  // Nothing is unsaved any more: the sheet closes without a question.
+  await page.getByTestId("bmo-close").click();
+  await expect(page.getByTestId("bmo-sheet")).toHaveCount(0);
+});
+
 async function askInReview(page: Page, server: Server): Promise<{ review: DesignReviewResponse; id: string }> {
   const review = await start(server, { type: "element", id: APP });
   await open(page, `review/${review.review.id}`);
@@ -237,4 +257,46 @@ test("a change meanwhile: the line about the model, a row answered by someone el
   await comeBack();
   await expect(row.getByTestId(`review-gone-${id}`)).toBeVisible();
   await expect(page.getByTestId(`review-use-note-${id}`)).toHaveValue("Mine");
+});
+
+test("BMO's answers stay when another page was open, and are gone after a reload", async ({ page, server }) => {
+  const { review, id } = await askInReview(page, server);
+  const here = `#/d/landscape?p=review/${review.review.id}`;
+  await page.evaluate(() => (window.location.hash = "#/history"));
+  await expect(page.getByTestId("review-page")).toHaveCount(0);
+  await page.evaluate((to) => (window.location.hash = to), here);
+  await expect(page.getByTestId(`review-row-${id}`).getByTestId("bmo-review-verdict")).toHaveText("BMO says: Present");
+  await page.reload();
+  await expect(page.getByTestId(`review-row-${id}`)).toBeVisible();
+  await expect(page.getByTestId("bmo-review-verdict")).toHaveCount(0);
+});
+
+test("an answer belongs to the version it was asked in, also when another one is on screen as it comes", async ({ page, server }) => {
+  const headers = { "Content-Type": "application/json" };
+  const draft = (await (await fetch(`${server.url}api/drafts`, { method: "POST", headers, body: JSON.stringify({ title: "Split it" }) })).json()) as { id: string };
+  const body: DesignReviewRequest = { scope: { type: "element", id: APP }, list: true, notes: [], findings: [], rules: [] };
+  const made = await fetch(`${server.url}api/reviews`, { method: "POST", headers: { ...headers, "X-DP-Model": `draft:${draft.id}` }, body: JSON.stringify(body) });
+  const review = (await made.json()) as DesignReviewResponse;
+  const id = rowId(review, "chatty-pair");
+  await openDiagram(page, "landscape");
+  const inDraft = `#/d/landscape?m=draft:${draft.id}&p=review/${review.review.id}`;
+  await page.evaluate((to) => (window.location.hash = to), inDraft);
+  await page.getByTestId("review-ask-bmo").click();
+  await page.getByTestId("review-bmo-send").click();
+  await expect(page.getByTestId("bmo-preview")).toBeVisible();
+  // The answer waits until the browser's Back has shown the main model.
+  let go = () => {};
+  const waiting = new Promise<void>((r) => (go = r));
+  await page.route("**/api/bmo/run", async (route) => {
+    await waiting;
+    await route.continue();
+  });
+  await page.getByTestId("bmo-send").click();
+  await page.goBack();
+  await expect.poll(() => page.evaluate(() => window.location.hash)).not.toContain("draft:");
+  go();
+  await expect(page.getByTestId("bmo-review-elsewhere")).toContainText("Another version is on screen.");
+  await page.getByTestId("bmo-close").click();
+  await page.evaluate((to) => (window.location.hash = to), inDraft);
+  await expect(page.getByTestId(`review-row-${id}`).getByTestId("bmo-review-verdict")).toHaveText("BMO says: Present");
 });

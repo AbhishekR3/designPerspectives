@@ -6,7 +6,7 @@
 import { useRef } from "react";
 import { ruleTitle } from "../common/rulesText";
 import { isRuleId } from "../../../src/shared/rules";
-import { followedText, isViolated, namedRuleNote, namedRules, NO_RULE } from "../common/followText";
+import { followedText, isViolated, namedRuleNote, namedRules, NO_RULE, VIOLATED } from "../common/followText";
 import { Icon } from "../common/icons";
 import { useFindingTargets } from "../hooks/useFindingTargets";
 import type { AppState, Decision, DesignReviewCheck } from "../types";
@@ -27,7 +27,7 @@ export interface Followed {
 export function Violated() {
   return (
     <span className="dec-flag dec-violated" data-testid="decision-violated">
-      <Icon name="warning" size={12} /> Possibly violated
+      <Icon name="warning" size={12} /> {VIOLATED}
     </span>
   );
 }

@@ -4650,7 +4650,7 @@ export type BmoReviewVerdict = DesignReviewVerdict | DecisionVerdict;
 /** The part of the design a request was about. */
 export interface BmoReviewScope {
   type: "element" | "diagram" | "refs" | "changes";
-  /** In words: the element's name, the diagram's title, "3 selected boxes", "What the draft \"x\" changes". */
+  /** In words: the element's name, the diagram's title, "3 boxes", "What the draft \"x\" changes". */
   name: string;
   /** element: its ID. diagram: its key. */
   id?: string;

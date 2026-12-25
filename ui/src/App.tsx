@@ -50,7 +50,7 @@ import { ReviewPage } from "./pages/ReviewPage";
 import type { BmoPick, ReviewPreset } from "./common/bmoReviewText";
 import type { Decision } from "./types";
 import { followScope } from "./common/followText";
-import { useBmoReviews } from "./hooks/useBmoReviews";
+import { useBmoReviews, type BmoReviewStore } from "./hooks/useBmoReviews";
 import { useMetrics } from "./hooks/useMetrics";
 import { CharacteristicsPage } from "./pages/CharacteristicsPage";
 import { useCharacteristics } from "./hooks/useCharacteristics";
@@ -149,7 +149,20 @@ interface BmoOpen {
 /** A selection as the navigation gate compares it (`Place.selection`). */
 const selectionKey = (s: Selection): string | null => (!s ? null : s.type === "nodes" ? `nodes:${s.ids.join(",")}` : `${s.type}:${s.id}`);
 
-export default function App({ onSignOut, hub, project = null, initialReveal = null }: { onSignOut(): void; hub?: HubInfo; project?: string | null; initialReveal?: string | null }) {
+export default function App({
+  onSignOut,
+  hub,
+  project = null,
+  initialReveal = null,
+  bmoReviews: store,
+}: {
+  onSignOut(): void;
+  hub?: HubInfo;
+  project?: string | null;
+  initialReveal?: string | null;
+  /** BMO's answers about started reviews, which outlive a visit to another page. */
+  bmoReviews: BmoReviewStore;
+}) {
   // State. Hook order matters only for effects, which run in this order: first load (useModel),
   // URL/history sync (useHashSync), flow autoplay, keyboard shortcuts.
   const { selection, setSelection, focusName, setFocusName, renameId, setRenameId, clearRename, select: selectNow, startRename, fresh } = useSelection();
@@ -310,7 +323,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const [bmoSheet, setBmoSheet] = useState<BmoOpen | null>(null);
   // BMO's reviews (Wave 11): its answers about started reviews, what the way into the review form chose, and what was selected
   // on the diagram when the person came to a page.
-  const bmoReviews = useBmoReviews();
+  const bmoReviews = useBmoReviews(store, project);
   const [reviewForm, setReviewForm] = useState<{ pick: BmoPick | null; preset?: ReviewPreset; n: number }>({ pick: null, n: 0 });
   const cameWith = useRef<string[]>([]);
   const onReviewForm = reviewAt?.view === "new";
@@ -2402,8 +2415,8 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
               onOpenComment={openThread}
               onOpenSticky={openSticky}
               onOpenDoc={openHelpOn}
-              onDone={(result) => {
-                if (bmoSheet.review) bmoReviews.add(bmoSheet.review, state.model.ref, state.version, result);
+              onDone={(result, at) => {
+                if (bmoSheet.review && at) bmoReviews.add(bmoSheet.review, at.ref, at.version, result);
                 if (bmoSheet.reloads) void refresh().catch(() => undefined);
               }}
               reviewTools={{ state: panelState, checklist, comments, mutate, kept: !!bmoSheet.review }}

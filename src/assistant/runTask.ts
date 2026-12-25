@@ -1694,7 +1694,12 @@ function askedProblems(sel: Selectors, notes: ReadonlyMap<string, ReferenceEntry
     if (entry.startsWith("list:")) {
       const row = listRows().find((r) => r.from.id === id);
       const item = listEntry(id);
-      if (!row || !item) throw new ModelError(`dp's list has no problem "${id}".`);
+      if (!row || !item)
+        throw new ModelError(
+          `dp's list has no problem "${id}". It has: ${listRows()
+            .map((r) => r.from.id)
+            .join(", ")}.`,
+        );
       return { from: { type: "list", id }, key: entry, text: row.text, title: row.text, item, leftOut: [] };
     }
     const note = notes.get(id);

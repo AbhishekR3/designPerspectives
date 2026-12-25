@@ -471,3 +471,42 @@ describe("the form that starts one", () => {
     expect(REVIEW_VERDICTS).toEqual(["present", "possible", "not-found", "cannot-tell"]);
   });
 });
+
+// ------------------------------------------------------------------ decisions in a review (Wave 11)
+
+describe("the rows of accepted decisions", () => {
+  it("says which decision; gone from the version shown it says so, and in another version it gives the number", () => {
+    const of = (source: string | null, here?: boolean) => sourceText(row("k-1", "decision", source), here);
+    expect(of("One database each")).toBe("Accepted decision “One database each”");
+    expect(of(null)).toBe("A decision that is not in this version any more");
+    expect(of(null, false)).toBe("Decision x");
+  });
+
+  it("have their group after the reference notes and before the findings", () => {
+    const rows = [row("k-1", "finding", "F"), row("k-2", "decision", "D"), row("k-3", "note", "N")];
+    expect(groupRows(rows).map((g) => g.title)).toEqual(["Reference notes", "Decisions", "Findings"]);
+  });
+
+  const choices = {
+    scope: PROJECT,
+    list: [{}, {}],
+    notes: [{ slug: "trap", check: true }],
+    findings: [],
+    rules: [],
+    decisions: [{ id: "0001" }, { id: "0002" }],
+  } as unknown as DesignReviewChoices;
+
+  it("none is ticked at first; a form opened to check some ticks those and nothing else", () => {
+    const usual = firstPicks(choices);
+    expect([usual.list, [...usual.notes], [...usual.decisions]]).toEqual([true, ["trap"], []]);
+    const check = firstPicks(choices, ["0002"]);
+    expect([check.list, [...check.notes], [...check.decisions]]).toEqual([false, [], ["0002"]]);
+  });
+
+  it("are asked for and counted as rows, and only those the choices still have", () => {
+    const request = reviewRequest(choices, firstPicks(choices, ["0002", "0009"]));
+    expect(request.decisions).toEqual(["0002"]);
+    expect(rowsOf(choices, request)).toBe(1);
+    expect(reviewRequest(choices, firstPicks(choices))).not.toHaveProperty("decisions");
+  });
+});

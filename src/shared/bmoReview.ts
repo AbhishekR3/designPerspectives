@@ -3,15 +3,8 @@
  * verdicts name a problem, what a verdict is as a person's own answer on a row, and where dp and BMO do not agree. Pure: no Node, no DOM.
  */
 
-import { DECISION_VERDICTS, isDesignReviewVerdict, REVIEW_VERDICT_LABEL } from "./types.js";
-import type { BmoReviewRow, BmoReviewVerdict, BmoTaskId, DecisionVerdict, DesignReviewCheckState, DesignReviewVerdict } from "./types.js";
-
-/** The tasks whose answers are rows of a review, and that need to be told which part of the design they are about. */
-export const BMO_REVIEW_TASKS = ["antipattern-review", "check-decisions", "propose-ratings"] as const satisfies readonly BmoTaskId[];
-export type BmoReviewTask = (typeof BMO_REVIEW_TASKS)[number];
-export const isBmoReviewTask = (task: string): task is BmoReviewTask => (BMO_REVIEW_TASKS as readonly string[]).includes(task);
-
-export const isDecisionVerdict = (v: unknown): v is DecisionVerdict => DECISION_VERDICTS.includes(v as DecisionVerdict);
+import { isDesignReviewVerdict, REVIEW_VERDICT_LABEL } from "./types.js";
+import type { BmoReviewRow, BmoReviewVerdict, DecisionVerdict, DesignReviewCheckState, DesignReviewVerdict } from "./types.js";
 
 const DECISION_VERDICT_LABEL: Record<DecisionVerdict, string> = { holds: "Holds", "possibly-violated": "Possibly violated", "cannot-tell": "Can't tell" };
 export const bmoVerdictLabel = (v: BmoReviewVerdict): string => (isDesignReviewVerdict(v) ? REVIEW_VERDICT_LABEL[v] : DECISION_VERDICT_LABEL[v]);

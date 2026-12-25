@@ -152,6 +152,9 @@ async function confirmLeaving(left: Leaves): Promise<boolean> {
   return true;
 }
 
+/** The own close of what holds the forms of `scope` (a dialog with several forms in it): asks as a move that leaves them does. */
+export const confirmScope = (scope: GuardScope): Promise<boolean> => confirmLeaving([scope]);
+
 /**
  * A move the person started to `to` (the parts of the place it changes): `go` runs at once when it leaves nothing
  * unsaved, else after a Discard, and not at all on Cancel. Resolves whether the move went ahead.

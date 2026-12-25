@@ -109,6 +109,24 @@ test.describe("with a fake BMO", () => {
     await expect(page.getByTestId("review-ask-bmo-decisions")).toHaveAttribute("aria-disabled", "true");
   });
 
+  test("a decision whose parts are gone can be asked about for any part, and dp says why it could not check it", async ({ page, server }) => {
+    const folder = path.join(server.root, "architecture", "decisions");
+    const file = path.join(
+      folder,
+      fs.readdirSync(folder).find((f) => f.startsWith("0005"))!,
+    );
+    fs.writeFileSync(file, fs.readFileSync(file, "utf-8").replace(/^affects: .*$/m, "affects: [taken-away]"));
+    await go(page, "decisions/0005");
+    await page.getByTestId("decision-ask-bmo").click();
+    await expect(page.getByTestId("review-pick-decisions-0005")).toBeChecked();
+    await page.getByTestId("review-scope").selectOption(APP);
+    const row = page.getByTestId("review-part-decisions").locator("li", { has: page.getByTestId("review-pick-decisions-0005") });
+    await expect(row).toContainText("For BMO only: it names nothing in this part.");
+    await page.getByTestId("review-ask-bmo-decisions").click();
+    await sendRequest(page);
+    await expect(page.getByTestId("bmo-review-dp-reasons")).toBeVisible();
+  });
+
   test("Check decisions opens the form with the accepted decisions ticked", async ({ page }) => {
     await go(page, "decisions");
     await page.getByTestId("decisions-check").click();

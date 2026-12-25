@@ -75,6 +75,8 @@ describe("what is asked", () => {
 
   it("a note that is overridden or gone is no problem to look for", () => {
     expect(() => shown(env(), { task: "antipattern-review", element: SYSTEM, entries: ["note:nothing"] })).toThrow(/no reference note "nothing"/);
+    // A key of dp's list is not guessed, so the refusal names them.
+    expect(() => shown(env(), { task: "antipattern-review", element: SYSTEM, entries: ["list:nothing"] })).toThrow(/no problem "nothing"\. It has: no-clear-job, .*loop/);
   });
 
   it("no accepted decision for the part is refused in words, and more than 20 ask to be chosen", async () => {

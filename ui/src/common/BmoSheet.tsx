@@ -28,7 +28,6 @@ import {
 import { BmoAnswer } from "./BmoAnswer";
 import { BmoCardsResult } from "./BmoCards";
 import { askedAt, BmoReviewResult, type AskedAt, type ReviewTools } from "./BmoReview";
-import { confirmDialog } from "./dialogs";
 import { MarkdownInline } from "./Markdown";
 import { BmoHandoffSteps, type KeptReplies } from "./BmoHandoff";
 import { BmoProposal } from "./BmoProposal";
@@ -41,6 +40,7 @@ import { ConnectedLlm, ConnectLlm } from "./ConnectLlm";
 import { CopyButton } from "./CopyButton";
 import { plural } from "./plural";
 import { countsText } from "./bmoReviewText";
+import { confirmScope } from "./unsavedRegistry";
 import { fromHash } from "../hooks/useNavigation";
 import { peopleLink } from "../pages/PeoplePage";
 
@@ -61,7 +61,8 @@ interface Props {
   /** A proposed decision was added ("Open decisions"). */
   onOpenDecisions?(): void;
   /** A run succeeded (the caller reloads what the result changed). */
-  onDone?(result: BmoRunResult): void;
+  /** `at`: the version the request was made in, with `reviewTools`. */
+  onDone?(result: BmoRunResult, at?: AskedAt): void;
   /** A chip of a cited answer: show an object, open a file at the cited lines, open a decision. The sheet closes first. */
   onReveal?(id: string): void;
   onOpenFile?(path: string, lines?: { from: number; to: number }): void;
@@ -147,18 +148,8 @@ export function BmoSheet({
     [request, picked, localPick, handoff, asIs],
   );
   const keptReplies = useRef<KeptReplies>(new Map());
-  // Rows of a review with a text that is being written: closing the sheet would lose it.
-  const typing = useRef(new Set<string>());
-  const onTyping = (key: string, on: boolean) => void (on ? typing.current.add(key) : typing.current.delete(key));
-  const mayClose = async (): Promise<boolean> =>
-    !typing.current.size ||
-    (await confirmDialog({
-      title: "Close without adding it?",
-      message: "What you typed here is not added yet, and it goes with this window.",
-      confirmLabel: "Close",
-      danger: true,
-      startOnCancel: true,
-    }));
+  // A row of a review can have a text that is being written: closing the sheet would lose it.
+  const mayClose = () => confirmScope("dialog");
   const close = () => void mayClose().then((ok) => ok && onClose());
   /** A chip or a link of the answer: it leaves the sheet, so it asks as closing does. */
   const leave = (go: () => void) =>
@@ -167,7 +158,8 @@ export function BmoSheet({
       onClose();
       go();
     });
-  const [at] = useState(() => reviewTools && askedAt(reviewTools.state));
+  /** The version the request was made in: as the sheet opened, and again with each preview. */
+  const [at, setAt] = useState(() => reviewTools && askedAt(reviewTools.state));
   const [result, setResult] = useState<BmoRunResult | null>(null);
   const { phase: runPhase, send, cancel, previewAgain } = useBmoRun(sent, !!status && (mode === "direct" || mode === "handoff"));
   // Showing the preview again starts without a "send as it is" choice (the hash covers it, and the items may have changed).
@@ -190,9 +182,9 @@ export function BmoSheet({
   useEffect(() => {
     if (phase.name === "done" && reported.current !== phase.result) {
       reported.current = phase.result;
-      doneRef.current?.(phase.result);
+      doneRef.current?.(phase.result, at);
     }
-  }, [phase]);
+  }, [phase, at]);
 
   // The preview arrives after the dialog opened, and takes the focused Close button away with it; Send and the run go away too.
   // The focus goes to the dialog, not to Send: a held or repeated Enter must never send a prompt that nobody has read (COD-03).
@@ -202,8 +194,12 @@ export function BmoSheet({
   }, [phase]);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const previewHash = phase.name === "preview" && !phase.cancelled ? phase.preview.hash : null;
+  const toolsRef = useRef(reviewTools);
+  toolsRef.current = reviewTools;
   useEffect(() => {
-    if (previewHash) headingRef.current?.focus();
+    if (!previewHash) return;
+    headingRef.current?.focus();
+    if (toolsRef.current) setAt(askedAt(toolsRef.current.state));
   }, [previewHash]);
   const hint = onSplit && (phase.name === "preview" || phase.name === "running") ? phase.preview.split : undefined;
   const needed = hint?.level === "needed";
@@ -350,7 +346,6 @@ export function BmoSheet({
           into={request.into}
           reviewTools={reviewTools}
           at={at}
-          onTyping={onTyping}
           onPin={onPinKeyCode && request.element ? (entry) => onPinKeyCode(request.element!, entry) : undefined}
         />
       )}
@@ -721,12 +716,10 @@ function ResultView({
   into,
   reviewTools,
   at,
-  onTyping,
 }: {
   result: BmoRunResult;
   reviewTools?: ReviewTools;
   at?: AskedAt;
-  onTyping(key: string, on: boolean): void;
   /** Where it was asked; the result names the model only. */
   provider: string | null;
   onGoTo?(section: string, page: string): void;
@@ -758,14 +751,7 @@ function ResultView({
       ))}
       {result.output === "text" && reviewTools && at && (result.review || result.ratings) && (
         <>
-          <BmoReviewResult
-            result={result}
-            provider={provider}
-            handlers={{ onReveal, onOpenFile, onOpenDecision, onOpenComment, onOpenSticky, onOpenDoc }}
-            tools={reviewTools}
-            at={at}
-            onTyping={onTyping}
-          />
+          <BmoReviewResult result={result} provider={provider} handlers={{ onReveal, onOpenFile, onOpenDecision, onOpenComment, onOpenSticky, onOpenDoc }} tools={reviewTools} at={at} />
           <CopyButton text={result.text} testId="bmo-copy" />
         </>
       )}

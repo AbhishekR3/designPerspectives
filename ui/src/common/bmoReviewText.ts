@@ -32,14 +32,14 @@ export const verdictWords = (row: Pick<BmoReviewRow, "verdict">): string => (row
 export const problemWords = (row: Pick<BmoReviewRow, "verdict" | "ok" | "problem">): string | null => (row.ok || row.verdict === null ? null : (row.problem ?? "dp cannot use it."));
 
 /** Findings named beside a row; the rest are counted. */
-export const DP_TITLES = 3;
+const DP_TITLES = 3;
 
-/** dp's own word about the same thing, and the titles of what it found. */
-export function dpOwn(dp: DesignReviewCheck): { text: string; titles: string[] } {
-  if (dp.state === "none") return { text: "dp has no check for this.", titles: [] };
+/** dp's own word about the same thing, the titles of what it found, and why it could not look at everything. */
+export function dpOwn(dp: DesignReviewCheck): { text: string; titles: string[]; reasons: string[] } {
+  if (dp.state === "none") return { text: "dp has no check for this.", titles: [], reasons: [] };
   const titles = dp.findings.slice(0, DP_TITLES).map((f) => f.title);
   const rest = dp.findings.length - titles.length + dp.more;
-  return { text: `dp's own check: ${dpText(dp)}`, titles: rest > 0 ? [...titles, `and ${rest} more`] : titles };
+  return { text: `dp's own check: ${dpText(dp)}`, titles: rest > 0 ? [...titles, `and ${rest} more`] : titles, reasons: dp.reasons };
 }
 
 /** "3 present or possible, 5 not found, 2 can't tell, 1 no answer". */
@@ -86,7 +86,10 @@ const remedyText = (row: BmoReviewRow, answer: Pick<BmoCitedAnswer, "shown">): s
 };
 
 /** The text of a task made from a row: one line of the checklist. */
-export const taskText = (row: BmoReviewRow, answer: Pick<BmoCitedAnswer, "shown">): string => cut(oneLine([row.text, remedyText(row, answer)].filter(Boolean).join(". ")), FOLLOW_UP_MAX);
+export function taskText(row: BmoReviewRow, answer: Pick<BmoCitedAnswer, "shown">): string {
+  const remedy = remedyText(row, answer);
+  return cut(oneLine(remedy ? `${row.text.trimEnd()}${/[.!?]\s*$/.test(row.text) ? "" : "."} ${remedy}` : row.text), FOLLOW_UP_MAX);
+}
 
 /** The text of a comment made from a row. */
 export const commentText = (row: BmoReviewRow, answer: Pick<BmoCitedAnswer, "shown">): string => [`${BMO_SUGGESTED}${row.text}`, remedyText(row, answer)].filter(Boolean).join("\n\n");
@@ -96,7 +99,7 @@ export function noteFromBmo(row: BmoReviewRow, answer: Pick<BmoCitedAnswer, "sho
   const reasons = reasonsOf(row, answer)
     .map((s) => oneLine(s.text))
     .join(" ");
-  return cut(part === null ? reasons : `${part}: ${reasons}`, ANSWER_MAX);
+  return cut(part === null || !reasons ? reasons : `${part}: ${reasons}`, ANSWER_MAX);
 }
 
 /** Where a comment made from a row goes: the part that was asked about, else the first thing the reasons cite, else the landscape. */
@@ -165,19 +168,22 @@ export const askDecisionsLabel = (n: number): string => `Ask BMO about ${plural(
 
 export const NO_WHOLE_MODEL = "BMO looks at one part at a time: choose a system, a container or the diagram.";
 export const TOO_MANY = `BMO answers at most ${BMO_REVIEW_LIMITS.asked} at a time: take some ticks away.`;
+export const TOO_MANY_PARTS = `BMO looks at up to ${BMO_REVIEW_LIMITS.refs} selected boxes and lines at a time: select fewer on the diagram.`;
 export const NOTHING_TO_ASK = "Choose problems from the list, reference notes or decisions.";
 export const NOT_ASKED = "Findings and rules are dp's own checks, so BMO is not asked about them.";
 export const ONLY_BMO_SCOPE = "A review on the checklist is about the whole model, a software system or a container.";
 
-/** Why a button that asks BMO waits; null when it may be pressed. */
-export const askBlocked = (hasScope: boolean, n: number): string | null => (n === 0 ? NOTHING_TO_ASK : !hasScope ? NO_WHOLE_MODEL : n > BMO_REVIEW_LIMITS.asked ? TOO_MANY : null);
+/** Why a button that asks BMO waits; null when it may be pressed. `refs`: how many boxes and lines are selected, when they are the part. */
+export const askBlocked = (hasScope: boolean, n: number, refs = 0): string | null =>
+  n === 0 ? NOTHING_TO_ASK : !hasScope ? NO_WHOLE_MODEL : refs > BMO_REVIEW_LIMITS.refs ? TOO_MANY_PARTS : n > BMO_REVIEW_LIMITS.asked ? TOO_MANY : null;
 
 /** The selected boxes or lines in words, for the list of scopes. */
 export function selectionLabel(ids: readonly string[], isElement: (id: string) => boolean): string {
   const boxes = ids.filter(isElement).length;
   const lines = ids.length - boxes;
-  const what = [boxes ? (boxes === 1 ? "box" : `${boxes} boxes`) : "", lines ? (lines === 1 ? "line" : `${lines} lines`) : ""].filter(Boolean).join(" and ");
-  return `The selected ${what}`;
+  if (ids.length === 1) return `The selected ${boxes ? "box" : "line"}`;
+  if (!boxes || !lines) return boxes ? `The ${boxes} selected boxes` : `The ${lines} selected lines`;
+  return `What is selected: ${plural(boxes, "box", "boxes")} and ${plural(lines, "line")}`;
 }
 
 // ------------------------------------------------------------------ asking from a started review
@@ -208,6 +214,9 @@ export function askGroups(
     { label: "Diagrams", options: drawn.map((d): AskPart => ({ type: "diagram", id: d.key, name: d.title })) },
   ].filter((g) => g.options.length);
 }
+
+/** Which parts of the whole model were asked about, in counts. The systems and containers are the whole; a diagram shows some of them again. */
+export const askedText = (asked: number, notAsked: number): string => `Asked: ${plural(asked, "part")}. Not asked: ${plural(notAsked, "system or container", "systems and containers")}.`;
 
 export type AskKind = "problems" | "decisions";
 
@@ -261,6 +270,8 @@ export const fromOf = (row: Pick<DesignReviewRow, "item">): BmoReviewRow["from"]
 
 /** BMO's word about one row for one part, kept until the page is reloaded. */
 export interface KeptAnswer {
+  /** The project's ID in a hub; null for a server of one project. A copy of a project has the same review IDs. */
+  project: string | null;
   review: string;
   /** The version it was asked in (`state.model.ref`), and the model as it was then (`state.version`). */
   ref: string;
@@ -270,7 +281,8 @@ export interface KeptAnswer {
   answer: BmoCitedAnswer;
 }
 
-const sameAnswer = (a: KeptAnswer, b: KeptAnswer): boolean => a.review === b.review && a.ref === b.ref && partKey(a.part) === partKey(b.part) && entryKey(a.row.from) === entryKey(b.row.from);
+const sameAnswer = (a: KeptAnswer, b: KeptAnswer): boolean =>
+  a.project === b.project && a.review === b.review && a.ref === b.ref && partKey(a.part) === partKey(b.part) && entryKey(a.row.from) === entryKey(b.row.from);
 
 /** The answers with the new ones in: the latest per row and part. A row BMO said nothing about keeps what was said of it before. */
 export function keepAnswers(before: readonly KeptAnswer[], made: readonly KeptAnswer[]): KeptAnswer[] {

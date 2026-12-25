@@ -67,7 +67,7 @@ export function refsScope(idx: Index, refs: readonly string[]): ReviewScope {
   const boxes = refs.filter((id) => idx.elements.has(id));
   const lines = refs.filter((id) => idx.relationships.has(id));
   const elements = withInside(idx, boxes);
-  const name = [...(boxes.length ? [plural(boxes.length, "selected box", "selected boxes")] : []), ...(lines.length ? [plural(lines.length, "selected line")] : [])].join(" and ");
+  const name = [...(boxes.length ? [plural(boxes.length, "box", "boxes")] : []), ...(lines.length ? [plural(lines.length, "line")] : [])].join(" and ");
   return {
     shown: { type: "refs", name },
     check: { type: "parts", within: boxes, elements: [], relationships: lines },

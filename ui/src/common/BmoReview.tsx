@@ -15,10 +15,10 @@ import { useBmoStatements, type ChipHandlers } from "./BmoStatements";
 import { canKeep, commentTargetOf, commentText, countsText, dpOwn, problemWords, ratingPatch, reasonsOf, remedyOf, starsLine, starsOf, suggestionText, taskText, verdictWords } from "./bmoReviewText";
 import { rateOne } from "./rateOne";
 import { Composer, useAuthor, type CommentsApi } from "./comments";
-import { confirmDialog } from "./dialogs";
 import { Icon } from "./icons";
 import { run } from "./notify";
 import { FOLLOW_UP_MAX, reviewLock } from "./reviewText";
+import { useUnsavedGuard } from "./useUnsavedGuard";
 
 /** What the rows of the sheet can be kept with. */
 export interface ReviewTools {
@@ -30,9 +30,11 @@ export interface ReviewTools {
   kept: boolean;
 }
 
-/** What a run was asked about, as it was when the sheet opened: accepted stars go to that version. */
+/** The model as it was when the request was made: answers are kept for that version, and accepted stars go to it. */
 export interface AskedAt {
   ref: string;
+  /** The model's own mark of a change (`state.version`). */
+  version: string;
   /** The version in words, for the line that says what the answer is about. */
   model: string;
   /** This person could change ratings there. */
@@ -42,6 +44,7 @@ export interface AskedAt {
 
 export const askedAt = (state: AppState): AskedAt => ({
   ref: state.model.ref,
+  version: state.version,
   model: state.model.ref === "main" ? "main model" : state.model.title,
   canRate: !state.readOnly,
   elements: state.elements,
@@ -112,6 +115,13 @@ export function BmoRowBody({ row, answer, handlers, who, dp, children }: BodyPro
               ))}
             </ul>
           )}
+          {own.reasons.length > 0 && (
+            <ul className="small muted" data-testid="bmo-review-dp-reasons">
+              {own.reasons.map((r, i) => (
+                <li key={i}>{r}</li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
       {row.disagreement && (
@@ -125,7 +135,7 @@ export function BmoRowBody({ row, answer, handlers, who, dp, children }: BodyPro
 }
 
 /** "Add to the checklist" and "Add as a comment", each done once and said in place. */
-function RowActions({ row, answer, scope, tools, onTyping }: { row: BmoReviewRow; answer: BmoCitedAnswer; scope: BmoReviewScope; tools: ReviewTools; onTyping(key: string, on: boolean): void }) {
+function RowActions({ row, answer, scope, tools }: { row: BmoReviewRow; answer: BmoCitedAnswer; scope: BmoReviewScope; tools: ReviewTools }) {
   const { state, checklist, comments } = tools;
   const elements = new Set(state.elements.map((e) => e.id));
   const lines = new Set(state.relationships.map((r) => r.id));
@@ -147,7 +157,7 @@ function RowActions({ row, answer, scope, tools, onTyping }: { row: BmoReviewRow
 
   const [form, setForm] = useState<"task" | "comment" | null>(null);
   /** The text of the open form is no longer what it started with. */
-  const changed = useRef(false);
+  const [changed, setChanged] = useState(false);
   const [made, setMade] = useState<{ task?: true; comment?: true }>({});
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -160,35 +170,31 @@ function RowActions({ row, answer, scope, tools, onTyping }: { row: BmoReviewRow
     root.current?.querySelector<HTMLElement>(`[data-next="${next.current}"]`)?.focus();
     next.current = null;
   });
-  const key = `${row.from.type}:${row.from.id}`;
   const emptyId = useId();
   const open = (what: "task" | "comment") => {
     if (what === "task") setText(taskText(row, answer));
     sent.current = false;
-    changed.current = false;
     setForm(what);
-  };
-  const typed = (now: string, from: string) => {
-    changed.current = now !== from;
-    onTyping(key, changed.current);
   };
   const close = (to: string) => {
     next.current = to;
     setForm(null);
-    onTyping(key, false);
+    setChanged(false);
   };
-  const escape = (to: string) => (e: KeyboardEvent) => {
+  const confirmLeave = useUnsavedGuard(changed, {
+    scope: "dialog",
+    message: "What you typed here is not added yet.",
+    fix: form === "task" ? "Press “Add the task”." : "Press “Add the comment”.",
+    onDiscard: () => form && close(form),
+  });
+  const cancel = async (to: "task" | "comment") => {
+    if (await confirmLeave()) close(to);
+  };
+  const escape = (to: "task" | "comment") => (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
     e.preventDefault();
     e.stopPropagation();
-    if (!changed.current) return close(to);
-    void confirmDialog({
-      title: "Discard what you typed?",
-      message: "It is not added yet.",
-      confirmLabel: "Discard",
-      danger: true,
-      startOnCancel: true,
-    }).then((yes) => yes && close(to));
+    void cancel(to);
   };
   const addTask = async () => {
     if (!text.trim() || busy) return;
@@ -222,7 +228,7 @@ function RowActions({ row, answer, scope, tools, onTyping }: { row: BmoReviewRow
               value={text}
               onChange={(e) => {
                 setText(e.target.value);
-                typed(e.target.value, taskText(row, answer));
+                setChanged(e.target.value !== taskText(row, answer));
               }}
               data-testid="bmo-review-add-text"
             />
@@ -239,7 +245,7 @@ function RowActions({ row, answer, scope, tools, onTyping }: { row: BmoReviewRow
             >
               Add the task
             </button>
-            <button type="button" className="small" onClick={() => close("task")}>
+            <button type="button" className="small" onClick={() => void cancel("task")}>
               Cancel
             </button>
             {!text.trim() && (
@@ -256,7 +262,7 @@ function RowActions({ row, answer, scope, tools, onTyping }: { row: BmoReviewRow
           aria-label={`Add as a comment: ${row.text}`}
           data-own-escape
           onKeyDown={escape("comment")}
-          onChange={(e) => e.target instanceof HTMLTextAreaElement && typed(e.target.value, commentText(row, answer))}
+          onChange={(e) => e.target instanceof HTMLTextAreaElement && setChanged(e.target.value !== commentText(row, answer))}
         >
           <p className="small">The comment goes on {place}.</p>
           <Composer
@@ -272,7 +278,7 @@ function RowActions({ row, answer, scope, tools, onTyping }: { row: BmoReviewRow
               if (sent.current) setMade((m) => ({ ...m, comment: true }));
               return sent.current;
             }}
-            onCancel={() => close(sent.current ? "comment-made" : "comment")}
+            onCancel={() => (sent.current ? close("comment-made") : void cancel("comment"))}
           />
         </div>
       ) : null}
@@ -283,7 +289,7 @@ function RowActions({ row, answer, scope, tools, onTyping }: { row: BmoReviewRow
               <Icon name="check" size={12} /> Added to the checklist
             </span>
           ) : (
-            form !== "task" && (
+            form === null && (
               <button type="button" className="small" data-next="task" aria-label={`Add to the checklist: ${row.text}`} onClick={() => open("task")} data-testid="bmo-review-add">
                 Add to the checklist
               </button>
@@ -295,7 +301,7 @@ function RowActions({ row, answer, scope, tools, onTyping }: { row: BmoReviewRow
               <Icon name="check" size={12} /> The comment is on {place}
             </span>
           ) : (
-            form !== "comment" && (
+            form === null && (
               <button type="button" className="small" data-next="comment" aria-label={`Add as a comment: ${row.text}`} onClick={() => open("comment")} data-testid="bmo-review-comment">
                 Add as a comment
               </button>
@@ -306,19 +312,7 @@ function RowActions({ row, answer, scope, tools, onTyping }: { row: BmoReviewRow
   );
 }
 
-function ReviewRows({
-  review,
-  answer,
-  handlers,
-  tools,
-  onTyping,
-}: {
-  review: BmoReview;
-  answer: BmoCitedAnswer;
-  handlers: ChipHandlers;
-  tools: ReviewTools;
-  onTyping(key: string, on: boolean): void;
-}) {
+function ReviewRows({ review, answer, handlers, tools }: { review: BmoReview; answer: BmoCitedAnswer; handlers: ChipHandlers; tools: ReviewTools }) {
   return (
     <>
       <p className="strong" data-testid="bmo-review-counts">
@@ -329,7 +323,7 @@ function ReviewRows({
           <li key={`${row.from.type}:${row.from.id}`} data-testid="bmo-review-row" data-from={`${row.from.type}:${row.from.id}`}>
             <h3>{reviewRowTitle(row)}</h3>
             <BmoRowBody row={row} answer={answer} handlers={handlers} who="BMO says" dp>
-              {!tools.kept && canKeep(row) && <RowActions row={row} answer={answer} scope={review.scope} tools={tools} onTyping={onTyping} />}
+              {!tools.kept && canKeep(row) && <RowActions row={row} answer={answer} scope={review.scope} tools={tools} />}
             </BmoRowBody>
           </li>
         ))}
@@ -369,7 +363,9 @@ function RatingRow({
   const before = partOf(at.elements, ratings.element);
   const live = shown ? partOf(tools.state.elements, ratings.element) : before;
   const was = before ? starsOf(before.element, before.system, name) : { inherited: false };
-  const now = live ? starsOf(live.element, live.system, name) : was;
+  /** What was accepted here, for the stars of a version that is not on screen. */
+  const [taken, setTaken] = useState<{ rating?: number; target?: number }>({});
+  const now = shown && live ? starsOf(live.element, live.system, name) : { ...was, ...taken, inherited: was.inherited && taken.target === undefined };
   const may = at.canRate && (!shown || !tools.state.readOnly);
   const [take, setTake] = useState({ current: row.current !== null, needed: row.needed !== null });
   const [state, setState] = useState<"open" | "busy" | "saved" | "refused">("open");
@@ -389,7 +385,9 @@ function RatingRow({
     const ok = await rateOne(tools.mutate, at.ref, live.element.id, { name, ...patch });
     sending.current = false;
     setState(ok ? "saved" : "refused");
-    if (ok) onAccepted();
+    if (!ok) return;
+    setTaken(patch);
+    onAccepted();
   };
   const star = (which: "current" | "needed", label: "Current" | "Needed") => {
     const key = which === "current" ? "rating" : "target";
@@ -486,6 +484,7 @@ function BmoRatingRows({
           </p>
         )}
       </div>
+      {ratings.rows.length === 0 && <p data-testid="bmo-rating-none">BMO proposes no stars.</p>}
       <ul className="bmo-review-rows" role="list">
         {ratings.rows.map((row) => (
           <RatingRow key={row.name} row={row} ratings={ratings} answer={answer} handlers={handlers} tools={tools} at={at} onAccepted={onAccepted} />
@@ -502,20 +501,16 @@ export function BmoReviewResult({
   handlers,
   tools,
   at,
-  onTyping,
 }: {
   at: AskedAt;
   result: Extract<BmoRunResult, { output: "text" }>;
   provider: string | null;
   handlers: ChipHandlers;
   tools: ReviewTools;
-  /** A text of a row is being written (or no longer is): the sheet asks before it closes over it. */
-  onTyping(key: string, on: boolean): void;
 }) {
   const { state } = tools;
   const { review, ratings, answer } = result;
-  // What it was about, as it was when the answer came.
-  const [asked] = useState(() => ({ version: state.version }));
+  const here = state.model.ref === at.ref;
   /** A star was accepted here, so this answer is one of the things that changed the model. */
   const [accepted, setAccepted] = useState(false);
   const about = review?.scope.name ?? state.elements.find((e) => e.id === ratings?.element)?.name ?? ratings?.element;
@@ -526,9 +521,14 @@ export function BmoReviewResult({
         About <strong>{about}</strong>, {at.model}
       </p>
       <div role="status">
-        {asked.version !== state.version && (
+        {here && at.version !== state.version && (
           <p className="warn-note" data-testid="bmo-review-stale">
             {accepted ? "The model has changed since this answer. The stars you accepted are part of that." : "The model has changed since this answer."}
+          </p>
+        )}
+        {!here && review && (
+          <p className="warn-note" data-testid="bmo-review-elsewhere">
+            Another version is on screen. This answer is about the {at.model}.
           </p>
         )}
       </div>
@@ -546,7 +546,7 @@ export function BmoReviewResult({
         {...handlers}
         body={
           review ? (
-            <ReviewRows review={review} answer={answer} handlers={handlers} tools={tools} onTyping={onTyping} />
+            <ReviewRows review={review} answer={answer} handlers={handlers} tools={tools} />
           ) : ratings ? (
             <BmoRatingRows ratings={ratings} answer={answer} handlers={handlers} tools={tools} at={at} onAccepted={() => setAccepted(true)} />
           ) : undefined

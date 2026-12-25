@@ -43,10 +43,10 @@ export function withRule(text: string, rule: RuleId): string {
 
 export const namedRules = complianceRules;
 
-/** The part of the design BMO looks at for one decision: null when it names nothing that is there, and the person chooses it. */
+/** The part of the design BMO looks at for one decision: null when it names nothing that is there, or too much, and the person chooses it. */
 export function followScope(affects: readonly string[], kindOf: (id: string) => string | undefined, isLine: (id: string) => boolean): { element: string } | { refs: string[] } | null {
   const there = affects.filter((id) => kindOf(id) !== undefined || isLine(id));
-  if (!there.length) return null;
+  if (!there.length || there.length > BMO_REVIEW_LIMITS.refs) return null;
   const kind = there.length === 1 ? kindOf(there[0]!) : undefined;
-  return kind === "softwareSystem" || kind === "container" || kind === "component" ? { element: there[0]! } : { refs: there.slice(0, BMO_REVIEW_LIMITS.refs) };
+  return kind === "softwareSystem" || kind === "container" || kind === "component" ? { element: there[0]! } : { refs: there };
 }
