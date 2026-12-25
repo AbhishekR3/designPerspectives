@@ -8,7 +8,7 @@ This file follows [Semantic Versioning](https://semver.org). Every version is `#
 - **The Findings page** (MOD-19): everything dp's checks found, by how serious it is, with what to do about it and what dp could not check. The number of warnings nobody has looked at stands on the **Findings** button, in the bell and on the home page.
 - **Acknowledge a finding** (MOD-19): say why it is fine. The reason, your name and the date are kept in the model, so they go through drafts, undo, `dp diff` and git like any other change. When the finding is gone, dp says that the acknowledgement has nothing left to stand on, and never removes it by itself.
 - A Findings overlay colours each box by its most serious open finding and says it in words. A lens can start with it (MOD-19).
-- Two new checks: a step of a connector that names an element which is not in the model, and bottleneck candidates: containers and software systems that at least four others have a line to (MOD-19).
+- Two new checks: a stage of a connector that names an element which is not in the model, and bottleneck candidates: containers and software systems that at least four others have a line to (MOD-19).
 - **The Rules page** (MOD-20): switch each check on or off, say how serious it is, and set its limits. The choice belongs to the project. No rule ever stops a save.
 - **C4 basics**, a set of rules that is on by default: every element has a description, containers, components and the lines between containers name their technology, every line says what flows, and a flow stays on one level. "TBD" counts as filled in (MOD-16, MOD-20).
 - **Five sets of rules to switch on** (MOD-20): Structure (loops, layers, a front end that goes straight to a database), Data (who writes the same data, who can read sensitive data), Microservices, Event-driven and Security basics. They read the model only, and each says what it could not judge.
@@ -29,7 +29,7 @@ This file follows [Semantic Versioning](https://semver.org). Every version is `#
 - **Security: BMO's challenge no longer sends the full path of your code folder.** When a code path was missing, the prompt named the folder on your computer. The preview showed it (COD-03).
 - **Security: the example workflow for GitHub Actions no longer puts the name of the base branch into a command.** If you copied `github-actions.yml` before, copy the step "Describe the changes" again.
 - Security: `dp diff` and the report of `dp export html` print control and direction characters as spaces. `--json` and `--out` stay exact (COD-03).
-- A flow step whose number is stored as a number no longer stops `dp check` and the flows from being read (MOD-17).
+- A flow step whose number is stored as a number no longer stops `dp check` and the flows from being read.
 - One project that dp cannot read no longer takes the home page of a hub away from the others: it gets a card that says so (HUB-04).
 - **Enter on a search result no longer throws away text that is not saved.** The same key press opened the question "Discard your unsaved changes?" and answered it. Holding Enter down no longer confirms a delete either (CAN-11).
 - A technology that begins with another one, such as HTTPS or SQL Server, can be typed: a tag is added when you press Enter or pick it from the list, not while you type.
