@@ -18,6 +18,8 @@ import { SnapshotBanner } from "./common/SnapshotBanner";
 import { ApplyDialog, PlanDialog } from "./drafts/ApplyDialog";
 import { ChangeDetails, ChangeList, GhostPanel } from "./drafts/ChangeList";
 import { draftDiagram } from "./drafts/draftDiagram";
+import { applyNote } from "./common/versions";
+import { VersionPickers } from "./common/VersionPickers";
 import { DraftDialog, DraftList, VersionStrip } from "./drafts/DraftList";
 import { ImportReview } from "./drafts/ImportReview";
 import { BmoSheet } from "./common/BmoSheet";
@@ -221,7 +223,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   /** The import page: the page itself, a level on it, or the guided import (`p=import/interview/...`). */
   const importAt = importRoute(page);
   const importOpen = importAt !== null;
-  const { recent, state, diagram, gone, version, versionRef, loading, changes, loadError, retryLoad, loadDiagram, refresh, switchVersion, mutate, doHistory } = useModel({
+  const { endComparison, recent, state, diagram, gone, version, versionRef, loading, changes, loadError, retryLoad, loadDiagram, refresh, switchVersion, mutate, doHistory } = useModel({
     keyRef,
     setKey,
     setSelection,
@@ -232,13 +234,15 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     setFilters,
   });
   // Findings (MOD-19): one instance, for the page, the overlay, the toolbar badge and the bell.
-  const findings = useFindings(state, mutate, findingsOpen || rulesOpen || overlay?.kind === "findings");
+  const findings = useFindings(state, mutate, findingsOpen || rulesOpen || characteristicsOpen || overlay?.kind === "findings");
   const marks = useMemo(() => (findings.data && state ? findingMarks(findings.data, state.elements) : null), [findings.data, state]);
   // Metrics (COD-12): one instance, asked only while the page, a metric overlay or filter, or an element's panel needs the figures.
   const selectedKind = selection?.type === "node" ? state?.elements.find((e) => e.id === selection.id)?.kind : undefined;
   const [couplingTab, setCouplingTab] = useState(false);
   const metricFilter = filters.some((f) => f.spec.startsWith(METRIC_OVERLAY));
-  const metrics = useMetrics(state, metricsOpen || couplingTab || overlay?.kind === "metric" || metricFilter || (!!selectedKind && selectedKind !== "person"), loading);
+  // The page of one part has hints from the coupling figures.
+  const hinting = characteristicsOpen && !!page?.startsWith("characteristics/");
+  const metrics = useMetrics(state, metricsOpen || hinting || couplingTab || overlay?.kind === "metric" || metricFilter || (!!selectedKind && selectedKind !== "person"), loading);
   const characteristics = useCharacteristics(state, characteristicsOpen, loading);
   const figureMarks = useMemo(() => (metrics.data && state ? marksOfMetrics(metrics.data, state.elements) : null), [metrics.data, state]);
   // Appears in: select the box or line once the diagram that was opened for it has loaded. If it is not there (the model changed
@@ -864,6 +868,8 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
     draftId,
     switchVersion,
     refresh,
+    compare: version.compare,
+    endComparison,
     // The version the action ends on: the person is asked about the unsaved work it would leave before anything is done.
     confirmSwitch: (model, compare) => confirmMove({ version: versionKey(model, compare), selection: null }),
   });
@@ -1399,6 +1405,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                     onEditDescription={(d) => setModal({ type: "draft", mode: "description", draftId: d.id })}
                     onDiscard={(d) => void discardDraft(d.id, d.title)}
                     onCompareRef={(r) => switchTo(version.model.startsWith("ref:") ? "main" : version.model, `ref:${r}`)}
+                    onCompare={(id, other) => switchTo(`draft:${id}`, `draft:${other}`)}
                   />
                 )
               }
@@ -1908,6 +1915,10 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                     if (!rightOpen) toggleRight();
                   }}
                   onOpenDecision={(id) => followTo(`decisions/${id}`)}
+                  versions={exportView ? undefined : <VersionPickers state={state} version={version} recent={recent} onSwitch={switchTo} />}
+                  mark={figureMarks?.get(page!.slice("characteristics/".length))}
+                  onMetric={(figure) => openMetrics(`metrics/${figure}`)}
+                  findings={findings}
                 />
               )}
               {notesOpen && <NotesPage state={panelState} onClose={closePage} onReveal={revealFromPage} onOpenSticky={openSticky} />}
@@ -2221,6 +2232,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
               title={modal.title}
               branch={state.drafts.find((d) => d.id === modal.draftId)?.branch || undefined}
               guided={state.can.import}
+              note={applyNote(state)}
               permissions={state.permissions}
               onClose={() => setModal(null)}
               onApplied={(r, accepted, next) => {

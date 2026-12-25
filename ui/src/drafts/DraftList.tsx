@@ -1,5 +1,6 @@
 /** The drafts list in the sidebar, the strip above the canvas, and the new / rename draft form. */
 import { plural } from "../common/plural";
+import { applyNote, gitRefs } from "../common/versions";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { promptDialog } from "../common/dialogs";
@@ -39,6 +40,8 @@ function DraftRow({
   active,
   canEditDraft,
   hint,
+  others,
+  onCompare,
   onOpen,
   onRename,
   onEditDescription,
@@ -48,16 +51,21 @@ function DraftRow({
   active: boolean;
   canEditDraft: boolean;
   hint: string | null;
+  /** The other drafts, which this one can be compared with. */
+  others: DraftInfo[];
+  onCompare(other: string): void;
   onOpen(): void;
   onRename(): void;
   onEditDescription(): void;
   onDiscard(): void;
 }) {
   const [open, setOpen] = useState(false);
+  const [comparing, setComparing] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (open) wrap.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    else setComparing(false);
   }, [open]);
   const pick = (fn: () => void) => () => {
     setOpen(false);
@@ -65,7 +73,7 @@ function DraftRow({
   };
   // Rename and Edit description are draft edits (`draft.edit`); Discard is for the author (`draft.discard`) or `draft.discard.any`.
   const canDiscard = d.canDiscard ?? canEditDraft;
-  const hasMenu = canEditDraft || canDiscard;
+  const hasMenu = canEditDraft || canDiscard || others.length > 0;
   const by = [d.author, d.created].filter(Boolean).join(" · ");
   return (
     <li className="draft-row" title={hint ?? undefined} onContextMenu={!hasMenu ? undefined : (e) => (e.preventDefault(), setOpen(true))}>
@@ -97,13 +105,29 @@ function DraftRow({
             aria-haspopup="menu"
             aria-expanded={open}
             aria-label={`Actions for ${d.title}`}
-            title="Rename, edit the description, discard"
+            title="Compare, rename, edit the description, discard"
             data-testid={`draft-menu-${d.id}`}
           >
             ⋯
           </button>
           {open && (
             <div className="pop-menu right" role="menu" data-testid={`draft-menu-popup-${d.id}`}>
+              {others.length > 0 && (
+                <>
+                  <button role="menuitem" aria-expanded={comparing} onClick={() => setComparing(!comparing)} data-testid="draft-compare-with">
+                    Compare with…
+                  </button>
+                  {comparing && (
+                    <div className="draft-compare-list" role="group" aria-label={`Compare ${d.title} with`}>
+                      {others.map((o) => (
+                        <button key={o.id} role="menuitem" onClick={pick(() => onCompare(o.id))} data-testid={`draft-compare-${o.id}`}>
+                          {o.title}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
               {canEditDraft && (
                 <>
                   <button role="menuitem" onClick={pick(onRename)} data-testid="draft-rename">
@@ -144,6 +168,7 @@ export function DraftList({
   onSwitch,
   onNewDraft,
   onCompareRef,
+  onCompare,
   onRename,
   onEditDescription,
   onDiscard,
@@ -160,6 +185,8 @@ export function DraftList({
   onSwitch(ref: string): void;
   onNewDraft(): void;
   onCompareRef(ref: string): void;
+  /** Show the draft `id`, compared with the draft `other`. */
+  onCompare(id: string, other: string): void;
   onRename(d: DraftInfo): void;
   onEditDescription(d: DraftInfo): void;
   onDiscard(d: DraftInfo): void;
@@ -178,15 +205,7 @@ export function DraftList({
         .slice(0, 5)
     : [];
   // Refs typed under "Other…" before: offered again in the list.
-  const known = new Set(state.git?.refs ?? []);
-  const recentRefs = [
-    ...new Set(
-      recent
-        .flatMap((r) => [r.m, r.c ?? ""])
-        .filter((x) => x.startsWith("ref:"))
-        .map((x) => x.slice(4)),
-    ),
-  ].filter((r) => !known.has(r));
+  const recentRefs = gitRefs(state, recent).filter((r) => !state.git?.refs.includes(r));
   return (
     <section data-testid="draft-list">
       <h3 title="A draft is a planned change: a copy of the model you edit, compare and then apply or discard">Drafts</h3>
@@ -222,6 +241,8 @@ export function DraftList({
             active={state.model.ref === `draft:${d.id}`}
             canEditDraft={d.canEdit ?? state.can.createDraft}
             hint={notYoursHint(d, state.can.createDraft)}
+            others={state.drafts.filter((o) => o.id !== d.id)}
+            onCompare={(other) => onCompare(d.id, other)}
             onOpen={() => state.model.ref !== `draft:${d.id}` && onSwitch(`draft:${d.id}`)}
             onRename={() => onRename(d)}
             onEditDescription={() => onEditDescription(d)}
@@ -312,6 +333,7 @@ export function VersionStrip({
   const comparingOther = state.compare && !draftToggle;
   const draft = isDraft ? state.drafts.find((d) => `draft:${d.id}` === state.model.ref) : undefined;
   const hint = notYoursHint(draft, state.can.createDraft);
+  const note = state.can.applyDraft ? applyNote(state) : null;
   return (
     <div className="draft-strip" data-testid={isDraft ? "draft-banner" : "version-strip"}>
       <Icon name="layers" size={14} />
@@ -371,6 +393,11 @@ export function VersionStrip({
           <button className="small" onClick={onPlan} title="What to build, and how much of it the code already does" data-testid="draft-plan">
             Coding plan…
           </button>
+        )}
+        {note && (
+          <span className="muted small strip-note" data-testid="draft-apply-which">
+            {note}
+          </span>
         )}
         {isDraft && state.can.applyDraft && (
           <button className="primary small" onClick={onApply} data-testid="draft-apply">

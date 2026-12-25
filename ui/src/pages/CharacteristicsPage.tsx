@@ -3,7 +3,7 @@
  * and the decisions about it. `p=characteristics` is the whole model, `p=characteristics/<element>` one system or container.
  */
 
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   byGap,
   changeMark,
@@ -14,16 +14,23 @@ import {
   expectedText,
   GAP_FORMULA,
   gapText,
+  HINT_NOTE,
+  hintsFor,
   isQuality,
   isStars,
   movedText,
   noGapText,
   signed,
+  type CharacteristicHint,
 } from "../../../src/shared/characteristics";
+import type { MetricFigureId } from "../../../src/shared/metricFigures";
 import { CopyButton } from "../common/CopyButton";
-import { inOrder, matches, modelRows, nextSort, partRows, sortRows, type PageRow, type Sort, type SortColumn } from "../common/characteristicsText";
+import { inOrder, matches, modelRows, nextSort, partRows, sortRows, vitalityInput, type PageRow, type Sort, type SortColumn, type VitalitySources } from "../common/characteristicsText";
+import type { MetricMark } from "../common/metricsText";
 import { Icon } from "../common/icons";
 import { plural } from "../common/plural";
+import { isExport } from "../exportMode";
+import { VitalitySection } from "./VitalitySection";
 import { DrivingToggle, RatingDetails } from "../common/RatingParts";
 import { StarsField } from "../common/StarsField";
 import type { CharacteristicsApi } from "../hooks/useCharacteristics";
@@ -45,15 +52,39 @@ interface Props {
   onClose(): void;
   onReveal(id: string): void;
   onOpenDecision(id: string): void;
+  /** Which version is shown and compared with. Absent in a static export, which holds one. */
+  versions?: ReactNode;
+  /** The coupling figures of the part shown, while they are known. */
+  mark?: MetricMark;
+  onMetric(figure: MetricFigureId): void;
+  findings: VitalitySources["findings"];
 }
 
-export function CharacteristicsPage({ state, table, partId, onRate, onPart, onClose, onReveal, onOpenDecision }: Props) {
+export function CharacteristicsPage({ state, table, partId, onRate, onPart, onClose, onReveal, onOpenDecision, versions, mark, onMetric, findings }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const elements = useMemo(() => new Map(state.elements.map((e) => [e.id, e])), [state.elements]);
   const named = partId ? elements.get(partId) : undefined;
   const part = named && (named.kind === "softwareSystem" || named.kind === "container") ? named : null;
   const systems = state.elements.filter((e) => e.kind === "softwareSystem");
+
+  // A part that is not measured, or a whole model, has no hints.
+  const hintsOf = (name: string) => (mark ? hintsFor(name, mark.row, mark.cycle) : []);
+  const measured = useMemo(
+    () =>
+      vitalityInput(
+        {
+          elements: state.elements,
+          relationships: state.relationships,
+          decisions: state.decisions,
+          today: state.today,
+          findings: { shown: findings.shown, data: findings.data, error: findings.error },
+          snapshot: isExport(),
+        },
+        part?.id ?? null,
+      ),
+    [state.elements, state.relationships, state.decisions, state.today, findings.shown, findings.data, findings.error, part?.id],
+  );
 
   // Escape closes the page, as on the Metrics page. A field with typed text keeps the key: there it takes the text back.
   useEffect(() => {
@@ -85,8 +116,6 @@ export function CharacteristicsPage({ state, table, partId, onRate, onPart, onCl
           <Icon name="back" size={14} /> Diagram
         </button>
         <h1 ref={heading}>Characteristics</h1>
-        <span className="muted small page-sub">{state.model.ref === "main" ? "Main model" : state.model.title}</span>
-        {/* The pickers that choose the versions to compare go here. */}
         <label className="char-pick">
           Part
           <select value={partId ?? ""} onChange={(e) => onPart(e.target.value || null)} data-testid="characteristics-part">
@@ -106,6 +135,7 @@ export function CharacteristicsPage({ state, table, partId, onRate, onPart, onCl
             ))}
           </select>
         </label>
+        {versions ?? <span className="muted small page-sub">{state.model.ref === "main" ? "Main model" : state.model.title}</span>}
       </header>
       <div className="notes-body-wrap char-wrap">
         {partId && !part ? (
@@ -116,7 +146,22 @@ export function CharacteristicsPage({ state, table, partId, onRate, onPart, onCl
             </button>
           </p>
         ) : (
-          <Table key={partId ?? ""} state={state} table={table} part={part} elements={elements} onRate={onRate} onPart={onPart} onReveal={onReveal} onOpenDecision={onOpenDecision} />
+          <>
+            <Table
+              key={partId ?? ""}
+              state={state}
+              table={table}
+              part={part}
+              elements={elements}
+              onRate={onRate}
+              onPart={onPart}
+              onReveal={onReveal}
+              onOpenDecision={onOpenDecision}
+              hintsOf={hintsOf}
+              onMetric={onMetric}
+            />
+            <VitalitySection key={`vitality-${partId ?? ""}`} of={part ? `${part.name} and what is inside it` : "the whole model"} input={measured} />
+          </>
         )}
       </div>
     </div>
@@ -132,6 +177,8 @@ interface TableProps {
   onPart: Props["onPart"];
   onReveal: Props["onReveal"];
   onOpenDecision: Props["onOpenDecision"];
+  hintsOf(name: string): CharacteristicHint[];
+  onMetric: Props["onMetric"];
 }
 
 const COLUMNS: { id: SortColumn; label: string }[] = [
@@ -142,7 +189,7 @@ const COLUMNS: { id: SortColumn; label: string }[] = [
   { id: "gap", label: "Gap" },
 ];
 
-function Table({ state, table, part, elements, onRate, onPart, onReveal, onOpenDecision }: TableProps) {
+function Table({ state, table, part, elements, onRate, onPart, onReveal, onOpenDecision, hintsOf, onMetric }: TableProps) {
   const { data, fresh, error, reload } = table;
   const [sort, setSort] = useState<Sort>(null);
   const [query, setQuery] = useState("");
@@ -300,6 +347,8 @@ function Table({ state, table, part, elements, onRate, onPart, onReveal, onOpenD
                   onPart={onPart}
                   onReveal={onReveal}
                   onOpenDecision={onOpenDecision}
+                  hints={hintsOf(r.name)}
+                  onMetric={onMetric}
                 />
               </Fragment>
             ))}
@@ -313,6 +362,7 @@ function Table({ state, table, part, elements, onRate, onPart, onReveal, onOpenD
         </button>
       )}
       <p className="muted small">{GAP_FORMULA}</p>
+      {shown.some((r) => hintsOf(r.name).length > 0) && <p className="muted small">{HINT_NOTE}</p>}
     </>
   );
 }
@@ -338,9 +388,11 @@ interface RowProps {
   onPart: Props["onPart"];
   onReveal: Props["onReveal"];
   onOpenDecision: Props["onOpenDecision"];
+  hints: CharacteristicHint[];
+  onMetric: Props["onMetric"];
 }
 
-function Row({ row, whole, def, decisions, comparing, open, onToggle, onRate, onPart, onReveal, onOpenDecision }: RowProps) {
+function Row({ row, whole, def, decisions, comparing, open, onToggle, onRate, onPart, onReveal, onOpenDecision, hints, onMetric }: RowProps) {
   const { name, part } = row;
   const ids = whole ? `${part.id}-${name}` : name;
   const said = (what: string) => `${whole ? `${part.name}: ` : ""}${name}, ${what}`;
@@ -389,6 +441,22 @@ function Row({ row, whole, def, decisions, comparing, open, onToggle, onRate, on
               Details
             </button>
           </span>
+          {hints.length > 0 && (
+            <span className="char-hints">
+              {hints.map((h) => (
+                <button
+                  key={h.figure}
+                  className="char-hint"
+                  onClick={() => onMetric(h.figure)}
+                  title={HINT_NOTE}
+                  aria-label={`Hint for ${name}: ${h.text}. Open the Metrics page`}
+                  data-testid={`char-hint-${ids}-${h.figure}`}
+                >
+                  Hint: {h.text}
+                </button>
+              ))}
+            </span>
+          )}
         </td>
         <td>
           <StarsField

@@ -267,10 +267,13 @@ export function draftActions(c: {
   draftId: string | null;
   switchVersion(model: string, compare: string | null): Promise<void>;
   refresh(): Promise<unknown>;
+  /** The version compared with, and how to stop comparing when it is discarded (see useModel). */
+  compare: string | null;
+  endComparison(): Promise<void>;
   /** Asked before an action whose end is another version shown (the navigation gate): false does nothing. */
   confirmSwitch(model: string, compare: string | null): Promise<boolean>;
 }) {
-  const { state, draftId, switchVersion, refresh, confirmSwitch } = c;
+  const { state, draftId, switchVersion, refresh, compare, endComparison, confirmSwitch } = c;
   /** Create a draft and open it with its changes shown. Throws when the server refuses (the dialog shows why); false when the person kept unsaved work. */
   const createDraft = async (title: string, description: string): Promise<boolean> => {
     if (!(await confirmSwitch("draft:new", "base"))) return false;
@@ -299,7 +302,7 @@ export function draftActions(c: {
       async () => {
         await api.deleteDraft(id);
         if (id === draftId) await switchVersion("main", null);
-        else await refresh().catch(() => undefined);
+        else await (compare === `draft:${id}` ? endComparison() : refresh()).catch(() => undefined);
       },
       { success: `Discarded "${name}".` },
     );

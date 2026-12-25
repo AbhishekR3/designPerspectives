@@ -1,3 +1,4 @@
+import { GAP_OVERLAY } from "../../../src/shared/characteristics";
 import { FIGURES, METRIC_FIGURES, METRIC_OVERLAY } from "../../../src/shared/metricFigures";
 import { isQuality, MEASURE_MAX, QUALITY } from "../../../src/shared/characteristics";
 import { useId, useState } from "react";
@@ -174,6 +175,13 @@ export function LensEditor({
             {characteristics.map((c) => (
               <option key={c.name} value={`@char:${c.name}`}>
                 {c.name}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Gap to what is needed">
+            {characteristics.map((c) => (
+              <option key={c.name} value={`${GAP_OVERLAY}${c.name}`}>
+                {c.name} gap
               </option>
             ))}
           </optgroup>

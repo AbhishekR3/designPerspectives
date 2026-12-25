@@ -33,10 +33,13 @@ export function fromHash(): HashState {
   // A page with no diagram yet: `#/decisions...` (a link someone typed or shared).
   const bare = /^#\/((?:decisions|notes|findings|metrics|rules|review|characteristics)(?:\/[^?]*)?)(?:\?(.*))?$/.exec(h);
   const q = new URLSearchParams(m?.[2] ?? bare?.[2] ?? "");
+  const model = q.get("m") || "main";
+  const compare = q.get("c") || null;
   return {
     key: m?.[1] ? safeDecode(m[1]) : null,
-    model: q.get("m") || "main",
-    compare: q.get("c") || null,
+    model,
+    // A version compared with itself opens with no comparison.
+    compare: compare === model ? null : compare,
     page: q.get("p") || bare?.[1] || null,
     project: q.get("pr") || null,
     reveal: q.get("reveal") || null,

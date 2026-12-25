@@ -3,13 +3,21 @@
  * 1-5), monthly cost (by band), technology, the findings dp has about them, a coupling figure, or changes against another version of the model. Filters focus on (dim everything else) or hide the
  * objects that have one value of an overlay.
  */
+import { CHAR_OVERLAY, GAP_BANDS, GAP_OVERLAY, gapBand, gapOf, gapText, neededFor, noGapText, overlayCharacteristic, type GapBandKey } from "../../src/shared/characteristics.js";
 import { SEVERITIES, SEVERITY_COLOR, SEVERITY_WORD, type FindingMark } from "./common/findingsText.js";
 import { isMetricFigure, METRIC_OVERLAY, type MetricFigureId } from "../../src/shared/metricFigures.js";
 import { bandOf, chipSpoken, chipText, metricBands, metricLabel, type MetricMarks } from "./common/metricsText.js";
 import type { AppState, CostSettings, Diagram, ElementSummary, TagGroup } from "../../src/shared/types.js";
 
 export type OverlaySpec =
-  { kind: "tag"; name: string } | { kind: "char"; name: string } | { kind: "cost" } | { kind: "tech" } | { kind: "findings" } | { kind: "metric"; name: MetricFigureId } | { kind: "changes" }; // added / changed / removed, when a compared version is shown
+  | { kind: "tag"; name: string }
+  | { kind: "char"; name: string }
+  | { kind: "gap"; name: string }
+  | { kind: "cost" }
+  | { kind: "tech" }
+  | { kind: "findings" }
+  | { kind: "metric"; name: MetricFigureId }
+  | { kind: "changes" }; // added / changed / removed, when a compared version is shown
 
 /** A value of an overlay as shown in the legend: `key` identifies it in filters. */
 export interface OverlayItem {
@@ -27,6 +35,9 @@ export interface Filter {
 
 export const NONE = "__none";
 
+/** The bands of the gap overlay. They differ in lightness as well as hue, and do not read as the ratings do. */
+const GAP_COLORS: Record<GapBandKey, string> = { met: "#a5f3fc", "short-1": "#38bdf8", "short-2": "#8b5cf6", "short-more": "#be185d" };
+
 // Weak (red) to strong (green); neighbouring ratings also differ in lightness.
 export const RATING_COLORS: Record<number, string> = { 1: "#ef4444", 2: "#f97316", 3: "#eab308", 4: "#84cc16", 5: "#22c55e" };
 const TECH_PALETTE = ["#38bdf8", "#a78bfa", "#f472b6", "#fb923c", "#4ade80", "#facc15", "#2dd4bf", "#f87171", "#818cf8", "#a3e635"];
@@ -37,10 +48,11 @@ export const nearestRating = (r: number) => Math.min(5, Math.max(1, Math.round(r
 /** A stored rating that counts as rated: a finite number of at least 1 (anything else shows as not rated). */
 export const isRated = (r: unknown): r is number => typeof r === "number" && Number.isFinite(r) && r >= 1;
 
-/** Lens defaults and filters store overlays as strings: a tag group name, "@cost", "@tech", "@findings", "@metric:<figure>" or "@char:<name>". */
+/** Lens defaults and filters store overlays as strings: a tag group name, "@cost", "@tech", "@findings", "@metric:<figure>", "@char:<name>" or "@gap:<name>". */
 export function encodeSpec(s: OverlaySpec): string {
   if (s.kind === "tag") return s.name;
-  if (s.kind === "char") return `@char:${s.name}`;
+  if (s.kind === "char") return `${CHAR_OVERLAY}${s.name}`;
+  if (s.kind === "gap") return `${GAP_OVERLAY}${s.name}`;
   if (s.kind === "metric") return `${METRIC_OVERLAY}${s.name}`;
   return `@${s.kind}`;
 }
@@ -54,7 +66,8 @@ export function decodeSpec(v: string | null | undefined): OverlaySpec | null {
     const name = v.slice(METRIC_OVERLAY.length);
     return isMetricFigure(name) ? { kind: "metric", name } : null;
   }
-  if (v.startsWith("@char:")) return { kind: "char", name: v.slice(6) };
+  const rated = overlayCharacteristic(v);
+  if (rated) return { kind: rated.prefix === GAP_OVERLAY ? "gap" : "char", name: rated.name };
   if (v.startsWith("@work:")) return null; // an overlay of the removed linked-work feature, from an old lens: no overlay
   return { kind: "tag", name: v };
 }
@@ -65,7 +78,7 @@ export function specExists(s: OverlaySpec, state: AppState, visibleGroups: TagGr
   if (s.kind === "findings") return findingsKnown;
   if (s.kind === "metric") return metricsKnown;
   if (s.kind === "tag") return visibleGroups.some((g) => g.name === s.name);
-  if (s.kind === "char") return state.characteristics.some((c) => c.name === s.name);
+  if (s.kind === "char" || s.kind === "gap") return state.characteristics.some((c) => c.name === s.name);
   if (s.kind === "changes") return state.compare !== null;
   return true;
 }
@@ -80,6 +93,7 @@ export function specLabel(s: OverlaySpec): string {
   if (s.kind === "tech") return "Technology";
   if (s.kind === "findings") return "Findings";
   if (s.kind === "metric") return metricLabel(s.name);
+  if (s.kind === "gap") return `${s.name} gap`;
   return s.name;
 }
 
@@ -125,6 +139,7 @@ export function legendItems(s: OverlaySpec, state: AppState, diagram: Diagram): 
   if (s.kind === "tag") return (state.tagGroups.find((g) => g.name === s.name)?.values ?? []).map((v) => ({ key: v.name, label: v.name, color: v.color }));
   if (s.kind === "char") return [5, 4, 3, 2, 1].map((r) => ({ key: String(r), label: `${r}/5`, color: RATING_COLORS[r]! }));
   if (s.kind === "metric") return [...metricBands(s.name)];
+  if (s.kind === "gap") return GAP_BANDS.map((b) => ({ key: b.key, label: b.label, color: GAP_COLORS[b.key] }));
   if (s.kind === "findings") return SEVERITIES.map((v) => ({ key: v, label: SEVERITY_WORD[v], color: SEVERITY_COLOR[v] }));
   if (s.kind === "cost") return state.costSettings.bands.map((b) => ({ key: b.name, label: b.name, color: b.color }));
   if (s.kind === "changes") return CHANGE_ORDER.map((k) => ({ key: k, label: CHANGE_LABEL[k]!, color: CHANGE_COLORS[k]! }));
@@ -139,6 +154,14 @@ export interface NodeOverlay {
   title?: string;
   /** What a screen reader says instead of the chip, when the chip is short. */
   spoken?: string;
+}
+
+const indexes = new WeakMap<ElementSummary[], Map<string, ElementSummary>>();
+/** The model's elements by ID, built once for each answer of the state: an overlay is worked out box by box. */
+function elementsById(state: AppState): Map<string, ElementSummary> {
+  let byId = indexes.get(state.elements);
+  if (!byId) indexes.set(state.elements, (byId = new Map(state.elements.map((e) => [e.id, e]))));
+  return byId;
 }
 
 /** The marks of the findings overlay (`findingMarks`), or null while the findings are not known. */
@@ -169,6 +192,17 @@ export function overlayOf(s: OverlaySpec, el: ElementSummary & { change?: string
     const whole = nearestRating(r);
     const exact = Number.isInteger(r) ? "" : ` ${r}`;
     return { key: String(whole), chip: `${"★".repeat(whole)}${"☆".repeat(5 - whole)}${exact}`, color: RATING_COLORS[whole]! };
+  }
+  if (s.kind === "gap") {
+    const byId = elementsById(state);
+    const own = byId.get(el.id) ?? el;
+    // Only a container without needed stars of its own takes its system's.
+    const system = own.kind === "container" ? (byId.get(own.parentId ?? "")?.characteristics ?? null) : null;
+    const rating = (el.characteristics ?? []).find((x) => x.name === s.name)?.rating;
+    const target = neededFor(s.name, el.characteristics ?? [], system)?.target;
+    const gap = gapOf(rating, target);
+    const band = gapBand(gap);
+    return band ? { key: band, chip: gapText(gap), color: GAP_COLORS[band] } : { key: null, chip: noGapText(rating, target), color: null };
   }
   if (s.kind === "cost") {
     if (!hasCost(el)) return { key: null, chip: "No cost", color: null };

@@ -83,8 +83,8 @@ export interface Place {
   selection: string | null;
 }
 
-/** A model version (and the version it is compared with) as one comparable string. */
-export const versionKey = (model: string, compare: string | null): string => `${model}|${compare ?? ""}`;
+/** A model version (and the version it is compared with) as one comparable string. A version compared with itself is not compared. */
+export const versionKey = (model: string, compare: string | null): string => `${model}|${compare && compare !== model ? compare : ""}`;
 
 /** The place an address shows; the selection is not in an address, so it is given. */
 export function placeOf(href: string, selection: string | null = null): Place {

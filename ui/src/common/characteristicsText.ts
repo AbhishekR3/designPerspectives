@@ -1,7 +1,10 @@
 /** The pure rules of the characteristics page: its rows, how they are sorted and searched, and that a save moves none of them. */
 
-import { isStars, tableOrder, type TableRow } from "../../../src/shared/characteristics";
-import type { CharacteristicDef, CharacteristicRow, CharacteristicsResponse, ElementSummary, NodeKind } from "../types";
+import { isStars, tableOrder, type TableRow, type VitalityInput } from "../../../src/shared/characteristics";
+import { decisionNeedsLook } from "../../../src/shared/decisionAlerts";
+import { inTheNumber } from "../../../src/shared/rules";
+import type { CharacteristicDef, CharacteristicRow, CharacteristicsResponse, ElementSummary, FindingsResponse, NodeKind, ObjectTarget, Relationship } from "../types";
+import { openFindings } from "./findingsText";
 
 export interface PageRow extends TableRow {
   /** Tells the row apart from every other: its part and its characteristic. */
@@ -78,4 +81,65 @@ export function inOrder(order: readonly string[], rows: readonly PageRow[], elem
     return el ? [pageRow(el, nothing(name))] : [];
   });
   return [...kept, ...rows.filter((r) => !held.has(r.key) && keep(r))];
+}
+
+/** A part and everything inside it; null for the whole model. */
+export function insideOf(elements: readonly ElementSummary[], partId: string | null): ReadonlySet<string> | null {
+  if (!partId) return null;
+  const inside = new Set([partId]);
+  const parents = new Map(elements.map((e) => [e.id, e.parentId]));
+  for (const e of elements) {
+    for (let at = e.parentId; at; at = parents.get(at) ?? null) {
+      if (at !== partId) continue;
+      inside.add(e.id);
+      break;
+    }
+  }
+  return inside;
+}
+
+export interface VitalitySources {
+  elements: readonly ElementSummary[];
+  relationships: readonly Pick<Relationship, "id" | "sourceId" | "destinationId">[];
+  decisions: readonly (Parameters<typeof decisionNeedsLook>[0] & { date: string; affects: string[] })[];
+  today: string;
+  /** The findings of the version shown, as far as they are known. */
+  findings: { shown: boolean; data: FindingsResponse | null; error: string | null };
+  /** A static export, which may have been made without decisions, and then holds none. */
+  snapshot: boolean;
+}
+
+/** What the vitality figures of a part, or of the whole model, are worked out from. What cannot be known says why. */
+export function vitalityInput(from: VitalitySources, partId: string | null): VitalityInput {
+  const { elements, findings } = from;
+  const inside = insideOf(elements, partId);
+  const has = (id: string) => !inside || inside.has(id);
+  const lines = new Set(from.relationships.filter((r) => has(r.sourceId) || has(r.destinationId)).map((r) => r.id));
+  const about = (t: ObjectTarget): boolean => {
+    if (!inside) return true;
+    if (t.type === "project") return false;
+    if (t.type === "element") return inside.has(t.id);
+    if (t.type === "relationship") return lines.has(t.id);
+    const of = /^(context|containers|components|code|connector)-(.*)$/.exec(t.id);
+    return !!of && (of[1] === "connector" ? lines.has(of[2]!) : inside.has(of[2]!));
+  };
+
+  const byId = new Map(elements.map((e) => [e.id, e]));
+  const own = elements.filter((e) => has(e.id) && (e.kind === "softwareSystem" || e.kind === "container") && !e.external && !(e.kind === "container" && byId.get(e.parentId ?? "")?.external));
+  const rows = elements.filter((e) => has(e.id)).flatMap((e) => e.characteristics.filter((r) => isStars(r.rating) || isStars(r.target)));
+  const decisions = from.decisions.filter((d) => !inside || d.affects.some((id) => inside.has(id) || lines.has(id)));
+  return {
+    parts: { of: own.length, rated: own.filter((e) => e.characteristics.some((r) => isStars(r.rating))).length },
+    ratingDays: rows.map((r) => r.date ?? ""),
+    decisions:
+      from.snapshot && !from.decisions.length
+        ? { notCounted: "this snapshot holds no decisions" }
+        : { days: decisions.filter((d) => d.status === "proposed" || d.status === "accepted").map((d) => d.date), needLook: decisions.filter((d) => decisionNeedsLook(d, from.today)).length },
+    findings: !findings.shown
+      ? { notCounted: "this snapshot holds no findings" }
+      : findings.data
+        ? { open: openFindings(findings.data).filter((f) => about(f.target) && inTheNumber(f)).length, partly: findings.data.notChecked.length > 0 }
+        : { notCounted: findings.error ? "the findings could not be loaded" : "the findings are not known yet" },
+    today: from.today,
+  };
 }

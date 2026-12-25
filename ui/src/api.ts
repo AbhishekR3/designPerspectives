@@ -179,12 +179,21 @@ export const SESSION_ENDED = "Your session ended. Sign in again.";
  * - 403 on a change (the role or the version no longer allows it, e.g. the role changed while the page was
  *   open): the caller shows the server's message as usual, and the app reloads its state so the controls match.
  */
-const handlers: { sessionEnded: (() => void) | null; forbidden: (() => void) | null } = { sessionEnded: null, forbidden: null };
+const handlers: { sessionEnded: (() => void) | null; forbidden: (() => void) | null; comparedMissing: (() => void) | null } = {
+  sessionEnded: null,
+  forbidden: null,
+  comparedMissing: null,
+};
 export function onSessionEnded(fn: (() => void) | null): void {
   handlers.sessionEnded = fn;
 }
 export function onForbidden(fn: (() => void) | null): void {
   handlers.forbidden = fn;
+}
+
+/** A request that compares with a draft answered 404: the draft may be gone (discarded or applied), and then every request will. */
+export function onComparedMissing(fn: (() => void) | null): void {
+  handlers.comparedMissing = fn;
 }
 
 /** The query of the notices routes (Wave 34): only the set parameters. */
@@ -246,6 +255,7 @@ async function request<T>(
     } catch {
       /* keep status text */
     }
+    if (res.status === 404 && headers["X-DP-Compare"]?.startsWith("draft:")) handlers.comparedMissing?.();
     // Sign-in calls answer 401 themselves ("Wrong name or password"): they are not an ended session.
     if (res.status === 401 && !opts.auth) {
       notify.suspend(true);

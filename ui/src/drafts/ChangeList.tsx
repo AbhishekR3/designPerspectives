@@ -1,4 +1,6 @@
 /** The list of changes against the compared version, their field details, and the read-only panel of a removed object. */
+import { ratingsChangeText, SAME_STARS } from "../../../src/shared/characteristics";
+import { impactWords } from "../common/impactText";
 import { plural } from "../common/plural";
 import { CHANGE_COLORS, CHANGE_LABEL } from "../colourOverlays";
 import { conditionText } from "../../../src/shared/conditions";
@@ -110,14 +112,23 @@ export function ChangeDetails({ change, against }: { change: ObjectChange; again
 
 function FieldDiff({ f }: { f: FieldChange }) {
   if (f.field === "other") return <div className="small muted">Other stored data changed.</div>;
+  if (f.field === "ratingsSetAgain")
+    return (
+      <div className="field-diff small">
+        <div className="muted">{f.label}</div>
+        <div>{SAME_STARS}</div>
+      </div>
+    );
+  // The ratings in words, only the rows that are not the same on both sides.
+  const words = f.field === "characteristics" ? ratingsChangeText(f.before, f.after) : null;
   return (
     <div className={`field-diff small${f.field === "reason" ? " as-typed" : ""}`}>
       <div className="muted">{f.label}</div>
       <div className="before" title="Before">
-        {fieldShown(f, f.before)}
+        {words ? words.before : fieldShown(f, f.before)}
       </div>
       <div className="after" title="After">
-        {fieldShown(f, f.after)}
+        {words ? words.after : fieldShown(f, f.after)}
       </div>
     </div>
   );
@@ -126,6 +137,7 @@ function FieldDiff({ f }: { f: FieldChange }) {
 /** A field's value in words: a condition or data access as dp diff words them, never JSON. */
 function fieldShown(f: FieldChange, v: unknown): string {
   if (f.field === "condition") return v ? conditionText(v as Condition) || "none" : "none";
+  if (f.field === "impacts") return Array.isArray(v) ? impactWords(v as string[]) || "none" : show(v);
   if (f.field === "dataAccess") return Array.isArray(v) && v.length ? accessListText(v as DataAccess[]) : "none";
   return show(v);
 }

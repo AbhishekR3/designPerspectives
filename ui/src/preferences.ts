@@ -25,7 +25,7 @@ export interface RecentVersion {
 }
 export const RECENT_MAX = 5;
 const validModel = (m: unknown): m is string => typeof m === "string" && (m === "main" || (/^(draft|ref):./.test(m) && m.length < 300));
-const validCompare = (c: unknown): c is string => typeof c === "string" && (c === "base" || c === "main" || (c.startsWith("ref:") && c.length > 4 && c.length < 300));
+const validCompare = (c: unknown): c is string => typeof c === "string" && (c === "base" || c === "main" || (/^(draft|ref):./.test(c) && c.length < 300));
 
 /** The recent versions from the stored text: bad entries are dropped, at most 5 kept. Never throws. */
 export function readRecent(raw: string | null): RecentVersion[] {
@@ -42,7 +42,8 @@ export function readRecent(raw: string | null): RecentVersion[] {
     const { m, c } = x as { m?: unknown; c?: unknown };
     if (!validModel(m)) continue;
     if (c !== undefined && !validCompare(c)) continue;
-    out.push(c === undefined ? { m } : { m, c });
+    // A version compared with itself is no comparison.
+    out.push(c === undefined || c === m ? { m } : { m, c });
   }
   return out.slice(0, RECENT_MAX);
 }
@@ -56,9 +57,12 @@ export function addRecent(list: readonly RecentVersion[], entry: RecentVersion):
 
 /** The words for a recent version. `draftName(id)` gives a draft's name, or null when the draft is gone (then there is no label). */
 export function recentLabel(r: RecentVersion, draftName: (id: string) => string | null): string | null {
-  const draft = r.m.startsWith("draft:") ? draftName(r.m.slice("draft:".length)) : null;
+  const name = (ref: string) => (ref.startsWith("draft:") ? draftName(ref.slice("draft:".length)) : null);
+  const draft = name(r.m);
   if (r.m.startsWith("draft:") && draft === null) return null;
-  const compared = r.c?.startsWith("ref:") ? `Git: ${r.c.slice(4)}` : null;
+  const other = r.c?.startsWith("draft:") ? name(r.c) : null;
+  if (r.c?.startsWith("draft:") && other === null) return null;
+  const compared = other !== null ? `draft ${other}` : r.c?.startsWith("ref:") ? `Git: ${r.c.slice(4)}` : null;
   if (r.m === "main") return compared ? `Main compared with ${compared}` : null;
   if (draft !== null) return r.c === "main" ? `Draft ${draft} compared with main` : compared ? `Draft ${draft} compared with ${compared}` : `Draft: ${draft}`;
   const ref = r.m.slice(4);
