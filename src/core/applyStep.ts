@@ -16,6 +16,10 @@
  *   main (`base/`) becomes main as the undo leaves it, and the items that the apply took out of the review come back in it as accepted:
  *   with the newer `base/`, the next apply would read them as "main removed this" and drop them without a word. `base/` changes before
  *   main on an undo and after it on a redo, so a crash in between leaves changes that are in main already, never a base ahead of main.
+ * - That is right only on the main that this apply left. A draft that was updated from main since, or applied in part again, stands on a
+ *   later one, with edits of main that are undone by now: they would read as the draft's own changes. So the draft's changes are first
+ *   put on main as it is before this undo. When they do not go together, the draft and its `base/` stay as they are, and the report says
+ *   so: the next apply then asks. A later apply never does to main what nobody did in the draft.
  *
  * What a step knows is held in memory: paths, hashes, the threads, the import's records and the files of a draft that stayed. Only the
  * applied draft and the contents of the code files are read from the copy again, and only when their hashes are the recorded ones.
@@ -29,11 +33,12 @@ import { AppliedCode } from "./applyCode.js";
 import { hashesIn } from "./attachmentRefs.js";
 import { CodePlan } from "./codeFiles.js";
 import type { CommentStore } from "./comments.js";
-import { BASE_DIR, DraftFiles, modelFilesFor, readModelFiles, writeModelFiles, type ModelFiles } from "./draftFiles.js";
+import type { Snapshot } from "./diff.js";
+import { BASE_DIR, DraftFiles, modelFilesFor, onlyPlacesAdded, readModelFiles, sameModelFiles, writeModelFiles, type ModelFiles } from "./draftFiles.js";
 import { FileJournal, removeEmptyFolder } from "./fileJournal.js";
 import { logError } from "./logContext.js";
 import { ModelError } from "./modelEdits.js";
-import { NotFound, WORKSPACE_FILE, type ModelSource, type Project, type StepEffect, type StepWay } from "./project.js";
+import { NotFound, SIDECAR_FILE, WORKSPACE_FILE, type ModelSource, type Project, type StepEffect, type StepWay } from "./project.js";
 import { APPLIES_KEPT, folderPrint, NoCopy, Recovery, TRASH_DAYS, type ApplyCopy } from "./recovery.js";
 import type { RecordCopy } from "./recordFiles.js";
 import { atomicWrite, present, readPlainFile, realFolder, stableJson } from "./util.js";
@@ -57,15 +62,19 @@ export interface ApplyJob {
   plan: CodePlan | null;
   /** Of an import that is applied in part. Null: the whole draft is applied and goes. */
   partial: {
-    /** Write the held items as the draft, and main as its copy of main. */
-    keep(): void;
+    /** The draft with the held items only. Null after the apply: it can be as large as the model, and a step lives long. */
+    held: Snapshot | null;
+    /** Write `held` as the draft, and main as its copy of main. */
+    keep(held: Snapshot): void;
     /** The review forgets the items that reached main. */
     applied(): void;
     /** They come back in a review that was changed since; `before`: its text before the apply. */
     undone(before: string): void;
-    /** Refuse (ModelError) when a file of the draft is a link. */
-    refuseLinks(): void;
+    /** The draft as it is on disk, with its changes on main as it is instead of on its own copy of main. Null when they do not go together. */
+    onMain(): Snapshot | null;
   } | null;
+  /** Refuse (ModelError) when a folder or a file of the draft is a link that this step would write, or move something, through. */
+  refuseLinks(): void;
   threads: ThreadRemoval | null;
   /** Forget what this process holds of the draft. */
   forget(): void;
@@ -92,14 +101,22 @@ interface State {
   noCopy: string;
   /** Where the applied draft is: in the copy, back in its place, or nowhere. "kept": it stayed. */
   draft: "copy" | "back" | "gone" | "kept";
-  /** The key of the draft's folder as the last undo left it: a redo needs it unchanged. Null: the undo left no draft, or the step is not undone. */
-  print: string | null;
+  /** The draft's folder as the last undo left it: a redo needs it unchanged. Null: the undo left no draft, or the step is not undone. */
+  left: LeftDraft | null;
   /** The import's records on this side of the step and on the other one; null when `architecture/import/` leads out of the project. */
   records: { now: Records; other: Records } | null;
   /** The same for the files of a draft that stayed. */
   files: { now: DraftFiles; other: DraftFiles } | null;
   /** The deleted threads that an undo brings back. */
   threads: RecordCopy[];
+}
+
+/** A draft's folder at one moment. */
+interface LeftDraft {
+  /** The two files of the model. */
+  model: ModelFiles;
+  /** The key of everything else; "" when the folder cannot be read, which is like no other. */
+  rest: string;
 }
 
 export class AppliedDraft implements StepEffect {
@@ -124,12 +141,16 @@ export class AppliedDraft implements StepEffect {
   // Of the step that is being taken:
   private next: State;
   private journal = new FileJournal();
-  /** What takes back what the journal does not know (a folder that moved, a thread), in the order it was done. */
-  private back: (() => void)[] = [];
+  /** What takes back what the journal does not know (a folder that moved, a thread), in the order it was done. False: not all of it is back. */
+  private back: (() => boolean | void)[] = [];
+  /** The copy that this step made. */
+  private made: ApplyCopy | null = null;
   /** What is left to clear away once the step is taken. */
   private onceDone: (() => void)[] = [];
   private outcome: UndoneApply;
   private notes: string[] = [];
+  /** An undo that could not put the draft's changes on another main, and left the draft. */
+  private asIs = false;
   /** Main's files before the first apply. */
   private mainFiles: ModelFiles = new Map();
 
@@ -140,7 +161,7 @@ export class AppliedDraft implements StepEffect {
     this.store = new Recovery(main.root);
     this.mainBefore = { workspace: main.workspace, sidecar: main.sidecar, decisions: main.decisions };
     this.code = new AppliedCode(main, job.plan);
-    this.next = this.state = { copy: null, noCopy: "", draft: job.partial ? "kept" : "back", print: null, records: null, files: null, threads: [] };
+    this.next = this.state = { copy: null, noCopy: "", draft: job.partial ? "kept" : "back", left: null, records: null, files: null, threads: [] };
     this.outcome = this.nothingYet();
   }
 
@@ -180,21 +201,31 @@ export class AppliedDraft implements StepEffect {
     const { job, state } = this;
     const { records } = state;
     if (records && RECORDS.some((r) => !same(records.now[r], records.other[r]))) refuseLinkedOut(job.main.dir);
-    if (job.partial && present(job.folder)) job.partial.refuseLinks();
-    if (way === "undo" || state.print === null) return;
+    const taken = way === "redo" && state.left !== null; // the draft goes, or its files are written
+    if (present(job.folder) && (job.partial || taken)) job.refuseLinks();
+    if (!taken) return;
     if (!present(job.folder)) throw new ModelError(`The draft "${job.title}" was removed since its apply was undone, so that apply cannot be done again.`);
     const now = this.readRecords();
-    const asLeft = state.print !== "" && printOf(job.folder) === state.print && (["pending", "review"] as const).every((r) => !records || (now && same(now[r], records.now[r])));
+    const asLeft = this.draftAsLeft() && (["pending", "review"] as const).every((r) => !records || (now && same(now[r], records.now[r])));
     if (!asLeft) throw new ModelError(`The draft "${job.title}" was changed since its apply was undone, so that apply cannot be done again. Apply the draft itself instead.`);
+  }
+
+  /** Whether the draft is as the undo left it. The places that the page gives to boxes without one, as soon as a person looks at a diagram, are no change: the redo applies the draft as it was applied, and the next undo brings it back with them. */
+  private draftAsLeft(): boolean {
+    const was = this.state.left!;
+    const now = lookAt(this.job.folder);
+    return now.rest !== "" && now.rest === was.rest && (sameModelFiles(now.model, was.model) || onlyPlacesAdded(was.model, now.model));
   }
 
   before(way: StepWay): void {
     this.next = { ...this.state };
     this.journal = new FileJournal();
     this.back = [];
+    this.made = null;
     this.onceDone = [];
     this.outcome = this.nothingYet();
     this.notes = [];
+    this.asIs = false;
     if (way === "redo") {
       if (this.first) this.lookAtDraft();
       this.keepCopy();
@@ -210,10 +241,10 @@ export class AppliedDraft implements StepEffect {
     if (way === "undo") {
       this.codeBack();
       this.threadsBack();
-      this.next.print = this.outcome.draft === "missing" ? null : printOf(this.job.folder);
+      this.next.left = this.outcome.draft === "missing" ? null : lookAt(this.job.folder);
       // Nothing is left that only the copy holds: it goes.
       const { copy } = this.next;
-      if (copy && this.outcome.draft !== "missing" && !this.outcome.codeLeft.length) {
+      if (copy && this.outcome.draft !== "missing" && !this.outcome.codeLeft.length && !this.asIs) {
         this.next.copy = null;
         this.onceDone.push(() => copy.remove());
       }
@@ -221,29 +252,43 @@ export class AppliedDraft implements StepEffect {
     }
     if (this.first) this.applyRecords();
     else this.applyAgain();
-    this.next.print = null;
+    this.next.left = null;
     if (!this.job.partial) this.draftAway();
   }
 
-  rollback(): void {
+  rollback(_way: StepWay, whole: boolean): string | void {
+    let all = whole;
     for (const back of this.back.reverse()) {
       try {
-        back();
+        if (back() === false) all = false;
       } catch (e) {
+        all = false;
         logError(`Could not put everything back after ${this.what} failed:`, e);
       }
     }
-    this.journal.restore();
+    if (!this.journal.restore()) all = false;
+    // The copy goes only when nobody needs it.
+    const copy = this.made ?? this.state.copy;
+    if (all) this.made?.remove();
     this.tidy();
+    if (all) return;
+    return `dp could not put everything back: ${copy?.there() ? `what was there before is in ${copy.shown}, and its apply.json says what is where.` : "its log names the files."}`;
   }
 
   done(way: StepWay): void {
     this.state = this.next;
+    const { job } = this;
     // The review of a draft that stayed goes on with what this process holds of it.
-    if (!(this.first && this.job.partial)) this.job.forget();
+    if (!(this.first && job.partial)) job.forget();
     this.first = false;
+    // Only the first apply needs these, and they hold a model, and a request.
+    if (job.partial) job.partial.held = null;
+    if (job.threads) job.threads = { store: job.threads.store, wanted: [], whyNot: () => () => null };
     for (const clear of this.onceDone) clear();
-    if (way === "redo") this.store.keepLast();
+    if (way === "redo") {
+      this.store.keepLast(APPLIES_KEPT, this.state.copy);
+      this.store.dropOlderThan(job.now(), this.state.copy);
+    }
     this.tidy();
   }
 
@@ -251,6 +296,7 @@ export class AppliedDraft implements StepEffect {
   private tidy(): void {
     this.journal = new FileJournal();
     this.back = [];
+    this.made = null;
     this.onceDone = [];
     this.mainFiles = new Map();
   }
@@ -281,14 +327,14 @@ export class AppliedDraft implements StepEffect {
   /** Keep what this step takes away. An apply goes ahead without a copy; a redo that would delete the draft or write over code does not. */
   private keepCopy(): void {
     const { job, next, first } = this;
-    if (next.copy?.there()) return; // of an undo that left something behind: it holds all of it
-    next.copy = null;
-    if (!first && !job.partial && next.draft !== "back") return; // there is no draft to take away
-    if (!first) this.code.readAgain();
+    if (!first) this.code.readAgain(this.planNow(this.state.left !== null));
+    if (!next.copy?.there()) next.copy = null;
+    if (!next.copy && !first && !job.partial && next.draft !== "back") return; // there is no draft to take away
     try {
-      const copy = this.fill();
-      next.copy = copy;
-      this.back.push(() => copy.remove());
+      if (!job.partial && next.draft === "back") this.print = printOf(job.folder);
+      // The copy of an undo that left something behind holds all but the texts that were not there when it was made.
+      if (next.copy) this.fillCode(next.copy);
+      else this.made = next.copy = this.fill();
     } catch (e) {
       if (!(e instanceof NoCopy)) throw e;
       if (!first && !(job.partial && !this.code.size)) {
@@ -302,7 +348,6 @@ export class AppliedDraft implements StepEffect {
     const { job, next } = this;
     let copy: ApplyCopy | null = null;
     try {
-      if (!job.partial) this.print = folderPrint(job.folder);
       copy = this.store.open(job.partial ? null : job.folder);
       // Of a file that is a link there are no bytes: that one as dp would write it.
       for (const [f, data] of new Map([...modelFilesFor(job.main), ...readModelFiles(job.main.dir)])) copy.put(data, "main", ...f.split(path.sep));
@@ -311,18 +356,22 @@ export class AppliedDraft implements StepEffect {
         if (Buffer.isBuffer(data)) copy.put(data, "import", `${name}.json`);
       }
       if (job.partial && next.files) for (const [parts, data] of next.files.now.entries()) copy.put(data, "draft", ...parts);
-      const code: ReadMeFile[] = [];
-      for (const { rel, data, removed } of this.code.contentsBefore()) {
-        if (data) copy.put(data, "code", String(code.length));
-        code.push({ path: rel, before: data ? `code/${code.length}` : "not there", apply: removed ? "removed" : "written" });
-      }
-      copy.put(stableJson(this.readMe(code)), "apply.json");
+      this.fillCode(copy);
       return copy;
     } catch (e) {
       copy?.remove();
-      if (e instanceof NoCopy || typeof (e as NodeJS.ErrnoException).code !== "string") throw e;
-      throw new NoCopy(`the draft cannot be read${codeOf(e)}`);
+      throw e;
     }
+  }
+
+  /** The code files as they are, and apply.json. */
+  private fillCode(copy: ApplyCopy): void {
+    const code = this.code.toKeep().map(({ path: file, data, existed, removed, left }, i): ReadMeFile => {
+      if (data) copy.put(data, "code", String(i));
+      const kept = data !== null || (existed && copy.read("code", String(i)) !== null);
+      return { path: file, before: kept ? `code/${i}` : existed ? "not kept" : "not there", apply: left ? "not touched, because it was changed since" : removed ? "removed" : "written" };
+    });
+    copy.put(stableJson(this.readMe(code)), "apply.json");
   }
 
   /** For a person who brings something back by hand, without knowing dp. */
@@ -340,12 +389,12 @@ export class AppliedDraft implements StepEffect {
         `main/ holds the main model as it was. To undo the apply, copy these files over the ones in ${arch}/, and delete the files in ${arch}/decisions/ that are not in main/decisions/.`,
         ...(code.length
           ? [
-              `code/ holds source files as they were, each under a number. The list "code" says which file each one is, in the folder ${job.main.codeRoot}. A file with "before": "not there" was made by the apply: delete it to undo that.`,
+              `code/ holds source files as they were, each under a number. The list "code" says which file each one is, in the folder ${job.main.codeRoot}. A file with "before": "not there" and "apply": "written" was made by the apply: delete it to undo that. A file with "apply": "not touched…" holds what someone wrote there since: leave it as it is.`,
             ]
           : []),
         `threads/, when it is here, holds the comments that were deleted with the apply. Copy them to ${arch}/comments/.`,
         `import/, when it is here, holds dp's records of an import. Copy ledger.json to ${arch}/import/, and pending.json and review.json to ${arch}/import/pending/${job.id}.json and ${arch}/import/reviews/${job.id}.json.`,
-        `dp deletes this folder after ${APPLIES_KEPT} more applies, and when it starts and the folder is older than ${TRASH_DAYS} days. Copy it to another place to keep it longer.`,
+        `dp deletes this folder after ${APPLIES_KEPT} more applies, or once it is older than ${TRASH_DAYS} days. Copy it to another place to keep it longer.`,
         "The files can hold secrets from your code. Do not share them and do not add them to git.",
       ],
       draft: { id: job.id, title: job.title },
@@ -354,10 +403,16 @@ export class AppliedDraft implements StepEffect {
     };
   }
 
+  /** The planned edits of the draft, where it is now (`here`: in its place), or in the copy; null when it is nowhere. */
+  private planNow(here: boolean): CodePlan | null {
+    const { job, first, state } = this;
+    if (first) return job.plan;
+    const at = here ? job.folder : (state.copy?.draftFolder() ?? null);
+    return at === null ? null : new CodePlan(at);
+  }
+
   private writeCode(): void {
-    const { job, first, next } = this;
-    const at = first || next.print !== null ? job.folder : (next.copy?.draftFolder() ?? null);
-    const { restored, left } = this.code.write(first, at === null ? null : first ? job.plan : new CodePlan(at), this.journal);
+    const { restored, left } = this.code.write(this.planNow(this.state.left !== null), this.journal);
     this.outcome.codeRestored = restored;
     this.outcome.codeLeft = left;
   }
@@ -370,10 +425,10 @@ export class AppliedDraft implements StepEffect {
     if (partial && next.files) {
       const was = next.files.now;
       this.back.push(() => {
-        was.restore();
         job.forget();
+        return was.restore();
       });
-      partial.keep();
+      partial.keep(partial.held!);
       this.outcome.draft = "kept";
     }
     try {
@@ -416,7 +471,6 @@ export class AppliedDraft implements StepEffect {
       const [a, b] = [files.get(f), this.mainFiles.get(f)];
       if (!a || !b || !a.equals(b)) this.wrote.push(path.join(main.dir, f));
     }
-    for (const id of this.threadsDeleted) this.wrote.push(path.join(job.threads!.store.dir, `${id}.json`));
   }
 
   /** Delete the threads that a person chose, each only when nothing speaks against it. One that cannot be deleted stays, with why; it never stops the apply. */
@@ -426,6 +480,7 @@ export class AppliedDraft implements StepEffect {
     const { store, wanted } = job.threads;
     const whyNot = job.threads.whyNot(this.mainBefore.workspace, job.main.workspace);
     const threads: RecordCopy[] = [];
+    const files = commentFiles(store.dir);
     for (const id of wanted) {
       const reason = whyNot(id);
       if (reason) {
@@ -438,7 +493,7 @@ export class AppliedDraft implements StepEffect {
         store.remove(id);
         if (copy) {
           threads.push(copy);
-          this.back.push(() => store.putBack(copy));
+          this.back.push(() => void store.putBack(copy));
         }
         threadsDeleted.push(id);
       } catch (e) {
@@ -446,6 +501,9 @@ export class AppliedDraft implements StepEffect {
       }
     }
     next.threads = threads;
+    // An old single comments.json is split into a file for each thread by the first change, so the files are compared.
+    const now = commentFiles(store.dir);
+    for (const f of new Set([...files.keys(), ...now.keys()])) if (files.get(f) !== now.get(f)) this.wrote.push(f);
   }
 
   /** For a person who recovers by hand; undo has the thread in memory. */
@@ -482,7 +540,7 @@ export class AppliedDraft implements StepEffect {
       }
     }
     // Out of the way with one rename, which can be taken back, and deleted once the step is taken: never half a draft.
-    const gone = path.join(path.dirname(folder), `.${id}.${randomBytes(6).toString("hex")}.gone`);
+    const gone = path.join(path.dirname(folder), `.${id}.${randomBytes(6).toString("hex")}.gone`); // GONE_RE
     try {
       fs.renameSync(folder, gone);
     } catch (e) {
@@ -504,7 +562,7 @@ export class AppliedDraft implements StepEffect {
     const { job, state, next } = this;
     this.swapRecord("ledger");
     next.threads = []; // they stay, so there is none for the next undo to bring back
-    if (state.print === null) return;
+    if (state.left === null) return;
     if (job.partial && state.files) {
       this.swapFiles(new DraftFiles(job.folder), (found) => state.files!.other.put(found, "redo"));
       this.outcome.draft = "kept";
@@ -559,10 +617,24 @@ export class AppliedDraft implements StepEffect {
       return;
     }
     this.outcome.draft = "kept";
+    const base = path.join(folder, BASE_DIR);
     this.swapFiles(new DraftFiles(folder), (found) => {
-      if (found.sameModel(files.now)) files.other.put(files.now, "undo");
-      else writeModelFiles(path.join(folder, BASE_DIR), modelFilesFor(this.mainBefore));
+      // (Of an undo that left the draft as it was, `other` and `now` are the same: that is looked at again.)
+      if (found.sameModel(files.now) && !files.other.sameModel(files.now)) return files.other.put(files.now, "undo");
+      const onThisMain = sameModelFiles(readModelFiles(base), readModelFiles(job.main.dir));
+      const moved = onThisMain ? null : job.partial!.onMain();
+      this.asIs = !onThisMain && !moved;
+      if (this.asIs) return;
+      writeModelFiles(base, modelFilesFor(this.mainBefore));
+      if (moved) writeModelFiles(folder, modelFilesFor({ ...moved, decisions: moved.decisions ?? [] }));
     });
+    if (this.asIs) {
+      notes.push(
+        `The draft "${job.title}" and main changed the same thing after this apply, so the draft stays as it is. Use "Update from main…" in it before you apply it again. What this undo takes out of main is not among its changes any more${copy?.there() ? `: its files from before the apply are in ${copy.shown}/draft` : ""}.`,
+      );
+      for (const name of ["pending", "review"] as const) this.leaveRecord(name);
+      return;
+    }
     this.swapRecord("pending");
     const was = state.records?.other.review;
     if (!this.swapRecord("review") && Buffer.isBuffer(was)) {
@@ -576,8 +648,8 @@ export class AppliedDraft implements StepEffect {
   private swapFiles(found: DraftFiles, change: (found: DraftFiles) => void): void {
     const { job, next } = this;
     this.back.push(() => {
-      found.restore();
       job.forget();
+      return found.restore();
     });
     change(found);
     next.files = { now: new DraftFiles(job.folder), other: found };
@@ -587,7 +659,7 @@ export class AppliedDraft implements StepEffect {
     const { next, outcome } = this;
     if (!this.code.size) return;
     const copy = next.copy?.there() ? next.copy : null;
-    const { restored, left } = this.code.putBack(copy && ((i) => copy.read("code", String(i))), this.journal);
+    const { restored, left } = this.code.putBack(copy && ((i) => copy.read("code", String(i))), this.planNow(outcome.draft !== "missing"), this.journal);
     outcome.codeRestored = restored;
     outcome.codeLeft = left;
     if (copy && left.length) this.notes.push(`What the code files held before the apply is in ${copy.shown}. Its apply.json says which file is which.`);
@@ -621,6 +693,14 @@ export class AppliedDraft implements StepEffect {
     return { ledger: held(this.recordPath("ledger")), pending: held(this.recordPath("pending")), review: held(this.recordPath("review")) };
   }
 
+  /** A record stays as it is, on this undo and on the next redo. */
+  private leaveRecord(name: keyof Records): void {
+    const { next } = this;
+    if (!next.records) return;
+    const found = held(this.recordPath(name));
+    next.records = { now: { ...next.records.now, [name]: found }, other: { ...next.records.other, [name]: found } };
+  }
+
   /** A record gets what it held on the other side of the step, but only when it still holds what this side left in it (false: it does not, and stays). The next step puts back what it holds here. */
   private swapRecord(name: keyof Records): boolean {
     const { next } = this;
@@ -644,14 +724,56 @@ export class AppliedDraft implements StepEffect {
 interface ReadMeFile {
   path: string;
   before: string;
-  apply: "written" | "removed";
+  apply: "written" | "removed" | "not touched, because it was changed since";
 }
 
-/** The key of a draft's folder; "" when it cannot be read, which is like no other. */
+/** A key for each file of the comments: those in the folder, and the single file of an earlier dp beside it, under each name it gets (recordFiles.ts). */
+function commentFiles(dir: string): Map<string, string> {
+  const out = new Map<string, string>();
+  const add = (folder: string, name: (n: string) => boolean): void => {
+    for (const n of fs.existsSync(folder) ? fs.readdirSync(folder).filter(name) : []) {
+      const file = path.join(folder, n);
+      const st = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
+      if (st?.isFile()) out.set(file, `${st.ino}:${st.size}:${st.mtimeNs}`);
+    }
+  };
+  add(path.dirname(dir), (n) => n.startsWith(`${path.basename(dir)}.json`));
+  add(dir, () => true);
+  return out;
+}
+
+/** The name of an applied draft that is being deleted (`draftAway`). */
+const GONE_RE = /^\.[a-z0-9][a-z0-9-]{0,80}\.[0-9a-f]{12}\.gone$/;
+
+/** At a start: delete the applied drafts in the folder `drafts` that a crash left there; what they held is in main. Only real folders with exactly such a name, and nothing behind a link. Never throws. */
+export function removeGone(drafts: string): void {
+  try {
+    if (!realFolder(drafts)) return;
+    for (const name of fs.readdirSync(drafts)) {
+      const dir = path.join(drafts, name);
+      if (GONE_RE.test(name) && realFolder(dir)) fs.rmSync(dir, { recursive: true, force: true });
+    }
+  } catch (e) {
+    logError(`Could not delete what an apply left in ${drafts}:`, e);
+  }
+}
+
+/** The key of a draft that goes into a copy. Throws `NoCopy` when a file of it cannot be read. */
 function printOf(folder: string): string {
   try {
     return folderPrint(folder);
+  } catch (e) {
+    throw new NoCopy(`the draft cannot be read${codeOf(e)}`);
+  }
+}
+
+/** A draft's folder as it is. */
+function lookAt(folder: string): LeftDraft {
+  try {
+    const model = readModelFiles(folder);
+    for (const f of model.keys()) if (f !== WORKSPACE_FILE && f !== SIDECAR_FILE) model.delete(f); // the decision records are in `rest`
+    return { model, rest: folderPrint(folder, [WORKSPACE_FILE, SIDECAR_FILE]) };
   } catch {
-    return "";
+    return { model: new Map(), rest: "" };
   }
 }

@@ -25,6 +25,7 @@ import { prune, syncViews } from "./diagrams.js";
 import { DECISIONS_DIR, decisionsDir, decisionsStamp, readDecisions, writeDecisions } from "./decisions.js";
 import { FileJournal } from "./fileJournal.js";
 import { syncFlows } from "./flows.js";
+import { logError } from "./logContext.js";
 import { atomicWrite, stableJson } from "./util.js";
 import { ModelError } from "./modelEdits.js";
 import { emptySidecar, NEW_PROJECT_CHARACTERISTICS, parseSidecar, sidecarData, type Sidecar } from "./designPerspectivesFile.js";
@@ -81,8 +82,8 @@ export interface StepEffect {
   check?(way: StepWay): void;
   before?(way: StepWay): void;
   after?(way: StepWay): void;
-  /** Must not throw. */
-  rollback?(way: StepWay): void;
+  /** `whole`: the model files are back as they were. What could not be put back, and where it is, as a sentence for the error. Must not throw. */
+  rollback?(way: StepWay, whole: boolean): string | void;
   /** The step was taken and is on the other stack. Must not throw. */
   done?(way: StepWay): void;
   /** What the step did beside the model, for the answer of undo and redo; asked for last. */
@@ -322,7 +323,7 @@ export class Project implements ModelSource {
         this.writeFiles(ws, sc, decs, journal);
         effect?.after?.(way);
       },
-      () => effect?.rollback?.(way),
+      (whole) => effect?.rollback?.(way, whole),
     );
   }
 
@@ -345,8 +346,8 @@ export class Project implements ModelSource {
     this.revision = nextRevision();
   }
 
-  /** Run `fn`, which writes the model. When it throws, the model files are put back, then `rollback` runs, and this project is as it was before. */
-  private allOrNothing(fn: (journal: FileJournal) => void, rollback?: () => void): void {
+  /** Run `fn`, which writes the model. When it throws, the model files are put back, then `rollback` runs, and this project is as it was before. What `rollback` says is added to the error. */
+  private allOrNothing(fn: (journal: FileJournal) => void, rollback?: (whole: boolean) => string | void): void {
     const { workspace, sidecar, decisions, loadErrors, revision, stamp } = this;
     const current = this.fileStamp() === stamp;
     const journal = new FileJournal();
@@ -357,8 +358,11 @@ export class Project implements ModelSource {
       Object.assign(this, { workspace, sidecar, decisions, loadErrors, revision, stamp });
       // The files hold the same bytes under a new time: they are the ones this project has read, so its history stays.
       if (whole && current) this.stamp = this.fileStamp();
-      rollback?.();
-      throw e;
+      const left = rollback?.(whole);
+      if (!left) throw e;
+      if (e instanceof ModelError) throw new ModelError(`${e.message} ${left}`);
+      logError("A step of the history failed:", e);
+      throw new ModelError(`The files could not be written${typeof (e as NodeJS.ErrnoException).code === "string" ? ` (${(e as NodeJS.ErrnoException).code})` : ""}. ${left}`);
     }
   }
 }

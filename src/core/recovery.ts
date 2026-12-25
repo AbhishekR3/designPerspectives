@@ -2,6 +2,7 @@
  * What an apply takes away, kept so that undo can bring it back (DRF-01): one folder for each apply in `.dp/trash/`, outside git.
  *
  *   .dp/trash/.gitignore            `*`
+ *   .dp/trash/apply-<n>/.mark       a random text that says whose copy it is: a number can be used again
  *   .dp/trash/apply-<n>/apply.json  for a person who recovers by hand: which draft, when, and what is where
  *   .dp/trash/apply-<n>/draft/      the applied draft, moved here whole (of a draft that stayed: a copy of its model files)
  *   .dp/trash/apply-<n>/main/       the main model's files before the apply
@@ -18,7 +19,7 @@
  * these folders serve a person only.
  */
 
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { logError } from "./logContext.js";
@@ -31,9 +32,11 @@ export const APPLIES_KEPT = 5;
 /** How long one is kept, in days. */
 export const TRASH_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** At most nine digits: a folder made by hand cannot push the numbers past what a number holds. */
 const NAME_RE = /^apply-(\d{1,9})$/;
+/** What takes a number: on a disk that ignores letter case, APPLY-1 is in the way of apply-1. */
+const NUMBER_RE = /^apply-(\d{1,9})$/i;
 const NUMBER_MAX = 999_999_999;
+const MARK_FILE = ".mark";
 
 /** A copy cannot be made or kept; the message says why, as the end of a sentence ("dp cannot write .dp/trash (EACCES)"). */
 export class NoCopy extends Error {}
@@ -45,10 +48,10 @@ function lstat(file: string): fs.Stats | null {
 }
 
 /**
- * A key of everything a folder holds: the names, the bytes of the files and where links point (a link is never followed). Two folders
+ * A key of everything a folder holds, but what is named in `skip` at its top: the names, the bytes of the files and where links point (a link is never followed). Two folders
  * with the same key hold the same. The file macOS leaves in a folder that was looked at does not count. Throws when something cannot be read.
  */
-export function folderPrint(dir: string): string {
+export function folderPrint(dir: string, skip: readonly string[] = []): string {
   const hash = createHash("sha256");
   const add = (kind: string, rel: string, data: string | Buffer = ""): void => {
     hash.update(`${kind}\u0000${rel}\u0000${Buffer.byteLength(data)}\u0000`);
@@ -61,7 +64,7 @@ export function folderPrint(dir: string): string {
     else if (!st.isDirectory()) add("other", rel);
     else {
       add("folder", rel);
-      for (const name of fs.readdirSync(at).sort()) if (name !== ".DS_Store") walk(path.join(at, name), `${rel}/${name}`);
+      for (const name of fs.readdirSync(at).sort()) if (name !== ".DS_Store" && (rel || !skip.includes(name))) walk(path.join(at, name), `${rel}/${name}`);
     }
   };
   walk(dir, "");
@@ -93,13 +96,17 @@ export class Recovery {
     return dir;
   }
 
-  /** The names of the applies, the newest first; whatever has such a name. */
-  private names(trash: string): string[] {
-    const numberOf = (name: string): number => Number(NAME_RE.exec(name)![1]);
-    return fs
-      .readdirSync(trash)
-      .filter((n) => NAME_RE.test(n))
-      .sort((a, b) => numberOf(b) - numberOf(a));
+  /** The next number: above whatever has one, or the lowest free one when the top number is taken (a repository can bring such a folder). */
+  private nextNumber(trash: string): number {
+    const taken = new Set<number>();
+    for (const name of fs.readdirSync(trash)) {
+      const m = NUMBER_RE.exec(name);
+      if (m) taken.add(Number(m[1]));
+    }
+    let n = 1;
+    for (const t of taken) n = Math.max(n, t + 1);
+    if (n > NUMBER_MAX) for (n = 1; taken.has(n);) n++;
+    return n;
   }
 
   /** A new, empty folder for one apply. `from`: the folder that will be moved into it, which must be on the same disk. Throws `NoCopy`. */
@@ -107,11 +114,16 @@ export class Recovery {
     const trash = this.folder(true)!;
     try {
       if (from !== null && fs.lstatSync(from).dev !== fs.lstatSync(trash).dev) throw new NoCopy(`${TRASH_FOLDER} is on another disk than the draft`);
-      const newest = this.names(trash)[0];
-      const n = newest === undefined ? 1 : Number(NAME_RE.exec(newest)![1]) + 1;
-      if (n > NUMBER_MAX) throw new NoCopy(`the numbers in ${TRASH_FOLDER} are used up`);
-      fs.mkdirSync(path.join(trash, `apply-${n}`), { mode: 0o700 }); // fails when something is there
-      return new ApplyCopy(this, `apply-${n}`);
+      const name = `apply-${this.nextNumber(trash)}`;
+      fs.mkdirSync(path.join(trash, name), { mode: 0o700 }); // fails when something is there
+      const mark = randomBytes(16).toString("hex");
+      try {
+        atomicWrite(path.join(trash, name, MARK_FILE), mark, 0o600);
+      } catch (e) {
+        this.remove(name);
+        throw e;
+      }
+      return new ApplyCopy(this, name, mark);
     } catch (e) {
       if (e instanceof NoCopy) throw e;
       throw new NoCopy(`dp cannot write ${TRASH_FOLDER} (${codeOf(e)})`);
@@ -131,25 +143,30 @@ export class Recovery {
     }
   }
 
-  private removeWhere(gone: (dir: string, place: number) => boolean): void {
+  /** `gone` says of an apply whether it goes, by the time its folder last changed (ms) and its place in that order (0: the newest). The numbers do not tell: they need not be in order (`nextNumber`). `keep` stays. */
+  private removeWhere(gone: (changedAt: number, place: number) => boolean, keep: ApplyCopy | null): void {
     try {
       const trash = this.folder(false);
       if (trash === null) return;
-      const folders = this.names(trash).filter((n) => realFolder(path.join(trash, n)));
-      for (const name of folders.filter((n, place) => gone(path.join(trash, n), place))) this.remove(name);
+      const folders = fs
+        .readdirSync(trash)
+        .filter((name) => NAME_RE.test(name) && realFolder(path.join(trash, name)))
+        .map((name) => ({ name, n: Number(NAME_RE.exec(name)![1]), at: fs.lstatSync(path.join(trash, name)).mtimeMs }))
+        .sort((a, b) => b.at - a.at || b.n - a.n);
+      for (const { name } of folders.filter(({ at }, place) => gone(at, place))) if (name !== keep?.name) this.remove(name);
     } catch (e) {
       if (!(e instanceof NoCopy)) logError(`Could not clear ${TRASH_FOLDER}:`, e);
     }
   }
 
-  /** After an apply: keep the last `n`. Never throws. */
-  keepLast(n = APPLIES_KEPT): void {
-    this.removeWhere((_dir, place) => place >= n);
+  /** After an apply: keep the last `n`, and `keep`, the copy of that apply, whatever the clock says. Never throws. */
+  keepLast(n = APPLIES_KEPT, keep: ApplyCopy | null = null): void {
+    this.removeWhere((_at, place) => place >= n, keep);
   }
 
-  /** At a start: remove what is older than `days`, by the time the folder last changed. Never throws. */
-  dropOlderThan(now: number, days = TRASH_DAYS): void {
-    this.removeWhere((dir) => fs.lstatSync(dir).mtimeMs < now - days * DAY_MS);
+  /** At a start and after an apply: remove what is older than `TRASH_DAYS`, but not `keep`. Never throws. */
+  dropOlderThan(now: number, keep: ApplyCopy | null = null): void {
+    this.removeWhere((at) => at < now - TRASH_DAYS * DAY_MS, keep);
   }
 }
 
@@ -157,7 +174,8 @@ export class Recovery {
 export class ApplyCopy {
   constructor(
     private readonly store: Recovery,
-    private readonly name: string,
+    readonly name: string,
+    private readonly mark: string,
   ) {}
 
   /** The folder as a person is told of it: `.dp/trash/apply-3`. */
@@ -165,12 +183,12 @@ export class ApplyCopy {
     return `${TRASH_FOLDER}/${this.name}`;
   }
 
-  /** Its folder, or null when it is not there (removed by a limit or by hand) or not a real folder. */
+  /** Its folder, or null when it is not there (removed by a limit or by hand), not a real folder, or another one under its name. */
   private at(): string | null {
     try {
       const trash = this.store.folder(false);
       const dir = trash === null ? null : path.join(trash, this.name);
-      return dir !== null && realFolder(dir) ? dir : null;
+      return dir !== null && realFolder(dir) && readPlainFile(path.join(dir, MARK_FILE))?.toString("utf-8") === this.mark ? dir : null;
     } catch {
       return null;
     }
@@ -243,6 +261,6 @@ export class ApplyCopy {
   }
 
   remove(): void {
-    this.store.remove(this.name);
+    if (this.there()) this.store.remove(this.name);
   }
 }

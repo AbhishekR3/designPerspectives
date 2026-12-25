@@ -2,11 +2,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AppliedDraft } from "../../src/core/applyStep.js";
+import { AppliedDraft, type ApplyJob } from "../../src/core/applyStep.js";
 import { keptHashes, type RefSources } from "../../src/core/attachmentRefs.js";
 import { CommentStore, commentsPath } from "../../src/core/comments.js";
 import { createDecision } from "../../src/core/decisions.js";
-import { Drafts, type ApplyRecord } from "../../src/core/drafts.js";
+import { setPositions } from "../../src/core/diagrams.js";
+import { readModelFiles, writeModelFiles } from "../../src/core/draftFiles.js";
+import { ApplyConflict, Drafts, type ApplyRecord } from "../../src/core/drafts.js";
 import { FileJournal } from "../../src/core/fileJournal.js";
 import { buildIndex, createElement, createRelationship, deleteElement, ModelError, setAttachments, updateElement } from "../../src/core/modelEdits.js";
 import { initProject, Project } from "../../src/core/project.js";
@@ -299,11 +301,13 @@ describe("a code file that was changed since", () => {
     expect(undo(s)).toMatchObject({ codeRestored: CODE.slice(0, 3), codeLeft: [] });
   });
 
-  it("an apply does not empty a file whose planned text is missing in the draft", () => {
+  it("an apply does not empty a file whose planned text is missing in the draft, and its preview says so", () => {
     const s = shop();
-    fs.rmSync(path.join(s.folder, "code", "src", "web.ts"));
+    for (const f of ["src/web.ts", "lib/new/search.ts"]) fs.rmSync(path.join(s.folder, "code", ...f.split("/")));
     const before = project(s.dir);
-    expect(() => s.apply()).toThrow(/planned text of src\/web\.ts cannot be read/);
+    const why = "Its planned text cannot be read from the draft. Plan that change again, or take it out of the draft.";
+    expect(s.drafts.preview(s.id).conflicts).toEqual(["lib/new/search.ts", "src/web.ts"].map((f) => ({ label: `File ${f}`, reason: why })));
+    expect(() => s.apply()).toThrow(ApplyConflict);
     expect(project(s.dir)).toEqual(before);
   });
 });
@@ -334,6 +338,22 @@ describe("a redo", () => {
     s.main.undo();
     change(s);
     expect(() => s.main.redo()).toThrow(/was changed since/);
+  });
+
+  it("is refused when the draft cannot be read, at the undo or since", () => {
+    for (const when of ["undo", "redo"]) {
+      const s = shop();
+      const notes = path.join(s.folder, "notes.txt");
+      fs.writeFileSync(notes, "mine");
+      if (when === "undo") fs.chmodSync(notes, 0o000);
+      const r = when === "undo" ? null : s.apply();
+      if (r) {
+        undo(s);
+        fs.chmodSync(notes, 0o000);
+        expect(() => s.main.redo()).toThrow(/was changed since/);
+      } else expect(s.apply().undoReason).toMatch(/the draft cannot be read/);
+      expect(fs.existsSync(s.folder)).toBe(when === "redo");
+    }
   });
 
   it("is refused when no copy can be kept, because it would delete the draft", () => {
@@ -513,6 +533,11 @@ function imported(accept: string[] | "all" = ["object:ledger-events", "relations
   return { dir, main, drafts, id, folder: path.join(drafts.dir, id) };
 }
 type Imported = ReturnType<typeof imported>;
+const items = (s: Imported) => Object.entries(readReview(s.main.dir, s.id)!.items);
+const accepted = (s: Imported) =>
+  items(s)
+    .flatMap(([k, i]) => (i.decision === "accepted" ? [k] : []))
+    .sort();
 
 const CALLS = ["renameSync", "rmSync", "rmdirSync", "mkdirSync", "utimesSync", "chmodSync"] as const;
 
@@ -576,8 +601,24 @@ function everyPoint<S extends { dir: string; main: Project }>(make: () => S, pre
   expect(times).toBeGreaterThanOrEqual(least);
 }
 
+/** The write of main's model fails after the code files are written: all of it is as it was. */
+function failsOnMain(s: Shop, take: (s: Shop) => unknown): void {
+  const before = project(s.dir);
+  const real = fs.renameSync;
+  vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
+    if (String(to) === s.main.wsPath) throw Object.assign(new Error("no space left"), { code: "ENOSPC" });
+    real(from, to);
+  });
+  expect(() => take(s)).toThrow();
+  vi.restoreAllMocks();
+  expect(project(s.dir)).toEqual(before);
+  take(s);
+}
+
 describe("a failure while writing", () => {
   const RULE = "at any point of the %s leaves everything as it was, or the step is done";
+  /** These do the whole step again for each write in it: seconds on a free machine, more on a busy one. */
+  const MANY_RUNS = 120_000;
 
   it.each<[string, (s: Shop) => void, (s: Shop) => unknown]>([
     ["apply", () => {}, (s) => s.apply()],
@@ -591,7 +632,7 @@ describe("a failure while writing", () => {
       },
       (s) => s.main.redo(),
     ],
-  ])(RULE, (_what, prepare, take) => everyPoint(shop, prepare, take, 6));
+  ])(RULE, (_what, prepare, take) => everyPoint(shop, prepare, take, 6), MANY_RUNS);
 
   const moreWork = (s: Imported) => {
     s.drafts.apply(s.id);
@@ -610,7 +651,7 @@ describe("a failure while writing", () => {
       },
       (s) => s.main.redo(),
     ],
-  ])(RULE, (_what, prepare, take) => everyPoint(() => imported(), prepare, take, 3));
+  ])(RULE, (_what, prepare, take) => everyPoint(() => imported(), prepare, take, 3), MANY_RUNS);
 
   it.each<[string, (s: Shop) => unknown]>([
     [
@@ -704,6 +745,34 @@ describe("a failure while writing", () => {
     expect([s.main.workspace.description, has(s, "search")]).toEqual(["Pulled from git", true]);
   });
 
+  it("puts back a file that a folder took the place of", () => {
+    const s = shop();
+    const plan = s.drafts.codePlan(s.id);
+    fs.mkdirSync(code(s, "bin"));
+    fs.writeFileSync(code(s, "bin/run"), "old\n");
+    plan.remove("bin/run", "old\n");
+    plan.write("bin/run/main.sh", "new\n", null);
+    failsOnMain(s, (x) => x.apply());
+  });
+
+  it("keeps the copy, and names it, when not everything could be put back", () => {
+    const s = shop();
+    const real = fs.renameSync;
+    let writes = 0;
+    vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
+      const web = String(to) === fs.realpathSync(code(s, "src/web.ts"));
+      if (String(to) === s.main.wsPath || (web && ++writes > 1)) throw Object.assign(new Error("no space left"), { code: "ENOSPC" });
+      real(from, to);
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(() => s.apply()).toThrow(/could not put everything back.*\.dp\/trash\/apply-1/);
+    vi.restoreAllMocks();
+    expect(text(s, "src/web.ts")).toBe("export const web = 2;\n");
+    const list = JSON.parse(fs.readFileSync(trash(s.dir, "apply-1", "apply.json"), "utf-8")).code as { path: string; before: string }[];
+    expect(fs.readFileSync(trash(s.dir, "apply-1", list.find((f) => f.path === "src/web.ts")!.before), "utf-8")).toBe("export const web = 1;\n");
+    expect(fs.existsSync(s.folder)).toBe(true);
+  });
+
   it("names the code file, not its absolute path", () => {
     const s = shop();
     close(code(s, "src"));
@@ -721,11 +790,6 @@ describe("a failure while writing", () => {
 });
 
 describe("an import draft", () => {
-  const items = (s: Imported) => Object.entries(readReview(s.main.dir, s.id)!.items);
-  const accepted = (s: Imported) =>
-    items(s)
-      .flatMap(([k, i]) => (i.decision === "accepted" ? [k] : []))
-      .sort();
   const records = (s: Imported) => [pendingPath, reviewPath].map((at) => fs.existsSync(at(s.main.dir, s.id)));
 
   it("applied whole: its review and its part of the ledger come back with it", () => {
@@ -796,6 +860,15 @@ describe("an import draft", () => {
     expect([has(s, "ledger-events"), buildIndex(s.main.workspace).el("ledger-service").description]).toEqual([true, "Better words"]);
   });
 
+  it("the step holds neither the merged draft nor the request after the apply", () => {
+    const s = imported();
+    const threads = { store: new CommentStore(commentsPath(s.dir)), wanted: ["c-0000000000"], whyNot: () => () => "No." };
+    s.drafts.applyAndReport(s.id, { threads });
+    const { job } = s.main.undoStack.at(-1)![3] as unknown as { job: ApplyJob };
+    expect(job.partial!.held).toBeNull();
+    expect([job.threads!.wanted, job.threads!.whyNot === threads.whyNot]).toEqual([[], false]);
+  });
+
   it("applied in part and discarded since: main comes back, and the report says that the draft is gone", () => {
     const s = imported();
     s.drafts.apply(s.id);
@@ -835,6 +908,307 @@ describe("an import draft", () => {
   });
 });
 
+describe("links in the way", () => {
+  /** Move a folder out of the project and leave a link to it. */
+  function moveOut(dir: string): string {
+    const outside = path.join(tmpDir(), path.basename(dir));
+    fs.renameSync(dir, outside);
+    fs.symlinkSync(outside, dir);
+    return outside;
+  }
+
+  it("an update from main is not undone through a decisions folder that became a link", () => {
+    const s = shop();
+    s.main.edit((_ws, _sc, decs) => void decs.splice(0));
+    s.drafts.rebase(s.id);
+    const base = path.join(s.folder, "base");
+    const outside = path.join(tmpDir(), "elsewhere");
+    fs.mkdirSync(outside);
+    fs.rmSync(path.join(base, "decisions"), { recursive: true, force: true });
+    fs.symlinkSync(outside, path.join(base, "decisions"));
+    const before = project(s.dir);
+    expect(() => s.drafts.get(s.id).undo()).toThrow(/base folder.* was changed outside dp/);
+    expect([fs.readdirSync(outside), project(s.dir)]).toEqual([[], before]);
+    const files = readModelFiles(s.main.dir);
+    files.set("decisions/0009-new.md", Buffer.from("new"));
+    expect(() => writeModelFiles(base, files)).toThrow(/is a link/);
+    expect([fs.readdirSync(outside), project(s.dir)]).toEqual([[], before]);
+  });
+
+  it.each(["base", "base/decisions", "decisions"])("a part of an import is not applied when the draft's %s is one", (name) => {
+    const s = imported();
+    const outside = moveOut(path.join(s.folder, ...name.split("/")));
+    const before = [project(s.dir), snapshot(outside)];
+    expect(() => s.drafts.apply(s.id)).toThrow(/is a link/);
+    expect([project(s.dir), snapshot(outside)]).toEqual(before);
+    expect(s.main.undoStack).toEqual([]);
+  });
+
+  it("no draft is applied, or applied again, when the folder of the drafts is one", () => {
+    const refused = /architecture\/drafts is a link .*make a real folder/;
+    for (const s of [shop(), imported(), imported("all")]) {
+      const outside = moveOut(s.drafts.dir);
+      const before = [project(s.dir), snapshot(outside)];
+      expect(() => s.drafts.apply(s.id)).toThrow(refused);
+      expect([project(s.dir), snapshot(outside)]).toEqual(before);
+      expect(applies(s.dir)).toEqual([]);
+    }
+    const s = shop();
+    s.apply();
+    s.main.undo();
+    const outside = moveOut(s.drafts.dir);
+    const before = [project(s.dir), snapshot(outside)];
+    expect(() => s.main.redo()).toThrow(refused);
+    expect([project(s.dir), snapshot(outside)]).toEqual(before);
+  });
+});
+
+describe("the names and the age of the copies", () => {
+  it("a folder that a repository brings with the top number, or in other letters, does not switch the copies off", () => {
+    const s = shop();
+    for (const name of ["apply-999999999", "APPLY-1"]) fs.mkdirSync(trash(s.dir, name), { recursive: true });
+    expect(s.apply().undo).toBe("all");
+    for (let i = 1; i <= APPLIES_KEPT; i++) {
+      const id = s.drafts.create(`Small ${i}`);
+      s.drafts.get(id).edit(describeAs("web", `Small ${i}`));
+      expect(s.drafts.applyAndReport(id).undo).toBe("all");
+    }
+    // The last ones are kept, whatever their numbers are.
+    for (let i = APPLIES_KEPT; i >= 1; i--) expect(undo(s)).toMatchObject({ title: `Small ${i}`, draft: "restored" });
+    expect(undo(s).draft).toBe("missing");
+  });
+
+  it("an apply clears the old ones too, and keeps its own whatever the clock says", () => {
+    const s = shop();
+    const late = new Date(Date.now() - (TRASH_DAYS + 1) * 24 * 60 * 60 * 1000);
+    fs.mkdirSync(trash(s.dir, "apply-1"), { recursive: true });
+    fs.utimesSync(trash(s.dir, "apply-1"), late, late);
+    s.apply();
+    expect(applies(s.dir)).toEqual(["apply-2"]);
+    const ahead = shop();
+    const drafts = new Drafts(ahead.main, null, { now: () => Date.now() + 1e11 });
+    drafts.apply(ahead.id);
+    expect(undo(ahead).draft).toBe("restored");
+    const later = new Date(Date.now() + 1e9);
+    const crowded = shop();
+    for (let n = 1; n <= APPLIES_KEPT; n++) {
+      fs.mkdirSync(trash(crowded.dir, `apply-${n}`), { recursive: true });
+      fs.utimesSync(trash(crowded.dir, `apply-${n}`), later, later);
+    }
+    crowded.apply();
+    expect(undo(crowded).draft).toBe("restored");
+  });
+
+  it("a folder that has the name of a copy but is not that copy is not read and not removed", () => {
+    for (const s of [shop(), imported()]) {
+      s.drafts.apply(s.id);
+      fs.rmSync(trash(s.dir, "apply-1"), { recursive: true });
+      fs.mkdirSync(trash(s.dir, "apply-1", "draft"), { recursive: true });
+      fs.writeFileSync(trash(s.dir, "apply-1", "draft", "workspace.json"), "of another apply");
+      const there = snapshot(trash(s.dir, "apply-1"));
+      const r = undo(s);
+      expect(r.note ?? "").not.toMatch(/by hand/);
+      expect(snapshot(trash(s.dir, "apply-1"))).toEqual(there);
+    }
+  });
+
+  it("an applied draft that a crash left half deleted goes at a start, and nothing else", () => {
+    const s = shop();
+    const outside = tmpDir();
+    fs.writeFileSync(path.join(outside, "kept.txt"), "mine");
+    const at = (name: string) => path.join(s.drafts.dir, name);
+    fs.mkdirSync(at(".plan.0123456789ab.gone/code"), { recursive: true });
+    fs.symlinkSync(outside, at(".plan.0123456789ab.gone/link"));
+    fs.symlinkSync(outside, at(".plan.0123456789ac.gone"));
+    for (const name of [".plan.0123.gone", "plan.0123456789ab.gone", ".plan.0123456789ab.gone.txt"]) fs.mkdirSync(at(name));
+    const names = fs.readdirSync(s.drafts.dir).sort();
+    client(s.dir, { readOnly: true });
+    expect(fs.readdirSync(s.drafts.dir).sort()).toEqual(names);
+    client(s.dir);
+    expect(fs.readdirSync(s.drafts.dir).sort()).toEqual(names.filter((n) => n !== ".plan.0123456789ab.gone"));
+    expect(fs.readdirSync(outside)).toEqual(["kept.txt"]);
+  });
+});
+
+describe("what a redo keeps", () => {
+  it("tells no person to delete a file of their own, and adds to the copy what it lacks", () => {
+    const s = shop();
+    s.apply();
+    undo(s);
+    fs.writeFileSync(code(s, "src/web.ts"), "mine\n");
+    expect(redo(s).codeLeft.map((f) => f.path)).toEqual(["src/web.ts"]);
+    const list = () => {
+      const [name] = applies(s.dir);
+      const all = JSON.parse(fs.readFileSync(trash(s.dir, name!, "apply.json"), "utf-8")).code as { path: string; before: string; apply: string }[];
+      return Object.fromEntries(all.map((f) => [f.path, f]));
+    };
+    expect(list()["src/web.ts"]).toEqual({ path: "src/web.ts", before: "not kept", apply: "not touched, because it was changed since" });
+    expect(list()["lib/new/search.ts"]).toMatchObject({ before: "not there", apply: "written" });
+    // The undo leaves the file, so the copy stays. The person puts the earlier text back, and the next redo takes the file along.
+    expect(undo(s).codeLeft.map((f) => f.path)).toEqual(["src/web.ts"]);
+    fs.writeFileSync(code(s, "src/web.ts"), "export const web = 1;\n");
+    expect(redo(s).codeRestored).toEqual(CODE);
+    expect(list()["src/web.ts"]).toMatchObject({ apply: "written" });
+    expect(list()["src/web.ts"]!.before).toMatch(/^code\//);
+    expect(undo(s)).toMatchObject({ codeRestored: CODE, codeLeft: [] });
+    expect(text(s, "src/web.ts")).toBe("export const web = 1;\n");
+  });
+
+  it("a file that two paths lead to comes back each time", () => {
+    const s = shop();
+    fs.symlinkSync("web.ts", code(s, "src/alias.ts"));
+    s.drafts.codePlan(s.id).write("src/alias.ts", "export const web = 3;\n", "export const web = 1;\n");
+    const before = project(s.dir);
+    s.apply();
+    const after = text(s, "src/web.ts");
+    for (let i = 0; i < 3; i++) {
+      expect(undo(s).codeLeft).toEqual([]);
+      expect(project(s.dir)).toEqual(before);
+      expect(redo(s).codeLeft).toEqual([]);
+      expect(text(s, "src/web.ts")).toBe(after);
+    }
+  });
+
+  it("writes what the apply wrote, although the draft that stayed plans something else by the time of the undo", () => {
+    const s = imported();
+    const [rel, plan] = ["lib/ledger.ts", s.drafts.codePlan(s.id)];
+    plan.write(rel, "first\n", null);
+    s.drafts.apply(s.id);
+    s.drafts.codePlan(s.id).write(rel, "second\n", "first\n");
+    expect(undo(s).codeRestored).toEqual([rel]);
+    expect(fs.existsSync(path.join(s.dir, rel))).toBe(false);
+    expect(redo(s)).toMatchObject({ codeRestored: [rel], codeLeft: [] });
+    expect(fs.readFileSync(path.join(s.dir, rel), "utf-8")).toBe("first\n");
+    expect(s.drafts.codePlan(s.id).content(rel)).toBe("second\n");
+  });
+
+  it("goes ahead when the page only gave places to boxes that had none, and not when a person moved a box", () => {
+    const place = (s: { drafts: Drafts; id: string }, id: string, x: number, auto = true) => s.drafts.get(s.id).edit((ws) => setPositions(ws, "containers-shop", { [id]: { x, y: 20 } }), !auto);
+    const s = shop();
+    place(s, "web", 10, false);
+    s.apply();
+    s.main.undo();
+    place(s, "search", 300);
+    expect(redo(s).draft).toBe("removed");
+    expect(undo(s).draft).toBe("restored");
+    const views = () => JSON.stringify(s.drafts.get(s.id).workspace.views.containerViews.find((v) => v.key === "containers-shop")!.elements);
+    expect(views()).toContain('"x":600'); // the place is not lost
+    place(s, "web", 50, false);
+    expect(() => redo(s)).toThrow(/was changed since/);
+  });
+
+  it("goes ahead for a part of an import too when the page only gave places", () => {
+    const s = imported();
+    s.drafts.apply(s.id);
+    const after = project(s.dir);
+    s.main.undo();
+    const key = s.drafts.get(s.id).workspace.views.containerViews[0]!.key;
+    const free = s.drafts.get(s.id).workspace.views.containerViews[0]!.elements.find((e) => e.x === undefined);
+    expect(free).toBeDefined();
+    s.drafts.get(s.id).edit((ws) => setPositions(ws, key, { [free!.id]: { x: 5, y: 5 } }), false);
+    expect(redo(s).draft).toBe("kept");
+    expect(project(s.dir)).toEqual(after);
+  });
+});
+
+describe("two spellings of one folder", () => {
+  it("are written as before on a disk that ignores letter case, and come back", ({ skip }) => {
+    const s = shop();
+    if (!fs.existsSync(path.join(s.dir, "SRC"))) skip();
+    const plan = s.drafts.codePlan(s.id);
+    plan.write("Pkg/a.ts", "a\n", null);
+    plan.write("pkg/b.ts", "b\n", null);
+    const before = project(s.dir);
+    s.apply();
+    expect([text(s, "pkg/a.ts"), text(s, "pkg/b.ts")]).toEqual(["a\n", "b\n"]);
+    expect(undo(s).codeLeft).toEqual([]);
+    expect(project(s.dir)).toEqual(before);
+    expect(redo(s).codeLeft).toEqual([]);
+    expect([text(s, "pkg/a.ts"), text(s, "pkg/b.ts")]).toEqual(["a\n", "b\n"]);
+    expect(undo(s).codeLeft).toEqual([]);
+    expect(project(s.dir)).toEqual(before);
+  });
+});
+
+describe("a part of an import, with other work on main and in the draft since", () => {
+  const atm = (s: Imported) => buildIndex(s.main.workspace).el("atm").description;
+
+  it("does not remove from main what a person removed there and brought back", () => {
+    const s = imported();
+    s.drafts.apply(s.id);
+    s.main.edit((ws) => void deleteElement(ws, "atm"));
+    s.drafts.rebase(s.id);
+    s.main.undo();
+    s.main.undo();
+    expect(accepted(s)).toEqual(["object:ledger-events", "relationship:ledger-events--database"]);
+    s.drafts.apply(s.id);
+    expect([has(s, "atm"), has(s, "ledger-events")]).toEqual([true, true]);
+  });
+
+  it("does not add what a person added there and took back", () => {
+    const s = imported();
+    s.drafts.apply(s.id);
+    s.main.edit((ws, sc) => {
+      createElement(ws, { kind: "person", name: "Auditor" });
+      updateElement(ws, sc, "atm", { description: "Undone words" });
+    });
+    s.drafts.rebase(s.id);
+    s.drafts.get(s.id).edit(describeAs("ledger-service", "Better words"));
+    const edited = project(s.dir);
+    s.main.undo();
+    s.main.undo();
+    const was = atm(s);
+    // Both ways, to the byte.
+    const undone = project(s.dir);
+    s.main.redo();
+    s.main.redo();
+    expect(project(s.dir)).toEqual(edited);
+    s.main.undo();
+    s.main.undo();
+    expect(project(s.dir)).toEqual(undone);
+    setDecision(s.drafts, s.id, "object:ledger-service", "accepted", "Ben");
+    s.drafts.apply(s.id);
+    expect([has(s, "auditor"), has(s, "ledger-events"), atm(s), buildIndex(s.main.workspace).el("ledger-service").description]).toEqual([false, true, was, "Better words"]);
+  });
+
+  it("the same after a second apply of a part, and an edit in the draft after it", () => {
+    const s = imported();
+    s.drafts.apply(s.id);
+    s.main.edit((ws, sc) => {
+      createElement(ws, { kind: "person", name: "Auditor" });
+      updateElement(ws, sc, "atm", { description: "Undone words" });
+    });
+    setDecision(s.drafts, s.id, "object:ledger-service", "accepted", "Ben");
+    s.drafts.apply(s.id);
+    s.drafts.get(s.id).edit((ws) => void createElement(ws, { kind: "person", name: "Of the draft" }));
+    for (let i = 0; i < 3; i++) s.main.undo();
+    const words = atm(s);
+    expect(accepted(s)).toEqual(expect.arrayContaining(["object:ledger-events", "object:ledger-service"]));
+    s.drafts.apply(s.id);
+    expect([has(s, "auditor"), atm(s), has(s, "ledger-events"), has(s, "ledger-service")]).toEqual([false, words, true, true]);
+  });
+
+  it("when the draft changed the same thing, the draft stays as it is, the report says so, and the next apply asks", () => {
+    const s = imported();
+    s.drafts.apply(s.id);
+    s.main.edit(describeAs("atm", "Main's words"));
+    s.drafts.rebase(s.id);
+    s.drafts.get(s.id).edit(describeAs("atm", "The draft's words"));
+    const edited = project(s.dir);
+    s.main.undo();
+    const words = atm(s);
+    const r = undo(s);
+    expect(r).toMatchObject({ draft: "kept" });
+    expect(r.note).toContain("Update from main…");
+    expect(atm(s)).toBe(words);
+    const { conflicts } = s.drafts.preview(s.id);
+    expect(conflicts.map((c) => c.label)).toEqual([expect.stringContaining("ATM")]);
+    s.main.redo();
+    s.main.redo();
+    expect(project(s.dir)).toEqual(edited);
+  });
+});
+
 describe("what follows an apply (afterApply)", () => {
   it("is told once of an apply, never of an undo or a redo, and may leave a note", () => {
     const s = shop();
@@ -869,6 +1243,23 @@ describe("what follows an apply (afterApply)", () => {
       ["store", "removed"],
       ["web", "changed"],
     ]);
+  });
+
+  it.each(["a file for each comment", "one old file for all of them"])("names exactly the files that changed: %s", (kind) => {
+    const s = shop();
+    s.comments.add({ kind: "comment", target: { type: "element", id: "web" }, text: "Another", author: "Ben" });
+    if (kind.startsWith("one")) {
+      const threads = fs.readdirSync(commentsPath(s.dir)).map((f) => JSON.parse(fs.readFileSync(path.join(commentsPath(s.dir), f), "utf-8")) as unknown);
+      fs.rmSync(commentsPath(s.dir), { recursive: true });
+      fs.writeFileSync(`${commentsPath(s.dir)}.json`, JSON.stringify({ threads }));
+    }
+    const told: ApplyRecord[] = [];
+    s.drafts.afterApply.push((r) => void told.push(r));
+    const before = project(s.dir);
+    s.apply();
+    const after = project(s.dir);
+    const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((f) => f.startsWith("architecture/") && !f.endsWith("/") && before[f] !== after[f]);
+    expect(told[0]!.files).toEqual([...new Set(changed.map((f) => f.replace(/^(architecture\/drafts\/plan)\/.*/, "$1")))].sort());
   });
 
   it("is not told of an apply that was refused", () => {

@@ -26,6 +26,7 @@ import { BUILTIN_LENSES, lensData, SECTIONS, styleData, type Sidecar } from "../
 import { readRules } from "../core/rules/settings.js";
 import { Project, type ModelSource } from "../core/project.js";
 import { Recovery } from "../core/recovery.js";
+import { removeGone } from "../core/applyStep.js";
 import { usersPath } from "../core/users.js";
 import type { Workspace } from "../core/workspace.js";
 import type { AppState, Decision, DraftInfo, Lens, Permission, Permissions, SessionUser, Style } from "../shared/types.js";
@@ -405,8 +406,11 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     credentials = new CredentialStore(project.root, { keys: opts.keys, readOnly });
     if (!readOnly) sealAtStart(credentials);
   }
-  // The copies that undoing an apply needs (`.dp/trash/`) are kept for a time only.
-  if (!readOnly) new Recovery(project.root).dropOlderThan(now());
+  // The copies that undoing an apply needs (`.dp/trash/`) are kept for a time only, and an apply that was cut off leaves nothing.
+  if (!readOnly) {
+    new Recovery(project.root).dropOlderThan(now());
+    removeGone(drafts.dir);
+  }
 
   /** A version's code without the project's own folders (`hideFolders`): what every reader of the version's code sees. The test is made per call, so a folder made since still counts. */
   const shown = (code: CodeSource): CodeSource => hideFolders(code, ownFolderTest(project, code));

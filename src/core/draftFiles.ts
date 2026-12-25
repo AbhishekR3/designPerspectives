@@ -9,12 +9,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DECISION_FILE_RE, DECISIONS_DIR, serializeDecision } from "./decisions.js";
-import { sidecarData } from "./designPerspectivesFile.js";
+import { emptySidecar, parseSidecar, sidecarData } from "./designPerspectivesFile.js";
 import { removeEmptyFolder } from "./fileJournal.js";
 import { logError } from "./logContext.js";
+import { ModelError } from "./modelEdits.js";
+import { flatten, sameUnit, type Units } from "./modelUnits.js";
 import { SIDECAR_FILE, WORKSPACE_FILE, type ModelSource, type Project, type StepWay } from "./project.js";
 import { atomicWrite, present, readPlainFile, realFolder, stableJson } from "./util.js";
-import { dumpWorkspace } from "./workspace.js";
+import { dumpWorkspace, toWorkspace } from "./workspace.js";
 
 export const DRAFT_FILE = "draft.json";
 export const BASE_DIR = "base";
@@ -58,8 +60,29 @@ export function readModelFiles(dir: string): ModelFiles {
 
 export const sameModelFiles = (a: ModelFiles, b: ModelFiles): boolean => a.size === b.size && [...a].every(([f, data]) => b.get(f)?.equals(data));
 
-/** Make `dir` hold `files`: only what differs is written, and a decision record that is not among them is removed. */
+/** Whether `dir`, or its folder of decision records, is something else than a real folder: a write would go through a link. */
+export const linkedModel = (dir: string): boolean => [dir, path.join(dir, DECISIONS_DIR)].some((d) => present(d) && !realFolder(d));
+
+/**
+ * Whether `b` is `a` with nothing but places for boxes that had none: what the page saves by itself when a person only looks at a
+ * diagram. The decision records are not compared.
+ */
+export function onlyPlacesAdded(a: ModelFiles, b: ModelFiles): boolean {
+  try {
+    const units = (files: ModelFiles): Units => {
+      const [ws, sc] = [WORKSPACE_FILE, SIDECAR_FILE].map((f) => files.get(f)?.toString("utf-8"));
+      return flatten(toWorkspace(JSON.parse(ws ?? "")), sc === undefined ? emptySidecar() : parseSidecar(sc));
+    };
+    const [was, now] = [units(a), units(b)];
+    return [...was].every(([k, u]) => sameUnit(u, now.get(k))) && [...now].every(([k, u]) => was.has(k) || u.t === "vel");
+  } catch {
+    return false; // one of them cannot be read
+  }
+}
+
+/** Make `dir` hold `files`: only what differs is written, and a decision record that is not among them is removed. Refused (ModelError), with nothing written, when `linkedModel`. */
 export function writeModelFiles(dir: string, files: ModelFiles): void {
+  if (linkedModel(dir)) throw new ModelError(`The folder ${path.basename(dir)} of the draft, or its folder ${DECISIONS_DIR}, is a link. Put the real folder back, then try again.`);
   const now = readModelFiles(dir);
   for (const [f, data] of files) if (!now.get(f)?.equals(data)) atomicWrite(path.join(dir, f), data);
   for (const f of now.keys()) if (!files.has(f)) fs.rmSync(path.join(dir, f), { force: true });
@@ -129,16 +152,19 @@ export class DraftFiles {
     this.each((_what, work) => work(), over, way);
   }
 
-  /** The same after a failed write: draft.json goes back too, what cannot be put back is logged, and the rest still runs. */
-  restore(): void {
+  /** The same after a failed write: draft.json goes back too, what cannot be put back is logged, and the rest still runs. Returns whether all of it is back. */
+  restore(): boolean {
+    let whole = true;
     const run = (what: string, work: () => void): void => {
       try {
         work();
       } catch (e) {
+        whole = false;
         logError(`Could not restore ${what}:`, e);
       }
     };
     this.each(run, null, "undo");
+    return whole;
   }
 
   private each(run: (what: string, work: () => void) => void, over: DraftFiles | null, way: StepWay): void {

@@ -34,7 +34,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { AppliedDraft, type ThreadRemoval } from "./applyStep.js";
+import { AppliedDraft, type ApplyJob, type ThreadRemoval } from "./applyStep.js";
 import { refsInVersion } from "./attachmentRefs.js";
 import { ChecklistStore, checklistPath, reviewedDrafts } from "./checklist.js";
 import { CodePlan, DiskCode, inProtectedFolder, OverlayCode, PROTECTED_MESSAGE, sha1 } from "./codeFiles.js";
@@ -43,7 +43,7 @@ import { buildPlanItems, codingPlan } from "./codingPlan.js";
 import type { CodeSource } from "./codeFiles.js";
 import { DECISIONS_DIR, decisionNumbersIn, planRenumbering, writeDecisions } from "./decisions.js";
 import type { DotRule } from "./dotPaths.js";
-import { BASE_DIR, DRAFT_FILE, modelFilesOf, readModelFiles, sameModelFiles, writeModelFiles, type ModelFiles } from "./draftFiles.js";
+import { BASE_DIR, DRAFT_FILE, linkedModel, modelFilesOf, readModelFiles, sameModelFiles, writeModelFiles, type ModelFiles } from "./draftFiles.js";
 import { removeEmptyFolder } from "./fileJournal.js";
 import { logError } from "./logContext.js";
 import { isObj, present, readPlainFile, realFolder, stableJson } from "./util.js";
@@ -535,8 +535,12 @@ export class Drafts {
     for (const [rel, p] of plan.files()) {
       const cur = disk.read(rel);
       const planned = p.change === "deleted" ? null : plan.content(rel);
-      if (cur === planned) continue; // already like that
       const label = `File ${rel}`;
+      if (planned === null && p.change !== "deleted") {
+        out.push({ label, reason: "Its planned text cannot be read from the draft. Plan that change again, or take it out of the draft." });
+        continue;
+      }
+      if (cur === planned) continue; // already like that
       if (inProtectedFolder(this.main.codeRoot, rel, [this.main.dir, path.join(this.main.root, ".dp")])) {
         out.push({ label, reason: PROTECTED_MESSAGE });
         continue;
@@ -577,24 +581,12 @@ export class Drafts {
     const rebased = hold?.rebased ?? null;
     if (hold && !rebased) throw new ApplyConflict([{ label: "Draft", reason: "The held items could not be kept in the draft." }]);
     const { title, description, author } = this.describe(id, false);
-    const folder = this.folder(id);
     const before = { workspace: main.workspace, sidecar: main.sidecar, decisions: main.decisions };
-    const step = new AppliedDraft({
-      main,
-      id,
-      title,
-      folder,
-      plan: withCode ? this.codePlan(id) : null,
-      partial: rebased && {
-        keep: () => this.keepHeld(id, rebased),
-        applied: () => hooks?.afterPartialApply?.(this, id),
-        undone: (review) => hooks?.undoPartialApply?.(this, id, review),
-        refuseLinks: () => this.refuseLinks(id, folder, "the step cannot be taken"),
-      },
-      threads: opts.threads ?? null,
-      forget: () => this.forget(id),
-      now: this.opts.now ?? Date.now,
-    });
+    const job = this.applyJob(id, title, rebased);
+    job.refuseLinks();
+    if (withCode) job.plan = this.codePlan(id);
+    job.threads = opts.threads ?? null;
+    const step = new AppliedDraft(job);
     main.edit(
       (ws, sc, decs) => {
         replaceContents(ws, merged.workspace);
@@ -615,6 +607,43 @@ export class Drafts {
       threadsDeleted,
     }));
     return { kept, held: hold?.held.items ?? 0, renumbered, threadsDeleted, threadsKept, ...step.undoes, notes };
+  }
+
+  /** What the step of an apply needs of the drafts. `held`: the draft that stays, of an import applied in part. (On its own: the step lives long, and its functions must not hold the merge.) */
+  private applyJob(id: string, title: string, held: Snapshot | null): ApplyJob {
+    const folder = this.folder(id);
+    const partial = held !== null;
+    const so = "the step is not taken";
+    return {
+      main: this.main,
+      id,
+      title,
+      folder,
+      plan: null,
+      partial: held && {
+        held,
+        keep: (rebased) => this.keepHeld(id, rebased),
+        applied: () => hooks?.afterPartialApply?.(this, id),
+        undone: (review) => hooks?.undoPartialApply?.(this, id, review),
+        onMain: () => this.onMain(id),
+      },
+      threads: null,
+      refuseLinks: () => (partial ? this.refuseLinks(id, folder, so) : this.refuseLinkedDrafts(so)),
+      forget: () => this.forget(id),
+      now: this.opts.now ?? Date.now,
+    };
+  }
+
+  /** The draft as it is on disk, with its changes on main as it is instead of on its own copy of main; null when something needs a person's choice. */
+  private onMain(id: string): Snapshot | null {
+    const { main } = this;
+    const draft = this.get(id);
+    draft.reloadIfChanged();
+    const base = this.base(id);
+    const { decisions, renumbered } = planRenumbering(base.decisions, main.decisions, draft.decisions, this.decisionNumbers(id));
+    if (renumbered.length) return null;
+    const [B, O, T] = [base, main, { ...draft, decisions }].map((v) => flatten(v.workspace, v.sidecar, v.decisions)) as [Units, Units, Units];
+    return this.resolve(merge3(B, O, T)).merged;
   }
 
   /** Call `afterApply`. The apply is done, so nothing that goes wrong here reaches the caller. */
@@ -688,8 +717,16 @@ export class Drafts {
     );
   }
 
+  /** Refuse when the folder that holds the drafts is a link: the drafts are outside the project then, and a step would write or move something there. */
+  private refuseLinkedDrafts(so: string): void {
+    if (realFolder(this.dir)) return;
+    const name = `${path.basename(this.main.dir)}/${DRAFTS_DIR}`;
+    throw new ModelError(`${name} is a link to a folder in another place, so ${so}. Remove the link, make a real folder ${name} and copy the drafts into it, then try again.`);
+  }
+
   /** Refuse to change a draft whose files dp could not put back after a failure, or would write through: a link in place of one of its folders or model files. `so`: what does not happen, for the message. */
   private refuseLinks(id: string, folder: string, so: string): void {
+    this.refuseLinkedDrafts(so);
     const named = (...parts: string[]): string => [path.basename(this.main.dir), DRAFTS_DIR, id, ...parts].join("/");
     const refuse = (what: string): never => {
       throw new ModelError(`${what} is a link, or something else than dp makes there, so ${so}. Put the real file or folder back, then try again.`);
@@ -856,7 +893,7 @@ class BaseSwap implements StepEffect {
   }
 
   check(way: StepWay): void {
-    if (realFolder(this.dir) && sameModelFiles(readModelFiles(this.dir), way === "undo" ? this.to : this.from)) return;
+    if (realFolder(this.dir) && !linkedModel(this.dir) && sameModelFiles(readModelFiles(this.dir), way === "undo" ? this.to : this.from)) return;
     throw new ModelError(`The draft's copy of main (its base folder) was changed outside dp since the update from main, so that step cannot be ${way === "undo" ? "undone" : "done again"}.`);
   }
 

@@ -38,15 +38,17 @@ function linkAt(file: string): string | null {
 }
 
 export class FileJournal {
-  private files = new Map<string, Was>();
-  /** Folders that were not there. */
-  private folders = new Set<string>();
+  /** What each write met, in the order of the writes: a folder that was not there, or a file with what was at its name. */
+  private readonly log: ({ folder: string } | { file: string; was: Was })[] = [];
+  private readonly known = new Set<string>();
 
   /** Record `file` before it is written or removed. Of a link it is the link: a write puts a file in its place and never changes what it points to (`atomicWrite`). */
   readonly keep = (file: string): void => {
-    if (this.files.has(file)) return;
-    for (const dir of missingFolders(file)) this.folders.add(dir);
-    this.files.set(file, this.look(file));
+    if (this.known.has(file)) return;
+    const was = this.look(file);
+    for (const folder of missingFolders(file).reverse()) this.log.push({ folder });
+    this.log.push({ file, was });
+    this.known.add(file);
   };
 
   private look(file: string): Was {
@@ -62,27 +64,35 @@ export class FileJournal {
   }
 
   /**
-   * Put back what differs, with its permissions, and remove the folders that were made and are empty again. Returns whether all of it
-   * is as it was: false when something could not be put back (it is logged, and the rest still runs) or was not recorded, so that the
-   * caller reads the disk again.
+   * Put back what differs, with its permissions, and remove the folders that were made and are empty again: the last write first, so
+   * that a folder made where a file was is gone before the file comes back. Returns whether all of it is as it was: false when
+   * something could not be put back (it is logged, and the rest still runs) or was not recorded.
    */
   restore(): boolean {
     let whole = true;
-    for (const [file, was] of this.files) {
+    for (const entry of [...this.log].reverse()) {
+      if ("folder" in entry) {
+        removeEmptyFolder(entry.folder);
+        continue;
+      }
       try {
-        if (was === "other") whole = false;
-        else if (was === null) fs.rmSync(file, { force: true });
-        else if ("link" in was) {
-          if (linkAt(file) !== was.link) putLink(file, was.link);
-        } else if (!fs.existsSync(file) || !was.data.equals(fs.readFileSync(file))) atomicWrite(file, was.data, was.mode);
-        else if ((fs.statSync(file).mode & 0o7777) !== was.mode) fs.chmodSync(file, was.mode);
+        if (!this.putBack(entry.file, entry.was)) whole = false;
       } catch (e) {
         whole = false;
-        logError(`Could not restore ${file}:`, e);
+        logError(`Could not restore ${entry.file}:`, e);
       }
     }
-    for (const dir of [...this.folders].sort((a, b) => b.length - a.length)) removeEmptyFolder(dir);
     return whole;
+  }
+
+  private putBack(file: string, was: Was): boolean {
+    if (was === "other") return false;
+    if (was === null) fs.rmSync(file, { force: true });
+    else if ("link" in was) {
+      if (linkAt(file) !== was.link) putLink(file, was.link);
+    } else if (!fs.existsSync(file) || !was.data.equals(fs.readFileSync(file))) atomicWrite(file, was.data, was.mode);
+    else if ((fs.statSync(file).mode & 0o7777) !== was.mode) fs.chmodSync(file, was.mode);
+    return true;
   }
 }
 

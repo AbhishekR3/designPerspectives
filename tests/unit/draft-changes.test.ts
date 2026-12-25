@@ -285,7 +285,7 @@ describe("an import draft (the core)", () => {
     expect(changed(s.dir, s.id)).toEqual({ by: "Ben", at: iso(T0) });
   });
 
-  it("a rolled-back apply leaves a link in the draft as it is and writes nothing behind a linked base/ (security review, finding A)", () => {
+  it("an apply in part is refused where the draft has links: a link stays as it is and nothing is written behind a linked base/ (security review, finding A)", () => {
     const s = importSetup();
     for (const k of ["object:ledger-events", "relationship:ledger-events--database"]) setDecision(s.drafts, s.id, k, "accepted", "Ben");
     const folder = path.dirname(draftJson(s.dir, s.id));
@@ -303,10 +303,7 @@ describe("an import draft (the core)", () => {
     const baseWs = path.join(baseCopy, "workspace.json");
     fs.chmodSync(baseWs, 0o600);
     const before = fs.statSync(baseWs);
-    vi.spyOn(s.drafts as unknown as { writeBase: (id: string) => void }, "writeBase").mockImplementation(() => {
-      throw new Error("disk full");
-    });
-    expect(() => s.drafts.apply(s.id)).toThrow("disk full");
+    expect(() => s.drafts.apply(s.id)).toThrow(/is a link/);
     // Still a link, not a copy of what it points to; the file it points to is as it was.
     expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
     expect(fs.readFileSync(secret, "utf-8")).toBe("not for the draft");
