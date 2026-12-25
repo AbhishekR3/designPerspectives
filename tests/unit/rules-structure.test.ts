@@ -82,6 +82,7 @@ function run(ws: Workspace, { presets = ["structure", "microservices"], override
     decisions,
     rules: { presets, overrides },
     tagGroups,
+    characteristics: [],
     code: NOT_HERE,
     scan: NOT_HERE,
     attachments: NOT_HERE,

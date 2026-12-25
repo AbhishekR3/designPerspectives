@@ -15,7 +15,9 @@
  *   assumptions: [k-0123456789]           checklist item IDs the decision rests on
  *   # why the review date                 `#` lines and blank lines are kept and written back
  *   review-by: 2027-05-01                 also decide-by (deferred), expires (time-boxed),
- *   ---                                   applies-to (policy)
+ *                                         applies-to (policy)
+ *   impacts: [Scalability:+1]             stars each characteristic should move (MOD-14); written last
+ *   ---
  *
  *   # Title
  *
@@ -51,6 +53,10 @@
  * (modelEdits.ts `applyAttachmentChange`). At most 50 lines; as for Links, a section with any line that does not read back
  * exactly as written (or the same file twice) is kept as written, as another section.
  *
+ * `impacts` is kept as written: items dp cannot read stay in the list, and a value that is no list at all is
+ * `impactsRaw`, so neither makes the file unreadable (the rule `decision/impact-unknown` says so). An edit that
+ * sets `impacts` checks only what it adds: an item that is already stored passes, also with a name that is gone.
+ *
  * The front matter is the shared grammar of `frontMatter.ts`: `key: value` or `key: [a, b]` (block lists
  * `  - a` are read too), values in double quotes when they need them; `#` lines and blank lines are kept
  * as notes (`metaNotes`) and put back next to their key. Sections with other headings
@@ -69,6 +75,7 @@ import { applyAttachmentChange, attachmentChange, attachmentEntry, ModelError, p
 import { cleanRel } from "./codeFiles.js";
 import { joinFrontMatter, list, parseList, parseScalar, scalar, splitFrontMatter } from "./frontMatter.js";
 import { isoDay } from "../shared/decisionAlerts.js";
+import { impactHalves, impactItem, listedName, readImpact } from "../shared/characteristics.js";
 import { safeLinkUrl } from "../shared/markdown.js";
 import {
   ATTACHMENTS_PER_OBJECT,
@@ -107,6 +114,8 @@ const META: [string, keyof Decision, "text" | "list"][] = [
   ["decide-by", "decideBy", "text"],
   ["expires", "expires", "text"],
   ["applies-to", "appliesTo", "text"],
+  // Last: an older dp writes a key it does not know after the ones it does, so it does not move this line.
+  ["impacts", "impacts", "list"],
 ];
 const META_KEYS = new Map(META.map(([k, f, t]) => [k, { field: f, type: t }]));
 
@@ -182,7 +191,8 @@ function parseStrict(id: string, file: string, text: string): Decision {
       d.extraMeta.push([key, value]);
       continue;
     }
-    if (known.type === "list") (d as unknown as Obj)[known.field] = value ? parseList(value) : [];
+    if (key === "impacts") readImpacts(d, value);
+    else if (known.type === "list") (d as unknown as Obj)[known.field] = value ? parseList(value) : [];
     else (d as unknown as Obj)[known.field] = value ? parseScalar(value) : "";
   }
   if (!(DECISION_STATUSES as readonly string[]).includes(d.status)) throw new Error(`"${d.status || "(none)"}" is not a status (${DECISION_STATUSES.join(", ")})`);
@@ -226,6 +236,16 @@ function parseStrict(id: string, file: string, text: string): Decision {
     } else d.extra.push({ heading: s.heading, body: text });
   }
   return d;
+}
+
+/** `impacts:` never makes a file unreadable: a value that is no list is kept as it is, in `impactsRaw`. */
+function readImpacts(d: Decision, value: string): void {
+  if (!value) return;
+  try {
+    d.impacts = parseList(value);
+  } catch {
+    d.impactsRaw = value;
+  }
 }
 
 /** Lines joined, without blank lines at either end. */
@@ -469,6 +489,10 @@ export function serializeDecision(d: Decision): string {
   if (d.error !== undefined) return d.raw ?? "";
   const entries: [string, string][] = [];
   for (const [key, field, type] of META) {
+    if (key === "impacts" && d.impactsRaw !== undefined) {
+      entries.push([key, d.impactsRaw]);
+      continue;
+    }
     const v = d[field] ?? (type === "list" ? [] : "");
     if (type === "list") {
       if ((v as string[]).length) entries.push([key, list(v as string[])]);
@@ -667,6 +691,44 @@ function date(v: unknown, what: string): string {
   return s;
 }
 
+const MAX_IMPACTS = 40;
+const MAX_IMPACT_LENGTH = 200;
+
+/**
+ * A client's expected impacts. An item that is `stored` passes as it is, so a decision that names a characteristic which is gone
+ * can still be saved. A new one must be readable and name a characteristic of `names`, and is stored as the list spells it.
+ */
+function impactsInput(stored: readonly string[], v: unknown, names: readonly string[]): string[] {
+  if (!Array.isArray(v)) throw new ModelError("Expected impacts must be a list.");
+  if (v.length > MAX_IMPACTS) throw new ModelError(`A decision can name at most ${MAX_IMPACTS} expected impacts.`);
+  const kept = new Set(stored);
+  const items = v.map((x, i) => {
+    if (typeof x !== "string") throw new ModelError(`Expected impact ${i + 1} must be text.`);
+    return x;
+  });
+  /** The characteristic an item is about, as far as it can be told. */
+  const about = (item: string): string | null => {
+    const name = impactHalves(item)?.name;
+    return name === undefined ? null : (listedName(names, name) ?? name);
+  };
+  const taken = new Set(items.filter((x) => kept.has(x)).map(about));
+  const out = items.map((item, i) => {
+    if (kept.has(item) || !item.trim()) return item;
+    if (item.length > MAX_IMPACT_LENGTH) throw new ModelError(`Expected impact ${i + 1} is longer than ${MAX_IMPACT_LENGTH} characters.`);
+    if (/[\r\n\u2028\u2029]/.test(item)) throw new ModelError(`Expected impact ${i + 1} must be one line.`);
+    const h = impactHalves(item);
+    if (!h) throw new ModelError(`"${item}" is not an expected impact: write the characteristic, a colon and the stars, like Scalability:+1.`);
+    const name = listedName(names, h.name);
+    const read = readImpact(item);
+    if (!read) throw new ModelError(`The expected impact on ${name ?? h.name} must be from -4 to +4 in steps of 0.25, and not 0.`);
+    if (name === null) throw new ModelError(`"${h.name}" is not in the list of characteristics.`);
+    if (taken.has(name)) throw new ModelError(`Two expected impacts are on ${name}.`);
+    taken.add(name);
+    return impactItem(name, read.change);
+  });
+  return [...new Set(out.filter((x) => x.trim()))];
+}
+
 /** Checklist item IDs (`checklist.ts`, prefix "k"). */
 const CHECKLIST_ID_RE = /^k-[0-9a-f]{10}$/;
 
@@ -700,8 +762,9 @@ function linksInput(v: unknown): DecisionLink[] {
 }
 
 /** Check a client's fields and copy them onto `d`. `attachments` (an AttachmentChange) needs `attach`: who attaches, when,
- *  and the store's files (set by the server, never by the client). */
-export function applyInput(d: Decision, input: unknown, attach?: AttachOptions): void {
+ *  and the store's files (set by the server, never by the client). `characteristics`: the names in the list of the version that is
+ *  edited, which a new item of `impacts` must be one of. */
+export function applyInput(d: Decision, input: unknown, attach?: AttachOptions, characteristics: readonly string[] = []): void {
   if (!isObj(input)) throw new ModelError("A decision must be a JSON object.");
   const i = input as Obj;
   if (i.title !== undefined) {
@@ -727,6 +790,10 @@ export function applyInput(d: Decision, input: unknown, attach?: AttachOptions):
   if (i.appliesTo !== undefined) d.appliesTo = text(i.appliesTo, "Applies to", true);
   for (const k of ["context", "decision", "consequences", "compliance"] as const) if (i[k] !== undefined) d[k] = text(i[k], cap(k));
   if (i.links !== undefined) d.links = linksInput(i.links);
+  if (i.impacts !== undefined) {
+    d.impacts = impactsInput(d.impacts, i.impacts, characteristics);
+    delete d.impactsRaw;
+  }
   if (i.attachments !== undefined) {
     if (!attach) throw new ModelError('Files are attached to a decision only through its attachments (POST or PUT /api/decisions with "attachments").');
     // A section dp could not read is kept as written: a second, written beside it, would leave two.
@@ -806,6 +873,8 @@ export interface CreateDecisionOptions {
   proposedBy?: string;
   /** Who attaches files and when (`attachments` in the input; set by the server). */
   attach?: AttachOptions;
+  /** The names in the list of characteristics, for `impacts` in the input; left out: a new expected impact is refused. */
+  characteristics?: readonly string[];
 }
 
 /** Add a decision; returns its ID. */
@@ -815,7 +884,7 @@ export function createDecision(decs: Decision[], input: unknown, opts: CreateDec
   const id = nextId(decs, opts.taken);
   if (Number(id) > 9999) throw new ModelError("There are no decision numbers left.");
   const d = blankDecision(id, fileFor(id, title), title);
-  applyInput(d, input, opts.attach);
+  applyInput(d, input, opts.attach, opts.characteristics);
   if (opts.proposedBy) d.proposedBy = text(opts.proposedBy, "Proposed by", true);
   checkLinks(decs, d);
   decs.push(d);
@@ -823,10 +892,11 @@ export function createDecision(decs: Decision[], input: unknown, opts: CreateDec
   return id;
 }
 
-/** Change a decision. `attach`: who attaches files and when, needed when the input has `attachments` (set by the server). */
-export function updateDecision(decs: Decision[], id: string, input: DecisionInput | unknown, attach?: AttachOptions): void {
+/** Change a decision. `attach`: who attaches files and when, needed when the input has `attachments` (set by the server).
+ *  `characteristics`: as in `CreateDecisionOptions`. */
+export function updateDecision(decs: Decision[], id: string, input: DecisionInput | unknown, attach?: AttachOptions, characteristics?: readonly string[]): void {
   const d = find(decs, id);
-  applyInput(d, input, attach);
+  applyInput(d, input, attach, characteristics);
   checkLinks(decs, d);
   syncSupersedes(decs);
 }

@@ -36,6 +36,7 @@ import type { ObjectExcerpt, Sent } from "./codeExcerpts.js";
 import { oneRow } from "./modelText.js";
 import { dataBlock, type Block, type BlockName, type Template } from "./prompts.js";
 import { MASK } from "../shared/secretFields.js";
+import { readImpact, signed } from "../shared/characteristics.js";
 import { redactAgain, redactItem, type FileSelector } from "./redact.js";
 
 // ------------------------------------------------------------------ inputs
@@ -239,6 +240,7 @@ export const PACK_FIELDS: Record<string, { scopes: FieldScope[]; pack: FieldPack
   "dp.archType": { scopes: ["element"], pack: "always" },
   "dp.attachments": { scopes: ["element", "relationship", "diagram", "flow"], pack: "always" },
   "dp.catalog": { scopes: ["element"], pack: "always" },
+  // Without who set the stars and when (`withoutPerson`, modelText.ts).
   "dp.characteristics": { scopes: ["element"], pack: { section: "characteristics" } },
   "dp.code.from": { scopes: ["relationship"], pack: { section: "code" } },
   "dp.code.key": { scopes: ["element"], pack: { section: "code" } },
@@ -355,6 +357,12 @@ export function decisionItem(d: Decision): PackItem {
   if (d.context.trim()) out.push(`Context: ${oneLineOf(d.context, 1500)}`);
   if (d.decision.trim()) out.push(`Decision: ${oneLineOf(d.decision, 1500)}`);
   if (d.alternatives.length) out.push("Alternatives:", ...d.alternatives.map((a) => `- ${oneLineOf(a.name, 200)}${a.whyNot ? `: ${oneLineOf(a.whyNot, 400)}` : ""}`));
+  const impacts = d.impacts.map((item) => {
+    const read = readImpact(item);
+    return read ? `${read.name} ${signed(read.change)}` : item;
+  });
+  if (d.impactsRaw !== undefined) impacts.push(d.impactsRaw);
+  if (impacts.length) out.push(`Expected impact: ${oneLineOf(impacts.join(", "), 1500)}`);
   if (d.consequences.trim()) out.push(`Consequences: ${oneLineOf(d.consequences, 1500)}`);
   if (d.compliance?.trim()) out.push(`Compliance: ${oneLineOf(d.compliance, 1500)}`);
   // Links as path text only: a code or local file is never read here.

@@ -377,7 +377,18 @@ describe.skipIf(!RUN_L)("model L: 5,000 elements and 20,000 lines", () => {
     const notHere = { problem: "Not looked at here." };
     const rules = { presets: [...PRESET_IDS], overrides: {} };
     const r = await timedBest("L findings, every preset", BUDGET.findingsPresets, () =>
-      computeFindings({ workspace, decisions, index: buildIndex(workspace), rules, tagGroups: sidecar.tagGroups, code: notHere, scan: notHere, attachments: notHere, checklist: notHere }),
+      computeFindings({
+        workspace,
+        decisions,
+        index: buildIndex(workspace),
+        rules,
+        tagGroups: sidecar.tagGroups,
+        characteristics: sidecar.characteristics,
+        code: notHere,
+        scan: notHere,
+        attachments: notHere,
+        checklist: notHere,
+      }),
     );
     const count = (rule: string): number => r.items.filter((i) => i.finding.rule === rule).length;
     // The rules that walk every line found something: loops, coupling, and lines without a technology.

@@ -172,6 +172,7 @@ export function checkProject(main: Project, opts: CheckOptions = {}): CheckResul
     index,
     rules,
     tagGroups: main.sidecar.tagGroups,
+    characteristics: main.sidecar.characteristics,
     code: { source, own: ownFolderTest(main, source), folder: opts.noFolderPath ? undefined : main.codeRoot },
     keyCode: opts.keyCode,
     scan: { root: main.root },
