@@ -28,7 +28,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { UnreadableFile } from "../shared/types.js";
 import { ModelError } from "./modelEdits.js";
-import { atomicWrite, isObj, stableJson, type Obj } from "./util.js";
+import { atomicWrite, isObj, readPlainFile, stableJson, type Obj } from "./util.js";
 
 export interface RecordFilesOptions<T> {
   /** The folder, e.g. `<project>/architecture/comments`. */
@@ -49,6 +49,13 @@ export interface RecordFilesOptions<T> {
   /** When the record was made (an ISO time), for `freshIds`. */
   atOf: (t: T) => string;
   readOnly?: boolean;
+}
+
+/** A record as `RecordFiles.putBack` brings it back after it was deleted: its file's bytes and modification time (ms; null: not known). */
+export interface RecordCopy {
+  id: string;
+  data: Buffer;
+  modifiedAt: number | null;
 }
 
 interface Entry<T> {
@@ -446,6 +453,37 @@ export class RecordFiles<T> {
     this.split();
     fs.rmSync(this.fileOf(id), { force: true });
     if (this.entries.delete(`${id}.json`)) this.recordFiles--;
+  }
+
+  /** Record `id` as `putBack` takes it: its file's bytes and time (of a record in an old single file: the bytes and the time its own file would have). Undefined when there is none. */
+  copyOf(id: string): RecordCopy | undefined {
+    const r = this.find(id);
+    if (!r) return undefined;
+    const own = this.entries.has(`${id}.json`) ? readPlainFile(this.fileOf(id)) : null;
+    return { id, data: own ?? Buffer.from(stableJson(this.o.data(r)), "utf-8"), modifiedAt: this.modifiedAt(id) };
+  }
+
+  /**
+   * Bring back a record that was deleted, from its copy: the same bytes, and the same time, because it is not new (notices.ts reads
+   * the time as its arrival). False when something is at its name again: that stays as it is. An old single file is split first.
+   */
+  putBack({ id, data, modifiedAt }: RecordCopy): boolean {
+    this.refuse();
+    const file = this.fileOf(id);
+    if (this.find(id) || taken(file)) return false;
+    this.split();
+    atomicWrite(file, data);
+    if (modifiedAt !== null) {
+      // Half a millisecond on: a time given in seconds is rounded, and must not come out as the millisecond before.
+      const at = (modifiedAt + 0.5) / 1000;
+      try {
+        fs.utimesSync(file, at, at);
+      } catch {
+        /* it then reads as new */
+      }
+    }
+    this.scan();
+    return true;
   }
 
   /**

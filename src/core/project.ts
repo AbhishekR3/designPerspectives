@@ -23,8 +23,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { prune, syncViews } from "./diagrams.js";
 import { DECISIONS_DIR, decisionsDir, decisionsStamp, readDecisions, writeDecisions } from "./decisions.js";
+import { FileJournal } from "./fileJournal.js";
 import { syncFlows } from "./flows.js";
-import { logError } from "./logContext.js";
 import { atomicWrite, stableJson } from "./util.js";
 import { ModelError } from "./modelEdits.js";
 import { emptySidecar, NEW_PROJECT_CHARACTERISTICS, parseSidecar, sidecarData, type Sidecar } from "./designPerspectivesFile.js";
@@ -75,6 +75,8 @@ export type StepWay = "undo" | "redo";
  */
 export interface StepEffect {
   readonly kind: "update" | "apply";
+  /** The step in words, for a refusal: `the apply of draft "Plan"`. */
+  readonly what?: string;
   /** Refuse with a ModelError, before anything is changed. */
   check?(way: StepWay): void;
   before?(way: StepWay): void;
@@ -98,48 +100,6 @@ export interface StepOutcome {
 /** The model before the step (on the undo stack) or after it (on the redo stack), and the step's effect. */
 type Step = [Workspace, Sidecar, Decision[], StepEffect?];
 type Stamp = string;
-
-/** Files as they were before a write, to put back byte for byte when it fails. */
-class FileJournal {
-  /** null: there was nothing at that name. */
-  private files = new Map<string, Buffer | null>();
-  /** Folders that were not there. */
-  private folders = new Set<string>();
-
-  /** Record `file` before it is written or removed. What is no plain file (a link) is not recorded, and so not put back. */
-  readonly keep = (file: string): void => {
-    if (this.files.has(file)) return;
-    if (!fs.existsSync(path.dirname(file))) this.folders.add(path.dirname(file));
-    try {
-      if (fs.lstatSync(file).isFile()) this.files.set(file, fs.readFileSync(file));
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-      this.files.set(file, null);
-    }
-  };
-
-  /** Put back what differs. Returns whether all of it is as it was; a failure is logged and the rest still runs. */
-  restore(): boolean {
-    let whole = true;
-    for (const [file, was] of this.files) {
-      try {
-        if (was === null) fs.rmSync(file, { force: true });
-        else if (!fs.existsSync(file) || !was.equals(fs.readFileSync(file))) atomicWrite(file, was);
-      } catch (e) {
-        whole = false;
-        logError(`Could not restore ${file}:`, e);
-      }
-    }
-    for (const dir of this.folders) {
-      try {
-        fs.rmdirSync(dir); // only when it is empty
-      } catch {
-        /* it was not made, or holds something else by now */
-      }
-    }
-    return whole;
-  }
-}
 
 function stampOf(file: string): string {
   try {
@@ -277,9 +237,13 @@ export class Project implements ModelSource {
     return { result, workspace: ws, sidecar: sc, decisions: decs };
   }
 
-  /** Run `fn` on copies of the model; keep the result only if it adds no validation error. */
-  edit<T>(fn: (ws: Workspace, sc: Sidecar, decisions: Decision[]) => T, record = true): T {
+  /** Run `fn` on copies of the model; keep the result only if it adds no validation error. `effect`: what the step does beside the model (the apply of a draft), all or nothing with it. */
+  edit<T>(fn: (ws: Workspace, sc: Sidecar, decisions: Decision[]) => T, record = true, effect?: StepEffect): T {
     const { result, workspace: ws, sidecar: sc, decisions: decs } = this.dryEdit(fn);
+    if (effect) {
+      this.take([ws, sc, decs, effect], effect);
+      return result;
+    }
     const was = this.now();
     // An edit that is no undo step (boxes placed by the automatic layout, a detail saved with the edit before it) is the
     // app's, not the person's: `onWrite` is not told (a draft does not note it as a change, DRF-03).
@@ -294,8 +258,13 @@ export class Project implements ModelSource {
    */
   commit(model: { workspace: Workspace; sidecar: Sidecar; decisions: Decision[] }, effect: StepEffect): void {
     this.reloadIfChanged();
+    this.take([model.workspace, model.sidecar, model.decisions, effect], effect);
+  }
+
+  /** Take a new step with an effect. */
+  private take(step: Step, effect: StepEffect): void {
     const was = this.now(effect);
-    this.run("redo", [model.workspace, model.sidecar, model.decisions, effect]);
+    this.run("redo", step);
     this.record(was);
     this.onWrite?.();
     effect.done?.("redo");

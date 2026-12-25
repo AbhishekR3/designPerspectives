@@ -121,40 +121,31 @@ export function registerDrafts(app: Hono, ctx: Ctx): void {
   });
 
   /**
-   * Apply. `deleteThreads`: threads to delete once the model is written. Each is deleted only when it is about an
-   * object main had before this apply and does not have after it (the offer, computed again against the result), and
-   * the person may delete it (`whyNotDelete`). Anything else, and a delete that fails, is listed in `threadsKept` with
-   * why; it never undoes the apply.
+   * Apply. `deleteThreads`: threads to delete with it. Each is deleted only when it is about an object main had before
+   * this apply and does not have after it (the offer, computed again against the result), and the person may delete it
+   * (`whyNotDelete`). Anything else, and a delete that fails, is listed in `threadsKept` with why; it never undoes the
+   * apply. Undoing the apply brings the deleted ones back (DRF-01).
    */
   app.post("/api/drafts/:id/apply", async (c) => {
     const b = await body(c);
     const sent = isObj(b) && b.deleteThreads !== undefined ? strList(b.deleteThreads, '"deleteThreads"') : [];
     if (sent.length > MAX_THREADS) throw new HttpError(422, `"deleteThreads" can name at most ${MAX_THREADS} threads.`);
-    const wanted = [...new Set(sent)];
-    ctx.project.reloadIfChanged();
-    const before = ctx.project.workspace; // an edit replaces the workspace and keeps this one as the undo step
-    const outcome = drafts.apply(c.req.param("id"), { code: codeFlag(isObj(b) ? b.code : undefined) });
-    const threadsDeleted: string[] = [];
-    const threadsKept: { id: string; reason: string }[] = [];
-    if (wanted.length) {
-      const all = new Map(comments.list().map((t) => [t.id, t]));
-      const offered = new Set(offerFor(before, ctx.project.workspace).map((t) => t.id));
-      for (const id of wanted) {
-        const t = all.get(id);
-        const why = !t ? "That comment no longer exists." : !offered.has(id) ? "It is not about an object this apply removed." : whyNotDelete(c, t);
-        if (why) {
-          threadsKept.push({ id, reason: why });
-          continue;
-        }
-        try {
-          comments.remove(id);
-          threadsDeleted.push(id);
-        } catch (e) {
-          threadsKept.push({ id, reason: e instanceof Error ? e.message : "It could not be deleted." });
-        }
-      }
-    }
+    const outcome = drafts.applyAndReport(c.req.param("id"), {
+      code: codeFlag(isObj(b) ? b.code : undefined),
+      threads: {
+        store: comments,
+        wanted: [...new Set(sent)],
+        whyNot: (before, after) => {
+          const all = new Map(comments.list().map((t) => [t.id, t]));
+          const offered = new Set(offerFor(before, after).map((t) => t.id));
+          return (id) => {
+            const t = all.get(id);
+            return !t ? "That comment no longer exists." : !offered.has(id) ? "It is not about an object this apply removed." : whyNotDelete(c, t);
+          };
+        },
+      },
+    });
     // `kept` and `held`: an import draft with items not accepted stays, with those items (COD-02).
-    return c.json({ ok: true, ...outcome, threadsDeleted, threadsKept } satisfies ApplyResponse);
+    return c.json({ ok: true, ...outcome } satisfies ApplyResponse);
   });
 }

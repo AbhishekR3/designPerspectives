@@ -30,6 +30,53 @@ export function atomicWrite(file: string, text: string | Uint8Array, mode?: numb
   }
 }
 
+/**
+ * A plain file's bytes, never read through a link: null when it is missing, a link, or not a plain file. The type is
+ * looked at before the file is opened, so a FIFO never blocks, and the open refuses a link put there in between.
+ */
+export function readPlainFile(file: string): Buffer | null {
+  try {
+    if (!fs.lstatSync(file).isFile()) return null;
+  } catch {
+    return null;
+  }
+  let fd: number | null = null;
+  try {
+    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    return fs.fstatSync(fd).isFile() ? fs.readFileSync(fd) : null;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== null) fs.closeSync(fd);
+  }
+}
+
+/** Whether anything is at `file`, a link included (even one that points nowhere). */
+export function present(file: string): boolean {
+  try {
+    fs.lstatSync(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether `dir` is a folder itself, never a link to one. */
+export function realFolder(dir: string): boolean {
+  try {
+    return fs.lstatSync(dir).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** `*` in the `.gitignore` of a private folder, so that git picks up nothing in it (a link or another text there is replaced, never followed). */
+export function ignoreAll(dir: string): void {
+  const file = path.join(dir, ".gitignore");
+  if (readPlainFile(file)?.equals(Buffer.from("*\n"))) return;
+  atomicWrite(file, "*\n", 0o600);
+}
+
 /** Create `file` with `text` only if nothing is there yet, never half-written: the text goes to a temporary
  *  file beside it (created with `mode`, so it is never readable with wider permissions), is flushed to disk,
  *  and is then hard-linked into place, which fails if `file` exists (on a disk without hard links the file is created

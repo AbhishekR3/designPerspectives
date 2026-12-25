@@ -1,6 +1,6 @@
 /** Read routes: health, state, diagrams and changes, plus undo / redo and backtracking. */
 
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import { searchGate } from "../../assistant/fileGate.js";
 import { backtrack, type HistorySources } from "../../core/backtrack.js";
 import { wrongIds } from "../../core/checklist.js";
@@ -8,8 +8,9 @@ import { DiskCode, NO_CODE } from "../../core/codeFiles.js";
 import { compareDiagram, diagramOf, diffModels } from "../../core/diff.js";
 import { commitTime } from "../../core/git.js";
 import { notesOf } from "../../core/notesList.js";
-import { version } from "../../core/project.js";
-import type { ChangeSet } from "../../shared/types.js";
+import { version, type StepWay } from "../../core/project.js";
+import type { ChangeSet, UndoneApply, UndoResponse } from "../../shared/types.js";
+import { decide } from "../auth.js";
 import { codePair, HttpError, state, type Ctx, type Selection } from "../routeContext.js";
 
 export function registerRead(app: Hono, ctx: Ctx): void {
@@ -43,12 +44,26 @@ export function registerRead(app: Hono, ctx: Ctx): void {
   app.get("/api/notes", (c) => c.json(notesOf(sel().src.workspace)));
 }
 
-/** Undo and redo of the selected (editable) model. */
+/**
+ * Undo and redo of the selected (editable) model. A step that is the apply of a draft also changes the code folder, the drafts
+ * and the comments, so it asks for `draft.apply` on top of the route's own rule (DRF-01); refused, the step stays where it is.
+ */
 export function registerHistory(app: Hono, ctx: Ctx): void {
-  const { writable } = ctx;
+  const { writable, who } = ctx;
 
-  app.post("/api/undo", (c) => c.json({ ok: writable().undo() }));
-  app.post("/api/redo", (c) => c.json({ ok: writable().redo() }));
+  const take = (c: Context, way: StepWay): Response => {
+    const model = writable();
+    const next = model.peek(way);
+    if (next?.kind === "apply") {
+      const refused = decide("draft.apply", who(c), "main");
+      if (refused) throw new HttpError(403, `The ${way === "undo" ? "last change on main" : "change to do again"} is ${next.what ?? "the apply of a draft"}. ${refused}`);
+    }
+    const step = model.step(way);
+    const applied = step?.effect?.kind === "apply" ? (step.report as UndoneApply) : null;
+    return c.json({ ok: step !== null, ...(applied ? { applied } : {}) } satisfies UndoResponse);
+  };
+  app.post("/api/undo", (c) => take(c, "undo"));
+  app.post("/api/redo", (c) => take(c, "redo"));
 }
 
 /** Backtracking route: from a pipeline stage or flow step back to where its data came from, with code and history. */

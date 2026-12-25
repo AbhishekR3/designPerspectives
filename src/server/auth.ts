@@ -20,6 +20,8 @@
  *   for `draft.discard` / `draft.discard.any`. On main, `edit`. Code files are never changed on main (Wave 16b): `code` there
  *   still asks for `code` and `edit`, and the code routes then refuse everyone (routes/code.ts); planned edits reach the code
  *   folder when their draft is applied (`draft.apply`).
+ * - Undo and redo are an edit of the version shown; when the step on main is the apply of a draft, they also need `draft.apply`
+ *   (routes/readModel.ts asks `decide()` again): undoing one writes code files, drafts and comments (DRF-01).
  * - Opening a file on this computer (Wave 16b, SEC-03: POST /api/open-local, POST /api/code/open-local) is `open`, on a
  *   read-only server too: it changes nothing here. The route allows it only where dp runs on this computer (openLocal.ts).
  *   The project's added open types are `people.manage` (PUT /api/attachments/open-types), and so are the dot paths it adds to
@@ -194,7 +196,7 @@ export const ROUTE_RULES: Record<string, Action> = {
   "PUT /api/decisions/:id": "edit",
   "PATCH /api/decisions/:id/status": "edit",
   "DELETE /api/decisions/:id": "edit",
-  // routes/readModel.ts (undo/redo of the selected version)
+  // routes/readModel.ts (undo/redo of the selected version; a step that is the apply of a draft needs `draft.apply` too, which the route asks)
   "POST /api/undo": "edit",
   "POST /api/redo": "edit",
   // routes/code.ts: a draft's planned code edits (on main the routes refuse: code files change when a draft is applied)

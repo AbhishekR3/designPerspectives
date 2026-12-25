@@ -4,9 +4,10 @@
  * A thread is anchored to an element, a relationship or a diagram by ID and holds replies. Each thread is its
  * own file beside the model (recordFiles.ts), so two people who add threads on different branches do not
  * conflict in git. The files are separate from the model: a comment is a conversation about the model, not part
- * of it, so it has no undo step, is not diffed or merged with drafts, and anyone allowed to comment can write to
- * it. Each file is plain JSON with a stable layout, so it reads well in `git diff`; threads are listed in the
- * order they were started (by time, then ID: a new ID sorts after one made at the same moment).
+ * of it, so it has no undo step of its own (only the threads that the apply of a draft deleted come back when that
+ * apply is undone), is not diffed or merged with drafts, and anyone allowed to comment can write to it. Each file
+ * is plain JSON with a stable layout, so it reads well in `git diff`; threads are listed in the order they were
+ * started (by time, then ID: a new ID sorts after one made at the same moment).
  *
  * A thread file dp cannot read is listed by `problems()` and never written over. The single `comments.json` of
  * an earlier dp is read as it is until the first change, which splits it into thread files (recordFiles.ts).
@@ -52,7 +53,7 @@ import { applyAttachmentChange, attachmentEntry, buildIndex, cleanAttachmentRefs
 import { keyIsValid, parseKey, relLabel, titleOf, validRef } from "./diagrams.js";
 import type { Workspace } from "./workspace.js";
 import { NotFound } from "./project.js";
-import { readRecordData, RecordFiles, type RecordFilesOptions } from "./recordFiles.js";
+import { readRecordData, RecordFiles, type RecordCopy, type RecordFilesOptions } from "./recordFiles.js";
 
 /** The folder of thread files in `architecture/`; an earlier dp kept one `comments.json` instead. */
 export const COMMENTS_DIR = "comments";
@@ -468,6 +469,18 @@ export class CommentStore {
   remove(id: string, allow?: (t: CommentThread) => void): void {
     allow?.(this.need(id));
     this.files.delete(id);
+  }
+
+  /** Thread `id` as it is on disk, for `putBack` after it is deleted (an apply that is undone brings back the threads it deleted). Undefined when there is none. */
+  copyOf(id: string): RecordCopy | undefined {
+    this.files.load();
+    return this.files.copyOf(id);
+  }
+
+  /** Bring back a deleted thread as it was. False when a thread with its ID is there again: that one stays. No limit applies: it was there before. */
+  putBack(copy: RecordCopy): boolean {
+    this.files.load();
+    return this.files.putBack(copy);
   }
 
   /** Delete a reply. `allow` sees the thread and the reply first and throws to refuse. */

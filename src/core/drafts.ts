@@ -20,8 +20,10 @@
  * main, draft := the new main with the held items on top. Writes, in this order: planned code files, main,
  * the draft's model files, the base copy, the import ledger, the review file. A crash after main is written
  * leaves the draft as it was (or rebased with the old base): applying it again finds the accepted items
- * already in main (no-ops) and still holds the rest. A failure while writing puts main, the draft and the
- * code back as they were. Undoing the apply restores main only (as for any apply, DRF-01).
+ * already in main (no-ops) and still holds the rest.
+ *
+ * An apply is one step of main's history (applyStep.ts, DRF-01): a failure while writing puts back everything that was written, and
+ * undoing it brings back the draft, the code files and the deleted comments too, from the copy in `.dp/trash/` (recovery.ts).
  *
  * Updating a draft from main (`rebase`, Wave 18; the rules are in rebase.ts): the draft becomes the merge of the three versions with
  * a person's choices, and `base/` becomes main as it is. Nothing is held back of an import draft: its review goes on. The draft's
@@ -32,32 +34,45 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { writeCodeFile } from "./codeMap.js";
+import { AppliedDraft, type ThreadRemoval } from "./applyStep.js";
 import { refsInVersion } from "./attachmentRefs.js";
 import { ChecklistStore, checklistPath, reviewedDrafts } from "./checklist.js";
-import { CodePlan, DiskCode, inProtectedFolder, OverlayCode, PROTECTED_MESSAGE, safePath, sha1, type PlannedFile } from "./codeFiles.js";
+import { CodePlan, DiskCode, inProtectedFolder, OverlayCode, PROTECTED_MESSAGE, sha1 } from "./codeFiles.js";
 import { diffModels, type Snapshot } from "./diff.js";
 import { buildPlanItems, codingPlan } from "./codingPlan.js";
 import type { CodeSource } from "./codeFiles.js";
-import { DECISION_FILE_RE, DECISIONS_DIR, decisionNumbersIn, planRenumbering, serializeDecision, writeDecisions } from "./decisions.js";
+import { DECISIONS_DIR, decisionNumbersIn, planRenumbering, writeDecisions } from "./decisions.js";
 import type { DotRule } from "./dotPaths.js";
+import { BASE_DIR, DRAFT_FILE, modelFilesOf, readModelFiles, sameModelFiles, writeModelFiles, type ModelFiles } from "./draftFiles.js";
+import { removeEmptyFolder } from "./fileJournal.js";
 import { logError } from "./logContext.js";
-import { isObj, stableJson } from "./util.js";
+import { isObj, present, readPlainFile, realFolder, stableJson } from "./util.js";
 import { changedKeys, merge3, modelOf, revertClosure, revertUnits, type ClosureOptions } from "./merge.js";
-import { dropPending, dropReview, foldApplied, importFilePath, pendingPath, reviewPath } from "../import/lastImport.js";
+import { dropPending, dropReview, importFilePath, pendingPath, reviewPath } from "../import/lastImport.js";
 import { ModelError, slugify, unique } from "./modelEdits.js";
 import { FileSnapshot, NotFound, Project, SIDECAR_FILE, WORKSPACE_FILE, atomicWrite, type StepEffect, type StepWay } from "./project.js";
 import { planRebase, type RebaseResult, type Version } from "./rebase.js";
 import { flatten, isLayoutUnit, sameUnit, unflatten, unitLabel, UnitError, type Units } from "./modelUnits.js";
-import type { Sidecar } from "./designPerspectivesFile.js";
 import type { Workspace } from "./workspace.js";
 import { addedErrors, errors } from "./validate.js";
 import { isoDay } from "../shared/decisionAlerts.js";
-import type { ApplyHeld, ApplyOutcome, ApplyPreview, CodingPlan, Conflict, Decision, DecisionRenumber, DraftInfo, RebaseChoice, RebasePreview, RebaseResponse } from "../shared/types.js";
+import type {
+  ApplyHeld,
+  ApplyOutcome,
+  ApplyPreview,
+  ApplyResponse,
+  ChangeSet,
+  CodingPlan,
+  Conflict,
+  DecisionRenumber,
+  DraftInfo,
+  RebaseChoice,
+  RebasePreview,
+  RebaseResponse,
+} from "../shared/types.js";
 
+export { BASE_DIR, DRAFT_FILE };
 export const DRAFTS_DIR = "drafts";
-export const DRAFT_FILE = "draft.json";
-export const BASE_DIR = "base";
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,80}$/;
 
 /** What an apply guard holds back: review item key → the draft's unit keys that carry the item. */
@@ -73,6 +88,8 @@ export interface DraftHooks {
   applyGuard(drafts: Drafts, id: string): ApplyHold | null;
   /** After a partial apply, once the draft holds only the held items (e.g. forget the applied items). */
   afterPartialApply?(drafts: Drafts, id: string): void;
+  /** A partial apply was undone, and the review was changed since: the items that `afterPartialApply` took out come back, as accepted. `before`: the review file's text before the apply. */
+  undoPartialApply?(drafts: Drafts, id: string, before: string): void;
 }
 
 let hooks: DraftHooks | null = null;
@@ -92,6 +109,27 @@ interface ApplyPlan {
   renumbered: DecisionRenumber[];
 }
 
+/** How an apply goes: `code`: whether it writes the planned code edits too (default yes); `threads`: the comments to delete with it. */
+export interface ApplyOptions {
+  code?: boolean;
+  threads?: ThreadRemoval;
+}
+
+/** What an apply did, for who wants to know of it (`Drafts.afterApply`). */
+export interface ApplyRecord {
+  draft: { id: string; title: string; description: string; author: string | null };
+  /** The draft stayed, with what was not accepted (an import applied in part). */
+  kept: boolean;
+  /** What the apply changed in the main model. */
+  changes: ChangeSet;
+  /** What it wrote or removed in `architecture/`, relative to the project folder; a draft that went is its folder (`architecture/drafts/<id>`). */
+  files: string[];
+  /** The files it wrote or removed in the code folder, relative to that. */
+  codeFiles: string[];
+  /** The IDs of the comment threads it deleted. */
+  threadsDeleted: string[];
+}
+
 /** Apply was refused; `conflicts` says why. */
 export class ApplyConflict extends Error {
   constructor(readonly conflicts: Conflict[]) {
@@ -109,27 +147,6 @@ export class RebaseConflict extends Error {
   }
 }
 
-/**
- * A plain file's bytes, never read through a link: null when it is missing, a link, or not a plain file. The type is
- * looked at before the file is opened, so a FIFO never blocks, and the open refuses a link put there in between.
- */
-function readPlainFile(file: string): Buffer | null {
-  try {
-    if (!fs.lstatSync(file).isFile()) return null;
-  } catch {
-    return null;
-  }
-  let fd: number | null = null;
-  try {
-    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
-    return fs.fstatSync(fd).isFile() ? fs.readFileSync(fd) : null;
-  } catch {
-    return null;
-  } finally {
-    if (fd !== null) fs.closeSync(fd);
-  }
-}
-
 /** The keys of a draft.json, or null when it is missing or cannot be read (a link or anything but a plain file is never read). */
 function readMeta(file: string): Record<string, unknown> | null {
   const data = readPlainFile(file);
@@ -139,16 +156,6 @@ function readMeta(file: string): Record<string, unknown> | null {
     return isObj(m) ? m : null;
   } catch {
     return null;
-  }
-}
-
-/** Whether anything is at `file`, a link included (even one that points nowhere). */
-function present(file: string): boolean {
-  try {
-    fs.lstatSync(file);
-    return true;
-  } catch {
-    return false;
   }
 }
 
@@ -171,6 +178,11 @@ export class Drafts {
   private behindCache = new Map<string, { key: string; n: number }>();
   /** Each draft's base key (`baseKey`), by the base file's inode, size and time when it was hashed. */
   private baseKeys = new Map<string, { stamp: string; key: string }>();
+  /**
+   * The one place to be told of an apply: each is called once, after everything of the apply is done, never for an undo or a redo.
+   * A returned text (one sentence) goes into `ApplyResponse.notes`. One that throws is logged, and the apply stands.
+   */
+  readonly afterApply: ((record: ApplyRecord) => string | void)[] = [];
 
   /**
    * `author`: who new drafts are credited to when the client does not say (e.g. the git user name).
@@ -238,6 +250,7 @@ export class Drafts {
     }
   }
 
+  /** `mainRead`: main was read, so how far it moved can be said (else 0). */
   private describe(id: string, mainRead: boolean): DraftInfo {
     const f = this.folder(id);
     // No or broken draft.json (or a link): fall back to the folder name.
@@ -328,13 +341,18 @@ export class Drafts {
     }
   }
 
+  /** The IDs of the drafts that undoing or redoing an apply may bring back: a new draft gets another one, or it would be in their way. */
+  private inHistory(): string[] {
+    return [...this.main.undoStack, ...this.main.redoStack].flatMap(([, , , effect]) => (effect instanceof AppliedDraft ? [effect.id] : []));
+  }
+
   /** `created`: the date recorded (YYYY-MM-DD; default today on this computer), so a generated draft can be made byte for byte again. */
   create(title: string, description = "", author?: string | null, created?: string): string {
     const t = title.trim();
     if (!t) throw new ModelError("A draft needs a name.");
     if (this.list().some((d) => d.title === t)) throw new ModelError(`A draft named "${t}" already exists.`);
     this.main.reloadIfChanged();
-    const taken = new Set([...(fs.existsSync(this.dir) ? fs.readdirSync(this.dir) : []), ...this.reviewed()]);
+    const taken = new Set([...(fs.existsSync(this.dir) ? fs.readdirSync(this.dir) : []), ...this.reviewed(), ...this.inHistory()]);
     const id = unique(slugify(t).slice(0, 60), taken);
     const f = path.join(this.dir, id);
     // Import state left by a draft folder deleted by hand would otherwise attach to this new draft.
@@ -408,19 +426,18 @@ export class Drafts {
 
   /** Discard a draft: delete its folder (and, for an import draft, its pending ledger, review state and import file). */
   remove(id: string): void {
-    this.drop(id, false);
-  }
-
-  /** `applied`: the draft was applied whole; its import file is kept as the record of what was proposed. */
-  private drop(id: string, applied: boolean): void {
     const f = this.folder(id);
     fs.rmSync(f, { recursive: true, force: true });
     dropPending(this.main.dir, id); // a discarded import draft leaves nothing in the import ledger
-    dropReview(this.main.dir, id, { keepFile: applied });
-    this.open.delete(id);
-    this.bases.delete(id);
-    this.behindCache.delete(id);
-    this.baseKeys.delete(id);
+    dropReview(this.main.dir, id);
+    this.forget(id);
+  }
+
+  /** Read the draft from disk again at the next look; its undo history goes. */
+  private forget(id: string): void {
+    const p = this.open.get(id);
+    if (p) [p.undoStack, p.redoStack] = [[], []];
+    for (const cache of [this.open, this.bases, this.behindCache, this.baseKeys]) cache.delete(id);
   }
 
   /**
@@ -535,15 +552,21 @@ export class Drafts {
   /** Merge the draft into the main model (one undo step there); with `code`, also write the planned
    *  code edits to the code folder. Then delete the draft.
    *
-   *  All or nothing: the code files are written first, each one backed up; then the model is
-   *  applied. If either step fails, every touched file is put back as it was (created files and
+   *  All or nothing (applyStep.ts): if a step fails, every touched file is put back as it was (created files and
    *  folders removed), the error is rethrown, and the draft stays.
    *
    *  An import draft with items that are not accepted is applied in part (see the header): the held
    *  items stay in the draft, rebased on the new main, and so do its planned code edits (written again
    *  on a later apply, which finds them already there). Refused with a ModelError when nothing is accepted. */
-  apply(id: string, opts: { code?: boolean } = {}): ApplyOutcome {
+  apply(id: string, opts: ApplyOptions = {}): ApplyOutcome {
+    const { kept, held, renumbered } = this.applyAndReport(id, opts);
+    return { kept, held, renumbered };
+  }
+
+  /** The same with everything the apply route answers: the comments that were deleted, what an undo brings back, and the notes of `afterApply`. */
+  applyAndReport(id: string, opts: ApplyOptions = {}): Omit<ApplyResponse, "ok"> {
     const withCode = opts.code ?? true;
+    const { main } = this;
     const { merged, conflicts, hold, renumbered } = this.planApply(id);
     const all = [...conflicts, ...(withCode ? this.codeConflicts(id) : [])];
     if (all.length || !merged) throw new ApplyConflict(all);
@@ -553,46 +576,66 @@ export class Drafts {
     }
     const rebased = hold?.rebased ?? null;
     if (hold && !rebased) throw new ApplyConflict([{ label: "Draft", reason: "The held items could not be kept in the draft." }]);
-    const journal = new CodeJournal();
-    const before = { ws: this.main.workspace, sc: this.main.sidecar, decs: this.main.decisions, undo: this.main.undoStack.length };
-    let mainWritten = false;
-    const draftBackup = rebased ? new FolderBackup(this.folder(id)) : null;
-    try {
-      if (withCode) this.writeCode(id, journal);
-      this.main.edit((ws, sc, decs) => {
+    const { title, description, author } = this.describe(id, false);
+    const folder = this.folder(id);
+    const before = { workspace: main.workspace, sidecar: main.sidecar, decisions: main.decisions };
+    const step = new AppliedDraft({
+      main,
+      id,
+      title,
+      folder,
+      plan: withCode ? this.codePlan(id) : null,
+      partial: rebased && {
+        keep: () => this.keepHeld(id, rebased),
+        applied: () => hooks?.afterPartialApply?.(this, id),
+        undone: (review) => hooks?.undoPartialApply?.(this, id, review),
+        refuseLinks: () => this.refuseLinks(id, folder, "the step cannot be taken"),
+      },
+      threads: opts.threads ?? null,
+      forget: () => this.forget(id),
+      now: this.opts.now ?? Date.now,
+    });
+    main.edit(
+      (ws, sc, decs) => {
         replaceContents(ws, merged.workspace);
         replaceContents(sc, merged.sidecar);
         decs.splice(0, decs.length, ...(merged.decisions ?? []));
-      });
-      mainWritten = true;
-      if (rebased) this.keepHeld(id, rebased);
-    } catch (e) {
-      if (mainWritten) this.restoreMain(before);
-      if (draftBackup) {
-        draftBackup.restore();
-        this.open.delete(id);
-        this.bases.delete(id);
-      }
-      journal.rollback();
-      throw e;
-    }
-    try {
-      // An import draft: what it wrote and main now holds becomes the import ledger's base (import/lastImport.ts);
-      // a partial apply keeps the entries of the held items pending.
-      foldApplied(this.main.dir, this.main.workspace, id, { keepPending: !!rebased });
-    } catch (e) {
-      logError(`designPerspectives: could not update the import ledger after applying draft "${id}":`, e);
-    }
-    if (rebased) {
+      },
+      true,
+      step,
+    );
+    const { threadsDeleted, threadsKept } = step;
+    const kept = !!rebased;
+    const notes = this.tell(() => ({
+      draft: { id, title, description, author: author ?? null },
+      kept,
+      changes: diffModels(before, main, "main"),
+      files: step.written(),
+      codeFiles: step.codeWritten(),
+      threadsDeleted,
+    }));
+    return { kept, held: hold?.held.items ?? 0, renumbered, threadsDeleted, threadsKept, ...step.undoes, notes };
+  }
+
+  /** Call `afterApply`. The apply is done, so nothing that goes wrong here reaches the caller. */
+  private tell(record: () => ApplyRecord): string[] {
+    if (!this.afterApply.length) return [];
+    const notes: string[] = [];
+    const quietly = <T>(work: () => T): T | undefined => {
       try {
-        hooks?.afterPartialApply?.(this, id);
+        return work();
       } catch (e) {
-        logError(`designPerspectives: could not update the review of draft "${id}" after a partial apply:`, e);
+        logError("Something that follows an apply failed; the apply itself is done:", e);
+        return undefined;
       }
-      return { kept: true, held: hold!.held.items, renumbered };
+    };
+    const made = quietly(record);
+    if (!made) return [];
+    for (const after of this.afterApply) {
+      const note = quietly(() => after(made));
+      if (note) notes.push(note);
     }
-    this.drop(id, true);
-    return { kept: false, held: 0, renumbered };
+    return notes;
   }
 
   /** What updating the draft from main would do with these choices, and what is still open. Nothing is written. */
@@ -615,9 +658,9 @@ export class Drafts {
     if (preview.unused.length) throw new ModelError("Main or the draft changed since you chose. Look at the update again.");
     if (!merged) throw new RebaseConflict(preview);
     const folder = this.folder(id);
-    this.refuseLinks(id, folder);
+    this.refuseLinks(id, folder, "the draft is not updated");
     const now: Version = { workspace: main.workspace, sidecar: main.sidecar, decisions: main.decisions };
-    const swap = new BaseSwap(path.join(folder, BASE_DIR), baseFilesOf(main), [{ workspace: base.workspace, decisions: base.decisions }, now], (way) => {
+    const swap = new BaseSwap(path.join(folder, BASE_DIR), modelFilesOf(main), [{ workspace: base.workspace, decisions: base.decisions }, now], (way) => {
       this.followNewNames(id, preview, way);
     });
     draft.commit(merged, swap);
@@ -645,11 +688,11 @@ export class Drafts {
     );
   }
 
-  /** Refuse to update a draft whose files dp could not put back after a failure, or would write through: a link in place of one of its folders or model files. */
-  private refuseLinks(id: string, folder: string): void {
+  /** Refuse to change a draft whose files dp could not put back after a failure, or would write through: a link in place of one of its folders or model files. `so`: what does not happen, for the message. */
+  private refuseLinks(id: string, folder: string, so: string): void {
     const named = (...parts: string[]): string => [path.basename(this.main.dir), DRAFTS_DIR, id, ...parts].join("/");
     const refuse = (what: string): never => {
-      throw new ModelError(`${what} is a link, or something else than dp makes there, so the draft is not updated. Put the real file or folder back, then try again.`);
+      throw new ModelError(`${what} is a link, or something else than dp makes there, so ${so}. Put the real file or folder back, then try again.`);
     };
     for (const sub of [[], [BASE_DIR]]) {
       const dir = path.join(folder, ...sub);
@@ -694,51 +737,6 @@ export class Drafts {
     const base = this.base(id);
     writeDecisions(dir, base.decisions, this.main.decisions);
     this.base(id); // reload the cached copy
-  }
-
-  /** Put main back as it was before an apply that failed after writing it (and forget that undo step). */
-  private restoreMain(before: { ws: Workspace; sc: Sidecar; decs: Decision[]; undo: number }): void {
-    try {
-      this.main.write(before.ws, before.sc, before.decs);
-      this.main.undoStack.splice(before.undo);
-      this.main.redoStack = [];
-    } catch (e) {
-      logError("designPerspectives: could not put the main model back after a failed apply:", e);
-    }
-  }
-
-  private writeCode(id: string, journal: CodeJournal): void {
-    const plan = this.codePlan(id);
-    const root = this.main.codeRoot;
-    for (const [rel, p] of plan.files()) {
-      try {
-        this.writeOne(root, rel, p, plan, journal);
-      } catch (e) {
-        if (e instanceof ModelError) throw e;
-        // A file system error (e.g. ENOTDIR, EACCES): name the file, not the absolute path.
-        const code = (e as NodeJS.ErrnoException).code;
-        throw new ModelError(`Could not write ${rel} in the code folder${code ? ` (${code})` : ""}. Nothing was applied.`);
-      }
-    }
-  }
-
-  private writeOne(root: string | null, rel: string, p: PlannedFile, plan: CodePlan, journal: CodeJournal): void {
-    const target = safePath(root, rel);
-    if (p.change === "deleted") {
-      if (!fs.existsSync(target)) return;
-      journal.backup(target);
-      fs.rmSync(target, { force: true });
-      return;
-    }
-    const content = plan.content(rel) ?? "";
-    if (fs.existsSync(target)) {
-      if (fs.readFileSync(target, "utf-8") === content) return;
-      journal.backup(target);
-      writeCodeFile(root, rel, content, null);
-    } else {
-      journal.backup(target);
-      atomicWrite(target, content);
-    }
   }
 
   /**
@@ -831,99 +829,6 @@ export class Drafts {
 
 const sameIn = (a: Units, b: Units, key: string): boolean => sameUnit(a.get(key), b.get(key));
 
-/** Whether `dir` is a folder itself, never a link to one. */
-function realFolder(dir: string): boolean {
-  try {
-    return fs.lstatSync(dir).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
-/**
- * The model files of a draft folder (its own and its base copy's) and its draft.json, byte for byte, to put back after a
- * failed write. Only plain files are recorded, each read without following a link (`readPlainFile`), and nothing behind a
- * `base/` or decisions folder that is a link. `restore` writes back only what was recorded and removes only the names that
- * appeared after the backup: a link, or anything else that was there and is not a plain file, is left as it is. Otherwise a
- * decision file that is a link would come back as a plain copy of what it points to, and the decisions routes serve a
- * plain file (security review of Wave 34, finding A).
- */
-class FolderBackup {
-  private files = new Map<string, Buffer>();
-  /** Each decision folder, with the names it held at the backup (none when it was not there). */
-  private dirs: { dir: string; names: Set<string> }[] = [];
-
-  constructor(folder: string) {
-    const base = path.join(folder, BASE_DIR);
-    // A base/ that is a link is left alone; one that is not there yet is a folder still to come.
-    const withBase = !present(base) || realFolder(base);
-    const own = [WORKSPACE_FILE, SIDECAR_FILE].map((f) => path.join(folder, f));
-    const inBase = withBase ? [WORKSPACE_FILE, SIDECAR_FILE].map((f) => path.join(base, f)) : [];
-    // draft.json too: a rebase that is rolled back takes its `changed` record (DRF-03) back with it.
-    for (const f of [...own, ...inBase, path.join(folder, DRAFT_FILE)]) {
-      const data = readPlainFile(f);
-      if (data) this.files.set(f, data);
-    }
-    for (const dir of [path.join(folder, DECISIONS_DIR), ...(withBase ? [path.join(base, DECISIONS_DIR)] : [])]) {
-      if (!present(dir)) {
-        this.dirs.push({ dir, names: new Set() });
-        continue;
-      }
-      if (!realFolder(dir)) continue; // a link, or a file: left alone
-      const names = new Set(fs.readdirSync(dir));
-      for (const n of names) {
-        const data = readPlainFile(path.join(dir, n));
-        if (data) this.files.set(path.join(dir, n), data);
-      }
-      this.dirs.push({ dir, names });
-    }
-  }
-
-  /** Write every recorded file back and remove what appeared in the decision folders after the backup. Failures are logged, and the rest still runs. */
-  restore(): void {
-    for (const { dir, names } of this.dirs) {
-      if (!realFolder(dir)) continue;
-      let now: string[] = [];
-      try {
-        now = fs.readdirSync(dir);
-      } catch (e) {
-        logError(`Could not list ${dir}:`, e);
-      }
-      for (const n of now) {
-        if (names.has(n)) continue;
-        try {
-          fs.rmSync(path.join(dir, n), { force: true });
-        } catch (e) {
-          logError(`Could not remove ${path.join(dir, n)}:`, e);
-        }
-      }
-    }
-    for (const [f, content] of this.files) {
-      try {
-        // Into a new file renamed over the old one, byte for byte: a link that is there now is replaced, never written
-        // through, and a temporary file that could not be renamed is removed (atomicWrite).
-        atomicWrite(f, content);
-      } catch (e) {
-        logError(`Could not restore ${f}:`, e);
-      }
-    }
-  }
-}
-
-/** The files of a base copy, by their path in `base/`. */
-type BaseFiles = Map<string, Buffer>;
-
-/** Main's model files as a draft's base copy holds them (as `create` copies them). */
-function baseFilesOf(main: Project): BaseFiles {
-  const text = (s: string): Buffer => Buffer.from(s, "utf-8");
-  const out: BaseFiles = new Map([
-    [WORKSPACE_FILE, fs.readFileSync(main.wsPath)],
-    [SIDECAR_FILE, fs.existsSync(main.scPath) ? fs.readFileSync(main.scPath) : text(stableJson({ version: 1 }))],
-  ]);
-  for (const d of main.decisions) out.set(path.join(DECISIONS_DIR, d.file), readPlainFile(path.join(main.decisionsDir, d.file)) ?? text(serializeDecision(d)));
-  return out;
-}
-
 /**
  * The effect of the undo step of an update from main: the draft's `base/` becomes the new main with it, and the old base again, byte
  * for byte, when it is undone. On the way there the draft is written before its base, on the way back after it: whichever of the two
@@ -931,48 +836,27 @@ function baseFilesOf(main: Project): BaseFiles {
  */
 class BaseSwap implements StepEffect {
   readonly kind = "update";
-  private readonly from: BaseFiles;
+  private readonly from: ModelFiles;
   private readonly hadDecisions: boolean;
 
   /** `to`: the files of the new base copy. `versions`: the models of the old and the new one. `followed`: called when the step was taken. */
   constructor(
     private readonly dir: string,
-    private readonly to: BaseFiles,
+    private readonly to: ModelFiles,
     private readonly versions: Pick<Version, "workspace" | "decisions">[],
     private readonly followed: (way: StepWay) => void,
   ) {
     this.hadDecisions = present(path.join(dir, DECISIONS_DIR));
-    this.from = this.read();
+    this.from = readModelFiles(dir);
   }
 
-  /** The base copy as it is now: the two model files and the decision records. */
-  private read(): BaseFiles {
-    const out: BaseFiles = new Map();
-    const decisions = path.join(this.dir, DECISIONS_DIR);
-    const records = realFolder(decisions) ? fs.readdirSync(decisions).filter((n) => DECISION_FILE_RE.test(n)) : [];
-    for (const f of [WORKSPACE_FILE, SIDECAR_FILE, ...records.map((n) => path.join(DECISIONS_DIR, n))]) {
-      const data = readPlainFile(path.join(this.dir, f));
-      if (data) out.set(f, data);
-    }
-    return out;
-  }
-
-  private put(files: BaseFiles): void {
-    const now = this.read();
-    for (const [f, data] of files) if (!now.get(f)?.equals(data)) atomicWrite(path.join(this.dir, f), data);
-    for (const f of now.keys()) if (!files.has(f)) fs.rmSync(path.join(this.dir, f), { force: true });
-    if (files !== this.from || this.hadDecisions) return;
-    try {
-      fs.rmdirSync(path.join(this.dir, DECISIONS_DIR)); // the update made it; it stays when it holds something else
-    } catch {
-      /* not made, or not empty */
-    }
+  private put(files: ModelFiles): void {
+    writeModelFiles(this.dir, files);
+    if (files === this.from && !this.hadDecisions) removeEmptyFolder(path.join(this.dir, DECISIONS_DIR)); // the update made it; it stays when it holds something else
   }
 
   check(way: StepWay): void {
-    const now = realFolder(this.dir) ? this.read() : new Map<string, Buffer>();
-    const should = way === "undo" ? this.to : this.from;
-    if (now.size === should.size && [...should].every(([f, data]) => now.get(f)?.equals(data))) return;
+    if (realFolder(this.dir) && sameModelFiles(readModelFiles(this.dir), way === "undo" ? this.to : this.from)) return;
     throw new ModelError(`The draft's copy of main (its base folder) was changed outside dp since the update from main, so that step cannot be ${way === "undo" ? "undone" : "done again"}.`);
   }
 
@@ -998,53 +882,6 @@ class BaseSwap implements StepEffect {
 
   *hashes(): Iterable<string> {
     for (const { workspace, decisions } of this.versions) for (const { hash } of refsInVersion(workspace, decisions, { unreadable: true })) yield hash;
-  }
-}
-
-/** Files and folders touched while applying a draft's code edits, so they can be put back. */
-class CodeJournal {
-  private files: { file: string; content: Buffer | null; mode: number }[] = [];
-  private dirs: string[] = [];
-
-  /** Record `file` as it is now (or that it does not exist), and the folders a write would create. */
-  backup(file: string): void {
-    if (fs.existsSync(file)) {
-      const st = fs.statSync(file);
-      this.files.push({ file, content: fs.readFileSync(file), mode: st.mode & 0o7777 });
-      return;
-    }
-    this.files.push({ file, content: null, mode: 0 });
-    // The topmost missing folder: removing it removes everything this apply created below it.
-    let top: string | null = null;
-    for (let d = path.dirname(file); !fs.existsSync(d); d = path.dirname(d)) {
-      top = d;
-      if (path.dirname(d) === d) break;
-    }
-    if (top) this.dirs.push(top);
-  }
-
-  /** Put every recorded file back, newest first. Failures are logged; the rest still run. */
-  rollback(): void {
-    for (const b of this.files.splice(0).reverse()) {
-      try {
-        if (b.content === null) {
-          if (fs.existsSync(b.file)) fs.rmSync(b.file, { force: true });
-        } else {
-          fs.mkdirSync(path.dirname(b.file), { recursive: true });
-          fs.writeFileSync(b.file, b.content);
-          fs.chmodSync(b.file, b.mode);
-        }
-      } catch (e) {
-        logError(`Could not restore ${b.file}:`, e);
-      }
-    }
-    for (const d of this.dirs.splice(0).reverse()) {
-      try {
-        fs.rmSync(d, { recursive: true, force: true });
-      } catch (e) {
-        logError(`Could not remove ${d}:`, e);
-      }
-    }
   }
 }
 

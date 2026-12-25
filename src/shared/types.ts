@@ -3617,6 +3617,35 @@ export interface ApplyResponse extends ApplyOutcome {
   ok: true;
   threadsDeleted: string[];
   threadsKept: { id: string; reason: string }[];
+  /** What undoing the apply brings back. "all": the model, the draft (or, of a draft that stayed, what it held), the code files and the
+   *  deleted comments. "model": the model and the deleted comments, not the draft and the code files. */
+  undo: "all" | "model";
+  /** Why it is "model", as the end of a sentence without its full stop: `.dp/trash must be a plain folder, not a link or a file`. */
+  undoReason?: string;
+  /** What other parts of dp say about the apply, one sentence each. */
+  notes: string[];
+}
+
+/** What undoing or redoing the apply of a draft did beside the model (`POST /api/undo` and `/api/redo`). */
+export interface UndoneApply {
+  /** The draft's title. */
+  title: string;
+  /** "restored": the draft is back (undo). "removed": it was applied again (redo). "kept": it was there all along, an import applied in
+   *  part. "missing": it is not there; `note` says why and where its copy is. */
+  draft: "restored" | "removed" | "kept" | "missing";
+  /** Files of the code folder that hold again what they held before the apply (undo) or what the apply wrote (redo). */
+  codeRestored: string[];
+  /** Files of the code folder left as they are, each with why, as a sentence. */
+  codeLeft: { path: string; reason: string }[];
+  /** Comment threads that are back. */
+  threadsRestored: number;
+  note?: string;
+}
+
+/** `ok` is false when there was nothing to undo or redo. `applied`: the step was the apply of a draft. */
+export interface UndoResponse {
+  ok: boolean;
+  applied?: UndoneApply;
 }
 
 // ------------------------------------------------------------------ BMO routes (COD-02, owner answers 3 and 4)

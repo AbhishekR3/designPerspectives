@@ -451,15 +451,21 @@ function cleanCheck(v: unknown): ReviewCheck | null {
 
 /** The review state of an import draft, or null when it has none (not an import draft). Throws a ModelError when the file cannot be read as one. */
 export function readReview(modelDir: string, draftId: string): ReviewState | null {
-  const file = reviewPath(modelDir, draftId);
-  const bad = (why: string) => new ModelError(`The review of draft "${draftId}" (${path.basename(file)}) cannot be read: ${why}.`);
   let text: string;
   try {
-    text = fs.readFileSync(file, "utf-8");
+    text = fs.readFileSync(reviewPath(modelDir, draftId), "utf-8");
   } catch {
     return null;
   }
-  if (linkedOut(modelDir)) throw bad(OUTSIDE);
+  if (linkedOut(modelDir)) throw unreadable(draftId, OUTSIDE);
+  return parseReview(draftId, text);
+}
+
+const unreadable = (draftId: string, why: string) => new ModelError(`The review of draft "${draftId}" (${draftId}.json) cannot be read: ${why}.`);
+
+/** The review state in a review file's text. */
+function parseReview(draftId: string, text: string): ReviewState {
+  const bad = (why: string) => unreadable(draftId, why);
   let data: unknown;
   try {
     data = JSON.parse(text);
@@ -986,6 +992,12 @@ export const reviewHooks: DraftHooks = {
     if (!state) return;
     const live = liveItems(drafts, id, state);
     for (const key of Object.keys(state.items)) if (state.items[key]!.decision === "accepted" && !live.get(key)) delete state.items[key];
+    writeReview(drafts.main.dir, id, state);
+  },
+  undoPartialApply(drafts, id, before) {
+    const was = parseReview(id, before);
+    const state = readReview(drafts.main.dir, id) ?? was;
+    for (const [key, item] of Object.entries(was.items)) if (item.decision === "accepted") state.items[key] ??= item;
     writeReview(drafts.main.dir, id, state);
   },
 };
