@@ -310,6 +310,9 @@ export const ROUTE_RULES: Record<string, Action> = {
   "PATCH /api/drafts/:id": "draft.edit",
   "DELETE /api/drafts/:id": "draft.discard",
   "POST /api/drafts/:id/apply": "draft.apply",
+  // Update from main changes the draft only. The preview writes nothing, but it is the first step of that change.
+  "POST /api/drafts/:id/rebase-preview": "draft.edit",
+  "POST /api/drafts/:id/rebase": "draft.edit",
 };
 
 /** Who is asking, as the request's middleware found it. */
@@ -890,7 +893,7 @@ export function authorize(ctx: Ctx): MiddlewareHandler {
     if (right && !who.readOnlyServer && !heldProject(who).includes(`${right}.any`)) {
       if (action === "draft.discard" || action === "draft.edit") {
         // The draft named in the path, whatever version the request shows.
-        const m = /^\/api\/drafts\/([^/]+)$/.exec(c.req.path);
+        const m = /^\/api\/drafts\/([^/]+)(?:\/rebase|\/rebase-preview)?$/.exec(c.req.path);
         let id = "";
         try {
           id = decodeURIComponent(m?.[1] ?? "");

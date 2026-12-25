@@ -3,7 +3,7 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { AttachmentError } from "../core/attachments.js";
-import { ApplyConflict } from "../core/drafts.js";
+import { ApplyConflict, RebaseConflict } from "../core/drafts.js";
 import { GitError } from "../core/git.js";
 import * as diagrams from "../core/diagrams.js";
 import { ModelError } from "../core/modelEdits.js";
@@ -57,6 +57,7 @@ export function onError(app: Hono): void {
   app.onError((err, c) => {
     if (err instanceof GitError) return c.json({ detail: err.message }, 422);
     if (err instanceof ApplyConflict) return c.json({ detail: err.message, conflicts: err.conflicts }, 409);
+    if (err instanceof RebaseConflict) return c.json({ detail: err.message, conflicts: err.conflicts, rebase: err.preview }, 409);
     if (err instanceof NotFound) return c.json({ detail: err.message }, 404);
     if (err instanceof AttachmentError) return c.json({ detail: err.message }, err.status); // 413 for a size, else 422
     if (err instanceof ModelError) return c.json({ detail: err.message }, 422);

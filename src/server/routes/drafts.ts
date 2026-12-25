@@ -1,5 +1,5 @@
-/** Draft routes: create, edit, discard, the coding plan, and apply (with the offer to delete comment threads about
- *  objects the apply removes, REC-01). */
+/** Draft routes: create, edit, discard, the coding plan, update from main, and apply (with the offer to delete comment
+ *  threads about objects the apply removes, REC-01). */
 
 import type { Context, Hono } from "hono";
 import { isObj } from "../../core/util.js";
@@ -8,13 +8,41 @@ import { hideFolders } from "../../core/codeView.js";
 import { ownFolderTest } from "../../assistant/fileGate.js";
 import { MAX_THREADS, targetNamesIn, threadsAboutRemoved } from "../../core/comments.js";
 import type { Workspace } from "../../core/workspace.js";
-import type { ApplyPreviewResponse, ApplyResponse, ApplyThread, CommentThread } from "../../shared/types.js";
+import type { ApplyPreviewResponse, ApplyResponse, ApplyThread, CommentThread, RebaseChoice, RebaseSide } from "../../shared/types.js";
 import { decide } from "../auth.js";
 import { body, HttpError, needStr, objBody, optStr, strList, type Ctx } from "../routeContext.js";
 import { mayChangeComment } from "./comments.js";
 
 /** How much of a thread's text the apply offer shows. */
 const OFFER_TEXT = 120;
+
+/** The most choices one update from main takes, and the longest a choice's parts may be (`of` is a SHA-1 in hex). */
+const MAX_CHOICES = 5000;
+const MAX_CHOICE_KEY = 2000;
+const MAX_CHOICE_OF = 40;
+const SIDES = ["draft", "main", "both"] as const satisfies readonly RebaseSide[];
+
+const shortText = (v: unknown, max: number): v is string => typeof v === "string" && v !== "" && v.length <= max;
+
+function choiceOf(v: unknown, i: number): RebaseChoice {
+  const what = `choices[${i}]`;
+  if (!isObj(v) || Object.keys(v).some((k) => k !== "key" && k !== "take" && k !== "of")) throw new HttpError(422, `${what} must be an object with only "key", "take" and "of".`);
+  const { key, of } = v;
+  const take = SIDES.find((s) => s === v.take);
+  if (!shortText(key, MAX_CHOICE_KEY)) throw new HttpError(422, `${what}.key must be text of 1 to ${MAX_CHOICE_KEY} characters.`);
+  if (!take) throw new HttpError(422, `${what}.take must be "draft", "main" or "both".`);
+  if (!shortText(of, MAX_CHOICE_OF)) throw new HttpError(422, `${what}.of must be text of 1 to ${MAX_CHOICE_OF} characters.`);
+  return { key, take, of };
+}
+
+/** The choices of an update from main: `{choices?}`, or no body at all. That no key is chosen twice is checked by rebase.ts. */
+async function rebaseChoices(c: Context): Promise<RebaseChoice[]> {
+  const b = (await body(c)) ?? {};
+  if (!isObj(b) || Object.keys(b).some((k) => k !== "choices")) throw new HttpError(422, 'The request body must be a JSON object with only "choices".');
+  const list = b.choices === undefined ? [] : b.choices;
+  if (!Array.isArray(list) || list.length > MAX_CHOICES) throw new HttpError(422, `"choices" must be a list of at most ${MAX_CHOICES} choices: {key, take, of}.`);
+  return list.map(choiceOf);
+}
 
 export function registerDrafts(app: Hono, ctx: Ctx): void {
   const { drafts, disk, gitCodes, ok, comments } = ctx;
@@ -68,6 +96,10 @@ export function registerDrafts(app: Hono, ctx: Ctx): void {
     return hideFolders(code, ownFolderTest(ctx.project, code));
   };
   app.get("/api/drafts/:id/plan", (c) => c.json(drafts.plan(c.req.param("id"), planTarget(c.req.query("against")))));
+
+  // Update the draft from main. The preview only computes; an update with something still open is a 409 with the rows (app.ts).
+  app.post("/api/drafts/:id/rebase-preview", async (c) => c.json(drafts.rebasePreview(c.req.param("id"), await rebaseChoices(c))));
+  app.post("/api/drafts/:id/rebase", async (c) => c.json(drafts.rebase(c.req.param("id"), await rebaseChoices(c))));
 
   // ?code=0 / {"code": false}: apply the model changes only, not the planned code edits.
   const codeFlag = (v: unknown) => !(v === false || v === "0" || v === "false");

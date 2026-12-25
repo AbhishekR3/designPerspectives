@@ -1872,6 +1872,16 @@
     },
     {
       "method": "POST",
+      "path": "/api/drafts/:id/rebase",
+      "permission": "draft.edit"
+    },
+    {
+      "method": "POST",
+      "path": "/api/drafts/:id/rebase-preview",
+      "permission": "draft.edit"
+    },
+    {
+      "method": "POST",
       "path": "/api/elements",
       "permission": "edit"
     },
