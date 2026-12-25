@@ -178,7 +178,7 @@ The demo already has one: under **Drafts**, open _Tell customers when a payment 
 4. Change something that already exists, such as the **Session Cache** description, and delete something, such as the deprecated **E-mail Component** inside API Application.
 5. In a draft, **Changes** in the dock is on already: added, changed and removed objects are coloured. Removed ones stay as faded ghosts. The change list shows each field before and after.
 6. In the draft strip, open **Coding plan…** to see the work the draft implies for the code.
-7. **Apply** merges the draft into the main model as one step you can undo; **Discard** throws it away.
+7. **Apply** merges the draft into the main model as one step you can undo; **Discard** throws it away. Stop 32 shows what happens when the main model changed meanwhile.
 
 ### 12. Compare with git
 
@@ -427,6 +427,19 @@ A decision can name a rule of dp in its **Compliance** section. dp then says whe
 2. Break it. Press **← Diagram**, open the containers of **Internet Banking System** and drag a line from **Payments Service** to **Database**. In its panel, open **Data access** and tick **U** beside `users`.
 3. Open **Decisions** again. The decision reads **Possibly violated**: two containers write `users`. The project has this rule off, so dp ran it for the decision only, and it is not on the Findings page.
 4. Press Ctrl+Z (Cmd+Z on a Mac) twice to take the letter and the line back.
+
+### 32. Bring a draft up to date, and take an apply back
+
+While you work on a draft, others change the main model. This stop makes such a conflict, settles it, and then undoes the apply. Leave the draft _Tell customers when a payment is held_ (stop 11) as it is.
+
+1. In the main model, open the containers of **Internet Banking System** and click **Payments Service**. Change its **Description**, for example to _Takes payments and sends them on, also at night._, and click outside the field.
+2. Under **Drafts**, open _Tell customers when a payment is held_. The strip above the diagram says **main +1** and has a new button. Press **Update from main…**.
+3. **Payments Service** has one row, because you and the draft both changed it. You see what each side changed. dp never blends two texts, so you choose: press **Keep the draft's**. Below, dp lists what the draft will still change in the main model. Press **Update the draft**. **main +1** is gone, and Undo would take the update back.
+4. Go back to the **Main model** and change the **Owner** of **Payments Service**. Open the draft and press **Update from main…** again. This time you changed a field that the draft did not touch, so there is a third choice. Press **Keep both**, then **Update the draft**: the draft has your owner and its own description.
+5. Press **Apply…**, then **Apply**. The draft is gone from the list, and the main model has its changes.
+6. Press Ctrl+Z (Cmd+Z on a Mac). The main model is as before, and a message says that the draft is back. Press **Open the draft** to see it.
+
+If you go straight to **Apply…** while there is a conflict, the dialog lists it and offers **Update this draft first**.
 
 ### Start your own
 
