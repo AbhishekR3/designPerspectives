@@ -27,8 +27,9 @@ Everything designPerspectives (dp) does today, feature by feature. For a short i
   the **Rules** page which rules run and how serious each one is. A rule never stops you from saving.
 - **Decisions (architecture decision records, ADRs)** explain why the architecture is the way it is: the choice, the alternatives,
   and when another option would win. One Markdown file per decision, reviewed in drafts like the rest. A decision can link to web pages, code and local files, and a person without edit rights can propose one ([docs/decisions.md](decisions.md), REC-04).
+  A decision can name a rule of dp, and dp then says when it finds something against it. No LLM.
 - **[Design review by hand](#design-review-by-hand)**: a list of problems to look for, answered one by one, with what dp's own checks
-  found beside each. No LLM.
+  found beside each. No LLM. [BMO can look at the same problems](#ask-bmo-to-review-a-part) as a second opinion.
 - **Reference notes**: a library of patterns, anti-patterns and checklists kept beside the model, per project and shared across a hub. Fifteen starter entries can be added with one click ([docs/decisions.md](decisions.md), REC-06).
 - **Your files, on your machine.** The model is two JSON files in your repository (`architecture/`),
   written for a clean `git diff`. Nothing is sent anywhere unless you connect an LLM, and then only what you previewed (see BMO below).
@@ -136,7 +137,7 @@ With no LLM connected, a quiet line on the home page ("BMO has no LLM yet: Conne
 - **Handoff.** dp writes the prompt and its files into `architecture/import/handoff/` (an import) or
   `architecture/import/handoff/bmo/` (every other task, the chat included). You give the one line it shows to
   your own agent or chat app and bring the result back; dp checks it as it checks a direct answer. dp calls no
-  model, needs no key and makes no network call. `demo/bmo-example/` has one prompt and reply to try.
+  model, needs no key and makes no network call. `demo/bmo-example/` has two prompts, each with a reply to try.
 - **Paste box.** For a chat app that cannot read files, paste its reply into dp. dp checks it and says what is wrong (cut off, wrapped in prose, not valid JSON, several blocks, too large, or written for another prompt) in a message you can paste back to the chat app. The chat app limit you type is kept in this browser.
 - **Command.** dp runs your own agent program from a list of arguments you set (`dp bmo set --backend command --command-arg ARG --command-timeout SECONDS`, or the BMO settings): no shell, a cleaned environment, the prompt on standard input, output and time capped. Anyone who can change BMO settings can make dp run this program on the machine dp runs on.
 - **Direct.** dp calls the Claude API, the OpenAI API, Ollama, or another server that speaks the OpenAI chat API
@@ -146,7 +147,8 @@ With no LLM connected, a quiet line on the home page ("BMO has no LLM yet: Conne
 BMO can import a level of the model from the code, make a draft from a description of up to 60 KB of text,
 explain a diagram, an element or a relationship, challenge a diagram, propose a decision inside a draft,
 summarise a draft for a pull request, suggest labels for relationships that say only "Uses", and say which
-file is meant when an import matches several. The chat
+file is meant when an import matches several. It can also [review a part of the design](#ask-bmo-to-review-a-part): look for known
+problems, say whether accepted decisions are followed, and propose stars for characteristics. The chat
 (**Ask BMO...**) answers questions about named objects, up to 50 in one question; each message is previewed too.
 
 A question stays one turn unless you split it. When material would be left out for its size, the preview offers **Split into turns**. When one turn would be refused, or would lose an object you named, the chat plans the turns first. Each part is previewed and sent on its own, with every way of reaching a model, and a last turn combines the parts' cited statements into one answer. Your chats are kept as past conversations under `.dp/`, with secret-looking values masked. Only you can open them in dp; the newest 50 per project are kept, and you can delete any of them ([security model](CONTRIBUTING.md#code-import-and-bmo)).
@@ -164,7 +166,7 @@ decision goes into a draft that you review and apply, and what BMO suggests in t
 
 The settings live on the server in `.dp/bmo.json`, outside git, and only people with the `bmo.settings`
 permission change them. Who may run BMO is the permission `bmo.run` of each project's roles; all three
-presets hold it by default. Text tasks (explain, challenge, the summary) work for every role that holds it,
+presets hold it by default. Text tasks (explain, challenge, the summary, the reviews) work for every role that holds it,
 viewers included. Tasks that make a draft need the right to create one, so viewers cannot run them.
 A `.dp/bmo.json` from 0.6.0 that limited the roles is moved into the roles once, when a server that may
 write starts (this can create `architecture/roles.json`).
@@ -214,7 +216,7 @@ prompt that does not fit before sending it. The size is an estimate that can be 
 | `dp import FILE [PATH]`               | Check a JSON import file and bring it into the model as a draft. Nothing reaches the main model until its items are accepted and the draft is applied. Exit code 0 OK, 1 problems, 2 no model.                                                                                                                            | `--check` check only, create nothing; `--title TITLE`; `--schema` print the JSON Schema and exit (no file needed); `--code-root DIR`                                                                                                                                                                                 |
 | `dp bmo status [PATH]`                | Show the BMO settings, the context window dp knows and whether a run is possible. Never prints a key. | `--runtime` (also ask Ollama for the window and the share on the GPU); `--json` |
 | `dp bmo set [PATH]`                   | Change the BMO settings in `.dp/bmo.json`. Only the options given change.                                                                                                                                                                                                                                                 | `--enabled` / `--disabled`; `--backend handoff\|direct\|command`; `--provider anthropic\|openai\|ollama\|openai-compatible`; `--model NAME`; `--endpoint URL`; `--clear-endpoint`; `--allow-custom-endpoint`; `--credential NAME`; `--budget TOKENS`; `--context-window N`; `--clear-context-window`; `--handoff-window N`; `--clear-handoff-window`; `--keep-alive SECONDS`; `--clear-keep-alive`; `--command-arg ARG` (repeat); `--command-timeout SECONDS`; `--clear-command`; `--accept-command` (alone: accept, on this computer, the command that a cloned or copied folder brought; until then dp does not run it)                                               |
-| `dp bmo run TASK [PATH]`              | Run one BMO task: `import-level`, `describe-to-model`, `explain`, `decision-from-draft`, `draft-summary`, `challenge`, `suggest-labels`, `propose-key-code` or `resolve-imports` (the last two with `--element ID`; the rows dp checked are printed on standard output, the rest on standard error, and nothing is pinned, drawn or saved). Shows what would be sent and sends nothing without `--yes-send` (exit code 1).                                                                                                 | `--yes-send`; `--show-prompt`; `--level c1\|c2\|c3`; `--container ID`; `--diagram KEY`; `--element ID`; `--relationship ID`; `--lens NAME`; `--draft ID`; `--text-file FILE` (at most 60 KB); `--code-root DIR`                                                                                                      |
+| `dp bmo run TASK [PATH]`              | Run one BMO task: `import-level`, `describe-to-model`, `explain`, `decision-from-draft`, `draft-summary`, `challenge`, `suggest-labels`, `propose-key-code` or `resolve-imports` (the last two with `--element ID`; the rows dp checked are printed on standard output, the rest on standard error, and nothing is pinned, drawn or saved), or a [review](#ask-bmo-to-review-a-part): `antipattern-review`, `check-decisions` or `propose-ratings`. Shows what would be sent and sends nothing without `--yes-send` (exit code 1).                                                                                                 | `--yes-send`; `--show-prompt`; `--level c1\|c2\|c3`; `--container ID`; `--diagram KEY`; `--element ID`; `--relationship ID`; `--lens NAME`; `--draft ID` (with any task: read that draft's model); `--entries LIST` and `--decisions LIST` (what a review asks about); `--text-file FILE` (at most 60 KB); `--read-result` (handoff: check the answer that was written); `--code-root DIR`                                                                                                      |
 | `dp find WORDS... [--path PATH]`      | Search the model, notes, sticky notes, comments, decisions, roles and dp's own docs. Computed, no LLM. Exit 1 when nothing matches. The folder goes behind `--path`, because every word after `find` is searched for. With `--code` (and `--scope ID`, `--limit N`, `--json`): search the code folder only, through BMO's file gate, with masked lines. |
 | `dp help [WORDS...]`                  | Search dp's own docs and command help; `dp help <command>` prints that command's help. Needs no project. |
 | `dp context TARGET [PATH]`            | Print the context pack BMO would read for an object or diagram, as Markdown or `--json`, without the system text. Nothing is sent. |
@@ -671,6 +673,17 @@ hub, and not against a draft.
   as superseded). A decision can be watched through its revisit triggers. Accepted decisions stay editable.
   A decision can link to web pages, code and local files (a local file is only its path, never read or
   uploaded), cite checklist assumptions, and carry a Compliance section. Ctrl/Cmd+K finds the page by "ADR".
+  - **Is it followed?** The Compliance section of an accepted decision can name rules of dp, and dp then checks the design against
+    them. It needs no LLM. In the form, **Add a rule…** under Compliance adds one. You can also type its ID, such as
+    `structure/cycle`; an ID of one word, such as `people`, counts only between backticks.
+  - When a named rule has an open finding on something the decision is about, the decision reads **Possibly violated**, in the
+    list and on its own page. A finding that someone acknowledged does not count. **Not checked** means that dp could not look at everything, or that
+    a named rule is switched off, and dp says why. When dp finds nothing, that does not prove that the decision is followed.
+  - A rule that is off in the project runs for the decision only, so what it finds is not on the Findings page. A rule that your team
+    switched off does not run. dp works this out each time you look and stores nothing. `dp check`, the home page and the bell show
+    such a finding only where the project has the rule on.
+  - **Check decisions**, at the top of the page, opens the form of a [review](#design-review-by-hand) with the accepted decisions ticked (the
+    first 20). **Ask BMO whether it is followed**, on a decision, asks for [BMO's opinion](#ask-bmo-to-review-a-part). Neither changes a decision.
 - **Reference notes**: the **Reference notes** button in the toolbar (`p=reference`) lists the project's
   notes, and a hub has a page for the shared ones. Each note has a kind (pattern, anti-pattern, principle,
   checklist or note), tags, sources and its own sections. A project's note with the same name replaces the
@@ -742,6 +755,7 @@ hub, and not against a draft.
     **How serious** it is (a problem, a warning or a suggestion) and its limits, such as how many others must depend on a
     bottleneck candidate. A limit counts from its number on. The numbers dp starts with are a place to start, not a
     standard. **Back to the default** takes your changes back. A rule that is a guess stays a suggestion.
+  - **Ask BMO about patterns** opens the form that [asks BMO about a part](#ask-bmo-to-review-a-part).
   - A problem fails `dp check` and cannot be acknowledged, so making a rule a problem opens its acknowledged findings again.
     A rule that is switched off finds nothing, and what was acknowledged of it counts again when you switch it on.
   - The choice is part of the model, in `designperspectives.json`. It needs the right to change the model, can be undone, goes
@@ -783,6 +797,11 @@ hub, and not against a draft.
     only when the current or the needed stars change, not for a note or **Driving**. The name is the signed-in name, else your git name, else
     "Anonymous". It shows nowhere else. It is in the model file, so it is in your git diffs, and it goes with a static export. A copy of
     an element, and a project started as a copy of another, keeps the stars and drops the name and day. BMO gets the ratings, with the needed stars a container takes from its system, and without the name and day.
+  - **Ask BMO for ratings**, at the top when one part is chosen, asks BMO which stars it would give, now and needed, and why. It answers for
+    the characteristics it finds something about, at most 12. Each proposal has a tick for **Current** and one for **Needed**. **Accept**
+    saves the ticked ones as your rating, with your name and the day. Nothing changes before that, and there is no button for all
+    of them. Stars with no reason that dp could check, or that are not on the scale, cannot be accepted. Accepting needs the right to change the ratings; asking needs
+    `bmo.run`. The proposals are gone when you close the sheet.
   - **Decisions** shows what a proposed or accepted decision about the part expects, as in "0002 +1". "expected by 0008: +0.5" means the change
     is still to come or is new in this comparison. An accepted decision counts so only when it is new there or expects something else there
     (status, parts or changes), not when only its words changed. In the decision editor, **Expected impact** adds a characteristic and a change
@@ -823,6 +842,8 @@ Choose what is reviewed, then what goes into it:
 
 - **Design review list**: dp's own 12 rows about structure, coupling, data, failure, security and decisions. Ticked at the start.
 - **Reference notes** from the library. Those marked "Pre-selected for review" are ticked at the start.
+- **Decisions**: accepted ones about what you review. The row of a decision reads "Not followed: …", so **Present** means that the
+  design goes against it. **Check decisions** on the Decisions page opens this form with the accepted decisions ticked.
 - **Open findings** about what you review.
 - **Rules** that dp can check.
 
@@ -834,7 +855,8 @@ in the note and press **Save the note** (Ctrl/Cmd+S). **Take the answer back** o
 sets it aside. **What to look for** explains the row. **Open** and **All** choose which rows you see.
 
 **What dp found** stands beside many rows. It is what dp's own checks say now: a finding, an acknowledged one, nothing, or
-what dp could not check and why. Some rows have no check. dp's word does not change your answer, and your answer does not
+what dp could not check and why. Some rows have no check; the row of a decision has one when the decision
+[names a rule](#drafts-and-review). dp's word does not change your answer, and your answer does not
 change it. A rule that is off in the project runs for the review only; to acknowledge what it found, switch the rule on
 first. A rule that your team switched off does not run.
 
@@ -856,16 +878,78 @@ review** removes its rows for everyone and keeps the comments and follow-ups. **
 
 **Who may do what.** Starting, answering, following up and deleting need the `checklist` permission; a comment needs
 `comment` too, and the page offers it only to people who can also answer the review. Everyone else reads. On a read-only server
-nothing can be changed.
+nothing can be changed. Asking BMO needs `bmo.run`.
 
 **Static export.** There is no Review page. With `--with checklist` the checklist card lists each review and its rows as
 text. Reviews of drafts are left out, and so are rows that repeat something you left out with `--without`, with their
 follow-ups. The report says how many. Comments made from such rows stay in every export, and the report counts them;
-`--without comments` leaves all comments out.
+`--without comments` leaves all comments out. BMO's answers are never in an export. A task or a comment that you made from one is,
+like any other; when you leave something out, the report counts these, because they can repeat it.
 
 **Limits.** dp 0.10.0 loses the review fields of a row it saves, deletes answered rows with **Clear done**, and treats the
-note of a row as an ordinary answer on the checklist. The first rename of a new element changes its ID, and a row about it
+note of a row as an ordinary answer on the checklist. dp 0.11.0 shows the row of a decision without its link and without dp's word. The first rename of a new element changes its ID, and a row about it
 then says it is not in this version.
+
+### Ask BMO to review a part
+
+BMO can look at one part of your design and say whether a known problem is there, or whether an accepted decision is followed. dp's
+own check stands beside each answer. For this you need an LLM, or your own agent or chat app ([BMO](#bmo-the-optional-assistant)). BMO can be
+wrong, so read its reasons before you use them.
+
+**Ask without starting a review.**
+
+1. Right-click a software system, a container or a component and choose **Review with BMO…**. Right-click the empty canvas for the
+   whole diagram, or a selection for what is selected. In a draft, **Review the changes with BMO…** in the side panel
+   asks about what the draft changes.
+2. Tick what BMO looks for: dp's list, reference notes, decisions. BMO is not asked about findings and rules, because they are dp's own checks.
+3. Press **Ask BMO about 12 problems** or **Ask BMO about 3 decisions** (the number is what you ticked, at most 20). Look at the request, then send it.
+
+The answer opens in the same window. Nothing goes on the checklist unless you choose it.
+
+**Ask about a review you started.** Press **Ask BMO about these rows**, then **Look at the request**. If the review has problems and decisions,
+choose which of them to ask about. BMO looks at one part at a time. So in a review of the whole model you also choose a
+software system, a container or a diagram, and ask again for the next one. The panel lists what was asked and what was not. BMO's answer
+then stands on each row, under **What dp found**. Rows marked **Does not apply** are left out.
+
+**What the answer means.**
+
+- A problem is **Present**, **Possible**, **Not found** or **Can't tell**. A decision **Holds**, is **Possibly violated**, or BMO **Can't tell**.
+- **Present**, **Possible** and **Possibly violated** need a reason that cites something BMO was sent, such as a box, a line or a file. Without one
+  the row says "No citation dp could check.", and you cannot take the answer over. For a decision, the reason must also cite something of the design.
+- **Not found** and **Holds** are BMO's word. They prove nothing.
+- Where BMO and dp's own check do not agree, the row says so. Neither changes the other.
+- BMO can also say what it would do, or suggest that a decision is superseded or deprecated. That is advice and changes nothing.
+
+**Use the answer.**
+
+- **Use this answer**, on a row of a started review, fills in BMO's verdict and reasons (for a decision, **Possibly violated** becomes
+  **Possible** and **Holds** becomes **Not found**). Change them as you like and press **Save as my answer**. It is your answer then; dp does not store that BMO proposed it. If the row has an answer already, you see it first.
+- **Add to the checklist** and **Add as a comment** are there when you asked without a review, on each row where BMO sees a problem. You can change the text
+  first. The task is marked as BMO's words, and the comment starts with "BMO suggested:".
+
+**What is sent, and what is kept.** BMO gets the part and what is in it, dp's open findings and coupling figures, decisions, notes,
+comments and code excerpts, as the request shows. It never gets your answers and notes, the checklist, "My notes" of a reference note, acknowledged
+findings, who set stars, the names of data marked sensitive, or attached files. dp does not store the answer: on a started review it is
+gone when you reload the page or sign out, else when you close the window. The run log keeps that you asked, and with your own agent
+the prompt and its answer stay in the hand-off folder until the next one.
+
+**Who may ask.** Everyone with `bmo.run`. On a read-only server this works with an LLM that dp calls directly. A person who cannot start a review finds **Ask BMO about a part**
+on the Review page. Taking an answer over needs `checklist`, or `comment` for a comment.
+
+**In a terminal.** Name one part, with `--element ID`, `--diagram KEY` or `--relationship ID` (`propose-ratings`: `--element` only, and it takes a component too):
+
+```bash
+dp bmo run antipattern-review --element payments-service --entries list:loop,list:shared-store
+dp bmo run check-decisions --element payments-service --decisions 3
+dp bmo run propose-ratings --element payments-service
+```
+
+- `--entries` names rows of dp's list (`list:KEY`) and reference notes of the project (`note:SLUG`, as in the note's address). Without it dp takes the notes marked "Pre-selected
+  for review", or dp's list when there are none. The keys are `no-clear-job`, `no-owner`, `loop`, `chatty-pair`, `shared-store`, `unclear-copy`,
+  `no-failure-behaviour`, `single-point`, `outside-reach`, `unencrypted`, `no-decision` and `no-rejected-options`.
+- `--decisions` names decisions by number. Without it dp takes the accepted ones about that part or about the whole model.
+- `--draft ID` reads the model of a draft. Nothing is sent without `--yes-send`. The answer has one row for each thing asked, with dp's own word, and is
+  not stored.
 
 ### Using the app
 
@@ -877,7 +961,7 @@ then says it is not in this version.
   It prints a report first (counts, what usually should not leave the team, what was left out, the content hash) and
   writes only with `--yes`. A secret-looking value or a role with a hiding rule refuses the export (exit 1). The page
   shows a banner that it is a snapshot, and no control writes. Drafts, sign-in data, `.dp/` and code files are never in it.
-  Its findings are those of the project's own rules; the Rules page is not in it.
+  Its findings are those of the project's own rules; the Rules page is not in it, nor whether a decision is followed, nor BMO.
   The [characteristics table](#drafts-and-review) is always in, as text, and compared with nothing. It carries who set the stars, and the report
   lists those names. The export has no date unless you give one with `--date` (or export a git commit), and without it the ages in Vitality are not
   counted.
