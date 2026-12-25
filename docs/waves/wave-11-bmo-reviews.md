@@ -38,7 +38,7 @@ Every result is cited, labelled and shown next to what dp found by itself. Nothi
 - Wave 1: a fixed template registry, context packs with a manifest, the citation contract, the verifier, and labels.
 - Wave 3: library entries with "Signs to look for" and a `check` flag (pre-selected for review).
 - Wave 8: deterministic detectors and Findings.
-- Wave 9: needed and current ratings (MOD-14). A row is `{name, rating, target, driving, note, by, date}` in `dp.characteristics`. The `characteristic` key of an element patch changes one row, and the server puts `by` and `date` on it when its stars change. Packs carry the rows without the two.
+- Wave 9: needed and current ratings (MOD-14). A row is `{name, rating, target, driving, note, by, date}` in `dp.characteristics`. The `characteristic` key of an element patch changes one row, and the server puts `by` and `date` on it when its stars change. Packs carry the rows without the two, and one line with the needed stars a container takes from its system.
 - Wave 3: the Compliance section of a decision, which can name a rule.
 - Wave 31: the Review page (`p=review`, `ui/src/pages/ReviewPage.tsx` with `ReviewStart.tsx` and `ReviewRow.tsx`) and review by hand (REC-05). "Live" means the current model and code on main.
   - A row is a checklist item with `review`, `verdict`, `verdictBy` and `verdictAt`; the person's note is its `answer`. `from` says where the row comes from (`list`, `note`, `finding`, `rule`). dp keeps `from` types, `verdict` words and item fields it does not know, so this wave can add some (dp 0.10.0 drops them).

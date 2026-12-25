@@ -981,7 +981,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Changed: each data block names its author and role, and the entry says the text is not vetted; attachments: text files are read (masked), other files are listed. |
 | 2026-12-18 | Built in part (Wave 1): the context pack builder, the manifest, the screen-parity test and docs under the code root. An author and role per block moves to Wave 2, because model fields have no author of their own. |
 | 2026-12-19 | Changed (Wave 16b): a file on the person's computer is still only listed by name in the pack; it is read when the person picks that one text file for one run (COD-03). |
-| 2026-12-24 | Changed (Wave 9): rating rows reach a prompt without who set them and when; a decision's expected impact is a line of the decision. |
+| 2026-12-24 | Changed (Wave 9): rating rows reach a prompt without who set them and when; the needed stars a container takes from its system, and a decision's expected impact, are a line each. |
 
 ## RUN-01 - Sample data on relationships and connector stages
 
