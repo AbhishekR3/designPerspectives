@@ -183,19 +183,31 @@ function mergeSticky(b: Extract<Unit, { t: "stk" }>, o: Extract<Unit, { t: "stk"
 /** An element the draft moved to another parent is placed after the unit that precedes it in the
  *  draft, so it keeps its place among its new siblings (`unflatten` attaches it to its parent). */
 function placeMoved(chosen: Units, ours: Units, theirs: Units): Units {
-  const order = [...chosen.keys()];
-  const theirKeys = [...theirs.keys()];
-  let moved = false;
-  for (const [key, u] of chosen) {
+  const moved = [...chosen].flatMap(([key, u]) => {
     const o = ours.get(key);
-    if (u.t !== "el" || !o || o.t !== "el" || o.parent === u.parent) continue;
-    const prev = theirKeys[theirKeys.indexOf(key) - 1];
-    if (prev === undefined || !chosen.has(prev)) continue;
-    order.splice(order.indexOf(key), 1);
-    order.splice(order.indexOf(prev) + 1, 0, key);
-    moved = true;
+    return u.t === "el" && o?.t === "el" && o.parent !== u.parent ? [key] : [];
+  });
+  if (!moved.length) return chosen;
+  const theirKeys = [...theirs.keys()];
+  const before = new Map(theirKeys.map((k, i) => [k, theirKeys[i - 1]]));
+  // The order as links from each key to the next, null being both ends: a move costs the same in a model of any size.
+  const [next, prev] = [new Map<string | null, string | null>(), new Map<string | null, string | null>()];
+  const link = (a: string | null, b: string | null): void => {
+    next.set(a, b);
+    prev.set(b, a);
+  };
+  const keys = [null, ...chosen.keys(), null];
+  for (let i = 1; i < keys.length; i++) link(keys[i - 1]!, keys[i]!);
+  for (const key of moved) {
+    const at = before.get(key);
+    if (at === undefined || !chosen.has(at)) continue;
+    link(prev.get(key)!, next.get(key)!);
+    link(key, next.get(at)!);
+    link(at, key);
   }
-  return moved ? new Map(order.map((k) => [k, chosen.get(k)!])) : chosen;
+  const out: Units = new Map();
+  for (let key = next.get(null)!; key !== null; key = next.get(key)!) out.set(key, chosen.get(key)!);
+  return out;
 }
 
 function bothReason(b: Unit | undefined, o: Unit | undefined, t: Unit | undefined, n: MergeNames): string {

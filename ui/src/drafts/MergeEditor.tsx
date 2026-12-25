@@ -45,8 +45,8 @@ export function MergeEditor({
   onClose(): void;
   /** Asked before the draft is updated (the draft is shown after it): false updates nothing. */
   beforeUpdate(): Promise<boolean>;
-  /** The draft was updated; `notes`: what nobody was asked about. With `onApply` the dialog stays for its last step, else the app closes it. */
-  onUpdated(r: RebaseResponse, notes: readonly string[]): void;
+  /** The draft was updated. With `onApply` the dialog stays for its last step, else the app closes it. */
+  onUpdated(r: RebaseResponse): void;
   /** Set when the person came from the Apply dialog: after the update they can go on with applying. */
   onApply?(): void;
 }) {
@@ -56,7 +56,7 @@ export function MergeEditor({
   const chosen = useRef<Choices>({});
   const [asking, setAsking] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<(RebaseResponse & { notes: readonly string[] }) | null>(null);
+  const [done, setDone] = useState<RebaseResponse | null>(null);
   // Which choices the preview on screen is the answer to.
   const [answered, setAnswered] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -153,11 +153,10 @@ export function MergeEditor({
     flushSync(() => setBusy(true));
     if (!(await beforeUpdate())) return setBusy(false);
     setError(null);
-    const notes = preview.notes ?? [];
     try {
       const r = await api.rebaseDraft(draftId, sentChoices(chosen.current));
-      if (onApply) setDone({ ...r, notes });
-      onUpdated(r, notes);
+      if (onApply) setDone(r);
+      onUpdated(r);
     } catch (e) {
       setBusy(false);
       if (e instanceof ApiError && e.rebase) {

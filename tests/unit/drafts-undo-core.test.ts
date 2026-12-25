@@ -1,4 +1,5 @@
 /** Undoing and redoing the apply of a draft (core/applyStep.ts): the draft, the code files, the comments and the import's records come back, and nothing is half done. */
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -20,7 +21,7 @@ import { importToDraft } from "../../src/import/importer.js";
 import { ledgerPath, pendingPath, reviewPath } from "../../src/import/lastImport.js";
 import { readReview, setDecision } from "../../src/import/review.js";
 import type { UndoneApply } from "../../src/shared/types.js";
-import { client, demoDir, ok, ROLE_USERS, tmpDir } from "./helpers.js";
+import { client, demoDir, ok, ROLE_USERS, tmpDir, type Client } from "./helpers.js";
 import { sampleImport, SAMPLE_NOTES, typeIntake } from "./importFixture.js";
 
 /** Folders that a test closed, opened again after it. */
@@ -301,6 +302,23 @@ describe("a code file that was changed since", () => {
     expect(undo(s)).toMatchObject({ codeRestored: CODE.slice(0, 3), codeLeft: [] });
   });
 
+  it.each([
+    ["written", "lib/new/search.ts"],
+    ["removed", "src/old.bin"],
+  ])("an apply is refused, and does not wait, when a pipe is at the path of a file that is to be %s", (_what, rel) => {
+    const s = shop();
+    fs.mkdirSync(path.dirname(code(s, rel)), { recursive: true });
+    fs.rmSync(code(s, rel), { force: true });
+    execFileSync("mkfifo", [code(s, rel)]);
+    const main = snapshot(s.main.dir);
+    expect(() => s.apply()).toThrow(`There is something else than a file at the place of ${rel} in the code folder. Nothing was applied.`);
+    expect(snapshot(s.main.dir)).toEqual(main);
+    expect(text(s, "src/web.ts")).toBe("export const web = 1;\n");
+    fs.rmSync(code(s, rel));
+    s.apply();
+    expect(fs.existsSync(code(s, rel))).toBe(rel !== "src/old.bin");
+  });
+
   it("an apply does not empty a file whose planned text is missing in the draft, and its preview says so", () => {
     const s = shop();
     for (const f of ["src/web.ts", "lib/new/search.ts"]) fs.rmSync(path.join(s.folder, "code", ...f.split("/")));
@@ -309,6 +327,66 @@ describe("a code file that was changed since", () => {
     expect(s.drafts.preview(s.id).conflicts).toEqual(["lib/new/search.ts", "src/web.ts"].map((f) => ({ label: `File ${f}`, reason: why })));
     expect(() => s.apply()).toThrow(ApplyConflict);
     expect(project(s.dir)).toEqual(before);
+  });
+});
+
+describe("many comments", () => {
+  /** The draft of `shop`, with `n` more comments on Store, and all of them chosen for deletion. `meanwhile` runs when the first one is looked at. */
+  function many(n: number, meanwhile: (ids: string[]) => void = () => {}) {
+    const s = shop();
+    const stored = JSON.parse(fs.readFileSync(path.join(commentsPath(s.dir), `${s.thread.id}.json`), "utf-8")) as Record<string, unknown>;
+    const ids = Array.from({ length: n }, (_, i) => `c-${i.toString(16).padStart(10, "0")}`);
+    for (const id of ids) fs.writeFileSync(path.join(commentsPath(s.dir), `${id}.json`), JSON.stringify({ ...stored, id, text: `About ${id}` }));
+    let first = true;
+    const whyNot = () => {
+      s.comments.list();
+      return () => {
+        if (first) meanwhile(ids);
+        first = false;
+        return null;
+      };
+    };
+    return { ...s, ids, apply: () => s.drafts.applyAndReport(s.id, { threads: { store: s.comments, wanted: ids, whyNot } }) };
+  }
+
+  it("are deleted and brought back without a look at the whole folder for each", () => {
+    const n = 200;
+    const s = many(n);
+    const before = project(s.dir);
+    let stats = 0;
+    const real = fs.statSync;
+    vi.spyOn(fs, "statSync").mockImplementation(((...a: Parameters<typeof fs.statSync>) => {
+      stats++;
+      return real(...a);
+    }) as typeof fs.statSync);
+    expect(s.apply().threadsDeleted).toHaveLength(n);
+    expect(stats).toBeLessThan(20 * n); // one look for each would be n * n / 2
+    stats = 0;
+    expect(undo(s).threadsRestored).toBe(n);
+    expect(stats).toBeLessThan(20 * n);
+    vi.restoreAllMocks();
+    expect(project(s.dir)).toEqual(before);
+  });
+
+  it("what another program writes in the meantime counts: a new one stays, a changed one comes back as changed, one it deleted does not come back", () => {
+    let added = "";
+    const s = many(5, (ids) => {
+      const [, changed, gone] = ids.map((id) => path.join(commentsPath(s.dir), `${id}.json`));
+      fs.writeFileSync(changed!, fs.readFileSync(changed!, "utf-8").replace("About", "Changed:"));
+      fs.rmSync(gone!);
+      added = new CommentStore(commentsPath(s.dir)).add({ kind: "comment", target: { type: "element", id: "store" }, text: "New", author: "Cleo" }).id;
+    });
+    s.apply();
+    const there = () => new Map(new CommentStore(commentsPath(s.dir)).list().map((t) => [t.id, t.text]));
+    expect([...there().keys()].sort()).toEqual([added, s.thread.id].sort());
+    // Before the undo, another program brings one of them back.
+    const back = new CommentStore(commentsPath(s.dir)).copyOf(added)!;
+    fs.writeFileSync(path.join(commentsPath(s.dir), `${s.ids[4]!}.json`), back.data.toString("utf-8").replace(added, s.ids[4]!));
+    expect(undo(s).threadsRestored).toBe(3);
+    const now = there();
+    expect([...now.keys()].sort()).toEqual([added, s.thread.id, s.ids[0]!, s.ids[1]!, s.ids[3]!, s.ids[4]!].sort());
+    expect([now.get(s.ids[1]!), now.get(s.ids[4]!)]).toEqual([`Changed: ${s.ids[1]!}`, "New"]);
+    expect(s.comments.list()).toHaveLength(now.size);
   });
 });
 
@@ -1307,5 +1385,165 @@ describe("through the server", () => {
     // An edit of their own is theirs to undo.
     await ok(eng.patch("/api/elements/atm", { description: "Newer" }));
     expect(await ok(eng.post("/api/undo"))).toEqual({ ok: true });
+  });
+});
+
+/** A project at the server with a draft, for the page: what the draft's own edits are is up to `work`. */
+async function served(work: (draft: Client) => Promise<unknown>, dir = demoDir()) {
+  const c = client(dir);
+  const { id } = await ok(c.post("/api/drafts", { title: "Words" }));
+  const draft = c.at(`draft:${id}`);
+  await work(draft);
+  /** Apply the draft and take that back. */
+  const back = async () => {
+    await ok(c.post(`/api/drafts/${id}/apply`));
+    expect((await ok(c.post("/api/undo"))).applied.draft).toBe("restored");
+  };
+  return { dir, c, draft, back, redo: () => c.post("/api/redo") };
+}
+
+type Shown = { key: string; level: string; nodes: { id: string; position: { x: number; y: number } | null }[] };
+const onLayout = (d: Shown) => d.level === "code" || d.level === "connector";
+
+/** Open a diagram as the page does (Canvas.tsx, `savePositions`): it saves places for the boxes that have none, and nothing else. How many it placed. */
+async function open(at: Client, key: string): Promise<number> {
+  const d: Shown = await ok(at.get(`/api/diagrams/${key}`));
+  const free = d.nodes.filter((n) => !n.position);
+  const positions = Object.fromEntries(free.map((n, i) => [n.id, { x: 40 + i * 260, y: 1200 }]));
+  if (free.length) await ok(at.put(`/api/diagrams/${key}/${onLayout(d) ? "layout" : "positions"}?auto=true`, { positions }));
+  return free.length;
+}
+/** Move a box as a person does. */
+async function drag(at: Client, key: string, id?: string): Promise<void> {
+  const d: Shown = await ok(at.get(`/api/diagrams/${key}`));
+  await ok(at.put(`/api/diagrams/${key}/${onLayout(d) ? "layout" : "positions"}`, { positions: { [id ?? d.nodes[0]!.id]: { x: 777, y: 333 } } }));
+}
+const words = (d: Client) => ok(d.patch("/api/elements/atm", { description: "New" }));
+const REFUSED = /The draft "Words" was changed since its apply was undone/;
+const [CODE_DIAGRAM, CONNECTOR] = ["code-sign-in-controller", "connector-mainframe-banking-system--statement-store"];
+
+describe("a redo after a person only looked at the draft that came back", () => {
+  it.each([CODE_DIAGRAM, CONNECTOR])("goes ahead when the page placed the boxes of %s, and the places come back with the next undo", async (key) => {
+    const { dir, draft, back, redo } = await served(words);
+    await back();
+    expect(await open(draft, key)).toBeGreaterThan(1);
+    const looked = project(dir);
+    const r = await ok(redo());
+    expect(r.applied).toMatchObject({ draft: "removed" });
+    await ok(draft.at("main").post("/api/undo"));
+    expect(project(dir)).toEqual(looked);
+    expect(await open(draft, key)).toBe(0);
+  });
+
+  it.each([CODE_DIAGRAM, CONNECTOR])("goes ahead when %s has a line shape and a box that was moved before the apply, and only the others were placed", async (key) => {
+    const { draft, back, redo } = await served(async (d) => {
+      await ok(d.put(`/api/diagrams/${key}/layout`, { lineShape: "straight" }));
+      await drag(d, key);
+    });
+    await back();
+    expect(await open(draft, key)).toBeGreaterThan(0);
+    expect((await ok(redo())).applied.draft).toBe("removed");
+  });
+
+  it("goes ahead when every diagram of the draft was opened, of each kind", async () => {
+    const { draft, back, redo } = await served(async (d) => {
+      const bank = "internet-banking-system";
+      const add = async (kind: string, name: string, parentId?: string) => (await ok(d.post("/api/elements", { kind, name, ...(parentId ? { parentId } : {}) }))).id as string;
+      const [person, system, box] = [await add("person", "Auditor"), await add("softwareSystem", "Archive"), await add("container", "Audit log", bank)];
+      const part = await add("component", "Writer", box);
+      const line = async (sourceId: string, destinationId: string) => (await ok(d.post("/api/relationships", { sourceId, destinationId, description: "Reads the log" }))).id as string;
+      await ok(d.post("/api/flows", { title: "Audit", steps: [{ relationshipId: await line(person, part) }, { relationshipId: await line(part, system) }] }));
+    });
+    await back();
+    const { diagrams, flows } = await ok(draft.get("/api/state"));
+    const placed: Record<string, number> = {};
+    for (const { key } of [...diagrams, ...flows] as { key: string }[]) {
+      const { level }: Shown = await ok(draft.get(`/api/diagrams/${key}`));
+      placed[level] = (placed[level] ?? 0) + (await open(draft, key));
+    }
+    expect(Object.keys(placed).sort()).toEqual(["code", "component", "connector", "container", "context", "flow", "landscape"]);
+    expect(Object.values(placed).every((n) => n > 0)).toBe(true);
+    expect((await ok(redo())).applied.draft).toBe("removed");
+  });
+
+  it("goes ahead when that was the first save of a model that dp had never written: a save also makes the views", async () => {
+    const dir = demoDir();
+    const file = path.join(dir, "architecture", "workspace.json");
+    const { views: _views, ...ws } = JSON.parse(fs.readFileSync(file, "utf-8")) as Record<string, unknown>;
+    fs.writeFileSync(file, JSON.stringify({ ...ws, views: {} }));
+    fs.writeFileSync(path.join(dir, "note.ts"), "one\n");
+    const { draft, back, redo } = await served(async (d) => {
+      const { mtime } = await ok(d.get("/api/code/file?path=note.ts"));
+      await ok(d.put("/api/code/file", { path: "note.ts", content: "two\n", mtime }));
+    }, dir);
+    await back();
+    expect(await open(draft, "containers-internet-banking-system")).toBeGreaterThan(0);
+    expect(await open(draft, "context-mainframe-banking-system")).toBeGreaterThan(0);
+    expect((await ok(redo())).applied.draft).toBe("removed");
+  });
+
+  it.each([CODE_DIAGRAM, CONNECTOR])("goes ahead when it was %s of main that was looked at: that is no step of main's history", async (key) => {
+    const { c, back, redo } = await served(words);
+    await back();
+    expect(await open(c, key)).toBeGreaterThan(0);
+    expect((await ok(redo())).applied.draft).toBe("removed");
+  });
+
+  it("goes ahead when it was somebody else who looked, and the draft does not name them as having changed it", async () => {
+    const dir = demoDir();
+    // An engineer who may change the drafts of others.
+    const roles = presetRoles().map((r) => (r.id === "engineer" ? { ...r, permissions: [...new Set([...r.permissions, "draft.edit.any" as const])] } : r));
+    fs.writeFileSync(rolesPath(dir), serializeRoles(roles));
+    acceptRoles(dir, null);
+    const c = client(dir, { users: ROLE_USERS });
+    const [arch, eng] = [await c.as("architect"), await c.as("engineer")];
+    const { id } = await ok(arch.post("/api/drafts", { title: "Words" }));
+    await words(arch.at(`draft:${id}`));
+    await ok(arch.post(`/api/drafts/${id}/apply`));
+    await ok(arch.post("/api/undo"));
+    const meta = () => JSON.parse(fs.readFileSync(path.join(dir, "architecture", "drafts", id, "draft.json"), "utf-8")) as { changed?: { by: string } };
+    for (const key of [CODE_DIAGRAM, CONNECTOR]) expect(await open(eng.at(`draft:${id}`), key)).toBeGreaterThan(0);
+    expect(meta().changed).toBeUndefined();
+    expect((await ok(arch.post("/api/redo"))).applied.draft).toBe("removed");
+    await ok(arch.post("/api/undo"));
+    await drag(eng.at(`draft:${id}`), CODE_DIAGRAM);
+    expect(meta().changed?.by).toBe("engineer");
+    expect((await arch.post("/api/redo")).status).toBe(422);
+  });
+
+  it.each([CODE_DIAGRAM, CONNECTOR, "containers-internet-banking-system"])("is refused when a person moved a box that the page had placed on %s, until they take that back", async (key) => {
+    const { dir, draft, back, redo } = await served(async (d) => ok(d.post("/api/elements", { kind: "container", name: "Audit log", parentId: "internet-banking-system" })));
+    await back();
+    const free = ((await ok(draft.get(`/api/diagrams/${key}`))) as Shown).nodes.find((n) => !n.position)!.id;
+    await open(draft, key);
+    await drag(draft, key, free);
+    const before = project(dir);
+    const r = await redo();
+    expect([r.status, r.json().detail]).toEqual([422, expect.stringMatching(REFUSED)]);
+    expect(project(dir)).toEqual(before);
+    await ok(draft.post("/api/undo"));
+    expect((await ok(redo())).applied.draft).toBe("removed");
+  });
+
+  const changes: [string, (d: Client, key: string) => Promise<unknown>][] = [
+    ["a box that had a place is moved", (d, key) => drag(d, key)],
+    ["the line shape is changed", (d, key) => ok(d.put(`/api/diagrams/${key}/layout`, { lineShape: "curved" }))],
+    ["the technology on the lines is hidden", (d, key) => ok(d.put(`/api/diagrams/${key}/layout`, { lineTechnology: false }))],
+    ["a box is made larger", async (d, key) => ok(d.put(`/api/diagrams/${key}/layout`, { sizes: { [((await ok(d.get(`/api/diagrams/${key}`))) as Shown).nodes[1]!.id]: { w: 400, h: 300 } } }))],
+    ["a place is taken away", async (d, key) => ok(d.put(`/api/diagrams/${key}/layout`, { positions: { [((await ok(d.get(`/api/diagrams/${key}`))) as Shown).nodes[0]!.id]: null } }))],
+  ];
+  it.each([CODE_DIAGRAM, CONNECTOR].flatMap((key) => changes.map(([what, change]) => [what, key, change] as const)))("is refused when %s (%s)", async (_what, key, change) => {
+    const { dir, draft, back, redo } = await served(async (d) => {
+      await words(d);
+      await drag(d, key);
+      await ok(d.put(`/api/diagrams/${key}/layout`, { lineShape: "straight", positions: { [((await ok(d.get(`/api/diagrams/${key}`))) as Shown).nodes[0]!.id]: { x: 5, y: 5 } } }));
+    });
+    await back();
+    await open(draft, key);
+    await change(draft, key);
+    const before = project(dir);
+    const r = await redo();
+    expect([r.status, r.json().detail]).toEqual([422, expect.stringMatching(REFUSED)]);
+    expect(project(dir)).toEqual(before);
   });
 });

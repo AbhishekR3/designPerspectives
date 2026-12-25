@@ -473,13 +473,13 @@ export class CommentStore {
 
   /** Thread `id` as it is on disk, for `putBack` after it is deleted (an apply that is undone brings back the threads it deleted). Undefined when there is none. */
   copyOf(id: string): RecordCopy | undefined {
-    this.files.load();
+    this.files.loadOne(id);
     return this.files.copyOf(id);
   }
 
   /** Bring back a deleted thread as it was. False when a thread with its ID is there again: that one stays. No limit applies: it was there before. */
   putBack(copy: RecordCopy): boolean {
-    this.files.load();
+    this.files.loadOne(copy.id);
     return this.files.putBack(copy);
   }
 

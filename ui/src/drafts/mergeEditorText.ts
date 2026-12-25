@@ -113,9 +113,9 @@ export const renumberWords = (r: RebaseResponse["renumbered"][number]): string =
 /** `label` names the kind and the object ('Container "Cache"'), so it goes on in lower case. */
 export const renameWords = (r: RebaseResponse["renamed"][number]): string => `The draft's ${r.label.charAt(0).toLowerCase()}${r.label.slice(1)} gets the new ID ${r.to}.`;
 
-/** The notice after an update; `notes`: what nobody was asked about. */
-export function updatedNotice(r: Pick<RebaseResponse, "renumbered" | "renamed">, notes: readonly string[] = []): string {
-  return ["The draft has main's changes now. Undo puts it back.", ...r.renumbered.map(renumberWords), ...r.renamed.map(renameWords), ...(notes.length ? ["Also:", ...notes] : [])].join(" ");
+/** The notice after an update; its `notes` are what nobody was asked about. */
+export function updatedNotice(r: Omit<RebaseResponse, "ok">): string {
+  return ["The draft has main's changes now. Undo puts it back.", ...r.renumbered.map(renumberWords), ...r.renamed.map(renameWords), ...(r.notes.length ? ["Also:", ...r.notes] : [])].join(" ");
 }
 
 /** A conflict about a file of the code folder: it stays a conflict of the apply, whatever the draft has of main. */

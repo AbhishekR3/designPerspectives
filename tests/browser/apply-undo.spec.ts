@@ -88,3 +88,48 @@ test("a choice whose preview cannot be fetched does not let the draft be updated
   await dialog.getByTestId("update-retry").click();
   await expect(confirm).not.toHaveAttribute("aria-disabled", "true");
 });
+
+for (const [kind, key] of [
+  ["a code diagram", "code-sign-in-controller"],
+  ["a connector diagram", "connector-mainframe-banking-system--statement-store"],
+] as const) {
+  test(`redo works after a person only looked at ${kind} whose boxes had no place, in the draft and on main, and not after they moved a box`, async ({ page, server }) => {
+    const id = (await call(server, "POST", "/drafts", { title: "Plan" })).id as string;
+    await call(server, "PATCH", "/elements/atm", { description: "Draft words" }, id);
+    await call(server, "POST", `/drafts/${id}/apply`);
+    const saves: string[] = [];
+    page.on("response", (r) => {
+      if (r.request().method() === "PUT" && r.url().includes(`/diagrams/${key}/`)) saves.push(`${r.request().headers()["x-dp-model"] ?? "main"} ${r.url().split(`${key}/`)[1]}`);
+    });
+    await openDiagram(page, "landscape");
+    const undone = async () => {
+      await page.getByTestId("undo").click();
+      await report(page).getByRole("button", { name: "Open the draft" }).click();
+      await expect(page.getByTestId("draft-banner")).toContainText("Draft: Plan");
+    };
+    await undone();
+    await openDiagram(page, `${key}?m=draft%3A${id}`);
+    await expect.poll(() => saves).toEqual([`draft:${id} layout?auto=true`]);
+    await expect(page.getByTestId("undo")).toBeDisabled(); // it is no step of the draft
+
+    // Main shows the same diagram now, and its boxes have no place there either.
+    await page.getByTestId("draft-main").click();
+    await expect.poll(() => saves).toEqual([`draft:${id} layout?auto=true`, "main layout?auto=true"]);
+    await page.getByTestId("redo").click();
+    await expect(page.getByTestId("toast-info")).toContainText('The draft "Plan" is applied again.');
+    await expect(page.getByTestId(`draft-${id}`)).toHaveCount(0);
+
+    await undone();
+    await openDiagram(page, `${key}?m=draft%3A${id}`);
+    const box = (await page.locator(".react-flow__node").first().boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 90, box.y + 80, { steps: 8 });
+    await page.mouse.up();
+    await expect.poll(() => saves.at(-1)).toBe(`draft:${id} layout`);
+    await page.getByTestId("draft-main").click();
+    await page.getByTestId("redo").click();
+    await expect(page.getByRole("alert")).toContainText('The draft "Plan" was changed since its apply was undone');
+    await expect(page.getByTestId(`draft-${id}`)).toBeVisible();
+  });
+}

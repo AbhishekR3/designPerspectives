@@ -2407,7 +2407,7 @@ export default function App({
               onClose={closeUpdate}
               beforeUpdate={() => confirmMove({ version: versionKey(`draft:${modal.draftId}`, "base"), selection: null })}
               onApply={modal.thenApply ? () => setModal({ type: "apply", draftId: modal.draftId, title: modal.title }) : undefined}
-              onUpdated={(r, notes) => {
+              onUpdated={(r) => {
                 const ref = `draft:${modal.draftId}`;
                 // The draft shown keeps what it is compared with; another draft opens with its changes.
                 void switchVersion(ref, version.model === ref ? version.compare : "base").then(() => {
@@ -2416,8 +2416,8 @@ export default function App({
                 if (modal.thenApply) return;
                 closeUpdate();
                 // What nobody was asked about has to be read.
-                if (notes.length) notify.report(updatedNotice(r, notes));
-                else notify.info(updatedNotice(r, notes));
+                if (r.notes.length) notify.report(updatedNotice(r));
+                else notify.info(updatedNotice(r));
               }}
             />
           )}

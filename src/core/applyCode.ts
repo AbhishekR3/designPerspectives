@@ -55,6 +55,22 @@ const codeOf = (e: unknown): string => {
   return code ? ` (${code})` : "";
 };
 
+/** The permissions of a file that is made. */
+const NEW_MODE = 0o644;
+
+/** What is at `target`, a path with its links resolved (`safePath`). Null when that is not a plain file: a pipe is not opened, because reading one can wait for ever. */
+function readFile(target: string): { data: Buffer | null; mode: number } | null {
+  let st: fs.Stats;
+  try {
+    st = fs.lstatSync(target);
+  } catch (e) {
+    // ENOTDIR: a file is where one of its folders was.
+    if (["ENOENT", "ENOTDIR"].includes((e as NodeJS.ErrnoException).code ?? "")) return { data: null, mode: NEW_MODE };
+    throw e;
+  }
+  return st.isFile() ? { data: fs.readFileSync(target), mode: st.mode & 0o7777 } : null;
+}
+
 export class AppliedCode {
   private files: CodeFile[] = [];
   /** Until the next write: what each file holds, for the copy. */
@@ -72,14 +88,15 @@ export class AppliedCode {
     for (const [rel, p] of plan?.files() ?? []) {
       this.named(rel, "redo", () => {
         const target = safePath(main.codeRoot, rel);
-        const on = written.has(target) ? null : fs.existsSync(target);
-        const was = on === null ? written.get(target)! : on ? fs.readFileSync(target) : null;
+        const on = written.has(target) ? { data: written.get(target)!, mode: NEW_MODE } : readFile(target);
+        if (!on) throw new ModelError(`There is something else than a file at the place of ${rel} in the code folder. Nothing was applied.`);
+        const was = on.data;
         const content = p.change === "deleted" ? null : plan!.content(rel);
         if (content === null && p.change !== "deleted") {
           throw new ModelError(`The planned text of ${rel} cannot be read from the draft. Plan that change again, or take it out of the draft. Nothing was applied.`);
         }
         if (content === null ? !was : was?.toString("utf-8") === content) return;
-        this.files.push({ rel, target, before: was && hashOf(was), after: content === null ? null : hashOf(content), mode: on ? fs.statSync(target).mode & 0o7777 : 0o644, folders: [] });
+        this.files.push({ rel, target, before: was && hashOf(was), after: content === null ? null : hashOf(content), mode: on.mode, folders: [] });
         this.found.push({ data: was, left: false });
         written.set(target, content === null ? null : Buffer.from(content, "utf-8"));
       });
@@ -144,17 +161,19 @@ export class AppliedCode {
         if ("data" in now && now.data && hashOf(now.data) === f.after) f.applied = now.data;
       });
     }
-    return this.each("undo", journal, (f) => {
-      const data = read(this.files.indexOf(f));
+    return this.each("undo", journal, (f, i) => {
+      const data = read(i);
       return data && hashOf(data) === f.before ? data : null;
     });
   }
 
-  private each(way: StepWay, journal: FileJournal, content: (f: CodeFile) => Buffer | null): CodeOutcome {
+  /** `content`: what goes into file number `i`. */
+  private each(way: StepWay, journal: FileJournal, content: (f: CodeFile, i: number) => Buffer | null): CodeOutcome {
     const out: CodeOutcome = { restored: [], left: [] };
-    for (const f of way === "undo" ? [...this.files].reverse() : this.files) {
+    const files = [...this.files.entries()];
+    for (const [i, f] of way === "undo" ? files.reverse() : files) {
       this.named(f.rel, way, () => {
-        const reason = this.change(f, way, journal, content);
+        const reason = this.change(f, way, journal, () => content(f, i));
         if (reason === "") out.restored.push(f.rel);
         else if (reason) out.left.push({ path: f.rel, reason });
       });
@@ -165,7 +184,7 @@ export class AppliedCode {
   }
 
   /** Bring one file to the other side of the step. "": done; null: it is there already; else why it is left. */
-  private change(f: CodeFile, way: StepWay, journal: FileJournal, content: (f: CodeFile) => Buffer | null): string | null {
+  private change(f: CodeFile, way: StepWay, journal: FileJournal, content: () => Buffer | null): string | null {
     const [from, to] = way === "undo" ? [f.after, f.before] : [f.before, f.after];
     // Where it is can be told only now: a file before it can have made its folder, in other letters on a disk that ignores case.
     if (this.fresh) f.target = safePath(this.main.codeRoot, f.rel);
@@ -177,7 +196,7 @@ export class AppliedCode {
       const since = way === "undo" ? "the draft was applied" : this.fresh ? "the apply began" : "the apply was undone";
       return held === null ? `It was removed after ${since}.` : from === null ? `A file with that name was made after ${since}.` : `It was changed after ${since}.`;
     }
-    const data = to === null ? null : content(f);
+    const data = to === null ? null : content();
     if (to !== null && !data) return way === "undo" ? "dp has no copy of what it held before." : "The draft does not hold the planned text any more.";
     journal.keep(f.target);
     if (!data) {
@@ -209,15 +228,7 @@ export class AppliedCode {
       throw e;
     }
     if (inProtectedFolder(main.codeRoot, f.rel, [main.dir, path.join(main.root, ".dp")])) return { reason: PROTECTED_MESSAGE };
-    let st: fs.Stats;
-    try {
-      st = fs.lstatSync(f.target);
-    } catch (e) {
-      // ENOTDIR: a file is where one of its folders was.
-      if (["ENOENT", "ENOTDIR"].includes((e as NodeJS.ErrnoException).code ?? "")) return { data: null, mode: 0 };
-      throw e;
-    }
-    return st.isFile() ? { data: fs.readFileSync(f.target), mode: st.mode & 0o7777 } : { reason: "There is something else than a file at its place." };
+    return readFile(f.target) ?? { reason: "There is something else than a file at its place." };
   }
 
   /** Run `work` on one file. An error of the file system (ENOTDIR, EACCES) comes out as a ModelError that names the file, not the absolute path. */

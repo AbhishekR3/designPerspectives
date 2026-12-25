@@ -201,11 +201,12 @@ export class Project implements ModelSource {
 
   load(): void {
     if (!fs.existsSync(this.wsPath)) throw new NotFound(`No ${path.relative(this.root, this.wsPath) || WORKSPACE_FILE} in ${this.root}`);
+    const stamp = this.fileStamp(); // before the files are read: what another program writes meanwhile is then found by the next look
     this.workspace = readWorkspace(this.wsPath);
     this.sidecar = fs.existsSync(this.scPath) ? parseSidecar(fs.readFileSync(this.scPath, "utf-8")) : emptySidecar();
     this.decisions = readDecisions(this.dir);
     this.loadErrors = errors(this.workspace, this.sidecar, this.decisions);
-    this.stamp = this.fileStamp();
+    this.stamp = stamp;
     this.revision = nextRevision();
     this.undoStack = [];
     this.redoStack = [];

@@ -9,7 +9,7 @@ import type { Sidecar } from "../../src/core/designPerspectivesFile.js";
 import { setPositions, stickiesOf } from "../../src/core/diagrams.js";
 import { Drafts, RebaseConflict } from "../../src/core/drafts.js";
 import { createFlow, deleteFlow, updateFlow } from "../../src/core/flows.js";
-import { buildIndex, createElement, createRelationship, deleteElement, deleteRelationship, moveElement, setStyle, updateElement, updateRelationship } from "../../src/core/modelEdits.js";
+import { buildIndex, createElement, createRelationship, deleteElement, deleteRelationship, ModelError, moveElement, setStyle, updateElement, updateRelationship } from "../../src/core/modelEdits.js";
 import { canon, flatten, unitLabel, type Unit, type Units } from "../../src/core/modelUnits.js";
 import { initProject, Project } from "../../src/core/project.js";
 import { addSticky, deleteSticky, updateSticky } from "../../src/core/stickies.js";
@@ -441,7 +441,37 @@ function settle(c: Case): { choices: RebaseChoice[]; preview: RebasePreview } | 
   return { stuck: preview };
 }
 
+/**
+ * The same choices after main or the draft changed: the update asks again, or each choice does what the person read when it was made.
+ * Works on a copy of the project. Returns whether the update went through.
+ */
+function later(c: Case, seed: number, choices: RebaseChoice[], seen: RebasePreview): boolean {
+  const dir = tmpDir();
+  fs.cpSync(c.dir, dir, { recursive: true });
+  const drafts = new Drafts(new Project(dir));
+  const r = rngOf(seed + 500_000);
+  edit(r.chance(0.5) ? drafts.main : drafts.get(c.id), r, 1 + r.int(3));
+  let now: RebasePreview | null = null;
+  try {
+    now = drafts.rebasePreview(c.id, choices);
+    drafts.rebase(c.id, choices);
+  } catch (e) {
+    if (!(e instanceof RebaseConflict || e instanceof ModelError)) throw e;
+    if (now?.mainChanged && !now.open && !now.unused.length) fail(`refused with nothing open: ${e.message}`);
+    return false;
+  }
+  if (now.open || now.unused.length) fail("an update went through although its preview asked something");
+  const says = (p: RebasePreview, { key, take }: RebaseChoice) => {
+    const row = p.rows.find((x) => x.key === key);
+    return { taken: row?.taken, option: row?.options.find((o) => o.take === take) };
+  };
+  for (const choice of choices) same(says(now, choice), says(seen, choice), `the choice on ${choice.key} does something else than was shown when it was made`);
+  return true;
+}
+
 type Outcome = "same" | "clean" | "chosen" | "rules";
+/** How many updates with older choices went through, and how many were refused. */
+const older = { through: 0, refused: 0 };
 
 /** One case from its seed; throws with what does not hold. */
 function run(seed: number): Outcome {
@@ -479,6 +509,8 @@ function run(seed: number): Outcome {
   const { choices, preview } = settled;
   for (let i = 0; i < 2; i++) same({ p: drafts.rebasePreview(id, r.shuffle(choices)) }, { p: preview }, "the preview depends on the order of the choices");
 
+  if (choices.length) older[later(c, seed, choices, preview) ? "through" : "refused"]++;
+
   try {
     drafts.rebase(id, choices);
   } catch (e) {
@@ -492,7 +524,7 @@ function run(seed: number): Outcome {
   same(Object.fromEntries(unitsOf(reloaded)), Object.fromEntries(unitsOf(after)), "the updated draft loads from disk as another model");
   const fresh = [...reloaded.loadErrors, ...errors(reloaded.workspace, reloaded.sidecar, reloaded.decisions)].filter((e) => !hadErrors.has(e));
   if (fresh.length) fail(`the updated draft has new errors: ${fresh.join("; ")}`);
-  // A decision can be left naming what the other side removed with no choice made about it: see the `it.fails` cases of drafts-rebase-cases.test.ts.
+  // A decision can be left naming what the other side removed with no choice made about it: the preview says so in its notes.
   const removed = [...B.keys()].filter((k) => /^(el|rel):/.test(k) && (!O.has(k) || !T.has(k))).map((k) => k.slice(k.indexOf(":") + 1));
   const leftNaming = (l: string) => l.startsWith("decision ") && removed.some((x) => l.endsWith(` affects ${x}`));
   const dangling = loose(reloaded).filter((l) => !looseMain.includes(l) && !looseDraft.includes(l) && !leftNaming(l));
@@ -557,7 +589,7 @@ describe("an update from main, over random edits", () => {
           failures.push(`seed ${seed}: ${(e as Error).message.slice(0, 900)}`);
         }
       }
-      if (process.env.DP_REBASE_SEEDS) process.stdout.write(`${JSON.stringify({ FROM, SEEDS, counts, failed: failures.length })}\n${failures.join("\n")}\n`);
+      if (process.env.DP_REBASE_SEEDS) process.stdout.write(`${JSON.stringify({ FROM, SEEDS, counts, older, failed: failures.length })}\n${failures.join("\n")}\n`);
       expect(failures).toEqual([]);
       // The run is worth something only while most cases get as far as an update.
       expect(counts.clean + counts.chosen).toBeGreaterThan(SEEDS / 2);

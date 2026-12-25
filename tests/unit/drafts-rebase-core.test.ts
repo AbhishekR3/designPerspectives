@@ -39,7 +39,7 @@ import { errors } from "../../src/core/validate.js";
 import { emptyWorkspace } from "../../src/core/workspace.js";
 import { importToDraft } from "../../src/import/importer.js";
 import { importFilePath, pendingPath, reviewPath } from "../../src/import/lastImport.js";
-import { reviewHooks } from "../../src/import/review.js";
+import { reviewHooks, setDecision } from "../../src/import/review.js";
 import type { CommentTarget, Conflict, Decision, RebaseChoice, RebasePreview, RebaseRow, RebaseSide } from "../../src/shared/types.js";
 import { emptySidecar, type Sidecar } from "../../src/core/designPerspectivesFile.js";
 import type { Workspace } from "../../src/core/workspace.js";
@@ -1251,6 +1251,13 @@ describe("the notes of an update", () => {
     expect(p.notes).toEqual(['Stage "Fraud screening" of Relationship "Calls" no longer links to Container "Ledger", which main removed.']);
   });
 
+  it("come with the answer of the update, also when main changed after the last preview", () => {
+    const s = after(describeAs("store", "Main's words"), link);
+    expect(s.drafts.rebasePreview(s.id)).toMatchObject({ open: 0, notes: [] });
+    s.main.edit((ws) => deleteElement(ws, "ledger"));
+    expect(s.drafts.rebase(s.id).notes).toEqual(['Stage "Fraud screening" of Relationship "Calls" no longer links to Container "Ledger", which main removed.']);
+  });
+
   it("are empty while something is open, and leave out what a choice names", () => {
     const s = after(
       (ws) => deleteElement(ws, "ledger"),
@@ -1373,6 +1380,191 @@ describe("choices", () => {
     // A new child in what would come back is something the person has not seen.
     s.draft.edit((ws) => createElement(ws, { kind: "container", parentId: "bank", name: "Vault" }));
     expect(row(s.drafts.rebasePreview(s.id, choices), "el:bank").problem).toBeDefined();
+  });
+
+  /** Main removed Vault with Keys and Locks and described Web; the draft moved Web into Vault and added Doors to it. */
+  const settled = () => {
+    const s = shop();
+    s.main.edit((ws) => {
+      createElement(ws, { kind: "softwareSystem", name: "Vault" });
+      for (const name of ["Keys", "Locks"]) createElement(ws, { kind: "container", parentId: "vault", name });
+    });
+    const id = s.drafts.create("Move", "", "Ann");
+    const of: Shop = { ...s, id, draft: s.drafts.get(id), folder: path.join(s.drafts.dir, id) };
+    of.main.edit((ws, sc) => {
+      describeAs("web", "Main's words")(ws, sc);
+      deleteElement(ws, "vault");
+    });
+    of.draft.edit((ws) => {
+      moveElement(ws, "web", "vault");
+      createElement(ws, { kind: "container", parentId: "vault", name: "Doors" });
+    });
+    return of;
+  };
+
+  it("made on an older state are asked again, also where another choice settles the row", () => {
+    const s = settled();
+    const choices = choose(s, { "el:vault": "draft", "el:web": "draft" });
+    const seen = s.drafts.rebasePreview(s.id, choices);
+    expect([seen.open, optionOf(row(seen, "el:vault"), "draft").brings.slice(0, 3)]).toEqual([0, ['Container "Doors"', 'Container "Keys"', 'Container "Locks"']]);
+    s.draft.edit((ws) => createElement(ws, { kind: "container", parentId: "vault", name: "Windows" }));
+    const before = filesOf(s.folder);
+    // Web needs Vault, so Vault comes back in any case: without Keys and Locks, which only its own choice brings.
+    const alone = s.drafts.rebasePreview(
+      s.id,
+      choices.filter((c) => c.key === "el:web"),
+    );
+    expect([alone.open, row(alone, "el:vault").taken]).toEqual([0, null]);
+
+    const p = s.drafts.rebasePreview(s.id, choices);
+    expect(row(p, "el:vault")).toMatchObject({ open: true, taken: null, problem: expect.stringContaining("changed since you chose") });
+    expect(row(p, "el:web")).toMatchObject({ open: false, taken: "draft" });
+    expect([p.open, p.changes, p.unused]).toEqual([1, null, []]);
+    expect(() => s.drafts.rebase(s.id, choices)).toThrow(RebaseConflict);
+    expect(filesOf(s.folder)).toEqual(before);
+
+    const { idx } = update(s, { "el:vault": "draft", "el:web": "draft" }); // chosen again
+    expect([...idx.childrenOf("vault")].sort()).toEqual(["doors", "keys", "locks", "web", "windows"]);
+  });
+
+  it("of both are asked again when the draft's object would get another new ID than the one shown", () => {
+    const cache =
+      (parentId: string): Edit =>
+      (ws, sc) => {
+        createElement(ws, { kind: "container", parentId, name: "Cache" });
+        describeAs("cache", `In ${parentId}`)(ws, sc);
+      };
+    const s = after(cache("bank"), cache("shop"));
+    const choices = choose(s, { "el:cache": "both" });
+    expect(s.drafts.rebasePreview(s.id, choices)).toMatchObject({ open: 0, renamed: [{ from: "cache", to: "cache-2" }] });
+    s.main.edit((ws) => createElement(ws, { kind: "container", parentId: "bank", name: "Cache 2" }));
+    const p = s.drafts.rebasePreview(s.id, choices);
+    expect(row(p, "el:cache")).toMatchObject({ open: true, taken: null, problem: expect.stringContaining("changed since you chose") });
+    expect(optionOf(row(p, "el:cache"), "both").newId).toBe("cache-3");
+    expect(() => s.drafts.rebase(s.id, choices)).toThrow(RebaseConflict);
+    expect(update(s, { "el:cache": "both" }).renamed).toEqual([{ from: "cache", to: "cache-3", label: 'Container "Cache"' }]);
+  });
+
+  it("are asked again when an option says something else than it said, although the objects are the same", () => {
+    const s = settled();
+    s.main.edit((ws) => moveElement(ws, "login", "store")); // where Login goes back to, when the draft's place for it goes
+    s.draft.edit((ws) => {
+      createElement(ws, { kind: "component", parentId: "doors", name: "Hinge" });
+      moveElement(ws, "orders", "doors");
+    });
+    const choices = choose(s, { "el:vault": "main", "el:web": "main" });
+    const drops = (p: RebasePreview) => optionOf(row(p, "el:vault"), "main").drops;
+    expect(drops(s.drafts.rebasePreview(s.id, choices))).toContain('Component "Orders" goes back to Container "Api"');
+    s.main.edit((ws, sc) => updateElement(ws, sc, "api", { name: "Gateway" }));
+    const p = s.drafts.rebasePreview(s.id, choices);
+    expect(drops(p)).toContain('Component "Orders" goes back to Container "Gateway"');
+    expect(row(p, "el:vault")).toMatchObject({ open: true, problem: expect.stringContaining("changed since you chose") });
+  });
+
+  it("of both that cannot hold with another choice are asked again, and the row no longer offers both", () => {
+    // Main and the draft each point the line to a Cache of their own, and each add a technology to it.
+    const point =
+      (parentId: string, technology: string): Edit =>
+      (ws, sc) => {
+        createElement(ws, { kind: "container", parentId, name: "Cache" });
+        describeAs("cache", `In ${parentId}`)(ws, sc);
+        updateRelationship(ws, "api--store", { technology });
+        buildIndex(ws).rel("api--store").destinationId = "cache"; // in the file: dp has no edit for it
+      };
+    const s = after(point("bank", "REST"), point("shop", "gRPC"));
+    const first = s.drafts.rebasePreview(s.id);
+    expect(sides(row(first, "rel:api--store"))).toEqual(["draft", "main", "both"]);
+    const p = s.drafts.rebasePreview(
+      s.id,
+      first.rows.map((r) => ({ key: r.key, take: "both", of: r.of })),
+    );
+    expect(row(p, "el:cache").taken).toBe("both");
+    expect(row(p, "rel:api--store")).toMatchObject({ open: true, taken: null, problem: "Both cannot be kept here. Choose one of them." });
+    expect(sides(row(p, "rel:api--store"))).toEqual(["draft", "main"]);
+    const { idx } = update(s, { "el:cache": "both", "rel:api--store": "draft" });
+    expect(idx.rel("api--store").destinationId).toBe("cache-2");
+  });
+
+  it("that a choice of both settles are not used and say so, and stop nothing: the update does what the preview showed", () => {
+    const inside =
+      (parentId: string): Edit =>
+      (ws, sc) => {
+        createElement(ws, { kind: "container", parentId, name: "Cache" });
+        createElement(ws, { kind: "component", parentId: "cache", name: "Index" });
+        createRelationship(ws, { sourceId: "index", destinationId: "api", description: "Asks" });
+        for (const id of ["cache", "index"]) describeAs(id, `In ${parentId}`)(ws, sc);
+        updateRelationship(ws, "index--api", { technology: parentId });
+      };
+    const s = after(inside("bank"), inside("shop"));
+    const { rows } = s.drafts.rebasePreview(s.id);
+    expect(rows.map((r) => r.key)).toEqual(["el:cache", "el:index", "rel:index--api"]);
+    const choices = rows.map((r) => ({ key: r.key, take: r.key.startsWith("rel:") ? ("main" as const) : ("both" as const), of: r.of }));
+    const p = s.drafts.rebasePreview(s.id, choices);
+    expect(row(p, "rel:index--api")).toMatchObject({ open: false, taken: null, problem: expect.stringContaining("This is settled: you keep both of something it belongs to") });
+    expect([p.open, p.unused]).toEqual([0, []]);
+    s.drafts.rebase(s.id, choices);
+    expect(s.drafts.preview(s.id, { code: false }).changes).toEqual(p.changes);
+    const idx = buildIndex(s.draft.workspace);
+    expect([idx.rel("index--api").technology, idx.rel("index-2--api").technology]).toEqual(["bank", "shop"]);
+    // Asked again all the same when main changed the line since.
+    s.draft.undo();
+    s.main.edit((ws) => updateRelationship(ws, "index--api", { technology: "SQL" }));
+    expect(row(s.drafts.rebasePreview(s.id, choices), "rel:index--api")).toMatchObject({ open: true, problem: expect.stringContaining("changed since you chose") });
+    expect(() => s.drafts.rebase(s.id, choices)).toThrow(RebaseConflict);
+  });
+
+  it("about two elements that each side put inside the other end, and never put both inside each other", () => {
+    const into =
+      (what: string, parentId: string): Edit =>
+      (ws) => {
+        deleteElement(ws, what.toLowerCase());
+        createElement(ws, { kind: "container", parentId, name: what });
+      };
+    const s = shop();
+    s.main.edit((ws) => {
+      for (const name of ["North", "South"]) createElement(ws, { kind: "softwareSystem", name });
+    });
+    const id = s.drafts.create("Round", "", "Ann");
+    const draft = s.drafts.get(id);
+    s.main.edit(into("South", "north"));
+    draft.edit(into("North", "south"));
+    expect(s.drafts.preview(id, { code: false }).conflicts).toEqual([{ label: "Model", reason: expect.stringContaining("another kind of element and cannot hold it") }]);
+    const { rows } = s.drafts.rebasePreview(id);
+    expect(rows.map((r) => r.key).sort()).toEqual(["el:north", "el:south"]);
+    const taken = (north: RebaseSide, south: RebaseSide) =>
+      s.drafts.rebasePreview(
+        id,
+        rows.map((r) => ({ key: r.key, take: r.key === "el:north" ? north : south, of: r.of })),
+      );
+    expect(taken("draft", "main")).toMatchObject({ changes: null }); // each inside the other
+    for (const [north, south] of [
+      ["draft", "draft"],
+      ["main", "main"],
+    ] as const)
+      expect(taken(north, south).open, `${north} ${south}`).toBe(0);
+  });
+
+  it("on a row where nothing can be chosen any more count for nothing, and the update says so", () => {
+    // A line to something that is nowhere, in files that dp did not write. Its technology differs, until the draft has main's.
+    const s = shop();
+    const loose = (dir: string, technology: string) => {
+      const file = path.join(dir, "workspace.json");
+      const ws = JSON.parse(fs.readFileSync(file, "utf-8"));
+      ws.model.softwareSystems[0].relationships = [{ id: "loose", sourceId: "shop", destinationId: "ghost", description: "Asks", technology }];
+      fs.writeFileSync(file, JSON.stringify(ws));
+    };
+    loose(s.main.dir, "REST");
+    loose(s.folder, "gRPC");
+    const { of, options } = row(s.drafts.rebasePreview(s.id), "rel:loose");
+    expect(options.map((o) => o.take)).toEqual(["draft", "main"]);
+    loose(s.folder, "REST");
+    const choices: RebaseChoice[] = [{ key: "rel:loose", take: "main", of }];
+    const p = s.drafts.rebasePreview(s.id, choices);
+    expect(p.unused).toEqual(["rel:loose"]);
+    expect(row(p, "rel:loose")).toMatchObject({ options: [], open: true, taken: null, advice: expect.stringContaining("neither main nor the draft has") });
+    expect(row(p, "rel:loose").problem).toBeUndefined();
+    expect(() => s.drafts.rebase(s.id, choices)).toThrow(/changed since you chose/);
+    expect(() => s.drafts.rebase(s.id)).toThrow(RebaseConflict);
   });
 
   it("about nothing, or twice about one thing, are refused", () => {
@@ -1616,6 +1808,122 @@ describe("an update that fails while writing", () => {
     expect(() => s.drafts.rebase(s.id)).toThrow(/architecture\/drafts\/plan\/base\/designperspectives\.json is a link/);
     expect(filesOf(s.folder)).toEqual(before);
     expect(fs.lstatSync(file).isSymbolicLink()).toBe(true);
+  });
+});
+
+describe("another program that writes while a draft is updated", () => {
+  /** Run `write` after the merge was made and before a file of the draft is written. */
+  function meanwhile(write: () => void): void {
+    const inner = Drafts.prototype as unknown as { refuseLinks: (...args: unknown[]) => void };
+    const real = inner.refuseLinks;
+    let once = true;
+    vi.spyOn(inner, "refuseLinks").mockImplementation(function (this: Drafts, ...args) {
+      if (once) write();
+      once = false;
+      return real.apply(this, args);
+    });
+  }
+  /** An edit by another program: it has a model of its own. */
+  const edits = (dir: string, fn: Edit, folder?: string) => new Project(dir, null, folder).edit(fn);
+  const prepared = () => after(describeAs("web", "Main's words"), describeAs("store", "The draft's words"));
+  const baseFiles = (s: Shop) => filesOf(path.join(s.folder, "base"));
+
+  it.each<[string, Edit, (main: Project) => unknown]>([
+    ["an element", (ws) => createElement(ws, { kind: "container", parentId: "shop", name: "Search" }), (main) => buildIndex(main.workspace).elements.has("search")],
+    ["a setting", (_ws, sc) => sc.tagGroups.push({ name: "Region", values: [] }), (main) => main.sidecar.tagGroups.some((g) => g.name === "Region")],
+    ["a decision", (_ws, _sc, decs) => createDecision(decs, { title: "Main's choice" }), (main) => main.decisions.some((d) => d.title === "Main's choice")],
+    ["the words of a decision", (_ws, _sc, decs) => updateDecision(decs, "0001", { context: "Main's reason" }), (main) => main.decisions[0]!.context === "Main's reason"],
+  ])("in main: the draft's copy of main is the main that was merged, and the next apply keeps %s", (_what, edit, has) => {
+    const s = prepared();
+    const merged = modelFiles(s.main.dir);
+    meanwhile(() => edits(s.dir, edit));
+    s.drafts.rebase(s.id);
+    expect(baseFiles(s)).toEqual(merged);
+    expect(s.drafts.rebasePreview(s.id).mainChanged).toBe(true);
+    const { changes } = s.drafts.preview(s.id, { code: false });
+    expect([changes.summary, changes.elements.map((c) => c.id)]).toEqual([expect.objectContaining({ added: 0, changed: 1, removed: 0 }), ["store"]]);
+    s.drafts.apply(s.id, { code: false });
+    const main = new Project(s.dir);
+    expect([has(main), buildIndex(main.workspace).el("store").description]).toEqual([true, "The draft's words"]);
+  });
+
+  it("in main, only half: a file that is cut off or not there yet is not the draft's copy", () => {
+    const s = prepared();
+    const merged = modelFiles(s.main.dir);
+    meanwhile(() => {
+      fs.writeFileSync(s.main.wsPath, '{ "name": "Sho');
+      fs.rmSync(s.main.scPath);
+    });
+    s.drafts.rebase(s.id);
+    expect(baseFiles(s)).toEqual(merged);
+  });
+
+  it("the copy keeps the form of files in main that dp did not write", () => {
+    const s = prepared();
+    fs.writeFileSync(s.main.wsPath, JSON.stringify(JSON.parse(fs.readFileSync(s.main.wsPath, "utf-8"))));
+    fs.writeFileSync(path.join(s.main.dir, "decisions", "0002-by-hand.md"), "---\ndate: 2026-12-01\nstatus: accepted\n# Seen by Ben\n---\n\n# By hand\n\nAs it is.");
+    s.drafts.rebase(s.id);
+    expect(baseFiles(s)).toEqual(modelFiles(s.main.dir));
+    expect(s.drafts.rebasePreview(s.id).mainChanged).toBe(false);
+  });
+
+  it.each([
+    ["the draft", ""],
+    ["its copy of main", "base"],
+  ])("in %s: the update is refused, and what was written stays", (_what, sub) => {
+    const s = prepared();
+    let written: Record<string, string> = {};
+    meanwhile(() => {
+      edits(s.dir, describeAs("login", "Written meanwhile"), path.join(s.folder, sub));
+      written = filesOf(s.folder);
+    });
+    expect(() => s.drafts.rebase(s.id)).toThrow(/changed on disk while it was being updated\. Nothing was changed\. Try again\./);
+    expect(filesOf(s.folder)).toEqual(written);
+    vi.restoreAllMocks();
+    s.drafts.rebase(s.id);
+    const idx = buildIndex(s.draft.workspace);
+    expect(idx.el("web").description).toBe("Main's words");
+    if (!sub) expect(idx.el("login").description).toBe("Written meanwhile");
+  });
+
+  it("in main while dp reads it: the next look finds it, and no later edit of dp writes over it", () => {
+    const s = prepared();
+    const real = fs.readFileSync;
+    let once = true;
+    vi.spyOn(fs, "readFileSync").mockImplementation(((file: fs.PathOrFileDescriptor, ...args: []) => {
+      // The workspace is read by now.
+      if (file === s.main.scPath && once) {
+        once = false;
+        edits(s.dir, describeAs("api", "Written meanwhile"));
+      }
+      return real(file, ...args);
+    }) as typeof fs.readFileSync);
+    s.main.load();
+    expect(once).toBe(false);
+    s.main.edit(describeAs("store", "Edited in dp"));
+    const idx = buildIndex(new Project(s.dir).workspace);
+    expect([idx.el("api").description, idx.el("store").description]).toEqual(["Written meanwhile", "Edited in dp"]);
+  });
+
+  it("in main while a part of an import is applied: the draft that stays has the main of that apply as its copy", () => {
+    registerDraftHooks(reviewHooks);
+    const dir = demoDir();
+    typeIntake(dir, ...SAMPLE_NOTES);
+    const drafts = new Drafts(new Project(dir));
+    const { draftId } = importToDraft(drafts, sampleImport(), { title: "Import C2", author: "Importer", date: "2026-11-16", evidence: null });
+    setDecision(drafts, draftId, "object:ledger-events", "accepted", "Ben");
+    const inner = Drafts.prototype as unknown as { writeBase: (id: string) => void };
+    const real = inner.writeBase;
+    vi.spyOn(inner, "writeBase").mockImplementation(function (this: Drafts, id) {
+      edits(dir, describeAs("atm", "Written meanwhile"));
+      real.call(this, id);
+    });
+    expect(drafts.applyAndReport(draftId).kept).toBe(true);
+    vi.restoreAllMocks();
+    expect(buildIndex(drafts.base(draftId).workspace).elements.has("ledger-events")).toBe(true);
+    // The draft did not change it, so nothing takes main's words back.
+    expect(drafts.preview(draftId, { code: false }).changes.elements.map((c) => c.id)).not.toContain("atm");
+    expect(buildIndex(new Project(dir).workspace).el("atm").description).toBe("Written meanwhile");
   });
 });
 

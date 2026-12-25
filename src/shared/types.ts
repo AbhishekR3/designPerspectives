@@ -1965,7 +1965,8 @@ export interface RebasePreview {
   rows: RebaseRow[];
   /** Rows that still stop the update. */
   open: number;
-  /** Keys of choices that were sent and have no row: what called for them went when another choice changed. They count for nothing, and an update refuses them. */
+  /** Keys of choices that were sent and have no row, or one with nothing to choose: what called for them went when another choice, main or
+   *  the draft changed. They count for nothing, and an update refuses them. */
   unused: string[];
   /** What the draft would change against the new main; null while something is open. */
   changes: ChangeSet | null;
@@ -1982,6 +1983,8 @@ export interface RebaseResponse {
   ok: true;
   renumbered: DecisionRenumber[];
   renamed: RebaseRename[];
+  /** As in the preview, of the update that was made: main can have changed since the last preview in something that nobody has to choose about. */
+  notes: string[];
 }
 
 /** What a partial apply of an import draft keeps in the draft. */

@@ -11,7 +11,8 @@
  *   .dp/trash/apply-<n>/import/     the import's ledger, pending ledger and review file before
  *
  * It can hold whatever the code and the draft hold, secrets included, so the folders are closed to other accounts (0700) and so
- * are the files dp writes (0600). The last `APPLIES_KEPT` applies are kept, for at most `TRASH_DAYS` days.
+ * are the files dp writes (0600). The last `APPLIES_KEPT` applies are kept. One that is older than `TRASH_DAYS` days goes the next time
+ * that dp clears up: at a start that may write, and after an apply or a redo. So it can stay longer while dp does neither.
  *
  * Every level from the project down is looked at before each use and must be a real folder: nothing is read, written or removed
  * through a link, and only a folder named `apply-<digits>` is ever removed. Nothing here says where something goes back to: dp never

@@ -20,10 +20,10 @@
  *   under one ID: the draft's then gets a new ID. It is offered only when nothing about it is a guess.
  *
  * What the choices do is worked out from the three versions and the set of choices, never from their order. A choice counts only with
- * the fingerprint (`of`) of the row it was made on, which covers the object and all that its choices bring or take away, so a choice
- * made before main or the draft changed is asked again. Boxes' places, sizes and styles are left out of the lists and the fingerprint:
- * they are never in conflict, and opening a diagram saves them. What goes without a row, and is named in no option, is in the
- * preview's `notes`.
+ * the fingerprint (`of`) of the row it was made on, which covers the object, all that its choices bring or take away and what the row
+ * said of them, so a choice made before main or the draft changed is asked again, also where another choice settles its row. Boxes'
+ * places, sizes and styles are left out of the lists and the fingerprint: they are never in conflict, and opening a diagram saves
+ * them. What goes without a row, and is named in no option, is in the preview's `notes`.
  *
  * Words: `ours` is main and `theirs` the draft, as in `merge.ts`.
  */
@@ -34,7 +34,7 @@ import { LEVEL_PROPERTY, parseKey, titleFor } from "./diagrams.js";
 import { diffModels, type Snapshot } from "./diff.js";
 import { keepBoth } from "./keepBoth.js";
 import { changedKeys, DRAFT_ON_MAIN, endsOf, merge3, modelOf, onlyPlaced, stepsOf, type KeyedConflict } from "./merge.js";
-import { CHARS_KEY, fixedIds, followEnds, getJson, hasAutoId, isRatingRow, ModelError, rewriteIds, setJson, slugify, STAGES_KEY, TAG_PREFIX, unique } from "./modelEdits.js";
+import { buildIndex, CHARS_KEY, fixedIds, followEnds, getJson, hasAutoId, isRatingRow, ModelError, rewriteIds, setJson, slugify, STAGES_KEY, TAG_PREFIX, unique } from "./modelEdits.js";
 import { canon, flatten, isLayoutUnit, PROJECT_HOLDER, sameRulesForm, sameUnit, UnitError, unitLabel, type Unit, type Units } from "./modelUnits.js";
 import { afterRemovals, CHARACTERISTICS, comesBack, namesIn, withBack } from "./removals.js";
 import { isObj } from "./util.js";
@@ -318,9 +318,9 @@ class World {
   tree(side: Side, key: string): string[] {
     const lacks = this.of(otherSide(side));
     const { children } = this.hanging(side);
-    const out = [key];
-    for (let i = 0; i < out.length; i++) for (const c of children.get(out[i]!) ?? []) if (!lacks.has(c)) out.push(c);
-    return out;
+    const out = new Set([key]); // a set: see `roots`
+    for (const at of out) for (const c of children.get(at) ?? []) if (!lacks.has(c)) out.add(c);
+    return [...out];
   }
 
   /** Elements inside `key` on the side not taken that cannot be inside the version taken, because it is another kind of element: they go with it. */
@@ -331,7 +331,11 @@ class World {
     return (this.hanging(from).children.get(key) ?? []).filter((c) => this.only(c) === from).flatMap((c) => this.tree(from, c));
   }
 
-  /** The rows that something about `key`, which one side lacks, belongs to: the topmost object that side removed, or `key` itself. */
+  /**
+   * The rows that something about `key`, which one side lacks, belongs to: the topmost object that side removed, or `key` itself. This
+   * walk and `tree` end by themselves: a file can have elements deeper than an index looks (a component in a component), and one of
+   * them with the ID of an element around it is inside itself.
+   */
   roots(key: string): string[] {
     const side = this.only(key);
     const u = side && this.of(side).get(key);
@@ -342,9 +346,11 @@ class World {
       return gone.length ? [...new Set(gone.flatMap((n) => this.roots(n)))] : [key];
     }
     let root = key;
+    const seen = new Set([key]);
     for (let at: Unit | undefined = u; at?.t === "el" && at.parent !== null;) {
       const up = `el:${at.parent}`;
-      if (lacks.has(up)) break;
+      if (lacks.has(up) || seen.has(up)) break;
+      seen.add(up);
       if (this.B.has(up)) root = up; // an element the side itself added was never removed: it is no row
       at = this.of(side).get(up);
     }
@@ -913,17 +919,23 @@ interface Attempt {
 interface Found {
   world: World;
   reasons: string[];
-  effects: Record<Side, Effects>;
+  /** What can be chosen, none when there is nothing to choose. "both" of two objects under one ID is not among them: it depends on the other choices. */
+  options: RebaseOption[];
   of: string;
 }
 
+const STALE = "Main, the draft or another choice changed since you chose. Look at it again.";
 const NOT_BOTH = "Both cannot be kept here. Choose one of them.";
+const SETTLED = "This is settled: you keep both of something it belongs to, so each has its own.";
 const ADVICE_RULE = "Change it in the draft, then update again.";
 const ADVICE_LOOSE = "It names something that neither main nor the draft has. Take that out in the draft, then update again.";
 
 /** The rows and, once nothing is open, the draft as it would be, for a set of choices. Throws a ModelError for a choice about something that neither side changed. */
 export function planRebase(input: RebaseInput, choices: readonly RebaseChoice[]): RebaseResult {
   const { base, main } = input;
+  // A file that dp did not write can have an ID twice. Units are kept by their ID, so one of the two would be left out, and an element
+  // that holds one with its own ID would be inside itself: refused (ModelError) before anything is worked out.
+  for (const v of [base, main, input.draft]) buildIndex(v.workspace);
   // Decisions the draft added under a number main has used since get new numbers first, as in an apply.
   const plan = planRenumbering(base.decisions, main.decisions, input.draft.decisions, input.numbers);
   const draft: Version = { ...input.draft, decisions: plan.decisions };
@@ -937,13 +949,20 @@ export function planRebase(input: RebaseInput, choices: readonly RebaseChoice[])
     if (wanted.has(c.key)) throw new ModelError(`There is more than one choice for "${c.key}".`);
     wanted.set(c.key, c);
   }
-  /** The choices in use, and those that cannot be used, with the reason. */
+  /**
+   * The choices in use, and those that cannot be used, with the reason. A row whose choice is refused is asked again, also where another
+   * choice settles it by now: what the person chose, with all that it brings, would otherwise be dropped without a word. Only a choice
+   * that is `SETTLED` is not: there is nothing the person could choose in its place.
+   */
   const inUse = new Map<string, RebaseSide>();
   const refused = new Map<string, string>();
   const refuse = (key: string, why: string): void => {
     inUse.delete(key);
     refused.set(key, why);
   };
+  const askAgain = (key: string): boolean => refused.has(key) && refused.get(key) !== SETTLED;
+  /** Choices on rows where nothing can be chosen (any more). */
+  const idle = new Set<string>();
 
   /** The rows of two objects under one ID that are both kept, and every ID that changes with that. */
   const keptTwice = (): { twinKeys: string[]; ids: Map<string, string> } => {
@@ -974,10 +993,10 @@ export function planRebase(input: RebaseInput, choices: readonly RebaseChoice[])
     let whole = true;
     for (const [key, take] of inUse) {
       if (twice.has(key)) continue;
-      const unit = take === "both" ? keepBoth(world.B.get(key), world.O.get(key), world.T.get(key)) : SIDE_OF[take];
+      const unit = take === "both" ? oneOf(world, key) : SIDE_OF[take];
       if (unit && !apart(key)) chosen.set(key, unit);
       else {
-        refuse(key, unit ? "This is settled: you keep both of something it belongs to, so each has its own." : NOT_BOTH);
+        refuse(key, apart(key) ? SETTLED : NOT_BOTH);
         whole = false;
       }
     }
@@ -994,8 +1013,14 @@ export function planRebase(input: RebaseInput, choices: readonly RebaseChoice[])
   const record = ({ world, open }: Attempt): void => {
     for (const [key, reasons] of open) {
       if (rows.has(key)) continue;
-      const of = { ours: effects(world, key, "ours"), theirs: effects(world, key, "theirs") };
-      rows.set(key, { world, reasons, effects: of, of: fingerprint(world, key, [...of.ours.touched, ...of.theirs.touched]) });
+      const [ours, theirs] = [effects(world, key, "ours"), effects(world, key, "theirs")];
+      const options: RebaseOption[] = [];
+      if (canChoose(world, key)) {
+        const one = oneOf(world, key);
+        options.push(option("draft", theirs), option("main", ours), ...(one ? [option("both", effects(world, key, "ours", one))] : []));
+      }
+      const shown = JSON.stringify([options, twins?.newId.get(key) ?? null]);
+      rows.set(key, { world, reasons, options, of: fingerprint(world, key, [...ours.touched, ...theirs.touched], shown) });
     }
   };
   let now = mergeWith(first, new Map(), new Map(), new Map());
@@ -1006,10 +1031,10 @@ export function planRebase(input: RebaseInput, choices: readonly RebaseChoice[])
     let more = false;
     for (const [key, c] of wanted) {
       const row = rows.get(key);
-      if (!row || inUse.has(key) || refused.has(key)) continue;
+      if (!row || inUse.has(key) || refused.has(key) || idle.has(key)) continue;
       more = true;
-      if (c.of !== row.of) refused.set(key, "Main, the draft or another choice changed since you chose. Look at it again.");
-      else if (!canChoose(row.world, key)) refused.set(key, "There is nothing to choose here.");
+      if (!row.options.length) idle.add(key);
+      else if (c.of !== row.of) refuse(key, STALE);
       else inUse.set(key, c.take);
     }
     if (!more) break;
@@ -1019,8 +1044,8 @@ export function planRebase(input: RebaseInput, choices: readonly RebaseChoice[])
     record(now);
   }
   // What a choice called for can go when that choice changes, and the choices made there with it: that is said, not refused.
-  const unused = [...wanted.keys()].filter((k) => !rows.has(k)).sort();
-  const unknown = unused.find((k) => [first.O, first.T].every((side) => sameUnit(first.B.get(k), side.get(k))) && (first.B.has(k) || !twins?.newId.size)); // it may be a new ID of "both"
+  const unused = [...wanted.keys()].filter((k) => !rows.has(k) || idle.has(k)).sort();
+  const unknown = unused.find((k) => !rows.has(k) && [first.O, first.T].every((side) => sameUnit(first.B.get(k), side.get(k))) && (first.B.has(k) || !twins?.newId.size)); // it may be a new ID of "both"
   if (unknown !== undefined) throw new ModelError(`There is nothing to choose for "${unknown}": neither main nor the draft changed it.`);
 
   const drift = { main: diffModels(base, main, "base"), draft: diffModels(base, draft, "base") };
@@ -1035,16 +1060,13 @@ export function planRebase(input: RebaseInput, choices: readonly RebaseChoice[])
     return own && fields ? { ...own, fields } : own;
   };
   const { ids: newIds } = keptTwice();
-  const keys = new Set([...atFirst, ...now.open.keys(), ...now.clash.keys(), ...[...wanted.keys()].filter((k) => rows.has(k))]);
+  const keys = new Set([...atFirst, ...now.open.keys(), ...now.clash.keys(), ...[...wanted.keys()].filter((k) => rows.has(k) && !idle.has(k))]);
   const shown = inOrder(keys, [first.O, first.T, first.B, now.world.T]).map((key): RebaseRow => {
-    const { world, reasons, effects: of, of: print } = rows.get(key)!;
-    const [b, o, t] = [world.B.get(key), world.O.get(key), world.T.get(key)];
-    const options: RebaseOption[] = [];
-    if (canChoose(world, key)) {
-      options.push(option("draft", of.theirs), option("main", of.ours));
-      const one = keepBoth(b, o, t);
-      if (one) options.push(option("both", effects(world, key, "ours", one)));
-      else if (twins?.offered(key, newIds)) options.push(option("both", { brings: [], drops: [] }, twins.newId.get(key)));
+    const { world, reasons, of } = rows.get(key)!;
+    // What could be put together when the row was found cannot always be with the other choices, which can give an object a new ID.
+    const options = rows.get(key)!.options.filter((o) => o.take !== "both" || world === now.world || oneOf(now.world, key) !== null);
+    if (options.length && !options.some((o) => o.take === "both") && refused.get(key) !== NOT_BOTH && twins?.offered(key, newIds)) {
+      options.push(option("both", { brings: [], drops: [] }, twins.newId.get(key)));
     }
     const clash = now.clash.get(key);
     const problem = clash === undefined ? refused.get(key) : `This does not go together with another choice. ${clash}`;
@@ -1055,9 +1077,9 @@ export function planRebase(input: RebaseInput, choices: readonly RebaseChoice[])
       main: sideOf(key, "main"),
       draft: sideOf(key, "draft"),
       options,
-      of: print,
+      of,
       taken: clash === undefined ? (inUse.get(key) ?? null) : null,
-      open: clash !== undefined || now.open.has(key),
+      open: clash !== undefined || now.open.has(key) || askAgain(key),
       ...(problem === undefined ? {} : { problem }),
       ...(options.length ? {} : { advice: ADVICE_LOOSE }),
     };
@@ -1090,6 +1112,9 @@ export function planRebase(input: RebaseInput, choices: readonly RebaseChoice[])
 }
 
 const atMost = (sentences: string[], n: number): string[] => (sentences.length > n ? [...sentences.slice(0, n), `And ${sentences.length - n} more like these.`] : sentences);
+
+/** The changes of both sides to one unit, in one; null when that would be a guess. */
+const oneOf = (w: World, key: string): Unit | null => keepBoth(w.B.get(key), w.O.get(key), w.T.get(key));
 
 /** Whether main and the draft differ about the unit at all. Where they do not, it is in conflict because both name something that is nowhere. */
 const canChoose = (w: World, key: string): boolean => !sameUnit(w.O.get(key), w.T.get(key));
@@ -1133,6 +1158,8 @@ function mergeOnce(world: World, chosen: Chosen, ids: ReadonlyMap<string, string
     if (l.rows.length) say(l.key, l.rows, l.reason);
     else told.push(`${world.label(world.any(l.key)!)}: ${l.reason}`);
   }
+  // This also stops two elements inside each other, which three good versions can give (main makes the system A a container of B, the
+  // draft makes B one of A): in a circle, not every element can be of the kind that the next one holds.
   for (const [key, u] of units) {
     const up = u.t === "el" && u.parent !== null ? `el:${u.parent}` : null;
     const parent = up === null ? undefined : units.get(up);
@@ -1161,14 +1188,10 @@ function looseSteps(w: World, units: Units, chosen: Chosen): KeyedConflict[] {
   });
 }
 
-/** What the fingerprint of a row covers: the object, and everything its choices bring or take away. */
-function fingerprint(w: World, key: string, touched: readonly string[]): string {
-  return sha1(
-    [...new Set([key, ...touched])]
-      .sort()
-      .map((k) => w.print(k))
-      .join("\n"),
-  );
+/** What the fingerprint of a row covers: the object, everything its choices bring or take away, and what the options say (`shown`), which names other objects too. */
+function fingerprint(w: World, key: string, touched: readonly string[], shown: string): string {
+  const units = [...new Set([key, ...touched])].sort().map((k) => w.print(k));
+  return sha1([...units, shown].join("\n"));
 }
 
 /** The change of each unit in a comparison of `before` with `after`. */

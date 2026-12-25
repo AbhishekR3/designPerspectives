@@ -41,9 +41,10 @@ import { CodePlan, DiskCode, inProtectedFolder, OverlayCode, PROTECTED_MESSAGE, 
 import { diffModels, type Snapshot } from "./diff.js";
 import { buildPlanItems, codingPlan } from "./codingPlan.js";
 import type { CodeSource } from "./codeFiles.js";
-import { DECISIONS_DIR, decisionNumbersIn, planRenumbering, writeDecisions } from "./decisions.js";
+import { DECISIONS_DIR, decisionNumbersIn, parseDecision, planRenumbering, serializeDecision } from "./decisions.js";
+import { parseSidecar, sidecarData } from "./designPerspectivesFile.js";
 import type { DotRule } from "./dotPaths.js";
-import { BASE_DIR, DRAFT_FILE, linkedModel, modelFilesOf, readModelFiles, sameModelFiles, writeModelFiles, type ModelFiles } from "./draftFiles.js";
+import { BASE_DIR, DRAFT_FILE, linkedModel, modelFilesFor, readModelFiles, sameModelFiles, writeModelFiles, type ModelFiles } from "./draftFiles.js";
 import { removeEmptyFolder } from "./fileJournal.js";
 import { logError } from "./logContext.js";
 import { isObj, present, readPlainFile, realFolder, stableJson } from "./util.js";
@@ -53,7 +54,7 @@ import { ModelError, slugify, unique } from "./modelEdits.js";
 import { FileSnapshot, NotFound, Project, SIDECAR_FILE, WORKSPACE_FILE, atomicWrite, type StepEffect, type StepWay } from "./project.js";
 import { planRebase, type RebaseResult, type Version } from "./rebase.js";
 import { flatten, isLayoutUnit, sameUnit, unflatten, unitLabel, UnitError, type Units } from "./modelUnits.js";
-import type { Workspace } from "./workspace.js";
+import { dumpWorkspace, parseWorkspace, type Workspace } from "./workspace.js";
 import { addedErrors, errors } from "./validate.js";
 import { isoDay } from "../shared/decisionAlerts.js";
 import type {
@@ -366,7 +367,9 @@ export class Drafts {
       for (const dir of [f, path.join(f, BASE_DIR)]) {
         atomicWrite(path.join(dir, WORKSPACE_FILE), ws);
         atomicWrite(path.join(dir, SIDECAR_FILE), sc);
-        if (fs.existsSync(decs)) fs.cpSync(decs, path.join(dir, DECISIONS_DIR), { recursive: true });
+        // The copy of main gets the draft's records: main's own, read a second time, could have changed in between.
+        const from = dir === f ? decs : path.join(f, DECISIONS_DIR);
+        if (fs.existsSync(from)) fs.cpSync(from, path.join(dir, DECISIONS_DIR), { recursive: true });
       }
       atomicWrite(path.join(f, DRAFT_FILE), stableJson({ title: t, description: description.trim(), created: created ?? isoDay(), ...(by ? { author: by } : {}) }));
     } catch (e) {
@@ -630,6 +633,7 @@ export class Drafts {
       threads: null,
       refuseLinks: () => (partial ? this.refuseLinks(id, folder, so) : this.refuseLinkedDrafts(so)),
       forget: () => this.forget(id),
+      edited: () => (this.open.get(id)?.undoStack.length ?? 0) > 0,
       now: this.opts.now ?? Date.now,
     };
   }
@@ -675,48 +679,51 @@ export class Drafts {
   /**
    * Update the draft from main: the rules and the choices are those of rebase.ts. All or nothing: refused with a `RebaseConflict`
    * while something is open and with a ModelError when main has not moved, and a failure while writing leaves the draft's folder
-   * byte for byte as it was. Planned code edits are not touched: a file that changed in the code folder is a conflict of the apply.
+   * byte for byte as it was. What another program writes meanwhile is not lost: the draft's copy of main becomes the main that was
+   * merged, so the draft is behind by what is new in main's files, and an update of a draft whose own files changed is refused.
+   * Planned code edits are not touched: a file that changed in the code folder is a conflict of the apply.
    */
   rebase(id: string, choices: readonly RebaseChoice[] = []): RebaseResponse {
-    const { preview, merged } = this.planRebase(id, choices);
-    const { main } = this;
-    const [base, draft] = [this.base(id), this.get(id)];
-    if (!changedKeys(flatten(base.workspace, base.sidecar, base.decisions), flatten(main.workspace, main.sidecar, main.decisions)).size) {
-      throw new ModelError("Main has not changed since this draft was started or last updated, so there is nothing to update.");
-    }
+    const { preview, merged, main, base, draft } = this.planRebase(id, choices);
+    if (!preview.mainChanged) throw new ModelError("Main has not changed since this draft was started or last updated, so there is nothing to update.");
     if (preview.unused.length) throw new ModelError("Main or the draft changed since you chose. Look at the update again.");
     if (!merged) throw new RebaseConflict(preview);
     const folder = this.folder(id);
     this.refuseLinks(id, folder, "the draft is not updated");
-    const now: Version = { workspace: main.workspace, sidecar: main.sidecar, decisions: main.decisions };
     // (The step lives long: it holds the new names, not the preview, and of the two versions only the stored files they name.)
     const { renumbered, renamed } = preview;
-    const swap = new BaseSwap(path.join(folder, BASE_DIR), modelFilesOf(main), [base, now], (way) => {
+    const swap = new BaseSwap(path.join(folder, BASE_DIR), copyOf(main, this.main.dir), [base, main], (way) => {
       this.followNewNames(id, { renumbered, renamed }, way);
     });
-    draft.commit(merged, swap);
-    return { ok: true, renumbered, renamed };
+    const project = this.get(id);
+    project.reloadIfChanged();
+    if (project.workspace !== draft.workspace || this.base(id).workspace !== base.workspace) {
+      throw new ModelError("The draft was changed on disk while it was being updated. Nothing was changed. Try again.");
+    }
+    project.commit(merged, swap);
+    return { ok: true, renumbered, renamed, notes: preview.notes };
   }
 
-  private planRebase(id: string, choices: readonly RebaseChoice[]): RebaseResult {
+  /** The plan of an update, with the three versions it was made from: each project and copy reads its files again when they change, and has another model then. */
+  private planRebase(id: string, choices: readonly RebaseChoice[]): RebaseResult & Record<"main" | "base" | "draft", Version> {
+    const project = this.get(id);
     this.main.reloadIfChanged();
-    const draft = this.get(id);
-    draft.reloadIfChanged();
+    project.reloadIfChanged();
     if (!fs.existsSync(path.join(this.folder(id), BASE_DIR, WORKSPACE_FILE))) {
       throw new ModelError("This draft has no copy of main as it was when the draft was started (its base folder), so dp cannot tell what changed since.");
     }
-    const { main } = this;
-    return planRebase(
+    const as = ({ workspace, sidecar, decisions }: Version): Version => ({ workspace, sidecar, decisions });
+    const versions = { main: as(this.main), base: as(this.base(id)), draft: as(project) };
+    const plan = planRebase(
       {
-        base: this.base(id),
-        main,
-        draft,
+        ...versions,
         numbers: this.decisionNumbers(id),
-        problems: { main: main.loadErrors, draft: draft.loadErrors },
-        imported: isImportDraft(main.dir, id) || fs.existsSync(reviewPath(main.dir, id)),
+        problems: { main: this.main.loadErrors, draft: project.loadErrors },
+        imported: isImportDraft(this.main.dir, id) || fs.existsSync(reviewPath(this.main.dir, id)),
       },
       choices,
     );
+    return { ...plan, ...versions };
   }
 
   /** Refuse when the folder that holds the drafts is a link: the drafts are outside the project then, and a step would write or move something there. */
@@ -768,13 +775,9 @@ export class Drafts {
     this.behindCache.delete(id);
   }
 
-  /** Copy the main model's files into the draft's base folder (as `create` does). */
+  /** Make main, as this process has it, the draft's copy of main. */
   private writeBase(id: string): void {
-    const dir = path.join(this.folder(id), BASE_DIR);
-    atomicWrite(path.join(dir, WORKSPACE_FILE), fs.readFileSync(this.main.wsPath, "utf-8"));
-    atomicWrite(path.join(dir, SIDECAR_FILE), fs.existsSync(this.main.scPath) ? fs.readFileSync(this.main.scPath, "utf-8") : stableJson({ version: 1 }));
-    const base = this.base(id);
-    writeDecisions(dir, base.decisions, this.main.decisions);
+    writeModelFiles(path.join(this.folder(id), BASE_DIR), copyOf(this.main, this.main.dir));
     this.base(id); // reload the cached copy
   }
 
@@ -867,6 +870,34 @@ export class Drafts {
 }
 
 const sameIn = (a: Units, b: Units, key: string): boolean => sameUnit(a.get(key), b.get(key));
+
+/**
+ * The files of a draft's copy of main, for the version `main` that the draft has the changes of. Main's own bytes in `dir` where they
+ * say the same, so a file that a person wrote keeps its form; else what a write of `main` gives. Another program (an editor, a git
+ * checkout) has written that file since `main` was read then, and in a copy of main that is ahead of the draft all that is new would
+ * look like something the draft took out: the next apply would take it out of main without asking.
+ */
+function copyOf(main: Version, dir: string): ModelFiles {
+  const onDisk = readModelFiles(dir);
+  const files = modelFilesFor(main);
+  for (const [file, data] of files) {
+    const own = onDisk.get(file);
+    if (own && asWritten(file, own) === data.toString("utf-8")) files.set(file, own);
+  }
+  return files;
+}
+
+/** What dp writes for a model file that says the same; null when it cannot be read. */
+function asWritten(file: string, data: Buffer): string | null {
+  const text = data.toString("utf-8");
+  try {
+    if (file === WORKSPACE_FILE) return dumpWorkspace(parseWorkspace(text));
+    if (file === SIDECAR_FILE) return stableJson(sidecarData(parseSidecar(text)));
+    return serializeDecision(parseDecision(path.basename(file), text));
+  } catch {
+    return null;
+  }
+}
 
 /**
  * The effect of the undo step of an update from main: the draft's `base/` becomes the new main with it, and the old base again, byte

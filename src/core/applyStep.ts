@@ -78,6 +78,8 @@ export interface ApplyJob {
   threads: ThreadRemoval | null;
   /** Forget what this process holds of the draft. */
   forget(): void;
+  /** Whether a person took a step in the draft since it was forgotten. What the page saves by itself is no step. */
+  edited(): boolean;
   /** The clock (ms). */
   now(): number;
 }
@@ -210,11 +212,16 @@ export class AppliedDraft implements StepEffect {
     if (!asLeft) throw new ModelError(`The draft "${job.title}" was changed since its apply was undone, so that apply cannot be done again. Apply the draft itself instead.`);
   }
 
-  /** Whether the draft is as the undo left it. The places that the page gives to boxes without one, as soon as a person looks at a diagram, are no change: the redo applies the draft as it was applied, and the next undo brings it back with them. */
+  /**
+   * Whether the draft is as the undo left it. The places that the page gives to boxes without one, as soon as a person looks at a diagram,
+   * are no change: the redo applies the draft as it was applied, and the next undo brings it back with them. In the files a box that the
+   * page placed and a person moved looks like one that was only placed, so the draft's own history is asked too.
+   */
   private draftAsLeft(): boolean {
     const was = this.state.left!;
     const now = lookAt(this.job.folder);
-    return now.rest !== "" && now.rest === was.rest && (sameModelFiles(now.model, was.model) || onlyPlacesAdded(was.model, now.model));
+    if (now.rest === "" || now.rest !== was.rest) return false;
+    return sameModelFiles(now.model, was.model) || (!this.job.edited() && onlyPlacesAdded(was.model, now.model));
   }
 
   before(way: StepWay): void {
@@ -394,7 +401,7 @@ export class AppliedDraft implements StepEffect {
           : []),
         `threads/, when it is here, holds the comments that were deleted with the apply. Copy them to ${arch}/comments/.`,
         `import/, when it is here, holds dp's records of an import. Copy ledger.json to ${arch}/import/, and pending.json and review.json to ${arch}/import/pending/${job.id}.json and ${arch}/import/reviews/${job.id}.json.`,
-        `dp deletes this folder after ${APPLIES_KEPT} more applies, or once it is older than ${TRASH_DAYS} days. Copy it to another place to keep it longer.`,
+        `dp deletes this folder after ${APPLIES_KEPT} more applies. When it is older than ${TRASH_DAYS} days, dp deletes it the next time it starts or a draft is applied, not on the day itself. Copy it to another place to keep it longer, or delete it yourself when you do not need it.`,
         "The files can hold secrets from your code. Do not share them and do not add them to git.",
       ],
       draft: { id: job.id, title: job.title },

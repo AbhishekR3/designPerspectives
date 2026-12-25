@@ -118,13 +118,13 @@ describe("words", () => {
   });
 
   it("says in the notice what got a new number or ID", () => {
-    expect(updatedNotice({ renumbered: [{ from: "0006", to: "0007", title: "Cache" }], renamed: [{ from: "cache", to: "cache-2", label: 'Container "Cache"' }] })).toBe(
+    expect(updatedNotice({ renumbered: [{ from: "0006", to: "0007", title: "Cache" }], renamed: [{ from: "cache", to: "cache-2", label: 'Container "Cache"' }], notes: [] })).toBe(
       'The draft has main\'s changes now. Undo puts it back. Decision 0006 "Cache" gets the new number 0007. The draft\'s container "Cache" gets the new ID cache-2.',
     );
   });
 
   it("adds what nobody was asked about to the notice", () => {
-    expect(updatedNotice({ renumbered: [], renamed: [] }, ["A note.", "Another."])).toBe("The draft has main's changes now. Undo puts it back. Also: A note. Another.");
+    expect(updatedNotice({ renumbered: [], renamed: [], notes: ["A note.", "Another."] })).toBe("The draft has main's changes now. Undo puts it back. Also: A note. Another.");
   });
 
   it("offers the update from the Apply dialog only when it can help", () => {

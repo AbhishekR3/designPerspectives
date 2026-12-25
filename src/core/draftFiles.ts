@@ -10,13 +10,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { DECISION_FILE_RE, DECISIONS_DIR, serializeDecision } from "./decisions.js";
 import { emptySidecar, parseSidecar, sidecarData } from "./designPerspectivesFile.js";
+import { prune, setPositions, syncViews } from "./diagrams.js";
 import { removeEmptyFolder } from "./fileJournal.js";
+import { syncFlows } from "./flows.js";
 import { logError } from "./logContext.js";
 import { ModelError } from "./modelEdits.js";
-import { flatten, sameUnit, type Units } from "./modelUnits.js";
-import { SIDECAR_FILE, WORKSPACE_FILE, type ModelSource, type Project, type StepWay } from "./project.js";
+import { canon, flatten, sameUnit, type Unit, type Units } from "./modelUnits.js";
+import { SIDECAR_FILE, WORKSPACE_FILE, type ModelSource, type StepWay } from "./project.js";
 import { atomicWrite, present, readPlainFile, realFolder, stableJson } from "./util.js";
-import { dumpWorkspace, toWorkspace } from "./workspace.js";
+import { allViews, dumpWorkspace, toWorkspace } from "./workspace.js";
 
 export const DRAFT_FILE = "draft.json";
 export const BASE_DIR = "base";
@@ -26,17 +28,7 @@ export type ModelFiles = Map<string, Buffer>;
 
 const bytes = (s: string): Buffer => Buffer.from(s, "utf-8");
 
-/** Main's files as a draft's copy of main holds them (as `Drafts.create` copies them). */
-export function modelFilesOf(main: Project): ModelFiles {
-  const out: ModelFiles = new Map([
-    [WORKSPACE_FILE, fs.readFileSync(main.wsPath)],
-    [SIDECAR_FILE, fs.existsSync(main.scPath) ? fs.readFileSync(main.scPath) : bytes(stableJson({ version: 1 }))],
-  ]);
-  for (const d of main.decisions) out.set(path.join(DECISIONS_DIR, d.file), readPlainFile(path.join(main.decisionsDir, d.file)) ?? bytes(serializeDecision(d)));
-  return out;
-}
-
-/** The same for a model that is not on disk: what a write of it gives. */
+/** The files of a model as a write of it gives them. */
 export function modelFilesFor({ workspace, sidecar, decisions }: Pick<ModelSource, "workspace" | "sidecar" | "decisions">): ModelFiles {
   const out: ModelFiles = new Map([
     [WORKSPACE_FILE, bytes(dumpWorkspace(workspace))],
@@ -64,20 +56,41 @@ export const sameModelFiles = (a: ModelFiles, b: ModelFiles): boolean => a.size 
 export const linkedModel = (dir: string): boolean => [dir, path.join(dir, DECISIONS_DIR)].some((d) => present(d) && !realFolder(d));
 
 /**
- * Whether `b` is `a` with nothing but places for boxes that had none: what the page saves by itself when a person only looks at a
- * diagram. The decision records are not compared.
+ * Whether `b` is `a` with nothing but what the page saves by itself when a person only opens diagrams: places for boxes that had none
+ * (Canvas.tsx, `onPositions(…, true)`). They are in the view of a diagram or flow (`vel`), and for a code or connector diagram, which has
+ * no view, in its layout in the sidecar (`lay`). What the server writes along with them counts as nothing too: the view of a diagram that
+ * had none, and what each save does to a model (`Project.edit`). The decision records are not compared.
  */
 export function onlyPlacesAdded(a: ModelFiles, b: ModelFiles): boolean {
   try {
-    const units = (files: ModelFiles): Units => {
-      const [ws, sc] = [WORKSPACE_FILE, SIDECAR_FILE].map((f) => files.get(f)?.toString("utf-8"));
-      return flatten(toWorkspace(JSON.parse(ws ?? "")), sc === undefined ? emptySidecar() : parseSidecar(sc));
-    };
-    const [was, now] = [units(a), units(b)];
-    return [...was].every(([k, u]) => sameUnit(u, now.get(k))) && [...now].every(([k, u]) => was.has(k) || u.t === "vel");
+    const [was, now] = [modelIn(a), modelIn(b)];
+    const before = allViews(was.workspace);
+    const [there, numbered] = [new Set(before.map((v) => v.key)), new Set(before.filter((v) => typeof v.order === "number").map((v) => v.key))];
+    for (const v of allViews(now.workspace)) if (!there.has(v.key)) setPositions(was.workspace, v.key, {}); // throws for a diagram that `a` does not have
+    syncViews(was.workspace);
+    syncFlows(was.workspace);
+    prune(was.workspace, was.sidecar);
+    // The number of a new view tells only which diagram was opened first.
+    for (const v of [...allViews(was.workspace), ...allViews(now.workspace)]) if (!numbered.has(v.key)) v.order = null;
+    const [old, found] = [was, now].map((m) => flatten(m.workspace, m.sidecar)) as [Units, Units];
+    return [...old.keys()].every((k) => found.has(k)) && [...found].every(([k, u]) => sameUnit(u, old.get(k)) || placeAdded(old.get(k), u));
   } catch {
-    return false; // one of them cannot be read
+    return false; // one of them cannot be read, or they do not have the same diagrams
   }
+}
+
+function modelIn(files: ModelFiles): Pick<ModelSource, "workspace" | "sidecar"> {
+  const [ws, sc] = [WORKSPACE_FILE, SIDECAR_FILE].map((f) => files.get(f)?.toString("utf-8"));
+  return { workspace: toWorkspace(JSON.parse(ws ?? "")), sidecar: sc === undefined ? emptySidecar() : parseSidecar(sc) };
+}
+
+/** Whether `now` is `was` with a place for a box that had none, and nothing else. */
+function placeAdded(was: Unit | undefined, now: Unit): boolean {
+  if (now.t === "lay") return now.section === "positions" && was === undefined;
+  if (now.t !== "vel") return false;
+  const old = was?.t === "vel" ? was.v : { id: now.v.id };
+  const { x, y } = now.v;
+  return !(typeof old.x === "number" && typeof old.y === "number") && canon(now.v) === canon({ ...old, x, y });
 }
 
 /** Make `dir` hold `files`: only what differs is written, and a decision record that is not among them is removed. Refused (ModelError), with nothing written, when `linkedModel`. */

@@ -220,6 +220,25 @@ export class RecordFiles<T> {
     this.legacy = this.legacyState();
   }
 
+  /**
+   * Bring the one record `id` up to date with the disk, without a look at the others: for work on many records one after another, where
+   * a `load()` for each would look at every file each time. What else changed on disk is found by the next `load()`.
+   */
+  loadOne(id: string): void {
+    // While no record files are known, whether the old single file is split depends on what is in the folder now.
+    if (this.recordFiles === 0 || !this.isId(id)) return this.load();
+    const name = `${id}.json`;
+    const s = statOf(path.join(this.o.dir, name));
+    const old = this.entries.get(name);
+    if (!s) {
+      if (this.entries.delete(name)) this.recordFiles--;
+    } else if (old?.stamp !== stampOf(s)) {
+      if (!old) this.recordFiles++;
+      this.entries.set(name, this.readEntry(name, s, stampOf(s)));
+    }
+    this.legacy = this.legacyState();
+  }
+
   private legacyState(): Legacy<T> {
     const s = statOf(this.legacyFile);
     if (!s) {
@@ -482,7 +501,7 @@ export class RecordFiles<T> {
         /* it then reads as new */
       }
     }
-    this.scan();
+    this.loadOne(id);
     return true;
   }
 

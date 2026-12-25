@@ -1,7 +1,10 @@
 /** The two routes that update a draft from main: what they answer, what they refuse in a body, and who may use them. */
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { Drafts } from "../../src/core/drafts.js";
+import { Project } from "../../src/core/project.js";
 import { presetRoles, saveRoles } from "../../src/core/roles.js";
 import type { ProjectPermission, RoleDef } from "../../src/shared/permissions.js";
 import type { RebaseChoice, RebasePreview, RebaseSide } from "../../src/shared/types.js";
@@ -51,7 +54,7 @@ describe("update a draft from main", () => {
   it("updates a draft without conflicts, as one step the draft can undo", async () => {
     const { c, id } = await behind(false);
     const d = c.at(`draft:${id}`);
-    expect(await ok(c.post(url(id, "rebase"), {}))).toEqual({ ok: true, renumbered: [], renamed: [] });
+    expect(await ok(c.post(url(id, "rebase"), {}))).toEqual({ ok: true, renumbered: [], renamed: [], notes: [] });
     expect(await description(d, "web-application")).toBe("Main's words");
     expect(await description(d, "database")).toBe("The draft's words");
     expect((await preview(c, id)).behind).toBe(0);
@@ -205,5 +208,45 @@ describe("who may update a draft from main", () => {
     fs.writeFileSync(file, JSON.stringify(meta));
     await refused(dir, id, await c.as("alice"), "draft.edit.any");
     for (const route of ROUTES) await ok((await c.as("carol")).post(url(id, route), {}));
+  });
+});
+
+describe("a draft whose files dp did not write", () => {
+  type Raw = { id: string; name: string; containers?: Raw[]; components?: Raw[] };
+  /** A draft whose copy of main has the software system X, which main does not have, and which itself has `x` in its place. */
+  function crafted(x: Raw): { dir: string; id: string } {
+    const dir = demoDir();
+    const id = new Drafts(new Project(dir)).create("Crafted");
+    const folder = path.join(dir, "architecture", "drafts", id);
+    for (const [file, system] of [
+      [path.join(folder, "base", "workspace.json"), { id: "x", name: "X" }],
+      [path.join(folder, "workspace.json"), x],
+    ] as const) {
+      const ws = JSON.parse(fs.readFileSync(file, "utf-8"));
+      ws.model.softwareSystems.push(system);
+      fs.writeFileSync(file, JSON.stringify(ws));
+    }
+    return { dir, id };
+  }
+  /** What the route answers, asked in a process of its own with a time limit: a plan without an end would stop this one, with every test after it. */
+  function answer(dir: string, id: string, route: (typeof ROUTES)[number]): { status: number; detail: string } {
+    const code = `import("./src/server/app.ts").then(async ({ createApp }) => {
+      const r = await createApp(${JSON.stringify(dir)}).request(${JSON.stringify(url(id, route))}, { method: "POST" });
+      console.log(JSON.stringify({ status: r.status, detail: (await r.json()).detail }));
+    });`;
+    const r = spawnSync(process.execPath, ["--import", "tsx", "--eval", code], { encoding: "utf-8", timeout: 30_000, killSignal: "SIGKILL" });
+    expect([r.signal, r.stderr], "the plan came to no end").toEqual([null, ""]);
+    return JSON.parse(r.stdout);
+  }
+
+  it.each(ROUTES)("is refused when an element holds one with its own ID, and holds up nothing: %s", (route) => {
+    const { dir, id } = crafted({ id: "x", name: "X", containers: [{ id: "x", name: "X in X" }] });
+    expect(answer(dir, id, route)).toEqual({ status: 422, detail: expect.stringContaining('Two elements share the ID "x"') });
+  });
+
+  it("holds up nothing either when the ID comes again deeper than dp reads a model", () => {
+    const deep = { id: "k", name: "K", components: [{ id: "x", name: "X again" }] };
+    const { dir, id } = crafted({ id: "x", name: "X", containers: [{ id: "c", name: "C", components: [deep] }] });
+    expect(answer(dir, id, "rebase").status).toBe(409); // component in component: a row says what does not fit
   });
 });
