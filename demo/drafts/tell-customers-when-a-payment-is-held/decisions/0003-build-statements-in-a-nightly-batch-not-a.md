@@ -6,6 +6,7 @@ deciders: [Tom Becker, Ana Lima]
 affects: [statement-job, statement-store]
 tags: [data]
 review-by: 2027-05-01
+impacts: [Simplicity:+1]
 ---
 
 # Build statements in a nightly batch, not a streaming pipeline

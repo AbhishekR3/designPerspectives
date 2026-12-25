@@ -5,6 +5,7 @@ date: 2026-02-04
 deciders: [Payments team, Ana Lima]
 affects: [payment-events, payments-service, notification-service]
 tags: [integration]
+impacts: [Fault tolerance:+1, Simplicity:-0.5]
 ---
 
 # Publish payment events on Kafka instead of calling services directly
