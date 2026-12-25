@@ -5,7 +5,7 @@
 | **Wave**      | 18, Drafts that keep up with main: 18a (update a draft from main) and 18b (undo that restores the draft), changes to DRF-01, DRF-02, DRF-03, REC-01, REC-04 and SEC-04 |
 | **Release**   | 0.12.0 (with Waves 9, 11, 17, 19)                                                                     |
 | **Branch**    | `feat/w18-drafts-keep-up`, in its own worktree                                                        |
-| **Merge**     | not merged yet                                                                                        |
+| **Merge**     | PR #92, merge commit `6cb3278`, December 25, 2026                                                     |
 | **Size**      | planned M to L; built as L: about 5,500 lines added in `src/` and `ui/src/` (43 files), about 6,600 in the tests                                                                  |
 | **Real runs** | No BMO run: no prompt changed                                                                         |
 
@@ -56,7 +56,7 @@ No permission, command, flag, exit code or `dp.*` key is new. The files of the m
 
 ## How it was checked
 
-- **CI.** Every step passed on `ea6ffa1`: 8,678 unit, API and CLI tests, 1,059 browser tests, the demo, the package. After that commit only documents changed, and the search in one test file (next but one below), which ran again with typecheck, lint and format. An older keyboard test in `editing.spec.ts` had failed once in an earlier full run, and fails now and then on `main` too: it pressed the next key before the box had lost the focus. It waits now, and passed 300 times.
+- **CI.** Every step passed on `ea6ffa1`: 8,678 unit, API and CLI tests, 1,059 browser tests, the demo, the package. After that commit only documents changed, and the search in one test file ("Random tests" below), which ran again with typecheck, lint and format. An older keyboard test in `editing.spec.ts` had failed once in an earlier full run, and fails now and then on `main` too: it pressed the next key before the box had lost the focus. It waits now, and passed 300 times.
 - **Tests.** `tests/TESTS.csv` went from 7,256 rows to 7,520. New: nine unit test files (`drafts-rebase-core`, `-api`, `-cases` and `-random`, `drafts-undo-core`, `-cases` and `-random`, `undo-text` and `merge-editor-text`), two browser files (`merge-editor.spec.ts` and `apply-undo.spec.ts`), and two time budgets in `scale.test.ts`. Agents that did not build the feature wrote the `-cases` and `-random` files and most browser tests.
 - **Random tests.** `drafts-rebase-random.test.ts` makes models, changes them on both sides, and makes choices: no reference to something that is not there, the same result in any order of choices, nothing lost without a word. 24,000 cases passed on the final code. `drafts-undo-random.test.ts` does the same for work with applies, undo and redo: 1,000 cases of 40 steps passed on the final code. A normal test run does a small part of these. In the last long run three updates looked as if no choice could close them. Two close with "Keep both", which the test had not tried, and one ends in a name that both sides gave, where dp says to change the draft. The test tries every combination now.
 - **By hand:**
