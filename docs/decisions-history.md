@@ -12,7 +12,7 @@ Each decision has a table with the date, and what changed. The first row is the 
 
 **Terms.** "Moved to" means the content is now in another file and no longer a decision entry. "Out of scope" means it is kept in the private `local/` notes (git-ignored). "Planned" means it is in planned_features.md. "Dissolved" means a batch entry whose items went to the entries named. "Not built" marks decided work that is not built yet. Dates in the form "by 2026-11-20" are changes recorded in the text of 2026-11-20 without a date of their own.
 
-The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, PRO-24, COD-14, COD-15, COD-16, COD-17, MOD-19, MOD-20 and REC-06 are at the end of the decision list (COD-14, of Wave 2b, got its section here on 2026-12-21, and REC-06, of Wave 3, on 2026-12-24).
+The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, PRO-24, COD-14, COD-15, COD-16, COD-17, MOD-19, MOD-20, REC-06 and COD-18 are at the end of the decision list (COD-14, of Wave 2b, got its section here on 2026-12-21, and REC-06, of Wave 3, on 2026-12-24).
 
 ## PRO-01 - Licence, user model and LLM default
 
@@ -183,6 +183,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Changed (Wave 8a): the findings of an export are those of the project's own rules (MOD-20); the Rules page and the settings of the rules are not in it. |
 | 2026-12-24 | Changed (Wave 31): with `--with checklist` the design reviews are text on the card; reviews of drafts and rows that repeat what is left out are not exported. |
 | 2026-12-24 | Changed (Wave 9): the characteristics table is always in the export, compared with nothing, and the report lists the names of the people who set stars (MOD-14). |
+| 2026-12-24 | Changed (Wave 11): rows of design reviews about a decision are left out with `--without decisions`. Whether a decision is followed, and BMO's answers, are not in an export. |
 
 ## PRO-19 - Code import and BMO choices, and the 0.8.0 split (N1 to N15)
 
@@ -424,6 +425,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Answers to OQ-MOD-2 and OQ-MOD-3 (word for word in the [review of Wave 9](waves/wave-09-review.md)): who set a rating, and when, is stored, and shows only when a person asks for it (the recommendation was a column of its own); vitality is separate figures, not one number (the recommendation). Decided, not built. The row under "Decided, not built" no longer lists the quarter steps and the number field, which are built. |
 | 2026-12-24 | Built (Wave 9): needed stars beside current ones, with a container showing its system's; who set the stars of a row and the day, stored by the server; the table and its comparison computed by the server; expected impacts of decisions (REC-04); hints, vitality figures and the gap overlay `@gap:`; Extensibility in the list of a new project. Still not built: BMO's proposed ratings (Wave 11). Corrected: the entry said an older dp reads a quarter rating as invalid; only 0.6.0 differs, and it cuts the rating to a whole number. |
 | 2026-12-24 | Added (Wave 9, after its review): who set the stars stays through a rename of the characteristic; the list takes at most 200 entries and a name is one line of at most 80 characters; a rename onto a name that a decision uses for another, removed characteristic is refused; the dock switches between current stars and the gap. |
+| 2026-12-24 | Built (Wave 11): BMO's proposed stars (COD-18), the last part of this entry that was not built. The owner's answer Q11.3 (word for word in the wave's review file): they are accepted row by row. Accepting records the person and the day, and that BMO proposed the stars is not stored. The row under "Decided, not built" is gone. |
 
 ## MOD-15 - A diagram has colour of its own: lines by connection kind, a hue per pipeline, a tint per kind of box
 
@@ -746,6 +748,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Changed: the file name `NNNN-slug.md` stays with a topic filter; renumbering on apply is shown; numbers are allocated across main and open drafts; `#` front-matter lines are kept; a new permission lets a person file a proposed decision on main. |
 | 2026-12-24 | Changed (Wave 9): a decision can state its expected impact on characteristics (`impacts`, MOD-14). |
 | 2026-12-24 | Added (Wave 9, after its review): in a comparison an accepted decision counts as expected only when it is new or expects something else (status, parts or impacts), not when only its words or a characteristic's name changed. |
+| 2026-12-24 | Changed (Wave 11): the Compliance section can name a rule of dp's by its ID, and dp then says "Possibly violated" where that rule finds something (the owner's answer C7), for accepted decisions only and without an LLM; `GET /api/decisions/compliance` and "Is it followed?" on the Decisions page. BMO can be asked the same in words (`check-decisions`, COD-18). |
 
 ## REC-05 - A checklist next to the model: starter lists, checks dp makes itself, and BMO's questions
 
@@ -760,6 +763,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-23 | Changed (Wave 15b): BMO's questions and assumptions are also asked as the last section of the guided import and answered there on the checklist; an answer that made no draft adds them too. BMO's own text goes back to it quoted. One that names a path closed since stays on the checklist for a person, and neither it nor its answer goes into a prompt. |
 | 2026-12-24 | Built (Wave 8a): the 16 rules are in the one table of rules (MOD-20) under the same IDs; three are findings through the preset "C4 basics", eleven can be switched on as findings, two are on the checklist only; `dp checklist` lists the items, read-only. Changed (the owner's answer): "Uses" with a number counts as no label here too. What an item shows does not depend on the presets. |
 | 2026-12-24 | Built (Wave 31): design review by hand. A review is checklist items with fields added, four verdicts, dp's own result beside each row, comments and follow-ups made from rows, and its own page. The owner's answers: the 12 rows are worded as the problem to look for, the number on the Checklist button leaves rows out, and there is no new top-bar button. Changed from the brief: the list is not a starter list; a "Can't tell" row can be turned into a comment or followed up too; a follow-up is a task of its own. |
+| 2026-12-24 | Changed (Wave 11): accepted decisions can be rows of a design review; "Ask BMO about these rows" stands beside them. The owner's answers of this day: "Use this answer" fills one row, which is the person's own once saved, and that BMO proposed it is not stored; BMO also answers dp's list of 12, while rows from findings and rules stay dp's; for the whole model a person picks each part, and the whole model at once is refused. New: a task with BMO's words (`source: "bmo"`), which is no question from BMO and no evidence. |
 
 ## HUB-01 - A new project starts empty; the sample model is opt-in
 
@@ -936,6 +940,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-22 | Changed (Wave 33b): imports of C2 and C3 and label suggestions are split into parts instead of refused; a part's handoff uses BMO's own routes and folder and needs `draft.create` and `import` too. |
 | 2026-12-23 | Changed (Wave 15b): an answer for a level or for labels can go beside the questions of the guided import (`into: "cards"`; `bmo.run` and `import`, no `draft.create`), and `POST /api/bmo/conversations/:id/cards` puts the answers of an import in parts there. The Import page's hand-off writes a prompt for a chat app that opens no files (`chat: true`), and the prompt for a level has the block `person-context`. A reply sent with `for` is refused with 409 when the last written prompt was for another part, or when the answer itself belongs to another one. A direct run takes what the paste box takes, and says what is wrong with any other reply in its words. |
 | 2026-12-23 | Changed: the choice "my own agent or chat app" of one browser ends when a ready route is saved there, and no longer hides an LLM that somebody connected later: one line says so and leads there and back. The label over an answer names the provider with the model. A person whose role may not run BMO is led to the Roles tab. |
+| 2026-12-24 | Changed (Wave 11): the reviews of COD-18 are asked in one request each, are refused when too large, and need `bmo.run` only. |
 
 ## COD-09 - BMO chat: questions about named objects, every message previewed
 
@@ -952,6 +957,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-22    | Changed (Wave 33a): the 24,000-token code cap is removed (with no window known only the run budget and the intake's budget limit code, "limit not set") and up to 50 objects may be named (was 10); a large question is split into turns, each previewed; conversations are stored, private to the person, the newest 50 per person and project, with secrets masked (before: the answer was not stored and a reload lost the chat). Owner's answers: stored and private as stated; one turn stays the default with an offer to split, and the plan comes first only when one turn would be refused or would lose an object the person named; with no known window both old fixed limits go. |
 | 2026-12-22 | Changed (Wave 33b): an import in parts is stored as a conversation of its own, counted in the 50; the chat lists questions only. |
 | 2026-12-23 | Changed (Wave 15b): the entry names the second place where an answer about an import is stored, `architecture/import/bmo-suggestions.json`, sealed with the same key under a purpose of its own. A conversation whose answers go there stays private; the suggestions do not. An answer that says nothing new leaves the last one in its place. |
+| 2026-12-24 | Changed (Wave 11): the reviews of COD-18 are neither split into turns nor stored as a conversation. |
 
 ## COD-10 - BMO works without an LLM [planned, not built]
 
@@ -970,6 +976,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-22 | Changed (Wave 33b): the template `import-level-part@1` is new; merging the parts calls no LLM; an evaluation case can be the last part of a level. |
 | 2026-12-23 | Changed (Wave 15a): the questions of the guided import and the draft from their answers call no LLM; BMO's import tasks leave out the candidates a person rejected there. The prompts are unchanged. |
 | 2026-12-23 | Changed (Wave 15b): the import templates are `import-level@4`, `describe-to-model@4`, `suggest-labels@4` and `import-level-part@2`, and `PROMPT_VERSION` is 2.3.0: the schema they print has `keyCode`, the guide for C3 asks for it, and what BMO is not sure of is marked. The entry says how the page names what BMO says, which badges it has and what it shows with no LLM. |
+| 2026-12-24 | Changed (Wave 11): the templates `antipattern-review@1`, `check-decisions@1` and `propose-ratings@1` are new; the other templates and `PROMPT_VERSION` are as they were. The evaluation has seven cases for them and does not score verdicts or stars. |
 
 ## COD-11 - BMO can reach everything the UI shows [planned, not built]
 
@@ -982,6 +989,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-18 | Built in part (Wave 1): the context pack builder, the manifest, the screen-parity test and docs under the code root. An author and role per block moves to Wave 2, because model fields have no author of their own. |
 | 2026-12-19 | Changed (Wave 16b): a file on the person's computer is still only listed by name in the pack; it is read when the person picks that one text file for one run (COD-03). |
 | 2026-12-24 | Changed (Wave 9): rating rows reach a prompt without who set them and when; the needed stars a container takes from its system, and a decision's expected impact, are a line each. |
+| 2026-12-24 | Changed (Wave 11): the packs of BMO's reviews carry the open findings, the coupling figures and what is asked, in blocks of their own; reference notes can reach BMO this way. The other packs still name the coupling figures as left out. |
 
 ## RUN-01 - Sample data on relationships and connector stages
 
@@ -1127,6 +1135,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Changed: metrics get a Metrics page with formulas and examples, and a brownfield view from scan facts; LCOM only with a parser dependency.                         |
 | 2026-12-24 | Built (Wave 7). Settled by the owner: no cycle runs through a person; the scan's tab shows containers with their folders (recent change counts and files with no import line move to the planned features, and unmapped code stays on the Findings page); the static export holds the figures only with `--with metrics`. |
 | 2026-12-24 | Changed (Wave 8b): the preset Structure (MOD-20) has the limits on Ca, on Ce and on both. |
+| 2026-12-24 | Changed (Wave 11): the packs of BMO's reviews (COD-18) carry the coupling figures of the part they are about. |
 
 ## COD-13 - Large codebases are read in parts: rounds planned by dp, and stored digests
 
@@ -1192,6 +1201,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Answer to OQ-MOD-1, the recommendation, to which the owner left the choice: a broken connection names something that is not in the model, and a missing address is no finding. Nothing changes in what is built. The other option, a finding for each line with HTTP endpoints to an element without an address, would repeat what System Testing says where the address is needed, and ask every team that does not use it to acknowledge it. |
 | 2026-12-24 | Changed (Wave 8a): the rules come from the one table of MOD-20, and the project chooses which run and how serious each is. New: a rule switched off keeps its acknowledgements and calls none stale; a rule made a problem opens its acknowledged findings again; the number of findings leaves out the empty fields (the owner's answer) and takes in the findings of a rule made a problem; `GET /api/findings` gives the first 100 open findings of a rule whole; `dp check` has `--fail-on`, prints one line for all the empty fields of a kind, and exits 1 on a finding of a rule made a problem; the number of dependents of a bottleneck candidate is a limit of its rule. |
 | 2026-12-24 | Changed (Wave 31): a finding records all the elements it is about and a run lists what it could not tell, for design reviews of one part. A finding can be acknowledged from a row of a review. |
+| 2026-12-24 | Changed (Wave 11): BMO's reviews are told the open findings of the part they look at, by title, IDs and rule; never an acknowledged one, and never the names of sensitive data. |
 
 ## PRO-24 - The elements of a model can be taken as a CSV file
 
@@ -1206,6 +1216,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-18 | Added as a new entry and built (Wave 2b): dp's own docs and command help are a corpus searched without a model (`dp help`, the help card, `dp find`); "Ask about dp" answers from its top sections and cites them; `dp context` prints a pack. (This row was written on 2026-12-21: the entry had no section here until then.) |
 | 2026-12-21 | Changed (Wave 5a): `where` joins the commands, `dp find --code`, `GET /api/code/search` and `GET /api/code/key` are named, and the text output of `dp find`, `dp help`, `dp context`, `dp bmo run` and `dp check` shows control and direction characters as spaces (`--json` exact). The help task's version is corrected to the code, `help@4` (the entry said `help@2`). |
 | 2026-12-23 | Changed: the corpus also holds the user guide, which took the detailed parts of the README; a result in the help card opens and shows its whole section (at most 12,000 characters). |
+| 2026-12-24 | Changed (Wave 11): `dp bmo run` prints the reviews of COD-18 row by row, with dp's own word beside each. |
 
 ## COD-15 - A component keeps its key code: files and named things a person pins, checked against the code
 
@@ -1244,6 +1255,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Changed (Wave 31): a design review runs the rules its rows need also where they are not on, never one a person switched off. |
 | 2026-12-24 | Answer to OQ-MOD-4, the recommendation: the rule about waiting lines between containers that scale differently is planned feature A42, and not part of Wave 9. |
 | 2026-12-24 | Changed (Wave 9): two more rules of dp's own, `structure/many-driving` and `decision/impact-unknown`. The table has 61 rules, 30 of them on in a new project. |
+| 2026-12-24 | Changed (Wave 11): a decision can name a rule by its ID in its Compliance section. BMO's reviews and the question whether a decision is followed run the rules they need also where they are not on, never one a person switched off. |
 
 ## REC-06 - Reference notes beside the model: a library of patterns and anti-patterns, with a project's entry over the hub's
 
@@ -1253,6 +1265,13 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Changed (Wave 8a): each note has an address, and the Findings and Rules pages link a rule to the notes that name it. |
 | 2026-12-24 | Changed (Wave 8b): eight of the 15 starter entries name rules in their front matter; notes a project already has stay as they are. |
 | 2026-12-24 | Changed (Wave 31): notes can be rows of a design review, and those pre-selected for review are ticked at its start (REC-05). |
+| 2026-12-24 | Changed (Wave 11): a note can be what BMO looks for in one part of the design (COD-18), which this entry listed as not built. "My notes" is never sent. |
+
+## COD-18 - BMO reviews one part of the design: problems, accepted decisions and stars
+
+| Date | Change |
+| ---- | ------ |
+| 2026-12-24 | Added as a new entry and built (Wave 11), from the answers Q11.1 to Q11.3 and C7 and the owner's three answers of this day (word for word in the wave's review file): "Use this answer" fills one row of a review by hand, and what is saved is the person's own answer; BMO also answers dp's own list of 12, while rows made from findings and rules stay dp's; the whole model is asked part by part, never at once. |
 
 ## Answered questions and where they went
 
