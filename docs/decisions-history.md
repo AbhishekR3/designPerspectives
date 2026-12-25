@@ -423,6 +423,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Changed: ratings go in quarter steps (1 to 5); the control takes whole-star clicks plus a number field, and colours follow the nearest whole band; an invalid step is an error. |
 | 2026-12-24 | Answers to OQ-MOD-2 and OQ-MOD-3 (word for word in the [plan of Wave 9](waves/wave-09-characteristics-table.md)): who set a rating, and when, is stored, and shows only when a person asks for it (the recommendation was a column of its own); vitality is separate figures, not one number (the recommendation). Decided, not built. The row under "Decided, not built" no longer lists the quarter steps and the number field, which are built. |
 | 2026-12-24 | Built (Wave 9): needed stars beside current ones, with a container showing its system's; who set the stars of a row and the day, stored by the server; the table and its comparison computed by the server; expected impacts of decisions (REC-04); hints, vitality figures and the gap overlay `@gap:`; Extensibility in the list of a new project. Still not built: BMO's proposed ratings (Wave 11). Corrected: the entry said an older dp reads a quarter rating as invalid; only 0.6.0 differs, and it cuts the rating to a whole number. |
+| 2026-12-24 | Added (Wave 9, after its review): who set the stars stays through a rename of the characteristic; the list takes at most 200 entries and a name is one line of at most 80 characters; a rename onto a name that a decision uses for another, removed characteristic is refused; the dock switches between current stars and the gap. |
 
 ## MOD-15 - A diagram has colour of its own: lines by connection kind, a hue per pipeline, a tint per kind of box
 
@@ -576,6 +577,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Changed: the picker lists recent versions and compares first, per project; the browser always opens on main. |
 | 2026-12-20 | Built (Wave 27): the browser remembers up to five versions and comparisons per project and person, records one only after it has loaded and never plain main, and lists them first in the Drafts section and the git select. Nothing is opened on its own. |
 | 2026-12-24 | Changed (Wave 9): a draft can be compared with another draft (`draft:<id>`), which the server already accepted and the entry did not name. |
+| 2026-12-24 | Added (Wave 9): how two drafts are compared on the screen, what Apply says then, and that the comparison ends with a message when the compared draft is gone. |
 
 ## DRF-05 - Git versions are read with the git command line
 
@@ -743,6 +745,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14 | Kept and cut to the rules that protect the format; "accepted decisions stay editable" folded in (PRO-15); routes, UI and check lists dropped (they are in the code map).                                                                             |
 | 2026-12-15 | Changed: the file name `NNNN-slug.md` stays with a topic filter; renumbering on apply is shown; numbers are allocated across main and open drafts; `#` front-matter lines are kept; a new permission lets a person file a proposed decision on main. |
 | 2026-12-24 | Changed (Wave 9): a decision can state its expected impact on characteristics (`impacts`, MOD-14). |
+| 2026-12-24 | Added (Wave 9, after its review): in a comparison an accepted decision counts as expected only when it is new or expects something else (status, parts or impacts), not when only its words or a characteristic's name changed. |
 
 ## REC-05 - A checklist next to the model: starter lists, checks dp makes itself, and BMO's questions
 

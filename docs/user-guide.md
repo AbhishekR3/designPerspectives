@@ -13,6 +13,7 @@ Everything designPerspectives (dp) does today, feature by feature. For a short i
 - **Plan a change in a draft.** Edit a copy of the model, see what was added, changed and removed,
   then apply it to the main model.
 - **Lenses** show the same model differently for different audiences.
+- **Characteristics.** Say what each system and container needs, such as Availability or Security, and what it has. dp shows the gap, in one part or in the whole model, and how a draft changes it.
 - **Comments, ideas and questions** on any box, line or diagram, with replies and a resolved state.
 - **Since you looked.** The bell lists what is new to you: replies and threads by others, a draft someone changed or that fell behind main, a decision that needs a look and open questions from BMO. The home page shows an "N new" pill on a project with something new. Which of them you have seen is kept by your browser; the server keeps no record of who read what. `dp check` and `dp diff` count comments as information lines, never as errors.
 - **Images and files** attached to boxes, lines, diagrams, decisions, notes and comments: PNG, JPEG, GIF, WebP, PDF, text and Office files, up to 10 MB each, stored in the project. BMO gets the text of text files only.
@@ -382,8 +383,8 @@ The users file holds password hashes and must not be committed. `.dp/` is added 
 | `architecture/attachments/<sha256>.<ext>` | An image, PDF, text or Office file attached to the model, named by the hash of its bytes, so the same bytes are stored once. Beside the model, not part of it: the model refers to a file by its hash. A file that nothing refers to is listed by `dp check` and can be removed. |
 | `architecture/checklist/<id>.json`     | One checklist item each: a task, question or assumption, with its answer and who ticked it. The folder is created with the first item; a `checklist.json` from an earlier dp is split into these files once. Not part of the model. A row of a design review is one too, with the review it belongs to, the verdict and the comment made from it.                                                                                                                                                                                                   |
 | `architecture/comments/<id>.json`      | One comment thread each: a comment, idea or question about an element, relationship or diagram, with replies and resolved state. The folder is created with the first comment; a `comments.json` from an earlier dp is split into these files once. Not part of the model.                                                                                                                                                            |
-| `architecture/designperspectives.json` | Tag groups, lenses, the list of characteristics, cost settings and which rules run (data Structurizr has no place for).                                                                                                                                                                                                                                                                                                                                |
-| `architecture/decisions/NNNN-title.md` | One decision record each: a short front matter (`status`, `kind`, `date`, `deciders`, `affects`, `supersedes`, `tags`, `review-by`, `decide-by`, `expires`, `applies-to`), then `# Title` and the sections Context, Decision, Alternatives (`### Option` with "Why not now" and "Would choose if"), Consequences and Revisit triggers (a checklist). Other sections are kept. Part of the model: drafts, diffs and undo include them. |
+| `architecture/designperspectives.json` | Tag groups, lenses, the list of characteristics (a name, what it means, how it is measured, and `category: "quality"` for a quality), cost settings and which rules run (data Structurizr has no place for).                                                                                                                                                                                                                                                                                                                                |
+| `architecture/decisions/NNNN-title.md` | One decision record each: a short front matter (`status`, `kind`, `date`, `deciders`, `affects`, `supersedes`, `tags`, `review-by`, `decide-by`, `expires`, `applies-to`, `impacts`), then `# Title` and the sections Context, Decision, Alternatives (`### Option` with "Why not now" and "Would choose if"), Consequences and Revisit triggers (a checklist). Other sections are kept. Part of the model: drafts, diffs and undo include them. |
 | `architecture/reference/<slug>.md`     | One reference note each (a pattern, anti-pattern, principle, checklist or note): a short front matter (`kind`, `tags`, `characteristics`, `rules`, `sources`, `check`), then its sections. Beside the model, not part of it: no drafts or undo. A hub keeps shared notes in `<hub>/reference/`. |
 | `architecture/drafts/<id>/`            | A draft (planned change): its own `workspace.json`, `designperspectives.json` and `decisions/`, `draft.json` (title, description, date, and optional `branch`, `link` and `changed`: who last changed the draft when it was not its author, and when; written only with sign-in on) and `base/` (the main model when the draft was made, used when applying it). `code.json` and `code/` hold planned code edits, kept out of your code folder until apply.                                                                                     |
 | `hub.json` (hub folder)                | The projects of a hub and its catalog folder.                                                                                                                                                                                                                                                                                                                                                                                         |
@@ -402,7 +403,9 @@ checked yet; this guide will state what that check found.
 
 designPerspectives data stored inside the workspace as Structurizr element properties:
 `dp.owner`, `dp.links`, `dp.tag.<Group>` (e.g. `dp.tag.Risk = High`), `dp.archType` (symbol),
-`dp.notes`, `dp.tradeoffs`, `dp.usage`, `dp.sensitive`, `dp.code.paths`, `dp.code.key` (key code: at most 12 `{path, name?, line?, note?}`), `dp.characteristics`, `dp.cost`,
+`dp.notes`, `dp.tradeoffs`, `dp.usage`, `dp.sensitive`, `dp.code.paths`, `dp.code.key` (key code: at most 12 `{path, name?, line?, note?}`), `dp.characteristics` (rows of
+`{name, rating, target, driving, note, by, date}`: `rating` is the current stars, `target` the needed stars, `by` and `date` who last
+changed the stars and on which day), `dp.cost`,
 and on relationships `dp.kind`, `dp.stages` (the steps inside a pipeline or protocol, each with
 optional sample data), `dp.example` and `dp.format` (a sample of the data the relationship carries),
 `dp.endpoints` (HTTP calls it carries; System Testing matches calls to them), `dp.data.access` (which data at either
@@ -566,14 +569,16 @@ The decision behind these rules is MOD-17 in [docs/decisions.md](decisions.md).
 
 - Lenses: the built-in **Architect** (all levels and sections), and **Engineer**. The default is the lens named by the person's role (with sign-in on), else Architect until the model has a container, then
   Engineer. A remembered Overview (the lens of 0.6.0, now removed) opens Architect. You can add your own (visible levels, default overlay, hidden tag groups, what each box
-  shows). Your pick is remembered per project folder. A lens is a default view: it hides no data.
+  shows). The default overlay can be a characteristic's current stars or, under **Gap to what is needed**, its gap (`@gap:<name>` in the file). Your pick is remembered per project folder. A lens is a default view: it hides no data.
 - Overlay dock (bottom left): **Tags**, **Technology**, **Characteristics**, **Cost**, **Findings** and **Coupling**
   colour the boxes by one property at a time, with a count per value. **Focus** dims the rest;
   **Hide** removes those boxes. Overlays stay on while a flow plays. Every coloured box also carries a
   text badge.
-- Architecture characteristics ("-ilities"): rate an object 1–5 (in steps of 0.25) on scalability, deployability,
-  testability and others (the 1–5 scale Richards & Ford use for architecture styles), mark the
-  _driving_ ones, and note why. The list is editable.
+- The **Characteristics** tab has a switch, **Current stars** or **Gap**. With **Gap** the boxes are sorted into **Met or above**, **Short by up to 1**,
+  **Short by up to 2** and **Short by more than 2**.
+- Architecture characteristics ("-ilities"): rate a software system, container or component 1–5 (in steps of 0.25) on scalability, deployability,
+  testability and others (the 1–5 scale Richards & Ford use for architecture styles), say what it needs, mark the
+  _driving_ ones, and note why. See the [characteristics table](#drafts-and-review). The list is editable.
 - Cost: monthly cost lines per object; systems and containers show the total of everything inside them.
   Cost bands (Free to Very high) and the currency are editable.
 
@@ -641,6 +646,11 @@ hub, and not against a draft.
 - **Compare**: the draft strip compares the draft in one of two ways. **Since it started** shows only what
   the draft changed. **Against main now** also shows what main has changed since the draft started
   (the draft row shows "main +N").
+  - To compare one draft with another, open **⋯** beside a draft under Drafts and choose **Compare with…**, then the other draft. The strip says
+    "compared with Draft: …" and has **Stop comparing**. **Apply…** then says which draft it applies; the other one does not change.
+  - If the compared draft is discarded or applied elsewhere, the comparison ends and dp says so.
+  - The pages that show two versions, such as the characteristics table, have **Showing** and **Compared with** at the top. They choose the
+    same version and comparison as the diagram under the page.
 - **Apply or discard**: Apply merges the draft into the main model as one undoable step. Changes made to
   the main model since the draft was made are kept; if both changed the same object, Apply is refused and
   lists the conflicts. The apply dialog can also write the planned code edits ("Also write the planned
@@ -722,7 +732,9 @@ hub, and not against a draft.
     - **Security basics**: what faces the outside, and sensitive data over a technology that does not encrypt, or tagged so.
   - These presets read your model, not your code. They go by the symbols of the boxes, the data letters on the lines and the
     kinds of the lines. Where one of those is missing and it matters, the page and `dp check` say what was not checked.
-  - **dp's own checks**: on in every project until switched off, such as code paths that do not exist or data nobody creates.
+  - **dp's own checks**: on in every project until switched off, such as code paths that do not exist or data nobody creates. Two look at
+    characteristics: **Not everything about a part is driving** (a part with 8 or more driving characteristics; you can change the number) and
+    **Expected impacts name characteristics that exist**.
     Two of them are always on, because the model is broken until they are fixed.
   - **From the checklist**: the checks the checklist makes for its items. Switch one on to have it as a finding too, also in
     `dp check`. The checklist itself stays as it is.
@@ -749,6 +761,52 @@ hub, and not against a draft.
     code scan found, before there is a model. Its coupling is approximate: it comes from imports, and containers mostly
     talk over the network, which imports do not show.
   - A high number is not bad in itself. A dependency that nobody drew is not counted.
+- **Characteristics table**: what each system and container needs, what it has and the gap, for the version on screen.
+  - Open it from the link **Open the table** in the **Characteristics** section of the panel of a software system or container, **Open the table of needed and current stars** in the
+    **Characteristics** tab of the dock, **Characteristics table** in the right-click menu of a software system or a container, the
+    **characteristics table** link on the Metrics page, or Ctrl/Cmd+K. There is no button in the top bar. The address is
+    `p=characteristics` for the whole model and `p=characteristics/<element>` for one part.
+  - The box **Part** chooses one software system or container, or **The whole model**. One part shows a row for every characteristic of the
+    list, so you can fill in an empty one. The driving ones come first, and the qualities (such as Extensibility, which diagrams do not show)
+    are in a group at the end, **Qualities**.
+  - The whole model lists what is rated, needed or expected, also for components, biggest gap first. Sort it by a column header, **Search** it,
+    or tick **Only gaps** for the rows that are short, or needed and not rated. It shows 200 rows at first, with **Show all**.
+  - **Needed** and **Current** are stars from 1 to 5. Click a star, or type a number in the field under it for quarter steps. The arrow keys,
+    Home and End move the stars, and Delete or a second click on the chosen star clears them. A number that is not a step of 0.25 from 1 to 5
+    is refused, never rounded.
+  - A container with no needed stars of its own shows its system's, marked **from the system**. Current stars are never inherited.
+  - **Gap** says it in words: "2 short", "met", "1 over", or why there is none: "Nothing needed" or "Not rated". The gap is the needed stars
+    minus the current stars.
+  - **Why** is a short note. **Driving** marks a characteristic the part must be good at. The same stars, note and **Driving** are also in the
+    element's panel, and saving one row changes only that row.
+  - **Details** says who last changed the stars and on which day, what the characteristic means and how it is measured. A name is stored
+    only when the current or the needed stars change, not for a note or **Driving**. The name is the signed-in name, else your git name, else
+    "Anonymous". It shows nowhere else. It is in the model file, so it is in your git diffs, and it goes with a static export. A copy of
+    an element, and a project started as a copy of another, keeps the stars and drops the name and day. BMO gets the ratings without the name and day.
+  - **Decisions** shows what a proposed or accepted decision about the part expects, as in "0002 +1". "expected by 0008: +0.5" means the change
+    is still to come or is new in this comparison. An accepted decision counts so only when it is new there or expects something else there
+    (status, parts or changes), not when only its words changed. In the decision editor, **Expected impact** adds a characteristic and a change
+    from -4 to +4 in steps of 0.25, not 0. It sets no stars. An item that cannot be read, or names no characteristic of the list, stays as written
+    and is a finding.
+  - **Hint:** under a characteristic is read from the [Metrics](#drafts-and-review) figures, for Modularity, Maintainability, Evolvability,
+    Extensibility, Deployability and Testability, in the table of one part. Press it for the Metrics page. A hint never changes the stars.
+  - **Vitality**, under the table, has five figures about the part (or the whole model) and what is inside it: **Parts rated**, **Age of the
+    ratings**, **Age of the decisions**, **Open findings** and **Decisions that need a look**. **How it is calculated** explains each. A figure
+    that dp cannot work out says "not counted" and why. They are never added into one score.
+  - **Compare versions** with **Compared with** (a draft, another draft, the main model or a git version). A line says what moved, such as
+    "Fault tolerance ▲0.5, Deployability ▼0.5". Each changed row has a mark (▲ rose, ▼ fell, ● something else changed) and "was 3" under the
+    stars that differ.
+  - **Download CSV** and **Copy as Markdown** give the rows as they show. Who set them is not in them.
+  - A person who cannot change the model, a read-only server and a git version show the table as text. In a draft, editing needs the right
+    to edit drafts.
+  - The list is edited with the gear of the **Characteristics** tab (**Edit the list of characteristics**). Each entry has a name, what it
+    means, how it is measured and **Quality**. A rename follows into the ratings, the lenses and the expected impacts of decisions. A removal
+    deletes the ratings and leaves the decisions, which then get a finding. A new project lists the 12 defaults and Extensibility.
+  - Limits: the list holds at most 200 characteristics, each name one line of at most 80 characters. A name that differs from another only by
+    capital letters is refused. A characteristic cannot be renamed to a name that a decision uses for another one that was removed.
+  - An older dp (0.6.0 to 0.11.0) drops the needed stars, the name and the day from an element when you edit its ratings there, and drops
+    **Quality** and how it is measured when you save the list there. It keeps the expected impacts of decisions. A lens on a gap reads there
+    as a tag group that is not defined. 0.6.0 also cuts a rating such as 3.25 to 3. A team that shares a model should upgrade together.
 - **In CI**: `dp check` fails the build on model problems and on the findings of a rule your team made a problem;
   `--fail-on warn` (or `--strict`) also on warnings that nobody acknowledged, empty fields among them.
   `dp diff --base <ref>` writes a Markdown summary for a pull request comment. Sample workflows are in [demo/ci-examples/](../demo/ci-examples/).
@@ -819,6 +877,9 @@ then says it is not in this version.
   writes only with `--yes`. A secret-looking value or a role with a hiding rule refuses the export (exit 1). The page
   shows a banner that it is a snapshot, and no control writes. Drafts, sign-in data, `.dp/` and code files are never in it.
   Its findings are those of the project's own rules; the Rules page is not in it.
+  The [characteristics table](#drafts-and-review) is always in, as text, and compared with nothing. It carries who set the stars, and the report
+  lists those names. The export has no date unless you give one with `--date` (or export a git commit), and without it the ages in Vitality are not
+  counted.
   The checklist and the metrics are left out unless you ask for them: `--with checklist,metrics`. With the checklist come the
   [design reviews](#design-review-by-hand), as text. The figures from the
   code scan are never in it.

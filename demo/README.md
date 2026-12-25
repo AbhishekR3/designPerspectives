@@ -79,7 +79,7 @@ Go back to the containers diagram and click **Payments Service**. Scroll the pan
 - **Technology**: TypeScript, Node.js, shown as tags.
 - **Owner** and **links**: the team, plus a runbook, a dashboard and the repository.
 - **Details**: tables for the endpoints, service level objectives and deployment settings. Click **Payment Events**, **Session Cache** and **Monitoring Platform** for more tables (topic settings, event types, cache settings, alert rules).
-- **Characteristics**: ratings from 1 to 5 for availability, scalability and so on. The _driving_ ones are what this part must be good at.
+- **Characteristics**: ratings from 1 to 5 for availability, scalability and so on, what the part has and what it needs. The _driving_ ones are what this part must be good at. See stop 29.
 - **Cost**: monthly cost lines. Systems and containers add up everything inside them.
 - **Coupling**: how many parts depend on it (here 2), how many it depends on (5), and its instability, a figure from 0 to 1 (0.71). See stop 27.
 - **Notes, tradeoffs, usage, sensitive**: why it was built this way, who uses it and how often, and what data needs protecting.
@@ -106,7 +106,7 @@ The dock at the bottom left colours boxes by one property at a time. Try these o
 | **Tags → Tier**             | Pick Tier, then click **Tier 1** and choose **Focus** | Which parts must never go down                                                            |
 | **Tags → Hosting**          | Pick Hosting                                          | What runs in the cloud, on premises or at a third party                                   |
 | **Tags → Risk / Lifecycle** | Pick Lifecycle                                        | What is planned, live or deprecated (look at the E-mail Component inside API Application) |
-| **Characteristics**         | Pick Availability                                     | Where availability is weak                                                                |
+| **Characteristics**         | Pick Availability                                     | Where availability is weak (**Gap** colours by what is missing, stop 29)                  |
 | **Cost**                    | Monthly cost                                          | Where the money goes; the Fraud Detection System's licence and the mainframe stand out    |
 | **Technology**              | By technology                                         | Which parts share a technology                                                            |
 | **Findings**                | By severity                                           | Where dp found something that needs a look (here only small hints: see stop 26)           |
@@ -170,7 +170,7 @@ To select several boxes, Shift+click or Ctrl/Cmd+click them, or Shift+drag over 
 
 Real architecture changes are planned before they are built. A draft is a copy of the model you can change freely; the main model stays as it is until you apply the draft.
 
-The demo already has one: under **Drafts**, open _Tell customers when a payment is held_ (its author is "Demo"). It adds a container (**Held Payment Notifier**), changes the **Payments Service** description, adds a line between them and proposes a decision. In the draft strip, switch between **Since it started** (only what the draft changes) and **Against main now** (also what main has changed since). Then try the steps below on a draft of your own.
+The demo already has one: under **Drafts**, open _Tell customers when a payment is held_ (its author is "Demo"). It adds a container (**Held Payment Notifier**), changes the **Payments Service** description and two of its ratings (stop 29), adds a line between them and proposes a decision. In the draft strip, switch between **Since it started** (only what the draft changes) and **Against main now** (also what main has changed since). Then try the steps below on a draft of your own.
 
 1. In the sidebar, under **Drafts**, click **+ New draft**. Title it _Open banking API_ and describe it: _Let licensed third parties read account balances with the customer's consent._
 2. On the containers diagram, drag a **Service / API** from the palette (left of the canvas) and name it _Open Banking API_. Connect it to **API Application** by dragging from one of its dots onto that box.
@@ -392,6 +392,19 @@ The page ends with **Not checked**: the demo's code was never scanned, so dp doe
 3. On that row, choose **Possible**, write a note such as _Ask who can reach the web pages_, and press **Save the note**.
 4. Press **Turn into a comment** and **Add the comment**: it goes on Internet Banking System. Then press **Follow up** and **Add to the checklist**.
 5. Press **L**. The checklist has a line for the review, "1 of 12 answered", and your follow-up as an open task. The number on the button counts the task, not the rows. In a terminal, in the demo folder, `dp checklist` prints both.
+
+### 29. Characteristics: what a part needs, and what it has
+
+The demo says how good some parts are and how good they need to be, as stars from 1 to 5. Steps 4 and 8 change the model; Ctrl+Z (Cmd+Z on a Mac) takes each back. The other steps only look.
+
+1. Open the containers of **Internet Banking System**, right-click **Payments Service** and choose **Characteristics table**. Each row has **Needed**, **Current** and **Gap**.
+2. Read the gaps. **Availability** is "0.75 short": it needs 4.75 stars and has 4. **Scalability** is "met" and its needed stars say **from the system**: the service has none of its own, so Internet Banking System's count. **Deployability** is "1 over". **Extensibility**, in the group **Qualities** at the end, is "Not rated".
+3. Press **Details** on **Availability**: who last changed its stars (Ana Lima, on 2026-11-10), what it means and how it is measured. Under the table, **Vitality** has five figures about this service, each with **How it is calculated**. The words **Hint:** beside some rows come from the coupling figures (stop 27) and change no stars.
+4. On **Testability**, click the fourth star under **Needed**. The gap says "met", and your name is now in its **Details**. Press Ctrl+Z (Cmd+Z) and it reads "Nothing needed" again.
+5. At the top, set **Part** to **The whole model** and tick **Only gaps**. The biggest gaps come first: **Database** (Scalability) and **Mainframe Banking System** (Evolvability) are 2 short. Press **← Diagram**. In the dock open **Characteristics**, press **Gap**, then **Availability**. Each box says its gap, and **Notification Service**, 1.5 short, is the only one under **Short by up to 2**. Press **Availability** again to turn it off.
+6. Under **Drafts**, open _Tell customers when a payment is held_ (stop 11). Right-click **Payments Service** and choose **Characteristics table** again. The line says "Compared with Main model when the draft was made: Fault tolerance ▲0.5, Deployability ▼0.5". **Fault tolerance** rose from 3, and decision 0008 expected it ("expected by 0008: +0.5"). **Deployability** fell from 5: no decision expected that. **Simplicity** has "expected by 0008: -0.5" but no stars, so nothing moved.
+7. Press **← Diagram**. In the list of changes on the right, press **Payments Service**: **Characteristics** shows the ratings before and after in words. Press **Back to main** when you are done.
+8. In a terminal, in the demo folder, run `dp check`. It says nothing about characteristics: every expected impact names a characteristic of the list, and no part has 8 driving ones. Now press **Findings**, then **Rules**, open **Not everything about a part is driving** and set **Driving characteristics, from** to 3. Run `dp check` again: it warns about **API Application** (4 driving) and **Payments Service** (3). Press Ctrl+Z (Cmd+Z) to set the rule back.
 
 ### Start your own
 
