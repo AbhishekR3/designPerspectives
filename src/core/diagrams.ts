@@ -326,8 +326,12 @@ export function scopeName(idx: Index, r: DiagramRef): string {
 }
 
 export function titleOf(idx: Index, r: DiagramRef): string {
+  return titleFor(r, scopeName(idx, r));
+}
+
+/** The title of a diagram whose element or relationship has this name. */
+export function titleFor(r: DiagramRef, name: string): string {
   if (r.level === "landscape") return "System landscape";
-  const name = scopeName(idx, r);
   const suffix: Record<string, string> = {
     context: "context",
     container: "containers",

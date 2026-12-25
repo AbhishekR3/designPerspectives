@@ -876,6 +876,29 @@ export class ChecklistStore {
     return shown(item);
   }
 
+  /**
+   * The rows of design reviews about the draft `draftId` follow what got a new name there, old to new: the numbers of decisions that
+   * rows are about, and the IDs of objects that a review or a row is about or that its text names. Returns how many rows changed.
+   */
+  followNewNames(draftId: string, numbers: ReadonlyMap<string, string>, ids: ReadonlyMap<string, string>): number {
+    this.files.load();
+    const now = (id: string): string => ids.get(id) ?? id;
+    const at = <T extends { type: string; id?: string }>(t: T): T => (t.id !== undefined && (t.type === "element" || t.type === "relationship") ? { ...t, id: now(t.id) } : t);
+    let changed = 0;
+    for (const row of this.rows()) {
+      if (row.review?.draft?.id !== draftId) continue;
+      const next = structuredClone(row);
+      const { from } = row.review;
+      next.review = { ...row.review, scope: at(row.review.scope), from: from.type === "decision" ? { ...from, id: numbers.get(from.id) ?? from.id } : from };
+      if (row.review.elements) next.review.elements = row.review.elements.map(now);
+      if (row.target) next.target = at(row.target);
+      if (JSON.stringify(next) === JSON.stringify(row)) continue;
+      this.files.put(next);
+      changed++;
+    }
+    return changed;
+  }
+
   /** Write on a row which comment thread it was turned into. */
   linkComment(rowId: string, threadId: string): ChecklistItem {
     const row = this.need(rowId);

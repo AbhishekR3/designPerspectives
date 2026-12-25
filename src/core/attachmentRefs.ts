@@ -10,7 +10,8 @@
  *
  * `keptHashes` is the set no removal may touch: every reference in the main model, in each open draft and in its base copy,
  * in the comments and in the project's reference notes, and, on a running server, in the undo and redo steps of the main
- * model and of each draft (so an undo never brings back a reference to a file removed meanwhile). Something dp cannot read
+ * model and of each draft, with what such a step holds beside the model (so an undo never brings back a reference to a file
+ * removed meanwhile). Something dp cannot read
  * keeps every hash it holds: an unreadable `dp.attachments` or `dp.stickies` value, a draft's workspace file or a decision,
  * comment or reference file that does not parse, a decision's Attachments section and a comment's or reply's attachments
  * that are kept as written are searched for any 64 hex digits.
@@ -323,7 +324,10 @@ export function keptHashes(src: RefSources, opts: { history?: boolean } = {}): S
   const version = (m: { workspace: Workspace; decisions: Decision[] }) => add(refsInVersion(m.workspace, m.decisions, { unreadable: true }));
   const steps = (p: Project) => {
     if (!opts.history) return;
-    for (const [ws, , decs] of [...p.undoStack, ...p.redoStack]) add(refsInVersion(ws, decs, { unreadable: true }));
+    for (const [ws, , decs, effect] of [...p.undoStack, ...p.redoStack]) {
+      add(refsInVersion(ws, decs, { unreadable: true }));
+      for (const hash of effect?.hashes?.() ?? []) keep.add(hash);
+    }
   };
   src.project.reloadIfChanged();
   version(src.project);

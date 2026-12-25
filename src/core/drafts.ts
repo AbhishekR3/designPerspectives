@@ -22,33 +22,38 @@
  * leaves the draft as it was (or rebased with the old base): applying it again finds the accepted items
  * already in main (no-ops) and still holds the rest. A failure while writing puts main, the draft and the
  * code back as they were. Undoing the apply restores main only (as for any apply, DRF-01).
+ *
+ * Updating a draft from main (`rebase`, Wave 18; the rules are in rebase.ts): the draft becomes the merge of the three versions with
+ * a person's choices, and `base/` becomes main as it is. Nothing is held back of an import draft: its review goes on. The draft's
+ * model is written first and `base/` after it, so a crash in between leaves changes in the draft that are already in main. It is one
+ * undo step of the draft, which puts the old `base/` back too (`BaseSwap`), so the steps before it stay valid.
  */
 
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { prune, syncViews } from "./diagrams.js";
 import { writeCodeFile } from "./codeMap.js";
-import { reviewedDrafts } from "./checklist.js";
+import { refsInVersion } from "./attachmentRefs.js";
+import { ChecklistStore, checklistPath, reviewedDrafts } from "./checklist.js";
 import { CodePlan, DiskCode, inProtectedFolder, OverlayCode, PROTECTED_MESSAGE, safePath, sha1, type PlannedFile } from "./codeFiles.js";
 import { diffModels, type Snapshot } from "./diff.js";
 import { buildPlanItems, codingPlan } from "./codingPlan.js";
 import type { CodeSource } from "./codeFiles.js";
-import { DECISIONS_DIR, decisionNumbersIn, planRenumbering, writeDecisions } from "./decisions.js";
+import { DECISION_FILE_RE, DECISIONS_DIR, decisionNumbersIn, planRenumbering, serializeDecision, writeDecisions } from "./decisions.js";
 import type { DotRule } from "./dotPaths.js";
-import { syncFlows } from "./flows.js";
 import { logError } from "./logContext.js";
 import { isObj, stableJson } from "./util.js";
-import { changedKeys, merge3, revertClosure, revertUnits, type ClosureOptions } from "./merge.js";
+import { changedKeys, merge3, modelOf, revertClosure, revertUnits, type ClosureOptions } from "./merge.js";
 import { dropPending, dropReview, foldApplied, importFilePath, pendingPath, reviewPath } from "../import/lastImport.js";
 import { ModelError, slugify, unique } from "./modelEdits.js";
-import { FileSnapshot, NotFound, Project, SIDECAR_FILE, WORKSPACE_FILE, atomicWrite } from "./project.js";
+import { FileSnapshot, NotFound, Project, SIDECAR_FILE, WORKSPACE_FILE, atomicWrite, type StepEffect, type StepWay } from "./project.js";
+import { planRebase, type RebaseResult, type Version } from "./rebase.js";
 import { flatten, isLayoutUnit, sameUnit, unflatten, unitLabel, UnitError, type Units } from "./modelUnits.js";
 import type { Sidecar } from "./designPerspectivesFile.js";
 import type { Workspace } from "./workspace.js";
 import { addedErrors, errors } from "./validate.js";
 import { isoDay } from "../shared/decisionAlerts.js";
-import type { ApplyHeld, ApplyOutcome, ApplyPreview, CodingPlan, Conflict, Decision, DecisionRenumber, DraftInfo } from "../shared/types.js";
+import type { ApplyHeld, ApplyOutcome, ApplyPreview, CodingPlan, Conflict, Decision, DecisionRenumber, DraftInfo, RebaseChoice, RebasePreview, RebaseResponse } from "../shared/types.js";
 
 export const DRAFTS_DIR = "drafts";
 export const DRAFT_FILE = "draft.json";
@@ -91,6 +96,16 @@ interface ApplyPlan {
 export class ApplyConflict extends Error {
   constructor(readonly conflicts: Conflict[]) {
     super(`The draft cannot be applied: ${conflicts.length} conflict${conflicts.length === 1 ? "" : "s"}.`);
+  }
+}
+
+/** An update from main was refused: something is still open. `preview` holds the rows; `conflicts` says the open ones in the form an apply does. */
+export class RebaseConflict extends Error {
+  readonly conflicts: Conflict[];
+
+  constructor(readonly preview: RebasePreview) {
+    super(`The draft cannot be updated from main yet: ${preview.open} thing${preview.open === 1 ? " is" : "s are"} still open.`);
+    this.conflicts = preview.rows.filter((r) => r.open).flatMap((r) => r.reasons.map((reason) => ({ label: r.label, reason, ...(r.key ? { key: r.key } : {}) })));
   }
 }
 
@@ -550,7 +565,7 @@ export class Drafts {
         decs.splice(0, decs.length, ...(merged.decisions ?? []));
       });
       mainWritten = true;
-      if (rebased) this.rebase(id, rebased);
+      if (rebased) this.keepHeld(id, rebased);
     } catch (e) {
       if (mainWritten) this.restoreMain(before);
       if (draftBackup) {
@@ -580,10 +595,89 @@ export class Drafts {
     return { kept: false, held: 0, renumbered };
   }
 
-  /** The draft becomes `rebased` over the main model as it is now: the draft's model files first, then the
-   *  base copy (so a crash in between leaves a draft whose extra changes are already in main: no-ops).
+  /** What updating the draft from main would do with these choices, and what is still open. Nothing is written. */
+  rebasePreview(id: string, choices: readonly RebaseChoice[] = []): RebasePreview {
+    return this.planRebase(id, choices).preview;
+  }
+
+  /**
+   * Update the draft from main: the rules and the choices are those of rebase.ts. All or nothing: refused with a `RebaseConflict`
+   * while something is open and with a ModelError when main has not moved, and a failure while writing leaves the draft's folder
+   * byte for byte as it was. Planned code edits are not touched: a file that changed in the code folder is a conflict of the apply.
+   */
+  rebase(id: string, choices: readonly RebaseChoice[] = []): RebaseResponse {
+    const { preview, merged } = this.planRebase(id, choices);
+    const { main } = this;
+    const [base, draft] = [this.base(id), this.get(id)];
+    if (!changedKeys(flatten(base.workspace, base.sidecar, base.decisions), flatten(main.workspace, main.sidecar, main.decisions)).size) {
+      throw new ModelError("Main has not changed since this draft was started or last updated, so there is nothing to update.");
+    }
+    if (preview.unused.length) throw new ModelError("Main or the draft changed since you chose. Look at the update again.");
+    if (!merged) throw new RebaseConflict(preview);
+    const folder = this.folder(id);
+    this.refuseLinks(id, folder);
+    const now: Version = { workspace: main.workspace, sidecar: main.sidecar, decisions: main.decisions };
+    const swap = new BaseSwap(path.join(folder, BASE_DIR), baseFilesOf(main), [{ workspace: base.workspace, decisions: base.decisions }, now], (way) => {
+      this.followNewNames(id, preview, way);
+    });
+    draft.commit(merged, swap);
+    return { ok: true, renumbered: preview.renumbered, renamed: preview.renamed };
+  }
+
+  private planRebase(id: string, choices: readonly RebaseChoice[]): RebaseResult {
+    this.main.reloadIfChanged();
+    const draft = this.get(id);
+    draft.reloadIfChanged();
+    if (!fs.existsSync(path.join(this.folder(id), BASE_DIR, WORKSPACE_FILE))) {
+      throw new ModelError("This draft has no copy of main as it was when the draft was started (its base folder), so dp cannot tell what changed since.");
+    }
+    const { main } = this;
+    return planRebase(
+      {
+        base: this.base(id),
+        main,
+        draft,
+        numbers: this.decisionNumbers(id),
+        problems: { main: main.loadErrors, draft: draft.loadErrors },
+        imported: isImportDraft(main.dir, id) || fs.existsSync(reviewPath(main.dir, id)),
+      },
+      choices,
+    );
+  }
+
+  /** Refuse to update a draft whose files dp could not put back after a failure, or would write through: a link in place of one of its folders or model files. */
+  private refuseLinks(id: string, folder: string): void {
+    const named = (...parts: string[]): string => [path.basename(this.main.dir), DRAFTS_DIR, id, ...parts].join("/");
+    const refuse = (what: string): never => {
+      throw new ModelError(`${what} is a link, or something else than dp makes there, so the draft is not updated. Put the real file or folder back, then try again.`);
+    };
+    for (const sub of [[], [BASE_DIR]]) {
+      const dir = path.join(folder, ...sub);
+      if (!realFolder(dir)) refuse(named(...sub));
+      for (const f of [WORKSPACE_FILE, SIDECAR_FILE]) if (present(path.join(dir, f)) && !readPlainFile(path.join(dir, f))) refuse(named(...sub, f));
+      const decisions = path.join(dir, DECISIONS_DIR);
+      if (!present(decisions)) continue;
+      if (!realFolder(decisions)) refuse(named(...sub, DECISIONS_DIR));
+      const link = fs.readdirSync(decisions, { withFileTypes: true }).find((e) => e.isSymbolicLink());
+      if (link) refuse(named(...sub, DECISIONS_DIR, link.name));
+    }
+  }
+
+  /** The rows of design reviews about the draft follow the decisions and objects that got a new number or ID, or back again. The update stands without it: a failure is logged. */
+  private followNewNames(id: string, { renumbered, renamed }: Pick<RebasePreview, "renumbered" | "renamed">, way: StepWay): void {
+    if (!renumbered.length && !renamed.length) return;
+    try {
+      const names = (list: readonly { from: string; to: string }[]) => new Map(list.map(({ from, to }) => (way === "redo" ? [from, to] : [to, from])));
+      new ChecklistStore(checklistPath(this.main.root)).followNewNames(id, names(renumbered), names(renamed));
+    } catch (e) {
+      logError(`Could not change the design reviews about draft "${id}" after its update from main:`, e);
+    }
+  }
+
+  /** After a partial apply the draft becomes `rebased` over the main model as it is now: the draft's model files
+   *  first, then the base copy (so a crash in between leaves a draft whose extra changes are already in main: no-ops).
    *  The draft's undo history is cleared: an undo would bring back the old base's view of main. */
-  private rebase(id: string, rebased: Snapshot): void {
+  private keepHeld(id: string, rebased: Snapshot): void {
     const draft = this.get(id);
     draft.write(rebased.workspace, rebased.sidecar, rebased.decisions ?? []);
     draft.undoStack = [];
@@ -722,11 +816,7 @@ export class Drafts {
     if (conflicts.length) return { merged: null, conflicts };
     let result: Snapshot;
     try {
-      const { ws, sc, decisions } = unflatten(units);
-      syncViews(ws);
-      syncFlows(ws);
-      prune(ws, sc);
-      result = { workspace: ws, sidecar: sc, decisions };
+      result = modelOf(units);
     } catch (e) {
       if (e instanceof UnitError || e instanceof ModelError) return { merged: null, conflicts: [{ label: "Model", reason: e.message }] };
       throw e;
@@ -817,6 +907,97 @@ class FolderBackup {
         logError(`Could not restore ${f}:`, e);
       }
     }
+  }
+}
+
+/** The files of a base copy, by their path in `base/`. */
+type BaseFiles = Map<string, Buffer>;
+
+/** Main's model files as a draft's base copy holds them (as `create` copies them). */
+function baseFilesOf(main: Project): BaseFiles {
+  const text = (s: string): Buffer => Buffer.from(s, "utf-8");
+  const out: BaseFiles = new Map([
+    [WORKSPACE_FILE, fs.readFileSync(main.wsPath)],
+    [SIDECAR_FILE, fs.existsSync(main.scPath) ? fs.readFileSync(main.scPath) : text(stableJson({ version: 1 }))],
+  ]);
+  for (const d of main.decisions) out.set(path.join(DECISIONS_DIR, d.file), readPlainFile(path.join(main.decisionsDir, d.file)) ?? text(serializeDecision(d)));
+  return out;
+}
+
+/**
+ * The effect of the undo step of an update from main: the draft's `base/` becomes the new main with it, and the old base again, byte
+ * for byte, when it is undone. On the way there the draft is written before its base, on the way back after it: whichever of the two
+ * a crash leaves behind, the draft has changes that are in main already, never a base that is ahead of it.
+ */
+class BaseSwap implements StepEffect {
+  readonly kind = "update";
+  private readonly from: BaseFiles;
+  private readonly hadDecisions: boolean;
+
+  /** `to`: the files of the new base copy. `versions`: the models of the old and the new one. `followed`: called when the step was taken. */
+  constructor(
+    private readonly dir: string,
+    private readonly to: BaseFiles,
+    private readonly versions: Pick<Version, "workspace" | "decisions">[],
+    private readonly followed: (way: StepWay) => void,
+  ) {
+    this.hadDecisions = present(path.join(dir, DECISIONS_DIR));
+    this.from = this.read();
+  }
+
+  /** The base copy as it is now: the two model files and the decision records. */
+  private read(): BaseFiles {
+    const out: BaseFiles = new Map();
+    const decisions = path.join(this.dir, DECISIONS_DIR);
+    const records = realFolder(decisions) ? fs.readdirSync(decisions).filter((n) => DECISION_FILE_RE.test(n)) : [];
+    for (const f of [WORKSPACE_FILE, SIDECAR_FILE, ...records.map((n) => path.join(DECISIONS_DIR, n))]) {
+      const data = readPlainFile(path.join(this.dir, f));
+      if (data) out.set(f, data);
+    }
+    return out;
+  }
+
+  private put(files: BaseFiles): void {
+    const now = this.read();
+    for (const [f, data] of files) if (!now.get(f)?.equals(data)) atomicWrite(path.join(this.dir, f), data);
+    for (const f of now.keys()) if (!files.has(f)) fs.rmSync(path.join(this.dir, f), { force: true });
+    if (files !== this.from || this.hadDecisions) return;
+    try {
+      fs.rmdirSync(path.join(this.dir, DECISIONS_DIR)); // the update made it; it stays when it holds something else
+    } catch {
+      /* not made, or not empty */
+    }
+  }
+
+  check(way: StepWay): void {
+    const now = realFolder(this.dir) ? this.read() : new Map<string, Buffer>();
+    const should = way === "undo" ? this.to : this.from;
+    if (now.size === should.size && [...should].every(([f, data]) => now.get(f)?.equals(data))) return;
+    throw new ModelError(`The draft's copy of main (its base folder) was changed outside dp since the update from main, so that step cannot be ${way === "undo" ? "undone" : "done again"}.`);
+  }
+
+  before(way: StepWay): void {
+    if (way === "undo") this.put(this.from);
+  }
+
+  after(way: StepWay): void {
+    if (way === "redo") this.put(this.to);
+  }
+
+  rollback(way: StepWay): void {
+    try {
+      this.put(way === "undo" ? this.to : this.from);
+    } catch (e) {
+      logError("Could not put a draft's copy of main back after a failed update:", e);
+    }
+  }
+
+  done(way: StepWay): void {
+    this.followed(way);
+  }
+
+  *hashes(): Iterable<string> {
+    for (const { workspace, decisions } of this.versions) for (const { hash } of refsInVersion(workspace, decisions, { unreadable: true })) yield hash;
   }
 }
 

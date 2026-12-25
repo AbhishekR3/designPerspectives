@@ -10,6 +10,10 @@
  * elsewhere are reported but do not block unrelated edits). Files changed on disk (e.g. by
  * `git checkout`) are picked up on the next request.
  *
+ * A write is all or nothing: when one of the files cannot be written, those written before it are put back byte for byte, and
+ * the project and its undo history stay as they were. A step of the history can carry an effect (`StepEffect`): what it changes
+ * beside the model, which is undone and redone with it, or not at all.
+ *
  * The server handles one request at a time per project (Node is single-threaded and every edit
  * here is synchronous), so no lock is needed.
  */
@@ -20,6 +24,7 @@ import { fileURLToPath } from "node:url";
 import { prune, syncViews } from "./diagrams.js";
 import { DECISIONS_DIR, decisionsDir, decisionsStamp, readDecisions, writeDecisions } from "./decisions.js";
 import { syncFlows } from "./flows.js";
+import { logError } from "./logContext.js";
 import { atomicWrite, stableJson } from "./util.js";
 import { ModelError } from "./modelEdits.js";
 import { emptySidecar, NEW_PROJECT_CHARACTERISTICS, parseSidecar, sidecarData, type Sidecar } from "./designPerspectivesFile.js";
@@ -57,8 +62,84 @@ export const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.
 // Kept here as a re-export: drafts.ts and others import it from project.ts.
 export { atomicWrite };
 
-type Snapshot = [Workspace, Sidecar, Decision[]];
+/** Which way a step of the history goes. Doing it for the first time is the same as redoing it. */
+export type StepWay = "undo" | "redo";
+
+/**
+ * What a step of the history does beside changing the model: updating a draft from main also changes the draft's `base/`, an apply
+ * also deletes the draft and writes code. It travels with the step between the undo and the redo stack.
+ *
+ * In this order: `check`, `before`, the model files, `after`; then the stacks move, then `done`. When `before`, the model files or
+ * `after` fail, the model files are put back byte for byte, `rollback` is called, the stacks stay, and the error goes on to the
+ * caller. So `check` changes nothing, and `rollback` puts back whatever this call changed so far, and nothing when that is nothing.
+ */
+export interface StepEffect {
+  readonly kind: "update" | "apply";
+  /** Refuse with a ModelError, before anything is changed. */
+  check?(way: StepWay): void;
+  before?(way: StepWay): void;
+  after?(way: StepWay): void;
+  /** Must not throw. */
+  rollback?(way: StepWay): void;
+  /** The step was taken and is on the other stack. Must not throw. */
+  done?(way: StepWay): void;
+  /** What the step did beside the model, for the answer of undo and redo; asked for last. */
+  report?(way: StepWay): unknown;
+  /** The stored attachments that the versions and records it holds refer to: no removal may touch them (attachmentRefs.ts). */
+  hashes?(): Iterable<string>;
+}
+
+/** What `Project.step` did. `report`: what the step's effect says of it. */
+export interface StepOutcome {
+  effect: StepEffect | null;
+  report?: unknown;
+}
+
+/** The model before the step (on the undo stack) or after it (on the redo stack), and the step's effect. */
+type Step = [Workspace, Sidecar, Decision[], StepEffect?];
 type Stamp = string;
+
+/** Files as they were before a write, to put back byte for byte when it fails. */
+class FileJournal {
+  /** null: there was nothing at that name. */
+  private files = new Map<string, Buffer | null>();
+  /** Folders that were not there. */
+  private folders = new Set<string>();
+
+  /** Record `file` before it is written or removed. What is no plain file (a link) is not recorded, and so not put back. */
+  readonly keep = (file: string): void => {
+    if (this.files.has(file)) return;
+    if (!fs.existsSync(path.dirname(file))) this.folders.add(path.dirname(file));
+    try {
+      if (fs.lstatSync(file).isFile()) this.files.set(file, fs.readFileSync(file));
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+      this.files.set(file, null);
+    }
+  };
+
+  /** Put back what differs. Returns whether all of it is as it was; a failure is logged and the rest still runs. */
+  restore(): boolean {
+    let whole = true;
+    for (const [file, was] of this.files) {
+      try {
+        if (was === null) fs.rmSync(file, { force: true });
+        else if (!fs.existsSync(file) || !was.equals(fs.readFileSync(file))) atomicWrite(file, was);
+      } catch (e) {
+        whole = false;
+        logError(`Could not restore ${file}:`, e);
+      }
+    }
+    for (const dir of this.folders) {
+      try {
+        fs.rmdirSync(dir); // only when it is empty
+      } catch {
+        /* it was not made, or holds something else by now */
+      }
+    }
+    return whole;
+  }
+}
 
 function stampOf(file: string): string {
   try {
@@ -131,9 +212,9 @@ export class Project implements ModelSource {
   sidecar!: Sidecar;
   decisions: Decision[] = [];
   loadErrors: string[] = [];
-  undoStack: Snapshot[] = [];
-  redoStack: Snapshot[] = [];
-  /** Called at the end of every `write()` a person makes (an edit that is an undo step, an undo, a redo, a rebase). Only `Drafts.get` sets it, to note who changed a draft (DRF-03). It must not throw. */
+  undoStack: Step[] = [];
+  redoStack: Step[] = [];
+  /** Called at the end of every write a person makes (an edit that is an undo step, an undo, a redo, an update from main, a partial apply). Only `Drafts.get` sets it, to note who changed a draft (DRF-03). It must not throw. */
   onWrite?: () => void;
   revision = "";
   private stamp: Stamp = "";
@@ -199,51 +280,117 @@ export class Project implements ModelSource {
   /** Run `fn` on copies of the model; keep the result only if it adds no validation error. */
   edit<T>(fn: (ws: Workspace, sc: Sidecar, decisions: Decision[]) => T, record = true): T {
     const { result, workspace: ws, sidecar: sc, decisions: decs } = this.dryEdit(fn);
-    if (record) {
-      this.undoStack.push(this.snapshot());
-      this.undoStack.splice(0, Math.max(0, this.undoStack.length - Project.HISTORY));
-      this.redoStack = [];
-    }
+    const was = this.now();
     // An edit that is no undo step (boxes placed by the automatic layout, a detail saved with the edit before it) is the
     // app's, not the person's: `onWrite` is not told (a draft does not note it as a change, DRF-03).
     this.write(ws, sc, decs, record);
+    if (record) this.record(was);
     return result;
   }
 
-  private snapshot(): Snapshot {
-    return [this.workspace, this.sidecar, this.decisions];
+  /**
+   * Make `model` the current one, as one step of the history with an effect, which is done too. Unlike an edit the model is taken
+   * as it is: the caller has synced and checked it (a merge brings what main has, a problem of main's included).
+   */
+  commit(model: { workspace: Workspace; sidecar: Sidecar; decisions: Decision[] }, effect: StepEffect): void {
+    this.reloadIfChanged();
+    const was = this.now(effect);
+    this.run("redo", [model.workspace, model.sidecar, model.decisions, effect]);
+    this.record(was);
+    this.onWrite?.();
+    effect.done?.("redo");
+  }
+
+  /** The current model as a step of a stack holds it. */
+  private now(effect?: StepEffect): Step {
+    return effect ? [this.workspace, this.sidecar, this.decisions, effect] : [this.workspace, this.sidecar, this.decisions];
+  }
+
+  /** A new step was taken; `was`: the model before it. */
+  private record(was: Step): void {
+    this.undoStack.push(was);
+    this.undoStack.splice(0, Math.max(0, this.undoStack.length - Project.HISTORY));
+    this.redoStack = [];
+  }
+
+  /** The effect of the step that an undo or a redo would take, to look at before taking it (null: it has none); undefined when there is no step. */
+  peek(way: StepWay): StepEffect | null | undefined {
+    this.reloadIfChanged();
+    const next = (way === "undo" ? this.undoStack : this.redoStack).at(-1);
+    return next && (next[3] ?? null);
+  }
+
+  /** Take the last step back, or again, with its effect. Null when there is none. It is all or nothing (`StepEffect`). */
+  step(way: StepWay): StepOutcome | null {
+    this.reloadIfChanged();
+    const [from, to] = way === "undo" ? [this.undoStack, this.redoStack] : [this.redoStack, this.undoStack];
+    const next = from.at(-1);
+    if (!next) return null;
+    const effect = next[3];
+    effect?.check?.(way);
+    const was = this.now(effect);
+    this.run(way, next);
+    from.pop();
+    to.push(was);
+    this.onWrite?.();
+    effect?.done?.(way);
+    return { effect: effect ?? null, report: effect?.report?.(way) };
   }
 
   undo(): boolean {
-    this.reloadIfChanged();
-    const snap = this.undoStack.pop();
-    if (!snap) return false;
-    this.redoStack.push(this.snapshot());
-    this.write(...snap);
-    return true;
+    return this.step("undo") !== null;
   }
 
   redo(): boolean {
-    this.reloadIfChanged();
-    const snap = this.redoStack.pop();
-    if (!snap) return false;
-    this.undoStack.push(this.snapshot());
-    this.write(...snap);
-    return true;
+    return this.step("redo") !== null;
+  }
+
+  /** Write the model of a step, with the work of its effect before and after it. */
+  private run(way: StepWay, [ws, sc, decs, effect]: Step): void {
+    this.allOrNothing(
+      (journal) => {
+        effect?.before?.(way);
+        this.writeFiles(ws, sc, decs, journal);
+        effect?.after?.(way);
+      },
+      () => effect?.rollback?.(way),
+    );
   }
 
   /** Write the model; decision files are written only where they changed. `decs` defaults to the current ones. `noted`: tell `onWrite`. */
   write(ws: Workspace, sc: Sidecar, decs: Decision[] = this.decisions, noted = true): void {
+    this.allOrNothing((journal) => this.writeFiles(ws, sc, decs, journal));
+    if (noted) this.onWrite?.();
+  }
+
+  private writeFiles(ws: Workspace, sc: Sidecar, decs: Decision[], journal: FileJournal): void {
+    for (const f of [this.wsPath, this.scPath]) journal.keep(f);
     atomicWrite(this.wsPath, dumpWorkspace(ws));
     atomicWrite(this.scPath, stableJson(sidecarData(sc)));
-    writeDecisions(this.dir, this.decisions, decs);
+    writeDecisions(this.dir, this.decisions, decs, journal.keep);
     this.workspace = ws;
     this.sidecar = sc;
     this.decisions = decs;
     this.loadErrors = errors(ws, sc, decs);
     this.stamp = this.fileStamp();
     this.revision = nextRevision();
-    if (noted) this.onWrite?.();
+  }
+
+  /** Run `fn`, which writes the model. When it throws, the model files are put back, then `rollback` runs, and this project is as it was before. */
+  private allOrNothing(fn: (journal: FileJournal) => void, rollback?: () => void): void {
+    const { workspace, sidecar, decisions, loadErrors, revision, stamp } = this;
+    const current = this.fileStamp() === stamp;
+    const journal = new FileJournal();
+    try {
+      fn(journal);
+    } catch (e) {
+      const whole = journal.restore();
+      Object.assign(this, { workspace, sidecar, decisions, loadErrors, revision, stamp });
+      // The files hold the same bytes under a new time: they are the ones this project has read, so its history stays.
+      if (whole && current) this.stamp = this.fileStamp();
+      rollback?.();
+      throw e;
+    }
   }
 }
 

@@ -1851,6 +1851,9 @@ export interface ChangeSet {
 export interface Conflict {
   label: string;
   reason: string;
+  /** The object the decision is about, as a unit key (`el:<id>`, `rel:<id>`, `view:<key>`, `dec:<file>`, ...); absent when nothing can
+   *  be chosen (a model rule, a code file) and in the conflicts of an apply. */
+  key?: string;
 }
 
 export interface DraftInfo {
@@ -1895,6 +1898,85 @@ export interface DecisionRenumber {
   from: string;
   to: string;
   title: string;
+}
+
+// --------------------------------------------------------- updating a draft from main (core/rebase.ts)
+
+/** Whose version of an object to take; `both` keeps the changes of both, or both objects. */
+export type RebaseSide = "draft" | "main" | "both";
+
+/** One choice of a person. `key`: the row's; `of`: the row's fingerprint as the person saw it. */
+export interface RebaseChoice {
+  key: string;
+  take: RebaseSide;
+  of: string;
+}
+
+/** What can be chosen for a row, and what the choice does beside the object itself. */
+export interface RebaseOption {
+  take: RebaseSide;
+  /** Labels of what comes back with this choice, and of what goes with it: at most 20 each, then the count of the rest. */
+  brings: string[];
+  bringsMore: number;
+  drops: string[];
+  dropsMore: number;
+  /** "both" that keeps two objects: the new ID the draft's object gets (of a decision: its new number). */
+  newId?: string;
+}
+
+/** An object that main and the draft disagree about. */
+export interface RebaseRow {
+  /** Its unit key; "" for a row nothing can be chosen on. */
+  key: string;
+  label: string;
+  /** Plain sentences, each about one thing in conflict: the object itself, or something that hangs on it. */
+  reasons: string[];
+  /** What main changed on the object since the draft started. */
+  main: ObjectChange | null;
+  /** What the draft changed on it. */
+  draft: ObjectChange | null;
+  /** Empty when there is nothing to choose; `advice` then says what to do in the draft. */
+  options: RebaseOption[];
+  /** The fingerprint of the row: it changes when main or the draft changed something the choice is about. */
+  of: string;
+  /** The choice in use; null when none is. */
+  taken: RebaseSide | null;
+  /** Whether the row still stops the update. A row with nothing `taken` does not when another choice settled it. */
+  open: boolean;
+  /** Why a choice that was sent is not used, in a sentence. */
+  problem?: string;
+  advice?: string;
+}
+
+/** An object of the draft that gets a new ID, because main has another object under its ID. */
+export interface RebaseRename {
+  from: string;
+  to: string;
+  label: string;
+}
+
+/** What updating a draft from main would do, with the choices sent. */
+export interface RebasePreview {
+  /** Objects added, changed or removed in main since the draft started. */
+  behind: number;
+  /** Decided and open rows, in a stable order. */
+  rows: RebaseRow[];
+  /** Rows that still stop the update. */
+  open: number;
+  /** Keys of choices that were sent and have no row: what called for them went when another choice changed. They count for nothing, and an update refuses them. */
+  unused: string[];
+  /** What the draft would change against the new main; null while something is open. */
+  changes: ChangeSet | null;
+  /** Decisions of the draft that get a new number. */
+  renumbered: DecisionRenumber[];
+  renamed: RebaseRename[];
+}
+
+/** The draft was updated. */
+export interface RebaseResponse {
+  ok: true;
+  renumbered: DecisionRenumber[];
+  renamed: RebaseRename[];
 }
 
 /** What a partial apply of an import draft keeps in the draft. */

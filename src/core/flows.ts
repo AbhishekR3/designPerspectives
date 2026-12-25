@@ -23,7 +23,7 @@
 
 import { decorate, positionsOf, stickiesOf, type RawEdge, type RawNode } from "./diagrams.js";
 import { inlineJson, isObj, lineBreaksAsSpaces, str, type Obj } from "./util.js";
-import { attachmentsOf, buildIndex, cleanSample, elementSummary, endsIn, ModelError, relationshipSummary, setProp, slugify, storedSamples, unique, type Index } from "./modelEdits.js";
+import { attachmentsOf, buildIndex, cleanSample, DP_KEY, elementSummary, endsIn, ModelError, relationshipSummary, setProp, slugify, storedSamples, unique, type Index } from "./modelEdits.js";
 import { anchorOn, freeStickies } from "./stickyData.js";
 import type { Sidecar } from "./designPerspectivesFile.js";
 import { allViews, type RelationshipView, type View, type Workspace } from "./workspace.js";
@@ -197,9 +197,6 @@ export function stepSamples(ws: Workspace): StepSample[] {
 }
 
 // ---- variants (dp.variant, dp.variantOf)
-
-/** A key of dp's own properties: the namespace, not one key (DP_PROPERTY_KEYS lists those). */
-const DP_KEY = /^dp\./;
 
 /** A stored label or group as dp reads it: trimmed, line breaks as spaces ("" when not set), in time linear in its length. */
 const readPart = (raw: unknown): string => lineBreaksAsSpaces(str(raw));
