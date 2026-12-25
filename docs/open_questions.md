@@ -23,33 +23,6 @@ Questions about designPerspectives that are not settled yet. Nothing here is a d
   5. **What is published?** Recommended: one table per group in the README and the release notes, each number with its N, method, machine and date.
   6. **What result leads to work?** Recommended: any planted secret that gets through, any changing route without a permission, or any clean install that fails stops the release. For accuracy and speed, the first run sets the line, and a later run that is clearly worse opens a work item.
 
-### OQ-MOD-2: does dp store who set a rating, and when?
-
-- **What is settled:** ratings are set by people, and a BMO label is never stored in the model ([waves/README.md](waves/README.md), "Rules for every wave agent"). A rating today holds a name, the stars, "driving" and a note, with no person and no date (`Rating` in `src/shared/types.ts`).
-- **Affects:** [Wave 9](waves/wave-09-characteristics-table.md) (the Source column, the age of ratings in vitality), [Wave 11](waves/wave-11-bmo-reviews.md) (what an accepted proposal shows); MOD-14.
-- **Question:** which?
-  - a. The server stores the name and the date when a rating or a needed value changes, as an acknowledgement does (MOD-19); older ratings read "not recorded". Cost: names are in the model file, its diffs and exports. BMO context packs send rating rows whole, so they must leave the name out.
-  - b. Nothing is stored. The Source column and the age of ratings are dropped.
-- **Recommendation** [Proposal]: a.
-
-### OQ-MOD-3: is vitality separate figures or one number?
-
-- **What is settled:** vitality is a computed health row with its formula shown, and it never sets stars (Wave 9, the owner's answers).
-- **Affects:** [Wave 9](waves/wave-09-characteristics-table.md).
-- **Question:** which?
-  - a. Separate figures (share rated, ages, open findings, "needs a look" items), each with its formula.
-  - b. One number made from them with weights.
-- **Recommendation** [Proposal]: a. A weight would be a number dp chose and nobody measured.
-
-### OQ-MOD-4: the rule about waiting lines between containers that scale differently
-
-- **What is settled:** MOD-20 leaves the rule out because it needs the characteristics of Wave 9. A rule in no preset is on in every project (`ruleState` in `src/shared/rules.ts`), so "off by default" means a rule in a preset a project switches on.
-- **Affects:** [Wave 9](waves/wave-09-characteristics-table.md), MOD-20, [planned_features.md](planned_features.md).
-- **Question:** which?
-  - a. Wave 9 builds it, off by default.
-  - b. It becomes a planned feature.
-- **Recommendation** [Proposal]: b.
-
 ## Checks that wait
 
 Not questions: things to run once what they need is available. When a check has run, its result goes where its row says, and the row is removed.

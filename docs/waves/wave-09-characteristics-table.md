@@ -2,7 +2,7 @@
 
 |                 |                                                                                                                                                                                                    |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Status**      | Owner answers applied. Waves 7 (PR #78) and 8 (PRs #80, #81) are built. Ready to run; OQ-MOD-2, OQ-MOD-3 and OQ-MOD-4 are waited for only where they matter                                        |
+| **Status**      | Owner answers applied. Waves 7 (PR #78) and 8 (PRs #80, #81) are built. Ready to run: no question is open                                                                                          |
 | **Branch**      | `feat/w09-characteristics-table`, from `main` after the 0.11.0 release                                                                                                                             |
 | **Size**        | M                                                                                                                                                                                                  |
 | **Release**     | 0.12.0 (with Waves 11, 18, 17, 19)                                                                                                                                                                 |
@@ -76,14 +76,17 @@ Ratings come from people. BMO's proposed ratings come in Wave 11.
    - **Extensibility.** `DEFAULT_CHARACTERISTICS` keeps its 12: it is what a file with no list means. A second list of 13 is written by `initProject` for new projects. Existing projects do not change. The demo sets the list itself (`scripts/make-demo.ts`).
    - **Qualities.** Definitions with `category: "quality"` are grouped as Qualities. The Characteristics dialog gets a choice for it, so that a project that adds Extensibility by hand can group it too.
    - **Renames** also reach lenses (`@char:<name>`, `@gap:<name>`) and `impacts`. From the code, renaming a characteristic that a lens starts on looks refused today (`validate.ts`); test it.
-   - **Vitality** is computed health, not a rating: the share of objects rated, the age of ratings and of decisions, and the number of open findings and "needs a look" items. Each shows its formula ("How it is calculated") and its inputs; none sets stars. An input that a version or an export cannot give is "not counted", with the reason, never 0. Recommended and built this way, waiting for OQ-MOD-3: separate figures, no single score.
+   - **Vitality** is computed health, not a rating: the share of objects rated, the age of ratings and of decisions, and the number of open findings and "needs a look" items. Each shows its formula ("How it is calculated") and its inputs; none sets stars. An input that a version or an export cannot give is "not counted", with the reason, never 0. They are separate figures, with no single score (the answer to OQ-MOD-3).
 3. **The table page** (`p=characteristics[/<element>]`: the scope is in the address, because opening a page clears the selection). Editing ratings needs `edit` on main or `draft.edit` in a draft; viewing needs access to the project and no permission of its own.
    - Scope: a system or a container, or the whole model.
    - Rows: the characteristics, driving ones first. More than 7 driving gives a warning (item 8).
-   - Columns: Needed ★, Current ★, Gap, Why (the note), Source, and Decisions.
-     - Source is who set the rating and when (`by`, `at`, set by the server, never by a request), or "not recorded" for older ratings. An accepted BMO proposal (Wave 11) shows the person who accepted it. Recommended, waiting for OQ-MOD-2.
+   - Columns: Needed ★, Current ★, Gap, Why (the note), and Decisions.
      - Decisions lists the decisions that affect it, with their expected impact.
    - Stars are edited in place. The table exports as CSV and Markdown; gaps and impacts are number cells in CSV.
+   - **Who set it, and when** (the answer to OQ-MOD-2). The server stores `by` and `at` on the rating entry when a rating or a needed value changes; a request never sets them.
+     - The table does not show them at once. A person who wants to know more, or who audits, opens the details of a row and reads who set it and when, or "not recorded" for an older rating.
+     - An accepted BMO proposal (Wave 11) names the person who accepted it.
+     - [Proposal] The rating rows of the element panel work the same way. Everyone who can open the project can open the details, as with an acknowledgement (MOD-19). The CSV and the Markdown are the table as it shows, so they hold no name.
 4. **Compare.**
    - One GET, `/api/characteristics`, over a pure `src/shared/characteristics.ts`, built as `metricsResponse` is. The server computes both sides: the page does not have the other version's inherited targets or list.
    - A version picker on each side: main, a draft, or a git ref. Two drafts can be compared (option A against option B): extend `validCompare`, `recentLabel` and the compare control.
@@ -98,8 +101,8 @@ Ratings come from people. BMO's proposed ratings come in Wave 11.
 8. **The warning** (Q9.4) is a rule in `RULES` (MOD-19): dp's own, on, warning, one finding per element, counting its own ratings only. It has a limit "from", default 8, because a limit counts from itself on (MOD-20).
 9. **What goes where.**
    - `target` is in the element's unit and the field "Characteristics". An element is one merge unit, so two drafts that rate the same element conflict; this stays.
-   - One shared function words ratings, for `fieldShown` (`ChangeList.tsx`) and `fieldValue` (`cliReports.ts`), as conditions and data access have. Today the page drops the keys' names and `dp diff` prints JSON.
-   - BMO context packs already carry the rating rows as JSON, so the golden packs change. Only stored values are sent.
+   - One shared function words ratings, for `fieldShown` (`ChangeList.tsx`) and `fieldValue` (`cliReports.ts`), as conditions and data access have. Today the page drops the keys' names and `dp diff` prints JSON. [Proposal] The words leave out who and when; an entry where only those differ must not read as a change with nothing to see.
+   - BMO context packs already carry the rating rows as JSON, so the golden packs change. Only stored values are sent, and never `by`: a pack names no person who set a rating, as it names none who acknowledged a finding (MOD-19).
 
 ## Determinism
 
@@ -120,6 +123,9 @@ The owner answered Part A and left Part B blank, so every Q below uses its recom
 - **Q9.5:** dp 0.6.1 to 0.11.0 drop `target` from an element when its ratings are edited there, and keep `impacts`; only 0.6.0 refuses a rating such as 3.25. The release notes say so.
 - Q9.1 to Q9.5 hold as recommended. Hints come from the model's coupling and cycles, because Wave 7 measures the model.
 - **Extensibility** is a rated characteristic and **vitality** a computed health row with its formula shown.
+- **OQ-MOD-2** (December 24, 2026): who set a rating, and when, is stored. It does not show at once: a person who wants more information, or who audits, can look it up.
+- **OQ-MOD-3** (December 24, 2026): vitality is separate figures, each with its formula.
+- **OQ-MOD-4** (December 24, 2026): the rule about waiting lines is not in this wave. It is planned feature [A42](../planned_features.md#a42---a-rule-for-calls-that-wait-between-containers-that-scale-differently).
 - **Vision:** feature L, the "-ilities". Risk storming, which was to follow this wave, is a planned feature with no release.
 
 ## Questions, options and answers
@@ -183,6 +189,45 @@ _The owner's words as written. Every question here is answered and applied. When
 
 **Applied.** As recommended: accept it and say so in the release notes. Only 0.6.0 also refuses an element rated 3.25.
 
+### OQ-MOD-2 Does dp store who set a rating, and when?
+
+**Options**
+
+- a. The server stores the name and the date when a rating or a needed value changes, as an acknowledgement does (MOD-19); older ratings read "not recorded". Cost: names are in the model file, its diffs and exports. BMO context packs send rating rows whole, so they must leave the name out.
+- b. Nothing is stored. The Source column and the age of ratings are dropped.
+
+**Recommended.** a.
+
+**Owner's thinking:** You can store who set a rating a when but don't show that in the display immedaitely - just like if a user wants further info or looking at audit they should be able to view who did it
+
+**Applied.** Option a, without the Source column: the name and the date are stored, and show only in the details of a row (Design 3).
+
+### OQ-MOD-3 Is vitality separate figures or one number?
+
+**Options**
+
+- a. Separate figures (share rated, ages, open findings, "needs a look" items), each with its formula.
+- b. One number made from them with weights.
+
+**Recommended.** a. A weight would be a number dp chose and nobody measured.
+
+**Owner's thinking:** Go with option A
+
+**Applied.** As recommended: separate figures (Design 2).
+
+### OQ-MOD-4 The rule about waiting lines between containers that scale differently
+
+**Options**
+
+- a. Wave 9 builds it, off by default.
+- b. It becomes a planned feature.
+
+**Recommended.** b.
+
+**Owner's thinking:** option b
+
+**Applied.** As recommended: planned feature A42. This wave adds no such rule.
+
 ## Carried over
 
 - **Characteristic rating targets** are this wave. One-off costs and cost per environment, and ratings on relationships and whole flows, are planned features (later work).
@@ -210,9 +255,9 @@ _The owner's words as written. Every question here is answered and applied. When
 - **Hub.** The project's permissions apply. The computation takes a `hidden` set, empty until Wave 19.
 - **Read-only mode.** The table can be viewed but not edited.
 - **Model data.** `target` and `impacts` need diff labels, merge, the change list and `dp diff` (Design 5 and 9).
-- **Static export.** It includes the table, with no switch: the new answer joins `SNAPSHOT_PATHS` with a cleaning table (`src/export/snapshot.ts`). An export without `--date` has no date, so no ages. Hint chips link only with `--with metrics`.
+- **Static export.** It includes the table, with no switch: the new answer joins `SNAPSHOT_PATHS` with a cleaning table (`src/export/snapshot.ts`). An export without `--date` has no date, so no ages. Hint chips link only with `--with metrics`. Names on ratings leave with the model; [Proposal] the report before an export counts them among what commonly should not leave the team, as it does for acknowledgements (PRO-18).
 - **Surface.** The public-surface snapshot changes and the review file says why. Compat fixtures never change.
-- **Notes for the release entry** (in the review file; the release change writes the CHANGELOG): what an older dp does with `target` and `impacts` (Q9.5); existing projects do not gain Extensibility.
+- **Notes for the release entry** (in the review file; the release change writes the CHANGELOG): what an older dp does with `target`, `by`, `at` and `impacts` (Q9.5; it drops keys of a rating that it does not know); existing projects do not gain Extensibility.
 
 ## Tests
 
@@ -221,15 +266,14 @@ _The owner's words as written. Every question here is answered and applied. When
 - **The characteristics PUT** keeps extra keys. A rename reaches lenses and `impacts`, also the one a lens starts on.
 - **`impacts`.** It parses and serializes byte-identically; an edit refuses an unknown name; a name removed later is a finding.
 - **The rule.** 7 driving gives nothing and 8 a warning; a project's limit changes it.
-- **Source** (if OQ-MOD-2 is answered a). `by` and `at` are set by the server only, and no context pack holds the name.
+- **Who set it, and when.** `by` and `at` are set by the server only, and a request that sends them changes nothing. The table, its CSV and its Markdown do not show them; the details of a row do, and say "not recorded" for an older rating. No context pack holds the name.
 - **Compare and export.** Two drafts; a draft against a git ref; the exported table, with and without a date.
 - **Scale.** One `timedBest` case beside "L metrics" (`tests/unit/scale.test.ts`).
-- **Browser.** Edit stars in the table (a click and the number field); open the compare view; use the gap overlay; a hint chip opens the Metrics page's panel.
+- **Browser.** Edit stars in the table (a click and the number field); open the compare view; use the gap overlay; a hint chip opens the Metrics page's panel; the details of a row name who set it, and the table does not.
 
 ## Docs
 
-- **`docs/decisions.md`** (edit entries, no new entry for what an entry already covers): MOD-14 (needed and current, inheritance, the list, hints never written, what an older dp does) and its row under "Decided, not built"; REC-04 (`impacts`); DRF-04 (compare with `draft:<id>`); PRO-18 (the table in the export); STK-04 (`target`, additive); MOD-20 (the new rules, its counts, and the sentence on waiting lines, which follows OQ-MOD-4). Record the changes in `decisions-history.md`.
-- **OQ-MOD-4**, recommended and waiting for the question: the wave adds no rule about waiting lines; it moves to `planned_features.md`.
+- **`docs/decisions.md`** (edit entries, no new entry for what an entry already covers): MOD-14 (needed and current, inheritance, the list, hints never written, what an older dp does; its "Not built" line on names and vitality becomes what is built) and its row under "Decided, not built"; REC-04 (`impacts`); DRF-04 (compare with `draft:<id>`); PRO-18 (the table in the export); STK-04 (`target`, additive); MOD-20 (the new rules and its counts). Record the changes in `decisions-history.md`.
 - **README:** the table; the review file has its **README:** line.
 - **`user-guide.md`, `manual-test-plan.md`, `release-1.0.0-checklist.md`** (the Qualities item).
 - **CLAUDE.md:** `CharacteristicsPage.tsx`, `shared/characteristics.ts`.
@@ -242,6 +286,7 @@ _The owner's words as written. Every question here is answered and applied. When
 - BMO's proposed ratings (Wave 11).
 - Ratings on relationships and flows.
 - Weighted trade-off tables for decisions (planned feature).
+- A rule about waiting lines between containers that scale differently (planned feature A42).
 
 ## Start prompt
 

@@ -34,7 +34,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 | PRO - Project, releases and sharing     | Sharing                            | A9, A26                        |
 | PRO - Project, releases and sharing     | Scope beyond software architecture | A19                            |
 | PRO - Project, releases and sharing     | How dp is delivered                | A21, A33                       |
-| MOD - Model and diagrams                | Model structure                    | A10, A38, A39                  |
+| MOD - Model and diagrams                | Model structure                    | A10, A38, A39, A42             |
 | CAN - Canvas, editing and layout        | Colour and overlays                | A23                            |
 | SEC - Security, sign-in and permissions | Sign-in and permissions            | A5 (built, Wave 26), A6            |
 | SEC - Security, sign-in and permissions | Secrets                            | A7 (built, Wave 23)            |
@@ -747,3 +747,24 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
   - Trade-off: a git history can be long, and a shallow clone has only part of it; the count needs a period and a cap, and must say what it covers.
   - Links: COD-12, COD-06, A28.
 - Non-Technical Notes: Open: which period to count (for example 90 days). A file with no import line is not proof that it is unused: a framework may load it by name.
+
+---
+
+# A42 - A rule for calls that wait between containers that scale differently
+
+## A42 - 01
+
+- Status: Proposed, no release version. It needs nothing that is not built; the needed stars of [Wave 9](waves/wave-09-characteristics-table.md) would be a second input.
+- Feature Information: A rule finds a line on which one container waits for another, when the two have very different ratings for how they scale.
+- Feature Value to this tool: A container that takes many requests and waits for one that cannot keep up fails under load, however well it scales itself. A queue between the two takes up bursts, although it can overflow. The book on architecture fundamentals has this example, an auction service that waits for a slow payment service (`docs/notes/fundamentals-of-software-architecture-richards-ford.md`, "Synchronous communication", p. 99 to 100).
+- Current Implementation:
+  - Ratings are `dp.characteristics`, 1 to 5 stars on an element (MOD-14). Scalability and Elasticity are in the default list (`src/core/designPerspectivesFile.ts`), and a project can change its list.
+  - dp knows which kinds of line wait for an answer: a synchronous API, a database connection and a cloud service (`WAITS` in `src/core/rules/runtime.ts`). The rule `runtime/long-chain` uses it.
+  - No rule reads ratings today. MOD-20 names this one among the rules that were left out.
+- Proposal: [interpretation] Add a row to the table in `src/shared/rules.ts` and a check in `src/core/rules/runtime.ts`, with a limit for how many stars apart the two containers are. Put it in a preset that a project switches on, because a rule in no preset is on in every project (`ruleState`). A line whose container has no rating, or whose kind is not known, is "not checked" and never clean. Validate on a model with one known pair, one pair with a queue between them, and one unrated container.
+- Technical Notes:
+  - Size: S.
+  - Trade-off: stars are a person's judgement, so the class is heuristic and a finding stays a suggestion (MOD-20). Where few containers are rated, the rule mostly says that it could not look.
+  - Links: MOD-14, MOD-20, COD-12.
+  - Open: which characteristics count when a project changed its list; whether the current or the needed stars are compared; from how many stars apart the rule finds; which preset it goes in.
+- Non-Technical Notes: Until then, read the Scalability overlay beside the lines of a container diagram, or use the preset Microservices, which finds long chains of calls that wait for each other in a flow.
