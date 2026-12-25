@@ -8,7 +8,7 @@ It is for everyone who works with the software, whether or not they write code.
 
 ![A diagram of a bank's internet banking: labelled boxes for the apps, services and databases, joined by lines that say what one part does with another. One box, "Payments Service", is chosen, and a panel at the right shows its description, technology, owner and tags. A note on the diagram asks a question.](docs/images/overview.png)
 
-_The demo that comes with the app: a made-up bank. Each box is a part. The panel at the right says what the chosen part does and which team owns it. Select a picture to see it larger._
+_The demo that comes with the app: a made-up bank. The panel at the right says what the chosen part does and who owns it. Select a picture to see it larger._
 
 ## What it is
 
@@ -35,13 +35,13 @@ Most pictures show one problem of the made-up bank: a payment that looks like fr
 
 ### Show each person what they need
 
-A **lens** shows the same boxes with the colours and details that matter to one group. The demo has six. A new project starts with two, and you add your own.
+A **lens** shows the same boxes with the colours and details that matter to one group. A new project starts with two, and you add your own.
 
 | Operations: how critical is each part? | Finance: what does each part cost? |
 | --- | --- |
 | ![Five boxes of the bank in the Operations lens. Each is red and marked Tier 1. At the edges are parts of two orange ones; the left one is marked Tier 2.](docs/images/lens-operations.png) | ![The same five boxes in the Finance lens, each marked with its cost a month. The API Application, 1,210 dollars, and the Database, 4,580 dollars, are orange. The cheaper ones are yellow.](docs/images/lens-finance.png) |
 
-_Tier 1 marks the parts that must never stop. The amounts are the cost a month._
+_Tier 1 marks the parts that must never stop. Costs are for a month._
 
 ### Follow what happens, step by step
 
@@ -55,7 +55,7 @@ A **draft** is a copy in which you change what you like. It shows what is new, d
 
 ![A draft called "Tell customers when a payment is held". A new box, "Held Payment Notifier", is green and marked Added. The box "Payments Service" is orange and marked Changed. The other boxes are faded.](docs/images/draft.png)
 
-_The part marked Added sends the customer a message. The one marked Changed tells it when._
+_The new part sends the customer a message._
 
 ### Remember why
 
@@ -63,13 +63,13 @@ Each decision is kept with the model: the reason, what else was considered and w
 
 ![The Decisions page. The decision "Choose a fraud scoring provider" is open. It is marked Proposed, has a date to decide by, a short background, and two choices with the reason against each.](docs/images/decisions.png)
 
-_An open decision: which company should check payments for fraud._
+_Still open: which company should check payments for fraud._
 
 ### See what needs a look
 
 The app lists what is wrong or risky, such as a web page that goes straight to a database, and says what it could not check. Your team chooses the checks. If something is fine, say why: your reason stays.
 
-You can also review a design yourself: the app lists common problems, and you answer them one by one. An answer can become a comment or a task.
+You can also review a design yourself, with a list of common problems.
 
 ![The Findings page. A warning says that a line goes from the web page "Single-Page Application" straight to the "Database". It explains why that is risky, what to do instead, and has the buttons Acknowledge and a link to the rule. Below are suggestions, such as "No decision is about Event Stream".](docs/images/findings.png)
 
@@ -77,11 +77,19 @@ _A line from the bank's web page to its database: the app says why that is risky
 
 ### See which parts lean on each other
 
-The app counts how many others need each part and how many it needs, and finds parts that need each other in a circle. The page explains each number.
+The app counts how many others need each part and how many it needs, and finds parts that need each other in a circle.
 
 ![A table of ten systems: how many others need each one, how many it needs, and which are in a cycle](docs/images/metrics.png)
 
-_Five others need the old mainframe. The app counts only what your team has drawn._
+_Five others need the old mainframe. Only what your team has drawn counts._
+
+### Say how good each part must be
+
+How fast must a part be, how safe, how easy to change? Your team gives stars for what it needs and what it has today. A table shows what is missing, and what a draft would change.
+
+![The Characteristics page of the "API Application", a table. Scalability needs 4 stars and has 3, so the column Gap says "1 short". Performance is 0.75 short, and Availability and Security are 0.5 short. Beside each are the reason and the decision that should change it.](docs/images/characteristics.png)
+
+_The stars are your team's judgement._
 
 ### Start from the code you have
 
@@ -89,7 +97,7 @@ The app reads your code, shows what it found and asks about the rest, one questi
 
 ![The app asks "Does this system use Stripe (payments)?" and shows the file and line where it saw the name. The answers are: Yes, add it; Yes, under another name; Not used; It is part of our system; I don't know.](docs/images/import.png)
 
-_The app found a payment company's name in a made-up shop's code, and asks if the shop uses it. "dp" is short for designPerspectives._
+_A made-up shop's code names a payment company, so the app asks. "dp" is short for designPerspectives._
 
 ### Ask a question
 
@@ -106,7 +114,7 @@ A web browser on a computer is enough if a colleague has the app. They can:
 - **Send you a read-only copy.** It is a folder: open the file `index.html` in it. You can look at everything and break nothing.
 - **Run the app for the team,** and send you the address and a sign-in. Then you can also leave comments.
 
-Nobody has it yet? Send this page to a developer and ask: _"Please install this, run the demo and send me the read-only copy."_
+Nobody has it? Send this page to a developer and ask: _"Please install this, run the demo and send me the read-only copy."_
 
 ## Install it and try the demo
 
