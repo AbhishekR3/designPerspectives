@@ -369,9 +369,17 @@ interface Case {
   r: Rng;
 }
 
+/** The folders of the case at hand. */
+const folders: string[] = [];
+const newFolder = (): string => {
+  const dir = tmpDir();
+  folders.push(dir);
+  return dir;
+};
+
 function build(seed: number): Case {
   const r = rngOf(seed);
-  const dir = tmpDir();
+  const dir = newFolder();
   initProject(dir);
   const main = new Project(dir);
   main.edit((ws, sc, decs) => {
@@ -410,7 +418,7 @@ const same = (a: unknown, b: unknown, what: string) => {
   }
 };
 
-/** Random choices until nothing is open. Null when no choices close the update; the last preview then says why. */
+/** Random choices until nothing is open, else a search. `stuck` when no choices close the update: a preview that says why. */
 function settle(c: Case): { choices: RebaseChoice[]; preview: RebasePreview } | { stuck: RebasePreview } {
   const take = new Map<string, RebaseSide>();
   let preview = c.drafts.rebasePreview(c.id);
@@ -428,17 +436,25 @@ function settle(c: Case): { choices: RebaseChoice[]; preview: RebasePreview } | 
     for (const key of preview.unused) take.delete(key);
     preview = c.drafts.rebasePreview(c.id, choicesOf(preview));
   }
-  // Every row one way, taken up as rows appear.
-  for (const side of ["draft", "main"] as const) {
-    take.clear();
-    preview = c.drafts.rebasePreview(c.id);
-    for (let i = 0; i < 6; i++) {
-      for (const row of preview.rows) if (row.options.some((o) => o.take === side)) take.set(row.key, side);
-      preview = c.drafts.rebasePreview(c.id, choicesOf(preview));
-      if (!preview.open && !preview.unused.length) return { choices: choicesOf(preview), preview };
-    }
+  return searched(c);
+}
+
+/** Whether nothing is left that a person could choose about: only rules of the model that both sides break together, which are changed in the draft. */
+const onlyRules = (p: RebasePreview): boolean => p.rows.every((row) => !row.open || !row.options.length);
+
+/** Every combination of choices, taken up as rows appear, up to a limit. Of those that do not close the update, one that ends in rules alone comes first. */
+function searched(c: Case): { choices: RebaseChoice[]; preview: RebasePreview } | { stuck: RebasePreview } {
+  const waiting: RebaseChoice[][] = [[]];
+  let stuck: RebasePreview | null = null;
+  for (let tried = 0; waiting.length && tried < 1000; tried++) {
+    const choices = waiting.pop()!;
+    const preview = c.drafts.rebasePreview(c.id, choices);
+    if (!preview.open && !preview.unused.length) return { choices, preview };
+    const row = preview.rows.find((x) => x.open && x.options.length && !choices.some((chosen) => chosen.key === x.key));
+    if (row) waiting.push(...row.options.map((o) => [...choices, { key: row.key, take: o.take, of: row.of }]));
+    else if (!stuck || (onlyRules(preview) && !onlyRules(stuck))) stuck = preview;
   }
-  return { stuck: preview };
+  return { stuck: stuck ?? c.drafts.rebasePreview(c.id) };
 }
 
 /**
@@ -446,7 +462,7 @@ function settle(c: Case): { choices: RebaseChoice[]; preview: RebasePreview } | 
  * Works on a copy of the project. Returns whether the update went through.
  */
 function later(c: Case, seed: number, choices: RebaseChoice[], seen: RebasePreview): boolean {
-  const dir = tmpDir();
+  const dir = newFolder();
   fs.cpSync(c.dir, dir, { recursive: true });
   const drafts = new Drafts(new Project(dir));
   const r = rngOf(seed + 500_000);
@@ -502,8 +518,8 @@ function run(seed: number): Outcome {
 
   const settled = settle(c);
   if ("stuck" in settled) {
+    if (onlyRules(settled.stuck)) return "rules";
     const open = settled.stuck.rows.filter((row) => row.open);
-    if (open.every((row) => !row.options.length)) return "rules";
     return fail(`no choices close the update: ${JSON.stringify(open.map((row) => [row.key, row.options.map((o) => o.take), row.reasons, row.problem]))}`);
   }
   const { choices, preview } = settled;
@@ -587,6 +603,8 @@ describe("an update from main, over random edits", () => {
           counts[run(seed)]++;
         } catch (e) {
           failures.push(`seed ${seed}: ${(e as Error).message.slice(0, 900)}`);
+        } finally {
+          for (const dir of folders.splice(0)) fs.rmSync(dir, { recursive: true, force: true }); // a long run makes thousands
         }
       }
       if (process.env.DP_REBASE_SEEDS) process.stdout.write(`${JSON.stringify({ FROM, SEEDS, counts, older, failed: failures.length })}\n${failures.join("\n")}\n`);
