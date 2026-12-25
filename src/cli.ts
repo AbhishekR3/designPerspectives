@@ -1423,7 +1423,7 @@ function bmoCommands(p: Command): void {
   bmo
     .command("run")
     .description(
-      `Run one BMO task: ${TASK_IDS.join(", ")}. Prints what would be sent (where, which files, how large) and sends no prompt without --yes-send (Ollama is asked for the model's context window when none is typed: only the model's name goes out). With the backend handoff, --yes-send writes the prompt to ${BMO_HANDOFF_FOLDER}/ for your own agent or chat app (the prompt of an import task comes from the Import page of the app; dp scan --prompt writes that of a level) and --read-result checks the answer it wrote. With the backend command, --yes-send runs your own agent program (dp bmo status shows it) with the prompt on its standard input. A review (antipattern-review, check-decisions, propose-ratings) is about one part of the design: --element or --diagram (propose-ratings: --element). A text answer goes to standard output and is not stored; a review prints one row for each thing asked, with dp's own word beside it. An import file or a decision goes into a draft. Everything else is printed to standard error.`,
+      `Run one BMO task: ${TASK_IDS.join(", ")}. Prints what would be sent (where, which files, how large) and sends no prompt without --yes-send (Ollama is asked for the model's context window when none is typed: only the model's name goes out). With the backend handoff, --yes-send writes the prompt to ${BMO_HANDOFF_FOLDER}/ for your own agent or chat app (the prompt of an import task comes from the Import page of the app; dp scan --prompt writes that of a level) and --read-result checks the answer it wrote. With the backend command, --yes-send runs your own agent program (dp bmo status shows it) with the prompt on its standard input. A review (antipattern-review, check-decisions, propose-ratings) is about one part of the design: --element, --diagram or --relationship (propose-ratings: --element). A text answer goes to standard output and is not stored; a review prints one row for each thing asked, with dp's own word beside it. An import file or a decision goes into a draft. Everything else is printed to standard error.`,
     )
     .argument("<task>", "The task.")
     .argument("[path]", "Project folder containing architecture/.", ".")
@@ -1431,14 +1431,14 @@ function bmoCommands(p: Command): void {
     .option("--container <id>", "import-level at c3: the container's ID.")
     .option("--diagram <key>", "explain, challenge, antipattern-review, check-decisions: the diagram key (for example context-internet-banking-system).")
     .option("--element <id>", "explain, propose-key-code, resolve-imports, antipattern-review, check-decisions, propose-ratings: an element ID.")
-    .option("--relationship <id>", "explain: a relationship ID.")
+    .option("--relationship <id>", "explain, antipattern-review, check-decisions: a relationship ID.")
     .option("--lens <name>", "explain: the lens whose sections are sent (default architect).")
     .option("--draft <id>", "decision-from-draft and draft-summary: the draft. With any task, its model is read instead of the main model.")
     .option(
       "--entries <list>",
       "antipattern-review: what to look for, comma separated: list:<key> (dp's own list) and note:<slug> (a reference note of the project). Left out: the notes marked \"Pre-selected for review\", or dp's own list when there is none.",
     )
-    .option("--decisions <list>", "check-decisions: decision numbers, comma separated. Left out: the accepted decisions about that part.")
+    .option("--decisions <list>", "check-decisions: decision numbers, comma separated. Left out: the accepted decisions about that part or about the whole model.")
     .option("--text-file <file>", "describe-to-model: a file with the description (at most 60 KB).")
     .option("--question <text>", "ask, help: the question (ask: --element and --relationship name the objects it refers to).")
     .option("--code-root <folder>", "Folder holding the source code (default: the project folder).")
@@ -1522,8 +1522,9 @@ function bmoCommands(p: Command): void {
               .filter(Boolean);
           const entries = o.entries !== undefined ? listed(o.entries) : task === "antipattern-review" ? defaultEntries(project.root) : undefined;
           if (task === "antipattern-review" && entries) checkEntries(project.root, entries, o.entries !== undefined);
-          // ask refers to objects through "refs" (it takes no "element" or "relationship").
-          const refs = task === "ask" ? [o.element, o.relationship].filter((x): x is string => !!x) : [];
+          // ask refers to objects through "refs" (it takes no "element" or "relationship"), and a review to a line.
+          const lineOnly = task === "antipattern-review" || task === "check-decisions";
+          const refs = [...(task === "ask" ? [o.element] : []), ...(task === "ask" || lineOnly ? [o.relationship] : [])].filter((x): x is string => !!x);
           const selectors = parseSelectors({
             task,
             ...(o.level ? { level: o.level } : {}),
@@ -1531,7 +1532,7 @@ function bmoCommands(p: Command): void {
             ...(text !== undefined ? { text } : {}),
             ...(o.diagram ? { diagram: o.diagram } : {}),
             ...(task !== "ask" && o.element ? { element: o.element } : {}),
-            ...(task !== "ask" && o.relationship ? { relationship: o.relationship } : {}),
+            ...(task !== "ask" && !lineOnly && o.relationship ? { relationship: o.relationship } : {}),
             ...(refs.length ? { refs } : {}),
             ...(entries ? { entries } : {}),
             ...(o.decisions !== undefined ? { decisions: listed(o.decisions) } : {}),

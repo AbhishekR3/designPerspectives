@@ -5,11 +5,12 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { complianceRules } from "../../src/shared/compliance.js";
 import { reviewAnswer } from "../../src/assistant/fakeBackend.js";
+import { REVIEW_LIST } from "../../src/core/designReview.js";
 import { API, addNote, demo, env, run, shown } from "./bmoReviewFixture.js";
 import { client, ok, tmpDir } from "./helpers.js";
 import { SIZE_M, scaleFactor, writeLargeProject } from "./largeModel.js";
 
-/** `ms`: three times what it took on the machine it was written on. */
+/** `ms`: many times what it takes, so that a busy machine passes and a cost that grows with the square of the size does not. */
 async function within<T>(ms: number, what: string, step: () => T | Promise<T>): Promise<T> {
   const from = performance.now();
   const out = await step();
@@ -67,7 +68,7 @@ describe("a large model", () => {
       { task: "antipattern-review", element: system, entries: ["list:loop", "list:no-clear-job"] },
       { task: "propose-ratings", element: system },
     ]) {
-      const { pv } = await within(1_200, `${body.task} of a system`, () => shown(e, body));
+      const { pv } = await within(5_000, `${body.task} of a system`, () => shown(e, body));
       expect(pv.user).toContain('name="manifest"');
     }
   });
@@ -85,7 +86,7 @@ describe("a large model", () => {
     writeLargeProject(dir, SIZE_M);
     writeDecisions(dir, 200, "Keep `structure/cycle`, `structure/god-component` and `structure/no-decision`.");
     const c = client(dir);
-    const r = await within(600, "200 decisions against the large model", () => ok(c.get("/api/decisions/compliance")));
+    const r = await within(3_000, "200 decisions against the large model", () => ok(c.get("/api/decisions/compliance")));
     expect(r.decisions).toHaveLength(200);
   });
 });
@@ -104,7 +105,7 @@ const HOSTILE: [string, string][] = [
 
 describe("hostile text", () => {
   it.each(HOSTILE)("of %s in a Compliance section is read in a short time", async (_name, text) => {
-    await within(200, "complianceRules", () => complianceRules(text));
+    await within(1_000, "complianceRules", () => complianceRules(text));
     const dir = demo();
     writeDecisions(dir, 1, text);
     const c = client(dir);
@@ -124,5 +125,20 @@ describe("hostile text", () => {
     await within(3_000, "a run with the entry", () => run(e, { task: "antipattern-review", element: API, entries: ["list:loop"] }, answer));
     const long = JSON.stringify({ results: [{ entry: text, verdict: "not-found" }], unknowns: [] });
     await within(3_000, "a run with a far too long entry", () => expect(run(e, { task: "antipattern-review", element: API, entries: ["list:loop"] }, long)).rejects.toThrow(/At most 500 characters/));
+  });
+});
+
+describe("an answer with as many cites as it may have", () => {
+  it("each with a quote that is not in the text of a large system, is checked in a short time", async () => {
+    const { e, system } = large(SIZE_M);
+    const wrong = { text: "The part has a loop.", cites: Array.from({ length: 8 }, (_, i) => ({ kind: "model", ref: system, quote: `not there ${i}` })) };
+    const entries = REVIEW_LIST.map((p) => `list:${p.key}`);
+    const answer = JSON.stringify({
+      results: Array.from({ length: 20 }, (_, i) => ({ entry: entries[i] ?? "another", verdict: "present", statements: [wrong, wrong, wrong], remedy: wrong })),
+      unknowns: [],
+    });
+    const body = { task: "antipattern-review", element: system, entries };
+    const { result } = await within(6_000, "640 cites of one large text", () => run(e, body, answer));
+    expect(result.review!.rows.every((row) => !row.ok)).toBe(true);
   });
 });

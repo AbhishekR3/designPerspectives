@@ -222,7 +222,7 @@ function cleanAddedSource(v: unknown): "person" | "bmo" {
  * of an import and goes into no prompt, as nothing of a review does. What BMO asked when an import file was made (`addFromImport`)
  * is signed "BMO", a name no account can have.
  */
-const takenFromBmo = (i: ChecklistItem): boolean => i.source === "bmo" && i.kind === "task" && i.author !== BMO_AUTHOR;
+export const takenFromBmo = (i: Pick<ChecklistItem, "source" | "kind" | "author">): boolean => i.source === "bmo" && i.kind === "task" && i.author !== BMO_AUTHOR;
 /** Every other item with BMO's words: what BMO asks. */
 export const askedByBmo = (i: ChecklistItem): boolean => i.source === "bmo" && !takenFromBmo(i);
 

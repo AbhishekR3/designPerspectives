@@ -33,7 +33,7 @@ import { ATTACHMENT_HASH_RE, type BmoPackInfo, type Decision, type DecisionLink,
 import { BmoError, estimateTokens } from "./backend.js";
 import type { CiteAnswer, CiteFile, CiteIndex, Matchable } from "./citations.js";
 import type { ObjectExcerpt, Sent } from "./codeExcerpts.js";
-import { oneRow } from "./modelText.js";
+import { asLines, oneRow } from "./modelText.js";
 import { dataBlock, type Block, type BlockName, type Template } from "./prompts.js";
 import { MASK } from "../shared/secretFields.js";
 import { readImpact, signed } from "../shared/characteristics.js";
@@ -391,7 +391,7 @@ export function decisionItem(d: Decision, full = false, onCut: () => void = () =
   if (d.links?.length) out.push("Links:", ...d.links.map((l) => `- ${cut(l.title, 200)} (${l.kind}: ${cut(decisionLinkPath(l), 600)})${l.note ? `: ${cut(l.note, 500)}` : ""}`));
   if (d.supersedes.length) out.push(`Replaces: ${d.supersedes.join(", ")}`);
   if (d.supersededBy.length) out.push(`Replaced by: ${d.supersededBy.join(", ")}`);
-  return { key: `decision:${d.id}`, what: `decision ${d.id}`, text: out.join("\n") + "\n", kind: "decision", id: d.id, title: d.title };
+  return { key: `decision:${d.id}`, what: `decision ${d.id}`, text: asLines(out), kind: "decision", id: d.id, title: d.title };
 }
 
 /** One scan fact (its line as the evidence digest writes it) as an item. */

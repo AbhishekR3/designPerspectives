@@ -15,7 +15,7 @@ export interface AnswerStatement {
 }
 
 export const STATEMENT_KEYS = ["text", "cites"] as const;
-const MAX_CITES = 8;
+export const MAX_CITES = 8;
 const MAX_UNKNOWNS = 10;
 
 export class AnswerShape {

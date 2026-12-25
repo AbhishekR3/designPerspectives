@@ -3,6 +3,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import type { AuthorLookup } from "../../src/assistant/packComments.js";
+import type { CommentThread } from "../../src/shared/types.js";
 import { API, SYSTEM, blocks, demo, env, shown } from "./bmoReviewFixture.js";
 import { box, boxes, line } from "./detectorFixture.js";
 import { client, ok } from "./helpers.js";
@@ -103,5 +105,33 @@ describe("who and when", () => {
       { task: "propose-ratings", element: API },
     ])
       expect(shown(env(dir), body).pv.user).not.toContain("ZEBRA");
+  });
+});
+
+describe("comments", () => {
+  it("of a person who may not edit the model are left out, and the manifest says how many", () => {
+    const authors: AuthorLookup = { signIn: true, permissionsOf: (a) => (a === "Ed" ? ["open", "comment", "edit"] : ["open", "comment"]) };
+    const thread = (id: string, author: string, text: string): CommentThread => ({
+      id,
+      kind: "comment",
+      target: { type: "element", id: API },
+      diagram: null,
+      author,
+      at: "2026-01-01T10:00:00.000Z",
+      text,
+      status: "open",
+      replies: [],
+    });
+    const e = { ...env(), authors, comments: [thread("c-1", "Ed", "Words of an editor"), thread("c-2", "Vi", "ZEBRA"), thread("c-3", "Vi", "ZEBRA")] };
+    for (const body of [
+      { task: "antipattern-review", element: API, entries: ["list:loop"] },
+      { task: "check-decisions", element: API },
+      { task: "propose-ratings", element: API },
+    ]) {
+      const { user } = shown(e, body).pv;
+      expect(user).toContain("Words of an editor");
+      expect(user).not.toContain("ZEBRA");
+      expect(blocks(user).manifest).toContain("2 comment threads by people who may not edit the model");
+    }
   });
 });

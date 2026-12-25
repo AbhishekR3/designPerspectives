@@ -911,6 +911,9 @@ describe("dp bmo run: the reviews", () => {
     answerIn(dir, { results: [{ entry: "0007", verdict: "holds", statements: [] }], unknowns: [] });
     const held = await run(dir, "check-decisions", "--element", "api-application", "--decisions", "7", "--read-result");
     expect(held.stdout).toContain("- Decision 0007: Keep sessions in the shared Redis cache: **Holds**\n");
+    // A line goes the same way as a selected one.
+    expect((await run(dir, "check-decisions", "--relationship", "event-publisher--payment-events", "--decisions", "2", "--yes-send")).status).toBe(0);
+    expect(promptIn(dir)).toContain("event-publisher--payment-events");
     const unknown = await run(dir, "antipattern-review", "--element", "api-application", "--entries", "note:nope");
     expect(unknown.stderr).toContain('There is no reference note "nope" among this project\'s own notes');
     const wrong = await run(dir, "explain", "--diagram", "landscape", "--entries", "list:loop");

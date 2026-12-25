@@ -25,6 +25,9 @@ export const asRowVerdict = (v: BmoReviewVerdict): DesignReviewVerdict => (v ===
 /** How the row of a decision names the problem, in a review by hand, a task and a comment. */
 export const NOT_FOLLOWED = "Not followed: ";
 
+/** How a comment made from a row of an answer starts: its words are BMO's. */
+export const BMO_SUGGESTED = "BMO suggested: ";
+
 /** What heads a row of an answer. The text of a decision's row names a problem, which reads the wrong way round beside "Holds". */
 export const reviewRowTitle = ({ from, text }: Pick<BmoReviewRow, "from" | "text">): string =>
   from.type === "decision" ? `Decision ${from.id}: ${text.startsWith(NOT_FOLLOWED) ? text.slice(NOT_FOLLOWED.length) : text}` : text.replace(/\.$/, "");

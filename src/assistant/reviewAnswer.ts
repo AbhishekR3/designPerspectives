@@ -15,7 +15,8 @@ import { pointer } from "../import/schema.js";
 import { isObj } from "../core/util.js";
 import { bmoVerdictLabel } from "../shared/bmoReview.js";
 import { DECISION_VERDICTS, REVIEW_VERDICTS, type BmoReviewVerdict, type BmoCiteKind, type FieldError } from "../shared/types.js";
-import { AnswerShape, type AnswerStatement } from "./answerShape.js";
+import { AnswerShape, MAX_CITES, type AnswerStatement } from "./answerShape.js";
+import { REVIEW_ANSWER_LIMITS } from "./prompts.js";
 
 export const SUGGESTED_STATUSES = ["superseded", "deprecated"] as const;
 export type SuggestedStatus = (typeof SUGGESTED_STATUSES)[number];
@@ -46,6 +47,8 @@ export type RatingsAnswer = Read & { ratings: RatingResult[] };
 /** More than the schemas ask for (`REVIEW_ANSWER_LIMITS`): a second result about one thing is left out with a word, not a reason to refuse the rest. */
 const MAX_RESULTS = 60;
 const MAX_REASONS = 12;
+/** What the schemas let an answer have: each cite is looked up in what was sent. */
+const MAX_ALL_CITES = REVIEW_ANSWER_LIMITS.results * (REVIEW_ANSWER_LIMITS.statements + 1) * MAX_CITES;
 
 /** Letters only: "Can't tell", "cannot tell" and "cannot-tell" read the same. */
 const letters = (s: string): string =>
@@ -86,6 +89,8 @@ function read<T>(
       const r = s.record(x, at, keys);
       if (r) items.push(item(r, at, s, add));
     });
+  const cites = statements.reduce((n, x) => n + x.cites.length, 0);
+  if (cites > MAX_ALL_CITES) s.error(`/${list}`, `At most ${MAX_ALL_CITES} cites in the whole answer (this has ${cites}).`);
   // A person reads the results, not the questions: an answer without them is whole.
   const unknowns = v.unknowns === undefined ? [] : s.unknowns(v.unknowns);
   return { statements, unknowns, errors: s.errors, items };

@@ -57,6 +57,15 @@ describe("the findings of the prompt", () => {
     expect(result.review?.rows[0]).toMatchObject({ dp: { state: "acknowledged" }, disagreement: 'dp\'s own check found something here, which is acknowledged; BMO says "Not found".' });
   });
 
+  it('is not "nothing" for a decision about another part, which a person can still ask about', async () => {
+    const body = { task: "check-decisions", element: "session-cache", decisions: ["0005"] };
+    const [dp] = said(demo(), body);
+    expect(dp).toMatchObject({ state: "not-checked", findings: [], reasons: ["The decision is not about this part of the design, so dp did not check it here."] });
+    const { result } = await run(env(), body, reviewAnswer([{ entry: "0005", verdict: "possibly-violated", statements: [because("It is here.", "session-cache")] }]));
+    expect(result.review?.rows[0]?.disagreement).toBeUndefined();
+    expect(said(demo(), { ...body, element: "database" })[0]).toMatchObject({ state: "clear", reasons: [] });
+  });
+
   it("are beside BMO's word in words when the two do not agree", async () => {
     const dir = projectOf(LOOP);
     const { result } = await run(env(dir), loop, reviewAnswer([{ entry: "list:loop", verdict: "not-found" }]));

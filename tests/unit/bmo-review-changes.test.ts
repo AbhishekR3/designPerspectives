@@ -51,6 +51,21 @@ describe("what a draft changes", () => {
     expect(decisions.asked.map((a) => a.from.id)).not.toContain("0006");
   });
 
+  it("asks about the decisions on what a removed component was in", async () => {
+    const { dir, id } = await draft((on) => ok(on.delete("/api/elements/payment-validator")));
+    const input = shown(env(dir, id), { task: "check-decisions", changes: true }).plan.inputs as ReviewInput;
+    // 0002 and 0005 are about the Payments Service.
+    expect(input.asked.map((a) => a.from.id)).toEqual(expect.arrayContaining(["0002", "0005"]));
+    expect(blocks(shown(env(dir, id), ask).pv.user).decisions).toContain("### Decision 0005");
+  });
+
+  it("does not count a change of a field that is never sent, and says that there is one", async () => {
+    const only = await draft((on) => ok(on.patch(`/api/elements/${API}`, { url: "https://example.com/x" })));
+    expect(() => shown(env(only.dir, only.id), ask)).toThrow(/fields that are never sent/);
+    const { dir, id } = await draft((on) => ok(on.patch(`/api/elements/${API}`, { url: "https://example.com/x", description: "changed" })));
+    expect(blocks(shown(env(dir, id), ask).pv.user).manifest).toContain("fields that 1 changed object has and no prompt gets");
+  });
+
   it("does not count moved boxes", async () => {
     const { dir, id } = await draft((on) => ok(on.put(`/api/diagrams/${CONTAINERS}/positions`, { positions: { [API]: { x: 5, y: 5 } } })));
     expect(() => shown(env(dir, id), ask)).toThrow(/changes no box and no line/);
