@@ -964,9 +964,6 @@ export function Canvas({
       ref={wrapper}
       tabIndex={-1}
       onFocusCapture={(e) => (focusedBox.current = e.target.closest(".react-flow__node")?.getAttribute("data-id") ?? null)}
-      onBlurCapture={(e) => {
-        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) focusedBox.current = null; // it went elsewhere
-      }}
       role="group"
       aria-label="Diagram"
       data-testid="canvas"

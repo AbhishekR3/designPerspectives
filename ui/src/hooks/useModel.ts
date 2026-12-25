@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { api, ApiError, onForbidden, setContext } from "../api";
 import { dialogOpen, typingNow } from "../panels/formParts";
-import { unsavedMessages } from "../common/unsavedRegistry";
 import { inLens, lensOverlay, pickLens, savedLens } from "./useLens";
 import { addRecent, lensKey, readRecent, recentVersionsKey, storage, type RecentVersion } from "../preferences";
 import { isExport } from "../exportMode";
 import { errorMessage, notify, useErrorSlot, type ErrorAction } from "../common/notify";
 import { fromHash, hashFor } from "./useNavigation";
-import { mayMove, versionKey } from "../common/unsavedRegistry";
+import { mayMove, versionKey, watchUnsaved } from "../common/unsavedRegistry";
 import type { Filter, OverlaySpec } from "../colourOverlays";
 import type { AppState, ChangeSet, Diagram, Selection } from "../types";
 
@@ -382,6 +381,8 @@ export function useModel(p: {
   // ask for the state once and reload only if it changed. Not while an edit or a version switch is
   // under way (it then runs when the edit is done), nor while the user types or a dialog is open: then the next focus checks again.
   useEffect(() => {
+    /** The version shown is gone, and a form with unsaved text keeps it on the screen. */
+    let heldBack = false;
     const check = async () => {
       const cur = stateRef.current;
       if (inFlight.current > 0) {
@@ -396,13 +397,21 @@ export function useModel(p: {
         s = await api.state();
       } catch (e) {
         // The version shown is gone (a draft discarded elsewhere): back to the main model.
-        // Not over a form with unsaved text: that stays, and the next focus checks again.
-        if (ep === epoch.current && v.model !== "main" && e instanceof ApiError && e.status === 404 && unsavedMessages().length === 0) {
-          await switchVersion("main", null);
-          setError(`Could not open ${versionLabel(v.model)}: ${errorMessage(e)}. Showing the main model.`);
+        // Not over a form that this would close with unsaved text in it: that stays, until the text is given up.
+        if (ep === epoch.current && v.model !== "main" && e instanceof ApiError && e.status === 404) {
+          const why = `Could not open ${versionLabel(v.model)}: ${errorMessage(e)}.`;
+          if (mayMove({ version: versionKey("main", null) })) {
+            heldBack = false;
+            await switchVersion("main", null);
+            setError(`${why} Showing the main model.`);
+          } else if (!heldBack) {
+            heldBack = true;
+            setError(`${why} What you typed is still here, but it cannot be saved: copy it, then discard it.`);
+          }
         }
         return;
       }
+      heldBack = false;
       if (inFlight.current > 0) {
         recheckPending.current = true;
         return;
@@ -420,7 +429,10 @@ export function useModel(p: {
     const onVisible = () => document.visibilityState === "visible" && void check();
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisible);
+    // Later: the question that was answered with Discard is still closing.
+    const unwatch = watchUnsaved(() => heldBack && window.setTimeout(() => recheck.current?.(), 0));
     return () => {
+      unwatch();
       recheck.current = null;
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisible);

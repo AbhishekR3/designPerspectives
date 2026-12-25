@@ -206,12 +206,11 @@ test("a draft discarded elsewhere does not take away a form with unsaved text; w
   await asked;
   await page.waitForTimeout(400);
   await expect(page.getByTestId("decision-context")).toHaveValue("Half a thought");
+  await expect(page.getByTestId("error")).toContainText("What you typed is still here, but it cannot be saved");
 
-  // Once the text is given up, the next look opens the main model and says why.
+  // Once the text is given up, the main model opens at once, and dp says why.
   await page.getByTestId("decision-cancel").click();
-  if (await page.getByTestId("dialog").count()) await confirmDialog(page);
-  await expect(page.getByTestId("decision-editor")).toHaveCount(0);
-  await lookAgain();
+  await confirmDialog(page);
   await expect(page.getByTestId("error")).toContainText("Showing the main model.");
   await expect(page.getByTestId("draft-main")).toHaveClass(/active/);
 });

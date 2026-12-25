@@ -187,4 +187,19 @@ test("a box or line with the keyboard shows a ring, and keeps the keyboard after
   await confirmDialog(page);
   await expect(box).toHaveCount(0);
   await expect(page.getByTestId("canvas")).toBeFocused();
+
+  // The same from the box's menu and from its panel, which take the focus themselves.
+  for (const [id, by] of [
+    ["mobile-app", "ctx-delete"],
+    ["web-application", "delete-element"],
+  ] as const) {
+    const other = page.getByTestId(`node-${id}`);
+    await page.locator(`.react-flow__node[data-id="${id}"]`).focus();
+    if (by === "ctx-delete") await other.click({ button: "right" });
+    else await other.click();
+    await page.getByTestId(by).click();
+    await confirmDialog(page);
+    await expect(other).toHaveCount(0);
+    await expect(page.getByTestId("canvas")).toBeFocused();
+  }
 });
