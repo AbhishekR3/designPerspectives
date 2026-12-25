@@ -145,6 +145,8 @@ describe("what goes to an LLM", () => {
 
 const tableOf = (files: ReadonlyMap<string, Buffer>): CharacteristicsResponse => readAnswers(files).answers.get("/characteristics") as CharacteristicsResponse;
 const HEADING = "Names of people who set stars";
+/** Who set the one dated rating of the shipped demo, on the Payments Service (scripts/make-demo.ts). */
+const DEMO_RATER = "Ana Lima";
 
 /** The demo with rated parts (two different people) and a decision about one of them that expects a change. */
 async function exportable() {
@@ -165,7 +167,7 @@ describe("the static export", () => {
     expect(table.before).toBeNull();
     expect(table.problem).toBeUndefined();
     expect(rowsIn(table, "api-application")[0]).toMatchObject({ name: "Scalability", rating: 2.25, target: 4.75, gap: 2.5, by: MAIN_RATER, date: "1987-06-05" });
-    expect(table.decisions).toMatchObject([{ title: "Plantedqueue decision", status: "proposed" }]);
+    expect(table.decisions.find((d) => d.title === "Plantedqueue decision")).toMatchObject({ status: "proposed", expected: true });
     expect(rowsIn(table, "api-application")[0]!.decisions).toMatchObject([{ change: 1 }]);
     expect(rowsIn(table, "api-application").some((r) => "was" in r)).toBe(false);
     expect(readAnswers(result.files).meta.date).toBe(date ?? null);
@@ -192,15 +194,16 @@ describe("the static export", () => {
     const { dir } = await exportable();
     const { report } = await runExport(dir);
     const names = report.mayNotLeave.find((m) => m.heading === HEADING)!;
-    expect(names.count).toBe(2);
-    expect(names.examples.join("\n")).toContain(MAIN_RATER);
-    expect(names.examples.join("\n")).toContain(DRAFT_RATER);
+    expect(names.count).toBe(3);
+    for (const name of [DEMO_RATER, MAIN_RATER, DRAFT_RATER]) expect(names.examples.join("\n")).toContain(name);
     expect(names.note).toMatch(/no switch/i);
     expect(formatReport(report)).toContain(HEADING);
   });
 
   it("counts no name where nobody is recorded", async () => {
-    const { report } = await runExport(demoDir());
+    const dir = demoDir();
+    rate(new Project(dir), ["payments-service"], [{ name: "Availability", rating: 4, target: 4.75 }]);
+    const { report } = await runExport(dir);
     expect(report.mayNotLeave.find((m) => m.heading === HEADING)!.count).toBe(0);
   });
 
