@@ -17,7 +17,7 @@ import { ruleTitle } from "../common/rulesText";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import type { FindingTargets } from "../hooks/useFindingTargets";
 import type { ReviewApi } from "../hooks/useReview";
-import type { KeptAnswer } from "../common/bmoReviewText";
+import { partKey, type KeptAnswer } from "../common/bmoReviewText";
 import { useBusy } from "../panels/formParts";
 import { partName, RowAnswers, UseForm, type RowBmo } from "./ReviewBmo";
 import { ANSWER_MAX, canActOn, isDesignReviewVerdict, REVIEW_VERDICTS, verdictLabel, type ChecklistItem, type CommentTarget, type DesignReviewRow, type Finding, type ObjectTarget } from "../types";
@@ -79,6 +79,14 @@ export function ReviewRow({ row, level, ctx }: { row: DesignReviewRow; level: 3 
   // of findings sees to its own.
   const next = useRef<string | null>(null);
   const inRow = useRef(false);
+  /** The part whose "Use this answer" opened the form that was cancelled: the button is back once the form is gone. */
+  const backTo = useRef<string | null>(null);
+  useEffect(() => {
+    if (!backTo.current) return;
+    const button = root.current?.querySelector<HTMLElement>(`[data-part="${CSS.escape(backTo.current)}"]`);
+    backTo.current = null;
+    (button ?? heading.current)?.focus();
+  }, [using]);
   useEffect(() => {
     if (!inRow.current || document.activeElement !== document.body) return;
     const to = next.current ? root.current?.querySelector<HTMLElement>(`[data-testid="${CSS.escape(next.current)}"]`) : null;
@@ -174,9 +182,10 @@ export function ReviewRow({ row, level, ctx }: { row: DesignReviewRow; level: 3 
             if (saved) ctx.say(`Saved as your answer: ${verdictLabel(verdict)}.`);
             return saved;
           }}
-          onDone={() => {
+          onDone={(saved) => {
+            if (saved) heading.current?.focus();
+            else backTo.current = partKey(using.part);
             setUsing(null);
-            heading.current?.focus();
           }}
         />
       )}

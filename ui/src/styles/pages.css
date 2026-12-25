@@ -3576,6 +3576,9 @@ button.fold[aria-expanded="false"] .fold-mark {
   display: flex;
   gap: 8px;
   align-items: baseline;
+  min-height: 24px;
+  line-height: 24px;
+  cursor: pointer;
 }
 .dec-add-rule {
   display: flex;
@@ -3592,4 +3595,7 @@ button.fold[aria-expanded="false"] .fold-mark {
 }
 .dec-followed li {
   margin-bottom: 4px;
+}
+.dec-followed button {
+  min-height: 24px;
 }

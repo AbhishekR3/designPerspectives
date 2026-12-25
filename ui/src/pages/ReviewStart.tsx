@@ -444,9 +444,10 @@ export function ReviewStart({ state, scope, onScope, onStart, onOpenReference, c
                         ? "Nothing is chosen yet."
                         : `The review will have ${plural(rows, "row")}.`}
             </span>
-            {bmo && !loading && whys.length > 0 && (
-              <span id="review-ask-why" className="muted small dreview-why" role="status" data-testid="review-ask-why">
-                {whys.join(" ")}
+            {/* There before its text, so that a reason that comes is read out. */}
+            {bmo && (
+              <span id="review-ask-why" className={!loading && whys.length ? "muted small dreview-why" : "visually-hidden"} role="status" data-testid="review-ask-why">
+                {loading ? "" : whys.join(" ")}
               </span>
             )}
           </div>
@@ -467,10 +468,10 @@ function Part({ title, chosen, of, testId, onAll, children }: { title: string; c
         </span>
         {onAll && of > 0 && (
           <>
-            <button type="button" className="tiny" onClick={() => onAll(true)} aria-label={`Choose all: ${title}`} data-testid={`review-all-${testId}`}>
+            <button type="button" className="tiny" onClick={() => onAll(true)} aria-label={`All: ${title}`} data-testid={`review-all-${testId}`}>
               All
             </button>
-            <button type="button" className="tiny" onClick={() => onAll(false)} aria-label={`Choose none: ${title}`} data-testid={`review-none-${testId}`}>
+            <button type="button" className="tiny" onClick={() => onAll(false)} aria-label={`None: ${title}`} data-testid={`review-none-${testId}`}>
               None
             </button>
           </>

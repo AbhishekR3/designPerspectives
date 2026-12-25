@@ -86,6 +86,7 @@ export function BmoRowBody({ row, answer, handlers, who, dp, children }: BodyPro
         <details>
           <summary>
             {more.length} more {more.length === 1 ? "reason" : "reasons"}
+            <span className="visually-hidden">: {row.text}</span>
           </summary>
           <ul className="bmo-statements">{more.map(statement)}</ul>
         </details>
@@ -160,6 +161,7 @@ function RowActions({ row, answer, scope, tools, onTyping }: { row: BmoReviewRow
     next.current = null;
   });
   const key = `${row.from.type}:${row.from.id}`;
+  const emptyId = useId();
   const open = (what: "task" | "comment") => {
     if (what === "task") setText(taskText(row, answer));
     sent.current = false;
@@ -226,12 +228,25 @@ function RowActions({ row, answer, scope, tools, onTyping }: { row: BmoReviewRow
             />
           </label>
           <div className="row wrap">
-            <button type="button" className="small primary" aria-disabled={!text.trim() || undefined} aria-busy={busy} onClick={() => void addTask()} data-testid="bmo-review-add-save">
+            <button
+              type="button"
+              className="small primary"
+              aria-disabled={!text.trim() || undefined}
+              aria-describedby={text.trim() ? undefined : emptyId}
+              aria-busy={busy}
+              onClick={() => void addTask()}
+              data-testid="bmo-review-add-save"
+            >
               Add the task
             </button>
             <button type="button" className="small" onClick={() => close("task")}>
               Cancel
             </button>
+            {!text.trim() && (
+              <span id={emptyId} className="muted small">
+                Write the task first.
+              </span>
+            )}
           </div>
         </div>
       ) : form === "comment" ? (
@@ -264,7 +279,7 @@ function RowActions({ row, answer, scope, tools, onTyping }: { row: BmoReviewRow
       <div className="row wrap">
         {mayTask &&
           (made.task ? (
-            <span role="status" tabIndex={-1} data-next="task-made" data-testid="bmo-review-added">
+            <span tabIndex={-1} data-next="task-made" data-testid="bmo-review-added">
               <Icon name="check" size={12} /> Added to the checklist
             </span>
           ) : (
@@ -276,7 +291,7 @@ function RowActions({ row, answer, scope, tools, onTyping }: { row: BmoReviewRow
           ))}
         {mayComment &&
           (made.comment ? (
-            <span role="status" tabIndex={-1} data-next="comment-made" data-testid="bmo-review-commented">
+            <span tabIndex={-1} data-next="comment-made" data-testid="bmo-review-commented">
               <Icon name="check" size={12} /> The comment is on {place}
             </span>
           ) : (
@@ -385,8 +400,8 @@ function RatingRow({
       <p>
         <label className="bmo-rating-tick">
           <input type="checkbox" checked={take[which]} onChange={(e) => setTake((t) => ({ ...t, [which]: e.target.checked }))} data-testid={`bmo-rating-take-${which}`} />
-          <span className="visually-hidden">{name}, </span>
           <span data-testid={`bmo-rating-${which}`}>{line}</span>
+          <span className="visually-hidden">, {name}</span>
         </label>
       </p>
     );
@@ -431,7 +446,7 @@ function RatingRow({
           </p>
         )}
         {state === "saved" && (
-          <p ref={done} tabIndex={-1} role="status" data-testid="bmo-rating-accepted">
+          <p ref={done} tabIndex={-1} data-testid="bmo-rating-accepted">
             <Icon name="check" size={12} /> Accepted: saved as your rating.
           </p>
         )}
@@ -464,11 +479,13 @@ function BmoRatingRows({
           You cannot change ratings here, so nothing can be accepted.
         </p>
       )}
-      {!here && (
-        <p className="warn-note" role="status" data-testid="bmo-rating-elsewhere">
-          Another version is on screen. The stars below are those of the {at.model} when you asked, and Accept saves there.
-        </p>
-      )}
+      <div role="status">
+        {!here && (
+          <p className="warn-note" data-testid="bmo-rating-elsewhere">
+            Another version is on screen. The stars below are those of the {at.model} when you asked, and Accept saves there.
+          </p>
+        )}
+      </div>
       <ul className="bmo-review-rows" role="list">
         {ratings.rows.map((row) => (
           <RatingRow key={row.name} row={row} ratings={ratings} answer={answer} handlers={handlers} tools={tools} at={at} onAccepted={onAccepted} />
@@ -508,11 +525,13 @@ export function BmoReviewResult({
       <p data-testid="bmo-review-about">
         About <strong>{about}</strong>, {at.model}
       </p>
-      {asked.version !== state.version && (
-        <p className="warn-note" role="status" data-testid="bmo-review-stale">
-          {accepted ? "The model has changed since this answer. The stars you accepted are part of that." : "The model has changed since this answer."}
-        </p>
-      )}
+      <div role="status">
+        {asked.version !== state.version && (
+          <p className="warn-note" data-testid="bmo-review-stale">
+            {accepted ? "The model has changed since this answer. The stars you accepted are part of that." : "The model has changed since this answer."}
+          </p>
+        )}
+      </div>
       <p className="muted small" data-testid="bmo-review-saved">
         {tools.kept
           ? "Each row of the review shows what BMO says, until you reload the page."

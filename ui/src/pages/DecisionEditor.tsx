@@ -1,6 +1,6 @@
 /** The form for one decision record: fields change with the kind (REC-04). Saves the whole record at once. */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { ReferenceLocalButton } from "../common/LocalFiles";
 import { AttachButton, AttachmentStrip, attachmentKey, uploadedAsRef, type Uploaded } from "../common/Attachments";
@@ -54,9 +54,33 @@ const lines = (s: string) =>
 /** Puts a rule at the end of the Compliance text, and says which rules dp reads there, so that a typed ID is confirmed. */
 function AddRule({ text, onAdd }: { text: string; onAdd(rule: RuleId): void }) {
   const named = namedRules(text);
+  // A closed list changes its value with each arrow key on some systems. A rule chosen with keys waits for Enter or the button.
+  const [held, setHeld] = useState<RuleId | null>(null);
+  const byKey = useRef(false);
+  const add = (rule: RuleId) => {
+    setHeld(null);
+    onAdd(rule);
+  };
   return (
     <div className="dec-add-rule">
-      <select value="" onChange={(e) => isRuleId(e.target.value) && onAdd(e.target.value)} aria-label="Add a rule to Compliance" data-testid="decision-add-rule">
+      <select
+        value={held ?? ""}
+        onPointerDown={() => (byKey.current = false)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && held) {
+            e.preventDefault();
+            add(held);
+          } else if (e.key !== "Tab" && e.key !== "Escape") byKey.current = true;
+        }}
+        onChange={(e) => {
+          const rule = e.target.value;
+          if (!isRuleId(rule)) setHeld(null);
+          else if (byKey.current) setHeld(rule);
+          else add(rule);
+        }}
+        aria-label="Add a rule to Compliance"
+        data-testid="decision-add-rule"
+      >
         <option value="">Add a rule…</option>
         {(Object.keys(RULE_CATEGORY_LABEL) as (keyof typeof RULE_CATEGORY_LABEL)[]).map((c) => {
           const rules = COMPLIANCE_RULES.filter((id) => ruleDef(id).category === c);
@@ -73,6 +97,21 @@ function AddRule({ text, onAdd }: { text: string; onAdd(rule: RuleId): void }) {
           );
         })}
       </select>
+      {held && (
+        <button
+          type="button"
+          className="small"
+          onClick={(e) => {
+            // The button goes with what it did.
+            e.currentTarget.parentElement?.querySelector("select")?.focus();
+            add(held);
+          }}
+          aria-label={`Add this rule: ${ruleDef(held).title}`}
+          data-testid="decision-add-rule-held"
+        >
+          Add this rule
+        </button>
+      )}
       <span className="muted small" role="status" data-testid="decision-rules-named">
         {named.length ? `dp checks: ${named.map(ruleTitle).join(", ")}` : text.trim() ? "dp finds no rule in this text." : ""}
       </span>

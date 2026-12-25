@@ -40,6 +40,7 @@ import { llmMode } from "./bmoConnect";
 import { ConnectedLlm, ConnectLlm } from "./ConnectLlm";
 import { CopyButton } from "./CopyButton";
 import { plural } from "./plural";
+import { countsText } from "./bmoReviewText";
 import { fromHash } from "../hooks/useNavigation";
 import { peopleLink } from "../pages/PeoplePage";
 
@@ -217,8 +218,15 @@ export function BmoSheet({
   // What the person's own agent wrote and dp did not keep is still theirs: the steps stay, with the reply in its box.
   const notKept = phase.name === "done" && phase.result.output === "import-part" && phase.result.conversation?.stored === false;
 
+  // An answer that is rows says that it is there; the region is in the dialog before its text.
+  const rows = phase.name === "done" && reviewTools && phase.result.output === "text" ? phase.result : null;
+  const answered = rows?.review ? `BMO answered: ${countsText(rows.review.rows)}.` : rows?.ratings ? `BMO answered: ${plural(rows.ratings.rows.length, "characteristic")}.` : "";
+
   return (
     <Modal title={title} onClose={onClose} guard={mayClose} wide testId="bmo-sheet">
+      <p className="visually-hidden" role="status" data-testid="bmo-review-said">
+        {answered}
+      </p>
       {!status && !statusError && <p className="muted">Checking BMO…</p>}
       {statusError && <p className="error-text">Could not read the BMO status: {statusError}</p>}
       {status && blocked && <Explainer status={status} reason={blocked} permissions={permissions} handoffNote={handoffNote} />}

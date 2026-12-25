@@ -88,7 +88,7 @@ export function ReviewPage(p: Props) {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || dialogOpen()) return;
       const t = e.target instanceof Element ? e.target : null;
-      if (!(t === document.body || !!root.current?.contains(t)) || t?.closest(".finding-form, .dreview-form, .dreview-start, [data-typing]")) return;
+      if (!(t === document.body || !!root.current?.contains(t)) || t?.closest(".finding-form, .dreview-form, .dreview-start, [data-typing], [data-own-escape]")) return;
       e.preventDefault();
       onClose();
     };
@@ -431,7 +431,16 @@ function OneReview({ data, review, lock, say, onDeleted, root, onOpener, page: p
           </div>
           <span className="grow" />
           {p.formBmo && here && !review.gone && (
-            <button ref={askButton} className="small" aria-expanded={asking} onClick={() => setAsking((a) => !a)} data-testid="review-ask-bmo">
+            <button
+              ref={askButton}
+              className="small"
+              aria-expanded={asking}
+              onClick={() => setAsking((a) => !a)}
+              // While the panel is open, Escape here closes the panel and not the page.
+              data-own-escape={asking || undefined}
+              onKeyDown={(e) => e.key === "Escape" && asking && (e.preventDefault(), setAsking(false))}
+              data-testid="review-ask-bmo"
+            >
               Ask BMO about these rows
             </button>
           )}

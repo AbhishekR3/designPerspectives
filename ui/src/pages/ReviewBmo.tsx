@@ -72,6 +72,9 @@ export function ReviewAskPanel({
   // The systems and containers are the whole model; a diagram shows some of them again.
   const notAsked = parts.filter((p) => p.type === "element" && !isAsked(p));
 
+  // Why "Look at the request" waits: the line that says it.
+  const whyId = !part ? `${uid}-no-part` : kinds.length === 0 ? `${uid}-none` : `${uid}-count`;
+
   const first = useRef<HTMLDivElement>(null);
   useEffect(() => first.current?.focus(), []);
 
@@ -117,10 +120,12 @@ export function ReviewAskPanel({
             </select>
           </label>
         ) : (
-          <p>The model has no software system for BMO to look at.</p>
+          <p id={`${uid}-no-part`}>The model has no software system for BMO to look at.</p>
         ))}
       {kinds.length === 0 ? (
-        <p data-testid="review-bmo-none">No row here is one BMO can be asked about.</p>
+        <p id={`${uid}-none`} data-testid="review-bmo-none">
+          No row here is one BMO can be asked about.
+        </p>
       ) : (
         <>
           {kinds.length > 1 && (
@@ -136,7 +141,7 @@ export function ReviewAskPanel({
               </div>
             </fieldset>
           )}
-          <p role="status" data-testid="review-bmo-count">
+          <p id={`${uid}-count`} role="status" data-testid="review-bmo-count">
             {reviewAskText(ask)}
           </p>
           {ask.skipped > 0 && <p className="muted small">{plural(ask.skipped, "row")} marked “Does not apply” left out.</p>}
@@ -156,7 +161,7 @@ export function ReviewAskPanel({
         </details>
       )}
       <div className="dreview-actions">
-        <button type="button" className="small primary" aria-disabled={!ready || undefined} onClick={send} data-testid="review-bmo-send">
+        <button type="button" className="small primary" aria-disabled={!ready || undefined} aria-describedby={ready ? undefined : whyId} onClick={send} data-testid="review-bmo-send">
           Look at the request
         </button>
         <button type="button" className="small" onClick={onClose} data-testid="review-bmo-cancel">
@@ -196,7 +201,14 @@ export function RowAnswers({ row, bmo, usable, onUse }: { row: DesignReviewRow; 
             <BmoRowBody row={a.row} answer={a.answer} handlers={bmo.handlers} who={bmo.whole ? `BMO, about ${name}` : "BMO says"}>
               {usable && a.row.ok && a.row.verdict !== null && (
                 <div>
-                  <button type="button" className="small" onClick={() => onUse(a)} aria-label={`Use this answer${bmo.whole ? ` about ${name}` : ""}: ${row.item.text}`} data-testid="bmo-review-use">
+                  <button
+                    type="button"
+                    className="small"
+                    onClick={() => onUse(a)}
+                    aria-label={`Use this answer${bmo.whole ? ` about ${name}` : ""}: ${row.item.text}`}
+                    data-part={partKey(a.part)}
+                    data-testid="bmo-review-use"
+                  >
                     Use this answer
                   </button>
                 </div>

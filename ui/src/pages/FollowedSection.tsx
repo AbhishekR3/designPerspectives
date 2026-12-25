@@ -3,6 +3,7 @@
  * decision. Not in a static export.
  */
 
+import { useRef } from "react";
 import { ruleTitle } from "../common/rulesText";
 import { isRuleId } from "../../../src/shared/rules";
 import { followedText, isViolated, namedRuleNote, namedRules, NO_RULE } from "../common/followText";
@@ -36,34 +37,47 @@ export function FollowedSection({ d, state, canEdit, followed, onReveal }: { d: 
   const named = namedRules(d.compliance).length > 0;
   const dp = named ? followed.checks.get(d.id) : undefined;
   // The Findings page lists what the rules of the project found, not what ran for this decision only.
+  const heading = useRef<HTMLHeadingElement>(null);
   const listed = !!dp && dp.findings.some((f) => dp.rules.some((r) => r.id === f.rule && r.state === "on"));
   return (
     <section className="dec-followed" aria-labelledby="dec-followed-title" data-testid="decision-followed">
-      <h3 id="dec-followed-title">Is it followed?</h3>
+      <h3 id="dec-followed-title" ref={heading} tabIndex={-1}>
+        Is it followed?
+      </h3>
+      {/* There before its text, so that dp's answer is read out when it comes. */}
+      <div role="status">
+        {named && !dp && !followed.error && <p className="muted">Checking…</p>}
+        {dp && (
+          <p data-testid="decision-followed-dp" data-state={dp.state}>
+            <span className="muted">dp&apos;s own check: </span>
+            {isViolated(dp) && <Icon name="warning" size={13} />} {followedText(dp)}
+          </p>
+        )}
+      </div>
       {!named ? (
         <p>
           {NO_RULE}
           {canEdit && " Add one under Compliance."}
         </p>
       ) : !dp ? (
-        followed.error ? (
+        followed.error && (
           <p className="error-text" role="alert">
             Could not ask what dp finds: {followed.error}{" "}
-            <button type="button" className="small" onClick={followed.retry}>
+            <button
+              type="button"
+              className="small"
+              onClick={() => {
+                // The button goes with the error.
+                heading.current?.focus();
+                followed.retry();
+              }}
+            >
               Try again
             </button>
-          </p>
-        ) : (
-          <p className="muted" role="status">
-            Checking…
           </p>
         )
       ) : (
         <>
-          <p role="status" data-testid="decision-followed-dp" data-state={dp.state}>
-            <span className="muted">dp&apos;s own check: </span>
-            {isViolated(dp) && <Icon name="warning" size={13} />} {followedText(dp)}
-          </p>
           {dp.findings.length > 0 && (
             <ul data-testid="decision-followed-findings">
               {dp.findings.map((f) => {
@@ -73,7 +87,7 @@ export function FollowedSection({ d, state, canEdit, followed, onReveal }: { d: 
                     {f.title}
                     {f.acknowledged && <span className="muted small"> (acknowledged)</span>}{" "}
                     {go && (
-                      <button type="button" className="chip link-chip" onClick={go} aria-label={`Show ${targets.targetName(f.target)}: ${f.title}`}>
+                      <button type="button" className="chip link-chip" onClick={go} aria-label={`${targets.targetName(f.target)}, show it: ${f.title}`}>
                         {targets.targetName(f.target)}
                       </button>
                     )}
@@ -106,7 +120,7 @@ export function FollowedSection({ d, state, canEdit, followed, onReveal }: { d: 
               <p key={r.id} className="small">
                 {note ?? <span className="muted">Checked with the rule </span>}{" "}
                 {open ? (
-                  <button type="button" className="link small" onClick={open} title={`${r.id}: show it on the Rules page`}>
+                  <button type="button" className="link small" onClick={open} aria-label={note ? `Show the rule: ${title}` : undefined} title={`${r.id}: show it on the Rules page`}>
                     {note ? "Show the rule" : title}
                   </button>
                 ) : (
