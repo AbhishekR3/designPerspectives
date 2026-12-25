@@ -1,0 +1,8 @@
+{
+  "results": [
+    {
+      "entry": "0005",
+      "verdict": "cannot-tell",
+      "statements": [
+        {
+          "text": "The decision says th

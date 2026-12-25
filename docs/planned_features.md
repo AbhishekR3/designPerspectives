@@ -564,11 +564,11 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Status: Proposed, after 1.0.0
 - Feature Information: The `check-decisions` task of Wave 11 also reads calls seen by System Testing, so a decision such as "service A never calls service B" is checked against what really happened.
 - Feature Value to this tool: A decision is checked against behaviour, not only against the model and the code.
-- Current Implementation: `check-decisions` (Wave 11) reads the model and the code only. System Testing keeps a run log in memory (RUN-06).
+- Current Implementation: `check-decisions` (built in Wave 11, COD-18) reads the model, what people wrote about it and the code, and nothing that runs. System Testing keeps a run log in memory (RUN-06).
 - Proposal: [interpretation] Offer the run log's call list (method, path, relationship, status; no bodies) as one more labelled block, "observed", in the preview. Validate with a decision that the log contradicts.
 - Technical Notes:
   - Size: S to M.
-  - Links: RUN-06, REC-04, Wave 11.
+  - Links: RUN-06, REC-04, COD-18.
 - Non-Technical Notes: A short run log is weak evidence; the block says how many calls it holds.
 
 ---

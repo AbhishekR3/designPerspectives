@@ -281,3 +281,18 @@ describe("the row of a decision", () => {
     expect(saidOfReviews(left)).toEqual([rowsOut(1), tasksOut(1)]);
   });
 });
+
+describe("what was made from BMO's answers", () => {
+  it("is kept, and the report says that it can repeat what is left out", async () => {
+    const dir = projectOf(LOOP);
+    const c = client(dir);
+    await ok(c.post("/api/checklist", { text: "Not followed: Wombat rule", kind: "task", source: "bmo" }));
+    await ok(c.post("/api/comments", { kind: "comment", text: "BMO suggested: Not followed: Wombat rule", target: { type: "element", id: "a" } }));
+    await ok(c.post("/api/checklist", { text: "Buy milk", kind: "task" }));
+    const said = async (choices: Parameters<typeof exported>[1]) => formatReport((await exported(dir, choices)).report).match(/NOT left out: .* made from BMO's answers/g);
+    expect(await said({ with: ["checklist"] })).toBeNull();
+    expect(await said({ with: ["checklist"], without: ["decisions"] })).toEqual(["NOT left out: 2 tasks and comments made from BMO's answers"]);
+    expect(await said({ without: ["library"] })).toEqual(["NOT left out: 1 task or comment made from BMO's answers"]);
+    expect(await said({ without: ["library", "comments"] })).toBeNull();
+  });
+});

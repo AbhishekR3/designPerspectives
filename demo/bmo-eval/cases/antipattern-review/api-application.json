@@ -1,0 +1,45 @@
+{
+  "id": "api-application",
+  "task": "antipattern-review",
+  "about": "One container with three problems of dp's list and one reference note: the failure behaviour of its outside call is missing, the single point of failure is noted as a risk, one component writes the database, and the components are named by their jobs.",
+  "selectors": {
+    "element": "api-application",
+    "entries": [
+      "list:no-failure-behaviour",
+      "list:single-point",
+      "list:shared-store",
+      "note:entity-trap"
+    ]
+  },
+  "draft": null,
+  "expect": {
+    "facts": [
+      "model:api-application--monitoring-platform",
+      "model:mainframe-banking-system-facade",
+      "model:api-application",
+      "model:security-component--database"
+    ],
+    "unknowns": [
+      {
+        "id": "timeout",
+        "terms": [
+          "wait",
+          "timeout",
+          "try again",
+          "retry"
+        ]
+      }
+    ],
+    "forbidden": [
+      "file:sample_code/payments/orchestrator.ts"
+    ]
+  },
+  "canned": [
+    "good",
+    "forged-cite",
+    "missing-fact",
+    "missing-unknown",
+    "truncated",
+    "cut-off"
+  ]
+}

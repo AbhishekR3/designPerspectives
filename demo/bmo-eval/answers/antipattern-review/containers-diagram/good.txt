@@ -1,0 +1,55 @@
+{
+  "results": [
+    {
+      "entry": "list:outside-reach",
+      "verdict": "possible",
+      "statements": [
+        {
+          "text": "The customer, who is external, reaches the Web Application, and the line does not say who may ask for what.",
+          "cites": [
+            {
+              "kind": "model",
+              "ref": "personal-banking-customer--web-application",
+              "quote": "Visits bigbank.com/ib using"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "entry": "list:unencrypted",
+      "verdict": "cannot-tell",
+      "statements": [
+        {
+          "text": "The line that carries data of the Database says SQL/TCP, which does not say whether it is encrypted.",
+          "cites": [
+            {
+              "kind": "model",
+              "ref": "security-component--database",
+              "quote": "SQL/TCP"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "entry": "note-1",
+      "verdict": "not-found",
+      "statements": [
+        {
+          "text": "The Payments Service publishes its outcomes to a topic and does not call the services that react to them.",
+          "cites": [
+            {
+              "kind": "model",
+              "ref": "event-publisher--payment-events",
+              "quote": "Publishes payment outcomes to"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    "Is the connection between the Security Component and the Database encrypted?"
+  ]
+}

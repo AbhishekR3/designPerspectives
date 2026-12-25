@@ -115,6 +115,10 @@
           "value": "required"
         },
         {
+          "flags": "--decisions <list>",
+          "value": "required"
+        },
+        {
           "flags": "--diagram <key>",
           "value": "required"
         },
@@ -124,6 +128,10 @@
         },
         {
           "flags": "--element <id>",
+          "value": "required"
+        },
+        {
+          "flags": "--entries <list>",
           "value": "required"
         },
         {

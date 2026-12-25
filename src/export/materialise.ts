@@ -23,7 +23,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { CHECKLIST_DIR } from "../core/checklist.js";
+import { CHECKLIST_DIR, takenFromBmo } from "../core/checklist.js";
 import { COMMENTS_DIR } from "../core/comments.js";
 import { DECISION_FILE_RE, DECISIONS_DIR } from "../core/decisions.js";
 import { isReferenceFile, REFERENCE_DIR } from "../core/reference.js";
@@ -31,7 +31,9 @@ import { commitDay, findRepo, GitError, GitSnapshot, recordFilesAt, resolveRef, 
 import { withoutProperties } from "../core/modelEdits.js";
 import { isObj, stableJson, type Obj } from "../core/util.js";
 import { ARCH_DIR, NotFound, Project, SIDECAR_FILE, WORKSPACE_FILE } from "../core/project.js";
+import { BMO_SUGGESTED } from "../shared/bmoReview.js";
 import type { RoleDef } from "../shared/permissions.js";
+import type { ChecklistItem } from "../shared/types.js";
 import { NOT_AVAILABLE_YET, removedProperties, type ExportChoices, type WithoutName } from "./options.js";
 
 export interface MaterialiseOptions {
@@ -106,6 +108,8 @@ export interface LeftOutRows {
   followUps: number;
   /** The comments made from any of these rows that are in the export: they stay with the comments. */
   comments: number;
+  /** With something left out by choice: the tasks and comments in the export that were made from BMO's answers. Nothing says what they are about. */
+  bmoWords: number;
 }
 
 /** The findings whose title names something of what a choice leaves out, by the start of their rule's ID. */
@@ -119,6 +123,9 @@ const FINDINGS_ABOUT: Partial<Record<WithoutName, readonly string[]>> = {
 
 /** The file of an item as the checklist names it (recordFiles.ts); any other name in the folder is no item. */
 const ITEM_FILE = /^k-[0-9a-f]{10}\.json$/;
+
+/** Whether a comment was made from an answer of BMO ("Add as a comment"). */
+const saysBmo = (thread: unknown): boolean => isObj(thread) && typeof thread.text === "string" && thread.text.startsWith(BMO_SUGGESTED);
 
 /**
  * The files without the rows of design reviews that repeat what is not exported, and without the follow-ups made from them. The text of
@@ -164,23 +171,26 @@ function withoutRows(files: readonly Copied[], choices: ExportChoices): { files:
     if (typeof item.id === "string") rowIds.add(item.id);
     if (typeof item.comment === "string" && has.has(`${COMMENTS_DIR}/${item.comment}.json`)) threads.add(item.comment);
   }
+  const some = choices.without.size > 0;
+  const bmoComments = some ? files.filter((f) => f.rel.startsWith(`${COMMENTS_DIR}/`) && saysBmo(parsed(f))).length : 0;
   if (!choices.with.has("checklist")) {
     const others = files.filter((f) => f !== old && !f.rel.startsWith(`${CHECKLIST_DIR}/`));
-    return { files: others, leftOut: { draftReviews: 0, rows: 0, followUps: 0, comments: threads.size } };
+    return { files: others, leftOut: { draftReviews: 0, rows: 0, followUps: 0, comments: threads.size, bmoWords: bmoComments } };
   }
   const isLeftOut = (item: unknown): boolean => isObj(item) && [item.id, item.followUpOf].some((id) => typeof id === "string" && rowIds.has(id));
   const followUps = [...items.values(), ...oldItems].filter((item) => isObj(item) && isLeftOut(item) && !isObj(item.review)).length;
 
   const kept = files.filter((f) => !isLeftOut(items.get(f)));
+  const bmoTasks = some ? [...items.values()].filter((i) => isObj(i) && !isLeftOut(i) && takenFromBmo(i as Pick<ChecklistItem, "source" | "kind" | "author">)).length : 0;
   // An earlier dp's single file counts only while there is no item file. Without the last of those it must not count again.
   const noItemLeft = items.size > 0 && !kept.some(isItem);
   const out = kept.flatMap((f): Copied[] => {
     if (f !== old) return [f];
     if (noItemLeft) return [];
-    const some = oldItems.filter((i) => !isLeftOut(i));
-    return isObj(oldData) && some.length < oldItems.length ? [{ rel: f.rel, data: Buffer.from(stableJson({ ...oldData, items: some }), "utf-8") }] : [f];
+    const rest = oldItems.filter((i) => !isLeftOut(i));
+    return isObj(oldData) && rest.length < oldItems.length ? [{ rel: f.rel, data: Buffer.from(stableJson({ ...oldData, items: rest }), "utf-8") }] : [f];
   });
-  return { files: out, leftOut: { draftReviews: reviews.size, rows, followUps, comments: threads.size } };
+  return { files: out, leftOut: { draftReviews: reviews.size, rows, followUps, comments: threads.size, bmoWords: bmoTasks + bmoComments } };
 }
 
 function fromDisk(root: string, choices: ExportChoices): Copied[] {

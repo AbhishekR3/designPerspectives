@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { fakeBackend, ratingsAnswer, reviewAnswer } from "../../src/assistant/fakeBackend.js";
 import { parseSelectors, planTask, previewOf, runBmo, type BmoEnv } from "../../src/assistant/runTask.js";
-import { NO_ANSWER, NO_CITATION, ONLY_THE_DECISION } from "../../src/assistant/reviewRows.js";
+import { NO_ANSWER, NO_CITATION, ONLY_DECISIONS } from "../../src/assistant/reviewRows.js";
 import { defaultSettings } from "../../src/assistant/settings.js";
 import { DiskCode } from "../../src/core/codeFiles.js";
 import { Drafts } from "../../src/core/drafts.js";
@@ -139,7 +139,7 @@ describe("check-decisions", () => {
         { task: "check-decisions", diagram: CONTAINERS, decisions: ["0002"] },
         reviewAnswer([{ entry: "0002", verdict: "possibly-violated", statements: [{ text: "This goes against decision 0002.", cites: refs }] }]),
       );
-    expect((await violated([{ kind: "decision", ref: "0002" }])).result.review?.rows[0]).toMatchObject({ ok: false, problem: ONLY_THE_DECISION });
+    expect((await violated([{ kind: "decision", ref: "0002" }])).result.review?.rows[0]).toMatchObject({ ok: false, problem: ONLY_DECISIONS });
     expect((await violated([{ kind: "decision", ref: "0002" }, cite("database")])).result.review?.rows[0]).toMatchObject({ ok: true });
   });
 
@@ -202,7 +202,7 @@ describe("the ways out", () => {
     const e = env();
     e.project.edit((ws) => {
       const el = ws.model.softwareSystems.flatMap((s) => s.containers ?? []).find((x) => x.id === "session-cache")!;
-      el.properties = { ...el.properties, "dp.sensitive": JSON.stringify(["zebra passcodes"]) };
+      el.properties = { ...el.properties, "dp.sensitive": JSON.stringify([{ item: "zebra passcodes", level: "restricted" }]) };
       const api = ws.model.softwareSystems.flatMap((s) => s.containers ?? []).find((x) => x.id === "api-application")!;
       api.properties = { ...api.properties, "dp.characteristics": JSON.stringify([{ name: "Scalability", rating: 3, by: "Quentin Rater", date: "2026-12-01" }]) };
     });

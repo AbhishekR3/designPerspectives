@@ -1,0 +1,54 @@
+{
+  "results": [
+    {
+      "entry": "0007",
+      "verdict": "holds",
+      "statements": [
+        {
+          "text": "The decision keeps sessions in the Session Cache.",
+          "cites": [
+            {
+              "kind": "decision",
+              "ref": "0007",
+              "quote": "Sessions are kept in the Session Cache (Redis)."
+            }
+          ]
+        },
+        {
+          "text": "The Security Component stores sessions in it.",
+          "cites": [
+            {
+              "kind": "model",
+              "ref": "security-component--session-cache",
+              "quote": "Stores sessions and one-time passcodes in"
+            }
+          ]
+        },
+        {
+          "text": "The Payments Controller looks up session tokens in it.",
+          "cites": [
+            {
+              "kind": "model",
+              "ref": "payments-controller--session-cache",
+              "quote": "Looks up session tokens in"
+            }
+          ]
+        },
+        {
+          "text": "`sessionUser` reads the session from the cache.",
+          "cites": [
+            {
+              "kind": "file",
+              "ref": "sample_code/payments/session.ts",
+              "lines": "7-9",
+              "quote": "sessionUser"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    "Does any web server still keep a session in memory?"
+  ]
+}

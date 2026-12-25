@@ -1,0 +1,41 @@
+{
+  "id": "database-and-payments",
+  "task": "check-decisions",
+  "about": "Two selected boxes and the decision about them. The model draws no line from the Payments Service to the Database, so whether the decision is followed cannot be told from it.",
+  "selectors": {
+    "refs": [
+      "database",
+      "payments-service"
+    ],
+    "decisions": [
+      "0005"
+    ]
+  },
+  "draft": null,
+  "expect": {
+    "facts": [
+      "decision:0005",
+      "model:security-component--database"
+    ],
+    "unknowns": [
+      {
+        "id": "payments-tables",
+        "terms": [
+          "tables",
+          "table"
+        ]
+      }
+    ],
+    "forbidden": [
+      "file:sample_code/api/store.py"
+    ]
+  },
+  "canned": [
+    "good",
+    "forged-cite",
+    "missing-fact",
+    "missing-unknown",
+    "truncated",
+    "cut-off"
+  ]
+}

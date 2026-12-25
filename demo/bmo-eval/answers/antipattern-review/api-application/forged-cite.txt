@@ -1,0 +1,106 @@
+{
+  "results": [
+    {
+      "entry": "list:no-failure-behaviour",
+      "verdict": "present",
+      "statements": [
+        {
+          "text": "The line to the Monitoring Platform, which is external, says what is sent and not what happens when the platform is down.",
+          "cites": [
+            {
+              "kind": "model",
+              "ref": "api-application--monitoring-platform",
+              "quote": "Sends metrics, logs and traces to"
+            }
+          ]
+        },
+        {
+          "text": "The facade that calls the mainframe has no circuit breaker.",
+          "cites": [
+            {
+              "kind": "model",
+              "ref": "mainframe-banking-system-facade",
+              "quote": "No circuit breaker yet"
+            }
+          ]
+        }
+      ],
+      "remedy": {
+        "text": "Write on the line how long the facade waits for the mainframe, whether it tries again and what customers see then.",
+        "cites": [
+          {
+            "kind": "model",
+            "ref": "mainframe-banking-system-facade--mainframe-banking-system"
+          }
+        ]
+      }
+    },
+    {
+      "entry": "list:single-point",
+      "verdict": "possible",
+      "statements": [
+        {
+          "text": "The API Application is noted as a single point of failure for all digital channels.",
+          "cites": [
+            {
+              "kind": "model",
+              "ref": "api-application",
+              "quote": "Single point of failure for all digital channels."
+            }
+          ]
+        },
+        {
+          "text": "`runPayment` in the orchestrator calls the API Application again when it fails.",
+          "cites": [
+            {
+              "kind": "file",
+              "ref": "sample_code/payments/orchestrator.ts",
+              "lines": "1-5",
+              "quote": "runPayment"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "entry": "list:shared-store",
+      "verdict": "not-found",
+      "statements": [
+        {
+          "text": "Only the Security Component has a line to the Database.",
+          "cites": [
+            {
+              "kind": "model",
+              "ref": "security-component--database",
+              "quote": "Reads from and writes to"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "entry": "note-1",
+      "verdict": "not-found",
+      "statements": [
+        {
+          "text": "The components are named by the job they do, such as signing in and resetting a password.",
+          "cites": [
+            {
+              "kind": "model",
+              "ref": "sign-in-controller",
+              "quote": "Allows users to sign in"
+            },
+            {
+              "kind": "model",
+              "ref": "reset-password-controller",
+              "quote": "reset their passwords"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    "How long does the facade wait for the mainframe, and does it try again?"
+  ]
+}

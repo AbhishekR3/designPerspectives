@@ -1,0 +1,31 @@
+{
+  "results": [
+    {
+      "entry": "0005",
+      "verdict": "cannot-tell",
+      "statements": [
+        {
+          "text": "The decision says that the Payments Service reads and writes its own tables in the main schema.",
+          "cites": [
+            {
+              "kind": "decision",
+              "ref": "0005",
+              "quote": "reads and writes its own tables in the main schema"
+            }
+          ]
+        },
+        {
+          "text": "The only line to the Database in the material comes from the Security Component.",
+          "cites": [
+            {
+              "kind": "model",
+              "ref": "security-component--database",
+              "quote": "Reads from and writes to"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "unknowns": []
+}

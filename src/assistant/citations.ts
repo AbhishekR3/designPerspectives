@@ -132,6 +132,21 @@ const quoteOf = (c: BmoCite): string | undefined => (typeof c.quote === "string"
 /** Whether `quote` is in `text` (spaces and letter case ignored, may span lines). */
 const inText = (text: string, quote: string): boolean => findIn(text.split("\n"), 1, quote) !== null;
 
+const squashed = new WeakMap<CiteIndex, Map<string, string>>();
+const SQUASHED_MAX = 8;
+
+/** `inText` for the text of an object, which can be that of a whole system: an answer has hundreds of cites of it, so the last few texts are squashed once. */
+function inObject(idx: CiteIndex, text: string, quote: string): boolean {
+  let texts = squashed.get(idx);
+  if (!texts) squashed.set(idx, (texts = new Map()));
+  let s = texts.get(text);
+  if (s === undefined) {
+    if (texts.size >= SQUASHED_MAX) texts.clear();
+    texts.set(text, (s = squashSpace(text).toLowerCase()));
+  }
+  return s.includes(squashSpace(quote).toLowerCase());
+}
+
 /** The decision id ("0003") a ref names: "3", "0003", "ADR-3", "decision 3", "0003-use-a-queue.md"; null for anything else. */
 export function decisionId(ref: string): string | null {
   const m = /^(?:adr|decision)?[\s#-]*0*(\d{1,6})(?:-[\p{L}\p{N}_.-]*)?$/iu.exec(squashSpace(ref));
@@ -341,7 +356,7 @@ export function checkCite(c: BmoCite, idx: CiteIndex, opts: VerifyOptions): BmoC
       const id = squashSpace(ref).replace(/^(?:model|element|relationship):\s*/i, "");
       const o = idx.objects.get(id);
       if (!o) return bad(c, opts.inVersion && !opts.inVersion(id) ? NOT_IN_VERSION : NOT_SENT);
-      if (quote !== undefined && !inText(o.text, quote)) return bad(c, QUOTE_MISSING);
+      if (quote !== undefined && !inObject(idx, o.text, quote)) return bad(c, QUOTE_MISSING);
       return good(c, objectTarget(idx, id));
     }
     case "note": {
@@ -477,9 +492,14 @@ const AFTER = "(?![\\p{L}\\p{N}_])";
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 
 interface Pattern {
-  re: RegExp;
+  /** The name as `sameCase` writes it: a statement that does not hold it needs no expression, and a large model has thousands. */
+  has: string;
+  re: () => RegExp;
   ref: string;
 }
+
+/** Letter case taken out, for a first look: whatever an expression with the flag `i` takes for the same is the same here. */
+const sameCase = (s: string): string => s.toLowerCase().toUpperCase();
 
 /** Short names (4 characters or fewer) and all-caps names match with their exact case; others in any case. */
 function exactCase(text: string, given: boolean): boolean {
@@ -514,7 +534,8 @@ function patternsOf(idx: CiteIndex): Pattern[] {
     const key = `${cs ? "c" : "i"}\u0000${cs ? text : text.toLowerCase()}\u0000${ref}`;
     if (seen.has(key)) return;
     seen.add(key);
-    out.push({ re: termRe(text, cs), ref });
+    let re: RegExp | undefined;
+    out.push({ has: sameCase(text), re: () => (re ??= termRe(text, cs)), ref });
   };
   for (const m of idx.names) add(m.text, m.ref, m.exactCase);
   for (const [id, o] of [...idx.objects].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
@@ -583,8 +604,9 @@ export function refersTo(text: string, idx: CiteIndex): string[] {
     const p = hits.get(ref);
     if (p === undefined || pos < p) hits.set(ref, pos);
   };
+  const flat = sameCase(t);
   for (const p of patternsOf(idx)) {
-    const m = p.re.exec(t);
+    const m = flat.includes(p.has) ? p.re().exec(t) : null;
     if (m) hit(p.ref, m.index);
   }
   for (const m of t.matchAll(DECISION_RE)) {

@@ -14,7 +14,7 @@
 import { decisionId } from "./citations.js";
 import type { RatingsAnswer, ReviewAnswer, ReviewResult } from "./reviewAnswer.js";
 import { joinLines, terminalLine } from "../core/util.js";
-import { bmoVerdictLabel, disagreement, entryKey, namesProblem } from "../shared/bmoReview.js";
+import { bmoVerdictLabel, disagreement, entryKey, namesProblem, reviewRowTitle } from "../shared/bmoReview.js";
 import { nameFinder, STARS_MAX, STARS_MIN, STARS_STEP } from "../shared/characteristics.js";
 import type { BmoCitedAnswer, BmoRatingRow, BmoRatings, BmoReview, BmoReviewRow, BmoReviewScope, DesignReviewCheck } from "../shared/types.js";
 
@@ -30,7 +30,7 @@ export interface AskedEntry {
 
 export const NO_ANSWER = "No answer.";
 export const NO_CITATION = "No citation dp could check.";
-export const ONLY_THE_DECISION = "It cites only the decision, and nothing of the design that goes against it.";
+export const ONLY_DECISIONS = "It cites only decisions, and nothing of the design that goes against this one.";
 export const NO_STARS = "BMO proposes no stars.";
 export const OFF_SCALE = `is not on the scale: ${STARS_MIN} to ${STARS_MAX} stars in steps of ${STARS_STEP}.`;
 
@@ -49,7 +49,7 @@ const quoted = (s: string): string => `"${clipped(s)}"`;
 
 /**
  * Which of the things asked about BMO means: its key as the prompt writes it or as a request does, or, where only one can be meant,
- * that key without its first part, the title, or the row's text; a heading copied with its marks counts too. Undefined: none, or more
+ * that key without its first part, the title, or the row's text; a heading or a bold text copied with its marks counts too. Undefined: none, or more
  * than one.
  */
 function finder(asked: readonly AskedEntry[]): (written: string) => AskedEntry | undefined {
@@ -66,8 +66,10 @@ function finder(asked: readonly AskedEntry[]): (written: string) => AskedEntry |
     const w = written
       .trim()
       .replace(/^#{1,6}\s+/, "")
-      .replace(/^["'`]|["'`]$/g, "")
+      .replace(/^["'`*]{1,2}|["'`*]{1,2}$/g, "")
       .toLowerCase();
+    // What more than one of them is called is not taken for the one that its first word names.
+    if (names.get(w) === null && !keys.has(w)) return undefined;
     const first = w.split(/\s/, 1)[0] ?? "";
     for (const c of [w, first, first.replace(/[:.,]$/, "")]) {
       const hit = keys.get(c) ?? names.get(c);
@@ -78,9 +80,9 @@ function finder(asked: readonly AskedEntry[]): (written: string) => AskedEntry |
   };
 }
 
-/** Whether one of these statements is shown and has a cite that holds. `but`: a decision that is no proof here, by its number. */
-const provenBy = (checked: BmoCitedAnswer, indexes: readonly number[], but?: string): boolean =>
-  checked.shown.some((s) => indexes.includes(s.index) && s.cites.some((c) => c.ok && !(but !== undefined && c.target?.to === "decision" && c.target.id === but)));
+/** Whether one of these statements is shown and has a cite that holds. `ofDesign`: of something else than a decision. */
+const provenBy = (checked: BmoCitedAnswer, indexes: readonly number[], ofDesign = false): boolean =>
+  checked.shown.some((s) => indexes.includes(s.index) && s.cites.some((c) => c.ok && !(ofDesign && c.target?.to === "decision")));
 
 export function reviewRows(a: Pick<ReviewAnswer, "results">, checked: BmoCitedAnswer, asked: readonly AskedEntry[], scope: BmoReviewScope): BmoReview {
   const find = finder(asked);
@@ -97,9 +99,9 @@ export function reviewRows(a: Pick<ReviewAnswer, "results">, checked: BmoCitedAn
     const { from, text, dp } = e;
     const r = given.get(e);
     if (!r) return { from, text, verdict: null, statements: [], ok: false, problem: NO_ANSWER, dp };
-    // A decision does not show that the design goes against it. What a draft removes has nothing else to cite, so there it counts.
-    const itself = from.type === "decision" && scope.type !== "changes" ? from.id : undefined;
-    const problem = !namesProblem(r.verdict) || provenBy(checked, r.reasons, itself) ? null : provenBy(checked, r.reasons) ? ONLY_THE_DECISION : NO_CITATION;
+    // A decision does not show that the design goes against one. What a draft removes has nothing else to cite, so there it counts.
+    const ofDesign = from.type === "decision" && scope.type !== "changes";
+    const problem = !namesProblem(r.verdict) || provenBy(checked, r.reasons, ofDesign) ? null : provenBy(checked, r.reasons) ? ONLY_DECISIONS : NO_CITATION;
     const remedy = r.remedy ?? r.suggestion?.reason;
     const apart = disagreement(dp.state, r.verdict);
     return {
@@ -142,23 +144,49 @@ export function ratingRows(a: Pick<RatingsAnswer, "ratings">, checked: BmoCitedA
 
 // ------------------------------------------------------------------ as Markdown, for Copy
 
+/** What follows a statement, such as where its cites lead (`dp bmo run`); Copy takes the statement alone. */
+export type StatementMark = (s: BmoCitedAnswer["shown"][number]) => string;
+const noMark: StatementMark = () => "";
+
 /** A row's shown statements as bullets under it; what dp holds back is not copied. */
-const bullets = (checked: BmoCitedAnswer, indexes: readonly number[], before = ""): string[] =>
-  checked.shown.filter((s) => indexes.includes(s.index)).map((s) => `  - ${before}${joinLines(s.text).trim()}`);
+const bullets = (checked: BmoCitedAnswer, indexes: readonly number[], mark: StatementMark, before = ""): string[] =>
+  checked.shown.filter((s) => indexes.includes(s.index)).map((s) => `  - ${before}${joinLines(s.text).trim()}${mark(s)}`);
 
 const why = (problem: string | undefined): string => (problem === undefined ? "" : ` (${problem.replace(/\.$/, "")})`);
 
-export function reviewMarkdown(r: BmoReview, checked: BmoCitedAnswer): string {
+/** Most findings named in dp's line of a row. */
+const DP_FINDINGS_NAMED = 3;
+
+/** dp's own word about a row, so that a copied answer never carries BMO's alone. It never says "nothing" where dp did not look. */
+function dpLine({ state, findings, more, reasons }: DesignReviewCheck): string {
+  const titles = findings.slice(0, DP_FINDINGS_NAMED).map((f) => `${joinLines(f.title)}${f.acknowledged && state === "found" ? " (acknowledged)" : ""}`);
+  const rest = findings.length + more - titles.length;
+  const named = `${titles.join("; ")}${rest > 0 ? ` (and ${rest} more)` : ""}`;
+  const word: Record<DesignReviewCheck["state"], string> = {
+    found: `found: ${named}`,
+    acknowledged: `found, and it is acknowledged: ${named}`,
+    clear: "found nothing",
+    "not-checked": `could not check everything${reasons[0] ? `: ${joinLines(reasons[0])}` : ""}`,
+    "switched-off": "did not look: the rule is switched off",
+    gone: "the finding is no longer there",
+    none: "has no check for this",
+  };
+  return `  - dp's own check: ${word[state]}`;
+}
+
+export function reviewMarkdown(r: BmoReview, checked: BmoCitedAnswer, mark: StatementMark = noMark): string {
   return r.rows
     .flatMap((row) => [
-      `- ${row.text}: ${row.verdict === null ? "no answer" : `**${bmoVerdictLabel(row.verdict)}**${why(row.problem)}`}`,
-      ...bullets(checked, row.statements),
-      ...(row.remedy === undefined ? [] : bullets(checked, [row.remedy], row.status ? `${row.status}? ` : "What to do: ")),
+      `- ${joinLines(reviewRowTitle(row))}: ${row.verdict === null ? "no answer" : `**${bmoVerdictLabel(row.verdict)}**${why(row.problem)}`}`,
+      ...bullets(checked, row.statements, mark),
+      ...(row.remedy === undefined ? [] : bullets(checked, [row.remedy], mark, row.status ? `${row.status}? ` : "What to do: ")),
+      dpLine(row.dp),
+      ...(row.disagreement === undefined ? [] : [`  - ${row.disagreement}`]),
     ])
     .join("\n");
 }
 
-export function ratingsMarkdown(r: BmoRatings, checked: BmoCitedAnswer): string {
+export function ratingsMarkdown(r: BmoRatings, checked: BmoCitedAnswer, mark: StatementMark = noMark): string {
   const stars = (n: number | null): string => (n === null ? "none" : String(n));
-  return r.rows.flatMap((row) => [`- **${row.name}**: current ${stars(row.current)}, needed ${stars(row.needed)}${why(row.problem)}`, ...bullets(checked, row.statements)]).join("\n");
+  return r.rows.flatMap((row) => [`- **${row.name}**: current ${stars(row.current)}, needed ${stars(row.needed)}${why(row.problem)}`, ...bullets(checked, row.statements, mark)]).join("\n");
 }

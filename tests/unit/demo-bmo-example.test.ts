@@ -1,8 +1,10 @@
-/** Wave 25a: the demo's example reply (demo/bmo-example/) still matches the demo prompt and is checked as a good answer: every statement cited, none held back. */
+/** The demo's example replies (demo/bmo-example/) still match the demo prompts and are checked as good answers: every statement cited, none held back. */
 
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { REVIEW_LIST } from "../../src/core/designReview.js";
+import type { BmoReviewRow } from "../../src/shared/types.js";
 import { client, demoDir, ok } from "./helpers.js";
 
 const EXAMPLE = path.resolve(import.meta.dirname, "../../demo/bmo-example");
@@ -29,5 +31,26 @@ describe("demo/bmo-example", () => {
       expect(s.status).toBe("cited");
       expect(s.cites.every((x: { ok: boolean }) => x.ok)).toBe(true);
     }
+  });
+
+  it("its review prompt is the one dp writes for dp's list on the API Application, and its reply gives every row, two of them against dp's own check", async () => {
+    const c = client(demoDir({ withSampleNotes: true }));
+    const body = { task: "antipattern-review", element: "api-application", entries: REVIEW_LIST.map((p) => `list:${p.key}`) };
+    const pv = await ok(c.post("/api/bmo/preview", { ...body, route: "handoff" }));
+    const offer = await ok(c.post("/api/bmo/handoff", { ...body, hash: pv.hash }));
+    expect(offer.prompt).toBe(read("review-prompt.md"));
+    expect(read("README.md")).toContain(offer.hash);
+
+    const result = await ok(c.post("/api/bmo/handoff/result", { ...body, reply: read("review-reply.json") }));
+    const { answer, review } = result;
+    expect(answer.heldBack).toEqual([]);
+    for (const s of answer.shown) expect(s.cites.every((x: { ok: boolean }) => x.ok)).toBe(true);
+    expect(review.ignored).toEqual([]);
+    const rows = review.rows as BmoReviewRow[];
+    expect(rows).toHaveLength(REVIEW_LIST.length);
+    expect(rows.filter((r) => !r.ok)).toEqual([]);
+    expect(new Set(rows.map((r) => r.verdict))).toEqual(new Set(["present", "possible", "not-found", "cannot-tell"]));
+    expect(rows.some((r) => r.remedy !== undefined)).toBe(true);
+    expect(rows.flatMap((r) => (r.disagreement ? [r.from.id] : []))).toEqual(["loop", "outside-reach"]);
   });
 });

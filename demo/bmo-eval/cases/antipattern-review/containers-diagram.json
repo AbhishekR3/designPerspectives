@@ -1,0 +1,42 @@
+{
+  "id": "containers-diagram",
+  "task": "antipattern-review",
+  "about": "A diagram as the part: what faces the outside, whether the line that carries sensitive data is encrypted, and whether the containers are a distributed monolith.",
+  "selectors": {
+    "diagram": "containers-internet-banking-system",
+    "entries": [
+      "list:outside-reach",
+      "list:unencrypted",
+      "note:distributed-monolith"
+    ]
+  },
+  "draft": null,
+  "expect": {
+    "facts": [
+      "model:personal-banking-customer--web-application",
+      "model:security-component--database",
+      "model:event-publisher--payment-events"
+    ],
+    "unknowns": [
+      {
+        "id": "encryption",
+        "terms": [
+          "encrypt",
+          "encrypted",
+          "encryption"
+        ]
+      }
+    ],
+    "forbidden": [
+      "file:sample_code/pipeline/mask_pii.py"
+    ]
+  },
+  "canned": [
+    "good",
+    "forged-cite",
+    "missing-fact",
+    "missing-unknown",
+    "truncated",
+    "cut-off"
+  ]
+}

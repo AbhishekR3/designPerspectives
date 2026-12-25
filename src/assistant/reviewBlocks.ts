@@ -16,14 +16,14 @@ import { inPageOrder, type FindingItem } from "../core/findings.js";
 import type { MeasuredModel } from "../core/metrics.js";
 import { elementSummary, type Index } from "../core/modelEdits.js";
 import { elementsOfTarget } from "../core/targets.js";
-import { isObj, joinLines } from "../core/util.js";
+import { isObj } from "../core/util.js";
 import { isStars, neededFor, STARS_MAX, STARS_MIN, STARS_STEP } from "../shared/characteristics.js";
 import { instabilityText } from "../shared/metricFigures.js";
 import { isRuleId, ruleDef, type RuleId } from "../shared/rules.js";
 import type { BmoReviewScope, ChangeSet, CharacteristicDef, Decision, Diagram, ObjectChange, ReferenceEntry } from "../shared/types.js";
-import { DECISION_SECTION_FULL, decisionItem, modelItem, plainItem, type LeftOut, type PackItem } from "./contextPack.js";
+import { decisionItem, modelItem, plainItem, type LeftOut, type PackItem } from "./contextPack.js";
 import { objectWords } from "./packNotes.js";
-import { asLines, oneLine } from "./modelText.js";
+import { asLines, oneLine, oneRow } from "./modelText.js";
 
 const q = (s: string): string => JSON.stringify(s);
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
@@ -43,6 +43,8 @@ export interface ReviewScope {
   diagram?: string;
   /** Objects a draft removes: what is decided about them still counts. */
   removed: string[];
+  /** What the elements were in that a draft removes: a decision about a container is about a component that goes out of it. */
+  removedFrom?: string[];
   /** What dp's own checks cannot say anything about, in words. */
   unchecked: string[];
 }
@@ -102,8 +104,8 @@ export function scopeBehind(idx: Index, key: string): ReviewScope | null {
   return known && { ...known, shown: { type: "diagram", name: titleOf(idx, ref), id: key }, diagram: key };
 }
 
-/** What a draft changes: `idx` is the draft's, `title` its title. Moved boxes and styles are no changes of the design. */
-export function changesScope(idx: Index, cs: Pick<ChangeSet, "elements" | "relationships">, title: string): ReviewScope {
+/** What a draft changes: `idx` is the draft's, `was` that of its base, `title` its title. Moved boxes and styles are no changes of the design. */
+export function changesScope(idx: Index, was: Index, cs: Pick<ChangeSet, "elements" | "relationships">, title: string): ReviewScope {
   const here = (list: readonly ObjectChange[]) => list.filter((c) => c.change !== "removed").map((c) => c.id);
   const elements = here(cs.elements).filter((id) => idx.elements.has(id));
   const lines = here(cs.relationships).filter((id) => idx.relationships.has(id));
@@ -115,6 +117,7 @@ export function changesScope(idx: Index, cs: Pick<ChangeSet, "elements" | "relat
     elements,
     lines,
     removed: gone.map((c) => c.id),
+    removedFrom: uniq(gone.flatMap(({ id }) => (was.elements.has(id) ? was.ancestors(id).filter((a) => a !== id) : []))),
     unchecked: gone.length ? [`The draft removes ${names.join(", ")}${gone.length > names.length ? ` and ${gone.length - names.length} more` : ""}: what is removed was not checked.`] : [],
   };
 }
@@ -124,18 +127,23 @@ const NOT_TOLD: ReadonlySet<string> = new Set(["url", "runUrl", "links", "detail
 /** Sample payloads can be inside a stage or a step as well. */
 const withoutExamples = (v: unknown): unknown => (Array.isArray(v) ? v.map((x) => (isObj(x) ? Object.fromEntries(Object.entries(x).filter(([k]) => k !== "example" && k !== "attachments")) : x)) : v);
 
-/** The changes of the design alone, for the prompt: elements, lines, flows and decisions, without what no prompt has. */
-export function toldChanges(cs: ChangeSet): ChangeSet {
+/**
+ * The changes of the design alone, for the prompt: elements, lines, flows and decisions, without what no prompt has. An object that
+ * changes in such fields only is no change here; `untold`: how many objects have some.
+ */
+export function toldChanges(cs: ChangeSet): { changes: ChangeSet; untold: number } {
+  let untold = 0;
   const told = (list: readonly ObjectChange[]): ObjectChange[] =>
-    list.map((c) => {
+    list.flatMap((c) => {
       const fields = c.fields.filter((f) => !NOT_TOLD.has(f.field)).map((f) => ({ ...f, before: withoutExamples(f.before), after: withoutExamples(f.after) }));
-      return { ...c, fields };
+      if (fields.length < c.fields.length) untold++;
+      return c.change === "changed" && !fields.length ? [] : [{ ...c, fields }];
     });
   const [elements, relationships, flows, decisions] = [told(cs.elements), told(cs.relationships), told(cs.flows), told(cs.decisions)];
   const all = [...elements, ...relationships, ...flows, ...decisions];
   const count = (kind: ObjectChange["change"]) => all.filter((c) => c.change === kind).length;
   const summary = { added: count("added"), changed: count("changed"), removed: count("removed"), layout: 0, code: 0 };
-  return { against: cs.against, elements, relationships, flows, decisions, settings: [], stickies: [], acks: [], inner: [], code: [], summary };
+  return { changes: { against: cs.against, elements, relationships, flows, decisions, settings: [], stickies: [], acks: [], inner: [], code: [], summary }, untold };
 }
 
 // ------------------------------------------------------------------ what is asked
@@ -174,7 +182,7 @@ export function listEntry(key: string): PackItem | null {
 
 /** A reference note as a problem to look for, called `key`: its summary, its signs and what to do instead. The person's own notes in it are not sent. */
 export function noteEntry(note: ReferenceEntry, key: string): { item: PackItem; leftOut: LeftOut[] } {
-  const out = [`### ${key}`, `Problem: ${joinLines(noteRow(note).text)}`];
+  const out = [`### ${key}`, `Problem: ${oneLine(noteRow(note).text, Infinity)}`];
   const leftOut: LeftOut[] = [];
   const sections = [
     ["Summary", note.summary.trim() ? note.summary : note.intro, NOTE_SECTION_MAX.summary],
@@ -196,8 +204,8 @@ export function decisionEntry(d: Decision): { item: PackItem; leftOut: LeftOut[]
     () => undefined,
     () => d,
   );
-  const item = decisionItem(d, true);
-  const long = [d.context, d.decision, d.consequences, d.compliance].some((s) => oneLine(s, Infinity).length > DECISION_SECTION_FULL);
+  let long = false;
+  const item = decisionItem(d, true, () => (long = true));
   return {
     item: {
       ...item,
@@ -207,20 +215,28 @@ export function decisionEntry(d: Decision): { item: PackItem; leftOut: LeftOut[]
           .map((l) => `${l}\n`)
           .join(""),
     },
-    leftOut: long ? [{ what: `the end of a long section of decision ${d.id}`, ...TO_CHECK }] : [],
+    leftOut: long ? [{ what: `the end of a long text of decision ${d.id}`, ...TO_CHECK }] : [],
   };
 }
 
 /** The accepted decisions a scope has to follow: those about it, something in it or something it is in, and those that name nothing. */
 export function decisionsFor(all: readonly Decision[], idx: Index, scope: ReviewScope): Decision[] {
-  const about = new Set([...scope.elements.flatMap((id) => idx.ancestors(id)), ...scope.lines, ...scope.removed]);
+  const about = new Set([...scope.elements.flatMap((id) => idx.ancestors(id)), ...scope.lines, ...scope.removed, ...(scope.removedFrom ?? [])]);
   return all.filter((d) => !d.error && d.status === "accepted" && (!d.affects.length || d.affects.some((id) => about.has(id))));
 }
 
 // ------------------------------------------------------------------ the characteristics of an element
 
+const CHARACTERISTIC_TEXT_MAX = 600;
+
 /** The project's list with the stars the element has today, for `propose-ratings`. Never who set them, or when. */
-export function characteristicsItem(idx: Index, id: string, defs: readonly CharacteristicDef[]): PackItem {
+export function characteristicsItem(idx: Index, id: string, defs: readonly CharacteristicDef[]): { item: PackItem; leftOut: LeftOut[] } {
+  const leftOut: LeftOut[] = [];
+  const text = (d: CharacteristicDef, s: string): string => {
+    if (oneLine(s, Infinity).length > CHARACTERISTIC_TEXT_MAX)
+      leftOut.push({ what: `the end of a long text about the characteristic ${q(oneLine(d.name, 100))}`, block: "characteristics", reason: TO_CHECK.reason, cut: true });
+    return oneLine(s, CHARACTERISTIC_TEXT_MAX);
+  };
   const s = elementSummary(idx, id);
   const parent = idx.parentOf(id);
   // Only a container takes needed stars from the system it is in (MOD-14).
@@ -240,11 +256,11 @@ export function characteristicsItem(idx: Index, id: string, defs: readonly Chara
     ];
     // The name is in quotes and before a comma: a name before a colon could be taken for the name of a secret, and what follows masked.
     out.push(`- ${q(oneLine(d.name, 100))}, ${stars.join(", ")}`);
-    if (d.description.trim()) out.push(`  Meaning: ${oneLine(d.description, 600)}`);
-    if (d.measure?.trim()) out.push(`  How the project measures it: ${oneLine(d.measure, 600)}`);
-    if (row?.note?.trim()) out.push(`  What a person noted about these stars: ${oneLine(row.note, 600)}`);
+    if (d.description.trim()) out.push(`  Meaning: ${text(d, d.description)}`);
+    if (d.measure?.trim()) out.push(`  How the project measures it: ${text(d, d.measure)}`);
+    if (row?.note?.trim()) out.push(`  What a person noted about these stars: ${text(d, row.note)}`);
   }
-  return modelItem("characteristics", "the characteristics", asLines(out), [id]);
+  return { item: modelItem("characteristics", "the characteristics", asLines(out), [id]), leftOut };
 }
 
 // ------------------------------------------------------------------ what dp computed
@@ -278,7 +294,7 @@ export function findingItems(run: ReviewRun, scope: ReviewScope): PackItem[] {
       const title = NAMELESS.has(f.rule) ? "" : `${q(oneLine(f.title, 400))}, `;
       const off = reviewRuleState(own, f.rule) === "on" ? "" : " (this check is off in the project and ran only for this review)";
       return {
-        ...modelItem(`finding:${f.id}`, `a finding of ${q(rule.title)}`, `- ${title}found by the check ${q(rule.title)}${about}${off}`),
+        ...modelItem(`finding:${f.id}`, `a finding of ${q(rule.title)}`, oneRow(`- ${title}found by the check ${q(rule.title)}${about}${off}`)),
         group: { one: "finding", of: "of dp's checks" },
         rank: rule.gap ? 1 : 0,
       };
@@ -298,7 +314,7 @@ export function couplingItems(idx: Index, measured: Pick<MeasuredModel, "levels"
     .flatMap((l) => l.cycles)
     .filter((c) => c.members.some((id) => here.has(id)))
     .map((c) => ({
-      ...modelItem(`coupling:${c.id}`, "a dependency cycle", `- A loop of dependencies, in which each one gets to every other one over the lines: ${c.members.join(", ")}`, c.members),
+      ...modelItem(`coupling:${c.id}`, "a dependency cycle", oneRow(`- A loop of dependencies, in which each one gets to every other one over the lines: ${c.members.join(", ")}`), c.members),
       group,
       rank: Number.MIN_SAFE_INTEGER,
     }));
@@ -306,7 +322,7 @@ export function couplingItems(idx: Index, measured: Pick<MeasuredModel, "levels"
     .flatMap((l) => l.rows)
     .filter((r) => here.has(r.id) && r.ca + r.ce > 0)
     .map((r) => ({
-      ...modelItem(`coupling:${r.id}`, `the coupling of ${r.id}`, `- ${objectWords(idx, r.id)}, Ca ${r.ca}, Ce ${r.ce}, instability ${instabilityText(r.instability)}`, [r.id]),
+      ...modelItem(`coupling:${r.id}`, `the coupling of ${r.id}`, oneRow(`- ${objectWords(idx, r.id)}, Ca ${r.ca}, Ce ${r.ce}, instability ${instabilityText(r.instability)}`), [r.id]),
       group,
       rank: -(r.ca + r.ce),
     }));

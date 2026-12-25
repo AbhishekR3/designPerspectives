@@ -1,0 +1,41 @@
+{
+  "ratings": [
+    {
+      "name": "Fault tolerance",
+      "current": 3,
+      "needed": 4,
+      "statements": [
+        {
+          "text": "When no score arrives within 300 ms the payment goes on with a score of 0.5.",
+          "cites": [
+            {
+              "kind": "note",
+              "ref": "fraud-check-client--fraud-detection-system",
+              "quote": "If no score arrives within 300 ms the payment is scored 0.5 and continues"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Deployability",
+      "current": 4,
+      "needed": null,
+      "statements": [
+        {
+          "text": "Payments can be released on their own, apart from the rest of the API.",
+          "cites": [
+            {
+              "kind": "model",
+              "ref": "payments-service",
+              "quote": "Payments release independently of the rest of the API."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    "How much downtime of the Payments Service is acceptable?"
+  ]
+}

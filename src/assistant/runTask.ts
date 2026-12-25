@@ -344,7 +344,7 @@ export function parseSelectors(b: unknown, extra: readonly string[] = []): Selec
   }
   if (b.decisions !== undefined) {
     if (task !== "check-decisions") throw new ModelError('"decisions" is only for the task "check-decisions".');
-    out.decisions = [...new Set(parseAsked(b.decisions, "decisions", DECISION_NUMBER, 'the number of a decision, such as "0003"').map((d) => d.padStart(4, "0")))];
+    out.decisions = parseAsked(b.decisions, "decisions", DECISION_NUMBER, 'the number of a decision, such as "0003"', (d) => d.padStart(4, "0"));
   }
   if (b.conversation !== undefined) {
     if (task !== "ask") throw new ModelError('"conversation" is only for the task "ask".');
@@ -458,13 +458,13 @@ const ENTRY = /^(?:list|note):[a-z0-9][a-z0-9-]{0,79}$/;
 const DECISION_NUMBER = /^\d{1,6}$/;
 
 /** What one review asks about (Wave 11): 1 to BMO_REVIEW_LIMITS.asked different ones, each of them written as `what` says. */
-function parseAsked(v: unknown, field: "entries" | "decisions", each: RegExp, what: string): string[] {
+function parseAsked(v: unknown, field: "entries" | "decisions", each: RegExp, what: string, as: (x: string) => string = (x) => x): string[] {
   const max = BMO_REVIEW_LIMITS.asked;
   if (!Array.isArray(v) || !v.length) throw new ModelError(`"${field}" must be a list of 1 to ${max}: ${what}. Choose at least one.`);
   const out: string[] = [];
   for (const x of v) {
     if (typeof x !== "string" || !each.test(x)) throw new ModelError(`Every entry of "${field}" must be ${what}.`);
-    if (!out.includes(x)) out.push(x);
+    if (!out.includes(as(x))) out.push(as(x));
   }
   if (out.length > max) throw new ModelError(`"${field}" holds ${out.length}; one request asks about at most ${max}. Choose fewer, and ask about the others after that.`);
   return out;
@@ -1639,12 +1639,12 @@ function reviewPart(env: BmoEnv, sel: Selectors, sections: readonly string[]): R
   if (!env.view.ref.startsWith("draft:")) throw new ModelError('Only a draft has "changes": open the draft first, or choose another part of the design.');
   const id = draftOf(env);
   const base = env.drafts.base(id);
-  const changes = toldChanges(diffModels(base, src, "base"));
+  const { changes, untold } = toldChanges(diffModels(base, src, "base"));
   const { title } = env.drafts.info(id);
   if (!changes.elements.length && !changes.relationships.length)
-    throw new ModelError(`The draft "${title}" changes no box and no line, so there is nothing to look at. Moved boxes and styles do not count.`);
-  const scope = changesScope(idx, changes, title);
+    throw new ModelError(`The draft "${title}" changes no box and no line, so there is nothing to look at. Moved boxes, styles and fields that are never sent (such as links) do not count.`);
   const was = buildIndex(base.workspace);
+  const scope = changesScope(idx, was, changes, title);
   const gone = scope.removed.flatMap((id) =>
     was.elements.has(id) || was.relationships.has(id)
       ? [
@@ -1656,7 +1656,19 @@ function reviewPart(env: BmoEnv, sel: Selectors, sections: readonly string[]): R
         ]
       : [],
   );
-  return { scope, subject: [modelItem("subject", "the changes", changesText(changes))], objects: [...scope.elements.map(whole), ...scope.lines.map(line), ...gone] };
+  return {
+    scope,
+    subject: [modelItem("subject", "the changes", changesText(changes))],
+    objects: [...scope.elements.map(whole), ...scope.lines.map(line), ...gone],
+    leftOut: untold
+      ? [
+          {
+            what: `fields that ${plural(untold, "changed object")} ${untold === 1 ? "has" : "have"} and no prompt gets`,
+            reason: "left out on purpose: links, addresses, details, examples, files and sensitive data",
+          },
+        ]
+      : [],
+  };
 }
 
 /** The code behind a part of the design: the paths of its elements and lines, and the files a person pinned as key code, which go first. */
@@ -1780,12 +1792,16 @@ function planReview(
   const dpSays = (from: AskedEntry["from"]) => {
     const d = of.get(from.id);
     const about = d ? decisionPart(idx, d) : scope.unchecked.length ? { scope: { type: "project" as const }, reasons: [] } : undefined;
-    return check(from, rulesFor(from), about && { ...about, reasons: [...about.reasons, ...scope.unchecked] });
+    // A person can ask about any decision; one about another part has nothing here that dp could find.
+    const elsewhere = d && !decisionsFor([d], idx, scope).length ? ["The decision is not about this part of the design, so dp did not check it here."] : [];
+    return check(from, rulesFor(from), about && { ...about, reasons: [...about.reasons, ...elsewhere, ...scope.unchecked] });
   };
+
+  const list = ratings && sel.element !== undefined ? characteristicsItem(idx, sel.element, defs) : null;
 
   const objects = [...scope.elements, ...scope.lines];
   const { decisions: near, ...extras } = extrasFor(env, {
-    ids: [...new Set([...objects, ...scope.elements.flatMap((id) => idx.ancestors(id)), ...scope.removed])],
+    ids: [...new Set([...objects, ...scope.elements.flatMap((id) => idx.ancestors(id)), ...scope.removed, ...(scope.removedFrom ?? [])])],
     fieldsOf: sel.element !== undefined ? [sel.element] : (sel.refs ?? []),
     ...codeOf(idx, scope),
     codeRoom,
@@ -1799,20 +1815,28 @@ function planReview(
   // A decision that is asked about is in the block of what is asked already.
   const others = near?.filter((d) => d.id === undefined || !of.has(d.id));
   const people = peopleExtras(env, part.people ?? { noteIds: objects, stickyOn: objects, threadIds: objects, ...(scope.diagram ? { diagram: scope.diagram } : {}) });
+  const unheard: LeftOut[] = people.pickable.length
+    ? [
+        {
+          what: `${plural(people.pickable.length, "comment thread")} by people who may not edit the model`,
+          reason: "left out on purpose: a review takes the comments of people who may change the model",
+        },
+      ]
+    : [];
   const material: ReviewMaterial = {
     subject: part.subject,
     objects: part.objects,
     findings: findingItems(run, scope),
     coupling: couplingItems(idx, measureModel(idx), scope),
     extras: {
-      ...withExtra(extras, [...asked.flatMap((a) => a.leftOut), ...(part.leftOut ?? []), NOT_READ]),
+      ...withExtra(extras, [...asked.flatMap((a) => a.leftOut), ...(list?.leftOut ?? []), ...(part.leftOut ?? []), ...unheard, NOT_READ]),
       ...(others?.length ? { decisions: others } : {}),
       ...people.extras,
     },
   };
   const inputs: ReviewInput | RatingsInput =
-    ratings && sel.element !== undefined
-      ? { ...material, element: sel.element, characteristics: characteristicsItem(idx, sel.element, defs), names: defs.map((d) => d.name) }
+    list && sel.element !== undefined
+      ? { ...material, element: sel.element, characteristics: list.item, names: defs.map((d) => d.name) }
       : { ...material, scope: scope.shown, asked: asked.map(({ from, key, text, title }) => ({ from, key, text, title, dp: dpSays(from) })), toCheck: asked.map((a) => a.item) };
   return {
     inputs,
