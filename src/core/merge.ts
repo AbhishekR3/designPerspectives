@@ -17,9 +17,9 @@
  * holder (the element, relationship or diagram it is about) is gone after the merge goes with it, without a word.
  *
  * The same stars set by two people, on main and in the draft, are no conflict (MOD-14): who set a rating and when is not what the
- * rating says. When an element differs from the base in that alone on one side, the other side's element is taken; where the
- * draft's is, its rows with main's stars name who set them in main, since main has said so already. Any other difference in the
- * element is compared as before.
+ * rating says, and neither is the order the rows were saved in. When an element differs from the base in that alone on one side,
+ * the other side's element is taken; where the draft's is, its rows with main's stars name who set them in main, since main has
+ * said so already. Any other difference in the element is compared as before.
  *
  * Presets of rules and changes of single rules are units of their own (rulesData.ts), so two sides that switch on different
  * presets, or change different rules, do not conflict; the same rule changed differently on both sides does. When one version
