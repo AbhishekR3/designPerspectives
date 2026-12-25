@@ -54,6 +54,7 @@ import { confirmationFor, readBackup, restoreBackup, restorePlan, writeBackup } 
 import { testCredential } from "./assistant/connectionTest.js";
 import { confirmYes, readSecret } from "./cliPrompt.js";
 import { buildIndex, ModelError, storedCodePaths } from "./core/modelEdits.js";
+import { reviewRowTitle } from "./shared/bmoReview.js";
 import { BMO_REVIEW_LIMITS, CODE_SEARCH_LIMIT_MAX, CREDENTIAL_PROVIDERS, METRIC_LEVELS, type CodeSearchResult, type ImportChoice, type KeyCodeEntry, type MetricLevel } from "./shared/types.js";
 import { directBackend, directFetchOf } from "./assistant/providerBackend.js";
 import {
@@ -116,7 +117,7 @@ import { loadCorpus } from "./assistant/help.js";
 import { authorLookupFromFiles } from "./assistant/packComments.js";
 import { CommentStore, commentsPath } from "./core/comments.js";
 import { citeMark, citedCountText } from "./assistant/citations.js";
-import { ratingsMarkdown, reviewMarkdown, rowTitle } from "./assistant/reviewRows.js";
+import { ratingsMarkdown, reviewMarkdown } from "./assistant/reviewRows.js";
 import { preview as buildPreview, sizeRefusal, TASK_IDS } from "./assistant/tasks.js";
 import { readState, snapshotModel } from "./import/analysis.js";
 import { checkImport, missingContainers } from "./import/checks.js";
@@ -1660,7 +1661,7 @@ function bmoCommands(p: Command): void {
             const rows = result.review ? reviewMarkdown(result.review, a, mark) : result.ratings ? ratingsMarkdown(result.ratings, a, mark) : null;
             if (rows === null) for (const st of a.shown) process.stdout.write(`${terminalLine(`- ${st.text}${mark(st)}`)}\n`);
             else if (rows) process.stdout.write(`${rows.split("\n").map(terminalLine).join("\n")}\n`);
-            for (const row of result.review?.rows ?? []) if (row.problem !== undefined) err(terminalLine(`! ${rowTitle(row.text)}: ${row.problem}`));
+            for (const row of result.review?.rows ?? []) if (row.problem !== undefined) err(terminalLine(`! ${reviewRowTitle(row)}: ${row.problem}`));
             for (const row of result.ratings?.rows ?? []) if (row.problem !== undefined) err(terminalLine(`! ${row.name}: ${row.problem}`));
             for (const line of (result.review ?? result.ratings)?.ignored ?? []) err(terminalLine(`! ${line}`));
             if (a.unknowns.length) process.stdout.write(`\nBMO asks:\n${a.unknowns.map((u) => terminalLine(`- ${u}`)).join("\n")}\n`);

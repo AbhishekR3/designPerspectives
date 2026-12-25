@@ -14,7 +14,7 @@
 import { decisionId } from "./citations.js";
 import type { RatingsAnswer, ReviewAnswer, ReviewResult } from "./reviewAnswer.js";
 import { joinLines, terminalLine } from "../core/util.js";
-import { bmoVerdictLabel, disagreement, entryKey, namesProblem } from "../shared/bmoReview.js";
+import { bmoVerdictLabel, disagreement, entryKey, namesProblem, reviewRowTitle } from "../shared/bmoReview.js";
 import { nameFinder, STARS_MAX, STARS_MIN, STARS_STEP } from "../shared/characteristics.js";
 import type { BmoCitedAnswer, BmoRatingRow, BmoRatings, BmoReview, BmoReviewRow, BmoReviewScope, DesignReviewCheck } from "../shared/types.js";
 
@@ -157,9 +157,6 @@ const why = (problem: string | undefined): string => (problem === undefined ? ""
 /** Most findings named in dp's line of a row. */
 const DP_FINDINGS_NAMED = 3;
 
-/** What a row asks about, before a colon: dp's own problems are sentences. */
-export const rowTitle = (text: string): string => joinLines(text).trim().replace(/\.$/, "");
-
 /** dp's own word about a row, so that a copied answer never carries BMO's alone. It never says "nothing" where dp did not look. */
 function dpLine({ state, findings, more, reasons }: DesignReviewCheck): string {
   const titles = findings.slice(0, DP_FINDINGS_NAMED).map((f) => `${joinLines(f.title)}${f.acknowledged && state === "found" ? " (acknowledged)" : ""}`);
@@ -180,7 +177,7 @@ function dpLine({ state, findings, more, reasons }: DesignReviewCheck): string {
 export function reviewMarkdown(r: BmoReview, checked: BmoCitedAnswer, mark: StatementMark = noMark): string {
   return r.rows
     .flatMap((row) => [
-      `- ${rowTitle(row.text)}: ${row.verdict === null ? "no answer" : `**${bmoVerdictLabel(row.verdict)}**${why(row.problem)}`}`,
+      `- ${joinLines(reviewRowTitle(row))}: ${row.verdict === null ? "no answer" : `**${bmoVerdictLabel(row.verdict)}**${why(row.problem)}`}`,
       ...bullets(checked, row.statements, mark),
       ...(row.remedy === undefined ? [] : bullets(checked, [row.remedy], mark, row.status ? `${row.status}? ` : "What to do: ")),
       dpLine(row.dp),

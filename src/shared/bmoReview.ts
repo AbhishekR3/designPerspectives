@@ -22,6 +22,13 @@ export const namesProblem = (v: BmoReviewVerdict): boolean => v === "present" ||
 /** BMO's verdict as a person's answer on a row, for "Use this answer": the row of a decision names the problem that it is not followed. */
 export const asRowVerdict = (v: BmoReviewVerdict): DesignReviewVerdict => (v === "holds" ? "not-found" : v === "possibly-violated" ? "possible" : v);
 
+/** How the row of a decision names the problem, in a review by hand, a task and a comment. */
+export const NOT_FOLLOWED = "Not followed: ";
+
+/** What heads a row of an answer. The text of a decision's row names a problem, which reads the wrong way round beside "Holds". */
+export const reviewRowTitle = ({ from, text }: Pick<BmoReviewRow, "from" | "text">): string =>
+  from.type === "decision" ? `Decision ${from.id}: ${text.startsWith(NOT_FOLLOWED) ? text.slice(NOT_FOLLOWED.length) : text}` : text.replace(/\.$/, "");
+
 /** The key of a row as a request names it: `list:<key>` or `note:<slug>`; a decision goes by its number alone. */
 export const entryKey = (from: Pick<BmoReviewRow["from"], "type" | "id">): string => (from.type === "decision" ? from.id : `${from.type}:${from.id}`);
 

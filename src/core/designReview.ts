@@ -21,6 +21,7 @@ import { inPageOrder, SHARED_ID, targetText, type FindingItem, type FindingsRun 
 import { buildIndex, type Index } from "./modelEdits.js";
 import { elementsOfTarget } from "./targets.js";
 import type { Workspace } from "./workspace.js";
+import { NOT_FOLLOWED } from "../shared/bmoReview.js";
 import { complianceRules } from "../shared/compliance.js";
 import { isRuleId, RULE_IDS, ruleDef, ruleState, type RuleId, type RuleOverride, type RulesSettings } from "../shared/rules.js";
 import {
@@ -127,7 +128,7 @@ function noteText({ kind, title }: ReviewNote): string {
 export const noteRow = (note: ReviewNote): NewReviewRow => ({ text: rowText(noteText(note)), from: { type: "note", id: note.slug } });
 
 /** The row of an accepted decision (Wave 11): the problem is that the design does not follow it. */
-export const decisionRow = ({ id, title }: Pick<Decision, "id" | "title">): NewReviewRow => ({ text: rowText(`Not followed: ${title}`), from: { type: "decision", id } });
+export const decisionRow = ({ id, title }: Pick<Decision, "id" | "title">): NewReviewRow => ({ text: rowText(`${NOT_FOLLOWED}${title}`), from: { type: "decision", id } });
 
 /** The elements a decision is about, the ends of its lines included, as far as the model has them. */
 export const decisionElements = (ws: Workspace, idx: Index, { affects }: Pick<Decision, "affects">): string[] => [
