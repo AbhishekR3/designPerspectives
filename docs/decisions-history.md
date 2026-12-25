@@ -182,6 +182,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Changed (Wave 7): the metrics are out by default and `--with metrics` adds them. The owner: "If the user wants metrics they can include it else deafult is to leave it out". Before, the plan had the Metrics page in every export, with no switch. |
 | 2026-12-24 | Changed (Wave 8a): the findings of an export are those of the project's own rules (MOD-20); the Rules page and the settings of the rules are not in it. |
 | 2026-12-24 | Changed (Wave 31): with `--with checklist` the design reviews are text on the card; reviews of drafts and rows that repeat what is left out are not exported. |
+| 2026-12-24 | Changed (Wave 9): the characteristics table is always in the export, compared with nothing, and the report lists the names of the people who set stars (MOD-14). |
 
 ## PRO-19 - Code import and BMO choices, and the 0.8.0 split (N1 to N15)
 
@@ -266,6 +267,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-16 | Unknown lens section names (such as `work` from 0.6.0) are kept in the sidecar; the 0.6.0 fixtures are tested (Wave 28a).                                                                                                                                                                 |
 | 2026-12-20 | Changed (Wave 27): two additive sidecar keys, a tag group's `description` (at most 200 characters, written only when not empty) and a layout's `lineTechnology` (written only as `false`); an older dp keeps them. |
 | 2026-12-24 | Changed (Wave 8a): a third additive sidecar key, `rules`, the rules settings of MOD-20, written only when a project changed something; an older dp keeps it. |
+| 2026-12-24 | Changed (Wave 9): `target`, `by` and `date` of a rating row and `category` and `measure` of an entry of the characteristics list are additive. |
 
 ## STK-05 - ESLint enforced, Prettier configured but not enforced
 
@@ -420,6 +422,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14 | Kept and rewritten: 1.0.0 is dark only; the cost overlay is kept; ratings in 0.25 steps (decided, not built). A light theme is planned (no entry text).                         |
 | 2026-12-15 | Changed: ratings go in quarter steps (1 to 5); the control takes whole-star clicks plus a number field, and colours follow the nearest whole band; an invalid step is an error. |
 | 2026-12-24 | Answers to OQ-MOD-2 and OQ-MOD-3 (word for word in the [plan of Wave 9](waves/wave-09-characteristics-table.md)): who set a rating, and when, is stored, and shows only when a person asks for it (the recommendation was a column of its own); vitality is separate figures, not one number (the recommendation). Decided, not built. The row under "Decided, not built" no longer lists the quarter steps and the number field, which are built. |
+| 2026-12-24 | Built (Wave 9): needed stars beside current ones, with a container showing its system's; who set the stars of a row and the day, stored by the server; the table and its comparison computed by the server; expected impacts of decisions (REC-04); hints, vitality figures and the gap overlay `@gap:`; Extensibility in the list of a new project. Still not built: BMO's proposed ratings (Wave 11). Corrected: the entry said an older dp reads a quarter rating as invalid; only 0.6.0 differs, and it cuts the rating to a whole number. |
 
 ## MOD-15 - A diagram has colour of its own: lines by connection kind, a hue per pipeline, a tint per kind of box
 
@@ -541,6 +544,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-11-21    | Renumbered from DEC-016 to DRF-01 (commit 3038bbe).                                                                                                                                                    |
 | 2026-12-14    | Kept: decision records added to the merge units; Wave 18 items as "Not built"; sibling-order detail dropped.                                                                                           |
 | 2026-12-24    | Changed (Wave 8a): a preset and a changed rule are merge units of their own; rules settings that are not as dp writes them are one unit. Sticky notes (Wave 2) and acknowledgements (Wave 6), which are units too, are added to the list. |
+| 2026-12-24 | Changed (Wave 9): the same stars set on both sides are no conflict, although who set them differs (MOD-14). |
 
 ## DRF-02 - Apply writes code first, then the model, with rollback
 
@@ -571,6 +575,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14 | Kept: `ref:` is built ("later" dropped); draft compare with base or main folded in.                          |
 | 2026-12-15 | Changed: the picker lists recent versions and compares first, per project; the browser always opens on main. |
 | 2026-12-20 | Built (Wave 27): the browser remembers up to five versions and comparisons per project and person, records one only after it has loaded and never plain main, and lists them first in the Drafts section and the git select. Nothing is opened on its own. |
+| 2026-12-24 | Changed (Wave 9): a draft can be compared with another draft (`draft:<id>`), which the server already accepted and the entry did not name. |
 
 ## DRF-05 - Git versions are read with the git command line
 
@@ -737,6 +742,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-11-21 | Renumbered from DEC-050 to REC-04 (commit 3038bbe).                                                                                                                                                                                                  |
 | 2026-12-14 | Kept and cut to the rules that protect the format; "accepted decisions stay editable" folded in (PRO-15); routes, UI and check lists dropped (they are in the code map).                                                                             |
 | 2026-12-15 | Changed: the file name `NNNN-slug.md` stays with a topic filter; renumbering on apply is shown; numbers are allocated across main and open drafts; `#` front-matter lines are kept; a new permission lets a person file a proposed decision on main. |
+| 2026-12-24 | Changed (Wave 9): a decision can state its expected impact on characteristics (`impacts`, MOD-14). |
 
 ## REC-05 - A checklist next to the model: starter lists, checks dp makes itself, and BMO's questions
 
@@ -972,6 +978,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Changed: each data block names its author and role, and the entry says the text is not vetted; attachments: text files are read (masked), other files are listed. |
 | 2026-12-18 | Built in part (Wave 1): the context pack builder, the manifest, the screen-parity test and docs under the code root. An author and role per block moves to Wave 2, because model fields have no author of their own. |
 | 2026-12-19 | Changed (Wave 16b): a file on the person's computer is still only listed by name in the pack; it is read when the person picks that one text file for one run (COD-03). |
+| 2026-12-24 | Changed (Wave 9): rating rows reach a prompt without who set them and when; a decision's expected impact is a line of the decision. |
 
 ## RUN-01 - Sample data on relationships and connector stages
 
@@ -1233,6 +1240,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Changed (Wave 8b): the five other presets are built, each off until a project switches it on, with 18 rules that read the model only: Structure, Data, Microservices, Event-driven and Security basics. The table has 59 rules. Taken from the list of further candidates: none, with the reasons in the entry. |
 | 2026-12-24 | Changed (Wave 31): a design review runs the rules its rows need also where they are not on, never one a person switched off. |
 | 2026-12-24 | Answer to OQ-MOD-4, the recommendation: the rule about waiting lines between containers that scale differently is planned feature A42, and not part of Wave 9. |
+| 2026-12-24 | Changed (Wave 9): two more rules of dp's own, `structure/many-driving` and `decision/impact-unknown`. The table has 61 rules, 30 of them on in a new project. |
 
 ## REC-06 - Reference notes beside the model: a library of patterns and anti-patterns, with a project's entry over the hub's
 
