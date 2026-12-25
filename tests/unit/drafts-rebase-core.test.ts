@@ -8,7 +8,7 @@ import { keptHashes, type RefSources } from "../../src/core/attachmentRefs.js";
 import { ChecklistStore, checklistPath } from "../../src/core/checklist.js";
 import { CommentStore, commentsPath } from "../../src/core/comments.js";
 import { createDecision, deleteDecision, updateDecision } from "../../src/core/decisions.js";
-import { setPositions, stickiesOf } from "../../src/core/diagrams.js";
+import { setPositions, stickiesOf, syncViews } from "../../src/core/diagrams.js";
 import { Drafts, RebaseConflict, registerDraftHooks } from "../../src/core/drafts.js";
 import { createFlow, listFlows, updateFlow } from "../../src/core/flows.js";
 import {
@@ -20,6 +20,9 @@ import {
   elementLinks,
   ModelError,
   moveElement,
+  removeTagGroupEverywhere,
+  replaceCharacteristics,
+  rewriteTagValues,
   setAttachments,
   setStyle,
   updateElement,
@@ -29,14 +32,16 @@ import {
 import { keepBoth } from "../../src/core/keepBoth.js";
 import type { Unit } from "../../src/core/modelUnits.js";
 import { initProject, Project } from "../../src/core/project.js";
+import { planRebase, type Version } from "../../src/core/rebase.js";
 import { referencePath, ReferenceStore } from "../../src/core/reference.js";
 import { addSticky, updateSticky } from "../../src/core/stickies.js";
 import { errors } from "../../src/core/validate.js";
+import { emptyWorkspace } from "../../src/core/workspace.js";
 import { importToDraft } from "../../src/import/importer.js";
 import { importFilePath, pendingPath, reviewPath } from "../../src/import/lastImport.js";
 import { reviewHooks } from "../../src/import/review.js";
-import type { Conflict, Decision, RebaseChoice, RebasePreview, RebaseRow, RebaseSide } from "../../src/shared/types.js";
-import type { Sidecar } from "../../src/core/designPerspectivesFile.js";
+import type { CommentTarget, Conflict, Decision, RebaseChoice, RebasePreview, RebaseRow, RebaseSide } from "../../src/shared/types.js";
+import { emptySidecar, type Sidecar } from "../../src/core/designPerspectivesFile.js";
 import type { Workspace } from "../../src/core/workspace.js";
 import { demoDir, tmpDir } from "./helpers.js";
 import { sampleImport, SAMPLE_NOTES, typeIntake } from "./importFixture.js";
@@ -160,11 +165,21 @@ describe("an update with nothing to choose", () => {
 
   it("says that there is nothing to do when main has not changed", () => {
     const s = after(null, describeAs("web", "Draft"));
-    expect(s.drafts.rebasePreview(s.id)).toMatchObject({ behind: 0, rows: [], open: 0 });
+    expect(s.drafts.rebasePreview(s.id)).toMatchObject({ behind: 0, mainChanged: false, rows: [], open: 0 });
     const before = filesOf(s.folder);
     expect(() => s.drafts.rebase(s.id)).toThrow(/Main has not changed/);
     expect(filesOf(s.folder)).toEqual(before);
     expect(s.draft.undoStack.length).toBe(1);
+  });
+
+  it.each<[string, Edit]>([
+    ["a place", (ws) => setPositions(ws, "containers-shop", { web: { x: 70, y: 5 } })],
+    ["a style", (ws, sc) => setStyle(ws, sc, "web", { fill: "#abcdef" })],
+  ])("says that main changed when only %s did, which counts as no object", (_what, edit) => {
+    const s = after(edit, null);
+    expect(s.drafts.rebasePreview(s.id)).toMatchObject({ behind: 0, mainChanged: true, rows: [], open: 0 });
+    s.drafts.rebase(s.id);
+    expect(s.drafts.rebasePreview(s.id)).toMatchObject({ behind: 0, mainChanged: false });
   });
 });
 
@@ -364,6 +379,73 @@ describe("keepBoth, field by field", () => {
   });
 });
 
+describe("long lists", () => {
+  /** The best of up to three runs, so that a busy machine does not decide. */
+  const within = (ms: number, run: () => void): void => {
+    let best = Infinity;
+    for (let i = 0; i < 3 && best > ms; i++) {
+      const start = performance.now();
+      run();
+      best = Math.min(best, performance.now() - start);
+    }
+    expect(best).toBeLessThan(ms);
+  };
+  const plan = (base: Version, main: Version, draft: Version, take?: RebaseSide) => {
+    const input = { base, main, draft, numbers: [], problems: { main: [], draft: [] }, imported: false };
+    const { rows } = planRebase(input, []).preview;
+    const choices = take ? rows.map((r) => ({ key: r.key, take, of: r.of })) : [];
+    return planRebase(input, choices);
+  };
+  const withDecision = (list: Partial<Decision>): Version => {
+    const decisions: Decision[] = [];
+    createDecision(decisions, { title: "One" });
+    Object.assign(decisions[0]!, list);
+    return { workspace: emptyWorkspace("Long"), sidecar: emptySidecar(), decisions };
+  };
+
+  it("keeps both of a decision whose lists are as long as a request allows", () => {
+    const tags = (who: string) => Array.from({ length: 100_000 }, (_, i) => `${who}${i}`);
+    const [base, main, draft] = [["b"], ["b", ...tags("m")], [...tags("d"), "b"]].map((x) => withDecision({ tags: x })) as [Version, Version, Version];
+    within(5000, () => {
+      const { merged } = plan(base, main, draft, "both");
+      const got = merged!.decisions[0]!.tags;
+      expect([got.length, got[0], got[99_999], got[100_000], got[100_001], got.at(-1)]).toEqual([200_001, "d0", "d99999", "b", "m0", "m99999"]);
+    });
+  }, 120_000);
+
+  it("shows 50 broken model rules, however many there are", () => {
+    const numbers = (from: number) => Array.from({ length: 100_000 }, (_, i) => String(from + i));
+    const [base, main, draft] = [[], numbers(1_000_000), numbers(2_000_000)].map((supersedes) => withDecision({ supersedes })) as [Version, Version, Version];
+    const { rows } = plan(base, main, draft, "both").preview;
+    expect(rows.filter((r) => r.key === "")).toHaveLength(51);
+    expect(rows.at(-1)!.reasons).toEqual(["And 199950 more like these."]);
+  }, 120_000);
+
+  it("reads a long flow once, not again for every object that its steps are about", () => {
+    const [BOXES, STEPS] = [1000, 10_000];
+    const version = (boxes: number, description: string): Version => {
+      const { workspace, ...rest } = withDecision({});
+      const system = (id: string, relationships: unknown[]) => ({ id, name: `System ${id}`, description, tags: "Element,Software System", containers: [], relationships });
+      const ids = Array.from({ length: boxes }, (_, i) => `s${i}`);
+      const lines = ids.map((id) => ({ id: `hub--${id}`, sourceId: "hub", destinationId: id, description: "Uses", tags: "Relationship" }));
+      workspace.model.softwareSystems = [system("hub", lines), ...ids.map((id) => system(id, []))] as typeof workspace.model.softwareSystems;
+      const key = createFlow(workspace, "Long");
+      const steps = boxes ? Array.from({ length: STEPS }, (_, i) => ({ id: `hub--s${i % boxes}`, order: String(i + 1), response: false })) : [];
+      Object.assign(
+        workspace.views.dynamicViews.find((v) => v.key === key)!,
+        { relationships: steps },
+      );
+      return { workspace, ...rest };
+    };
+    const [base, main, draft] = [version(BOXES, ""), version(0, ""), version(BOXES, "The draft's")];
+    within(5000, () => {
+      const { preview } = plan(base, main, draft);
+      expect(preview.rows.filter((r) => r.key.startsWith("el:s"))).toHaveLength(BOXES);
+      expect(optionOf(row(preview, "el:s7"), "draft").brings).toContain('10 steps of Flow "Long"');
+    });
+  }, 120_000);
+});
+
 describe("two objects added under one ID", () => {
   const twins = () =>
     after(
@@ -438,6 +520,25 @@ describe("two objects added under one ID", () => {
     expect(idx.parentOf("cache")).toBe(take === "draft" ? "shop" : "bank");
   });
 
+  it("a choice about the diagram of one of them counts for nothing once both are kept: each has its own", () => {
+    const s = twins();
+    for (const [side, title] of [
+      [s.main, "Main's title"],
+      [s.draft, "The draft's title"],
+    ] as const)
+      side.edit((ws) => {
+        createElement(ws, { kind: "component", parentId: "cache", name: side === s.main ? "Keys" : "Pages" });
+        syncViews(ws);
+        ws.views.componentViews.find((v) => v.key === "components-cache")!.title = title;
+      });
+    const VIEW = "view:components-cache";
+    const p = s.drafts.rebasePreview(s.id, choose(s, { "el:cache": "both", [VIEW]: "draft" }));
+    expect(row(p, VIEW)).toMatchObject({ taken: null, open: false, problem: expect.stringContaining("each has its own") });
+    update(s, { "el:cache": "both", [VIEW]: "draft" });
+    const titleOf = (key: string) => s.draft.workspace.views.componentViews.find((v) => v.key === key)?.title;
+    expect([titleOf("components-cache"), titleOf("components-cache-2")]).toEqual(["Main's title", "The draft's title"]);
+  });
+
   it("does not offer both where the two would have one name in one place", () => {
     const add = (description: string) => (ws: Workspace, sc: Sidecar) => {
       createElement(ws, { kind: "container", parentId: "shop", name: "Cache" });
@@ -497,6 +598,79 @@ describe("two objects added under one ID", () => {
     expect(s.draft.redo()).toBe(true);
     expect(numbers().at(-1)).toEqual([s.id, "0003"]);
   });
+
+  it("a review row made from a finding, and a task made from a row, follow the draft's object to its new ID and back", () => {
+    const s = after(
+      (ws) => createElement(ws, { kind: "container", parentId: "bank", name: "Cache" }),
+      (ws) => createElement(ws, { kind: "container", parentId: "shop", name: "Cache" }),
+    );
+    const store = () => new ChecklistStore(checklistPath(s.dir));
+    const about = (id: string) => findingId("element/no-owner", { type: "element", id }, ["x"]);
+    const drawn = (id: string) => findingId("diagram/too-big", { type: "diagram", id: `components-${id}` }, []);
+    const review = { scope: { type: "project" }, author: "Ann" } as const;
+    const row = (id: string, target: CommentTarget) => ({ text: "Who owns it?", from: { type: "finding" as const, id }, target });
+    const rows = [row(about("cache"), { type: "element", id: "cache" }), row(drawn("cache"), { type: "diagram", id: "components-cache" }), row(about("web"), { type: "element", id: "web" })];
+    const mine = store().addReview(rows, { ...review, draft: { id: s.id, title: "Plan" } });
+    const mains = store().addReview(rows, review);
+    const tasks = [mine[0]!, mains[0]!].map((r) => store().followUp(r.id, "Ask the team", "Ann").id);
+    const now = () => {
+      const all = new Map(
+        store()
+          .list()
+          .map((i) => [i.id, i]),
+      );
+      return { rows: [...mine, ...mains].map((r) => all.get(r.id)!).map((r) => [r.review!.from.id, r.target!.id]), tasks: tasks.map((id) => all.get(id)!.target!.id) };
+    };
+    const before = now();
+    update(s, { "el:cache": "both" });
+    expect(now()).toEqual({
+      rows: [[about("cache-2"), "cache-2"], [drawn("cache-2"), "components-cache-2"], [about("web"), "web"], ...before.rows.slice(3)],
+      tasks: ["cache-2", "cache"],
+    });
+    s.draft.undo();
+    expect(now()).toEqual(before);
+  });
+
+  it.each([
+    ["dp.stickies", '[{"id":"mine","text":"On it","x":1,"y":2,"on":"cache"}]'],
+    ["dp.stickies", '[{"on":"cache"'],
+    ["dp.stages", "[{'elementId': 'cache'}]"],
+    ["dp.stages", '["cache"]'],
+  ])("does not offer both when a value dp cannot read may mean the draft's object: %s %s", (property, value) => {
+    const s = after(
+      (ws) => createElement(ws, { kind: "container", parentId: "bank", name: "Cache" }),
+      (ws) => createElement(ws, { kind: "container", parentId: "shop", name: "Cache" }),
+    );
+    expect(sides(row(s.drafts.rebasePreview(s.id), "el:cache"))).toEqual(["draft", "main", "both"]);
+    const file = path.join(s.folder, "workspace.json");
+    const data = JSON.parse(fs.readFileSync(file, "utf-8"));
+    const holder = property === "dp.stages" ? data.model.people[0].relationships[0] : data.views.containerViews.find((v: { key: string }) => v.key === "containers-shop");
+    holder.properties = { ...holder.properties, [property]: value };
+    fs.writeFileSync(file, JSON.stringify(data));
+    expect(sides(row(s.drafts.rebasePreview(s.id), "el:cache"))).toEqual(["draft", "main"]);
+  });
+
+  it("keeps thousands of pairs without working each one out again for every other", () => {
+    const N = 3000;
+    const version = (inside: string, description: string): Version => {
+      const ws = emptyWorkspace("Large");
+      for (const name of ["A", "B"]) createElement(ws, { kind: "softwareSystem", name });
+      const system = ws.model.softwareSystems.find((x) => x.id === inside)!;
+      system.containers = Array.from({ length: N }, (_, i) => ({ id: `t${i}`, name: `T${i}`, description, tags: "Element,Container", relationships: [], components: [] })) as typeof system.containers;
+      return { workspace: ws, sidecar: emptySidecar(), decisions: [] };
+    };
+    const base = version("a", "");
+    base.workspace.model.softwareSystems[0]!.containers = [];
+    const input = { base, main: version("a", "Main's"), draft: version("b", "The draft's"), numbers: [], problems: { main: [], draft: [] }, imported: false };
+    const choices = planRebase(input, []).preview.rows.map((r) => ({ key: r.key, take: "both" as const, of: r.of }));
+    let best = Infinity;
+    for (let i = 0; i < 3 && best > 3000; i++) {
+      const start = performance.now();
+      expect(planRebase(input, choices).preview.renamed).toHaveLength(N);
+      best = Math.min(best, performance.now() - start);
+    }
+    expect(best).toBeLessThan(3000);
+  }, 120_000);
 
   it("asks about two decisions with one number and one title, and keeps both under two numbers", () => {
     const add = (context: string) => (_ws: Workspace, _sc: Sidecar, decs: Decision[]) => createDecision(decs, { title: "Pick a queue", context });
@@ -781,6 +955,361 @@ describe("an object that one side removed", () => {
   });
 });
 
+describe("what removing something changed elsewhere", () => {
+  const FLOW = "flow-checkout";
+  const steps = (s: Shop) => listFlows(s.draft.workspace)[0]!.steps.map((x) => [x.relationshipId, x.example]);
+  const sampled: Edit = (ws) => updateFlow(ws, FLOW, { steps: ["customer--web", "web--api", "api--store"].map((relationshipId) => ({ relationshipId, example: `sample of ${relationshipId}` })) });
+  const WHOLE = ["customer--web", "web--api", "api--store"].map((id) => [id, `sample of ${id}`]);
+  /** A draft that starts from a shop after `start`. */
+  function from(start: Edit, inMain: Edit, inDraft: Edit): Shop {
+    const s = shop();
+    s.main.edit(start);
+    const id = s.drafts.create("Later", "", "Ann");
+    const at = { ...s, id, draft: s.drafts.get(id), folder: path.join(s.drafts.dir, id) };
+    s.main.edit(inMain);
+    at.draft.edit(inDraft);
+    return at;
+  }
+  const describeIt =
+    (id: string, description = "Changed"): Edit =>
+    (ws, sc) =>
+      updateElement(ws, sc, id, { description });
+  const remove =
+    (...ids: string[]): Edit =>
+    (ws) =>
+      ids.forEach((id) => deleteElement(ws, id));
+
+  it.each(["main", "draft"] as const)("the steps of a flow and their samples come back with a box that %s removed", (remover) => {
+    const taken = remover === "main" ? "draft" : "main";
+    const s = remover === "main" ? from(sampled, remove("api"), describeIt("api")) : from(sampled, describeIt("api"), remove("api"));
+    const r = row(s.drafts.rebasePreview(s.id), "el:api");
+    expect(optionOf(r, taken).brings).toContain('2 steps of Flow "Checkout"');
+    expect(optionOf(r, taken).drops).toEqual([]);
+    const { preview } = update(s, { "el:api": taken });
+    expect(steps(s)).toEqual(WHOLE);
+    expect(preview.changes!.flows).toHaveLength(remover === "main" ? 1 : 0); // an apply leaves the flow of a main that kept the box alone
+    s.draft.undo();
+    update(s, { "el:api": remover });
+    expect(steps(s)).toEqual(WHOLE.slice(0, 1));
+  });
+
+  it("the steps come back into a flow that either side changed otherwise", () => {
+    const retitle: Edit = (ws) => updateFlow(ws, FLOW, { title: "Pay" });
+    for (const [mains, drafts] of [
+      [[remove("api"), retitle], [describeIt("api")]],
+      [[remove("api")], [describeIt("api"), retitle]],
+    ]) {
+      const all =
+        (edits: Edit[]): Edit =>
+        (...a) =>
+          edits.forEach((e) => e(...a));
+      const s = from(sampled, all(mains!), all(drafts!));
+      const choices = [{ key: "el:api", take: "draft" as const, of: row(s.drafts.rebasePreview(s.id), "el:api").of }];
+      expect(s.drafts.rebasePreview(s.id, choices).rows.filter((r) => r.open)).toEqual([]);
+      s.drafts.rebase(s.id, choices);
+      expect(listFlows(s.draft.workspace)[0]!.title).toBe("Pay");
+      expect(steps(s)).toEqual(WHOLE);
+    }
+  });
+
+  it("the steps over the lines that stay removed stay out", () => {
+    const s = from(sampled, remove("web", "api"), (ws, sc, decs) => {
+      describeIt("web")(ws, sc, decs);
+      describeIt("api")(ws, sc, decs);
+    });
+    update(s, { "el:web": "draft", "el:api": "main" });
+    expect(steps(s)).toEqual(WHOLE.slice(0, 1));
+    s.draft.undo();
+    update(s, { "el:web": "main", "el:api": "draft" });
+    expect(steps(s)).toEqual(WHOLE.slice(2));
+    s.draft.undo();
+    update(s, { "el:web": "draft", "el:api": "draft" });
+    expect(steps(s)).toEqual(WHOLE);
+  });
+
+  it("steps that a side also changed itself are not put together: the choice says that they stay removed, and is asked again when that flow changes", () => {
+    const s = from(
+      sampled,
+      (ws) => {
+        deleteElement(ws, "api");
+        createRelationship(ws, { sourceId: "web", destinationId: "store", description: "Reads directly" });
+        updateFlow(ws, FLOW, { steps: ["customer--web", "web--store"].map((relationshipId) => ({ relationshipId })) });
+      },
+      describeIt("api"),
+    );
+    const r = row(s.drafts.rebasePreview(s.id), "el:api");
+    expect(optionOf(r, "draft").drops).toEqual(['2 steps of Flow "Checkout" stay removed']);
+    s.main.edit((ws) => updateFlow(ws, FLOW, { steps: [{ relationshipId: "web--store" }] }));
+    const [again] = s.drafts.rebasePreview(s.id, [{ key: "el:api", take: "draft", of: r.of }]).rows;
+    expect([again!.taken, again!.open]).toEqual([null, true]);
+    update(s, { "el:api": "draft" });
+    expect(steps(s).map(([id]) => id)).toEqual(["web--store"]);
+  });
+
+  it.each(["main", "draft"] as const)("steps that %s took out itself stay out, and nothing is promised or asked about them", (keeper) => {
+    // Both sides end with the same flow, one by removing the box and one by hand, so there is nothing to choose about the flow.
+    const byHand: Edit = (ws, sc) => {
+      deleteRelationship(ws, "customer--web");
+      updateFlow(ws, FLOW, { steps: [] });
+      updateElement(ws, sc, "api", { description: "Changed" });
+    };
+    const removes: Edit = (ws) => {
+      deleteRelationship(ws, "customer--web");
+      deleteElement(ws, "api");
+    };
+    const s = keeper === "main" ? from(sampled, byHand, removes) : from(sampled, removes, byHand);
+    const r = row(s.drafts.rebasePreview(s.id), "el:api");
+    expect([...optionOf(r, keeper).brings, ...optionOf(r, keeper).drops].filter((x) => x.includes("Flow"))).toEqual([]);
+    update(s, { "el:api": keeper });
+    expect(steps(s)).toEqual([]);
+  });
+
+  it("steps that one side took out itself come back only with the other side's version of the flow, and the choice says so", () => {
+    const s = from(
+      sampled,
+      (ws, sc, decs) => {
+        describeIt("api")(ws, sc, decs);
+        updateFlow(ws, FLOW, { title: "Pay", steps: [{ relationshipId: "customer--web" }] });
+      },
+      remove("api"),
+    );
+    const { brings } = optionOf(row(s.drafts.rebasePreview(s.id), "el:api"), "main");
+    expect(brings).toContain('2 steps of Flow "Checkout" (only when you choose the draft\'s version of Flow "Checkout")');
+    update(s, { "el:api": "main", [`view:${FLOW}`]: "main" });
+    expect(steps(s).map(([id]) => id)).toEqual(["customer--web"]);
+    s.draft.undo();
+    update(s, { "el:api": "main", [`view:${FLOW}`]: "draft" });
+    expect(steps(s)).toEqual(WHOLE);
+  });
+
+  it("the link of a connector stage comes back with its element, or the choice says that it stays removed", () => {
+    const stages = (name: string, elementId?: string) => ({ stages: [{ id: "form", name, ...(elementId ? { elementId } : {}) }] });
+    const linked: Edit = (ws) => updateRelationship(ws, "api--store", stages("Form", "web"));
+    const link = 'The link of stage "Form" of Relationship "Reads" to Container "Web"';
+    const linkOf = (s: Shop) => (JSON.parse(buildIndex(s.draft.workspace).rel("api--store").properties!["dp.stages"]!) as { elementId?: string }[])[0]!.elementId;
+
+    const s = from(linked, remove("web"), describeIt("web"));
+    expect(optionOf(row(s.drafts.rebasePreview(s.id), "el:web"), "draft").brings).toContain(link);
+    update(s, { "el:web": "draft" });
+    expect(linkOf(s)).toBe("web");
+    s.draft.undo();
+    const { preview } = update(s, { "el:web": "main" });
+    expect(linkOf(s)).toBeUndefined();
+    expect(preview.notes).toEqual([]);
+
+    const renamed = from(
+      linked,
+      (ws) => {
+        deleteElement(ws, "web");
+        updateRelationship(ws, "api--store", stages("Sheet"));
+      },
+      describeIt("web"),
+    );
+    expect(optionOf(row(renamed.drafts.rebasePreview(renamed.id), "el:web"), "draft").drops).toContain(`${link} stays removed`);
+
+    // The draft took the link off itself: it does not come back with the box that only main removed.
+    const unlinked = from(linked, remove("web"), (ws, sc, decs) => {
+      describeIt("web")(ws, sc, decs);
+      updateRelationship(ws, "api--store", stages("Form"));
+    });
+    const own = optionOf(row(unlinked.drafts.rebasePreview(unlinked.id), "el:web"), "draft");
+    expect([...own.brings, ...own.drops].filter((x) => x.includes("stage"))).toEqual([]);
+    update(unlinked, { "el:web": "draft" });
+    expect(linkOf(unlinked)).toBeUndefined();
+  });
+
+  it("a sticky note is on its box again", () => {
+    const s = from((ws) => addSticky(ws, "landscape", { text: "Ask them", x: 4, y: 5, on: "bank" }, { id: "st-0000000001" }), remove("bank"), describeIt("bank"));
+    const note = () => stickiesOf(s.draft.workspace.views.systemLandscapeViews[0]!)[0];
+    update(s, { "el:bank": "draft" });
+    expect(note()).toEqual({ id: "st-0000000001", text: "Ask them", x: 4, y: 5, on: "bank" });
+    s.draft.undo();
+    update(s, { "el:bank": "main" });
+    expect(note()).not.toHaveProperty("on");
+  });
+
+  it("the tags of a removed group or value, and the ratings of a removed characteristic, are on their elements again", () => {
+    const start: Edit = (ws, sc) => {
+      sc.tagGroups[0]!.values.push({ name: "Edge", color: "#444444" });
+      sc.characteristics = [{ name: "Speed", description: "" }];
+      updateElement(ws, sc, "web", { tags: { Team: "Core" }, characteristic: { name: "Speed", rating: 3 } });
+      updateElement(ws, sc, "store", { tags: { Team: "Edge" } });
+    };
+    const recolour: Edit = (_ws, sc) => void sc.tagGroups[0]!.values.forEach((v) => (v.color = "#555555"));
+    const tags = (s: Shop) => ["web", "store"].map((id) => buildIndex(s.draft.workspace).el(id).properties?.["dp.tag.Team"]);
+
+    const group = from(
+      start,
+      (ws, sc) => {
+        removeTagGroupEverywhere(ws, sc, "Team");
+        sc.tagGroups = [];
+        updateElement(ws, sc, "store", { description: "Main's words" });
+      },
+      recolour,
+    );
+    expect(optionOf(row(group.drafts.rebasePreview(group.id), "tg:Team"), "draft").brings).toEqual(['The tag "Core" on Container "Web"', 'The tag "Edge" on Container "Store"']);
+    const { idx } = update(group, { "tg:Team": "draft" });
+    expect(tags(group)).toEqual(["Core", "Edge"]);
+    expect(idx.el("store").description).toBe("Main's words");
+    group.draft.undo();
+    update(group, { "tg:Team": "main" });
+    expect(tags(group)).toEqual([undefined, undefined]);
+
+    // Main removed the group, the draft one of the boxes: its tag is there again only when the box is.
+    const boxGone = from(
+      start,
+      (ws, sc, decs) => {
+        removeTagGroupEverywhere(ws, sc, "Team");
+        sc.tagGroups = [];
+        describeIt("store")(ws, sc, decs);
+      },
+      (ws, sc, decs) => {
+        recolour(ws, sc, decs);
+        deleteElement(ws, "store");
+      },
+    );
+    const said = 'The tag "Edge" on Container "Store" (only when Container "Store" stays)';
+    expect(optionOf(row(boxGone.drafts.rebasePreview(boxGone.id), "tg:Team"), "draft").brings).toEqual(['The tag "Core" on Container "Web"', said]);
+    update(boxGone, { "tg:Team": "draft", "el:store": "main" });
+    expect(tags(boxGone)).toEqual(["Core", "Edge"]);
+
+    // The draft took one tag off itself: that one does not come back with the group.
+    const byHand = from(
+      start,
+      (ws, sc) => {
+        removeTagGroupEverywhere(ws, sc, "Team");
+        sc.tagGroups = [];
+      },
+      (ws, sc, decs) => {
+        recolour(ws, sc, decs);
+        updateElement(ws, sc, "store", { tags: { Team: null } });
+      },
+    );
+    expect(optionOf(row(byHand.drafts.rebasePreview(byHand.id), "tg:Team"), "draft").brings).toEqual(['The tag "Core" on Container "Web"']);
+    update(byHand, { "tg:Team": "draft" });
+    expect(tags(byHand)).toEqual(["Core", undefined]);
+
+    const value = from(
+      start,
+      (ws, sc) => {
+        rewriteTagValues(ws, "Team", new Map(), new Set(["Core"]));
+        sc.tagGroups[0]!.values.pop();
+      },
+      recolour,
+    );
+    update(value, { "tg:Team": "draft" });
+    expect(tags(value)).toEqual(["Core", "Edge"]);
+
+    const listed = from(
+      start,
+      (ws, sc, decs) => replaceCharacteristics(ws, sc, decs, []),
+      (_ws, sc) => void (sc.characteristics[0]!.description = "How fast it answers"),
+    );
+    expect(optionOf(row(listed.drafts.rebasePreview(listed.id), "sc:characteristics"), "draft").brings).toEqual(['The rating of "Speed" on Container "Web"']);
+    const { idx: rated } = update(listed, { "sc:characteristics": "draft" });
+    expect(rated.el("web").properties!["dp.characteristics"]).toContain('"Speed"');
+  });
+
+  it("a decision says again that it was replaced", () => {
+    const s = from(
+      (_ws, _sc, decs) => createDecision(decs, { title: "Two stores", status: "accepted", supersedes: ["0001"] }),
+      (_ws, _sc, decs) => deleteDecision(decs, "0002"),
+      (_ws, _sc, decs) => updateDecision(decs, "0002", { context: "Why" }),
+    );
+    update(s, { "dec:0002-two-stores.md": "draft" });
+    expect(s.draft.decisions.map((d) => [d.id, d.status, d.supersededBy])).toEqual([
+      ["0001", "superseded", ["0002"]],
+      ["0002", "accepted", []],
+    ]);
+  });
+
+  it("the places on a diagram that comes back only because it is needed are the draft's", () => {
+    const s = after(
+      (ws) => {
+        createElement(ws, { kind: "softwareSystem", name: "Portal" });
+        moveElement(ws, "web", "portal");
+        deleteElement(ws, "shop");
+      },
+      (ws, sc) => {
+        updateElement(ws, sc, "web", { description: "The draft's words" });
+        setPositions(ws, "containers-shop", { web: { x: 111, y: 222 } });
+      },
+    );
+    update(s, { "el:web": "draft" });
+    const view = s.draft.workspace.views.containerViews.find((v) => v.key === "containers-shop")!;
+    expect(view.elements.find((e) => e.id === "web")).toMatchObject({ x: 222, y: 444 });
+  });
+});
+
+describe("the notes of an update", () => {
+  const link: Edit = (ws) => updateRelationship(ws, "web--api", { stages: [{ name: "Fraud screening", elementId: "ledger" }] });
+
+  it("name the link of a connector stage to an element that main removed, when no row does", () => {
+    const s = after((ws) => deleteElement(ws, "ledger"), link);
+    const p = s.drafts.rebasePreview(s.id);
+    expect(p.rows).toEqual([]);
+    expect(p.notes).toEqual(['Stage "Fraud screening" of Relationship "Calls" no longer links to Container "Ledger", which main removed.']);
+  });
+
+  it("are empty while something is open, and leave out what a choice names", () => {
+    const s = after(
+      (ws) => deleteElement(ws, "ledger"),
+      (ws, sc, decs) => {
+        link(ws, sc, decs);
+        updateElement(ws, sc, "ledger", { description: "Changed" });
+      },
+    );
+    const p = s.drafts.rebasePreview(s.id);
+    expect(p.notes).toEqual([]);
+    expect(optionOf(row(p, "el:ledger"), "main").drops).toContain('The link of stage "Fraud screening" of Relationship "Calls" to Container "Ledger"');
+    expect(update(s, { "el:ledger": "main" }).preview.notes).toEqual([]);
+  });
+
+  it("name main's note on something the draft removed, and a decision of the draft about something main removed", () => {
+    const s = after(
+      (ws) => {
+        addSticky(ws, "components-api", { text: "Main's note", x: 1, y: 2 });
+        deleteElement(ws, "ledger");
+      },
+      (ws, _sc, decs) => {
+        deleteElement(ws, "api");
+        createDecision(decs, { title: "Cache reads", affects: ["ledger", "web"] });
+      },
+    );
+    const p = s.drafts.rebasePreview(s.id);
+    expect(p.rows).toEqual([]);
+    expect(p.notes).toEqual([
+      'Sticky note "Main\'s note" on "Api — components": Main added it, and it goes with Container "Api", which the draft removed.',
+      'Decision 0002 "Cache reads" still names Container "Ledger", which main removed.',
+    ]);
+    update(s);
+    expect(s.draft.decisions.at(-1)!.affects).toEqual(["ledger", "web"]);
+  });
+
+  it("say whose acknowledgement stays when both sides gave the same finding a reason", () => {
+    const ack =
+      (reason: string): Edit =>
+      (ws) => {
+        const target = { type: "element" as const, id: "web" };
+        acknowledgeFinding(ws, buildIndex(ws), target, { finding: findingId("element/no-owner", target, []), reason, date: "2026-12-01" });
+      };
+    const p = after(ack("Main's reason"), ack("The draft's reason")).drafts;
+    const [d] = p.list();
+    expect(p.rebasePreview(d!.id).notes).toEqual([expect.stringMatching(/^Acknowledgement of "element\/no-owner".*: main and the draft both have one, and main's stays\.$/)]);
+  });
+
+  it("stop after 50", () => {
+    const s = after(
+      (ws) => deleteElement(ws, "ledger"),
+      (_ws, _sc, decs) => {
+        for (let i = 0; i < 60; i++) createDecision(decs, { title: `Choice ${i}`, affects: ["ledger"] });
+      },
+    );
+    const { notes } = s.drafts.rebasePreview(s.id);
+    expect([notes.length, notes.at(-1)]).toEqual([51, "And 10 more like these."]);
+  });
+});
+
 describe("choices", () => {
   /** Rows whose choices can contradict each other: main removed Bank, into which the draft moved Login, which main moved elsewhere. */
   const twoRows = () =>
@@ -957,6 +1486,50 @@ describe("the undo step of an update", () => {
     expect(Object.keys(before).length).toBeGreaterThan(1);
     update(s);
     expect(code()).toEqual(before);
+  });
+});
+
+describe("a decision file that dp cannot read", () => {
+  const FILE = "0001-keep-one-store.md";
+  const BROKEN = "<<<<<<< HEAD\nnot a decision\n";
+  /** A shop whose decision file is broken from the start of the draft. */
+  function broken() {
+    const s = shop();
+    const file = path.join(s.main.dir, "decisions", FILE);
+    const good = fs.readFileSync(file, "utf-8");
+    fs.writeFileSync(file, BROKEN);
+    const main = new Project(s.dir);
+    const drafts = new Drafts(main);
+    const id = drafts.create("Later", "", "Ann");
+    const folder = path.join(drafts.dir, id);
+    return { dir: s.dir, main, drafts, id, draft: drafts.get(id), folder, file, good, own: path.join(folder, "decisions", FILE) };
+  }
+
+  it("is repaired in the draft's own file when main repaired it, and undo brings the old text back", () => {
+    const s = broken();
+    fs.writeFileSync(s.file, s.good);
+    update(s);
+    expect(fs.readFileSync(s.own, "utf-8")).toBe(s.good);
+    // After a restart the draft changes nothing, and can be applied.
+    const drafts = new Drafts(new Project(s.dir));
+    expect(drafts.preview(s.id, { code: false })).toMatchObject({ conflicts: [], changes: { decisions: [] } });
+    s.draft.undo();
+    expect(fs.readFileSync(s.own, "utf-8")).toBe(BROKEN);
+    s.draft.redo();
+    expect(fs.readFileSync(s.own, "utf-8")).toBe(s.good);
+  });
+
+  it("is repaired in main by an apply of the draft that repaired it", () => {
+    const s = broken();
+    fs.writeFileSync(s.own, s.good);
+    s.drafts.apply(s.id, { code: false });
+    expect(fs.readFileSync(s.file, "utf-8")).toBe(s.good);
+  });
+
+  it("is not written over by another edit", () => {
+    const s = broken();
+    s.main.edit((ws, sc) => updateElement(ws, sc, "web", { description: "Other work" }));
+    expect(fs.readFileSync(s.file, "utf-8")).toBe(BROKEN);
   });
 });
 

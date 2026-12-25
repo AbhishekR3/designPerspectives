@@ -1959,6 +1959,8 @@ export interface RebaseRename {
 export interface RebasePreview {
   /** Objects added, changed or removed in main since the draft started. */
   behind: number;
+  /** Whether main differs at all from the draft's copy of it, places and styles included, which `behind` does not count: false when there is nothing to update. */
+  mainChanged: boolean;
   /** Decided and open rows, in a stable order. */
   rows: RebaseRow[];
   /** Rows that still stop the update. */
@@ -1967,6 +1969,9 @@ export interface RebasePreview {
   unused: string[];
   /** What the draft would change against the new main; null while something is open. */
   changes: ChangeSet | null;
+  /** What nobody is asked about and no option names, a sentence each: a connector stage that loses its link to an element main removed,
+   *  a sticky note of main on something the draft removed, a decision that still names something main removed. Empty while something is open. */
+  notes: string[];
   /** Decisions of the draft that get a new number. */
   renumbered: DecisionRenumber[];
   renamed: RebaseRename[];

@@ -9,7 +9,8 @@
  *   - the target half is made from the target's type and ID ("project" alone for the project);
  *   - the facts half is made from the rule's key facts (`RULES` in src/shared/rules.ts lists them per rule).
  * So an ID stays the same while the text, the counts or the names in a finding change. An element keeps its ID when it is
- * renamed; the one rename that changes an ID (`reslugElement` in modelEdits.ts) calls `retargetAcks`.
+ * renamed; a change of an ID (`rewriteIds` in modelEdits.ts) calls `retargetAcks`, and the rows of design reviews follow with
+ * `retargeter`.
  *
  * This module imports only util.ts and shared types, so modelEdits.ts, modelUnits.ts, workspace.ts and validate.ts can all
  * use it without an import cycle.
@@ -32,7 +33,9 @@ export type StoredAck = Acknowledgement & Obj;
 
 // ------------------------------------------------------------------ the IDs of findings
 
-const half = (parts: readonly string[]): string => sha1(JSON.stringify(parts)).slice(0, 10);
+/** The length of a half. */
+const HALF = 10;
+const half = (parts: readonly string[]): string => sha1(JSON.stringify(parts)).slice(0, HALF);
 
 /** The half of a finding's ID that stands for its target. */
 export const targetHalf = (target: ObjectTarget): string => half(target.type === "project" ? ["project"] : [target.type, target.id]);
@@ -45,6 +48,17 @@ export const ruleOf = (id: string): string => id.slice(0, Math.max(0, id.lastInd
 
 /** Whether a finding's ID was made for this target. */
 export const isAbout = (id: string, target: ObjectTarget): boolean => id.slice(id.lastIndexOf(":") + 1).startsWith(`${targetHalf(target)}-`);
+
+/** The finding IDs of objects that got a new ID, from pairs of old and new target: gives the ID a finding has now, and any other finding's as it is. */
+export function retargeter(pairs: Iterable<readonly [ObjectTarget, ObjectTarget]>): (finding: string) => string {
+  const halves = new Map([...pairs].map(([was, now]) => [targetHalf(was), targetHalf(now)]));
+  return (finding) => {
+    if (!FINDING_ID.test(finding)) return finding;
+    const at = finding.lastIndexOf(":") + 1;
+    const now = halves.get(finding.slice(at, at + HALF));
+    return now === undefined ? finding : `${finding.slice(0, at)}${now}${finding.slice(at + HALF)}`;
+  };
+}
 
 // ------------------------------------------------------------------ reading and writing
 

@@ -285,13 +285,20 @@ function listOf(keyOf: EntryKey, entry: Merger = one): Merger {
     const [ob, oo, ot] = [canon(kept), order(o), order(t)];
     if (oo !== ob && ot !== ob && oo !== ot) return guess();
     const [first, second] = oo === ob && ot !== ob ? [t, o] : [o, t];
-    const keys = [...first.keys()].filter((key) => out.has(key));
-    let before: string | null = null;
+    // One pass over each list: a decision's tags have no limit, so a list can be as long as a request.
+    const merged: unknown[] = [];
+    const behind = new Map<string, unknown[]>();
+    let at = merged; // what stands before every entry that the first list has too
     for (const key of second.keys()) {
       if (!out.has(key)) continue;
-      if (!keys.includes(key)) keys.splice(before === null ? 0 : keys.indexOf(before) + 1, 0, key);
-      before = key;
+      if (first.has(key)) behind.set(key, (at = []));
+      else at.push(out.get(key));
     }
-    return keys.map((key) => out.get(key));
+    for (const key of first.keys()) {
+      if (!out.has(key)) continue;
+      merged.push(out.get(key));
+      for (const x of behind.get(key) ?? []) merged.push(x);
+    }
+    return merged;
   };
 }

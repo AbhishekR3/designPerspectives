@@ -13,13 +13,17 @@
  *   what it needs (its parent, the ends of a line). What the other side still has keeps the answer of the merge.
  * - **Taking the side that lacks it** takes the same things away. An element that the other side only moved into it goes back to where
  *   it was, with its other changes; decisions stop naming what goes; steps over a line that goes are dropped (`syncFlows`).
+ * - **What a removal changed elsewhere** (steps of a flow over a removed line, the link of a connector stage, the tags of a removed
+ *   group; `removals.ts`) is no change of its own: it is undone with the removal. Where that would be a guess, because the side also
+ *   changed the flow itself, the option says what stays removed.
  * - **"Both"** keeps the changes of both sides to one object (`keepBoth.ts`), or both objects when the two sides added different ones
  *   under one ID: the draft's then gets a new ID. It is offered only when nothing about it is a guess.
  *
  * What the choices do is worked out from the three versions and the set of choices, never from their order. A choice counts only with
  * the fingerprint (`of`) of the row it was made on, which covers the object and all that its choices bring or take away, so a choice
  * made before main or the draft changed is asked again. Boxes' places, sizes and styles are left out of the lists and the fingerprint:
- * they are never in conflict, and opening a diagram saves them.
+ * they are never in conflict, and opening a diagram saves them. What goes without a row, and is named in no option, is in the
+ * preview's `notes`.
  *
  * Words: `ours` is main and `theirs` the draft, as in `merge.ts`.
  */
@@ -29,9 +33,10 @@ import { planRenumbering } from "./decisions.js";
 import { LEVEL_PROPERTY, parseKey, titleFor } from "./diagrams.js";
 import { diffModels, type Snapshot } from "./diff.js";
 import { keepBoth } from "./keepBoth.js";
-import { DRAFT_ON_MAIN, endsOf, merge3, modelOf, onlyPlaced, stepsOf, type KeyedConflict } from "./merge.js";
-import { fixedIds, followEnds, getJson, hasAutoId, ModelError, rewriteIds, setJson, slugify, STAGES_KEY, unique } from "./modelEdits.js";
+import { changedKeys, DRAFT_ON_MAIN, endsOf, merge3, modelOf, onlyPlaced, stepsOf, type KeyedConflict } from "./merge.js";
+import { CHARS_KEY, fixedIds, followEnds, getJson, hasAutoId, isRatingRow, ModelError, rewriteIds, setJson, slugify, STAGES_KEY, TAG_PREFIX, unique } from "./modelEdits.js";
 import { canon, flatten, isLayoutUnit, PROJECT_HOLDER, sameRulesForm, sameUnit, UnitError, unitLabel, type Unit, type Units } from "./modelUnits.js";
+import { afterRemovals, CHARACTERISTICS, comesBack, namesIn, withBack } from "./removals.js";
 import { isObj } from "./util.js";
 import { addedErrors, errors } from "./validate.js";
 import type { ChangeSet, Decision, DecisionRenumber, ObjectChange, RebaseChoice, RebaseOption, RebasePreview, RebaseRename, RebaseRow, RebaseSide, Stage } from "../shared/types.js";
@@ -58,8 +63,10 @@ export interface RebaseResult {
   merged: Version | null;
 }
 
-/** Most labels in each list of an option. */
+/** Most labels in each list of an option, most notes, and most broken rules. */
 const LIST_SHOWN = 20;
+const NOTES_SHOWN = 50;
+const RULES_SHOWN = 50;
 
 type Side = "ours" | "theirs";
 const otherSide = (s: Side): Side => (s === "ours" ? "theirs" : "ours");
@@ -113,6 +120,13 @@ function isWork(u: Unit): boolean {
   return Object.keys(u.v).some((k) => !DRAWN_BY_DP.has(k)) || Object.keys(isObj(u.v.properties) ? u.v.properties : {}).some((k) => k !== LEVEL_PROPERTY);
 }
 
+/** The stages of a connector that link to an element, by name. */
+function linksOf(u: Extract<Unit, { t: "rel" }>): { stage: string; to: string }[] {
+  return getJson<unknown>(u.v, STAGES_KEY).flatMap((st) => (isObj(st) && typeof st.elementId === "string" ? [{ stage: String(st.name ?? ""), to: st.elementId }] : []));
+}
+
+const sha1 = (text: string): string => createHash("sha1").update(text).digest("hex");
+
 const childFits = (child: string, parent: string): boolean => (child === "container" && parent === "softwareSystem") || (child === "component" && parent === "container");
 
 const push = (m: Map<string, string[]>, at: string, key: string): void => {
@@ -123,13 +137,18 @@ const push = (m: Map<string, string[]>, at: string, key: string): void => {
 
 // ------------------------------------------------------------------ the three versions
 
-/** Per version: the elements in each element, the lines at each element, what is on each object, and the units that name objects. */
+/** Per version: the elements in each element, the lines at each element, those with a connector stage that links to it, what is on each object, and what names it. */
 interface Hanging {
   children: Map<string, string[]>;
   lines: Map<string, string[]>;
+  linked: Map<string, string[]>;
   on: Map<string, string[]>;
-  /** The flows and the decisions. */
-  naming: string[];
+  /** The flows with a step over a line, and how many. */
+  steps: Map<string, Map<string, number>>;
+  /** The decisions about an object, by its ID. */
+  affecting: Map<string, string[]>;
+  /** The flows and the decisions in the order of the version, which is their order in a list. */
+  order: Map<string, number>;
 }
 
 /** The three versions as units, with what the rules ask of them. */
@@ -137,16 +156,73 @@ class World {
   readonly B: Units;
   readonly O: Units;
   readonly T: Units;
-  private readonly maps: Partial<Record<Side, Hanging>> = {};
+  private readonly maps = new Map<Units, Hanging>();
+  /** The base after what each side removed. */
+  private readonly without: Partial<Record<Side, Units | null>> = {};
+  private readonly whole: Partial<Record<Side, Units>> = {};
+  private readonly names = new Map<Unit, ReadonlySet<string>>();
+  private readonly prints = new Map<string, string>();
+  private readonly changed: Record<Side, Map<string, boolean>> = { ours: new Map(), theirs: new Map() };
   private merged: { units: Units; conflicts: KeyedConflict[] } | null = null;
   private conflicted: ReadonlySet<string> | null = null;
 
-  constructor(base: Units, ours: Units, theirs: Units) {
+  constructor(
+    base: Units,
+    ours: Units,
+    theirs: Units,
+    private readonly before: Version,
+  ) {
     [this.B, this.O, this.T] = sameRulesForm(base, ours, theirs);
   }
 
   of(side: Side): Units {
     return side === "ours" ? this.O : this.T;
+  }
+
+  /** The base after all that `side` removed. */
+  private removed(side: Side): Units | null {
+    const known = this.without[side];
+    return known !== undefined ? known : (this.without[side] = afterRemovals(this.before, this.B, [this.of(side)]));
+  }
+
+  /** `side` as it would be had it not removed what is in `units`. */
+  private keeping(side: Side, units: Units): Units {
+    const mine = this.of(side);
+    if (!comesBack(this.B, mine, units)) return mine;
+    const was = this.removed(side);
+    const now = was && afterRemovals(this.before, this.B, [mine, units]);
+    return was && now ? withBack(mine, was, now) : mine;
+  }
+
+  /** `side` as it would be had it removed nothing. */
+  unremoved(side: Side): Units {
+    return (this.whole[side] ??= this.keeping(side, this.B));
+  }
+
+  /** The same three versions, with each side as it would be had it not removed what is in the result `units`; null when neither changes. */
+  withKept(units: Units): World | null {
+    const [o, t] = [this.keeping("ours", units), this.keeping("theirs", units)];
+    if (o === this.O && t === this.T) return null;
+    const [ours, theirs] = [new Map(o), new Map(t)];
+    // Two versions that were the same can differ now, where one side took out itself what the other only lost with a removal. Nobody
+    // was asked about them, so what a person took out stays out.
+    for (const [key, u] of this.O) {
+      const [mine, other] = [ours.get(key), theirs.get(key)];
+      if ((mine === u && other === this.T.get(key)) || !sameUnit(u, this.T.get(key)) || sameUnit(mine, other)) continue;
+      const one = keepBoth(this.B.get(key), mine, other) ?? u;
+      ours.set(key, one);
+      theirs.set(key, one);
+    }
+    return new World(this.B, ours, theirs, this.before);
+  }
+
+  /** Whether `side` changed the unit, or added it. */
+  changedBy(side: Side, key: string): boolean {
+    const known = this.changed[side].get(key);
+    if (known !== undefined) return known;
+    const out = !sameUnit(this.B.get(key), this.of(side).get(key));
+    this.changed[side].set(key, out);
+    return out;
   }
 
   /** The side that alone has the unit; null when both have it, or neither. */
@@ -160,6 +236,12 @@ class World {
     return this.T.get(key) ?? this.O.get(key) ?? this.B.get(key);
   }
 
+  /** The object with this ID as a person would name it, or the ID when no version has it. */
+  name(id: string): string {
+    const u = this.any(`el:${id}`) ?? this.any(`rel:${id}`);
+    return u ? this.label(u) : `"${id}"`;
+  }
+
   /** A unit as a person knows it: `unitLabel`, with the title of a diagram in place of its key. */
   label(u: Unit): string {
     const label = unitLabel(u);
@@ -169,6 +251,21 @@ class World {
     const of = ref.scope === null ? undefined : (this.any(`el:${ref.scope}`) ?? this.any(`rel:${ref.scope}`));
     const title = `"${titleFor(ref, of?.t === "el" ? String(of.v.name) : String((of?.t === "rel" && of.v.description) || ref.scope))}"`;
     return u.t === "view" ? `Diagram ${title}` : `${label.slice(0, label.lastIndexOf(key!))}${title}`;
+  }
+
+  /** The IDs that a flow has steps over, or that a decision is about. */
+  named(u: Unit | undefined): ReadonlySet<string> {
+    if (!u) return new Set();
+    let out = this.names.get(u);
+    if (!out) this.names.set(u, (out = new Set(u.t === "dec" ? u.v.affects : u.t === "view" ? stepsOf(u) : [])));
+    return out;
+  }
+
+  /** The three versions of a unit as one short text, the same exactly while none of them changes. Read once: a flow or a decision can be long and named by many rows. */
+  print(key: string): string {
+    let out = this.prints.get(key);
+    if (out === undefined) this.prints.set(key, (out = sha1(JSON.stringify([key, ...[this.B, this.O, this.T].map((units) => canon(units.get(key) ?? null))]))));
+    return out;
   }
 
   /** The merge without any choice. In a conflict it holds main's version. */
@@ -191,18 +288,30 @@ class World {
     return b !== null && at !== b && (o === b || t === b);
   }
 
-  hanging(side: Side): Hanging {
-    const had = this.maps[side];
+  hanging(side: Side | "base"): Hanging {
+    const units = side === "base" ? this.B : this.of(side);
+    const had = this.maps.get(units);
     if (had) return had;
-    const out: Hanging = { children: new Map(), lines: new Map(), on: new Map(), naming: [] };
-    for (const [key, u] of this.of(side)) {
+    const out: Hanging = { children: new Map(), lines: new Map(), linked: new Map(), on: new Map(), steps: new Map(), affecting: new Map(), order: new Map() };
+    for (const [key, u] of units) {
       if (u.t === "el") {
         if (u.parent !== null) push(out.children, `el:${u.parent}`, key);
-      } else if (u.t === "rel") for (const n of needs(u)) push(out.lines, n, key);
-      else if (u.t === "dec" || (u.t === "view" && u.mode === "flow")) out.naming.push(key);
-      else for (const a of new Set(about(u))) push(out.on, a, key);
+      } else if (u.t === "rel") {
+        for (const n of needs(u)) push(out.lines, n, key);
+        for (const id of new Set(linksOf(u).map((l) => l.to))) push(out.linked, `el:${id}`, key);
+      } else if (u.t === "dec") {
+        out.order.set(key, out.order.size);
+        if (u.v.error === undefined) for (const id of this.named(u)) push(out.affecting, id, key);
+      } else if (u.t === "view" && u.mode === "flow") {
+        out.order.set(key, out.order.size);
+        for (const id of stepsOf(u)) {
+          const flows = out.steps.get(`rel:${id}`) ?? new Map<string, number>();
+          out.steps.set(`rel:${id}`, flows.set(key, (flows.get(key) ?? 0) + 1));
+        }
+      } else for (const a of new Set(about(u))) push(out.on, a, key);
     }
-    return (this.maps[side] = out);
+    this.maps.set(units, out);
+    return out;
   }
 
   /** `key` and every element inside it on `side` that the other side lacks. It stops at an element the other side has: that one is not going anywhere. */
@@ -311,7 +420,10 @@ function settle(w: World, chosen: Chosen): Settled {
     const u = here(key) ?? (side && w.of(side).get(key));
     if (!u) return;
     if (needs(u).some(goes)) gone.add(key);
-    else if (side && (!here(key) || disputed.has(key)) && needs(u).every(here) && about(u).some((a) => back.has(a) || (needed.has(a) && isLayoutUnit(u)))) back.add(key);
+    else if (!side || !(!here(key) || disputed.has(key)) || !needs(u).every(here)) return;
+    else if (about(u).some((a) => back.has(a))) back.add(key);
+    // What comes back only because it is needed has its diagram as dp drew it, and the places on it: that is where its boxes stood.
+    else if (!isWork(u) && about(u).some((a) => needed.has(a))) needed.add(key);
     else return;
     settleAs(key);
   };
@@ -370,14 +482,21 @@ function noLongerNamed(w: World, key: string, id: string, gone: ReadonlySet<stri
   if (what === undefined) return false;
   const has = w.only(what);
   const there = has && w.of(otherSide(has)).get(key);
-  return !(there && there.t === "dec" && there.v.affects.includes(id));
+  return !(there && there.t === "dec" && w.named(there).has(id));
+}
+
+/** Work that is not in the merged units because what it is on is not. `rows`: the rows it is a reason on; none when it is only told (`notes`). */
+interface Lost {
+  key: string;
+  rows: string[];
+  reason: string;
 }
 
 /**
- * Work of the draft that is not in the merged units because what it is on is not: its unit, and the rows it is a reason on. Of main only
- * the work on a diagram itself (a title, attached files): its notes and acknowledgements show among the changes of the draft.
+ * The work of the draft that is lost, and of main the work on a diagram itself (a title, attached files). A sticky note or an
+ * acknowledgement that main put on what the draft removed is told and not asked about: an apply takes it away as well.
  */
-function lostWork(w: World, units: Units, gone: ReadonlySet<string>): { key: string; rows: string[]; reason: string }[] {
+function lostWork(w: World, units: Units, gone: ReadonlySet<string>): Lost[] {
   const memo = new Map<string, string | null>();
   /** The nearest thing missing under `key`; null when all of it is there. */
   const missing = (key: string, u: Unit | undefined): string | null => {
@@ -390,10 +509,9 @@ function lostWork(w: World, units: Units, gone: ReadonlySet<string>): { key: str
     memo.set(key, out);
     return out;
   };
-  const out: { key: string; rows: string[]; reason: string }[] = [];
+  const out: Lost[] = [];
   const work: [Side, string, Unit][] = [];
-  for (const [key, t] of w.T) if (["stk", "ack", "vrel", "view"].includes(t.t)) work.push(["theirs", key, t]);
-  for (const [key, o] of w.O) if (o.t === "view") work.push(["ours", key, o]);
+  for (const side of ["theirs", "ours"] as const) for (const [key, u] of w.of(side)) if (["stk", "ack", "vrel", "view"].includes(u.t)) work.push([side, key, u]);
   for (const [by, key, t] of work) {
     if (!isWork(t)) continue;
     const [b, o] = [w.B.get(key), w.of(otherSide(by)).get(key)];
@@ -406,7 +524,7 @@ function lostWork(w: World, units: Units, gone: ReadonlySet<string>): { key: str
     const side = w.only(rows[0]!);
     out.push({
       key,
-      rows,
+      rows: by === "theirs" || t.t === "view" ? rows : [],
       reason: `${by === "ours" ? "Main" : "The draft"} ${b ? "changed" : "added"} it, and it goes with ${top ? w.label(top) : under}${side ? `, which ${NAME_OF[otherSide(side)]} removed` : ""}.`,
     });
   }
@@ -424,6 +542,14 @@ interface Effects {
 
 /** What taking `side` for the row `key` does beside the object itself. `unit`: the version taken, when it is neither side's own. */
 function effects(w: World, key: string, side: Side, unit?: Unit): Effects {
+  const own = effectsOn(w, key, side, unit);
+  const again = unit ? null : regained(w, key, side);
+  return again ? together(own, again) : own;
+}
+
+const together = (a: Effects, b: Effects): Effects => ({ brings: [...a.brings, ...b.brings], drops: [...a.drops, ...b.drops], touched: [...a.touched, ...b.touched] });
+
+function effectsOn(w: World, key: string, side: Side, unit: Unit | undefined): Effects {
   const has = w.only(key);
   if (has) return withIt(w, has, key.startsWith("el:") ? w.tree(has, key) : [key], key, side === has);
   const out: Effects = { brings: [], drops: [], touched: [] };
@@ -477,7 +603,7 @@ function withIt(w: World, has: Side, inside: readonly string[], self: string | n
   const L = w.of(otherSide(has));
   /** What that side changed comes first: that is the work a person would miss. */
   const list = (keys: readonly string[], say: (k: string) => string): void => {
-    const mine = (k: string): boolean => !sameUnit(w.B.get(k), H.get(k));
+    const mine = (k: string): boolean => w.changedBy(has, k);
     for (const k of [...keys.filter(mine), ...keys.filter((k) => !mine(k))]) {
       touched.push(k);
       (taken ? brings : drops).push(say(k));
@@ -509,26 +635,129 @@ function withIt(w: World, has: Side, inside: readonly string[], self: string | n
     const far = needs(u).filter((n) => !all.has(n) && !L.has(n));
     return far.length ? `${label} (only when ${far.map((n) => w.label(H.get(n) ?? u)).join(" and ")} comes back too)` : label;
   });
-  if (taken) return { brings, drops, touched };
+  if (taken) return together({ brings, drops, touched }, undoneWith(w, has, all));
 
-  // Taking the side without it: what was moved into it or connected to it, the steps over its lines, and the decisions that name what goes.
+  // Taking the side without it: what was moved into it or connected to it, the steps over its lines, the stages that link to it, and the decisions that name what goes.
   const elsewhere = new Set(inside.flatMap((el) => [...(w.hanging(has).children.get(el) ?? []), ...(lines.get(el) ?? [])]).filter((k) => L.has(k)));
   for (const k of elsewhere) {
     const back = goesBack(w, has, k);
     if (back !== null) list([k], () => back);
   }
-  const lost = new Set([...all].filter((k) => k.startsWith("rel:")).map(idOf));
-  for (const k of w.hanging(has).naming) {
-    const u = H.get(k)!;
-    if (u.t === "view" && !sameUnit(w.B.get(k), u)) {
-      const n = stepsOf(u).filter((id) => lost.has(id)).length;
-      if (n) list([k], () => `${n === 1 ? "A step" : `${n} steps`} of ${w.label(u)}`);
-    } else if (u.t === "dec" && u.v.error === undefined) {
-      const names = u.v.affects.filter((id) => noLongerNamed(w, k, id, all));
-      if (names.length) list([k], () => `${w.label(u)} no longer names ${names.map((id) => nameIn(w, H, id)).join(", ")}`);
+  for (const el of all) {
+    for (const k of w.hanging(has).linked.get(el) ?? []) {
+      const u = H.get(k);
+      if (u?.t === "rel" && !all.has(k)) for (const l of linksOf(u)) if (`el:${l.to}` === el) list([k], () => linkWords(w, u, l));
     }
   }
+  const { steps, affecting, order } = w.hanging(has);
+  const flows = new Map<string, number>();
+  const decisions = new Map<string, string[]>();
+  for (const k of all) {
+    for (const [flow, n] of steps.get(k) ?? []) flows.set(flow, (flows.get(flow) ?? 0) + n);
+    if (isObject(k)) for (const d of affecting.get(idOf(k)) ?? []) push(decisions, d, idOf(k));
+  }
+  for (const k of sorted([...flows.keys(), ...decisions.keys()], order)) {
+    const n = flows.get(k);
+    if (n !== undefined && w.changedBy(has, k)) list([k], () => stepWords(w, H.get(k)!, n));
+    const names = (decisions.get(k) ?? []).filter((id) => noLongerNamed(w, k, id, all));
+    if (names.length) list([k], () => `${w.label(H.get(k)!)} no longer names ${names.map((id) => nameIn(w, H, id)).join(", ")}`);
+  }
   return { brings, drops, touched };
+}
+
+const sorted = (keys: readonly string[], order: ReadonlyMap<string, number>): string[] => [...keys].sort((a, b) => order.get(a)! - order.get(b)!);
+
+const stepWords = (w: World, flow: Unit, n: number): string => `${n === 1 ? "A step" : `${n} steps`} of ${w.label(flow)}`;
+const linkWords = (w: World, rel: Unit, { stage, to }: { stage: string; to: string }): string => `The link of stage "${stage}" of ${w.label(rel)} to ${w.name(to)}`;
+
+/**
+ * When what `side` lost with a removal is on its version `u` again. `own`: the other side's version, which brings the rest back, and
+ * `there`: whether it has it. Null when it has not, and nobody is asked about `u`: what that side took out itself stays out.
+ */
+function comesBackOn(w: World, side: Side, key: string, u: Unit, own: Unit | undefined, there: boolean): string | null {
+  if (!own) return ` (only when ${w.label(u)} stays)`;
+  if (there) return "";
+  return w.disputed().has(key) ? ` (only when you choose ${NAME_OF[side]}'s version of ${w.label(u)})` : null;
+}
+
+/**
+ * What the side without the objects `all`, which come back, changed elsewhere by removing them: the steps over their lines and the links
+ * of connector stages to them. It comes back with them, or stays removed where that side also changed the flow or the stages itself.
+ */
+function undoneWith(w: World, has: Side, all: ReadonlySet<string>): Effects {
+  const out: Effects = { brings: [], drops: [], touched: [] };
+  const lacks = otherSide(has);
+  const [H, L, base] = [w.of(has), w.of(lacks), w.hanging("base")];
+  const flows = new Map<string, string[]>();
+  for (const line of all) for (const k of base.steps.get(line)?.keys() ?? []) push(flows, k, line);
+  // A line whose other end stays removed does not come back yet: nothing is promised of it.
+  const sure = (line: string): boolean => needs(H.get(line)!).every((n) => all.has(n) || L.has(n));
+  for (const k of sorted([...flows.keys()], base.order)) {
+    const u = L.get(k);
+    if (u?.t !== "view") continue;
+    out.touched.push(k);
+    const own = H.get(k);
+    const whole = w.named(w.unremoved(lacks).get(k));
+    const over = (lines: readonly string[]): number => lines.reduce((n, line) => n + base.steps.get(line)!.get(k)!, 0);
+    for (const there of [true, false]) {
+      const when = comesBackOn(w, lacks, k, u, own, there);
+      const those = when === null ? [] : flows.get(k)!.filter((line) => (!own || w.named(own).has(idOf(line))) === there);
+      const n = over(those);
+      if (!n) continue;
+      if (those.some((line) => whole.has(idOf(line)))) {
+        const again = over(those.filter(sure));
+        if (again) out.brings.push(stepWords(w, u, again) + when);
+      } else if (there) out.drops.push(`${stepWords(w, u, n)} ${n === 1 ? "stays" : "stay"} removed${own && w.disputed().has(k) ? `, unless you choose ${NAME_OF[has]}'s version of the flow` : ""}`);
+    }
+  }
+  for (const el of all) {
+    for (const k of base.linked.get(el) ?? []) {
+      const [b, u] = [w.B.get(k), L.get(k)];
+      if (b?.t !== "rel" || u?.t !== "rel") continue;
+      out.touched.push(k);
+      const [own, whole] = [H.get(k), w.unremoved(lacks).get(k)];
+      const there = own?.t === "rel" && linksOf(own).some((l) => `el:${l.to}` === el);
+      const when = comesBackOn(w, lacks, k, u, own, there);
+      const back = whole?.t === "rel" && linksOf(whole).some((l) => `el:${l.to}` === el);
+      if (when === null || (!back && own && !there)) continue;
+      for (const l of linksOf(b)) if (`el:${l.to}` === el) (back ? out.brings : out.drops).push(`${linkWords(w, u, l)}${back ? when : " stays removed"}`);
+    }
+  }
+  return out;
+}
+
+/** The tags or ratings that elements have again when `side`'s version of a tag group or of the list of characteristics is taken: the other side took them off with the group, the value or the entry. */
+function regained(w: World, key: string, side: Side): Effects | null {
+  if (!key.startsWith("tg:") && key !== CHARACTERISTICS) return null;
+  const lacks = otherSide(side);
+  const [mine, theirs] = [new Set(namesIn(w.of(side).get(key))), new Set(namesIn(w.of(lacks).get(key)))];
+  const names = new Set(namesIn(w.B.get(key)).filter((n) => mine.has(n) && !theirs.has(n)));
+  if (!names.size) return null;
+  const group = key === CHARACTERISTICS ? null : idOf(key);
+  const on = (u: Unit | undefined): string[] => {
+    if (u?.t !== "el") return [];
+    if (group === null) return getJson<unknown>(u.v, CHARS_KEY).flatMap((r) => (isRatingRow(r) ? [r.name] : []));
+    const value = isObj(u.v.properties) ? u.v.properties[TAG_PREFIX + group] : undefined;
+    return typeof value === "string" ? [value] : [];
+  };
+  const out: Effects = { brings: [], drops: [], touched: [] };
+  for (const [k, b] of w.B) {
+    const u = b.t === "el" ? w.of(lacks).get(k) : undefined;
+    if (!u) continue;
+    const own = w.of(side).get(k);
+    const [has, still] = [new Set(on(u)), new Set(on(own ?? b))];
+    const gone = on(b).filter((n) => names.has(n) && !has.has(n));
+    if (!gone.length) continue;
+    out.touched.push(k);
+    const whole = new Set(on(w.unremoved(lacks).get(k)));
+    for (const n of gone) {
+      const what = group === null ? `The rating of "${n}" on ${w.label(u)}` : `The tag "${n}" on ${w.label(u)}`;
+      const when = comesBackOn(w, lacks, k, u, own, still.has(n));
+      if (whole.has(n)) out.brings.push(...(when === null ? [] : [what + when]));
+      else if (still.has(n)) out.drops.push(`${what} stays removed`);
+    }
+  }
+  return out;
 }
 
 const nameIn = (w: World, units: Units, id: string): string => {
@@ -602,15 +831,15 @@ class Twins {
     return ids;
   }
 
-  /** Whether both can be kept for `key`, when they are kept for `others`: nothing dp does not know names the old ID, and no model rule is broken. */
-  offered(key: string, others: Iterable<string>): boolean {
+  /** Whether both can be kept for `key`, where `ids` are the IDs that change with those kept already (`ids()`): nothing dp does not know names the old ID, and no model rule is broken. */
+  offered(key: string, ids: ReadonlyMap<string, string>): boolean {
     if (!this.newId.has(key)) return false;
     if (key.startsWith("dec:")) return true;
     const fixed = (this.fixed ??= fixedIds(this.draft.workspace, this.draft.sidecar));
     if (fixed.has(idOf(key))) return false;
     if (key.startsWith("el:") && this.following(new Set([key])).some((u) => fixed.has(String(u.v.id)))) return false;
-    const ids = this.ids([...others, key]);
     const t = this.w.T.get(key);
+    // What a new ID of its own changes is not where it is: only that of its parent or its ends can.
     return (t?.t === "el" || t?.t === "rel") && !this.places.has(placeOf(t, (id) => ids.get(id) ?? id));
   }
 }
@@ -636,15 +865,17 @@ function withNewIds(draft: Version, base: Version, ids: ReadonlyMap<string, stri
 
 // ------------------------------------------------------------------ the plan
 
-const CHARACTERISTICS = "sc:characteristics";
+/** A version and its units. */
+type Read = { version: Version; units: Units };
+const read = (version: Version): Read => ({ version, units: flatten(version.workspace, version.sidecar, version.decisions) });
 
-/** The units of the three versions, with what dp fills in by itself made comparable. */
-function worldOf(base: Version, main: Version, draft: Version): World {
-  const [B, O, T] = [base, main, draft].map((v) => flatten(v.workspace, v.sidecar, v.decisions)) as [Units, Units, Units];
+/** The three versions, with what dp fills in by itself made comparable. */
+function worldOf(base: Read, main: Read, draft: Read): World {
+  const [B, O, T] = [new Map(base.units), new Map(main.units), new Map(draft.units)];
   // The list of characteristics is not in the file while it is dp's own: a version without it has that list, not none.
   if ([B, O, T].some((units) => units.has(CHARACTERISTICS))) {
-    const fill = (units: Units, { sidecar }: Version): void => {
-      if (!units.has(CHARACTERISTICS)) units.set(CHARACTERISTICS, { t: "sc", k: "characteristics", v: structuredClone(sidecar.characteristics) });
+    const fill = (units: Units, { version }: Read): void => {
+      if (!units.has(CHARACTERISTICS)) units.set(CHARACTERISTICS, { t: "sc", k: "characteristics", v: structuredClone(version.sidecar.characteristics) });
     };
     fill(B, base);
     fill(O, main);
@@ -658,13 +889,17 @@ function worldOf(base: Version, main: Version, draft: Version): World {
     const ofPeople = ({ v }: typeof t): string => canon({ ...v, order: 0, ...(String(v.description).endsWith(titleFor(ref, "")) ? { description: "" } : {}) });
     if (ofPeople(o) === ofPeople(t)) T.set(key, o);
   }
-  return new World(B, O, T);
+  return new World(B, O, T, base.version);
 }
 
 /** The merge with a set of choices, and what still stands in its way. */
 interface Attempt {
   world: World;
   units: Units;
+  /** What goes because of the choices. */
+  gone: ReadonlySet<string>;
+  /** What goes and is asked about in no row, a sentence each. */
+  told: string[];
   /** IDs of the draft's objects that change, and the new numbers of its decisions by file, through "both". */
   ids: ReadonlyMap<string, string>;
   numbers: ReadonlyMap<string, string>;
@@ -692,7 +927,8 @@ export function planRebase(input: RebaseInput, choices: readonly RebaseChoice[])
   // Decisions the draft added under a number main has used since get new numbers first, as in an apply.
   const plan = planRenumbering(base.decisions, main.decisions, input.draft.decisions, input.numbers);
   const draft: Version = { ...input.draft, decisions: plan.decisions };
-  const first = worldOf(base, main, draft);
+  const [atBase, atMain] = [read(base), read(main)];
+  const first = worldOf(atBase, atMain, read(draft));
   const twins = input.imported ? null : new Twins(first, draft, input.numbers, main);
   const isTwin = (key: string): boolean => !!twins?.newId.has(key);
 
@@ -709,13 +945,18 @@ export function planRebase(input: RebaseInput, choices: readonly RebaseChoice[])
     refused.set(key, why);
   };
 
+  /** The rows of two objects under one ID that are both kept, and every ID that changes with that. */
+  const keptTwice = (): { twinKeys: string[]; ids: Map<string, string> } => {
+    const twinKeys = [...inUse].filter(([k, take]) => take === "both" && isTwin(k)).map(([k]) => k);
+    return { twinKeys, ids: twins?.ids(twinKeys) ?? new Map<string, string>() };
+  };
+
   /** The merge with the choices in use; null when one of them had to be refused, so that it is made again without it. */
   const attempt = (): Attempt | null => {
-    const twinKeys = [...inUse].filter(([k, take]) => take === "both" && isTwin(k)).map(([k]) => k);
-    const cannot = twinKeys.filter((k) => !twins?.offered(k, twinKeys));
+    const { twinKeys, ids } = keptTwice();
+    const cannot = twinKeys.filter((k) => !twins?.offered(k, ids));
     for (const k of cannot) refuse(k, NOT_BOTH);
     if (cannot.length) return null;
-    const ids = twins?.ids(twinKeys) ?? new Map<string, string>();
     const numbers = new Map(twinKeys.filter((k) => k.startsWith("dec:")).map((k) => [idOf(k), twins!.newId.get(k)!]));
     let world = first;
     if (twinKeys.length) {
@@ -723,15 +964,18 @@ export function planRebase(input: RebaseInput, choices: readonly RebaseChoice[])
       const renamed = withNewIds({ ...draft, decisions }, base, ids);
       if (!renamed) for (const k of twinKeys) refuse(k, NOT_BOTH);
       if (!renamed) return null;
-      world = worldOf(base, main, renamed);
+      world = worldOf(atBase, atMain, read(renamed));
     }
 
     const chosen = new Map<string, Side | Unit>();
+    const twice = new Set(twinKeys);
+    /** What has another key in the draft now, with the object it belongs to: main's and the draft's are two different things. */
+    const apart = (key: string): boolean => (isObject(key) ? ids.has(idOf(key)) : first.T.has(key) && !world.T.has(key));
     let whole = true;
     for (const [key, take] of inUse) {
-      if (twinKeys.includes(key)) continue;
+      if (twice.has(key)) continue;
       const unit = take === "both" ? keepBoth(world.B.get(key), world.O.get(key), world.T.get(key)) : SIDE_OF[take];
-      if (unit && !(isObject(key) && ids.has(idOf(key)))) chosen.set(key, unit);
+      if (unit && !apart(key)) chosen.set(key, unit);
       else {
         refuse(key, unit ? "This is settled: you keep both of something it belongs to, so each has its own." : NOT_BOTH);
         whole = false;
@@ -790,7 +1034,7 @@ export function planRebase(input: RebaseInput, choices: readonly RebaseChoice[])
     const fields = between.get(key)?.fields.map((f) => ({ ...f, before: null, after: side === "main" ? f.before : f.after }));
     return own && fields ? { ...own, fields } : own;
   };
-  const kept = [...inUse].filter(([k, take]) => take === "both" && isTwin(k)).map(([k]) => k);
+  const { ids: newIds } = keptTwice();
   const keys = new Set([...atFirst, ...now.open.keys(), ...now.clash.keys(), ...[...wanted.keys()].filter((k) => rows.has(k))]);
   const shown = inOrder(keys, [first.O, first.T, first.B, now.world.T]).map((key): RebaseRow => {
     const { world, reasons, effects: of, of: print } = rows.get(key)!;
@@ -800,7 +1044,7 @@ export function planRebase(input: RebaseInput, choices: readonly RebaseChoice[])
       options.push(option("draft", of.theirs), option("main", of.ours));
       const one = keepBoth(b, o, t);
       if (one) options.push(option("both", effects(world, key, "ours", one)));
-      else if (twins?.offered(key, kept)) options.push(option("both", { brings: [], drops: [] }, twins.newId.get(key)));
+      else if (twins?.offered(key, newIds)) options.push(option("both", { brings: [], drops: [] }, twins.newId.get(key)));
     }
     const clash = now.clash.get(key);
     const problem = clash === undefined ? refused.get(key) : `This does not go together with another choice. ${clash}`;
@@ -820,18 +1064,24 @@ export function planRebase(input: RebaseInput, choices: readonly RebaseChoice[])
   });
 
   let merged: Version | null = null;
+  let notes: string[] = [];
   if (!shown.some((r) => r.open)) {
     const built = build(now, input.problems);
-    if ("problems" in built) shown.push(...built.problems.map(ruleRow));
-    else merged = built.model;
+    if ("problems" in built) shown.push(...atMost(built.problems, RULES_SHOWN).map(ruleRow));
+    else {
+      merged = built.model;
+      notes = [...now.told, ...built.told, ...oneOfTwo(now), ...namesGone(now)];
+    }
   }
   const { summary } = drift.main;
   const numbered = draft.decisions.flatMap((d) => (now.numbers.has(d.file) ? [{ from: d.id, to: now.numbers.get(d.file)!, title: d.title }] : []));
   const preview: RebasePreview = {
     behind: summary.added + summary.changed + summary.removed,
+    mainChanged: changedKeys(atBase.units, atMain.units).size > 0,
     rows: shown,
     open: shown.filter((r) => r.open).length,
     changes: merged && diffModels(main, merged, "main"),
+    notes: atMost(notes, NOTES_SHOWN),
     renumbered: [...plan.renumbered, ...numbered] satisfies DecisionRenumber[],
     unused,
     renamed: [...now.ids].map(([from, to]): RebaseRename => ({ from, to, label: nameIn(first, first.T, from) })),
@@ -839,21 +1089,34 @@ export function planRebase(input: RebaseInput, choices: readonly RebaseChoice[])
   return { preview, merged };
 }
 
+const atMost = (sentences: string[], n: number): string[] => (sentences.length > n ? [...sentences.slice(0, n), `And ${sentences.length - n} more like these.`] : sentences);
+
 /** Whether main and the draft differ about the unit at all. Where they do not, it is in conflict because both name something that is nowhere. */
 const canChoose = (w: World, key: string): boolean => !sameUnit(w.O.get(key), w.T.get(key));
 
+/** The merge of the versions in `world` with the choices. What a choice brings back is not only itself: what its removal changed elsewhere is undone as well, so the merge is made once more from the versions without that. */
 function mergeWith(world: World, chosen: Chosen, ids: ReadonlyMap<string, string>, numbers: ReadonlyMap<string, string>): Attempt {
+  const once = mergeOnce(world, chosen, ids, numbers);
+  const kept = chosen.size || ids.size ? world.withKept(once.units) : null;
+  if (!kept) return once;
+  const again = new Map([...chosen].map(([key, side]) => [key, typeof side === "string" ? side : (keepBoth(kept.B.get(key), kept.O.get(key), kept.T.get(key)) ?? side)]));
+  return { ...mergeOnce(kept, again, ids, numbers), world };
+}
+
+function mergeOnce(world: World, chosen: Chosen, ids: ReadonlyMap<string, string>, numbers: ReadonlyMap<string, string>): Attempt {
   const { sides, gone } = settle(world, chosen);
   const { units, conflicts } = merge3(world.B, world.O, world.T, DRAFT_ON_MAIN, sides);
   const open = new Map<string, string[]>();
   const clash = new Map<string, string>();
+  const said = new Set<string>();
   const say = (key: string, rows: readonly string[], reason: string): void => {
     const text = (row: string): string => (row === key ? reason : `${world.label(world.any(key)!)}: ${reason}`);
     const undecided = rows.filter((r) => !chosen.has(r));
     for (const row of undecided) {
-      const list = open.get(row);
-      if (!list) open.set(row, [text(row)]);
-      else if (!list.includes(text(row))) list.push(text(row));
+      const sentence = text(row);
+      if (said.has(`${row}\n${sentence}`)) continue;
+      said.add(`${row}\n${sentence}`);
+      push(open, row, sentence);
     }
     if (undecided.length) return;
     // All it depends on is chosen, and it still does not fit: one of the choices cannot hold.
@@ -865,7 +1128,11 @@ function mergeWith(world: World, chosen: Chosen, ids: ReadonlyMap<string, string
     const missing = c.key.startsWith("view:") ? c.missing.filter((m) => !gone.has(m)) : c.missing;
     if (missing.length || !c.missing.length) say(c.key, world.rowsOf({ ...c, missing }), c.reason);
   }
-  for (const l of lostWork(world, units, gone)) say(l.key, l.rows, l.reason);
+  const told: string[] = [];
+  for (const l of lostWork(world, units, gone)) {
+    if (l.rows.length) say(l.key, l.rows, l.reason);
+    else told.push(`${world.label(world.any(l.key)!)}: ${l.reason}`);
+  }
   for (const [key, u] of units) {
     const up = u.t === "el" && u.parent !== null ? `el:${u.parent}` : null;
     const parent = up === null ? undefined : units.get(up);
@@ -881,7 +1148,7 @@ function mergeWith(world: World, chosen: Chosen, ids: ReadonlyMap<string, string
     const there = typeof side !== "string" || world.of(side).has(key);
     if (units.has(key) !== there && !clash.has(key)) clash.set(key, there ? "What it belongs to goes." : "Something that stays needs it.");
   }
-  return { world, units, ids, numbers, open, clash };
+  return { world, units, gone, told, ids, numbers, open, clash };
 }
 
 /** A flow that somebody took: its steps over lines that are not there. `merge3` says so only of a flow that differs from the base. */
@@ -896,9 +1163,12 @@ function looseSteps(w: World, units: Units, chosen: Chosen): KeyedConflict[] {
 
 /** What the fingerprint of a row covers: the object, and everything its choices bring or take away. */
 function fingerprint(w: World, key: string, touched: readonly string[]): string {
-  const keys = [...new Set([key, ...touched])].sort();
-  const text = keys.map((k) => JSON.stringify([k, ...[w.B, w.O, w.T].map((units) => canon(units.get(k) ?? null))])).join("\n");
-  return createHash("sha1").update(text).digest("hex");
+  return sha1(
+    [...new Set([key, ...touched])]
+      .sort()
+      .map((k) => w.print(k))
+      .join("\n"),
+  );
 }
 
 /** The change of each unit in a comparison of `before` with `after`. */
@@ -929,22 +1199,44 @@ function inOrder(keys: ReadonlySet<string>, versions: readonly Units[]): string[
 
 const ruleRow = (reason: string): RebaseRow => ({ key: "", label: "Model rule", reasons: [reason], main: null, draft: null, options: [], of: "", taken: null, open: true, advice: ADVICE_RULE });
 
-/** The merged units as a model, or the rules it breaks that neither main nor the draft broke already. */
-function build({ units, world }: Attempt, problems: RebaseInput["problems"]): { model: Version } | { problems: string[] } {
+/** One finding acknowledged on both sides, each with a reason of its own: main's stands, as in an apply. */
+function oneOfTwo({ world: w, units }: Attempt): string[] {
+  const out: string[] = [];
+  for (const [key, t] of w.T) {
+    const o = t.t === "ack" ? w.O.get(key) : undefined;
+    if (t.t !== "ack" || o?.t !== "ack" || !units.has(key) || t.v.reason === o.v.reason || [o, t].some((u) => sameUnit(w.B.get(key), u))) continue;
+    out.push(`${w.label(t)}: main and the draft both have one, and main's stays.`);
+  }
+  return out;
+}
+
+/** Decisions that the draft wrote or changed and that name something main removed: they keep the name, as after any delete. */
+function namesGone({ world: w, units }: Attempt): string[] {
+  const there = (all: Units, id: string): boolean => all.has(`el:${id}`) || all.has(`rel:${id}`);
+  return [...units].flatMap(([key, u]) => {
+    if (u.t !== "dec" || u.v.error !== undefined || sameUnit(w.O.get(key), u)) return [];
+    const gone = u.v.affects.filter((id) => !there(units, id) && !there(w.O, id) && there(w.T, id));
+    return gone.length ? [`${w.label(u)} still names ${gone.map((id) => w.name(id)).join(", ")}, which main removed.`] : [];
+  });
+}
+
+/** The merged units as a model, or the rules it breaks that neither main nor the draft broke already. `told`: what went on the way without being asked about, a sentence each. */
+function build({ units, world, gone }: Attempt, problems: RebaseInput["problems"]): { model: Version; told: string[] } | { problems: string[] } {
   for (const u of units.values()) {
     const parent = u.t === "el" && u.parent !== null ? units.get(`el:${u.parent}`) : undefined;
     if (u.t === "el" && parent?.t === "el" && !childFits(u.kind, parent.kind)) return { problems: [`${unitLabel(u)} cannot be inside ${unitLabel(parent)}.`] };
   }
   let model: Version;
+  const stages = withoutLooseStages(units, world, gone);
   try {
-    model = modelOf(ownNoteIds(withoutLooseViews(withoutLooseStages(units, world.O), world), world.O));
+    model = modelOf(ownNoteIds(withoutLooseViews(stages.units, world), world.O));
   } catch (e) {
     if (e instanceof UnitError || e instanceof ModelError) return { problems: [e.message] };
     throw e;
   }
   const had = new Set(problems.draft);
   const added = addedErrors(problems.main, errors(model.workspace, model.sidecar, model.decisions)).filter((e) => !had.has(e));
-  return added.length ? { problems: added } : { model };
+  return added.length ? { problems: added } : { model, told: stages.told };
 }
 
 /**
@@ -978,15 +1270,25 @@ function ownNoteIds(units: Units, main: Units): Units {
   return out;
 }
 
-/** Connector stages linked to an element that is not there lose the link and keep their name, as when an element is deleted. A link that is as loose in main is left alone. */
-function withoutLooseStages(units: Units, main: Units): Units {
+/**
+ * Connector stages linked to an element that is not there lose the link and keep their name, as when an element is deleted. A link that
+ * is as loose in main is left alone. `told`: the links that went although no choice (`gone`) took their element away.
+ */
+function withoutLooseStages(units: Units, w: World, gone: ReadonlySet<string>): { units: Units; told: string[] } {
+  const main = w.O;
   const out = new Map(units);
+  const told: string[] = [];
   for (const [key, u] of units) {
     if (u.t !== "rel") continue;
     const asInMain = sameUnit(u, main.get(key));
     const loose = (st: unknown): boolean => isObj(st) && typeof st.elementId === "string" && !units.has(`el:${st.elementId}`) && !(asInMain && !main.has(`el:${st.elementId}`));
     const stages = getJson<Stage>(u.v, STAGES_KEY);
     if (!stages.some(loose)) continue;
+    for (const { stage, to } of linksOf(u)) {
+      if (units.has(`el:${to}`) || gone.has(`el:${to}`)) continue;
+      const side = w.only(`el:${to}`);
+      told.push(`Stage "${stage}" of ${w.label(u)} no longer links to ${w.name(to)}, which ${side ? `${NAME_OF[otherSide(side)]} removed` : "is not there"}.`);
+    }
     const v = structuredClone(u.v);
     setJson(
       v,
@@ -999,5 +1301,5 @@ function withoutLooseStages(units: Units, main: Units): Units {
     );
     out.set(key, { ...u, v });
   }
-  return out;
+  return { units: out, told };
 }
