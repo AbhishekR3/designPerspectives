@@ -363,6 +363,7 @@ else has access to it until you give them a role, people added later included.
 Three permissions belong to a person, not to a role: `hub.admin` (add and remove projects and accounts, reset
 passwords), `credentials` and `bmo.settings`. `dp users hub NAME --set LIST` changes them. Every project keeps
 at least one person who can manage its people, and the hub one with `hub.admin`; a change that would leave none is refused.
+Updating a draft from main counts as changing it. Undoing or redoing the apply of a draft also needs `draft.apply`.
 
 Drafts made before sign-in was turned on have no author, so only people who may change any draft can change them. Every
 preset can write comments and attach files to them. Comments are visible to everyone who can open the project; no role hides one. Architects and engineers change the checklist, design reviews included; a viewer reads it. Git versions are read-only for everyone. Sessions end after
@@ -392,6 +393,7 @@ The users file holds password hashes and must not be committed. `.dp/` is added 
 | `hub.json` (hub folder)                | The projects of a hub and its catalog folder.                                                                                                                                                                                                                                                                                                                                                                                         |
 | `.dp/users.json`                       | Sign-in users, password hashes, roles per project and hub permissions. Not in git.                                                                                                                                                                                                                                                                                                                                                                                        |
 | `.dp/roles-accepted.json`              | The role definitions dp acts on (a changed `architecture/roles.json` waits until accepted). Not in git.                                                                                                                                                                                                                                                                                                                                                                   |
+| `.dp/trash/apply-<n>/`                 | What an apply of a draft took away, for Undo: the last 5, at most 30 days. Not in git; it can hold secrets from the code. |
 | `.dp/credentials.json`                 | Integration credentials, every value sealed. Not in git; mode 0600.                                                                                                                                                                                                                                                                                                                                      |
 | `~/.config/dp/credentials.key`         | The key that seals credentials when `DP_SECRET_KEY` is not set (32 random bytes, mode 0600). Created on the first save; outside every project and hub. Back it up with `dp credentials backup`. |
 | `.dp/bmo.json`                         | BMO settings (on or off, backend, provider, model, endpoint, the credential to use, typed context windows, the keep-alive). Not in git; mode 0600; changed only with the `bmo.settings` permission.                                                                                                                                                                                                                                                                  |
@@ -653,10 +655,17 @@ hub, and not against a draft.
   - If the compared draft is discarded or applied elsewhere, the comparison ends and dp says so.
   - The pages that show two versions, such as the characteristics table, have **Showing** and **Compared with** at the top. They choose the
     same version and comparison as the diagram under the page.
+- **Update from main…**: brings what changed in main into the draft; main is not changed. It is on the draft
+  strip and in the draft's **⋯** menu when main changed objects, and in the apply dialog as **Update this draft
+  first** when there are conflicts. For each object in conflict you choose main's, the draft's or, where nothing
+  has to be guessed, **Keep both**. One **Undo** in the draft takes the update back. See
+  [planned-change.md](planned-change.md#update-a-draft-from-main).
 - **Apply or discard**: Apply merges the draft into the main model as one undoable step. Changes made to
   the main model since the draft was made are kept; if both changed the same object, Apply is refused and
   lists the conflicts. The apply dialog can also write the planned code edits ("Also write the planned
-  code edits"); it starts unticked when the draft has a branch. Discard deletes the draft.
+  code edits"); it starts unticked when the draft has a branch. **Undo** after an apply brings back the model,
+  the draft, the code files that nobody changed since and the deleted comments, as long as dp keeps running
+  ([more](planned-change.md#undo-an-apply)). Discard deletes the draft.
 - **Coding plan**: the draft strip → **Coding plan…** lists the work the draft implies (build, remove,
   change, connect, disconnect, flow, file). Paths and imports are checked automatically (where dp cannot tell
   whether an import exists, the step is listed to check by hand). Set the branch

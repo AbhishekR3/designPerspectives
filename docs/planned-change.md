@@ -10,7 +10,7 @@ land model and code together. Everything here runs locally; git is the only coll
 | **Draft**           | A copy of the model you edit without touching the main model. Holds the planned model and, optionally, planned code edits. | `architecture/drafts/<id>/` (`workspace.json`, `designperspectives.json`, `decisions/`, `base/`, `draft.json`, `code.json` + `code/`) |
 | **Changes overlay** | Colours what a draft (or a git version) adds, changes and removes, down to code files and imports.                         | Dock → Changes; the strip above the canvas                                                                                            |
 | **Coding plan**     | The work the draft implies, per system and container, with an automatic progress check where the code can show it.         | Strip → Coding plan…; `dp plan <draft>`                                                                                               |
-| **Apply**           | Merges the draft into the main model (and, if you want, writes its planned code edits). Undo restores the model only.      | Strip → Apply…                                                                                                                        |
+| **Apply**           | Merges the draft into the main model (and, if you want, writes its planned code edits). Undo takes it all back.            | Strip → Apply…                                                                                                                        |
 | **`dp diff`**       | What changed in the model and in mapped code since a git ref, as Markdown for a pull request.                              | CLI / CI                                                                                                                              |
 
 ## The workflow
@@ -79,22 +79,82 @@ changes (descriptions, tags, cost, ratings, owners) need no code work and are li
 3. In the pull request, `dp diff --base origin/main` (see `demo/ci-examples/`) summarises the model
    and code changes for reviewers; `dp check` fails the build on model problems.
 
+## Update a draft from main
+
+Main can move while you work on a draft. **Update from main…** brings what changed in main into the draft, so
+that you settle conflicts there, before you apply. Main itself is not changed. (The docs for developers also
+call this a rebase.)
+
+**When.** The button is on the strip above the canvas and in the draft's **⋯** menu when main changed objects.
+When **Apply…** reports conflicts, **Update this draft first** opens it. It needs the right to change the
+draft.
+
+**How.** The dialog has one row for each object in conflict, with what main changed and what the draft
+changed. Lines, child boxes, flow steps, notes and the like that hang on a removed object are on that object's
+row. Pick one answer for each row:
+
+| Choice        | What the draft gets                                                                             |
+| ------------- | ----------------------------------------------------------------------------------------------- |
+| Main's        | the object as main has it (where one side removed it, the words say what happens to it)         |
+| The draft's   | the object as the draft has it                                                                  |
+| **Keep both** | the changes of both to one object, or both objects when each side added its own under one ID    |
+
+**Keep both** is offered only where dp has nothing to guess: the two sides changed different fields, or added
+to or took from the same list. For two different elements, relationships or decisions under one ID, the
+draft's gets a new ID (a decision a new number); this is not offered on an import draft. If both changed the
+same text or field in different ways, choose one side.
+
+Under a choice, dp says what else comes back or goes with it, and it checks again after each choice. A choice
+made before main or the draft changed is asked again. What goes without a question, such as the link of a
+connector stage to an element that main removed, is listed under **Also** before you update. A rule that the
+two changes break together, such as two containers with one name, has no choice: change the draft, then update
+again.
+
+**Update the draft** works once nothing is open. It is all or nothing, and one **Undo** in the draft takes it
+back. Afterwards **main +N** is gone, and you can apply. Planned code edits are not changed.
+
+## Undo an apply
+
+**Undo** right after an apply brings back the model, the draft, the code files the apply wrote and the comment
+threads it deleted. A code file that was changed since is left as it is, and dp names it. **Redo** applies
+again and leaves the threads; it is refused when you changed the draft after it came back. Of an import draft
+applied in part, the accepted items come back into the review too; when that draft and main have changed the
+same thing since, the draft stays as it is, and dp says so. Undo and redo of an apply need the right to apply
+a draft.
+
+Undo works as long as dp keeps running. dp keeps what an apply took away in `.dp/trash/apply-<n>/` (not in
+git; the last 5 applies, none older than 30 days: dp clears them after an apply and when it starts). After a
+restart you can bring it back by hand:
+
+1. Stop dp. Open `.dp/trash/`; the highest number is the newest. Its `apply.json` names the draft, says when it
+   was applied, lists the code files and says where each folder goes.
+2. The draft: copy `draft/` to `architecture/drafts/<id>/`. The main model: copy the files of `main/` over
+   those in `architecture/`, and delete the files in `architecture/decisions/` that are not in
+   `main/decisions/`.
+3. Code files are in `code/` under numbers; `apply.json` says which file each one is, and which to delete.
+   Deleted comments are in `threads/` (copy them to `architecture/comments/`).
+
+An attached file that only the draft used can be missing if somebody removed the unused files since.
+
+The files can hold secrets from your code: do not share them or add them to git.
+
 ## Import drafts
 
 A draft made by `dp import` or by BMO from a codebase scan (see the [user guide](user-guide.md), "Bring in an existing
 codebase") is an ordinary draft with a review next to it (`architecture/import/reviews/`). **Apply**
 applies only the items a person accepted; the rest stay in the draft, which is rebased onto the new
 main, and you can accept more and apply again. A draft whose review file is missing or unreadable is
-not applied until you run "Check again", which makes every item pending.
+not applied until you run "Check again", which makes every item pending. An import draft can also be updated
+from main; its review goes on as it was.
 
 ## Rules of thumb
 
 - **One draft per change.** Drafts merge object by object; two drafts touching the same object
-  conflict when the second is applied.
+  conflict when the second is applied. Update the second from main and choose.
 - **Keep the main model current.** The draft remembers the main model it started from (`base/`), so
   main can keep changing; only objects changed on both sides conflict. A muted **main +N** next to a
-  draft (in the list and on the strip) says main changed N objects since the draft started; Apply merges
-  them and shows conflicts first.
+  draft (in the list and on the strip) says main changed N objects since the draft was started or last
+  updated. Apply merges them and shows conflicts first; **Update from main…** brings them into the draft.
 - **Map early.** Code paths on new objects are what turn plan steps from "check by hand" into checked.
 - **Draft code is a sketch.** Real implementation belongs on the branch; the plan checks the branch.
 
@@ -106,12 +166,12 @@ not applied until you run "Check again", which makes every item pending.
   so such connections are checked by hand.
 - A draft's planned code edits are compared with the code folder as it is now, not as it was when the
   draft started.
-- Undoing an apply restores the model, not the code files it wrote, and not the deleted draft.
-- A draft cannot be rebased onto a newer main by hand: conflicts are reported when you apply, and
-  there is no merge editor. (An import draft that is applied in part is rebased automatically, see
-  "Import drafts" above.)
-
-Work planned to lift these limits is in the former backlog (B3 (now in the wave files)).
+- Undo of an apply works while dp keeps running, for the last 5 applies. It is also lost when main's files
+  change outside dp (a `git pull`, a hand edit). The draft that comes back has no undo history of its own.
+  When dp cannot make the copy, the apply still goes ahead and says that undo will not bring back the draft or
+  the code files.
+- A rule that two changes break together (two containers with one name) has no choice in **Update from
+  main…**: change the draft.
 
 ### Other known limits of dp
 
