@@ -144,6 +144,12 @@ describe("`impacts` through the decision routes", () => {
     // An item that is not stored is still checked.
     const refused = await c.put(`/api/decisions/${id}`, { impacts: ["Gone:+2"] });
     expect(refused.status).toBe(422);
+    // Two equal items of a file written by hand stay two, and a list longer than an edit may make can be saved again.
+    const many = [...Array.from({ length: 41 }, (_x, i) => `Gone ${i}:+1`), "Security:+1", "Security:+1"];
+    byHand(dir, id, `impacts: [${many.join(", ")}]`);
+    await ok(c.put(`/api/decisions/${id}`, { title: "Again", impacts: many }));
+    expect(await impactsOf(c, id)).toEqual(many);
+    byHand(dir, id, "impacts: [Security:+1]");
     // And a second impact on a characteristic that a kept item is about.
     expect((await c.put(`/api/decisions/${id}`, { impacts: ["Security:+1", "security:+2"] })).status).toBe(422);
   });
@@ -181,6 +187,17 @@ describe("`impacts` through the decision routes", () => {
     await ok(d.put("/api/characteristics", [...list, { name: "Portability", description: "" }]));
     await ok(d.post("/api/decisions", { title: "In the draft", impacts: ["Portability:+1"] }));
     expect((await c.post("/api/decisions", { title: "On main", impacts: ["Portability:+1"] })).status).toBe(422);
+  });
+});
+
+describe("a text with a carriage return in the front matter", () => {
+  it("is written in quotes, so that it adds no line of its own", async () => {
+    const dir = demoDir();
+    const c = client(dir);
+    const { id } = await ok(c.post("/api/decisions", { title: "Queue", tags: ["one\rproposed-by: Somebody Else\rtwo"] }));
+    const read = await ok(client(dir).get(`/api/decisions/${id}`));
+    expect(read.tags).toEqual(["one\rproposed-by: Somebody Else\rtwo"]);
+    expect(read).not.toHaveProperty("proposedBy", "Somebody Else");
   });
 });
 

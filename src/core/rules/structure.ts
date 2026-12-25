@@ -10,8 +10,7 @@
 import { decisionsUnlisted } from "../decisions.js";
 import { DECISIONS_UNLISTED, decisionsUnread, inGroup, lineName, notRun, withIndex, type Check, type Found, type ProducerResult } from "../findings.js";
 import { coupling } from "../metrics.js";
-import { CHARS_KEY, elementTags, getJson, splitTech, type Index } from "../modelEdits.js";
-import { isObj } from "../util.js";
+import { elementTags, firstRows, splitTech, storedRatings, type Index } from "../modelEdits.js";
 import type { Relationship } from "../workspace.js";
 import { ruleDef, type RuleId } from "../../shared/rules.js";
 import { METRIC_LEVELS, type FindingEvidence, type MetricRow } from "../../shared/types.js";
@@ -559,7 +558,7 @@ function manyDriving(ctx: RuleContext, idx: Index): Found[] {
   const from = limitOf(ctx, rule, "from");
   return [...idx.elements].flatMap(([id, el]): Found[] => {
     if (isPerson(idx, id)) return [];
-    const driving = [...new Set(getJson<unknown>(el, CHARS_KEY).flatMap((r) => (isObj(r) && r.driving === true && typeof r.name === "string" ? [r.name] : [])))];
+    const driving = [...firstRows(storedRatings(el)).values()].flatMap((r) => (r.driving ? [r.name] : []));
     if (driving.length < from) return [];
     const names = driving.slice(0, LISTED).join(", ") + (driving.length > LISTED ? ` and ${driving.length - LISTED} more` : "");
     const title = `"${nameOf(idx, id)}" has ${driving.length} driving characteristics`;

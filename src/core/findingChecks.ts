@@ -60,7 +60,7 @@ import { isObj, sha1, str } from "./util.js";
 import type { Workspace } from "./workspace.js";
 import { unmappedCode } from "../import/unmappedCode.js";
 import { accessWords, type AccessColumn, type AccessEntry } from "../shared/dataAccess.js";
-import { listedName, readImpact } from "../shared/characteristics.js";
+import { nameFinder, readImpact } from "../shared/characteristics.js";
 import type { RuleId, RulesSettings } from "../shared/rules.js";
 import { SAMPLE_MAX } from "../shared/samples.js";
 import { trimNewlines, trimSample } from "../shared/text.js";
@@ -439,7 +439,7 @@ function decisionSubjects(input: FindingsInput, idx: Index): ProducerResult {
 function decisionImpacts(input: FindingsInput): ProducerResult {
   const rules = ["decision/impact-unknown"] as const;
   const decisionKey = decisionKeys(input.decisions);
-  const names = input.characteristics.map((c) => c.name);
+  const listed = nameFinder(input.characteristics.map((c) => c.name));
   const found = input.decisions.flatMap((d): Found[] => {
     if (d.error !== undefined) return [];
     // The key fact of each, once: the name, or the text that cannot be read. true: it cannot be read.
@@ -448,7 +448,7 @@ function decisionImpacts(input: FindingsInput): ProducerResult {
     for (const item of d.impacts) {
       const read = readImpact(item);
       if (!read) wrong.set(item, true);
-      else if (listedName(names, read.name) === null) wrong.set(read.name, false);
+      else if (listed(read.name) === null) wrong.set(read.name, false);
     }
     return [...wrong].map(([text, unread]): Found => ({
       rule: "decision/impact-unknown",

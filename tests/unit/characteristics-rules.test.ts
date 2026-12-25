@@ -55,6 +55,11 @@ describe(MANY, () => {
     expect(many([driving("api", 7, [{ name: "C1", driving: true }])]).found).toEqual([]);
   });
 
+  it("reads a row as the table does: the first of a name counts, and a mark written by hand as text is one", () => {
+    expect(many([driving("api", 7, [{ name: "C8" }, { name: "C8", driving: true }])]).found).toEqual([]);
+    expect(many([driving("api", 7, [{ name: "C8", driving: "yes" }])]).targets).toEqual(["api"]);
+  });
+
   it("takes the limit a project sets, and can be switched off", () => {
     const limit = { overrides: { [MANY]: { params: { from: 3 } } } };
     expect(many([driving("api", 2)], limit).found).toEqual([]);

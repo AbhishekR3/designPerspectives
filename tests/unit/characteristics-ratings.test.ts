@@ -111,6 +111,17 @@ describe("needed stars", () => {
     expect(storedRows(dir, web)).toEqual([{ name: "Security", rating: 3.1, target: 7 }]);
   });
 
+  it("takes the first of two stored rows with one name, as every reader does, when the whole list is saved again", async () => {
+    const { dir, web } = await shop();
+    const rows = [
+      { name: "Security", rating: 3, by: "Bo", date: "2026-01-02" },
+      { name: "Security", rating: 4 },
+    ];
+    storeRatings(dir, web, JSON.stringify(rows));
+    await ok(client(dir).patch(`/api/elements/${web}`, { characteristics: rows }));
+    expect(storedRows(dir, web)).toEqual([rows[0]]);
+  });
+
   it("keeps keys of a row that dp does not know, through one row, the whole list and a rename", async () => {
     const { dir, web } = await shop();
     storeRatings(dir, web, JSON.stringify([{ name: "Security", rating: 3, xFuture: { a: 1 } }]));
