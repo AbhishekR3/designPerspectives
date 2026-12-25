@@ -1,0 +1,61 @@
+/** What the app says about undoing the apply of a draft (DRF-01): before, in the Apply dialog, and after an undo or a redo. */
+import type { UndoneApply } from "../../../src/shared/types.js";
+
+/** How many of the files that were left as they are the notice names. */
+const LEFT_NAMED = 3;
+
+const counted = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/** What came back beside the draft, as words, and whether that is more than one thing. */
+function alsoBack(a: Pick<UndoneApply, "codeRestored" | "threadsRestored">): { words: string; many: boolean } | null {
+  const code = a.codeRestored.length;
+  const threads = a.threadsRestored;
+  const parts = [...(code ? [counted(code, "code file")] : []), ...(threads ? [counted(threads, "comment")] : [])];
+  return parts.length ? { words: parts.join(" and "), many: code + threads > 1 } : null;
+}
+
+export interface HistoryReport {
+  /** A sentence or a file on each line. */
+  text: string;
+  /** The notice stays until it is dismissed: something is not back, or there is more to say than can be read in a few seconds. */
+  stays: boolean;
+  /** The draft is back, so it can be opened from the notice. */
+  offersDraft: boolean;
+}
+
+export function historyReport(way: "undo" | "redo", a: UndoneApply): HistoryReport {
+  const lines: string[] = [];
+  const also = alsoBack(a);
+  if (way === "redo") lines.push(`The draft "${a.title}" is applied again.`);
+  else {
+    lines.push(`The apply of "${a.title}" is undone.`);
+    const too = also ? `${also.words} ${also.many ? "are" : "is"}` : null;
+    if (a.draft === "restored") lines.push(also ? `The draft is back, and so ${also.many ? "are" : "is"} ${also.words}.` : "The draft is back.");
+    else if (a.draft === "kept") {
+      lines.push("The draft stayed, and what was accepted is back in its review.");
+      if (too) lines.push(`${too} back too.`);
+    } else {
+      if (too) lines.push(`${too} back.`);
+      if (!a.note) lines.push("The draft is not back.");
+    }
+  }
+  if (a.codeLeft.length) {
+    lines.push(a.codeLeft.length === 1 ? "1 code file was left as it is:" : `${a.codeLeft.length} code files were left as they are:`);
+    for (const f of a.codeLeft.slice(0, LEFT_NAMED)) lines.push(`${f.path}: ${f.reason}`);
+    if (a.codeLeft.length > LEFT_NAMED) lines.push(`And ${a.codeLeft.length - LEFT_NAMED} more.`);
+  }
+  if (a.note) lines.push(a.note);
+  const offersDraft = way === "undo" && a.draft === "restored";
+  return { text: lines.join("\n"), stays: offersDraft || a.codeLeft.length > 0 || a.draft === "missing" || !!a.note, offersDraft };
+}
+
+/** Said before an apply: what Undo will bring back. `held`: the draft stays, with what is not accepted. */
+export function undoBefore(held: boolean, writesCode: boolean): string {
+  if (held) return "The draft is not deleted. Undo brings back the model, the draft as it was and the comments deleted with it, as long as dp keeps running.";
+  if (writesCode)
+    return "The code edits are written to the code folder and the draft is deleted. Undo brings back the model, the draft, the code files that nobody changed since and the comments deleted with it, as long as dp keeps running.";
+  return "The draft is then deleted. Undo brings back the model, the draft and the comments deleted with it, as long as dp keeps running.";
+}
+
+/** Said after an apply that keeps no copy of what it took away. `reason` ends a sentence, without its full stop. */
+export const undoModelOnly = (reason: string | undefined): string => `Undo will bring back the model and the comments, not the draft or the code files${reason ? `: ${reason}` : ""}.`;

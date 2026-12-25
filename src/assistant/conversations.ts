@@ -30,7 +30,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { keyDir as defaultKeyDir } from "../core/credentials.js";
 import { ensureGitignored, type UserEntry } from "../core/users.js";
-import { atomicWrite, isObj, realLoose, terminalLine, type Obj } from "../core/util.js";
+import { atomicWrite, ignoreAll, isObj, realLoose, terminalLine, type Obj } from "../core/util.js";
 import { historyText, historyToSend } from "../shared/bmoHistory.js";
 import { MASK } from "../shared/secretFields.js";
 import {
@@ -166,18 +166,6 @@ function openFolder(projectRoot: string, owner: string, make: boolean): string |
     }
   }
   return dir;
-}
-
-/** `*` in the conversations folder's `.gitignore` (a link or another text there is replaced, never followed). */
-function ignoreAll(dir: string): void {
-  const file = path.join(dir, ".gitignore");
-  try {
-    const st = fs.lstatSync(file);
-    if (st.isFile() && st.size === 2 && fs.readFileSync(file, "utf-8") === "*\n") return;
-  } catch (e) {
-    if (!isMissing(e)) throw e;
-  }
-  atomicWrite(file, "*\n", 0o600);
 }
 
 /** How the messages about the key end here. */

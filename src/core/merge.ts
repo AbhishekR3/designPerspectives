@@ -34,13 +34,19 @@
  * relationship to a removed element, or a flow step over a removed relationship is a conflict.
  * Model rules (unique names, ...) are checked by the caller when the result is saved.
  *
+ * With `sides` (the choices of a person who updates a draft, `rebase.ts`) a unit is not merged but taken from the side named, or is the
+ * unit given; each conflict then says which unit it is about and what it misses. Without it nothing here is any different.
+ *
  * `revertClosure` / `revertUnits` reset chosen units of a draft to its base with what depends on them; they
  * take an item out of an import draft (a reject) and hold items back on a partial apply (drafts.ts).
  */
 
-import { parseKey } from "./diagrams.js";
-import { isLayoutUnit, onlyRatersDiffer, PROJECT_HOLDER, sameRulesForm, sameUnit, unitLabel, withRatersOf, type Unit, type Units } from "./modelUnits.js";
-import type { Conflict } from "../shared/types.js";
+import { parseKey, prune, syncViews } from "./diagrams.js";
+import { syncFlows } from "./flows.js";
+import { isLayoutUnit, onlyRatersDiffer, PROJECT_HOLDER, sameRulesForm, sameUnit, unflatten, unitLabel, withRatersOf, type Unit, type Units } from "./modelUnits.js";
+import type { Sidecar } from "./designPerspectivesFile.js";
+import type { Workspace } from "./workspace.js";
+import type { Conflict, Decision } from "../shared/types.js";
 
 export interface MergeNames {
   ours: string;
@@ -52,19 +58,39 @@ export interface MergeResult {
   conflicts: Conflict[];
 }
 
-export function merge3(baseUnits: Units, ourUnits: Units, theirUnits: Units, names: MergeNames = { ours: "main", theirs: "the draft" }): MergeResult {
+/** Whose version a unit takes (a unit that side does not have goes), `none` when it goes, or the unit itself. */
+export type MergeSides = ReadonlyMap<string, "ours" | "theirs" | "none" | Unit>;
+
+/** A conflict of a merge with `sides`: the unit it is about, and the elements and relationships it names that are not in the result. */
+export interface KeyedConflict extends Conflict {
+  key: string;
+  missing: string[];
+}
+
+export function merge3(baseUnits: Units, ourUnits: Units, theirUnits: Units, names?: MergeNames): MergeResult;
+export function merge3(baseUnits: Units, ourUnits: Units, theirUnits: Units, names: MergeNames, sides: MergeSides): { units: Units; conflicts: KeyedConflict[] };
+export function merge3(baseUnits: Units, ourUnits: Units, theirUnits: Units, names: MergeNames = DRAFT_ON_MAIN, sides?: MergeSides): MergeResult {
+  const { units, conflicts } = merged(baseUnits, ourUnits, theirUnits, names, sides ?? new Map());
+  return { units, conflicts: sides ? conflicts : conflicts.map(({ label, reason }) => ({ label, reason })) };
+}
+
+export const DRAFT_ON_MAIN: MergeNames = { ours: "main", theirs: "the draft" };
+
+function merged(baseUnits: Units, ourUnits: Units, theirUnits: Units, names: MergeNames, sides: MergeSides): { units: Units; conflicts: KeyedConflict[] } {
   const [base, ours, theirs] = sameRulesForm(baseUnits, ourUnits, theirUnits);
-  const conflicts: Conflict[] = [];
+  const conflicts: KeyedConflict[] = [];
   const chosen = new Map<string, Unit>();
   /** Conflicts over an acknowledgement, by its holder: they stand only when the holder is still there after the merge. */
-  const ackConflicts: { holder: string; conflict: Conflict }[] = [];
+  const ackConflicts: { holder: string; conflict: KeyedConflict }[] = [];
 
   for (const key of keyOrder(ours, theirs)) {
     const b = base.get(key);
     const o = ours.get(key);
     const t = theirs.get(key);
     let pick: Unit | undefined;
-    if (sameUnit(o, t)) pick = o;
+    const side = sides.get(key);
+    if (side !== undefined) pick = side === "ours" ? o : side === "theirs" ? t : side === "none" ? undefined : side;
+    else if (sameUnit(o, t)) pick = o;
     else if (sameUnit(b, o)) pick = t;
     else if (sameUnit(b, t)) pick = o;
     else if (onlyRatersDiffer(o, t)) pick = o;
@@ -76,7 +102,7 @@ export function merge3(baseUnits: Units, ourUnits: Units, theirUnits: Units, nam
     else if (o?.t === "ack" && t?.t === "ack") pick = o;
     else {
       const u = (t ?? o)!;
-      const conflict = { label: unitLabel(u), reason: bothReason(b, o, t, names) };
+      const conflict: KeyedConflict = { label: unitLabel(u), reason: bothReason(b, o, t, names), key, missing: [] };
       if (u.t === "ack") ackConflicts.push({ holder: u.holder, conflict });
       else conflicts.push(conflict);
       pick = o;
@@ -97,27 +123,41 @@ export function merge3(baseUnits: Units, ourUnits: Units, theirUnits: Units, nam
   };
   for (const [key, u] of chosen) {
     if (u.t === "el" && u.parent !== null && !chosen.has(`el:${u.parent}`)) {
-      conflicts.push({ label: unitLabel(u), reason: `It is inside ${elName(u.parent)}, which ${removedBy(`el:${u.parent}`)} removed.` });
+      conflicts.push({ label: unitLabel(u), reason: `It is inside ${elName(u.parent)}, which ${removedBy(`el:${u.parent}`)} removed.`, key, missing: [`el:${u.parent}`] });
     } else if (u.t === "rel") {
-      for (const end of new Set([u.owner, String(u.v.sourceId), String(u.v.destinationId)])) {
-        if (!chosen.has(`el:${end}`)) {
-          conflicts.push({ label: unitLabel(u), reason: `It connects to ${elName(end)}, which ${removedBy(`el:${end}`)} removed.` });
-          break;
-        }
+      const missing = endsOf(u).filter((end) => !chosen.has(`el:${end}`));
+      const [end] = missing;
+      if (end !== undefined) {
+        conflicts.push({ label: unitLabel(u), reason: `It connects to ${elName(end)}, which ${removedBy(`el:${end}`)} removed.`, key, missing: missing.map((m) => `el:${m}`) });
       }
     } else if (u.t === "view" && u.mode === "flow") {
-      const steps = (u.v.relationships as { id: string }[] | undefined) ?? [];
-      const missing = steps.find((s) => !chosen.has(`rel:${s.id}`));
-      if (missing && !sameUnit(base.get(key), u)) {
-        conflicts.push({ label: unitLabel(u), reason: `A step uses a relationship that ${removedBy(`rel:${missing.id}`)} removed.` });
+      const missing = [...new Set(stepsOf(u).map((id) => `rel:${id}`))].filter((k) => !chosen.has(k));
+      const [first] = missing;
+      if (first !== undefined && !sameUnit(base.get(key), u)) {
+        conflicts.push({ label: unitLabel(u), reason: `A step uses a relationship that ${removedBy(first)} removed.`, key, missing });
       }
     }
   }
   return { units: placeMoved(chosen, ours, theirs), conflicts };
 }
 
+/** The model of merged units: views and flows list what is there, and layout of what is gone is dropped. Throws a UnitError when something is inside, or starts at, an element that is not there. */
+export function modelOf(units: Units): { workspace: Workspace; sidecar: Sidecar; decisions: Decision[] } {
+  const { ws, sc, decisions } = unflatten(units);
+  syncViews(ws);
+  syncFlows(ws);
+  prune(ws, sc);
+  return { workspace: ws, sidecar: sc, decisions };
+}
+
+/** The elements a relationship needs, each once: the one that holds it, and its two ends. */
+export const endsOf = (u: Extract<Unit, { t: "rel" }>): string[] => [...new Set([u.owner, String(u.v.sourceId), String(u.v.destinationId)])];
+
+/** The relationships a flow's steps use, in the order of the steps. */
+export const stepsOf = (u: Extract<Unit, { t: "view" }>): string[] => ((u.v.relationships as { id: string }[] | undefined) ?? []).map((s) => String(s.id));
+
 /** Only the place of a sticky note changed (x, y, what it is stuck to), not its text: a deletion on the other side wins. */
-function onlyPlaced(b: Extract<Unit, { t: "stk" }>, u: Unit): boolean {
+export function onlyPlaced(b: Extract<Unit, { t: "stk" }>, u: Unit): boolean {
   if (u.t !== "stk") return false;
   const rest = (s: Extract<Unit, { t: "stk" }>) => {
     const { x: _x, y: _y, on: _on, ...r } = s.v;
@@ -143,19 +183,31 @@ function mergeSticky(b: Extract<Unit, { t: "stk" }>, o: Extract<Unit, { t: "stk"
 /** An element the draft moved to another parent is placed after the unit that precedes it in the
  *  draft, so it keeps its place among its new siblings (`unflatten` attaches it to its parent). */
 function placeMoved(chosen: Units, ours: Units, theirs: Units): Units {
-  const order = [...chosen.keys()];
-  const theirKeys = [...theirs.keys()];
-  let moved = false;
-  for (const [key, u] of chosen) {
+  const moved = [...chosen].flatMap(([key, u]) => {
     const o = ours.get(key);
-    if (u.t !== "el" || !o || o.t !== "el" || o.parent === u.parent) continue;
-    const prev = theirKeys[theirKeys.indexOf(key) - 1];
-    if (prev === undefined || !chosen.has(prev)) continue;
-    order.splice(order.indexOf(key), 1);
-    order.splice(order.indexOf(prev) + 1, 0, key);
-    moved = true;
+    return u.t === "el" && o?.t === "el" && o.parent !== u.parent ? [key] : [];
+  });
+  if (!moved.length) return chosen;
+  const theirKeys = [...theirs.keys()];
+  const before = new Map(theirKeys.map((k, i) => [k, theirKeys[i - 1]]));
+  // The order as links from each key to the next, null being both ends: a move costs the same in a model of any size.
+  const [next, prev] = [new Map<string | null, string | null>(), new Map<string | null, string | null>()];
+  const link = (a: string | null, b: string | null): void => {
+    next.set(a, b);
+    prev.set(b, a);
+  };
+  const keys = [null, ...chosen.keys(), null];
+  for (let i = 1; i < keys.length; i++) link(keys[i - 1]!, keys[i]!);
+  for (const key of moved) {
+    const at = before.get(key);
+    if (at === undefined || !chosen.has(at)) continue;
+    link(prev.get(key)!, next.get(key)!);
+    link(key, next.get(at)!);
+    link(at, key);
   }
-  return moved ? new Map(order.map((k) => [k, chosen.get(k)!])) : chosen;
+  const out: Units = new Map();
+  for (let key = next.get(null)!; key !== null; key = next.get(key)!) out.set(key, chosen.get(key)!);
+  return out;
 }
 
 function bothReason(b: Unit | undefined, o: Unit | undefined, t: Unit | undefined, n: MergeNames): string {

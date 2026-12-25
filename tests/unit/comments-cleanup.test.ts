@@ -324,11 +324,18 @@ describe("apply offers to delete threads about objects it removes", () => {
     expect(await exists(s.admin, s.t1)).toBe(true);
   });
 
-  it("applying an undone-and-reapplied model keeps comments as they are (undo does not restore deleted threads)", async () => {
+  it("undoing the apply brings back the threads it deleted, as they were; doing it again leaves them", async () => {
     const s = await setup();
-    await ok(s.mona.post(`/api/drafts/${s.id}/apply`, { deleteThreads: [s.t1] }));
-    await ok(s.admin.post("/api/undo"));
-    expect(await hasDatabase(s.admin)).toBe(true);
+    const threads = async () => (await ok(s.admin.get("/api/comments"))).threads;
+    const before = await threads();
+    await ok(s.mona.post(`/api/drafts/${s.id}/apply`, { deleteThreads: [s.t1, s.t2] }));
     expect(await exists(s.admin, s.t1)).toBe(false);
+    expect((await ok(s.admin.post("/api/undo"))).applied).toMatchObject({ draft: "restored", threadsRestored: 2 });
+    expect(await hasDatabase(s.admin)).toBe(true);
+    expect(await threads()).toEqual(before);
+    expect((await ok(s.admin.post("/api/redo"))).applied).toMatchObject({ draft: "removed", threadsRestored: 0 });
+    expect(await hasDatabase(s.admin)).toBe(false);
+    const about = before.map((t: { target: { id: string } }) => (t.target.id === "database" ? { ...t, missing: true, missingIn: "deleted" } : t));
+    expect(await threads()).toEqual(about);
   });
 });

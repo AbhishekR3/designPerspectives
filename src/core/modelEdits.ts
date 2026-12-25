@@ -94,7 +94,7 @@ import path from "node:path";
 import { BUILT_IN_DOTS, closedInModel, hiddenInModel } from "./dotPaths.js";
 import { attachmentNameProblem, cleanAttacher, inlineJson, isObj, lineBreaksAsSpaces, localPathProblem, ONE_LINE_BAD, round2, str, trimEndSlashes, type Obj } from "./util.js";
 import { ACKS_KEY, retargetAcks } from "./ackData.js";
-import { anchorOn, freeStickies } from "./stickyData.js";
+import { anchorOn, freeStickies, readStickies, STICKIES_KEY, stickyProblems, writeStickies } from "./stickyData.js";
 import { followTagGroup } from "./rulesData.js";
 import { STYLE_KEYS, type Sidecar } from "./designPerspectivesFile.js";
 import { tagsFor, VIEW_LISTS, type Element, type Kind, type Relationship, type Workspace } from "./workspace.js";
@@ -212,6 +212,9 @@ export const DP_PROPERTY_KEYS: readonly string[] = [
   "dp.variant",
   "dp.variantOf",
 ];
+
+/** A key of dp's own properties: the namespace, not one key. */
+export const DP_KEY = /^dp\./;
 const HTTP_METHODS = new Set(["*", "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
 
 /** Endpoints from objects ({method, path}) or lines ("GET /api/accounts/:id", "/health" = any method). */
@@ -1577,20 +1580,36 @@ export function numberedFrom(id: string, base: string): boolean {
   return id === base || (id.startsWith(`${base}-`) && /^\d+$/.test(id.slice(base.length + 1)));
 }
 
-const ELEMENT_KEY_PREFIXES = ["context-", "containers-", "components-", "code-"];
-const RELATIONSHIP_KEY_PREFIXES = ["connector-", "code-"];
+/** The keys of the diagrams about one element or one relationship: a prefix, then its ID. */
+const KEY_PREFIXES: readonly string[] = ["context-", "containers-", "components-", "code-", "connector-"];
+
+/** The key of a diagram once the element or relationship it is about has the new ID that `ids` gives it. */
+export function diagramKeyNow(key: string, ids: ReadonlyMap<string, string>): string {
+  for (const p of KEY_PREFIXES) {
+    const now = key.startsWith(p) ? ids.get(key.slice(p.length)) : undefined;
+    if (now !== undefined) return p + now;
+  }
+  return key;
+}
+
+/** Everything that a comment, an acknowledgement or a review can be about and that has a new name through `ids`, old and new: the objects and their diagrams. */
+export const newTargets = (ids: ReadonlyMap<string, string>): [CommentTarget, CommentTarget][] =>
+  [...ids].flatMap(([was, now]) => [
+    ...(["element", "relationship"] as const).map((type): [CommentTarget, CommentTarget] => [
+      { type, id: was },
+      { type, id: now },
+    ]),
+    ...KEY_PREFIXES.map((p): [CommentTarget, CommentTarget] => [
+      { type: "diagram", id: p + was },
+      { type: "diagram", id: p + now },
+    ]),
+  ]);
 
 /**
  * Give an element the ID made from `name` and rewrite every reference to the old one, so a box
- * created as "New system" and renamed right away does not keep the ID "new-system" for good.
- *
- * Relationship IDs made from the old ID (`<source>--<destination>`, possibly numbered) are renamed
- * too. References rewritten: relationship ends, connector stage links (`dp.stages`), every diagram
- * and flow view (key, scope, element and relationship lists), sidecar styles and layouts (diagram
- * keys and the IDs inside: elements, relationships, `derived:a->b`, `stage:`/`conn:` boxes), and the IDs of the
- * acknowledged findings on each object that gets a new ID or key (`dp.acks`).
- * If an old ID is still found anywhere afterwards (e.g. a deployment instance or another tool's
- * view refers to it), nothing is changed and the old ID is kept. Returns the element's ID.
+ * created as "New system" and renamed right away does not keep the ID "new-system" for good
+ * (`rewriteIds`). The IDs of relationships made from the old ID follow. When an old ID is still found
+ * afterwards nothing is changed. Returns the element's ID.
  */
 export function reslugElement(ws: Workspace, sidecar: Sidecar, oldId: string, name: string): string {
   const idx = buildIndex(ws);
@@ -1601,28 +1620,113 @@ export function reslugElement(ws: Workspace, sidecar: Sidecar, oldId: string, na
   if (newId === oldId) return oldId;
   taken.add(newId);
   const ids = new Map([[oldId, newId]]);
-  const swap = (x: string) => (x === oldId ? newId : x);
-  for (const r of idx.relationships.values()) {
-    if (r.sourceId !== oldId && r.destinationId !== oldId) continue;
-    if (numberedFrom(r.id, `${r.sourceId}--${r.destinationId}`)) taken.delete(r.id);
-  }
-  for (const r of idx.relationships.values()) {
-    if (r.sourceId !== oldId && r.destinationId !== oldId) continue;
-    if (!numberedFrom(r.id, `${r.sourceId}--${r.destinationId}`)) continue;
-    const next = unique(`${swap(r.sourceId)}--${swap(r.destinationId)}`, taken);
+  const following = [...idx.relationships.values()].filter((r) => (r.sourceId === oldId || r.destinationId === oldId) && hasAutoId(r));
+  for (const r of following) taken.delete(r.id);
+  followEnds(following, ids, taken);
+  return rewriteIds(ws, sidecar, ids) ? newId : oldId;
+}
+
+/** Whether a relationship's ID is made from its ends (`<source>--<destination>`, possibly numbered). */
+export const hasAutoId = (r: Pick<Relationship, "id" | "sourceId" | "destinationId">): boolean => numberedFrom(r.id, `${r.sourceId}--${r.destinationId}`);
+
+/** Add to `ids` (elements, old to new) the IDs that `rels`, whose IDs are made from their ends, get from the new ones. None takes an ID of `taken`, where each new one is added. */
+export function followEnds(rels: readonly Pick<Relationship, "id" | "sourceId" | "destinationId">[], ids: Map<string, string>, taken: Set<string>): void {
+  const now = (id: string) => ids.get(id) ?? id;
+  for (const r of rels) {
+    const next = unique(`${now(r.sourceId)}--${now(r.destinationId)}`, taken);
     taken.add(next);
     if (next !== r.id) ids.set(r.id, next);
   }
+}
 
+/**
+ * Rewrite the IDs of elements and relationships, old to new, wherever dp keeps them: relationship ends, connector stage links
+ * (`dp.stages`), every diagram and flow view (key, scope, element and relationship lists, what a sticky note is stuck to), sidecar
+ * styles and layouts (diagram keys and the IDs inside: elements, relationships, `derived:a->b`, `stage:`/`conn:` boxes), and the
+ * IDs of the acknowledged findings on each object that gets a new ID or key (`dp.acks`). Decisions are records of their own: the
+ * caller changes what they name.
+ * If an old ID is still found anywhere afterwards (e.g. a deployment instance or another tool's view refers to it), nothing is
+ * changed. Returns whether the IDs were rewritten.
+ */
+export function rewriteIds(ws: Workspace, sidecar: Sidecar, ids: ReadonlyMap<string, string>): boolean {
+  const { w, sc } = withIds(ws, sidecar, ids);
+  if (stillNamed(w, sc, ids.keys()).size) return false;
+  replaceContents(ws, w);
+  replaceContents(sidecar, sc);
+  return true;
+}
+
+/** The IDs of elements and relationships that something `rewriteIds` does not know refers to: they cannot be changed. */
+export function fixedIds(ws: Workspace, sidecar: Sidecar): Set<string> {
+  const idx = buildIndex(ws);
+  // A line feed is in no ID that dp or another tool gives, so nothing in the model reads like one of these.
+  const ids = new Map([...idx.elements.keys(), ...idx.relationships.keys()].map((id, n) => [id, `\n${n}`]));
+  const { w, sc } = withIds(ws, sidecar, ids);
+  return stillNamed(w, sc, ids.keys());
+}
+
+/**
+ * Which of `old` are still found in the model, beside its words, since an element named "cache" may well have the ID "cache":
+ * names, descriptions, and the values of dp's own properties, where `withIds` rewrites all that refers to an object. A value there
+ * that it cannot read is searched as text.
+ */
+function stillNamed(w: Workspace, sc: Sidecar, old: Iterable<string>): Set<string> {
+  const strings = new Set<string>();
+  const visit = (v: unknown): void => {
+    if (typeof v === "string") strings.add(v);
+    else if (Array.isArray(v)) for (const x of v) visit(x);
+    else if (isObj(v))
+      for (const [k, x] of Object.entries(v)) {
+        strings.add(k);
+        if (!WORDS.has(k) && !(DP_KEY.test(k) && typeof x === "string")) visit(x);
+      }
+  };
+  /** Every run of characters that could be an ID: what stands between quotes, each half of a line's key, and each word. */
+  const search = (raw: string): void => {
+    for (const quoted of raw.split('"')) {
+      strings.add(quoted);
+      for (const part of quoted.split(/->|:/)) strings.add(part);
+      for (const word of quoted.split(/[^\p{L}\p{N}._-]/u)) strings.add(word);
+    }
+    try {
+      visit(JSON.parse(raw)); // an ID written with escapes
+    } catch {
+      // not JSON: its text is all there is to search
+    }
+  };
+  for (const list of VIEW_LISTS) {
+    for (const v of w.views[list]) {
+      const raw = v.properties?.[STICKIES_KEY];
+      if (raw !== undefined && stickyProblems(raw).length) search(raw);
+    }
+  }
+  for (const el of buildIndex(w).elements.values()) {
+    for (const r of el.relationships) {
+      const raw = r.properties?.[STAGES_KEY];
+      if (raw && !stagesRead(raw)) search(raw);
+    }
+  }
+  visit(w);
+  visit(sc);
+  return new Set([...old].filter((id) => strings.has(id)));
+}
+
+/** Whether dp can read the stages of a connector: a list of objects. */
+function stagesRead(raw: string): boolean {
+  try {
+    const data: unknown = JSON.parse(raw);
+    return Array.isArray(data) && data.every(isObj);
+  } catch {
+    return false;
+  }
+}
+
+/** Copies of the workspace and the sidecar with the IDs of `ids` rewritten. */
+function withIds(ws: Workspace, sidecar: Sidecar, ids: ReadonlyMap<string, string>): { w: Workspace; sc: Sidecar } {
   const w = structuredClone(ws);
   const sc = structuredClone(sidecar);
   const mapId = (x: string) => ids.get(x) ?? x;
-  const mapKey = (key: string) => {
-    for (const p of new Set([...ELEMENT_KEY_PREFIXES, ...RELATIONSHIP_KEY_PREFIXES])) {
-      if (key.startsWith(p) && ids.has(key.slice(p.length))) return p + mapId(key.slice(p.length));
-    }
-    return key;
-  };
+  const mapKey = (key: string) => diagramKeyNow(key, ids);
   const mapNode = (n: string) => {
     if (ids.has(n)) return mapId(n);
     if (n.startsWith("derived:") && n.includes("->")) {
@@ -1651,8 +1755,8 @@ export function reslugElement(ws: Workspace, sidecar: Sidecar, oldId: string, na
       r.sourceId = mapId(r.sourceId);
       r.destinationId = mapId(r.destinationId);
       const stages = getJson<Stage>(r, STAGES_KEY);
-      if (stages.some((st) => st.elementId === oldId)) {
-        for (const st of stages) if (st.elementId === oldId) st.elementId = newId;
+      if (stages.some((st) => st.elementId && ids.has(st.elementId))) {
+        for (const st of stages) if (st.elementId) st.elementId = mapId(st.elementId);
         setJson(r, STAGES_KEY, stages);
       }
     }
@@ -1663,6 +1767,13 @@ export function reslugElement(ws: Workspace, sidecar: Sidecar, oldId: string, na
       for (const f of ["softwareSystemId", "containerId", "elementId"] as const) if (typeof v[f] === "string") v[f] = mapId(v[f]);
       for (const e of v.elements) e.id = mapId(e.id);
       for (const r of v.relationships) r.id = mapId(r.id);
+      const raw = v.properties?.[STICKIES_KEY];
+      if (raw === undefined || stickyProblems(raw).length) continue; // a value dp cannot read is never written over
+      const stickies = readStickies(v);
+      if (stickies.some((s) => s.on !== undefined && mapNode(s.on) !== s.on)) {
+        for (const s of stickies) if (s.on !== undefined) s.on = mapNode(s.on);
+        writeStickies(v, stickies);
+      }
     }
   }
   sc.styles = mapRecord(sc.styles, mapNode);
@@ -1673,13 +1784,11 @@ export function reslugElement(ws: Workspace, sidecar: Sidecar, oldId: string, na
     lay.edges = mapRecord(lay.edges, mapNode);
   }
 
-  // Anything still naming an old ID is a reference this function does not know: keep the old IDs.
-  const text = JSON.stringify(w) + JSON.stringify(sc);
-  for (const old of ids.keys()) if (text.includes(JSON.stringify(old))) return oldId;
-  replaceContents(ws, w);
-  replaceContents(sidecar, sc);
-  return newId;
+  return { w, sc };
 }
+
+/** The fields that hold words for people, in the workspace and the sidecar. */
+const WORDS: ReadonlySet<string> = new Set(["name", "description", "title", "technology", "tags"]);
 
 function replaceContents<T extends object>(target: T, source: T): void {
   for (const k of Object.keys(target)) delete (target as Record<string, unknown>)[k];
@@ -1770,19 +1879,28 @@ export function deleteElement(ws: Workspace, elementId: string): Set<string> {
     for (const c of sys.containers) c.components = (c.components ?? []).filter((k) => !gone.has(k.id));
   }
   const goneRels = new Set([...idx.relationships.values()].filter((r) => gone.has(r.sourceId) || gone.has(r.destinationId)).map((r) => r.id));
-  dropRelationships(ws, goneRels);
-  dropFromViews(ws, gone, goneRels, endsIn(idx));
-  // Connector stages that linked to a deleted element keep their name but lose the link.
+  letGo(ws, gone, goneRels, endsIn(idx));
+  return gone;
+}
+
+/**
+ * What a delete of these elements and relationships changes beside the elements themselves: the relationships go, no diagram or flow
+ * shows them or keeps a note on them, and a connector stage that linked to one of the elements keeps its name but loses the link.
+ * `ends`: relationship ends from before the delete.
+ */
+export function letGo(ws: Workspace, elementIds: Set<string>, relIds: Set<string>, ends: (id: string) => [string, string] | null): void {
+  dropRelationships(ws, relIds);
+  dropFromViews(ws, elementIds, relIds, ends);
+  if (!elementIds.size) return;
   for (const el of buildIndex(ws).elements.values()) {
     for (const r of el.relationships) {
       const stages = getJson<Stage>(r, STAGES_KEY);
-      if (stages.some((st) => st.elementId && gone.has(st.elementId))) {
-        for (const st of stages) if (st.elementId && gone.has(st.elementId)) delete st.elementId;
+      if (stages.some((st) => st.elementId && elementIds.has(st.elementId))) {
+        for (const st of stages) if (st.elementId && elementIds.has(st.elementId)) delete st.elementId;
         setJson(r, STAGES_KEY, stages);
       }
     }
   }
-  return gone;
 }
 
 // --------------------------------------------------------------------------- relationships
@@ -2333,8 +2451,7 @@ export function addFromCatalog(ws: Workspace, catalog: Workspace, catalogId: str
 export function deleteRelationship(ws: Workspace, relId: string): void {
   const idx = buildIndex(ws);
   idx.rel(relId);
-  dropRelationships(ws, new Set([relId]));
-  dropFromViews(ws, new Set(), new Set([relId]), endsIn(idx));
+  letGo(ws, new Set(), new Set([relId]), endsIn(idx));
 }
 
 /** A relationship's source and destination in an index (taken before the relationship is dropped). */

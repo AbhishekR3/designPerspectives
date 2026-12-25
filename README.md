@@ -25,7 +25,7 @@ The diagrams follow the [C4 model](https://c4model.com), a common way to draw so
 - **Developers** go from a box to the code files behind it, and get a list of the work that a planned change asks for.
 - **Operations** sees which parts must never stop, who owns them, and where to read what to do when one fails.
 - **Finance and security** see what each part costs a month, which data is sensitive and who can reach it.
-- **Someone new to the team** starts with the big picture and reads why things are the way they are.
+- **New team members** start with the big picture and read why things are as they are.
 
 Your team types in the costs and owners. The app does not measure them.
 
@@ -51,7 +51,7 @@ A **flow** plays an action on the diagram. Press **Next**: the app lights up the
 
 ### Try a change before anyone builds it
 
-A **draft** is a copy in which you change what you like. It shows what is new, different or gone. If your team agrees, apply it. If not, throw it away.
+A **draft** is a copy in which you change what you like. It shows what is new, different or gone. If others change the same thing, you choose what stays. Apply it if your team agrees, or throw it away.
 
 ![A draft called "Tell customers when a payment is held". A new box, "Held Payment Notifier", is green and marked Added. The box "Payments Service" is orange and marked Changed. The other boxes are faded.](docs/images/draft.png)
 
@@ -101,7 +101,7 @@ _A made-up shop's code names a payment company, so the app asks. "dp" is short f
 
 ### Ask a question
 
-You can search for any name. If your team connects an AI, you can also ask **BMO**, the optional assistant. BMO shows where each statement about your system comes from. It can be wrong, so its answers are marked as not checked by a person.
+You can search for any name. If your team connects an AI, you can ask **BMO**, the optional assistant. BMO shows where each statement about your system comes from. It can be wrong, so its answers are marked as not checked by a person.
 
 ![A chat beside the diagram. The question is "What happens when a payment looks suspicious?" BMO answers that the Fraud Detection System scores every payment and suspicious ones are held for review, and that a Fraud Analyst releases or blocks them. Each statement ends with a link to the part it comes from.](docs/images/ask.png)
 
@@ -111,7 +111,7 @@ _An example. The label after a statement takes you to that part of the diagram._
 
 A web browser on a computer is enough if a colleague has the app. They can:
 
-- **Send you a read-only copy.** It is a folder: open the file `index.html` in it. You can look at everything and break nothing.
+- **Send you a read-only copy.** It is a folder: open `index.html` in it. You can look at everything and break nothing.
 - **Run the app for the team,** and send you the address and a sign-in. Then you can also leave comments.
 
 Nobody has it? Send this page to a developer and ask: _"Please install this, run the demo and send me the read-only copy."_
@@ -133,7 +133,7 @@ Your browser opens the made-up bank. It is your own copy, so change what you lik
 3. Open **Flows** and play **Make a payment**.
 4. In the list at the left, click **Internet Banking System** (the one marked C2). Then, under **Drafts**, open _Tell customers when a payment is held_: the new part is green, the changed one orange.
 
-**Your own software:** run `dp serve` in your project's folder. It asks if you want to start from the code or by hand.
+**Your own software:** run `dp serve` in your project's folder. It asks whether to start from the code or by hand.
 
 **A read-only copy for a colleague:** run `dp export html --out ../for-colleagues`. It lists what the copy would hold and writes nothing until you add `--yes`.
 
@@ -143,7 +143,7 @@ Your browser opens the made-up bank. It is your own copy, so change what you lik
 
 ## Good to know
 
-- **Your information stays with you.** The model is text files in your project's folder, so your team can store it together with the code. There is no online service behind it.
+- **Your information stays with you.** The model is text files in your project's folder, so your team can store it with the code. There is no online service behind it.
 - **Nothing goes to an AI** unless you connect one and say so. The app shows you the exact text first, with values that look like passwords hidden.
 - **A lens is not a lock.** Everyone who can open a project can read all of it, costs and notes included.
 - **It is not live editing.** Share the files the way your team shares its code, or run the app on one computer for the team. If two people change the same thing at once, the last one counts.

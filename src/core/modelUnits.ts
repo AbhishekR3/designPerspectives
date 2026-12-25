@@ -420,7 +420,10 @@ export function unflatten(units: Units): { ws: Workspace; sc: Sidecar; decisions
     else {
       const p = els.get(u.parent);
       if (!p) throw new UnitError(`"${String(u.v.name)}" is inside an element that does not exist (${u.parent}).`);
-      (p[u.kind === "container" ? "containers" : "components"] as Obj[]).push(o);
+      const inside = p[u.kind === "container" ? "containers" : "components"] as Obj[] | undefined;
+      // One side made the element around it another kind of element: in a merge both can be good models by themselves.
+      if (!inside) throw new UnitError(`"${String(u.v.name)}" is a ${u.kind} inside "${String(p.name)}", which is now another kind of element and cannot hold it.`);
+      inside.push(o);
     }
   }
   for (const u of relUnits) {

@@ -254,7 +254,7 @@ export function diagramActions(c: {
 
   const savePositions = (p: Record<string, Pt>, auto = false) => {
     if (!key || !Object.keys(p).length || state.readOnly) return;
-    if (diagram?.level === "connector" || diagram?.level === "code") mutate(() => api.layout(key, { positions: p }));
+    if (diagram?.level === "connector" || diagram?.level === "code") mutate(() => api.layout(key, { positions: p }, auto));
     else mutate(() => api.positions(key, p, auto));
   };
 

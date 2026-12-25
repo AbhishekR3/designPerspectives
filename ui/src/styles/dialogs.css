@@ -528,6 +528,9 @@ kbd {
   max-height: 30vh;
   overflow-y: auto;
 }
+.toast button {
+  flex: none;
+}
 .toast-msg {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -860,4 +863,106 @@ kbd {
 }
 .code-compare-pane .code-editor {
   width: 100%;
+}
+
+/* "Update from main…" (MergeEditor.tsx): one box for each object in conflict, what each side did beside each other, the choices under it. */
+.merge-intro {
+  margin: 0;
+}
+.merge-status {
+  margin: 0;
+  font-weight: 600;
+}
+.merge-status:empty {
+  display: none;
+}
+.merge-all {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.merge-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.merge-rows:empty {
+  display: none;
+}
+.merge-row {
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+/* A row that waits says so in words too (`rowState`). */
+.merge-row.open {
+  border-color: var(--amber);
+}
+.merge-row legend {
+  padding: 0 var(--space-2);
+  font-weight: 600;
+  max-width: 100%;
+}
+.merge-row .warn-note {
+  margin: var(--space-2) 0;
+}
+.merge-sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: var(--space-3) 0;
+}
+.merge-side {
+  min-width: 0;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  background: var(--raise);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.modal .merge-side h4 {
+  margin: 0;
+}
+.merge-choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.merge-effects {
+  padding-left: 22px;
+}
+.merge-left {
+  align-self: center;
+}
+.modal-actions button[aria-disabled="true"] {
+  cursor: default;
+}
+.apply-update {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-3) 0 0;
+}
+/* A menu entry with a line under its words: why it cannot be used. */
+.pop-menu button.menu-with-note {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.pop-menu button.menu-with-note .muted {
+  margin-left: 0;
+  white-space: normal;
+}
+.pop-menu button.menu-with-note[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: default;
+  background: transparent;
+}
+:where(:root[data-narrow]) .merge-sides {
+  grid-template-columns: minmax(0, 1fr);
 }

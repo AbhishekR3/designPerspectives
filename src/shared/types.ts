@@ -1851,6 +1851,9 @@ export interface ChangeSet {
 export interface Conflict {
   label: string;
   reason: string;
+  /** The object the decision is about, as a unit key (`el:<id>`, `rel:<id>`, `view:<key>`, `dec:<file>`, ...); absent when nothing can
+   *  be chosen (a model rule, a code file) and in the conflicts of an apply. */
+  key?: string;
 }
 
 export interface DraftInfo {
@@ -1895,6 +1898,93 @@ export interface DecisionRenumber {
   from: string;
   to: string;
   title: string;
+}
+
+// --------------------------------------------------------- updating a draft from main (core/rebase.ts)
+
+/** Whose version of an object to take; `both` keeps the changes of both, or both objects. */
+export type RebaseSide = "draft" | "main" | "both";
+
+/** One choice of a person. `key`: the row's; `of`: the row's fingerprint as the person saw it. */
+export interface RebaseChoice {
+  key: string;
+  take: RebaseSide;
+  of: string;
+}
+
+/** What can be chosen for a row, and what the choice does beside the object itself. */
+export interface RebaseOption {
+  take: RebaseSide;
+  /** Labels of what comes back with this choice, and of what goes with it: at most 20 each, then the count of the rest. */
+  brings: string[];
+  bringsMore: number;
+  drops: string[];
+  dropsMore: number;
+  /** "both" that keeps two objects: the new ID the draft's object gets (of a decision: its new number). */
+  newId?: string;
+}
+
+/** An object that main and the draft disagree about. */
+export interface RebaseRow {
+  /** Its unit key; "" for a row nothing can be chosen on. */
+  key: string;
+  label: string;
+  /** Plain sentences, each about one thing in conflict: the object itself, or something that hangs on it. */
+  reasons: string[];
+  /** What main changed on the object since the draft started. Of an object that both sides added: what main's has where the two differ (`before` is null). */
+  main: ObjectChange | null;
+  /** What the draft changed on it. */
+  draft: ObjectChange | null;
+  /** Empty when there is nothing to choose; `advice` then says what to do in the draft. */
+  options: RebaseOption[];
+  /** The fingerprint of the row: it changes when main or the draft changed something the choice is about. */
+  of: string;
+  /** The choice in use; null when none is. */
+  taken: RebaseSide | null;
+  /** Whether the row still stops the update. A row with nothing `taken` does not when another choice settled it. */
+  open: boolean;
+  /** Why a choice that was sent is not used, in a sentence. */
+  problem?: string;
+  advice?: string;
+}
+
+/** An object of the draft that gets a new ID, because main has another object under its ID. */
+export interface RebaseRename {
+  from: string;
+  to: string;
+  label: string;
+}
+
+/** What updating a draft from main would do, with the choices sent. */
+export interface RebasePreview {
+  /** Objects added, changed or removed in main since the draft started. */
+  behind: number;
+  /** Whether main differs at all from the draft's copy of it, places and styles included, which `behind` does not count: false when there is nothing to update. */
+  mainChanged: boolean;
+  /** Decided and open rows, in a stable order. */
+  rows: RebaseRow[];
+  /** Rows that still stop the update. */
+  open: number;
+  /** Keys of choices that were sent and have no row, or one with nothing to choose: what called for them went when another choice, main or
+   *  the draft changed. They count for nothing, and an update refuses them. */
+  unused: string[];
+  /** What the draft would change against the new main; null while something is open. */
+  changes: ChangeSet | null;
+  /** What nobody is asked about and no option names, a sentence each: a connector stage that loses its link to an element main removed,
+   *  a sticky note of main on something the draft removed, a decision that still names something main removed. Empty while something is open. */
+  notes: string[];
+  /** Decisions of the draft that get a new number. */
+  renumbered: DecisionRenumber[];
+  renamed: RebaseRename[];
+}
+
+/** The draft was updated. */
+export interface RebaseResponse {
+  ok: true;
+  renumbered: DecisionRenumber[];
+  renamed: RebaseRename[];
+  /** As in the preview, of the update that was made: main can have changed since the last preview in something that nobody has to choose about. */
+  notes: string[];
 }
 
 /** What a partial apply of an import draft keeps in the draft. */
@@ -3535,6 +3625,35 @@ export interface ApplyResponse extends ApplyOutcome {
   ok: true;
   threadsDeleted: string[];
   threadsKept: { id: string; reason: string }[];
+  /** What undoing the apply brings back. "all": the model, the draft (or, of a draft that stayed, what it held), the code files and the
+   *  deleted comments. "model": the model and the deleted comments, not the draft and the code files. */
+  undo: "all" | "model";
+  /** Why it is "model", as the end of a sentence without its full stop: `.dp/trash must be a plain folder, not a link or a file`. */
+  undoReason?: string;
+  /** What other parts of dp say about the apply, one sentence each. */
+  notes: string[];
+}
+
+/** What undoing or redoing the apply of a draft did beside the model (`POST /api/undo` and `/api/redo`). */
+export interface UndoneApply {
+  /** The draft's title. */
+  title: string;
+  /** "restored": the draft is back (undo). "removed": it was applied again (redo). "kept": it was there all along, an import applied in
+   *  part. "missing": it is not there; `note` says why and where its copy is. */
+  draft: "restored" | "removed" | "kept" | "missing";
+  /** Files of the code folder that hold again what they held before the apply (undo) or what the apply wrote (redo). */
+  codeRestored: string[];
+  /** Files of the code folder left as they are, each with why, as a sentence. */
+  codeLeft: { path: string; reason: string }[];
+  /** Comment threads that are back. */
+  threadsRestored: number;
+  note?: string;
+}
+
+/** `ok` is false when there was nothing to undo or redo. `applied`: the step was the apply of a draft. */
+export interface UndoResponse {
+  ok: boolean;
+  applied?: UndoneApply;
 }
 
 // ------------------------------------------------------------------ BMO routes (COD-02, owner answers 3 and 4)

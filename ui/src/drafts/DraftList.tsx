@@ -46,6 +46,7 @@ function DraftRow({
   onRename,
   onEditDescription,
   onDiscard,
+  onUpdate,
 }: {
   d: DraftInfo;
   active: boolean;
@@ -58,6 +59,8 @@ function DraftRow({
   onRename(): void;
   onEditDescription(): void;
   onDiscard(): void;
+  /** Update the draft from main; absent where nothing can be changed. */
+  onUpdate?(): void;
 }) {
   const [open, setOpen] = useState(false);
   const [comparing, setComparing] = useState(false);
@@ -128,6 +131,19 @@ function DraftRow({
                   )}
                 </>
               )}
+              {canEditDraft && onUpdate && (
+                // Disabled by `aria-disabled`, so that the keyboard reaches it and its reason.
+                <button
+                  role="menuitem"
+                  className="menu-with-note"
+                  aria-disabled={d.behind <= 0 || undefined}
+                  onClick={d.behind > 0 ? pick(() => (toggle.current?.focus(), onUpdate())) : undefined}
+                  data-testid="draft-update"
+                >
+                  Update from main…
+                  {d.behind <= 0 && <span className="muted small">No object changed in main</span>}
+                </button>
+              )}
               {canEditDraft && (
                 <>
                   <button role="menuitem" onClick={pick(onRename)} data-testid="draft-rename">
@@ -172,6 +188,7 @@ export function DraftList({
   onRename,
   onEditDescription,
   onDiscard,
+  onUpdate,
   recent = [],
   shown,
   onOpenVersion,
@@ -190,6 +207,7 @@ export function DraftList({
   onRename(d: DraftInfo): void;
   onEditDescription(d: DraftInfo): void;
   onDiscard(d: DraftInfo): void;
+  onUpdate?(d: DraftInfo): void;
 }) {
   const [gitRef, setGitRef] = useState(state.git?.branch ?? "HEAD");
   const pickRef = async (): Promise<string | null> => {
@@ -247,6 +265,7 @@ export function DraftList({
             onRename={() => onRename(d)}
             onEditDescription={() => onEditDescription(d)}
             onDiscard={() => onDiscard(d)}
+            onUpdate={onUpdate && (() => onUpdate(d))}
           />
         ))}
       </ul>
@@ -314,6 +333,7 @@ export function VersionStrip({
   onStopCompare,
   onCompareWith,
   onExit,
+  onUpdate,
 }: {
   state: AppState;
   isDraft: boolean;
@@ -326,6 +346,8 @@ export function VersionStrip({
   onDiscard(): void;
   onStopCompare(): void;
   onExit(): void;
+  /** Update the draft shown from main; absent when the person may not. */
+  onUpdate?(): void;
 }) {
   const s = state.compare?.summary;
   // A draft is compared with its start or with main now (a toggle below); anything else (a git version) shows "compared with" and "Stop comparing".
@@ -386,7 +408,12 @@ export function VersionStrip({
           </span>
         )}
         {s && <SummaryChips s={s} compact />}
-        {isDraft && <BehindBadge n={state.drafts.find((d) => `draft:${d.id}` === state.model.ref)?.behind ?? 0} />}
+        {isDraft && <BehindBadge n={draft?.behind ?? 0} />}
+        {isDraft && onUpdate && (draft?.behind ?? 0) > 0 && (
+          <button className="small" onClick={onUpdate} title="Bring main's changes into this draft" data-testid="strip-update">
+            Update from main…
+          </button>
+        )}
       </div>
       <div className="strip-actions">
         {isDraft && (

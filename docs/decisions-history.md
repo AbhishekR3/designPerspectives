@@ -548,6 +548,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14    | Kept: decision records added to the merge units; Wave 18 items as "Not built"; sibling-order detail dropped.                                                                                           |
 | 2026-12-24    | Changed (Wave 8a): a preset and a changed rule are merge units of their own; rules settings that are not as dp writes them are one unit. Sticky notes (Wave 2) and acknowledgements (Wave 6), which are units too, are added to the list. |
 | 2026-12-24 | Changed (Wave 9): the same stars set on both sides are no conflict, although who set them differs (MOD-14). |
+| 2026-12-25 | Built (Wave 18): a draft can be updated from main (main's, the draft's or keep both at each conflict), and undoing an apply brings back the draft, the code files that nobody changed since and the deleted comments; nothing of the entry is left as not built. The owner's answers of this day: keep both covers different fields, joined lists and two objects with the same ID; the words are "Update from main…"; the copy for undo is on disk, the last 5 applies and at most 30 days; undo brings the comment threads back and redo leaves them. |
 
 ## DRF-02 - Apply writes code first, then the model, with rollback
 
@@ -559,6 +560,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Kept: code first, then the model; the entry says why.                                                                                                                                                                                                              |
 | 2026-12-19 | Built (Wave 16b): no route writes a code file on main (the `writeCode` flag is gone and the `code` permission means planning edits in a draft); the code viewer is labelled (original, planned change, planned deletion, earlier version from git); a draft file with a planned edit has Planned change, Original and Compare tabs; "Open in your editor" opens the code folder's source or data file in the computer's text editor. |
 | 2026-12-21 | Changed (Wave 5a): "Open in your editor" refuses a file in the project's own folders (SEC-02). |
+| 2026-12-25 | Changed (Wave 18): undo and redo of an apply write code files too, only those that still hold what the step before left in them (DRF-01). |
 
 ## DRF-03 - Drafts record an author and show how far main has moved
 
@@ -568,6 +570,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-11-21 | Renumbered from DEC-040 to DRF-03 (commit 3038bbe).                                                                    |
 | 2026-12-14 | Kept: the own-drafts rule (from PRO-15) folded in, in permission words.                                                |
 | 2026-12-21 | Changed (Wave 34): `draft.json` records the last change by someone other than the author (`changed: {by, at}`), written only with sign-in on. |
+| 2026-12-25 | Changed (Wave 18): updating a draft from main makes main its base, so "main +N" is gone (DRF-01). |
 
 ## DRF-04 - The model version is chosen per request
 
@@ -664,6 +667,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-17 | Built in Wave 26b: the People and permissions page (a People tab and a Roles tab, changes shown in words before they are sent, "What can I do here?", the accept panel, a bell notice for role definitions changed on disk); no new route or command. |
 | 2026-12-22 | Changed (Wave 5b): `people.manage` also covers the hidden paths dp may read (SEC-02): `PUT /api/code/dot-paths`. |
 | 2026-12-22 | Changed (Wave 33a): removing a person also deletes their stored BMO conversations (COD-09). |
+| 2026-12-25 | Changed (Wave 18): updating a draft from main follows the draft right; undo and redo of an apply need `draft.apply` as well as `edit`. |
 
 ## SEC-05 - "No access" to a hub project
 
@@ -717,6 +721,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-21 | Built (Wave 34): notices of new comments and replies, with "seen" kept in the browser and nothing kept by the server; with sign-in off every thread counts except the person's own comments; comment counts in `dp check` and `dp diff` as information lines, never errors; `dp check --json` added. |
 | 2026-12-23 | Changed (Wave 6): `dp check --json` has further keys after `comments`: `findings`, `acknowledged`, `stale` and `notChecked` (MOD-19). |
 | 2026-12-24 | Changed (Wave 31): a row of a design review can be turned into a comment (REC-05). |
+| 2026-12-25 | Changed (Wave 18): undoing an apply brings back the threads it deleted, and redo leaves them. |
 
 ## REC-02 - Notes placed on a diagram
 
@@ -749,6 +754,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Changed (Wave 9): a decision can state its expected impact on characteristics (`impacts`, MOD-14). |
 | 2026-12-24 | Added (Wave 9, after its review): in a comparison an accepted decision counts as expected only when it is new or expects something else (status, parts or impacts), not when only its words or a characteristic's name changed. |
 | 2026-12-24 | Changed (Wave 11): the Compliance section can name a rule of dp's by its ID, and dp then says "Possibly violated" where that rule finds something (the owner's answer C7), for accepted decisions only and without an LLM; `GET /api/decisions/compliance` and "Is it followed?" on the Decisions page. BMO can be asked the same in words (`check-decisions`, COD-18). |
+| 2026-12-25 | Changed (Wave 18): updating a draft from main renumbers its decisions as an apply does (DRF-01). |
 
 ## REC-05 - A checklist next to the model: starter lists, checks dp makes itself, and BMO's questions
 

@@ -591,20 +591,25 @@ export function decisionsStamp(modelDir: string): string {
 
 const same = (a: Decision, b: Decision) => JSON.stringify(a) === JSON.stringify(b);
 
-/** Write the decisions that differ from `before`, delete files no longer listed. Files that cannot be
- *  read are never rewritten (only written when new, e.g. carried in by a draft). */
-export function writeDecisions(modelDir: string, before: Decision[], after: Decision[]): void {
+/** Write the decisions that differ from `before`, delete files no longer listed. A file that cannot be read is written only as
+ *  the text it is: when it is new (carried in by a draft), or when the other version of it says something else (a repair, or the
+ *  undo of one). `touch` is told of each file before it is written or deleted. */
+export function writeDecisions(modelDir: string, before: Decision[], after: Decision[], touch?: (file: string) => void): void {
   const dir = decisionsDir(modelDir);
   const old = new Map(before.map((d) => [d.file, d]));
   const keep = new Set(after.map((d) => d.file));
   for (const d of after) {
     const o = old.get(d.file);
-    if (o && (same(o, d) || o.error !== undefined) && fs.existsSync(path.join(dir, d.file))) continue;
+    const unread = o?.error !== undefined && d.error !== undefined && serializeDecision(o) === serializeDecision(d);
+    if (o && (unread || same(o, d)) && fs.existsSync(path.join(dir, d.file))) continue;
     if (!DECISION_FILE_RE.test(d.file)) throw new ModelError(`"${d.file}" is not a valid decision file name.`);
+    touch?.(path.join(dir, d.file));
     atomicWrite(path.join(dir, d.file), serializeDecision(d));
   }
   for (const f of old.keys()) {
-    if (!keep.has(f) && DECISION_FILE_RE.test(f)) fs.rmSync(path.join(dir, f), { force: true });
+    if (keep.has(f) || !DECISION_FILE_RE.test(f)) continue;
+    touch?.(path.join(dir, f));
+    fs.rmSync(path.join(dir, f), { force: true });
   }
 }
 
@@ -691,7 +696,7 @@ function date(v: unknown, what: string): string {
   return s;
 }
 
-const MAX_IMPACTS = 40;
+export const MAX_IMPACTS = 40;
 const MAX_IMPACT_LENGTH = 200;
 
 /**
@@ -945,9 +950,16 @@ export function decisionsAbout(decs: Decision[], id: string): Decision[] {
  * also used since (for a different file) get the next free numbers, and the draft's links to them
  * follow. Without this, two people writing decisions in parallel would always conflict.
  * `taken`: numbers used elsewhere (the other open drafts), which the new numbers also avoid.
+ * `given`: the number that a decision of the draft gets, by its file, although main has the same file: both are kept (rebase.ts).
  * Returns the draft's decisions, renumbered (the input is not changed), and the renames.
  */
-export function planRenumbering(base: Decision[], ours: Decision[], theirs: Decision[], taken: Iterable<string> = []): { decisions: Decision[]; renumbered: DecisionRenumber[] } {
+export function planRenumbering(
+  base: Decision[],
+  ours: Decision[],
+  theirs: Decision[],
+  taken: Iterable<string> = [],
+  given: ReadonlyMap<string, string> = new Map(),
+): { decisions: Decision[]; renumbered: DecisionRenumber[] } {
   const baseFiles = new Set(base.map((d) => d.file));
   const ourIds = new Map(ours.map((d) => [d.id, d.file]));
   const out = structuredClone(theirs);
@@ -958,8 +970,9 @@ export function planRenumbering(base: Decision[], ours: Decision[], theirs: Deci
   for (const d of out) {
     if (baseFiles.has(d.file)) continue;
     const ourFile = ourIds.get(d.id);
-    if (ourFile === undefined || ourFile === d.file) continue;
-    const id = String(++n).padStart(4, "0");
+    const own = given.get(d.file);
+    if (own === undefined && (ourFile === undefined || ourFile === d.file)) continue;
+    const id = own ?? String(++n).padStart(4, "0");
     renamed.set(d.id, id);
     renumbered.push({ from: d.id, to: id, title: d.title });
     d.file = `${id}${d.file.slice(d.id.length)}`;

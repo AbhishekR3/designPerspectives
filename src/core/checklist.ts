@@ -52,9 +52,10 @@ import {
   type ObjectTarget,
   type UnreadableFile,
 } from "../shared/types.js";
+import { retargeter } from "./ackData.js";
 import { sha1 } from "./codeFiles.js";
 import { cleanTarget } from "./comments.js";
-import { ModelError } from "./modelEdits.js";
+import { diagramKeyNow, ModelError, newTargets } from "./modelEdits.js";
 import { NotFound } from "./project.js";
 import { RecordFiles } from "./recordFiles.js";
 import { isObj, type Obj } from "./util.js";
@@ -874,6 +875,41 @@ export class ChecklistStore {
     item.id = this.files.freshIds(1, at)[0]!; // freshIds gives as many as asked for
     this.files.put(item);
     return shown(item);
+  }
+
+  /**
+   * The rows of design reviews about the draft `draftId` follow what got a new name there, old to new: the numbers of decisions that
+   * rows are about, and the IDs of objects that a review or a row is about, that its text names, or that the finding it was made from
+   * is about. The tasks made from those rows follow too. Returns how many rows and tasks changed.
+   */
+  followNewNames(draftId: string, numbers: ReadonlyMap<string, string>, ids: ReadonlyMap<string, string>): number {
+    this.files.load();
+    const now = (id: string): string => ids.get(id) ?? id;
+    const at = <T extends { type: string; id?: string }>(t: T): T => {
+      if (t.id === undefined) return t;
+      if (t.type === "element" || t.type === "relationship") return { ...t, id: now(t.id) };
+      return t.type === "diagram" ? { ...t, id: diagramKeyNow(t.id, ids) } : t;
+    };
+    let changed = 0;
+    const put = (was: ChecklistItem, next: ChecklistItem): void => {
+      if (JSON.stringify(next) === JSON.stringify(was)) return;
+      this.files.put(next);
+      changed++;
+    };
+    const rows = this.rows().filter((r) => r.review?.draft?.id === draftId);
+    const finding = retargeter(rows.some((r) => r.review?.from.type === "finding") ? newTargets(ids) : []);
+    for (const row of rows) {
+      const next = structuredClone(row);
+      const { scope, from, elements } = row.review!;
+      const id = from.type === "decision" ? (numbers.get(from.id) ?? from.id) : from.type === "finding" ? finding(from.id) : from.id;
+      next.review = { ...row.review!, scope: at(scope), from: { ...from, id } };
+      if (elements) next.review.elements = elements.map(now);
+      if (row.target) next.target = at(row.target);
+      put(row, next);
+    }
+    const ofDraft = new Set(rows.map((r) => r.id));
+    for (const task of this.files.records()) if (task.followUpOf && ofDraft.has(task.followUpOf) && task.target) put(task, { ...structuredClone(task), target: at(task.target) });
+    return changed;
   }
 
   /** Write on a row which comment thread it was turned into. */

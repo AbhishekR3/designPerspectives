@@ -110,10 +110,10 @@ test("plan a change in a draft, apply it, undo it, discard another", async ({ pa
   expect(els.find((x) => x.id === "atm").description).toBe("Changed in main"); // main's own change is kept
   await expect(page.locator('[data-testid^="node-"] .c4-name', { hasText: /^Queue/ })).toHaveCount(1);
 
-  // Undo on main takes the planned change out again (the draft stays deleted).
+  // Undo on main takes the planned change out again, and the draft is back.
   await page.getByTestId("undo").click();
   await waitUntil(async () => !((await api(server, "/state")).elements as any[]).some((x) => x.name.startsWith("Queue")));
-  expect((await api(server, "/state")).drafts).toEqual([]);
+  expect((await api(server, "/state")).drafts.map((d: any) => d.id)).toEqual([id]);
 
   // Discard another draft from its row menu.
   const other = await createDraft(server, "Throwaway");
@@ -123,7 +123,7 @@ test("plan a change in a draft, apply it, undo it, discard another", async ({ pa
   await expect(page.getByTestId("dialog")).toContainText('Discard "Throwaway"?');
   await confirmDialog(page);
   await expect(page.getByTestId("toast-success")).toContainText('Discarded "Throwaway"');
-  await waitUntil(async () => (await api(server, "/state")).drafts.length === 0);
+  await waitUntil(async () => (await api(server, "/state")).drafts.length === 1);
   await expect(page.getByTestId(`draft-${other}`)).toHaveCount(0);
 });
 
@@ -249,9 +249,9 @@ test("a draft with only a planned code edit does not say it changes nothing", as
   // Without the code edits the model has nothing to apply, and the old answers are gone while it checks.
   await page.getByTestId("apply-with-code").uncheck();
   await expect(dialog.getByText("The draft changes nothing.")).toBeVisible();
-  await expect(dialog.getByText(/Undo restores the model, not the draft/)).toBeVisible();
+  await expect(dialog.getByText(/Undo brings back the model, the draft and the comments/)).toBeVisible();
   await page.getByTestId("apply-with-code").check();
-  await expect(dialog.getByText(/Undo restores the model only, not those files or the draft/)).toBeVisible();
+  await expect(dialog.getByText(/Undo brings back the model, the draft, the code files that nobody changed since/)).toBeVisible();
 });
 
 test("the file editor: Ctrl+S and Tab do nothing on a file planned for deletion", async ({ page, server }) => {

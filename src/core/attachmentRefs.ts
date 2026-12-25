@@ -10,10 +10,11 @@
  *
  * `keptHashes` is the set no removal may touch: every reference in the main model, in each open draft and in its base copy,
  * in the comments and in the project's reference notes, and, on a running server, in the undo and redo steps of the main
- * model and of each draft (so an undo never brings back a reference to a file removed meanwhile). Something dp cannot read
- * keeps every hash it holds: an unreadable `dp.attachments` or `dp.stickies` value, a draft's workspace file or a decision,
- * comment or reference file that does not parse, a decision's Attachments section and a comment's or reply's attachments
- * that are kept as written are searched for any 64 hex digits.
+ * model and of each draft, with what such a step holds beside the model: the old copy of main of an updated draft, and of an
+ * applied one the draft and the comment threads that the apply deleted (so an undo never brings back a reference to a file
+ * removed meanwhile). Something dp cannot read keeps every hash it holds: an unreadable `dp.attachments` or `dp.stickies` value,
+ * a draft's workspace file or a decision, comment or reference file that does not parse, a decision's Attachments section and a
+ * comment's or reply's attachments that are kept as written are searched for any 64 hex digits.
  *
  * `versionRefs` lists the references of one version with the comments and reference notes, each with where it is, in words
  * (GET /api/attachments `missing`, `dp check`).
@@ -65,6 +66,10 @@ export interface RefUse {
 
 /** Any 64 hex digits: what something dp cannot read may hold as a hash. */
 const ANY_HASH = /(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/g;
+/** Every hash that a text may hold. */
+export function* hashesIn(text: string): Iterable<string> {
+  for (const m of text.matchAll(ANY_HASH)) yield m[0];
+}
 /** Largest file searched when dp cannot read it (larger: no store caps let dp write one, so it is not dp's). */
 const LOOSE_MAX_BYTES = 20 * 1024 * 1024;
 
@@ -82,7 +87,7 @@ class Refs {
   }
 
   loose(text: string | null | undefined, where: string, elements: string[] = []): void {
-    if (text) for (const m of text.matchAll(ANY_HASH)) this.out.push({ hash: m[0], where: this.prefix + where, elements });
+    if (text) for (const hash of hashesIn(text)) this.out.push({ hash, where: this.prefix + where, elements });
   }
 }
 
@@ -323,7 +328,10 @@ export function keptHashes(src: RefSources, opts: { history?: boolean } = {}): S
   const version = (m: { workspace: Workspace; decisions: Decision[] }) => add(refsInVersion(m.workspace, m.decisions, { unreadable: true }));
   const steps = (p: Project) => {
     if (!opts.history) return;
-    for (const [ws, , decs] of [...p.undoStack, ...p.redoStack]) add(refsInVersion(ws, decs, { unreadable: true }));
+    for (const [ws, , decs, effect] of [...p.undoStack, ...p.redoStack]) {
+      add(refsInVersion(ws, decs, { unreadable: true }));
+      for (const hash of effect?.hashes?.() ?? []) keep.add(hash);
+    }
   };
   src.project.reloadIfChanged();
   version(src.project);

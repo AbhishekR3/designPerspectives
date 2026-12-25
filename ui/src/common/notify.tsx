@@ -1,9 +1,9 @@
-import { useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Icon } from "./icons";
 
 /**
  * One way to report results. An error stays until it is dismissed or replaced (there is one error slot);
- * a success disappears after a few seconds. `useModel` keeps its request errors in the same slot, so
+ * a success disappears after a few seconds; a report that must not be missed stays until dismissed. `useModel` keeps its request errors in the same slot, so
  * there is a single visible mechanism: <Toasts /> (rendered once in App).
  */
 
@@ -25,6 +25,8 @@ export interface LogEntry {
 interface Snapshot {
   error: string | null;
   errorAction: ErrorAction | null;
+  /** A report of what happened that stays until it is dismissed (one slot). */
+  report: { message: string; action: ErrorAction | null } | null;
   successes: { id: number; message: string; kind: "success" | "info" }[];
   /** Errors and notices shown so far, newest first; a message gone from the screen can still be read here. */
   log: LogEntry[];
@@ -34,7 +36,7 @@ interface Snapshot {
 
 const SUCCESS_MS = 3000;
 const LOG_MAX = 50;
-let snap: Snapshot = { error: null, errorAction: null, successes: [], log: [], unread: 0 };
+let snap: Snapshot = { error: null, errorAction: null, report: null, successes: [], log: [], unread: 0 };
 let nextId = 1;
 const listeners = new Set<() => void>();
 
@@ -70,8 +72,14 @@ export const notify = {
   /** Stop (true) or resume (false) reporting errors; stopping also clears the one shown. */
   suspend: (on: boolean) => {
     suspended = on;
-    if (on) setError(null);
+    if (on) {
+      setError(null);
+      set({ report: null });
+    }
   },
+  /** A notice of several lines that stays until it is dismissed or the next report takes its place; with a button when `action` is given. */
+  report: (message: string, action?: ErrorAction) => set({ report: { message, action: action ?? null }, ...logged("info", message.replaceAll("\n", " ")) }),
+  clearReport: () => snap.report && set({ report: null }),
   clearError: () => setError(null),
   success: (message: string) => toast(message, "success"),
   /** A short notice that is not an error: it disappears by itself, like a success. */
@@ -120,18 +128,70 @@ export function useErrorSlot(): [string | null, (message: string | null, action?
   return [error, setError];
 }
 
+/**
+ * The report that stays. Its live region is always there, so that a screen reader says a report that comes into it. A report can
+ * stand over a control for as long as it likes: when the focus moves to one that it hides, it goes to the bottom (or back up).
+ */
+function ReportToast({ report, aside, setAside }: { report: Snapshot["report"]; aside: boolean; setAside(set: (was: boolean) => boolean): void }) {
+  const box = useRef<HTMLDivElement>(null);
+  // Where the focus was before it came into the report: it goes back there when the report is dismissed.
+  const from = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!report) return setAside(() => false);
+    const onFocus = ({ target }: FocusEvent) => {
+      const b = box.current?.getBoundingClientRect();
+      if (!b || !(target instanceof Element) || target.closest(".toasts")) return;
+      const t = target.getBoundingClientRect();
+      if (t.top >= b.top && t.bottom <= b.bottom && t.left >= b.left && t.right <= b.right) setAside((was) => !was);
+    };
+    document.addEventListener("focusin", onFocus);
+    return () => document.removeEventListener("focusin", onFocus);
+  }, [report, setAside]);
+  const dismiss = () => {
+    const back = from.current?.isConnected ? from.current : document.querySelector<HTMLElement>('[data-testid="canvas"]');
+    notify.clearReport();
+    if (back && !back.matches(":disabled")) back.focus();
+  };
+  return (
+    <div className="toast-live" role="status">
+      {report && (
+        <div
+          ref={box}
+          className="float toast info"
+          onFocus={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget)) from.current = e.relatedTarget as HTMLElement | null;
+          }}
+          data-testid="toast-report"
+          data-aside={aside || undefined}
+        >
+          <span className="toast-msg">{report.message}</span>
+          {report.action && (
+            <button className="small" onClick={() => report.action?.run()} data-testid="report-action">
+              {report.action.label}
+            </button>
+          )}
+          <button className="ghost icon" onClick={dismiss} aria-label="Dismiss" title="Dismiss">
+            <Icon name="close" size={13} />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** The toast host: `children` (such as the read-only banner) are shown above the toasts. */
 export function Toasts({ children }: { children?: ReactNode }) {
-  const { error, errorAction, successes } = useSyncExternalStore(subscribe, getSnapshot);
-  if (!children && !error && successes.length === 0) return null;
+  const { error, errorAction, report, successes } = useSyncExternalStore(subscribe, getSnapshot);
+  const [aside, setAside] = useState(false);
   return (
-    <div className="toasts">
+    <div className="toasts" data-aside={aside || undefined}>
       {children}
       {successes.map((s) => (
         <div className={`float toast ${s.kind}`} role="status" key={s.id} data-testid={`toast-${s.kind}`}>
           <span className="toast-msg">{s.message}</span>
         </div>
       ))}
+      <ReportToast report={report} aside={aside} setAside={setAside} />
       {error && (
         <div className="float toast error" role="alert" data-testid="error">
           <span className="toast-msg">{error}</span>

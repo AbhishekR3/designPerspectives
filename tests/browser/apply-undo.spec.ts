@@ -1,0 +1,135 @@
+/** After the apply of a draft is undone or done again in the UI: what the notice says, what comes back on screen, and its button. */
+
+import type { Page } from "@playwright/test";
+import { api, expect, openDiagram, test, waitUntil, type Server } from "./fixtures.js";
+
+async function call(server: Server, method: string, p: string, body?: unknown, draft?: string): Promise<any> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (draft) headers["X-DP-Model"] = `draft:${draft}`;
+  const r = await fetch(server.url + "api" + p, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  expect(r.ok, `${method} ${p}: ${r.status}`).toBe(true);
+  return r.json();
+}
+
+const report = (page: Page) => page.getByTestId("toast-report");
+
+test("undo of an apply says that the draft and the comment are back and offers the draft; redo says it is applied again", async ({ page, server }) => {
+  const id = (await call(server, "POST", "/drafts", { title: "Payments split" })).id as string;
+  await call(server, "DELETE", "/elements/atm", undefined, id);
+  await call(server, "POST", "/comments", { kind: "comment", target: { type: "element", id: "atm" }, diagram: "landscape", text: "Still needed?", author: "Sam" });
+  const threads = async (): Promise<number> => (await api(server, "/comments")).threads.length;
+  const before = await threads();
+  await openDiagram(page, "landscape");
+  await page.getByTestId(`draft-${id}`).click();
+  await page.getByTestId("draft-apply").click();
+  await page.getByTestId("apply-confirm").click();
+  await page.getByTestId("apply-result-done").click();
+  await waitUntil(async () => (await threads()) < before);
+
+  await page.getByTestId("undo").click();
+  await expect(report(page)).toContainText('The apply of "Payments split" is undone.');
+  await expect(report(page)).toContainText("The draft is back, and so ");
+  await expect(page.getByTestId(`draft-${id}`)).toBeVisible();
+  await expect(page.getByTestId("draft-main")).toHaveClass(/active/);
+  expect(await threads()).toBe(before);
+
+  await page.getByTestId("redo").click();
+  await expect(page.getByTestId("toast-info")).toContainText('The draft "Payments split" is applied again.');
+  await expect(report(page)).toHaveCount(0);
+  await expect(page.getByTestId(`draft-${id}`)).toHaveCount(0);
+
+  await page.getByTestId("undo").click();
+  await report(page).getByRole("button", { name: "Open the draft" }).press("Enter");
+  await expect(page.getByTestId("draft-banner")).toContainText("Draft: Payments split");
+  await expect(report(page)).toHaveCount(0);
+  await expect(page.getByTestId("draft-plan")).toBeFocused();
+});
+
+test("the notice is a live region that is there before it, and dismissing it gives the focus back", async ({ page, server }) => {
+  const id = (await call(server, "POST", "/drafts", { title: "Plan" })).id as string;
+  await call(server, "DELETE", "/elements/atm", undefined, id);
+  await openDiagram(page, "landscape");
+  const region = page.locator(".toast-live");
+  await expect(region).toHaveRole("status");
+  await expect(report(page)).toHaveCount(0);
+  await page.getByTestId(`draft-${id}`).click();
+  await page.getByTestId("draft-apply").click();
+  await page.getByTestId("apply-confirm").click();
+  await expect(page.getByTestId(`draft-${id}`)).toHaveCount(0);
+  await page.getByTestId("undo").click();
+  await expect(region).toContainText('The apply of "Plan" is undone.');
+
+  const before = page.getByTestId("checklist-open");
+  await before.focus();
+  await report(page).getByRole("button", { name: "Dismiss" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(report(page)).toHaveCount(0);
+  await expect(before).toBeFocused();
+});
+
+test("a choice whose preview cannot be fetched does not let the draft be updated until it is asked again", async ({ page, server }) => {
+  const id = (await call(server, "POST", "/drafts", { title: "Plan" })).id as string;
+  await call(server, "PATCH", "/elements/atm", { description: "Draft words" }, id);
+  await call(server, "PATCH", "/elements/atm", { description: "Main words" });
+  await openDiagram(page, "landscape");
+  await page.getByTestId(`draft-${id}`).click();
+  await page.getByTestId("strip-update").click();
+  const dialog = page.getByTestId("update-dialog");
+  await dialog.getByTestId("choose-main").check();
+  const confirm = dialog.getByTestId("update-confirm");
+  await expect(confirm).not.toHaveAttribute("aria-disabled", "true");
+
+  await page.route("**/rebase-preview", (r) => r.fulfill({ status: 500, contentType: "application/json", body: '{"detail":"The server is busy."}' }));
+  await dialog.getByTestId("choose-draft").check();
+  await expect(dialog.getByTestId("update-error")).toContainText("The server is busy.");
+  await expect(confirm).toHaveAttribute("aria-disabled", "true");
+
+  await page.unroute("**/rebase-preview");
+  await dialog.getByTestId("update-retry").click();
+  await expect(confirm).not.toHaveAttribute("aria-disabled", "true");
+});
+
+for (const [kind, key] of [
+  ["a code diagram", "code-sign-in-controller"],
+  ["a connector diagram", "connector-mainframe-banking-system--statement-store"],
+] as const) {
+  test(`redo works after a person only looked at ${kind} whose boxes had no place, in the draft and on main, and not after they moved a box`, async ({ page, server }) => {
+    const id = (await call(server, "POST", "/drafts", { title: "Plan" })).id as string;
+    await call(server, "PATCH", "/elements/atm", { description: "Draft words" }, id);
+    await call(server, "POST", `/drafts/${id}/apply`);
+    const saves: string[] = [];
+    page.on("response", (r) => {
+      if (r.request().method() === "PUT" && r.url().includes(`/diagrams/${key}/`)) saves.push(`${r.request().headers()["x-dp-model"] ?? "main"} ${r.url().split(`${key}/`)[1]}`);
+    });
+    await openDiagram(page, "landscape");
+    const undone = async () => {
+      await page.getByTestId("undo").click();
+      await report(page).getByRole("button", { name: "Open the draft" }).click();
+      await expect(page.getByTestId("draft-banner")).toContainText("Draft: Plan");
+    };
+    await undone();
+    await openDiagram(page, `${key}?m=draft%3A${id}`);
+    await expect.poll(() => saves).toEqual([`draft:${id} layout?auto=true`]);
+    await expect(page.getByTestId("undo")).toBeDisabled(); // it is no step of the draft
+
+    // Main shows the same diagram now, and its boxes have no place there either.
+    await page.getByTestId("draft-main").click();
+    await expect.poll(() => saves).toEqual([`draft:${id} layout?auto=true`, "main layout?auto=true"]);
+    await page.getByTestId("redo").click();
+    await expect(page.getByTestId("toast-info")).toContainText('The draft "Plan" is applied again.');
+    await expect(page.getByTestId(`draft-${id}`)).toHaveCount(0);
+
+    await undone();
+    await openDiagram(page, `${key}?m=draft%3A${id}`);
+    const box = (await page.locator(".react-flow__node").first().boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 90, box.y + 80, { steps: 8 });
+    await page.mouse.up();
+    await expect.poll(() => saves.at(-1)).toBe(`draft:${id} layout`);
+    await page.getByTestId("draft-main").click();
+    await page.getByTestId("redo").click();
+    await expect(page.getByRole("alert")).toContainText('The draft "Plan" was changed since its apply was undone');
+    await expect(page.getByTestId(`draft-${id}`)).toBeVisible();
+  });
+}
