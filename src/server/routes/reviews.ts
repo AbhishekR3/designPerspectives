@@ -158,6 +158,7 @@ export function registerReviews(app: Hono, ctx: Ctx): void {
       findings: open.slice(0, REVIEW_ROWS_MAX).map(({ finding: { id, rule, title, severity } }) => ({ id, rule, title, severity })),
       moreFindings: Math.max(0, open.length - REVIEW_ROWS_MAX),
       rules: RULE_IDS.filter(reviewable).map((rule) => ({ id: rule, title: ruleDef(rule).title, text: ruleRow(rule).text, state: reviewRuleState(settings, rule) })),
+      decisions: [],
     } satisfies DesignReviewChoices);
   });
 

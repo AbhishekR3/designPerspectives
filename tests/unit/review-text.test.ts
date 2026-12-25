@@ -385,6 +385,7 @@ describe("the form that starts one", () => {
       { id: "descriptions", title: "Descriptions", text: "", state: "on" },
       { id: "structure/cycle", title: "Loop", text: "", state: "review-only" },
     ],
+    decisions: [],
   };
   const picked = (more: Partial<Record<"notes" | "findings" | "rules", string[]>> & { list?: boolean }): Picked => ({
     list: more.list ?? false,

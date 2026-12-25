@@ -2,11 +2,12 @@
  * Design reviews by hand (REC-05, Wave 31): a person goes through a list of problems to look for, in the whole model or in one part
  * of it, and answers each one with a verdict and a note. The rows are items of the checklist (checklist.ts stores them); here is
  * everything about them that needs no store:
- * - `REVIEW_LIST`, dp's own list, and the rows a new review is made of (`listRows`, `noteRow`, `findingRow`, `ruleRow`);
- * - what is in the scope of a review (`inScope`);
+ * - `REVIEW_LIST`, dp's own list, and the rows a new review is made of (`listRows`, `noteRow`, `findingRow`, `ruleRow`, `decisionRow`);
+ * - what is in the scope of a review (`inScope`), and of what BMO is asked about (`PartsScope`, Wave 11);
  * - what dp says beside a row (`reviewChecker`), from one run of the checks with the settings `reviewRules` gives. dp's word and the
  *   person's verdict stand side by side, and neither changes the other;
- * - the reviews as the checklist lists them (`reviewSummaries`), and which version of the model each is about (`whereOf`).
+ * - the reviews as the checklist lists them (`reviewSummaries`), and which version of the model each is about (`whereOf`);
+ * - whether an accepted decision that names a rule is possibly violated (`decisionChecker`, Wave 11).
  *
  * dp says `clear` only where it looked at everything the rule asks for. What a check could not do, a finding it could not tell about,
  * and a rule somebody switched off are all said, with the reason.
@@ -20,12 +21,14 @@ import { inPageOrder, SHARED_ID, targetText, type FindingItem, type FindingsRun 
 import { buildIndex, type Index } from "./modelEdits.js";
 import { elementsOfTarget } from "./targets.js";
 import type { Workspace } from "./workspace.js";
+import { complianceRules } from "../shared/compliance.js";
 import { isRuleId, RULE_IDS, ruleDef, ruleState, type RuleId, type RuleOverride, type RulesSettings } from "../shared/rules.js";
 import {
   isDesignReviewVerdict,
   REVIEW_FINDINGS_MAX,
   type ChecklistItem,
   type CommentThread,
+  type Decision,
   type DesignReviewCheck,
   type DesignReviewOfRow,
   type DesignReviewRow,
@@ -123,6 +126,9 @@ function noteText({ kind, title }: ReviewNote): string {
 
 export const noteRow = (note: ReviewNote): NewReviewRow => ({ text: rowText(noteText(note)), from: { type: "note", id: note.slug } });
 
+/** The row of an accepted decision (Wave 11): the problem is that the design does not follow it. */
+export const decisionRow = ({ id, title }: ReviewDecision): NewReviewRow => ({ text: rowText(`Not followed: ${title}`), from: { type: "decision", id } });
+
 const evidenceElements = (f: Finding): string[] => f.evidence.flatMap((e) => (e.element === undefined ? [] : [e.element]));
 
 /** The elements a finding names or is about beside its target, those its evidence has no room for included. */
@@ -138,34 +144,88 @@ export function findingRow(ws: Workspace, idx: Index, f: Finding): NewReviewRow 
 // ------------------------------------------------------------------ the scope
 
 /**
- * Whether something about `target` that names the elements `involved` belongs to a review of `scope`: everything does for the
- * project; for an element, what is about it or names it, or something inside it.
+ * Several parts of the model together (Wave 11): what BMO was asked about (a diagram, selected boxes and lines, what a draft changes),
+ * or what a decision is about. A stored review never has such a scope.
  */
-export function inScope(ws: Workspace, idx: Index, scope: ObjectTarget, target: ObjectTarget, involved: readonly string[]): boolean {
-  if (scope.type === "project") return true;
-  return [...elementsOfTarget(ws, idx, target), ...involved].some((id) => idx.ancestors(id).includes(scope.id));
+export interface PartsScope {
+  type: "parts";
+  /** Elements with everything inside them. */
+  within: readonly string[];
+  /** Elements alone: a diagram shows its boxes, not what is inside them. */
+  elements: readonly string[];
+  /** Lines: what is about one of them, and what names both of its ends. */
+  relationships: readonly string[];
+  /** The diagram or the flow itself. */
+  diagram?: string;
+}
+/** What dp can be asked about beside a row. */
+export type CheckScope = ObjectTarget | PartsScope;
+
+/** `inScope` for many targets: the scope is looked up once. */
+function scopeTest(ws: Workspace, idx: Index, scope: CheckScope): (target: ObjectTarget, involved: readonly string[]) => boolean {
+  if (scope.type === "project") return () => true;
+  if (scope.type !== "parts") return (target, involved) => [...elementsOfTarget(ws, idx, target), ...involved].some((id) => idx.ancestors(id).includes(scope.id));
+  const [within, elements, lines] = [new Set(scope.within), new Set(scope.elements), new Set(scope.relationships)];
+  const ends = [...lines].flatMap((id) => idx.relationships.get(id) ?? []);
+  return (target, involved) => {
+    if (target.type === "relationship" && lines.has(target.id)) return true;
+    if (target.type === "diagram" && target.id === scope.diagram) return true;
+    const named = new Set([...elementsOfTarget(ws, idx, target), ...involved]);
+    if (within.size && [...named].some((id) => idx.ancestors(id).some((a) => within.has(a)))) return true;
+    // A line that the scope does not have is not in it because one of its ends is; nor is another diagram because of the box it is about.
+    if (target.type === "element" && elements.has(target.id)) return true;
+    if (target.type !== "relationship" && involved.some((id) => elements.has(id))) return true;
+    return ends.some((r) => named.has(r.sourceId) && named.has(r.destinationId));
+  };
 }
 
+/**
+ * Whether something about `target` that names the elements `involved` belongs to a review of `scope`: everything does for the
+ * project; for an element, what is about it or names it, or something inside it; for several parts, see `PartsScope`.
+ */
+export const inScope = (ws: Workspace, idx: Index, scope: CheckScope, target: ObjectTarget, involved: readonly string[]): boolean => scopeTest(ws, idx, scope)(target, involved);
+
 /** The elements that have a line to or from the scope or something in it, with what they are in: a finding about one of them could name the scope. */
-function besideScope(idx: Index, scope: ObjectTarget): ReadonlySet<string> {
+function besideScope(idx: Index, scope: CheckScope): ReadonlySet<string> {
   const beside = new Set<string>();
   if (scope.type === "project") return beside;
   const ways = (id: string): string[] => (idx.elements.has(id) ? idx.ancestors(id) : []);
+  const parts = scope.type === "parts" ? scope : { within: [scope.id], elements: [], relationships: [] };
+  const [within, elements, lines] = [new Set(parts.within), new Set(parts.elements), new Set(parts.relationships)];
   for (const r of idx.relationships.values()) {
     const [from, to] = [ways(r.sourceId), ways(r.destinationId)];
-    if (from.includes(scope.id)) for (const id of to) beside.add(id);
-    if (to.includes(scope.id)) for (const id of from) beside.add(id);
+    const has = (id: string, way: string[]): boolean => elements.has(id) || way.some((a) => within.has(a));
+    if (lines.has(r.id) || has(r.sourceId, from)) for (const id of to) beside.add(id);
+    if (lines.has(r.id) || has(r.destinationId, to)) for (const id of from) beside.add(id);
   }
   return beside;
+}
+
+/** What a decision is about, as far as the model still has it. */
+export interface DecisionPart {
+  /** Null: it named something, and all of it is gone. A decision that names nothing is about the whole model. */
+  scope: CheckScope | null;
+  /** What is gone, in words. */
+  reasons: readonly string[];
+}
+
+export function decisionPart(idx: Index, { affects }: Pick<Decision, "affects">): DecisionPart {
+  if (!affects.length) return { scope: { type: "project" }, reasons: [] };
+  const [within, relationships] = [affects.filter((id) => idx.elements.has(id)), affects.filter((id) => idx.relationships.has(id))];
+  const gone = affects.filter((id) => !idx.elements.has(id) && !idx.relationships.has(id)).map((id) => `"${id}"`);
+  return {
+    scope: within.length + relationships.length ? { type: "parts", within, elements: [], relationships } : null,
+    reasons: gone.length ? [`The decision is also about ${some(gone)}, which ${gone.length === 1 ? "is" : "are"} not in the model any more.`] : [],
+  };
 }
 
 /** Rules that follow the lines from a person to the data: a finding names one way for each of the first people, and the scope can be on another. */
 const ON_THE_WAY: ReadonlySet<string> = new Set<RuleId>(["data/sensitive-delete", "data/sensitive-readers"]);
 
 /** Why dp cannot say what is in `scope`; null when it can. */
-function scopeProblem(idx: Index | null, scope: ObjectTarget): string | null {
+function scopeProblem(idx: Index | null, scope: CheckScope): string | null {
   if (!idx) return SHARED_ID;
-  if (scope.type === "project") return null;
+  if (scope.type === "project" || scope.type === "parts") return null;
   if (scope.type !== "element") return "This version of dp checks the whole model, a software system or a container only, so nothing was checked for this review.";
   return idx.elements.has(scope.id) ? null : `"${scope.id}", which this review is about, is not in the model any more, so there is nothing to check.`;
 }
@@ -197,8 +257,11 @@ export function reviewRules(own: RulesSettings, needed: Iterable<RuleId>): Rules
   return { presets: [], overrides };
 }
 
-/** The rules behind a row: that of the problem, of the finding or the rule itself, and those a note names; none when dp has no check. */
-export function rulesOfRow(from: DesignReviewOfRow["from"], noteOf: (slug: string) => ReviewNote | undefined): RuleId[] {
+/** What a row needs of a decision. */
+export type ReviewDecision = Pick<Decision, "id" | "title" | "affects" | "compliance">;
+
+/** The rules behind a row: that of the problem, of the finding or the rule itself, and those a note or a decision names; none when dp has no check. */
+export function rulesOfRow(from: DesignReviewOfRow["from"], noteOf: (slug: string) => ReviewNote | undefined, decisionOf: (id: string) => ReviewDecision | undefined = () => undefined): RuleId[] {
   const named = ((): readonly (string | undefined)[] => {
     switch (from.type) {
       case "list":
@@ -209,6 +272,8 @@ export function rulesOfRow(from: DesignReviewOfRow["from"], noteOf: (slug: strin
         return [ruleOf(from.id)];
       case "rule":
         return [from.id];
+      case "decision":
+        return complianceRules(decisionOf(from.id)?.compliance ?? "");
       default:
         return []; // a word of a newer dp
     }
@@ -236,29 +301,42 @@ const some = (names: readonly string[]): string => `${names.slice(0, NAMED).join
 
 const nothingChecked = (state: DesignReviewCheck["state"], rules: DesignReviewCheck["rules"], reasons: string[] = []): DesignReviewCheck => ({ state, findings: [], more: 0, reasons, rules });
 
-/** What dp says about the rows of a review of `scope`: a function from where a row's text comes from and the rules behind it. */
-export function reviewChecker({ workspace: ws, index: idx, run, own }: ReviewRun, scope: ObjectTarget): (from: DesignReviewOfRow["from"], needed: readonly RuleId[]) => DesignReviewCheck {
+/** What is known in a scope. */
+interface Seen {
+  here: readonly FindingItem[];
+  /** Findings that could be about the scope as well, for all dp can tell. */
+  unsure: readonly Pick<Finding, "rule" | "target">[];
+}
+
+/** Of what is `seen`, what is in `scope` too. */
+function narrowed(ws: Workspace, idx: Index, { here, unsure }: Seen, scope: CheckScope): Seen {
+  if (scope.type === "project") return { here, unsure };
+  const isIn = scopeTest(ws, idx, scope);
+  const inside: FindingItem[] = [];
+  const onTheWay: Finding[] = [];
+  for (const i of here) {
+    const { target, rule } = i.finding;
+    const involved = involvedIn(i);
+    // What is said of the whole project and names nothing ("There is no person in the model yet.") is so for every part of it.
+    if (isIn(target, involved) || (target.type === "project" && !involved.length)) inside.push(i);
+    else if (ON_THE_WAY.has(rule)) onTheWay.push(i.finding);
+  }
+  // Nothing says which elements a skipped finding would name: one about an element can name what has a line to it or from it.
+  const beside = besideScope(idx, scope);
+  const maybe = ({ rule, target: t }: Pick<Finding, "rule" | "target">): boolean => t.type === "project" || ON_THE_WAY.has(rule) || isIn(t, []) || (t.type === "element" && beside.has(t.id));
+  return { here: inside, unsure: [...onTheWay, ...unsure.filter(maybe)] };
+}
+
+/** What dp says about a row: from where its text comes from and the rules behind it. `part`: of a decision, what it is about (`decisionPart`); only what is in both counts. */
+export type RowChecker = (from: DesignReviewOfRow["from"], needed: readonly RuleId[], part?: DecisionPart) => DesignReviewCheck;
+
+/** What dp says about the rows of a review of `scope`. */
+export function reviewChecker({ workspace: ws, index: idx, run, own }: ReviewRun, scope: CheckScope): RowChecker {
   const ordered = inPageOrder(run, { workspace: ws, index: idx });
   const problem = scopeProblem(idx, scope);
   const about = (t: ObjectTarget): string => (idx ? targetText(ws, idx, t) : t.type === "project" ? "the project" : `"${t.id}"`);
-  /** The findings and what could not be told, in the scope; worked out once for the whole review. */
-  const here: FindingItem[] = [];
-  /** Findings that could be about the scope as well, for all dp can tell. */
-  const unsure: Pick<Finding, "rule" | "target">[] = [];
-  if (idx && !problem) {
-    for (const i of ordered) {
-      const { target, rule } = i.finding;
-      const involved = involvedIn(i);
-      // What is said of the whole project and names nothing ("There is no person in the model yet.") is so for every part of it.
-      if (inScope(ws, idx, scope, target, involved) || (target.type === "project" && !involved.length)) here.push(i);
-      else if (ON_THE_WAY.has(rule)) unsure.push(i.finding);
-    }
-    // Nothing says which elements a skipped finding would name: one about an element can name what has a line to it or from it.
-    const beside = besideScope(idx, scope);
-    const maybe = ({ rule, target: t }: Pick<Finding, "rule" | "target">): boolean =>
-      t.type === "project" || ON_THE_WAY.has(rule) || inScope(ws, idx, scope, t, []) || (t.type === "element" && beside.has(t.id));
-    unsure.push(...run.skipped.filter(maybe));
-  }
+  /** Worked out once for the whole review. */
+  const seen: Seen = idx && !problem ? narrowed(ws, idx, { here: ordered, unsure: run.skipped }, scope) : { here: [], unsure: [] };
 
   const reasonsFor = (rules: ReadonlySet<string>): string[] => [...new Set(run.notChecked.flatMap((n) => (n.rules.some((r) => rules.has(r)) ? [n.reason] : [])))];
 
@@ -272,7 +350,7 @@ export function reviewChecker({ workspace: ws, index: idx, run, own }: ReviewRun
     return nothingChecked(reasons.length ? "not-checked" : "gone", rules, reasons);
   };
 
-  return (from, needed) => {
+  return (from, needed, part) => {
     if (!needed.length) return nothingChecked("none", []);
     const rules = needed.map((id) => ({ id, state: reviewRuleState(own, id) }));
     const off = rules.filter((r) => r.state === "switched-off").map((r) => r.id);
@@ -280,19 +358,31 @@ export function reviewChecker({ workspace: ws, index: idx, run, own }: ReviewRun
     const active: ReadonlySet<string> = new Set(needed.filter((r) => !off.includes(r)));
     if (from.type === "finding") return oneFinding(from.id, active, rules);
     if (problem) return nothingChecked("not-checked", rules, [problem]);
+    if (part && !part.scope) return nothingChecked("not-checked", rules, ["Everything this decision is about is gone from the model, so there is nothing to check."]);
 
+    const { here, unsure } = idx && part?.scope ? narrowed(ws, idx, seen, part.scope) : seen;
     const found = here.map((i) => i.finding).filter((f) => active.has(f.rule));
     const open = found.filter((f) => !f.acknowledged);
     const skipped = [...new Set(unsure.filter((s) => active.has(s.rule)).map((s) => about(s.target)))];
     const reasons = [
       ...(skipped.length ? [`dp could not tell for ${some(skipped)}.`] : []),
       ...reasonsFor(active),
+      ...(part?.reasons ?? []),
       ...(off.length ? [`Switched off in this project, so not checked: ${off.map((r) => `"${ruleDef(r).title}"`).join(", ")}.`] : []),
     ];
     const state = open.length ? "found" : found.length ? "acknowledged" : reasons.length ? "not-checked" : "clear";
     const shown = [...open, ...found.filter((f) => f.acknowledged)];
     return { state, findings: shown.slice(0, REVIEW_FINDINGS_MAX), more: Math.max(0, shown.length - REVIEW_FINDINGS_MAX), reasons, rules };
   };
+}
+
+/**
+ * What dp's checks say about the decisions that name a rule in their Compliance section (REC-04): `found` is "possibly violated".
+ * `r` must come from a run with the rules they name (`reviewRules` over `complianceRules`).
+ */
+export function decisionChecker(r: ReviewRun, scope: CheckScope = { type: "project" }): (d: ReviewDecision) => DesignReviewCheck {
+  const check = reviewChecker(r, scope);
+  return (d) => check({ type: "decision", id: d.id }, complianceRules(d.compliance), r.index ? decisionPart(r.index, d) : undefined);
 }
 
 /** What dp says about the rows of a review of another version than the one shown: nothing, and why. */
