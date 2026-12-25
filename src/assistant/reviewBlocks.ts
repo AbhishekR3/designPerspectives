@@ -21,7 +21,7 @@ import { isStars, neededFor, STARS_MAX, STARS_MIN, STARS_STEP } from "../shared/
 import { instabilityText } from "../shared/metricFigures.js";
 import { isRuleId, ruleDef, type RuleId } from "../shared/rules.js";
 import type { BmoReviewScope, ChangeSet, CharacteristicDef, Decision, Diagram, ObjectChange, ReferenceEntry } from "../shared/types.js";
-import { DECISION_SECTION_FULL, decisionItem, modelItem, plainItem, type LeftOut, type PackItem } from "./contextPack.js";
+import { decisionItem, modelItem, plainItem, type LeftOut, type PackItem } from "./contextPack.js";
 import { objectWords } from "./packNotes.js";
 import { asLines, oneLine } from "./modelText.js";
 
@@ -196,8 +196,8 @@ export function decisionEntry(d: Decision): { item: PackItem; leftOut: LeftOut[]
     () => undefined,
     () => d,
   );
-  const item = decisionItem(d, true);
-  const long = [d.context, d.decision, d.consequences, d.compliance].some((s) => oneLine(s, Infinity).length > DECISION_SECTION_FULL);
+  let long = false;
+  const item = decisionItem(d, true, () => (long = true));
   return {
     item: {
       ...item,
@@ -207,7 +207,7 @@ export function decisionEntry(d: Decision): { item: PackItem; leftOut: LeftOut[]
           .map((l) => `${l}\n`)
           .join(""),
     },
-    leftOut: long ? [{ what: `the end of a long section of decision ${d.id}`, ...TO_CHECK }] : [],
+    leftOut: long ? [{ what: `the end of a long text of decision ${d.id}`, ...TO_CHECK }] : [],
   };
 }
 
@@ -219,8 +219,16 @@ export function decisionsFor(all: readonly Decision[], idx: Index, scope: Review
 
 // ------------------------------------------------------------------ the characteristics of an element
 
+const CHARACTERISTIC_TEXT_MAX = 600;
+
 /** The project's list with the stars the element has today, for `propose-ratings`. Never who set them, or when. */
-export function characteristicsItem(idx: Index, id: string, defs: readonly CharacteristicDef[]): PackItem {
+export function characteristicsItem(idx: Index, id: string, defs: readonly CharacteristicDef[]): { item: PackItem; leftOut: LeftOut[] } {
+  const leftOut: LeftOut[] = [];
+  const text = (d: CharacteristicDef, s: string): string => {
+    if (oneLine(s, Infinity).length > CHARACTERISTIC_TEXT_MAX)
+      leftOut.push({ what: `the end of a long text about the characteristic ${q(oneLine(d.name, 100))}`, block: "characteristics", reason: TO_CHECK.reason, cut: true });
+    return oneLine(s, CHARACTERISTIC_TEXT_MAX);
+  };
   const s = elementSummary(idx, id);
   const parent = idx.parentOf(id);
   // Only a container takes needed stars from the system it is in (MOD-14).
@@ -240,11 +248,11 @@ export function characteristicsItem(idx: Index, id: string, defs: readonly Chara
     ];
     // The name is in quotes and before a comma: a name before a colon could be taken for the name of a secret, and what follows masked.
     out.push(`- ${q(oneLine(d.name, 100))}, ${stars.join(", ")}`);
-    if (d.description.trim()) out.push(`  Meaning: ${oneLine(d.description, 600)}`);
-    if (d.measure?.trim()) out.push(`  How the project measures it: ${oneLine(d.measure, 600)}`);
-    if (row?.note?.trim()) out.push(`  What a person noted about these stars: ${oneLine(row.note, 600)}`);
+    if (d.description.trim()) out.push(`  Meaning: ${text(d, d.description)}`);
+    if (d.measure?.trim()) out.push(`  How the project measures it: ${text(d, d.measure)}`);
+    if (row?.note?.trim()) out.push(`  What a person noted about these stars: ${text(d, row.note)}`);
   }
-  return modelItem("characteristics", "the characteristics", asLines(out), [id]);
+  return { item: modelItem("characteristics", "the characteristics", asLines(out), [id]), leftOut };
 }
 
 // ------------------------------------------------------------------ what dp computed
