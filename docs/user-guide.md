@@ -782,7 +782,7 @@ hub, and not against a draft.
   - **Details** says who last changed the stars and on which day, what the characteristic means and how it is measured. A name is stored
     only when the current or the needed stars change, not for a note or **Driving**. The name is the signed-in name, else your git name, else
     "Anonymous". It shows nowhere else. It is in the model file, so it is in your git diffs, and it goes with a static export. A copy of
-    an element, and a project started as a copy of another, keeps the stars and drops the name and day. BMO gets the ratings without the name and day.
+    an element, and a project started as a copy of another, keeps the stars and drops the name and day. BMO gets the ratings, with the needed stars a container takes from its system, and without the name and day.
   - **Decisions** shows what a proposed or accepted decision about the part expects, as in "0002 +1". "expected by 0008: +0.5" means the change
     is still to come or is new in this comparison. An accepted decision counts so only when it is new there or expects something else there
     (status, parts or changes), not when only its words changed. In the decision editor, **Expected impact** adds a characteristic and a change

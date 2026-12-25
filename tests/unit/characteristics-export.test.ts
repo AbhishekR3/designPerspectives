@@ -115,6 +115,46 @@ describe("what goes to an LLM", () => {
     }
   });
 
+  it("names the needed stars a container takes from its system, only where it has none of its own", async () => {
+    const dir = demoDir();
+    const project = new Project(dir);
+    rate(
+      project,
+      ["internet-banking-system"],
+      [
+        { name: "Scalability", rating: 2, target: 4.5 },
+        { name: "Security", target: 3.5 },
+        { name: "Simplicity", rating: 3 },
+      ],
+    );
+    rate(
+      project,
+      ["api-application"],
+      [
+        { name: "Security", rating: 1, target: 2 },
+        { name: "Scalability", rating: 3 },
+      ],
+    );
+    rate(
+      project,
+      ["web-application"],
+      [
+        { name: "Security", target: 2 },
+        { name: "Scalability", target: 1 },
+      ],
+    );
+    const c = client(dir, { bmoBackend: fakeBackend({}) });
+    const from = "Needed stars it takes from internet-banking-system, having none of its own: ";
+    const explain = (element: string, lens = "architect") => promptOf(c, { task: "explain", element, lens });
+    expect(await explain("api-application")).toContain(`${from}Scalability 4.5\n`);
+    // A container with nothing rated shows its system's too; one with needed stars of its own for each, the system itself and a component take none.
+    expect(await explain("mobile-app")).toContain(`${from}Scalability 4.5, Security 3.5\n`);
+    for (const id of ["web-application", "internet-banking-system", "sign-in-controller"]) expect(await explain(id), id).not.toContain("Needed stars it takes");
+    const containers = await promptOf(c, { task: "explain", diagram: "containers-internet-banking-system", lens: "architect" });
+    expect(containers).toContain('Needed stars of internet-banking-system (a container inside it takes those it has no "target" of its own for): Scalability 4.5, Security 3.5\n');
+    for (const diagram of ["landscape", "components-api-application"]) expect(await promptOf(c, { task: "explain", diagram, lens: "architect" }), diagram).not.toContain("Needed stars of");
+  });
+
   it("says in a decision what it expects", async () => {
     const { c } = await rated();
     await ok(c.put("/api/decisions/" + (await ok(c.get("/api/state"))).decisions.at(-1).id, { affects: ["api-application"] }));
