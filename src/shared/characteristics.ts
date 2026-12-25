@@ -263,21 +263,21 @@ export interface CharacteristicHint {
  * Which coupling figures say something about which characteristic: our own reading of what coupling and cycles do to a part, a hint and
  * not a measurement. By the names of the default list, whatever their case; another name has no hint.
  */
-const HINTS: Readonly<Record<string, readonly MetricFigureId[]>> = {
-  modularity: ["cycle", "instability"],
-  maintainability: ["ca", "cycle"],
-  evolvability: ["ca"],
-  extensibility: ["ca"],
-  deployability: ["ce", "cycle"],
-  testability: ["ce"],
-};
+const HINTS: ReadonlyMap<string, readonly MetricFigureId[]> = new Map([
+  ["modularity", ["cycle", "instability"]],
+  ["maintainability", ["ca", "cycle"]],
+  ["evolvability", ["ca"]],
+  ["extensibility", ["ca"]],
+  ["deployability", ["ce", "cycle"]],
+  ["testability", ["ce"]],
+]);
 
 export const HINT_NOTE = "A hint from the lines of the model. A high number is not bad in itself, and it never changes the stars.";
 
 /** The hints beside a characteristic of a part; none when the part is not measured or has no line. `cycle`: how many members its cycle has, 0 for none. */
 export function hintsFor(name: string, row: Pick<MetricRow, "ca" | "ce" | "instability"> | undefined, cycle: number): CharacteristicHint[] {
   if (!row) return [];
-  return (HINTS[name.toLowerCase()] ?? []).flatMap((figure): CharacteristicHint[] => {
+  return (HINTS.get(name.toLowerCase()) ?? []).flatMap((figure): CharacteristicHint[] => {
     if (figure === "cycle") return cycle ? [{ figure, text: cycle === 1 ? "has a line to itself" : `in a cycle of ${cycle}` }] : [];
     if (row.instability === null) return [];
     if (figure === "instability") return [{ figure, text: `instability ${instabilityText(row.instability)}` }];
