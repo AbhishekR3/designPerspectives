@@ -26,7 +26,21 @@ import {
 import type { MetricFigureId } from "../../../src/shared/metricFigures";
 import { SettledContext } from "../common/chosen";
 import { CopyButton } from "../common/CopyButton";
-import { inOrder, listKey, matches, modelRows, nextSort, partRows, sortRows, vitalityInput, type PageRow, type Sort, type SortColumn, type VitalitySources } from "../common/characteristicsText";
+import {
+  inOrder,
+  listKey,
+  matches,
+  modelRows,
+  nextSort,
+  partRows,
+  rowsKey,
+  sortRows,
+  vitalityInput,
+  type PageRow,
+  type Sort,
+  type SortColumn,
+  type VitalitySources,
+} from "../common/characteristicsText";
 import type { MetricMark } from "../common/metricsText";
 import { Icon } from "../common/icons";
 import { plural } from "../common/plural";
@@ -200,7 +214,7 @@ function Table({ state, table, part, elements, onRate, onPart, onReveal, onOpenD
   const [onlyGaps, setOnlyGaps] = useState(false);
   const [all, setAll] = useState(false);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
-  const [order, setOrder] = useState<{ list: string; keys: string[] } | null>(null);
+  const [order, setOrder] = useState<{ of: string; list: string; keys: string[] } | null>(null);
   const tableRef = useRef<HTMLTableElement>(null);
   const after = useRef<HTMLParagraphElement>(null);
   // "Show all" goes away when pressed: the focus moves to the first row it brought.
@@ -210,8 +224,9 @@ function Table({ state, table, part, elements, onRate, onPart, onReveal, onOpenD
 
   const rows = useMemo(() => (!data ? [] : part ? partRows(data, part, state.characteristics) : modelRows(data, elements)), [data, part, state.characteristics, elements]);
   const keep = (r: PageRow) => !!part || matches(r, query, onlyGaps);
-  const list = listKey({ model: state.model.ref, compare: state.compare?.against ?? null }, sort, query, onlyGaps, state.characteristics);
-  if (data && fresh && order?.list !== list) setOrder({ list, keys: (part ? rows : sortRows(byGap(rows), sort).filter(keep)).map((r) => r.key) });
+  const of = rowsKey({ model: state.model.ref, compare: state.compare?.against ?? null }, state.characteristics);
+  const list = listKey(of, sort, query, onlyGaps);
+  if (data && (fresh || order?.of === of) && order?.list !== list) setOrder({ of, list, keys: (part ? rows : sortRows(byGap(rows), sort).filter(keep)).map((r) => r.key) });
   const arranged = order ? inOrder(order.keys, rows, elements, keep) : [];
   const defs = new Map(state.characteristics.map((d) => [d.name, d]));
   const quality = (r: PageRow) => isQuality(defs.get(r.name));

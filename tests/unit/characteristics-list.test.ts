@@ -167,6 +167,13 @@ describe("a rename", () => {
     const once = await c.put("/api/characteristics", [{ ...def("Beta"), previousName: "Alpha" }, def("Gamma")]);
     expect(once.status).toBe(422);
     expect(once.json().detail).toMatch(/"Alpha" cannot be renamed to "Beta": decision \d{4} expects a change of another characteristic of that name/);
+    // Also in other capitals, and by one that no decision names: a name is read without case where only one fits.
+    for (const previousName of ["Alpha", "Gamma"]) {
+      const kept = previousName === "Alpha" ? "Gamma" : "Alpha";
+      const other = await c.put("/api/characteristics", [{ ...def("BETA"), previousName }, def(kept)]);
+      expect(other.status).toBe(422);
+      expect(other.json().detail).toContain(`"${previousName}" cannot be renamed to "BETA"`);
+    }
     expect([sidecarText(dir), decisionText()]).toEqual([before, decision]);
 
     await ok(c.put("/api/characteristics", [def("Alpha"), def("Gamma")]));

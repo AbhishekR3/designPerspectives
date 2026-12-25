@@ -561,6 +561,22 @@ test.describe("an empty table", () => {
     await page.getByRole("button", { name: "Try again" }).click();
     await expect(page.getByTestId("characteristics-table")).toBeVisible();
   });
+
+  test("Only gaps, Search and a sort work on the rows that are there when they cannot be loaded again", async ({ page, server }) => {
+    await openTable(page);
+    const all = await tableRows(page).count();
+    await page.route("**/api/characteristics", (route) => route.fulfill({ status: 500, json: { detail: "The disk is on fire" } }));
+    await rate(server, APP, { name: "Elasticity", rating: 2 });
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.getByTestId("characteristics-page")).toContainText("Could not load the table: The disk is on fire");
+    await page.getByTestId("characteristics-only-gaps").check();
+    await expect.poll(() => tableRows(page).count()).toBeLessThan(all);
+    expect((await gaps(page)).every((g) => g === null || g > 0)).toBe(true);
+    await page.getByTestId("characteristics-only-gaps").uncheck();
+    await expect(tableRows(page)).toHaveCount(all);
+    await page.getByTestId("characteristics-search").fill("scalability");
+    await expect.poll(() => tableRows(page).count()).toBeLessThan(all);
+  });
 });
 
 test.describe("the list of characteristics", () => {

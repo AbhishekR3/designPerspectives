@@ -2580,9 +2580,12 @@ function refuseMixedImpacts(decisions: readonly Decision[], names: readonly stri
       if (known === null) gone.add(name.toLowerCase());
       else about.add(known);
     }
-    for (const [old, next] of renames)
-      if ((about.has(next) && !renames.has(next)) || (about.has(old) && gone.has(next.toLowerCase())))
+    // Names are read without case where only one fits, so a new name in other capitals takes over what is said of the old one too.
+    for (const [old, next] of renames) {
+      const taken = (name: string) => name !== old && !renames.has(name) && name.toLowerCase() === next.toLowerCase();
+      if ([...about].some(taken) || (about.has(old) && gone.has(next.toLowerCase())))
         throw new ModelError(`"${old}" cannot be renamed to "${next}": decision ${d.id} expects a change of another characteristic of that name. Choose another name, or change the decision first.`);
+    }
   }
 }
 

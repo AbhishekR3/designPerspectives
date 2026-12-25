@@ -52,7 +52,8 @@ let impactRows: (items: readonly string[], names: readonly string[]) => ImpactRo
 let newImpactRow: (rows: readonly ImpactRow[]) => ImpactRow;
 let impactItems: (rows: readonly ImpactRow[]) => string[];
 let impactProblem: (row: ImpactRow, rows: readonly ImpactRow[]) => string | null;
-let listKey: (version: { model: string; compare: string | null }, sort: Sort, query: string, onlyGaps: boolean, defs: readonly { name: string; description: string }[]) => string;
+let listKey: (rows: string, sort: Sort, query: string, onlyGaps: boolean) => string;
+let rowsKey: (version: { model: string; compare: string | null }, defs: readonly { name: string; description: string }[]) => string;
 let ratingsSent: () => Promise<boolean>;
 let rateOne: (mutate: (fn: () => Promise<unknown>) => Promise<boolean>, shown: string, id: string, patch: Record<string, unknown>) => Promise<boolean>;
 let pageApi: {
@@ -73,7 +74,7 @@ beforeAll(async () => {
   const rate = "../../ui/src/common/rateOne.js";
   const api = "../../ui/src/api.js";
   const menus = "../../ui/src/contextMenus.js";
-  ({ modelRows, partRows, nextSort, sortRows, hasGap, matches, inOrder, listKey, insideOf, vitalityInput } = await import(text));
+  ({ modelRows, partRows, nextSort, sortRows, hasGap, matches, inOrder, listKey, rowsKey, insideOf, vitalityInput } = await import(text));
   ({ impactWords, impactRows, newImpactRow, impactItems, impactProblem } = await import(impact));
   ({ rateOne, ratingsSent } = await import(rate));
   pageApi = await import(api);
@@ -222,17 +223,18 @@ describe("the order after a save", () => {
 
   it("is worked out again when the list of characteristics has other names, the sort, the search or the versions do, and not when a rating does", () => {
     const main = { model: "main", compare: null };
-    const key = listKey(main, null, "", false, DEFS);
-    expect(listKey({ ...main }, null, "", false, [...DEFS.map((d) => ({ ...d, description: "Another one" }))])).toBe(key);
+    const rows = rowsKey(main, DEFS);
+    const key = listKey(rows, null, "", false);
+    expect(rowsKey({ ...main }, [...DEFS.map((d) => ({ ...d, description: "Another one" }))])).toBe(rows);
     const others = [
-      listKey(main, null, "", false, DEFS.slice(1)),
-      listKey(main, null, "", false, [{ ...DEFS[0]!, name: "Safety" }, ...DEFS.slice(1)]),
-      listKey(main, { column: "gap", descending: true }, "", false, DEFS),
-      listKey(main, { column: "gap", descending: false }, "", false, DEFS),
-      listKey(main, null, "shop", false, DEFS),
-      listKey(main, null, "", true, DEFS),
-      listKey({ model: "draft:a", compare: null }, null, "", false, DEFS),
-      listKey({ model: "main", compare: "draft:a" }, null, "", false, DEFS),
+      listKey(rowsKey(main, DEFS.slice(1)), null, "", false),
+      listKey(rowsKey(main, [{ ...DEFS[0]!, name: "Safety" }, ...DEFS.slice(1)]), null, "", false),
+      listKey(rowsKey({ model: "draft:a", compare: null }, DEFS), null, "", false),
+      listKey(rowsKey({ model: "main", compare: "draft:a" }, DEFS), null, "", false),
+      listKey(rows, { column: "gap", descending: true }, "", false),
+      listKey(rows, { column: "gap", descending: false }, "", false),
+      listKey(rows, null, "shop", false),
+      listKey(rows, null, "", true),
     ];
     expect(new Set([key, ...others]).size).toBe(others.length + 1);
   });
