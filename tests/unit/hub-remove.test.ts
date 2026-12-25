@@ -7,6 +7,8 @@ import { createHubApp, HUB_FILE, initHub, readHubFile } from "../../src/server/h
 import { ACKS_KEY } from "../../src/core/ackData.js";
 import { acceptRoles, presetRoles, rolesFor, rolesPath, serializeRoles } from "../../src/core/roles.js";
 import { readUsers, setHubPermissions, setRole, usersPath } from "../../src/core/users.js";
+import { withoutPerson } from "../../src/shared/characteristics.js";
+import type { ElementSummary } from "../../src/shared/types.js";
 import { Client, demoDir, ok, ROLE_USERS, tmpDir, writeTestUsers } from "./helpers.js";
 import { startStandIn } from "./standInService.js";
 
@@ -200,7 +202,10 @@ describe("a copy of a project", () => {
     // The copy is written as any edit writes it: the same model, byte for byte when the source was written that way too.
     const a = await ok(on(c, "copy").get("/api/state"));
     const b = await ok(p.get("/api/state"));
-    expect(a.elements).toEqual(b.elements);
+    // Who set the stars of a rating stays behind (MOD-14): the demo names somebody on one row.
+    const unnamed = (elements: ElementSummary[]) => elements.map((e) => ({ ...e, characteristics: withoutPerson(e.characteristics) }));
+    expect(unnamed(b.elements)).not.toEqual(b.elements);
+    expect(a.elements).toEqual(unnamed(b.elements));
     expect(a.relationships).toEqual(b.relationships);
     expect(fs.readdirSync(path.join(dst, "architecture", "decisions")).sort()).toEqual(fs.readdirSync(path.join(src, "architecture", "decisions")).sort());
     for (const f of fs.readdirSync(path.join(src, "architecture", "decisions"))) same(path.join("architecture", "decisions", f));

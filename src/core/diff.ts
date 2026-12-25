@@ -22,7 +22,7 @@ import { flowDiagram, listFlows } from "./flows.js";
 import { ImportReader } from "./importReader.js";
 import { attachmentsOf, buildIndex, CODE_KEY, elementSummary, getJson, relationshipSummary, type Index } from "./modelEdits.js";
 import type { Sidecar } from "./designPerspectivesFile.js";
-import { canon, flatten, isLayoutUnit, onlyRatersDiffer, PROJECT_HOLDER, sameUnit, stickyExcerpt, unitLabel, type Unit, type Units } from "./modelUnits.js";
+import { canon, comparedRatings, flatten, isLayoutUnit, onlyRatersDiffer, PROJECT_HOLDER, sameUnit, stickyExcerpt, unitLabel, type Unit, type Units } from "./modelUnits.js";
 import type { StoredSticky } from "./stickyData.js";
 import { diffRoles, presetRoles, roleChangeText } from "./roles.js";
 import { moreOf, paramsOf, readOverride, readRules, takeApart } from "./rulesData.js";
@@ -154,10 +154,10 @@ const OTHER: FieldChange = { field: "other", label: "Other data", before: null, 
 /** The stars of an element are the same ones, set again: only who and when differ, which a diff does not name. */
 const SET_AGAIN: FieldChange = { field: "ratingsSetAgain", label: "Characteristics", before: null, after: SAME_STARS };
 
-/** An element as it is compared: its summary, with rating rows that do not say who set them and when. */
+/** An element as it is compared: its summary, with rating rows that do not say who set them and when, in one order. */
 function comparedElement(idx: Index, id: string): Record<string, unknown> {
   const summary = elementSummary(idx, id);
-  return { ...summary, characteristics: withoutPerson(summary.characteristics) };
+  return { ...summary, characteristics: comparedRatings(summary.characteristics) };
 }
 
 /** A decision as it is compared: an `impacts:` that is no list shows as it is written, so a change of it has a name. */

@@ -105,17 +105,24 @@ function ratingsIn(u: ElementUnit): { props: Obj; rows: unknown[] } | null {
 }
 
 /**
- * Whether two versions of an element differ in nothing but who set the stars of its rating rows, and when (`by` and `date`, MOD-14).
+ * Rating rows as two versions of an element are compared: without who set them and when, and by name. Each save writes one row, so
+ * their order is that of the clicks and says nothing; rows with one name keep theirs, since the first of them counts.
+ */
+export function comparedRatings<T>(rows: readonly T[]): T[] {
+  const nameOf = (x: T): string => (isRatingRow(x) ? x.name : "");
+  return rows.map((x) => (isRatingRow(x) ? (withoutPerson([x])[0] as T) : x)).sort((a, b) => (nameOf(a) < nameOf(b) ? -1 : nameOf(a) > nameOf(b) ? 1 : 0));
+}
+
+/**
+ * Whether two versions of an element differ in nothing but who set the stars of its rating rows, when (`by` and `date`, MOD-14), and
+ * the order of the rows.
  * For a comparison only: both sides must have such rows, and any other difference, in the rows or elsewhere, is one.
  */
 export function onlyRatersDiffer(a: Unit | undefined, b: Unit | undefined): boolean {
   if (a?.t !== "el" || b?.t !== "el") return false;
   const [ra, rb] = [ratingsIn(a), ratingsIn(b)];
   if (!ra || !rb || canon(ra.rows) === canon(rb.rows)) return false;
-  const text = (u: ElementUnit, r: { props: Obj; rows: unknown[] }): string => {
-    const rows = r.rows.map((x) => (isRatingRow(x) ? withoutPerson([x])[0] : x));
-    return canon({ ...u, v: { ...u.v, properties: { ...r.props, [CHARS_KEY]: rows } } });
-  };
+  const text = (u: ElementUnit, r: { props: Obj; rows: unknown[] }): string => canon({ ...u, v: { ...u.v, properties: { ...r.props, [CHARS_KEY]: comparedRatings(r.rows) } } });
   return text(a, ra) === text(b, rb);
 }
 

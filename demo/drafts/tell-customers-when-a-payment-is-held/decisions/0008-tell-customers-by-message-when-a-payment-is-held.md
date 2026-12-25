@@ -4,6 +4,7 @@ kind: choice
 date: 2026-11-09
 deciders: [Payments team]
 affects: [held-payment-notifier, payments-service, notification-service]
+impacts: [Fault tolerance:+0.5, Simplicity:-0.5]
 ---
 
 # Tell customers by message when a payment is held

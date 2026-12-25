@@ -754,13 +754,13 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 
 ## A42 - 01
 
-- Status: Proposed, no release version. It needs nothing that is not built; the needed stars of [Wave 9](waves/wave-09-characteristics-table.md) would be a second input.
+- Status: Proposed, no release version. It needs nothing that is not built; the needed stars of a container (MOD-14) would be a second input.
 - Feature Information: A rule finds a line on which one container waits for another, when the two have very different ratings for how they scale.
 - Feature Value to this tool: A container that takes many requests and waits for one that cannot keep up fails under load, however well it scales itself. A queue between the two takes up bursts, although it can overflow. The book on architecture fundamentals has this example, an auction service that waits for a slow payment service (`docs/notes/fundamentals-of-software-architecture-richards-ford.md`, "Synchronous communication", p. 99 to 100).
 - Current Implementation:
-  - Ratings are `dp.characteristics`, 1 to 5 stars on an element (MOD-14). Scalability and Elasticity are in the default list (`src/core/designPerspectivesFile.ts`), and a project can change its list.
+  - Ratings are `dp.characteristics`, current and needed stars from 1 to 5 on an element (MOD-14). Scalability and Elasticity are in the default list (`src/core/designPerspectivesFile.ts`), and a project can change its list.
   - dp knows which kinds of line wait for an answer: a synchronous API, a database connection and a cloud service (`WAITS` in `src/core/rules/runtime.ts`). The rule `runtime/long-chain` uses it.
-  - No rule reads ratings today. MOD-20 names this one among the rules that were left out.
+  - No rule reads the stars today (`structure/many-driving` reads the "driving" marks only). MOD-20 names this one among the rules that were left out.
 - Proposal: [interpretation] Add a row to the table in `src/shared/rules.ts` and a check in `src/core/rules/runtime.ts`, with a limit for how many stars apart the two containers are. Put it in a preset that a project switches on, because a rule in no preset is on in every project (`ruleState`). A line whose container has no rating, or whose kind is not known, is "not checked" and never clean. Validate on a model with one known pair, one pair with a queue between them, and one unrated container.
 - Technical Notes:
   - Size: S.

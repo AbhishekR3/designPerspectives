@@ -18,7 +18,7 @@ import { syncViews } from "../src/core/diagrams.js";
 import * as flows from "../src/core/flows.js";
 import { atomicWrite, stableJson } from "../src/core/util.js";
 import * as ops from "../src/core/modelEdits.js";
-import { emptyLayout, emptySidecar, makeLens, sidecarData, type Sidecar } from "../src/core/designPerspectivesFile.js";
+import { emptyLayout, emptySidecar, makeLens, NEW_PROJECT_CHARACTERISTICS, sidecarData, type Sidecar } from "../src/core/designPerspectivesFile.js";
 import { errors } from "../src/core/validate.js";
 import { ARCH_DIR, DEMO_DIR, initProject, Project, WORKSPACE_FILE } from "../src/core/project.js";
 import { DRAFT_FILE, Drafts } from "../src/core/drafts.js";
@@ -365,6 +365,9 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
   // are guessed from the imports, and a line from a box with no code stays on the element's own box.
   ops.updateRelationship(ws, signinSec, { codeFrom: "sample_code/api/sign_in.py", codeTo: "sample_code/api/security.py" });
   ops.updateRelationship(ws, facadeMain, { codeFrom: "sample_code/api/mainframe_facade.py" });
+
+  // The project's list of characteristics: a new project's list, with a measure for Availability (Wave 9). Set before any rating.
+  sc.characteristics = NEW_PROJECT_CHARACTERISTICS.map((c) => (c.name === "Availability" ? { ...c, measure: "Share of minutes in a month in which customers can sign in and pay." } : { ...c }));
 
   // Architecture characteristics (1-5) and monthly cost. Example values for the demo, not measurements.
   type C = [string, number, boolean, string];
@@ -898,6 +901,22 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
   ];
   for (const [el, c, k] of ratings2) U(el, { characteristics: c, cost: k });
 
+  // Needed stars (Wave 9), beside the current ones: one row per edit, in this order. Availability of the Payments Service is the one
+  // row with a stamp: who set it and when (a row without one says "not recorded").
+  const setRow = (el: string, row: Record<string, unknown>, stamp?: { by: string; date: string }) => ops.updateElement(ws, sc, el, { characteristic: row }, stamp ? { stamp } : {});
+  setRow(ibs, { name: "Availability", target: 4.5, driving: true, note: "Customers bank at night and at weekends" });
+  setRow(ibs, { name: "Security", target: 4.5, driving: true });
+  setRow(ibs, { name: "Scalability", target: 4 });
+  setRow(ibs, { name: "Extensibility", rating: 3, target: 4, note: "A new payment type takes changes in three containers" });
+  setRow(payments, { name: "Availability", target: 4.75 }, { by: "Ana Lima", date: "2026-11-10" });
+  setRow(payments, { name: "Fault tolerance", target: 4 });
+  setRow(payments, { name: "Deployability", target: 4 });
+  setRow(api, { name: "Performance", rating: 3.25, target: 4 });
+  setRow(api, { name: "Deployability", target: 4 });
+  setRow(sessionCache, { name: "Fault tolerance", target: 4 });
+  setRow(mainframe, { name: "Scalability", target: 2 });
+  setRow(mainframe, { name: "Evolvability", target: 3 });
+
   // Tags for the new tag groups: service tier and where each part runs.
   const tierHosting: [string, string, string][] = [
     [ibs, "Tier 1", "Cloud"],
@@ -1188,11 +1207,14 @@ function history(ws: Workspace): DemoHistory {
   };
 }
 
+/** The names of the project's list of characteristics: what an expected impact (`impacts`) may name. */
+const CHARACTERISTIC_NAMES = NEW_PROJECT_CHARACTERISTICS.map((c) => c.name);
+
 /** Decision records for the demo (REC-04): one of each kind, written through the same operations the API uses. */
 export function demoDecisions(): Decision[] {
   const decs: Decision[] = [];
   const add = (input: Record<string, unknown>) => {
-    const id = decisions.createDecision(decs, input);
+    const id = decisions.createDecision(decs, input, { characteristics: CHARACTERISTIC_NAMES });
     return id;
   };
   const sticky = add({
@@ -1222,6 +1244,7 @@ export function demoDecisions(): Decision[] {
       { name: "RabbitMQ", whyNot: "The analytics platform already runs Kafka (Event Stream); a second broker means a second set of skills on call." },
     ],
     consequences: "Consumers must handle repeated events. Event order is kept per payment only.",
+    impacts: ["Fault tolerance:+1", "Simplicity:-0.5"],
   });
   add({
     title: "Build statements in a nightly batch, not a streaming pipeline",
@@ -1242,6 +1265,7 @@ export function demoDecisions(): Decision[] {
       },
     ],
     consequences: "Statements are up to a day old. A failed night is re-run the next morning.",
+    impacts: ["Simplicity:+1"],
     triggers: [
       { text: "A platform team is on call for streaming", alternative: "Streaming pipeline (Kafka Streams)" },
       { text: "Product asks for intraday statements", alternative: "Streaming pipeline (Kafka Streams)" },
@@ -1307,6 +1331,7 @@ export function demoDecisions(): Decision[] {
     context: "There are now six web servers and they restart on every deploy, signing customers out.",
     decision: "Sessions are kept in the Session Cache (Redis). Any server can serve any customer.",
     consequences: "The Session Cache is now needed for sign-in; it runs with a replica.",
+    impacts: ["Availability:+1", "Simplicity:-0.5"],
   });
   return decs;
 }
@@ -1345,18 +1370,27 @@ function writeSampleDraft(): void {
         description: "Validates, fraud-checks and submits customer payments, then publishes the outcome. Tells the Held Payment Notifier when a payment is held, released or blocked.",
       });
       ops.createRelationship(ws, { sourceId: "payments-service", destinationId: notifier, description: "Reports held, released and blocked payments to", technology: ["JSON", "HTTPS"], kind: null });
-      decisions.createDecision(decs, {
-        title: "Tell customers by message when a payment is held",
-        kind: "choice",
-        status: "proposed",
-        date: "2026-11-09",
-        deciders: ["Payments team"],
-        affects: [notifier, "payments-service", "notification-service"],
-        context: "A payment held for fraud review stays pending for up to a day. Customers call support to ask where it is.",
-        decision: "The Payments Service reports each hold, release and block to a new Held Payment Notifier, which sends the customer one message through the Notification Service.",
-        alternatives: [{ name: "Show the status in the app only", whyNot: "Customers who do not open the app still call support." }],
-        consequences: "One more container to run. Messages follow each customer's channel preferences.",
-      });
+      // Ratings (Wave 9): the new part's current stars, and the Payments Service's changed ones. No stamp: the draft's own edits.
+      ops.updateElement(ws, sc, notifier, { characteristic: { name: "Availability", rating: 3, note: "A message can wait for a few minutes" } });
+      ops.updateElement(ws, sc, "payments-service", { characteristic: { name: "Fault tolerance", rating: 3.5 } });
+      ops.updateElement(ws, sc, "payments-service", { characteristic: { name: "Deployability", rating: 4.5, note: "Blue/green; the notifier must be released first" } });
+      decisions.createDecision(
+        decs,
+        {
+          title: "Tell customers by message when a payment is held",
+          kind: "choice",
+          status: "proposed",
+          date: "2026-11-09",
+          deciders: ["Payments team"],
+          affects: [notifier, "payments-service", "notification-service"],
+          context: "A payment held for fraud review stays pending for up to a day. Customers call support to ask where it is.",
+          decision: "The Payments Service reports each hold, release and block to a new Held Payment Notifier, which sends the customer one message through the Notification Service.",
+          alternatives: [{ name: "Show the status in the app only", whyNot: "Customers who do not open the app still call support." }],
+          consequences: "One more container to run. Messages follow each customer's channel preferences.",
+          impacts: ["Fault tolerance:+0.5", "Simplicity:-0.5"],
+        },
+        { characteristics: CHARACTERISTIC_NAMES },
+      );
     });
     // The draft's own file records today's date; the demo needs a fixed one.
     const meta = path.join(drafts.dir, id, DRAFT_FILE);

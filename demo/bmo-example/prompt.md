@@ -67,11 +67,11 @@ Material for this task follows, in 5 data blocks.
 
 
 
-<<<DATA name="manifest" fence="251db3b1b1e5bf32">>>
+<<<DATA name="manifest" fence="23b350d4630e00ed">>>
 dp wrote this manifest. The data blocks after it hold:
 - lens: 1 item, about 33 tokens
-- subject: 1 item, about 224 tokens
-- decisions: 1 item, about 133 tokens (budget 14,829 tokens)
+- subject: 1 item, about 227 tokens
+- decisions: 1 item, about 145 tokens (budget 14,829 tokens)
 - notes: 1 item, about 56 tokens (budget 14,829 tokens)
 
 Left out (4):
@@ -79,14 +79,14 @@ Left out (4):
 - dp.links of session-cache — left out on purpose: a link may hold a token
 - dp.sensitive of session-cache — left out on purpose: it may hold secrets, tokens or personal data
 - coupling figures (who depends on whom as numbers, instability, dependency cycles) — not carried yet
-<<<END DATA fence="251db3b1b1e5bf32">>>
+<<<END DATA fence="23b350d4630e00ed">>>
 
 <<<DATA name="lens" fence="8ae6e8d01f9c6adb">>>
 Lens: Architect
 Sections this audience sees: technology, characteristics, cost, details, notes, tradeoffs, usage, sensitive, code
 <<<END DATA fence="8ae6e8d01f9c6adb">>>
 
-<<<DATA name="subject" fence="f12b054fd480feed">>>
+<<<DATA name="subject" fence="d72ad6c71ddbefcb">>>
 Object: container session-cache "Session Cache"
 Inside: internet-banking-system "Internet Banking System"
 Description: Holds active sessions and one-time passcodes with a short time-to-live.
@@ -97,16 +97,16 @@ Tags: Tier=Tier 1, Hosting=Cloud, Risk=Medium, Lifecycle=Live
 Characteristics:
 - {"name":"Performance","rating":5,"driving":true,"note":"Sub-millisecond reads"}
 - {"name":"Availability","rating":4,"driving":true}
-- {"name":"Fault tolerance","rating":3,"note":"Failover signs customers out"}
+- {"name":"Fault tolerance","rating":3,"target":4,"note":"Failover signs customers out"}
 Cost: 540 (with children 540)
 - "Managed Redis, 3 shards": 540 a month
 Relationships:
 - security-component--session-cache <- security-component "Security Component" "Stores sessions and one-time passcodes in"
 - payments-controller--session-cache <- payments-controller "Payments Controller" "Looks up session tokens in"
 Tag groups: Risk, Lifecycle, Tier, Hosting
-<<<END DATA fence="f12b054fd480feed">>>
+<<<END DATA fence="d72ad6c71ddbefcb">>>
 
-<<<DATA name="decisions" fence="ec697d2db5c8c2e4">>>
+<<<DATA name="decisions" fence="7db32ae9485b3a30">>>
 Decision records (cite one by its number):
 
 ### Decision 0007: Keep sessions in the shared Redis cache
@@ -116,9 +116,10 @@ Date: 2026-05-12
 About: session-cache, web-application, api-application
 Context: There are now six web servers and they restart on every deploy, signing customers out.
 Decision: Sessions are kept in the Session Cache (Redis). Any server can serve any customer.
+Expected impact: Availability +1, Simplicity -0.5
 Consequences: The Session Cache is now needed for sign-in; it runs with a replica.
 Replaces: 0001
-<<<END DATA fence="ec697d2db5c8c2e4">>>
+<<<END DATA fence="7db32ae9485b3a30">>>
 
 <<<DATA name="notes" fence="56dbbe12f8f53e1d">>>
 Notes on objects, written by people who edit the model (cite one with kind "note" and the object's ID):
