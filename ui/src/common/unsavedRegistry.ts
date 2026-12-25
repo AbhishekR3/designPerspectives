@@ -42,9 +42,20 @@ export interface GuardEntry {
 
 const entries = new Set<GuardEntry>();
 
+const watchers = new Set<() => void>();
+/** Tells who watches (`watchUnsaved`) that a form changed, was saved or was discarded. */
+export const unsavedChanged = (): void => watchers.forEach((w) => w());
+export function watchUnsaved(w: () => void): () => void {
+  watchers.add(w);
+  return () => void watchers.delete(w);
+}
+
 export function registerGuard(e: GuardEntry): () => void {
   entries.add(e);
-  return () => void entries.delete(e);
+  return () => {
+    entries.delete(e);
+    unsavedChanged();
+  };
 }
 
 /** The messages of every form that has unsaved changes, in registration order. */

@@ -113,10 +113,10 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, on
   const editorEscape = useRef<(() => void) | null>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || dialogOpen()) return;
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || dialogOpen()) return;
       const t = e.target instanceof Element ? e.target : null;
       if (t !== document.body && !root.current?.contains(t) && !t?.closest('[data-testid="open-decisions"]')) return;
-      if (creating) return;
+      if (creating || t?.closest("[data-typing]")) return;
       if (editorEscape.current) editorEscape.current();
       else if (isTyping(t)) return;
       else onClose();
@@ -340,7 +340,11 @@ export function DecisionsPage({ state, selected, onSelect, onClose, onReveal, on
                   () => undefined,
                 )
               }
-              onCancel={() => setEditingId(null)}
+              onCancel={() => {
+                setEditing(false);
+                // The focus goes back to the button that opened the editor, once that is there again.
+                window.setTimeout(() => document.activeElement === document.body && root.current?.querySelector<HTMLElement>('[data-testid="decision-edit"]')?.focus(), 0);
+              }}
               onSave={(body) => save(current.id, body)}
               onDiscard={() => setEditingId(null)}
               escapeRef={editorEscape}

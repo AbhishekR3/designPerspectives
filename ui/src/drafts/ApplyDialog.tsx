@@ -445,7 +445,8 @@ export function PlanDialog({ state, draftId, onClose, onSaved }: { state: AppSta
                         <div className="plan-title">{i.title}</div>
                         {i.details.map((d, k) => (
                           <div key={k} className="muted small">
-                            {d}
+                            {/* The plan is Markdown too: what stands between backticks is code. */}
+                            {d.split("`").map((t, n) => (n % 2 ? <code key={n}>{t}</code> : t))}
                           </div>
                         ))}
                         {i.evidence && <div className="small plan-evidence">{i.evidence}</div>}

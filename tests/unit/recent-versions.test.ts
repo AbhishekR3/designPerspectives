@@ -133,15 +133,15 @@ describe("recentLabel", () => {
   });
   it("a git version compared with main or with another ref", () => {
     expect(recentLabel({ m: "ref:v1", c: "main" }, name)).toBe("Git: v1 compared with main");
-    expect(recentLabel({ m: "ref:v1", c: "ref:v0" }, name)).toBe("Git: v1 compared with v0");
+    expect(recentLabel({ m: "ref:v1", c: "ref:v0" }, name)).toBe("Git: v1 compared with Git: v0");
   });
   it("main compared with a ref", () => {
-    expect(recentLabel({ m: "main", c: "ref:HEAD~3" }, name)).toBe("Main compared with HEAD~3");
+    expect(recentLabel({ m: "main", c: "ref:HEAD~3" }, name)).toBe("Main compared with Git: HEAD~3");
   });
   it("a draft by its name, and its comparisons", () => {
     expect(recentLabel({ m: "draft:cards" }, name)).toBe("Draft: Cards");
     expect(recentLabel({ m: "draft:cards", c: "main" }, name)).toBe("Draft Cards compared with main");
-    expect(recentLabel({ m: "draft:cards", c: "ref:v1" }, name)).toBe("Draft Cards compared with v1");
+    expect(recentLabel({ m: "draft:cards", c: "ref:v1" }, name)).toBe("Draft Cards compared with Git: v1");
     expect(recentLabel({ m: "draft:cards", c: "base" }, name)).toBe("Draft: Cards");
   });
   it("a draft that is gone has no label, so it drops out of the list", () => {

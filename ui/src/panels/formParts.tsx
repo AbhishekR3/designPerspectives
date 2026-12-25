@@ -339,7 +339,8 @@ export function TagInput({
     setText("");
   };
   return (
-    <div className="field" data-testid={testId}>
+    // A half-typed name is no value yet, so no form counts it as a change: `data-typing` keeps a page's Escape from closing over it.
+    <div className="field" data-typing={!!text.trim() || undefined} data-testid={testId}>
       <span>{label}</span>
       <div className="chips">
         {value.map((t) => (

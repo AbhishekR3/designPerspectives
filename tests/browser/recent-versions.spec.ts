@@ -69,7 +69,7 @@ test("a comparison is recorded as a comparison, and choosing it compares again; 
   await expect(page.getByTestId("compare-title")).toContainText("Git: v1");
   await page.getByTestId("stop-compare").click();
   await expect(page.getByTestId("version-strip")).toHaveCount(0);
-  expect(await labels(page)).toEqual(["Main compared with v1"]);
+  expect(await labels(page)).toEqual(["Main compared with Git: v1"]);
 
   await page.getByTestId("recent-version-0").click();
   await expect(page.getByTestId("compare-title")).toContainText("Git: v1");

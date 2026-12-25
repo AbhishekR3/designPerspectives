@@ -72,7 +72,7 @@ export function DecisionEditor({ d, state, all, items, canChecklist, onChecklist
   const [busy, setBusy] = useState(false);
   const [newAssumption, setNewAssumption] = useState("");
   const [addError, setAddError] = useState<string | null>(null);
-  const confirmLeave = useUnsavedGuard(useChanged([f, conds]), { scope: "page:decisions", message: "This decision has changes that are not saved.", onDiscard });
+  const confirmLeave = useUnsavedGuard(useChanged([f, conds, newAssumption.trim()]), { scope: "page:decisions", message: "This decision has changes that are not saved.", onDiscard });
   const cancel = async () => (await confirmLeave()) && onCancel();
   useEffect(() => {
     escapeRef.current = () => void cancel();

@@ -18,7 +18,7 @@ import { TagInput } from "../panels/formParts";
 import { noteAt, noteOfHash, notePage, readNote } from "./referenceRoute";
 import { REFERENCE_KIND_LABEL, REFERENCE_KINDS, type ReferenceEntry, type ReferenceEntryInput, type ReferenceKind, type ReferenceListResponse, type ReferenceSummary } from "../types";
 
-const EXPLAIN = "Pattern and anti-pattern write-ups in our own words, with book and page references. Edit or delete them freely.";
+const EXPLAIN = "Pattern and anti-pattern write-ups in our own words, with book and page references.";
 
 const lines = (s: string) =>
   s
@@ -143,6 +143,7 @@ export function ReferencePage({ mode, onClose, readOnly = false, at, onAt, onOpe
   };
 
   const canEdit = !readOnly && !!list && (hub ? list.canEditHub : list.canEdit);
+  const explain = canEdit ? `${EXPLAIN} Edit or delete them freely.` : EXPLAIN;
   const q = query.trim().toLowerCase();
   const shown = useMemo(
     () =>
@@ -217,9 +218,9 @@ export function ReferencePage({ mode, onClose, readOnly = false, at, onAt, onOpe
   const editorEscape = useRef<(() => void) | null>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.isComposing) return;
       const t = e.target as HTMLElement | null;
-      if (t && t.closest("[role=dialog]")) return;
+      if (t && t.closest("[role=dialog], [data-typing]")) return;
       if (editing) editorEscape.current?.();
       else if (onClose) onClose();
     };
@@ -325,7 +326,7 @@ export function ReferencePage({ mode, onClose, readOnly = false, at, onAt, onOpe
           {empty && !editing && (
             <div className="empty-start" data-testid="reference-empty">
               <h2>No reference notes yet</h2>
-              <p>{EXPLAIN}</p>
+              <p>{explain}</p>
               {canEdit && starterLeft > 0 && (
                 <button className="primary" onClick={addStarters} disabled={busy} data-testid="reference-starters-empty">
                   Add starter entries ({starterLeft})
@@ -336,7 +337,7 @@ export function ReferencePage({ mode, onClose, readOnly = false, at, onAt, onOpe
           {!empty && !editing && !entry && !entryError && (
             <div className="dec-intro">
               <h2>Reference notes</h2>
-              <p className="muted">{EXPLAIN}</p>
+              <p className="muted">{explain}</p>
               <p className="muted">Pick a note on the left to read it.</p>
             </div>
           )}

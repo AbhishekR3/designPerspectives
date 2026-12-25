@@ -210,7 +210,7 @@ describe("a text task by handoff", () => {
     expect(r.json().detail).toContain("dp scan --prompt, or on the Import page of the app");
     const labels = await c.post("/api/bmo/preview", { task: "suggest-labels", route: "handoff" });
     expect(labels.status).toBe(422);
-    expect(labels.json().detail).toContain("on the Import page of the app");
+    expect(labels.json().detail).toContain('on the Import page of the app, under "Use your own coding agent instead"');
     expect(labels.json().detail).not.toContain("dp scan"); // it writes the prompt of a level only
   });
 });
@@ -391,7 +391,7 @@ describe("dp bmo run with the backend handoff", () => {
     const level = dp("bmo", "run", "import-level", dir, "--level", "c2");
     expect([level.status, level.stderr]).toEqual([1, expect.stringContaining("write its prompt with dp scan --prompt, or on the Import page of the app.")]);
     const labels = dp("bmo", "run", "suggest-labels", dir);
-    expect([labels.status, labels.stderr]).toEqual([1, expect.stringContaining("write its prompt on the Import page of the app.")]);
+    expect([labels.status, labels.stderr]).toEqual([1, expect.stringContaining('write its prompt on the Import page of the app, under "Use your own coding agent instead".')]);
     expect(labels.stderr).not.toContain("dp scan");
   });
 });

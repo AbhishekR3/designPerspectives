@@ -169,11 +169,14 @@ function fitOptions(canvas: HTMLElement | null, duration: number) {
 /** Kinds of box that can be part of a selection of several. */
 const MULTI_KINDS = new Set(["person", "softwareSystem", "container", "component"]);
 
-/** The zoom as --zoom on the diagram, for what must keep its size on screen (the keyboard focus ring). */
+/** The zoom as --zoom on the diagram, for what must keep its size on screen (the keyboard focus ring). Only once it has settled: every box and line inherits it. */
 function ZoomVar() {
   const dom = useStore((s) => s.domNode);
   const zoom = useStore((s) => s.transform[2]);
-  useEffect(() => dom?.style.setProperty("--zoom", String(zoom)), [dom, zoom]);
+  useEffect(() => {
+    const settled = window.setTimeout(() => dom?.style.setProperty("--zoom", String(zoom)), 100);
+    return () => window.clearTimeout(settled);
+  }, [dom, zoom]);
   return null;
 }
 
@@ -532,7 +535,7 @@ export function Canvas({
     focusedBox.current = null;
     // Later: the library takes the box off the page after this.
     window.setTimeout(() => {
-      if (document.activeElement !== document.body) return;
+      if (document.activeElement !== document.body || document.querySelector(".page")) return; // a page over the diagram has the keyboard
       const next = wrapper.current?.querySelector<HTMLElement>(".react-flow__node:has(.c4-node.selected)") ?? wrapper.current;
       next?.focus({ preventScroll: true });
     }, 100);
@@ -961,6 +964,9 @@ export function Canvas({
       ref={wrapper}
       tabIndex={-1}
       onFocusCapture={(e) => (focusedBox.current = e.target.closest(".react-flow__node")?.getAttribute("data-id") ?? null)}
+      onBlurCapture={(e) => {
+        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) focusedBox.current = null; // it went elsewhere
+      }}
       role="group"
       aria-label="Diagram"
       data-testid="canvas"

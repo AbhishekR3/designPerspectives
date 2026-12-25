@@ -3,7 +3,7 @@ import { api } from "../api";
 import { Fields, Modal, Section, TextField } from "./formParts";
 import type { AppState, Flow, FlowStep } from "../types";
 import { confirmDialog } from "../common/dialogs";
-import { VARIANT_GROUP_MAX, VARIANT_LABEL_MAX } from "../types";
+import { KIND_LABEL, VARIANT_GROUP_MAX, VARIANT_LABEL_MAX, type NodeKind } from "../types";
 import { SamplePayload } from "../inspect/SamplePayload";
 import { accessWords } from "../../../src/shared/dataAccess";
 import { trimNewlines } from "../../../src/shared/text";
@@ -210,7 +210,8 @@ export function FlowPanel({
   );
 }
 
-const kindLabel = (kind: string) => (kind ? kind[0].toUpperCase() + kind.slice(1) : "");
+/** An end of a step: its symbol, or what it is in the C4 model. */
+const kindLabel = (kind: string) => KIND_LABEL[kind as NodeKind] ?? (kind ? kind[0].toUpperCase() + kind.slice(1) : "");
 
 /** The current step: who sends and receives, the data going out and coming in, the files at the two ends and the details of the connection. */
 function StepView({

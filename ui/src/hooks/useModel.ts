@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { api, ApiError, onForbidden, setContext } from "../api";
 import { dialogOpen, typingNow } from "../panels/formParts";
+import { unsavedMessages } from "../common/unsavedRegistry";
 import { inLens, lensOverlay, pickLens, savedLens } from "./useLens";
 import { addRecent, lensKey, readRecent, recentVersionsKey, storage, type RecentVersion } from "../preferences";
 import { isExport } from "../exportMode";
@@ -395,7 +396,8 @@ export function useModel(p: {
         s = await api.state();
       } catch (e) {
         // The version shown is gone (a draft discarded elsewhere): back to the main model.
-        if (ep === epoch.current && v.model !== "main" && e instanceof ApiError && e.status === 404) {
+        // Not over a form with unsaved text: that stays, and the next focus checks again.
+        if (ep === epoch.current && v.model !== "main" && e instanceof ApiError && e.status === 404 && unsavedMessages().length === 0) {
           await switchVersion("main", null);
           setError(`Could not open ${versionLabel(v.model)}: ${errorMessage(e)}. Showing the main model.`);
         }

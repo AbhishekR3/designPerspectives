@@ -75,8 +75,8 @@ The app opens inside the bank's **Internet Banking System**, because a model wit
    switch between **Since it started** and **Against main now**.
 3. **Search.** Press **Ctrl/Cmd+K** and type `fraud`, `redis` or `kafka`.
 
-[demo/README.md](../demo/README.md) is a guided tour of the demo, about 30 minutes, with a stop for
-each feature.
+[demo/README.md](../demo/README.md) is a guided tour of the demo, with a stop for each feature. The first eight
+stops take about half an hour.
 
 To start your own model, run `dp serve` in your project folder. It starts empty and asks "How do you want to
 start?": from the code in that folder, or by hand. `dp serve PATH` does the same in another folder.

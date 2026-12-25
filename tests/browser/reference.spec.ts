@@ -89,6 +89,16 @@ test.describe("reference notes", () => {
     await expect(top).toBeFocused();
   });
 
+  test("Escape does not close the form over a half-typed tag", async ({ page }) => {
+    await openDiagram(page, KEY);
+    await page.getByTestId("reference-btn").click();
+    await page.getByTestId("reference-new").click();
+    const tag = page.getByTestId("reference-tags-input");
+    await tag.fill("integr");
+    await tag.press("Escape");
+    await expect(tag).toHaveValue("integr");
+  });
+
   test("an open note keeps a readable width whatever the panels take, and the check box of the form sits by its label", async ({ page }) => {
     await openDiagram(page, KEY);
     await page.getByTestId("reference-btn").click();

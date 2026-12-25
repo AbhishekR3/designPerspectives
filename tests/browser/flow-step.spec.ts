@@ -16,3 +16,11 @@ test("flow step view shows input, output, files and details", async ({ page }) =
   await expect(page.getByTestId("player-io")).toBeVisible();
   await expect(page.getByTestId("step-summary-0")).not.toBeEmpty();
 });
+
+test("the ends of a step say in words what they are, also a system with no symbol", async ({ page }) => {
+  await openDiagram(page, "flow-view-account-balances");
+  for (let n = 0; n < 3; n++) await page.getByTestId("step-next").click();
+  const details = page.getByTestId("step-details");
+  await expect(details).toContainText("Mainframe Banking System: Software System");
+  await expect(details).not.toContainText("SoftwareSystem");
+});

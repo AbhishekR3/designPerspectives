@@ -404,7 +404,7 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
         </div>
       )}
       {el.drillKey && el.childCount === 0 && (
-        <div className="drill-mark open-mark" title="Nothing inside yet; double-click to open and add" data-testid={`open-mark-${el.id}`}>
+        <div className="drill-mark open-mark" title={el.kind === "component" ? "Double-click to open its code" : "Nothing inside yet; double-click to open and add"} data-testid={`open-mark-${el.id}`}>
           <Icon name="search" size={11} /> open
         </div>
       )}

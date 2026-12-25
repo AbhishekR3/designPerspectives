@@ -348,6 +348,19 @@ test.describe("two people on one row", () => {
     await expect(rows(page)).toHaveCount(0);
   });
 
+  test("a deleted review goes from the page as soon as the text typed in it is given up", async ({ page, server }) => {
+    const { row } = await answered(page, server, "no-owner");
+    const review = (await itemOf(server, row)).review!.id;
+    const note = page.getByTestId(`review-note-${row}`);
+    await note.fill("A long note");
+    await send(server, "DELETE", `/reviews/${review}`);
+    await note.press("ControlOrMeta+s");
+    await expect(page.getByTestId(`review-gone-${row}`)).toBeVisible();
+    await note.fill("");
+    await expect(page.getByTestId("review-gone")).toContainText("There is no review");
+    await expect(rows(page)).toHaveCount(0);
+  });
+
   test("a note that another person changes meanwhile is shown, and replaced only after a question", async ({ page, server }) => {
     const { row, other } = await answered(page, server, "no-owner");
     const note = page.getByTestId(`review-note-${row}`);

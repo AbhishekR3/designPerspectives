@@ -5,14 +5,14 @@
  * stands beside the answer. A draft's review is worked on in that draft; anywhere else its answers can be read. Not in a static export.
  */
 
-import { useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { timeAgo, type CommentsApi } from "../common/comments";
 import { confirmDialog } from "../common/dialogs";
 import { Icon } from "../common/icons";
 import { notify } from "../common/notify";
 import { plural } from "../common/plural";
 import { groupRows, newReviewPage, progressPercent, progressText, reviewLock, reviewName, reviewPage, rowsLeft, rowState, verdictsText, whereText, type ReviewAt } from "../common/reviewText";
-import { placeOf, unsavedIn, type Place } from "../common/unsavedRegistry";
+import { placeOf, unsavedIn, watchUnsaved, type Place } from "../common/unsavedRegistry";
 import type { ChecklistApi } from "../hooks/useChecklist";
 import type { FindingsApi } from "../hooks/useFindings";
 import { useFindingTargets } from "../hooks/useFindingTargets";
@@ -61,7 +61,8 @@ export function ReviewPage(p: Props) {
   const lock = reviewLock({ ref: state.model.ref, readOnlyServer: state.readOnlyServer, can: checklist.can });
   const reviews = checklist.data?.reviews ?? null;
   // Deleted by somebody else while something typed in it is not saved: the rows stay, so that the text can be copied.
-  const kept = review.gone && review.data !== null && unsavedIn("page:review");
+  const typed = useSyncExternalStore(watchUnsaved, () => unsavedIn("page:review"));
+  const kept = review.gone && review.data !== null && typed;
   const data = review.gone && !kept ? null : review.data;
   const summary = data?.review ?? reviews?.find((r) => r.id === id) ?? null;
 

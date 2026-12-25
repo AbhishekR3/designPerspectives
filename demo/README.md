@@ -28,7 +28,7 @@ Everything in this folder is sample material for learning designPerspectives: a 
 
 The demo is a made-up bank, Big Bank plc, modelled the way a team would model a system it runs in production. It starts from the C4 model's Internet Banking System example and adds what surrounds that system in real life: payments with fraud checks, notifications, sessions, statements, monitoring and the people who run it all. Every name, number, cost, rating and link is invented.
 
-This tour takes about 30 minutes. Each stop says what to click and what to notice. You can stop at any point; nothing you do here touches anything outside the demo folder.
+The first eight stops take about half an hour. The other stops take a few minutes each, and you can do them another day. Each stop says what to click and what to notice. You can stop at any point; nothing you do here touches anything outside the demo folder.
 
 ### Start the demo
 
@@ -55,7 +55,7 @@ What is in the model:
 
 ### 1. The big picture
 
-A new demo opens in the **Engineer** lens, on the containers of Internet Banking System. Pick **Architect** in the lens switcher (top right), then press **Home** (top left) for the **System landscape**: every person and software system, with the lines between them.
+A new demo opens in the **Engineer** lens, on the containers of Internet Banking System. Pick **Architect** in the lens switcher (top right), then press the house button in the bar above the diagram for the **System landscape**: every person and software system, with the lines between them.
 
 - Drag the canvas to pan; scroll to zoom. **Auto-layout** in the top-right toolbar lays the diagram out again.
 - Click **Internet Banking System**. The panel on the right shows its description, owner (Digital Channels team), links, tags and connections.
@@ -81,6 +81,7 @@ Go back to the containers diagram and click **Payments Service**. Scroll the pan
 - **Details**: tables for the endpoints, service level objectives and deployment settings. Click **Payment Events**, **Session Cache** and **Monitoring Platform** for more tables (topic settings, event types, cache settings, alert rules).
 - **Characteristics**: ratings from 1 to 5 for availability, scalability and so on. The _driving_ ones are what this part must be good at.
 - **Cost**: monthly cost lines. Systems and containers add up everything inside them.
+- **Coupling**: how many parts depend on it (here 2), how many it depends on (5), and its instability, a figure from 0 to 1 (0.71). See stop 27.
 - **Notes, tradeoffs, usage, sensitive**: why it was built this way, who uses it and how often, and what data needs protecting.
 
 Click a line too, for example **Fraud Check Client → Fraud Detection System** on the Payments Service diagram. Lines carry notes and sensitivity labels as well.
@@ -108,7 +109,7 @@ The dock at the bottom left colours boxes by one property at a time. Try these o
 | **Characteristics**         | Pick Availability                                     | Where availability is weak                                                                |
 | **Cost**                    | Monthly cost                                          | Where the money goes; the Fraud Detection System's licence and the mainframe stand out    |
 | **Technology**              | By technology                                         | Which parts share a technology                                                            |
-| **Findings**                | By severity                                           | Where dp found something that needs a look (nothing here: see stop 26)                    |
+| **Findings**                | By severity                                           | Where dp found something that needs a look (here only small hints: see stop 26)           |
 | **Coupling**                | Depends on it                                         | Which parts many others lean on (see stop 27)                                             |
 
 **Focus** dims everything else; **Hide** removes the boxes with that value. Remove the filter to see everything again.
@@ -136,7 +137,7 @@ The statement pipeline has a known issue, written in the notes of its relationsh
 
 - The box at the top lists what changed in the last 7 days: **5. Convert currency** and **7. Apply fees and interest**. Both are marked in the list of steps.
 - The table follows `closingBalance` back through the steps: it appears at stage 6 and changes at stage 7. Click a field name above the table to follow another one.
-- Click step **5**. Its sample shows `amount` added as `-42.27`: the converted amount is already rounded to cents. Under Code, `convert_currency.ts` is shown whole, with the commit from two days ago ("round each converted amount to cents") below it. **Changed** stands beside the lines of that commit, and **Pinned** beside `convert` and `roundCents`: the **Currency Converter**, the component behind this stage, pins them as its key code. **Next** goes from one highlight to the next. Press **Unpin convert** and its highlight goes; press it again to pin it back.
+- Click step **5**. Its sample shows `amount` added as `-42.27`: the converted amount is already rounded to cents. Under Code, `convert_currency.ts` is shown whole, with the commit from two days ago ("round each converted amount to cents") below it. **Changed** stands beside the lines of that commit, and **Pinned** beside `convert` and `roundCents`: the **Currency Converter**, the component behind this stage, pins them as its key code. **Next** goes from one highlight to the next. Press **Unpin convert** and its highlight goes, and so does its note. Press Ctrl+Z (Cmd+Z on a Mac) to get both back. **Pin convert as key code** also pins it again, but without the note.
 - Click step **7**. Its model history says the stage was added six days ago. It changes the balance on purpose (fees and interest), so step 5 is the better suspect: rounding each line before adding them up loses fractions of a cent.
 
 Backtrack also works from a flow step (the **Backtrack from this step** button in the flow panel) and from any stage panel.
@@ -175,17 +176,19 @@ The demo already has one: under **Drafts**, open _Tell customers when a payment 
 2. On the containers diagram, drag a **Service / API** from the palette (left of the canvas) and name it _Open Banking API_. Connect it to **API Application** by dragging from one of its dots onto that box.
 3. Drag from one of Open Banking API's dots to an empty part of the canvas and pick **Software system**. Name it _Third-party Provider_ and tick **External (outside our organisation)** in its panel. (On a containers diagram, a new person or system always comes with a line, because the diagram only shows outside things that connect to something inside.)
 4. Change something that already exists, such as the **Session Cache** description, and delete something, such as the deprecated **E-mail Component** inside API Application.
-5. Turn on **Changes** in the dock: added, changed and removed objects are coloured. Removed ones stay as faded ghosts. The change list shows each field before and after.
+5. In a draft, **Changes** in the dock is on already: added, changed and removed objects are coloured. Removed ones stay as faded ghosts. The change list shows each field before and after.
 6. In the draft strip, open **Coding plan…** to see the work the draft implies for the code.
 7. **Apply** merges the draft into the main model as one step you can undo; **Discard** throws it away.
 
 ### 12. Compare with git
 
-When the demo folder is a git repository, you can see what changed between commits.
+`dp serve --demo` made the demo folder a git repository already, so you can see what changed between commits. First save what you have now as a commit (`git init` does no harm here; it makes a repository if dp could not):
 
 ```bash
 git init && git add -A && git commit -m "Demo as installed"
 ```
+
+If git says there is nothing to commit, that is fine: go on.
 
 Make a few edits in the app, then under **Drafts → Git** pick your branch (or **Other…** to type any branch, tag or commit) and press **Compare**. The same colours show what changed since the commit. **Open** shows that version read-only.
 
@@ -205,7 +208,7 @@ dp users init            # creates architect, engineer and viewer, and prints th
 dp serve
 ```
 
-Sign in as **engineer**: you can read everything and make drafts, but you cannot change the main model or apply a draft. An engineer changes and discards only the drafts they started. The sample draft belongs to "Demo", so for an engineer it is read-only; start a draft of your own to change one. An **architect** changes any draft. Sign in as **viewer**: you can read everything and change nothing.
+Sign in as **engineer**: you can read everything and make drafts, but you cannot change the main model or apply a draft. An engineer changes and discards only the drafts they started. The sample draft belongs to "Demo", so for an engineer it is read-only; start a draft of your own to change one. An **architect** changes any draft. Sign in as **viewer**: you can read everything, comment, attach files to comments and ask BMO, but you cannot change the model.
 
 ### 14. Import code
 
@@ -230,7 +233,7 @@ dp serve ../bank-from-code --code-root sample_code --port 8766
 2. **About this system.** Fill in a name and a purpose; a mistake is shown at its field.
 3. **Bring in a level.** Under **Paste an import file**, press **Try the example**, then **Check**, then **Create draft**. The draft report says what was created, updated, kept as you had it, or not in the import. **Open the draft**.
 4. **Review import** (in the diagram's side panel while a draft is open). Items are _verified_, _partly verified_ or _unverified_, worked out from the files, never from what BMO says about itself. **Accept all verified** takes the first two groups; the _Low confidence_ items need one decision each: here the box **Card Vault** and the line into it. Accept the box, reject the line, and note something for BMO. (Rejecting a box rejects its lines too.)
-5. **Apply.** The accepted items go into the main model and the rest stay in the draft. Accept them later and apply again.
+5. **Apply.** The accepted items go into the main model. Items you have not decided stay in the draft: decide them later and apply again. When every item is decided, as here, the draft is gone after you apply it.
 
 The tab **Use your own coding agent** writes a prompt and files to `architecture/import/handoff/` for any coding agent; paste its `result.json` back, or press **Read result.json**. Everything an import makes is a draft first.
 
@@ -242,7 +245,7 @@ BMO is the assistant. It is on by default. Handoff works without an LLM: BMO wri
 - **Explain** in an object's or connection's panel; **Use as description** copies the text into the description field.
 - **Summary for a pull request** in the apply dialog.
 - **Propose with BMO** in a component's **Key code** section: BMO proposes main files and names, and dp checks every row against the code that was sent. Only a checked row has **Pin**; a row whose file, lines or name do not hold says why.
-- **Ask BMO** under **From a description** on the Import code page (under **Advanced**) makes a draft from a few paragraphs; **Suggest labels** proposes better labels for connections that only say "Uses".
+- **Ask BMO** under **From a description** on the Import code page (under **Advanced**) makes a draft from a few paragraphs; **Suggest labels** proposes better labels for connections that have no label or only say "Uses". The demo has none, so dp answers that there are none.
 
 - **Cited answers** (needs an LLM connected for direct runs; the demo has none). Explain the **Payment Orchestrator**. The sheet names the template (`explain-object@6`) and what the context pack holds and leaves out. The answer is a list of statements; each has chips that go to an object, to the file `sample_code/payments/orchestrator.ts` at the cited lines, or to a decision. The header reads "BMO · provider/model · N of M statements cited · not checked by a person". A statement about the system with no valid citation is held back under "N claims without a valid citation"; a general remark is marked "general". `docs/determinism.md` explains what dp computes and what BMO proposes.
 
@@ -264,7 +267,7 @@ A first visit needs no key to see what BMO does. While no route is chosen, every
 
 ### 16. Credentials
 
-Credentials are the keys dp uses to reach other services, such as the Claude API that BMO can call. Open **Credentials** from the side bar (the gear icon).
+Credentials are the keys dp uses to reach other services, such as the Claude API that BMO can call. Open the home page: press **Home**, with a small house, at the top of the side bar on the left. Then press **Credentials** in the side bar (the gear icon).
 
 1. Press **Add a credential**. Name it `claude-demo` and keep the provider **Claude API**, which is the default. Type the value `sk-ant-demo-not-a-real-key`. It is a fake key, so nothing will accept it.
 2. The list shows the name, provider, scopes, the date saved, and "last used" and "last tested". The value is never shown again, and there is no hint of its end.
@@ -275,7 +278,7 @@ Credentials are the keys dp uses to reach other services, such as the Claude API
 
 The demo ships no accounts or passwords. To try the page, work in a copy of the demo folder: run `dp users init` there (it prints a password for each of architect, engineer and viewer, once), then `dp serve` and sign in as **architect**.
 
-1. Open **People and permissions** from your name at the top right, or from the side bar.
+1. Open **People and permissions** from your name at the top right, or from the side bar of the home page.
 2. On the **People** tab, each person has a role in the project (a single project has one column). Press **What can viewer do here?** to see a plain list of what a Viewer can do. A role change shows its effect in words before you send it.
 3. Open the **Roles** tab. Look at the three presets: Architect, Engineer and Viewer hold the rights the fixed roles of 0.6.0 had. Tick one permission for Viewer and press **Save**: a box lists the change in words (who gains what) and nothing is sent until you confirm. You can cancel.
 4. Try to make the architect a **Viewer**, a role that cannot manage people: the page refuses and says why, because every project keeps at least one person who can manage it.
@@ -286,17 +289,17 @@ The demo ships no accounts or passwords. To try the page, work in a copy of the 
 Work in a new folder for this stop, so nothing you already keep is touched.
 
 1. Run `dp serve --hub HUB` where `HUB` is a folder that does not exist yet. The new hub starts with the shared catalog and the **Demo bank** project. Open the home page.
-2. On the **Demo bank** card, press **Remove…** and choose **Remove from this hub** only. The project leaves the hub; its files stay: look at the folder.
+2. Point at the **Demo bank** card and press the bin symbol (**Remove…**) that shows. Choose **Remove from this hub**. The project leaves the hub; its files stay: look at the folder.
 3. Add it back: **New project**, then **Demo bank**, with `demo`, the folder it had, as its folder and ID. The folder still holds a model, so the dialog asks before it uses that model. Once you add it back, dp no longer counts the folder as its own.
-4. Press **New project** and read the seven ways to start: from existing code or by hand, each with or without an LLM, the demo, a model that is already in a folder, and a copy. Choose **A copy of another project**, pick the demo project and name the copy. It gets the model, its decision records and the files attached to the model, but not the roles, comments, drafts, code or git history.
-5. Back on the **Demo bank** card, press **Remove…** again and choose **also delete the files**. The dialog lists every path before anything goes. Only `architecture/` and `.dp/` are deleted; the folder and any other files stay. To see a whole folder go instead, do the same on the card of the copy: dp made that folder, so it deletes all of it.
+4. Press **New project** and read the seven ways to start: from existing code or by hand, each with or without an LLM, the demo, a model that is already in a folder, and a copy. Choose **A copy of another project**, pick the demo project and name the copy. It gets the model, its decision records and the files attached to the model, but not the roles, comments, drafts, checklist, reference notes, acknowledged findings, code or git history.
+5. Back on the **Demo bank** card, press **Remove…** again and choose **Also delete the files…**. The dialog lists every path before anything goes. Only `architecture/` and `.dp/` are deleted; the folder and any other files stay. To see a whole folder go instead, do the same on the card of the copy: dp made that folder, so it deletes all of it.
 
 ### 19. Export a read-only snapshot
 
 Work in a new folder for this stop. The demo folder itself is not a project, so first make one from it.
 
 1. Run `dp init --demo bank-export`. It creates `bank-export/architecture/` with the demo model.
-2. Run `dp export html bank-export --out bank-site`, without `--yes`. The report prints what the export would hold: the counts, what commonly should not leave the team (the cost lines, the owners, the links, the run addresses, the sensitive-data markers), what was left out and the content hash. Nothing is written.
+2. Run `dp export html bank-export --out bank-site`, without `--yes`. The report prints what the export would hold: the counts, what commonly should not leave the team (such as acknowledged findings, comment authors, costs, sensitive data and its owners, run addresses, links, owners, local paths and attached files), what was left out and the content hash. Nothing is written.
 3. Run the same command with `--yes`. The folder `bank-site/` is written. Double-click `bank-site/index.html` to open it from disk: the diagrams and panels read as in dp, the banner says it is a read-only snapshot, and no control writes. The code diagrams are empty, because code files are not part of a snapshot.
 4. Run it again with `--without costs --yes` to a new folder, and compare the report with the first one. Run it with `--model ref:HEAD` to export the last commit, with the commit's date (`dp init --demo` made `bank-export` a git repository).
 
@@ -307,8 +310,8 @@ The export is one project in one version, never a draft. Its folder holds no `.d
 1. On the landscape, double-click **Internet Banking System**: its containers diagram opens. The sticky note stuck to **API Application** is about its rate limits. Drag **API Application** to a new place: the sticky moves with it.
 2. The landscape has a free sticky note on the empty canvas. It stays where it is, whatever you move.
 3. On the same diagram, to the right of **Mobile App**, a question note asks how the app should call the **API Application**. Click it to read the thread; a small sketch is attached to it.
-4. Press the **Notes** button in the toolbar. The page lists every object note and sticky by diagram. Type _rate_ in the search box, then click the row to open the diagram on its sticky.
-5. Optional, in a draft: delete **API Application**. Its sticky is not deleted; it stays where it was, and the change list shows it under "Stuck to".
+4. Press the **Notes** button in the toolbar. The page lists every object note and sticky by diagram. Type _rate_ in the search box, then click the name in a row to open the diagram on its sticky.
+5. Optional, in a draft: delete **API Application**. Its sticky is not deleted; it stays where it was, and the change list shows it under **Sticky notes**, as "changed: position, stuck to".
 
 ### 21. Ask dp about itself
 

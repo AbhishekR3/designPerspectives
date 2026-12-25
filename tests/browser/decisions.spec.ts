@@ -192,6 +192,28 @@ test("Escape closes the Decisions page, but not from a field or a form; a change
   await expect(page.getByTestId("decision-new-form")).toHaveCount(0);
   await expect(page.getByTestId("decision-record")).toBeVisible();
 
+  // The editor with nothing changed closes, and the focus is on the button that opened it.
+  await page.getByTestId("decision-edit").press("Enter");
+  await page.getByTestId("decision-title").press("Escape");
+  await expect(page.getByTestId("decision-editor")).toHaveCount(0);
+  await expect(page.getByTestId("decision-edit")).toBeFocused();
+
+  // A half-typed name or tag keeps the editor, and a half-typed assumption is asked about.
+  await page.getByTestId("decision-edit").click();
+  const tag = page.getByTestId("decision-editor").locator(".chip-input").first();
+  await tag.fill("Ali");
+  await tag.press("Escape");
+  await expect(tag).toHaveValue("Ali");
+  await tag.fill("");
+  await page.getByTestId("decision-assumption-new").fill("One region is enough");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("dialog")).toContainText("Discard your unsaved changes?");
+  await page.getByTestId("dialog-cancel").click();
+  await expect(page.getByTestId("decision-assumption-new")).toHaveValue("One region is enough");
+  await page.getByTestId("decision-assumption-new").fill("");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("decision-editor")).toHaveCount(0);
+
   // The editor with a change asks; Cancel keeps the text, Discard goes back to the record, not out of the page.
   await page.getByTestId("decision-edit").click();
   await page.getByTestId("decision-title").fill("Changed title");

@@ -219,7 +219,8 @@ test.describe("an exported page", () => {
     const w = watch(page);
     await open(page, site);
     await page.getByTestId("reference-btn").click();
-    await expect(page.getByTestId("reference-page")).toBeVisible();
+    await expect(page.getByTestId("reference-page")).toContainText("Pattern and anti-pattern write-ups");
+    await expect(page.getByTestId("reference-page")).not.toContainText("Edit or delete");
     await page.getByTestId("reference-project-entity-trap").click();
     await expect(page.getByTestId("reference-entry")).toContainText("Entity Trap");
     await expect(page.getByTestId("reference-entry")).toContainText("Summary");

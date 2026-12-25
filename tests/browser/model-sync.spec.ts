@@ -187,6 +187,64 @@ test("Back and Forward across a version switch open the right diagram in the rig
   await expect(node(page, "sign-in-controller")).toBeVisible();
 });
 
+test("a draft discarded elsewhere does not take away a form with unsaved text; without one the main model opens", async ({ page, server }) => {
+  const { id } = await send(server, "POST", "/drafts", { title: "Plan" });
+  const lookAgain = () => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await openDiagram(page, "landscape");
+  await page.getByTestId(`draft-${id}`).click();
+  await expect(page.getByTestId("draft-banner")).toBeVisible();
+  await page.getByTestId("open-decisions").click();
+  await page.getByTestId("decision-0003").click();
+  await page.getByTestId("decision-edit").click();
+  await page.getByTestId("decision-context").fill("Half a thought");
+  await send(server, "DELETE", `/drafts/${id}`);
+
+  // The focus is on a button, so nobody is typing: the window's focus asks the server, which knows no such draft.
+  await page.getByTestId("decision-cancel").focus();
+  const asked = page.waitForResponse((r) => r.url().endsWith("/api/state") && r.status() === 404);
+  await lookAgain();
+  await asked;
+  await page.waitForTimeout(400);
+  await expect(page.getByTestId("decision-context")).toHaveValue("Half a thought");
+
+  // Once the text is given up, the next look opens the main model and says why.
+  await page.getByTestId("decision-cancel").click();
+  if (await page.getByTestId("dialog").count()) await confirmDialog(page);
+  await expect(page.getByTestId("decision-editor")).toHaveCount(0);
+  await lookAgain();
+  await expect(page.getByTestId("error")).toContainText("Showing the main model.");
+  await expect(page.getByTestId("draft-main")).toHaveClass(/active/);
+});
+
+test("a box that goes behind an open page leaves the keyboard on the page, not on the diagram behind it", async ({ page, server }) => {
+  const { id } = await send(server, "POST", "/drafts", { title: "Plan" });
+  await openDiagram(page, "landscape");
+  await page.getByTestId(`draft-${id}`).click();
+  await expect(page.getByTestId("draft-banner")).toBeVisible();
+  const r = await fetch(`${server.url}api/elements`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-DP-Model": `draft:${id}` },
+    body: JSON.stringify({ kind: "softwareSystem", name: "Only In The Draft" }),
+  });
+  expect(r.ok).toBe(true);
+  await page.reload();
+  const box = node(page, "only-in-the-draft");
+  await box.click();
+  await box.focus();
+  await page.getByTestId("open-decisions").click();
+  await expect(page.getByTestId("decisions-page")).toBeVisible();
+  // Nothing has the focus, and the draft is discarded elsewhere: its box goes with it.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await send(server, "DELETE", `/drafts/${id}`);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByTestId("draft-main")).toHaveClass(/active/);
+  await expect(box).toHaveCount(0);
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => !!document.activeElement?.closest("[data-testid='canvas']"))).toBe(false);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("decisions-page")).toHaveCount(0);
+});
+
 test("a change made elsewhere shows when the window gets focus, and nothing reloads if nothing changed", async ({ page, server }) => {
   await openDiagram(page, "landscape");
   await expect(node(page, "atm")).toContainText("ATM");

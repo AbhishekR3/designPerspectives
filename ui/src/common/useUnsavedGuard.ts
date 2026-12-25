@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { askDiscard, registerGuard, type GuardEntry, type GuardScope } from "./unsavedRegistry";
+import { askDiscard, registerGuard, unsavedChanged, type GuardEntry, type GuardScope } from "./unsavedRegistry";
 
 interface GuardOptions {
   /** Where the form lives: which moves leave it (see `GuardScope`). */
@@ -51,6 +51,7 @@ export function useUnsavedGuard(dirty: boolean, { scope, message = "This form ha
   // Clean again (saved, or reset after a Discard): its next change counts as unsaved again.
   useEffect(() => {
     if (!dirty) discarded.current = false;
+    unsavedChanged();
   }, [dirty]);
   useEffect(() => {
     if (!dirty) return;
