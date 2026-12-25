@@ -689,11 +689,13 @@ export class Drafts {
     const folder = this.folder(id);
     this.refuseLinks(id, folder, "the draft is not updated");
     const now: Version = { workspace: main.workspace, sidecar: main.sidecar, decisions: main.decisions };
-    const swap = new BaseSwap(path.join(folder, BASE_DIR), modelFilesOf(main), [{ workspace: base.workspace, decisions: base.decisions }, now], (way) => {
-      this.followNewNames(id, preview, way);
+    // (The step lives long: it holds the new names, not the preview, and of the two versions only the stored files they name.)
+    const { renumbered, renamed } = preview;
+    const swap = new BaseSwap(path.join(folder, BASE_DIR), modelFilesOf(main), [base, now], (way) => {
+      this.followNewNames(id, { renumbered, renamed }, way);
     });
     draft.commit(merged, swap);
-    return { ok: true, renumbered: preview.renumbered, renamed: preview.renamed };
+    return { ok: true, renumbered, renamed };
   }
 
   private planRebase(id: string, choices: readonly RebaseChoice[]): RebaseResult {
@@ -875,16 +877,19 @@ class BaseSwap implements StepEffect {
   readonly kind = "update";
   private readonly from: ModelFiles;
   private readonly hadDecisions: boolean;
+  /** The stored files that the old and the new base copy name. */
+  private readonly refs = new Set<string>();
 
   /** `to`: the files of the new base copy. `versions`: the models of the old and the new one. `followed`: called when the step was taken. */
   constructor(
     private readonly dir: string,
     private readonly to: ModelFiles,
-    private readonly versions: Pick<Version, "workspace" | "decisions">[],
+    versions: Pick<Version, "workspace" | "decisions">[],
     private readonly followed: (way: StepWay) => void,
   ) {
     this.hadDecisions = present(path.join(dir, DECISIONS_DIR));
     this.from = readModelFiles(dir);
+    for (const { workspace, decisions } of versions) for (const { hash } of refsInVersion(workspace, decisions, { unreadable: true })) this.refs.add(hash);
   }
 
   private put(files: ModelFiles): void {
@@ -917,8 +922,8 @@ class BaseSwap implements StepEffect {
     this.followed(way);
   }
 
-  *hashes(): Iterable<string> {
-    for (const { workspace, decisions } of this.versions) for (const { hash } of refsInVersion(workspace, decisions, { unreadable: true })) yield hash;
+  hashes(): Iterable<string> {
+    return this.refs;
   }
 }
 

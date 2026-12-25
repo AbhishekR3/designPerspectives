@@ -119,6 +119,9 @@ const BASE_BUDGET = {
   interviewSave: 1_300, // measured 186 to 194 ms when written: one answer beside those 1,500 cards (68 to 80 ms for C2 approved at once)
   interviewBuild: 390, // measured 106 to 129 ms: the draft of C2 with 100 containers and their lines
   interviewBuildFiles: 1_250, // measured 416 to 418 ms, four runs: 201 parts of one container, 200 of them with a line to a folder of 2,000 files (8,710 ms when each line looked those files up again)
+  // Wave 18, arm64, Apple M6, 2026-12-25, three runs or more, while other programs ran beside them. At least 5x.
+  rebasePreview: 2_000, // measured 268 to 350 ms: an update from main on model M with 500 rows, all chosen, so it merges and compares too
+  applyUndo: 2_500, // measured 350 to 450 ms: the apply of a draft that changes 500 components of model M, with its copy in .dp/trash, and its undo
 };
 const BUDGET = Object.fromEntries(Object.entries(BASE_BUDGET).map(([k, v]) => [k, v * scaleFactor])) as typeof BASE_BUDGET;
 const TIMEOUT = 120_000;
@@ -274,6 +277,47 @@ describe("model M: 5 systems, 100 containers, 1,000 components, 5,000 lines", ()
     const res = await timed("M edit via route", BUDGET.editRoute, () => c.post("/api/elements", { kind: "component", parentId: "s01-c02", name: "Added by the route" }));
     expect(res.status).toBe(200);
     expect((await c.post("/api/undo")).status).toBe(200);
+  });
+});
+
+describe("a draft of model M that changed the same 500 components as main (Wave 18)", () => {
+  let project: Project;
+  let drafts: Drafts;
+  let id: string;
+  beforeAll(() => {
+    const root = tmp();
+    writeLargeProject(root, SIZE_M);
+    project = new Project(root);
+    drafts = new Drafts(project);
+    id = drafts.create("Both changed");
+    const describe500 = (p: Project, text: string) =>
+      p.edit((ws) => {
+        for (const el of [...buildIndex(ws).elements.values()].filter((e) => e.id.includes("-k")).slice(0, 500)) el.description = `${text} ${el.id}`;
+      });
+    describe500(drafts.get(id), "The draft says");
+    describe500(project, "Main says");
+  });
+
+  it("previews the update from main with every row chosen", { timeout: TIMEOUT }, async () => {
+    const { rows } = drafts.rebasePreview(id);
+    expect(rows).toHaveLength(500);
+    const choices = rows.map((r, i) => ({ key: r.key, of: r.of, take: i % 2 ? ("main" as const) : ("draft" as const) }));
+    const preview = await timedBest("M rebase preview, 500 rows", BUDGET.rebasePreview, () => drafts.rebasePreview(id, choices));
+    expect([preview.open, preview.unused.length, preview.changes?.elements.length]).toEqual([0, 0, 250]);
+  });
+
+  it("applies a draft and undoes the apply", { timeout: TIMEOUT }, async () => {
+    const other = drafts.create("Apply me");
+    drafts.get(other).edit((ws) => {
+      for (const el of [...buildIndex(ws).elements.values()].filter((e) => e.id.includes("-k")).slice(500)) el.description = `Applied ${el.id}`;
+    });
+    const before = fs.readFileSync(project.wsPath, "utf-8");
+    await timedBest("M apply and undo", BUDGET.applyUndo, () => {
+      drafts.apply(other);
+      project.undo();
+    });
+    expect(drafts.ids()).toContain(other);
+    expect(fs.readFileSync(project.wsPath, "utf-8")).toBe(before);
   });
 });
 
