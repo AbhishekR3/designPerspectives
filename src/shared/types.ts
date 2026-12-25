@@ -84,7 +84,7 @@ export interface CharacteristicDef {
   description: string;
   /** "quality": shown in the group Qualities, for what no diagram shows. Another value is kept and changes nothing. */
   category?: string;
-  /** How the project measures it, in its own words. dp keeps it and does not use it yet. */
+  /** How the project measures it, in its own words. It shows in the details of a row; dp computes nothing from it. */
   measure?: string;
 }
 export interface CostBand {

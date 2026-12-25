@@ -269,10 +269,9 @@ async function request<T>(
 
 const enc = encodeURIComponent;
 
-/** The headers every project request carries: the model version, the compare version and the hub project. */
-function contextHeaders(): Record<string, string> {
+/** The headers of a call for a stored file: the model version and the hub project. A file is never compared (see `request`). */
+function fileHeaders(): Record<string, string> {
   const headers: Record<string, string> = { "X-DP-Model": context.model };
-  if (context.compare) headers["X-DP-Compare"] = context.compare;
   if (project) headers["X-DP-Project"] = project;
   return headers;
 }
@@ -299,7 +298,7 @@ async function uploadAttachment(file: Blob, name: string): Promise<UploadAnswer>
   const res = await fetch("/api/attachments", {
     method: "POST",
     body: file,
-    headers: { ...contextHeaders(), "Content-Type": "application/octet-stream", "X-DP-Upload": "1", "X-DP-Name": enc(name) },
+    headers: { ...fileHeaders(), "Content-Type": "application/octet-stream", "X-DP-Upload": "1", "X-DP-Name": enc(name) },
   });
   if (!res.ok) throw await failure(res, "POST");
   return (await res.json()) as UploadAnswer;
@@ -308,7 +307,7 @@ async function uploadAttachment(file: Blob, name: string): Promise<UploadAnswer>
 /** A stored file's bytes, with the type the server worked out. Never fetched in a snapshot (the files are not in it). */
 async function attachmentBlob(hash: string): Promise<Blob> {
   if (isExport()) throw new ApiError("Not in this snapshot", 404);
-  const res = await fetch(`/api/attachments/${enc(hash)}`, { headers: contextHeaders() });
+  const res = await fetch(`/api/attachments/${enc(hash)}`, { headers: fileHeaders() });
   if (!res.ok) throw await failure(res, "GET");
   return res.blob();
 }
@@ -344,8 +343,8 @@ export const api = {
   style: (target: string, style: Style | null) => request("PUT", `/styles/${target.split("/").map(enc).join("/")}`, style),
   /** Copy an element; with `place`, put the copy at that point of a diagram (one undo step). */
   duplicate: (id: string, place?: { diagramKey: string; position: Pt }) => request<{ id: string }>("POST", `/elements/${enc(id)}/duplicate`, place),
-  undo: () => request<{ ok: boolean }>("POST", "/undo"),
-  redo: () => request<{ ok: boolean }>("POST", "/redo"),
+  undo: (at: MadeIn) => request<{ ok: boolean }>("POST", "/undo", undefined, { at }),
+  redo: (at: MadeIn) => request<{ ok: boolean }>("POST", "/redo", undefined, { at }),
   codeTree: (path = "") => request<{ entries: { name: string; path: string; type: "dir" | "file" }[] }>("GET", `/code/tree?path=${enc(path)}`),
   /** The files behind an element's code paths (folders expanded). */
   codeFiles: (owner: string) => request<{ files: string[] }>("GET", `/code/files?owner=${enc(owner)}`),

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
-import { api, ApiError, onComparedMissing, onForbidden, setContext } from "../api";
+import { api, ApiError, madeIn, onComparedMissing, onForbidden, setContext } from "../api";
 import { ratingsSent } from "../common/rateOne";
 import { dialogOpen, typingNow } from "../panels/formParts";
 import { inLens, lensOverlay, pickLens, savedLens } from "./useLens";
 import { addRecent, lensKey, readRecent, recentVersionsKey, storage, type RecentVersion } from "../preferences";
 import { isExport } from "../exportMode";
-import { errorMessage, notify, shownError, useErrorSlot, type ErrorAction } from "../common/notify";
+import { errorMessage, errorsSoFar, notify, useErrorSlot, type ErrorAction } from "../common/notify";
 import { fromHash, hashFor } from "./useNavigation";
 import { mayMove, versionKey, watchUnsaved } from "../common/unsavedRegistry";
 import type { Filter, OverlaySpec } from "../colourOverlays";
@@ -236,6 +236,7 @@ export function useModel(p: {
     async (model: string, compare: string | null, opts: { key?: string | null } = {}) => {
       if (left.current) return;
       const my = ++switchSeq.current;
+      const before = errorsSoFar();
       restorePoint.current ??= { v: versionRef.current, key: keyRef.current, overlay: overlayRef.current, filters: filtersRef.current };
       const prev = restorePoint.current;
       const nextKey = opts.key ?? keyRef.current;
@@ -261,7 +262,7 @@ export function useModel(p: {
           storage.set(k, JSON.stringify(next));
           setRecent(next);
         }
-        setError(null);
+        if (errorsSoFar() === before) setError(null);
       } catch (e) {
         if (my !== switchSeq.current) return;
         restorePoint.current = null;
@@ -302,7 +303,7 @@ export function useModel(p: {
       inFlight.current++;
       setEdits((n) => n + 1);
       // An edit that worked takes away an older message, and not one that came while it was on its way (the refusal of another edit).
-      const before = shownError();
+      const before = errorsSoFar();
       try {
         try {
           await fn();
@@ -312,7 +313,7 @@ export function useModel(p: {
           return false;
         }
         if (left.current) return true;
-        if (shownError() === before) setError(null);
+        if (errorsSoFar() === before) setError(null);
         try {
           await refresh();
         } catch (e) {
@@ -332,6 +333,7 @@ export function useModel(p: {
    * selection and what is typed stay. Rejects when the version shown cannot be loaded either.
    */
   const endComparison = useCallback(async () => {
+    if (left.current) return;
     const { model } = versionRef.current;
     applyVersion({ model, compare: null });
     setFilters((fs) => fs.filter((f) => f.spec !== "@changes"));
@@ -404,12 +406,16 @@ export function useModel(p: {
       ++epoch.current;
       inFlight.current++;
       setEdits((n) => n + 1);
-      const before = shownError();
+      const before = errorsSoFar();
+      // The version on screen, also when another one is by the time the ratings on their way are stored.
+      const at = madeIn(stateRef.current?.model.ref ?? versionRef.current.model);
       try {
+        const stored = await ratingsSent();
         try {
-          await ratingsSent();
-          await (dir === "undo" ? api.undo() : api.redo());
-          if (shownError() === before) setError(null);
+          // A star that was refused changed nothing: what the person saw is gone already, and an undo would take back the edit before it.
+          if (dir === "undo" && !stored) return;
+          await (dir === "undo" ? api.undo(at) : api.redo(at));
+          if (!left.current && errorsSoFar() === before) setError(null);
         } catch (e) {
           setError(errorMessage(e));
         }
@@ -451,6 +457,7 @@ export function useModel(p: {
         s = await api.state();
       } catch (e) {
         const missing = (x: unknown): boolean => x instanceof ApiError && x.status === 404;
+        if (left.current) return;
         // Another version is being opened, or is there already: this answer says nothing about it.
         if (!missing(e) || restorePoint.current || versionRef.current.model !== v.model) return;
         if (inFlight.current > 0) {
@@ -463,6 +470,7 @@ export function useModel(p: {
           const title = cur.drafts.find((d) => `draft:${d.id}` === v.compare)?.title;
           try {
             await endComparison();
+            if (left.current) return;
             setError(`The ${title ? `draft "${title}"` : versionLabel(v.compare!)} is gone: it was discarded or applied. The comparison has ended.`);
             return;
           } catch (again) {

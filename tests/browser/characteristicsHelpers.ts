@@ -68,6 +68,13 @@ export async function openTable(page: Page, part = "", version = ""): Promise<vo
   await expect(page.getByTestId("characteristics-table")).toBeVisible();
 }
 
+/** Something that waits until it is opened: a request held back in a test. */
+export function gate(): { open(): void; until: Promise<void> } {
+  let open = (): void => undefined;
+  const until = new Promise<void>((resolve) => (open = resolve));
+  return { open: () => open(), until };
+}
+
 /** Wait until the page has asked for nothing for a while: what it loads after the table shows is there. */
 export async function quiet(page: Page, ms = 400): Promise<void> {
   let last = Date.now();
