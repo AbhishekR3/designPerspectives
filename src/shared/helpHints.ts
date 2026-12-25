@@ -13,6 +13,8 @@ export interface HelpHint {
   id: string;
   text: string;
   needs?: HintNeed;
+  /** What the card says instead where nothing can be changed (a static export). */
+  onlyLooking?: string;
   /** A link the card draws after the text: `people-roles` is People and permissions (the Roles tab), which a static export does not have. */
   link?: { text: string; to: "people-roles" };
 }
@@ -27,6 +29,11 @@ export interface ShortcutHint {
 /** The hints whose needs the page meets. */
 export const hintsFor = <T extends { needs?: HintNeed }>(hints: T[], has: (need: HintNeed) => boolean): T[] => hints.filter((h) => !h.needs || has(h.needs));
 
+const OVERLAYS = "hint-colour-overlays";
+
+/** What the card says of a hint on this page. */
+export const hintText = (h: HelpHint, has: (need: HintNeed) => boolean): string => (h.id === OVERLAYS ? overlayHintText(has) : (!has("edit") && h.onlyLooking) || h.text);
+
 /** The colour overlay hint, naming findings and coupling only when the page has them. */
 export function overlayHintText(has: (need: HintNeed) => boolean): string {
   const by = ["a tag group", "technology", "characteristic", "cost", ...(has("findings") ? ["findings"] : []), ...(has("metrics") ? ["coupling"] : [])];
@@ -34,7 +41,7 @@ export function overlayHintText(has: (need: HintNeed) => boolean): string {
 }
 
 export const HELP_HINTS: HelpHint[] = [
-  { id: "hint-select", text: "Click a box or line to see and edit it in the panel on the right." },
+  { id: "hint-select", text: "Click a box or line to see and edit it in the panel on the right.", onlyLooking: "Click a box or line to see it in the panel on the right." },
   {
     id: "hint-right-click",
     needs: "edit",
@@ -69,6 +76,7 @@ export const HELP_HINTS: HelpHint[] = [
     id: "hint-checklist",
     needs: "checklist",
     text: "Checklist: the Checklist button in the top bar (or L) opens a list of tasks, questions and assumptions. dp ticks the items it can check itself. Right-click a box, a line or empty space and choose Add to checklist… to link an item to it.",
+    onlyLooking: "Checklist: the Checklist button in the top bar (or L) opens a list of tasks, questions and assumptions.",
   },
   {
     id: "hint-own-agent",
@@ -80,6 +88,7 @@ export const HELP_HINTS: HelpHint[] = [
     id: "hint-reference-notes",
     needs: "reference",
     text: "Reference notes: the Reference notes button in the top bar opens a library of patterns and anti-patterns. Add the starter entries, then edit them or write your own.",
+    onlyLooking: "Reference notes: the Reference notes button in the top bar opens a library of patterns and anti-patterns.",
   },
   {
     id: "hint-data-access-page",
@@ -90,6 +99,7 @@ export const HELP_HINTS: HelpHint[] = [
     id: "hint-findings-page",
     needs: "findings",
     text: "Findings: the Findings button in the top bar lists what dp found that needs a look, such as a code path that does not exist. Fix it, or acknowledge a warning or a suggestion and say why it is fine.",
+    onlyLooking: "Findings: the Findings button in the top bar lists what dp found that needs a look, such as a code path that does not exist, and what the team acknowledged, with the reason.",
   },
   {
     id: "hint-rules-page",
@@ -107,7 +117,7 @@ export const HELP_HINTS: HelpHint[] = [
     text: "Metrics: the Metrics button in the top bar shows, for each system, container and component, how many depend on it (Ca), how many it depends on (Ce), its instability and the dependency cycles, with how each figure is calculated.",
   },
   { id: "hint-dashed-lines", text: "Dashed lines are derived from relationships between elements inside the boxes." },
-  { id: "hint-colour-overlays", text: overlayHintText(() => true) },
+  { id: OVERLAYS, text: overlayHintText(() => true) },
   { id: "hint-used-by", text: '"Used by N" on a box: three or more software elements use it or something inside it, so it is a shared resource (a library or a service). People are not counted.' },
 ];
 

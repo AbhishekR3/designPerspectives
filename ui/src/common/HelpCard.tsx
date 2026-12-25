@@ -7,7 +7,7 @@ import { Markdown, MarkdownInline } from "./Markdown";
 import { errorMessage } from "./notify";
 import { peopleLink } from "../pages/PeoplePage";
 import { helpBlocks } from "../../../src/shared/helpText";
-import { HELP_HINTS, SHORTCUT_HINTS, TESTING_SHORTCUT_HINTS, hintsFor, overlayHintText, type HintNeed } from "../../../src/shared/helpHints";
+import { HELP_HINTS, SHORTCUT_HINTS, TESTING_SHORTCUT_HINTS, hintsFor, hintText, type HintNeed } from "../../../src/shared/helpHints";
 
 const mac = typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent);
 const MOD = mac ? "Cmd" : "Ctrl";
@@ -163,7 +163,7 @@ export function HelpCard({
       <ul className="hints">
         {hintsFor(HELP_HINTS, pageHas).map((h) => (
           <li key={h.id}>
-            {withMod(h.id === "hint-colour-overlays" ? overlayHintText(pageHas) : h.text)}
+            {withMod(hintText(h, pageHas))}
             {h.link && !isExport() && (
               <>
                 {" "}

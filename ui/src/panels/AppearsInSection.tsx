@@ -61,7 +61,10 @@ export function AppearsInSection({ id, element, appearsIn, lens, diagram, onOpen
                     onClick={() => {
                       const to = select(e);
                       pressed = { key: e.key, selected: to?.id ?? null, all };
-                      onOpen(e.key, to);
+                      // A move that was refused (unsaved changes) leaves nothing to come back to.
+                      void onOpen(e.key, to).then((went) => {
+                        if (!went) pressed = null;
+                      });
                     }}
                     data-testid={`appears-in-${e.key}`}
                   >

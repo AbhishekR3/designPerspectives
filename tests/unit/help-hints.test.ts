@@ -1,7 +1,7 @@
 /** The help card's hints in a static export: only those whose needs the page meets, and the overlay hint names only the overlays it has. */
 
 import { describe, expect, it } from "vitest";
-import { HELP_HINTS, SHORTCUT_HINTS, TESTING_SHORTCUT_HINTS, hintsFor, overlayHintText, type HintNeed } from "../../src/shared/helpHints.js";
+import { HELP_HINTS, SHORTCUT_HINTS, TESTING_SHORTCUT_HINTS, hintsFor, hintText, overlayHintText, type HintNeed } from "../../src/shared/helpHints.js";
 
 const ids = (hints: { id: string; needs?: HintNeed }[], has: (n: HintNeed) => boolean) => hintsFor(hints, has).map((h) => h.id);
 
@@ -20,6 +20,23 @@ describe("hints by what the page has", () => {
     expect(keys).toContain("hint-key-search");
     for (const id of ["hint-key-checklist", "hint-key-rename", "hint-key-delete", "hint-key-copy-paste", "hint-key-undo-redo"]) expect(keys, id).not.toContain(id);
     expect(ids(TESTING_SHORTCUT_HINTS, has)).toEqual([]);
+  });
+
+  it("speaks of editing only where something can be edited", () => {
+    const text = (id: string, has: (n: HintNeed) => boolean) =>
+      hintText(
+        HELP_HINTS.find((h) => h.id === id)!,
+        has,
+      );
+    for (const id of ["hint-select", "hint-checklist", "hint-reference-notes", "hint-findings-page"]) {
+      const looking = text(id, (n) => n !== "edit");
+      expect(looking, id).not.toMatch(/\b(edit|add|fix|acknowledge|write|right-click)\b/i);
+      expect(
+        text(id, () => true),
+        id,
+      ).toBe(HELP_HINTS.find((h) => h.id === id)!.text);
+    }
+    expect(text("hint-colour-overlays", () => false)).toBe(overlayHintText(() => false));
   });
 
   it("names findings and coupling on the overlay hint only when they are there", () => {

@@ -162,14 +162,26 @@ test("a press on the line itself drags the piece under the pointer; a click only
 test("a line drawn from box to box is one undo step", async ({ page, server }) => {
   await openDiagram(page, KEY);
   const count = async () => (await api(server, "/state")).relationships.length as number;
+  /** The sides the line from Web Application to Database is drawn between. */
+  const anchors = async () => {
+    const e = ((await api(server, `/diagrams/${KEY}`)).edges as { source: string; target: string; layout?: { sourceAnchor?: unknown; targetAnchor?: unknown } }[]).find(
+      (x) => x.source === "web-application" && x.target === "database",
+    );
+    return [e?.layout?.sourceAnchor, e?.layout?.targetAnchor];
+  };
   const before = await count();
   const source = page.getByTestId("node-web-application");
   await source.hover();
   const from = (await source.locator(".connect-handle.h-b").boundingBox())!;
   const to = (await page.getByTestId("node-database").locator(".connect-handle.h-t").boundingBox())!;
   await dragBy(page, from.x + from.width / 2, from.y + from.height / 2, to.x - from.x, to.y - from.y, 16);
-  await waitUntil(async () => (await count()) === before + 1);
+  await waitUntil(async () => (await anchors()).every(Boolean));
+  const drawn = await anchors();
+  expect(await count()).toBe(before + 1);
   await page.getByTestId("undo").click();
   await waitUntil(async () => (await count()) === before);
-  await expect(page.getByTestId("redo")).toBeEnabled();
+  // Redo brings the line back between the same sides.
+  await page.getByTestId("redo").click();
+  await waitUntil(async () => (await count()) === before + 1);
+  expect(await anchors()).toEqual(drawn);
 });

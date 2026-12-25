@@ -82,12 +82,12 @@ function Target({ target, p }: { target: ObjectTarget; p: FindingsListProps }) {
 }
 
 function Evidence({ f, p }: { f: Finding; p: FindingsListProps }) {
-  // Nothing said twice: not the object the finding is already about (unless another row names an element: then a row without
+  // Nothing said twice: not the object the finding is already about (unless a row names another element: then a row without
   // its name would read as being about that other one), and no entry that repeats another.
   const isTarget = (id: string) => f.target.type === "element" && f.target.id === id;
   const seen = new Set<string>();
   const rows = f.evidence
-    .map((e): FindingEvidence => (e.element !== undefined && isTarget(e.element) && !f.evidence.some((o) => o !== e && o.element !== undefined) ? { ...e, element: undefined } : e))
+    .map((e): FindingEvidence => (e.element !== undefined && isTarget(e.element) && !f.evidence.some((o) => o.element !== undefined && !isTarget(o.element)) ? { ...e, element: undefined } : e))
     .filter((e) => {
       const key = JSON.stringify(e);
       if (key === "{}" || seen.has(key)) return false;
