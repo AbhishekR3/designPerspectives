@@ -31,8 +31,20 @@ This file follows [Semantic Versioning](https://semver.org). Every version is `#
 - Security: `dp diff` and the report of `dp export html` print control and direction characters as spaces. `--json` and `--out` stay exact (COD-03).
 - A flow step whose number is stored as a number no longer stops `dp check` and the flows from being read (MOD-17).
 - One project that dp cannot read no longer takes the home page of a hub away from the others: it gets a card that says so (HUB-04).
+- **Enter on a search result no longer throws away text that is not saved.** The same key press opened the question "Discard your unsaved changes?" and answered it. Holding Enter down no longer confirms a delete either (CAN-11).
+- A technology that begins with another one, such as HTTPS or SQL Server, can be typed: a tag is added when you press Enter or pick it from the list, not while you type.
+- A line drawn from box to box is one undo step, not two.
 - Opening a diagram of a very large model no longer computes every other diagram first (COD-12).
 - With the keyboard, opening a page over the diagram moves the focus into it, and closing it gives the focus back.
+- A box or a line that has the keyboard focus shows it, and the focus is no longer lost after a rename, a delete, an entry of **Appears in** or a choice in the checklist's menus.
+- Escape closes the Decisions and Notes pages. In the editor of a decision it asks before it drops a change, and a half-typed tag or name keeps the form open, also in a reference note.
+- A draft that someone else discards no longer takes a form with unsaved text away (CAN-11).
+- **Show on diagram** on the Data access page, and the note of a line on the Notes page, select the line and not the element that it starts at.
+- Decisions and reference notes stay readable in a narrow window with the side panels open (CAN-05).
+- An error message or the open checklist no longer covers the list of the bell (CAN-11).
+- The help card of a static export names only what the export holds, and a checklist that can only be read says why (PRO-18).
+- A hub's reference note that the project replaced leads to the project's note, not to a copy that fails (REC-06).
+- `dp bmo run` says where the prompt of each import task comes from (COD-08).
 - The counts and the empty values in the overlay dock are easier to read.
 
 ### Changed
