@@ -123,7 +123,7 @@ same thing since, the draft stays as it is, and dp says so. Undo and redo of an 
 a draft.
 
 Undo works as long as dp keeps running. dp keeps what an apply took away in `.dp/trash/apply-<n>/` (not in
-git; the last 5 applies, none older than 30 days: dp clears them after an apply and when it starts). After a
+git; the last 5 applies). When dp starts, and after an apply, it deletes those older than 30 days. After a
 restart you can bring it back by hand:
 
 1. Stop dp. Open `.dp/trash/`; the highest number is the newest. Its `apply.json` names the draft, says when it
