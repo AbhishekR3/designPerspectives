@@ -207,7 +207,11 @@ describe("a text task by handoff", () => {
     const c = client(demoDir());
     const r = await c.post("/api/bmo/preview", { task: "import-level", level: "c2", route: "handoff" });
     expect(r.status).toBe(422);
-    expect(r.json().detail).toMatch(/Import page/);
+    expect(r.json().detail).toContain("dp scan --prompt, or on the Import page of the app");
+    const labels = await c.post("/api/bmo/preview", { task: "suggest-labels", route: "handoff" });
+    expect(labels.status).toBe(422);
+    expect(labels.json().detail).toContain("on the Import page of the app");
+    expect(labels.json().detail).not.toContain("dp scan"); // it writes the prompt of a level only
   });
 });
 
@@ -370,6 +374,8 @@ describe("dp bmo run with the backend handoff", () => {
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain("- The API Application serves the banking data. [model: api-application]");
     expect(r.stderr).toContain("BMO · handoff ·");
+    expect(r.stderr).toContain("dp reads the answer in architecture/import/handoff/bmo/");
+    expect(r.stderr).not.toContain("would be written");
     // Another prompt (another lens): refused.
     const other = dp(...args, "--lens", "engineer", "--read-result");
     expect(other.status).toBe(1);
@@ -378,5 +384,14 @@ describe("dp bmo run with the backend handoff", () => {
     const ask = dp("bmo", "run", "ask", dir, "--question", "What does the API do?", "--element", "api-application", "--yes-send");
     expect(ask.status, ask.stderr).toBe(0);
     expect(fs.readFileSync(path.join(bmoDir(dir), "prompt.md"), "utf-8")).toContain("What does the API do?");
+  });
+
+  it("an import task is sent to where its prompt can be written: dp scan --prompt writes a level only", () => {
+    const dir = demoDir();
+    const level = dp("bmo", "run", "import-level", dir, "--level", "c2");
+    expect([level.status, level.stderr]).toEqual([1, expect.stringContaining("write its prompt with dp scan --prompt, or on the Import page of the app.")]);
+    const labels = dp("bmo", "run", "suggest-labels", dir);
+    expect([labels.status, labels.stderr]).toEqual([1, expect.stringContaining("write its prompt on the Import page of the app.")]);
+    expect(labels.stderr).not.toContain("dp scan");
   });
 });

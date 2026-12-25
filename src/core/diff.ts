@@ -27,7 +27,7 @@ import { moreOf, paramsOf, readOverride, readRules, takeApart } from "./rulesDat
 import type { RoleDef } from "../shared/permissions.js";
 import { isObj, type Obj } from "./util.js";
 import type { Workspace } from "./workspace.js";
-import { canChangeSeverity, canSwitch, fittingParam, isRuleId, PRESET_IDS, RULE_IDS, ruleDef, ruleState, type RuleOverride, type RuleParam, type RulesSettings } from "../shared/rules.js";
+import { canChangeSeverity, canSwitch, fittingParam, isRuleId, PRESET_IDS, RULE_IDS, ruleDef, ruleState, ruleTitle, type RuleOverride, type RuleParam, type RulesSettings } from "../shared/rules.js";
 import type { ChangeSet, CodeChange, Decision, Diagram, DiagramEdge, FieldChange, FindingSeverity, Flow, ObjectChange } from "../shared/types.js";
 
 /** The code each version reads; `planned`: files a draft plans to edit (reported even if no object maps them). */
@@ -403,7 +403,7 @@ function ackChange(holder: string, a: StoredAck | null, b: StoredAck | null, at:
     on = diagramName(at.ws, at.idx, id);
     home = id;
   }
-  return objChange("acknowledgement", "acknowledgement", ack.finding, `Acknowledgement of ${ruleOf(ack.finding)} on ${on}`, !a ? "added" : !b ? "removed" : "changed", fields, home);
+  return objChange("acknowledgement", "acknowledgement", ack.finding, `Acknowledgement of "${ruleTitle(ruleOf(ack.finding))}" on ${on}`, !a ? "added" : !b ? "removed" : "changed", fields, home);
 }
 
 const SERIOUS: Readonly<Record<FindingSeverity, string>> = { error: "Problem", warning: "Warning", info: "Suggestion" };

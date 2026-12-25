@@ -171,6 +171,8 @@ describe("a long chain of calls that wait", () => {
     expect(found[0]!.title).toMatch(/"BUY".* 4 calls in a row/);
     expect(found[0]!.detail).toContain("A → B → C → D → E");
     expect(found[0]!.evidence.map((e) => e.element)).toEqual(["a", "b", "c", "d", "e"]);
+    expect(found[0]!.evidence[0]!.fact).toBe("starts the chain");
+    expect(found[0]!.evidence[1]!.fact).toMatch(/^asked in step 1, and the one before it waits for the answer: the (technology of its line is|kind of its line is) /);
     expect(lines).toEqual([expect.stringContaining("A → B → C → D → E")]);
     expect(notChecked).toEqual([]);
   });

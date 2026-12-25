@@ -14,6 +14,7 @@ import {
   RULE_CATEGORY_LABEL,
   ruleDef,
   ruleState,
+  ruleTitle,
   type PresetId,
   type RuleCategory,
   type RuleChange,
@@ -73,8 +74,7 @@ export const CHECKLIST_ONLY: readonly RuleId[] = RULE_IDS.filter((r) => ruleDef(
 
 // ------------------------------------------------------------------ words
 
-/** A rule in words; the ID as it is when this dp does not know the rule. */
-export const ruleTitle = (rule: string): string => (isRuleId(rule) ? ruleDef(rule).title : rule);
+export { ruleTitle };
 
 const quoted = (names: readonly string[]): string => names.map((n) => `“${n}”`).join(" and ");
 

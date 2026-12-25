@@ -17,6 +17,7 @@ import { ruleOf } from "../../core/ackData.js";
 import { acknowledgeFinding, clearAcknowledgement } from "../../core/acknowledgements.js";
 import { canAcknowledge, findingsResponse } from "../../core/findings.js";
 import { buildIndex } from "../../core/modelEdits.js";
+import { isoDay } from "../../shared/decisionAlerts.js";
 import type { FindingsResponse } from "../../shared/types.js";
 import { findingsRunner } from "../findingsRun.js";
 import { HttpError, needStr, objBody, type Ctx } from "../routeContext.js";
@@ -47,7 +48,7 @@ export function registerFindings(app: Hono, ctx: Ctx): void {
     if (!found) throw new HttpError(404, "That finding is gone: it was fixed, its rule was switched off, or the model or the code changed. Reload the findings.");
     if (!canAcknowledge(found)) throw new HttpError(422, "An error cannot be acknowledged: it has to be fixed.");
     const { by } = ctx.attachOptions(c);
-    const date = new Date(ctx.now()).toISOString().slice(0, 10);
+    const date = isoDay(new Date(ctx.now()));
     ctx.edit((ws) => acknowledgeFinding(ws, buildIndex(ws), found.target, { finding, reason: b.reason, by, date }));
     return answer(c, finding);
   });

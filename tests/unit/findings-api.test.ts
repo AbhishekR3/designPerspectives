@@ -11,6 +11,7 @@ import { changeRules } from "../../src/core/rules/settings.js";
 import type { ProjectPermission, RoleDef } from "../../src/shared/permissions.js";
 import { isGap } from "../../src/shared/rules.js";
 import type { AttentionItem, Finding, FindingsResponse } from "../../src/shared/types.js";
+import { isoDay } from "../../src/shared/decisionAlerts.js";
 import { toLookAt } from "../../ui/src/common/findingsText.js";
 import { brokenShop, byHand, check, put } from "./findingsFixture.js";
 import { client, Client, demoDir, ok, type TestUser } from "./helpers.js";
@@ -85,7 +86,7 @@ describe("acknowledge and clear", () => {
     const f = of(await get(c), "code/path-missing");
     const after: FindingsResponse = await ok(ack(c, f, "  Moving soon. "));
     const got = after.findings.find((x) => x.id === f.id)!;
-    expect(got.acknowledged).toMatchObject({ reason: "Moving soon.", date: new Date().toISOString().slice(0, 10) });
+    expect(got.acknowledged).toMatchObject({ reason: "Moving soon.", date: isoDay() });
     expect(got.acknowledged!.by).toBeTruthy();
     expect(stored(dir)).toContain(f.id);
     await ok(c.post("/api/undo"));

@@ -19,6 +19,7 @@ import type { Drafts } from "../core/drafts.js";
 import { buildIndex, ModelError } from "../core/modelEdits.js";
 import type { Project } from "../core/project.js";
 import { projectErrors } from "../core/cliReports.js";
+import { isoDay } from "../shared/decisionAlerts.js";
 import { leftWords } from "../shared/interviewWords.js";
 import type {
   Analysis,
@@ -258,7 +259,7 @@ export function currentScanMetrics(root: string): ScanMetricsResponse {
   if (!evidence) return NO_SCAN_METRICS;
   const { intake, errors } = readIntake(root);
   const scan = {
-    date: fs.statSync(evidencePath(root)).mtime.toISOString().slice(0, 10),
+    date: isoDay(fs.statSync(evidencePath(root)).mtime),
     // Evidence without the lists of a later scan names no container roots, and one made with another intake counts imports of
     // files that are closed now: only a new scan gives its figures.
     stale: isStale(evidence) || additionsOf(evidence).inputs.base !== scanInputs(intake, [], []).base,

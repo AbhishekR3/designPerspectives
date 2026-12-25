@@ -13,7 +13,7 @@ const CYCLE = "structure/cycle";
 function datedAs(dir: string, items: readonly ChecklistItem[], author: string, day: string): void {
   items.forEach(({ id }, n) => {
     const file = readItem(dir, id);
-    const at = `${day}T10:00:${String(n).padStart(2, "0")}.000Z`;
+    const at = new Date(`${day}T10:00:${String(n).padStart(2, "0")}`).toISOString(); // the day of this computer, which is the one printed
     putItem(dir, { ...file, author, at, ...(file.verdictBy ? { verdictBy: author, verdictAt: at } : {}), ...(file.answeredBy ? { answeredBy: author, answeredAt: at } : {}) });
   });
 }
