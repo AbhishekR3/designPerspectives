@@ -198,6 +198,12 @@ export const undoBlocked = (): boolean => document.querySelector('[aria-modal="t
 /** True when the keyboard event is aimed at something the user types into (input, textarea, select, contenteditable, the code editor). */
 export const isTyping = (target: EventTarget | null): boolean => target instanceof Element && target.closest("input, textarea, select, [contenteditable], .cm-editor") !== null;
 
+/** A checkbox, a radio button or an input that is a button: it can have the focus, but nothing is typed into it (`isTyping` counts every input). */
+export const plainInput = (target: EventTarget | null): boolean => target instanceof HTMLInputElement && ["checkbox", "radio", "button"].includes(target.type);
+
+/** True while the focus is in something the user types into: what is shown is then not loaded again when the window gets the focus. */
+export const typingNow = (): boolean => isTyping(document.activeElement) && !plainInput(document.activeElement);
+
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
 

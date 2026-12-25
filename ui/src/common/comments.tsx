@@ -12,7 +12,7 @@ import { api } from "../api";
 import { confirmDialog } from "./dialogs";
 import { useChanged, useUnsavedGuard } from "./useUnsavedGuard";
 import type { GuardScope } from "./unsavedRegistry";
-import { dialogOpen, isTyping } from "../panels/formParts";
+import { dialogOpen, isTyping, typingNow } from "../panels/formParts";
 import { addEntry, AttachButton, attachmentMarkdown, localAsUploaded, AttachmentStrip, pastedImages, uploadedAsRef, useUploader, type Uploaded } from "./Attachments";
 import { Icon } from "./icons";
 import { ReferenceLocalButton } from "./LocalFiles";
@@ -145,7 +145,7 @@ export function useComments(state: AppState | null): CommentsApi {
   }, [loaded, version, ref, reload]);
   useEffect(() => {
     // Like the model: not while someone is typing or a dialog is open (a comment being written must not be disturbed).
-    const onFocus = () => !isTyping(document.activeElement) && !dialogOpen() && void reload();
+    const onFocus = () => !typingNow() && !dialogOpen() && void reload();
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [reload]);
@@ -659,6 +659,29 @@ export function UnreadableFiles({ files, noun, testId }: { files: readonly Unrea
 
 // ---------------------------------------------------------------- the block in a details panel
 
+/** How long a thread that was asked for is kept in sight while the panel fills in. */
+const SETTLE_MS = 4000;
+
+/**
+ * Scrolls to a thread, and again each time what stands around it in the panel changes its size: figures that come from the server
+ * after the panel is shown would push it out of sight. Only for a moment, and not once the person does something. Returns the end of it.
+ */
+function keepInSight(thread: HTMLElement): () => void {
+  const show = () => thread.scrollIntoView({ block: "nearest" });
+  show();
+  const sizes = new ResizeObserver(show);
+  for (const part of thread.closest(".panel")?.querySelectorAll(".panel-body") ?? []) sizes.observe(part);
+  const acts = ["wheel", "touchmove", "pointerdown", "keydown"];
+  const stop = () => {
+    sizes.disconnect();
+    window.clearTimeout(timer);
+    for (const a of acts) window.removeEventListener(a, stop, true);
+  };
+  const timer = window.setTimeout(stop, SETTLE_MS);
+  for (const a of acts) window.addEventListener(a, stop, true);
+  return stop;
+}
+
 /**
  * The thread asked for with `CommentsApi.show`, once a list that holds it (`among`) is on screen: `bring` makes the list show it
  * (`listed` says whether it does), then it is scrolled to and marked, once. The answer is the ref of the element around the list.
@@ -673,13 +696,14 @@ function useShownThread<E extends HTMLElement>(c: CommentsApi | null, inList: bo
     if (!there) return bring(thread);
     c.shownDone.current = asked.seq;
     const el = root.current?.querySelector<HTMLElement>(`[data-testid="thread-${thread.id}"]`);
-    el?.scrollIntoView({ block: "nearest" });
-    if (el && asked.focus) {
+    if (!el) return;
+    if (asked.focus) {
       el.tabIndex = -1;
       el.focus({ preventScroll: true });
     }
-    el?.classList.add("flash");
-    window.setTimeout(() => el?.classList.remove("flash"), 1600);
+    el.classList.add("flash");
+    window.setTimeout(() => el.classList.remove("flash"), 1600);
+    return keepInSight(el);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per request, as soon as the thread is in the list
   }, [asked?.seq, thread?.id, there]);
   return root;

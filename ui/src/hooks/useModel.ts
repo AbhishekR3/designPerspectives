@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { api, ApiError, onForbidden, setContext } from "../api";
-import { dialogOpen, isTyping } from "../panels/formParts";
+import { dialogOpen, typingNow } from "../panels/formParts";
 import { inLens, lensOverlay, pickLens, savedLens } from "./useLens";
 import { addRecent, lensKey, readRecent, recentVersionsKey, storage, type RecentVersion } from "../preferences";
 import { isExport } from "../exportMode";
@@ -387,7 +387,7 @@ export function useModel(p: {
         recheckPending.current = true; // retried when the edit in flight is done
         return;
       }
-      if (!cur || restorePoint.current || dialogOpen() || isTyping(document.activeElement)) return;
+      if (!cur || restorePoint.current || dialogOpen() || typingNow()) return;
       const ep = epoch.current;
       const v = versionRef.current;
       let s: AppState;

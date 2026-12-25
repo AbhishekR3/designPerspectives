@@ -17,6 +17,7 @@ import { Icon } from "./icons";
 import { plural } from "./plural";
 import { newReviewPage, progressText, reviewLock, reviewName, reviewPage, rowState } from "./reviewText";
 import { useDismiss } from "./useDismiss";
+import { isExport } from "../exportMode";
 import type { ChecklistApi, ChecklistPatch } from "../hooks/useChecklist";
 import { ANSWER_MAX, CHECKLIST_KIND_LABEL, CHECKLIST_KINDS, verdictLabel, type AppState, type ChecklistItem, type ChecklistKind, type CommentTarget, type DesignReviewSummary } from "../types";
 
@@ -124,6 +125,21 @@ export function ChecklistCard({ state, api, selected, onReveal, onOpenDiagram, o
     clearShow();
   }, [toShow, inItems, inSight]); // eslint-disable-line react-hooks/exhaustive-deps -- one request is handled once
 
+  /** The item the focus is in and its place among those listed (null: another part of the card), or null when the focus is elsewhere. */
+  const focusIn = useRef<{ item: string | null; place: number } | null>(null);
+  const heading = useRef<HTMLElement>(null);
+  const rowsShown = () => [...(list.current?.querySelectorAll<HTMLElement>(".cl-item") ?? [])];
+  // What has the focus can go with what it did (an item is skipped or deleted, a text is saved): the focus goes to the item's menu
+  // then, else to the item that took its place, else to the heading.
+  const settleFocus = () => {
+    const was = focusIn.current;
+    if (!was || document.activeElement !== document.body) return;
+    const rows = was.item === null ? [] : rowsShown();
+    const row = rows.find((r) => r.dataset.testid === was.item) ?? rows[Math.min(was.place, rows.length - 1)];
+    (row?.querySelector<HTMLElement>(".cl-menu-btn") ?? heading.current)?.focus();
+  };
+  useEffect(settleFocus);
+
   const [text, setText] = useState("");
   const [kind, setKind] = useState<ChecklistKind>("task");
   const [busy, setBusy] = useState(false);
@@ -167,9 +183,21 @@ export function ChecklistCard({ state, api, selected, onReveal, onOpenDiagram, o
   };
 
   return (
-    <section className="float bmo-chat checklist-card" role="region" aria-label="Checklist" data-testid="checklist-card">
+    <section
+      className="float bmo-chat checklist-card"
+      role="region"
+      aria-label="Checklist"
+      onFocus={(e) => {
+        const row = e.target.closest<HTMLElement>(".cl-item");
+        focusIn.current = { item: row?.dataset.testid ?? null, place: row ? rowsShown().indexOf(row) : 0 };
+      }}
+      onBlur={() => (focusIn.current = null)}
+      data-testid="checklist-card"
+    >
       <header className="bmo-chat-head checklist-head">
-        <strong>Checklist</strong>
+        <strong ref={heading} tabIndex={-1}>
+          Checklist
+        </strong>
         {counted > 0 && (
           <span className="muted small" data-testid="checklist-progress-text">
             {doneCount} of {counted} done
@@ -279,6 +307,7 @@ export function ChecklistCard({ state, api, selected, onReveal, onOpenDiagram, o
                         onShow={() => step(i)}
                         onOpenTarget={openTarget}
                         onOpenDecision={onOpenDecision}
+                        settleFocus={settleFocus}
                         fromReview={i.followUpOf === undefined ? null : { id: reviewRows.get(i.followUpOf)?.review?.id ?? null, onOpen: onOpenReview }}
                       />
                     ))}
@@ -344,7 +373,11 @@ export function ChecklistCard({ state, api, selected, onReveal, onOpenDiagram, o
       ) : (
         data && (
           <p className="muted small cl-readonly" data-testid="checklist-readonly">
-            Your role cannot change the checklist. You can read it.
+            {isExport()
+              ? "This is a read-only snapshot, so the checklist can only be read."
+              : state.readOnlyServer
+                ? "This server is read-only, so the checklist can only be read."
+                : "Your role cannot change the checklist. You can read it."}
           </p>
         )
       )}
@@ -450,14 +483,17 @@ interface RowProps {
   onShow(): void;
   onOpenTarget(t: CommentTarget): void;
   onOpenDecision?(id: string): void;
+  /** Called when the row has changed: its field may be gone with the focus in it. */
+  settleFocus(): void;
   /** For a task made from a row of a design review: the review, null when it was deleted, and how to open it. */
   fromReview: { id: string | null; onOpen?(page: string): void } | null;
 }
 
-function ItemRow({ item, state, api, selected, sections, shown, onShow, onOpenTarget, onOpenDecision, fromReview }: RowProps) {
+function ItemRow({ item, state, api, selected, sections, shown, onShow, onOpenTarget, onOpenDecision, settleFocus, fromReview }: RowProps) {
   const { can } = api;
   const [editing, setEditing] = useState(false);
   const [answering, setAnswering] = useState(false);
+  useEffect(settleFocus);
   const skipped = item.status === "skipped";
   const done = item.status === "done";
   const wrong = item.status === "wrong";
@@ -680,9 +716,15 @@ function ItemMenu({
     setMode("main");
     setNewSection("");
   };
-  const ref = useDismiss<HTMLSpanElement>(open, close);
-  const pick = (fn: () => void) => () => {
+  const button = useRef<HTMLButtonElement>(null);
+  /** Closed by the person's own key or choice: the focus goes back to the button. */
+  const done = () => {
     close();
+    button.current?.focus();
+  };
+  const ref = useDismiss<HTMLSpanElement>(open, (why) => (why === "escape" ? done() : close()));
+  const pick = (fn: () => void) => () => {
+    done();
     fn();
   };
   const label = ANSWER_LABEL[item.kind];
@@ -695,6 +737,7 @@ function ItemMenu({
   return (
     <span className="cl-menu-wrap" ref={ref}>
       <button
+        ref={button}
         className="ghost tiny cl-menu-btn"
         aria-haspopup="menu"
         aria-expanded={open}
@@ -782,7 +825,7 @@ function ItemMenu({
                   if (e.key === "Enter" && newSection.trim()) {
                     e.preventDefault();
                     const s = newSection.trim();
-                    close();
+                    done();
                     onPatch({ section: s });
                   }
                 }}

@@ -1791,12 +1791,11 @@ ul.warn-note.stack {
   color: var(--muted);
   text-decoration: line-through;
 }
+/* No opacity: it would hold for the item's menu too, and make the text hard to read. */
 .cl-item.skipped .cl-text,
-.cl-item.skipped .cl-meta {
+.cl-item.skipped .cl-meta,
+.cl-item.skipped .cl-answer {
   color: var(--muted);
-}
-.cl-item.skipped {
-  opacity: 0.7;
 }
 .cl-edit {
   width: 100%;

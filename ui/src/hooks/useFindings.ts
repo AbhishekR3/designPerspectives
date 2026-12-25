@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, requestedModel } from "../api";
 import { inSnapshot, isExport } from "../exportMode";
 import { errorMessage } from "../common/notify";
-import { dialogOpen, isTyping } from "../panels/formParts";
+import { dialogOpen, typingNow } from "../panels/formParts";
 import type { RulesSettings } from "../../../src/shared/rules";
 import type { AppState, FindingsResponse } from "../types";
 
@@ -93,7 +93,7 @@ export function useFindings(state: AppState | null, mutate: (fn: () => Promise<u
   useEffect(() => {
     if (!loaded || !watching) return;
     // Not while someone is typing or a dialog is open: a reason being written must not be disturbed.
-    const onFocus = () => !isTyping(document.activeElement) && !dialogOpen() && reload();
+    const onFocus = () => !typingNow() && !dialogOpen() && reload();
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [loaded, watching, reload]);

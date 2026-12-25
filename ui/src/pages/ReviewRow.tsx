@@ -33,6 +33,8 @@ export interface RowCtx {
   scopeMissing: boolean;
   /** The rows can be answered here, by this person. */
   can: boolean;
+  /** Somebody deleted the review; it is still here for what was typed in it. */
+  gone: boolean;
   /** What dp says is about the version shown, and that is the one the review is about. */
   dpHere: boolean;
   comments: CommentsApi;
@@ -464,6 +466,7 @@ function Note({ item, ctx }: { item: ChecklistItem; ctx: RowCtx }) {
           <p>{stored || "(empty)"}</p>
         </div>
       )}
+      {dirty && ctx.gone && <Gone id={id} what="note" />}
       {dirty && (
         <div className="dreview-actions">
           <button className="small primary" aria-busy={busy} onClick={() => void save()} title="Ctrl/Cmd+S" aria-label={`Save the note: ${item.text}`} data-testid={`review-note-save-${id}`}>
@@ -501,6 +504,13 @@ const Taken = ({ children, testId }: { children: ReactNode; testId: string }) =>
   </p>
 );
 
+/** The same when the whole review was deleted: the page says it too (that is read out), but the text can be far down. */
+const Gone = ({ id, what }: { id: string; what: string }) => (
+  <p className="warning" data-testid={`review-gone-${id}`}>
+    This review was deleted, so the {what} cannot be saved. Copy your text to keep it.
+  </p>
+);
+
 const sameTarget = (a: CommentTarget, b: CommentTarget): boolean => a.type === b.type && a.id === b.id;
 
 /** `taken`: the row has a comment. `onSend`: before it is sent, for where the focus goes. `onDone`: the form is to close. */
@@ -514,6 +524,7 @@ function CommentForm({ row, taken, ctx, onSend, onDone }: { row: DesignReviewRow
   const made = useRef(false);
   return (
     <ActForm label="Turn into a comment" about={row.item.text} testId={`review-comment-form-${id}`}>
+      {ctx.gone && <Gone id={id} what="comment" />}
       {taken && !made.current && <Taken testId={`review-comment-taken-${id}`}>This row was turned into a comment meanwhile, so this one cannot be added. Copy your text to add it there.</Taken>}
       {places.length > 1 ? (
         <label className="field">
@@ -576,6 +587,7 @@ function FollowUpForm({ item, taken, ctx, onSend, onDone }: { item: ChecklistIte
   return (
     <ActForm label="Follow up" about={item.text} testId={`review-follow-up-form-${item.id}`}>
       <p>It goes on the checklist as an open task, in the section “Follow-ups from design reviews”.</p>
+      {ctx.gone && <Gone id={item.id} what="follow-up" />}
       {taken && !busy && <Taken testId={`review-follow-up-taken-${item.id}`}>This row was followed up meanwhile. Another task can be added when that one is done or skipped.</Taken>}
       <label className="field">
         <span>What is to be done</span>

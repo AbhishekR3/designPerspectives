@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { run } from "../common/notify";
-import { dialogOpen, isTyping } from "../panels/formParts";
+import { dialogOpen, typingNow } from "../panels/formParts";
 import type { AppState, ChecklistItem, ChecklistKind, ChecklistResponse, ChecklistStatus, CommentTarget } from "../types";
 
 /** What a change to an item can say (the same as the PATCH route). */
@@ -70,7 +70,7 @@ export function useChecklist(state: AppState | null, onChanged?: () => void): Ch
   }, [loaded, version, ref, reload]);
   useEffect(() => {
     // Not while someone is typing or a dialog is open: an item being written must not be disturbed.
-    const onFocus = () => !isTyping(document.activeElement) && !dialogOpen() && void reload();
+    const onFocus = () => !typingNow() && !dialogOpen() && void reload();
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [reload]);

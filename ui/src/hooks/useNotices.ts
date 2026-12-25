@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { isExport } from "../exportMode";
-import { dialogOpen, isTyping } from "../panels/formParts";
+import { dialogOpen, typingNow } from "../panels/formParts";
 import { AUTHOR_KEY, clearNotices, dismissNotice, isNoticeListed, isNoticeNew, loadNoticeSeen, markNoticesOpened, noticeSeenKey, saveNoticeSeen, storage, type NoticeSeen } from "../preferences";
 import type { AppState, Notice, NoticeList } from "../types";
 
@@ -78,7 +78,7 @@ export function useNotices(state: AppState | null): NoticesApi {
   }, [loaded, version, load]);
   useEffect(() => {
     if (isExport()) return;
-    const onFocus = () => !isTyping(document.activeElement) && !dialogOpen() && void load();
+    const onFocus = () => !typingNow() && !dialogOpen() && void load();
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [load]);

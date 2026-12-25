@@ -121,6 +121,70 @@ test.describe("with the demo's threads", () => {
     await expect(page.getByTestId("thread-c-0de0000002")).toContainText("Do customers get an e-mail for every payment");
   });
 
+  /** Open the thread of the demo about E-mail System, in a window it does not fill, before the coupling figures above it are there; `arrive` lets them come. */
+  async function openThreadFirst(page: Page) {
+    let arrive = () => {};
+    const held = new Promise<void>((resolve) => (arrive = resolve));
+    await page.route("**/api/metrics", async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await expect(count(page)).toHaveText("4");
+    await openBell(page);
+    await row(page, T2).click();
+    const thread = page.getByTestId("thread-c-0de0000002");
+    await expect(thread).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("coupling-ca")).toHaveCount(0);
+    return { thread, arrive, top: () => thread.evaluate((e) => e.closest(".panel")!.scrollTop) };
+  }
+
+  test("a thread stays in sight when what stands above it in the panel arrives later", async ({ page }) => {
+    const { thread, arrive } = await openThreadFirst(page);
+    arrive();
+    await expect(page.getByTestId("coupling-ca")).toHaveCount(1);
+    await page.waitForTimeout(300);
+    await expect(thread).toBeInViewport({ ratio: 1 });
+  });
+
+  test("a person who scrolls away from the thread is not pulled back to it", async ({ page }) => {
+    const { thread, arrive, top } = await openThreadFirst(page);
+    await thread.hover();
+    await page.mouse.wheel(0, -5000);
+    await expect.poll(top).toBe(0);
+    arrive();
+    await expect(page.getByTestId("coupling-ca")).toHaveCount(1);
+    await page.waitForTimeout(300);
+    expect(await top()).toBe(0);
+  });
+
+  test("the menus of the top bar open above the checklist card; the bar itself stays below it", async ({ page }) => {
+    await expect(count(page)).toHaveText("4");
+    await page.getByTestId("checklist-open").click();
+    const card = page.getByTestId("checklist-card");
+    const layer = () => page.getByTestId("topbar").evaluate((e) => Number(getComputedStyle(e).zIndex));
+    const cardLayer = await card.evaluate((e) => Number(getComputedStyle(e).zIndex));
+    expect(await layer()).toBeLessThan(cardLayer);
+    for (const button of ["notifications", "export", "bmo-menu"]) {
+      await page.getByTestId(button).click();
+      const menu = page.getByTestId("topbar").locator(".pop-menu");
+      await expect(menu).toBeVisible();
+      // At every height of the menu, what is on top there is the menu.
+      const hidden = await menu.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const card = document.querySelector('[data-testid="checklist-card"]')!.getBoundingClientRect();
+        const out: number[] = [];
+        for (let y = r.top + 4; y < r.bottom - 2; y += 8) if (!el.contains(document.elementFromPoint(r.left + r.width / 2, y))) out.push(y);
+        return { out, over: r.bottom > card.top && r.right > card.left };
+      });
+      expect(hidden, button).toEqual({ out: [], over: true });
+      await page.keyboard.press("Escape");
+      if (await menu.count()) await page.getByTestId(button).click();
+      await expect(menu).toHaveCount(0);
+      expect(await layer()).toBeLessThan(cardLayer);
+    }
+  });
+
   test("the row of a thread about a line opens a diagram that draws the line, selects the line and shows the thread, resolved or not", async ({ page }) => {
     await expect(count(page)).toHaveText("4");
     // The first diagram does not draw the line from ATM to Mainframe Banking System.

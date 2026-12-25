@@ -36,6 +36,62 @@ test("Enter confirms a confirm dialog", async ({ page, server }) => {
   await waitUntil(async () => !(await api(server, "/state")).elements.some((e: { id: string }) => e.id === "mobile-app"));
 });
 
+test("the Enter that picks a search result does not answer the question it raises; a new Enter does", async ({ page }) => {
+  await openDiagram(page, KEY);
+  await node(page, "api-application").click({ button: "right" });
+  await page.getByTestId("ctx-comment").click();
+  await page.getByTestId("new-comment-text").fill("Is this behind the gateway?");
+  await page.getByTestId("new-comment-name").fill("Sam");
+  await page.getByTestId("new-comment-submit").click();
+  const thread = page.locator("[data-testid^=thread-]").first();
+  await thread.getByRole("button", { name: "Edit" }).click();
+  const text = thread.locator("[data-testid^=edit-][data-testid$=-text]");
+  await text.fill("Half typed");
+
+  await page.getByTestId("search").click();
+  await page.getByTestId("search-input").fill("Mobile App");
+  await expect(page.getByTestId("result-mobile-app")).toBeVisible();
+  // Held down for a moment: the second one is the keyboard's own repeat.
+  await page.keyboard.down("Enter");
+  await expect(dialog(page)).toContainText("Discard your unsaved changes?");
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await page.waitForTimeout(300);
+  await expect(dialog(page)).toBeVisible();
+  await expect(text).toHaveValue("Half typed");
+  await page.getByTestId("dialog-cancel").click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(text).toHaveValue("Half typed");
+
+  // Again, and this time the question is answered with an Enter of its own.
+  await page.getByTestId("search").click();
+  await page.getByTestId("search-input").fill("Mobile App");
+  await page.keyboard.press("Enter");
+  await expect(dialog(page)).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(node(page, "mobile-app")).toHaveClass(/selected/);
+  await expect(text).toHaveCount(0);
+});
+
+test("an Enter held down on a button does not confirm the dialog that the button opens", async ({ page, server }) => {
+  await openDiagram(page, KEY);
+  const has = async () => (await api(server, "/state")).elements.some((e: { id: string }) => e.id === "mobile-app");
+  await node(page, "mobile-app").click();
+  await page.getByTestId("object-panel").getByRole("button", { name: "Delete", exact: true }).focus();
+  await page.keyboard.down("Enter");
+  await expect(dialog(page)).toBeVisible();
+  await expect(page.getByTestId("dialog-confirm")).toBeFocused();
+  for (let i = 0; i < 3; i++) await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await page.waitForTimeout(300);
+  await expect(dialog(page)).toBeVisible();
+  expect(await has()).toBe(true);
+  await page.keyboard.press("Enter");
+  await expect(dialog(page)).toHaveCount(0);
+  await waitUntil(async () => !(await has()));
+});
+
 test("Escape in a dialog closes it and does not clear the selection", async ({ page }) => {
   await openDiagram(page, KEY);
   await node(page, "mobile-app").click();

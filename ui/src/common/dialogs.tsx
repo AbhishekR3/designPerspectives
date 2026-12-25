@@ -79,11 +79,17 @@ function DialogView({ req }: { req: Request }) {
   const messageId = useId();
   const message = req.kind === "confirm" ? req.message : undefined;
 
+  /** When the dialog came up, on the clock of the key events. */
+  const [since] = useState(() => performance.now());
+
   // Enter confirms from anywhere in the dialog, except on a button (which then does its own thing).
   useEffect(() => {
-    if (startOnCancel) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Enter" || e.isComposing || (e.target as HTMLElement).closest("button, textarea")) return;
+      if (e.key !== "Enter") return;
+      // The Enter that opened the dialog is no answer to it: it can still be on its way up to the window, and it repeats while it is
+      // held down, by then on the button that has the focus.
+      if (e.repeat || e.timeStamp <= since) return e.preventDefault();
+      if (startOnCancel || e.defaultPrevented || e.isComposing || (e.target as HTMLElement).closest("button, textarea")) return;
       e.preventDefault();
       confirm();
     };
