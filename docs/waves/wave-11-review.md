@@ -5,7 +5,7 @@
 | **Wave**      | 11, BMO reviews (new decision COD-18; changes to MOD-14, MOD-19, MOD-20, REC-04, REC-05, REC-06, COD-08 to COD-12, COD-14 and PRO-18) |
 | **Release**   | 0.12.0 (with Waves 9, 18, 17, 19)                                                                     |
 | **Branch**    | `feat/w11-bmo-reviews`, in its own worktree                                                           |
-| **Merge**     | not merged yet                                                                                        |
+| **Merge**     | PR #90, merge commit `a4c141c`, December 25, 2026                                                     |
 | **Size**      | planned M; built as L: about 5,000 lines added in `src/` and `ui/src/` (59 files), about 3,600 in the tests |
 | **Real runs** | One hand-off run and one local run with Ollama for each of the three tasks. See "BMO" below           |
 
