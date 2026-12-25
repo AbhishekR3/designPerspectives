@@ -27,6 +27,8 @@ import {
 } from "../types";
 import { BmoAnswer } from "./BmoAnswer";
 import { BmoCardsResult } from "./BmoCards";
+import { BmoReviewResult, type ReviewTools } from "./BmoReview";
+import { confirmDialog } from "./dialogs";
 import { MarkdownInline } from "./Markdown";
 import { BmoHandoffSteps, type KeptReplies } from "./BmoHandoff";
 import { BmoProposal } from "./BmoProposal";
@@ -37,6 +39,7 @@ import { ALWAYS_HIDDEN_TEXT, alwaysHidden, choiceAfter, itemText } from "./maske
 import { llmMode } from "./bmoConnect";
 import { ConnectedLlm, ConnectLlm } from "./ConnectLlm";
 import { CopyButton } from "./CopyButton";
+import { plural } from "./plural";
 import { fromHash } from "../hooks/useNavigation";
 import { peopleLink } from "../pages/PeoplePage";
 
@@ -81,6 +84,8 @@ interface Props {
   onGoTo?(section: string, page: string): void;
   /** The person took the other way to an LLM, and the page has steps of its own for it (the guided import): the page draws again. */
   onRerouted?(): void;
+  /** For the tasks whose answer is rows (a review, proposed stars): what a row can be kept with. */
+  reviewTools?: ReviewTools;
 }
 
 export function BmoSheet({
@@ -107,6 +112,7 @@ export function BmoSheet({
   refusedActions,
   onGoTo,
   onRerouted,
+  reviewTools,
 }: Props) {
   const { status, error: statusError } = useBmoStatus();
   // Wave 25a: how this sheet reaches an LLM. "connect": none is chosen on this machine yet (the Connect an LLM card first).
@@ -140,6 +146,19 @@ export function BmoSheet({
     [request, picked, localPick, handoff, asIs],
   );
   const keptReplies = useRef<KeptReplies>(new Map());
+  // Rows of a review with a text that is being written: closing the sheet would lose it.
+  const typing = useRef(new Set<string>());
+  const onTyping = (key: string, on: boolean) => void (on ? typing.current.add(key) : typing.current.delete(key));
+  const mayClose = async (): Promise<boolean> =>
+    !typing.current.size ||
+    (await confirmDialog({
+      title: "Close without adding it?",
+      message: "What you typed here is not added yet, and it goes with this window.",
+      confirmLabel: "Close",
+      danger: true,
+      startOnCancel: true,
+    }));
+  const close = () => void mayClose().then((ok) => ok && onClose());
   const [result, setResult] = useState<BmoRunResult | null>(null);
   const { phase: runPhase, send, cancel, previewAgain } = useBmoRun(sent, !!status && (mode === "direct" || mode === "handoff"));
   // Showing the preview again starts without a "send as it is" choice (the hash covers it, and the items may have changed).
@@ -191,7 +210,7 @@ export function BmoSheet({
   const notKept = phase.name === "done" && phase.result.output === "import-part" && phase.result.conversation?.stored === false;
 
   return (
-    <Modal title={title} onClose={onClose} wide testId="bmo-sheet">
+    <Modal title={title} onClose={onClose} guard={mayClose} wide testId="bmo-sheet">
       {!status && !statusError && <p className="muted">Checking BMO…</p>}
       {statusError && <p className="error-text">Could not read the BMO status: {statusError}</p>}
       {status && blocked && <Explainer status={status} reason={blocked} permissions={permissions} handoffNote={handoffNote} />}
@@ -313,6 +332,8 @@ export function BmoSheet({
           onOpenDoc={onOpenDoc && ((id, h) => (onClose(), onOpenDoc(id, h)))}
           onGoTo={onGoTo && ((section, page) => (onClose(), onGoTo(section, page)))}
           into={request.into}
+          reviewTools={reviewTools}
+          onTyping={onTyping}
           onPin={onPinKeyCode && request.element ? (entry) => onPinKeyCode(request.element!, entry) : undefined}
         />
       )}
@@ -382,7 +403,7 @@ export function BmoSheet({
           </>
         )}
         {(phase.name === "done" || phase.name === "loading" || phase.name === "refused" || blocked || mode === "connect" || statusError) && phase.name !== "failed" && (
-          <button className={phase.name === "done" ? "primary" : undefined} onClick={onClose} data-testid="bmo-close">
+          <button className={phase.name === "done" ? "primary" : undefined} onClick={close} data-testid="bmo-close">
             Close
           </button>
         )}
@@ -484,6 +505,13 @@ function PreviewView({
       {cancelled && (
         <p className="muted small" role="status" data-testid="bmo-cancelled">
           Cancelled. Nothing was changed.
+        </p>
+      )}
+      {preview.review && (
+        <p data-testid="bmo-preview-review">
+          {preview.task === "propose-ratings" ? "Asks for stars for " : "Asks about "}
+          {plural(preview.review.asked, preview.task === "propose-ratings" ? "characteristic" : preview.task === "check-decisions" ? "decision" : "problem")}{" "}
+          {preview.task === "propose-ratings" ? "of" : "in"} <strong>{preview.review.name}</strong>.
         </p>
       )}
       <h4>Where it goes</h4>
@@ -674,8 +702,12 @@ function ResultView({
   onPin,
   onGoTo,
   into,
+  reviewTools,
+  onTyping,
 }: {
   result: BmoRunResult;
+  reviewTools?: ReviewTools;
+  onTyping(key: string, on: boolean): void;
   /** Where it was asked; the result names the model only. */
   provider: string | null;
   onGoTo?(section: string, page: string): void;
@@ -705,7 +737,13 @@ function ResultView({
           {n}
         </p>
       ))}
-      {result.output === "text" && (
+      {result.output === "text" && reviewTools && (result.review || result.ratings) && (
+        <>
+          <BmoReviewResult result={result} provider={provider} handlers={{ onReveal, onOpenFile, onOpenDecision, onOpenComment, onOpenSticky, onOpenDoc }} tools={reviewTools} onTyping={onTyping} />
+          <CopyButton text={result.text} testId="bmo-copy" />
+        </>
+      )}
+      {result.output === "text" && !(reviewTools && (result.review || result.ratings)) && (
         <>
           <BmoAnswer
             answer={result.answer}

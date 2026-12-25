@@ -1,0 +1,165 @@
+/** BMO's reviews in the browser (Wave 11, COD-18), with a fake backend: asking from the form and from a started review, taking an answer over, keeping a row on the checklist or as a comment, and a whole-model review asked part by part. */
+
+import type { Page } from "@playwright/test";
+import { reviewAnswer } from "../../src/assistant/fakeBackend.js";
+import type { ChecklistResponse, CommentList, DesignReviewRequest, DesignReviewResponse } from "../../src/shared/types.js";
+import { api, expect, openDiagram, test, waitUntil, type Server } from "./fixtures.js";
+
+const APP = "api-application";
+const BANKING = "internet-banking-system";
+
+const cite = (ref: string) => [{ kind: "model" as const, ref }];
+/** The loop dp has acknowledged, called absent; a problem dp found nothing of, called present; the rest is not answered. */
+const ANSWER = reviewAnswer([
+  { entry: "list:loop", verdict: "not-found" },
+  {
+    entry: "list:chatty-pair",
+    verdict: "present",
+    statements: [
+      { text: "The API Application calls the Database for every request.", cites: cite(APP) },
+      { text: "A change of the tables changes the API Application.", cites: cite(APP) },
+      { text: "The two are released together.", cites: cite(APP) },
+    ],
+    remedy: { text: "Give the data one owner and one way in.", cites: cite(APP) },
+  },
+  { entry: "list:shared-store", verdict: "possible", statements: [{ text: "Nothing shows who else writes there." }] },
+]);
+
+test.use({ sampleRecords: true, bmoFake: { answers: { "antipattern-review": ANSWER } } });
+
+async function open(page: Page, p: string): Promise<void> {
+  await openDiagram(page, "landscape");
+  await page.evaluate((to) => (window.location.hash = to), `#/d/landscape?p=${p}`);
+  await expect(page.getByTestId("review-page")).toBeVisible();
+}
+
+async function start(server: Server, scope: DesignReviewRequest["scope"]): Promise<DesignReviewResponse> {
+  const body: DesignReviewRequest = { scope, list: true, notes: [], findings: [], rules: [] };
+  const r = await fetch(`${server.url}api/reviews`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  expect(r.ok).toBe(true);
+  return (await r.json()) as DesignReviewResponse;
+}
+
+const rowId = (review: DesignReviewResponse, key: string) => review.rows.find((r) => r.item.review?.from.id === key)!.item.id;
+
+/** The request is shown, sent, and answered. */
+async function send(page: Page): Promise<void> {
+  await expect(page.getByTestId("bmo-preview")).toBeVisible();
+  await page.getByTestId("bmo-send").click();
+  await expect(page.getByTestId("bmo-review")).toBeVisible();
+}
+
+async function askFromForm(page: Page): Promise<void> {
+  await open(page, `review/new/${APP}`);
+  await page.getByTestId("review-none-notes").click();
+  await page.getByTestId("review-ask-bmo").click();
+  await send(page);
+}
+
+const sheetRow = (page: Page, key: string) => page.locator(`[data-testid="bmo-review-row"][data-from="list:${key}"]`);
+
+test("asking from the form shows each row beside dp's own word, and keeps nothing on the checklist", async ({ page, server }) => {
+  await askFromForm(page);
+  await expect(page.getByTestId("bmo-review-about")).toHaveText("About API Application, main model");
+  await expect(page.getByTestId("bmo-review-saved")).toHaveText("Not saved anywhere: copy it or add single rows.");
+  await expect(page.getByTestId("bmo-review-counts")).toHaveText("1 present or possible, 1 not found, 1 without a citation dp could check, 9 no answer");
+  await expect(sheetRow(page, "chatty-pair").getByTestId("bmo-review-verdict")).toHaveText("BMO says: Present");
+  await expect(sheetRow(page, "chatty-pair").getByTestId("bmo-review-dp")).toContainText("dp's own check: dp looked and found nothing.");
+  await expect(sheetRow(page, "chatty-pair").getByTestId("bmo-review-apart")).toHaveText('dp\'s own check found nothing here; BMO says "Present".');
+  await expect(sheetRow(page, "chatty-pair").getByTestId("bmo-review-remedy")).toContainText("Give the data one owner");
+  await expect(sheetRow(page, "loop").getByTestId("bmo-review-apart")).toContainText("which is acknowledged");
+  await expect(sheetRow(page, "shared-store").getByTestId("bmo-review-problem")).toHaveText("No citation dp could check.");
+  await expect(sheetRow(page, "shared-store").getByTestId("bmo-review-add")).toHaveCount(0);
+  await expect(sheetRow(page, "no-owner").getByTestId("bmo-review-verdict")).toHaveText("BMO says: No answer");
+  expect(((await api(server, "/checklist")) as ChecklistResponse).items.filter((i) => i.review)).toEqual([]);
+});
+
+test("a row is added to the checklist as BMO's, and another time as a comment", async ({ page, server }) => {
+  await askFromForm(page);
+  const row = sheetRow(page, "chatty-pair");
+  await row.getByTestId("bmo-review-add").click();
+  await expect(row.getByTestId("bmo-review-add-text")).toBeFocused();
+  await expect(row.getByTestId("bmo-review-add-text")).toHaveValue(/What BMO would do: Give the data one owner/);
+  await row.getByTestId("bmo-review-add-save").click();
+  await expect(row.getByTestId("bmo-review-added")).toBeFocused();
+  const items = await waitUntil(async () => {
+    const found = ((await api(server, "/checklist")) as ChecklistResponse).items.filter((i) => i.source === "bmo");
+    return found.length ? found : null;
+  });
+  expect(items).toMatchObject([{ kind: "task", source: "bmo", target: { type: "element", id: APP } }]);
+
+  await row.getByTestId("bmo-review-comment").click();
+  await expect(row.getByTestId("bmo-review-comment-new-text")).toHaveValue(/^BMO suggested: /);
+  await row.getByTestId("bmo-review-comment-new").getByRole("button", { name: "Add the comment" }).click();
+  await expect(row.getByTestId("bmo-review-commented")).toContainText("API Application");
+  const threads = ((await api(server, "/comments")) as CommentList).threads;
+  expect(threads.map((t) => t.target)).toContainEqual({ type: "element", id: APP });
+});
+
+test("a started review shows BMO's answer on its rows, and one is used as the person's own with an edited note", async ({ page, server }) => {
+  const review = await start(server, { type: "element", id: APP });
+  const id = rowId(review, "chatty-pair");
+  await open(page, `review/${review.review.id}`);
+  await page.getByTestId("review-ask-bmo").click();
+  await expect(page.getByTestId("review-bmo-panel")).toContainText("Your answers and notes are not sent.");
+  await expect(page.getByTestId("review-bmo-count")).toHaveText("Asks about 12 rows that BMO has not answered for this part.");
+  await page.getByTestId("review-bmo-send").click();
+  await send(page);
+  await page.getByTestId("bmo-close").click();
+  const row = page.getByTestId(`review-row-${id}`);
+  await expect(row.getByTestId("bmo-review-verdict")).toHaveText("BMO says: Present");
+  await expect(page.getByTestId("review-bmo-kept")).toHaveText("BMO's answers are gone when you reload the page.");
+  await row.getByTestId("bmo-review-use").click();
+  await expect(page.getByTestId(`review-use-verdict-${id}-present`)).toBeChecked();
+  const note = page.getByTestId(`review-use-note-${id}`);
+  await expect(note).toHaveValue(/^The API Application calls the Database/);
+  await note.fill("Seen in the code review.");
+  await page.getByTestId(`review-use-save-${id}`).click();
+  await expect(page.getByTestId(`review-use-form-${id}`)).toHaveCount(0);
+  await expect(page.getByTestId("review-said")).toHaveText("Saved as your answer: Present.");
+  await expect(row.locator(".dreview-text")).toBeFocused();
+  const stored = ((await api(server, "/checklist")) as ChecklistResponse).items.find((i) => i.id === id)!;
+  expect([stored.verdict, stored.answer]).toEqual(["present", "Seen in the code review."]);
+});
+
+test("a review of the whole model is asked part by part, and each answer says its part", async ({ page, server }) => {
+  const review = await start(server, { type: "project" });
+  const id = rowId(review, "chatty-pair");
+  await open(page, `review/${review.review.id}`);
+  for (const part of [BANKING, APP]) {
+    if (part === BANKING) await page.getByTestId("review-ask-bmo").click();
+    await page.getByTestId("review-bmo-part").selectOption(part);
+    await page.getByTestId("review-bmo-send").click();
+    await send(page);
+    await page.getByTestId("bmo-close").click();
+  }
+  const row = page.getByTestId(`review-row-${id}`);
+  await expect(row.getByTestId("bmo-review-row")).toHaveCount(2);
+  await expect(row.getByTestId("bmo-review-row").nth(1).getByTestId("bmo-review-verdict")).toHaveText("BMO, about API Application: Present");
+  await expect(page.getByTestId("review-bmo-asked").locator("summary")).toContainText("Asked: 2.");
+  await expect(page.getByTestId("review-bmo-part").locator("option", { hasText: "(asked)" })).toHaveCount(2);
+});
+
+test("the BMO menu opens the form for the diagram, which only BMO can be asked about; the Rules page opens it too", async ({ page }) => {
+  await openDiagram(page, "containers-internet-banking-system");
+  await page.getByTestId("bmo-menu").click();
+  await page.getByTestId("bmo-review-diagram").click();
+  await expect(page.getByTestId("review-scope")).toHaveValue("bmo:diagram");
+  await expect(page.getByTestId("review-start")).toHaveAttribute("aria-disabled", "true");
+  await expect(page.getByTestId("review-total")).toHaveText("A review on the checklist is about the whole model, a software system or a container.");
+  await expect(page.getByTestId("review-part-rules")).toHaveCount(0);
+  await page.getByTestId("review-none-notes").click();
+  // By keyboard from here: the button, the request, Send.
+  await page.getByTestId("review-ask-bmo").focus();
+  await page.keyboard.press("Enter");
+  await send(page);
+  await expect(page.getByTestId("bmo-review-about")).toContainText("Internet Banking System");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("review-ask-bmo")).toBeFocused();
+
+  await page.evaluate(() => (window.location.hash = "#/d/containers-internet-banking-system?p=rules"));
+  await page.getByTestId("rules-ask-bmo").click();
+  await expect(page.getByTestId("review-scope")).toHaveValue("");
+  await expect(page.getByTestId("review-ask-bmo")).toHaveAttribute("aria-disabled", "true");
+  await expect(page.getByTestId("review-ask-why")).toHaveText("BMO looks at one part at a time: choose a system, a container or the diagram.");
+});

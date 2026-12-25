@@ -30,6 +30,8 @@ export interface ReviewApi {
   /** "Does not apply", or ask the row again. */
   skip(row: string, on: boolean): Promise<boolean>;
   note(row: string, text: string): Promise<boolean>;
+  /** Answer a row and set its note in one request ("Use this answer"). */
+  use(row: string, verdict: string, note: string): Promise<boolean>;
   followUp(row: string, text: string): Promise<boolean>;
   comment(row: string, body: { text: string; kind: CommentKind; target?: CommentTarget; author?: string }): Promise<boolean>;
   /** Start a review: null when it was refused (the error is shown). */
@@ -195,6 +197,7 @@ export function useReview(state: AppState, checklist: ChecklistApi, id: string |
     },
     skip: (row, on) => patch(row, { status: on ? "skipped" : "open" }),
     note: (row, text) => patch(row, { answer: text }),
+    use: (row, verdict, note) => patch(row, { verdict, answer: note }),
     followUp: async (row, text) => {
       const task = await save((at) => api.reviewFollowUp(row, text, at));
       if (task) change(row, (r) => ({ ...r, followUps: [...r.followUps, task] }));

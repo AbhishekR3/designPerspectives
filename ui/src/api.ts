@@ -433,7 +433,8 @@ export const api = {
   metrics: () => request<MetricsResponse>("GET", "/metrics"),
   metricsScan: () => request<ScanMetricsResponse>("GET", "/metrics/scan"),
   checklist: () => request<ChecklistResponse>("GET", "/checklist"),
-  checklistAdd: (body: { text: string; kind?: ChecklistKind; section?: string; target?: CommentTarget }) => request<ChecklistItem>("POST", "/checklist", body),
+  /** `source` "bmo": a task whose text is BMO's, which never counts as typed by a person. */
+  checklistAdd: (body: { text: string; kind?: ChecklistKind; section?: string; target?: CommentTarget; source?: "bmo" }) => request<ChecklistItem>("POST", "/checklist", body),
   checklistStarter: (id: string) => request<ChecklistResponse>("POST", `/checklist/starters/${enc(id)}`, {}),
   /** `verdict`: on a row of a design review only (null takes the answer back). */
   checklistPatch: (

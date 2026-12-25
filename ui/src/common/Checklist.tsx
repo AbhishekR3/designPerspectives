@@ -586,7 +586,7 @@ function ItemRow({ item, state, api, selected, sections, shown, onShow, onOpenTa
               </span>
             )}
             {item.source === "bmo" && (
-              <span className="cl-chip bmo" title="BMO asked this when it read the code">
+              <span className="cl-chip bmo" title={item.kind === "task" && item.author !== "BMO" ? "Added from an answer of BMO" : "BMO asked this when it read the code"}>
                 BMO
               </span>
             )}

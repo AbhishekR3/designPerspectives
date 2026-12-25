@@ -568,8 +568,10 @@ async function expectReadOnly(page: Page, made: { id: string; row: string }, why
   await expect(page.getByTestId(`review-open-${made.id}`)).toBeVisible();
   await expect(page.getByTestId("review-new")).toHaveCount(0);
   await page.evaluate(() => (window.location.hash = window.location.hash.replace("p=review", "p=review/new")));
-  await expect(page.getByRole("heading", { level: 1, name: "Start a review" })).toBeVisible();
-  await expect(page.getByTestId("review-form")).toHaveCount(0);
+  // Who may run BMO can still ask it here (Wave 11): the form starts no review.
+  await expect(page.getByRole("heading", { level: 1, name: "Ask BMO about a part" })).toBeVisible();
+  await expect(page.getByTestId("review-ask-bmo")).toBeVisible();
+  await expect(page.getByTestId("review-start")).toHaveCount(0);
 }
 
 test.describe("a read-only server", () => {

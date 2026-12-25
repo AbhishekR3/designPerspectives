@@ -392,6 +392,7 @@ describe("the form that starts one", () => {
     notes: new Set(more.notes),
     findings: new Set(more.findings),
     rules: new Set(more.rules),
+    decisions: new Set<string>(),
   });
 
   it("offers the systems, and the containers under theirs; no group without one", () => {

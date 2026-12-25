@@ -3472,3 +3472,101 @@ button.fold[aria-expanded="false"] .fold-mark {
 .impact-problem {
   flex-basis: 100%;
 }
+
+/* ---------------------------------------------------------------- BMO's rows (Wave 11): in the BMO sheet and beside the rows of a review */
+
+.bmo-review {
+  overflow-wrap: anywhere;
+}
+.bmo-review > p {
+  margin: 0 0 var(--space-2);
+}
+.bmo-review .bmo-review-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  list-style: none;
+  margin: 0 0 var(--space-3);
+  padding: 0;
+}
+.bmo-review-rows > li {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  padding: var(--space-3) var(--space-4);
+}
+.bmo-review-rows h3 {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  margin: 0 0 var(--space-2);
+}
+.bmo-row-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  line-height: 1.5;
+}
+.bmo-row-body p,
+.bmo-row-body ul {
+  margin: 0;
+}
+.bmo-row-body summary {
+  cursor: pointer;
+  width: fit-content;
+  min-height: 24px;
+}
+/* A verdict dp cannot use. */
+.bmo-review-problem {
+  border-left: 2px solid var(--warn-line);
+  background: var(--warn-bg);
+  padding: 2px var(--space-3);
+}
+.bmo-review-dp {
+  border-left: 2px solid var(--line-strong);
+  padding-left: var(--space-3);
+}
+.bmo-row-body .bmo-review-dp ul {
+  padding-left: 18px;
+}
+.bmo-review-apart {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-weight: 600;
+}
+.bmo-review-apart svg {
+  flex: none;
+  align-self: center;
+  color: var(--amber);
+}
+.bmo-row-actions,
+.bmo-row-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.bmo-row-actions button {
+  min-height: 24px;
+}
+.bmo-row-form textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+/* BMO's word beside a row of a review, set apart from dp's and from the person's own. */
+.dreview-bmo {
+  border-left: 2px solid var(--accent);
+  padding-left: var(--space-3);
+}
+.dreview-ask select {
+  width: min(420px, 100%);
+}
+.dreview-why {
+  flex-basis: 100%;
+}
+.dreview-form textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+.dreview:has(.dreview-go .dreview-why) {
+  scroll-padding-bottom: 150px;
+}

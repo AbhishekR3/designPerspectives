@@ -28,8 +28,14 @@ export interface BmoRequest {
   lens?: string;
   level?: "c1" | "c2" | "c3";
   text?: string;
-  /** ask: the IDs of the objects the question refers to. */
+  /** ask: the IDs of the objects the question refers to. A review or stars (Wave 11): the selected boxes and lines it is about. */
   refs?: string[];
+  /** A review (Wave 11): it is about what the draft on screen changes. */
+  changes?: true;
+  /** antipattern-review: the problems to look for, `list:<key>` or `note:<slug>`. */
+  entries?: string[];
+  /** check-decisions: the decisions, by number; left out, the server picks those about the part. */
+  decisions?: string[];
   /** ask: earlier turns of the chat, oldest first. */
   history?: BmoTurn[];
   /** explain, ask, challenge: comment threads the person picked in the preview (covered by the preview hash). */

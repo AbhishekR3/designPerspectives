@@ -47,6 +47,8 @@ import { noteOfPage, notePage } from "./pages/referenceRoute";
 import { ruleOfPage, rulesPage } from "./common/rulesText";
 import { newReviewPage, reviewOfPage, reviewPage } from "./common/reviewText";
 import { ReviewPage } from "./pages/ReviewPage";
+import type { BmoPick, ReviewPreset } from "./common/bmoReviewText";
+import { useBmoReviews } from "./hooks/useBmoReviews";
 import { useMetrics } from "./hooks/useMetrics";
 import { CharacteristicsPage } from "./pages/CharacteristicsPage";
 import { useCharacteristics } from "./hooks/useCharacteristics";
@@ -138,6 +140,8 @@ interface BmoOpen {
   challenges?: { diagram: string };
   /** Reload the model after the run (a proposed decision was written into the draft). */
   reloads?: boolean;
+  /** Asked about the rows of this started review: the answer is kept beside them. */
+  review?: string;
 }
 
 /** A selection as the navigation gate compares it (`Place.selection`). */
@@ -302,6 +306,15 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   const exportRef = useDismiss<HTMLSpanElement>(exportOpen, () => setExportOpen(false));
   const bmoMenuRef = useDismiss<HTMLSpanElement>(bmoMenuOpen, () => setBmoMenuOpen(false));
   const [bmoSheet, setBmoSheet] = useState<BmoOpen | null>(null);
+  // BMO's reviews (Wave 11): its answers about started reviews, what the way into the review form chose, and what was selected
+  // on the diagram when the person came to a page.
+  const bmoReviews = useBmoReviews();
+  const [reviewForm, setReviewForm] = useState<{ pick: BmoPick | null; preset?: ReviewPreset; n: number }>({ pick: null, n: 0 });
+  const cameWith = useRef<string[]>([]);
+  const onReviewForm = reviewAt?.view === "new";
+  useEffect(() => {
+    if (!onReviewForm) setReviewForm((f) => (f.pick || f.preset ? { pick: null, n: f.n } : f));
+  }, [onReviewForm]);
   // The BMO chat: open or not, what to put in its input when opened from an object, and the conversation (this tab only).
   const [chatOpen, setChatOpen] = useState(false);
   const [chatSeed, setChatSeed] = useState<BmoChatSeed | null>(null);
@@ -898,6 +911,27 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   };
   // A server that is read-only for everyone (dp serve --read-only): nobody can change anything, signed in or not.
   const exportView = isExport();
+  if (!page) {
+    const ids =
+      selection?.type === "node"
+        ? [selection.id]
+        : selection?.type === "nodes"
+          ? selection.ids
+          : selection?.type === "edge"
+            ? (diagram?.edges.find((e) => e.id === selection.id && !e.derived && !e.ghost)?.relationshipIds ?? [])
+            : [];
+    cameWith.current = ids.filter((id) => state.elements.some((e) => e.id === id && e.kind !== "person") || state.relationships.some((r) => r.id === id));
+  }
+  const mayBmo = !exportView && state.permissions.includes("bmo.run");
+  /** Open the form of a review with something chosen for BMO. */
+  const openReviewForm = (o: { pick?: BmoPick; preset?: ReviewPreset; scope?: string } = {}) => {
+    const next = newReviewPage(o.scope);
+    void move({ page: next, selection: null }, () => {
+      setSelection(null);
+      setReviewForm((f) => ({ pick: o.pick ?? null, preset: o.preset, n: f.n + 1 }));
+      setPage(next, { replace: reviewOpen });
+    });
+  };
   const serverReadOnly = state.readOnlyServer && !state.model.ref.startsWith("ref:");
   // Why a code file cannot be saved here (the server decides; this says why).
   const codeNote = state.model.ref.startsWith("ref:")
@@ -1297,6 +1331,18 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
               >
                 Challenge this diagram
               </button>
+              {mayBmo && reviewShown && (
+                <button
+                  role="menuitem"
+                  data-testid="bmo-review-diagram"
+                  onClick={() => {
+                    setBmoMenuOpen(false);
+                    openReviewForm({ pick: "diagram" });
+                  }}
+                >
+                  Review this diagram…
+                </button>
+              )}
               <button
                 role="menuitem"
                 data-testid="bmo-ask"
@@ -1861,6 +1907,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                   onReveal={revealRef}
                   onOpenDiagram={(k) => void open(k)}
                   onOpenFile={openFileViewOnly}
+                  onAskBmo={mayBmo ? () => openReviewForm() : undefined}
                 />
               )}
               {reviewAt && (
@@ -1884,6 +1931,25 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                   onOpenReference={() => followTo(notePage(null))}
                   onOpenThread={(id) => void openThread(id, true)}
                   onOpenTask={openTask}
+                  onOpenDecision={(id) => void openDecision(id)}
+                  onOpenSticky={openSticky}
+                  onOpenDoc={openHelpOn}
+                  answers={bmoReviews}
+                  formBmo={
+                    mayBmo
+                      ? {
+                          pick: reviewForm.pick,
+                          onPick: (pick) => setReviewForm((f) => ({ ...f, pick })),
+                          diagram: diagram && !diagramGone ? { key: diagram.key, title: diagram.title } : null,
+                          selected: cameWith.current,
+                          changes: !!draftId,
+                          onAsk: (title, request) => setBmoSheet({ title, request }),
+                        }
+                      : null
+                  }
+                  preset={reviewForm.preset}
+                  formKey={reviewForm.n}
+                  onAskReview={(review, title, request) => setBmoSheet({ title, request, review })}
                 />
               )}
               {metricsOpen && (
@@ -2306,7 +2372,11 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
               onOpenComment={openThread}
               onOpenSticky={openSticky}
               onOpenDoc={openHelpOn}
-              onDone={() => bmoSheet.reloads && void refresh().catch(() => undefined)}
+              onDone={(result) => {
+                if (bmoSheet.review) bmoReviews.add(bmoSheet.review, state.model.ref, state.version, result);
+                if (bmoSheet.reloads) void refresh().catch(() => undefined);
+              }}
+              reviewTools={{ state: panelState, checklist, comments, kept: !!bmoSheet.review }}
               textActions={(text, close) => (
                 <>
                   {bmoSheet.challenges && comments.can && (

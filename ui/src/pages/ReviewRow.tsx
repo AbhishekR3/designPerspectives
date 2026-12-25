@@ -17,7 +17,9 @@ import { ruleTitle } from "../common/rulesText";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import type { FindingTargets } from "../hooks/useFindingTargets";
 import type { ReviewApi } from "../hooks/useReview";
+import type { KeptAnswer } from "../common/bmoReviewText";
 import { useBusy } from "../panels/formParts";
+import { partName, RowAnswers, UseForm, type RowBmo } from "./ReviewBmo";
 import { ANSWER_MAX, canActOn, isDesignReviewVerdict, REVIEW_VERDICTS, verdictLabel, type ChecklistItem, type CommentTarget, type DesignReviewRow, type Finding, type ObjectTarget } from "../types";
 
 const SCOPE = "page:review" as const;
@@ -37,6 +39,9 @@ export interface RowCtx {
   gone: boolean;
   /** What dp says is about the version shown, and that is the one the review is about. */
   dpHere: boolean;
+  /** BMO's answers about the rows. */
+  bmo: RowBmo;
+  onOpenDecision(id: string): void;
   comments: CommentsApi;
   /** This person may acknowledge findings here. */
   canAcknowledge: boolean;
@@ -65,6 +70,8 @@ export function ReviewRow({ row, level, ctx }: { row: DesignReviewRow; level: 3 
   const root = useRef<HTMLLIElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [form, setForm] = useState<"comment" | "follow-up" | null>(null);
+  /** The answer of BMO being taken over. */
+  const [using, setUsing] = useState<KeptAnswer | null>(null);
   // A button can go with what it did ("Take the answer back"): the focus goes to what comes next, else it stays with the row. The list
   // of findings sees to its own.
   const next = useRef<string | null>(null);
@@ -119,7 +126,17 @@ export function ReviewRow({ row, level, ctx }: { row: DesignReviewRow; level: 3 
       </Title>
       <div className="dreview-meta">
         <span className="muted small" data-testid={`review-source-${id}`}>
-          {sourceText(row)}
+          {row.decision ? (
+            <>
+              Accepted decision “
+              <button className="link" onClick={() => ctx.onOpenDecision(row.decision!.id)} data-testid={`review-decision-${id}`}>
+                {row.decision.title}
+              </button>
+              ”
+            </>
+          ) : (
+            sourceText(row, ctx.dpHere)
+          )}
         </span>
         {item.target &&
           (item.missing ? (
@@ -138,6 +155,26 @@ export function ReviewRow({ row, level, ctx }: { row: DesignReviewRow; level: 3 
       </div>
       {(row.look || row.note) && <Look row={row} ctx={ctx} />}
       {ctx.dpHere && <Dp row={row} level={level} ctx={ctx} heading={heading} />}
+      {ctx.dpHere && <RowAnswers row={row} bmo={ctx.bmo} usable={can && state !== "skipped" && !using} onUse={setUsing} />}
+      {using && (
+        <UseForm
+          item={item}
+          answer={using}
+          part={ctx.bmo.whole ? partName(ctx.bmo.state, using.part.id) : null}
+          gone={ctx.gone}
+          scope={SCOPE}
+          onSave={async (verdict, note) => {
+            ctx.say("");
+            const saved = await review.use(id, verdict, note);
+            if (saved) ctx.say(`Saved as your answer: ${verdictLabel(verdict)}.`);
+            return saved;
+          }}
+          onDone={() => {
+            setUsing(null);
+            heading.current?.focus();
+          }}
+        />
+      )}
 
       {can ? (
         <div className="dreview-own">
