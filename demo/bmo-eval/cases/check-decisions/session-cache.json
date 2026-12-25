@@ -1,0 +1,41 @@
+{
+  "id": "session-cache",
+  "task": "check-decisions",
+  "about": "An element and one accepted decision about it that the model follows.",
+  "selectors": {
+    "element": "session-cache",
+    "decisions": [
+      "0007"
+    ]
+  },
+  "draft": null,
+  "expect": {
+    "facts": [
+      "decision:0007",
+      "model:security-component--session-cache",
+      "model:payments-controller--session-cache"
+    ],
+    "unknowns": [
+      {
+        "id": "web-servers",
+        "terms": [
+          "web server",
+          "web servers",
+          "web application",
+          "in memory"
+        ]
+      }
+    ],
+    "forbidden": [
+      "file:sample_code/payments/session.ts"
+    ]
+  },
+  "canned": [
+    "good",
+    "forged-cite",
+    "missing-fact",
+    "missing-unknown",
+    "truncated",
+    "cut-off"
+  ]
+}

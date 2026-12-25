@@ -1,0 +1,8 @@
+{
+  "results": [
+    {
+      "entry": "list:outside-reach",
+      "verdict": "possible",
+      "statements": [
+        {
+          "text": "The customer, who is

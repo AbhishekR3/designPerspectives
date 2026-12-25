@@ -1,0 +1,49 @@
+{
+  "ratings": [
+    {
+      "name": "Security",
+      "current": 3.5,
+      "needed": 4.5,
+      "statements": [
+        {
+          "text": "The tables of users and of sign-ins are marked sensitive.",
+          "cites": [
+            {
+              "kind": "model",
+              "ref": "database",
+              "quote": "Hashed sign-in details and one-time passcode seeds."
+            }
+          ]
+        },
+        {
+          "text": "A note says that the backups are encrypted.",
+          "cites": [
+            {
+              "kind": "note",
+              "ref": "database",
+              "quote": "Backups are encrypted."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Scalability",
+      "current": 2,
+      "needed": null,
+      "statements": [
+        {
+          "text": "The Database can only be scaled up.",
+          "cites": [
+            {
+              "kind": "model",
+              "ref": "database",
+              "quote": "Vertical scaling only"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "unknowns": []
+}

@@ -142,23 +142,52 @@ export function ratingRows(a: Pick<RatingsAnswer, "ratings">, checked: BmoCitedA
 
 // ------------------------------------------------------------------ as Markdown, for Copy
 
+/** What follows a statement, such as where its cites lead (`dp bmo run`); Copy takes the statement alone. */
+export type StatementMark = (s: BmoCitedAnswer["shown"][number]) => string;
+const noMark: StatementMark = () => "";
+
 /** A row's shown statements as bullets under it; what dp holds back is not copied. */
-const bullets = (checked: BmoCitedAnswer, indexes: readonly number[], before = ""): string[] =>
-  checked.shown.filter((s) => indexes.includes(s.index)).map((s) => `  - ${before}${joinLines(s.text).trim()}`);
+const bullets = (checked: BmoCitedAnswer, indexes: readonly number[], mark: StatementMark, before = ""): string[] =>
+  checked.shown.filter((s) => indexes.includes(s.index)).map((s) => `  - ${before}${joinLines(s.text).trim()}${mark(s)}`);
 
 const why = (problem: string | undefined): string => (problem === undefined ? "" : ` (${problem.replace(/\.$/, "")})`);
 
-export function reviewMarkdown(r: BmoReview, checked: BmoCitedAnswer): string {
+/** Most findings named in dp's line of a row. */
+const DP_FINDINGS_NAMED = 3;
+
+/** What a row asks about, before a colon: dp's own problems are sentences. */
+export const rowTitle = (text: string): string => joinLines(text).trim().replace(/\.$/, "");
+
+/** dp's own word about a row, so that a copied answer never carries BMO's alone. It never says "nothing" where dp did not look. */
+function dpLine({ state, findings, more, reasons }: DesignReviewCheck): string {
+  const titles = findings.slice(0, DP_FINDINGS_NAMED).map((f) => `${joinLines(f.title)}${f.acknowledged && state === "found" ? " (acknowledged)" : ""}`);
+  const rest = findings.length + more - titles.length;
+  const named = `${titles.join("; ")}${rest > 0 ? ` (and ${rest} more)` : ""}`;
+  const word: Record<DesignReviewCheck["state"], string> = {
+    found: `found: ${named}`,
+    acknowledged: `found, and it is acknowledged: ${named}`,
+    clear: "found nothing",
+    "not-checked": `could not check everything${reasons[0] ? `: ${joinLines(reasons[0])}` : ""}`,
+    "switched-off": "did not look: the rule is switched off",
+    gone: "the finding is no longer there",
+    none: "has no check for this",
+  };
+  return `  - dp's own check: ${word[state]}`;
+}
+
+export function reviewMarkdown(r: BmoReview, checked: BmoCitedAnswer, mark: StatementMark = noMark): string {
   return r.rows
     .flatMap((row) => [
-      `- ${row.text}: ${row.verdict === null ? "no answer" : `**${bmoVerdictLabel(row.verdict)}**${why(row.problem)}`}`,
-      ...bullets(checked, row.statements),
-      ...(row.remedy === undefined ? [] : bullets(checked, [row.remedy], row.status ? `${row.status}? ` : "What to do: ")),
+      `- ${rowTitle(row.text)}: ${row.verdict === null ? "no answer" : `**${bmoVerdictLabel(row.verdict)}**${why(row.problem)}`}`,
+      ...bullets(checked, row.statements, mark),
+      ...(row.remedy === undefined ? [] : bullets(checked, [row.remedy], mark, row.status ? `${row.status}? ` : "What to do: ")),
+      dpLine(row.dp),
+      ...(row.disagreement === undefined ? [] : [`  - ${row.disagreement}`]),
     ])
     .join("\n");
 }
 
-export function ratingsMarkdown(r: BmoRatings, checked: BmoCitedAnswer): string {
+export function ratingsMarkdown(r: BmoRatings, checked: BmoCitedAnswer, mark: StatementMark = noMark): string {
   const stars = (n: number | null): string => (n === null ? "none" : String(n));
-  return r.rows.flatMap((row) => [`- **${row.name}**: current ${stars(row.current)}, needed ${stars(row.needed)}${why(row.problem)}`, ...bullets(checked, row.statements)]).join("\n");
+  return r.rows.flatMap((row) => [`- **${row.name}**: current ${stars(row.current)}, needed ${stars(row.needed)}${why(row.problem)}`, ...bullets(checked, row.statements, mark)]).join("\n");
 }

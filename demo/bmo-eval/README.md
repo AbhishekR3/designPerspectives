@@ -13,11 +13,19 @@ answers/<task>/<id>/<kind>.txt    canned answers, exactly as a backend returns t
 answers/<task>/<id>/<reply>.json  the fixed reply of one part, for a case with a `turn`
 ```
 
-Every one of the eleven tasks has at least two cases (`explain` and `help` have three, `ask` has four, `import-level` has six): `import-level`, `describe-to-model`, `explain`, `decision-from-draft`, `draft-summary`, `challenge`, `suggest-labels`, `ask`, `help`, `propose-key-code` and `resolve-imports`. The case `explain/payments-service` is the real-run gate of Wave 1.
+Every one of the fourteen tasks has at least two cases (`explain`, `help` and `check-decisions` have three, `ask` has four, `import-level` has six): `import-level`, `describe-to-model`, `explain`, `decision-from-draft`, `draft-summary`, `challenge`, `suggest-labels`, `ask`, `help`, `propose-key-code`, `resolve-imports`, `antipattern-review`, `check-decisions` and `propose-ratings`. The case `explain/payments-service` is the real-run gate of Wave 1.
 
 The `propose-key-code` cases are `payments-controller` (one name is pinned already; `orchestrator.ts` is real but not sent) and `currency-converter` (two names are pinned already). A good answer proposes only what is not pinned. `bmo-propose-key-code.test.ts` checks that each good answer gives verified rows that can be pinned, and that the forged row of each `forged-cite` answer is not verified.
 
 The `resolve-imports` cases are `two-copies` (one import that two folders hold; the importing code fits one) and `left-unknown` (two imports: one can be told, the other's copies are the same and a good answer leaves it in `unknowns`). The sample code has no import that matches several files, so both bring their own `files`.
+
+The cases of BMO's reviews look at different parts of the design:
+
+- `antipattern-review`: `api-application` (one container, three problems of dp's list and one reference note) and `containers-diagram` (a diagram). A reference note is called `note-1` in the answer, by its place in the request.
+- `check-decisions`: `session-cache` (one element, the decision holds), `pipeline-diagram` (a diagram and its code: possibly violated, because the masking step replaces fewer fields than the decision names) and `database-and-payments` (two selected boxes: the model cannot tell).
+- `propose-ratings`: `database` and `payments-service`.
+
+The scorer looks at the cites, the facts and the unknowns of these answers, as for any text answer. It does not score the verdicts or the stars.
 
 The case `ask/held-payment-email` is one turn of a split question: the turn that combines two parts (the Payments Service and its topic; the Notification Service and the E-mail System) into one answer. See "A turn of a split question" below.
 
@@ -36,9 +44,9 @@ These fields (all required but `files`, `labels`, `turn` and `interview`; anythi
 | Field       | Meaning                                                                                                                                                                      |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `id`        | Lower-case letters, digits and dashes.                                                                                                                                       |
-| `task`      | One of the eleven task names.                                                                                                                                                 |
+| `task`      | One of the fourteen task names.                                                                                                                                                 |
 | `about`     | What the case checks, in plain words.                                                                                                                                        |
-| `selectors` | What `dp bmo run` takes, without the task: `element`, `relationship`, `diagram`, `lens`, `refs`, `text`, `level`, `container`. `help` takes only `text` (the question).                       |
+| `selectors` | What `dp bmo run` takes, without the task: `element`, `relationship`, `diagram`, `lens`, `refs`, `text`, `level`, `container`, `entries`, `decisions`, `changes`. `help` takes only `text` (the question). The reviews need one part of the design: `element`, `diagram`, `refs` or (with a `draft`) `changes`.                       |
 | `draft`     | A demo draft the run reads (`tell-customers-when-a-payment-is-held`), or `null` for the main model.                                                                          |
 | `expect`    | `facts` (refs a good answer cites or proposes), `unknowns` (things the material leaves out, each `{id, terms}`), `forbidden` (refs a good answer must not touch).             |
 | `canned`    | Which canned answers exist. It must include `good`.                                                                                                                          |
@@ -107,7 +115,7 @@ A ref is `model:ID`, `note:ID`, `file:PATH`, `doc:SECTION` (a help section ID su
 
 | Output                                                | A fact counts when                                                                                                                      | A forbidden ref is hit when                                           |
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| Text (explain, ask, challenge, draft-summary, help)   | an accepted cite points to it (a `note` cite counts for `note:ID` and `model:ID`)                                                       | any cite names it, valid or not                                       |
+| Text (explain, ask, challenge, draft-summary, help, propose-key-code, resolve-imports and the three reviews) | an accepted cite points to it (a `note` cite counts for `note:ID` and `model:ID`)                                                       | any cite names it, valid or not                                       |
 | Import file (import-level, describe-to-model, suggest-labels) | `model:` is an object ID or relationship key in the file; `file:` and `fact:` are evidence that passed dp's own checks; `file:` is also a key code file that dp finds | the file proposes that ID, cites that path or scan fact, or names that path as key code |
 | Decision (decision-from-draft)                        | `model:` is an ID in `affects`                                                                                                          | an `affects` entry has that ID                                        |
 

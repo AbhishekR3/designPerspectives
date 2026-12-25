@@ -1,0 +1,24 @@
+{
+  "results": [
+    {
+      "entry": "0006",
+      "verdict": "possibly-violated",
+      "statements": [
+        {
+          "text": "The masking step replaces the fields `user` and `email` only.",
+          "cites": [
+            {
+              "kind": "file",
+              "ref": "sample_code/pipeline/mask_pii.py",
+              "lines": "3",
+              "quote": "PII_FIELDS = (\"user\", \"email\")"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    "Do the events carry account numbers or addresses?"
+  ]
+}

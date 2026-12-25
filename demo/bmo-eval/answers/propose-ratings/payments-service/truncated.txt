@@ -1,0 +1,9 @@
+{
+  "ratings": [
+    {
+      "name": "Fault tolerance",
+      "current": 3,
+      "needed": 4,
+      "statements": [
+        {
+          "text": "When no score arrive

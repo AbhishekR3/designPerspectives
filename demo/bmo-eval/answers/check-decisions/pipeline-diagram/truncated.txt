@@ -1,0 +1,8 @@
+{
+  "results": [
+    {
+      "entry": "0006",
+      "verdict": "possibly-violated",
+      "statements": [
+        {
+          "text": "The masking step rep

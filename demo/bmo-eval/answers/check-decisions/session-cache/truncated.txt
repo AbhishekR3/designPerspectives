@@ -1,0 +1,8 @@
+{
+  "results": [
+    {
+      "entry": "0007",
+      "verdict": "holds",
+      "statements": [
+        {
+          "text": "The decision keeps s

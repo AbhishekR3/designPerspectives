@@ -19,7 +19,7 @@ Everything in this folder is sample material for learning designPerspectives: a 
 | `hub/`                                      | A demo hub: a shared catalog and two projects (`dp init --hub --demo` copies it)                                      |
 | `import-example.json`                       | An example code import file (`dp import --schema` prints its schema)                                                  |
 | `bmo-eval/`                                 | Cases and canned answers for `dp bmo eval` (BMO's evaluation on this demo model)                                      |
-| `bmo-example/`                              | One example prompt and reply for BMO by handoff, to try BMO without a key                                             |
+| `bmo-example/`                              | Two example prompts with their replies for BMO by handoff, to try BMO without a key                                   |
 | `ci-examples/`                              | Example CI jobs that run `dp check` and `dp diff` on pull requests (GitHub Actions and GitLab CI)                     |
 
 `npm run make-demo` generates the model files here from the scripts in `scripts/`, so change the scripts rather than the generated files. This README and `ci-examples/` are written by hand.
@@ -405,6 +405,28 @@ The demo says how good some parts are and how good they need to be, as stars fro
 6. Under **Drafts**, open _Tell customers when a payment is held_ (stop 11). Right-click **Payments Service** and choose **Characteristics table** again. The line says "Compared with Main model when the draft was made: Fault tolerance ▲0.5, Deployability ▼0.5". **Fault tolerance** rose from 3, and decision 0008 expected it ("expected by 0008: +0.5"). **Deployability** fell from 5: no decision expected that. **Simplicity** has "expected by 0008: -0.5" but no stars, so nothing moved.
 7. Press **← Diagram**. In the list of changes on the right, press **Payments Service**: **Characteristics** shows the ratings before and after in words. Press **Back to main** when you are done.
 8. In a terminal, in the demo folder, run `dp check`. It says nothing about characteristics: every expected impact names a characteristic of the list, and no part has 8 driving ones. Now press **Findings**, then **Rules**, open **Not everything about a part is driving** and set **Driving characteristics, from** to 3. Run `dp check` again: it warns about **API Application** (4 driving) and **Payments Service** (3). Press Ctrl+Z (Cmd+Z) to set the rule back.
+
+### 30. Let BMO review a part of the design
+
+BMO can look at the same problems as a review by hand (stop 28), and dp shows its own check beside each answer. You need no LLM for this stop: `bmo-example/` holds a reply that was written by hand.
+
+1. On the containers of **Internet Banking System**, right-click **API Application** and choose **Review this design**.
+2. Press **None** beside **Reference notes**, so that only dp's list of 12 is ticked. Press **Start the review**: the rows are on the checklist, for the team.
+3. Press **Ask BMO about these rows**, then **Look at the request**. The sheet shows where the prompt would go and what is in it. Your own answers and notes are not sent. Choose **Use my own agent or chat app** (dp asks only while no other way is chosen), then **Write the files**.
+4. Open **or paste the answer here**, paste the whole of `bmo-example/review-reply.json` and press **Read the answer**. Each row now has a block under **BMO**: a verdict, reasons with chips that lead to what they cite, and on one row what BMO would do.
+5. Look at **People or systems outside can reach something they should not**. BMO says **Possible**, and dp's own check found nothing: it counts only a line that goes straight from a person or system outside to this container, and here the customers come in through the apps. On **Parts depend on each other in a loop** it is the other way round: BMO looked at the lines between the components and says **Not found**, and dp found a loop between the systems, which the team has acknowledged (stop 26). Neither word changes the other. Read both.
+6. On the row about people outside, press **Use this answer**. BMO's verdict and reasons are filled in. Change the note as you like and press **Save as my answer**. It is your answer now: dp does not store that BMO proposed it.
+
+To ask without keeping rows on the checklist, press **Ask BMO about 12 problems** on the form of step 2 instead of **Start the review**. The answer shows in the sheet, and you can add single rows to the checklist or as comments.
+
+### 31. Is a decision followed?
+
+A decision can name a rule of dp in its **Compliance** section. dp then says when the model breaks it. No LLM is needed.
+
+1. Press **Decisions** and open _Let the Payments Service use the main database until it has its own_. Its **Compliance** section names the rule `data/several-writers`: no table is written by two containers. Under **Is it followed?** dp says that its checks found nothing, which does not prove that the decision is followed.
+2. Break it. Press **← Diagram**, open the containers of **Internet Banking System** and drag a line from **Payments Service** to **Database**. In its panel, under **Data access**, tick **U** beside `users`.
+3. Open **Decisions** again. The decision reads **Possibly violated**: two containers write `users`. The project has this rule off, so dp ran it for the decision only, and it is not on the Findings page.
+4. Press Ctrl+Z (Cmd+Z on a Mac) twice to take the letter and the line back.
 
 ### Start your own
 

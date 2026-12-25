@@ -855,3 +855,62 @@ describe("dp bmo eval", () => {
     });
   });
 });
+
+describe("dp bmo run: the reviews", () => {
+  const run = (dir: string, task: string, ...args: string[]) => dp("bmo", "run", task, dir, ...args);
+  const promptIn = (dir: string) => fs.readFileSync(path.join(dir, "architecture", "import", "handoff", "bmo", "prompt.md"), "utf-8");
+  const answerIn = (dir: string, body: unknown) => fs.writeFileSync(path.join(dir, "architecture", "import", "handoff", "bmo", "result.json"), JSON.stringify(body));
+  /** A reference note as the store reads it, marked for review or not. */
+  const note = (dir: string, slug: string, check: boolean) => {
+    fs.mkdirSync(path.join(dir, "architecture", "reference"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "architecture", "reference", `${slug}.md`), `---\nkind: anti-pattern\ncheck: ${check}\n---\n\n# Note ${slug}\n\n## Signs to look for\n\n- A sign.\n`);
+  };
+
+  it("looks for dp's own list when no reference note is marked for review", async () => {
+    const dir = demoDir();
+    note(dir, "unmarked", false);
+    const r = await run(dir, "antipattern-review", "--element", "api-application", "--yes-send");
+    expect(r.status, r.stderr).toBe(0);
+    expect(promptIn(dir)).toContain("### list:no-clear-job");
+    expect(promptIn(dir)).not.toContain("### note-1");
+  });
+
+  it("looks for the notes marked for review, and refuses more of them than one request asks about", async () => {
+    const dir = demoDir();
+    note(dir, "marked", true);
+    expect((await run(dir, "antipattern-review", "--element", "api-application", "--yes-send")).status).toBe(0);
+    expect(promptIn(dir)).toContain("Problem: Note marked");
+    expect(promptIn(dir)).not.toContain("### list:");
+
+    for (let i = 0; i < 20; i++) note(dir, `more-${i}`, true);
+    const r = await run(dir, "antipattern-review", "--element", "api-application");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('21 reference notes are marked "Pre-selected for review"');
+    expect(r.stderr).toContain("--entries note:");
+  });
+
+  it("prints a row for each problem with dp's own word and where the two do not agree", async () => {
+    const dir = demoDir();
+    const args = ["--element", "api-application", "--entries", "list:loop, list:no-owner"];
+    expect((await run(dir, "antipattern-review", ...args, "--yes-send")).status).toBe(0);
+    answerIn(dir, { results: [{ entry: "list:loop", verdict: "not-found", statements: [] }], unknowns: [] });
+    const r = await run(dir, "antipattern-review", ...args, "--read-result");
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain("**Not found**\n  - dp's own check: found, and it is acknowledged: ");
+    expect(r.stdout).toContain('  - dp\'s own check found something here, which is acknowledged; BMO says "Not found".');
+    expect(r.stdout).toContain("A container has no owner: no answer\n  - dp's own check: has no check for this");
+    expect(r.stderr).toContain("! A container has no owner: No answer.");
+  });
+
+  it("asks about the decisions chosen, and refuses a note and a flag it cannot use", async () => {
+    const dir = demoDir();
+    expect((await run(dir, "check-decisions", "--element", "api-application", "--decisions", "7", "--yes-send")).status).toBe(0);
+    const toCheck = promptIn(dir).split('<<<DATA name="to-check"')[1];
+    expect(toCheck).toContain("### Decision 0007");
+    expect(toCheck).not.toContain("### Decision 0005");
+    const unknown = await run(dir, "antipattern-review", "--element", "api-application", "--entries", "note:nope");
+    expect(unknown.stderr).toContain('There is no reference note "nope" among this project\'s own notes');
+    const wrong = await run(dir, "explain", "--diagram", "landscape", "--entries", "list:loop");
+    expect(wrong.stderr).toContain('"entries" is only for the task "antipattern-review".');
+  });
+});
