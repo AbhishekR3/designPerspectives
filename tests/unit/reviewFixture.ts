@@ -61,6 +61,7 @@ export interface Picks {
   notes?: string[];
   findings?: string[];
   rules?: string[];
+  decisions?: string[];
 }
 export const start = (c: Client, picks: Picks): Promise<DesignReviewResponse> => ok(c.post("/api/reviews", { scope: PROJECT, list: false, notes: [], findings: [], rules: [], ...picks }));
 export const review = (c: Client, id: string): Promise<DesignReviewResponse> => ok(c.get(`/api/reviews/${id}`));

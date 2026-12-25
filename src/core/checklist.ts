@@ -10,7 +10,7 @@
  * `problems()` and never written over. The single `checklist.json` of an earlier dp is read as it is until the
  * first change, which splits it into item files (recordFiles.ts).
  *
- * An item comes from a person, from a starter list (`STARTERS`, shipped here), from the `questions` and
+ * An item comes from a person (who may take its words over from an answer of BMO, `source` "bmo"), from a starter list (`STARTERS`, shipped here), from the `questions` and
  * `assumptions` of an import file (`addFromImport`, called by the importer) or from the import interview (`syncInterview`:
  * the questions nobody could answer yet). A starter item may carry a rule
  * that dp checks itself (rules/checklist.ts): such an item is never ticked by hand; it shows as done while the
@@ -210,11 +210,28 @@ export function cleanChecklistKind(v: unknown): ChecklistKind {
   return v as ChecklistKind;
 }
 
+/** Who the text of an item that a request adds comes from: typed by the person, or taken over from an answer of BMO (Wave 11). */
+function cleanAddedSource(v: unknown): "person" | "bmo" {
+  if (v === undefined) return "person";
+  if (v !== "person" && v !== "bmo") throw new ModelError('The source of an item must be "person" or "bmo".');
+  return v;
+}
+
+/**
+ * A task a person added with BMO's words (Wave 11): its text was not typed by the person and it asks them nothing. It is no evidence
+ * of an import and goes into no prompt, as nothing of a review does. What BMO asked when an import file was made (`addFromImport`)
+ * is signed "BMO", a name no account can have.
+ */
+const takenFromBmo = (i: ChecklistItem): boolean => i.source === "bmo" && i.kind === "task" && i.author !== BMO_AUTHOR;
+/** Every other item with BMO's words: what BMO asks. */
+export const askedByBmo = (i: ChecklistItem): boolean => i.source === "bmo" && !takenFromBmo(i);
+
 function cleanStatus(v: unknown): ChecklistStatus {
   if (!CHECKLIST_STATUSES.includes(v as ChecklistStatus)) throw new ModelError(`The status must be one of: ${CHECKLIST_STATUSES.join(", ")}.`);
   return v as ChecklistStatus;
 }
 
+const BMO_AUTHOR = "BMO";
 const cleanName = (v: string) => squash(v).slice(0, NAME_MAX) || "Anonymous";
 
 // ------------------------------------------------------------------ the file
@@ -511,7 +528,7 @@ export class ChecklistStore {
   /** BMO's questions and assumptions, in the order of the list: the cards of the guided import ask them (COD-17). */
   fromBmo(): ChecklistItem[] {
     this.files.load();
-    const items = this.files.records().filter((i) => i.source === "bmo" && (i.kind === "question" || i.kind === "assumption"));
+    const items = this.files.records().filter((i) => askedByBmo(i) && (i.kind === "question" || i.kind === "assumption"));
     return items.sort(byAdded).map(shown);
   }
 
@@ -546,8 +563,8 @@ export class ChecklistStore {
     return structuredClone(i);
   }
 
-  /** An item a person adds. */
-  add(p: { text: unknown; kind?: unknown; section?: unknown; target?: unknown; author: string }): ChecklistItem {
+  /** An item a person adds. `source` "bmo": a task whose text is BMO's. */
+  add(p: { text: unknown; kind?: unknown; section?: unknown; target?: unknown; source?: unknown; author: string }): ChecklistItem {
     this.files.load();
     this.files.refuse();
     this.room();
@@ -558,10 +575,11 @@ export class ChecklistStore {
       section: cleanSection(p.section),
       text: cleanItemText(p.text),
       status: "open",
-      source: "person",
+      source: cleanAddedSource(p.source),
       author: cleanName(p.author),
       at,
     };
+    if (item.source === "bmo" && item.kind !== "task") throw new ModelError("Only a task can be added with BMO's words.");
     if (p.target !== undefined && p.target !== null) item.target = cleanTarget(p.target);
     item.id = this.files.freshIds(1, at)[0]!;
     this.files.put(item);
@@ -675,7 +693,7 @@ export class ChecklistStore {
     pick("assumption", assumptions);
     const ids = this.files.freshIds(take.length, at);
     const draft = draftId === null ? {} : { draft: draftId };
-    take.forEach(({ kind, text }, n) => this.files.put({ id: ids[n]!, kind, section: BMO_SECTION, text, status: "open", source: "bmo", ...draft, author: "BMO", at }));
+    take.forEach(({ kind, text }, n) => this.files.put({ id: ids[n]!, kind, section: BMO_SECTION, text, status: "open", source: "bmo", ...draft, author: BMO_AUTHOR, at }));
     return take.length;
   }
 
@@ -700,7 +718,12 @@ export class ChecklistStore {
     }
     if (patch.verdict !== undefined) throw new ModelError("Only a row of a design review has a verdict.");
     if (patch.text !== undefined) next.text = cleanItemText(patch.text);
-    if (patch.kind !== undefined) next.kind = cleanChecklistKind(patch.kind);
+    if (patch.kind !== undefined) {
+      const kind = cleanChecklistKind(patch.kind);
+      // As a question it would pass for one that BMO asks.
+      if (takenFromBmo(next) && kind !== "task") throw new ModelError("A task with BMO's words stays a task.");
+      next.kind = kind;
+    }
     if (patch.section !== undefined) next.section = cleanSection(patch.section);
     if (patch.target !== undefined) {
       if (patch.target === null) delete next.target;
@@ -879,10 +902,15 @@ export const wrongIds = (items: readonly ChecklistItem[]): Set<string> => new Se
 /** The same for a project, read without writing anything. */
 export const wrongAssumptionIds = (root: string): Set<string> => wrongIds(readItems(root));
 
-/** The answers people wrote on a project's checklist (for the import review's `user` notes, COD-03); nothing of a design review. */
-export function typedAnswers(root: string): string[] {
-  return readStore(root)
+/** The items whose words and answers an import may use: nothing of a design review, and no task that was added with BMO's words. */
+const forImport = (root: string): ChecklistItem[] =>
+  readStore(root)
     .outsideReviews()
+    .filter((i) => !takenFromBmo(i));
+
+/** The answers people wrote on a project's checklist (for the import review's `user` notes, COD-03). */
+export function typedAnswers(root: string): string[] {
+  return forImport(root)
     .flatMap((i) => [i.answer ?? "", i.source === "person" ? i.text : ""])
     .filter(Boolean);
 }
@@ -903,7 +931,7 @@ export function answerNotes(
   quote: (text: string) => string = JSON.stringify,
   closed: (text: string) => boolean = () => false,
 ): { notes: { id: string | null; text: string }[]; leftOut: number } {
-  const items = readStore(root).outsideReviews();
+  const items = forImport(root);
   const label: Record<ChecklistKind, string> = { task: "Note on the checklist item", question: "Answer to the question", assumption: "Correction of the assumption" };
   const notes: { id: string | null; text: string }[] = [];
   let leftOut = 0;

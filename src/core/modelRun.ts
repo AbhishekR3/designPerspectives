@@ -1,8 +1,8 @@
 /**
- * The checks of one version that need nothing but its model and its decisions (Wave 11): what dp says beside BMO's answers, what a prompt
- * of BMO tells of the findings, and whether a decision that names a rule is possibly violated. No file of code, no scan, no stored
- * file and no checklist is read, and nothing here depends on a clock or a time limit: the same version gives the same findings, which a
- * preview's hash needs. A rule that needs more than the model says that it was not checked.
+ * The checks of one version that need nothing but its model and its decisions (Wave 11): what dp says beside BMO's answers and what a prompt
+ * of BMO tells of the findings. No file of code, no scan, no stored file and no checklist is read, and nothing here depends on a clock
+ * or a time limit: the same version gives the same findings, which a preview's hash needs. A rule that needs more than the model says
+ * that it was not checked.
  */
 
 import { computeFindings } from "./findingChecks.js";
