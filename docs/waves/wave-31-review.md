@@ -53,7 +53,7 @@ Nothing is written before the press. Deleting a review keeps its comments and fo
 
 ### Decisions and planned features
 
-REC-05 holds the decision. REC-01, REC-06, MOD-19, MOD-20, COD-03 and PRO-18 say what changed, and `docs/decisions-history.md` has a line for each. `docs/determinism.md` has three rows. [Wave 11](wave-11-bmo-reviews.md) says what it finds ready, and [Wave 19](wave-19-lenses-for-roles.md) what it has to hide. The manual test plan has the rows MT-DRAFT-580 to MT-DRAFT-595.
+REC-05 holds the decision. REC-01, REC-06, MOD-19, MOD-20, COD-03 and PRO-18 say what changed, and `docs/decisions-history.md` has a line for each. `docs/determinism.md` has three rows. [Wave 11](wave-11-review.md) builds on it, and [Wave 19](wave-19-lenses-for-roles.md) what it has to hide. The manual test plan has the rows MT-DRAFT-580 to MT-DRAFT-595.
 
 ### Public surface
 

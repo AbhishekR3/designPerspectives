@@ -64,7 +64,7 @@ A part of the system has two sets of stars for each architecture characteristic:
 
 ### Decisions and planned features
 
-MOD-14 holds the decision. MOD-20, REC-04, DRF-01, DRF-04, PRO-18, STK-04 and COD-11 say what changed, and `docs/decisions-history.md` has a line for each. `docs/determinism.md` has six rows. Planned feature A42 names the needed stars as a second input. [Wave 11](wave-11-bmo-reviews.md) says what it finds ready, and [Wave 19](wave-19-lenses-for-roles.md) what it has to hide. The manual test plan has the rows MT-DRAFT-596 to MT-DRAFT-610.
+MOD-14 holds the decision. MOD-20, REC-04, DRF-01, DRF-04, PRO-18, STK-04 and COD-11 say what changed, and `docs/decisions-history.md` has a line for each. `docs/determinism.md` has six rows. Planned feature A42 names the needed stars as a second input. [Wave 11](wave-11-review.md) builds on it, and [Wave 19](wave-19-lenses-for-roles.md) what it has to hide. The manual test plan has the rows MT-DRAFT-596 to MT-DRAFT-610.
 
 ### Public surface
 
