@@ -48,6 +48,8 @@ import { ruleOfPage, rulesPage } from "./common/rulesText";
 import { newReviewPage, reviewOfPage, reviewPage } from "./common/reviewText";
 import { ReviewPage } from "./pages/ReviewPage";
 import type { BmoPick, ReviewPreset } from "./common/bmoReviewText";
+import type { Decision } from "./types";
+import { followScope } from "./common/followText";
 import { useBmoReviews } from "./hooks/useBmoReviews";
 import { useMetrics } from "./hooks/useMetrics";
 import { CharacteristicsPage } from "./pages/CharacteristicsPage";
@@ -932,6 +934,17 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
       setPage(next, { replace: reviewOpen });
     });
   };
+  /** Ask BMO about one decision: about what it names, else from the review form, where the part is chosen. */
+  const askFollowed = (d: Decision) => {
+    const lines = new Set(state.relationships.map((r) => r.id));
+    const scope = followScope(
+      d.affects,
+      (id) => state.elements.find((e) => e.id === id)?.kind,
+      (id) => lines.has(id),
+    );
+    if (!scope) openReviewForm({ preset: { decisions: [d.id] } });
+    else setBmoSheet({ title: `Is it followed? Decision ${d.id}`, request: { task: "check-decisions", ...scope, decisions: [d.id] } });
+  };
   const serverReadOnly = state.readOnlyServer && !state.model.ref.startsWith("ref:");
   // Why a code file cannot be saved here (the server decides; this says why).
   const codeNote = state.model.ref.startsWith("ref:")
@@ -1093,6 +1106,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
         // A review needs the right to change the checklist, and a version that is not from git.
         ...(checklist.can && reviewShown && !state.model.ref.startsWith("ref:") ? { reviewDesign: (id: string) => followTo(newReviewPage(id)) } : {}),
         ...(characteristicsShown ? { openCharacteristics } : {}),
+        ...(mayBmo && reviewShown ? { reviewWithBmo: openReviewForm } : {}),
         placeNote: (at) => key && setNoteDraft({ key, at }),
         canSticky,
         addSticky: (d) => key && setStickyDraft({ key, ...d }),
@@ -1984,6 +1998,11 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                     }}
                     onOpenDecision={(id) => followTo(`decisions/${id}`)}
                     versions={exportView ? undefined : <VersionPickers state={state} version={version} recent={recent} onSwitch={switchTo} />}
+                    onAskBmo={
+                      mayBmo
+                        ? (element) => setBmoSheet({ title: `Ratings: ${state.elements.find((e) => e.id === element)?.name ?? element}`, request: { task: "propose-ratings", element } })
+                        : undefined
+                    }
                     mark={figureMarks?.get(page!.slice("characteristics/".length))}
                     onMetric={(figure) => followTo(`metrics/${figure}`)}
                     findings={findings}
@@ -2000,6 +2019,12 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                   onReveal={revealFromPage}
                   onOpenFile={openFileViewOnly}
                   mutate={mutate}
+                  opening={loading}
+                  onCheck={reviewShown && (mayBmo || (checklist.can && !state.model.ref.startsWith("ref:"))) ? (ids) => openReviewForm({ preset: { decisions: ids } }) : undefined}
+                  onAskFollowed={mayBmo && reviewShown ? askFollowed : undefined}
+                  onOpenFindings={findings.shown ? openFindings : undefined}
+                  onOpenRule={rulesShown ? openRule : undefined}
+                  onOpenDiagram={(k) => void open(k)}
                 />
               )}
               {diagram && !diagramGone && diagram.nodes.length === 0 && (
@@ -2223,6 +2248,11 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                     )}
                     <p className="muted small">Click an object or connection to see its details here. Press ? or use the help button at the top right.</p>
                     {reviewBlock}
+                    {draftId && mayBmo && reviewShown && (
+                      <button className="small" onClick={() => openReviewForm({ pick: "changes" })} data-testid="draft-review-bmo">
+                        Review the changes with BMO…
+                      </button>
+                    )}
                     {changes && (
                       <>
                         <h3 className="panel-subtitle">Changes compared with {againstLabel}</h3>
@@ -2376,7 +2406,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                 if (bmoSheet.review) bmoReviews.add(bmoSheet.review, state.model.ref, state.version, result);
                 if (bmoSheet.reloads) void refresh().catch(() => undefined);
               }}
-              reviewTools={{ state: panelState, checklist, comments, kept: !!bmoSheet.review }}
+              reviewTools={{ state: panelState, checklist, comments, mutate, kept: !!bmoSheet.review }}
               textActions={(text, close) => (
                 <>
                   {bmoSheet.challenges && comments.can && (

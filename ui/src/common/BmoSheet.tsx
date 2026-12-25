@@ -27,7 +27,7 @@ import {
 } from "../types";
 import { BmoAnswer } from "./BmoAnswer";
 import { BmoCardsResult } from "./BmoCards";
-import { BmoReviewResult, type ReviewTools } from "./BmoReview";
+import { askedAt, BmoReviewResult, type AskedAt, type ReviewTools } from "./BmoReview";
 import { confirmDialog } from "./dialogs";
 import { MarkdownInline } from "./Markdown";
 import { BmoHandoffSteps, type KeptReplies } from "./BmoHandoff";
@@ -159,6 +159,14 @@ export function BmoSheet({
       startOnCancel: true,
     }));
   const close = () => void mayClose().then((ok) => ok && onClose());
+  /** A chip or a link of the answer: it leaves the sheet, so it asks as closing does. */
+  const leave = (go: () => void) =>
+    void mayClose().then((ok) => {
+      if (!ok) return;
+      onClose();
+      go();
+    });
+  const [at] = useState(() => reviewTools && askedAt(reviewTools.state));
   const [result, setResult] = useState<BmoRunResult | null>(null);
   const { phase: runPhase, send, cancel, previewAgain } = useBmoRun(sent, !!status && (mode === "direct" || mode === "handoff"));
   // Showing the preview again starts without a "send as it is" choice (the hash covers it, and the items may have changed).
@@ -324,15 +332,16 @@ export function BmoSheet({
           textActions={textActions}
           onOpenDraft={onOpenDraft}
           onOpenDecisions={onOpenDecisions}
-          onReveal={onReveal && ((id) => (onClose(), onReveal(id)))}
-          onOpenFile={onOpenFile && ((path, lines) => (onClose(), onOpenFile(path, lines)))}
-          onOpenDecision={onOpenDecision && ((id) => (onClose(), onOpenDecision(id)))}
-          onOpenComment={onOpenComment && ((id) => (onClose(), onOpenComment(id)))}
-          onOpenSticky={onOpenSticky && ((d, id) => (onClose(), onOpenSticky(d, id)))}
-          onOpenDoc={onOpenDoc && ((id, h) => (onClose(), onOpenDoc(id, h)))}
-          onGoTo={onGoTo && ((section, page) => (onClose(), onGoTo(section, page)))}
+          onReveal={onReveal && ((id) => leave(() => onReveal(id)))}
+          onOpenFile={onOpenFile && ((path, lines) => leave(() => onOpenFile(path, lines)))}
+          onOpenDecision={onOpenDecision && ((id) => leave(() => onOpenDecision(id)))}
+          onOpenComment={onOpenComment && ((id) => leave(() => onOpenComment(id)))}
+          onOpenSticky={onOpenSticky && ((d, id) => leave(() => onOpenSticky(d, id)))}
+          onOpenDoc={onOpenDoc && ((id, h) => leave(() => onOpenDoc(id, h)))}
+          onGoTo={onGoTo && ((section, page) => leave(() => onGoTo(section, page)))}
           into={request.into}
           reviewTools={reviewTools}
+          at={at}
           onTyping={onTyping}
           onPin={onPinKeyCode && request.element ? (entry) => onPinKeyCode(request.element!, entry) : undefined}
         />
@@ -703,10 +712,12 @@ function ResultView({
   onGoTo,
   into,
   reviewTools,
+  at,
   onTyping,
 }: {
   result: BmoRunResult;
   reviewTools?: ReviewTools;
+  at?: AskedAt;
   onTyping(key: string, on: boolean): void;
   /** Where it was asked; the result names the model only. */
   provider: string | null;
@@ -737,9 +748,16 @@ function ResultView({
           {n}
         </p>
       ))}
-      {result.output === "text" && reviewTools && (result.review || result.ratings) && (
+      {result.output === "text" && reviewTools && at && (result.review || result.ratings) && (
         <>
-          <BmoReviewResult result={result} provider={provider} handlers={{ onReveal, onOpenFile, onOpenDecision, onOpenComment, onOpenSticky, onOpenDoc }} tools={reviewTools} onTyping={onTyping} />
+          <BmoReviewResult
+            result={result}
+            provider={provider}
+            handlers={{ onReveal, onOpenFile, onOpenDecision, onOpenComment, onOpenSticky, onOpenDoc }}
+            tools={reviewTools}
+            at={at}
+            onTyping={onTyping}
+          />
           <CopyButton text={result.text} testId="bmo-copy" />
         </>
       )}

@@ -239,6 +239,8 @@ export function useModalBehavior(onClose: () => void) {
     const onKey = (e: KeyboardEvent) => {
       if (modalStack[modalStack.length - 1] !== token) return;
       if (e.key === "Escape") {
+        // A small form inside the dialog takes its own Escape (it cancels the form, and the dialog stays).
+        if (e.target instanceof Element && root.contains(e.target.closest("[data-own-escape]"))) return;
         e.preventDefault();
         e.stopPropagation();
         onCloseRef.current();

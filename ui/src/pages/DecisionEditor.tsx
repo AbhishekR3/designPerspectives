@@ -11,6 +11,10 @@ import { useChanged, useUnsavedGuard } from "../common/useUnsavedGuard";
 import { impactItems, impactProblem, impactRows, untouched } from "../common/impactText";
 import { ImpactFields } from "./ImpactFields";
 import { objectName } from "../common/objectName";
+import { namedRules, withRule } from "../common/followText";
+import { ruleTitle } from "../common/rulesText";
+import { COMPLIANCE_RULES } from "../../../src/shared/compliance";
+import { isRuleId, RULE_CATEGORY_LABEL, ruleDef, type RuleId } from "../../../src/shared/rules";
 import {
   DECISION_KIND_INFO,
   DECISION_KINDS,
@@ -46,6 +50,35 @@ const lines = (s: string) =>
     .split("\n")
     .map((x) => x.trim())
     .filter(Boolean);
+
+/** Puts a rule at the end of the Compliance text, and says which rules dp reads there, so that a typed ID is confirmed. */
+function AddRule({ text, onAdd }: { text: string; onAdd(rule: RuleId): void }) {
+  const named = namedRules(text);
+  return (
+    <div className="dec-add-rule">
+      <select value="" onChange={(e) => isRuleId(e.target.value) && onAdd(e.target.value)} aria-label="Add a rule to Compliance" data-testid="decision-add-rule">
+        <option value="">Add a rule…</option>
+        {(Object.keys(RULE_CATEGORY_LABEL) as (keyof typeof RULE_CATEGORY_LABEL)[]).map((c) => {
+          const rules = COMPLIANCE_RULES.filter((id) => ruleDef(id).category === c);
+          return (
+            rules.length > 0 && (
+              <optgroup key={c} label={RULE_CATEGORY_LABEL[c]}>
+                {rules.map((id) => (
+                  <option key={id} value={id} disabled={named.includes(id)}>
+                    {ruleDef(id).title}
+                  </option>
+                ))}
+              </optgroup>
+            )
+          );
+        })}
+      </select>
+      <span className="muted small" role="status" data-testid="decision-rules-named">
+        {named.length ? `dp checks: ${named.map(ruleTitle).join(", ")}` : text.trim() ? "dp finds no rule in this text." : ""}
+      </span>
+    </div>
+  );
+}
 
 /** What a save sends: the decision's fields, and the attachments as a change (never the list itself). */
 export type DecisionBody = Partial<Omit<Decision, "attachments">> & { attachments?: AttachmentChange };
@@ -445,6 +478,7 @@ export function DecisionEditor({ d, state, all, items, canChecklist, onChecklist
           data-testid="decision-compliance"
         />
       </label>
+      <AddRule text={f.compliance} onAdd={(rule) => set("compliance", withRule(f.compliance, rule))} />
 
       <div className="field">
         <span>Assumptions</span>

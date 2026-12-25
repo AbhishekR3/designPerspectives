@@ -193,6 +193,7 @@ export function UseForm({
   answer,
   part,
   gone,
+  typed,
   scope,
   onSave,
   onDone,
@@ -202,6 +203,8 @@ export function UseForm({
   /** Named first in the note when the review is of the whole model. */
   part: string | null;
   gone: boolean;
+  /** Typed in the row's own note and not saved; it stays in that field. */
+  typed: string | null;
   scope: "page:review";
   onSave(verdict: DesignReviewVerdict, note: string): Promise<boolean>;
   onDone(saved: boolean): void;
@@ -259,6 +262,12 @@ export function UseForm({
           {rowState(item) === "open" && <span className="muted small">Saving replaces it.</span>}
         </div>
       )}
+      {typed !== null && (
+        <div className="dreview-note" data-testid={`review-use-typed-${item.id}`}>
+          <span className="muted small">You typed this in the row and did not save it. It stays in the row's note field.</span>
+          <p>{typed || "(empty)"}</p>
+        </div>
+      )}
       <fieldset>
         <legend>Your answer</legend>
         <div className="dreview-verdicts">
@@ -274,7 +283,7 @@ export function UseForm({
         <span>Your note</span>
         <textarea rows={4} maxLength={ANSWER_MAX} value={note} onChange={(e) => setNote(e.target.value)} data-testid={`review-use-note-${item.id}`} />
       </label>
-      <p className="muted small">Saved, this is your answer: dp does not store that BMO proposed it.</p>
+      <p className="muted small">Once saved, this is your answer. dp does not store that BMO proposed it.</p>
       {gone && (
         <p className="warning" data-testid={`review-gone-${item.id}`}>
           This review was deleted, so the answer cannot be saved. Copy your text to keep it.

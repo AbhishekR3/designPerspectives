@@ -4,12 +4,14 @@
  */
 
 import { bmoVerdictLabel, entryKey, namesProblem } from "../../../src/shared/bmoReview.js";
+import { FROM_SYSTEM, isStars, neededFor } from "../../../src/shared/characteristics.js";
 import {
   ANSWER_MAX,
   BMO_REVIEW_LIMITS,
   type BmoCitedAnswer,
   type BmoRatingRow,
   type BmoReviewRow,
+  type ElementSummary,
   type BmoReviewScope,
   type BmoReviewVerdict,
   type BmoStatement,
@@ -115,10 +117,35 @@ export function commentTargetOf(
   return { type: "diagram", id: "landscape" };
 }
 
-/** Stars as a plain line of the sheet. */
-export function ratingText(row: BmoRatingRow): string {
-  const stars = (n: number | null) => (n === null ? "none proposed" : String(n));
-  return `${row.name}: current ${stars(row.current)}, needed ${stars(row.needed)}`;
+// ------------------------------------------------------------------ accepting proposed stars
+
+/** The stars of one characteristic of a part as they count: its own, and for a container without needed stars those of its system. */
+export interface Stars {
+  rating?: number;
+  target?: number;
+  /** `target` is the system's. */
+  inherited: boolean;
+}
+
+export function starsOf(element: Pick<ElementSummary, "kind" | "characteristics">, system: Pick<ElementSummary, "characteristics"> | undefined, name: string): Stars {
+  const own = element.characteristics.find((r) => r.name === name);
+  const needed = neededFor(name, element.characteristics, element.kind === "container" ? (system?.characteristics ?? null) : null);
+  return { ...(isStars(own?.rating) ? { rating: own.rating } : {}), ...(needed ? { target: needed.target } : {}), inherited: needed?.inherited ?? false };
+}
+
+/** "Current: 2.5 → BMO proposes 3". `now` other than at the time of the answer reads "now 3". */
+export function starsLine(label: "Current" | "Needed", before: number | undefined, now: number | undefined, proposed: number | null, inherited = false): string {
+  const value = now === undefined ? "not set" : `${now}${inherited ? ` (${FROM_SYSTEM})` : ""}`;
+  const was = before === now ? value : `now ${value}`;
+  return proposed === null ? `${label}: ${was}. BMO proposes none.` : `${label}: ${was} → BMO proposes ${proposed}`;
+}
+
+/** What "Accept" saves: the ticked proposals that are not already what counts for the part. */
+export function ratingPatch(row: Pick<BmoRatingRow, "current" | "needed">, take: { current: boolean; needed: boolean }, now: Stars): { rating?: number; target?: number } {
+  return {
+    ...(take.current && row.current !== null && row.current !== now.rating ? { rating: row.current } : {}),
+    ...(take.needed && row.needed !== null && row.needed !== now.target ? { target: row.needed } : {}),
+  };
 }
 
 // ------------------------------------------------------------------ asking from the form

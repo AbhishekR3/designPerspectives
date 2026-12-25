@@ -3570,3 +3570,26 @@ button.fold[aria-expanded="false"] .fold-mark {
 .dreview:has(.dreview-go .dreview-why) {
   scroll-padding-bottom: 150px;
 }
+
+/* BMO's proposed stars, and whether a decision is followed (Wave 11). */
+.bmo-rating-tick {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.dec-add-rule {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+}
+.dec-add-rule select {
+  max-width: 100%;
+}
+.dec-followed ul {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+.dec-followed li {
+  margin-bottom: 4px;
+}

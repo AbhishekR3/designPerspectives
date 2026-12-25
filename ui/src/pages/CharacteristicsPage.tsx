@@ -73,9 +73,11 @@ interface Props {
   mark?: MetricMark;
   onMetric(figure: MetricFigureId): void;
   findings: VitalitySources["findings"];
+  /** Ask BMO which stars it would give a part; absent for a person who may not run BMO. */
+  onAskBmo?(element: string): void;
 }
 
-export function CharacteristicsPage({ state, table, partId, onRate, onPart, onClose, onReveal, onOpenDecision, versions, mark, onMetric, findings }: Props) {
+export function CharacteristicsPage({ state, table, partId, onRate, onPart, onClose, onReveal, onOpenDecision, versions, mark, onMetric, findings, onAskBmo }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const elements = useMemo(() => new Map(state.elements.map((e) => [e.id, e])), [state.elements]);
@@ -153,6 +155,11 @@ export function CharacteristicsPage({ state, table, partId, onRate, onPart, onCl
             ))}
           </select>
         </label>
+        {part && onAskBmo && state.characteristics.length > 0 && (
+          <button className="small" onClick={() => onAskBmo(part.id)} data-testid="characteristics-ask-bmo">
+            Ask BMO for ratings
+          </button>
+        )}
         {versions ?? <span className="muted small page-sub">{state.model.ref === "main" ? "Main model" : state.model.title}</span>}
       </header>
       <div className="notes-body-wrap char-wrap">
@@ -177,6 +184,7 @@ export function CharacteristicsPage({ state, table, partId, onRate, onPart, onCl
               onOpenDecision={onOpenDecision}
               hintsOf={hintsOf}
               onMetric={onMetric}
+              asksBmo={!!onAskBmo}
             />
             <VitalitySection key={`vitality-${partId ?? ""}`} of={part ? `${part.name} and what is inside it` : "the whole model"} input={measured} />
           </>
@@ -197,6 +205,8 @@ interface TableProps {
   onOpenDecision: Props["onOpenDecision"];
   hintsOf(name: string): CharacteristicHint[];
   onMetric: Props["onMetric"];
+  /** This person could ask BMO, so an empty list says why it cannot be asked. */
+  asksBmo: boolean;
 }
 
 const COLUMNS: { id: SortColumn; label: string }[] = [
@@ -207,7 +217,7 @@ const COLUMNS: { id: SortColumn; label: string }[] = [
   { id: "gap", label: "Gap" },
 ];
 
-function Table({ state, table, part, elements, onRate, onPart, onReveal, onOpenDecision, hintsOf, onMetric }: TableProps) {
+function Table({ state, table, part, elements, onRate, onPart, onReveal, onOpenDecision, hintsOf, onMetric, asksBmo }: TableProps) {
   const { data, fresh, error, reload } = table;
   const [sort, setSort] = useState<Sort>(null);
   const [query, setQuery] = useState("");
@@ -264,7 +274,11 @@ function Table({ state, table, part, elements, onRate, onPart, onReveal, onOpenD
     );
   if (!part && !state.elements.some((e) => e.kind === "softwareSystem")) return <Empty title="No part to rate yet">Add a software system to the model. Its stars go in this table.</Empty>;
   if (!state.characteristics.length && !rows.length)
-    return <Empty title="No characteristic in the list">Add them with Characteristics in the sidebar, or with the gear of the Characteristics tab at the bottom left of the diagram.</Empty>;
+    return (
+      <Empty title="No characteristic in the list">
+        {`Add them with Characteristics in the sidebar, or with the gear of the Characteristics tab at the bottom left of the diagram.${asksBmo ? " BMO can be asked for ratings once the list has one." : ""}`}
+      </Empty>
+    );
   if (!part && !rows.length && !found.length) return <Empty title="Nothing is rated yet">Pick a software system or a container above, and give it stars.</Empty>;
 
   const compared = data.before;
@@ -284,6 +298,11 @@ function Table({ state, table, part, elements, onRate, onPart, onReveal, onOpenD
   return (
     <SettledContext.Provider value={settled}>
       {failed}
+      {part && asksBmo && !state.characteristics.length && (
+        <p className="muted" data-testid="characteristics-no-list">
+          The project's list of characteristics is empty, so BMO cannot be asked for ratings.
+        </p>
+      )}
       {data.problem && (
         <p className="error" role="alert" data-testid="characteristics-problem">
           {data.problem}

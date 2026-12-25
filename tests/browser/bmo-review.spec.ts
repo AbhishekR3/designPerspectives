@@ -3,7 +3,7 @@
 import type { Page } from "@playwright/test";
 import { reviewAnswer } from "../../src/assistant/fakeBackend.js";
 import type { ChecklistResponse, CommentList, DesignReviewRequest, DesignReviewResponse } from "../../src/shared/types.js";
-import { api, expect, openDiagram, test, waitUntil, type Server } from "./fixtures.js";
+import { api, confirmDialog, expect, openDiagram, test, waitUntil, type Server } from "./fixtures.js";
 
 const APP = "api-application";
 const BANKING = "internet-banking-system";
@@ -162,4 +162,74 @@ test("the BMO menu opens the form for the diagram, which only BMO can be asked a
   await expect(page.getByTestId("review-scope")).toHaveValue("");
   await expect(page.getByTestId("review-ask-bmo")).toHaveAttribute("aria-disabled", "true");
   await expect(page.getByTestId("review-ask-why")).toHaveText("BMO looks at one part at a time: choose a system, a container or the diagram.");
+});
+
+test("Escape in a row's small form cancels it, and a chip asks before it takes typed text away", async ({ page }) => {
+  await askFromForm(page);
+  const row = sheetRow(page, "chatty-pair");
+  await row.getByTestId("bmo-review-add").click();
+  await page.keyboard.press("Escape");
+  await expect(row.getByTestId("bmo-review-add")).toBeFocused();
+  await expect(page.getByTestId("bmo-sheet")).toBeVisible();
+
+  await row.getByTestId("bmo-review-add").click();
+  await row.getByTestId("bmo-review-add-text").fill("My own task");
+  await page.keyboard.press("Escape");
+  await page.getByTestId("dialog").getByRole("button", { name: "Cancel" }).click();
+  await expect(row.getByTestId("bmo-review-add-text")).toHaveValue("My own task");
+  await row.getByTestId("bmo-cite").first().click();
+  await page.getByTestId("dialog").getByRole("button", { name: "Cancel" }).click();
+  await expect(row.getByTestId("bmo-review-add-text")).toHaveValue("My own task");
+  await row.getByTestId("bmo-cite").first().click();
+  await confirmDialog(page);
+  await expect(page.getByTestId("bmo-sheet")).toHaveCount(0);
+});
+
+async function askInReview(page: Page, server: Server): Promise<{ review: DesignReviewResponse; id: string }> {
+  const review = await start(server, { type: "element", id: APP });
+  await open(page, `review/${review.review.id}`);
+  await page.getByTestId("review-ask-bmo").click();
+  await page.getByTestId("review-bmo-send").click();
+  await send(page);
+  await page.getByTestId("bmo-close").click();
+  return { review, id: rowId(review, "chatty-pair") };
+}
+
+test("while BMO's answer is used the row's own answer is put away, and a typed note stays", async ({ page, server }) => {
+  const { id } = await askInReview(page, server);
+  const row = page.getByTestId(`review-row-${id}`);
+  await row.getByTestId(`review-note-${id}`).fill("Half a sentence");
+  await row.getByTestId("bmo-review-use").click();
+  await expect(row.getByTestId(`review-answer-${id}`)).toBeHidden();
+  await expect(row.getByTestId(`review-note-${id}`)).toBeHidden();
+  await expect(row.getByTestId(`review-use-typed-${id}`)).toContainText("Half a sentence");
+  await page.getByTestId(`review-use-save-${id}`).click();
+  await expect(row.getByTestId(`review-note-${id}`)).toHaveValue("Half a sentence");
+  await expect(row.getByTestId(`review-note-other-${id}`)).toContainText("You saved a note with BMO's answer");
+});
+
+test("a change meanwhile: the line about the model, a row answered by someone else and a deleted review", async ({ page, server }) => {
+  const { review, id } = await askInReview(page, server);
+  const row = page.getByTestId(`review-row-${id}`);
+  await row.getByTestId("bmo-review-use").click();
+  await page.getByTestId(`review-use-note-${id}`).fill("Mine");
+  const headers = { "Content-Type": "application/json" };
+  await fetch(`${server.url}api/checklist/${id}`, { method: "PATCH", headers, body: JSON.stringify({ verdict: "cannot-tell" }) });
+  await fetch(`${server.url}api/elements/${APP}`, { method: "PATCH", headers, body: JSON.stringify({ description: "Changed by someone else." }) });
+  // The window looks for changes when it gets the focus back, and not while the person types.
+  const comeBack = async () => {
+    await page.getByRole("heading", { level: 1 }).first().click();
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  };
+  await comeBack();
+  await expect(row.getByTestId("bmo-review-stale")).toHaveText("The model has changed since this answer.");
+  await expect(row.getByTestId(`review-use-replaces-${id}`)).toContainText("Can't tell");
+  await page.getByTestId(`review-use-save-${id}`).click();
+  await expect(page.getByTestId("dialog")).toContainText("changed this row while this form was open");
+  await page.getByTestId("dialog").getByRole("button", { name: "Cancel" }).click();
+
+  await fetch(`${server.url}api/reviews/${review.review.id}`, { method: "DELETE", headers });
+  await comeBack();
+  await expect(row.getByTestId(`review-gone-${id}`)).toBeVisible();
+  await expect(page.getByTestId(`review-use-note-${id}`)).toHaveValue("Mine");
 });
