@@ -6,10 +6,11 @@ import { inLens, lensOverlay, pickLens, savedLens } from "./useLens";
 import { addRecent, lensKey, readRecent, recentVersionsKey, storage, type RecentVersion } from "../preferences";
 import { isExport } from "../exportMode";
 import { errorMessage, errorsSoFar, notify, useErrorSlot, type ErrorAction } from "../common/notify";
+import { historyReport } from "../drafts/undoText";
 import { fromHash, hashFor } from "./useNavigation";
 import { mayMove, versionKey, watchUnsaved } from "../common/unsavedRegistry";
 import type { Filter, OverlaySpec } from "../colourOverlays";
-import type { AppState, ChangeSet, Diagram, Selection } from "../types";
+import type { AppState, ChangeSet, Diagram, Selection, UndoneApply } from "../types";
 
 type Version = { model: string; compare: string | null };
 const versionKeyOf = (v: Version) => versionKey(v.model, v.compare);
@@ -56,6 +57,8 @@ export function useModel(p: {
   setOverlay: Dispatch<SetStateAction<OverlaySpec | null>>;
   filters: Filter[];
   setFilters: Dispatch<SetStateAction<Filter[]>>;
+  /** Show a draft, as a move the person starts: offered after an undo has brought one back. */
+  openDraft: RefObject<(id: string) => void>;
 }) {
   const { keyRef, setKey, setSelection, setLensId, setOverlay, setFilters } = p;
   const [state, setState] = useState<AppState | null>(null);
@@ -112,6 +115,8 @@ export function useModel(p: {
     left.current = false;
     return () => {
       left.current = true;
+      // It is about this project, and its button would act in another one.
+      notify.clearReport();
       // eslint-disable-next-line react-hooks/exhaustive-deps -- a ticket counter, not a node: its value at this moment is the one to pass
       ++epoch.current;
       // eslint-disable-next-line react-hooks/exhaustive-deps -- as above
@@ -400,6 +405,17 @@ export function useModel(p: {
     return () => onForbidden(null);
   }, [refresh]);
 
+  /** Say what undoing or redoing an apply did; `had`: the drafts before it, `now`: the state after it (null: not loaded). */
+  const tell = useCallback((dir: "undo" | "redo", applied: UndoneApply, had: AppState["drafts"], now: AppState | null) => {
+    if (left.current) return;
+    const report = historyReport(dir, applied);
+    if (!report.stays) return notify.info(report.text);
+    // The draft that came back is the one that was not there before.
+    const back = report.offersDraft ? now?.drafts.find((d) => d.title === applied.title && !had.some((h) => h.id === d.id)) : undefined;
+    notify.report(report.text, back && { label: "Open the draft", run: () => p.openDraft.current(back.id) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- p.openDraft is a ref
+  }, []);
+
   /** Undo or redo the last edit of this model version. */
   const doHistory = useCallback(
     async (dir: "undo" | "redo") => {
@@ -409,23 +425,28 @@ export function useModel(p: {
       const before = errorsSoFar();
       // The version on screen, also when another one is by the time the ratings on their way are stored.
       const at = madeIn(stateRef.current?.model.ref ?? versionRef.current.model);
+      const had = stateRef.current?.drafts ?? [];
+      let applied: UndoneApply | undefined;
+      // It is about the step before this one.
+      notify.clearReport();
       try {
         const stored = await ratingsSent();
         try {
           // A star that was refused changed nothing: what the person saw is gone already, and an undo would take back the edit before it.
           if (dir === "undo" && !stored) return;
-          await (dir === "undo" ? api.undo(at) : api.redo(at));
+          applied = (await (dir === "undo" ? api.undo(at) : api.redo(at))).applied;
           if (!left.current && errorsSoFar() === before) setError(null);
         } catch (e) {
           setError(errorMessage(e));
         }
-        await refresh().catch(() => undefined);
+        const now = await refresh().catch(() => null);
+        if (applied) tell(dir, applied, had, now);
       } finally {
         endFlight();
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- setError is stable (a state setter or ref), so it is safe to leave out of the dependencies
-    [refresh, endFlight],
+    [refresh, endFlight, tell],
   );
 
   useEffect(() => {

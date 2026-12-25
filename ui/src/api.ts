@@ -51,6 +51,7 @@ import type {
   RebaseChoice,
   RebasePreview,
   RebaseResponse,
+  UndoResponse,
   BmoCommandResult,
   BmoConversation,
   BmoConversationList,
@@ -350,8 +351,8 @@ export const api = {
   style: (target: string, style: Style | null) => request("PUT", `/styles/${target.split("/").map(enc).join("/")}`, style),
   /** Copy an element; with `place`, put the copy at that point of a diagram (one undo step). */
   duplicate: (id: string, place?: { diagramKey: string; position: Pt }) => request<{ id: string }>("POST", `/elements/${enc(id)}/duplicate`, place),
-  undo: (at: MadeIn) => request<{ ok: boolean }>("POST", "/undo", undefined, { at }),
-  redo: (at: MadeIn) => request<{ ok: boolean }>("POST", "/redo", undefined, { at }),
+  undo: (at: MadeIn) => request<UndoResponse>("POST", "/undo", undefined, { at }),
+  redo: (at: MadeIn) => request<UndoResponse>("POST", "/redo", undefined, { at }),
   codeTree: (path = "") => request<{ entries: { name: string; path: string; type: "dir" | "file" }[] }>("GET", `/code/tree?path=${enc(path)}`),
   /** The files behind an element's code paths (folders expanded). */
   codeFiles: (owner: string) => request<{ files: string[] }>("GET", `/code/files?owner=${enc(owner)}`),

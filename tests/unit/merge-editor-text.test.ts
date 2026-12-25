@@ -6,6 +6,7 @@ import {
   behindWords,
   checkedSide,
   choiceWords,
+  choicesKey,
   choose,
   chooseAllOpen,
   countRows,
@@ -57,8 +58,9 @@ describe("counts", () => {
   });
 
   it("says how far main has moved", () => {
-    expect(behindWords(1)).toBe("Main has changed 1 object since this draft was started or last updated.");
-    expect(behindWords(0)).toBe("Main has not changed since this draft was started or last updated.");
+    expect(behindWords({ behind: 1, mainChanged: true })).toBe("Main has changed 1 object since this draft was started or last updated.");
+    expect(behindWords({ behind: 0, mainChanged: true })).toBe("Only places or styles changed in main since this draft was started or last updated.");
+    expect(behindWords({ behind: 0, mainChanged: false })).toBe("Main has not changed since this draft was started or last updated.");
   });
 });
 
@@ -83,6 +85,13 @@ describe("choices", () => {
     expect(withoutUnused(made, [])).toBe(made);
   });
 
+  it("gives the same key to the same choices in any order, and another to another side", () => {
+    const one = choose(choose({}, row("el:a"), "main"), row("el:b"), "draft");
+    const other = choose(choose({}, row("el:b"), "draft"), row("el:a"), "main");
+    expect(choicesKey(one)).toBe(choicesKey(other));
+    expect(choicesKey(choose(one, row("el:a"), "draft"))).not.toBe(choicesKey(one));
+  });
+
   it("shows a choice as made only for the row as it was chosen on", () => {
     const made = choose({}, row("el:a"), "main");
     expect(checkedSide(row("el:a"), made)).toBe("main");
@@ -104,7 +113,7 @@ describe("words", () => {
   it("names what a choice brings and takes", () => {
     expect(effectLines("el:a", option("draft", { brings: ['Container "B"', 'Container "C"'], bringsMore: 3 }))).toEqual(['Also comes back: Container "B", Container "C" and 3 more']);
     expect(effectLines("el:a", option("main", { drops: ['Relationship "calls"'] }))).toEqual(['Also goes: Relationship "calls"']);
-    expect(effectLines("el:a", option("both", { newId: "cache-2" }))).toEqual(["The draft's gets the new ID cache-2."]);
+    expect(effectLines("el:a", option("both", { newId: "cache-2" }))).toEqual(["The draft's gets the new ID cache-2.", "Comments stay with main's one."]);
     expect(effectLines("dec:0006-x.md", option("both", { newId: "0007" }))).toEqual(["The draft's gets the new number 0007."]);
   });
 
@@ -114,11 +123,14 @@ describe("words", () => {
     );
   });
 
+  it("adds what nobody was asked about to the notice", () => {
+    expect(updatedNotice({ renumbered: [], renamed: [] }, ["A note.", "Another."])).toBe("The draft has main's changes now. Undo puts it back. Also: A note. Another.");
+  });
+
   it("offers the update from the Apply dialog only when it can help", () => {
     const model = { label: 'Container "A"', reason: "Changed in both main and the draft, differently." };
     const code = { label: "File src/a.ts", reason: "Changed in the code folder since the draft planned a change to it." };
-    expect(updateHelps(1, [code, model])).toBe(true);
-    expect(updateHelps(1, [code])).toBe(false);
-    expect(updateHelps(0, [model])).toBe(false);
+    expect(updateHelps([code, model])).toBe(true);
+    expect(updateHelps([code])).toBe(false);
   });
 });

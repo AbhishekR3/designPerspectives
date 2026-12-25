@@ -247,6 +247,8 @@ export default function App({
   /** The import page: the page itself, a level on it, or the guided import (`p=import/interview/...`). */
   const importAt = importRoute(page);
   const importOpen = importAt !== null;
+  /** Set below, where the move to another version is: `useModel` offers it after an undo. */
+  const openDraftRef = useRef<(id: string) => void>(() => undefined);
   const { endComparison, recent, state, diagram, gone, version, versionRef, loading, settled, changes, loadError, retryLoad, loadDiagram, refresh, switchVersion, mutate, doHistory } = useModel({
     keyRef,
     setKey,
@@ -256,6 +258,7 @@ export default function App({
     setOverlay,
     filters,
     setFilters,
+    openDraft: openDraftRef,
   });
   // Findings (MOD-19): one instance, for the page, the overlay, the toolbar badge and the bell.
   const findings = useFindings(state, mutate, findingsOpen || rulesOpen || characteristicsOpen || overlay?.kind === "findings");
@@ -480,6 +483,12 @@ export default function App({
   };
   /** Another model version (or comparison), chosen by the person (a switch clears the selection). */
   const switchTo = (model: string, compare: string | null) => void move({ version: versionKey(model, compare), selection: null }, () => void switchVersion(model, compare));
+  openDraftRef.current = (id) =>
+    void move({ version: versionKey(`draft:${id}`, "base"), selection: null }, () => {
+      notify.clearReport();
+      // The button goes with its notice: the focus goes on to the strip of the draft.
+      void switchVersion(`draft:${id}`, "base").then(keepFocus);
+    });
 
   // System testing mode (`t=1`): only on the main model without a comparison; the model cannot be edited while it is on.
   const { testing: testingParam, setTesting } = useTestingParam(keyRef);
@@ -2372,10 +2381,11 @@ export default function App({
               note={applyNote(state)}
               permissions={state.permissions}
               onClose={() => setModal(null)}
-              behind={state.drafts.find((d) => d.id === modal.draftId)?.behind ?? 0}
               onUpdate={mayUpdate(modal.draftId) ? () => openUpdate(modal.draftId, modal.title, true) : undefined}
               onApplied={(r, accepted, next) => {
                 setModal(null);
+                // A report about an earlier undo is out of date now.
+                notify.clearReport();
                 if (r.kept) {
                   // An import draft with items that are not accepted stays open, with only those items left in it.
                   notify.success(
@@ -2397,7 +2407,7 @@ export default function App({
               onClose={closeUpdate}
               beforeUpdate={() => confirmMove({ version: versionKey(`draft:${modal.draftId}`, "base"), selection: null })}
               onApply={modal.thenApply ? () => setModal({ type: "apply", draftId: modal.draftId, title: modal.title }) : undefined}
-              onUpdated={(r) => {
+              onUpdated={(r, notes) => {
                 const ref = `draft:${modal.draftId}`;
                 // The draft shown keeps what it is compared with; another draft opens with its changes.
                 void switchVersion(ref, version.model === ref ? version.compare : "base").then(() => {
@@ -2405,7 +2415,9 @@ export default function App({
                 });
                 if (modal.thenApply) return;
                 closeUpdate();
-                notify.info(updatedNotice(r));
+                // What nobody was asked about has to be read.
+                if (notes.length) notify.report(updatedNotice(r, notes));
+                else notify.info(updatedNotice(r, notes));
               }}
             />
           )}

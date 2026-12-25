@@ -141,7 +141,7 @@ function DraftRow({
                   data-testid="draft-update"
                 >
                   Update from main…
-                  {d.behind <= 0 && <span className="muted small">Main has not changed</span>}
+                  {d.behind <= 0 && <span className="muted small">No object changed in main</span>}
                 </button>
               )}
               {canEditDraft && (

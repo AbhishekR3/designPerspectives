@@ -125,10 +125,15 @@ export function FieldDiff({ f, added = false }: { f: FieldChange; added?: boolea
   return (
     <div className={`field-diff small${f.field === "reason" ? " as-typed" : ""}`}>
       <div className="muted">{f.label}</div>
+      {/* The colour and the line through say which is which only to the eye. */}
       {!added && (
-        <div className="before" title="Before">
-          {words ? words.before : fieldShown(f, f.before)}
-        </div>
+        <>
+          <span className="visually-hidden">Before: </span>
+          <div className="before" title="Before">
+            {words ? words.before : fieldShown(f, f.before)}
+          </div>
+          <span className="visually-hidden">After: </span>
+        </>
       )}
       <div className="after" title={added ? undefined : "After"}>
         {words ? words.after : fieldShown(f, f.after)}

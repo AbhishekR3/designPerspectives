@@ -1,5 +1,5 @@
 /** "Update from main…": a draft gets what main changed since it was started, and a person decides each conflict (DRF-01). */
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { api, ApiError } from "../api";
 import { errorMessage } from "../common/notify";
@@ -12,6 +12,7 @@ import {
   behindWords,
   checkedSide,
   choiceWords,
+  choicesKey,
   choose,
   chooseAllOpen,
   effectLines,
@@ -44,8 +45,8 @@ export function MergeEditor({
   onClose(): void;
   /** Asked before the draft is updated (the draft is shown after it): false updates nothing. */
   beforeUpdate(): Promise<boolean>;
-  /** The draft was updated. With `onApply` the dialog stays for its last step, else the app closes it. */
-  onUpdated(r: RebaseResponse): void;
+  /** The draft was updated; `notes`: what nobody was asked about. With `onApply` the dialog stays for its last step, else the app closes it. */
+  onUpdated(r: RebaseResponse, notes: readonly string[]): void;
   /** Set when the person came from the Apply dialog: after the update they can go on with applying. */
   onApply?(): void;
 }) {
@@ -55,7 +56,9 @@ export function MergeEditor({
   const chosen = useRef<Choices>({});
   const [asking, setAsking] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<RebaseResponse | null>(null);
+  const [done, setDone] = useState<(RebaseResponse & { notes: readonly string[] }) | null>(null);
+  // Which choices the preview on screen is the answer to.
+  const [answered, setAnswered] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const status = useRef<HTMLParagraphElement>(null);
   const name = useId();
@@ -66,10 +69,29 @@ export function MergeEditor({
     chosen.current = next;
     setChoices(next);
   };
+  const list = useRef<HTMLDivElement>(null);
+  // The row the person decided last, and where it stood before the answer to that choice is shown.
+  const decided = useRef<string | null>(null);
+  const stood = useRef<number | null>(null);
+  const rowTop = (key: string): number | null => [...(list.current?.querySelectorAll<HTMLElement>("[data-key]") ?? [])].find((el) => el.dataset.key === key)?.getBoundingClientRect().top ?? null;
   const show = (p: RebasePreview) => {
+    stood.current = decided.current === null ? null : rowTop(decided.current);
     setPreview(p);
-    setAll(withoutUnused(chosen.current, p.unused));
+    const kept = withoutUnused(chosen.current, p.unused);
+    setAll(kept);
+    setAnswered(choicesKey(kept));
   };
+  // What appears above the row the person is at (new rows) must not move it: the dialog scrolls by the difference.
+  useLayoutEffect(() => {
+    // The control that had the focus can be gone with the new answer (its row, or its choices): the focus stays in the dialog.
+    if (preview && document.activeElement === document.body) status.current?.focus();
+    const [key, was] = [decided.current, stood.current];
+    stood.current = null;
+    if (key === null || was === null) return;
+    const now = rowTop(key);
+    const box = list.current?.closest<HTMLElement>(".modal");
+    if (now !== null && box && now !== was) box.scrollTop += now - was;
+  }, [preview]);
 
   const ask = useCallback(
     async (keepError = false) => {
@@ -105,7 +127,9 @@ export function MergeEditor({
     return () => void count.current++;
   }, [ask]);
 
-  const change = (next: Choices) => {
+  const change = (next: Choices, at: string | null) => {
+    if (busy) return;
+    decided.current = at;
     setAll(next);
     void ask();
   };
@@ -119,8 +143,9 @@ export function MergeEditor({
 
   const rows = preview?.rows ?? [];
   const left = leftWords(rows);
-  const nothingToDo = preview?.behind === 0;
-  const cannot = !preview || preview.open > 0 || nothingToDo || asking || busy;
+  // The choices on screen are not the ones the preview answered: asking for them failed, or is on its way.
+  const stale = !!preview && answered !== choicesKey(choices);
+  const cannot = !preview || !preview.mainChanged || preview.open > 0 || stale || asking || busy;
 
   const update = async () => {
     if (cannot) return;
@@ -128,10 +153,11 @@ export function MergeEditor({
     flushSync(() => setBusy(true));
     if (!(await beforeUpdate())) return setBusy(false);
     setError(null);
+    const notes = preview.notes ?? [];
     try {
       const r = await api.rebaseDraft(draftId, sentChoices(chosen.current));
-      if (onApply) setDone(r);
-      onUpdated(r);
+      if (onApply) setDone({ ...r, notes });
+      onUpdated(r, notes);
     } catch (e) {
       setBusy(false);
       if (e instanceof ApiError && e.rebase) {
@@ -148,13 +174,18 @@ export function MergeEditor({
   };
 
   const heading = `Update "${title}" from main`;
+  // A choice that is not used changes no count, so it is said on its own. After a refused update the error says it.
+  const unused = error ? undefined : rows.find((r) => r.key === decided.current)?.problem;
 
   if (done)
     return (
       // A dialog of its own: the button that was pressed is gone, so the focus has to move in again.
-      <Modal key="done" title={heading} onClose={onClose} testId="update-dialog">
-        <p data-testid="update-done">The draft has main's changes now. Undo puts it back.</p>
+      <Modal key="done" title={heading} onClose={onClose} testId="update-dialog" describedBy={`${name}-about`}>
+        <p id={`${name}-about`} data-testid="update-done">
+          The draft has main's changes now. Undo puts it back.
+        </p>
         <Renames numbers={done.renumbered} ids={done.renamed} />
+        <Also notes={done.notes} />
         <div className="modal-actions">
           <span className="spacer" />
           <button onClick={onClose} data-testid="update-close">
@@ -170,22 +201,36 @@ export function MergeEditor({
   const changes = preview?.changes;
   const count = changes ? changes.summary.added + changes.summary.changed + changes.summary.removed + changes.summary.code : 0;
   return (
-    <Modal title={heading} onClose={onClose} guard={busy ? () => Promise.resolve(false) : confirmLeave} wide testId="update-dialog">
-      <p className="merge-intro">This brings what changed in main into the draft. Main itself is not changed.</p>
+    <Modal title={heading} onClose={onClose} guard={busy ? () => Promise.resolve(false) : confirmLeave} wide testId="update-dialog" describedBy={`${name}-about`}>
+      <p id={`${name}-about`} className="merge-intro">
+        This brings what changed in main into the draft. Main itself is not changed.
+      </p>
       {preview && (
         <p className="merge-intro" data-testid="update-behind">
-          {behindWords(preview.behind)}
+          {behindWords(preview)}
         </p>
       )}
       {/* Always there, so that a change of the count is announced. */}
       <p ref={status} className="merge-status" tabIndex={-1} data-autofocus aria-live="polite" aria-atomic="true" data-testid="update-status">
-        {preview ? (nothingToDo ? "There is nothing to update." : headline(rows)) : error ? "" : "Checking…"}
+        {preview ? headline(rows) : error ? "" : "Checking…"}
       </p>
+      <div className="visually-hidden" role="status" data-testid="update-unused">
+        {unused ? `Your choice is not used. ${unused}` : ""}
+      </div>
       {error && (
         <div className="dialog-error" role="alert" data-testid="update-error">
           {error}{" "}
-          {!preview && (
-            <button type="button" className="small" onClick={() => void ask()}>
+          {(!preview || (stale && !asking)) && !busy && (
+            <button
+              type="button"
+              className="small"
+              onClick={() => {
+                // The button goes while the question is on its way: the focus goes on to the count.
+                flushSync(() => void ask());
+                status.current?.focus();
+              }}
+              data-testid="update-retry"
+            >
               Try again
             </button>
           )}
@@ -203,10 +248,11 @@ export function MergeEditor({
               key={side}
               type="button"
               className="small"
+              disabled={busy}
               onClick={() => {
                 // These buttons go once nothing is left for them: the focus stays in the dialog, on the count.
                 status.current?.focus();
-                change(chooseAllOpen(chosen.current, rows, side));
+                change(chooseAllOpen(chosen.current, rows, side), null);
               }}
               data-testid={`update-all-${side}`}
             >
@@ -215,12 +261,22 @@ export function MergeEditor({
           ))}
         </div>
       )}
-      {rows.map((row, i) => (
-        <Row key={row.key || `rule-${i}`} row={row} name={`${name}-${row.key || i}`} checked={checkedSide(row, choices)} onChoose={(take) => change(choose(chosen.current, row, take))} />
-      ))}
-      {preview && changes && !nothingToDo && (
+      <div ref={list} className="merge-rows">
+        {rows.map((row, i) => (
+          <Row
+            key={row.key || `rule-${i}`}
+            row={row}
+            name={`${name}-${row.key || i}`}
+            checked={checkedSide(row, choices)}
+            busy={busy}
+            onChoose={(take) => change(choose(chosen.current, row, take), row.key)}
+          />
+        ))}
+      </div>
+      {preview && changes && (
         <div data-testid="update-result">
           <Renames numbers={preview.renumbered} ids={preview.renamed} />
+          <Also notes={preview.notes ?? []} />
           {count === 0 ? (
             <p>After the update the draft changes nothing compared with main.</p>
           ) : (
@@ -275,10 +331,25 @@ function Renames({ numbers, ids }: { numbers: RebaseResponse["renumbered"]; ids:
   );
 }
 
-/** One object that main and the draft disagree about. */
-function Row({ row, name, checked, onChoose }: { row: RebaseRow; name: string; checked: RebaseSide | null; onChoose(take: RebaseSide): void }) {
+/** What nobody is asked about and no choice names. */
+function Also({ notes }: { notes: readonly string[] }) {
+  if (!notes.length) return null;
   return (
-    <fieldset className={`merge-row${row.open ? " open" : ""}`} data-testid="update-row" data-key={row.key} aria-describedby={`${name}-why`}>
+    <div data-testid="update-notes">
+      <p>Also:</p>
+      <ul className="conflict-list">
+        {notes.map((n) => (
+          <li key={n}>{n}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** One object that main and the draft disagree about. While the update runs (`busy`) no choice can be made. */
+function Row({ row, name, checked, busy, onChoose }: { row: RebaseRow; name: string; checked: RebaseSide | null; busy: boolean; onChoose(take: RebaseSide): void }) {
+  return (
+    <fieldset disabled={busy} className={`merge-row${row.open ? " open" : ""}`} data-testid="update-row" data-key={row.key} aria-describedby={`${name}-why`}>
       <legend>{row.label}</legend>
       <div className="merge-state muted small" data-testid="update-row-state">
         {rowState(row)}

@@ -1,5 +1,5 @@
 /** Confirm applying a draft, and the draft's coding plan. */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { api, ApiError } from "../api";
 import { errorMessage } from "../common/notify";
 import { Modal } from "../panels/formParts";
@@ -9,7 +9,8 @@ import { interviewPath } from "../pages/importRoute";
 import { goOnText, nextOpen, nextSection } from "../pages/interviewText";
 import { ChangeList } from "./ChangeList";
 import { SummaryChips } from "./DraftList";
-import { updateHelps } from "./mergeEditorText";
+import { aboutCodeFile, updateHelps } from "./mergeEditorText";
+import { undoBefore, undoModelOnly } from "./undoText";
 
 /** The part of the guided import (COD-17) a draft was made from, or null. Quiet: a dialog about a draft says nothing about it. */
 const partOf = (draftId: string): Promise<string | null> =>
@@ -35,7 +36,6 @@ export function ApplyDialog({
   onClose,
   onApplied,
   beforeApply,
-  behind = 0,
   onUpdate,
 }: {
   draftId: string;
@@ -50,8 +50,6 @@ export function ApplyDialog({
   onClose(): void;
   /** Asked before the draft is applied (the main model opens after it): false applies nothing. */
   beforeApply?(): Promise<boolean>;
-  /** How far main has moved since the draft was started or last updated. */
-  behind?: number;
   /** Set for a person who may edit the draft: update it from main, to decide the conflicts there. */
   onUpdate?(): void;
   /** `next`: the address in the guided import the person goes on at. The dialog has said already that the draft is applied. */
@@ -59,9 +57,10 @@ export function ApplyDialog({
 }) {
   const [preview, setPreview] = useState<ApplyPreviewResponse | null>(null);
   const [deleteThreads, setDeleteThreads] = useState(true);
-  // The answer of an apply that dealt with comment threads, or after which the guided import goes on: shown until the person closes it (then the app is told).
+  // The answer of an apply that has something to say (threads, new numbers, what Undo will not bring back, a note), or after which the guided import goes on: shown until the person closes it (then the app is told).
   const [result, setResult] = useState<{ r: ApplyResponse; accepted: number | null; names: Map<string, string>; next: InterviewSection | null } | null>(null);
   const part = useRef<Promise<string | null> | null>(null);
+  const aboutId = useId();
   // Asked while the draft is there: once it is applied, nothing says which part it was made from.
   useEffect(() => {
     part.current = guided ? partOf(draftId) : null;
@@ -115,7 +114,7 @@ export function ApplyDialog({
       const r = await api.applyDraft(draftId, withCode, deleteThreads && conflicts.length === 0 ? mine.map((t) => t.id) : []);
       const from = r.kept ? null : ((await part.current) ?? null);
       const next = from ? await partAfter(from) : null;
-      if (next || r.threadsDeleted.length || r.threadsKept.length || r.renumbered?.length) {
+      if (next || r.threadsDeleted.length || r.threadsKept.length || r.renumbered?.length || r.undo === "model" || r.notes?.length) {
         setResult({ r, accepted, names: new Map((preview?.threads ?? []).map((t) => [t.id, t.targetName])), next });
         return;
       }
@@ -132,11 +131,14 @@ export function ApplyDialog({
   const writesCode = withCode && !!preview && preview.code.length > 0;
   const threads = preview?.threads ?? [];
   const others = threads.filter((t) => !t.mayDelete).length;
+  // The update is offered for what it can help with; a changed code file is left to the person either way.
+  const update = !!onUpdate && updateHelps(conflicts);
   if (result)
     return (
       // A dialog of its own: the button that was pressed is gone, so the focus has to move in again.
-      <Modal key="result" title={`Applied "${title}"`} onClose={() => onApplied(result.r, result.accepted)}>
-        <div data-testid="apply-threads-result">
+      <Modal key="result" title={`Applied "${title}"`} onClose={() => onApplied(result.r, result.accepted)} describedBy={aboutId}>
+        {/* Read out with the title: the focus starts on the button under it. */}
+        <div id={aboutId} data-testid="apply-threads-result">
           {result.r.renumbered?.length > 0 && (
             <ul data-testid="apply-renumbered-result">
               {result.r.renumbered.map((n) => (
@@ -167,6 +169,14 @@ export function ApplyDialog({
                 ))}
               </ul>
             </>
+          )}
+          {result.r.undo === "model" && <p data-testid="apply-undo-model">{undoModelOnly(result.r.undoReason)}</p>}
+          {result.r.notes?.length > 0 && (
+            <ul data-testid="apply-notes">
+              {result.r.notes.map((n) => (
+                <li key={n}>{n}</li>
+              ))}
+            </ul>
           )}
         </div>
         {result.next && <p>The draft is in the main model. The guided import can go on from here.</p>}
@@ -218,8 +228,9 @@ export function ApplyDialog({
           <div data-testid="apply-conflicts">
             <h4 className="danger-text">Conflicts: the draft cannot be applied</h4>
             <p className="muted small">
-              These objects or files were changed both on the main side (since the draft was made) and in the draft. Change one side so they agree, then apply again
-              {preview?.code.length ? ", or apply the model only" : ""}.
+              These objects or files were changed both on the main side (since the draft was made) and in the draft.
+              {!update && ` Change one side so they agree, then apply again${preview?.code.length ? ", or apply the model only" : ""}.`}
+              {update && conflicts.some(aboutCodeFile) && " For a code file, change one side so they agree, or apply the model only."}
             </p>
             <ul className="conflict-list">
               {conflicts.map((c, i) => (
@@ -228,9 +239,9 @@ export function ApplyDialog({
                 </li>
               ))}
             </ul>
-            {onUpdate && updateHelps(behind, conflicts) && (
+            {update && (
               <p className="apply-update">
-                <span>You can decide each conflict there. Then apply.</span>
+                <span>Update this draft from main first: there you decide each conflict. Then apply.</span>
                 <button type="button" onClick={onUpdate} data-testid="apply-update-first">
                   Update this draft first
                 </button>
@@ -297,14 +308,7 @@ export function ApplyDialog({
         )}
         {cs && conflicts.length === 0 && (
           <>
-            <p>
-              The main model will get these changes; changes made to it since the draft was made are kept.{" "}
-              {held
-                ? "The draft is not deleted."
-                : writesCode
-                  ? "The code edits are written to the code folder and the draft is deleted. Undo restores the model only, not those files or the draft."
-                  : "The draft is then deleted. Undo restores the model, not the draft."}
-            </p>
+            <p>The main model will get these changes; changes made to it since the draft was made are kept. {undoBefore(!!held, writesCode)}</p>
             <SummaryChips s={cs.summary} />
             {empty ? <p className="muted">The draft changes nothing.</p> : <ChangeList changes={cs} />}
           </>

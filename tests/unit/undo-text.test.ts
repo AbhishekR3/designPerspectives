@@ -1,0 +1,63 @@
+/** The words about undoing the apply of a draft: before it, and after an undo or a redo. */
+import { describe, expect, it } from "vitest";
+import { historyReport, undoBefore, undoModelOnly } from "../../ui/src/drafts/undoText.js";
+import type { UndoneApply } from "../../src/shared/types.js";
+
+const applied = (over: Partial<UndoneApply> = {}): UndoneApply => ({ title: "Payments split", draft: "restored", codeRestored: [], codeLeft: [], threadsRestored: 0, ...over });
+const left = (n: number) => Array.from({ length: n }, (_, i) => ({ path: `src/f${i}.ts`, reason: "It was changed since." }));
+
+describe("after an undo", () => {
+  it("says what came back, and offers the draft", () => {
+    const r = historyReport("undo", applied({ codeRestored: ["a", "b", "c"], threadsRestored: 2 }));
+    expect(r.text).toBe('The apply of "Payments split" is undone.\nThe draft is back, and so are 3 code files and 2 comments.');
+    expect(r).toMatchObject({ stays: true, offersDraft: true });
+  });
+  it("counts one and none", () => {
+    expect(historyReport("undo", applied({ codeRestored: ["a"] })).text).toContain("The draft is back, and so is 1 code file.");
+    expect(historyReport("undo", applied({ threadsRestored: 1 })).text).toContain("and so is 1 comment.");
+    expect(historyReport("undo", applied()).text).toContain("\nThe draft is back.");
+  });
+  it("names the first files that were left, then counts the rest", () => {
+    const r = historyReport("undo", applied({ codeLeft: left(5), note: "Where the old text is." }));
+    expect(r.text.split("\n").slice(2)).toEqual([
+      "5 code files were left as they are:",
+      "src/f0.ts: It was changed since.",
+      "src/f1.ts: It was changed since.",
+      "src/f2.ts: It was changed since.",
+      "And 2 more.",
+      "Where the old text is.",
+    ]);
+    expect(r.stays).toBe(true);
+  });
+  it("leaves a missing draft to the note, and says it when there is none", () => {
+    const r = historyReport("undo", applied({ draft: "missing", threadsRestored: 2, note: "The copy is not there any more." }));
+    expect(r.text).toBe('The apply of "Payments split" is undone.\n2 comments are back.\nThe copy is not there any more.');
+    expect(r).toMatchObject({ stays: true, offersDraft: false });
+    expect(historyReport("undo", applied({ draft: "missing" })).text).toContain("The draft is not back.");
+  });
+  it("says of an import applied in part that the draft stayed, and goes by itself", () => {
+    const r = historyReport("undo", applied({ draft: "kept", threadsRestored: 1 }));
+    expect(r.text).toBe('The apply of "Payments split" is undone.\nThe draft stayed, and what was accepted is back in its review.\n1 comment is back too.');
+    expect(r).toMatchObject({ stays: false, offersDraft: false });
+  });
+});
+
+describe("after a redo", () => {
+  it("is one sentence, unless something was left", () => {
+    expect(historyReport("redo", applied({ draft: "removed", codeRestored: ["a"] }))).toEqual({ text: 'The draft "Payments split" is applied again.', stays: false, offersDraft: false });
+    const r = historyReport("redo", applied({ draft: "removed", codeLeft: left(1) }));
+    expect(r.text).toContain("1 code file was left as it is:\nsrc/f0.ts: It was changed since.");
+    expect(r.stays).toBe(true);
+  });
+});
+
+describe("in the Apply dialog", () => {
+  it("says what Undo brings back", () => {
+    expect(undoBefore(false, true)).toContain("Undo brings back the model, the draft, the code files that nobody changed since and the comments deleted with it, as long as dp keeps running.");
+    expect(undoBefore(false, false)).toContain("Undo brings back the model, the draft and the comments deleted with it");
+    expect(undoBefore(true, false)).toContain("The draft is not deleted.");
+  });
+  it("says why only the model will come back", () => {
+    expect(undoModelOnly(".dp/trash must be a plain folder")).toBe("Undo will bring back the model and the comments, not the draft or the code files: .dp/trash must be a plain folder.");
+  });
+});

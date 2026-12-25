@@ -229,7 +229,7 @@ test("the menu entry says why it cannot be used until main has moved", async ({ 
   await page.getByTestId(`draft-menu-${id}`).click();
   const entry = page.getByTestId("draft-update");
   await expect(entry).toHaveAttribute("aria-disabled", "true");
-  await expect(entry).toContainText("Main has not changed");
+  await expect(entry).toContainText("No object changed in main");
   await entry.click({ force: true });
   await expect(dialog(page)).toHaveCount(0);
   await page.keyboard.press("Escape");
@@ -283,4 +283,56 @@ test.describe("a read-only server", () => {
     if (await menu.count()) await menu.click();
     await expect(page.getByTestId("draft-update")).toHaveCount(0);
   });
+});
+
+test("a conflict is decided, the draft is applied, and Undo gives the draft back: the notice names it, and it is in the list and opens", async ({ page, server }) => {
+  const id = await newDraft(server, "Card reader rework");
+  await change(server, "atm", { description: "Draft words" }, id);
+  await change(server, "atm", { description: "Main words" });
+  await showDraft(page, id);
+  await page.getByTestId("strip-update").click();
+  await row(page, "el:atm").getByTestId("choose-draft").check();
+  await dialog(page).getByTestId("update-confirm").click();
+  await expect(dialog(page)).toHaveCount(0);
+
+  await page.getByTestId("draft-apply").click();
+  await page.getByTestId("apply-confirm").click();
+  await waitUntil(async () => (await element(server, "atm")).description === "Draft words");
+  await expect(page.getByTestId(`draft-${id}`)).toHaveCount(0);
+
+  await page.getByTestId("undo").click();
+  await expect(page.getByTestId("toast-report")).toContainText("Card reader rework");
+  expect((await element(server, "atm")).description).toBe("Main words");
+  await page.getByTestId(`draft-${id}`).click();
+  await expect(page.getByTestId("draft-banner")).toContainText("Card reader rework");
+  expect((await element(server, "atm", id)).description).toBe("Draft words");
+});
+
+test("the focus stays in the dialog when its control goes, and a choice that is not used is said", async ({ page, server }) => {
+  const id = await conflicting(server, "atm", "mainframe-banking-system");
+  await showDraft(page, id);
+  await page.getByTestId("strip-update").click();
+  const status = dialog(page).getByTestId("update-status");
+  await expect(status).toHaveText("0 of 2 decided.");
+  await expect(dialog(page)).toHaveAccessibleDescription(/Main itself is not changed/);
+
+  // Main changes under the open dialog: the choice made now is about what was there before, and the count does not move.
+  await change(server, "atm", { description: "Newer words" });
+  await row(page, "el:atm").getByTestId("choose-main").focus();
+  await page.keyboard.press("Space");
+  await expect(dialog(page).getByTestId("update-unused")).toContainText("Your choice is not used.");
+
+  await page.route("**/rebase-preview", (r) => r.fulfill({ status: 500, contentType: "application/json", body: '{"detail":"The server is busy."}' }));
+  await row(page, "el:atm").getByTestId("choose-draft").check();
+  await expect(dialog(page).getByTestId("update-retry")).toBeVisible();
+  await page.unroute("**/rebase-preview");
+  await dialog(page).getByTestId("update-retry").press("Enter");
+  await expect(status).toBeFocused();
+
+  // Main takes its change back: the row the person is on goes, with its radio buttons.
+  await change(server, "atm", { description: "Draft words for atm" });
+  await row(page, "el:atm").getByTestId("choose-main").focus();
+  await page.keyboard.press("Space");
+  await expect(row(page, "el:atm")).toHaveCount(0);
+  await expect(status).toBeFocused();
 });
