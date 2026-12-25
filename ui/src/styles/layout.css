@@ -386,6 +386,10 @@ button.link.tree-link .tree-mark {
   gap: var(--space-3);
   pointer-events: none;
 }
+/* A menu of the bar that is open lies above the cards over the canvas (the checklist, BMO, the help card), not above a page. */
+.topbar:has(.pop-menu) {
+  z-index: calc(var(--z-help) + 1);
+}
 .topbar > * > *,
 .topbar-left > * {
   pointer-events: auto;

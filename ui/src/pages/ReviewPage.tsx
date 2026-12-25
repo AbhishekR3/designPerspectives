@@ -12,7 +12,7 @@ import { Icon } from "../common/icons";
 import { notify } from "../common/notify";
 import { plural } from "../common/plural";
 import { groupRows, newReviewPage, progressPercent, progressText, reviewLock, reviewName, reviewPage, rowsLeft, rowState, verdictsText, whereText, type ReviewAt } from "../common/reviewText";
-import { placeOf, type Place } from "../common/unsavedRegistry";
+import { placeOf, unsavedIn, type Place } from "../common/unsavedRegistry";
 import type { ChecklistApi } from "../hooks/useChecklist";
 import type { FindingsApi } from "../hooks/useFindings";
 import { useFindingTargets } from "../hooks/useFindingTargets";
@@ -60,7 +60,10 @@ export function ReviewPage(p: Props) {
   const review = useReview(state, checklist, id, () => void p.comments.reload());
   const lock = reviewLock({ ref: state.model.ref, readOnlyServer: state.readOnlyServer, can: checklist.can });
   const reviews = checklist.data?.reviews ?? null;
-  const summary = review.data?.review ?? reviews?.find((r) => r.id === id) ?? null;
+  // Deleted by somebody else while something typed in it is not saved: the rows stay, so that the text can be copied.
+  const kept = review.gone && review.data !== null && unsavedIn("page:review");
+  const data = review.gone && !kept ? null : review.data;
+  const summary = data?.review ?? reviews?.find((r) => r.id === id) ?? null;
 
   // Escape closes the page, as on the Findings page: only for the page's own focus, not while something is being typed that takes
   // the key itself, and not from inside the form that starts a review, whose ticks would go.
@@ -89,6 +92,14 @@ export function ReviewPage(p: Props) {
     root.current?.querySelector(".notes-body-wrap")?.scrollTo({ top: 0 });
     heading.current?.focus();
   }, [place]);
+
+  /** The button that opens the review's version has the focus. It goes once the review is there in that version: the focus goes to the heading then. */
+  const onOpener = useRef(false);
+  useEffect(() => {
+    if (!onOpener.current || document.activeElement !== document.body) return;
+    onOpener.current = false;
+    heading.current?.focus();
+  });
 
   /** Start the review and show it, unless the person went elsewhere meanwhile: a notice says where it is then. */
   const start = async (body: DesignReviewRequest): Promise<boolean> => {
@@ -142,8 +153,8 @@ export function ReviewPage(p: Props) {
           <ReviewStart state={state} scope={at.scope} onScope={(scope) => onGo(newReviewPage(scope), { replace: true })} onStart={start} onOpenReference={p.onOpenReference} />
         )}
         {id !== null && review.gone && (
-          <p role="alert" data-testid="review-gone">
-            There is no review “{id}” here. It may have been deleted.
+          <p role="alert" className={kept ? "warning" : undefined} data-testid="review-gone">
+            {kept ? "This review was deleted. What you typed is not saved. Copy your text to keep it." : `There is no review “${id}” here. It may have been deleted.`}
           </p>
         )}
         {id !== null && review.error && (
@@ -169,7 +180,7 @@ export function ReviewPage(p: Props) {
             Loading…
           </p>
         )}
-        {review.data && <OneReview key={review.data.review.id} data={review.data} review={review} lock={lock} say={setSaid} onDeleted={deleted} root={root} page={p} />}
+        {data && <OneReview key={data.review.id} data={data} review={review} lock={lock} say={setSaid} onDeleted={deleted} root={root} onOpener={onOpener} page={p} />}
       </div>
     </div>
   );
@@ -223,10 +234,12 @@ interface OneProps {
   onDeleted(from: Place): void;
   /** The element around the page. */
   root: RefObject<HTMLElement | null>;
+  /** Whether the button that opens the review's version has the focus. */
+  onOpener: RefObject<boolean>;
   page: Props;
 }
 
-function OneReview({ data, review, lock, say, onDeleted, root, page: p }: OneProps) {
+function OneReview({ data, review, lock, say, onDeleted, root, onOpener, page: p }: OneProps) {
   const { state, comments, findings } = p;
   const { review: r, rows } = data;
   const uid = useId();
@@ -275,6 +288,7 @@ function OneReview({ data, review, lock, say, onDeleted, root, page: p }: OnePro
     scope: r.scope,
     scopeMissing: !!r.missing,
     can,
+    gone: review.gone,
     dpHere: here,
     comments,
     canAcknowledge: p.canAcknowledge && here,
@@ -323,7 +337,13 @@ function OneReview({ data, review, lock, say, onDeleted, root, page: p }: OnePro
           <div className="dreview-where" role="note" data-testid="review-where">
             <span>{where.text}</span>
             {where.open && (
-              <button className="small" onClick={() => p.onOpenVersion(where.open!.model)} data-testid="review-open-version">
+              <button
+                className="small"
+                onClick={() => p.onOpenVersion(where.open!.model)}
+                onFocus={() => (onOpener.current = true)}
+                onBlur={() => (onOpener.current = false)}
+                data-testid="review-open-version"
+              >
                 {where.open.label}
               </button>
             )}
@@ -360,7 +380,7 @@ function OneReview({ data, review, lock, say, onDeleted, root, page: p }: OnePro
             </button>
           </div>
           <span className="grow" />
-          {!lock && (
+          {!lock && !review.gone && (
             <button className="small danger" onClick={() => void remove()} data-testid="review-delete">
               Delete this review
             </button>

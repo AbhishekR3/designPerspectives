@@ -2,12 +2,9 @@ import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction }
 import type { CanvasHandle, ContextTarget } from "../canvas/Canvas";
 import type { NodeActions } from "../canvas/BoxesAndLines";
 import { selectedNodeIds, type AppState, type Diagram, type Pt, type Selection } from "../types";
-import { dialogOpen, isTyping, undoBlocked } from "../panels/formParts";
+import { dialogOpen, isTyping, plainInput, undoBlocked } from "../panels/formParts";
 import { diagramEditable, relationshipToDelete } from "../contextMenus";
 import { unsavedMessages } from "../common/unsavedRegistry";
-
-/** A checkbox, a radio button or an input that is a button: it can have the focus, but nothing is typed into it (`isTyping` counts every input). */
-const plainInput = (target: EventTarget | null): boolean => target instanceof HTMLInputElement && ["checkbox", "radio", "button"].includes(target.type);
 
 /** A box of the diagram, or the frame the canvas library draws around several: the places where the library has arrow keys of its own. */
 const onBox = (target: EventTarget | null): boolean => target instanceof Element && target.closest(".react-flow__node, .react-flow__nodesselection") !== null;

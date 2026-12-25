@@ -55,6 +55,9 @@ export const unsavedFix = (): string | undefined => [...entries].find((e) => e.i
 
 const dirtyIn = (leaves: Leaves): GuardEntry[] => [...entries].filter((e) => (leaves.includes("*") || leaves.includes(e.scope)) && e.isDirty());
 
+/** True while a form that lives in `scope` has unsaved changes. */
+export const unsavedIn = (scope: GuardScope): boolean => dirtyIn([scope]).length > 0;
+
 /**
  * Where the person is: a page of the server (`hub`), or a project's diagram in a model version, with the page over it
  * (`decisions/0003` when the Decisions page shows one) and the selected object (its key, or null).

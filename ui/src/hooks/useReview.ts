@@ -18,7 +18,7 @@ export interface ReviewApi {
   stale: boolean;
   /** Why the last load failed. */
   error: string | null;
-  /** There is no such review. */
+  /** There is no such review; `data` is then what was there before somebody deleted it. */
   gone: boolean;
   loading: boolean;
   /** Ask again; resolves when the answer is there. */
@@ -172,7 +172,7 @@ export function useReview(state: AppState, checklist: ChecklistApi, id: string |
   const data = held && held.id === id ? held.data : null;
   const failure = failed && failed.of === of && failed.id === id ? failed : null;
   return {
-    data: failure?.gone ? null : data,
+    data,
     stale: !!held && held.of !== of,
     error: failure && !failure.gone ? failure.text : null,
     gone: !!failure?.gone,
