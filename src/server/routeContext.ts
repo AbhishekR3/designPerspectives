@@ -64,7 +64,7 @@ export interface Selection {
   /** Where each version reads source files from. */
   code: CodeSource;
   cmpCode: CodeSource | null;
-  /** Files the shown draft plans to edit. */
+  /** Files the shown draft plans to edit, and those of the draft it is compared with. */
   planned: string[];
   /** The signed-in person making the request, else null: who changed a draft (`changed` in draft.json, DRF-03). */
   person: string | null;
@@ -127,7 +127,12 @@ export function state(project: Project, readOnly = false, sel?: Selection, draft
       ...(typeof g.description === "string" && g.description ? { description: g.description } : {}),
       values: g.values.map((v) => ({ name: v.name, color: v.color })),
     })),
-    characteristics: sc.characteristics.map((c) => ({ name: c.name, description: c.description })),
+    characteristics: sc.characteristics.map((c) => ({
+      name: c.name,
+      description: c.description,
+      ...(typeof c.category === "string" ? { category: c.category } : {}),
+      ...(typeof c.measure === "string" ? { measure: c.measure } : {}),
+    })),
     costSettings: { currency: sc.cost.currency, bands: sc.cost.bands.map((b) => ({ name: b.name, max: b.max ?? null, color: b.color })) },
     rulesSettings: readRules(sc),
     lenses: lenses.map((l) => ({ ...lensData(l), defaultOverlay: l.defaultOverlay ?? null, builtin: l.builtin }) as unknown as Lens),
@@ -474,7 +479,9 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
       [cmp, cmpTitle, cmpCode] = resolveCompare(ref, against, dots);
       cmp.reloadIfChanged();
     }
-    const planned = ref.startsWith("draft:") ? [...drafts.codePlan(draftId(ref)).files().keys()] : [];
+    // Both drafts' files: a file that only the other one plans, and that no component maps, is a difference too.
+    const inDrafts = [ref, against].filter((r) => r?.startsWith("draft:")).map((r) => draftId(r!));
+    const planned = [...new Set(inDrafts.flatMap((id) => [...drafts.codePlan(id).files().keys()]))];
     await selection.run({ src: s, ref, title, cmp, cmpRef: against, cmpTitle, code, cmpCode, planned, person: who(c).user?.name ?? null }, next);
   };
 

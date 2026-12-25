@@ -1553,6 +1553,11 @@
       "permission": "open"
     },
     {
+      "method": "GET",
+      "path": "/api/characteristics",
+      "permission": "open"
+    },
+    {
       "method": "PUT",
       "path": "/api/characteristics",
       "permission": "edit"

@@ -13,6 +13,7 @@
  */
 
 import { deepEqual, isObj, ordered, type Obj } from "./util.js";
+import { QUALITY } from "../shared/characteristics.js";
 import { LEVELS, SECTIONS, type CharacteristicDef, type CostSettings, type EdgeLayout, type Lens, type Level, type Pt, type Section, type Style, type TagGroup } from "../shared/types.js";
 
 export { LEVELS, SECTIONS };
@@ -36,6 +37,15 @@ export const DEFAULT_CHARACTERISTICS: CharacteristicDef[] = [
   { name: "Modularity", description: "How well it is divided into independent parts." },
   { name: "Security", description: "Protection of data and functions from misuse." },
   { name: "Simplicity", description: "How easy it is to understand." },
+];
+
+/**
+ * The list a new project starts with (`initProject` writes it). DEFAULT_CHARACTERISTICS stays as it is: it says what a file with no
+ * list means, so a project that exists does not gain a characteristic.
+ */
+export const NEW_PROJECT_CHARACTERISTICS: readonly CharacteristicDef[] = [
+  ...DEFAULT_CHARACTERISTICS,
+  { name: "Extensibility", description: "How easily new functions can be added without changing what is there.", category: QUALITY },
 ];
 
 export function defaultCost(): CostSettings {
@@ -293,7 +303,7 @@ export function sidecarData(sc: Sidecar): Obj {
   const out: Obj = {
     ...sc,
     tagGroups: sc.tagGroups.map((g) => ordered({ ...g, values: g.values.map((v) => ordered(v as unknown as Obj, ["name", "color"])) } as Obj, ["name", "description", "values"])),
-    characteristics: sc.characteristics.map((c) => ordered(c as unknown as Obj, ["name", "description"])),
+    characteristics: sc.characteristics.map((c) => ordered(c as unknown as Obj, ["name", "description", "category", "measure"])),
     cost: costData(sc.cost),
     lenses: sc.lenses.map(lensFileData),
     styles,

@@ -33,13 +33,15 @@
  * and values compare the way the files do.
  */
 
-import { isObj, type Obj } from "./util.js";
+import { inlineJson, isObj, type Obj } from "./util.js";
 import { ackProblems, ACKS_KEY, acksStoredCanonically, readAcks, ruleOf, writeAcks, type StoredAck } from "./ackData.js";
 import { readStickies, STICKIES_KEY, storedCanonically, writeStickies, type StoredSticky } from "./stickyData.js";
 import { parseKey, VIEW_LIST_OF_LEVEL } from "./diagrams.js";
 import { sidecarData, toSidecar, type Sidecar } from "./designPerspectivesFile.js";
+import { CHARS_KEY, firstRows, isRatingRow, ratingBy, sameStars } from "./modelEdits.js";
 import { rulesFromPieces, rulesPieces, type RulesPieces } from "./rulesData.js";
 import { toWorkspace, VIEW_LISTS, workspaceData, type Kind, type Workspace } from "./workspace.js";
+import { withoutPerson } from "../shared/characteristics.js";
 import { inlineMarkdown, inlineText, markdownBlocks } from "../shared/markdown.js";
 import type { Decision } from "../shared/types.js";
 import type { RoleDef } from "../shared/permissions.js";
@@ -86,6 +88,53 @@ export function canon(v: unknown): string {
 }
 
 export const sameUnit = (a: Unit | undefined, b: Unit | undefined): boolean => a === b || (a !== undefined && b !== undefined && canon(a) === canon(b));
+
+type ElementUnit = Extract<Unit, { t: "el" }>;
+
+/** The rating rows an element's unit holds as text; null when it has none, or a value that is no list. */
+function ratingsIn(u: ElementUnit): { props: Obj; rows: unknown[] } | null {
+  const props = u.v.properties;
+  const raw = isObj(props) ? props[CHARS_KEY] : undefined;
+  if (!isObj(props) || typeof raw !== "string") return null;
+  try {
+    const rows: unknown = JSON.parse(raw);
+    return Array.isArray(rows) ? { props, rows } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether two versions of an element differ in nothing but who set the stars of its rating rows, and when (`by` and `date`, MOD-14).
+ * For a comparison only: both sides must have such rows, and any other difference, in the rows or elsewhere, is one.
+ */
+export function onlyRatersDiffer(a: Unit | undefined, b: Unit | undefined): boolean {
+  if (a?.t !== "el" || b?.t !== "el") return false;
+  const [ra, rb] = [ratingsIn(a), ratingsIn(b)];
+  if (!ra || !rb || canon(ra.rows) === canon(rb.rows)) return false;
+  const text = (u: ElementUnit, r: { props: Obj; rows: unknown[] }): string => {
+    const rows = r.rows.map((x) => (isRatingRow(x) ? withoutPerson([x])[0] : x));
+    return canon({ ...u, v: { ...u.v, properties: { ...r.props, [CHARS_KEY]: rows } } });
+  };
+  return text(a, ra) === text(b, rb);
+}
+
+/** The element `u` with who and when from `from`, on every rating row that has the same stars there. The stars, and everything else, are `u`'s. */
+export function withRatersOf(u: Unit | undefined, from: Unit | undefined): Unit | undefined {
+  if (u?.t !== "el" || from?.t !== "el") return u;
+  const [mine, theirs] = [ratingsIn(u), ratingsIn(from)];
+  if (!mine || !theirs) return u;
+  const other = firstRows(theirs.rows.filter(isRatingRow));
+  let changed = false;
+  const rows = mine.rows.map((x) => {
+    if (!isRatingRow(x)) return x;
+    const row = other.get(x.name);
+    if (!row || !sameStars(row, x) || (row.by === x.by && row.date === x.date)) return x;
+    changed = true;
+    return ratingBy(x, row);
+  });
+  return changed ? { ...u, v: { ...u.v, properties: { ...mine.props, [CHARS_KEY]: inlineJson(rows) } } } : u;
+}
 
 const SIDECAR_SPLIT = new Set(["tagGroups", "lenses", "styles", "layouts"]);
 const LAYOUT_SECTIONS = ["sizes", "edges", "positions"];

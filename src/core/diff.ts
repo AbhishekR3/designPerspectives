@@ -6,6 +6,8 @@
  * setting of kind "diagram" with the field Attachments; other changes to a diagram's view are not reported. An
  * acknowledgement of a finding (`dp.acks`, ackData.ts) is a change of its own: the object that holds it is not changed by it.
  * The rules settings (rulesData.ts) are settings of kind "rules", one per preset and per rule, with before and after in words.
+ * Who set a rating, and when, is in no change set and on no ghost (MOD-14): a change set goes to the change list, to History, to
+ * `dp diff` and to BMO. An element that differs in that alone says so (`ratingsSetAgain`).
  *
  * Fields are compared on the summaries the UI shows (`elementSummary`, `relationshipSummary`),
  * so a change is reported in the same terms the property panel uses. Positions, sizes, line
@@ -20,13 +22,14 @@ import { flowDiagram, listFlows } from "./flows.js";
 import { ImportReader } from "./importReader.js";
 import { attachmentsOf, buildIndex, CODE_KEY, elementSummary, getJson, relationshipSummary, type Index } from "./modelEdits.js";
 import type { Sidecar } from "./designPerspectivesFile.js";
-import { canon, flatten, isLayoutUnit, PROJECT_HOLDER, sameUnit, stickyExcerpt, unitLabel, type Unit, type Units } from "./modelUnits.js";
+import { canon, flatten, isLayoutUnit, onlyRatersDiffer, PROJECT_HOLDER, sameUnit, stickyExcerpt, unitLabel, type Unit, type Units } from "./modelUnits.js";
 import type { StoredSticky } from "./stickyData.js";
 import { diffRoles, presetRoles, roleChangeText } from "./roles.js";
 import { moreOf, paramsOf, readOverride, readRules, takeApart } from "./rulesData.js";
 import type { RoleDef } from "../shared/permissions.js";
 import { isObj, type Obj } from "./util.js";
 import type { Workspace } from "./workspace.js";
+import { SAME_STARS, withoutPerson } from "../shared/characteristics.js";
 import { canChangeSeverity, canSwitch, fittingParam, isRuleId, PRESET_IDS, RULE_IDS, ruleDef, ruleState, ruleTitle, type RuleOverride, type RuleParam, type RulesSettings } from "../shared/rules.js";
 import type { ChangeSet, CodeChange, Decision, Diagram, DiagramEdge, FieldChange, FindingSeverity, Flow, ObjectChange } from "../shared/types.js";
 
@@ -120,6 +123,7 @@ const DECISION_FIELDS: [keyof Decision, string][] = [
   ["links", "Links"],
   ["attachments", "Attachments"],
   ["assumptions", "Assumptions"],
+  ["impacts", "Expected impact"],
   ["proposedBy", "Proposed by"],
   ["triggers", "Revisit triggers"],
 ];
@@ -147,6 +151,17 @@ function fieldChanges(a: Record<string, unknown>, b: Record<string, unknown>, fi
 const tagValueNames = (values: unknown): string[] => (Array.isArray(values) ? values.map((v) => String((v as { name?: unknown } | null)?.name ?? "")) : []);
 
 const OTHER: FieldChange = { field: "other", label: "Other data", before: null, after: null };
+/** The stars of an element are the same ones, set again: only who and when differ, which a diff does not name. */
+const SET_AGAIN: FieldChange = { field: "ratingsSetAgain", label: "Characteristics", before: null, after: SAME_STARS };
+
+/** An element as it is compared: its summary, with rating rows that do not say who set them and when. */
+function comparedElement(idx: Index, id: string): Record<string, unknown> {
+  const summary = elementSummary(idx, id);
+  return { ...summary, characteristics: withoutPerson(summary.characteristics) };
+}
+
+/** A decision as it is compared: an `impacts:` that is no list shows as it is written, so a change of it has a name. */
+const comparedDecision = (d: Decision): Record<string, unknown> => ({ ...d, impacts: d.impactsRaw ?? d.impacts });
 
 /** Compare `before` (e.g. a draft's base) with `after` (the draft). */
 export function diffModels(before: Snapshot, after: Snapshot, against: string, code?: CodePair): ChangeSet {
@@ -172,14 +187,15 @@ export function diffModels(before: Snapshot, after: Snapshot, against: string, c
     const inA = ia.elements.has(id);
     const inB = ib.elements.has(id);
     if (inA && inB) {
-      if (sameUnit(ua.get(`el:${id}`), ub.get(`el:${id}`))) continue;
-      const sa = elementSummary(ia, id) as unknown as Record<string, unknown>;
-      const sb = elementSummary(ib, id) as unknown as Record<string, unknown>;
+      const [va, vb] = [ua.get(`el:${id}`), ub.get(`el:${id}`)];
+      if (sameUnit(va, vb)) continue;
+      const sa = comparedElement(ia, id);
+      const sb = comparedElement(ib, id);
       const fields = fieldChanges(sa, sb, ELEMENT_FIELDS);
       const pa = ia.parentOf(id);
       const pb = ib.parentOf(id);
       if (pa !== pb) fields.unshift({ field: "parent", label: "Parent", before: pa ? ia.el(pa).name : null, after: pb ? ib.el(pb).name : null });
-      elements.push(objChange("element", ib.kindOf(id), id, String(sb.name), "changed", fields.length ? fields : [OTHER], homeKey(ib, id)));
+      elements.push(objChange("element", ib.kindOf(id), id, String(sb.name), "changed", fields.length ? fields : [onlyRatersDiffer(va, vb) ? SET_AGAIN : OTHER], homeKey(ib, id)));
     } else {
       const idx = inB ? ib : ia;
       elements.push(objChange("element", idx.kindOf(id), id, idx.el(id).name, inB ? "added" : "removed", [], homeKey(idx, id)));
@@ -238,7 +254,7 @@ export function diffModels(before: Snapshot, after: Snapshot, against: string, c
       const da = a?.t === "dec" ? a.v : null;
       const db = b?.t === "dec" ? b.v : null;
       const d = (db ?? da)!;
-      const fields = da && db ? fieldChanges(da as unknown as Record<string, unknown>, db as unknown as Record<string, unknown>, DECISION_FIELDS) : [];
+      const fields = da && db ? fieldChanges(comparedDecision(da), comparedDecision(db), DECISION_FIELDS) : [];
       if (da && db && !fields.length) fields.push(OTHER);
       decisions.push(objChange("decision", d.kind, d.id, `${d.id} ${d.title}`, !da ? "added" : !db ? "removed" : "changed", fields, null));
       continue;
@@ -705,7 +721,7 @@ export function compareDiagram(shown: Snapshot, other: Snapshot, key: string, cs
 
   if (!d) {
     const gone = o!;
-    for (const n of gone.nodes) Object.assign(n, { ghost: true, change: "removed" });
+    for (const n of gone.nodes) Object.assign(n, { ghost: true, change: "removed", characteristics: withoutPerson(n.characteristics) });
     for (const e of gone.edges) Object.assign(e, { ghost: true, change: "removed" });
     gone.compare = { against: cs.against, removed: true };
     gone.addable = [];
@@ -727,7 +743,7 @@ export function compareDiagram(shown: Snapshot, other: Snapshot, key: string, cs
     const shownNodes = new Set(d.nodes.map((n) => n.id));
     for (const n of o.nodes) {
       if (shownNodes.has(n.id)) continue;
-      d.nodes.push({ ...n, ghost: true, change: "removed", drillKey: null });
+      d.nodes.push({ ...n, ghost: true, change: "removed", drillKey: null, characteristics: withoutPerson(n.characteristics) });
     }
     const shownEdges = new Set(d.edges.map((e) => e.id));
     for (const e of o.edges) {

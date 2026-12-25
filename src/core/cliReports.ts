@@ -25,6 +25,7 @@ import { usedRoles } from "./roles.js";
 import { accessFacts, firstNames } from "./rules/context.js";
 import { readRules } from "./rules/settings.js";
 import type { Project } from "./project.js";
+import { ratingsChangeText } from "../shared/characteristics.js";
 import { conditionText } from "../shared/conditions.js";
 import { accessListText } from "../shared/dataAccess.js";
 import { markdownCell } from "../shared/text.js";
@@ -352,6 +353,13 @@ function fields(c: ObjectChange): string {
   return c.fields.map((f) => f.label).join(", ");
 }
 
+/** What a field was and is, for two table cells: ratings in words, only the rows that differ; the others each on their own. */
+function fieldValues(f: FieldChange): [before: unknown, after: unknown] {
+  if (f.field !== "characteristics") return [fieldValue(f, f.before), fieldValue(f, f.after)];
+  const { before, after } = ratingsChangeText(f.before, f.after);
+  return [before, after];
+}
+
 /** A field's value for a table cell: attachments by their names. */
 function fieldValue(f: FieldChange, v: unknown): unknown {
   if (f.field === "condition") return v ? conditionText(v as Condition) : "none";
@@ -472,7 +480,11 @@ export function diffMarkdown(cs: ChangeSet, before: Snapshot, after: Snapshot, b
   if (detailed.length) {
     out.push("<details><summary>Before and after</summary>", "", "| Object | Field | Before | After |", "|---|---|---|---|");
     for (const c of detailed) {
-      for (const f of c.fields) if (f.field !== "other") out.push(`| ${cell(c.name)} | ${cell(f.label)} | ${cell(fieldValue(f, f.before))} | ${cell(fieldValue(f, f.after))} |`);
+      for (const f of c.fields) {
+        if (f.field === "other") continue;
+        const [before, after] = fieldValues(f);
+        out.push(`| ${cell(c.name)} | ${cell(f.label)} | ${cell(before)} | ${cell(after)} |`);
+      }
     }
     out.push("", "</details>", "");
   }

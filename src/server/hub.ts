@@ -30,7 +30,7 @@ import { Hono, type Context } from "hono";
 import { caseInsensitiveDisk, isHidden, isObj, realLoose, stableJson } from "../core/util.js";
 import { inPrivateFolder } from "../core/codeFiles.js";
 import { ACKS_KEY } from "../core/ackData.js";
-import { ModelError, withoutProperties } from "../core/modelEdits.js";
+import { ModelError, withoutProperties, withoutRaters } from "../core/modelEdits.js";
 import { hubReferencePath, ReferenceStore } from "../core/reference.js";
 import { clearProjectRoles, isProjectId, onlyPeopleIAdd, UsersError, type OnlyPeopleIAdd } from "../core/users.js";
 import { projectScopes, rolesFor } from "../core/roles.js";
@@ -729,9 +729,11 @@ export class Hub {
       try {
         initProject(root, { demo: template === "demo", name: name.trim() || id });
         if (from) {
-          // The copy is named for the new project, not after its source, and starts with no finding acknowledged (as every copy, MOD-19).
+          // The copy is named for the new project, not after its source, and starts with no finding acknowledged (as every copy, MOD-19)
+          // and with nobody named on its ratings, whose stars it keeps (MOD-14).
           const model = { ...structuredClone(from.workspace), name: name.trim() || id };
           withoutProperties(model, [ACKS_KEY]);
+          withoutRaters(model);
           new Project(root).write(model, structuredClone(from.sidecar), structuredClone(from.decisions));
           new AttachmentStore(attachmentsPath(root)).copyFrom(from.attachments, files);
         }

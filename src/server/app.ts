@@ -15,6 +15,7 @@ import { authorize } from "./auth.js";
 import { installProtection } from "./requestProtection.js";
 import { logPerson, requestLog, routeOf, type RequestLogWriter } from "./requestLog.js";
 import { registerAttachments } from "./routes/attachments.js";
+import { registerCharacteristics } from "./routes/characteristics.js";
 import { registerCode } from "./routes/code.js";
 import { registerChecklist } from "./routes/checklist.js";
 import { registerReference } from "./routes/reference.js";
@@ -124,6 +125,7 @@ export function buildApp(root: string, opts: ServerOptions & { hub?: boolean } =
   registerReviews(app, ctx); // design reviews: rows of the checklist, beside what dp's rules say (Wave 31)
   registerFindings(app, ctx); // the findings of the version shown, and their acknowledgements (Wave 6)
   registerMetrics(app, ctx); // GET only: coupling and cycles of the version shown (Wave 7)
+  registerCharacteristics(app, ctx); // GET only: the needed and current stars of the version shown (Wave 9)
   registerNotices(app, ctx); // GET only: the person's notices (Wave 34), read from main whatever version is shown
   registerReference(app, ctx);
   registerRoles(app, ctx); // this project's role definitions (X-DP-Project in a hub)

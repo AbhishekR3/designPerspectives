@@ -1656,6 +1656,8 @@ export interface MetricsResponse {
 /** A decision that expects to move a characteristic of some part. Only proposed and accepted ones are listed. */
 export interface CharacteristicDecision {
   id: string;
+  /** Its file name, which tells it apart: two decision files can have one number until somebody renumbers them. */
+  file: string;
   title: string;
   status: DecisionStatus;
   /** It is proposed, or new or changed against the version compared with: its expected change is still to come, or is this version's. */
@@ -1675,7 +1677,7 @@ export interface CharacteristicRow {
   name: string;
   rating?: number;
   target?: number;
-  /** The system the target comes from, when the part (a container) has none of its own. */
+  /** The ID of the system the target comes from, when the part (a container) has none of its own. */
   targetFrom?: string;
   /** Needed minus current: above 0, that many stars short. null when one of them is missing. */
   gap: number | null;
@@ -1683,18 +1685,21 @@ export interface CharacteristicRow {
   note?: string;
   by?: string;
   date?: string;
-  /** What decisions about the part, or about something inside it, expect: their ID and the stars. */
-  decisions: { id: string; change: number }[];
-  /** Only when the row was another one in the version compared with; null: that version had no such row. */
+  /** What decisions about the part, or about something inside it, expect: the decision (`file` as in `CharacteristicDecision`) and the stars. */
+  decisions: { id: string; file: string; change: number }[];
+  /**
+   * Only when the current or needed stars, "driving" or the reason were others in the version compared with; null: that version
+   * had none of them. What decisions expect is no part of it. A row that only that version had is here too, with nothing but `was`.
+   */
   was?: CharacteristicBefore | null;
 }
 
 /** `GET /api/characteristics`: every part with at least one row, in the order of the model, each row in the order of the table. */
 export interface CharacteristicsResponse {
   parts: { id: string; rows: CharacteristicRow[] }[];
-  /** The decisions that the rows name. */
+  /** The decisions that the rows name, by file name. */
   decisions: CharacteristicDecision[];
-  /** With a version to compare with: its title, and the parts with stars that are not in the version shown. */
+  /** With a version to compare with: its title, and the parts with such rows there that are not in the version shown. */
   before: { title: string; gone: { id: string; name: string }[] } | null;
   /** Why there is no table, or none to compare with: the model has a problem that must be fixed first. */
   problem?: string;

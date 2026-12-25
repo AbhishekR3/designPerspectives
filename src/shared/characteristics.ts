@@ -69,6 +69,10 @@ export function overlayCharacteristic(overlay: string | null | undefined): { pre
 export const QUALITY = "quality";
 export const isQuality = (def: Pick<CharacteristicDef, "category"> | undefined): boolean => def?.category === QUALITY;
 
+/** The longest `category` and `measure` of an entry of the list, in characters. */
+export const CATEGORY_MAX = 40;
+export const MEASURE_MAX = 500;
+
 /** From how many driving characteristics on the rule `structure/many-driving` finds a part; a project can set another number. */
 export const MANY_DRIVING = 8;
 
@@ -158,9 +162,12 @@ export function renamedImpacts(items: string[], renames: ReadonlyMap<string, str
 /** "0007 +1", with its sign: a decision's expected change beside a row. */
 export const expectedText = (d: { id: string; change: number }): string => `${d.id} ${signed(d.change)}`;
 
-/** The sum of what the decisions of a row still expect (`expected`); null when none does. */
+/** The decisions of an answer by their file, which is how the rows name them: a number can be on two files. */
+export const decisionsByFile = <T extends Pick<CharacteristicDecision, "file">>(decisions: readonly T[]): Map<string, T> => new Map(decisions.map((d) => [d.file, d]));
+
+/** The sum of what the decisions of a row still expect (`expected`); null when none does. `decisions`: from `decisionsByFile`. */
 export function expectedChange(row: Pick<CharacteristicRow, "decisions">, decisions: ReadonlyMap<string, Pick<CharacteristicDecision, "expected">>): number | null {
-  const open = row.decisions.filter((d) => decisions.get(d.id)?.expected);
+  const open = row.decisions.filter((d) => decisions.get(d.file)?.expected);
   return open.length ? Math.round(open.reduce((n, d) => n + d.change, 0) * 100) / 100 : null;
 }
 
@@ -404,7 +411,7 @@ export const CSV_BEFORE = ["Needed before", "Current before"] as const;
 const decisionsText = (row: TableRow, decisions: ReadonlyMap<string, CharacteristicDecision>): string =>
   row.decisions
     .map((d) => {
-      const of = decisions.get(d.id);
+      const of = decisions.get(d.file);
       return `${expectedText(d)}${of ? ` (${of.title}, ${of.status})` : ""}`;
     })
     .join("; ");
@@ -414,7 +421,7 @@ const decisionsText = (row: TableRow, decisions: ReadonlyMap<string, Characteris
  * change are number cells (a text "+1" would be read as a formula). `compared` adds what each row had.
  */
 export function characteristicsCsv(rows: readonly TableRow[], decisions: readonly CharacteristicDecision[], opts: { compared?: boolean; bom?: boolean } = {}): string {
-  const known = new Map(decisions.map((d) => [d.id, d]));
+  const known = decisionsByFile(decisions);
   const cell = (v: number | null | undefined): CsvCell => v ?? "";
   return toCsv(
     [...CSV_COLUMNS, ...(opts.compared ? CSV_BEFORE : [])],
@@ -442,7 +449,7 @@ export function characteristicsCsv(rows: readonly TableRow[], decisions: readonl
 
 /** The table as Markdown, as it shows. */
 export function characteristicsMarkdown(rows: readonly TableRow[], decisions: readonly CharacteristicDecision[], opts: { title: string; compared?: string | null }): string {
-  const known = new Map(decisions.map((d) => [d.id, d]));
+  const known = decisionsByFile(decisions);
   const line = (cells: readonly string[]): string => `| ${cells.join(" | ")} |`;
   const head = ["Part", "Characteristic", "Needed", "Current", "Gap", "Why", "Decisions", ...(opts.compared ? ["Change"] : [])];
   const body = rows.map((r) =>

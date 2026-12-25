@@ -7,7 +7,7 @@ import * as ops from "../../core/modelEdits.js";
 import { buildIndex, ModelError, slugify, unique } from "../../core/modelEdits.js";
 import { changeRules } from "../../core/rules/settings.js";
 import { BUILTIN_LENSES, edgeLayoutData, emptyLayout, isLineShape, knownSections, LINE_SHAPES, makeLens, SECTIONS } from "../../core/designPerspectivesFile.js";
-import type { CharacteristicDef, CostBand, CostSettings, EdgeLayout, Lens, Level } from "../../shared/types.js";
+import type { CostBand, CostSettings, EdgeLayout, Lens, Level } from "../../shared/types.js";
 import { body, HttpError, needStr, num, objBody, optStr, point, setSizes, strList, updateList, type Ctx } from "../routeContext.js";
 
 const ROUTINGS: readonly string[] = LINE_SHAPES;
@@ -118,27 +118,16 @@ export function registerSidecar(app: Hono, ctx: Ctx): void {
 
   // ------------------------------------------------------------ characteristics and cost settings
 
-  /** Replace the list of characteristics. Renames and removals are applied to every rating. */
+  /** Replace the list of characteristics (`replaceCharacteristics`). Of an entry only the fields below can be set; what is not sent, and what dp does not know, stays as stored. */
   app.put("/api/characteristics", async (c) => {
     const b = await body(c);
     if (!Array.isArray(b)) throw new HttpError(422, "Expected a list of characteristics.");
-    const rows = b.map((x) => {
+    const entries = b.map((x): ops.CharacteristicEntry => {
       if (!isObj(x)) throw new HttpError(422, "Every characteristic must be an object.");
-      return { name: needStr(x, "name"), description: optStr(x, "description") ?? "", previousName: optStr(x, "previousName") };
+      const text = (key: string): string | undefined => (x[key] === undefined ? undefined : (optStr(x, key) ?? ""));
+      return { name: needStr(x, "name"), previousName: optStr(x, "previousName"), description: text("description"), category: text("category"), measure: text("measure") };
     });
-    edit((ws, sc) => {
-      const out: CharacteristicDef[] = [];
-      for (const r of rows) {
-        const name = r.name.trim();
-        if (!name) continue;
-        if (out.some((o) => o.name === name)) throw new ModelError(`The characteristic "${name}" is listed twice.`);
-        out.push({ name, description: r.description.trim() });
-      }
-      const renames = new Map<string, string>();
-      for (const r of rows) if (r.previousName && r.name.trim() && r.previousName !== r.name.trim()) renames.set(r.previousName, r.name.trim());
-      ops.rewriteCharacteristics(ws, renames, new Set(out.map((o) => o.name)));
-      sc.characteristics = out;
-    });
+    edit((ws, sc, decisions) => ops.replaceCharacteristics(ws, sc, decisions, entries));
     return ok(c);
   });
 
