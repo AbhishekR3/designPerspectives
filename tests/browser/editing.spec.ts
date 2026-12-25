@@ -150,3 +150,41 @@ test("line shapes and arrowheads", async ({ page, server }) => {
   const p = page.locator('[data-testid="rf__edge-web-application--single-page-application"] path.react-flow__edge-path');
   await expect(p).toHaveAttribute("marker-end", "url('#dp-head-diamond')");
 });
+
+test("a box or line with the keyboard shows a ring, and keeps the keyboard after a rename or a delete", async ({ page }) => {
+  await openDiagram(page, "containers-internet-banking-system");
+  const box = page.locator('.react-flow__node[data-id="api-application"]');
+  const line = page.locator(".react-flow__edge").first();
+  const ring = () => box.evaluate((el) => getComputedStyle(el, "::after").borderTopStyle);
+  const halo = () => line.locator(".react-flow__edge-interaction").evaluate((el) => getComputedStyle(el).strokeOpacity);
+
+  // A click shows nothing new.
+  await box.click();
+  expect(await ring()).toBe("none");
+  await page.keyboard.press("Escape");
+
+  await box.focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(box).toBeFocused();
+  expect(await ring()).toBe("solid");
+  expect(await halo()).toBe("0");
+  await line.focus();
+  expect(await halo()).not.toBe("0");
+
+  await box.focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("F2");
+  await page.getByTestId("inline-name").fill("API Service");
+  await page.keyboard.press("Enter");
+  await expect(box).toContainText("API Service");
+  await expect(box).toBeFocused();
+  await page.keyboard.press("F2");
+  await page.keyboard.press("Escape");
+  await expect(box).toBeFocused();
+
+  await page.keyboard.press("Delete");
+  await confirmDialog(page);
+  await expect(box).toHaveCount(0);
+  await expect(page.getByTestId("canvas")).toBeFocused();
+});

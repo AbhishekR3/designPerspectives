@@ -1,6 +1,6 @@
 /** The form for one decision record: fields change with the kind (REC-04). Saves the whole record at once. */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api";
 import { ReferenceLocalButton } from "../common/LocalFiles";
 import { AttachButton, AttachmentStrip, attachmentKey, uploadedAsRef, type Uploaded } from "../common/Attachments";
@@ -61,9 +61,11 @@ interface Props {
   onSave(body: DecisionBody): Promise<boolean>;
   /** The changes were discarded to move elsewhere in the app: close the editor. */
   onDiscard(): void;
+  /** Set to what Escape does in the editor: its Cancel. */
+  escapeRef: React.RefObject<(() => void) | null>;
 }
 
-export function DecisionEditor({ d, state, all, items, canChecklist, onChecklistChanged, onCancel, onSave, onDiscard }: Props) {
+export function DecisionEditor({ d, state, all, items, canChecklist, onChecklistChanged, onCancel, onSave, onDiscard, escapeRef }: Props) {
   const [f, setF] = useState<Decision>(() => structuredClone(d));
   // Conditions are edited as one line each.
   const [conds, setConds] = useState<string[]>(() => d.alternatives.map((a) => a.wouldChooseIf.join("\n")));
@@ -71,6 +73,11 @@ export function DecisionEditor({ d, state, all, items, canChecklist, onChecklist
   const [newAssumption, setNewAssumption] = useState("");
   const [addError, setAddError] = useState<string | null>(null);
   const confirmLeave = useUnsavedGuard(useChanged([f, conds]), { scope: "page:decisions", message: "This decision has changes that are not saved.", onDiscard });
+  const cancel = async () => (await confirmLeave()) && onCancel();
+  useEffect(() => {
+    escapeRef.current = () => void cancel();
+    return () => void (escapeRef.current = null);
+  });
   const set = <K extends keyof Decision>(k: K, v: Decision[K]) => setF((x) => ({ ...x, [k]: v }));
   const setAlt = (i: number, patch: Partial<DecisionAlternative>) =>
     set(
@@ -172,7 +179,7 @@ export function DecisionEditor({ d, state, all, items, canChecklist, onChecklist
         <span className="dec-num">{d.id}</span>
         <span className="muted">Editing</span>
         <span className="grow" />
-        <button type="button" className="ghost" onClick={async () => (await confirmLeave()) && onCancel()} data-testid="decision-cancel">
+        <button type="button" className="ghost" onClick={() => void cancel()} data-testid="decision-cancel">
           Cancel
         </button>
         <button type="submit" className="primary" disabled={busy || !f.title.trim()} data-testid="decision-save">

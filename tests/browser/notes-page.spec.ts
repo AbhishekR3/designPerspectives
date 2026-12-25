@@ -58,6 +58,21 @@ test("keyboard: Tab from the search to a row's Show button, Enter shows the obje
   await expect(page.getByTestId("notes-page")).toHaveCount(0);
 });
 
+test("Escape closes the page with nothing selected and the focus on its button or nowhere", async ({ page }) => {
+  await openDiagram(page, KEY);
+  const button = page.getByTestId("notes-btn");
+  await button.press("Enter");
+  await expect(page.getByTestId("notes-page")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("notes-page")).toHaveCount(0);
+  await expect(button).toBeFocused();
+  await button.press("Enter");
+  await expect(page.getByTestId("notes-page")).toBeVisible();
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("notes-page")).toHaveCount(0);
+});
+
 test("a sticky row opens its diagram on the sticky", async ({ page }) => {
   await openDiagram(page, "landscape");
   await page.getByTestId("notes-btn").click();
