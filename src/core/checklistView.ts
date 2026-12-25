@@ -4,7 +4,7 @@
  * own. The page (`GET /api/checklist`) and `dp checklist` show the same; nothing here writes.
  */
 
-import { STARTERS, type ChecklistStore } from "./checklist.js";
+import { askedByBmo, STARTERS, type ChecklistStore } from "./checklist.js";
 import { isReviewItem, reviewSummaries, type ReviewItem, type ReviewVersions } from "./designReview.js";
 import * as diagrams from "./diagrams.js";
 import type { Sidecar } from "./designPerspectivesFile.js";
@@ -88,7 +88,7 @@ export function checklistResponse(
       skipped: count("skipped"),
       wrong: count("wrong"),
       total: others.length,
-      fromBmo: others.filter((i) => i.source === "bmo" && i.status === "open").length,
+      fromBmo: others.filter((i) => askedByBmo(i) && i.status === "open").length,
     },
     // Only when there are some: the item files that could not be read.
     ...(unreadable.length ? { unreadable } : {}),

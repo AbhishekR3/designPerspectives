@@ -100,7 +100,7 @@ function folders(choices: ExportChoices): { dir: string; keep: (name: string) =>
 export interface LeftOutRows {
   /** The reviews of drafts: drafts are never exported. */
   draftReviews: number;
-  /** The rows of other reviews whose text repeats something the export leaves out: a finding, or the title of a reference note. */
+  /** The rows of other reviews whose text repeats something the export leaves out: a finding, or the title of a reference note or a decision. */
   rows: number;
   /** The tasks made from any of these rows: they start with the text of the row and its note. */
   followUps: number;
@@ -123,8 +123,9 @@ const ITEM_FILE = /^k-[0-9a-f]{10}\.json$/;
 /**
  * The files without the rows of design reviews that repeat what is not exported, and without the follow-ups made from them. The text of
  * a row is a copy, so leaving out what it was made from does not leave out the row. Left out: every row of a review of a draft; a row
- * made from a finding that a `--without` choice is about; and one made from a reference note that is not among the files (the
- * library is left out, or it is a note of the hub, which is never exported). A file that is no JSON is kept: its store says so.
+ * made from a finding that a `--without` choice is about; one made from a reference note that is not among the files (the
+ * library is left out, or it is a note of the hub, which is never exported); and one made from a decision when the decisions are left
+ * out. A file that is no JSON is kept: its store says so.
  * Without `--with checklist` nothing of the checklist stays, and only the comments made from such rows are counted.
  */
 function withoutRows(files: readonly Copied[], choices: ExportChoices): { files: Copied[]; leftOut: LeftOutRows } {
@@ -153,7 +154,10 @@ function withoutRows(files: readonly Copied[], choices: ExportChoices): { files:
     const source: Obj = isObj(item.review.from) ? item.review.from : {};
     const of = typeof source.id === "string" ? source.id : "";
     const ofDraft = draft !== undefined && draft !== null;
-    const repeats = source.type === "finding" ? about.some((start) => of.startsWith(start)) : source.type === "note" && !has.has(`${REFERENCE_DIR}/${of}.md`);
+    const repeats =
+      (source.type === "finding" && about.some((start) => of.startsWith(start))) ||
+      (source.type === "note" && !has.has(`${REFERENCE_DIR}/${of}.md`)) ||
+      (source.type === "decision" && choices.without.has("decisions"));
     if (!ofDraft && !repeats) continue;
     if (ofDraft) reviews.add(typeof id === "string" ? id : "");
     else rows++;

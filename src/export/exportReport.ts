@@ -348,11 +348,11 @@ export const NEVER_EXPORTED = ["the .dp/ folder (settings, sessions, testing sta
 function leftOutOfReviews({ draftReviews, rows, followUps, comments }: LeftOutRows): string[] {
   const out: string[] = [];
   if (draftReviews) out.push(`${plural(draftReviews, "design review")} of drafts: drafts are never exported`);
-  if (rows) out.push(`${plural(rows, "row")} of design reviews with the title of a finding or a reference note that is left out`);
+  if (rows) out.push(`${plural(rows, "row")} of design reviews with the title of a finding, a reference note or a decision that is left out`);
   if (followUps) out.push(`${plural(followUps, "follow-up")} made from these rows of design reviews`);
   if (comments)
     out.push(
-      `NOT left out: ${plural(comments, "comment")} made from rows of design reviews about something that is left out (a draft, a finding or a reference note): they can repeat it. Leave all comments out with --without comments`,
+      `NOT left out: ${plural(comments, "comment")} made from rows of design reviews about something that is left out (a draft, a finding, a reference note or a decision): they can repeat it. Leave all comments out with --without comments`,
     );
   return out;
 }

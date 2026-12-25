@@ -127,7 +127,12 @@ function noteText({ kind, title }: ReviewNote): string {
 export const noteRow = (note: ReviewNote): NewReviewRow => ({ text: rowText(noteText(note)), from: { type: "note", id: note.slug } });
 
 /** The row of an accepted decision (Wave 11): the problem is that the design does not follow it. */
-export const decisionRow = ({ id, title }: ReviewDecision): NewReviewRow => ({ text: rowText(`Not followed: ${title}`), from: { type: "decision", id } });
+export const decisionRow = ({ id, title }: Pick<Decision, "id" | "title">): NewReviewRow => ({ text: rowText(`Not followed: ${title}`), from: { type: "decision", id } });
+
+/** The elements a decision is about, the ends of its lines included, as far as the model has them. */
+export const decisionElements = (ws: Workspace, idx: Index, { affects }: Pick<Decision, "affects">): string[] => [
+  ...new Set(affects.flatMap((id) => (idx.elements.has(id) ? [id] : idx.relationships.has(id) ? elementsOfTarget(ws, idx, { type: "relationship", id }) : []))),
+];
 
 const evidenceElements = (f: Finding): string[] => f.evidence.flatMap((e) => (e.element === undefined ? [] : [e.element]));
 
@@ -217,6 +222,17 @@ export function decisionPart(idx: Index, { affects }: Pick<Decision, "affects">)
     scope: within.length + relationships.length ? { type: "parts", within, elements: [], relationships } : null,
     reasons: gone.length ? [`The decision is also about ${some(gone)}, which ${gone.length === 1 ? "is" : "are"} not in the model any more.`] : [],
   };
+}
+
+/**
+ * Whether a review of `scope` can ask about a decision: it is about the scope, something in it or something it is in, or it names
+ * nothing and so is about the whole model. A review of the whole model can ask about each.
+ */
+export function decisionInScope(ws: Workspace, idx: Index, scope: ObjectTarget, { affects }: Pick<Decision, "affects">): boolean {
+  if (scope.type === "project" || !affects.length) return true;
+  const around = new Set(idx.elements.has(scope.id) ? idx.ancestors(scope.id) : []);
+  const isIn = scopeTest(ws, idx, scope);
+  return affects.some((id) => around.has(id) || (idx.elements.has(id) ? isIn({ type: "element", id }, []) : idx.relationships.has(id) && isIn({ type: "relationship", id }, [])));
 }
 
 /** Rules that follow the lines from a person to the data: a finding names one way for each of the first people, and the scope can be on another. */
@@ -385,6 +401,26 @@ export function decisionChecker(r: ReviewRun, scope: CheckScope = { type: "proje
   return (d) => check({ type: "decision", id: d.id }, complianceRules(d.compliance), r.index ? decisionPart(r.index, d) : undefined);
 }
 
+/** What the row of a decision needs of it. */
+export type RowDecision = ReviewDecision & Pick<Decision, "status" | "error">;
+
+/** Why a decision is not one the design can be held against; null when it is. */
+export function notInForce({ status, error }: Pick<Decision, "status" | "error">): string | null {
+  if (error !== undefined) return "The file of this decision cannot be read, so dp does not know what it says.";
+  return status === "accepted" ? null : `This decision is not accepted (its status is "${status}"), so it is not in force and dp does not check the design against it.`;
+}
+
+/**
+ * What dp says beside the row of a decision (Wave 11). One that is gone has nothing to check, like a note that is gone; one that is
+ * no longer in force is not checked, and dp says why.
+ */
+export function decisionRowCheck(check: RowChecker, idx: Index | null, from: DesignReviewOfRow["from"], needed: readonly RuleId[], decision: RowDecision | undefined): DesignReviewCheck {
+  if (!decision) return check(from, []);
+  const why = notInForce(decision);
+  if (why !== null) return nothingChecked("not-checked", [], [why]);
+  return check(from, needed, idx ? decisionPart(idx, decision) : undefined);
+}
+
 /** What dp says about the rows of a review of another version than the one shown: nothing, and why. */
 export function notHere(where: Exclude<DesignReviewWhere, "here">, draft: DesignReviewOfRow["draft"]): DesignReviewCheck {
   const title = `the draft "${draft?.title ?? ""}"`;
@@ -406,12 +442,45 @@ export const isReviewItem = (i: ChecklistItem): i is ReviewItem => i.review !== 
 export interface RowFacts {
   noteOf: (slug: string) => ReviewNote | undefined;
   threadOf: (id: string) => Pick<CommentThread, "id" | "status"> | undefined;
+  decisionOf: (id: string) => RowDecision | undefined;
   /** The items made with "Follow up", by the row they come from. */
   followUps: ReadonlyMap<string, ChecklistItem[]>;
 }
 
+/** Most characters of a Compliance section that a row shows. */
+const LOOK_MAX = 300;
+/** The mark of a list item or a heading at the start of a line. */
+const LINE_MARK = /^\s*(?:[-*+]|\d+\.|#{1,6})\s+/;
+
+/** The first two sentences of a Compliance section, on one line; "" for none. */
+function firstSentences(text: string): string {
+  const line = text
+    .split("\n")
+    .map((l) => l.replace(LINE_MARK, "").trim())
+    .filter(Boolean)
+    .join(" ");
+  const two = line
+    .split(/(?<=[.!?])\s+/)
+    .slice(0, 2)
+    .join(" ");
+  return two.length > LOOK_MAX
+    ? `${two
+        .slice(0, LOOK_MAX - 1)
+        .replace(/[\uD800-\uDBFF]$/, "")
+        .trimEnd()}…`
+    : two;
+}
+
+/** What a person looks for beside the row of a decision. */
+function decisionLook(d: RowDecision): string {
+  if (d.error !== undefined) return "The file of this decision cannot be read. Open it and repair it, or skip this row.";
+  if (d.status !== "accepted") return `This decision is not accepted any more (its status is "${d.status}"), so it is no longer in force. Skip the row if it does not apply.`;
+  const says = firstSentences(d.compliance);
+  return says ? `The decision says how to check it: ${says}` : "Read the decision, and look whether the design still does what it says.";
+}
+
 /** Where the text of a row comes from, in words, and what to look for. */
-function origin(from: DesignReviewOfRow["from"], { noteOf }: RowFacts): Pick<DesignReviewRow, "source" | "look" | "note"> {
+function origin(from: DesignReviewOfRow["from"], { noteOf, decisionOf }: RowFacts): Pick<DesignReviewRow, "source" | "look" | "note" | "decision"> {
   const link = (note: ReviewNote | undefined) => (note ? { note: { slug: note.slug, scope: note.scope } } : {});
   const ofRule = (rule: string | undefined) => {
     if (rule === undefined || !reviewable(rule)) return null;
@@ -431,6 +500,10 @@ function origin(from: DesignReviewOfRow["from"], { noteOf }: RowFacts): Pick<Des
       return ofRule(ruleOf(from.id)) ?? { source: null, look: "" };
     case "rule":
       return ofRule(from.id) ?? { source: null, look: "" };
+    case "decision": {
+      const d = decisionOf(from.id);
+      return d ? { source: d.title, look: decisionLook(d), decision: { id: d.id, title: d.title } } : { source: null, look: "" };
+    }
     default:
       return { source: null, look: "" }; // a word of a newer dp
   }

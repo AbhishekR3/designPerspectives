@@ -7,6 +7,10 @@
  * so is a propose-only change that would touch anything but that one decision file (checked on the copy `edit` works on,
  * so a refusal changes nothing).
  *
+ * `GET /api/decisions/compliance` says what dp's checks find for the accepted decisions whose Compliance section names a rule
+ * (Wave 11). It uses the run of the Findings page (findingsRun.ts), code included, so a rule says the same in both places. A
+ * static export does not carry it.
+ *
  * POST and PUT take `attachments` as an AttachmentChange (`{add?, remove?}`, Wave 16a): the decision's `## Attachments`
  * section. Attaching a stored file also needs `attach`; who attaches and when are set by the server (`ctx.attachOptions`).
  */
@@ -15,11 +19,15 @@ import type { Context, Hono } from "hono";
 import { isDeepStrictEqual } from "node:util";
 import { wrongIds } from "../../core/checklist.js";
 import * as decisions from "../../core/decisions.js";
+import { decisionChecker, notInForce, reviewRules } from "../../core/designReview.js";
 import { gitUserName } from "../../core/git.js";
 import { addsStoredFile, attachmentChange } from "../../core/modelEdits.js";
+import { readRules } from "../../core/rules/settings.js";
 import type { Sidecar } from "../../core/designPerspectivesFile.js";
 import type { Workspace } from "../../core/workspace.js";
-import type { Decision } from "../../shared/types.js";
+import { complianceRules } from "../../shared/compliance.js";
+import type { Decision, DecisionComplianceResponse } from "../../shared/types.js";
+import { findingsRunner } from "../findingsRun.js";
 import { HttpError, objBody, type Ctx } from "../routeContext.js";
 
 const NOT_YOURS = "You can change only your own proposed decisions.";
@@ -64,6 +72,7 @@ function onlyOneDecision<T>(ws: Workspace, sc: Sidecar, decs: Decision[], op: ()
 export function registerDecisions(app: Hono, ctx: Ctx): void {
   const { edit, ok, sel, who, checklist, project } = ctx;
   const gitName = gitUserName(project.dir);
+  const findings = findingsRunner(ctx);
   /** Who files a new proposed decision: the signed-in person, else git's user name, else "Anonymous". Never the request's. */
   const proposerOf = (c: Context): string => who(c).user?.name ?? gitName ?? "Anonymous";
   /** The signed-in person's name when the request may only propose (auth.ts sets it), else undefined. */
@@ -90,6 +99,21 @@ export function registerDecisions(app: Hono, ctx: Ctx): void {
   app.get("/api/decisions", (c) => {
     const w = wrong();
     return c.json(sel().src.decisions.map((d) => shown(d, w)));
+  });
+
+  app.get("/api/decisions/compliance", (c) => {
+    const named = sel().src.decisions.flatMap((d) => {
+      const rules = notInForce(d) === null ? complianceRules(d.compliance) : [];
+      return rules.length ? [{ d, rules }] : [];
+    });
+    if (!named.length) return c.json({ decisions: [] } satisfies DecisionComplianceResponse);
+    const own = readRules(sel().src.sidecar);
+    const settings = reviewRules(
+      own,
+      named.flatMap((n) => n.rules),
+    );
+    const check = decisionChecker({ ...findings(c, { rules: settings }), own });
+    return c.json({ decisions: named.map(({ d, rules }) => ({ id: d.id, rules, dp: check(d) })) } satisfies DecisionComplianceResponse);
   });
 
   app.get("/api/decisions/:id", (c) => c.json(shown(one(c.req.param("id")), wrong())));

@@ -1779,6 +1779,11 @@
     },
     {
       "method": "GET",
+      "path": "/api/decisions/compliance",
+      "permission": "open"
+    },
+    {
+      "method": "GET",
       "path": "/api/diagrams/:key",
       "permission": "open"
     },
