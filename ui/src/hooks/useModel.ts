@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { api, ApiError, onComparedMissing, onForbidden, setContext } from "../api";
+import { ratingsSent } from "../common/rateOne";
 import { dialogOpen, typingNow } from "../panels/formParts";
 import { inLens, lensOverlay, pickLens, savedLens } from "./useLens";
 import { addRecent, lensKey, readRecent, recentVersionsKey, storage, type RecentVersion } from "../preferences";
 import { isExport } from "../exportMode";
-import { errorMessage, notify, useErrorSlot, type ErrorAction } from "../common/notify";
+import { errorMessage, notify, shownError, useErrorSlot, type ErrorAction } from "../common/notify";
 import { fromHash, hashFor } from "./useNavigation";
 import { mayMove, versionKey, watchUnsaved } from "../common/unsavedRegistry";
 import type { Filter, OverlaySpec } from "../colourOverlays";
@@ -83,6 +84,8 @@ export function useModel(p: {
   const [loadError, setLoadError] = useState<string | null>(null);
   // Diagram and version switches in flight (edits are not counted: they have their own feedback). Shown as a thin loading bar.
   const [pending, setPending] = useState(0);
+  // Edits and undos whose reload is not on screen yet (`settled`, see common/chosen.ts).
+  const [edits, setEdits] = useState(0);
   const track = useCallback(async <T>(work: () => Promise<T>): Promise<T> => {
     setPending((n) => n + 1);
     try {
@@ -284,6 +287,7 @@ export function useModel(p: {
   /** An edit or undo is done: when a focus recheck was skipped meanwhile and nothing else is in flight, run it now. */
   const endFlight = useCallback(() => {
     inFlight.current--;
+    setEdits((n) => n - 1);
     if (inFlight.current === 0 && recheckPending.current) {
       recheckPending.current = false;
       setTimeout(() => recheck.current?.(), 0); // after the state set by the reload has rendered
@@ -296,6 +300,9 @@ export function useModel(p: {
       // Responses already on their way may predate this edit: drop them (the reload after it shows it).
       ++epoch.current;
       inFlight.current++;
+      setEdits((n) => n + 1);
+      // An edit that worked takes away an older message, and not one that came while it was on its way (the refusal of another edit).
+      const before = shownError();
       try {
         try {
           await fn();
@@ -305,7 +312,7 @@ export function useModel(p: {
           return false;
         }
         if (left.current) return true;
-        setError(null);
+        if (shownError() === before) setError(null);
         try {
           await refresh();
         } catch (e) {
@@ -396,10 +403,13 @@ export function useModel(p: {
     async (dir: "undo" | "redo") => {
       ++epoch.current;
       inFlight.current++;
+      setEdits((n) => n + 1);
+      const before = shownError();
       try {
         try {
+          await ratingsSent();
           await (dir === "undo" ? api.undo() : api.redo());
-          setError(null);
+          if (shownError() === before) setError(null);
         } catch (e) {
           setError(errorMessage(e));
         }
@@ -440,27 +450,41 @@ export function useModel(p: {
       try {
         s = await api.state();
       } catch (e) {
-        if (comparesDraft(v) && e instanceof ApiError && e.status === 404 && versionRef.current === v && !restorePoint.current) {
+        const missing = (x: unknown): boolean => x instanceof ApiError && x.status === 404;
+        // Another version is being opened, or is there already: this answer says nothing about it.
+        if (!missing(e) || restorePoint.current || versionRef.current.model !== v.model) return;
+        if (inFlight.current > 0) {
+          recheckPending.current = true;
+          return;
+        }
+        let why = errorMessage(e);
+        if (comparesDraft(v)) {
+          if (versionRef.current !== v) return; // compared with something else by now
           const title = cur.drafts.find((d) => `draft:${d.id}` === v.compare)?.title;
           try {
             await endComparison();
             setError(`The ${title ? `draft "${title}"` : versionLabel(v.compare!)} is gone: it was discarded or applied. The comparison has ended.`);
             return;
-          } catch {
-            // The version shown is gone too: dealt with below.
+          } catch (again) {
+            if (!missing(again)) {
+              setError(`The view could not be refreshed: ${errorMessage(again)}`, retryRefresh);
+              return;
+            }
+            // The version shown is gone too.
+            why = errorMessage(again);
           }
         }
         // The version shown is gone (a draft discarded elsewhere): back to the main model.
         // Not over a form that this would close with unsaved text in it: that stays, until the text is given up.
-        if (!busy() && v.model !== "main" && e instanceof ApiError && e.status === 404) {
-          const why = `Could not open ${versionLabel(v.model)}: ${errorMessage(e)}.`;
+        if (!busy() && v.model !== "main") {
+          const said = `Could not open ${versionLabel(v.model)}: ${why}.`;
           if (mayMove({ version: versionKey("main", null) })) {
             heldBack = false;
             await switchVersion("main", null);
-            setError(`${why} Showing the main model.`);
+            setError(`${said} Showing the main model.`);
           } else if (!heldBack) {
             heldBack = true;
-            setError(`${why} What you typed is still here, but it cannot be saved: copy it, then discard it.`);
+            setError(`${said} What you typed is still here, but it cannot be saved: copy it, then discard it.`);
           }
         }
         return;
@@ -512,6 +536,7 @@ export function useModel(p: {
     version,
     versionRef,
     loading: pending > 0,
+    settled: edits === 0,
     changes,
     error,
     loadError,

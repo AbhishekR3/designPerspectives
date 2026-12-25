@@ -8,7 +8,7 @@ import { errorMessage } from "../common/notify";
 import { TagInput } from "../panels/formParts";
 import { Icon } from "../common/icons";
 import { useChanged, useUnsavedGuard } from "../common/useUnsavedGuard";
-import { impactItems, impactProblem, impactRows } from "../common/impactText";
+import { impactItems, impactProblem, impactRows, untouched } from "../common/impactText";
 import { ImpactFields } from "./ImpactFields";
 import { objectName } from "../common/objectName";
 import {
@@ -78,7 +78,7 @@ export function DecisionEditor({ d, state, all, items, canChecklist, onChecklist
   const [impacts, setImpacts] = useState(() => impactRows(d.impacts, characteristics));
   // A stored `impacts:` that is no list, which the person chose to replace.
   const [replaced, setReplaced] = useState(false);
-  const [tried, setTried] = useState(false);
+  const [tried, setTried] = useState(0);
   const confirmLeave = useUnsavedGuard(useChanged([f, conds, impacts, replaced, newAssumption.trim()]), {
     scope: "page:decisions",
     message: "This decision has changes that are not saved.",
@@ -184,7 +184,8 @@ export function DecisionEditor({ d, state, all, items, canChecklist, onChecklist
       onSubmit={(e) => {
         e.preventDefault();
         if (busy) return;
-        if (impactsChanged && impacts.some((r) => impactProblem(r, impacts))) return setTried(true);
+        // A row with nothing in it is nothing, but not in place of a line that is replaced: that would delete the line without a word.
+        if (impactsChanged && impacts.some((r) => (replaced || !untouched(r)) && impactProblem(r, impacts))) return setTried((n) => n + 1);
         setBusy(true);
         void onSave(body()).finally(() => setBusy(false));
       }}

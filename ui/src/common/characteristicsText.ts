@@ -57,6 +57,13 @@ export function sortRows(rows: readonly PageRow[], sort: Sort): PageRow[] {
   });
 }
 
+/**
+ * What the order and the filter of the rows are worked out for: they are again when one of these is another one, never when a save
+ * comes back. The names of the list are part of it, since the rows of a characteristic go with its name.
+ */
+export const listKey = (version: { model: string; compare: string | null }, sort: Sort, query: string, onlyGaps: boolean, defs: readonly CharacteristicDef[]): string =>
+  JSON.stringify([version.model, version.compare, sort, query, onlyGaps, defs.map((d) => d.name)]);
+
 /** A row that "Only gaps" keeps: stars short, or needed and not rated. */
 export const hasGap = (r: Pick<CharacteristicRow, "gap" | "rating" | "target">): boolean => (r.gap !== null ? r.gap > 0 : isStars(r.target) && !isStars(r.rating));
 

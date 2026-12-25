@@ -213,14 +213,14 @@ export function changeWords(row: Pick<CharacteristicRow, "rating" | "target" | "
   return out.join("; ");
 }
 
-/** The line above a comparison: "Scalability ▲1, Simplicity ▼1" for one part, counts for several; "" when no current stars moved. */
-export function movedText(rows: readonly (Pick<CharacteristicRow, "name" | "rating" | "was"> & { part: string })[]): string {
+/** The line above a comparison: "Scalability ▲1, Simplicity ▼1" for one part, counts for several; "" when no current stars moved. `spoken`: "Scalability up 1". */
+export function movedText(rows: readonly (Pick<CharacteristicRow, "name" | "rating" | "was"> & { part: string })[], spoken = false): string {
   const moved = rows.filter((r) => starsMoved(r) !== null);
   if (!moved.length) return "";
   const parts = new Set(moved.map((r) => r.part));
-  if (new Set(rows.map((r) => r.part)).size === 1) return moved.map((r) => `${r.name} ${changeMark(r)}`).join(", ");
+  if (new Set(rows.map((r) => r.part)).size === 1) return moved.map((r) => `${r.name} ${spoken ? `${rowChange(r)} ${Math.abs(starsMoved(r)!)}` : changeMark(r)}`).join(", ");
   const up = moved.filter((r) => rowChange(r) === "up").length;
-  return `${up} ▲, ${moved.length - up} ▼ in ${parts.size} ${parts.size === 1 ? "part" : "parts"}`;
+  return `${up} ${spoken ? "up" : CHANGE_MARK.up}, ${moved.length - up} ${spoken ? "down" : CHANGE_MARK.down} in ${parts.size} ${parts.size === 1 ? "part" : "parts"}`;
 }
 
 // ------------------------------------------------------------------ ratings in words, for diffs and prompts

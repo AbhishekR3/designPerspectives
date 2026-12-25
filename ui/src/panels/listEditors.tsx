@@ -1,6 +1,6 @@
 /** The shared list editors of the property panels: rows edited in place (notes, details, trade-offs,
  *  usage, sensitive data, connections, examples) and the value lists (characteristics, cost). */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { api } from "../api";
 import { confirmDeleteRelationship } from "../common/dialogs";
 import { AttachButton, attachmentMarkdown, pastedImages, useUploader } from "../common/Attachments";
@@ -569,6 +569,7 @@ export function CharacteristicsEditor({
 }) {
   const readOnly = useReadOnly();
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const base = useId();
   const own = new Map(element.characteristics.map((r) => [r.name, r]));
   const rows: Rating[] = [...element.characteristics, ...(system?.characteristics ?? []).filter((r) => isStars(r.target) && !own.has(r.name)).map((r) => ({ name: r.name }))];
   const at = new Map(defs.map((d, i) => [d.name, i]));
@@ -576,19 +577,19 @@ export function CharacteristicsEditor({
   const unrated = defs.filter((d) => !rows.some((r) => r.name === d.name));
   return (
     <div data-testid="characteristics">
-      {rows.map((r) => {
+      {rows.map((r, i) => {
         const { name } = r;
         const needed = neededFor(name, element.characteristics, system?.characteristics ?? null);
         const inherited = needed?.inherited ? needed.target : undefined;
         const gap = gapOf(r.rating, needed?.target);
         const save = readOnly ? undefined : (patch: Omit<RatingPatch, "name">) => onRate({ name, ...patch });
-        const details = `char-details-${name}`;
+        const details = `${base}-${i}`;
         const shown = open.has(name);
         return (
           <div className="char-row" key={name}>
             <div className="row">
               <span className="char-name">{name}</span>
-              <DrivingToggle name={name} driving={!!r.driving} onSave={save && ((driving) => void save({ driving: driving || null }))} />
+              <DrivingToggle name={name} driving={!!r.driving} onSave={save && ((driving) => save({ driving: driving || null }))} />
               <button
                 className="tiny"
                 aria-expanded={shown}
@@ -617,7 +618,7 @@ export function CharacteristicsEditor({
             ) : (
               r.note && <span className="small">{r.note}</span>
             )}
-            {shown && <RatingDetails id={details} stored={isStars(r.rating) || isStars(r.target)} row={r} def={defs.find((d) => d.name === name)} />}
+            {shown && <RatingDetails id={details} testId={`char-details-${name}`} stored={isStars(r.rating) || isStars(r.target)} row={r} def={defs.find((d) => d.name === name)} />}
           </div>
         );
       })}

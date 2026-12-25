@@ -3,7 +3,7 @@
  * and the decisions about it. `p=characteristics` is the whole model, `p=characteristics/<element>` one system or container.
  */
 
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   byGap,
   changeMark,
@@ -24,8 +24,9 @@ import {
   type CharacteristicHint,
 } from "../../../src/shared/characteristics";
 import type { MetricFigureId } from "../../../src/shared/metricFigures";
+import { SettledContext } from "../common/chosen";
 import { CopyButton } from "../common/CopyButton";
-import { inOrder, matches, modelRows, nextSort, partRows, sortRows, vitalityInput, type PageRow, type Sort, type SortColumn, type VitalitySources } from "../common/characteristicsText";
+import { inOrder, listKey, matches, modelRows, nextSort, partRows, sortRows, vitalityInput, type PageRow, type Sort, type SortColumn, type VitalitySources } from "../common/characteristicsText";
 import type { MetricMark } from "../common/metricsText";
 import { Icon } from "../common/icons";
 import { plural } from "../common/plural";
@@ -66,7 +67,12 @@ export function CharacteristicsPage({ state, table, partId, onRate, onPart, onCl
   const elements = useMemo(() => new Map(state.elements.map((e) => [e.id, e])), [state.elements]);
   const named = partId ? elements.get(partId) : undefined;
   const part = named && (named.kind === "softwareSystem" || named.kind === "container") ? named : null;
-  const systems = state.elements.filter((e) => e.kind === "softwareSystem");
+  /** The systems, each with its containers, in the order of the model. */
+  const systems = useMemo(() => {
+    const inside = new Map<string, ElementSummary[]>(state.elements.filter((e) => e.kind === "softwareSystem").map((s) => [s.id, []]));
+    for (const e of state.elements) if (e.kind === "container") inside.get(e.parentId ?? "")?.push(e);
+    return [...inside].map(([id, containers]) => ({ system: elements.get(id)!, containers }));
+  }, [state.elements, elements]);
 
   // A part that is not measured, or a whole model, has no hints.
   const hintsOf = (name: string) => (mark ? hintsFor(name, mark.row, mark.cycle) : []);
@@ -121,16 +127,14 @@ export function CharacteristicsPage({ state, table, partId, onRate, onPart, onCl
           <select value={partId ?? ""} onChange={(e) => onPart(e.target.value || null)} data-testid="characteristics-part">
             <option value="">The whole model</option>
             {partId && !part && <option value={partId}>{named?.name ?? partId}</option>}
-            {systems.map((s) => (
+            {systems.map(({ system: s, containers }) => (
               <optgroup key={s.id} label={s.name}>
                 <option value={s.id}>{s.name} (software system)</option>
-                {state.elements
-                  .filter((e) => e.kind === "container" && e.parentId === s.id)
-                  .map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
+                {containers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
               </optgroup>
             ))}
           </select>
@@ -198,6 +202,7 @@ function Table({ state, table, part, elements, onRate, onPart, onReveal, onOpenD
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [order, setOrder] = useState<{ list: string; keys: string[] } | null>(null);
   const tableRef = useRef<HTMLTableElement>(null);
+  const after = useRef<HTMLParagraphElement>(null);
   // "Show all" goes away when pressed: the focus moves to the first row it brought.
   useEffect(() => {
     if (all) tableRef.current?.querySelectorAll<HTMLElement>("tbody [data-row]")[SHOWN]?.querySelector<HTMLElement>("button")?.focus();
@@ -205,8 +210,7 @@ function Table({ state, table, part, elements, onRate, onPart, onReveal, onOpenD
 
   const rows = useMemo(() => (!data ? [] : part ? partRows(data, part, state.characteristics) : modelRows(data, elements)), [data, part, state.characteristics, elements]);
   const keep = (r: PageRow) => !!part || matches(r, query, onlyGaps);
-  // The order and the filter are worked out when the list opens and when one of these changes, never when a save comes back.
-  const list = `${state.model.ref}|${state.compare?.against ?? ""}|${sort?.column ?? ""}|${sort?.descending ?? ""}|${query}|${onlyGaps}`;
+  const list = listKey({ model: state.model.ref, compare: state.compare?.against ?? null }, sort, query, onlyGaps, state.characteristics);
   if (data && fresh && order?.list !== list) setOrder({ list, keys: (part ? rows : sortRows(byGap(rows), sort).filter(keep)).map((r) => r.key) });
   const arranged = order ? inOrder(order.keys, rows, elements, keep) : [];
   const defs = new Map(state.characteristics.map((d) => [d.name, d]));
@@ -214,6 +218,12 @@ function Table({ state, table, part, elements, onRate, onPart, onReveal, onOpenD
   const found = part ? [...arranged.filter((r) => !quality(r)), ...arranged.filter(quality)] : arranged;
   const shown = all ? found : found.slice(0, SHOWN);
   const decisions = useMemo(() => decisionsByFile(data?.decisions ?? []), [data]);
+  const moved = useMemo(() => {
+    const of = data?.before ? rows.map((r) => ({ ...r, part: r.part.id })) : [];
+    return { text: movedText(of), spoken: movedText(of, true) };
+  }, [data, rows]);
+  // The table is asked for once the model is reloaded, so a choice shows until both are there.
+  const settled = useContext(SettledContext) && fresh;
 
   const failed = error && (
     <p className="error" role="alert">
@@ -243,7 +253,6 @@ function Table({ state, table, part, elements, onRate, onPart, onReveal, onOpenD
   if (!part && !rows.length && !found.length) return <Empty title="Nothing is rated yet">Pick a software system or a container above, and give it stars.</Empty>;
 
   const compared = data.before;
-  const moved = compared ? movedText((part ? rows : modelRows(data, elements)).map((r) => ({ ...r, part: r.part.id }))) : "";
   const title = `Characteristics of ${part ? part.name : "the whole model"}`;
   const download = () => {
     const url = URL.createObjectURL(new Blob([characteristicsCsv(found, data.decisions, { compared: !!compared, bom: true })], { type: "text/csv;charset=utf-8" }));
@@ -258,7 +267,7 @@ function Table({ state, table, part, elements, onRate, onPart, onReveal, onOpenD
   const span = columns.length + 2;
 
   return (
-    <>
+    <SettledContext.Provider value={settled}>
       {failed}
       {data.problem && (
         <p className="error" role="alert" data-testid="characteristics-problem">
@@ -267,7 +276,14 @@ function Table({ state, table, part, elements, onRate, onPart, onReveal, onOpenD
       )}
       {compared && (
         <p data-testid="characteristics-compared">
-          Compared with {compared.title}: {moved || "no current stars moved."}
+          Compared with {compared.title}:{" "}
+          {moved.text ? (
+            <span role="img" aria-label={moved.spoken}>
+              {moved.text}
+            </span>
+          ) : (
+            "no current stars moved."
+          )}
         </p>
       )}
       {!part && compared && compared.gone.length > 0 && (
@@ -300,10 +316,15 @@ function Table({ state, table, part, elements, onRate, onPart, onReveal, onOpenD
             label="Copy as Markdown"
             testId="characteristics-markdown"
             disabled={!found.length}
-            text={characteristicsMarkdown(found, data.decisions, { title, compared: compared?.title })}
+            text={() => characteristicsMarkdown(found, data.decisions, { title, compared: compared?.title })}
           />
         </span>
       </div>
+      {!part && shown.length > 0 && (
+        <button className="small char-skip" onClick={() => after.current?.focus()} data-testid="characteristics-skip">
+          Skip the table
+        </button>
+      )}
       {/* A box that can scroll sideways is reachable by keyboard. */}
       <div className="table-wrap" role="region" aria-label="Table of characteristics" tabIndex={0}>
         <table ref={tableRef} className="metrics-table char-table" data-testid="characteristics-table" aria-label={title}>
@@ -361,9 +382,11 @@ function Table({ state, table, part, elements, onRate, onPart, onReveal, onOpenD
           Show all {found.length}
         </button>
       )}
-      <p className="muted small">{GAP_FORMULA}</p>
+      <p className="muted small" ref={after} tabIndex={-1}>
+        {GAP_FORMULA}
+      </p>
       {shown.some((r) => hintsOf(r.name).length > 0) && <p className="muted small">{HINT_NOTE}</p>}
-    </>
+    </SettledContext.Provider>
   );
 }
 
@@ -399,7 +422,7 @@ function Row({ row, whole, def, decisions, comparing, open, onToggle, onRate, on
   const save = onRate && ((patch: Omit<RatingPatch, "name">) => onRate(part.id, { name, ...patch }));
   const inherited = row.targetFrom !== undefined;
   const stored = isStars(row.rating) || (!inherited && isStars(row.target));
-  const details = `char-details-${ids}`;
+  const details = useId();
   const mark = comparing ? changeMark(row) : "";
   /** The stars of the other version, where they were others. */
   const before = (key: "rating" | "target") => comparing && row.was !== undefined && row.was?.[key] !== row[key] && <span className="muted small char-was">was {row.was?.[key] ?? "none"}</span>;
@@ -407,7 +430,7 @@ function Row({ row, whole, def, decisions, comparing, open, onToggle, onRate, on
     <>
       <tr data-row data-testid={`char-row-${ids}`}>
         {whole && (
-          <th scope="row">
+          <th scope="row" className="char-part" abbr={part.name}>
             {row.kind === "softwareSystem" || row.kind === "container" ? (
               <button className="link" onClick={() => onPart(part.id)} title="Show the table of this part">
                 {part.name}
@@ -420,7 +443,8 @@ function Row({ row, whole, def, decisions, comparing, open, onToggle, onRate, on
             <span className="muted small char-kind">{KIND_LABEL[row.kind]}</span>
           </th>
         )}
-        <td className="char-cell">
+        {/* The short name is what a screen reader says for the cells of the row. */}
+        <th scope="row" className="char-cell" abbr={name}>
           <span className="char-title">{name}</span>
           {mark && (
             <span className="char-mark" title={changeWords(row)}>
@@ -429,7 +453,7 @@ function Row({ row, whole, def, decisions, comparing, open, onToggle, onRate, on
             </span>
           )}
           <span className="char-tools">
-            <DrivingToggle name={name} driving={!!row.driving} onSave={save && ((driving) => void save({ driving: driving || null }))} />
+            <DrivingToggle name={whole ? `${part.name}, ${name}` : name} driving={!!row.driving} onSave={save && ((driving) => save({ driving: driving || null }))} />
             <button
               className="tiny"
               aria-expanded={open}
@@ -449,7 +473,7 @@ function Row({ row, whole, def, decisions, comparing, open, onToggle, onRate, on
                   className="char-hint"
                   onClick={() => onMetric(h.figure)}
                   title={HINT_NOTE}
-                  aria-label={`Hint for ${name}: ${h.text}. Open the Metrics page`}
+                  aria-label={`Hint: ${h.text}, for ${name}. Open the Metrics page`}
                   data-testid={`char-hint-${ids}-${h.figure}`}
                 >
                   Hint: {h.text}
@@ -457,7 +481,7 @@ function Row({ row, whole, def, decisions, comparing, open, onToggle, onRate, on
               ))}
             </span>
           )}
-        </td>
+        </th>
         <td>
           <StarsField
             kind="needed"
@@ -498,7 +522,7 @@ function Row({ row, whole, def, decisions, comparing, open, onToggle, onRate, on
       {open && (
         <tr className="char-details-row">
           <td colSpan={whole ? 7 : 6}>
-            <RatingDetails id={details} stored={stored} row={row} def={def} />
+            <RatingDetails id={details} testId={`char-details-${ids}`} stored={stored} row={row} def={def} />
           </td>
         </tr>
       )}

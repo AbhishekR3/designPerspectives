@@ -120,7 +120,7 @@ function DraftRow({
                   {comparing && (
                     <div className="draft-compare-list" role="group" aria-label={`Compare ${d.title} with`}>
                       {others.map((o) => (
-                        <button key={o.id} role="menuitem" onClick={pick(() => onCompare(o.id))} data-testid={`draft-compare-${o.id}`}>
+                        <button key={o.id} role="menuitem" onClick={pick(() => (toggle.current?.focus(), onCompare(o.id)))} data-testid={`draft-compare-${o.id}`}>
                           {o.title}
                         </button>
                       ))}

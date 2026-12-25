@@ -212,6 +212,8 @@ describe("comparing two versions", () => {
     const row = (part: string, name: string, rating: number, was: number) => ({ part, name, rating, was: { rating: was } });
     expect(movedText([row("a", "Scalability", 4, 3), row("a", "Simplicity", 2, 3), row("a", "Security", 3, 3)])).toBe("Scalability ▲1, Simplicity ▼1");
     expect(movedText([row("a", "Scalability", 4, 3), row("b", "Simplicity", 2, 3), row("b", "Security", 5, 3)])).toBe("2 ▲, 1 ▼ in 2 parts");
+    expect(movedText([row("a", "Scalability", 4, 3), row("a", "Simplicity", 2, 2.5)], true)).toBe("Scalability up 1, Simplicity down 0.5");
+    expect(movedText([row("a", "Scalability", 4, 3), row("b", "Simplicity", 2, 3), row("b", "Security", 5, 3)], true)).toBe("2 up, 1 down in 2 parts");
     expect(movedText([row("a", "Scalability", 3, 3), { part: "a", name: "Security", rating: 2, was: null }])).toBe("");
     expect(movedText([])).toBe("");
   });

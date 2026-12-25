@@ -1,3 +1,4 @@
+import { saveByLeaving } from "./leaveField";
 import { notify } from "./notify";
 import { unsavedFix, unsavedMessages } from "./unsavedRegistry";
 import { isExport } from "../exportMode";
@@ -48,11 +49,7 @@ export function installSaveShortcut(): void {
       const entry = focusedEntry();
       // A TextField marks unsaved text with data-unsaved: its own check and the server's answer say what became of it.
       const action = saveShortcutAction({ fieldUnsaved: entry?.dataset.unsaved === "true", dirtyMessages: unsavedMessages(), fix: unsavedFix(), isExport: isExport() });
-      // Leaving and entering the field saves a field that saves when it is left, as Tab saves it; other fields ignore it.
-      if (entry) {
-        entry.blur();
-        if (entry.isConnected) entry.focus();
-      }
+      if (entry) saveByLeaving(entry);
       if (action.kind === "save-field") return;
       if (action.kind === "info") notify.info(action.message);
       else notify.success(action.message);

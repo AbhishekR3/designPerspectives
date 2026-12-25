@@ -3,9 +3,10 @@
  * field. A new value shows at once; a refused save brings the stored one back. Without `onSave` the stars are text.
  */
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { FROM_SYSTEM } from "../../../src/shared/characteristics";
 import { isRated, nearestRating, RATING_COLORS } from "../colourOverlays";
+import { useChosen } from "./chosen";
 
 const WHOLE = [1, 2, 3, 4, 5];
 const BAD_RATING = "Type a number from 1 to 5 in steps of 0.25.";
@@ -38,23 +39,25 @@ export function StarsField({
   /** Null clears the value. Absent: the person cannot change it. */
   onSave?(v: number | null): Promise<boolean>;
 }) {
-  /** What was chosen and is not in `value` yet. */
-  const [pending, setPending] = useState<{ v: number | null } | null>(null);
+  const { value: own, choose } = useChosen(value);
   const [typed, setTyped] = useState<string | null>(null);
   // Text that the browser could not read as a number (a number field then reports an empty value).
   const [bad, setBad] = useState(false);
-  const running = useRef(0);
   const group = useRef<HTMLSpanElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const badId = useId();
   const reset = () => {
+    // Such text is not in the field's value, so showing the stored one would leave it standing.
+    if (bad && field.current) field.current.value = "";
     setTyped(null);
     setBad(false);
   };
   useEffect(() => {
-    if (running.current === 0) setPending(null);
-    reset();
+    // A save made before must not take away what is being typed now.
+    if (document.activeElement !== field.current) reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only another stored value counts, not another `bad`
   }, [value, inherited]);
 
-  const own = pending ? (pending.v ?? undefined) : value;
   const shown = own ?? inherited;
   const fromSystem = own === undefined && inherited !== undefined;
   // The star that shows as chosen: a quarter shows as its nearest whole one.
@@ -77,24 +80,18 @@ export function StarsField({
       </span>
     );
 
-  const save = (v: number | null) => {
-    setPending({ v });
-    running.current++;
-    void onSave(v).then((ok) => {
-      running.current--;
-      if (ok) return;
-      setPending(null);
-      reset();
-    });
+  const save = (v: number | null) => choose(v ?? undefined, onSave(v));
+  /** A click on the chosen star takes it away; stars that are the system's become the part's own instead. By keyboard Delete does that: Space chooses, as in any radio group. */
+  const click = (v: number, byKey: boolean) => {
+    if (!byKey) save(near === v && !fromSystem ? null : v);
+    else if (v !== own) save(v);
   };
-  /** A click on the chosen star takes it away; stars that are the system's become the part's own instead. */
-  const click = (v: number) => (near === v && !fromSystem ? save(null) : save(v));
   const onKey = (e: KeyboardEvent) => {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     const clear = e.key === "Delete" || e.key === "Backspace";
     const to =
       e.key === "ArrowRight" || e.key === "ArrowDown"
-        ? ((near ?? 0) % 5) + 1
+        ? ((near ?? 1) % 5) + 1
         : e.key === "ArrowLeft" || e.key === "ArrowUp"
           ? (((near ?? 1) + 3) % 5) + 1
           : e.key === "Home"
@@ -132,9 +129,9 @@ export function StarsField({
               type="button"
               className={`star${on ? " on" : ""}`}
               style={on ? { color } : undefined}
-              onClick={() => click(v)}
+              onClick={(e) => click(v, e.detail === 0)}
               role="radio"
-              aria-checked={near === v}
+              aria-checked={shown === v}
               tabIndex={v === (near ?? 1) ? 0 : -1}
               aria-label={`${v} of 5`}
               title={`${v} of 5`}
@@ -146,31 +143,34 @@ export function StarsField({
         })}
       </span>
       <input
+        ref={field}
         type="number"
         min={1}
         max={5}
         step={0.25}
         className="small rating-value"
         value={typed ?? shown ?? ""}
-        aria-label={label}
+        aria-label={`${label}, as a number`}
         data-testid={`${testId.field}-${ids}`}
-        data-unsaved={typed !== null && !bad ? "true" : undefined}
+        data-unsaved={typed !== null || bad ? "true" : undefined}
         aria-invalid={bad || undefined}
-        aria-describedby={bad ? `${testId.bad}-${ids}` : undefined}
-        onChange={(e) => {
-          setTyped(e.target.value);
-          setBad(e.target.validity.badInput);
+        aria-describedby={bad ? badId : undefined}
+        // Not onChange: text that is no number leaves the value of an empty field empty, which is no change to it.
+        onInput={(e) => {
+          setTyped(e.currentTarget.value);
+          setBad(e.currentTarget.validity.badInput);
         }}
         onBlur={commit}
         onKeyDown={(e) => {
-          if (e.key === "Enter") e.currentTarget.blur();
+          // Saves and stays, so that the next Tab and Escape start from here.
+          if (e.key === "Enter") commit();
           // Takes back what was typed and is not saved, as in a text field.
           if (e.key === "Escape") reset();
         }}
       />
       {note}
       {bad && (
-        <span className="error-text small stars-bad" role="alert" id={`${testId.bad}-${ids}`} data-testid={`${testId.bad}-${ids}`}>
+        <span className="error-text small stars-bad" role="alert" id={badId} data-testid={`${testId.bad}-${ids}`}>
           {BAD_RATING}
         </span>
       )}

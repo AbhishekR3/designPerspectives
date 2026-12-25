@@ -1,5 +1,6 @@
 import { importPlace } from "../pages/importRoute";
 import { confirmDialog } from "./dialogs";
+import { saveByLeaving } from "./leaveField";
 
 /**
  * The forms that have unsaved text, and the one navigation gate in front of them (CAN-11). Each form with a Save
@@ -327,6 +328,9 @@ export function installNavigationGate(): void {
       }
       /** Let the move through: the app sees it, and the gate counts from the new entry. */
       const arrive = () => {
+        // The app takes a field away without leaving it, and what is typed in it would go without a word.
+        const field = document.activeElement;
+        if (field instanceof HTMLElement && field.dataset.unsaved === "true") saveByLeaving(field);
         if (to !== null) current = to;
         else if (tag) [epoch, current] = [tag.dpEpoch, tag.dpIdx];
         else {

@@ -167,7 +167,7 @@ export function ObjectPanel({ element, ...p }: Common & { element: ElementSummar
             element={element}
             system={element.kind === "container" ? byId.get(element.parentId ?? "") : undefined}
             defs={state.characteristics}
-            onRate={(patch) => rateOne(mutate, element.id, patch)}
+            onRate={(patch) => rateOne(mutate, state.model.ref, element.id, patch)}
           />
         </Section>
       )}

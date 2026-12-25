@@ -106,6 +106,9 @@ export async function run<T>(action: () => Promise<T>, opts?: { success?: string
   }
 }
 
+/** The error shown now, also between two renders. */
+export const shownError = (): string | null => getSnapshot().error;
+
 /** The current error and a setter for it (null clears it; an optional action is offered as a button). */
 export function useErrorSlot(): [string | null, (message: string | null, action?: ErrorAction | null) => void] {
   const { error } = useSyncExternalStore(subscribe, getSnapshot);

@@ -262,12 +262,21 @@ export function LensEditor({
 /** The list of architecture characteristics objects can be rated on. */
 export function CharacteristicsEditor({ items, onClose, mutate }: { items: CharacteristicDef[]; onClose(): void; mutate: Mutate }) {
   const [rows, setRows] = useState(items.map((c) => ({ ...c, previousName: c.name as string | null })));
+  const [tried, setTried] = useState(false);
   const set = (i: number, patch: object) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  /** The category an entry has when it is no quality: the one it had, unless that says "quality". */
+  const otherCategory = (previousName: string | null) => {
+    const was = items.find((c) => c.name === previousName);
+    return was && !isQuality(was) ? (was.category ?? "") : "";
+  };
+  // An added entry with nothing in it is nothing. One without a name that says more would go, with its ratings, without a word.
+  const nameless = (r: (typeof rows)[number]) => !r.name.trim() && (r.previousName !== null || !!r.description.trim() || !!r.measure?.trim());
   const [busy, guard] = useBusy();
   const confirmLeave = useUnsavedGuard(useChanged(rows), { scope: "dialog", onDiscard: onClose });
   const cancel = async () => (await confirmLeave()) && onClose();
   const save = () =>
     guard(async () => {
+      if (rows.some(nameless)) return setTried(true);
       if (await mutate(() => api.setCharacteristics(rows.filter((r) => r.name.trim())))) onClose();
     });
   return (
@@ -284,8 +293,19 @@ export function CharacteristicsEditor({ items, onClose, mutate }: { items: Chara
           <div className="stack">
             <label className="field">
               <span>Name</span>
-              <input value={r.name} onChange={(e) => set(i, { name: e.target.value })} placeholder="e.g. Observability" data-testid={`char-name-${i}`} />
+              <input
+                value={r.name}
+                onChange={(e) => set(i, { name: e.target.value })}
+                placeholder="e.g. Observability"
+                aria-invalid={(tried && nameless(r)) || undefined}
+                data-testid={`char-name-${i}`}
+              />
             </label>
+            {tried && nameless(r) && (
+              <span className="error-text small" role="alert">
+                {r.previousName ? `"${r.previousName}" needs a name. To delete it with its ratings, press Remove.` : "This entry needs a name."}
+              </span>
+            )}
             <label className="field">
               <span>What it means here (optional)</span>
               <input value={r.description} onChange={(e) => set(i, { description: e.target.value })} className="small" />
@@ -298,7 +318,7 @@ export function CharacteristicsEditor({ items, onClose, mutate }: { items: Chara
               <input
                 type="checkbox"
                 checked={isQuality(r)}
-                onChange={(e) => set(i, { category: e.target.checked ? QUALITY : "" })}
+                onChange={(e) => set(i, { category: e.target.checked ? QUALITY : otherCategory(r.previousName) })}
                 aria-describedby="char-quality-hint"
                 data-testid={`char-quality-${i}`}
               />
@@ -310,7 +330,8 @@ export function CharacteristicsEditor({ items, onClose, mutate }: { items: Chara
           </button>
         </div>
       ))}
-      <button onClick={() => setRows([...rows, { name: "", description: "", previousName: null }])} data-testid="char-add">
+      {/* Everything is sent: an entry that takes the name of one just removed must not get back what that one said. */}
+      <button onClick={() => setRows([...rows, { name: "", description: "", category: "", measure: "", previousName: null }])} data-testid="char-add">
         Add characteristic
       </button>
       <div className="modal-actions">

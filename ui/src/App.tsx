@@ -76,6 +76,7 @@ import { Palette, paletteItems } from "./canvas/Palette";
 import { formatMoney, overlayable } from "./colourOverlays";
 import { diagramCost } from "./diagramCost";
 import { FileEditor } from "./panels/CodePickers";
+import { SettledContext } from "./common/chosen";
 import { ReadOnlyContext } from "./panels/formParts";
 import { CodeDiagramPanel, ConnectorPanel, EdgePanel, FilePanel, MultiPanel, ObjectPanel, StagePanel } from "./panels";
 import { SearchBox } from "./common/SearchBox";
@@ -223,7 +224,7 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
   /** The import page: the page itself, a level on it, or the guided import (`p=import/interview/...`). */
   const importAt = importRoute(page);
   const importOpen = importAt !== null;
-  const { endComparison, recent, state, diagram, gone, version, versionRef, loading, changes, loadError, retryLoad, loadDiagram, refresh, switchVersion, mutate, doHistory } = useModel({
+  const { endComparison, recent, state, diagram, gone, version, versionRef, loading, settled, changes, loadError, retryLoad, loadDiagram, refresh, switchVersion, mutate, doHistory } = useModel({
     keyRef,
     setKey,
     setSelection,
@@ -1899,27 +1900,29 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                   onOpenDiagram={(k) => void open(k)}
                   onOpenFindings={findings.shown ? openFindings : undefined}
                   onOpenImport={state.can.import ? openImport : undefined}
-                  onOpenCharacteristics={characteristicsShown ? () => openCharacteristics() : undefined}
+                  onOpenCharacteristics={characteristicsShown ? () => followTo("characteristics") : undefined}
                 />
               )}
               {characteristicsOpen && (
-                <CharacteristicsPage
-                  state={panelState}
-                  table={characteristics}
-                  partId={page!.slice("characteristics/".length) || null}
-                  onRate={panelState.readOnly ? undefined : (id, patch) => rateOne(mutate, id, patch)}
-                  onPart={(id) => followTo(id ? `characteristics/${id}` : "characteristics")}
-                  onClose={closePage}
-                  onReveal={(id) => {
-                    void reveal(id, { home: true });
-                    if (!rightOpen) toggleRight();
-                  }}
-                  onOpenDecision={(id) => followTo(`decisions/${id}`)}
-                  versions={exportView ? undefined : <VersionPickers state={state} version={version} recent={recent} onSwitch={switchTo} />}
-                  mark={figureMarks?.get(page!.slice("characteristics/".length))}
-                  onMetric={(figure) => openMetrics(`metrics/${figure}`)}
-                  findings={findings}
-                />
+                <SettledContext.Provider value={settled}>
+                  <CharacteristicsPage
+                    state={panelState}
+                    table={characteristics}
+                    partId={page!.slice("characteristics/".length) || null}
+                    onRate={panelState.readOnly ? undefined : (id, patch) => rateOne(mutate, state.model.ref, id, patch)}
+                    onPart={(id) => followTo(id ? `characteristics/${id}` : "characteristics")}
+                    onClose={closePage}
+                    onReveal={(id) => {
+                      void reveal(id, { home: true });
+                      if (!rightOpen) toggleRight();
+                    }}
+                    onOpenDecision={(id) => followTo(`decisions/${id}`)}
+                    versions={exportView ? undefined : <VersionPickers state={state} version={version} recent={recent} onSwitch={switchTo} />}
+                    mark={figureMarks?.get(page!.slice("characteristics/".length))}
+                    onMetric={(figure) => followTo(`metrics/${figure}`)}
+                    findings={findings}
+                  />
+                </SettledContext.Provider>
               )}
               {notesOpen && <NotesPage state={panelState} onClose={closePage} onReveal={revealFromPage} onOpenSticky={openSticky} />}
               {decisionsOpen && (
@@ -2047,7 +2050,11 @@ export default function App({ onSignOut, hub, project = null, initialReveal = nu
                   </div>
                 )}
                 {!showGhost && selectedChange && selectedChange.change !== "added" && <ChangeDetails change={selectedChange} against={againstLabel} />}
-                {!showGhost && selectedElement && diagram && <ObjectPanel key={selectedElement.id} element={selectedElement} {...panelProps} />}
+                {!showGhost && selectedElement && diagram && (
+                  <SettledContext.Provider value={settled}>
+                    <ObjectPanel key={selectedElement.id} element={selectedElement} {...panelProps} />
+                  </SettledContext.Provider>
+                )}
                 {!showGhost && !selectedElement && selectedNode?.kind === "stage" && diagram && <StagePanel key={selectedNode.id} node={selectedNode} {...panelProps} state={diagramPanelState} />}
                 {!showGhost && !selectedElement && selectedNode?.kind === "file" && diagram && <FilePanel key={selectedNode.id} node={selectedNode} {...panelProps} state={diagramPanelState} />}
                 {!showGhost && selection?.type === "edge" && diagram && <EdgePanel key={selection.id} edgeId={selection.id} {...panelProps} />}

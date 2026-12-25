@@ -36,7 +36,7 @@ export interface Filter {
 export const NONE = "__none";
 
 /** The bands of the gap overlay. They differ in lightness as well as hue, and do not read as the ratings do. */
-const GAP_COLORS: Record<GapBandKey, string> = { met: "#a5f3fc", "short-1": "#38bdf8", "short-2": "#8b5cf6", "short-more": "#be185d" };
+const GAP_COLORS: Record<GapBandKey, string> = { met: "#a5f3fc", "short-1": "#38bdf8", "short-2": "#8b5cf6", "short-more": "#db2777" };
 
 // Weak (red) to strong (green); neighbouring ratings also differ in lightness.
 export const RATING_COLORS: Record<number, string> = { 1: "#ef4444", 2: "#f97316", 3: "#eab308", 4: "#84cc16", 5: "#22c55e" };
@@ -202,7 +202,8 @@ export function overlayOf(s: OverlaySpec, el: ElementSummary & { change?: string
     const target = neededFor(s.name, el.characteristics ?? [], system)?.target;
     const gap = gapOf(rating, target);
     const band = gapBand(gap);
-    return band ? { key: band, chip: gapText(gap), color: GAP_COLORS[band] } : { key: null, chip: noGapText(rating, target), color: null };
+    const chip = band ? gapText(gap) : noGapText(rating, target);
+    return { key: band, chip, color: band ? GAP_COLORS[band] : null, title: chip, spoken: `${s.name} gap: ${chip}` };
   }
   if (s.kind === "cost") {
     if (!hasCost(el)) return { key: null, chip: "No cost", color: null };

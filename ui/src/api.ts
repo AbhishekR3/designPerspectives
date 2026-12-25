@@ -230,7 +230,8 @@ async function request<T>(
   const headers: Record<string, string> = {};
   if (!opts.hubLevel) {
     headers["X-DP-Model"] = opts.main ? "main" : (opts.at?.model ?? context.model);
-    if (context.compare && !opts.main && !opts.at) headers["X-DP-Compare"] = context.compare;
+    // Only what is read can be compared. A change does not carry it, so it is not refused when the compared draft is gone.
+    if (method === "GET" && context.compare && !opts.main && !opts.at) headers["X-DP-Compare"] = context.compare;
   }
   const pr = opts.at ? opts.at.project : opts.project === undefined ? project : opts.project;
   if (pr) headers["X-DP-Project"] = pr;

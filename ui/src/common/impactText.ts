@@ -33,7 +33,8 @@ export function impactRows(items: readonly string[], names: readonly string[]): 
 
 export const newImpactRow = (rows: readonly ImpactRow[]): ImpactRow => ({ key: rows.reduce((n, r) => Math.max(n, r.key + 1), 0), item: null, asWritten: false, name: "", value: "" });
 
-const untouched = (r: ImpactRow): boolean => r.item === null && !r.name && !r.value;
+/** An added row with nothing in it. */
+export const untouched = (r: ImpactRow): boolean => r.item === null && !r.name && !r.value;
 
 /** The items to store. A row that was not changed keeps the words it had; an added row left empty is nothing. */
 export function impactItems(rows: readonly ImpactRow[]): string[] {
