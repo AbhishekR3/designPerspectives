@@ -417,6 +417,22 @@ test.describe("the lists on the Roles tab", () => {
     await context.close();
   });
 
+  test("a tag that is typed and in no list yet is unsaved: Ctrl/Cmd+S says to save, and leaving asks", async ({ browser, server }) => {
+    await tagHidden(server);
+    await makePartner(server, { cannotSee: [] });
+    const { page, context } = await openAs(browser, server, "architect");
+    await page.goto(`${server.url}#/people?tab=roles`);
+    const input = page.getByTestId("cannot-see-input-partner");
+    await input.fill(HIDDEN.tag);
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(page.getByTestId("toast-info")).toContainText("The role changes are not saved. Use its Save button.");
+    await expect(page.getByTestId(`cannot-see-partner-${HIDDEN.tag}`)).toBeVisible();
+    await expect(page.getByTestId("roles-save")).toBeEnabled();
+    // The roles that have no list see it, whatever is in the others.
+    await expect(page.getByTestId("cannot-see-by-partner")).toHaveAttribute("aria-label", "Only some roles can see this. The roles with no list see it: Architect, Engineer, Viewer");
+    await context.close();
+  });
+
   test("a narrow window keeps the lists in reach", async ({ browser, server }) => {
     await tagHidden(server);
     await makePartner(server);

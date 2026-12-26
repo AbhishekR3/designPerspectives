@@ -56,7 +56,6 @@ import { extOf, PICK_TEXT } from "../core/openTypes.js";
 import { isHidden, LOCAL_PATH_MAX, realLoose, trimSlashes, withRealpathMemo } from "../core/util.js";
 import { NotFound, ownFolders, type EditFn, type ModelSource, type Project } from "../core/project.js";
 import { editSeen } from "../core/visibleEdit.js";
-import type { HiddenSet } from "../core/visibility.js";
 import { isVisibleModel, type Sight } from "../core/visibleModel.js";
 import { checkProject, diffMarkdown, type CheckResult } from "../core/cliReports.js";
 import { ARCHITECT, lensesOf, REMOVED_LENS_IDS, SECTIONS } from "../core/designPerspectivesFile.js";
@@ -548,6 +547,8 @@ export interface BmoEnv {
    * whole ones, so nothing here may read them for a text without the sight.
    */
   sight?: Sight | null;
+  /** Whose drafts keep their title although they touch a part the role cannot see. Default: the person of the request; null: nobody's (what somebody else with the role gets). */
+  person?: string | null;
   /** The project's comment threads (default: read from `architecture/comments/`). One store for every version shown. */
   comments?: readonly CommentThread[];
   /**
@@ -2505,9 +2506,9 @@ function refuseCommand(dest: Destination): void {
 
 /**
  * The exact prompt of a plan, the files in it and its hash. Throws BmoError (`refused`, `too-large`) when it cannot be built.
- * `missing`: with sign-in on, what `seenByOf` needs to say who can read what is in each block.
+ * `others`: with sign-in on, what `seenByOf` needs to say who can read what is in each block.
  */
-export function previewOf(plan: Planned, s: BmoSettings, dest: Destination, missing?: readonly HiddenSet[] | null): BmoPreview {
+export function previewOf(plan: Planned, s: BmoSettings, dest: Destination, others?: readonly (ContextPack | null)[] | null): BmoPreview {
   if (plan.builtFor !== undefined) refuseCommand(dest);
   const p = preview(plan.task, plan.inputs, plan.context);
   const m = maskReportOf(plan, p);
@@ -2527,7 +2528,7 @@ export function previewOf(plan: Planned, s: BmoSettings, dest: Destination, miss
     output: p.output,
     promptVersion: p.promptVersion,
     template: p.template,
-    pack: missing === undefined ? p.pack.info : { ...p.pack.info, blocks: seenByOf(p.pack, missing) },
+    pack: others === undefined ? p.pack.info : { ...p.pack.info, blocks: seenByOf(p.pack, others) },
     scope: plan.scope,
     hash: planHashOf(plan, p.hash, dest),
     estTokens: p.estTokens,

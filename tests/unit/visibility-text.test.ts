@@ -24,7 +24,7 @@ describe("who sees an element or a line", () => {
 
   it("says nothing without the server's word (sign-in off, no list, or a person with a list of their own)", () => {
     expect(elementSeen({}, "payments")).toBeNull();
-    expect(lineSeen({}, { sourceId: "web", destinationId: "payments" })).toBeNull();
+    expect(lineSeen({}, { id: "line", sourceId: "web", destinationId: "payments" })).toBeNull();
   });
 
   it("is not misled by an ID that names something of every object", () => {
@@ -33,9 +33,13 @@ describe("who sees an element or a line", () => {
   });
 
   it("counts a role that misses either end of a line", () => {
-    expect(lineSeen({ audience }, { sourceId: "web", destinationId: "payments" })!.words).toBe("Only some roles can see this: Architect, Engineer");
-    expect(lineSeen({ audience }, { sourceId: "reports", destinationId: "payments" })!.words).toBe("Only some roles can see this: Architect");
-    expect(lineSeen({ audience }, { sourceId: "web", destinationId: "mail" })).toBeNull();
+    expect(lineSeen({ audience }, { id: "line", sourceId: "web", destinationId: "payments" })!.words).toBe("Only some roles can see this: Architect, Engineer");
+    expect(lineSeen({ audience }, { id: "line", sourceId: "reports", destinationId: "payments" })!.words).toBe("Only some roles can see this: Architect");
+    expect(lineSeen({ audience }, { id: "line", sourceId: "web", destinationId: "mail" })).toBeNull();
+    // One that a draft moved away from what main hides: the server names the line itself.
+    expect(lineSeen({ audience: { ...audience, hidden: { ...audience.hidden, line: ["partner"] } } }, { id: "line", sourceId: "web", destinationId: "mail" })!.words).toBe(
+      "Only some roles can see this: Architect, Engineer",
+    );
   });
 });
 
@@ -66,11 +70,17 @@ describe("the words", () => {
 
 describe("who sees what a role's list hides", () => {
   const [architect, engineer, viewer] = PRESETS;
-  it("leaves out a role that has one of the entries, however it is written, and one that does not open the project", () => {
+  it("names the roles that have no list: whether another one with a list sees it depends on the model, not on its words", () => {
     const partner = { ...viewer!, id: "partner", name: "Partner", cannotSee: ["Team: Payments", "Internal"] };
-    const guest = { ...viewer!, id: "guest", name: "Guest", cannotSee: ["team:payments"] };
+    // The value alone hides the same elements, and any other entry may.
+    const guest = { ...viewer!, id: "guest", name: "Guest", cannotSee: ["payments"] };
+    const buyer = { ...viewer!, id: "buyer", name: "Buyer", cannotSee: ["Outside"] };
     const closed = { ...viewer!, id: "closed", name: "Closed", permissions: [] };
-    expect(listSeen([architect!, engineer!, partner, guest, closed], partner)!.words).toBe("Only some roles can see this: Architect, Engineer");
+    expect(listSeen([architect!, engineer!, partner, guest, buyer, closed], partner)).toEqual({
+      state: "some",
+      words: "Only some roles can see this. The roles with no list see it: Architect, Engineer",
+    });
+    expect(listSeen([partner, guest, closed], partner)!.words).toBe("Every role that opens this project has a list");
     expect(listSeen([architect!, partner], architect!)).toBeNull();
   });
 });

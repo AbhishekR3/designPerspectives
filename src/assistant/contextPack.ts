@@ -28,7 +28,6 @@ import { createHash } from "node:crypto";
 import type { CodeSource } from "../core/codeFiles.js";
 import { trimEndSlashes, trimSlashes } from "../core/util.js";
 import { buildIndex, getProps, TAG_PREFIX } from "../core/modelEdits.js";
-import { closesPath, type HiddenSet } from "../core/visibility.js";
 import type { Workspace } from "../core/workspace.js";
 import { ATTACHMENT_HASH_RE, type BmoPackInfo, type Decision, type DecisionLink, type Section, type SeenBy } from "../shared/types.js";
 import { BmoError, estimateTokens } from "./backend.js";
@@ -219,8 +218,8 @@ export interface ContextPack {
   placed: string[];
   /** The items placed with what each takes and belongs to (Wave 33: what the splitter counts). */
   items: { key: string; block: BlockName; tokens: number; of: readonly string[] }[];
-  /** The same items with their texts as sent, by block (`seenByOf`). */
-  sent: ReadonlyMap<string, readonly Placed[]>;
+  /** Every item the pack could hold, by block, with its text as sent; the block's head line is one more. `placed`: it is in the prompt (`seenByOf`). */
+  texts: ReadonlyMap<string, readonly { key: string; text: string; placed: boolean }[]>;
 }
 
 // ------------------------------------------------------------------ the fields an object's panels show (screen parity, COD-11)
@@ -681,8 +680,7 @@ function excerptLines(text: string): { first: number; lines: string[] } {
   return { first: first || 1, lines };
 }
 
-/** An item as it went into the pack. */
-export interface Placed {
+interface Placed {
   item: PackItem;
   red: string;
   redactions: number;
@@ -899,7 +897,7 @@ export function buildPack(i: PackInput): ContextPack {
     budget: number | null;
   }[] = [];
   const itemsPlaced: ContextPack["items"] = [];
-  const sent = new Map<string, readonly Placed[]>();
+  const texts = new Map<string, { key: string; text: string; placed: boolean }[]>();
   // Every block's visible items first, redacted and measured: what was asked for by key comes off the total before the shares are taken.
   const measured = new Map<BlockName, (Placed & { tokens: number })[]>();
   let asked = 0;
@@ -980,9 +978,12 @@ export function buildPack(i: PackInput): ContextPack {
       }
     }
     const placed = red.filter((_, n) => keep.has(n));
+    texts.set(
+      b.name,
+      red.map((x, n) => ({ key: x.item.key, text: x.red, placed: keep.has(n) })),
+    );
     if (!placed.length) continue;
     placedAll.push(...placed);
-    sent.set(b.name, placed);
     itemsPlaced.push(...placed.map((p) => ({ key: p.item.key, block: b.name, tokens: p.tokens, of: p.item.of ?? p.item.ids ?? [] })));
     placedKeys.push(...placed.map((p) => p.item.key));
     if (b.separate) {
@@ -999,7 +1000,10 @@ export function buildPack(i: PackInput): ContextPack {
       continue;
     }
     const head = b.head ? redacted(b.name, b.head, { key: `head:${b.name}`, kind: "plain" }) : null;
-    if (head) placedKeys.push(`head:${b.name}`);
+    if (head) {
+      placedKeys.push(`head:${b.name}`);
+      texts.get(b.name)!.push({ key: `head:${b.name}`, text: head.text, placed: true });
+    }
     const content = [head?.text, placed.map((p) => p.red).join(joiner)].filter((x): x is string => x !== undefined && x !== "").join("\n\n");
     built.push({
       name: b.name,
@@ -1040,7 +1044,7 @@ export function buildPack(i: PackInput): ContextPack {
     hash,
     placed: placedKeys,
     items: itemsPlaced,
-    sent,
+    texts,
   };
 }
 
@@ -1050,41 +1054,23 @@ export function buildPack(i: PackInput): ContextPack {
 const OWN_BLOCKS: ReadonlySet<string> = new Set<BlockName>(["question", "description", "earlier-conversation", "earlier answers from BMO, not verified", "open-questions", "other-parts"]);
 /** What dp wrote itself, which says nothing of the project. */
 const DP_BLOCKS: ReadonlySet<string> = new Set<BlockName>(["manifest", "lens", "help"]);
-/** Kinds of items whose text dp makes: a word there that is an ID stands for the thing. In what a person wrote it can be only a word. */
-const MADE_BY_DP: ReadonlySet<PackItemKind> = new Set(["model", "plain", "attachments"]);
-
-/** What of a placed item names things by their IDs. */
-function namesThings({ item, red }: Placed): string {
-  if (item.kind === "decision") return red.split("\n").find((l) => l.startsWith("About: ")) ?? "";
-  return !item.typed && MADE_BY_DP.has(item.kind) ? red : "";
-}
-
 /**
- * The pack's blocks for the preview, each with who can read in dp what it holds (SEC-08). `missing`: what each role with a "Cannot see" list
- * does not see of the version; null for a person who has a list of their own, who learns only what is theirs alone. A block is as open as
- * the least open thing in it. This is beside the prompt: nothing of it is in the prompt, or in its hash.
+ * The pack's blocks for the preview, each with who can read in dp what it holds (SEC-08). `others`: for each role with a "Cannot see" list the
+ * pack that a person with that role gets for the same request (null: they get none); null instead of the list for a person who has such a
+ * role, who learns only what is theirs alone. "anyone" is a promise, so it stands only where each of them gets the same text: whatever tells
+ * the packs apart, a name, a figure or a line that is left out, makes the block one for some. This is beside the prompt: nothing of it is in
+ * the prompt, or in its hash.
  */
-export function seenByOf(pack: ContextPack, missing: readonly HiddenSet[] | null): BmoPackInfo["blocks"] {
-  // As `visibilityOf` (sight.ts) without its exceptions: they are for a pack that holds nothing hidden.
-  const rules = (missing ?? []).map((h) =>
-    expand(
-      {
-        ids: h.ids,
-        paths: h.code.hidden.filter((p) => p !== "."),
-        role: { names: [...h.names].filter((n) => n.trim() !== ""), closes: closesPath(h), saysWord: () => false, saysName: () => false },
-      },
-      undefined,
-    ),
-  );
-  // A file is what it is about: one that a part they see holds too is open to them.
-  const isMissed = (p: Placed): boolean =>
-    rules.some((rule) => (p.item.path ? isClosed(p.item.path, rule) : [...(p.item.ids ?? []), ...(p.item.of ?? [])].some((id) => rule.ids.has(id)) || mentionsHidden(namesThings(p), rule)));
+export function seenByOf(pack: ContextPack, others: readonly (ContextPack | null)[] | null): BmoPackInfo["blocks"] {
+  const same = (block: string, other: ContextPack | null): boolean => {
+    const theirs = new Map(other?.texts.get(block)?.map((t) => [t.key, t.text]));
+    return (pack.texts.get(block) ?? []).every((t) => !t.placed || theirs.get(t.key) === t.text);
+  };
   const seenBy = (block: string): SeenBy | null => {
     if (DP_BLOCKS.has(block)) return null;
-    const items = pack.sent.get(block) ?? [];
-    if (OWN_BLOCKS.has(block) || items.some((p) => p.item.key.startsWith(LOCAL_FILE_KEY))) return "you";
-    if (!missing) return null;
-    return items.some(isMissed) ? "some" : "anyone";
+    if (OWN_BLOCKS.has(block) || pack.texts.get(block)?.some((t) => t.placed && t.key.startsWith(LOCAL_FILE_KEY))) return "you";
+    if (!others) return null;
+    return others.every((o) => same(block, o)) ? "anyone" : "some";
   };
   return pack.info.blocks.map((b) => {
     const state = seenBy(b.name);

@@ -1,7 +1,6 @@
 // Who sees a thing, in words (SEC-08): one of three states, worked out from what the server says and from nothing else. The one place of
 // these sentences, so that the element panel, a comment, BMO's preview and the Roles tab say the same. Pure, tested without a page.
 
-import { asTag } from "../../../src/shared/text.js";
 import type { AppState, RoleDef, SeenBy } from "../../../src/shared/types.js";
 
 /** What the symbol says: the state, and the sentence of its tooltip, which a screen reader hears too. */
@@ -29,8 +28,8 @@ type WithAudience = { audience?: AppState["audience"] };
 /** Who sees an element, when that is not everyone: some role of the project has it, or what it is inside, on its "Cannot see" list. */
 export const elementSeen = (state: WithAudience, id: string): Seen | null => endsSeen(state, [id]);
 
-/** Who sees a line: a role that misses one of its ends does not see it. */
-export const lineSeen = (state: WithAudience, line: { sourceId: string; destinationId: string }): Seen | null => endsSeen(state, [line.sourceId, line.destinationId]);
+/** Who sees a line: a role that misses one of its ends does not see it, nor one that a draft moved away from what main hides. */
+export const lineSeen = (state: WithAudience, line: { id: string; sourceId: string; destinationId: string }): Seen | null => endsSeen(state, [line.id, line.sourceId, line.destinationId]);
 
 function endsSeen({ audience }: WithAudience, ids: readonly string[]): Seen | null {
   if (!audience) return null;
@@ -45,9 +44,13 @@ export function shownByDelete({ audience, elements }: WithAudience & { elements:
   return audience && Object.keys(audience.hidden).some(goes) ? " A role that cannot see all of this will then see what was about it, such as a decision." : "";
 }
 
-/** Who sees what a role's "Cannot see" list hides, for the Roles tab: the roles that open the project and have none of its entries on theirs. Null for an empty list. */
+/**
+ * Who sees what a role's "Cannot see" list hides, for the Roles tab, where the lists are not saved yet. It names the roles that open the
+ * project and have no list: they see it whatever it is. Another role with a list may or may not: that depends on the model, not on the words
+ * of the two lists. Null for an empty list.
+ */
 export function listSeen(roles: readonly Pick<RoleDef, "name" | "permissions" | "cannotSee">[], role: Pick<RoleDef, "cannotSee">): Seen | null {
   if (!role.cannotSee.length) return null;
-  const hidden = new Set(role.cannotSee.map(asTag));
-  return seenBySome(roles.filter((r) => r.permissions.includes("open") && !r.cannotSee.some((e) => hidden.has(asTag(e)))).map((r) => r.name));
+  const all = roles.filter((r) => r.permissions.includes("open") && !r.cannotSee.length).map((r) => r.name);
+  return { state: "some", words: all.length ? `Only some roles can see this. The roles with no list see it: ${all.join(", ")}` : "Every role that opens this project has a list" };
 }

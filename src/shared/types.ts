@@ -571,6 +571,8 @@ export interface RolesInfo {
    * no role in `roles` has a list. A person whose own role has one gets the other roles without theirs, and with the permissions they really give.
    */
   withheld?: Record<string, ProjectPermission[]>;
+  /** The caller's own role has a list, so whether another one has is left out. There whenever theirs has: it says nothing of the others. */
+  partial?: true;
   /** For a holder of `people.manage` only: what an entry of a "Cannot see" list can be about, from main as it is now. */
   tags?: {
     /** What to offer: each `Group: Value` of the tag groups, then the plain tags in use, each once, without the tags every element of a kind has. */
@@ -1576,7 +1578,7 @@ export type SeenBy = "anyone" | "some" | "you";
 export interface Audience {
   /** The roles that open the project (they hold `open`), in the order of their definitions. */
   roles: { id: string; name: string }[];
-  /** By element ID: the roles (IDs) whose "Cannot see" list hides it, itself or what it is inside. An element that is not here is for everyone who can open the project. */
+  /** By element ID: the roles (IDs) whose "Cannot see" list hides it, itself or what it is inside. An element that is not here is for everyone who can open the project. A line is here, by its ID, only where no end of it says so: one that a draft moved away from what main hides. */
   hidden: Record<string, string[]>;
 }
 

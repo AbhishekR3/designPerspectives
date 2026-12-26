@@ -21,14 +21,16 @@ function CannotSeeCell({
   roles,
   tags,
   editable,
-  signIn,
+  tellWho,
+  onTyping,
   onChange,
 }: {
   role: RoleDef;
   roles: readonly RoleDef[];
   tags: RolesInfo["tags"];
   editable: boolean;
-  signIn: boolean;
+  tellWho: boolean;
+  onTyping(on: boolean): void;
   onChange(list: string[]): void;
 }) {
   const [typed, setTyped] = useState("");
@@ -50,10 +52,14 @@ function CannotSeeCell({
 
   const list = role.cannotSee;
   const unmatched = (entry: string) => !!tags && !tags.carried.includes(asTag(entry));
-  const seen = signIn ? listSeen(roles, role) : null;
+  const seen = tellWho ? listSeen(roles, role) : null;
+  const type = (text: string) => {
+    setTyped(text);
+    onTyping(!!text.trim());
+  };
   const add = (text: string) => {
     const entry = text.trim();
-    setTyped("");
+    type("");
     if (!entry) return;
     // As dp compares them: "team: payments" is "Team: Payments".
     if (list.some((x) => asTag(x) === asTag(entry))) return say(`${entry} is in the list already.`, true);
@@ -114,7 +120,7 @@ function CannotSeeCell({
             aria-describedby="cannot-see-hint"
             onChange={(e) => {
               const v = e.target.value;
-              setTyped(v);
+              type(v);
               say("");
               if (isPickedFromList((e.nativeEvent as InputEvent).inputType) && tags?.offered.includes(v)) add(v);
             }}
@@ -165,14 +171,17 @@ export function CannotSeeRows({
   roles,
   tags,
   editable,
-  signIn,
+  tellWho,
+  onTyping,
   onChange,
 }: {
   roles: readonly RoleDef[];
   tags: RolesInfo["tags"];
   editable: boolean;
-  /** People sign in here: only then does it mean anything who sees a thing. */
-  signIn: boolean;
+  /** Say who sees what a list hides: people sign in here, and whoever looks gets the lists of all roles (not a person whose own role has one). */
+  tellWho: boolean;
+  /** Whether a tag is typed and not in a list yet. */
+  onTyping(on: boolean): void;
   onChange(roleId: string, list: string[]): void;
 }) {
   return (
@@ -191,7 +200,7 @@ export function CannotSeeRows({
         </th>
         {roles.map((r) => (
           <td key={r.id} className="small">
-            <CannotSeeCell role={r} roles={roles} tags={tags} editable={editable} signIn={signIn} onChange={(list) => onChange(r.id, list)} />
+            <CannotSeeCell role={r} roles={roles} tags={tags} editable={editable} tellWho={tellWho} onTyping={onTyping} onChange={(list) => onChange(r.id, list)} />
           </td>
         ))}
       </tr>

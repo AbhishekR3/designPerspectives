@@ -205,7 +205,7 @@ export function state(
   // A role's default lens that the model does not have (removed, or a typing slip in roles.json) falls back to Architect.
   const roleLens = access?.defaultLens == null ? null : lenses.some((l) => l.id === access.defaultLens) ? access.defaultLens : "architect";
   // Never for a person with a list: it would tell them that there is something, and who sees it.
-  const audience = access?.me && !sight ? audienceOf(project, drafts, { src, ref: sel?.ref ?? "main" }, idx.elements.keys()) : undefined;
+  const audience = access?.me && !sight ? audienceOf(project, drafts, { src, ref: sel?.ref ?? "main" }, idx) : undefined;
   return {
     workspace: { name: ws.name, description: ws.description || "" },
     root: project.root,

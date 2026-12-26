@@ -127,7 +127,9 @@ function RolesEditor({
   useEffect(() => void load(), [load]);
 
   const dirty = !!info && !sameRoles(info.roles, draft);
-  useUnsavedGuard(dirty, { scope: "page:people", message: "The role changes are not saved.", onDiscard: () => info && setDraft(info.roles.map(copyRole)) });
+  // A tag typed in a "Cannot see" field is in no list until the field is left.
+  const [typing, setTyping] = useState(false);
+  useUnsavedGuard(dirty || typing, { scope: "page:people", message: "The role changes are not saved.", onDiscard: () => info && setDraft(info.roles.map(copyRole)) });
 
   if (error && !info)
     return (
@@ -148,8 +150,7 @@ function RolesEditor({
   const waiting = info.pending === true;
   const showCannotSee = editable || draft.some((r) => r.cannotSee.length > 0);
   /** The person's own role here has a list: what needs the whole project is not offered to them. */
-  const myRole = holdersIn(list, projectId).find((h) => h.name === hub.me?.name)?.role;
-  const inPart = !!info.roles.find((r) => r.id === myRole)?.cannotSee.length;
+  const inPart = info.partial === true;
 
   return (
     <div data-testid="roles-editor">
@@ -289,7 +290,16 @@ function RolesEditor({
                 ))}
               </tbody>
             ))}
-          {showCannotSee && <CannotSeeRows roles={draft} tags={info.tags} editable={editable} signIn={list.signIn} onChange={(id, cannotSee) => change(id, (r) => ({ ...r, cannotSee }))} />}
+          {showCannotSee && (
+            <CannotSeeRows
+              roles={draft}
+              tags={info.tags}
+              editable={editable}
+              tellWho={list.signIn && !inPart}
+              onTyping={setTyping}
+              onChange={(id, cannotSee) => change(id, (r) => ({ ...r, cannotSee }))}
+            />
+          )}
         </table>
       </div>
       {showCannotSee && <CannotSeeAbout />}
@@ -442,7 +452,7 @@ function NewRoleDialog({
   const [kind, setKind] = useState<"empty" | "preset" | "copy">("empty");
   const [preset, setPreset] = useState(info.presets[0]?.id ?? "");
   const [from, setFrom] = useState(others[0]?.id ?? "");
-  const [theirs, setTheirs] = useState<RoleDef[] | null>(null);
+  const [theirs, setTheirs] = useState<RolesInfo | null>(null);
   const [which, setWhich] = useState("");
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
@@ -452,7 +462,7 @@ function NewRoleDialog({
     api.roles(from).then(
       (r) => {
         if (!live) return;
-        setTheirs(r.roles);
+        setTheirs(r);
         setWhich(r.roles[0]?.id ?? "");
         setErr(null);
       },
@@ -462,7 +472,7 @@ function NewRoleDialog({
       live = false;
     };
   }, [kind, from]);
-  const source: RoleDef | undefined = kind === "preset" ? info.presets.find((r) => r.id === preset) : kind === "copy" ? theirs?.find((r) => r.id === which) : undefined;
+  const source: RoleDef | undefined = kind === "preset" ? info.presets.find((r) => r.id === preset) : kind === "copy" ? theirs?.roles.find((r) => r.id === which) : undefined;
   const ready = !!name.trim() && (kind === "empty" || !!source);
   const add = () => {
     const id = roleIdFor(
@@ -521,12 +531,18 @@ function NewRoleDialog({
               </select>
               {theirs && (
                 <select value={which} onChange={(e) => setWhich(e.target.value)} aria-label="Role to copy" data-testid="role-new-copy-role">
-                  {theirs.map((r) => (
+                  {theirs.roles.map((r) => (
                     <option key={r.id} value={r.id}>
                       {r.name}
                     </option>
                   ))}
                 </select>
+              )}
+              {theirs?.partial && source && !source.cannotSee.length && (
+                <p className="warn-note" role="status" data-testid="role-new-copy-partial">
+                  Your role in that project does not show you everything, so dp cannot say whether this role has a "Cannot see" list there, and copies none. Look at the list of the new role before you
+                  save.
+                </p>
               )}
             </>
           )}

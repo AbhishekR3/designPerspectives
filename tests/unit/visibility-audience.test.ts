@@ -13,6 +13,9 @@ import type { Project } from "../../src/core/project.js";
 import { presetRoles, saveRoles } from "../../src/core/roles.js";
 import { addSticky } from "../../src/core/stickies.js";
 import { hiddenIn, matchesNothing } from "../../src/core/visibility.js";
+import { sightOf } from "../../src/core/visibleModel.js";
+import { envSeenBy } from "../../src/assistant/sight.js";
+import type { ContextPack } from "../../src/assistant/contextPack.js";
 import { NEEDS_WHOLE } from "../../src/shared/hidingWords.js";
 import { PROJECT_PERMISSIONS, type RoleDef } from "../../src/shared/permissions.js";
 import { asTag } from "../../src/shared/text.js";
@@ -108,6 +111,37 @@ describe("the audience of the state", () => {
     expect((await stateOf(ada.at(`draft:${id}`))).audience.hidden).toEqual({ page: ["buyer"], vault: ["guest"], keys: ["guest"] });
   });
 
+  it("a line that a draft moved away from what main hides is named by itself, and one whose end is hidden is not", async () => {
+    const { as, dir } = place();
+    const ada = await as("ada");
+    const { id } = await ok(ada.post("/api/drafts", { title: "Another way" }));
+    const draft = ada.at(`draft:${id}`);
+    // By hand: dp has no edit that gives a line other ends.
+    const file = path.join(dir, "architecture", "drafts", id, "workspace.json");
+    const [text, line] = [fs.readFileSync(file, "utf-8"), /("id": "orders--vault",\s*"sourceId": "orders",\s*"destinationId": )"vault"/];
+    expect(text).toMatch(line);
+    fs.writeFileSync(file, text.replace(line, '$1"bank"'));
+    const { audience, relationships } = await stateOf(draft);
+    expect(relationships.find((r: { id: string }) => r.id === "orders--vault")).toMatchObject({ sourceId: "orders", destinationId: "bank" });
+    expect(audience.hidden).toEqual({ page: ["buyer"], vault: ["guest"], keys: ["guest"], "orders--vault": ["guest"] });
+    const [ref] = (await stateOf(await as("gina"))).drafts.map((d: { id: string }) => d.id);
+    expect((await stateOf((await as("gina")).at(`draft:${ref}`))).relationships.map((r: { id: string }) => r.id)).not.toContain("orders--vault");
+  });
+
+  it.each(["main", "the draft's copy of main"])("a person who sees everything still opens a draft while %s cannot be read, and is told that no role with a list sees it", async (what) => {
+    const { as, dir } = place();
+    const ada = await as("ada");
+    const { id } = await ok(ada.post("/api/drafts", { title: "Go on" }));
+    fs.writeFileSync(path.join(dir, "architecture", ...(what === "main" ? [] : ["drafts", id, "base"]), "workspace.json"), "<<<<<<< HEAD\n");
+    const { elements, audience } = await stateOf(ada.at(`draft:${id}`));
+    expect(elements.length).toBeGreaterThan(5);
+    expect(Object.keys(audience.hidden).sort()).toEqual(elements.map((e: { id: string }) => e.id).sort());
+    expect(new Set(Object.values(audience.hidden).map(String))).toEqual(new Set(["guest,buyer"]));
+    if (what === "main") return;
+    const { pack } = (await ok(ada.at(`draft:${id}`).post("/api/bmo/preview", { task: "explain", element: "customer", lens: "architect" }))) as BmoPreview;
+    expect(new Set(pack.blocks.map((b) => b.seenBy))).toEqual(new Set([undefined, "some"]));
+  });
+
   it("a person whose own role has a list is not told that another one has", async () => {
     const { as } = place();
     for (const name of ["gina", "bob"]) {
@@ -191,8 +225,8 @@ describe("who can read what is in a block of a BMO preview", () => {
   /** The texts of the pack's blocks by name; the ones that stand in several data blocks (comments, help) are not in it. */
   const textsOf = (p: BmoPreview): Map<string, string> => new Map([...p.user.matchAll(/<<<DATA name="([^"]*)"([\s\S]*?)<<<END/g)].map((m) => [m[1]!, m[2]!]));
   const byBlock = (p: BmoPreview): Record<string, string | undefined> => Object.fromEntries(p.pack.blocks.map((b) => [b.name, b.seenBy]));
-  /** Every word of the vault. */
-  const HIDDEN = /vault|The keys|--keys|keys--|"keys"|lib\/keys|src\/sign|Unlock|Lose the|big enough|st-hidden/i;
+  /** Every word of the vault, and the numbers of the two decisions about it (0002 replaces one that all can read). */
+  const HIDDEN = /\b000[25]\b|vault|The keys|--keys|keys--|"keys"|lib\/keys|src\/sign|Unlock|Lose the|big enough|st-hidden/i;
   /** What only the person has. */
   const OWN = ["question", "description"];
 
@@ -227,6 +261,7 @@ describe("who can read what is in a block of a BMO preview", () => {
       ada = ada.at(`draft:${id}`);
       await ok(ada.patch("/api/elements/vault", { description: "A bigger vault." }));
       await ok(ada.delete("/api/elements/keys"));
+      await ok(ada.patch("/api/elements/payments", { description: "Takes money." }));
     }
     const p = (await ok(ada.post("/api/bmo/preview", body))) as BmoPreview;
     const texts = textsOf(p);
@@ -236,6 +271,49 @@ describe("who can read what is in a block of a BMO preview", () => {
       else if (texts.has(name)) expect(seenBy, name).toBe(HIDDEN.test(texts.get(name)!) ? "some" : "anyone");
       else expect(["some", "anyone"], name).toContain(seenBy);
     }
+  });
+
+  /** The data blocks of a prompt, each as it is sent; several can have one name. */
+  const blocksOf = (p: BmoPreview): Set<string> => new Set([...p.user.matchAll(/<<<DATA name="[^"]*"[\s\S]*?<<<END/g)].map((m) => m[0]));
+
+  it.each(ASKED)("%o: for anyone only where gina gets the same block", async (body, inDraft) => {
+    const { as } = withCode();
+    let [ada, gina] = [await as("ada"), await as("gina")];
+    if (inDraft) {
+      const { id } = await ok(ada.post("/api/drafts", { title: "Rework it" }));
+      ada = ada.at(`draft:${id}`);
+      await ok(ada.patch("/api/elements/vault", { description: "A bigger one." }));
+      await ok(ada.patch("/api/elements/orders", { description: "Takes orders." }));
+      gina = gina.at(`draft:${(await stateOf(gina)).drafts[0].id}`);
+    }
+    const all = (await ok(ada.post("/api/bmo/preview", body))) as BmoPreview;
+    const hers = await gina.post("/api/bmo/preview", body);
+    const same = hers.status === 200 ? blocksOf(hers.json() as BmoPreview) : new Set<string>();
+    for (const [name, text] of textsOf(all)) {
+      const seenBy = all.pack.blocks.find((b) => b.name === name)?.seenBy;
+      if (seenBy !== "some" && seenBy !== "anyone") continue;
+      expect(seenBy, name).toBe([...same].some((b) => b.startsWith(`<<<DATA name="${name}"`) && b.includes(text)) ? "anyone" : "some");
+    }
+  });
+
+  it("what belongs to a hidden part by its diagram, by a file or by a figure is for some, though its words name nothing", async () => {
+    const { as, dir } = withCode();
+    const ada = await as("ada");
+    const at = async (body: object, c = ada) => byBlock(await ok(c.post("/api/bmo/preview", body)));
+    await ok(ada.post("/api/diagrams/components-vault/stickies", { text: "Too many parts?", x: 5, y: 5 }));
+    await ok(ada.post("/api/comments", { kind: "question", target: { type: "diagram", id: "components-vault" }, text: "Is this right?" }));
+    expect(await at({ task: "explain", diagram: "components-vault", lens: "architect" })).toMatchObject({ stickies: "some", comments: "some", subject: "some" });
+    // The bank is on that diagram and open to all; that the person looks at that diagram is not.
+    expect(await at({ task: "ask", text: "What is it?", refs: ["bank"], diagram: "components-vault", lens: "architect" })).toMatchObject({ objects: "some", question: "you" });
+    // A draft that touches the vault has no title for her.
+    const { id } = await ok(ada.post("/api/drafts", { title: "Another provider" }));
+    await ok(ada.at(`draft:${id}`).patch("/api/elements/vault", { description: "Bigger." }));
+    expect(await at({ task: "draft-summary" }, ada.at(`draft:${id}`))).toMatchObject({ draft: "some", changes: "some" });
+    // What the import knows is for people who see the whole project, whatever it says.
+    await ok(ada.delete("/api/elements/vault"));
+    saveRoles(dir, [...presetRoles(), role("guest", "Nothing has this")], null);
+    const told = await at({ task: "describe-to-model", text: "A shop." });
+    expect(told).toMatchObject({ description: "you", model: "some" });
   });
 
   it("a comment counts by what it is about", async () => {
@@ -277,14 +355,14 @@ describe("who can read what is in a block of a BMO preview", () => {
     project.reloadIfChanged();
     const code = new DiskCode(dir);
     const env: BmoEnv = { project, drafts: new Drafts(project, null), disk: code, view: { src: project, ref: "main", code } };
-    const missing = [hiddenIn(project, SECRET, { main: project })];
+    const hers = envSeenBy(env, sightOf(project, SECRET));
     const asked: Selectors[] = [
       { task: "explain", element: "shop", lens: "architect" },
       { task: "ask", text: "What?", refs: ["api"], lens: "architect" },
     ];
     for (const sel of asked) {
-      const preview = (m?: typeof missing | null): BmoPreview => previewOf(planTask(env, sel), defaultSettings(), { provider: "fake", model: null, host: null }, m);
-      const [plain, all, part] = [preview(), preview(missing), preview(null)];
+      const preview = (others?: (ContextPack | null)[] | null): BmoPreview => previewOf(planTask(env, sel), defaultSettings(), { provider: "fake", model: null, host: null }, others);
+      const [plain, all, part] = [preview(), preview([planTask(hers, sel).pack!]), preview(null)];
       const bare = (p: BmoPreview): string => JSON.stringify({ ...p, pack: { ...p.pack, blocks: p.pack.blocks.map(({ seenBy: _said, ...b }) => b) } });
       expect(JSON.stringify(plain)).not.toContain("seenBy");
       expect(Object.values(byBlock(all))).toContain("some");

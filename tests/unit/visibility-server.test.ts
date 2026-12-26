@@ -11,7 +11,7 @@ import { createElement, createRelationship, updateElement } from "../../src/core
 import { initProject, Project } from "../../src/core/project.js";
 import { presetRoles, projectScopes, rolesPath, saveRoles, serializeRoles } from "../../src/core/roles.js";
 import { standIn } from "../../src/core/seenDrafts.js";
-import { setRole, usersPath } from "../../src/core/users.js";
+import { changeUser, setRole, usersPath } from "../../src/core/users.js";
 import { ruleFor } from "../../src/core/visibility.js";
 import { sightOf, type VisibleModel } from "../../src/core/visibleModel.js";
 import { actingAs, ruleOf, signedOutWho, type Who } from "../../src/server/auth.js";
@@ -480,6 +480,21 @@ describe("what such a role does not hold", () => {
     expect(await lists(await c.as("ada"))).toMatchObject({ guest: ["Access: Secret"], other: ["Access: Open"] });
     const answer = await ok((await c.as("ada")).get("/api/roles"));
     expect(answer.withheld).toMatchObject({ guest: [...WITHHELD] });
+    expect(answer).not.toHaveProperty("partial");
+    // She is told that lists are left out, whether there is one or not.
+    expect((await ok((await c.as("gina")).get("/api/roles"))).partial).toBe(true);
+    saveRoles(project.root, ROLES, null);
+    expect((await ok((await c.as("gina")).get("/api/roles"))).partial).toBe(true);
+  });
+
+  it("the people answer: a person with a list who holds hub.admin is not told that a role has one", async () => {
+    const project = shop();
+    saveRoles(project.root, [...ROLES, role("other", "Access: Open")], null);
+    const c = client(project.root, { users: USERS });
+    changeUser(usersPath(project.root), "gina", { hub: ["hub.admin"] });
+    const kept = async (who: string): Promise<string[]> => (await ok((await c.as(who)).get("/api/people"))).projects[0].roles.filter((r: object) => "withheld" in r).map((r: { id: string }) => r.id);
+    expect(await kept("ada")).toEqual(["guest", "other"]);
+    expect(await kept("gina")).toEqual([]);
   });
 
   it("a changed roles.json changes nothing until it is accepted, in either direction", async () => {

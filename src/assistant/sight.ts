@@ -91,8 +91,8 @@ export function needWhole(env: Pick<BmoEnv, "sight">): void {
 }
 
 /** A draft's title and description as the person may read them: fixed words when the draft touches a part that they cannot see. */
-export function draftWords({ drafts, sight }: Pick<BmoEnv, "drafts" | "sight">, id: string): { title: string; description: string } {
-  const { title, description } = drafts.info(id, sight);
+export function draftWords({ drafts, sight, person }: Pick<BmoEnv, "drafts" | "sight" | "person">, id: string): { title: string; description: string } {
+  const { title, description } = drafts.info(id, sight, person);
   return { title, description };
 }
 

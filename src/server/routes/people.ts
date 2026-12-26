@@ -114,7 +114,7 @@ function nameParam(c: Context): string {
 function columns(hub: HubCtx, c: Context): { cols: (PeopleProject & { root: string })[]; hubAdmin: boolean } {
   const hubAdmin = holdsHubAdmin(hub, c);
   const cols = places(hub)
-    .map((p) => ({ ...p, canManage: managesIn(hub, c, p) }))
+    .map((p) => ({ ...p, canManage: managesIn(hub, c, p), inPart: whoIn(hub, c, p).cannotSee.length > 0 }))
     .filter((p) => hubAdmin || p.canManage)
     .map((p) => ({
       id: p.id,
@@ -122,7 +122,7 @@ function columns(hub: HubCtx, c: Context): { cols: (PeopleProject & { root: stri
       root: p.root,
       canManage: p.canManage,
       roles: usedRoles(p.root).roles.map((r) => {
-        const kept = withheld(r);
+        const kept = p.inPart ? [] : withheld(r); // it would tell a person with a list of their own that this role has one
         return { id: r.id, name: r.name, ...(kept.length ? { withheld: kept } : {}) };
       }),
       onlyPeopleIAdd: p.onlyPeopleIAdd,
@@ -304,7 +304,11 @@ export function registerRoles(app: Hono, ctx: Ctx): void {
     const roles = own === undefined ? used.roles : used.roles.map((r) => (r.id === own ? r : { ...r, permissions: effectivePermissions(r), cannotSee: [] }));
     const kept = roles.filter((r) => r.cannotSee.length).map((r) => [r.id, withheld(r)] as const);
     const { workspace, sidecar } = ctx.project;
-    const extra = { ...(kept.length ? { withheld: Object.fromEntries(kept) } : {}), ...(canManage ? { tags: tagsIn(workspace, sidecar.tagGroups) } : {}) };
+    const extra = {
+      ...(kept.length ? { withheld: Object.fromEntries(kept) } : {}),
+      ...(sight ? { partial: true as const } : {}),
+      ...(canManage ? { tags: tagsIn(workspace, sidecar.tagGroups) } : {}),
+    };
     return c.json({ roles, source: used.source, problem: used.problem, presets: presetRoles(), groups: permissionGroups(), canManage, pending, lenses, ...extra } satisfies RolesInfo);
   });
 

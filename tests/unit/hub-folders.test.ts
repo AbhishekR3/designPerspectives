@@ -233,13 +233,13 @@ describe("a folder that brings its own .dp settings", () => {
     expect(both.hash).toMatch(/^[0-9a-f]{16}$/);
     expect(both.hash).not.toBe(list.hash);
 
-    // What a sentence does not say is in the hash: a new role that cannot see something.
+    // A new role that cannot see something: the words say it, and it is in the hash.
     const hidden = (cannotSee: string[]) => {
       write(acceptedPath(root), serializeRoles([...presetRoles(), { id: "guest", name: "Guest", permissions: ["open"], defaultLens: "architect", cannotSee }]));
       return brought()!;
     };
     const [seesAll, seesLess] = [hidden([]), hidden(["secret"])];
-    expect(seesLess.roles).toEqual(seesAll.roles);
+    expect(seesLess.roles).toEqual([...seesAll.roles, "Guest cannot see secret."]);
     expect(seesLess.hash).not.toBe(seesAll.hash);
   });
 

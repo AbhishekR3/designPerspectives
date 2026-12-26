@@ -708,7 +708,8 @@ A comment about something hidden does not say what it is about. The comments pan
 **Who sees a thing.** With sign-in on, a small symbol tells people who see everything where others do not. It has three forms: **Anyone** (an
 eye), **Only some** (people) and **Only you** (a lock). **Only some** stands in the panel of an element or a line that some role cannot see;
 point at it, or go to it with the Tab key, to read which roles see it. Each comment thread says **Anyone**. In BMO's preview, each block of the prompt says who else can read
-what is in it. A person whose own role has a list does not get **Only some**, because it would say that there is more.
+what is in it: **Anyone** only when a person with any role would get the same text. On the Roles tab it stands at each "Cannot see" list and
+names the roles that have no list. A person whose own role has a list does not get **Only some**, because it would say that there is more.
 
 **What needs someone who sees everything.** dp refuses these to a role with a list ("This needs someone who can see the whole project."),
 whatever permissions the role has. The Roles tab marks the permissions that the list keeps back.
