@@ -146,6 +146,8 @@ const STATE: Clean<AppState> = {
   drafts: () => [],
   compare: () => null,
   git: () => null,
+  // `--as ROLE`: the marks on what connects to left-out parts, and the role's name, which the report gives too.
+  partial: "keep",
 };
 
 /** `/hub`: a hub of one, nobody signed in, nothing to manage; the project's folder is not shown. */

@@ -74,6 +74,12 @@ export interface RatingPatch {
  *  stored view: landscape, context, container, component diagrams and flows (not connector or code diagrams). */
 export type ObjectTarget = CommentTarget | { type: "project" };
 
+/** What a person with a rule is told of a target that is not in what they can see: hidden, deleted and draft-only read alike (SEC-04, REC-01). */
+export interface HiddenTarget {
+  type: "hidden";
+}
+export type ShownTarget = CommentTarget | HiddenTarget;
+
 export interface CostItem {
   item: string;
   monthly: number;
@@ -858,8 +864,12 @@ export interface UnreadableFile {
   /** Why it could not be read, in words. */
   reason: string;
 }
+/** A thread as an answer holds it. With a hidden target it has no `diagram`, `position`, `anchor` or `missing` either. */
+export interface ShownThread extends Omit<CommentThread, "target"> {
+  target: ShownTarget;
+}
 export interface CommentList {
-  threads: CommentThread[];
+  threads: ShownThread[];
   /** Present only when some comment file could not be read. */
   unreadable?: UnreadableFile[];
 }
@@ -1525,6 +1535,18 @@ export interface AppState {
   compare: { against: string; title: string; summary: ChangeSummary } | null;
   /** Null when the model folder is not in a git repository. */
   git: { branch: string | null; refs: string[] } | null;
+  /** Set when the person's role has a "Cannot see" list (SEC-04), whether or not it hides anything now: this answer is the model without those parts. */
+  partial?: PartialView;
+}
+
+/** What a person with a rule is told of what is left out: that it is, and where a mark stands. Never what, how much or which way. */
+export interface PartialView {
+  /** The name of the role. */
+  role: string;
+  /** Visible elements with a line to a part the person cannot see. */
+  elements: string[];
+  /** Flows (keys) with steps the person cannot see. */
+  flows: string[];
 }
 
 // ------------------------------------------------------------------ planned change (Stage C)
@@ -1886,6 +1908,8 @@ export interface DraftInfo {
   changed?: { by: string; at: string };
   /** An import made it, so it has a review (`GET /api/import/review`); absent for any other draft. */
   imported?: true;
+  /** For a person with a rule: it touches parts they cannot see, so `title` is a fixed text, `description`, `branch` and `link` are empty, and the counts are of the visible parts. */
+  partial?: true;
 }
 
 export interface ApplyPreview {
@@ -2607,6 +2631,8 @@ export interface HistoryEntry {
   author: string;
   subject: string;
   changes: HistoryChange[];
+  /** For a person with a rule: it touches parts they cannot see, so `subject` is a fixed text and `changes` holds the visible ones. */
+  partial?: true;
 }
 
 export interface HistoryList {
@@ -4133,6 +4159,8 @@ export interface BmoDestination {
 
 /** `POST /api/bmo/preview`: exactly what a run would send, and where. `hash` must be sent back with the run. */
 export interface BmoPreview {
+  /** The role whose rule left parts out of this prompt (SEC-04); absent when the person sees everything. */
+  builtFor?: string;
   task: BmoTaskId;
   output: BmoTaskOutput;
   promptVersion: string;
