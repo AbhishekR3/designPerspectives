@@ -15,10 +15,13 @@ const PALETTE = ["#d62728", "#ff7f0e", "#2ca02c", "#1f77b4", "#9467bd", "#8c564b
 
 type Mutate = (fn: () => Promise<unknown>) => Promise<boolean>;
 
+/** The ID of the reason below, for the fields it is about. */
+const KEEPS_NAMES = "keeps-names";
+
 /** Why nothing that is there can be renamed or removed: what this person's role leaves out may use it, and dp does not say whether it does. */
 function KeepsNames({ what }: { what: string }) {
   return (
-    <p className="muted small" data-testid="keeps-names">
+    <p className="muted small" id={KEEPS_NAMES} data-testid="keeps-names">
       {ROLE_HIDES} So you can add {what} here, and not rename or remove one.
     </p>
   );
@@ -57,7 +60,15 @@ export function TagGroupEditor({ group, partial = false, onClose, mutate }: { gr
     <Modal title={group ? `Edit tag group` : "New tag group"} onClose={onClose} guard={confirmLeave}>
       <label className="field">
         <span>Group name</span>
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Risk" readOnly={keep} data-testid="tg-name" autoFocus={!keep} />
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="e.g. Risk"
+          readOnly={keep}
+          aria-describedby={keep ? KEEPS_NAMES : undefined}
+          data-testid="tg-name"
+          autoFocus={!keep}
+        />
       </label>
       <label className="field">
         <span>Description</span>
@@ -87,7 +98,14 @@ export function TagGroupEditor({ group, partial = false, onClose, mutate }: { gr
       {values.map((v, i) => (
         <div className="row" key={i}>
           <input type="color" value={v.color} onChange={(e) => set(i, { color: e.target.value })} aria-label="Colour" />
-          <input value={v.name} onChange={(e) => set(i, { name: e.target.value })} placeholder="Value" readOnly={keep && v.previousName !== null} data-testid={`tg-value-${i}`} />
+          <input
+            value={v.name}
+            onChange={(e) => set(i, { name: e.target.value })}
+            placeholder="Value"
+            readOnly={keep && v.previousName !== null}
+            aria-describedby={keep && v.previousName !== null ? KEEPS_NAMES : undefined}
+            data-testid={`tg-value-${i}`}
+          />
           {!(keep && v.previousName !== null) && (
             <button className="icon" onClick={() => setValues(values.filter((_, j) => j !== i))} aria-label="Remove value" title="Remove value">
               ×
@@ -318,6 +336,7 @@ export function CharacteristicsEditor({ items, partial = false, onClose, mutate 
                 onChange={(e) => set(i, { name: e.target.value })}
                 placeholder="e.g. Observability"
                 readOnly={kept(r)}
+                aria-describedby={kept(r) ? KEEPS_NAMES : undefined}
                 aria-invalid={(tried && nameless(r)) || undefined}
                 data-testid={`char-name-${i}`}
               />

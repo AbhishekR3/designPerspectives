@@ -48,7 +48,7 @@ export function ObjectPanel({ element, ...p }: Common & { element: ElementSummar
       <div className="panel-kind panel-kind-row">
         <span>
           {KIND_LABEL[element.kind]}
-          {parent && <span className="muted"> in {parent.name}</span>} {seen && <Visibility seen={seen} label testId="element-seen" />}
+          {parent && <span className="muted"> in {parent.name}</span>} {seen && <Visibility seen={seen} focusable testId="element-seen" />}
         </span>
         <span className="row">
           {p.onAsk && (

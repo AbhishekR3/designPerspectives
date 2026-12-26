@@ -89,6 +89,72 @@ test.describe("one diagram, two people", () => {
     await p.context.close();
   });
 
+  test("the keyboard reaches the names of the roles that see a box, and the tooltip stays until the focus leaves", async ({ browser, server }) => {
+    await comment(server, "api-application", "Who owns this?");
+    const { page, context } = await openAs(browser, server, "architect");
+    await openDiagram(page, KEY);
+    await node(page, HIDDEN.id).click();
+    const seen = page.getByTestId("element-seen");
+    await expect(seen).toHaveText("Only some");
+    await page.mouse.move(750, 20);
+    await page.getByTestId("ask-element").focus();
+    await page.keyboard.press("Shift+Tab");
+    await expect(seen).toBeFocused();
+    const tip = page.getByTestId("tooltip");
+    await expect(tip).toHaveText("Only some roles can see this: Architect, Engineer, Viewer");
+    await page.keyboard.press("Tab");
+    await expect(page.getByTestId("ask-element")).toBeFocused();
+    await expect(tip).toHaveCount(0);
+    // Escape takes the tooltip away and leaves the focus.
+    await page.keyboard.press("Shift+Tab");
+    await expect(tip).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(tip).toHaveCount(0);
+    // "Anyone" says all there is to say: written out, and no stop for the keyboard on every comment.
+    await page.getByTestId("comments-open").click();
+    const anyone = page.locator('[data-testid^="thread-seen-"]').first();
+    await expect(anyone).toHaveText("Anyone");
+    await expect(anyone).not.toHaveAttribute("tabindex");
+    await context.close();
+  });
+
+  test("the user menu by keyboard: the line is heard with the first item, and the focus comes back to the button", async ({ browser, server }) => {
+    const { page, context } = await openAs(browser, server, "pat");
+    const chip = page.getByTestId("user-chip");
+    await chip.focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    const first = page.getByTestId("what-can-i-do");
+    await expect(first).toBeFocused();
+    await expect(first).toHaveAccessibleDescription("Your role does not show you everything in this project.");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("user-menu")).toHaveCount(0);
+    await expect(chip).toBeFocused();
+    // The dialog of the first item gives the focus back too.
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("what-can-i-do-list")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("what-can-i-do-list")).toHaveCount(0);
+    await expect(chip).toBeFocused();
+    await context.close();
+  });
+
+  test("a name that must stay as it is says why", async ({ browser, server }) => {
+    const { page, context } = await openAs(browser, server, "pat");
+    await page.getByRole("button", { name: /^Audience/ }).click();
+    const why = /Your role does not show you everything in this project\. So you can add values here/;
+    for (const id of ["tg-name", "tg-value-0"]) {
+      await expect(page.getByTestId(id)).toHaveAttribute("readonly", "");
+      await expect(page.getByTestId(id)).toHaveAccessibleDescription(why);
+    }
+    await page.getByTestId("tg-add-value").click();
+    await expect(page.getByTestId("tg-value-1")).toBeEditable();
+    await expect(page.getByTestId("tg-value-1")).toHaveAccessibleDescription("");
+    await context.close();
+  });
+
   test("the box with the mark keeps its place and its size, and the mark covers no text", async ({ browser, server }) => {
     const p = await openAs(browser, server, "pat");
     await openDiagram(p.page, KEY);
@@ -276,9 +342,20 @@ test.describe("the lists on the Roles tab", () => {
     await page.goto(`${server.url}#/people?tab=roles`);
     const input = page.getByTestId("cannot-see-input-partner");
     await input.focus();
+    await page.keyboard.type("Risk: Hihg");
+    await page.keyboard.press("Enter");
+    // Said at once, and again with the button that takes it out: most often it is a slip of the pen.
+    await expect(page.getByTestId("cannot-see-partner").getByRole("status")).toHaveText("Risk: Hihg added. It matches nothing now.");
+    await page.keyboard.press("Shift+Tab");
+    const slip = page.getByRole("button", { name: "Remove Risk: Hihg from what Partner cannot see" });
+    await expect(slip).toBeFocused();
+    await expect(slip).toHaveAccessibleDescription("matches nothing now");
+    await page.keyboard.press("Enter");
+    await input.focus();
     await page.keyboard.type("Risk: High");
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("cannot-see-partner-Risk: High")).toBeVisible();
+    await expect(page.getByTestId("cannot-see-partner").getByRole("status")).toHaveText("Risk: High added.");
     await expect(input).toBeFocused();
     await expect(input).toHaveValue("");
     // The same tag in another case is the same tag.
@@ -306,6 +383,31 @@ test.describe("the lists on the Roles tab", () => {
     await context.close();
   });
 
+  test("after a save the keyboard is back at the Save button", async ({ browser, server }) => {
+    await tagHidden(server);
+    await makePartner(server);
+    const { page, context } = await openAs(browser, server, "architect");
+    await page.goto(`${server.url}#/people?tab=roles`);
+    const save = page.getByTestId("roles-save");
+    // Nothing to save yet: it can be reached and does nothing.
+    await save.focus();
+    await expect(save).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("roles-save-dialog")).toHaveCount(0);
+    await page.getByTestId("cannot-see-input-viewer").fill("Audience: Internal");
+    await page.keyboard.press("Enter");
+    await save.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("roles-save-confirm")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("roles-save-dialog")).toHaveCount(0);
+    await expect(save).toBeDisabled();
+    // A browser takes the focus from a button that became disabled when it next draws the page.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    await expect(save).toBeFocused();
+    await context.close();
+  });
+
   test("a narrow window keeps the lists in reach", async ({ browser, server }) => {
     await tagHidden(server);
     await makePartner(server);
@@ -316,6 +418,17 @@ test.describe("the lists on the Roles tab", () => {
     await input.scrollIntoViewIfNeeded();
     await input.click();
     await expect(input).toBeFocused();
+    // The heads of the table are out of the window by now, so the cell says itself whose list it is.
+    await expect(page.getByTestId("roles-grid").locator("thead")).not.toBeInViewport();
+    await expect(page.getByTestId("cannot-see-partner").getByText("Partner cannot see")).toBeInViewport();
+    // The table moves sideways with the keyboard; what the lists do is under it, and wraps.
+    await expect(page.getByRole("region", { name: "Table of roles" })).toHaveAttribute("tabindex", "0");
+    await sizeTo(page, 320, 800);
+    const about = page.getByTestId("cannot-see-about");
+    await about.scrollIntoViewIfNeeded();
+    const box = (await about.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
     await context.close();
   });
 });
@@ -341,6 +454,7 @@ test.describe("BMO's preview", () => {
     await p.page.keyboard.press("Enter");
     await expect(p.page.getByTestId("bmo-chat-preview").getByTestId("bmo-built-for")).toBeVisible();
     await expect(p.page.getByTestId("bmo-holds-question").getByRole("img")).toHaveAttribute("aria-label", /^Only you/);
+    await expect(p.page.getByTestId("bmo-holds-question")).toContainText("Only you");
     await nowhere(p.page);
     await p.context.close();
 
@@ -351,6 +465,8 @@ test.describe("BMO's preview", () => {
     await expect(a.page.getByTestId("bmo-holds")).toBeVisible();
     await expect(a.page.getByTestId("bmo-built-for")).toHaveCount(0);
     await expect(a.page.getByTestId("bmo-holds").locator('[data-seen="some"]').first()).toHaveAttribute("aria-label", /^Only some/);
+    // The state is written beside the symbol.
+    await expect(a.page.getByTestId("bmo-holds").locator('[data-seen="some"]').first()).toHaveText("Only some");
     await a.context.close();
   });
 });

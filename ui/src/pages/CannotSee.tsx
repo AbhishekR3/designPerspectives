@@ -49,6 +49,7 @@ function CannotSeeCell({
   }, [role.cannotSee]);
 
   const list = role.cannotSee;
+  const unmatched = (entry: string) => !!tags && !tags.carried.includes(asTag(entry));
   const seen = signIn ? listSeen(roles, role) : null;
   const add = (text: string) => {
     const entry = text.trim();
@@ -56,13 +57,17 @@ function CannotSeeCell({
     if (!entry) return;
     // As dp compares them: "team: payments" is "Team: Payments".
     if (list.some((x) => asTag(x) === asTag(entry))) return say(`${entry} is in the list already.`, true);
-    say(`${entry} added.`);
+    say(`${entry} added.${unmatched(entry) ? " It matches nothing now." : ""}`);
     onChange(inOrder([...list, entry]));
   };
   if (!editable && !list.length) return <span className="muted">—</span>;
   return (
     <div className="cannot-see" ref={cell} data-testid={`cannot-see-${role.id}`}>
-      {seen && <Visibility seen={seen} label testId={`cannot-see-by-${role.id}`} />}
+      {seen && <Visibility seen={seen} focusable testId={`cannot-see-by-${role.id}`} />}
+      {/* The heads of the table are far above, or beside, what the window shows here. For the eye: every control below names the role itself. */}
+      <span className="cannot-see-who small" aria-hidden="true">
+        {role.name} cannot see
+      </span>
       {list.length > 0 && (
         <ul aria-label={`${role.name} cannot see`}>
           {list.map((e, i) => (
@@ -74,6 +79,7 @@ function CannotSeeCell({
                     type="button"
                     className="icon"
                     aria-label={`Remove ${e} from what ${role.name} cannot see`}
+                    aria-describedby={unmatched(e) ? `${options}-${i}` : undefined}
                     title={`Remove ${e}`}
                     onClick={() => {
                       removed.current = i;
@@ -85,8 +91,8 @@ function CannotSeeCell({
                   </button>
                 )}
               </span>
-              {tags && !tags.carried.includes(asTag(e)) && (
-                <span className="muted small" title="No element of the model has this tag now. The entry stays, and counts once one has it.">
+              {unmatched(e) && (
+                <span className="muted small" id={`${options}-${i}`} title="No element of the model has this tag now. The entry stays, and counts once one has it.">
                   {" "}
                   matches nothing now
                 </span>
@@ -137,7 +143,24 @@ function CannotSeeCell({
   );
 }
 
-/** The group itself: a row of cells, and under it what the lists do and what they do not. */
+/** What the lists do and what they do not. Under the table, not in it: in a narrow window a cell across all columns has to be scrolled to be read. */
+export function CannotSeeAbout() {
+  return (
+    <div className="cannot-see-about small muted" data-testid="cannot-see-about">
+      <p>
+        <strong>Left out for the role:</strong> the elements that have the tag, everything inside them, their lines, and what is only about them. The role is told that it does not see everything, and
+        never what or how much.
+      </p>
+      <p>
+        <strong>Not left out:</strong> words that people typed in texts the role can see, in comments and in reference notes. A tag on a line does nothing here. Whoever has the repository can read
+        every file.
+      </p>
+      <p>A tag group value that a list names cannot be renamed or removed while it is in the list.</p>
+    </div>
+  );
+}
+
+/** The group itself: a row of cells. */
 export function CannotSeeRows({
   roles,
   tags,
@@ -171,21 +194,6 @@ export function CannotSeeRows({
             <CannotSeeCell role={r} roles={roles} tags={tags} editable={editable} signIn={signIn} onChange={(list) => onChange(r.id, list)} />
           </td>
         ))}
-      </tr>
-      <tr>
-        <td colSpan={roles.length + 1} className="small muted">
-          <div className="cannot-see-about" data-testid="cannot-see-about">
-            <p>
-              <strong>Left out for the role:</strong> the elements that have the tag, everything inside them, their lines, and what is only about them. The role is told that it does not see
-              everything, and never what or how much.
-            </p>
-            <p>
-              <strong>Not left out:</strong> words that people typed in texts the role can see, in comments and in reference notes. A tag on a line does nothing here. Whoever has the repository can
-              read every file.
-            </p>
-            <p>A tag group value that a list names cannot be renamed or removed while it is in the list.</p>
-          </div>
-        </td>
       </tr>
     </tbody>
   );

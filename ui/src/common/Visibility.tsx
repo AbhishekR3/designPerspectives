@@ -7,14 +7,15 @@ import { SEEN_LABEL, type Seen } from "./visibilityText";
 const SEEN_ICON: Record<SeenBy, string> = { anyone: "eye", some: "people", you: "lock" };
 
 /**
- * The one symbol for who sees a thing (SEC-08): Anyone, Only some or Only you. Its tooltip and what a screen reader says are the same
- * sentence (common/visibilityText.ts). `label`: the name of the state stands beside it. Draw it only where people sign in.
+ * The one symbol for who sees a thing (SEC-08): Anyone, Only some or Only you, with that name beside it. Its tooltip and what a screen
+ * reader says are the same sentence (common/visibilityText.ts). Draw it only where people sign in.
+ * `focusable`: the sentence names the roles, which nothing else on the page does, so the keyboard stops here and gets the tooltip too.
  */
-export function Visibility({ seen, label = false, testId }: { seen: Seen; label?: boolean; testId?: string }) {
+export function Visibility({ seen, focusable = false, testId }: { seen: Seen; focusable?: boolean; testId?: string }) {
   return (
-    <span className={`seen-by seen-${seen.state}`} role="img" aria-label={seen.words} data-tip={seen.words} data-testid={testId} data-seen={seen.state}>
+    <span className={`seen-by seen-${seen.state}`} role="img" aria-label={seen.words} tabIndex={focusable ? 0 : undefined} data-tip={seen.words} data-testid={testId} data-seen={seen.state}>
       <Icon name={SEEN_ICON[seen.state]} size={12} />
-      {label && SEEN_LABEL[seen.state]}
+      {SEEN_LABEL[seen.state]}
     </span>
   );
 }

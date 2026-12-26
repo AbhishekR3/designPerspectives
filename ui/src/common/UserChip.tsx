@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { ROLE_HIDES } from "../../../src/shared/hidingWords";
 import { heldGroups } from "../../../src/shared/roleWords";
 import type { Permission, SessionUser } from "../types";
+import { useDismiss } from "./useDismiss";
 import { HeldList, WhatCanDoDialog } from "./WhatCanDo";
 
 /**
@@ -30,18 +31,13 @@ export function UserChip({
   const label = me.roleName ?? me.role;
   const [open, setOpen] = useState(false);
   const [can, setCan] = useState(false);
-  const wrap = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => !wrap.current?.contains(e.target as Node) && setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && (e.stopPropagation(), setOpen(false));
-    window.addEventListener("mousedown", close);
-    window.addEventListener("keydown", esc, true);
-    return () => {
-      window.removeEventListener("mousedown", close);
-      window.removeEventListener("keydown", esc, true);
-    };
-  }, [open]);
+  const hides = useId();
+  const chip = useRef<HTMLButtonElement>(null);
+  const wrap = useDismiss<HTMLSpanElement>(open, (why) => {
+    setOpen(false);
+    // The focused row goes with the menu.
+    if (why === "escape") chip.current?.focus();
+  });
   return (
     <span className="user-chip-wrap" ref={wrap}>
       {viewOnly && (
@@ -49,7 +45,7 @@ export function UserChip({
           View only
         </span>
       )}
-      <button className="ghost user-chip" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} title={`${me.name} (${label})`} data-testid="user-chip">
+      <button ref={chip} className="ghost user-chip" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} title={`${me.name} (${label})`} data-testid="user-chip">
         <span className="user-name">{me.name}</span>
         <span className={`role-badge ${me.role}`} data-testid="user-role">
           {label}
@@ -64,14 +60,18 @@ export function UserChip({
             {viewOnly ? (partial ? "You can look but not change anything." : "You can look at everything but not change it.") : "What your role allows is set per project (People and permissions)."}
           </p>
           {partial && (
-            <p className="small" data-testid="role-hides">
+            <p className="small" id={hides} data-testid="role-hides">
               {ROLE_HIDES}
             </p>
           )}
           {permissions && (
             <button
               role="menuitem"
+              // In a menu a screen reader goes from item to item: the line above is heard with the first.
+              aria-describedby={partial ? hides : undefined}
               onClick={() => {
+                // The dialog gives the focus back to where it was, and this row is gone by then.
+                chip.current?.focus();
                 setOpen(false);
                 setCan(true);
               }}

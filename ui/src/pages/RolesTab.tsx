@@ -14,7 +14,7 @@ import { Modal } from "../panels/formParts";
 import { PROJECT_PERMISSIONS, type HubInfo, type PeopleList, type ProjectPermission, type RoleDef, type RoleDiff, type RolesInfo, type RolesPending } from "../types";
 import { peopleLink } from "./PeoplePage";
 import { Words } from "./PeopleTab";
-import { CannotSeeRows } from "./CannotSee";
+import { CannotSeeAbout, CannotSeeRows } from "./CannotSee";
 import { DotPathsSection } from "./DotPaths";
 import { OpenTypesSection } from "./OpenTypes";
 
@@ -146,6 +146,7 @@ function RolesEditor({
   const toggle = (id: string, perm: ProjectPermission, on: boolean) => change(id, (r) => ({ ...r, permissions: order.filter((p) => (p === perm ? on : r.permissions.includes(p))) }));
   const diff = diffRoles(info.roles, draft, holdersIn(list, projectId), projectId);
   const waiting = info.pending === true;
+  const showCannotSee = editable || draft.some((r) => r.cannotSee.length > 0);
   /** The person's own role here has a list: what needs the whole project is not offered to them. */
   const myRole = holdersIn(list, projectId).find((h) => h.name === hub.me?.name)?.role;
   const inPart = !!info.roles.find((r) => r.id === myRole)?.cannotSee.length;
@@ -195,8 +196,9 @@ function RolesEditor({
             </button>
             <button
               className="primary"
-              onClick={() => setSaving(true)}
-              disabled={!dirty || waiting}
+              // Not `disabled`: after a save there is nothing left to save, and the keyboard comes back here from the dialog.
+              onClick={() => dirty && !waiting && setSaving(true)}
+              aria-disabled={!dirty || waiting || undefined}
               title={waiting ? "A change on disk waits to be accepted first." : undefined}
               data-testid="roles-save"
             >
@@ -205,7 +207,7 @@ function RolesEditor({
           </>
         )}
       </div>
-      <div className="grid-scroll">
+      <div className="grid-scroll" role="region" aria-label="Table of roles" tabIndex={0}>
         <table className="roles-grid" data-testid="roles-grid">
           <thead>
             <tr>
@@ -287,11 +289,10 @@ function RolesEditor({
                 ))}
               </tbody>
             ))}
-          {(editable || draft.some((r) => r.cannotSee.length > 0)) && (
-            <CannotSeeRows roles={draft} tags={info.tags} editable={editable} signIn={list.signIn} onChange={(id, cannotSee) => change(id, (r) => ({ ...r, cannotSee }))} />
-          )}
+          {showCannotSee && <CannotSeeRows roles={draft} tags={info.tags} editable={editable} signIn={list.signIn} onChange={(id, cannotSee) => change(id, (r) => ({ ...r, cannotSee }))} />}
         </table>
       </div>
+      {showCannotSee && <CannotSeeAbout />}
       <p className="muted small" data-testid="roles-comments-note">
         Comments are visible to everyone who can open the project; no role hides them. One about something a role cannot see says so without naming it.
       </p>

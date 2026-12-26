@@ -29,7 +29,7 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
   /** "Only some", where a role does not see one of the ends. */
   const seenOf = (r: Relationship) => {
     const seen = lineSeen(state, r);
-    return seen && <Visibility seen={seen} label testId={`line-seen-${r.id}`} />;
+    return seen && <Visibility seen={seen} focusable testId={`line-seen-${r.id}`} />;
   };
   const setLayout = (layout: EdgeLayout) => mutate(() => api.layout(diagram.key, { edges: { [edge.id]: layout } }));
   const has = (s: (typeof lens.visibleSections)[number]) => lens.visibleSections.includes(s);

@@ -10,7 +10,7 @@ export interface Seen {
   words: string;
 }
 
-/** The three states as a name, for a place that writes the state out beside the symbol. */
+/** The three states as a name, beside the symbol. */
 export const SEEN_LABEL: Record<SeenBy, string> = { anyone: "Anyone", some: "Only some", you: "Only you" };
 
 export const SEEN_BY_ANYONE: Seen = { state: "anyone", words: "Everyone who can open this project can see this" };
