@@ -149,6 +149,21 @@ main, and you can accept more and apply again. A draft whose review file is miss
 not applied until you run "Check again", which makes every item pending. An import draft can also be updated
 from main; its review goes on as it was.
 
+## When your role cannot see everything
+
+A role can have a "Cannot see" list ([user guide](user-guide.md#what-a-role-cannot-see)). With such a role you work on drafts as described
+above, on the part of the model that you see:
+
+- You see and compare the visible part of every draft. A draft that changes parts you cannot see is listed as "A draft with parts you
+  cannot see". You cannot change its title, update, apply or discard it: ask someone who sees everything.
+- Apply and **Update from main…** compare and merge what you see. The parts you cannot see stay as main has them. When a step would
+  change one of them, dp refuses it whole: "This contains parts you cannot see; ask someone who can." The same is true for undo and redo.
+- An import draft whose review still holds something back can only be applied by someone who can see the whole project.
+- The coding plan has only steps about parts you see, and checks only files you may read.
+
+A draft holds a full copy of the main model, whoever made it. So whoever reads the files in `architecture/drafts/` sees everything. And
+nobody can apply a draft that renames or removes a tag that a role's list names: change the role first.
+
 ## Rules of thumb
 
 - **One draft per change.** Drafts merge object by object; two drafts touching the same object

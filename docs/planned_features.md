@@ -36,7 +36,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 | PRO - Project, releases and sharing     | How dp is delivered                | A21, A33                       |
 | MOD - Model and diagrams                | Model structure                    | A10, A38, A39, A42             |
 | CAN - Canvas, editing and layout        | Colour and overlays                | A23                            |
-| SEC - Security, sign-in and permissions | Sign-in and permissions            | A5 (built, Wave 26), A6            |
+| SEC - Security, sign-in and permissions | Sign-in and permissions            | A5 (built, Wave 26), A6, A43   |
 | SEC - Security, sign-in and permissions | Secrets                            | A7 (built, Wave 23)            |
 | REC - Collaboration and records         | Comments                           | A12, A13                       |
 | REC - Collaboration and records         | Decisions                          | A25                            |
@@ -216,7 +216,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Feature Information: One run of the static export writes a site for a hub: an index page that lists the projects the person chose, and one read-only snapshot per project, each made the way PRO-18 makes a project export.
 - Feature Value to this tool: A team with several projects shares them as one site instead of one export per project.
 - Current Implementation: None for a hub. The one-project export is built (PRO-18, `dp export html PATH --out DIR`, Wave 21a): one project, one version, a folder with a report before it is written. A hub has a home page and a shared catalog (`GET /api/home`, `/api/catalog`), and each project has its own roles (HUB-07, SEC-05).
-- Proposal: [interpretation] After Wave 21 (one project per export; a project with hiding rules needs `--as ROLE`), run the project export once per project the person names; write a static index page; never include a project that was not named; one review report that lists every project. Validate: a hub of three projects exported with two named shows no trace of the third; two runs give the same bytes.
+- Proposal: [interpretation] After Wave 21 (one project per export; a project where a role has a "Cannot see" list needs `--as ROLE`, and roles are defined per project), run the project export once per project the person names, with the role for each; write a static index page; never include a project that was not named; one review report that lists every project. Validate: a hub of three projects exported with two named shows no trace of the third; two runs give the same bytes.
 - Technical Notes:
   - Size: M.
   - Links: PRO-18, HUB-04, HUB-07, SEC-05.
@@ -236,7 +236,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Proposal: [interpretation] Let the value of a tag group have a parent, with cycle checks and a rule for deleting a value that has children. Mirror one chosen tag group into the `group` string and read it back on load. Validate with a draft that moves an element between groups, `dp diff` output, and a round-trip of the file.
 - Technical Notes:
   - Size: M.
-  - Links: MOD-02, Wave 8 (rules and presets can use groups), Wave 19 (lenses and hiding by tag).
+  - Links: MOD-02, Wave 8 (rules and presets can use groups), SEC-04 (a role's "Cannot see" list names tags and tag group values, so a value with a parent needs a rule for what the list then hides).
   - Structurizr's `group` is a plain string and cannot carry tags.
 - Non-Technical Notes: Several memberships inside one dimension are not planned; if a real model needs them, the colouring rule for an element in two places must be decided first.
 
@@ -371,11 +371,11 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Status: Proposed, after 1.0.0
 - Feature Information: Other architectures next to software architecture: detailed data architecture, infrastructure (including deployment), and security (including risk storming sessions).
 - Feature Value to this tool: One model could serve the data, infrastructure and security architects of the same system.
-- Current Implementation: Partly, for data and security only as hints. A shared catalog with data readers and writers (`src/core/catalog.ts`, `ui/src/panels/DataSections.tsx`), a sensitive-data marker and characteristics per object (`dp.sensitive`, `dp.characteristics` in `src/core/modelEdits.ts`), and a Security lens planned in Wave 19. Missing: deployment diagrams, infrastructure nodes, a risk model (risk per part and characteristic, an assessment grid, private scoring), data lineage beyond the catalog.
+- Current Implementation: Partly, for data and security only as hints. A shared catalog with data readers and writers (`src/core/catalog.ts`, `ui/src/panels/DataSections.tsx`), a sensitive-data marker and characteristics per object (`dp.sensitive`, `dp.characteristics` in `src/core/modelEdits.ts`), and a built-in Security lens (MOD-13). Missing: deployment diagrams, infrastructure nodes, a risk model (risk per part and characteristic, an assessment grid, private scoring), data lineage beyond the catalog.
 - Proposal: [interpretation] Take one area at a time after 1.0.0, each as a new set of diagram kinds and checks on the same model; start with the area users ask for first. Validate with a demo model for each.
 - Technical Notes:
   - Size: L per area.
-  - Links: `docs/product-vision.md` (scope), Wave 19.
+  - Links: `docs/product-vision.md` (scope), MOD-13, SEC-04.
 - Non-Technical Notes: 1.0.0 is software architecture only.
 
 ---
@@ -614,11 +614,11 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Status: Proposed, after 1.0.0
 - Feature Information: attachments go beyond today's types and size: files over 10 MB, video and audio, and a permission per file (who may open or remove one file) instead of one `attach` permission for the project.
 - Feature Value to this tool: A recorded walkthrough or a large diagram export can sit next to the thing it explains, and a sensitive file can be limited to some roles.
-- Current Implementation: the store holds images, PDF, docx, xlsx, pptx and text files, up to 10 MB each and 500 MB per project, checked by their bytes (`src/core/attachments.ts`, REC-07). Video and audio are refused. `attach` is one project permission (SEC-04); files have no permission of their own.
-- Proposal: [interpretation] Allow a larger file only as a reference on this computer (SEC-03) or in a store outside git; add video and audio types only with a check dp can make of their bytes; add a per-file visibility rule next to the hiding rules of Wave 19. Validate with the attachment tests plus a file over the cap.
+- Current Implementation: the store holds images, PDF, docx, xlsx, pptx and text files, up to 10 MB each and 500 MB per project, checked by their bytes (`src/core/attachments.ts`, REC-07). Video and audio are refused. `attach` is one project permission (SEC-04); files have no permission of their own. A stored file that only hidden parts refer to is not there for a role with a "Cannot see" list (`src/server/seenFiles.ts`).
+- Proposal: [interpretation] Allow a larger file only as a reference on this computer (SEC-03) or in a store outside git; add video and audio types only with a check dp can make of their bytes; add a visibility rule per file next to the "Cannot see" lists of the roles, which name tags of elements and no files. Validate with the attachment tests plus a file over the cap.
 - Technical Notes:
   - Size: L.
-  - Links: REC-07, SEC-03, SEC-04, Wave 19.
+  - Links: REC-07, SEC-03, SEC-04.
   - Open: whether large files belong in git at all; whether a media file can be checked for anything that matters.
 - Non-Technical Notes: Until then, a file over 10 MB is referenced as a file on this computer, and a sensitive file is kept out of the project.
 
@@ -768,3 +768,21 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
   - Links: MOD-14, MOD-20, COD-12.
   - Open: which characteristics count when a project changed its list; whether the current or the needed stars are compared; from how many stars apart the rule finds; which preset it goes in.
 - Non-Technical Notes: Until then, read the Scalability overlay beside the lines of a container diagram, or use the preset Microservices, which finds long chains of calls that wait for each other in a flow.
+
+---
+
+# A43 - Hide a single field from a role
+
+## A43 - 01
+
+- Status: Proposed, no release version
+- Feature Information: A role's "Cannot see" list can also name a kind of field, such as the cost, the notes or the sensitive information of every element, while the elements themselves stay in view.
+- Feature Value to this tool: A partner may see every part of a design and still not what it costs. Today the choice is the whole element or nothing.
+- Current Implementation: A list names tags, and dp hides whole elements with what belongs to them (SEC-04, `src/core/visibility.ts`). Every property, decision field and part of the sidecar already has a row in one table that says how it is cleaned for a role (`CLEANED` in `src/core/visibleModel.ts`), which is where a field could be left out. A lens can leave sections out of the panels, but that hides nothing on the server (MOD-13).
+- Proposal: [interpretation] Start with a short, fixed list of fields that a role can name, not with any property. Leave the field out of the version the role sees, and refuse a change of it with the sentence that is there for hidden parts. Totals made from such a field go too, because one total next to a guess gives the value away. Validate with the test that walks every route, and with one role that sees no cost.
+- Technical Notes:
+  - Size: M.
+  - Trade-off: a missing field on a visible element tells the person that something was there, which a hidden element does not. The page needs a mark for it, such as "not shown to your role".
+  - Links: SEC-04, SEC-08, MOD-09.
+  - Open: which fields; whether a role that cannot see the cost may set it.
+- Non-Technical Notes: Until then, keep such a value out of the model, or tag the element so that the role does not see it at all.

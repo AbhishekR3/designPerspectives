@@ -4,7 +4,7 @@ Everything designPerspectives (dp) does today, feature by feature. For a short i
 
 `dp help WORDS` and the search in the app's help card (press `?`) find the same text.
 
-**On this page:** [At a glance](#at-a-glance) · [Install](#install) · [Five-minute start](#five-minute-start) · [Bring in an existing codebase](#bring-in-an-existing-codebase) · [BMO](#bmo-the-optional-assistant) · [Commands](#commands) · [Home page, hub and catalog](#home-page-hub-and-shared-catalog) · [Committing the model](#committing-the-model) · [Sign-in and roles](#sign-in-and-roles-optional) · [Files](#files) · [Features](#features)
+**On this page:** [At a glance](#at-a-glance) · [Install](#install) · [Five-minute start](#five-minute-start) · [Bring in an existing codebase](#bring-in-an-existing-codebase) · [BMO](#bmo-the-optional-assistant) · [Commands](#commands) · [Home page, hub and catalog](#home-page-hub-and-shared-catalog) · [Committing the model](#committing-the-model) · [Sign-in and roles](#sign-in-and-roles-optional) · [What a role cannot see](#what-a-role-cannot-see) · [Files](#files) · [Features](#features)
 
 ## At a glance
 
@@ -12,7 +12,8 @@ Everything designPerspectives (dp) does today, feature by feature. For a short i
 - **Or start from your code.** dp scans it, shows what it found and asks you about the rest, one question at a time. Your answers become a draft. No LLM is needed.
 - **Plan a change in a draft.** Edit a copy of the model, see what was added, changed and removed,
   then apply it to the main model.
-- **Lenses** show the same model differently for different audiences.
+- **Lenses** show the same model differently for different audiences: Engineer, Architect, DevOps, Security, Business, or one of your own.
+- **[What a role cannot see](#what-a-role-cannot-see).** With sign-in on, a role can have a list of tags. dp leaves out the parts with such a tag for the people with that role, so a partner can work in your model without seeing all of it.
 - **Characteristics.** Say what each system and container needs, such as Availability or Security, and what it has. dp shows the gap, in one part or in the whole model, and how a draft changes it.
 - **Comments, ideas and questions** on any box, line or diagram, with replies and a resolved state.
 - **Since you looked.** The bell lists what is new to you: replies and threads by others, a draft someone changed or that fell behind main, a decision that needs a look and open questions from BMO. The home page shows an "N new" pill on a project with something new. Which of them you have seen is kept by your browser; the server keeps no record of who read what. `dp check` and `dp diff` count comments as information lines, never as errors.
@@ -111,7 +112,7 @@ about the system itself in `intake.json` beside it. Both go into git. dp refuses
 LLM connected you see the prompt first and send it, else dp writes the prompt for your own coding agent or chat app. BMO is
 told what you answered so far. Its suggestions then stand beside dp's ("BMO suggests …"), and **Use this** fills one in. What only
 BMO found comes as questions of its own, and what BMO wants to know comes last. BMO can be wrong: nothing of it is taken until you answer.
-Everyone who can open the project sees the suggestions. They stay on the computer dp runs on and do not go into git; your answers do.
+Everyone who can open the project sees the suggestions, except people whose role [cannot see everything](#what-a-role-cannot-see). They stay on the computer dp runs on and do not go into git; your answers do.
 
 **More control.** The Import code page has the rest under **Advanced**: the scan report, a readiness table (per
 level what is decided and what is left), and other ways to bring in a level: give it to your own coding agent (dp
@@ -168,6 +169,7 @@ The settings live on the server in `.dp/bmo.json`, outside git, and only people 
 permission change them. Who may run BMO is the permission `bmo.run` of each project's roles; all three
 presets hold it by default. Text tasks (explain, challenge, the summary, the reviews) work for every role that holds it,
 viewers included. Tasks that make a draft need the right to create one, so viewers cannot run them.
+BMO is sent only what the person who asks can see ([What a role cannot see](#what-a-role-cannot-see)).
 A `.dp/bmo.json` from 0.6.0 that limited the roles is moved into the roles once, when a server that may
 write starts (this can create `architecture/roles.json`).
 
@@ -210,18 +212,18 @@ prompt that does not fit before sending it. The size is an estimate that can be 
 | `dp diff [PATH]`                      | What changed since a git branch, tag or commit, with the count of new comment threads and replies.                                                                                                                                                                                                                                                                           | `--base REF`; `--head REF`; `--format md\|json`; `--out FILE`; `--exit-code`; `--no-code`; `--code-root DIR`                                                                                                                                                                                                         |
 | `dp commit [PATH]`                    | Commit the `architecture/` folder to git, and nothing else ([Committing the model](#committing-the-model)). Exit code 0 committed or set, 1 refused, failed or nothing to commit, 2 no model. | `-m TEXT` (`--message`); `--on-apply on\|off` (set commit on apply, and stop); `--accept-programs`; `--also-elsewhere` (with `--accept-programs`) |
 | `dp metrics [PATH]`                   | How the parts of the model depend on each other: Ca, Ce, instability and cycles for each system, container and component, counted from the model's lines. Exit code 0 OK, 1 a model that cannot be measured (or a wrong option), 2 no model.                                                                                                                                 | `--level system\|container\|component`; `--json`; `--csv`                                                                                                                                                                                                                                                            |
-| `dp export html [PATH]`               | Write a read-only snapshot of one project as a folder that opens in a browser with no server (from a web host or from disk). Without `--yes` it only prints the report of what the export holds and writes nothing. Exit code 0 OK, 1 refused, 2 no model or unreadable version. | `--out DIR` (required); `--model main\|ref:<git ref>`; `--as ROLE`; `--with` / `--without` lists; `--date YYYY-MM-DD`; `--allow-secret-looking FIELD`; `--code-root DIR`; `--yes` to write |
-| `dp export csv [PATH]`                | Write the model's elements as CSV: ID, name, type, parent, technology, owner (shown, with where it is inherited from) and one column per tag group. Exit code 0 OK, 1 refused, 2 no model or unreadable version. | `--model main\|ref:<git ref>`; `--out FILE` (with a byte order mark; without it the text goes to standard output) |
+| `dp export html [PATH]`               | Write a read-only snapshot of one project as a folder that opens in a browser with no server (from a web host or from disk). Without `--yes` it only prints the report of what the export holds and writes nothing. Exit code 0 OK, 1 refused, 2 no model or unreadable version. | `--out DIR` (required); `--model main\|ref:<git ref>`; `--as ROLE` ([below](#for-one-role)); `--with` / `--without` lists; `--date YYYY-MM-DD`; `--allow-secret-looking FIELD`; `--code-root DIR`; `--yes` to write |
+| `dp export csv [PATH]`                | Write the model's elements as CSV: ID, name, type, parent, technology, owner (shown, with where it is inherited from) and one column per tag group. Exit code 0 OK, 1 refused, 2 no model or unreadable version. | `--model main\|ref:<git ref>`; `--as ROLE` ([below](#for-one-role)); `--out FILE` (with a byte order mark; without it the text goes to standard output) |
 | `dp push [PATH]`                      | Push the project's commits to its remote ([Pushing to a remote](#pushing-to-a-remote)). Exit code 0 pushed, set or nothing to push, 1 refused or failed, 2 no model. | `--set-remote ADDRESS` (set and accept the address, and stop); `--token NAME` (with `--set-remote`); `--yes`; `--accept-programs`; `--also-elsewhere` (with `--accept-programs`) |
 | `dp plan DRAFT [PATH]`                | The coding plan of a draft: what to build, connect, change or remove.                                                                                                                                                                                                                                                     | `--check` how much the code already does (exit 1 while steps are open); `--against REF`; `--format md\|json`; `--out FILE`; `--code-root DIR`                                                                                                                                                                        |
 | `dp scan [PATH]`                      | Scan the code for what a C4 model needs: dependencies, Dockerfiles, compose, folders and imports. No network, no model. Writes `architecture/import/evidence.json` and `analysis.json`, and says how many questions of the guided import wait. Exit code 0 OK, 1 problem, 2 no model.                                                                                            | `--plan` print the readiness table; `--prompt` write the handoff files for one level; `--level c1\|c2\|c3` (with `--prompt`); `--container ID` (with `--prompt --level c3`); `--json`; `--code-root DIR`                                                                                                             |
 | `dp import FILE [PATH]`               | Check a JSON import file and bring it into the model as a draft. Nothing reaches the main model until its items are accepted and the draft is applied. Exit code 0 OK, 1 problems, 2 no model.                                                                                                                            | `--check` check only, create nothing; `--title TITLE`; `--schema` print the JSON Schema and exit (no file needed); `--code-root DIR`                                                                                                                                                                                 |
 | `dp bmo status [PATH]`                | Show the BMO settings, the context window dp knows and whether a run is possible. Never prints a key. | `--runtime` (also ask Ollama for the window and the share on the GPU); `--json` |
 | `dp bmo set [PATH]`                   | Change the BMO settings in `.dp/bmo.json`. Only the options given change.                                                                                                                                                                                                                                                 | `--enabled` / `--disabled`; `--backend handoff\|direct\|command`; `--provider anthropic\|openai\|ollama\|openai-compatible`; `--model NAME`; `--endpoint URL`; `--clear-endpoint`; `--allow-custom-endpoint`; `--credential NAME`; `--budget TOKENS`; `--context-window N`; `--clear-context-window`; `--handoff-window N`; `--clear-handoff-window`; `--keep-alive SECONDS`; `--clear-keep-alive`; `--command-arg ARG` (repeat); `--command-timeout SECONDS`; `--clear-command`; `--accept-command` (alone: accept, on this computer, the command that a cloned or copied folder brought; until then dp does not run it)                                               |
-| `dp bmo run TASK [PATH]`              | Run one BMO task: `import-level`, `describe-to-model`, `explain`, `decision-from-draft`, `draft-summary`, `challenge`, `suggest-labels`, `propose-key-code` or `resolve-imports` (the last two with `--element ID`; the rows dp checked are printed on standard output, the rest on standard error, and nothing is pinned, drawn or saved), or a [review](#ask-bmo-to-review-a-part): `antipattern-review`, `check-decisions` or `propose-ratings`. Shows what would be sent and sends nothing without `--yes-send` (exit code 1).                                                                                                 | `--yes-send`; `--show-prompt`; `--level c1\|c2\|c3`; `--container ID`; `--diagram KEY`; `--element ID`; `--relationship ID`; `--lens NAME`; `--draft ID` (with any task: read that draft's model); `--entries LIST` and `--decisions LIST` (what a review asks about); `--text-file FILE` (at most 60 KB); `--read-result` (handoff: check the answer that was written); `--code-root DIR`                                                                                                      |
+| `dp bmo run TASK [PATH]`              | Run one BMO task: `import-level`, `describe-to-model`, `explain`, `decision-from-draft`, `draft-summary`, `challenge`, `suggest-labels`, `propose-key-code` or `resolve-imports` (the last two with `--element ID`; the rows dp checked are printed on standard output, the rest on standard error, and nothing is pinned, drawn or saved), or a [review](#ask-bmo-to-review-a-part): `antipattern-review`, `check-decisions` or `propose-ratings`. Shows what would be sent and sends nothing without `--yes-send` (exit code 1).                                                                                                 | `--yes-send`; `--show-prompt`; `--level c1\|c2\|c3`; `--container ID`; `--diagram KEY`; `--element ID`; `--relationship ID`; `--lens NAME`; `--draft ID` (with any task: read that draft's model); `--as ROLE` ([below](#for-one-role)); `--entries LIST` and `--decisions LIST` (what a review asks about); `--text-file FILE` (at most 60 KB); `--read-result` (handoff: check the answer that was written); `--code-root DIR`                                                                                                      |
 | `dp find WORDS... [--path PATH]`      | Search the model, notes, sticky notes, comments, decisions, roles and dp's own docs. Computed, no LLM. Exit 1 when nothing matches. The folder goes behind `--path`, because every word after `find` is searched for. With `--code` (and `--scope ID`, `--limit N`, `--json`): search the code folder only, through BMO's file gate, with masked lines. |
 | `dp help [WORDS...]`                  | Search dp's own docs and command help; `dp help <command>` prints that command's help. Needs no project. |
-| `dp context TARGET [PATH]`            | Print the context pack BMO would read for an object or diagram, as Markdown or `--json`, without the system text. Nothing is sent. |
+| `dp context TARGET [PATH]`            | Print the context pack BMO would read for an object or diagram, as Markdown or `--json`, without the system text. Nothing is sent. `--as ROLE` prints what that role would get ([below](#for-one-role)). |
 | `dp users init [PATH]`                | Turn on sign-in: create architect, engineer and viewer with random passwords (printed once). The architect holds the hub permissions.                                                                                                                                                                                                                              | `--users FILE`                                                                                                                                                                                                                                                                                                       |
 | `dp users add NAME [PATH]`            | Add a user.                                                                                                                                                                                                                                                                                                               | `--role ROLE` (architect, engineer, viewer, or a role the project defines); `--password-stdin`                                                                                                                                                                                                                                                             |
 | `dp users passwd NAME [PATH]`         | Set a new password. Signs that user out.                                                                                                                                                                                                                                                                                  | `--password-stdin`                                                                                                                                                                                                                                                                                                   |
@@ -229,7 +231,7 @@ prompt that does not fit before sending it. The size is an estimate that can be 
 | `dp users role NAME ROLE [PATH]`      | Set a role (a role ID of the project) everywhere, or in one hub project.                                                                                                                                                                                                                                                                             | `--project ID`: `none` (no access) or `default` (remove the project role)                                                                                                                                                                                                                                            |
 | `dp users list [PATH]`                | List users and roles.                                                                                                                                                                                                                                                                                                     |                                                                                                                                                                                                                                                                                                                      |
 | `dp users hub NAME [PATH]`            | Set the hub permissions a user holds (`hub.admin`, `credentials`, `bmo.settings`); the hub keeps one `hub.admin` holder.                                                                                                                                                                                                  | `--set LIST` (or `none`)                                                                                                                                                                                                                                                                                             |
-| `dp roles list [PATH]`                | Show the roles in use (`architecture/roles.json`, the accepted copy, or the presets), and a change on disk that waits.                                                                                                                                                                                                    | `--project ID`; `--users FILE`                                                                                                                                                                                                                                                                                       |
+| `dp roles list [PATH]`                | Show the roles in use (`architecture/roles.json`, the accepted copy, or the presets), what each one cannot see, and a change on disk that waits.                                                                                                                                                                                                    | `--project ID`; `--users FILE`                                                                                                                                                                                                                                                                                       |
 | `dp roles accept [PATH]`              | Accept a changed `architecture/roles.json`: until then it grants nothing. Exit 1 when refused (for example, nobody would be left to manage the project).                                                                                                                                                                  | `--project ID`; `--users FILE`                                                                                                                                                                                                                                                                                       |
 | `dp credentials list [FOLDER]`        | List credentials: names, providers and scopes, never values.                                                                                                                                                                                                                                                              |                                                                                                                                                                                                                                                                                                                      |
 | `dp credentials add NAME [FOLDER]`    | Add a credential. The value is read from standard input. | `--provider NAME`; `--host HOST` (for a git token); `--scopes LIST`; `--note TEXT` |
@@ -251,6 +253,7 @@ dp check --preset structure            # with the rules of the preset Structure,
 dp check --json                        # the same result as JSON, with the findings and the comment counts
 dp checklist                           # what is still open on the checklist
 dp diff --base origin/main --exit-code # exit code 1 when the model changed
+dp export html --as partner --out site # the report of a snapshot for the role partner; --yes writes it
 dp plan tell-customers-when-a-payment-is-held --check
 dp users add sam --role engineer --password-stdin < password.txt
 dp users role sam viewer --project payments
@@ -277,6 +280,20 @@ and files that hold keys are never opened, and dp never writes a hidden file.
 File format promise: the `workspace.json` and `designperspectives.json` files written from 0.6.0 on keep opening in later versions.
 dp's own files (comments, checklist, decision records and `architecture/roles.json`) keep opening from the
 1.0.0 release candidate on. A test opens and saves a project written by each release since 0.6.0.
+
+### For one role
+
+`dp export html`, `dp export csv`, `dp context` and `dp bmo run` make something for others to read. `--as ROLE` names the role
+it is for, by its ID or its name, and dp leaves out what that role [cannot see](#what-a-role-cannot-see).
+
+- As soon as a role of the project has a "Cannot see" list, these four commands need `--as`, for you too. Without it they stop with exit
+  code 1 and list the roles. For everything, name a role with an empty list, such as `--as architect`.
+- They also stop while `architecture/roles.json` is not the copy that was accepted on this computer. In a fresh clone or a CI job, run
+  `dp roles accept` first.
+- In an older commit (`--model ref:REF`) dp leaves out what the role cannot see there, and also what it cannot see in the model as it is now.
+- For a role with a list, `dp bmo run` refuses the tasks `import-level`, `describe-to-model` and `suggest-labels`, starts no agent
+  program of yours and reads no answer from the hand-off folder.
+- Every other command, such as `dp find`, `dp check` and `dp diff`, reads the files as they are and hides nothing.
 
 ## Home page, hub and shared catalog
 
@@ -536,7 +553,7 @@ when you ask, never with force, and it never pulls, fetches, merges or rebases. 
 not push this history.", or what is not pushed yet "as of the last push or pull", with the last push. dp asks the remote only when
 you press **Push…** or **Test connection**, so the line says what git last knew. After a change of the address it
 says "Nothing was pushed from here yet." until dp or git hears from the new address: a push, **Push…**, **Test connection** or a fetch. Everyone who may open the project
-sees these counts; the address is shown to people who may push or accept it. A repository that holds several projects
+sees these counts, unless their role [cannot see everything](#what-a-role-cannot-see); the address is shown to people who may push or accept it. A repository that holds several projects
 has one line. With all projects shown, a repository with nothing to push and nothing waiting has no line.
 
 **Set the remote.** Press **Set remote…** (or **Change remote…**) and type the **Address**: `https://host/path`,
@@ -608,7 +625,8 @@ Sign-in is off by default. A project turns it on by having a users file at `.dp/
 decides what they can change. The server checks every change, so the browser cannot bypass the rules.
 
 Each project defines its roles in `architecture/roles.json` (in git). A role is a name, a list of permissions
-(such as `edit`, `draft.apply`, `bmo.run`, `people.manage`) and the lens its holders start in. A person holds
+(such as `edit`, `draft.apply`, `bmo.run`, `people.manage`), the lens its holders start in and, if you want, a list of
+[what the role cannot see](#what-a-role-cannot-see). A person holds
 one role per project, or none. A new project has three presets, which hold the rights that the three fixed
 roles of 0.6.0 had. You can change, add or delete them on the **People and permissions** page (open it from your name at the top
 right, or from the side bar; it is for people who can manage a project's people or the hub): the **People** tab
@@ -629,7 +647,7 @@ else has access to it until you give them a role, people added later included.
 
 Three permissions belong to a person, not to a role: `hub.admin` (add and remove projects and accounts, reset
 passwords), `credentials` and `bmo.settings`. `dp users hub NAME --set LIST` changes them. Every project keeps
-at least one person who can manage its people, and the hub one with `hub.admin`; a change that would leave none is refused.
+at least one person who can manage its people, and the hub one with `hub.admin`; a change that would leave none is refused. A role that cannot see everything does not count for this.
 Updating a draft from main counts as changing it. Undoing or redoing the apply of a draft also needs `draft.apply`.
 Committing to git needs `commit`, and pushing needs `push`; only the Architect preset holds them. A project that
 accepted its own roles before they existed has to add them to a role and accept the change. Accepting the address of
@@ -643,10 +661,92 @@ preset can write comments and attach files to them. Comments are visible to ever
 What it is not:
 
 - Not real-time. Two people editing the same thing: the last write wins, and the other sees it when the window regains focus.
-- Not data hiding today. A lens chooses what is shown first; a viewer can still read costs and notes through the API. Hiding by tag, enforced on the server, is planned (Wave 19).
+- Not secrecy. A lens chooses what is shown first and hides nothing. A role's "Cannot see" list does leave parts out ([below](#what-a-role-cannot-see)), but only in what dp shows: whoever has the repository can read every file.
 - Not safe on a network without HTTPS. Passwords travel in clear text, so put a TLS proxy in front of the server.
 
 The users file holds password hashes and must not be committed. `.dp/` is added to `.gitignore`.
+
+### What a role cannot see
+
+A role can have a list of tags that it cannot see. dp then leaves out the parts with such a tag for everyone who has the role: on the
+diagrams, in lists and numbers, in downloads and exports, and in what BMO is sent. Use it when a partner or another team works in your
+model and some of it is not meant for them. It needs sign-in. Stop 34 of [the demo tour](../demo/README.md) tries it with two people.
+
+**Set it.**
+
+1. Give the elements a tag: a value of a tag group, such as **Lifecycle: Planned**, or a plain tag.
+2. Open **People and permissions**, then **Roles**. The last rows of the table are what each role **Cannot see**.
+3. Type the tag in **Add a tag…** or pick it from the list, and press Enter. Write a value of a tag group as `Group: Value`. One word
+   alone stands for a plain tag, and for that value in any tag group. The **×** takes a tag out again.
+4. Press **Save**. dp shows the change in words before it counts.
+
+"matches nothing now" beside an entry means that no element has this tag yet. The entry stays, and counts as soon as one has it. You can also
+write the list in `architecture/roles.json` (`"cannotSee": ["Lifecycle: Planned"]`) and run `dp roles accept`. `dp roles list` prints the lists.
+
+**What is left out.**
+
+- Each element that has the tag, everything inside it, its lines, and the diagrams about it.
+- Decisions about it. A decision about several parts is left out when one of them is.
+- In a flow, the steps along such a line. The other steps are numbered again. A flow with no step left is gone.
+- What is only about it: sticky notes stuck to it, checklist items and review rows, findings that name it or count it, code files that no
+  other part holds, and attached files that nothing else uses.
+
+A tag on a line hides nothing. The list hides whole elements, not a single field such as the cost.
+
+**What stays.** Comments, reference notes and every word that people typed in something the person can see, also when it names a hidden part.
+A comment about something hidden does not say what it is about. The comments panel lists it under **Not shown to you**.
+
+**What the person sees.** dp says that something is left out, and never what, how much or where.
+
+| What | Where | What it means |
+| ---- | ----- | ------------- |
+| A small crossed-out eye on a box: "connects to parts you cannot see" | The diagram, and the panel of the element | It has at least one line to something hidden. |
+| A crossed-out eye on a flow: "has steps you cannot see" | The flows menu, the flow player and the panel of the flow | At least one step is left out. |
+| "visible parts only" | Beside totals, counts and lists | It is made from what this person sees. It is there whenever their role has a list, also when nothing is missing. |
+| "Your role does not show you everything in this project." | The menu under their name | Their role has a list. |
+
+**Who sees a thing.** With sign-in on, a small symbol tells people who see everything where others do not. It has three forms: **Anyone** (an
+eye), **Only some** (people) and **Only you** (a lock). **Only some** stands in the panel of an element or a line that some role cannot see;
+point at it, or go to it with the Tab key, to read which roles see it. Each comment thread says **Anyone**. In BMO's preview, each block of the prompt says who else can read
+what is in it. A person whose own role has a list does not get **Only some**, because it would say that there is more.
+
+**What needs someone who sees everything.** dp refuses these to a role with a list ("This needs someone who can see the whole project."),
+whatever permissions the role has. The Roles tab marks the permissions that the list keeps back.
+
+- Import from code, the figures from the code scan, System Testing and traces.
+- Commit and push.
+- People and roles. So nobody can take their own list away.
+- The BMO settings, the "not a secret" list, and **Dot files dp may read**. In a hub, the BMO settings are closed as soon as the person has such
+  a role in one of its projects.
+
+**Working in a part of the model.**
+
+- **Changes.** The person changes what they see, as their permissions allow. When a hidden part would change with it, dp refuses: "This contains
+  parts you cannot see; ask someone who can." Examples: deleting a box that has a hidden line, or giving a new box the name of a hidden one. They can
+  add a tag group or a characteristic, but not rename or remove one.
+- **Drafts.** They can make drafts and apply them if the role may. A draft that changes hidden parts is listed as "A draft with parts you
+  cannot see". They can open it and look at the part they see. They cannot change its title, update, apply or discard it.
+- **History and older versions.** A commit that changed hidden parts shows "A change with parts you cannot see" in place of its title.
+  The author, the date and the visible changes stay. An older version also leaves out what is hidden in the model today.
+- **BMO.** The prompt is made from what the person sees, and the preview says "Built for Partner: parts you cannot see are left out." (with the
+  name of the role). dp does not start an agent program for them and reads no file on their computer. With their own agent or chat app they paste
+  the answer. A chat turn from when their role saw something else is not shown any more; they can delete the conversation.
+- **Home page.** In a hub, each project's card, the history and the data page show what the person sees in that project. They cannot start a new
+  project from a copy of one that they see in part.
+
+**While a role lists a tag,** nobody can rename or remove that tag group or value, also not by applying a draft or with Undo. The parts
+would show again without anyone having decided it. Change the list first.
+
+**For someone without an account,** make an export for the role: [`dp export html PATH --as ROLE --out DIR`](#for-one-role).
+
+**Limits.**
+
+- **It is not secrecy.** Whoever has the repository or the project folder reads every file, the drafts and the list itself too. What must stay secret
+  belongs in another project, in another repository.
+- With sign-in off nobody has a role, so nothing is hidden.
+- dp goes by the tags. A new element shows to everyone until somebody tags it, and it shows again when the tag is taken off.
+- dp leaves out parts, not words. A name that somebody wrote in a comment or a description stays readable.
+- When two objects of a version have the same ID, dp cannot tell its parts apart, and shows such a person nothing of it until that is fixed.
 
 ## Files
 
@@ -846,9 +946,25 @@ The decision behind these rules is MOD-17 in [docs/decisions.md](decisions.md).
 
 ### Lenses and overlays
 
-- Lenses: the built-in **Architect** (all levels and sections), and **Engineer**. The default is the lens named by the person's role (with sign-in on), else Architect until the model has a container, then
-  Engineer. A remembered Overview (the lens of 0.6.0, now removed) opens Architect. You can add your own (visible levels, default overlay, hidden tag groups, what each box
-  shows). The default overlay can be a characteristic's current stars or, under **Gap to what is needed**, its gap (`@gap:<name>` in the file). Your pick is remembered per project folder. A lens is a default view: it hides no data.
+A **lens** shows the model for one kind of reader: which levels the list of diagrams offers, which sections the panels have, and which colours
+the diagram starts with. Pick it at the top. Five are built in:
+
+| Lens | For | Levels | Sections in the panels | Starts coloured by |
+| ---- | --- | ------ | ---------------------- | ------------------ |
+| **Engineer** | The people who write the code | Containers, components, code | All | Nothing |
+| **Architect** | The people who decide the structure | All | All | Nothing |
+| **DevOps** | The people who build, ship and run it | Context, containers, components | Technology, characteristics, details, notes, usage, sensitive information, code | Technology |
+| **Security** | The people who look for weak points | Landscape, context, containers, components | Technology, characteristics, details, notes, tradeoffs, usage, sensitive information | The Security stars, where the project's list of characteristics has Security |
+| **Business** | Product owners and others who care about value, cost and why | Landscape, context | Characteristics, cost, details, notes, tradeoffs. No technology | Cost |
+
+- The default is the lens named by the person's role (with sign-in on), else Architect until the model has a container, then
+  Engineer. A role can name any lens. A remembered Overview (the lens of 0.6.0, now removed) opens Architect. Your pick is remembered per project folder.
+- You can add your own (visible levels, default overlay, hidden tag groups, what each box
+  shows). The default overlay can be a characteristic's current stars or, under **Gap to what is needed**, its gap (`@gap:<name>` in the file).
+- A built-in lens cannot be changed; **Duplicate lens**, beside its name in the side bar, makes a copy that you can change. A project that already has a lens of its own called DevOps, Security
+  or Business keeps it, and it is listed in place of the built-in one.
+- A lens is a default view: it hides no data, and everyone can pick another one. What keeps parts of the model from a person is
+  [what their role cannot see](#what-a-role-cannot-see).
 - Overlay dock (bottom left): **Tags**, **Technology**, **Characteristics**, **Cost**, **Findings** and **Coupling**
   colour the boxes by one property at a time, with a count per value. **Focus** dims the rest;
   **Hide** removes those boxes. Overlays stay on while a flow plays. Every coloured box also carries a
@@ -890,7 +1006,7 @@ toolbar to see live calls on the diagram and change them before they reach their
 Keys: F8 continue, F10 step, F9 breakpoint. The run log lists the newest 200 calls, and a logged call can be
 sent again. A call that matches no endpoint is flagged, with an endpoint to add. Basic trace files are in 1.0.0; detailed trace analysis comes after. You can pick a trace file in the mode
 to mark its hops as watched on the lines, and hops the model lacks on the boxes. Flows and pipelines follow the
-paused call. Only architects and engineers can use the mode. It is meant for local or test targets.
+paused call. Only architects and engineers can use the mode, and nobody whose role [cannot see everything](#what-a-role-cannot-see). It is meant for local or test targets.
 
 With `dp serve --demo` the demo system gives you live calls to try this on, and its services follow open points
 by themselves, so there is no base URL to change. In your own system you set it.
@@ -1244,7 +1360,9 @@ dp bmo run propose-ratings --element payments-service
 - **Static export**: `dp export html PATH --out DIR` writes one project (the model on disk, or a git commit with
   `--model ref:HEAD`) as a read-only folder: `index.html` and its files, with no server and no request to another site.
   It prints a report first (counts, what usually should not leave the team, what was left out, the content hash) and
-  writes only with `--yes`. A secret-looking value or a role with a hiding rule refuses the export (exit 1). The page
+  writes only with `--yes`. A secret-looking value refuses the export (exit 1). When a role of the project has a "Cannot see" list, `--as ROLE` says
+  [for which role](#for-one-role) the snapshot is, and it is refused without. The report then has **Who it is for**: the role, its list and how
+  much was left out, and the banner of the page names the role. The page
   shows a banner that it is a snapshot, and no control writes. Drafts, sign-in data, `.dp/` and code files are never in it.
   Its findings are those of the project's own rules; the Rules page is not in it, nor whether a decision is followed, nor BMO.
   The [characteristics table](#drafts-and-review) is always in, as text, and compared with nothing. It carries who set the stars, and the report
