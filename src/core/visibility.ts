@@ -23,6 +23,7 @@ import { parseKey } from "./diagrams.js";
 import { sha1, str } from "./util.js";
 import { DEFAULT_TAGS, type Element, type Relationship, type Workspace } from "./workspace.js";
 import type { Decision, ObjectTarget, ShownTarget } from "../shared/types.js";
+import { asTag } from "../shared/text.js";
 
 /** A role with a "Cannot see" list, as the accepted definitions of the project have it. */
 export interface HideRule {
@@ -77,12 +78,6 @@ export function ruleFor(role: { id: string; name: string; cannotSee: readonly st
 }
 
 // ------------------------------------------------------------------ matching a tag
-
-/** A text as tags are compared: one form for each character (NFKC), no case, one space for each run of white space, none at the ends or beside a colon. */
-function asTag(text: string): string {
-  const folded = text.normalize("NFKC").toUpperCase().toLowerCase();
-  return folded.split(/\s+/).filter(Boolean).join(" ").replace(/ ?: ?/g, ":");
-}
 
 const OF_A_KIND: ReadonlySet<string> = new Set(Object.values(DEFAULT_TAGS).flat().map(asTag));
 
