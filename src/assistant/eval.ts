@@ -40,7 +40,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { cleanRel, DiskCode, filesOf, type CodeEntry, type CodeSource, type FileListOptions } from "../core/codeFiles.js";
+import { cleanRel, diskCodeOf, filesOf, type DiskCode, type CodeEntry, type CodeSource, type FileListOptions } from "../core/codeFiles.js";
 import { CommentStore, commentsPath } from "../core/comments.js";
 import { diagramOf } from "../core/diff.js";
 import { Drafts } from "../core/drafts.js";
@@ -511,7 +511,7 @@ export function makeFixture(): EvalFixture {
     initProject(root, { demo: true });
     const project = new Project(root, null);
     const drafts = new Drafts(project, null);
-    const disk = new DiskCode(project.codeRoot);
+    const disk = diskCodeOf(project);
     scanProject(project, drafts, disk, ownFolderTest(project, disk));
     return { root, project, drafts, disk, evidence: readEvidence(root), dispose: () => fs.rmSync(root, { recursive: true, force: true }) };
   } catch (e) {

@@ -7,7 +7,7 @@ import { routeChosen } from "./bmoConnect";
 import { ConnectLlm } from "./ConnectLlm";
 
 /** One-line hint for an empty diagram, specific to its level. */
-export function emptyHint(level: DiagramLevel, readOnly: boolean): string {
+export function emptyHint(level: DiagramLevel, readOnly: boolean, noCode = false): string {
   if (readOnly) return level === "landscape" ? "This model is empty." : "Nothing on this diagram.";
   switch (level) {
     case "landscape":
@@ -23,6 +23,8 @@ export function emptyHint(level: DiagramLevel, readOnly: boolean): string {
     case "flow":
       return "This flow has no steps yet. Add steps in the panel on the right.";
     case "code":
+      // With no code to read the panel says why; adding paths would show nothing.
+      if (noCode) return "No files to show. The panel on the right says why.";
       return "No files yet. Add code paths in the panel on the right.";
   }
 }

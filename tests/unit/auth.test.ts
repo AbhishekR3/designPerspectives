@@ -8,6 +8,7 @@ import { addUser, ensureGitignored, hashPassword, parseUsers, readUsers, removeU
 import { Drafts } from "../../src/core/drafts.js";
 import { Project } from "../../src/core/project.js";
 import { createApp } from "../../src/server/app.js";
+import { createHubApp, initHub } from "../../src/server/hub.js";
 import { CODE_ON_MAIN } from "../../src/server/routes/code.js";
 import { decide, LOCK_MS, readableAsCode, READ_ONLY_SERVER, READ_ONLY_VERSION, ROUTE_RULES, SESSION_IDLE_MS, SIGN_IN, USERS_UNAVAILABLE, WRONG_LOGIN, type Who } from "../../src/server/auth.js";
 import { client, demoDir, ok, ROLE_USERS, TEST_HASH, testPassword, tmpDir, writeTestUsers, type Client } from "./helpers.js";
@@ -858,7 +859,11 @@ describe("roles", () => {
     const handlers = app.routes.slice(start + 1).filter((r) => r.path.startsWith("/api") && r.method !== "GET");
     const keys = handlers.map((r) => `${r.method} ${r.path}`);
     for (const k of keys) expect(ROUTE_RULES, `add "${k}" to ROUTE_RULES in src/server/auth.ts`).toHaveProperty([k]);
-    for (const k of Object.keys(ROUTE_RULES)) expect(keys, `ROUTE_RULES has "${k}", which is no route`).toContain(k);
+    // A hub's own routes ask for their permission in the handler; a rule can name one of them too.
+    const hub = tmpDir();
+    initHub(hub);
+    const all = new Set([...keys, ...createHubApp(hub).app.routes.map((r) => `${r.method} ${r.path}`)]);
+    for (const k of Object.keys(ROUTE_RULES)) expect([...all], `ROUTE_RULES has "${k}", which is no route`).toContain(k);
   });
 });
 

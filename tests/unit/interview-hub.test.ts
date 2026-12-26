@@ -219,7 +219,7 @@ describe("the folder list", () => {
     const c = hubClient(dir);
     const answer = await listed(c);
     for (const q of ["path=..", "dir=/", "path=deal", "deeper=9"]) expect(await ok(c.get(`${FOLDERS}?${q}`)), q).toEqual(answer);
-    expect(answer).toEqual({ dir, folders: [{ path: "code", model: null, code: true }], more: 0 });
+    expect(answer).toEqual({ dir, folders: [{ path: "code", model: null, code: true }], repository: null, more: 0 });
     for (const site of ["cross-site", "same-site"]) expect((await c.header("Sec-Fetch-Site", site).get(FOLDERS)).status, site).toBe(403);
     expect((await c.header("Host", "evil.example").get(FOLDERS)).status).toBe(403);
     expect((await c.header("Origin", "https://evil.example").post(PROJECTS, { id: "x" })).status).toBe(403);

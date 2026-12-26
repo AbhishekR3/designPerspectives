@@ -217,7 +217,7 @@ function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist
                   Guide me
                 </button>
                 <span className="small" data-testid="import-questions">
-                  {overview.interview?.problem ?? (ev && overview.interview ? waitingText(overview.interview) : "Scan the code to get the questions.")}
+                  {overview.interview?.problem ?? (ev && overview.interview ? waitingText(overview.interview) : (state.codeOff ?? "Scan the code to get the questions."))}
                 </span>
               </div>
             </Section>
@@ -267,10 +267,23 @@ function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist
               <div className="import-advanced-body">
                 <Section id="scan" title="What the scan found" badge={NO_LLM_BADGE} intro="The scan reads only files, never BMO. The same code and settings always give the same numbers.">
                   <div className="row wrap">
-                    <button className="primary" onClick={() => void scan()} disabled={!canImport || scanning} aria-busy={scanning} data-testid="import-scan">
+                    <button
+                      className="primary"
+                      onClick={() => !state.codeOff && void scan()}
+                      disabled={!canImport || scanning}
+                      aria-disabled={state.codeOff ? true : undefined}
+                      aria-describedby={state.codeOff ? "import-code-off" : undefined}
+                      aria-busy={scanning}
+                      data-testid="import-scan"
+                    >
                       {ev ? "Scan again" : "Run scan"}
                     </button>
                     {!ev && <span className="muted small">The code has not been scanned yet.</span>}
+                    {state.codeOff && (
+                      <span className="small" id="import-code-off" data-testid="import-code-off">
+                        {state.codeOff}
+                      </span>
+                    )}
                   </div>
                   {ev && analysis && <ScanResult overview={overview} analysis={analysis} />}
                 </Section>
@@ -290,7 +303,7 @@ function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist
                       why={state.readOnlyServer ? "This server is read-only: the ignore list cannot be changed." : `Your role cannot change the ignore list.${needsText(state, "import.final")}`}
                       act={act}
                     />
-                    <SkippedFolders overview={overview} canImport={canImport} scanning={scanning} onScan={() => void scan()} onChanged={() => void load()} />
+                    <SkippedFolders overview={overview} canImport={canImport} codeOff={state.codeOff} scanning={scanning} onScan={() => void scan()} onChanged={() => void load()} />
                   </Section>
                 )}
 
@@ -628,7 +641,21 @@ function Candidates({
 }
 
 /** Folders the scan left out of the components by name, each with a way back: the same answer as in the guided import. */
-function SkippedFolders({ overview, canImport, scanning, onScan, onChanged }: { overview: ImportOverview; canImport: boolean; scanning: boolean; onScan(): void; onChanged(): void }) {
+function SkippedFolders({
+  overview,
+  canImport,
+  codeOff,
+  scanning,
+  onScan,
+  onChanged,
+}: {
+  overview: ImportOverview;
+  canImport: boolean;
+  codeOff: string | undefined;
+  scanning: boolean;
+  onScan(): void;
+  onChanged(): void;
+}) {
   const folders = overview.evidence?.skippedComponents ?? [];
   const total = overview.evidence?.skippedComponentsTotal ?? folders.length;
   const [added, setAdded] = useState<ReadonlySet<string>>(new Set());
@@ -660,8 +687,8 @@ function SkippedFolders({ overview, canImport, scanning, onScan, onChanged }: { 
       <p className="muted small">dp leaves these out by name. Their files still count as evidence.</p>
       {folders.some((f) => added.has(f.path)) && (
         <p className="row wrap small" role="status" data-testid="skipped-rescan">
-          <span>Scan again to see the folders you added back.</span>
-          <button ref={again} className="tiny" onClick={onScan} disabled={scanning} aria-busy={scanning}>
+          <span>Scan again to see the folders you added back.{codeOff ? ` ${codeOff}` : ""}</span>
+          <button ref={again} className="tiny" onClick={() => !codeOff && onScan()} disabled={scanning} aria-disabled={codeOff ? true : undefined} aria-busy={scanning}>
             Scan again
           </button>
         </p>

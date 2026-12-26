@@ -62,7 +62,7 @@ describe("the folders a project can start from", () => {
         // A model that cannot be read is a model all the same: it is named after its folder.
         { path: "broken", model: "broken", code: false },
         // A repository is one project: its folders are not listed.
-        { path: "cloned", model: null, code: true },
+        { path: "cloned", model: null, code: true, git: true },
         { path: "mixed", model: "Mixed", code: true },
         { path: "new", model: null, code: false },
         { path: "shop", model: null, code: true },
@@ -70,6 +70,7 @@ describe("the folders a project can start from", () => {
         { path: "teams/cards", model: null, code: true },
         { path: "teams/loans", model: null, code: true },
       ],
+      repository: null,
       more: 0,
     });
     expect(hubFolders(dir, () => null, ["demo", "catalog"])).toEqual(got);

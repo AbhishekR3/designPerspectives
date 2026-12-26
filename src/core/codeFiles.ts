@@ -51,6 +51,8 @@ export interface CodeSource {
   readonly hasRoot: boolean;
   /** Shown in messages, e.g. "the code folder", "git main (a1b2c3d)". */
   readonly label: string;
+  /** Why there is no code to read, as a sentence, when the project's code folder cannot be used (`Project.codeOff`). */
+  readonly off?: string;
   /**
    * Which dot paths the source reads and lists (dotPaths.ts); absent: every dot path is closed. Whatever reads through the
    * source, or judges a path of it (the file gate, a walk, a route), asks this rule, so they always agree about a path.
@@ -152,13 +154,14 @@ export const PROTECTED_MESSAGE =
   "That path is inside the project's architecture/ or .dp/ folder, which hold the model, its review state and the settings. A code edit cannot change them: they change through dp.";
 
 /**
- * Whether `rel` (under `codeRoot`, symlinks resolved) is, or is inside, one of `folders` (absolute paths of
+ * Whether `rel` (under the code folder, symlinks resolved) is, or is inside, one of `folders` (absolute paths of
  * the project's own folders: its `architecture/` folder and `.dp/`). The code folder is often the project folder
  * itself, so a code edit could otherwise rewrite the review state of a draft, or the model.
  */
-export function inProtectedFolder(codeRoot: string | null, rel: string, folders: string[]): boolean {
+export function inProtectedFolder(code: CodeAt, rel: string, folders: string[]): boolean {
+  const { codeRoot, codeReal } = placeOf(code);
   if (codeRoot === null) return false;
-  const target = realFresh(path.resolve(realFresh(codeRoot), rel));
+  const target = realFresh(path.resolve(codeReal ?? realFresh(codeRoot), rel));
   return folders.some((f) => {
     const dir = realFresh(f);
     return target === dir || target.startsWith(dir + path.sep);
@@ -298,6 +301,60 @@ function inside(root: string, target: string): boolean {
   return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 }
 
+// ------------------------------------------------------------------ the code folder of a project
+
+/** A project as its code is found: the code folder, or why there is none (`Project`). */
+export interface CodePlace {
+  /** The code folder as it was given; null: there is none to read (`codeOff`). */
+  readonly codeRoot: string | null;
+  /**
+   * The real path of a code folder that was given (by a hub, or with `--code-root`), from when it was checked: whoever may open the
+   * project may read that folder and no other. So the folder counts only while it is there: with a link in its place, or in the place
+   * of a folder above it, there is no code. Null or left out: the project's own folder, which is read where its path leads.
+   */
+  readonly codeReal?: string | null;
+  readonly codeOff?: string | null;
+}
+
+/** Where a path of the code is looked up: a project's place (what has a project passes the project, so that `codeReal` counts), or a folder, or none. */
+export type CodeAt = CodePlace | string | null;
+const placeOf = (at: CodeAt): CodePlace => (at === null || typeof at === "string" ? { codeRoot: at } : at);
+
+export const NO_CODE_FOLDER = "No code folder is set. Start the app with --code-root <folder>.";
+export const CODE_FOLDER_GONE = "The code folder is not there any more.";
+export const CODE_FOLDER_MOVED = "The code folder leads to another place now.";
+
+/**
+ * Why there is no code folder now, or null. Asked of the disk each time: a folder that disappeared since dp opened the project (renamed,
+ * deleted, on a disk that was taken out) is never made again by a write, because what belongs into it would then be in a new, empty
+ * folder at its place; and one that leads to another place is that other place (`CodePlace.codeReal`).
+ */
+export function codeFolderNow(p: CodePlace): string | null {
+  if (p.codeRoot === null) return p.codeOff ?? NO_CODE_FOLDER;
+  if (statKind(p.codeRoot) !== "dir") return CODE_FOLDER_GONE;
+  return isGiven(p) && realFresh(p.codeRoot) !== p.codeReal ? CODE_FOLDER_MOVED : null;
+}
+
+/** The code folder was given: it is not just the project's own folder. */
+const isGiven = (p: CodePlace): boolean => p.codeReal !== null && p.codeReal !== undefined;
+
+/** The real path of the code folder: the one it was checked under, else the one it has now. */
+export const realCodeRoot = (p: CodePlace): string | null => p.codeReal ?? (p.codeRoot === null ? null : realLoose(p.codeRoot));
+
+/** The project's code folder as a source. Without one it reads nothing and says why. */
+export const diskCodeOf = (p: CodePlace, dots: DotRule = BUILT_IN_DOTS): DiskCode => new DiskCode(p, dots);
+
+/**
+ * True if `file` is inside `root` where the code routes could read it: not at a hidden path, or at one dp's built-in list opens
+ * (`.github/`, dotPaths.ts; letter case is ignored, as some disks do). The dot paths a project adds are checked against the
+ * users file when they are used (dotPathList.ts).
+ */
+export function readableAsCode(root: string, file: string): boolean {
+  const rel = path.relative(realLoose(root), realLoose(file));
+  if (rel === "" || path.isAbsolute(rel) || rel === ".." || rel.startsWith(`..${path.sep}`)) return false;
+  return BUILT_IN_DOTS.file(rel.split(path.sep).join("/").toLowerCase());
+}
+
 /** Folders that hold dp's own private files (users, credentials) or git's (whose config can run commands). */
 const PRIVATE_DIRS = new Set([".dp", ".git"]);
 
@@ -312,13 +369,13 @@ export const PRIVATE_ROOT_MESSAGE = "The code folder is inside a .dp or .git fol
  *  on the path given and after symlinks are resolved, so a link to .git/config is refused too). A code
  *  root that is, or is inside, a .dp or .git folder is refused as a whole (defence in depth: no setting
  *  should lead there). Every write and every open of a code file uses this one: no dot path passes it. */
-export function safePath(codeRoot: string | null, rel: string): string {
-  return safeTarget(codeRoot, rel, NO_DOTS, true).target;
+export function safePath(code: CodeAt, rel: string): string {
+  return safeTarget(placeOf(code), rel, NO_DOTS, true).target;
 }
 
 /** `safePath` for a read: a dot path that `dots` covers passes too, under its own name only (see `checkTarget`). Never for a write or an open. */
-export function readPath(codeRoot: string | null, rel: string, dots: DotRule): string {
-  return safeTarget(codeRoot, rel, dots, true).target;
+export function readPath(code: CodeAt, rel: string, dots: DotRule): string {
+  return safeTarget(placeOf(code), rel, dots, true).target;
 }
 
 /** What `safeTarget` found: the code root's real path, the target's, and the target's relative to the root (with "/"). */
@@ -334,11 +391,11 @@ interface SafeTarget {
  * open. Without it, inside `withRealpathMemo`, the whole check of `rel` is made once per rule and its answer (or refusal)
  * kept there (`keptAnswer`): a search asks it of every file several times.
  */
-function safeTarget(codeRoot: string | null, rel: string, dots: DotRule, fresh = false): SafeTarget {
-  if (fresh) return checkTarget(codeRoot, rel, dots, true);
-  const kept = keptAnswer(`safe\u0000${codeRoot}\u0000${dots.key}\u0000${rel}`, (): { ok: SafeTarget } | { refused: unknown } => {
+function safeTarget(place: CodePlace, rel: string, dots: DotRule, fresh = false): SafeTarget {
+  if (fresh) return checkTarget(place, rel, dots, true);
+  const kept = keptAnswer(`safe\u0000${place.codeRoot}\u0000${place.codeReal}\u0000${dots.key}\u0000${rel}`, (): { ok: SafeTarget } | { refused: unknown } => {
     try {
-      return { ok: checkTarget(codeRoot, rel, dots, false) };
+      return { ok: checkTarget(place, rel, dots, false) };
     } catch (e) {
       return { refused: e };
     }
@@ -351,14 +408,20 @@ function safeTarget(codeRoot: string | null, rel: string, dots: DotRule, fresh =
  * A dot path is checked under its own name only: when the path given or its real path has a dot segment, both must be the same
  * path, and `dots` must cover it. So nothing outside a dot folder leads into it (`ci -> .github`), nothing in it leads out or to
  * another dot name (`.env.example -> .env`), and on a disk that ignores letter case `.GitHub/x` is not `.github/x`.
+ *
+ * A folder that was given is held to the real path it was checked under (`codeReal`), and that path is not looked up a second time: the
+ * target's own real path is asked for last, so a link put in the place of the folder, or of one above it, leads the target out of it.
  */
-function checkTarget(codeRoot: string | null, rel: string, dots: DotRule, fresh: boolean): SafeTarget {
-  if (codeRoot === null) throw new ModelError("No code folder is set. Start the app with --code-root <folder>.");
-  const root = realLoose(codeRoot);
+function checkTarget(place: CodePlace, rel: string, dots: DotRule, fresh: boolean): SafeTarget {
+  const { codeRoot, codeReal } = place;
+  if (codeRoot === null) throw new ModelError(place.codeOff ?? NO_CODE_FOLDER);
+  // The folder was given as a link: where that leads is another question than what is at its target.
+  if (isGiven(place) && codeRoot !== codeReal && (fresh ? realFresh(codeRoot) : realLoose(codeRoot)) !== codeReal) throw new ModelError(CODE_FOLDER_MOVED);
+  const root = codeReal ?? realLoose(codeRoot);
   if (inPrivateFolder(root)) throw new ModelError(PRIVATE_ROOT_MESSAGE);
   const given = path.resolve(root, rel);
   const target = fresh ? keepReal(given, realFresh(given)) : realLoose(given);
-  if (!inside(root, target)) throw new ModelError(OUTSIDE_MESSAGE);
+  if (!inside(root, target)) throw new ModelError((isGiven(place) ? codeFolderNow(place) : null) ?? OUTSIDE_MESSAGE);
   const relReal = relativeTo(root, target);
   if ((isHidden(relReal) || isHidden(relativeTo(root, given))) && !(target === given && coversAsIs(dots, relReal, target))) throw new ModelError(HIDDEN_MESSAGE);
   return { root, target, rel: relReal };
@@ -389,12 +452,26 @@ function statKind(p: string): "file" | "dir" | null {
 
 export class DiskCode implements CodeSource {
   readonly label = "the code folder";
-  readonly hasRoot: boolean;
+  private readonly place: CodePlace;
   constructor(
-    readonly root: string | null,
+    code: CodeAt,
     readonly dots: DotRule = BUILT_IN_DOTS,
   ) {
-    this.hasRoot = root !== null;
+    this.place = placeOf(code);
+  }
+  /** Why there is no code folder now. A folder that was given is asked for on the disk (once in a `withRealpathMemo` call); the project's own is where the project is. */
+  get off(): string | undefined {
+    const { place } = this;
+    if (place.codeRoot === null) return place.codeOff ?? undefined;
+    if (!isGiven(place)) return undefined;
+    return keptAnswer(`off\u0000${place.codeRoot}\u0000${place.codeReal}`, () => codeFolderNow(place)) ?? undefined;
+  }
+  get hasRoot(): boolean {
+    return this.place.codeRoot !== null && this.off === undefined;
+  }
+  /** The same folder under another rule. */
+  withDots(dots: DotRule): DiskCode {
+    return new DiskCode(this.place, dots);
   }
   /**
    * `rel`'s real path, or null when `readPath` refuses it. `fresh`, for a read of its bytes or names: asked of the disk now
@@ -403,9 +480,9 @@ export class DiskCode implements CodeSource {
    */
   private abs(rel: string, fresh = false): string | null {
     try {
-      if (!fresh) return safeTarget(this.root, rel, this.dots).target;
-      const now = safeTarget(this.root, rel, this.dots, true).target;
-      return !realpathsKept() || safeTarget(this.root, rel, this.dots).target === now ? now : null;
+      if (!fresh) return safeTarget(this.place, rel, this.dots).target;
+      const now = safeTarget(this.place, rel, this.dots, true).target;
+      return !realpathsKept() || safeTarget(this.place, rel, this.dots).target === now ? now : null;
     } catch {
       return null;
     }
@@ -416,7 +493,7 @@ export class DiskCode implements CodeSource {
   }
   resolved(rel: string): string | null {
     try {
-      return safeTarget(this.root, rel, this.dots).rel; // the root resolved once (the gate asks this of every file)
+      return safeTarget(this.place, rel, this.dots).rel; // the root resolved once (the gate asks this of every file)
     } catch {
       return null;
     }
@@ -452,8 +529,13 @@ export class DiskCode implements CodeSource {
    * reached through a link is walked after every real folder, so a file is listed by its real path when the walk meets it.
    * Every folder is walked by its real path, so the real path of an entry that is no link is known: `skip` gets it, and the
    * disk is not asked for it (75% of a listing's time in a folder of 20,000 files). A link is judged without it.
+   * A walk takes a while: when a folder that was given leads to another place by its end, it lists nothing.
    */
   files(opts: FileListOptions = {}): string[] {
+    const out = this.walk(opts);
+    return out.length && isGiven(this.place) && codeFolderNow(this.place) !== null ? [] : out;
+  }
+  private walk(opts: FileListOptions): string[] {
     const at = listStart(opts, this.dots);
     const startAbs = at ? this.abs(at.start, true) : null;
     const top = startAbs ? statOf(startAbs) : null;
@@ -464,7 +546,7 @@ export class DiskCode implements CodeSource {
     const seen = new Set<string>();
     const stack: { rel: string; abs: string }[] = [{ rel: at.start, abs: startAbs }];
     const viaLinks: { rel: string; abs: string }[] = [];
-    const root = realLoose(this.root!); // `this.abs` answers null without a code root
+    const root = realCodeRoot(this.place) ?? startAbs; // `this.abs` answers null without a code folder
     for (let dir = stack.pop() ?? viaLinks.shift(); dir !== undefined; dir = stack.pop() ?? viaLinks.shift()) {
       const s = statOf(dir.abs);
       if (!s?.isDirectory() || seen.has(`${s.dev}:${s.ino}`)) continue;
@@ -674,6 +756,7 @@ export class CodePlan {
 export class OverlayCode implements CodeSource {
   readonly hasRoot: boolean;
   readonly label = "the draft's planned code";
+  readonly off?: string;
   readonly dots: DotRule;
   private planned: Map<string, PlannedFile>;
   constructor(
@@ -681,6 +764,7 @@ export class OverlayCode implements CodeSource {
     readonly plan: CodePlan,
   ) {
     this.hasRoot = base.hasRoot;
+    this.off = base.off;
     this.dots = base.dots ?? NO_DOTS;
     this.planned = plan.files();
   }
@@ -972,3 +1056,9 @@ export const NO_CODE: CodeSource = {
   read: () => null,
   sizeOf: () => null,
 };
+
+/** No code, and the reason as a sentence. */
+export const noCode = (off: string): CodeSource => ({ ...NO_CODE, off });
+
+/** Why a source has no code to read, for the end of another sentence (without its full stop); undefined when it gives no reason. */
+export const whyNoCode = (code: Pick<CodeSource, "off">): string | undefined => code.off?.replace(/\.$/, "");

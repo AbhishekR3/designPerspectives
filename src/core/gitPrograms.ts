@@ -312,6 +312,20 @@ export function acceptPrograms(place: GitPlace, hash: string, elsewhere: boolean
   writeAccepted(RECORD, file, entries);
 }
 
+/**
+ * Forget the OK for the repository at `common` (the real path of its folder), whether it is there or not: another repository at that place,
+ * with the same programs in it, is not the one somebody accepted. Never throws: a record that cannot be used accepts nothing either.
+ */
+export function forgetPrograms(common: string): void {
+  try {
+    const file = recordFile(RECORD);
+    const { [common]: entry, ...others } = readAccepted(RECORD, file);
+    if (entry) writeAccepted(RECORD, file, others);
+  } catch {
+    // nothing is accepted then
+  }
+}
+
 export const NOT_ACCEPTED_YET = "This repository starts programs of its own when dp commits, and nobody has accepted them on the computer that runs dp yet.";
 export const NOT_FROM_ELSEWHERE =
   "This repository starts programs of its own. They are accepted only for commits made on the computer that runs dp by someone with the permission `hub.admin`. Such a person can allow the others too: there, under Commit… on the History page, or with `dp commit --accept-programs --also-elsewhere`.";

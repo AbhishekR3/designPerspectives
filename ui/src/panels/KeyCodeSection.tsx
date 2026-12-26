@@ -7,6 +7,7 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
+import { useCodeOff } from "../common/codeOff";
 import { isExport } from "../exportMode";
 import { KEY_CODE_MAX, type CodeSearchLine, type CodeSearchMatch, type ElementSummary, type KeyCodeCheck, type KeyCodeEntry, type KeyCodeResponse, type CodeSearchResult } from "../types";
 import { Section } from "./formParts";
@@ -42,12 +43,15 @@ export function KeyCodeSection(p: Props) {
 
 function KeyCodeBody({ element, editable, save, onOpenFile, onPropose, modelRef }: Props) {
   const exported = isExport();
+  const codeOff = useCodeOff();
+  // The stored rows are text only: where the export reads no code, and where there is none to read now.
+  const textOnly = exported || codeOff !== null;
   const [checked, setChecked] = useState<KeyCodeResponse | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const stored = JSON.stringify(element.keyCode);
   const paths = element.codePaths.join("\n");
   useEffect(() => {
-    if (exported) return;
+    if (textOnly) return;
     let live = true;
     api
       .codeKey(element.id)
@@ -60,7 +64,7 @@ function KeyCodeBody({ element, editable, save, onOpenFile, onPropose, modelRef 
     return () => {
       live = false;
     };
-  }, [exported, element.id, element.name, stored, paths, modelRef]);
+  }, [textOnly, element.id, element.name, stored, paths, modelRef]);
 
   const entries = element.keyCode;
   const full = entries.length >= KEY_CODE_MAX;
@@ -104,17 +108,22 @@ function KeyCodeBody({ element, editable, save, onOpenFile, onPropose, modelRef 
       <p ref={statusRef} tabIndex={-1} role="status" className="muted small key-code-said" data-testid="key-code-said">
         {said}
       </p>
-      {!exported && <Languages checked={checked && checked.owner === element.id ? checked : null} />}
-      {entries.length === 0 && <p className="muted small">No key code pinned yet.{!exported && editable && mapped ? " Search for a name or pick a file below." : ""}</p>}
+      {codeOff !== null && (
+        <p className="small key-code-warn" data-testid="key-code-off">
+          {codeOff}
+        </p>
+      )}
+      {!textOnly && <Languages checked={checked && checked.owner === element.id ? checked : null} />}
+      {entries.length === 0 && <p className="muted small">No key code pinned yet.{!textOnly && editable && mapped ? " Search for a name or pick a file below." : ""}</p>}
       {entries.length > 0 && (
         <ul className="key-code-list" aria-label="Key code of this element">
           {entries.map((e, i) => {
             const c = checkOf(e);
             const line = c?.line ?? e.line;
             return (
-              <li key={`${e.path}:${e.name ?? ""}:${i}`} className="key-code-row" data-testid="key-code-row" data-status={exported ? "export" : (c?.status ?? "pending")}>
+              <li key={`${e.path}:${e.name ?? ""}:${i}`} className="key-code-row" data-testid="key-code-row" data-status={exported ? "export" : codeOff !== null ? "off" : (c?.status ?? "pending")}>
                 <div className="key-code-main">
-                  {exported ? (
+                  {textOnly ? (
                     <code className="key-code-text">{keyCodeLabel(e)}</code>
                   ) : (
                     <button
@@ -141,14 +150,14 @@ function KeyCodeBody({ element, editable, save, onOpenFile, onPropose, modelRef 
                     </button>
                   )}
                 </div>
-                {!exported && c && <CheckText check={c} />}
+                {!textOnly && c && <CheckText check={c} />}
                 {e.note && <p className="key-code-note small">{e.note}</p>}
               </li>
             );
           })}
         </ul>
       )}
-      {failed && !exported && (
+      {failed && !textOnly && (
         <p className="muted small" role="status" data-testid="key-code-failed">
           The key code could not be checked: {failed}
         </p>
@@ -158,12 +167,12 @@ function KeyCodeBody({ element, editable, save, onOpenFile, onPropose, modelRef 
           The most is {KEY_CODE_MAX} entries. Remove one to add another.
         </p>
       )}
-      {!exported && editable && !mapped && (
+      {!textOnly && editable && !mapped && (
         <p className="muted small" data-testid="key-code-no-paths">
           This element has no code paths, so it has no code to search: add its code paths in the Code section first.
         </p>
       )}
-      {!exported && editable && !full && mapped && (
+      {!textOnly && editable && !full && mapped && (
         <>
           <KeyCodeSearch element={element} onPin={pin} onOpenFile={onOpenFile} pinned={entries} busy={busy} />
           <PinFile element={element} onPin={pin} pinned={entries} modelRef={modelRef} busy={busy} />
@@ -171,7 +180,7 @@ function KeyCodeBody({ element, editable, save, onOpenFile, onPropose, modelRef 
           <SuggestFiles key={`${element.id}\n${paths}\n${modelRef}`} element={element} pinned={entries} onPin={pin} onOpenFile={onOpenFile} busy={busy} />
         </>
       )}
-      {!exported && onPropose && element.codePaths.length > 0 && (
+      {!textOnly && onPropose && element.codePaths.length > 0 && (
         <div>
           <button
             type="button"

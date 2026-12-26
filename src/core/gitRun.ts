@@ -26,6 +26,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { gitWriteEnv } from "./gitWriteRun.js";
 import { realLoose } from "./util.js";
 
 /** Before the command: each turns off one program a repository's settings could start, a special reading of a path, or a repository that only looks like one. */
@@ -38,9 +39,21 @@ const SAFE_ARGS = [
 /** `none` is no protocol's name, so git refuses every connection, a remote helper (`ext::`) and a local one included. */
 const SAFE_ENV = { GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "none", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" };
 
-const asStored = new AsyncLocalStorage<true>();
+/** "stored": every object as it is stored. "alone": that, and git looks at the repository of the folder alone. */
+const reading = new AsyncLocalStorage<"stored" | "alone">();
 /** Do `work` with every object read as it is stored, whatever `refs/replace/` says. Git writes a commit that way for dp (gitWriteRun.ts), so what a commit would hold must be worked out from the same. */
-export const withoutReplacements = <T>(work: () => T): T => asStored.run(true, work);
+export const withoutReplacements = <T>(work: () => T): T => reading.run(reading.getStore() ?? "stored", work);
+/**
+ * The same, and nothing that dp was started with counts: no variable names another repository, index or store of objects for git, or hides
+ * a part of this one. For what decides whether a repository may be deleted.
+ */
+export const thisRepositoryAlone = <T>(work: () => T): T => reading.run("alone", work);
+
+/** The environment of a command. */
+function readEnv(): NodeJS.ProcessEnv {
+  const how = reading.getStore();
+  return { ...(how === "alone" ? gitWriteEnv(process.env) : process.env), ...SAFE_ENV, ...(how ? { GIT_NO_REPLACE_OBJECTS: "1" } : {}) };
+}
 
 /** Something a person should know about reading a repository; the message is shown as it is. */
 export class GitError extends Error {}
@@ -98,7 +111,7 @@ export function gitBytes(cwd: string, args: readonly string[], opts: GitRunOptio
   try {
     return execFileSync("git", [...SAFE_ARGS, ...args], {
       cwd,
-      env: { ...process.env, ...SAFE_ENV, ...(asStored.getStore() ? { GIT_NO_REPLACE_OBJECTS: "1" } : {}) },
+      env: readEnv(),
       ...(opts.input === undefined ? {} : { input: opts.input }),
       stdio: [opts.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
       maxBuffer: opts.maxBuffer ?? 128 * 1024 * 1024,

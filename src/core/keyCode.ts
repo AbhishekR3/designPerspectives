@@ -20,7 +20,7 @@
  */
 
 import { definitionsIn, entryPointIn, isTestFile, type FoundDefinition } from "./codeReader.js";
-import { cleanRel, FILES_MAX, READ_MANY_MAX_BYTES, readFiles, type CodeGate, type CodeSource } from "./codeFiles.js";
+import { cleanRel, FILES_MAX, READ_MANY_MAX_BYTES, readFiles, whyNoCode, type CodeGate, type CodeSource } from "./codeFiles.js";
 import { BINARY_PROBE, pathsOf, readGated, SEARCH_BUDGET_MS, SEARCH_FILES_MAX, TOKEN } from "./codeSearch.js";
 import { isCodeFile, languageName, languageOf } from "./fileTypes.js";
 import { pathsCover, storedKeyCode } from "./modelEdits.js";
@@ -187,7 +187,7 @@ function planEntry(source: CodeSource, gate: CodeGate, el: KeyCodeElement, entry
   if (el.codePaths.length && !pathsCover(el.codePaths, rel ?? entry.path)) {
     return { entry, status: "outside-paths", text: "The file is not under this element's code paths any more.", rule: KEY_CODE_RULES.outsidePaths };
   }
-  if (!source.hasRoot) return notChecked(entry, "there is no code folder");
+  if (!source.hasRoot) return notChecked(entry, whyNoCode(source) ?? "there is no code folder");
   // Closed before missing: whether a closed code path is there must not change what its entries say.
   const closed = gate.closed(entry.path);
   if (closed !== null || rel === null) return notChecked(entry, closed ?? "it is outside the code folder");

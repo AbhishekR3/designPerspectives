@@ -37,7 +37,7 @@ import path from "node:path";
 import { AppliedDraft, type ApplyJob, type ThreadRemoval } from "./applyStep.js";
 import { refsInVersion } from "./attachmentRefs.js";
 import { ChecklistStore, checklistPath, reviewedDrafts } from "./checklist.js";
-import { CodePlan, DiskCode, inProtectedFolder, OverlayCode, PROTECTED_MESSAGE, sha1 } from "./codeFiles.js";
+import { codeFolderNow, CodePlan, diskCodeOf, inProtectedFolder, OverlayCode, PROTECTED_MESSAGE, sha1 } from "./codeFiles.js";
 import { diffModels, type Snapshot } from "./diff.js";
 import { buildPlanItems, codingPlan } from "./codingPlan.js";
 import type { CodeSource } from "./codeFiles.js";
@@ -296,7 +296,7 @@ export class Drafts {
 
   /** The code as the draft plans it: the code folder with the planned edits on top. `dots`: which dot paths it reads and lists (default: the built-in list); a plan holds none. */
   code(id: string, dots?: DotRule): OverlayCode {
-    return new OverlayCode(new DiskCode(this.main.codeRoot, dots), this.codePlan(id));
+    return new OverlayCode(diskCodeOf(this.main, dots), this.codePlan(id));
   }
 
   /** The draft as an editable project (its own undo history). */
@@ -304,7 +304,7 @@ export class Drafts {
     const f = this.folder(id);
     let p = this.open.get(id);
     if (!p) {
-      p = new Project(this.main.root, this.main.codeRoot, f);
+      p = new Project(this.main.root, this.main, f);
       p.onWrite = () => this.noteChange(id);
       this.open.set(id, p);
     }
@@ -481,7 +481,7 @@ export class Drafts {
   previewWithResult(id: string, opts: { code?: boolean } = {}): { preview: ApplyPreview; merged: Snapshot | null } {
     const withCode = opts.code ?? true;
     const { merged, conflicts, hold, renumbered } = this.planApply(id);
-    const disk = new DiskCode(this.main.codeRoot);
+    const disk = diskCodeOf(this.main);
     const plan = this.codePlan(id);
     const changes = diffModels(this.main, merged ?? this.main, "main", withCode ? { before: disk, after: this.code(id), planned: [...plan.files().keys()] } : undefined);
     const code = [...plan.files()].map(([path, p]) => ({ path, change: p.change }));
@@ -532,9 +532,10 @@ export class Drafts {
 
   /** Planned files whose current version in the code folder is not the one they were planned on. */
   codeConflicts(id: string): Conflict[] {
-    const disk = new DiskCode(this.main.codeRoot);
+    const disk = diskCodeOf(this.main);
     const plan = this.codePlan(id);
     const out: Conflict[] = [];
+    const noFolder = codeFolderNow(this.main);
     for (const [rel, p] of plan.files()) {
       const cur = disk.read(rel);
       const planned = p.change === "deleted" ? null : plan.content(rel);
@@ -543,13 +544,16 @@ export class Drafts {
         out.push({ label, reason: "Its planned text cannot be read from the draft. Plan that change again, or take it out of the draft." });
         continue;
       }
+      if (noFolder !== null) {
+        out.push({ label, reason: noFolder });
+        continue;
+      }
       if (cur === planned) continue; // already like that
-      if (inProtectedFolder(this.main.codeRoot, rel, [this.main.dir, path.join(this.main.root, ".dp")])) {
+      if (inProtectedFolder(this.main, rel, [this.main.dir, path.join(this.main.root, ".dp")])) {
         out.push({ label, reason: PROTECTED_MESSAGE });
         continue;
       }
-      if (!disk.hasRoot) out.push({ label, reason: "There is no code folder to write it to (start with --code-root)." });
-      else if (p.base === null && cur !== null) out.push({ label, reason: "Planned as a new file, but a file with that name now exists in the code folder." });
+      if (p.base === null && cur !== null) out.push({ label, reason: "Planned as a new file, but a file with that name now exists in the code folder." });
       else if (p.base !== null && cur === null) out.push({ label, reason: "Removed from the code folder since the draft planned a change to it." });
       else if (p.base !== null && cur !== null && sha1(cur) !== p.base) out.push({ label, reason: "Changed in the code folder since the draft planned a change to it." });
     }

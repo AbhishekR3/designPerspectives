@@ -12,6 +12,7 @@
  * - A job over its time gets SIGTERM, with the hooks it started, so that git takes its lock files away.
  */
 
+import { execFileSync } from "node:child_process";
 import { runChild, SECRET_NAME, type ChildOutcome } from "./childRun.js";
 
 /** The `GIT_*` variables git gets from dp's environment: who commits, where the person's own settings and git's programs are, and how to connect. */
@@ -113,6 +114,15 @@ export function runGitWrite(call: GitWriteCall): Promise<ChildOutcome> {
     ending: "gentle",
     ...(call.signal ? { signal: call.signal } : {}),
   });
+}
+
+/**
+ * The same for `git init`, which starts nothing else and ends at once: dp does nothing else until it is done, so nobody can come between
+ * the checks before it and the writes after it. Throws as `execFileSync` does. No hooks.
+ */
+export function runGitInit(folder: string, args: readonly string[], ...own: string[]): void {
+  const argv = [...WRITE_ARGS, ...settings("core.hooksPath=/dev/null", ...own), "init", ...args];
+  execFileSync("git", argv, { cwd: folder, env: gitWriteEnv(process.env), stdio: ["ignore", "ignore", "pipe"], timeout: 20_000 });
 }
 
 // ------------------------------------------------------------------ one job at a time

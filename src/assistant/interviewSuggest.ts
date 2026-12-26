@@ -9,7 +9,7 @@
  * Every path goes through `openPaths` here, on every read: one that was closed after BMO answered is not shown, nor what stands only there (S8).
  */
 
-import { cleanRel } from "../core/codeFiles.js";
+import { cleanRel, type CodeSource } from "../core/codeFiles.js";
 import { BUILT_IN_DOTS } from "../core/dotPaths.js";
 import { cleanPaths, ModelError, pathsCover } from "../core/modelEdits.js";
 import { lineBreaksAsSpaces } from "../core/util.js";
@@ -68,8 +68,8 @@ export interface SuggestInput {
   workspace: Workspace;
   /** sha1 of the bytes of evidence.json now (`BmoRunKept.scan`). */
   scan: string;
-  /** Whether a file is in the code folder now: dp saves no key code without its file. Without this nothing is left out for it. */
-  there?: (rel: string) => boolean;
+  /** The code folder: dp saves no key code whose file is not in it. Without one, or while it cannot be used, nothing is left out for that. */
+  code?: Pick<CodeSource, "hasRoot" | "kind">;
 }
 
 /** What one answer of BMO's gave: for the message after it was asked. */
@@ -212,6 +212,7 @@ class Cards {
   readonly #notes: { section: string; rank: number; text: string }[] = [];
   readonly #kept: BmoKept;
   readonly #scan: string;
+  /** False when a file is known not to be in the code folder. */
   readonly #there: (rel: string) => boolean;
   #later: ReturnType<typeof laterCards> | null = null;
 
@@ -221,7 +222,8 @@ class Cards {
     this.workspace = i.workspace;
     this.#kept = i.kept;
     this.#scan = i.scan;
-    this.#there = i.there ?? (() => true);
+    const { code } = i;
+    this.#there = code?.hasRoot ? (rel) => code.kind(rel) === "file" : () => true;
     this.#open = openPaths(i.inputs.intake, i.inputs.ignore);
     const { elements, relationships } = i.inputs.model;
     this.byId = new Map(elements.map((e) => [e.id, e]));

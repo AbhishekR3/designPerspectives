@@ -13,10 +13,13 @@ import { plural } from "../common/plural";
 import { projectLink } from "../hooks/useNavigation";
 import { Modal } from "../panels/formParts";
 import {
+  CODE_FOLDER_HINT,
+  CODE_FOLDER_LABEL,
   createProject,
   FOLDER_HINT,
   FOLDER_LABEL,
   foldersFor,
+  isAboutCodeFolder,
   folderText,
   idOf,
   llmState,
@@ -26,6 +29,10 @@ import {
   nameOf,
   newProjectBody,
   noFoldersText,
+  OWN_HISTORY_DEMO,
+  OWN_HISTORY_HINT,
+  OWN_HISTORY_LABEL,
+  ownHistoryBlocked,
   pickedFolder,
   startChoice,
   startChoices,
@@ -39,8 +46,8 @@ import {
 import type { BmoStatus, HubFoldersAnswer, HubInfo, NewProjectAnswer } from "../types";
 import { peopleLink } from "./PeoplePage";
 
-/** The hub's folders: read when a choice first needs them, and again on "Look again". */
-function useHubFolders(wanted: boolean) {
+/** The hub's folders, and the repository the hub is in: read when the dialog opens, and again on "Look again". */
+function useHubFolders() {
   const [list, setList] = useState<HubFoldersAnswer | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -60,8 +67,8 @@ function useHubFolders(wanted: boolean) {
       .finally(() => n === seq.current && setBusy(false));
   }, []);
   useEffect(() => {
-    if (wanted && !asked.current) look();
-  }, [wanted, look]);
+    if (!asked.current) look();
+  }, [look]);
   return { list, error, busy, look };
 }
 
@@ -88,7 +95,10 @@ export function NewProjectDialog({ hub, bmo, onClose, onCreated, onFailed, onCon
   const [from, setFrom] = useState(copyable[0]?.id ?? "");
   const [pick, setPick] = useState("");
   const [busy, setBusy] = useState(false);
+  const running = useRef(false); // a second press before the next render sends nothing
   const [err, setErr] = useState<string | null>(null);
+  const [own, setOwn] = useState(false);
+  const [codeRoot, setCodeRoot] = useState("");
   // "Only people I add" (SEC-05): with sign-in on, everyone else gets no access in the new project.
   const [only, setOnly] = useState(false);
   const [made, setMade] = useState<NewProjectAnswer | null>(null);
@@ -99,10 +109,16 @@ export function NewProjectDialog({ hub, bmo, onClose, onCreated, onFailed, onCon
 
   const choice = startChoice(start);
   const kind = choice.folder ?? null;
-  const folders = useHubFolders(kind !== null);
+  const folders = useHubFolders();
   const offered = kind ? foldersFor(kind, folders.list) : [];
-  const form: StartForm = { start, name, id, folder: kind ? pickedFolder(offered, pick) : null, from, onlyPeopleIAdd: only };
+  const picked = kind ? pickedFolder(offered, pick) : null;
+  const blocked = ownHistoryBlocked({ start, name, id, folder: picked }, folders.list);
+  const form: StartForm = { start, name, id, folder: picked, from, onlyPeopleIAdd: only, ownHistory: own && !blocked, codeRoot };
+  const close = () => {
+    if (!running.current) onClose();
+  };
   const missing = missingText(form);
+  const codeRefused = !!err && isAboutCodeFolder(err, codeRoot);
   const llm = choice.without ? llmState(bmo, !!bmo && routeChosen(bmo)) : null;
   const llmNote = llmText(llm);
 
@@ -144,9 +160,10 @@ export function NewProjectDialog({ hub, bmo, onClose, onCreated, onFailed, onCon
   }
 
   const create = () => {
-    if (busy) return;
+    if (running.current) return;
     if (missing) return setRefused((n) => n + 1);
     setRefused(0);
+    running.current = true;
     setBusy(true);
     setErr(null);
     createProject(start, newProjectBody(form), api.addProject, confirmDialog)
@@ -156,12 +173,15 @@ export function NewProjectDialog({ hub, bmo, onClose, onCreated, onFailed, onCon
         // The request may have worked on the server all the same (a lost answer): show what is there now.
         onFailed();
       })
-      .finally(() => setBusy(false));
+      .finally(() => {
+        running.current = false;
+        setBusy(false);
+      });
   };
 
   return (
     <>
-      <Modal title="New project" onClose={onClose} testId="project-new-dialog" wide>
+      <Modal title="New project" onClose={close} testId="project-new-dialog" wide>
         <form
           className="dec-new start-form"
           onSubmit={(e) => {
@@ -238,13 +258,59 @@ export function NewProjectDialog({ hub, bmo, onClose, onCreated, onFailed, onCon
             </div>
           )}
 
+          <label className="field">
+            <span>{CODE_FOLDER_LABEL}</span>
+            <input
+              value={codeRoot}
+              onChange={(e) => {
+                setCodeRoot(e.target.value);
+                if (codeRefused) setErr(null);
+              }}
+              aria-label={CODE_FOLDER_LABEL}
+              aria-invalid={codeRefused || undefined}
+              aria-describedby={`${codeRefused ? `${uid}-error ` : ""}${uid}-code-hint`}
+              spellCheck={false}
+              data-testid="project-new-code-folder"
+            />
+            <span id={`${uid}-code-hint`}>{CODE_FOLDER_HINT}</span>
+          </label>
+
+          {start === "demo" ? (
+            <p className="muted small" data-testid="project-new-history-demo">
+              {OWN_HISTORY_DEMO}
+            </p>
+          ) : (
+            <div className="start-history">
+              {/* Never `disabled`: it stays in reach of the keyboard, and its reason is read with it. */}
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={form.ownHistory}
+                  aria-disabled={blocked ? true : undefined}
+                  onChange={(e) => !blocked && setOwn(e.target.checked)}
+                  aria-describedby={`${uid}-own-hint${blocked ? ` ${uid}-own-why` : ""}`}
+                  data-testid="project-new-history"
+                />{" "}
+                {OWN_HISTORY_LABEL}
+              </label>
+              <p className="muted small" id={`${uid}-own-hint`}>
+                {OWN_HISTORY_HINT}
+              </p>
+              {blocked && (
+                <p className="small" id={`${uid}-own-why`} data-testid="project-new-history-why">
+                  {blocked}
+                </p>
+              )}
+            </div>
+          )}
+
           {hub.loginRequired && (
             <label className="check" title="Everyone else gets no access in the new project; you can give people access afterwards.">
               <input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} data-testid="project-new-only" /> Only people I add
             </label>
           )}
           {err && (
-            <p className="error-text" role="alert" data-testid="project-new-error">
+            <p className="error-text" role="alert" id={`${uid}-error`} data-testid="project-new-error">
               {err}
             </p>
           )}
@@ -254,7 +320,7 @@ export function NewProjectDialog({ hub, bmo, onClose, onCreated, onFailed, onCon
                 {missing}
               </span>
             )}
-            <button type="button" className="ghost" onClick={onClose}>
+            <button type="button" className="ghost" onClick={close} aria-disabled={busy || undefined}>
               Cancel
             </button>
             {/* What is missing stands beside the button already: this says it aloud. */}

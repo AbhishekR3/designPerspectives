@@ -1,6 +1,7 @@
 import { notify } from "./common/notify";
 import { isExport, snapshotAnswer } from "./exportMode";
 import type { RulesChange } from "../../src/shared/rules";
+import type { CodeFolderBody } from "./common/projectSettingsText";
 import type { NewProjectBody } from "./startChoice";
 import type {
   AttachmentChange,
@@ -31,6 +32,7 @@ import type {
   HomeSummary,
   HubFoldersAnswer,
   HubInfo,
+  HubProjectSettings,
   NewProjectAnswer,
   NoticeList,
   ProjectRemovalAnswer,
@@ -522,11 +524,16 @@ export const api = {
   acceptPrograms: (project: string | null, body: { hash: string; elsewhere?: boolean }) =>
     request<GitPrograms>("POST", "/commit/programs", body, { project, main: true, headers: { "X-DP-Local": "1" } }),
   // A new project (HUB-01): what the server asks back is a 409 with `existing` or `brought` (`createProject` in startChoice.ts).
-  addProject: (body: NewProjectBody) => request<NewProjectAnswer>("POST", "/hub/projects", body, { hubLevel: true }),
+  // `X-DP-Local`: a code folder outside the hub is accepted only from a page on the computer that runs dp, which sends this.
+  addProject: (body: NewProjectBody) => request<NewProjectAnswer>("POST", "/hub/projects", body, { hubLevel: true, ...(body.codeRoot ? { headers: { "X-DP-Local": "1" } } : {}) }),
+  /** A project's code folder (HUB-04). */
+  projectSettings: (id: string) => request<HubProjectSettings>("GET", `/hub/projects/${enc(id)}/settings`, undefined, { project: null, hubLevel: true, headers: { "X-DP-Local": "1" } }),
+  saveProjectSettings: (id: string, body: CodeFolderBody) => request<HubProjectSettings>("PATCH", `/hub/projects/${enc(id)}`, body, { project: null, hubLevel: true, headers: { "X-DP-Local": "1" } }),
   hubFolders: () => request<HubFoldersAnswer>("GET", "/hub/folders", undefined, { project: null, hubLevel: true }),
   // Remove a project from the hub (Wave 24): the preview lists what "delete the files" would delete.
   removalPreview: (id: string) => request<ProjectRemovalPreview>("GET", `/hub/projects/${enc(id)}/removal`, undefined, { project: null, hubLevel: true }),
-  removeProject: (id: string, body: { deleteFiles?: boolean; paths?: string[] }) => request<ProjectRemovalAnswer>("DELETE", `/hub/projects/${enc(id)}`, body, { project: null, hubLevel: true }),
+  removeProject: (id: string, body: { deleteFiles?: boolean; paths?: string[]; historyState?: string | null }) =>
+    request<ProjectRemovalAnswer>("DELETE", `/hub/projects/${enc(id)}`, body, { project: null, hubLevel: true }),
   // People and roles (SEC-04, SEC-05). People: about the server (the project a change is about is in the body). Roles: one project's
   // definitions (`project`: its ID in a hub, null for a single project; undefined: the project open now).
   people: () => request<PeopleList>("GET", "/people", undefined, { project: null, hubLevel: true }),

@@ -14,7 +14,7 @@
  */
 
 import { END_FILES_MAX, expandPaths, filesBehind } from "./codeMap.js";
-import { sha1, type CodePlan, type CodeSource } from "./codeFiles.js";
+import { sha1, whyNoCode, type CodePlan, type CodeSource } from "./codeFiles.js";
 import type { Snapshot } from "./diff.js";
 import { ImportReader } from "./importReader.js";
 import { keyCodeListText } from "./keyCode.js";
@@ -279,7 +279,7 @@ export function codingPlan(info: DraftInfo, items: Item[], target: CodeSource | 
     const auto = check.type !== "manual" && check.type !== "none";
     if (check.type === "none") return { ...it, auto, status: "info", evidence: "" };
     if (!target || !reader) return { ...it, auto, status: check.type === "manual" ? "manual" : "unchecked", evidence: check.type === "manual" ? `Check by hand: ${check.why}.` : "" };
-    if (!target.hasRoot && auto) return { ...it, auto, status: "unchecked", evidence: "No code to check against" };
+    if (!target.hasRoot && auto) return { ...it, auto, status: "unchecked", evidence: whyNoCode(target) ?? "No code to check against" };
     return { ...it, auto, ...evaluate(check, target, reader) };
   });
   const count = (s: string) => out.filter((i) => i.status === s).length;

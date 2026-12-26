@@ -237,7 +237,7 @@ export function Backtrack({
             ) : (
               <div className="muted small">
                 {result.historyProblem ? "dp cannot say what changed on this path." : `Nothing on this path changed ${windowText}.`}
-                {!result.historyProblem && !result.codeHistory && " The code folder is not in a git repository, so code history is not shown."}
+                {!result.historyProblem && !result.codeHistory && ` ${result.codeOff ?? "The code folder is not in a git repository, so code history is not shown."}`}
                 {!result.historyProblem && !result.modelHistory && " The model is not in a git repository, so model history is not shown."}
               </div>
             )}
@@ -306,8 +306,13 @@ export function Backtrack({
               {follow && <FieldHistory field={follow} steps={steps} onPick={setPicked} />}
 
               <h4>Code</h4>
-              {step.files.length === 0 && <div className="empty-note">No code is mapped to {name(step.elementId) ?? "this step"}. Map files in its panel (Code section).</div>}
-              {step.files.map((f) => (
+              {result.codeOff && (
+                <div className="empty-note" data-testid="backtrack-code-off">
+                  {result.codeOff}
+                </div>
+              )}
+              {!result.codeOff && step.files.length === 0 && <div className="empty-note">No code is mapped to {name(step.elementId) ?? "this step"}. Map files in its panel (Code section).</div>}
+              {(result.codeOff ? [] : step.files).map((f) => (
                 <CodeFileView
                   key={`${step.index}:${f.path}`}
                   file={f}

@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { Command, InvalidArgumentError, Option } from "commander";
 import { diffModels, type Snapshot } from "./core/diff.js";
-import { DiskCode, NO_CODE, type CodeSource } from "./core/codeFiles.js";
+import { codeFolderNow, diskCodeOf, NO_CODE, type CodePlace, type CodeSource } from "./core/codeFiles.js";
 import { noCodeToSearch, searchCode } from "./core/codeSearch.js";
 import { hideFolders, withoutOwnFolders } from "./core/codeView.js";
 import type { DotRule } from "./core/dotPaths.js";
@@ -25,6 +25,7 @@ import { checkProject, commentDiffCounts, diffMarkdown, type CheckOptions } from
 import { ChecklistStore, checklistPath } from "./core/checklist.js";
 import { checklistLines, checklistResponse } from "./core/checklistView.js";
 import { terminalLine, terminalSafe } from "./core/util.js";
+import { initWithHistory } from "./core/newProjectFiles.js";
 import { metricsResponse } from "./core/metrics.js";
 import { metricsCsv, metricsJson, metricsText } from "./core/metricsText.js";
 import { AlreadyExists, ARCH_DIR, DEMO_DIR, initProject, NotFound, Project, version, WORKSPACE_FILE } from "./core/project.js";
@@ -141,14 +142,17 @@ import { exportCsv } from "./core/exportCsv.js";
 import { stderrRequestLog } from "./server/requestLog.js";
 import { formatReport } from "./export/exportReport.js";
 import { EXPORT_WITH, EXPORT_WITHOUT } from "./export/options.js";
-import { checkHubFolder, copyDemoHub, createHubApp, HUB_FILE, HubError, initHub, servedProjects } from "./server/hub.js";
+import { acceptHubCode, checkHubFolder, codeFromHub, codeGiven, codeServed, copyDemoHub, createHubApp, HUB_FILE, HubError, idInHub, initHub, servedProjects } from "./server/hub.js";
 
 /**
  * The dot paths dp reads for what a person is shown on this computer (SEC-02): the built-in list and what the project adds here.
  * For `dp find --code`, `dp context` and `dp bmo run`; the other commands keep to the built-in list, so they answer the same
  * on every computer.
  */
-const dotsHere = (project: Project): DotRule => new DotPathList({ projectRoot: project.root, codeRoot: project.codeRoot, usersFiles: [usersPath(project.root)] }).rule();
+const dotsHere = (project: Project): DotRule => {
+  const { root, codeRoot, codeReal, codeOff } = project;
+  return new DotPathList({ projectRoot: root, codeRoot, codeReal, codeOff, usersFiles: [usersPath(root)] }).rule();
+};
 
 /** Give a new demo folder its made-up git history (skipped inside an existing repository, or without git). */
 function demoHistory(dir: string): void {
@@ -242,9 +246,17 @@ export function program(): Command {
     .option("--empty", "Start with an empty model (the default; accepted for compatibility).")
     .option("--name <name>", "Workspace name (empty model only), or the hub's name with --hub.")
     .option("--hub", "Create a hub instead: <path>/hub.json, an empty shared catalog and the project Demo bank, a copy of the sample model (--demo: the demo hub, two projects sharing a database).")
-    .action((dir: string, o: { demo?: boolean; empty?: boolean; name?: string; hub?: boolean }) => {
+    .option("--own-history", "Give the project its own history: a git repository in the project folder, with no commit yet (not with --hub or --demo, and not inside another repository).")
+    .action((dir: string, o: { demo?: boolean; empty?: boolean; name?: string; hub?: boolean; ownHistory?: boolean }) => {
       try {
         const demo = Boolean(o.demo) && !o.empty;
+        if (o.ownHistory) {
+          if (o.hub) throw new ModelError("--own-history is for one project. In a hub, each new project can have its own history when it is made.");
+          if (demo) throw new ModelError("The sample model comes with a made-up history already: give --demo or --own-history, not both.");
+          console.log(`Created ${initWithHistory(dir, o.name)}`);
+          console.log("Made a git repository for the project. It has no commit yet: commit from History in the browser, or with `dp commit`.");
+          return;
+        }
         if (o.hub) {
           console.log(`Created ${initHub(dir, { name: o.name, demo, copyDemo: copyDemoHub })}`);
           return;
@@ -254,6 +266,10 @@ export function program(): Command {
       } catch (e) {
         if (e instanceof AlreadyExists || e instanceof HubError) {
           console.error(`Not overwriting: ${e.message}`);
+          process.exit(1);
+        }
+        if (e instanceof ModelError) {
+          console.error(terminalLine(e.message));
           process.exit(1);
         }
         throw e;
@@ -288,9 +304,16 @@ export function program(): Command {
       "If the folder has no model, create the sample model (with its sample code and a made-up git history). Also starts the demo system: five small services on ports 4200 to 4204 (not with --hub).",
     )
     .option("--read-only", "Viewer role: browse only; every change is refused.")
-    .option("--code-root <folder>", "Folder holding the source code that components point to (default: the project folder).")
+    .option("--code-root <folder>", "Folder holding the source code that components point to (default: the one its hub names, else the project folder).")
     .option("--users <file>", "Users file for sign-in (default: <path>/.dp/users.json; sign-in is off without it).")
-    .option("--hub", "<path> is a hub of projects (hub.json); creates one if missing (--demo: the demo hub). Each project's code folder is its own folder.")
+    .option(
+      "--hub",
+      "<path> is a hub of projects (hub.json); creates one if missing (--demo: the demo hub). A project's code is in its own folder, unless its settings (hub.json) name another folder.",
+    )
+    .option(
+      "--accept-code-folders",
+      "With --hub: accept the code folders outside the hub that hub.json names now, on this computer, print them, and end without serving (exit code 1 when one cannot be accepted). Everyone who may open such a project can read the code there.",
+    )
     .option("--insecure", "With --host on another interface: start even without sign-in or --read-only (anyone who can reach the server can change everything).")
     .option(
       "--log-requests",
@@ -311,10 +334,15 @@ export function program(): Command {
           codeRoot?: string;
           users?: string;
           hub?: boolean;
+          acceptCodeFolders?: boolean;
           insecure?: boolean;
           logRequests?: boolean;
         },
       ) => {
+        if (o.acceptCodeFolders && (!o.hub || o.readOnly)) {
+          console.error(`Cannot start: --accept-code-folders ${o.hub ? "changes what dp may read, so it does not go with --read-only" : "is for a hub: use it with --hub"}.`);
+          process.exit(1);
+        }
         const usersFile = path.resolve(o.users ?? usersPath(dir));
         let users: ReturnType<typeof readUsers>;
         try {
@@ -326,6 +354,7 @@ export function program(): Command {
           console.error(`Cannot start: ${e.message}`);
           process.exit(1);
         }
+        if (o.acceptCodeFolders) return acceptCode(dir, usersFile);
         // Checked before anything is created: a refused start leaves the folder as it was.
         const exposed = exposureProblem(o.host, { users: users?.length ?? 0, readOnly: Boolean(o.readOnly), insecure: Boolean(o.insecure) });
         if (exposed) {
@@ -347,8 +376,12 @@ export function program(): Command {
         let closeTesting: () => Promise<void> = async () => undefined;
         let testing: TestSession | null = null;
         try {
+          // A project that a hub lists has the code folder the hub gives it, here too.
+          const { code, note } = o.hub || o.codeRoot ? { code: null, note: null } : codeFromHub(dir);
+          if (note) console.error(terminalLine(note));
+          if (o.codeRoot && !o.hub) sayNoFolder({ codeRoot: path.resolve(o.codeRoot) });
           const opts = {
-            codeRoot: o.codeRoot ?? null,
+            codeRoot: o.codeRoot ?? (code === null ? null : codeServed(code)),
             readOnly: Boolean(o.readOnly),
             allowedHosts,
             usersFile: o.users ?? null,
@@ -361,7 +394,8 @@ export function program(): Command {
             localAdmin: loopback !== null && o.allowHost.length === 0,
             requestLog: o.logRequests ? stderrRequestLog : undefined,
           };
-          if (o.hub && (o.codeRoot || o.traces)) console.error("In a hub, each project's code and traces folders are its own folder: --code-root and --traces are ignored.");
+          if (o.hub && (o.codeRoot || o.traces))
+            console.error("In a hub, --code-root and --traces are ignored: each project has its own traces folder, and its code folder is in its settings (the project's folder when they name none).");
           if (o.hub) {
             const built = createHubApp(dir, opts);
             app = built.app;
@@ -373,7 +407,7 @@ export function program(): Command {
             testing = built.ctx.testing;
           }
         } catch (e) {
-          if (e instanceof HubError) {
+          if (e instanceof HubError || e instanceof ModelError) {
             console.error(`Cannot start: ${e.message}`);
             process.exit(1);
           }
@@ -575,7 +609,7 @@ export function program(): Command {
     .alias("validate")
     .description("Check the model, its drafts and its code mapping. Exit code: 0 OK, 1 problems, 2 no model.")
     .argument("[path]", "Project folder containing architecture/.", ".")
-    .option("--code-root <folder>", "Folder holding the source code that components point to (default: the project folder).")
+    .option("--code-root <folder>", "Folder holding the source code that components point to (default: the one its hub names, else the project folder).")
     .addOption(
       new Option("--preset <name>", "Also run the rules of this preset, for this check only (repeatable; the project's settings stay as they are, and a rule it switched off stays off).")
         .choices(PRESET_IDS)
@@ -594,7 +628,7 @@ export function program(): Command {
     .action((dir: string, o: { codeRoot?: string; preset?: PresetId[]; failOn?: (typeof FAIL_ON)[number]; strict?: boolean; hub?: boolean; json?: boolean }, cmd: Command) => {
       if (o.strict && o.failOn === "error") cmd.error("error: option '--strict' cannot be used with option '--fail-on error'");
       const strict = o.strict || o.failOn === "warn";
-      const opts: CheckOptions = { localLinks: true, comments: true, presets: o.preset };
+      const opts: CheckOptions = { localLinks: true, comments: true, saysNoCode: true, presets: o.preset };
       // One project: its counts; a hub: the counts of each project by its ID. Key code is checked through BMO's file gate (COD-15).
       const single = () => {
         const project = openProject(dir, o.codeRoot);
@@ -633,7 +667,7 @@ export function program(): Command {
     .argument("[path]", "Project folder containing architecture/.", ".")
     .option("--json", "Print the items, the starter lists, the design reviews, the counts and the files that cannot be read as JSON.")
     .action((dir: string, o: { json?: boolean }) => {
-      const project = openProject(dir);
+      const project = openProject(dir, undefined, true);
       const store = new ChecklistStore(checklistPath(project.root), { readOnly: true });
       const drafts = new Drafts(project);
       const draftIds = drafts.ids();
@@ -658,7 +692,7 @@ export function program(): Command {
         process.exitCode = METRICS_EXIT.notMeasured;
         return;
       }
-      const project = openProject(dir);
+      const project = openProject(dir, undefined, true);
       const found = metricsResponse({ workspace: project.workspace });
       // The exit code, not process.exit: standard output to a pipe drains first, so a long result is never cut short.
       if (found.problem) {
@@ -679,13 +713,13 @@ export function program(): Command {
     .option("--out <file>", "Write the report to a file instead of printing it.")
     .option("--exit-code", "Exit with 1 when the model changed (like git diff --exit-code).")
     .option("--no-code", "Leave out the code files behind mapped objects.")
-    .option("--code-root <folder>", "Folder holding the source code (default: the project folder).")
+    .option("--code-root <folder>", "Folder holding the source code (default: the one its hub names, else the project folder).")
     .action((dir: string, o: { base: string; head?: string; format: "md" | "json"; out?: string; exitCode?: boolean; code?: boolean; codeRoot?: string }) => {
       const project = openProject(dir, o.codeRoot);
       const gitModels = new GitModels(project.dir);
-      const gitCodes = new GitCodes(project.codeRoot);
+      const gitCodes = new GitCodes(project);
       let beforeCode: CodeSource;
-      let afterCode: CodeSource = new DiskCode(project.codeRoot);
+      let afterCode: CodeSource = diskCodeOf(project);
       let before: Snapshot;
       // The model on disk with its roles file, so role changes show (roles are never part of a draft).
       let after: Snapshot = { workspace: project.workspace, sidecar: project.sidecar, decisions: project.decisions, roles: rolesOnDisk(project.root) };
@@ -736,7 +770,7 @@ export function program(): Command {
       "With --accept-programs: also for commits that people ask for in a browser on another computer, or without the permission hub.admin. A hook runs files of the project, which people can change through drafts.",
     )
     .action(async (dir: string, o: { message?: string; onApply?: "on" | "off"; acceptPrograms?: boolean; alsoElsewhere?: boolean }) => {
-      const project = openProject(dir);
+      const project = openProject(dir, undefined, true);
       // Each is one line: a line break in a name must not make another one. `printed`: what git or a hook printed, as it is.
       const refuse = (lines: string | readonly string[], printed?: string): void => {
         for (const line of [lines].flat()) console.error(terminalLine(line));
@@ -810,7 +844,7 @@ export function program(): Command {
     .argument("[path]", "Project folder containing architecture/.", ".")
     .option("--check", "Check progress against the code folder (or --against). Exit code 1 while steps are open.")
     .option("--against <ref>", "Check against a git branch, tag or commit instead of the code folder.")
-    .option("--code-root <folder>", "Folder holding the source code (default: the project folder).")
+    .option("--code-root <folder>", "Folder holding the source code (default: the one its hub names, else the project folder).")
     .addOption(new Option("--format <format>", "Output format.").choices(["md", "json"]).default("md"))
     .option("--out <file>", "Write the plan to a file instead of printing it.")
     .action((id: string, dir: string, o: { check?: boolean; against?: string; codeRoot?: string; format: "md" | "json"; out?: string }) => {
@@ -823,15 +857,15 @@ export function program(): Command {
       }
       let target = null;
       try {
-        if (o.against) target = new GitCodes(project.codeRoot).at(o.against);
-        else if (o.check) target = new DiskCode(project.codeRoot);
+        if (o.against) target = new GitCodes(project).at(o.against);
+        else if (o.check) target = diskCodeOf(project);
       } catch (e) {
         console.error((e as Error).message);
         process.exit(2);
       }
       if (target && !target.hasRoot) {
         // Without code to read, every automatic step would be "unchecked" and the run would pass.
-        console.error(o.against ? `Cannot check against "${o.against}": the code folder is not in a git repository that has it.` : "Cannot check: there is no code folder.");
+        console.error(terminalLine(`Cannot check${o.against ? ` against "${o.against}"` : ""}: ${target.off ?? "there is no code folder."}`));
         process.exit(2);
       }
       // The code as every reader of code sees it: without the project's own folders.
@@ -848,7 +882,7 @@ export function program(): Command {
       "Scan the code for what a C4 model needs (dependencies, Dockerfiles, compose, folders, imports). No network and no model. Writes architecture/import/evidence.json and analysis.json. Exit code: 0 OK, 1 problem, 2 no model.",
     )
     .argument("[path]", "Project folder containing architecture/.", ".")
-    .option("--code-root <folder>", "Folder holding the source code to scan (default: the project folder).")
+    .option("--code-root <folder>", "Folder holding the source code to scan (default: the one its hub names, else the project folder).")
     .option(
       "--plan",
       "Also print the readiness analysis as a table: per level the candidates, decided, left and state; the totals; the recommendation and which rules fired; what the scan cannot see.",
@@ -881,7 +915,7 @@ export function program(): Command {
         }
       }
       const drafts = new Drafts(project);
-      const code = new DiskCode(project.codeRoot);
+      const code = diskCodeOf(project);
       const written = `${path.join(ARCH_DIR, "import", "evidence.json")} and analysis.json`;
       let scanned = false;
       try {
@@ -946,7 +980,7 @@ export function program(): Command {
     .option("--check", "Only check the file: print errors and warnings, create nothing. Exit code 1 when there are errors.")
     .option("--title <title>", "The draft's title (default: Import C2, or the level of the file).")
     .option("--schema", "Print the JSON Schema of the import file and exit.")
-    .option("--code-root <folder>", "Folder holding the source code that the file's code paths point to (default: the project folder).")
+    .option("--code-root <folder>", "Folder holding the source code that the file's code paths point to (default: the one its hub names, else the project folder).")
     .action((file: string | undefined, dir: string, o: { check?: boolean; title?: string; schema?: boolean; codeRoot?: string }) => {
       if (o.schema) {
         console.log(JSON.stringify(IMPORT_SCHEMA, null, 2));
@@ -971,7 +1005,7 @@ export function program(): Command {
         throw e;
       }
       const project = openProject(dir, o.codeRoot);
-      const code = new DiskCode(project.codeRoot);
+      const code = diskCodeOf(project);
       const { file: parsed, errors: parseErrors } = parseImportFile(text);
       const show = (list: { pointer: string; message: string }[], mark: string) => {
         for (const e of list) console.log(terminalLine(`${mark} ${e.pointer ? `${e.pointer}: ` : ""}${e.message}`));
@@ -1062,7 +1096,7 @@ function exportCommands(p: Command): void {
     .option("--without <list>", `Leave out what is in by default (comma-separated or repeated): ${EXPORT_WITHOUT.join(", ")}.`, collectList)
     .option("--date <day>", "The date the page shows, YYYY-MM-DD (default: the commit's date for ref:, none for main).")
     .option("--allow-secret-looking <field>", "Export this field although it looks like it holds a secret (the name the report gives; repeatable).", collectOne)
-    .option("--code-root <folder>", "Folder holding the source code that components point to (default: the project folder).")
+    .option("--code-root <folder>", "Folder holding the source code that components point to (default: the one its hub names, else the project folder).")
     .option("--yes", "Write the folder (without it, only the report is printed).")
     .action(async (dir: string, o: { out: string; model: string; as?: string; with: string[]; without: string[]; date?: string; allowSecretLooking: string[]; codeRoot?: string; yes?: boolean }) => {
       let result;
@@ -1070,7 +1104,7 @@ function exportCommands(p: Command): void {
         result = await exportHtml({
           root: dir,
           out: o.out,
-          codeRoot: o.codeRoot ?? null,
+          codeRoot: o.codeRoot ?? exportCode(dir),
           version: o.model,
           as: o.as ?? null,
           with: o.with,
@@ -1533,7 +1567,7 @@ function bmoCommands(p: Command): void {
     .option("--decisions <list>", "check-decisions: decision numbers, comma separated. Left out: the accepted decisions about that part or about the whole model.")
     .option("--text-file <file>", "describe-to-model: a file with the description (at most 60 KB).")
     .option("--question <text>", "ask, help: the question (ask: --element and --relationship name the objects it refers to).")
-    .option("--code-root <folder>", "Folder holding the source code (default: the project folder).")
+    .option("--code-root <folder>", "Folder holding the source code (default: the one its hub names, else the project folder).")
     .option("--show-prompt", "Also print the whole prompt (system and user text).")
     .option(
       "--yes-send",
@@ -1594,7 +1628,7 @@ function bmoCommands(p: Command): void {
         if (o.question !== undefined && task !== "ask" && task !== "help") die('--question is for the tasks "ask" and "help".');
         if (o.question !== undefined && o.textFile) die("Give --question or --text-file, not both.");
         const drafts = new Drafts(project, gitUserName(project.dir));
-        const disk = new DiskCode(project.codeRoot);
+        const disk = diskCodeOf(project);
         try {
           let text: string | undefined;
           if (o.textFile) {
@@ -1605,7 +1639,7 @@ function bmoCommands(p: Command): void {
           const dots = dotsHere(project);
           const env: BmoEnv = o.draft
             ? { project, drafts, disk, view: { src: drafts.get(o.draft), ref: `draft:${o.draft}`, code: drafts.code(o.draft, dots) } }
-            : { project, drafts, disk, view: { src: project, ref: "main", code: new DiskCode(project.codeRoot, dots) } };
+            : { project, drafts, disk, view: { src: project, ref: "main", code: diskCodeOf(project, dots) } };
           if (o.question !== undefined) text = o.question;
           const listed = (v: string): string[] =>
             v
@@ -2337,11 +2371,11 @@ function contextCommands(p: Command): void {
     }
   };
   const envOf = (project: Project): BmoEnv => {
-    const code = new DiskCode(project.codeRoot, dotsHere(project));
+    const code = diskCodeOf(project, dotsHere(project));
     return {
       project,
       drafts: new Drafts(project, gitUserName(project.dir)),
-      disk: new DiskCode(project.codeRoot),
+      disk: diskCodeOf(project),
       view: { src: project, ref: "main", code },
       authors: authorLookupFromFiles(project.root),
     };
@@ -2365,7 +2399,7 @@ function contextCommands(p: Command): void {
     )
     .option("--code", "Include the code excerpts of the object's code paths (implied by --for code).")
     .option("--json", "Print JSON (target, blocks, left out, hash) instead of Markdown.")
-    .option("--code-root <folder>", "Folder holding the source code (default: the project folder).")
+    .option("--code-root <folder>", "Folder holding the source code (default: the one its hub names, else the project folder).")
     .action((target: string, dir: string, o: { for: ContextFor; code?: boolean; json?: boolean; codeRoot?: string }) => {
       const project = openProject(dir, o.codeRoot);
       const r = resolveTarget(project.workspace, target);
@@ -2396,7 +2430,7 @@ function contextCommands(p: Command): void {
     .argument("<words...>", "What to search for (every word after find; the project folder is --path).")
     .option("--path <folder>", "Project folder containing architecture/ (a flag here, since the words are positional).", ".")
     .option("--json", "Print JSON ({query, hits}) instead of lines.")
-    .option("--code-root <folder>", "Folder holding the source code (default: the project folder).")
+    .option("--code-root <folder>", "Folder holding the source code (default: the one its hub names, else the project folder).")
     .option("--code", "Search the code folder only (no model, notes or docs): the files that hold the name, with their lines. With --json: the code search result. Exit code 1 when no file holds it.")
     .option("--scope <id>", "With --code: only the code paths of this element.")
     .option("--limit <n>", `With --code: at most this many files (1 to ${CODE_SEARCH_LIMIT_MAX}; default 20).`)
@@ -2417,7 +2451,7 @@ function contextCommands(p: Command): void {
       const query = words.join(" ");
       if (o.code) {
         // The code folder only, through BMO's file gate and without the project's own folders; a long result drains before dp exits (exitCode).
-        const folder = new DiskCode(project.codeRoot, dotsHere(project));
+        const folder = diskCodeOf(project, dotsHere(project));
         const code = hideFolders(folder, ownFolderTest(project, folder));
         let scope: { id: string; paths: string[] } | null = null;
         if (o.scope !== undefined) {
@@ -2499,24 +2533,54 @@ function codeAt(codes: GitCodes, ref: string): CodeSource {
 }
 
 /** What a commit message calls the project: its ID when it is in a hub (found in the folders above it), else its folder's name. */
-function projectName(root: string): string {
-  const real = fs.realpathSync(root);
-  for (let at = path.dirname(real); at !== path.dirname(at); at = path.dirname(at)) {
-    if (!fs.existsSync(path.join(at, HUB_FILE))) continue;
-    try {
-      const entry = servedProjects(at).find((p) => fs.existsSync(p.root) && fs.realpathSync(p.root) === real);
-      if (entry?.id) return entry.id;
-    } catch (e) {
-      if (!(e instanceof HubError)) throw e; // a hub file dp cannot read: the folder's name will do
-    }
+const projectName = (root: string): string => idInHub(root) ?? path.basename(fs.realpathSync(root));
+
+/**
+ * `dp serve <hub> --hub --accept-code-folders`: accept the code folders that hub.json names, say which, and end. It never goes on to
+ * serve: in a script that starts dp, it would accept whatever hub.json names later.
+ */
+function acceptCode(dir: string, usersFile: string): void {
+  try {
+    const { lines, refused } = acceptHubCode(dir, usersFile);
+    console.log(lines.length ? "Code folders that hub.json names:" : "hub.json names no code folder, so there is nothing to accept.");
+    for (const line of lines) console.log(`  ${terminalLine(line)}`);
+    console.log("Start dp serve again without --accept-code-folders.");
+    if (refused) process.exitCode = 1;
+  } catch (e) {
+    if (!(e instanceof HubError || e instanceof ModelError)) throw e;
+    console.error(`Nothing was accepted: ${e.message}`);
+    process.exit(1);
   }
-  return path.basename(real);
 }
 
-/** Open the model in `dir`, or exit: 2 if there is none, 1 if it cannot be read. */
-function openProject(dir: string, codeRoot?: string): Project {
+/** The code folder for `dp export html`, which holds no code: only so that nothing is written into it, and its path is not in the pages. */
+function exportCode(dir: string): string | null {
+  const { code } = codeFromHub(dir);
+  return code.kind === "folder" ? code.real : null;
+}
+
+/** Say on standard error when the folder given with `--code-root` is not there: there is no code then. */
+function sayNoFolder(code: CodePlace): void {
+  if (codeFolderNow(code) !== null) console.error(terminalLine(`No code: There is no folder ${code.codeRoot}.`));
+}
+
+/**
+ * Open the model in `dir`, or exit: 2 if there is none, 1 if it cannot be read. Without `codeRoot` (`--code-root`), a project that a hub
+ * above it lists has the code folder the hub gives it, which is said on standard error. So is one that cannot be used, or is not there, and
+ * there is no code then.
+ * `noCode`: the command reads no code, so nothing is looked up.
+ */
+function openProject(dir: string, codeRoot?: string, noCode = false): Project {
   try {
-    return new Project(dir, codeRoot ?? null);
+    if (codeRoot || noCode) {
+      const project = new Project(dir, codeRoot ?? null);
+      if (!noCode) sayNoFolder(project);
+      return project;
+    }
+    const { code, note } = codeFromHub(dir);
+    const project = new Project(dir, codeGiven(code));
+    if (note) console.error(terminalLine(note));
+    return project;
   } catch (e) {
     if (e instanceof NotFound) {
       console.error(e.message);

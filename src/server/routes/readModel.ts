@@ -5,7 +5,7 @@ import { searchGate } from "../../assistant/fileGate.js";
 import { AppliedDraft } from "../../core/applyStep.js";
 import { backtrack, type HistorySources } from "../../core/backtrack.js";
 import { wrongIds } from "../../core/checklist.js";
-import { DiskCode, NO_CODE } from "../../core/codeFiles.js";
+import { codeFolderNow, NO_CODE } from "../../core/codeFiles.js";
 import { compareDiagram, diagramOf, diffModels } from "../../core/diff.js";
 import { commitTime } from "../../core/git.js";
 import { notesOf } from "../../core/notesList.js";
@@ -78,17 +78,19 @@ export function registerBacktrack(app: Hono, ctx: Ctx): void {
   const history = ({ ref, code }: Selection): { src: HistorySources; now: number } => {
     const modelAt = gitModels.get() ? (sha: string) => gitModels.at(sha).workspace : null;
     const base = { modelDir: project.dir, modelAt };
+    // Git is asked in the folder itself, so not while that is gone or leads to another place.
+    const codeDir = codeFolderNow(project) === null ? project.codeRoot : null;
     if (!ref.startsWith("ref:")) {
       // A draft's planned edits are not in the code folder, so its working files are the folder's own, under the rule of the code
       // shown: a dot path that rule covers would count as all new in a source that does not have it.
-      const working = ref === "main" ? code : new DiskCode(disk.root, code.dots);
-      return { src: { ...base, codeDir: project.codeRoot, codeSha: null, working, modelSha: null }, now: ctx.now() };
+      const working = ref === "main" ? code : code.dots === undefined ? disk : disk.withDots(code.dots);
+      return { src: { ...base, codeDir, codeSha: null, working, modelSha: null }, now: ctx.now() };
     }
     const name = ref.slice("ref:".length);
     const modelSha = gitModels.at(name).sha;
     const codeSha = gitCodes.commitOf(name);
-    const times = [commitTime(project.dir, modelSha), codeSha === null ? null : commitTime(project.codeRoot, codeSha)].filter((t) => t !== null);
-    return { src: { ...base, codeDir: codeSha === null ? null : project.codeRoot, codeSha, working: NO_CODE, modelSha }, now: times.length ? Math.max(...times) : ctx.now() };
+    const times = [commitTime(project.dir, modelSha), codeSha === null || codeDir === null ? null : commitTime(codeDir, codeSha)].filter((t) => t !== null);
+    return { src: { ...base, codeDir: codeSha === null ? null : codeDir, codeSha, working: NO_CODE, modelSha }, now: times.length ? Math.max(...times) : ctx.now() };
   };
 
   app.get("/api/backtrack", (c) => {

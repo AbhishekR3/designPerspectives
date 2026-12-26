@@ -96,7 +96,7 @@ export function commitAhead(ctx: Ctx, c: Context, writesCode: boolean): ApplyPre
 
 /** Refuse to write code files (an apply, or undoing or redoing one) while dp runs git there: a hook that somebody accepted could start a file that was just written. */
 export function noCodeDuringGit(ctx: Ctx, by: "apply" | StepWay): void {
-  if ([ctx.project.root, ctx.project.codeRoot].some((dir) => gitRunsIn(repositoryOf(dir)))) {
+  if ([ctx.project.root, ctx.project.codeRoot].some((dir) => dir !== null && gitRunsIn(repositoryOf(dir)))) {
     const [what, not] = by === "apply" ? ["draft", "applied"] : [by, "changed"];
     throw new HttpError(409, `dp is running git in this repository at the moment, and this ${what} writes code files that a hook may be using. Nothing was ${not}. Try again when that has ended.`);
   }

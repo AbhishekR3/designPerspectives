@@ -203,8 +203,8 @@ prompt that does not fit before sending it. The size is an estimate that can be 
 
 | Command                               | What it does                                                                                                                                                                                                                                                                                                              | Main options                                                                                                                                                                                                                                                                                                         |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dp serve [PATH]`                     | Serve the model in the browser. Creates an empty model if the folder has none.                                                                                                                                                                                                                                            | `--demo` sample model, code and history; `--port` (8765); `--host` (127.0.0.1); `--read-only`; `--insecure`; `--users FILE`; `--code-root DIR`; `--hub` serve a hub folder; `--allow-host NAME`; `--allow-target-host NAME` (System Testing: let intercept points forward to that host); `--traces DIR`; `--log-requests` (one JSON line per request on standard error); `--no-open` |
-| `dp init [PATH]`                      | Create the model without starting the server.                                                                                                                                                                                                                                                                             | `--demo`; `--empty` (default); `--name NAME`; `--hub` create a hub (with `--demo`, the demo hub)                                                                                                                                                                                                                     |
+| `dp serve [PATH]`                     | Serve the model in the browser. Creates an empty model if the folder has none.                                                                                                                                                                                                                                            | `--demo` sample model, code and history; `--port` (8765); `--host` (127.0.0.1); `--read-only`; `--insecure`; `--users FILE`; `--code-root DIR` (default: the folder a hub names for the project, else the project folder); `--hub` serve a hub folder; `--accept-code-folders` (with `--hub`, not with `--read-only`: accept the code folders outside the hub that `hub.json` names, then end); `--allow-host NAME`; `--allow-target-host NAME` (System Testing: let intercept points forward to that host); `--traces DIR`; `--log-requests` (one JSON line per request on standard error); `--no-open` |
+| `dp init [PATH]`                      | Create the model without starting the server.                                                                                                                                                                                                                                                                             | `--demo`; `--empty` (default); `--name NAME`; `--hub` create a hub (with `--demo`, the demo hub); `--own-history` make a git repository in the project folder, with no commit (not with `--hub` or `--demo`, and not inside another repository)                                                                                                                                                                                                                     |
 | `dp check [PATH]`                     | Check the model, its drafts and its code mapping. Also `dp validate`. Exit code 0 OK, 1 problems, 2 no model. A warning that someone acknowledged is not printed and is counted in the last line. Which rules run is set in the project (the Rules page); an information line names what is switched off there. One information line counts the comment threads (never a warning or an error).                                                                                                                                                                                                             | `--fail-on warn\|error` what fails the check: problems only (`error`, the default), or warnings that nobody acknowledged too (`warn`); `--strict` the same as `--fail-on warn`; `--preset NAME` run the rules of a preset (`c4-basics`, `structure`, `data`, `microservices`, `event-driven` or `security-basics`) too, for this check only (repeat for more); `--json` print the result as JSON (errors, warnings, infos, comment counts, findings, the acknowledged count, stale acknowledgements and what was not checked); `--code-root DIR`; `--hub` check every project and the catalog                                                                                                                                                                                                                     |
 | `dp checklist [PATH]`                 | List the project's checklist: each item with its state (open, done, skipped or wrong), its answer, and what dp found for the items it checks itself; then the [design reviews](#design-review-by-hand), each row with its verdict and note. The counts at the end leave the rows out. It reads the main model on disk and changes nothing. Exit code 0 whatever the state, 2 no model. | `--json` |
 | `dp diff [PATH]`                      | What changed since a git branch, tag or commit, with the count of new comment threads and replies.                                                                                                                                                                                                                                                                           | `--base REF`; `--head REF`; `--format md\|json`; `--out FILE`; `--exit-code`; `--no-code`; `--code-root DIR`                                                                                                                                                                                                         |
@@ -301,17 +301,85 @@ A **hub** serves several projects from one folder:
 }
 ```
 
+In a project's entry, two more fields can stand:
+
+- `"codeRoot"`: the project's code folder, written from the hub folder (such as `"../shop-code"`) or as a full path.
+  Left out, the code is in the project's own folder.
+- `"gitByDp"`: written by dp when it made a git repository for the project. Leave it as it is.
+
 Each project is an ordinary project folder, inside the hub folder. Architects add one from the
 home page with **New project**. It asks how to start: from existing code (with or without an LLM), by hand (with
 or without LLM help), the demo, a model that is already in a folder, or a copy of another project's model. For existing
 code or an existing model, put its folder into the hub's folder first, and pick it from the list. Every other start
-makes a new folder. When a folder brings settings of its own (roles, a "not a secret" list, commit on apply), dp says what they
+makes a new folder. The dialog also offers a history and a code folder of the project's own
+([below](#a-projects-own-history-and-code-folder)). When a folder brings settings of its own (roles, a "not a secret" list, commit on apply), dp says what they
 change and asks before it uses them. An architect (the hub permission `hub.admin`) can remove a project from the home
 page: first it is unlisted from the hub and its files stay; then, in a separate confirmed step, its
-files can be deleted too. Only a folder dp made inside the hub goes whole; for any other project only
-`architecture/` and `.dp/` are deleted, and links are never followed. A `hub.json` you write by
+files can be deleted too. Only a folder dp made inside the hub goes whole, and not when the project's **Code folder** is inside it. For any
+other project `architecture/` and `.dp/` are deleted, and the git history dp made for it (see below). A folder that
+you named as **Code folder** is never deleted, and links are never followed. A `hub.json` you write by
 hand is trusted: its paths are checked when the hub loads, but only write entries for folders you
 trust (see the [security model](CONTRIBUTING.md#security-model)).
+
+### A project's own history and code folder
+
+A project does not have to share a folder or a git repository with the code it describes.
+
+**Its own history.** In **New project**, tick **Give this project its own history**. dp makes a git repository in
+the project folder, on the branch `main`, with `.dp/` in its `.gitignore`. It makes no commit: you make the first
+one from **History** ([Committing the model](#committing-the-model)). The tick cannot be set, and the dialog says
+why, when the hub folder is inside a repository (the history is kept there) or the folder has a history of its own
+already; dp also refuses when git is not installed. The demo bank has no tick. For a single project, outside a hub,
+use `dp init --own-history [PATH]`.
+
+**Its code folder.** Name it in **Code folder** in New project, or later in **Settings…** on the project's card on
+the home page. Both need `hub.admin`. Write it from the hub folder or as a full path; leave it empty (or press
+**Use the project's own folder**) for the project's own folder. The code tree, the viewer, the scan, search, key
+code, backtracking, BMO, the coding plan and applying a draft then use that folder. When the folder is in git,
+earlier versions of the code come from its repository.
+
+- **Who may choose.** From a browser on the computer that runs dp, any folder that passes the checks. From another
+  computer, or when `dp serve` answers more than this computer (`--allow-host`, or a `--host` that is not loopback),
+  only a folder inside the hub. You can always name a folder in `hub.json` by hand.
+- **A folder outside the hub needs a yes on this computer.** `hub.json` can come with a clone, so a folder it names
+  outside the hub shows nothing until someone confirms it: open **Settings…** in a browser on that computer and press
+  **Confirm this folder**, or stop the server and run `dp serve HUB --hub --accept-code-folders`. That command prints
+  the folders that `hub.json` names, marks the new ones, accepts them and ends without serving; start `dp serve`
+  again without it. It exits with 1 if a folder could not be accepted.
+- **What dp refuses:** a whole disk; your home folder or a folder above it; a hidden folder, `.git` and `.dp`; the
+  hub folder or one above it; the shared catalog, the hub's `reference/` folder and other projects' folders; the
+  project's own `architecture/`; dp's key folder and dp's own package; a folder through which the users file could
+  be read; and a folder that does not exist or cannot be read. The project's own folder, a folder inside it and a
+  folder above it are allowed.
+- **Two questions.** If what you typed is a link, or below one, to a place outside the hub, dp says where it leads
+  and asks first ("This folder leads to another place"). If another project reads the folder, or a part of it, dp
+  names the projects and asks ("Share this code folder?"): people of one project then read the code the other uses,
+  and people who apply drafts there can write to it.
+- **What a change does.** People who can open the project read the code in the new folder, and people who apply
+  drafts there can write files in it. The project's undo history is emptied, the last scan stays as it was until the
+  next one, and dot files that were allowed before must be allowed again. Planned code edits in open drafts will
+  mean files in the new folder; the dialog says how many drafts hold some.
+- **No code.** A folder that cannot be used does not stop the hub. The project has no code until it can, and its
+  card says why ("No code: …"); people without `hub.admin` are told to ask someone who runs the hub. The pages that
+  need code give the reason, and offer no scan and no write of planned code. Put the folder back, or choose another
+  one in **Settings…**. This includes a folder that is gone ("The code folder is not there any more") or whose path
+  now leads somewhere else ("The code folder leads to another place now"): dp writes nothing there, does not make the
+  folder again, and refuses a scan, so that the last one is kept.
+- **Commands on one project.** `dp check`, `dp scan`, `dp serve` and the other commands run on a project folder
+  inside a hub use the code folder that `hub.json` names, and say so in one line on standard error. `--code-root`
+  overrides it. `dp check --hub` uses each project's code folder and warns about one it cannot use. In CI, a folder
+  outside the hub that nobody confirmed on that machine is not used: give it with `--code-root`.
+
+**When model and code are in two repositories,** they no longer share commits. `dp diff --base` in the code
+repository's CI, and plan progress against a branch (`dp plan DRAFT --against BRANCH`), need both repositories
+checked out. A branch or commit name is looked up in each: the model in the model's repository, the code in the code
+folder's. A project that stays inside its code repository works as before.
+
+**Removing a project with its history.** When the whole folder goes, its `.git` goes too. When the folder stays,
+`.git` goes only if dp made it for this project and nothing in it is anyone else's: every commit, stash and staged
+file holds only `architecture/` and `.gitignore`, no other work tree or submodule uses it, and dp can see all of
+its history. The dialog says "Its history goes too: N commits." or why it stays. If something is committed between
+the list and your confirmation, dp asks you to look again.
 
 `catalog/` holds the elements several projects share (people, systems, databases). A project keeps a
 **linked copy** of each one it uses: its name, description and technology come from the catalog and

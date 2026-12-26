@@ -293,6 +293,7 @@ Work in a new folder for this stop, so nothing you already keep is touched.
 3. Add it back: **New project**, then **Demo bank**, with `demo`, the folder it had, as its folder and ID. The folder still holds a model, so the dialog asks before it uses that model. Once you add it back, dp no longer counts the folder as its own.
 4. Press **New project** and read the seven ways to start: from existing code or by hand, each with or without an LLM, the demo, a model that is already in a folder, and a copy. Choose **A copy of another project**, pick the demo project and name the copy. It gets the model, its decision records and the files attached to the model, but not the roles, comments, drafts, checklist, reference notes, acknowledged findings, code or git history.
 5. Back on the **Demo bank** card, press **Remove…** again and choose **Also delete the files…**. The dialog lists every path before anything goes. Only `architecture/` and `.dp/` are deleted; the folder and any other files stay. To see a whole folder go instead, do the same on the card of the copy: dp made that folder, so it deletes all of it.
+6. Give a project its own history and code. Outside any git repository, press **New project**, name it, keep **By hand**, tick **Give this project its own history** and create it: **History** offers its first commit. Back on the home page, press **Settings…** on its card. **Code folder** takes another folder, such as `../my-code` beside `HUB`; before you save, the dialog lists what the change does.
 
 ### 19. Export a read-only snapshot
 

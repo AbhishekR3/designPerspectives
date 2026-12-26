@@ -141,8 +141,9 @@ describe("a repository whose settings name programs", () => {
     const files = (d: string): string[] =>
       fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(d, e.name)) : e.name.endsWith(".ts") ? [path.join(d, e.name)] : []));
     const starts = files(path.join(HERE, "src")).filter((f) => /(?:exec|spawn)\w*\(\s*["'`]git["'`]/.test(fs.readFileSync(f, "utf-8")));
-    // The demo's writer commits into a repository it has just made (demoHistory.ts).
-    expect(starts.map((f) => path.relative(HERE, f)).sort()).toEqual(["src/core/gitRun.ts", "src/demo/demoHistory.ts"]);
+    // Every read, and `git init` for a project's own repository, which dp waits for (Wave 17b). The demo's writer commits into a
+    // repository it has just made (demoHistory.ts).
+    expect(starts.map((f) => path.relative(HERE, f)).sort()).toEqual(["src/core/gitRun.ts", "src/core/gitWriteRun.ts", "src/demo/demoHistory.ts"]);
     // Only one place gives git to the runner of programs: the one that changes a repository (Wave 17a).
     const writes = files(path.join(HERE, "src")).filter((f) => /\bargv: \[\s*["'`]git["'`]/.test(fs.readFileSync(f, "utf-8")));
     expect(writes.map((f) => path.relative(HERE, f))).toEqual(["src/core/gitWriteRun.ts"]);

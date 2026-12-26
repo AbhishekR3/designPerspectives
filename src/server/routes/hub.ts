@@ -8,6 +8,7 @@ import type { CredentialStore } from "../../core/credentials.js";
 import { testCredential } from "../../assistant/connectionTest.js";
 import { directFetchOf } from "../../assistant/providerBackend.js";
 import { checkSettingsText, readSettingsText, writeSettingsText } from "../../assistant/settings.js";
+import { CODE_OFF_FOR_OTHERS, problemSaid, type CodeProblem } from "../../core/codeFolder.js";
 import { ModelError } from "../../core/modelEdits.js";
 import type { Fetch } from "../../core/util.js";
 import { catalogEntries, sharedUsage } from "../../core/catalog.js";
@@ -47,6 +48,8 @@ export interface HubEntry {
   /** Made with "Only people I add" (hub.json): people without a role of their own there have no access. */
   onlyPeopleIAdd?: boolean;
   ctx(): Ctx;
+  /** Hub: why the project has no code (core/codeFolder.ts), or null. */
+  codeProblem?(): CodeProblem | null;
 }
 
 export interface HubCtx {
@@ -174,11 +177,17 @@ export function needCredentials(hub: HubCtx, c: Context, action: "credentials" |
 
 export function hubInfo(hub: HubCtx, c: Context): HubInfo {
   const who = whoOf(hub, c);
+  const canAdmin = decide("hub.admin", who, "main") === null;
+  // The reason can name a folder of this computer and other projects: only people who run the hub get it.
+  const codeProblem = (e: HubEntry): { codeProblem?: string } => {
+    const why = e.codeProblem?.();
+    return why ? { codeProblem: canAdmin ? problemSaid(why) : CODE_OFF_FOR_OTHERS } : {};
+  };
   return {
     mode: hub.mode,
     name: hub.name(),
     catalog: hub.catalogId,
-    canAdmin: decide("hub.admin", who, "main") === null,
+    canAdmin,
     canManagePeople:
       heldHub(who).includes("hub.admin") ||
       (!!who.user && hub.entries().some((e) => !!hub.auth.access(who.user!.name, hub.mode === "single" ? null : e.id, e.root)?.permissions.includes("people.manage"))),
@@ -191,9 +200,9 @@ export function hubInfo(hub: HubCtx, c: Context): HubInfo {
       const role = r === "none" ? null : r; // not listed (visibleEntries); narrows the type
       try {
         const ws = e.ctx().project.workspace;
-        return { id: e.id, name: e.name || ws.name, description: ws.description || "", path: e.path, error: null, catalog: e.catalog, role };
+        return { id: e.id, name: e.name || ws.name, description: ws.description || "", path: e.path, error: null, ...codeProblem(e), catalog: e.catalog, role };
       } catch (err) {
-        return { id: e.id, name: e.name || e.id, description: "", path: e.path, error: (err as Error).message, catalog: e.catalog, role };
+        return { id: e.id, name: e.name || e.id, description: "", path: e.path, error: (err as Error).message, ...codeProblem(e), catalog: e.catalog, role };
       }
     }),
   };
