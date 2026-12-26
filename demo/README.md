@@ -444,7 +444,7 @@ If you go straight to **Apply…** while there is a conflict, the dialog lists i
 
 ### 33. Commit the change from History
 
-dp can commit the model folder itself, with a message that says what changed. It commits only `architecture/`, and dp does not push. You need git, with your name and email set in its settings.
+dp can commit the model folder itself, with a message that says what changed. It commits only `architecture/`. It pushes only when you ask. You need git, with your name and email set in its settings.
 
 1. In the main model, open the containers of **Internet Banking System**, click **Payments Service**, change its **Description** and click outside the field.
 2. Press **Home**, the house at the top of the side bar on the left, then **History**. Above the commits, a box says **not committed yet** and counts what changed. Press **Commit…** in it.
@@ -454,6 +454,15 @@ dp can commit the model folder itself, with a message that says what changed. It
 6. To have dp commit on its own when you apply a draft, open **Commit…** again and tick **Commit each time a draft is applied**. Untick it when you are done. In a terminal, `dp commit --on-apply off` does the same.
 
 `dp commit -m "A title"` commits from a terminal. If a repository has hooks or settings of its own that could start a program, dp lists them and asks for one OK before it commits.
+
+**Where a push would go.** The box on History also says "No remote is set, so dp does not push this history." A push needs a remote at an https or ssh address; a folder on your computer is not taken. You can set one without sending anything:
+
+1. Stop `dp serve` or open a second terminal in the demo folder, and run `dp push --set-remote https://git.example.org/team/bank-demo.git`. The address is an example and leads nowhere. dp writes it as git's `origin` and accepts it on this computer.
+2. Reload **History**. The box shows the address and "Nothing was pushed from here yet.", with **Push…** and **Change remote…**.
+3. Press **Push…**. dp asks the remote, finds no such host and says so. Nothing leaves your computer.
+4. Take it away with `git remote remove origin`.
+
+With a repository of your own at a hosting service, set its address the same way, or with **Set remote…** in the browser, and press **Push…**: dp shows the commits before it sends them.
 
 ### Start your own
 

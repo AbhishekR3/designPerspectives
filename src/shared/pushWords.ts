@@ -20,8 +20,10 @@ export function waitingText(n: number, other: number): string {
 }
 
 /** What this repository knows of its remote, without asking it. */
-export function knownText(s: Pick<PushState, "hasRemote" | "known">): string {
-  if (!s.hasRemote) return "No remote: this history is only on this computer.";
+export function knownText(s: Pick<PushState, "hasRemote" | "known" | "branch">): string {
+  if (s.hasRemote === null) return "dp cannot tell where this history is pushed.";
+  if (!s.hasRemote) return "No remote is set, so dp does not push this history.";
+  if (s.branch === null) return "This repository is on no branch, and dp pushes the branch it is on.";
   if (!s.known) return "Nothing was pushed from here yet.";
   const { commits: n, other } = s.known;
   return n ? `${waitingText(n, other)}, as of the last push or pull.` : "Everything was pushed, as of the last push or pull.";
@@ -36,8 +38,9 @@ export function pushedText(p: PushDone): string {
   ].join(" ");
 }
 
-/** The remote has commits that are not here. dp never pulls. */
-export const pullFirst = (branch: string): string => `The remote has commits this project does not have. Pull first (git pull origin ${nameInLine(branch)} in the project folder), then push again.`;
+/** The remote has commits that are not here. dp never pulls. A command that people copy names no branch that means more than a name to a shell. */
+export const pullFirst = (branch: string): string =>
+  `The remote has commits this project does not have. Pull first (${/^\w[\w./-]*$/.test(branch) ? `git pull origin ${branch}` : "git pull, with this branch,"} in the project folder), then push again.`;
 
 /** Said of an address of this computer itself, in a browser. */
 export const LOOPBACK_REMOTE = "An address of this computer can be set only with `dp push --set-remote` in a terminal on the computer that runs dp.";

@@ -191,6 +191,9 @@ export class ApiError extends Error {
   }
 }
 
+/** The answer did not come, or it is not dp's: what was asked for may be done all the same. */
+export const mayBeDone = (e: unknown): boolean => !(e instanceof ApiError) || (e.status >= 500 && e.code === null);
+
 /** The text the sign-in page shows when a session ended while the app was open. */
 export const SESSION_ENDED = "Your session ended. Sign in again.";
 

@@ -18,6 +18,8 @@ import {
   SAME_ADDRESS,
   SET_NOTICE,
   SSH_KEYS,
+  TAKEN_BACK_NOTICE,
+  TAKES_BACK,
   testResult,
   tokenChoice,
   tokenLabel,
@@ -65,8 +67,9 @@ export function RemoteDialog({
   const choice = tokenChoice(state.tokens, address);
   const token = chosenToken(choice, picked, state, address);
   const accepted = !!remote?.accepted && remote.address === address;
-  // Proposing what is accepted already does nothing.
-  const same = !canAccept && accepted;
+  // Proposing the address that is accepted already takes back what was proposed, and does nothing when nothing is.
+  const takesBack = !canAccept && accepted && !!state.proposed;
+  const same = !canAccept && accepted && !state.proposed;
   const dirty = typed !== initial || picked !== null;
   const confirmLeave = useUnsavedGuard(dirty, { scope: "dialog", message: "What you typed about the remote is not saved.", onDiscard: onClose });
 
@@ -74,7 +77,8 @@ export function RemoteDialog({
     if (error) errorRef.current?.focus();
   }, [error]);
   useEffect(() => {
-    if (test) testRef.current?.focus();
+    // In view, without the focus: the status region says it, and the person may be somewhere else by now.
+    if (test) testRef.current?.scrollIntoView({ block: "nearest" });
   }, [test]);
 
   const save = async () => {
@@ -88,7 +92,7 @@ export function RemoteDialog({
     try {
       if (canAccept) await api.acceptRemote(project, { address, credential: token || null });
       else await api.proposeRemote(project, address);
-      notify.success(canAccept ? SET_NOTICE : PROPOSED_NOTICE);
+      notify.success(canAccept ? SET_NOTICE : takesBack ? TAKEN_BACK_NOTICE : PROPOSED_NOTICE);
       onSaved();
       if (open.current) onClose();
     } catch (e) {
@@ -100,15 +104,18 @@ export function RemoteDialog({
     }
   };
 
+  // An answer is about the address that was in the field when it was asked for.
+  const asked = useRef(0);
   const testConnection = async () => {
     if (testing) return;
+    const n = ++asked.current;
+    const put = (t: ReturnType<typeof testResult>) => open.current && n === asked.current && setTest(t);
     setTesting(true);
     setTest(null);
     try {
-      const r = await api.pushLook(project);
-      if (open.current) setTest(testResult(r));
+      put(testResult(await api.pushLook(project)));
     } catch (e) {
-      if (open.current) setTest({ answered: false, text: errorMessage(e) });
+      put({ answered: false, text: errorMessage(e) });
     } finally {
       if (open.current) setTesting(false);
     }
@@ -131,6 +138,7 @@ export function RemoteDialog({
             id={ids.address}
             type="text"
             autoComplete="off"
+            autoCapitalize="none"
             spellCheck={false}
             placeholder="https://host/path or user@host:path"
             value={typed}
@@ -139,6 +147,7 @@ export function RemoteDialog({
               setProblem(null);
               setError(null);
               setTest(null);
+              asked.current++;
             }}
             onBlur={() => setProblem(addressProblem(typed, state, true))}
             aria-invalid={!!problem}
@@ -180,7 +189,7 @@ export function RemoteDialog({
         <p className="muted small" id={ids.means} data-testid="remote-means">
           {canAccept ? ACCEPT_MEANS : PROPOSE_MEANS}
         </p>
-        <div role="status" tabIndex={-1} ref={testRef} className="push-said" data-testid="remote-test-result">
+        <div role="status" ref={testRef} className="push-said" data-testid="remote-test-result">
           {testing && <p className="muted">{ASKING}</p>}
           {test && (
             <p className={test.answered ? undefined : "error-text"}>
@@ -202,9 +211,9 @@ export function RemoteDialog({
         </div>
         {/* A press with the mouse does not take the focus from the field: what is said on leaving it would move the buttons from under the pointer. */}
         <div className="modal-actions" onMouseDown={(e) => e.preventDefault()}>
-          {same && (
+          {(same || takesBack) && (
             <span className="muted small" id={ids.same}>
-              {SAME_ADDRESS}
+              {same ? SAME_ADDRESS : TAKES_BACK}
             </span>
           )}
           <span className="spacer" />
@@ -216,8 +225,8 @@ export function RemoteDialog({
               Test connection
             </button>
           )}
-          <button type="submit" className="primary" aria-disabled={busy || same} aria-busy={busy} aria-describedby={same ? ids.same : ids.means} data-testid="remote-set">
-            {canAccept ? "Set remote" : "Propose"}
+          <button type="submit" className="primary" aria-disabled={busy || same} aria-busy={busy} aria-describedby={same || takesBack ? ids.same : ids.means} data-testid="remote-set">
+            {canAccept ? "Set remote" : takesBack ? "Take the proposal back" : "Propose"}
           </button>
         </div>
       </form>

@@ -238,6 +238,9 @@ export function fixedKey(secret: string): KeySource {
 
 // ------------------------------------------------------------------ the store
 
+/** What is said when the store cannot be read, to people who push and need not know where its files are. */
+export const CREDENTIALS_NOT_READ = "dp cannot read its saved credentials. Its log says why.";
+
 /** One saved credential as the file holds it. `value` is sealed (a plain string only in a file from an
  *  older dp, sealed on the next write); `last4` is an older dp's hint, dropped on the next write. */
 export interface StoredCredential {
@@ -466,6 +469,7 @@ export class CredentialStore {
     if (next) s.host = next;
     else delete s.host;
     s.value = this.stored(typeof value === "string" ? value : "", s);
+    delete s.lastTested; // that was the old one
     s.updated = this.now().toISOString();
     this.write(list);
   }
@@ -546,12 +550,18 @@ export class CredentialStore {
     return host && isGitTokenProvider(s.provider) ? { provider: s.provider, host } : null;
   }
 
-  /** Store a connection test's result as "last tested"; false when nothing was written (a read-only store,
-   *  or a plain value from an older dp that cannot be sealed for want of a key). */
-  recordTest(name: string, result: CredentialTestResult): boolean {
+  /** The value as it is saved now, to see after a test whether it is still the one that was tested (`recordTest`). */
+  seal(name: string): string {
+    return JSON.stringify(this.find(this.read(), name).value);
+  }
+
+  /** Store a connection test's result as "last tested". `seal`: of the value that was tested. False when nothing was written (a
+   *  read-only store, another value by now, or a plain value from an older dp that cannot be sealed for want of a key). */
+  recordTest(name: string, result: CredentialTestResult, seal: string): boolean {
     if (this.readOnly) return false;
     const list = this.read();
     const s = this.find(list, name);
+    if (JSON.stringify(s.value) !== seal) return false;
     s.lastTested = { at: this.now().toISOString(), result };
     try {
       this.write(list);

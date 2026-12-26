@@ -1,5 +1,6 @@
 /** Where a project's commits go, in its box on the History page (DRF-07), with the buttons that open the two dialogs. Words and rules: `common/pushText.ts`. */
 
+import { useId } from "react";
 import { knownText, lineView, NOT_ACCEPTED, proposedBy, UNACCEPTED, WAITS_FOR_ACCEPT } from "../common/pushText";
 import type { PushLoad } from "../hooks/usePushStates";
 import { ago } from "./HomePage";
@@ -25,6 +26,7 @@ export function PushLine({
   onPush(): void;
   onRemote(address: string): void;
 }) {
+  const ids = { unaccepted: useId(), proposed: useId() };
   const s = load.state;
   if (!s) {
     return (
@@ -37,8 +39,9 @@ export function PushLine({
   }
   const view = lineView(s);
   const who = name && <span className="sr-only"> {name}</span>;
-  const look = (address: string, testId: string) => (
-    <button type="button" onClick={() => onRemote(address)} aria-haspopup="dialog" data-testid={testId}>
+  // Both say "Look at it": the description tells them apart.
+  const look = (address: string, testId: string, about: string) => (
+    <button type="button" onClick={() => onRemote(address)} aria-haspopup="dialog" aria-describedby={about} data-testid={testId}>
       Look at it…{who}
     </button>
   );
@@ -64,16 +67,16 @@ export function PushLine({
         )}
         {view.notAccepted && (
           <p className="push-waits" data-testid={`push-unaccepted-${project}`}>
-            <span>{UNACCEPTED}</span>
-            {view.accept ? look(s.remote!.address, `remote-accept-${project}`) : <span>{WAITS_FOR_ACCEPT}</span>}
+            <span id={ids.unaccepted}>{UNACCEPTED}</span>
+            {view.accept ? look(s.remote!.address, `remote-accept-${project}`, ids.unaccepted) : <span>{WAITS_FOR_ACCEPT}</span>}
           </p>
         )}
         {s.proposed && (
           <p className="push-waits" data-testid={`push-proposed-${project}`}>
-            <span>
+            <span id={ids.proposed}>
               {proposedBy(s.proposed.by, ago(s.proposed.at))} <code>{s.proposed.address}</code>
             </span>
-            {view.accept ? look(s.proposed.address, `remote-look-${project}`) : <span>{WAITS_FOR_ACCEPT}</span>}
+            {view.accept ? look(s.proposed.address, `remote-look-${project}`, ids.proposed) : <span>{WAITS_FOR_ACCEPT}</span>}
           </p>
         )}
         {s.remoteProblem && (

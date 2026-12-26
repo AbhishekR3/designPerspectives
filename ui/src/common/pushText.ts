@@ -5,12 +5,12 @@
 
 import { nameInLine } from "../../../src/shared/commitWords.js";
 import { readGitAddress } from "../../../src/shared/gitAddress.js";
-import { waitingText } from "../../../src/shared/pushWords.js";
+import { LOOPBACK_REMOTE, waitingText } from "../../../src/shared/pushWords.js";
 import type { PushLook, PushRefusal, PushState, PushToken } from "../../../src/shared/types.js";
 import { PROGRAMS_OTHERS } from "./commitText.js";
 import { plural } from "./plural.js";
 
-export { knownText, otherText, pushedText, waitingText } from "../../../src/shared/pushWords.js";
+export { knownText, LOOPBACK_REMOTE as LOOPBACK, otherText, pushedText, waitingText } from "../../../src/shared/pushWords.js";
 export { nameInLine };
 
 /** Refusals that say the repository (or this server) is not one dp works in: nothing about its remote can be changed then. */
@@ -36,7 +36,7 @@ export function lineView(s: PushState): PushLineView {
   const fixed = !!code && NO_REMOTE_CHANGE.has(code);
   const change = (s.can || s.canAccept) && !fixed;
   return {
-    push: s.can && !!s.remote?.accepted && (!code || code === "programs"),
+    push: s.can && !!s.remote?.accepted && (!code || code === "programs" || code === "busy"), // busy: for a moment, and the dialog asks anew
     remote: change ? (s.hasRemote ? "Change remote…" : "Set remote…") : null,
     accept: s.canAccept && !fixed,
     notAccepted: !!s.remote && !s.remote.accepted,
@@ -52,13 +52,13 @@ export function isQuiet(s: PushState): boolean {
 }
 
 /**
- * Whether a project's box gets the push line. With one project on the page (`one`) it always does. Among several, a repository that holds
- * more than one of them is shown once, with the first that this person may open.
+ * Whether a project's box gets the push line. With one project on the page (`shown`) it always does. Among several, a repository that holds
+ * more than one of them is shown once, with the first that is on the page: a project whose model cannot be read is not.
  */
-export function showsPushLine(project: string, s: PushState, one: boolean): boolean {
-  if (one) return true;
-  const inside = s.repository?.projects;
-  if (inside?.length && inside[0] !== project) return false;
+export function showsPushLine(project: string, s: PushState, shown: readonly string[]): boolean {
+  if (shown.length === 1) return true;
+  const first = s.repository?.projects?.find((id) => shown.includes(id));
+  if (first !== undefined && first !== project) return false;
   return !isQuiet(s);
 }
 
@@ -81,10 +81,13 @@ export const summaryText = (commits: number): string => (commits ? `${waitingTex
 export const pushButton = (commits: number): string => (commits ? `Push ${plural(commits, "commit")}` : "Push the branch");
 /** "ahead" and "up-to-date" are no failures: the remote answered, and there is nothing to press. */
 export const isPlain = (code: PushRefusal): boolean => code === "ahead" || code === "up-to-date";
+export const maybeText = (reason: string): string => `${reason} dp may have pushed all the same. Look again before you push again.`;
 export const failedText = (code: PushRefusal, reason: string): string => (code === "unclear" || isPlain(code) ? reason : `dp did not push. ${reason}`);
 
 export const PUSH_PROGRAMS_INTRO =
   "This repository names programs that git would start on the computer that runs dp. dp asks the remote and pushes only after somebody there has accepted them, and asks again when they change.";
+/** For a screen reader: the list of programs comes in with nothing else said. */
+export const PUSH_PROGRAMS_WAIT = "This repository names programs that have to be accepted before dp asks the remote.";
 export const PUSH_PROGRAMS_ELSEWHERE = `Also for commits and pushes ${PROGRAMS_OTHERS}`;
 export const PUSH_PROGRAMS_SOMEONE_ELSE = "Someone with the permission to run the hub must accept them on the computer that runs dp, or with `dp push --accept-programs` there.";
 
@@ -94,11 +97,12 @@ export const NO_TOKEN = "None: use git's own sign-in on the computer that runs d
 export const SSH_KEYS = "An ssh address signs in with the ssh keys of the computer that runs dp: there is no token to choose.";
 export const ACCEPT_MEANS = "Once an address is accepted, everyone who may push in this project can push there.";
 export const PROPOSE_MEANS = "Someone who may accept addresses has to accept it before dp pushes there.";
-export const LOOPBACK = "An address of this computer can be set only with `dp push --set-remote` in a terminal on the computer that runs dp.";
 export const SAME_ADDRESS = "This is the accepted address already.";
+export const TAKES_BACK = "This is the accepted address already. Taking the proposal back leaves it as it is.";
 export const ANSWERED = "The remote answered. Whether it takes a push shows only at a push: a remote that anyone may read answers without a sign-in.";
 export const PROPOSED_NOTICE = "The address is proposed. Someone who may accept addresses has to accept it.";
 export const SET_NOTICE = "The remote is set.";
+export const TAKEN_BACK_NOTICE = "The proposal is taken back.";
 
 const acceptedIs = (s: Pick<PushState, "remote">, address: string): boolean => !!s.remote?.accepted && s.remote.address === address.trim();
 
@@ -106,7 +110,7 @@ const acceptedIs = (s: Pick<PushState, "remote">, address: string): boolean => !
 export function addressProblem(typed: string, s: Pick<PushState, "remote">, leaving = false): string | null {
   const read = readGitAddress(typed);
   if ("problem" in read) return leaving && !typed.trim() ? null : read.problem;
-  if (read.loopback && !(leaving && acceptedIs(s, typed))) return LOOPBACK;
+  if (read.loopback && !(leaving && acceptedIs(s, typed))) return LOOPBACK_REMOTE;
   return null;
 }
 

@@ -222,7 +222,7 @@ describe("an older plain file", () => {
     expect(store.get("claude")).toBe(OLD); // a plain value is still readable; nothing is written
     expect(store.list().credentials.map((c) => c.locked)).toEqual([false, false]);
     expect(store.sealPlain()).toBe(0);
-    expect(store.recordTest("claude", "works")).toBe(false);
+    expect(store.recordTest("claude", "works", store.seal("claude"))).toBe(false);
     expect(() => store.add({ name: "n", provider: "other", value: "v" })).toThrow(/read-only/);
     expect(() => store.rotate("claude", "v")).toThrow(/read-only/);
     expect(() => store.remove("claude")).toThrow(/read-only/);

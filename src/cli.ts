@@ -926,7 +926,7 @@ export function program(): Command {
           if (isRefused(place)) return refuse(place.reason);
           acceptPrograms(place, programs.hash, o.alsoElsewhere ?? false);
           say(o.alsoElsewhere ? "Accepted for every commit and push from dp, whoever asks for it and on whichever computer:" : "Accepted for commits and pushes made on this computer:", ...list);
-        } else if (state.refused) return refuse(state.refused.reason);
+        } else if (state.refused) return refuse(`${state.refused.reason}${state.refused.code === "no-remote" ? " Set one with dp push --set-remote ADDRESS." : ""}`);
         const look = await lookAtRemote(ask);
         if (!look.ok) {
           if (look.code !== "up-to-date") return refuse(look.reason, look.output);

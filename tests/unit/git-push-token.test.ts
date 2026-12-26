@@ -5,8 +5,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { keyDir } from "../../src/core/credentials.js";
-import { lookAtRemote, testGitToken } from "../../src/core/gitPush.js";
+import { lookAtRemote, pushState, testGitToken } from "../../src/core/gitPush.js";
 import { forAddress } from "../../src/core/gitTokenRun.js";
+import { gitJob } from "../../src/core/gitWriteRun.js";
+import { ModelError } from "../../src/core/modelEdits.js";
 import { accept, git, head, hook, ownGitWorld, put, shopRepo } from "./commitFixture.js";
 import { acceptHere, bareRepo, gitServer, notPushed, pushAsk, pushed, pushSeen, savedFor, TOKEN, type GitServer, type GitServerOptions } from "./gitServerFixture.js";
 import { tmpDir } from "./helpers.js";
@@ -35,12 +37,12 @@ const mySettings = (text: string): void => vi.stubEnv("GIT_CONFIG_GLOBAL", put(t
 
 /** The made-up token as a pattern for grep that is not the token itself, so that a script with it is no find. */
 const PATTERN = `[${TOKEN[0] ?? ""}]${TOKEN.slice(1)}`;
-/** A pre-push hook that asks for the token in the ways that git was told of (without a token run, descriptor 3 is something of git's own). It keeps what it was answered, and of its environment only whether the token is in it. */
+/** A pre-push hook that asks for the token in the ways that git was told of (only in a push is descriptor 8 dp's pipe). It keeps what it was answered, and of its environment only whether the token is in it. */
 const curious = (dir: string, host: string): string =>
   hook(
     dir,
     "pre-push",
-    `{ cat; echo "in the environment: $(env | grep -c '${PATTERN}')"; echo "events: $GIT_TRACE2_EVENT"; printf 'protocol=https\\nhost=${host}\\n\\n' | git credential fill; test -n "$GIT_TRACE2_EVENT" && { echo dp-token >&3; cat <&3; }; } > "${dir}/found" 2>&1\nexit 0`,
+    `{ cat; echo "in the environment: $(env | grep -c '${PATTERN}')"; echo "events: $GIT_TRACE2_EVENT"; printf 'protocol=https\\nhost=${host}\\n\\n' | git credential fill; test -n "$GIT_TRACE2_EVENT" && { echo dp-token >&8; cat <&8; }; } > "${dir}/found" 2>&1\nexit 0`,
   );
 const found = (dir: string): string => fs.readFileSync(path.join(dir, "found"), "utf-8");
 
@@ -60,7 +62,7 @@ describe("when git gets the saved token", () => {
     expect(pushed(answer)).toMatchObject({ sha: head(dir), token: "gh" });
     expect(mainAt(bare)).toBe(head(dir));
     expect(signIns()).toContain(`git:${TOKEN}`);
-    expect(found(dir)).toContain("in the environment: 0\nevents: 3\n");
+    expect(found(dir)).toContain("in the environment: 0\nevents: 8\n");
     expect(holds(found(dir))).toBe(false);
     const calls = fs.readFileSync(log, "utf-8");
     expect(calls).toContain("push --porcelain");
@@ -102,6 +104,37 @@ describe("when git gets the saved token", () => {
     expect(pushed(await pushSeen(ask)).token).toBeNull();
     expect(holds(found(dir))).toBe(false);
     expect(new Set(signIns())).toEqual(new Set([null]));
+  });
+
+  it("a hook that says no in the words of a server ran once, and it is the hook's no", async () => {
+    for (const asks of ["never", "to-push", "always"] as const) {
+      const { dir, bare, ask, signIns } = await shopWith({ asks });
+      hook(dir, "pre-push", `echo ran >> "${dir}/ran"; echo "error: The requested URL returned error: 404" >&2; exit 1`);
+      accept(dir);
+      expect(notPushed(await pushSeen(ask)), asks).toMatchObject({ code: "hook", reason: "The pre-push hook of this repository refused the push.", output: expect.stringContaining("error: 404") });
+      expect(fs.readFileSync(path.join(dir, "ran"), "utf-8"), asks).toBe("ran\n");
+      if (asks === "never") expect(signIns().every((s) => s === null)).toBe(true);
+      expect(mainAt(bare)).toBe("");
+    }
+  });
+
+  it("a server that lets git ask and not push, after the hook ran: no second try, and dp says so", async () => {
+    const { dir, server, ask, signIns } = await shopWith({ asks: "never" });
+    hook(dir, "pre-push", `echo ran >> "${dir}/ran"`);
+    accept(dir);
+    server.options.before = (req, res) => req.method === "POST" && !!req.url?.endsWith("/git-receive-pack") && !!res.writeHead(403).end();
+    expect(notPushed(await pushSeen(ask))).toMatchObject({
+      code: "refused",
+      reason:
+        'The remote does not allow this with the sign-in that git has on the computer that runs dp. dp did not try the saved token "gh": a hook of this repository had run by then, and it would have run twice. Push with git.',
+    });
+    expect(fs.readFileSync(path.join(dir, "ran"), "utf-8")).toBe("ran\n");
+    expect(signIns().every((s) => s === null)).toBe(true);
+    // Without a hook the token has its turn.
+    fs.rmSync(path.join(dir, ".git/hooks/pre-push"));
+    await pushSeen(ask);
+    expect(signIns().filter((s) => s !== null)).toEqual([]); // nobody asked for it
+    expect(server.requests.filter((r) => r.line.startsWith("POST") && r.line.endsWith("/git-receive-pack"))).toHaveLength(3);
   });
 
   it("git's own sign-in comes first; the person's helper is never told the token", async () => {
@@ -177,6 +210,41 @@ describe("where the token does not go", () => {
     expect(signIns().every((s) => !s?.includes(TOKEN))).toBe(true);
   });
 
+  it("a setting that the repository gets while git asks without the token", async () => {
+    const { dir, ask, server, signIns } = await shopWith();
+    server.options.before = () => {
+      git(dir, "config", "http.proxyAuthMethod", "basic");
+      accept(dir);
+      return false;
+    };
+    expect(notPushed(await lookAtRemote(ask)).code).toBe("changed");
+    expect(signIns()).toEqual([null]);
+  });
+
+  it("a remote whose name is the accepted address, in the person's settings or the repository's: nobody is asked", async () => {
+    const elsewhere = await gitServer({ asks: "never" });
+    bareRepo(elsewhere.root);
+    const { dir, ask, server, signIns } = await shopWith();
+    const other = `[remote "${server.url}/shop.git"]\n\turl = ${elsewhere.url}/shop.git\n`;
+    const refused = {
+      code: "remote",
+      reason: "Git's settings have another remote whose name is the address of this one, so git could go somewhere else. Remove that remote with git, or push with git.",
+    };
+    mySettings(other);
+    expect(notPushed(await pushSeen(ask))).toMatchObject(refused);
+    expect(pushState(ask, { push: true, accept: true })).toMatchObject({ remote: { accepted: true }, refused });
+    // The test of the token asks outside the repository, and there the person's settings count.
+    expect(await testGitToken({ roots: [dir], name: "gh", host: server.host, user: "git", token: TOKEN })).toEqual({
+      result: "unreachable",
+      reason: "Git's settings on the computer that runs dp lead this address to another place, so dp did not send the token.",
+      record: false,
+    });
+    mySettings("");
+    fs.appendFileSync(path.join(dir, ".git/config"), other);
+    expect(notPushed(await pushSeen(ask))).toMatchObject(refused);
+    expect([elsewhere.requests, signIns()]).toEqual([[], []]);
+  });
+
   it("the same settings of the person's own are the person's to have", async () => {
     const { ask } = await shopWith();
     mySettings("[http]\n\textraHeader = X-Mine: 1\n");
@@ -194,6 +262,12 @@ describe("where the token does not go", () => {
     expect(await reason({ ...saved, forGit: () => null })).toEqual(["refused", 'The saved token "gh" is not there any more, or is for another host now.']);
     expect(await reason(savedFor(server.host, null))).toEqual(["locked", 'The saved token "gh" cannot be opened: it is sealed with another key.']);
     expect(await reason(savedFor(server.host, `${TOKEN}\nhost=other.example`))).toEqual(["refused", 'The saved token "gh" holds a line break or the like, so git cannot be given it.']);
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    const unreadable = (): never => {
+      throw new ModelError("/srv/hub/.dp/credentials.json is not a credentials file.");
+    };
+    expect(await reason({ ...saved, forGit: unreadable })).toEqual(["failed", "dp cannot read its saved credentials. Its log says why."]);
+    expect(said.mock.calls.flat().join("\n")).toContain("/srv/hub");
     expect(new Set(signIns())).toEqual(new Set([null]));
   });
 
@@ -222,8 +296,10 @@ describe("where the token does not go", () => {
   });
 });
 
+const signInsOf = (server: GitServer): number => server.requests.length;
+
 describe("the test of a saved token", () => {
-  const test = (roots: string[], host: string, over: { name?: string; token?: string } = {}) => testGitToken({ roots, name: "gh", host, user: "git", token: TOKEN, mask: (t) => t, ...over });
+  const test = (roots: string[], host: string, over: { name?: string; token?: string } = {}) => testGitToken({ roots, name: "gh", host, user: "git", token: TOKEN, ...over });
 
   it("works, refused, not asked for, cannot be reached; only at the address it was accepted for", async () => {
     const { dir, server, signIns } = await shopWith();
@@ -232,7 +308,11 @@ describe("the test of a saved token", () => {
     expect(new Set(signIns())).toEqual(new Set([null, `git:${TOKEN}`]));
     expect(await test(roots, server.host, { token: "wrong-words" })).toEqual({ result: "refused", reason: 'The remote refused the saved token "gh".', record: true });
     server.options.asks = "never";
-    expect(await test(roots, server.host)).toEqual({ result: "works", reason: "The server answered without asking for the token, so this does not say whether the token works.", record: false });
+    expect(await test(roots, server.host)).toEqual({
+      result: "works",
+      reason: "The server answered without asking dp for the token: anyone may read there, or this computer has a sign-in of its own for it. So this does not say whether the token works.",
+      record: false,
+    });
     const asked = signIns().length;
     expect(await test(roots, "git.example.org")).toBeNull();
     expect(await test(roots, server.host, { name: "another" })).toBeNull();
@@ -241,6 +321,26 @@ describe("the test of a saved token", () => {
     expect(signIns().length).toBe(asked);
     await server.close();
     expect(await test(roots, server.host)).toEqual({ result: "unreachable", reason: "The remote could not be reached.", record: false });
+  });
+
+  it("what the server prints is not repeated, and git runs once at a time in the repository", async () => {
+    const { dir, server } = await shopWith();
+    const type = { "Content-Type": "application/x-git-upload-pack-advertisement" };
+    server.options.before = (_, res) => !!res.writeHead(200, type).end("001e# service=git-upload-pack\n00000020ERR the words of the server\n");
+    expect(await test([dir], server.host)).toEqual({ result: "unreachable", reason: "Git ended with an error.", record: false });
+    const asked = signInsOf(server);
+    await gitJob(fs.realpathSync(path.join(dir, ".git")), async () => {
+      await expect(test([dir], server.host)).rejects.toThrow("dp is already running git in this repository.");
+    });
+    expect(signInsOf(server)).toBe(asked);
+  });
+
+  it("a sign-in in the account's .netrc is the computer's: the answer does not say that the token works", async () => {
+    const { dir, server } = await shopWith();
+    const home = tmpDir();
+    put(home, ".netrc", `machine 127.0.0.1\nlogin git\npassword ${TOKEN}\n`, 0o600);
+    vi.stubEnv("HOME", home);
+    expect(await test([dir], server.host, { token: "wrong-words" })).toMatchObject({ reason: expect.stringContaining("this computer has a sign-in of its own for it"), record: false });
   });
 
   it("nothing of the repository counts: neither its settings nor its programs", async () => {

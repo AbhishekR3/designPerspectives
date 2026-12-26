@@ -18,9 +18,12 @@ describe("readGitAddress", () => {
     expect(readGitAddress(text)).toEqual({ address: text.trim(), kind, host, loopback: false });
   });
 
-  it.each(["https://127.0.0.1:9/a", "https://localhost/a", "https://[::1]/a", "git@localhost:a"])("says that %s is this computer", (text) => {
-    expect(readGitAddress(text)).toMatchObject({ loopback: true });
-  });
+  it.each(["https://127.0.0.1:9/a", "https://localhost/a", "https://[::1]/a", "git@localhost:a", "https://git.localhost/a", "https://a.b.LocalHost:9/a", "git@shop.localhost:a"])(
+    "says that %s is this computer",
+    (text) => {
+      expect(readGitAddress(text)).toMatchObject({ loopback: true });
+    },
+  );
 
   it.each([
     // other ways git connects, and folders
@@ -70,6 +73,8 @@ describe("readGitAddress", () => {
     "https://127.1/a",
     "https://0.0.0.0/a",
     "https://[::]/a",
+    "https://[::ffff:0:0]/a",
+    "https://[::ffff:0.0.0.0]/a",
     "https://169.254.169.254/latest",
     "https://metadata.google.internal/a",
     "https://[fe80::1]/a",

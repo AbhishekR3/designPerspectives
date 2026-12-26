@@ -65,7 +65,7 @@ import { syncCopies } from "../core/catalog.js";
 import { CredentialStore } from "../core/credentials.js";
 import { checkProject, type CheckOptions, type CheckResult } from "../core/cliReports.js";
 import { acceptOnApply, forgetOnApply } from "../core/commitSetting.js";
-import { broughtSettings, hubFolders, shownModelName, type Brought } from "../core/hubFolders.js";
+import { broughtSettings, COMMITS_ON_APPLY, hubFolders, shownModelName, type Brought } from "../core/hubFolders.js";
 import { repositoryOf } from "../core/gitPlace.js";
 import { forgetPrograms } from "../core/gitPrograms.js";
 import { forgetRemote } from "../core/gitRemote.js";
@@ -145,7 +145,11 @@ export class BroughtSettings extends Error {
     readonly folder: string,
     readonly what: Brought,
   ) {
-    const parts = [...(what.roles.length ? ["accepted roles"] : []), ...(what.notSecret.length ? ['a "not a secret" list'] : []), ...(what.also ? ["commits when a draft is applied"] : [])];
+    const parts = [
+      ...(what.roles.length ? ["accepted roles"] : []),
+      ...(what.notSecret.length ? ['a "not a secret" list'] : []),
+      ...(what.also ?? []).map((s) => (s === COMMITS_ON_APPLY ? "commits when a draft is applied" : "an address proposed for the remote")),
+    ];
     const list = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts.join("");
     super(`The folder "${folder}" brings its own settings for dp in .dp/: ${list}. They would count as if someone had accepted them here, so look at them first.`);
   }
@@ -1038,7 +1042,7 @@ export class Hub {
     }
     if (code.outside) logLine(confirmedSaid(id, this.dir, code, `(by ${opts.code?.who ?? "sign-in off"})`));
     this.reload();
-    if (!brings?.also) return;
+    if (!brings?.also?.includes(COMMITS_ON_APPLY)) return;
     try {
       acceptOnApply(root); // the person said yes to it
     } catch (e) {

@@ -364,7 +364,7 @@ function CredentialForm({ onCancel, onSave }: { onCancel(): void; onSave(b: { na
       </label>
       <label className="field">
         <span>Value</span>
-        <input type="password" autoComplete="off" value={f.value} onChange={(e) => set("value", e.target.value)} data-testid="credential-value" />
+        <input type="password" autoComplete="new-password" value={f.value} onChange={(e) => set("value", e.target.value)} data-testid="credential-value" />
         <span className="muted small">Shown once, here. After saving, no part of the value is shown again.</span>
       </label>
       <div className="row end">
@@ -386,7 +386,9 @@ function RotateForm({ credential: c, onCancel, onSave }: { credential: Credentia
   const hostInput = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const confirmLeave = useUnsavedGuard(v !== "" || host !== (c.host ?? ""), { scope: "page:credentials", message: "The new value is not saved.", onDiscard: onCancel });
-  const value = <input type="password" autoFocus autoComplete="off" value={v} onChange={(e) => setV(e.target.value)} placeholder="New value" aria-label="New value" data-testid="rotate-value" />;
+  const value = (
+    <input type="password" autoFocus autoComplete="new-password" value={v} onChange={(e) => setV(e.target.value)} placeholder="New value" aria-label="New value" data-testid="rotate-value" />
+  );
   const buttons = (
     <>
       <button type="submit" className="small primary" disabled={busy || !v.trim()} aria-busy={busy}>

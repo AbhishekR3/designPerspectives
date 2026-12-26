@@ -2819,8 +2819,8 @@ export interface PushState {
   branch: string | null;
   /** The repository: its folder's name, whether it is the project's folder itself, and in a hub the IDs of all its projects in there that this person may open, this one included. */
   repository: { name: string; own: boolean; projects?: string[] } | null;
-  /** The repository has a remote named `origin`, whether dp can use it or not. */
-  hasRemote: boolean;
+  /** The repository has a remote named `origin`, whether dp can use it or not. Null: dp could not look (it does not read this repository, or git did not answer). */
+  hasRemote: boolean | null;
   /** What the remote `origin` is; only for a person who may push or accept. Null: there is none, or dp cannot use it (`remoteProblem`). */
   remote: { address: string; accepted: boolean; /** The saved token that may be used there, by its name. */ credential: string | null } | null;
   /** Why dp does not push to the remote that git has. It never holds the address: that can hold a sign-in. */

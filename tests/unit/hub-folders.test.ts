@@ -259,6 +259,32 @@ describe("a folder that brings its own .dp settings", () => {
     expect(onApplySetting(root)).toBe("on");
   });
 
+  it("an address proposed for the remote in a folder that came along is named, with who is said to want it (DRF-07)", async () => {
+    const dir = newHub();
+    const root = path.join(dir, "cloned");
+    write(path.join(root, "main.ts"));
+    const proposed = (doc: unknown) => write(path.join(root, ".dp", "push.json"), JSON.stringify({ proposed: doc }));
+    const at = "2026-12-25T10:00:00.000Z";
+    const address = "https://git.example.org/team/shop.git";
+    proposed({ address, by: "boss\u001b[31m\nyes", at });
+    expect(broughtSettings(root, [])).toMatchObject({ roles: [], notSecret: [], also: [`dp would ask to accept ${address} for the remote, as proposed by boss [31m yes.`] });
+    const c = hubClient(dir);
+    const asked = await c.post("/api/hub/projects", { id: "cloned" });
+    expect(asked.status).toBe(409);
+    expect(asked.json().detail).toMatch(/in \.dp\/: an address proposed for the remote\./);
+    // Another one is another question.
+    proposed({ address: "https://git.example.org/team/other.git", by: null, at });
+    expect((await c.post("/api/hub/projects", { id: "cloned", brought: asked.json().hash })).status).toBe(409);
+    const again = broughtSettings(root, []);
+    expect(again?.also).toEqual(["dp would ask to accept https://git.example.org/team/other.git for the remote."]);
+    await ok(c.post("/api/hub/projects", { id: "cloned", brought: again?.hash }));
+    expect(fs.existsSync(path.join(root, ".dp", "push.json")), "nothing is deleted").toBe(true);
+    expect(onApplySetting(root), "a yes to this is no yes to commits").toBe("off");
+    // One that dp would not take is none.
+    proposed({ address: "file:///x", by: "boss", at });
+    expect(broughtSettings(root, [])).toBeNull();
+  });
+
   it("the same setting in a folder that came from another computer counts once the hub's question was answered with yes, and not before", async () => {
     const dir = newHub();
     const root = path.join(dir, "cloned");

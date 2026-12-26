@@ -11,9 +11,8 @@ import type { HistoryList, PushState } from "../types";
 
 export type PushLoad = { state: PushState; error?: undefined } | { state?: undefined; error: string };
 
-export function usePushStates(history: HistoryList | null, isHub: boolean): { states: ReadonlyMap<string, PushLoad>; loading: boolean } {
+export function usePushStates(history: HistoryList | null, isHub: boolean): ReadonlyMap<string, PushLoad> {
   const [states, setStates] = useState<ReadonlyMap<string, PushLoad>>(new Map());
-  const [asked, setAsked] = useState<HistoryList | null>(null);
   useEffect(() => {
     if (!history) return;
     let live = true;
@@ -32,9 +31,8 @@ export function usePushStates(history: HistoryList | null, isHub: boolean): { st
           put(p.project, { error: errorMessage(e) });
         }
       }
-      setAsked(history);
     })();
     return () => void (live = false);
   }, [history, isHub]);
-  return { states, loading: !!history && asked !== history };
+  return states;
 }

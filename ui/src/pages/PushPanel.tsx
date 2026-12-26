@@ -3,14 +3,15 @@
  * because a person opened this dialog or pressed in it. Words and rules: `common/pushText.ts`.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError } from "../api";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { api, ApiError, mayBeDone } from "../api";
 import { errorMessage, notify } from "../common/notify";
 import {
   ASKING,
   CHANGED,
   failedText,
   FIRST_PUSH,
+  maybeText,
   isPlain,
   nameInLine,
   otherText,
@@ -18,6 +19,7 @@ import {
   PUSH_PROGRAMS_ELSEWHERE,
   PUSH_PROGRAMS_INTRO,
   PUSH_PROGRAMS_SOMEONE_ELSE,
+  PUSH_PROGRAMS_WAIT,
   pushButton,
   pushedText,
   PUSHING,
@@ -39,7 +41,8 @@ const PROGRAM_WORDS = { intro: PUSH_PROGRAMS_INTRO, elsewhere: PUSH_PROGRAMS_ELS
 export function PushPanel({ project, name, onChanged, onClose }: { project: string | null; name: string | null; onChanged(): void; onClose(): void }) {
   const [state, setState] = useState<PushState | null>(null);
   const [look, setLook] = useState<PushLook | null>(null);
-  const [asking, setAsking] = useState(true);
+  // Not true at first: the status region has to be there, empty, before "Asking" comes into it.
+  const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [done, setDone] = useState<Extract<PushAnswer, { ok: true }> | null>(null);
@@ -51,6 +54,7 @@ export function PushPanel({ project, name, onChanged, onClose }: { project: stri
   const doneRef = useRef<HTMLButtonElement>(null);
   const failureRef = useRef<HTMLDivElement>(null);
   const plainRef = useRef<HTMLParagraphElement>(null);
+  const ids = { other: useId(), first: useId() };
 
   // The latest request wins.
   const asked = useRef(0);
@@ -95,6 +99,7 @@ export function PushPanel({ project, name, onChanged, onClose }: { project: stri
   const lookFailed = look && !look.ok && !isPlain(look.code) && !(programs && look.code === "programs") ? look : null;
   const reason: Failure | null = failure ?? (lookFailed ? { text: lookFailed.reason, output: lookFailed.output } : null);
   const output = reason?.output ?? done?.output;
+  const other = ready ? otherText(ready.commits, ready.other) : null;
 
   // What arrives takes the focus, unless the person has moved to something else in the dialog meanwhile.
   const waiting = () => {
@@ -139,8 +144,10 @@ export function PushPanel({ project, name, onChanged, onClose }: { project: stri
       }
     } catch (e) {
       const changed = e instanceof ApiError && e.code === "changed";
-      const said = changed ? CHANGED : errorMessage(e);
-      if (!open.current) return notify.report(`dp did not push. ${said}`);
+      const maybe = mayBeDone(e);
+      const said = changed ? CHANGED : maybe ? maybeText(errorMessage(e)) : errorMessage(e);
+      if (maybe) onChanged();
+      if (!open.current) return notify.report(maybe ? said : `dp did not push. ${said}`);
       setFailure({ text: said });
       if (changed) await run();
       else setLook(null);
@@ -153,8 +160,9 @@ export function PushPanel({ project, name, onChanged, onClose }: { project: stri
   return (
     <Modal title={name ? `Push the commits of ${name}` : "Push commits"} onClose={onClose} wide testId="push-dialog">
       {/* Always there, so that a screen reader says what comes into it. */}
-      <div role="status" className="push-said" data-testid="push-status">
+      <div role="status" aria-atomic="false" className="push-said" data-testid="push-status">
         {asking && !programs && <p className="muted">{ASKING}</p>}
+        {!asking && programs && !done && <p className="sr-only">{PUSH_PROGRAMS_WAIT}</p>}
         {busy && <p className="muted">{PUSHING}</p>}
         {accepted && !done && <p data-testid="push-accepted">The programs are accepted.</p>}
         {plain && !done && (
@@ -200,18 +208,27 @@ export function PushPanel({ project, name, onChanged, onClose }: { project: stri
       )}
       {ready && !done && (
         <>
-          {otherText(ready.commits, ready.other) && (
-            <p className="warn-note" data-testid="push-other">
-              {otherText(ready.commits, ready.other)}
+          {other && (
+            <p className="warn-note" id={ids.other} data-testid="push-other">
+              {other}
             </p>
           )}
-          {ready.first && <p data-testid="push-first">{FIRST_PUSH}</p>}
+          {ready.first && (
+            <p id={ids.first} data-testid="push-first">
+              {FIRST_PUSH}
+            </p>
+          )}
           {ready.list.length > 0 && (
-            <ul className="push-commits" aria-label="Commits to push" data-testid="push-commits">
+            <ul className="push-commits" role="list" aria-label="Commits to push" data-testid="push-commits">
               {ready.list.map((c) => (
                 <li key={c.sha}>
                   <code>{c.sha.slice(0, 7)}</code> {nameInLine(c.subject)}
-                  {c.other && <span className="push-outside">{OUTSIDE_MARK}</span>}
+                  {c.other && (
+                    <>
+                      {" "}
+                      <span className="push-outside">{OUTSIDE_MARK}</span>
+                    </>
+                  )}
                 </li>
               ))}
               {ready.commits > ready.list.length && <li className="muted">and {ready.commits - ready.list.length} more</li>}
@@ -237,7 +254,18 @@ export function PushPanel({ project, name, onChanged, onClose }: { project: stri
             )}
             {ready && (
               // Not `disabled`: the focus stays on the button while git runs.
-              <button ref={goRef} type="button" className="primary" onClick={() => void push()} aria-disabled={busy} aria-busy={busy} data-testid="push-go">
+              <button
+                ref={goRef}
+                type="button"
+                className="primary"
+                onClick={() => void push()}
+                // It takes the focus by itself: a key still held from before must not press it.
+                onKeyDown={(e) => e.repeat && e.preventDefault()}
+                aria-disabled={busy}
+                aria-busy={busy}
+                aria-describedby={[other && ids.other, ready.first && ids.first].filter(Boolean).join(" ") || undefined}
+                data-testid="push-go"
+              >
                 {pushButton(ready.commits)}
               </button>
             )}

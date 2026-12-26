@@ -11,7 +11,7 @@
  * - Before each start of git everything is looked at again: the repository, the branch and its commit, the address that git would go to, the
  *   one that was accepted, the programs. A push asks the remote first, and `of` names what the person was shown: anything else is "changed".
  * - It worked when git says so for this branch. When git ended in another way, the remote may have the commits all the same (a connection that
- *   broke off, a time limit): then dp asks the remote again, and says "unclear" when that cannot be.
+ *   broke off, a time limit): unless git gave up at the first contact, dp asks the remote again then, and says "unclear" when that cannot be.
  *
  * One of these runs at a time in a repository (`gitJob`). Everything here reads the repository as the push does (`thisRepositoryAlone`).
  */
@@ -23,18 +23,19 @@ import { GIT_TOKENS } from "../shared/gitTokens.js";
 import { pullFirst } from "../shared/pushWords.js";
 import type { CredentialTestResult, PushAnswer, PushCommit, PushDone, PushLook, PushRefusal, PushState } from "../shared/types.js";
 import type { ChildOutcome } from "./childRun.js";
-import type { CredentialStore } from "./credentials.js";
-import { branchesIn, lookCall, lookOutside, lookWithToken, LOOK_LIMIT_MS, noAnswer, noEntry, signedIn, tokenNo, type Connected } from "./gitConnect.js";
+import { CREDENTIALS_NOT_READ, type CredentialStore } from "./credentials.js";
+import { atFirstContact, branchesIn, brokeOff, lookCall, lookOutside, lookWithToken, LOOK_LIMIT_MS, noAnswer, noEntry, signedIn, tokenNo, type Connected } from "./gitConnect.js";
 import { GitError } from "./git.js";
-import { gitPlace, isRefused, modelFolders, refuse, repositoryOf, type GitPlace, type Refused } from "./gitPlace.js";
+import { gitPlace, isRefused, modelFolders, ofRepository, refuse, repositoryOf, type GitPlace, type Refused } from "./gitPlace.js";
 import { programsOf, programsRefusal, withOk } from "./gitPrograms.js";
-import { acceptedRemote, isAccepted, isRewritten, originOf, proposedRemote, REWRITTEN } from "./gitRemote.js";
+import { acceptedRemote, isAccepted, heardOf, isRemoteName, isRewritten, noteSeen, originOf, proposedIn, REMOTE_NAME, REWRITTEN, type Heard } from "./gitRemote.js";
 import { gitText, GitTimeout, thisRepositoryAlone } from "./gitRun.js";
 import { gitSaid, saidInLine, type Mask } from "./gitSaid.js";
 import { connectsItself, fitsGit, NOT_WITH_THESE_SETTINGS, type GitToken } from "./gitTokenRun.js";
 import { gitBusy, GitBusy, gitJob, type GitWriteCall } from "./gitWriteRun.js";
 import { logError } from "./logContext.js";
 import { ModelError } from "./modelEdits.js";
+import { readPlainFile } from "./util.js";
 
 /** How long a push may take, the repository's hooks included. */
 export const PUSH_LIMIT_MS = 600_000;
@@ -116,7 +117,8 @@ function whereTo(place: GitPlace): Pick<Ready, "address" | "credential"> | No {
     case "address": {
       if (!isAccepted(place, origin)) return refuse("not-accepted", "Nobody has accepted the address of this repository's remote on the computer that runs dp yet.");
       const { address } = origin;
-      // Asked for its branches by its address, git would go through its settings once more.
+      // Asked for its branches by its address, git would go through its settings once more, and through the names of the remotes.
+      if (isRemoteName(place, address.address)) return refuse("remote", REMOTE_NAME);
       if (isRewritten(place, address.address) && gitText(place.top, ["ls-remote", "--get-url", address.address]).trim() !== address.address) return refuse("remote", REWRITTEN);
       return { address, credential: acceptedRemote(place.common)?.credential ?? null };
     }
@@ -142,8 +144,9 @@ function readyNow(ask: PushAsk): Ready | No {
 
 const CHANGED = refuse("changed", "Something changed since you were shown this. Look at it again, then push.");
 const same = (a: Ready, b: Ready): boolean => {
+  // The repository's own settings too: they decide whether a token goes along (`connectsItself`).
   const of = ({ place, branch, commit, address, credential }: Ready): string =>
-    JSON.stringify([place.top, place.project, place.prefix, place.gitDir, place.common, branch, commit, address.address, credential]);
+    JSON.stringify([place.top, place.project, place.prefix, place.gitDir, place.common, place.settings.filter(ofRepository), branch, commit, address.address, credential]);
   return of(a) === of(b);
 };
 /** Whether all of it is still as it was. Synchronous, and the last thing before git is started. */
@@ -168,7 +171,8 @@ function tokenFor(ask: PushAsk, { place, address, credential: name }: Ready): Gi
     if (token === null) return refuse("locked", `The saved token "${name}" cannot be opened: it is sealed with another key.`);
     return fitsGit(token) ? { name, user: GIT_TOKENS[saved.provider].user, token } : refuse("refused", `The saved token "${name}" holds a line break or the like, so git cannot be given it.`);
   } catch (e) {
-    return wentWrong(e);
+    logError("dp could not read its saved credentials:", e); // the error names the file, which is nobody's business who pushes
+    return refuse("failed", CREDENTIALS_NOT_READ);
   }
 }
 
@@ -248,8 +252,9 @@ export const pushState = (ask: PushAsk, may: { push: boolean; accept: boolean })
 function stateNow(ask: PushAsk, may: { push: boolean; accept: boolean }): PushState {
   const more = may.push || may.accept;
   const place = gitPlace(ask.root);
-  const state: PushState = { can: may.push, canAccept: may.accept, refused: null, branch: null, repository: null, hasRemote: false, remote: null, known: null, lastPush: null };
-  if (isRefused(place)) return { ...state, refused: more ? place : null };
+  const state: PushState = { can: may.push, canAccept: may.accept, refused: null, branch: null, repository: null, hasRemote: null, remote: null, known: null, lastPush: null };
+  // Without a repository there is no remote; with one that dp does not read there may be.
+  if (isRefused(place)) return { ...state, refused: more ? place : null, ...(place.code === "no-repository" ? { hasRemote: false } : {}) };
   const around = ask.around?.(place.common);
   state.branch = place.branch;
   state.repository = { name: path.basename(place.top), own: place.top === place.project, ...(around ? { projects: [...around.projects] } : {}) };
@@ -257,14 +262,15 @@ function stateNow(ask: PushAsk, may: { push: boolean; accept: boolean }): PushSt
     const origin = originOf(place);
     state.hasRemote = origin.kind !== "none";
     if (place.branch !== null) {
-      state.known = knownOf(ask, place, place.branch);
-      state.lastPush = lastPushOf(place, place.branch);
+      const heard = heardOf(place, origin);
+      state.known = knownOf(ask, place, place.branch, heard);
+      state.lastPush = lastPushOf(place, place.branch, heard);
     }
     if (!more) return state;
     const accepted = isAccepted(place, origin);
     if (origin.kind === "address") state.remote = { address: origin.address.address, accepted, credential: accepted ? (acceptedRemote(place.common)?.credential ?? null) : null };
     if (origin.kind === "unusable") state.remoteProblem = origin.problem;
-    const proposed = proposedRemote(ask.root);
+    const proposed = proposedIn([ask.root, ...(around?.roots ?? [])], place.common);
     if (proposed && !(accepted && proposed.address === origin.address.address)) state.proposed = proposed;
     const busy = gitBusy(place.common);
     const [what, where] = [toPush(ask, place), whereTo(place)];
@@ -279,23 +285,50 @@ function stateNow(ask: PushAsk, may: { push: boolean; accept: boolean }): PushSt
   }
 }
 
-/** What the remote did not have when git last heard from it (a push, a pull, a fetch). */
-function knownOf(ask: PushAsk, place: GitPlace, branch: string): PushState["known"] {
-  const refs = linesOf(gitText(place.top, ["for-each-ref", "--format=%(objecttype) %(objectname)", "refs/remotes/origin"]));
-  const known = [...new Set(refs.flatMap((l) => (l.startsWith("commit ") ? [l.slice("commit ".length)] : [])))];
+/** What `knownOf` has counted, by all that it depends on: every page that shows the project asks, and to walk a long history takes a while. */
+const counted = new Map<string, NonNullable<PushState["known"]>>();
+const COUNTED_MAX = 200;
+
+/** What the remote did not have when git last heard from it (a push, a pull, a fetch), or dp did. */
+function knownOf(ask: PushAsk, place: GitPlace, branch: string, { refs, has }: Heard): PushState["known"] {
+  const seen = [...has.values()].map((b) => b.sha);
+  const known = [...new Set([...refs.flatMap((r) => (r.type === "commit" ? [r.sha] : [])), ...hereOf(place, seen)])];
   const commit = newestOf(place.top, branch);
   if (!known.length || commit === null) return null;
-  const { commits, other } = waitingFor(place, commit, known, foldersOf(ask, place));
-  return { commits, other: other.size };
+  const folders = foldersOf(ask, place);
+  // What a commit leads to never changes, but how much of it is here does (a clone that is not whole).
+  const shallow = readPlainFile(path.join(place.common, "shallow"))?.toString("latin1") ?? null;
+  const key = crypto
+    .createHash("sha256")
+    .update(JSON.stringify([place.common, commit, known, folders, shallow]))
+    .digest("hex");
+  let found = counted.get(key);
+  if (!found) {
+    const { commits, other } = waitingFor(place, commit, known, folders);
+    found = { commits, other: other.size };
+    const oldest = counted.keys().next().value;
+    if (counted.size >= COUNTED_MAX && oldest !== undefined) counted.delete(oldest);
+    counted.set(key, found);
+  }
+  return { ...found };
 }
 
-/** When this branch was last pushed, by git's own log of what it knows of the remote. */
-function lastPushOf(place: GitPlace, branch: string): PushState["lastPush"] {
+/** When this branch was last pushed there: what dp noted, or git's log of its ref, whichever is later. */
+function lastPushOf(place: GitPlace, branch: string, { refs, has, since }: Heard): PushState["lastPush"] {
+  const own = Date.parse(has.get(branch)?.at ?? "") || null;
+  const gits = refs.some((r) => r.name === `refs/remotes/origin/${branch}`) ? notedPush(place, branch) : null;
+  // Git's log has whole seconds.
+  const times = [own, gits !== null && gits >= Math.floor(since / 1000) * 1000 ? gits : null].filter((t) => t !== null);
+  return times.length ? { at: new Date(Math.max(...times)).toISOString() } : null;
+}
+
+/** The last push of a branch in git's own log of what it knows of the remote (ms), also one from a terminal. */
+function notedPush(place: GitPlace, branch: string): number | null {
   try {
     // "origin/main@{1766700000}"
     const said = gitText(place.top, ["log", "--walk-reflogs", "-1", "--grep-reflog=^update by push", "--format=%gd", "--date=unix", `refs/remotes/origin/${branch}`, "--"]);
     const seconds = /@\{(\d+)\}\s*$/.exec(said)?.[1];
-    return seconds === undefined ? null : { at: new Date(Number(seconds) * 1000).toISOString() };
+    return seconds === undefined ? null : Number(seconds) * 1000;
   } catch (e) {
     if (e instanceof GitTimeout) throw e;
     return null; // git never heard from it
@@ -338,8 +371,9 @@ async function lookNow(ask: PushAsk): Promise<Seen | NotDone> {
   const { place, branch, commit, address } = ready;
   const { heads, by } = asked;
   const there = heads.get(branch);
-  if (there === commit) return no(refuse("up-to-date", "The remote has every commit of this branch already."));
   const here = hereOf(place, [...new Set(heads.values())]);
+  if (there !== undefined && here.includes(there)) noteSeen({ common: place.common, address: address.address, branch, sha: there, pushed: false });
+  if (there === commit) return no(refuse("up-to-date", "The remote has every commit of this branch already."));
   if (there !== undefined && !(here.includes(there) && leadsTo(place, there, commit))) return no(refuse("ahead", pullFirst(branch)));
   const { commits, other } = waitingFor(place, commit, here, foldersOf(ask, place));
   const of = crypto
@@ -394,7 +428,8 @@ async function pushNow(ask: PushAsk, seen: Seen): Promise<PushAnswer> {
       "origin",
       `${commit}:refs/heads/${branch}`, // the commit that was shown; the branch as gitPlace checked it
     ],
-    settings: ["push.pushOption="],
+    // A clone of one branch keeps no word of the others, so git would not note this push of another one. What the repository says itself comes first.
+    settings: ["push.pushOption=", "remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*"],
     timeoutMs: PUSH_LIMIT_MS,
     hooks: true,
     signal: ask.signal,
@@ -403,6 +438,7 @@ async function pushNow(ask: PushAsk, seen: Seen): Promise<PushAnswer> {
   if (isRefused(r)) return no(r);
   const output = r.outcome.ok ? undefined : gitSaid(r.outcome, place, ask.root, ask.mask);
   const done = (by: string | null): PushAnswer => {
+    noteSeen({ common: place.common, address: address.address, branch, sha: commit, pushed: true });
     const push: PushDone = { address: address.address, branch, sha: commit, commits: look.commits, first: look.first, token: by };
     return { ok: true, push, ...(output ? { output } : {}) };
   };
@@ -410,35 +446,48 @@ async function pushNow(ask: PushAsk, seen: Seen): Promise<PushAnswer> {
   if (r.outcome.ok && line && line.flag !== "!") return done(r.by);
   const refused = line?.flag === "!" ? tookNothing(line.said, branch, ask.mask) : null;
   if (refused) return no(refused, output);
-  const why = whyNot(r, place);
-  if (sentNothing(r.outcome) && why.code !== "failed") return no(why, output);
+  const why = whyNot(r);
+  if (sentNothing(r)) return no(why, output);
   // It may have sent all of it. Nobody stops this look: what happened is what the person has to know.
-  const again = await lookOf(ask, ready, undefined, r.by !== null || seen.by !== null);
-  const heads = !isRefused(again) && again.outcome.ok ? branchesIn(again.outcome) : null;
+  const heads = await headsAfter(ask, ready, r.by !== null || seen.by !== null);
   if (heads === null) return no(refuse("unclear", `${why.reason} After that dp could not ask the remote whether it has the commits. Look again before you push again.`), output);
   if (heads.get(branch) === commit) return done(r.by);
   const { code, reason } = why;
-  const cutOff = !r.outcome.ok && r.outcome.why !== "exit";
-  return no(refuse(code, cutOff ? `${reason} The remote did not have the commits right after that, but it may still be at work. Look again before you push again.` : reason), output);
+  const maybeAtWork = brokeOff(r.outcome) && code !== "hook" && code !== "refused";
+  return no(refuse(code, maybeAtWork ? `${reason} The remote did not have the commits right after that, but it may still be at work. Look again before you push again.` : reason), output);
 }
 
-/** Git never came to send anything: it did not start, or it gave up (128) before it was ready to. With another reason than these it is not so sure. */
-const sentNothing = (o: ChildOutcome): boolean => !o.ok && (o.why === "start" || (o.why === "exit" && o.code === 128));
+/** Git never came to send anything: it did not start, or gave up at the first contact. After a hook ran these can be the hook's words, and the hook can have pushed itself. */
+const sentNothing = ({ outcome: o, hooks }: Connected): boolean => !o.ok && (o.why === "start" || (!hooks.started && atFirstContact(o)));
 
-/** What git's answer says of the branch: "<flag>\t<from>:<to>\t<what happened>". */
+/**
+ * The branches the remote has after a push that ended without its word; null: dp could not ask. A hook may have changed the repository since
+ * the push began, so it is all looked at again, and only the address has to be the same. Never throws.
+ */
+async function headsAfter(ask: PushAsk, was: Ready, tokenFirst: boolean): Promise<ReturnType<typeof branchesIn>> {
+  try {
+    const now = readyNow(ask);
+    if (isRefused(now) || now.place.common !== was.place.common || now.address.address !== was.address.address) return null;
+    const r = await lookOf(ask, now, undefined, tokenFirst);
+    return !isRefused(r) && r.outcome.ok ? branchesIn(r.outcome) : null;
+  } catch (e) {
+    logError("dp could not look at the remote after a push:", e);
+    return null;
+  }
+}
+
+/** What git's answer says of the branch: "<flag>\t<from>:<to>\t<what happened>". The last such line is git's: a hook prints to the same place, and before it. */
 function saidOf(o: ChildOutcome, branch: string): { flag: string; said: string } | null {
   if (!("stdout" in o)) return null;
-  for (const line of o.stdout.toString("utf-8").split("\n")) {
-    const [flag, refs, said] = line.split("\t");
-    if (flag !== undefined && refs?.endsWith(`:refs/heads/${branch}`)) return { flag, said: said ?? "" };
-  }
-  return null;
+  const lines = o.stdout.toString("utf-8").split("\n");
+  const [flag, , said] = lines.findLast((l) => l.split("\t")[1]?.endsWith(`:refs/heads/${branch}`))?.split("\t") ?? [];
+  return flag === undefined ? null : { flag, said: said ?? "" };
 }
 
 /** What a "!" means; null: the remote did not say what became of it. */
 function tookNothing(said: string, branch: string, mask: Mask): No | null {
   if (said.startsWith("[rejected]")) return refuse("ahead", pullFirst(branch));
-  const why = /^\[remote rejected\](?: \((.*)\))?$/.exec(said);
+  const why = /^\[remote rejected\](?: \(([^\n]*)\))?$/.exec(said);
   if (!why) return null;
   // Somebody pushed after dp looked and before git was done: the next look says what is there now.
   if (/incorrect old value|cannot lock ref/.test(why[1] ?? "")) return CHANGED;
@@ -446,27 +495,23 @@ function tookNothing(said: string, branch: string, mask: Mask): No | null {
 }
 
 /** Why a push that did not work did not. */
-function whyNot({ outcome, no: noOne }: Connected, place: GitPlace): No {
-  if (noOne) return noOne;
+function whyNot({ outcome, hooks, no: noOne }: Connected): No {
   if (outcome.ok) return refuse("failed", "Git said that it pushed, but not what became of this branch.");
-  const why = noAnswer(outcome, "Git, with the hooks of this repository,", PUSH_LIMIT_MS);
-  // Before it sends anything git asks the pre-push hook. When that says no, git has nothing to say on its own.
-  const quiet = "stdout" in outcome && !outcome.stdout.length;
-  return why.code === "failed" && outcome.why === "exit" && outcome.code === 1 && quiet && startsPrePush(place) ? refuse("hook", "The pre-push hook of this repository refused the push.") : why;
-}
-
-/** Whether the repository names a hook that git asks before a push. */
-function startsPrePush(place: GitPlace): boolean {
-  const programs = programsOf(place, (text) => text);
-  return programs !== null && !isRefused(programs) && programs.list.some((p) => (p.kind === "hook" ? p.name === "pre-push" : p.name.startsWith("hook.")));
+  // Before it sends anything git asks the pre-push hook. When that says no, git has nothing to say on its own, and what is printed is the hook's.
+  if (hooks.saidNo && outcome.why === "exit") return refuse("hook", "The pre-push hook of this repository refused the push.");
+  return noOne ?? noAnswer(outcome, "Git, with the hooks of this repository,", PUSH_LIMIT_MS);
 }
 
 // ------------------------------------------------------------------ the test of a saved token
 
+/** curl looks in the account's `.netrc` on its own, and nothing that dp can set stops it. */
+const NOT_ASKED_FOR = "The server answered without asking dp for the token: anyone may read there, or this computer has a sign-in of its own for it. So this does not say whether the token works.";
+
 /**
  * Whether the remote that a saved token was accepted for takes it: the first of these project folders whose accepted address names the token
  * and has its host. Null: there is none, and nothing was asked. `record`: the result says something about the token. Git runs outside of any
- * repository, with this token and no other sign-in.
+ * repository, with this token and none of git's credential helpers, as the repository's one git job (a ModelError when there is one already).
+ * What the server prints is not repeated: whoever may test a token need not be able to push.
  */
 export async function testGitToken(o: {
   roots: readonly string[];
@@ -474,7 +519,6 @@ export async function testGitToken(o: {
   host: string;
   user: string;
   token: string;
-  mask: Mask;
 }): Promise<{ result: CredentialTestResult; reason: string; record: boolean } | null> {
   for (const root of o.roots) {
     const common = repositoryOf(root);
@@ -483,15 +527,18 @@ export async function testGitToken(o: {
     const address = readGitAddress(accepted.address);
     if ("problem" in address || address.kind !== "https" || address.host !== o.host) continue;
     if (!fitsGit(o.token)) return { result: "refused", reason: "The token holds a line break or the like, so git cannot be given it.", record: false };
-    const { outcome, token } = await lookWithToken(root, address, { name: o.name, user: o.user, token: o.token });
+    const asked = await gitJob(common, () => lookWithToken(root, address, { name: o.name, user: o.user, token: o.token })).catch((e: unknown) => {
+      throw e instanceof GitBusy ? new ModelError(e.message) : e;
+    });
+    if (asked === null) return { result: "unreachable", reason: "Git's settings on the computer that runs dp lead this address to another place, so dp did not send the token.", record: false };
+    const { outcome, token } = asked;
     const entry = noEntry(outcome);
     if (entry !== null) return { result: "refused", reason: tokenNo(entry, o.name), record: token === "given" };
     if (!outcome.ok) {
       const { code, reason } = noAnswer(outcome, "The remote", LOOK_LIMIT_MS);
-      const said = code === "failed" && "stderr" in outcome ? outcome.stderr.toString("utf-8").trim().split("\n").at(-1) : "";
-      return { result: code === "refused" ? "refused" : "unreachable", reason: said ? `${reason} It said: ${saidInLine(said, o.mask)}` : reason, record: false };
+      return { result: code === "refused" ? "refused" : "unreachable", reason, record: false };
     }
-    if (token !== "given") return { result: "works", reason: "The server answered without asking for the token, so this does not say whether the token works.", record: false };
+    if (token !== "given") return { result: "works", reason: NOT_ASKED_FOR, record: false };
     return { result: "works", reason: "The remote took the token. Whether it may push shows only at a push.", record: true };
   }
   return null;

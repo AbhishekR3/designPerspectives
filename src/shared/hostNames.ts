@@ -29,6 +29,12 @@ export function isLoopback(hostname: string): boolean {
   return !!mapped && parseInt(mapped[1]!, 16) >> 8 === 127;
 }
 
+/**
+ * The same, and the names below localhost ("git.localhost"), which most computers take for themselves and some ask the network about. For
+ * a rule that keeps this computer out. One that lets it in asks `isLoopback`, which holds only for names that never lead anywhere else.
+ */
+export const maybeLoopback = (hostname: string): boolean => isLoopback(hostname) || /\.localhost\.?$/i.test(hostname);
+
 /** Link-local and cloud-metadata addresses (169.254.0.0/16, fe80::/10, the metadata host names): never a model server, and where a cloud's credentials live. `hostname` as `URL` gives it (numeric spellings are already dotted decimal). */
 export function isLinkLocal(hostname: string): boolean {
   const h = hostname

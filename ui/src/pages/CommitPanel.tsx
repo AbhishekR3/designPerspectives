@@ -5,7 +5,7 @@
  */
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { api, ApiError } from "../api";
+import { api, ApiError, mayBeDone } from "../api";
 import {
   alsoSaid,
   authorText,
@@ -143,8 +143,12 @@ export function CommitPanel({ project, name, onCommitted, onClose }: { project: 
       }
     } catch (e) {
       const changed = e instanceof ApiError && e.code === "changed";
-      const said = changed ? "Something changed since this was shown. Look at it again, then press Commit. What you typed is kept." : errorMessage(e);
-      if (!open.current) notify.report(`dp did not commit. ${said}`);
+      const maybe = mayBeDone(e);
+      const said = changed
+        ? "Something changed since this was shown. Look at it again, then press Commit. What you typed is kept."
+        : `${errorMessage(e)}${maybe ? " dp may have made the commit all the same: look at the history before you commit again." : ""}`;
+      if (maybe) onCommitted();
+      if (!open.current) notify.report(maybe ? said : `dp did not commit. ${said}`);
       setFailure({ text: said });
       await load();
     } finally {

@@ -15,7 +15,6 @@ import { testGitToken } from "../core/gitPush.js";
 import { GIT_TOKENS, isGitTokenProvider, NO_TOKEN_HOST } from "../shared/gitTokens.js";
 import type { CredentialProvider, CredentialTestAnswer, CredentialTestResult } from "../shared/types.js";
 import { ANTHROPIC_VERSION, cleanError, keyAskedFor, NAME_A_CREDENTIAL, readCapped, type DirectFetch } from "./providerBackend.js";
-import { redactText } from "./redact.js";
 import { credentialFor, destination, needsNoKey, PROVIDER_BASE, readSettings, type BmoSettings } from "./settings.js";
 
 export interface TestRequest {
@@ -72,11 +71,12 @@ export async function testCredential(
 ): Promise<CredentialTestAnswer> {
   const entry = store.list().credentials.find((c) => c.name === name);
   if (!entry) throw new ModelError(`There is no credential "${name}".`);
+  const seal = store.seal(name);
   const at = () => (opts.now ?? (() => new Date()))().toISOString();
   const finish = (result: CredentialTestResult, reason: string, key: string, record = true): CredentialTestAnswer => {
     let saved = false;
     try {
-      saved = record && store.recordTest(name, result);
+      saved = record && store.recordTest(name, result, seal);
     } catch {
       /* the result is still answered */
     }
@@ -89,11 +89,7 @@ export async function testCredential(
     const token = store.peek(name);
     if (!saved) throw new ModelError(`${NO_TOKEN_HOST} dp gives "${name}" to no other.`);
     if (token === null) return finish("locked", LOCKED, "");
-    const mask = (text: string): string | null => {
-      const r = redactText(text);
-      return r.failed ? null : r.text;
-    };
-    const r = await (opts.git.test ?? testGitToken)({ roots: opts.git.roots(), name, host: saved.host, user: GIT_TOKENS[saved.provider].user, token, mask });
+    const r = await (opts.git.test ?? testGitToken)({ roots: opts.git.roots(), name, host: saved.host, user: GIT_TOKENS[saved.provider].user, token });
     if (!r) throw new ModelError(`Choose "${name}" for a project's remote first: dp sends a stored token only to the address it was chosen for.`);
     return finish(r.result, r.reason, token, r.record);
   }

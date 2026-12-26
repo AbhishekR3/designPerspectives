@@ -20,7 +20,9 @@
 import type { Context, Hono } from "hono";
 import { refuse } from "../../core/gitPlace.js";
 import { lookAtRemote, pushCommits, pushState, type Around, type PushAsk } from "../../core/gitPush.js";
+import { CREDENTIALS_NOT_READ } from "../../core/credentials.js";
 import { acceptRemote, proposeRemote } from "../../core/gitRemote.js";
+import { logError } from "../../core/logContext.js";
 import { redactText } from "../../assistant/redact.js";
 import type { PushAnswer, PushLook, PushRefusal, PushState } from "../../shared/types.js";
 import { decide } from "../auth.js";
@@ -68,7 +70,8 @@ function aroundOf(ctx: Ctx, c: Context): PushAsk["around"] {
     const { projects, hub } = inRepository(common);
     // With sign-in off everybody may do everything.
     const mine = projects.map((p) => ({ ...p, rights: who.user ? (ctx.auth.access(who.user.name, p.id, p.root)?.permissions ?? null) : ["push"] }));
-    const lacks = mine.filter((p) => !p.rights?.includes("push"));
+    // Who may not push in this project itself is told that elsewhere.
+    const lacks = mine.filter((p) => p.root !== ctx.project.root && !p.rights?.includes("push"));
     const hidden = lacks.filter((p) => p.rights === null).length;
     const needs = [...lacks.flatMap((p) => (p.rights === null ? [] : [p.id])), ...(hidden ? [hidden === 1 ? "another project" : "other projects"] : [])];
     const all = [...(needs.length ? [`\`push\` in ${listed(needs)}`] : []), ...(hub && decide("hub.admin", who, "main") !== null ? ["`hub.admin` for the hub itself"] : [])];
@@ -87,6 +90,16 @@ export function registerPush(app: Hono, ctx: Ctx): void {
   const may = (c: Context, action: "push" | "push.accept" | "hub.admin"): boolean => decide(action, ctx.who(c), "main") === null;
   const ofGit = (): boolean => ctx.sel().ref.startsWith("ref:");
   const refused = (c: Context, r: { code: PushRefusal; reason: string }): Response => c.json({ detail: r.reason, code: r.code }, STATUS[r.code]);
+
+  /** Ask the store of the saved credentials. `failed`: what is done when it cannot be read: its error names the file. */
+  const fromStore = <T>(ask: () => T, failed: () => T): T => {
+    try {
+      return ask();
+    } catch (e) {
+      logError("dp could not read its saved credentials:", e);
+      return failed();
+    }
+  };
 
   const askOf = (c: Context): PushAsk => {
     const here = ctx.localAdmin && fromThisMachine(c) && may(c, "hub.admin");
@@ -108,7 +121,11 @@ export function registerPush(app: Hono, ctx: Ctx): void {
     const state = pushState(askOf(c), rights);
     if (ofGit() && rights.push) state.refused = GIT_VERSION;
     // Only names and hosts: whoever accepts an address chooses the token that goes with it.
-    if (rights.accept) state.tokens = ctx.credentials.list().credentials.flatMap(({ name, host, locked }) => (host === undefined ? [] : [{ name, host, locked }]));
+    if (rights.accept)
+      state.tokens = fromStore(
+        () => ctx.credentials.list().credentials.flatMap(({ name, host, locked }) => (host === undefined ? [] : [{ name, host, locked }])),
+        () => [],
+      );
     return state;
   };
 
@@ -116,7 +133,8 @@ export function registerPush(app: Hono, ctx: Ctx): void {
 
   app.post("/api/push/look", async (c) => {
     if (ofGit()) return refused(c, GIT_VERSION);
-    return c.json((await lookAtRemote(askOf(c))) satisfies PushLook);
+    // Who closes the page needs no answer any more, and git is stopped. A push goes on.
+    return c.json((await lookAtRemote({ ...askOf(c), signal: c.req.raw.signal })) satisfies PushLook);
   });
 
   app.post("/api/push", async (c) => {
@@ -137,7 +155,14 @@ export function registerPush(app: Hono, ctx: Ctx): void {
     const no = await acceptRemote(root, {
       address: needStr(b, "address"),
       credential: optStr(b, "credential"),
-      hostOf: (name) => ctx.credentials.forGit(name)?.host ?? null,
+      hostOf: (name) =>
+        fromStore(
+          () => ctx.credentials.forGit(name)?.host ?? null,
+          () => {
+            throw new HttpError(422, CREDENTIALS_NOT_READ);
+          },
+        ),
+      projectsIn: (common) => ctx.inRepository?.(common).projects.map((p) => p.root) ?? [],
       terminal: false,
       who: ctx.who(c).user?.name ?? "sign-in off",
     });

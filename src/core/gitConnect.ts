@@ -3,7 +3,7 @@
  *
  * - First git's own way: the credential helpers of the person who runs dp, or their ssh keys. Nobody is asked anything. When the remote does
  *   not take that, once more with the saved token that was accepted with the address (gitTokenRun.ts). A public repository answers a question
- *   without a sign-in, so the no can come at the push itself.
+ *   without a sign-in, so the no can come at the push itself. Once a hook of the repository has run there is no second try: it would run twice.
  * - Only the protocol of the address may be used, and a redirect is not followed: it could lead to another host.
  * - ssh gets the person's own command (`GIT_SSH_COMMAND`, `core.sshCommand`), with two options before all others: ask nobody anything, and do
  *   not lend the keys on to the other computer.
@@ -15,7 +15,7 @@ import type { GitAddress } from "../shared/gitAddress.js";
 import type { PushRefusal } from "../shared/types.js";
 import type { ChildOutcome } from "./childRun.js";
 import { refuse, settingOf, type GitPlace, type Refused } from "./gitPlace.js";
-import { forAddress, runGitWithToken, type GitToken } from "./gitTokenRun.js";
+import { forAddress, runGitWatched, runGitWithToken, type GitToken, type HooksSeen, type TokenRun } from "./gitTokenRun.js";
 import { runGitWrite, type GitWriteCall } from "./gitWriteRun.js";
 
 /** How long a remote has to say what it has. */
@@ -45,7 +45,10 @@ function connecting(call: GitWriteCall, address: GitAddress, place: GitPlace | n
   };
 }
 
-/** `git ls-remote` for the branches of a remote. The address stands in it, never a name that the repository gives a meaning. */
+/**
+ * `git ls-remote` for the branches of a remote, by its address. Git looks first whether that is the name of a remote, and then whether its
+ * settings turn it into another address: who calls this has looked that it is neither (`whereTo` in gitPush.ts, `lookWithToken`).
+ */
 export const lookCall = (top: string, address: string, signal?: AbortSignal): GitWriteCall => ({
   top,
   args: ["ls-remote", "--heads", "--refs", "--upload-pack=git-upload-pack", address],
@@ -103,7 +106,9 @@ export function tokenNo(no: NoEntry, name: string): string {
   }
 }
 
-/** Other reasons why git got no answer that it could use: none of them comes after the remote took anything, when git ends with 128. */
+const notTried = (name: string): string => `dp did not try the saved token "${name}": a hook of this repository had run by then, and it would have run twice. Push with git.`;
+
+/** Other reasons why git got no answer that it could use. Over ssh one of them can also come after the remote took everything, so none says that nothing was sent (`atFirstContact`). */
 const NO_ANSWER: readonly (readonly [RegExp, PushRefusal, string])[] = [
   [/Could not resolve host/i, "unreachable", "The host of the remote was not found."],
   [/certificate/i, "unreachable", "The remote has a certificate that this computer does not trust, so dp did not go on."],
@@ -112,13 +117,14 @@ const NO_ANSWER: readonly (readonly [RegExp, PushRefusal, string])[] = [
     "unreachable",
     "ssh on the computer that runs dp does not know this host, or knows it by another key. Connect to it once with ssh there.",
   ],
+  [/requested URL returned error: 3\d\d/, "refused", "The remote sends git on to another address, and dp does not follow it there. Write the address that the repository really has."],
+  [/requested URL returned error: \d+/, "unreachable", "The remote answered with an error of its own. Try again later."],
+  [/the remote end hung up unexpectedly/, "unreachable", "The connection to the remote broke off."],
   [
     /Failed to connect|Couldn't connect|Connection refused|Connection timed out|Operation timed out|No route to host|Network is unreachable|Connection reset|Connection closed/i,
     "unreachable",
     "The remote could not be reached.",
   ],
-  [/requested URL returned error: 3\d\d/, "refused", "The remote sends git on to another address, and dp does not follow it there. Write the address that the repository really has."],
-  [/requested URL returned error: \d+/, "unreachable", "The remote answered with an error of its own. Try again later."],
   [/Could not read from remote repository/, "refused", "The remote did not let git in, or has nothing at this address."],
 ];
 
@@ -145,6 +151,21 @@ export function noAnswer(o: Exclude<ChildOutcome, { ok: true }>, who: string, li
   }
 }
 
+/** What git says last when it gave up before it had heard what the remote has: then it sent nothing. */
+const FIRST_CONTACT =
+  /^fatal: (?:Could not read from remote repository|the remote end hung up upon initial contact|unable to access '|could not read (?:Username|Password) for |unable to get password from user|Authentication failed for |repository '.*' not found)/;
+export const atFirstContact = (o: ChildOutcome): boolean =>
+  !o.ok &&
+  o.why === "exit" &&
+  o.code === 128 &&
+  FIRST_CONTACT.test(
+    textOf(o)
+      .split("\n")
+      .findLast((l) => l.startsWith("fatal: ")) ?? "",
+  );
+/** The connection ended while git still waited for a word: the remote may be at work on what it got. */
+export const brokeOff = (o: ChildOutcome): boolean => !o.ok && (o.why === "exit" ? /the remote end hung up unexpectedly/.test(textOf(o)) : o.why !== "start");
+
 // ------------------------------------------------------------------ git's own sign-in, then the token
 
 export interface Connection {
@@ -152,6 +173,8 @@ export interface Connection {
   address: GitAddress;
   /** Whether everything still holds, or why git must not be started. Synchronous. */
   check: () => Refused<PushRefusal> | null;
+  /** The name of the saved token accepted with the address; null: none was. */
+  credential: string | null;
   /** The saved token accepted with the address, opened now; null: none was. Why it cannot be used. */
   token: () => GitToken | Refused<PushRefusal> | null;
 }
@@ -159,8 +182,9 @@ export interface Connection {
 /** How one command ended. `by`: the saved token that the remote asked for and took; null: git's own sign-in, or none. */
 export interface Connected {
   outcome: ChildOutcome;
+  hooks: HooksSeen;
   by: string | null;
-  /** The remote let nobody in. */
+  /** The remote let nobody in, by what was printed. A hook's words can look the same: `hooks` says whether it was one's no. */
   no?: Refused<PushRefusal>;
 }
 
@@ -170,11 +194,12 @@ export async function signedIn(c: Connection, call: GitWriteCall, withToken: Git
   if (!tokenFirst) {
     const stop = c.check();
     if (stop) return stop;
-    const outcome = await runGitWrite(connecting(call, c.address, c.place));
+    const { outcome, hooks } = await runGitWatched(connecting(call, c.address, c.place));
     const no = noEntry(outcome);
-    if (no === null) return { outcome, by: null };
-    own = { outcome, by: null, no: refuse("refused", OWN_NO[no]) };
+    if (no === null) return { outcome, hooks, by: null };
+    own = { outcome, hooks, by: null, no: refuse("refused", OWN_NO[no]) };
     if (c.address.kind !== "https") return own;
+    if (hooks.started) return c.credential === null ? own : { ...own, no: refuse("refused", `${OWN_NO[no]} ${no === "none" ? tokenNo(no, c.credential) : notTried(c.credential)}`) };
   }
   const stop = c.check();
   if (stop) return stop;
@@ -184,17 +209,27 @@ export async function signedIn(c: Connection, call: GitWriteCall, withToken: Git
   if ("code" in token) return own ? { ...own, no: alsoSaid(token.code, token.reason) } : token;
   const run = await runGitWithToken(connecting(withToken, c.address, c.place), c.address, token);
   const no = noEntry(run.outcome);
-  return { outcome: run.outcome, by: run.token === "given" ? token.name : null, ...(no === null ? {} : { no: alsoSaid("refused", tokenNo(run.token === "late" ? "none" : no, token.name)) }) };
+  return {
+    outcome: run.outcome,
+    hooks: run.hooks,
+    by: run.token === "given" ? token.name : null,
+    ...(no === null ? {} : { no: alsoSaid("refused", tokenNo(run.token === "late" ? "none" : no, token.name)) }),
+  };
 }
 
-/** Ask a remote for its branches with this token and nothing else. */
-export const lookWithToken = (top: string, address: GitAddress, token: GitToken) => runGitWithToken(connecting(lookOutside(lookCall(top, address.address)), address, null), address, token);
+/** Ask a remote for its branches with this token and nothing else. Null: the settings of the person who runs dp lead git from this address to another one, and nobody was asked. */
+export async function lookWithToken(top: string, address: GitAddress, token: GitToken): Promise<Pick<TokenRun, "outcome" | "token"> | null> {
+  const look = lookOutside(lookCall(top, address.address));
+  const goes = await runGitWrite({ ...look, args: ["ls-remote", "--get-url", address.address] });
+  if (!goes.ok) return { outcome: goes, token: "none" };
+  return goes.stdout.toString("utf-8").trim() === address.address ? runGitWithToken(connecting(look, address, null), address, token) : null;
+}
 
-/** The branches in the answer of `lookCall`, by name; null: it is no such answer. */
+/** The branches in the answer of `lookCall`, by name; null: it is no such answer. (A name can hold characters that JavaScript takes for the end of a line.) */
 export function branchesIn(o: Extract<ChildOutcome, { ok: true }>): Map<string, string> | null {
   const out = new Map<string, string>();
   for (const line of o.stdout.toString("utf-8").split("\n").filter(Boolean)) {
-    const m = /^([0-9a-f]{40}(?:[0-9a-f]{24})?)\trefs\/heads\/(.+)$/.exec(line);
+    const m = /^([0-9a-f]{40}(?:[0-9a-f]{24})?)\trefs\/heads\/([^\n]+)$/.exec(line);
     if (m?.[1] === undefined || m[2] === undefined) return null;
     out.set(m[2], m[1]);
   }

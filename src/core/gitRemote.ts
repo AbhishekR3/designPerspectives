@@ -7,6 +7,8 @@
  *   counts is where a push really goes: git's word for it, after every setting that turns one address into another.
  * - Accepted addresses are kept in `git-remotes-accepted.json` next to dp's key file (acceptRecord.ts), under the repository's real folder,
  *   with the name of the saved token that may be used there. Another address in git's settings is not accepted, whoever wrote it.
+ * - Git keeps what it knows of `origin` when another address takes the place of the one before, and would say of the new one what the old
+ *   one has. So dp notes what git knew then, and what dp itself saw at the new address since (`After`).
  * - A person who may only push can propose an address. It is kept in `.dp/push.json` until somebody accepts it, and not in git's own
  *   settings: a `git push` in a terminal would go there too.
  * - A remote that dp cannot use is said without its address: that can hold a sign-in.
@@ -14,6 +16,7 @@
  * Nothing here connects to anything. Whoever starts git asks `originOf` and `acceptedRemote` just before, with nothing in between.
  */
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { readGitAddress, type GitAddress } from "../shared/gitAddress.js";
@@ -22,8 +25,9 @@ import type { PushRefusal, PushState } from "../shared/types.js";
 import { readEntries, recordFile, writeEntries, type AcceptRecord, type EntryForm } from "./acceptRecord.js";
 import { gitPlace, isRefused, isTrue, ofRepository, refuse, settingOf, type GitPlace, type Refused } from "./gitPlace.js";
 import { gitText, GitTimeout, thisRepositoryAlone } from "./gitRun.js";
+import { noTokenTo } from "./gitTokenRun.js";
 import { GitBusy, gitJob, runGitWrite } from "./gitWriteRun.js";
-import { logLine } from "./logContext.js";
+import { logError, logLine } from "./logContext.js";
 import { ModelError } from "./modelEdits.js";
 import { ensureGitignored, USERS_DIR } from "./users.js";
 import { atomicWrite, isObj, present, readPlainFile, realFolder, type Obj } from "./util.js";
@@ -78,18 +82,108 @@ export interface AcceptedRemote {
   /** The saved token that may be used there, by its name; null: git's own sign-in only. */
   credential: string | null;
   at: string;
+  /** It took the place of another address, or of none. Not there when git had it already: then all that git knows is of this one. */
+  after?: After;
 }
+
+/** What says something of an address that is the remote only since a while. */
+interface After {
+  /** Since when. */
+  since: string;
+  /** The refs that git had of the remote then, as `digestOf` says them: one that is still the same says nothing of this address. Null: too many to note, so none of git's does. */
+  knew: string[] | null;
+  /** What dp itself saw there last, by branch: the commit it is on, and when dp pushed there (null: it never did). */
+  has: Record<string, SeenBranch>;
+}
+interface SeenBranch {
+  sha: string;
+  at: string | null;
+}
+/** Of so many refs dp notes what they were. (The record holds every repository's, and a file of more than 4 MB is not read.) */
+const KNEW_MAX = 5000;
 
 const RECORD: AcceptRecord = { file: "git-remotes-accepted.json", again: "accept the addresses of your remotes again", showPath: false };
 const FORM: EntryForm<AcceptedRemote> = {
   read: (v) => {
-    if (!isObj(v) || Object.keys(v).length !== 3) return null;
-    const { address, credential, at } = v;
+    if (!isObj(v)) return null;
+    const { address, credential, at, after, ...others } = v;
+    if (Object.keys(others).length) return null;
     if (typeof address !== "string" || "problem" in readGitAddress(address) || (credential !== null && typeof credential !== "string") || typeof at !== "string") return null;
-    return { address, credential, at };
+    if (after === undefined) return { address, credential, at };
+    const read = readAfter(after);
+    return read && { address, credential, at, after: read };
   },
-  write: ({ address, credential, at }) => ({ address, credential, at }),
+  // The digests in one text: a line for each would double the file.
+  write: ({ address, credential, at, after }) => ({ address, credential, at, ...(after ? { after: { since: after.since, knew: after.knew && after.knew.join(" "), has: after.has } } : {}) }),
 };
+
+const isTime = (v: unknown): v is string => typeof v === "string" && !Number.isNaN(Date.parse(v));
+function readAfter(v: unknown): After | null {
+  if (!isObj(v) || Object.keys(v).sort().join() !== "has,knew,since") return null;
+  const { since, knew, has } = v;
+  if (!isTime(since) || !isObj(has) || (knew !== null && (typeof knew !== "string" || !/^(?:[0-9a-f]{12}(?: |$))*$/.test(knew)))) return null;
+  const branches: [string, SeenBranch][] = [];
+  for (const [branch, seen] of Object.entries(has)) {
+    if (!isObj(seen) || Object.keys(seen).sort().join() !== "at,sha") return null;
+    const { sha, at } = seen;
+    if (typeof sha !== "string" || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha) || !(at === null || isTime(at))) return null;
+    branches.push([branch, { sha, at }]);
+  }
+  return { since, knew: knew === null ? null : knew.split(" ").filter(Boolean), has: Object.fromEntries(branches) };
+}
+
+// ------------------------------------------------------------------ what is known of it without asking
+
+/** A ref that git keeps of a branch of the remote. */
+interface HeardRef {
+  name: string;
+  sha: string;
+  /** "commit", or what else somebody made it lead to. */
+  type: string;
+}
+function refsOf(place: GitPlace): HeardRef[] {
+  const refs = gitText(place.top, ["for-each-ref", "--format=%(objectname) %(objecttype) %(refname)", "refs/remotes/origin"]);
+  return refs.split("\n").flatMap((l) => {
+    const [sha, type, name] = l.split(" ");
+    return sha && type && name ? [{ sha, type, name }] : [];
+  });
+}
+const digestOf = ({ sha, name }: HeardRef): string => crypto.createHash("sha256").update(`${sha} ${name}`).digest("hex").slice(0, 12);
+
+export interface Heard {
+  /** Git's refs of the remote that say something of the address it has now. */
+  refs: HeardRef[];
+  /** What dp itself saw there, by branch. */
+  has: ReadonlyMap<string, SeenBranch>;
+  /** Git's log of its refs says something of this address from then on (ms). */
+  since: number;
+}
+
+/** What git and dp heard of the remote, where it leads now. */
+export function heardOf(place: GitPlace, origin: Origin): Heard {
+  const refs = refsOf(place);
+  const after = isAccepted(place, origin) ? acceptedRemote(place.common)?.after : undefined;
+  if (!after) return { refs, has: new Map(), since: -Infinity };
+  const knew = after.knew && new Set(after.knew);
+  return { refs: knew ? refs.filter((r) => !knew.has(digestOf(r))) : [], has: new Map(Object.entries(after.has)), since: Date.parse(after.since) };
+}
+
+/** dp saw that a branch is on this commit at the accepted address; `pushed`: because dp just pushed it. Never throws: what was asked for is done. */
+export function noteSeen(o: { common: string; address: string; branch: string; sha: string; pushed: boolean }, now: () => Date = () => new Date()): void {
+  try {
+    const file = recordFile(RECORD);
+    const entries = readEntries(RECORD, file, FORM);
+    const entry = entries[o.common];
+    if (!entry?.after || entry.address !== o.address) return;
+    const { has } = entry.after;
+    const was = Object.hasOwn(has, o.branch) ? has[o.branch] : undefined;
+    if (!o.pushed && was?.sha === o.sha) return;
+    const seen: SeenBranch = { sha: o.sha, at: o.pushed ? now().toISOString() : (was?.at ?? null) };
+    writeEntries(RECORD, file, FORM, { ...entries, [o.common]: { ...entry, after: { ...entry.after, has: { ...has, [o.branch]: seen } } } });
+  } catch (e) {
+    logError("dp could not note what the remote has:", e);
+  }
+}
 
 /** The address accepted for the repository at `common` (`GitPlace.common`); null: none, or the record of them cannot be used. */
 export function acceptedRemote(common: string): AcceptedRemote | null {
@@ -131,13 +225,23 @@ function readFile(root: string): Obj | null {
   }
 }
 
-/** The address that waits for somebody to accept it. It is only shown, so it does not matter that the file can come with a folder; one that dp would not take is none. */
+/** The address that waits in this project for somebody to accept it. It is only shown, so it does not matter that the file can come with a folder; one that dp would not take is none. */
 export function proposedRemote(root: string): Proposed | null {
   const p = readFile(root)?.proposed;
   if (!isObj(p) || typeof p.address !== "string" || typeof p.at !== "string" || Number.isNaN(Date.parse(p.at))) return null;
   const read = readGitAddress(p.address);
   if ("problem" in read || read.loopback) return null;
   return { address: read.address, by: typeof p.by === "string" ? p.by.slice(0, 200) : null, at: p.at };
+}
+
+/**
+ * The newest address proposed in one of these projects, which share the repository at `common`, unless somebody accepted one there since: they
+ * have one remote together, so it does not matter in which of them it was proposed.
+ */
+export function proposedIn(roots: readonly string[], common: string): Proposed | null {
+  const settled = Date.parse(acceptedRemote(common)?.at ?? "");
+  const open = roots.flatMap((root) => proposedRemote(root) ?? []).filter((p) => !(Date.parse(p.at) < settled));
+  return open.reduce<Proposed | null>((newest, p) => (newest && Date.parse(newest.at) >= Date.parse(p.at) ? newest : p), null);
 }
 
 /** Write the proposal, or take it out (null). Fields dp does not know stay. */
@@ -167,14 +271,13 @@ export function isAccepted(place: GitPlace, origin: Origin): origin is Extract<O
   return origin.kind === "address" && acceptedRemote(place.common)?.address === origin.address.address;
 }
 
-/** Propose an address (`by`: the signed-in person). Proposing the one that is accepted takes back what was proposed. Null: done. */
+/** Propose an address (`by`: the signed-in person). The newest counts, so proposing the one that is accepted takes back what was proposed. Null: done. */
 export function proposeRemote(root: string, typed: string, by: string | null, now: () => Date = () => new Date()): Refused<PushRefusal> | null {
   const { address } = wanted(typed, false);
   return thisRepositoryAlone(() => {
     const place = gitPlace(root);
     if (isRefused(place)) return place;
-    const origin = originOf(place);
-    writeProposal(root, isAccepted(place, origin) && origin.address.address === address ? null : { address, by, at: now().toISOString() });
+    writeProposal(root, { address, by, at: now().toISOString() });
     return null;
   });
 }
@@ -189,6 +292,8 @@ export interface AcceptOrder {
   hostOf: (name: string) => string | null;
   /** It is done in a terminal on the computer that runs dp: only there an address of this computer itself may be set. */
   terminal: boolean;
+  /** The folders of the hub's projects in the repository at `common`: what was proposed there is settled too. */
+  projectsIn?: (common: string) => readonly string[];
   /** Who accepts, for the log. */
   who: string;
 }
@@ -196,6 +301,22 @@ export interface AcceptOrder {
 /** Git's own settings turn this address into another one, or into this one. */
 export const isRewritten = (place: GitPlace, address: string): boolean => place.settings.some((s) => /^url\..*\.(?:insteadof|pushinsteadof)$/s.test(s.key) && !!s.value && address.startsWith(s.value));
 export const REWRITTEN = "Git's settings on the computer that runs dp turn this address into another one (insteadOf). Write the address that git ends up with, or push with git.";
+
+/** Git takes an address for the name of a remote when it has one of that name, in its settings or (a name without "/") in a file of an older git, and goes where that leads. */
+export const isRemoteName = (place: GitPlace, address: string): boolean =>
+  place.settings.some((s) => s.key.startsWith(`remote.${address}.`)) || (!address.includes("/") && ["remotes", "branches"].some((dir) => present(path.join(place.common, dir, address))));
+export const REMOTE_NAME = "Git's settings have another remote whose name is the address of this one, so git could go somewhere else. Remove that remote with git, or push with git.";
+
+/** What was proposed in these projects is settled. Never throws: a proposal that stays is older than what was accepted, and not shown any more. */
+function settle(roots: readonly string[]): void {
+  for (const root of new Set(roots)) {
+    try {
+      writeProposal(root, null);
+    } catch (e) {
+      logError("dp could not take out a proposed address:", e);
+    }
+  }
+}
 
 /** Give the repository this address for `origin`, unless it has it, and record that it was accepted here. Null: done. A ModelError when something is wrong with the order. */
 export async function acceptRemote(root: string, o: AcceptOrder, now: () => Date = () => new Date()): Promise<Refused<PushRefusal> | null> {
@@ -205,22 +326,28 @@ export async function acceptRemote(root: string, o: AcceptOrder, now: () => Date
     const forHost = o.hostOf(o.credential);
     if (forHost === null) throw new ModelError(`There is no saved token "${o.credential}" that is for a git host.`);
     if (forHost !== host) throw new ModelError(`The saved token "${o.credential}" is for ${forHost}, and dp gives it to no other host.`);
+    const not = noTokenTo(address);
+    if (not) throw new ModelError(not);
   }
   const setIt = async (place: GitPlace): Promise<Refused<PushRefusal> | null> => {
     const has = (origin: Origin): boolean => origin.kind === "address" && origin.address.address === address;
     const origin = originOf(place);
     if (origin.kind === "unusable" && !origin.replaceable) return refuse("remote", origin.problem);
     const file = recordFile(RECORD);
-    readEntries(RECORD, file, FORM); // refused before anything is written
+    const was = readEntries(RECORD, file, FORM)[place.common]; // refused before anything is written
+    const another = !has(origin) || (was !== undefined && was.address !== address);
+    const refs = another ? refsOf(place) : [];
+    const at = now().toISOString();
+    const after: After | undefined = another ? { since: at, knew: refs.length > KNEW_MAX ? null : refs.map(digestOf), has: {} } : was?.after;
     if (!has(origin)) {
       if (isRewritten(place, address)) return refuse("remote", REWRITTEN);
       const set = await runGitWrite({ top: place.top, args: ["remote", origin.kind === "none" ? "add" : "set-url", "--", "origin", address], hooks: false, timeoutMs: 20_000 });
-      const after = gitPlace(root);
-      if (isRefused(after)) return after;
-      if (!set.ok || !has(originOf(after))) return refuse("failed", "Git did not take the address into the settings of this repository, so nothing was accepted.");
+      const then = gitPlace(root);
+      if (isRefused(then)) return then;
+      if (!set.ok || !has(originOf(then))) return refuse("failed", "Git did not take the address into the settings of this repository, so nothing was accepted.");
     }
-    writeEntries(RECORD, file, FORM, { ...readEntries(RECORD, file, FORM), [place.common]: { address, credential: o.credential, at: now().toISOString() } });
-    writeProposal(root, null);
+    writeEntries(RECORD, file, FORM, { ...readEntries(RECORD, file, FORM), [place.common]: { address, credential: o.credential, at, ...(after ? { after } : {}) } });
+    settle([root, ...(o.projectsIn?.(place.common) ?? [])]);
     // A terminal says it itself.
     if (!o.terminal) logLine(`The remote of ${place.top} is accepted (by ${o.who}): ${address}${o.credential === null ? "" : `, with the saved token "${o.credential}"`}`);
     return null;

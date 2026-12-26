@@ -1,5 +1,6 @@
 /** The remote of a project (Wave 17c): accepting an address and proposing one, the remotes that dp does not push to, an address with a sign-in in it that is never said, and what makes dp ask again. */
 
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -22,6 +23,32 @@ const common = (dir: string): string => fs.realpathSync(path.join(dir, ".git"));
 const order = (over: Partial<Parameters<typeof acceptRemote>[1]> = {}) => ({ address: ADDRESS, credential: null, hostOf: () => "git.example.org", terminal: false, who: "ann", ...over });
 
 describe("accepting an address", () => {
+  it("a saved token goes to no address with = in it: a setting for just that one would count more than dp's", async () => {
+    const dir = shopRepo();
+    const address = "https://git.example.org/team=a/shop.git";
+    await expect(acceptRemote(dir, order({ address, credential: "gh" }))).rejects.toThrow('The address has a "=" in it');
+    expect([acceptedRemote(common(dir)), git(dir, "remote")]).toEqual([null, ""]);
+    expect(await acceptRemote(dir, order({ address }))).toBeNull();
+    expect(state(dir)).toMatchObject({ refused: null, remote: { address, accepted: true, credential: null } });
+  });
+
+  it("an address that git has a file for, as older ones named a remote, is not asked", async () => {
+    const ssh = standInSsh();
+    const dir = shopRepo();
+    bareRepo(ssh.root);
+    await acceptHere(dir, HERE);
+    for (const [folder, text] of [
+      ["remotes", "URL: git@evil.example:shop.git\n"],
+      ["branches", "git@evil.example:shop.git\n"],
+    ] as const) {
+      put(dir, `.git/${folder}/${HERE}`, text);
+      expect(notPushed(await lookAtRemote(pushAsk(dir))), folder).toMatchObject({ code: "remote", reason: expect.stringContaining("another remote whose name is the address of this one") });
+      fs.rmSync(path.join(dir, ".git", folder), { recursive: true });
+    }
+    expect(ssh.calls()).toEqual([]);
+    expect((await lookAtRemote(pushAsk(dir))).ok).toBe(true);
+  });
+
   it("gives the repository its remote, records it next to the key file, and says who did it", async () => {
     const dir = shopRepo();
     expect(state(dir)).toMatchObject({ hasRemote: false, remote: null, refused: { code: "no-remote" }, known: null });
@@ -31,7 +58,9 @@ describe("accepting an address", () => {
     expect(git(dir, "remote", "get-url", "origin").trim()).toBe(ADDRESS);
     expect(state(dir)).toMatchObject({ refused: null, hasRemote: true, remote: { address: ADDRESS, accepted: true, credential: "gh" } });
     const file = path.join(keyDir(), "git-remotes-accepted.json");
-    expect(JSON.parse(fs.readFileSync(file, "utf-8"))).toEqual({ version: 1, accepted: { [common(dir)]: { address: ADDRESS, credential: "gh", at: expect.any(String) } } });
+    const at = expect.any(String);
+    const entry = { address: ADDRESS, credential: "gh", at, after: { since: at, knew: "", has: {} } };
+    expect(JSON.parse(fs.readFileSync(file, "utf-8"))).toEqual({ version: 1, accepted: { [common(dir)]: entry } });
     expect(fs.statSync(file).mode & 0o777).toBe(0o600);
     // Another one takes its place.
     expect(await acceptRemote(dir, order({ address: HERE }))).toBeNull();
@@ -99,6 +128,66 @@ describe("accepting an address", () => {
   });
 });
 
+describe("what is noted when another address takes the place of one", () => {
+  const record = (): string => path.join(keyDir(), "git-remotes-accepted.json");
+  const branches = (dir: string, n: number): void =>
+    void execFileSync("git", ["update-ref", "--stdin"], { cwd: dir, input: Array.from({ length: n }, (_, i) => `create refs/remotes/origin/b${i} HEAD\n`).join("") });
+  const noted = (dir: string) => acceptedRemote(common(dir))?.after;
+
+  it("what git knew, up to 5,000 branches of it, once; more than that count for nothing", async () => {
+    const dir = shopRepo();
+    git(dir, "remote", "add", "origin", HERE);
+    branches(dir, 5000);
+    expect(state(dir).known).toEqual({ commits: 0, other: 0 });
+    await acceptHere(dir, ADDRESS);
+    const first = noted(dir);
+    expect(first).toEqual({ since: expect.any(String), knew: expect.any(Array), has: {} });
+    expect([first?.knew?.length, new Set(first?.knew).size]).toEqual([5000, 5000]);
+    expect(fs.statSync(record()).size).toBeLessThan(70_000);
+    expect(state(dir).known).toBeNull();
+    await acceptHere(dir, ADDRESS, "gh");
+    expect(noted(dir)).toEqual(first);
+    git(dir, "update-ref", "refs/remotes/origin/one-more", "HEAD");
+    expect(state(dir).known).toEqual({ commits: 0, other: 0 });
+    await acceptHere(dir, HERE);
+    expect(noted(dir)).toMatchObject({ knew: null });
+    git(dir, "update-ref", "refs/remotes/origin/two-more", "HEAD");
+    expect(state(dir).known).toBeNull();
+  });
+
+  it("a branch may be called like a part of JavaScript, and a record in another form accepts nothing", async () => {
+    const ssh = standInSsh();
+    const dir = shopRepo();
+    bareRepo(ssh.root);
+    git(dir, "switch", "-q", "-c", "__proto__");
+    await acceptHere(dir, HERE);
+    pushed(await pushSeen(pushAsk(dir)));
+    expect(Object.keys(noted(dir)?.has ?? {})).toEqual(["__proto__"]);
+    expect(state(dir)).toMatchObject({ known: { commits: 0, other: 0 }, lastPush: { at: expect.any(String) } });
+    git(dir, "switch", "-q", "-c", "constructor");
+    expect(state(dir)).toMatchObject({ known: { commits: 0 }, lastPush: null });
+
+    const doc = fs.readFileSync(record(), "utf-8");
+    const { sha } = Object.values(noted(dir)?.has ?? {})[0] ?? { sha: "" };
+    for (const [from, to] of [
+      ['"knew": ""', '"knew": "x"'],
+      ['"knew": ""', '"knew": []'],
+      ['"knew": ""', '"knew": "", "more": 1'],
+      [sha, "HEAD"],
+      ['"since": "2', '"since": "x'],
+    ] as const) {
+      expect(doc).toContain(from);
+      fs.writeFileSync(
+        record(),
+        doc.replace(from, () => to),
+      );
+      expect(acceptedRemote(common(dir)), to).toBeNull();
+    }
+    fs.writeFileSync(record(), doc);
+    expect(acceptedRemote(common(dir))).not.toBeNull();
+  });
+});
+
 describe("a remote that dp does not push to", () => {
   it.each<[string, string[][], string]>([
     ["several addresses", [["remote", "set-url", "--add", "origin", "https://b.example/x"]], "several addresses"],
@@ -153,6 +242,30 @@ describe("proposing an address", () => {
     expect(state(dir)).toMatchObject({ remote: { address: ADDRESS, accepted: true }, proposed: { address: HERE, by: null }, refused: null });
     proposeRemote(dir, ADDRESS, "tina");
     expect(state(dir).proposed).toBeUndefined();
+  });
+
+  it("in several projects of one repository: the newest counts, and what is older than the accepted one does not", async () => {
+    const top = path.dirname(shopRepo());
+    const [one, two] = [path.join(top, "shop"), path.join(top, "other")];
+    fs.mkdirSync(two);
+    const [a, b, c] = ["a", "b", "c"].map((n) => `git@example.org:${n}.git`) as [string, string, string]; // three names, three addresses
+    const at = (minute: number) => () => new Date(Date.UTC(2100, 0, 1, 0, minute));
+    put(two, PUSH_FILE_REL, JSON.stringify({ proposed: { address: b, by: "bob", at: at(2)().toISOString() } }));
+    const now = () => pushState(pushAsk(one, { around: () => ({ roots: [one, two], projects: ["shop"], mayNot: null }) }), both).proposed;
+    expect(now()).toMatchObject({ address: b, by: "bob" });
+    proposeRemote(one, a, "ann", at(1));
+    expect(now()).toMatchObject({ address: b });
+    proposeRemote(one, c, "ann", at(3));
+    expect(now()).toMatchObject({ address: c, by: "ann" });
+    // A terminal knows nothing of the hub's projects, and yet that settles all that was proposed before.
+    expect(await acceptRemote(one, order({ address: HERE, terminal: true }), at(4))).toBeNull();
+    expect([proposedRemote(one), proposedRemote(two)?.address]).toEqual([null, b]);
+    expect(now()).toBeUndefined();
+    proposeRemote(one, c, "ann", at(5));
+    expect(now()).toMatchObject({ address: c });
+    // Accepted in a hub, it is taken out everywhere.
+    expect(await acceptRemote(one, order({ address: c, projectsIn: () => [one, two, path.join(top, "gone")] }), at(6))).toBeNull();
+    expect([proposedRemote(one), proposedRemote(two)]).toEqual([null, null]);
   });
 
   it("takes the same addresses, and none of this computer", () => {
@@ -218,6 +331,18 @@ describe("the repository's programs", () => {
     fs.rmSync(path.join(dir, ".git"), { recursive: true });
     expect(state(dir)).toMatchObject({ repository: null, hasRemote: false, refused: { code: "no-repository" } });
     expect(notPushed(await lookAtRemote(pushAsk(dir))).code).toBe("no-repository");
+  });
+
+  it("a repository that dp does not read, or whose remote git cannot say: whether there is a remote is not known", async () => {
+    const dir = shopRepo();
+    await acceptHere(dir, HERE);
+    git(dir, "config", "core.repositoryFormatVersion", "1");
+    git(dir, "config", "extensions.something", "x");
+    expect(state(dir)).toMatchObject({ hasRemote: null, remote: null, refused: { code: "outside" } });
+    const own = shopRepo();
+    fs.appendFileSync(path.join(own, ".git/config"), '[remote "origin"]\n\turl\n');
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(state(own)).toMatchObject({ branch: "main", hasRemote: null, remote: null, refused: { code: "failed" } });
   });
 });
 

@@ -7,7 +7,7 @@
  *   never reaches it: dp ends the live groups itself when it exits or gets SIGINT, SIGTERM or SIGHUP.
  * - Its output is capped, its time is limited, and the caller can stop it (`signal`).
  * - The run ends when the program exits, also when a helper it left holds its pipes open; what it left running is ended then.
- * - The caller can have a second way to talk to it (`line`): one more pipe, on descriptor 3, for what must be in no argument, no
+ * - The caller can have a second way to talk to it (`line`): one more pipe, on descriptor 8, for what must be in no argument, no
  *   environment and no file (gitTokenRun.ts).
  * - How it is ended is the caller's choice (`ending`): "kill" is SIGKILL at once. "gentle" is SIGTERM, so that git can take its
  *   lock files away, and SIGKILL five seconds later for what is still there.
@@ -38,7 +38,7 @@ export interface ChildCall {
   stderr: { bytes: number; keep: "start" | "end" };
   ending: "kill" | "gentle";
   /**
-   * Gives the program a pipe on descriptor 3, which everything it starts gets too, and is asked about each line that is written there. A
+   * Gives the program a pipe on descriptor `LINE_FD`, which everything it starts gets too, and is asked about each line that is written there. A
    * text is written back, once, and ends dp's side of the pipe: who reads after that finds nothing. Null: nothing is written now.
    */
   line?: (line: string) => string | null;
@@ -61,7 +61,9 @@ export const GENTLE_MS = 5000;
 /** How long after a SIGKILL the run ends, should the exit not be seen. */
 const UNSEEN_MS = 2000;
 
-/** The most of one line on descriptor 3 that is kept: its start. */
+/** The descriptor of the pipe for `line`. Scripts use the first ones after 2 for themselves ("3>&1"), and 9 for a lock: what they start would then write to the wrong place. */
+export const LINE_FD = 8;
+/** The most of one line there that is kept: its start. */
 const LINE_MAX = 64 * 1024;
 
 /** Ask `line` about each line on the pipe, and write its first answer back. What comes after that is still read, so nobody waits for dp. */
@@ -243,7 +245,14 @@ export function runChild(call: ChildCall): Promise<ChildOutcome> {
       else finish(code === 0 ? { ok: true, ...printed() } : { ok: false, why: "exit", code, signal, ...printed() });
     };
     try {
-      child = spawn(program, args, { shell: false, cwd: call.cwd, env: call.env, stdio: ["pipe", "pipe", "pipe", ...(call.line ? ["pipe" as const] : [])], detached: true, windowsHide: true });
+      child = spawn(program, args, {
+        shell: false,
+        cwd: call.cwd,
+        env: call.env,
+        stdio: ["pipe", "pipe", "pipe", ...(call.line ? [...Array<"ignore">(LINE_FD - 3).fill("ignore"), "pipe" as const] : [])],
+        detached: true,
+        windowsHide: true,
+      });
     } catch (e) {
       finish({ ok: false, why: "start", errno: (e as NodeJS.ErrnoException).code ?? null });
       return;
@@ -261,8 +270,10 @@ export function runChild(call: ChildCall): Promise<ChildOutcome> {
       out.push(b);
     });
     c.stderr?.on("data", (b: Buffer) => err.add(b));
-    const third = c.stdio[3];
-    if (call.line && third instanceof Socket) talk((extra = third), call.line);
+    // The types know of the first five only.
+    const more: readonly unknown[] = c.stdio;
+    const pipe = more[LINE_FD];
+    if (call.line && pipe instanceof Socket) talk((extra = pipe), call.line);
     // A program that does not read its input closes the pipe: that is not an error of the run.
     c.stdin?.on("error", () => {});
     c.stdin?.end(call.stdin, "utf-8");

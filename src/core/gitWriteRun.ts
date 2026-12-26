@@ -97,7 +97,7 @@ export interface GitWriteCall {
   protocols?: string;
   /** Variables for this command alone, over all others. */
   env?: Readonly<Record<string, string>>;
-  /** A pipe on descriptor 3 (`ChildCall.line`). */
+  /** One more pipe to talk to it (`ChildCall.line`). */
   line?: (line: string) => string | null;
   signal?: AbortSignal;
 }

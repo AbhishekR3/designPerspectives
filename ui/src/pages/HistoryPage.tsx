@@ -63,7 +63,7 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
   const [pushing, setPushing] = useState<string | null>(null);
   const [remote, setRemote] = useState<{ project: string; address: string } | null>(null);
   const dialog = pushing !== null || remote !== null;
-  const closedOne = useRef(false);
+  const opener = useRef<Element | null>(null);
 
   // The latest request wins: a reload after a commit must not be overtaken by an older one.
   const asked = useRef(0);
@@ -79,16 +79,14 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
     load();
   }, [load]);
 
-  const { states, loading } = usePushStates(data, isHub);
+  const states = usePushStates(data, isHub);
   const remoteState = remote && states.get(remote.project)?.state;
   // The button that opened a dialog can go away with what the dialog did, also a while after it closed: then the heading takes the focus.
   useEffect(() => {
-    if (dialog) closedOne.current = true;
-    else if (closedOne.current) {
-      if (document.activeElement === document.body) heading.current?.focus();
-      if (!loading) closedOne.current = false;
-    }
-  }, [dialog, loading, states]);
+    if (dialog || !opener.current || opener.current.isConnected) return;
+    opener.current = null;
+    if (document.activeElement === document.body) heading.current?.focus();
+  }, [dialog, data, states]);
 
   return (
     <div className="home" data-testid="history-page">
@@ -131,7 +129,14 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
             const mayCommit = p.git && p.mayCommit;
             const commitPart = changed || (!!mayCommit && (p.noCommitYet || data.projects.length === 1));
             const load = p.git ? states.get(p.project) : undefined;
-            const pushPart = !!load && (!load.state || showsPushLine(p.project, load.state, data.projects.length === 1));
+            const pushPart =
+              !!load &&
+              (!load.state ||
+                showsPushLine(
+                  p.project,
+                  load.state,
+                  data.projects.map((d) => d.project),
+                ));
             if (!commitPart && !pushPart) return null;
             const title = name.get(p.project) ?? p.project;
             const label = isHub ? `${title}: ` : "";
@@ -172,8 +177,14 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
                     name={pushName}
                     also={also}
                     load={load}
-                    onPush={() => setPushing(p.project)}
-                    onRemote={(address) => setRemote({ project: p.project, address })}
+                    onPush={() => {
+                      opener.current = document.activeElement;
+                      setPushing(p.project);
+                    }}
+                    onRemote={(address) => {
+                      opener.current = document.activeElement;
+                      setRemote({ project: p.project, address });
+                    }}
                   />
                 )}
               </div>

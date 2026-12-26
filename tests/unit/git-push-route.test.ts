@@ -4,10 +4,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { acceptedRemote, PUSH_FILE_REL } from "../../src/core/gitRemote.js";
-import { gitJob } from "../../src/core/gitWriteRun.js";
+import { gitBusy, gitJob } from "../../src/core/gitWriteRun.js";
 import { presetRoles, saveRoles } from "../../src/core/roles.js";
 import { setHubPermissions, setRole, usersPath } from "../../src/core/users.js";
-import type { AppOptions } from "../../src/server/app.js";
+import { createApp, type AppOptions } from "../../src/server/app.js";
 import { ROUTE_RULES } from "../../src/server/auth.js";
 import { createHubApp, initHub } from "../../src/server/hub.js";
 import type { ProjectPermission } from "../../src/shared/permissions.js";
@@ -158,6 +158,37 @@ describe("the push routes", () => {
     const { id } = await ok(c.post("/api/drafts", { title: "Plan" }));
     expect((await push(c.at(`draft:${id}`))).status).toBe(200);
     expect(head(there)).toBe(head(dir));
+  });
+
+  it("a person who closes the page while dp asks the remote: git is stopped, and the repository is free again", async () => {
+    const started = path.join(tmpDir(), "started");
+    standInSsh(`touch "${started}"; exec sleep 60`);
+    const dir = shopRepo();
+    await acceptHere(dir, ADDRESS);
+    const app = createApp(dir, { localAdmin: true });
+    const stop = new AbortController();
+    const from = performance.now();
+    const asked = app.request("/api/push/look", { method: "POST", signal: stop.signal });
+    await vi.waitUntil(() => fs.existsSync(started), { timeout: 10_000, interval: 20 });
+    expect(gitBusy(common(dir))).not.toBeNull();
+    stop.abort();
+    expect(await (await asked).json()).toMatchObject({ ok: false, code: "failed", reason: "It was stopped." });
+    expect(performance.now() - from).toBeLessThan(15_000);
+    expect(gitBusy(common(dir))).toBeNull();
+  });
+
+  it("saved credentials that dp cannot read: the state is still told, and no answer says where the file is", async () => {
+    const { dir } = await shopAndServer();
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    const c = local(dir);
+    await acceptHere(dir, "https://127.0.0.1:9/shop.git", "gh");
+    put(dir, ".dp/credentials.json", "{ not json");
+    const state = await c.get("/api/push");
+    expect([state.status, state.json()]).toMatchObject([200, { remote: { accepted: true, credential: "gh" }, tokens: [] }]);
+    const accept = await c.post("/api/push/accept", { address: "https://git.example.org/x.git", credential: "gh" });
+    expect([accept.status, accept.json().detail]).toEqual([422, "dp cannot read its saved credentials. Its log says why."]);
+    expect(state.text + accept.text).not.toContain(path.basename(path.dirname(dir)));
+    expect(said.mock.calls.flat().join("\n")).toContain("is not a credentials file");
   });
 
   it("one OK for the repository's programs: accepted for commits with the hash of the push, both go; and a push from elsewhere takes the wider one", async () => {
@@ -330,6 +361,34 @@ describe("a hub whose projects share a repository", () => {
     expect(head(there)).toBe(head(repo));
     setRole(usersPath(hub), "tina", "architect", "bank");
     expect((await stateOf(tina("till"))).refused).toBeNull();
+  });
+
+  it("the project itself is not named among the others that a person needs `push` in", async () => {
+    const { hub } = await sharedHub(false);
+    const { boss, tina } = await signedIn(hub, "viewer");
+    setRole(usersPath(hub), "tina", "viewer", "till");
+    setHubPermissions(usersPath(hub), "tina", ["credentials"]);
+    expect((await stateOf(tina("till"))).refused?.reason).toContain("you also need the permission `push` in bank.");
+    setRole(usersPath(hub), "tina", "architect", "bank");
+    expect(await stateOf(tina("till"))).toMatchObject({ can: false, canAccept: true, refused: null });
+    expect((await stateOf(boss("till"))).refused).toBeNull();
+  });
+
+  it("an address proposed in one project waits in all of them, and is settled in all", async () => {
+    const { hub, repo } = await sharedHub(false);
+    const { boss, tina } = await signedIn(hub, "none");
+    const [other, third] = ["git@example.org:other.git", "git@example.org:third.git"];
+    await ok(boss("bank").put("/api/push/remote", { address: other }));
+    const seen = await tina("till").get("/api/push");
+    expect(seen.json().proposed).toMatchObject({ address: other, by: "boss" });
+    expect(seen.text, "where it was proposed is not said").not.toContain("bank");
+    await ok(tina("till").put("/api/push/remote", { address: third }));
+    expect((await stateOf(boss("bank"))).proposed).toMatchObject({ address: third, by: "tina" });
+    await ok(boss("till").post("/api/push/accept", { address: third, credential: null }));
+    for (const id of ["till", "bank"]) {
+      expect(await stateOf(boss(id)), id).not.toHaveProperty("proposed");
+      expect(fs.readFileSync(path.join(repo, id, PUSH_FILE_REL), "utf-8"), id).not.toContain("proposed");
+    }
   });
 
   it("a project that this person may not open is not named, and is counted", async () => {

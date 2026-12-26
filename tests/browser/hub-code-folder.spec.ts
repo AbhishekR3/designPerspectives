@@ -368,14 +368,14 @@ test("removing with files says the history goes, and looks again when a commit w
 
   await byId(page, "project-remove-shop").click();
   await byId(page, "remove-project-delete-files").click();
-  await expect(byId(page, "remove-project-history")).toHaveText("Its history goes too: 1 commit.");
+  await expect(byId(page, "remove-project-history")).toHaveText("Its history goes too: 1 commit, which was never pushed.");
   await expect(byId(page, "remove-project-paths")).toContainText("shop");
   write(path.join(root, "architecture", "note.md"), "A note.\n");
   git(root, "add", "architecture");
   git(root, "commit", "-q", "-m", "second");
   await byId(page, "remove-project-delete").click();
   await expect(byId(page, "remove-project-error")).toContainText("Look again");
-  await expect(byId(page, "remove-project-history")).toHaveText("Its history goes too: 2 commits.");
+  await expect(byId(page, "remove-project-history")).toHaveText("Its history goes too: 2 commits, none of them was ever pushed.");
   expect(commits(root)).toBe(2);
   expect(entryOf(hub, "shop")).toBeDefined();
   await byId(page, "remove-project-delete").click();

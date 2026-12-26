@@ -53,7 +53,7 @@ describe("an entry from an older dp", () => {
     }
     const before = entries(dir);
     expect(s.get("gh")).toBe(TOKEN); // writes the "last used" stamp
-    s.recordTest("gl", "works");
+    expect(s.recordTest("gl", "works", s.seal("gl"))).toBe(true);
     s.update("ot", { note: "still the same" });
     expect(entries(dir).map((e) => e.value)).toEqual(before.map((e) => e.value));
     expect(entries(dir).some((e) => "host" in e)).toBe(false);
@@ -341,8 +341,7 @@ describe("Test connection for a git token", () => {
       s.add({ name: "gh", provider, value: TOKEN, ...(provider === "other" ? { host } : {}) });
       const { asked, run } = remote(works);
       expect(await run(s)).toMatchObject({ name: "gh", result: "works", saved: true });
-      expect(asked).toEqual([{ roots: ["/one", "/two"], name: "gh", host, user, token: TOKEN, mask: expect.any(Function) }]);
-      expect(asked[0]!.mask("password=hunter2-hunter2")).not.toContain("hunter2");
+      expect(asked).toEqual([{ roots: ["/one", "/two"], name: "gh", host, user, token: TOKEN }]);
       expect(info(s).lastTested?.result).toBe("works");
       expect(info(s).lastUsed).toBeNull();
     }
@@ -366,6 +365,20 @@ describe("Test connection for a git token", () => {
     const reason = "The server answered without asking for the token, so this does not say whether the token works.";
     expect(await remote({ result: "works", reason, record: false }).run(s)).toMatchObject({ result: "works", reason, saved: false });
     expect(fs.readFileSync(file(dir), "utf-8")).toBe(before);
+  });
+
+  it("a new value was not tested: the last result goes, and one that comes after it is not kept", async () => {
+    const { s } = storeOf();
+    s.add({ name: "gh", provider: "github", value: TOKEN });
+    expect(await remote(works).run(s)).toMatchObject({ saved: true });
+    s.update("gh", { note: "the same value" });
+    expect(info(s).lastTested?.result).toBe("works");
+    s.rotate("gh", `${TOKEN}-2`);
+    expect(info(s).lastTested).toBeNull();
+    // Another person saves a new one while the old one is tested.
+    const test: GitTokenTest = async () => (s.rotate("gh", `${TOKEN}-3`), works);
+    expect(await testCredential(s, "gh", { fetch: noFetch, root: s.root, git: { roots: () => ["/one"], test } })).toMatchObject({ result: "works", saved: false });
+    expect(info(s).lastTested).toBeNull();
   });
 
   it("locked: no remote is asked, also when the host was changed in the file", async () => {

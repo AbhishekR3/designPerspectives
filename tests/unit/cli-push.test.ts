@@ -36,7 +36,7 @@ describe("dp push", () => {
   it("--set-remote sets and accepts an address and stops; then dp push says what goes and pushes it; then there is nothing left", async () => {
     const ssh = standInSsh();
     const [dir, bare] = [shopRepo(), bareRepo(ssh.root)];
-    expect(await dp([dir])).toEqual({ status: PUSH_EXIT.refused, stdout: "", stderr: "This repository has no remote to push to yet.\n" });
+    expect(await dp([dir])).toEqual({ status: PUSH_EXIT.refused, stdout: "", stderr: "This repository has no remote to push to yet. Set one with dp push --set-remote ADDRESS.\n" });
     expect(await dp([dir, "--set-remote", ADDRESS])).toEqual({ status: PUSH_EXIT.done, stdout: `dp pushes this project to ${ADDRESS} from now on.\n`, stderr: "" });
     expect(accepted(dir)).toMatchObject({ address: ADDRESS, credential: null });
     expect(ssh.calls()).toEqual([]);

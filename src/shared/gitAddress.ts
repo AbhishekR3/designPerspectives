@@ -6,7 +6,7 @@
  * address that all of them read alike is taken. So no sign-in in it, no query, no escape that hides a character, no odd host.
  */
 
-import { isLinkLocal, isLoopback } from "./hostNames.js";
+import { isLinkLocal, maybeLoopback } from "./hostNames.js";
 
 export interface GitAddress {
   /** As it was typed. */
@@ -14,7 +14,7 @@ export interface GitAddress {
   kind: "https" | "ssh";
   /** In lower case, with a port when it is not the usual one (443 for https, 22 for ssh): what a saved token's host is compared with. */
   host: string;
-  /** This computer itself. */
+  /** This computer itself, or a name that can stand for it. */
   loopback: boolean;
 }
 
@@ -45,12 +45,13 @@ function readHost(host: string, port: string | undefined, usual: number): { host
   const at = reached(host);
   if (at === null) return { problem: `"${host}" is not the name of a host.` };
   if (isLinkLocal(at)) return { problem: "This is a link-local or cloud-metadata address (169.254.x.x, fe80::, a metadata host name): that is never a git server." };
-  if (at === "0.0.0.0" || at === "[::]") return { problem: `"${host}" stands for no host.` };
+  // The last is 0.0.0.0 inside an IPv6 address. A connection to one of them ends at this computer.
+  if (at === "0.0.0.0" || at === "[::]" || at === "[::ffff:0:0]") return { problem: `"${host}" stands for no host.` };
   const n = port === undefined ? usual : Number(port);
   if (n < 1 || n > 65535) return { problem: `"${port}" is not a port.` };
   // A number that is an address in another form would be another name for a host that is saved under its own.
   if (at !== host.toLowerCase()) return { problem: `Write the host "${host}" as ${at}.` };
-  return { host: n === usual ? at : `${at}:${n}`, loopback: isLoopback(at) };
+  return { host: n === usual ? at : `${at}:${n}`, loopback: maybeLoopback(at) };
 }
 
 /** What is wrong with the path of an address, as a sentence, or null. */

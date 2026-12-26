@@ -70,7 +70,7 @@ describe("Test connection for a git token, against a server", () => {
     const c = client(dir, { keys });
     expect((await c.post("/api/credentials/deploy/test")).json()).toMatchObject({
       result: "works",
-      reason: "The server answered without asking for the token, so this does not say whether the token works.",
+      reason: "The server answered without asking dp for the token: anyone may read there, or this computer has a sign-in of its own for it. So this does not say whether the token works.",
       saved: false,
     });
     expect(server.requests.length).toBeGreaterThan(0);
