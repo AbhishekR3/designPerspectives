@@ -71,6 +71,8 @@ const HARMLESS: Readonly<Record<string, readonly string[] | "*">> = {
   rerere: ["enabled"],
   color: "*",
   column: "*",
+  branch: "*", // where a branch is pulled from and pushed to, and what editors note beside it for each new branch
+  gui: "*", // the windows of `git gui`; its tools are `guitool`
   log: ["date"],
   diff: ["algorithm", "renames"],
   // Not "submodulesummary": it starts `git log` in each submodule, with that repository's own settings.
@@ -103,11 +105,10 @@ const HARMLESS: Readonly<Record<string, readonly string[] | "*">> = {
 };
 /** The same for settings of one thing: a remote, a branch, a submodule, an address. */
 const HARMLESS_OF_ONE: Readonly<Record<string, readonly string[]>> = {
-  remote: ["url", "fetch", "tagopt", "prune"],
-  branch: ["remote", "merge", "rebase", "description"],
+  remote: ["url", "fetch", "tagopt", "prune", "gh-resolved"],
   submodule: ["url", "active"],
   gc: ["reflogexpire", "reflogexpireunreachable"],
-  lfs: ["access"],
+  lfs: ["access", "locksverify"],
 };
 /** Harmless only while they are on: turned off, a file name can reach into `.git`. */
 const HARMLESS_ON: ReadonlySet<string> = new Set(["core.protecthfs", "core.protectntfs"]);
@@ -140,7 +141,6 @@ const NO_PROGRAM: Readonly<Record<string, readonly string[] | "*">> = {
   url: "*",
   credential: "*",
   remote: "*",
-  branch: "*",
   include: ["path"], // what is in the file it names is listed on its own
   includeif: "*",
 };

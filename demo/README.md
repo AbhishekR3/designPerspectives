@@ -441,6 +441,19 @@ While you work on a draft, others change the main model. This stop makes such a 
 
 If you go straight to **Apply…** while there is a conflict, the dialog lists it and offers **Update this draft first**.
 
+### 33. Commit the change from History
+
+dp can commit the model folder itself, with a message that says what changed. It commits only `architecture/`, and dp does not push. You need git, with your name and email set in its settings.
+
+1. In the main model, open the containers of **Internet Banking System**, click **Payments Service**, change its **Description** and click outside the field.
+2. Press **Home**, the house at the top of the side bar on the left, then **History**. Above the commits, a box says **not committed yet** and counts what changed. Press **Commit…** in it.
+3. The panel names the repository and the branch, and who the commit will name (from your git settings). Open the line **N files in `architecture/` to commit** to see which ones go in: whatever differs from the last commit, so changes from earlier stops are in too.
+4. **Title** already holds a suggestion, for example _change container Payments Service_, after `arch(<your folder's name>):`. Write a line under **Why**. Below, **dp adds this to the message** shows the list of changes as dp will write it.
+5. Press **Commit**. The panel says how many files went in and gives the commit's short hash. Press **Done**: the commit is first in the list, with what it changed.
+6. To have dp commit on its own when you apply a draft, open **Commit…** again and tick **Commit each time a draft is applied**. Untick it when you are done. In a terminal, `dp commit --on-apply off` does the same.
+
+`dp commit -m "A title"` commits from a terminal. If a repository has hooks or settings of its own that could start a program, dp lists them and asks for one OK before it commits.
+
 ### Start your own
 
 When you are done, run `dp serve` in your own project folder. It starts from an empty model and asks "How do you want to start?": from the code in that folder (stop 14), or by hand. Copying the demo's patterns is a good start: an owner and a runbook link on every container, a Tier tag, SLOs in a details table, and one flow for each of your most important user journeys.

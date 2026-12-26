@@ -781,7 +781,17 @@ export function program(): Command {
           );
         }
         if (state.refused) return refuse(state.refused.reason);
-        const answer = await commitModel(ask, { text: { title: first || (state.suggested?.title ?? ""), why }, of: state.of });
+        // Ctrl+C stops git. dp stays until git's index is as it was; a second Ctrl+C ends dp at once.
+        const stop = new AbortController();
+        const quiet = (): void => void (["SIGINT", "SIGTERM"] as const).forEach((sig) => process.off(sig, onSignal));
+        const onSignal = (sig: NodeJS.Signals): void => {
+          if (!stop.signal.aborted) return stop.abort();
+          quiet();
+          process.kill(process.pid, sig);
+        };
+        for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, onSignal);
+        const answer = await commitModel({ ...ask, signal: stop.signal }, { text: { title: first || (state.suggested?.title ?? ""), why }, of: state.of });
+        quiet();
         if (!answer.ok) return refuse(answer.reason, answer.output);
         const done = answer.commit;
         console.log(terminalLine(`${committedText(done).slice(0, -1)}: ${done.subject}`));

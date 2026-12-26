@@ -67,6 +67,8 @@ export interface CommitAsk {
   canAccept: boolean;
   /** Takes secrets out of a text that is shown. Null: it could not, so the text is not shown. */
   mask: (text: string) => string | null;
+  /** Stops git, and what the commit left behind is taken away. */
+  signal?: AbortSignal;
 }
 
 /** What to commit. */
@@ -100,10 +102,29 @@ function personOf(settings: readonly GitSetting[], as: "author" | "committer"): 
 const otherCommitter = (author: GitPerson | null, committer: GitPerson | null): { committer?: GitPerson } =>
   committer && (committer.name !== author?.name || committer.email !== author.email) ? { committer } : {};
 
+/**
+ * Whether git holds changes that it put aside for a merge or a pull (`--autostash`). After any commit it puts them into the files and
+ * looks at its status then, with whatever `.gitmodules` they brought: files change that nobody was shown, and programs of a submodule
+ * can start. It is a ref, so it need not be a file of its own.
+ */
+function heldBack(top: string): boolean {
+  try {
+    return gitText(top, ["rev-parse", "--verify", "--quiet", "MERGE_AUTOSTASH"]).trim() !== "";
+  } catch (e) {
+    if (e instanceof Error && "status" in e && e.status === 1) return false;
+    throw e;
+  }
+}
+const HELD_BACK = refuse(
+  "in-progress",
+  "Git put changes of yours aside for a merge or a pull (MERGE_AUTOSTASH), and would put them into your files with the next commit. Finish that merge or pull with git, then commit.",
+);
+
 /** Why there can be no commit there now, whatever the files are. Cheap: it looks at a few files of git's. */
 function blocked(place: GitPlace): Refused | null {
   const going = GOING_ON.find(([file]) => present(path.join(place.gitDir, file)));
   if (going) return refuse("in-progress", `Finish or stop the ${going[1]} that is going on in this repository, then commit.`);
+  if (heldBack(place.top)) return HELD_BACK;
   if (place.branch === null) return refuse("detached", "This repository is on a single commit, not on a branch, so a new commit would belong to none. Switch to a branch with git, then commit.");
   const lock = ["index.lock", "HEAD.lock"]
     .map((f) => path.join(place.gitDir, f))
@@ -397,6 +418,7 @@ async function commitNow(ask: CommitAsk, order: CommitOrder, place: GitPlace): P
       input: sameList(unknown),
       timeoutMs: ADD_LIMIT_MS,
       hooks: false,
+      signal: ask.signal,
     });
     index.afterAdd(unknown);
     if (!added.ok) return undone(whyNot(added, ADDING), added);
@@ -417,6 +439,7 @@ async function commitNow(ask: CommitAsk, order: CommitOrder, place: GitPlace): P
     input: sameList(paths.map(literalPath)),
     timeoutMs: COMMIT_LIMIT_MS,
     hooks: true,
+    signal: ask.signal,
     settings,
     reflog: words,
   });
@@ -474,6 +497,7 @@ function stillSo(ask: CommitAsk, was: GitPlace, plan: Plan, asked: readonly Chan
   const now = planOf(place);
   if (isRefused(now)) return now;
   if (!samePlace(place, was) || now.head !== plan.head) return MOVED;
+  if (heldBack(place.top)) return HELD_BACK;
   if (asked === null && now.of !== plan.of) return refuse("changed", CHANGED);
   const found = new Set(now.files.map((f) => JSON.stringify(asShown(f))));
   if (asked?.some((f) => !found.has(JSON.stringify(asShown(f))))) return SAVED_SINCE;
@@ -530,16 +554,17 @@ function whyNot(o: NotDone, { limitMs, who, no: said }: GitStep): Refused {
       : refuse("failed", `dp could not start git (${o.errno ?? "error"}). ${nothing}`);
   }
   if (o.why === "timeout") return refuse("timeout", `${who} took longer than ${limitMs / 1000} seconds, so dp stopped it. ${nothing}`);
-  if (o.why !== "exit") return refuse("failed", `The commit was stopped. ${nothing}`);
+  if (o.why !== "exit" || o.signal !== null) return refuse("failed", `The commit was stopped. ${nothing}`);
   if (/\.lock': File exists/.test(o.stderr.toString("utf-8"))) return refuse("locked", `Another git command was running in this repository at the same time. ${nothing} Try again.`);
   return refuse(said.code, `${said.reason} ${nothing}`);
 }
 
 /** What went wrong when the commit was there already. */
-const wentWrongAfter = (o: NotDone): string =>
-  o.why === "timeout"
-    ? `After the commit, a hook of this repository took longer than ${COMMIT_LIMIT_MS / 1000} seconds, so dp stopped it.`
-    : "After the commit, git or a hook of this repository ended with an error.";
+function wentWrongAfter(o: NotDone): string {
+  if (o.why === "timeout") return `After the commit, a hook of this repository took longer than ${COMMIT_LIMIT_MS / 1000} seconds, so dp stopped it.`;
+  if (o.why === "cancelled") return "After the commit, a hook of this repository was stopped.";
+  return "After the commit, git or a hook of this repository ended with an error.";
+}
 
 const escaped = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 

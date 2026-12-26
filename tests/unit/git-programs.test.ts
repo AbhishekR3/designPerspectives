@@ -47,6 +47,12 @@ describe("what a repository names", () => {
       ["status.showUntrackedFiles", "all"],
       ["core.sparseCheckout", "true"],
       ["index.sparse", "true"],
+      // What an editor and other programs note in passing, one for each new branch: asking again for those would stop every commit.
+      ["branch.feature/pay.vscode-merge-base", "origin/main"],
+      ["branch.autoSetupMerge", "always"],
+      ["remote.origin.gh-resolved", "base"],
+      ["gui.geometry", "887x427+52+52 171 192"],
+      ["lfs.https://example.com/shop.git/info/lfs.locksverify", "true"],
     ] as const) {
       git(dir, "config", key, value);
     }
@@ -69,6 +75,7 @@ describe("what a repository names", () => {
       ["gc.recentObjectsHook", "run.sh"],
       ["status.submoduleSummary", "true"],
       ["pull.twohead", "mine"],
+      ["guitool.make.cmd", "run.sh"],
     ];
     for (const [key, value] of settings) git(dir, "config", key, value);
     expect(names(dir).sort()).toEqual(["hook post-commit", "hook pre-commit", ...settings.map(([key]) => `setting ${key.toLowerCase()}`)].sort());
@@ -177,7 +184,7 @@ describe("what a repository names", () => {
       [`remote.${at}.uploadpack`, "run.sh"],
       ["remote.origin.pushurl", at],
       [`includeIf.gitdir:${at}.path`, "/nowhere"],
-      [`branch.${at}.thing`, "1"],
+      [`thing.${at}.other`, "1"],
       [`filter.${key}.clean`, "run.sh"],
       ["sendemail.smtpPass", "s3cr3t-w0rd"],
       [`filter.${"n".repeat(300)}.clean`, "run.sh"],
@@ -186,7 +193,7 @@ describe("what a repository names", () => {
     }
     const { list } = programs(dir);
     expect(list.map((p) => p.name)).toEqual(
-      expect.arrayContaining(["url.….insteadof", "http.….sslverify", "credential.….helper", "remote.….uploadpack", "remote.….pushurl", "includeif.….path", "branch.….thing", "sendemail.smtppass"]),
+      expect.arrayContaining(["url.….insteadof", "http.….sslverify", "credential.….helper", "remote.….uploadpack", "remote.….pushurl", "includeif.….path", "thing.….other", "sendemail.smtppass"]),
     );
     expect(list.map((p) => p.name)).toContain(`filter.${"n".repeat(193)}… (113 more characters)`);
     expect(JSON.stringify(list)).not.toMatch(/s3cr3t|example\.com|abcdefghijklm/);

@@ -43,6 +43,37 @@ function withSubmodule(name = "sub"): { dir: string; ran: () => boolean } {
   return { dir, ran: () => fs.existsSync(mark) };
 }
 
+describe("changes that git put aside for a merge (MERGE_AUTOSTASH)", () => {
+  // After any commit git puts them into the files and looks at its status, with the .gitmodules they brought: another name, and a yes to looking in.
+  it.for(["a file", "packed-refs", "reftable"])("as %s: no commit is made, so nothing is put into the files and no filter starts", async (kept, { skip }) => {
+    const { dir, ran } = withSubmodule();
+    if (kept === "reftable") {
+      try {
+        git(dir, "refs", "migrate", "--ref-format=reftable");
+      } catch {
+        skip(); // git before 2.46 cannot
+      }
+    }
+    const modules = fs.readFileSync(path.join(dir, ".gitmodules"), "utf-8");
+    put(dir, ".gitmodules", modules.replace('"sub"', '"evil"'));
+    put(dir, "architecture/extra.txt", "from the stash\n");
+    git(dir, "add", "architecture/extra.txt");
+    const stash = git(dir, "stash", "create").trim();
+    git(dir, "reset", "-q", "--hard");
+    if (kept === "packed-refs") fs.appendFileSync(path.join(dir, ".git/packed-refs"), `${stash} MERGE_AUTOSTASH\n`);
+    else git(dir, "update-ref", "MERGE_AUTOSTASH", stash);
+    put(dir, "sub/a.txt", "three\n");
+    put(dir, "architecture/note.txt", "x\n");
+    const before = head(dir);
+    const seen = git(dir, "rev-parse", "--verify", "--quiet", "MERGE_AUTOSTASH").trim();
+    expect(seen).toMatch(/^[0-9a-f]{40}$/);
+    const mark = ran();
+    expect(refused(await commit(dir))).toMatchObject({ code: "in-progress", reason: expect.stringContaining("(MERGE_AUTOSTASH)") });
+    expect(commitState(askFor(dir)).refused?.code).toBe("in-progress");
+    expect([head(dir), ran(), fs.existsSync(path.join(dir, "architecture/extra.txt"))]).toEqual([before, mark, false]);
+  });
+});
+
 describe("a checked-out submodule", () => {
   it.each(["sub", 'a b/\u00fc "q"', "x.y"])("named %s: its filter does not start when git finds nothing to commit, and every commit says so to git", async (name) => {
     const { dir, ran } = withSubmodule(name);

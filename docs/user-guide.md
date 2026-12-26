@@ -4,7 +4,7 @@ Everything designPerspectives (dp) does today, feature by feature. For a short i
 
 `dp help WORDS` and the search in the app's help card (press `?`) find the same text.
 
-**On this page:** [At a glance](#at-a-glance) · [Install](#install) · [Five-minute start](#five-minute-start) · [Bring in an existing codebase](#bring-in-an-existing-codebase) · [BMO](#bmo-the-optional-assistant) · [Commands](#commands) · [Home page, hub and catalog](#home-page-hub-and-shared-catalog) · [Sign-in and roles](#sign-in-and-roles-optional) · [Files](#files) · [Features](#features)
+**On this page:** [At a glance](#at-a-glance) · [Install](#install) · [Five-minute start](#five-minute-start) · [Bring in an existing codebase](#bring-in-an-existing-codebase) · [BMO](#bmo-the-optional-assistant) · [Commands](#commands) · [Home page, hub and catalog](#home-page-hub-and-shared-catalog) · [Committing the model](#committing-the-model) · [Sign-in and roles](#sign-in-and-roles-optional) · [Files](#files) · [Features](#features)
 
 ## At a glance
 
@@ -208,6 +208,7 @@ prompt that does not fit before sending it. The size is an estimate that can be 
 | `dp check [PATH]`                     | Check the model, its drafts and its code mapping. Also `dp validate`. Exit code 0 OK, 1 problems, 2 no model. A warning that someone acknowledged is not printed and is counted in the last line. Which rules run is set in the project (the Rules page); an information line names what is switched off there. One information line counts the comment threads (never a warning or an error).                                                                                                                                                                                                             | `--fail-on warn\|error` what fails the check: problems only (`error`, the default), or warnings that nobody acknowledged too (`warn`); `--strict` the same as `--fail-on warn`; `--preset NAME` run the rules of a preset (`c4-basics`, `structure`, `data`, `microservices`, `event-driven` or `security-basics`) too, for this check only (repeat for more); `--json` print the result as JSON (errors, warnings, infos, comment counts, findings, the acknowledged count, stale acknowledgements and what was not checked); `--code-root DIR`; `--hub` check every project and the catalog                                                                                                                                                                                                                     |
 | `dp checklist [PATH]`                 | List the project's checklist: each item with its state (open, done, skipped or wrong), its answer, and what dp found for the items it checks itself; then the [design reviews](#design-review-by-hand), each row with its verdict and note. The counts at the end leave the rows out. It reads the main model on disk and changes nothing. Exit code 0 whatever the state, 2 no model. | `--json` |
 | `dp diff [PATH]`                      | What changed since a git branch, tag or commit, with the count of new comment threads and replies.                                                                                                                                                                                                                                                                           | `--base REF`; `--head REF`; `--format md\|json`; `--out FILE`; `--exit-code`; `--no-code`; `--code-root DIR`                                                                                                                                                                                                         |
+| `dp commit [PATH]`                    | Commit the `architecture/` folder to git, and nothing else ([Committing the model](#committing-the-model)). Exit code 0 committed or set, 1 refused, failed or nothing to commit, 2 no model. | `-m TEXT` (`--message`); `--on-apply on\|off` (set commit on apply, and stop); `--accept-programs`; `--also-elsewhere` (with `--accept-programs`) |
 | `dp metrics [PATH]`                   | How the parts of the model depend on each other: Ca, Ce, instability and cycles for each system, container and component, counted from the model's lines. Exit code 0 OK, 1 a model that cannot be measured (or a wrong option), 2 no model.                                                                                                                                 | `--level system\|container\|component`; `--json`; `--csv`                                                                                                                                                                                                                                                            |
 | `dp export html [PATH]`               | Write a read-only snapshot of one project as a folder that opens in a browser with no server (from a web host or from disk). Without `--yes` it only prints the report of what the export holds and writes nothing. Exit code 0 OK, 1 refused, 2 no model or unreadable version. | `--out DIR` (required); `--model main\|ref:<git ref>`; `--as ROLE`; `--with` / `--without` lists; `--date YYYY-MM-DD`; `--allow-secret-looking FIELD`; `--code-root DIR`; `--yes` to write |
 | `dp export csv [PATH]`                | Write the model's elements as CSV: ID, name, type, parent, technology, owner (shown, with where it is inherited from) and one column per tag group. Exit code 0 OK, 1 refused, 2 no model or unreadable version. | `--model main\|ref:<git ref>`; `--out FILE` (with a byte order mark; without it the text goes to standard output) |
@@ -304,7 +305,7 @@ Each project is an ordinary project folder, inside the hub folder. Architects ad
 home page with **New project**. It asks how to start: from existing code (with or without an LLM), by hand (with
 or without LLM help), the demo, a model that is already in a folder, or a copy of another project's model. For existing
 code or an existing model, put its folder into the hub's folder first, and pick it from the list. Every other start
-makes a new folder. When a folder brings settings of its own (roles, a "not a secret" list), dp says what they
+makes a new folder. When a folder brings settings of its own (roles, a "not a secret" list, commit on apply), dp says what they
 change and asks before it uses them. An architect (the hub permission `hub.admin`) can remove a project from the home
 page: first it is unlisted from the hub and its files stay; then, in a separate confirmed step, its
 files can be deleted too. Only a folder dp made inside the hub goes whole; for any other project only
@@ -325,7 +326,7 @@ from that person everywhere in the hub.
 
 **History** (`#/history`) lists the git commits that changed the models, each with what it changed
 (added, changed, removed objects, by project) and a link to that version compared with the one
-before, plus what is not committed yet. dp only reads git; commit with your usual tools.
+before, plus what is not committed yet. **Commit…** there commits the model folder ([below](#committing-the-model)).
 
 **Credentials** (architects): keys and tokens dp uses to reach other services. Values are always sealed
 (AES-256-GCM) in `.dp/credentials.json`, never in git, and never shown again after saving; the list shows
@@ -333,6 +334,112 @@ name, provider, scopes, dates and whether a value is locked. The sealing key is 
 set it; otherwise dp creates a key file on the first save at `~/.config/dp/credentials.key` (or under
 `$XDG_CONFIG_HOME/dp/`), outside every project. Each row has **Test**, which makes one free call to the
 provider. **Back up…** and **Restore…** write and read one file protected by a passphrase you type.
+
+## Committing the model
+
+dp can turn what changed in a project's `architecture/` folder into a git commit, with a message that says what
+changed. You can also go on committing with git yourself. dp does not push or pull.
+
+**What a commit holds:** every file under `architecture/` that differs from the last commit (the model, layout,
+decisions, drafts, comments, checklist, reference notes and attached files), and nothing else. What you have
+staged elsewhere stays staged. Code is never committed, planned code edits included. New files that git ignores
+are left out, and so are BMO's hand-off prompts and suggestions under `architecture/import/`. Some files dp leaves
+to git, and names with the reason: one that git already has and keeps in another form (Git LFS, a filter), which
+dp cannot compare (commit it with git); a changed one that git was told to leave as it is (skip-worktree); and a
+changed one that dp keeps out of git although git already has it (the hand-off files above; take it out with
+`git rm --cached`). Removing such a file is committed like any other removal. Linked copies from the shared catalog that are
+waiting in `workspace.json` go in and are listed with the changes; dp never commits them on its own.
+
+**In the app.** Open **History** (in the side bar of the home pages) and press **Commit…** beside "not committed
+yet". The button is there only for a project in a git repository where you hold `commit`, on a server that is not
+read-only. The panel names the repository, the branch and who the commit will name (from git's own settings on the
+computer that runs dp, not from who is signed in), and lists the files. You write the **Title** (dp suggests one)
+and, if you want, **Why**; dp shows the rest of the message. Press **Commit**.
+
+**The message:**
+
+```
+arch(<project>): <title>
+
+Why: <your text>
+
+Changes: 1 added, 2 changed, 0 removed
+~ container API Application
++ container Payments API
+~ system Mainframe Banking System
+Also: layout, 1 draft, 3 comments
+
+Draft: <id>
+Applied-by: <person>
+```
+
+`<project>` is the project's ID in a hub, else its folder's name. The first line is cut at 72 characters. The
+changes are the model in the last commit against the model in this one, at most 50 lines. `Also:` names what else
+is in the commit. `Draft:` and `Applied-by:` are on a commit made by an apply; a commit by hand says
+`Committed-by:`. The two lines that name a person are there only with sign-in on. When the commit holds no change
+of the model, the message says `Changes: 0 added, 0 changed, 0 removed` and `(nothing in the model itself)`. If
+the model in the last commit cannot be read, you can still commit the repair; the message then says
+`Changes: not known` and `(dp could not read the model in the commit before)`.
+
+**After a commit** dp says how many files are in it, whoever put them there. It can also answer that a new commit
+is there and it cannot tell whether it is the one it asked for, or that it could not see whether the commit was
+made: look with git before you commit again. To know its own commit, dp has git write `commit (dp 1a2b3c4d)`, with
+a random number, in its log of where the branch was, so `git reflog` shows these words.
+
+It also says what is not as it asked: files in the commit that dp did not ask for or with other
+content, files that are missing from it, a problem after the commit (a hook that failed or ran too long), and a
+committer who is not the author.
+
+**From the terminal.** `dp commit [PATH]` commits with the title dp suggests; `-m` gives your own (the first line
+is the title, the rest the why). It prints the commit's short hash, the number of files and the first line, then
+what is said after a commit (above) and the files left to git. Exit code 0 committed (or the setting set), 1 refused or failed (nothing
+to commit included), 2 no model.
+
+**When a draft is applied.** Tick **Commit each time a draft is applied** in the panel, or run
+`dp commit --on-apply on` (`off` to stop). It is off by default and counts only on the computer where someone
+switched it on: a `.dp/commit.json` that came with a folder is ignored, and the panel and `dp commit` say so. The
+Apply dialog then says on which branch dp will commit, or why it cannot. The draft's title and
+description become the title and the why. dp commits what the apply wrote under `architecture/`, and the attached
+files the model then refers to. Those files go in whole, so uncommitted changes that were already in them go in
+too, and are listed. A commit that is refused does not undo the apply: the change stays uncommitted. Everyone who
+may apply causes the commit, also without `commit`; such a person is told numbers and reasons, not the files. The
+Apply dialog also says when programs that the repository names may start code that the draft writes, and it cannot be closed
+while it applies. While dp is committing, an apply that writes code files, and undoing or redoing one, is refused:
+try again when the commit has ended.
+
+**Undo** of an apply that dp committed changes the files only. The commit stays, the notice says so, and what Undo
+wrote is a new change that is not committed. After a redo nothing is said of the commit. (dp knows only of commits
+that the running server made.)
+
+**Hooks and settings of the repository.** A commit runs the repository's hooks, as a commit by hand does, and a
+folder that came as an archive or a copy can bring hooks and settings that start programs. So when the repository
+has hooks, or settings of its own that are not plainly harmless, dp lists them under **Programs of this
+repository** and commits only after one OK on the computer that runs dp: a person who may run the hub
+(`hub.admin`) presses **Accept these programs** in a browser on that computer (while `dp serve` answers that
+computer alone, without `--allow-host`), or someone runs `dp commit --accept-programs` there. dp asks again only
+when they change. Scripts inside the project that a hook calls are not covered. So the OK counts only for a
+person with `hub.admin` who asks from that computer (with sign-in off, you); tick **Also for commits asked for from
+another computer, or by someone without the permission to run the hub** (or add `--also-elsewhere`) to allow the
+others too. git signs with your key only for that same person there
+(and for `dp commit`). While `dp serve` can be reached from other computers, nobody counts as asking from that one.
+
+**What dp refuses**, with the reason in words:
+
+- git missing or older than 2.26 (2.34 for a new file in a sparse checkout); no repository; a repository whose files are not all in its own folder (a linked
+  `.git`, settings or links that lead elsewhere, a link anywhere git keeps its branches and logs), a form of git
+  dp does not know, or more than 50,000 branches and logs;
+- a merge, rebase, cherry-pick, revert or bisect going on, or changes that git put aside for a merge or a pull (git
+  would put them into your files with the next commit); no branch, a branch that stands for another branch (a symbolic ref) or whose name dp cannot read; conflicts left in `architecture/`; another git command running there;
+- a model folder that git has under two spellings (commit the rename with git first);
+- submodules with names dp cannot hand to git (dp keeps git out of submodules), or a hooks folder with more than
+  200 files or 5 MB;
+- no `user.name` or `user.email` set;
+- a `.gitignore` that ignores the model folder; more than 20,000 files, or more than 1 GB to look at;
+- nothing to commit; files that changed since they were shown; programs without the OK;
+- a read-only server, or a version from git on screen;
+- a hook that says no, or a commit that takes over 120 seconds. dp shows the last lines the hook printed, with
+  secrets masked, and puts git's index back. When dp cannot see what happened, it puts the index back only if the
+  index is still as dp's own `git add` left it.
 
 ## Sign-in and roles (optional)
 
@@ -357,13 +464,15 @@ else has access to it until you give them a role, people added later included.
 | Preset    | Can do                                                                                                                                               |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Architect | Everything: the main model, any draft (change, discard, apply), planned code edits in drafts, people and roles; with a hub-wide Architect role also the hub permissions |
-| Engineer  | Reads everything; comments and attaches files to comments; creates drafts; changes and discards only the drafts they started; cannot change the main model or apply a draft; plans code edits only in their own drafts |
+| Engineer  | Reads everything; comments and attaches files to comments; creates drafts; changes and discards only the drafts they started; cannot change the main model, apply a draft or commit to git; plans code edits only in their own drafts |
 | Viewer    | Reads everything; comments and attaches files to comments; changes nothing                                                                           |
 
 Three permissions belong to a person, not to a role: `hub.admin` (add and remove projects and accounts, reset
 passwords), `credentials` and `bmo.settings`. `dp users hub NAME --set LIST` changes them. Every project keeps
 at least one person who can manage its people, and the hub one with `hub.admin`; a change that would leave none is refused.
 Updating a draft from main counts as changing it. Undoing or redoing the apply of a draft also needs `draft.apply`.
+Committing to git needs `commit`, which only the Architect preset holds; a project that accepted its own roles
+before `commit` existed has to add it to a role and accept the change.
 
 Drafts made before sign-in was turned on have no author, so only people who may change any draft can change them. Every
 preset can write comments and attach files to them. Comments are visible to everyone who can open the project; no role hides one. Architects and engineers change the checklist, design reviews included; a viewer reads it. Git versions are read-only for everyone. Sessions end after
@@ -396,6 +505,9 @@ The users file holds password hashes and must not be committed. `.dp/` is added 
 | `.dp/trash/apply-<n>/`                 | What an apply of a draft took away, for Undo: the last 5. dp deletes those older than 30 days when it starts and after an apply. Not in git; it can hold secrets from the code. |
 | `.dp/credentials.json`                 | Integration credentials, every value sealed. Not in git; mode 0600.                                                                                                                                                                                                                                                                                                                                      |
 | `~/.config/dp/credentials.key`         | The key that seals credentials when `DP_SECRET_KEY` is not set (32 random bytes, mode 0600). Created on the first save; outside every project and hub. Back it up with `dp credentials backup`. |
+| `.dp/commit.json`                      | Whether dp commits when a draft is applied (`{"onApply": true}`). Counts only with its record below. Not in git; mode 0600. |
+| `~/.config/dp/commit-on-apply-accepted.json` | Where commit on apply was switched on on this computer, next to the key file (or under `$XDG_CONFIG_HOME/dp/`), outside every project. |
+| `~/.config/dp/git-programs-accepted.json` | The OK for the hooks and settings of a repository, one per repository, next to the key file (or under `$XDG_CONFIG_HOME/dp/`), outside every project. |
 | `.dp/bmo.json`                         | BMO settings (on or off, backend, provider, model, endpoint, the credential to use, typed context windows, the keep-alive). Not in git; mode 0600; changed only with the `bmo.settings` permission.                                                                                                                                                                                                                                                                  |
 | `.dp/bmo/runs/`                        | A record of each direct BMO run. Not in git; it holds code excerpts.                                                                                                                                                                                                                                                                                                                                                                  |
 | `.dp/bmo/conversations/`               | Past BMO chats and imports in parts, one folder per person, the newest 50 each. Not in git; only their owner can open them in dp. Their key is outside the project, so chats copied to another computer cannot be read there.                                                                                                                                                                                                                               |

@@ -42,7 +42,8 @@ const BEFORE: [string, Record<string, unknown>, string][] = [
   ["explain an element", { task: "explain", element: "a", lens: "architect" }, "054947c80045ba3b284096f04c9332fb78d9231e"],
   ["explain a line", { task: "explain", relationship: "a--b", lens: "architect" }, "5e68ba7e2ef68160797d51ecb47c1d7d5e14fc3b"],
   ["explain a diagram", { task: "explain", diagram: "containers-shop", lens: "architect" }, "fde1179d6c049d8bb0c765d1c5bb7e7ff91809c3"],
-  ["ask", { task: "ask", text: "What does A do, and why?", refs: ["a", "a--b"] }, "0da3c73aabaf4d6db1c55bd24b72e38cfed683cc"],
+  // A question gets the project's roles too: this hash was taken again when a role could hold `commit` (Wave 17a), the only thing that changed.
+  ["ask", { task: "ask", text: "What does A do, and why?", refs: ["a", "a--b"] }, "83082048c79d4e9c87f6d8a3508e6c7bc57bf9cc"],
   ["challenge", { task: "challenge", diagram: "containers-shop" }, "d555cf47ede77cfe54e6c72ee600e37c98adca8e"],
 ];
 

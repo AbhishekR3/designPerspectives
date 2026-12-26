@@ -1,6 +1,6 @@
 /** `dp commit` (Wave 17a): commits architecture/ alone, lists the repository's programs until they are accepted, sets the commit on apply, and its exit codes. */
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -8,7 +8,7 @@ import { COMMIT_EXIT } from "../../src/cli.js";
 import { commitsOnApply } from "../../src/core/commitSetting.js";
 import { keyDir } from "../../src/core/credentials.js";
 import { initHub } from "../../src/server/hub.js";
-import { filesIn, git, head, hook, initRepo, message, ownGitWorld, put, shopRepo } from "./commitFixture.js";
+import { accept, filesIn, git, head, hook, initRepo, message, ownGitWorld, put, shopRepo } from "./commitFixture.js";
 import { tmpDir } from "./helpers.js";
 
 ownGitWorld();
@@ -17,6 +17,25 @@ const tsx = path.resolve("node_modules", ".bin", "tsx");
 const dp = (...args: string[]) => spawnSync(tsx, ["src/cli.ts", "commit", ...args], { encoding: "utf-8", env: process.env });
 
 describe("dp commit", () => {
+  it.each(["SIGINT", "SIGTERM"] as const)("%s while a hook runs: git is stopped, nothing is committed, and git's index is as it was", async (sig) => {
+    const dir = shopRepo();
+    hook(dir, "pre-commit", "touch started; sleep 60; touch ended");
+    accept(dir);
+    put(dir, "architecture/new.txt", "x\n");
+    const before = head(dir);
+    const child = spawn(process.execPath, ["--import", "tsx", "src/cli.ts", "commit", dir], { stdio: ["ignore", "ignore", "pipe"], env: process.env });
+    let said = "";
+    child.stderr.on("data", (b: Buffer) => (said += b.toString("utf-8")));
+    const ended = new Promise<[number | null, NodeJS.Signals | null]>((resolve) => child.on("close", (code, signal) => resolve([code, signal])));
+    await vi.waitUntil(() => fs.existsSync(path.join(dir, "started")), { timeout: 20_000, interval: 50 });
+    child.kill(sig);
+    expect(await ended).toEqual([COMMIT_EXIT.refused, null]);
+    expect(said).toContain("The commit was stopped. Nothing was committed.");
+    expect(head(dir)).toBe(before);
+    expect(git(dir, "status", "--porcelain").trim().split("\n").sort()).toEqual(["?? architecture/new.txt", "?? started"]);
+    expect(fs.existsSync(path.join(dir, ".git/index.lock"))).toBe(false);
+  });
+
   it("commits the model folder with a message, and says when there is nothing left", () => {
     const dir = shopRepo();
     put(dir, "architecture/note.txt", "x\n");
