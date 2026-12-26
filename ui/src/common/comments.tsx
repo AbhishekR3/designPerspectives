@@ -13,6 +13,7 @@ import { confirmDialog } from "./dialogs";
 import { useChanged, useUnsavedGuard } from "./useUnsavedGuard";
 import type { GuardScope } from "./unsavedRegistry";
 import { dialogOpen, isTyping, typingNow } from "../panels/formParts";
+import { HIDDEN_TARGET } from "../../../src/shared/hidingWords";
 import { addEntry, AttachButton, attachmentMarkdown, localAsUploaded, AttachmentStrip, pastedImages, uploadedAsRef, useUploader, type Uploaded } from "./Attachments";
 import { Icon } from "./icons";
 import { ReferenceLocalButton } from "./LocalFiles";
@@ -30,10 +31,11 @@ import {
   type CommentKind,
   type CommentAnchor,
   type CommentTarget,
-  type CommentThread,
   type Diagram,
   type Pt,
   type Selection,
+  type ShownTarget,
+  type ShownThread,
   type UnreadableFile,
 } from "../types";
 
@@ -64,11 +66,11 @@ export function edgeCommentTarget(e: { id: string; derived: boolean; ghost?: boo
 }
 
 export const targetKey = (t: CommentTarget) => `${t.type}:${t.id}`;
-const sameTarget = (a: CommentTarget, b: CommentTarget) => a.type === b.type && a.id === b.id;
+const sameTarget = (a: ShownTarget, b: CommentTarget) => a.type === b.type && a.id === b.id;
 
 /** What the comment tools need: the threads, who may do what, and the actions (each reloads the threads). */
 export interface CommentsApi {
-  threads: CommentThread[];
+  threads: ShownThread[];
   /** Thread files the server could not read (it does not write over them); empty when there are none. */
   unreadable: UnreadableFile[];
   /** The server takes comments (not a --read-only server). */
@@ -112,11 +114,11 @@ export const useCommentsApi = (): CommentsApi | null => useContext(CommentsConte
 /** The `attachments` part of a request for files just uploaded; nothing when there are none. */
 const addOf = (files?: Uploaded[]): { attachments?: AttachmentChange } => (files?.length ? { attachments: { add: files.map(addEntry) } } : {});
 
-const EMPTY: CommentThread[] = [];
+const EMPTY: ShownThread[] = [];
 const NONE: UnreadableFile[] = [];
 
 export function useComments(state: AppState | null): CommentsApi {
-  const [threads, setThreads] = useState<CommentThread[]>(EMPTY);
+  const [threads, setThreads] = useState<ShownThread[]>(EMPTY);
   const [unreadable, setUnreadable] = useState<UnreadableFile[]>(NONE);
   const [request, setRequest] = useState<{ seq: number; key: string } | null>(null);
   const claimed = useRef(0);
@@ -162,7 +164,7 @@ export function useComments(state: AppState | null): CommentsApi {
   const counts = useMemo(() => {
     const out: CommentsApi["counts"] = { element: {}, relationship: {} };
     for (const t of threads) {
-      if (t.target.type === "diagram") continue;
+      if (t.target.type === "diagram" || t.target.type === "hidden") continue;
       const m = out[t.target.type];
       const c = (m[t.target.id] ??= { open: 0, total: 0, kinds: { comment: 0, idea: 0, question: 0 } });
       c.total++;
@@ -490,7 +492,7 @@ function ThreadView({
   about,
   placeable,
 }: {
-  t: CommentThread;
+  t: ShownThread;
   api: CommentsApi;
   about?: ReactNode;
   /** A diagram thread on its own diagram: it can be put on the canvas as a note. */ placeable?: boolean;
@@ -592,7 +594,7 @@ function ThreadView({
               className="link small"
               onClick={() => {
                 const here = c.viewCentre.current;
-                if (here && here.key === t.target.id) void c.place(t.id, here.centre());
+                if (here && t.target.type === "diagram" && here.key === t.target.id) void c.place(t.id, here.centre());
               }}
               data-testid={`place-${t.id}`}
             >
@@ -686,7 +688,7 @@ function keepInSight(thread: HTMLElement): () => void {
  * The thread asked for with `CommentsApi.show`, once a list that holds it (`among`) is on screen: `bring` makes the list show it
  * (`listed` says whether it does), then it is scrolled to and marked, once. The answer is the ref of the element around the list.
  */
-function useShownThread<E extends HTMLElement>(c: CommentsApi | null, inList: boolean, among: CommentThread[], listed: (t: CommentThread) => boolean, bring: (t: CommentThread) => void) {
+function useShownThread<E extends HTMLElement>(c: CommentsApi | null, inList: boolean, among: ShownThread[], listed: (t: ShownThread) => boolean, bring: (t: ShownThread) => void) {
   const root = useRef<E>(null);
   const asked = c?.shown?.inList === inList ? c.shown : null;
   const thread = asked ? among.find((t) => t.id === asked.id) : undefined;
@@ -795,7 +797,7 @@ const FILTERS: [Filter, string][] = [
   ["resolved", "Resolved"],
   ["all", "All"],
 ];
-const passes = (t: CommentThread, f: Filter) => (f === "all" ? true : f === "resolved" ? t.status === "resolved" : t.status === "open" && (f === "open" || t.kind === f));
+const passes = (t: ShownThread, f: Filter) => (f === "all" ? true : f === "resolved" ? t.status === "resolved" : t.status === "open" && (f === "open" || t.kind === f));
 
 /** Discussion of the diagram itself, and every thread about what it shows, with a way to jump to each. */
 export function DiagramComments({
@@ -832,14 +834,17 @@ export function DiagramComments({
   };
   const nodeIds = new Set(diagram.nodes.map((n) => n.id));
   const edgeOf = (relId: string) => diagram.edges.find((e) => !e.derived && e.relationshipIds.includes(relId));
-  const here = (t: CommentThread) => (t.target.type === "element" ? nodeIds.has(t.target.id) : t.target.type === "relationship" ? !!edgeOf(t.target.id) : false);
+  const here = (t: ShownThread) => (t.target.type === "element" ? nodeIds.has(t.target.id) : t.target.type === "relationship" ? !!edgeOf(t.target.id) : false);
   const onThis = others.filter(here).filter((t) => passes(t, filter));
-  const elsewhere = others.filter((t) => !here(t) && !t.missing).filter((t) => passes(t, filter));
+  // About a part the person's role does not show, or one that is gone: the server says no more than that (SEC-04), so it is no line to follow
+  // and counts as nobody's "deleted object".
+  const unseen = others.filter((t) => t.target.type === "hidden").filter((t) => passes(t, filter));
+  const elsewhere = others.filter((t) => !here(t) && !t.missing && t.target.type !== "hidden").filter((t) => passes(t, filter));
   const gone = others.filter((t) => !here(t) && t.missing).filter((t) => passes(t, filter));
   // Without a reason (an older answer), a missing object counts as deleted.
   const goneDeleted = gone.filter((t) => t.missingIn !== "draft");
   const goneDraft = gone.filter((t) => t.missingIn === "draft");
-  const mayDelete = (t: CommentThread) => c.canModerate || (!!c.me && c.me.toLowerCase() === t.author.toLowerCase());
+  const mayDelete = (t: ShownThread) => c.canModerate || (!!c.me && c.me.toLowerCase() === t.author.toLowerCase());
   const deletable = goneDeleted.filter(mayDelete);
   const deleteAllDeleted = async () => {
     const yes = await confirmDialog({
@@ -855,7 +860,8 @@ export function DiagramComments({
     notify.success(`Deleted ${done}; ${kept} kept${kept ? " (written by others or not deleted)" : ""}`);
   };
 
-  const aboutLink = (t: CommentThread): ReactNode => {
+  const aboutLink = (t: ShownThread): ReactNode => {
+    if (t.target.type === "hidden") return null;
     const { type, id } = t.target;
     if (type === "element") {
       const label = elName(id);
@@ -889,7 +895,7 @@ export function DiagramComments({
       </p>
     );
   };
-  const list = (items: CommentThread[], withAbout: boolean) => (
+  const list = (items: ShownThread[], withAbout: boolean) => (
     <ul className="threads">
       {items.map((t) => (
         <ThreadView key={t.id} t={t} api={c} about={withAbout ? aboutLink(t) : undefined} />
@@ -928,6 +934,13 @@ export function DiagramComments({
         <section className="discussion" aria-label="Comments elsewhere in the model">
           <h4>Elsewhere in the model</h4>
           {list(elsewhere, true)}
+        </section>
+      )}
+      {unseen.length > 0 && (
+        <section className="discussion" aria-label={`Comments about ${HIDDEN_TARGET}`} data-testid="comments-unseen">
+          <h4>Not shown to you</h4>
+          <p className="muted small">Each of these is about {HIDDEN_TARGET}.</p>
+          {list(unseen, false)}
         </section>
       )}
       {gone.length > 0 && (

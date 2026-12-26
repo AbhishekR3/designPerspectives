@@ -1,6 +1,6 @@
 /** What the rules of src/core/rules/ get to look at, and the words they share (MOD-20, Wave 8). Imports core and shared code, and the list of known services (src/import/knownServices.ts), which imports nothing but shared code. */
 
-import { lineName, type LineGroup, type StateOf } from "../findings.js";
+import { lineName, restingOnAll, type Hides, type LineGroup, type RestsOn, type StateOf } from "../findings.js";
 import { measureModel, NO_METRICS, type MeasuredModel } from "../metrics.js";
 import { ACCESS_KEY, accessOf, ARCH_KEY, ARCH_TYPES, CATALOG_KEY, DATA_KEY, getJson, getProps, splitTech, type Index } from "../modelEdits.js";
 import type { Relationship, Workspace } from "../workspace.js";
@@ -44,6 +44,8 @@ export interface RuleContext {
   held: () => AccessFacts;
   /** Whether a rule is on, and its limits. */
   state: StateOf;
+  /** For a person whose role has a "Cannot see" list, what that hides. Only for a rule that asks whether there is any at all; what a finding tells of is left out by `finish` (findings.ts). */
+  hides?: Hides | null;
 }
 
 /** What the data access checks read (src/core/findingChecks.ts, data.ts), from one walk of the people. */
@@ -54,18 +56,20 @@ export interface AccessFacts extends AccessCheck {
 /**
  * The lines' data letters, as the Data access page has them, without the hub's catalog, which a check cannot see. Null when no line
  * names data: a large model without any stays fast. `reads`: also who can read sensitive data, which only the rule about it needs.
- * `always`: also when no line names data.
+ * `always`: also when no line names data. `without`: as if what a reader may not see were not in the model.
  * Reads only the fields that say something about data, so another one that a hand edit broke stops nothing here.
  */
-export function accessFacts(idx: Index, opts: { maxSteps?: number; reads?: boolean; always?: boolean } = {}): AccessFacts | null {
-  const lines = [...idx.relationships.values()].map((r) => ({
+export function accessFacts(idx: Index, opts: { maxSteps?: number; reads?: boolean; always?: boolean; without?: Hides } = {}): AccessFacts | null {
+  const { without } = opts;
+  const seen = <T>(all: ReadonlyMap<string, T>): [string, T][] => (without ? [...all].filter(([id]) => !without.any([id])) : [...all]);
+  const lines = seen(idx.relationships).map(([, r]) => ({
     id: r.id,
     sourceId: r.sourceId,
     destinationId: r.destinationId,
     dataAccess: r.properties?.[ACCESS_KEY] === undefined ? [] : accessOf(r),
   }));
   if (!opts.always && !lines.some((r) => r.dataAccess.length)) return null;
-  const elements = [...idx.elements].map(([id, el]): AccessElement => ({
+  const elements = seen(idx.elements).map(([id, el]): AccessElement => ({
     id,
     kind: idx.kindOf(id),
     name: el.name,
@@ -75,6 +79,19 @@ export function accessFacts(idx: Index, opts: { maxSteps?: number; reads?: boole
     data: getJson<DataAsset>(el, DATA_KEY),
   }));
   return { ...accessCheck(elements, lines, null, opts), elements };
+}
+
+/**
+ * How many people can delete (or read) each sensitive piece of data in the part of the model a reader may see, by the key of the data. A
+ * check names the first few and counts the rest: its number tells nothing hidden when this one is the same. Worked out once for a reader,
+ * when the first finding asks.
+ */
+export function peopleInSight(idx: Index, letter: "deletes" | "reads"): (hides: Hides) => ReadonlyMap<string, number> {
+  let last: { hides: Hides; count: ReadonlyMap<string, number> } | null = null;
+  return (hides) => {
+    if (last?.hides !== hides) last = { hides, count: new Map(accessFacts(idx, { reads: letter === "reads", without: hides })?.[letter].map((d) => [d.columnKey, d.count])) };
+    return last.count;
+  };
 }
 
 const NO_DATA: AccessFacts = { ...accessCheck([], [], null), elements: [] };
@@ -110,6 +127,24 @@ export function namesOf(idx: Index, ids: readonly string[]): string {
   };
   return firstNames([...ids.slice(0, SHOWN).map(name), ...ids.slice(SHOWN)]);
 }
+
+/**
+ * `RestsOn` of a text about these boxes that says something of the lines there, or of what is inside: a line that is hidden, or a part, is
+ * enough. For a text whose own lines are not at hand.
+ */
+export const restingAround =
+  (idx: Index, ids: Iterable<string>): RestsOn =>
+  (hides) => {
+    const boxes = new Set(ids);
+    if (hides.any(boxes)) return true;
+    const isThere = (id: string): boolean => idx.elements.has(id) && idx.ancestors(id).some((a) => boxes.has(a));
+    for (const id of idx.elements.keys()) if (hides.any([id]) && isThere(id)) return true;
+    for (const r of idx.relationships.values()) if (hides.any([r.id]) && (isThere(r.sourceId) || isThere(r.destinationId))) return true;
+    return false;
+  };
+
+/** `RestsOn` of a text that is there only because some line has data letters: with none that is seen, the rule would say something else. */
+export const restingOnLetters = (facts: AccessFacts): RestsOn => restingOnAll(new Set(facts.entries.map((e) => e.relationshipId)));
 
 /** One line of `dp check` for all findings of a rule, each given by its name: how many, the first ones, and where the rest are. */
 export const oneLine = (says: (n: number) => string): LineGroup<string> => ({

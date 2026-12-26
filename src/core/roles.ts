@@ -25,11 +25,14 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { logError } from "./logContext.js";
-import { ModelError } from "./modelEdits.js";
+import { buildIndex, ModelError, TAG_PREFIX } from "./modelEdits.js";
 import { ensureGitignored, managerProblems, USERS_DIR, type RoleScope, type UserEntry } from "./users.js";
 import { atomicWrite, isObj } from "./util.js";
+import { tagTest } from "./visibility.js";
+import type { Element, Workspace } from "./workspace.js";
 import { isRoleId, PRESETS, PROJECT_PERMISSIONS, RESERVED_PERMISSIONS, type ProjectPermission, type RoleDef, type RoleDiff } from "../shared/permissions.js";
 import { diffRoles } from "../shared/roleWords.js";
+import type { TagGroup } from "../shared/types.js";
 
 /** The diff in words is shared with the People and permissions page (src/shared/roleWords.ts), so the page shows before
  *  saving exactly what the server writes. */
@@ -212,13 +215,6 @@ export function usedRoles(root: string): UsedRoles {
 /** The role definitions dp acts on in the project at `root`: the accepted copy, or the presets when there is none. */
 export const rolesFor = (root: string): RoleDef[] => usedRoles(root).roles;
 
-/** What a role allows in a project (null: the project does not define it). The one function the static export (Wave 21a)
- *  uses to act as a role: its permissions, its hiding rules and the lens its holders start in. */
-export function roleAccess(root: string, roleId: string): { permissions: ProjectPermission[]; cannotSee: string[]; defaultLens: string } | null {
-  const r = rolesFor(root).find((x) => x.id === roleId);
-  return r ? { permissions: [...r.permissions], cannotSee: [...r.cannotSee], defaultLens: r.defaultLens } : null;
-}
-
 /** The roles of each project, for the last-manager guard and the role checks of src/core/users.ts; `onlyPeopleIAdd`
  *  (hub.json) goes with the project, so the guard sees who can open it. */
 export const projectScopes = (projects: readonly { id: string | null; root: string; onlyPeopleIAdd?: boolean }[]): RoleScope[] =>
@@ -308,6 +304,74 @@ export function saveRoles(root: string, roles: unknown, guard: RolesGuard | null
   writeRolesFile(root, next);
   writeAccepted(root, next);
   return diffRoles(before, next, guard?.users ?? undefined, guard?.projectId ?? null, ruleOf(guard));
+}
+
+// ---------------------------------------------------------------- the tags a list names
+
+/** An element with nothing but this value in this tag group. */
+const tagged = (group: string, value: string): Element => ({ id: "", name: "", properties: { [TAG_PREFIX + group]: value }, relationships: [] });
+
+/** The value that an entry `Group: Value` names in a tag group; null when it names none of it. The name of a group can hold a colon too. */
+function valueNamed(entry: string, group: string): string | null {
+  const hides = tagTest([entry]);
+  const parts = entry.split(":");
+  return parts.map((_, i) => parts.slice(i + 1).join(":")).find((value) => hides(tagged(group, value))) ?? null;
+}
+
+/**
+ * Why a tag group may not be changed like this, or null: a role's "Cannot see" list names it, or a value of it that goes or gets another
+ * name, in the definitions dp acts on or in those that wait to be accepted. The elements would be shown again to people with that role, and
+ * nobody would have decided so. `to`: what the group is afterwards; null when it is removed. `renamed`: old value to new value. What counts
+ * is every value the group has and every value an element of the model `ws` has in it.
+ */
+export function hidingRoleNames(root: string, ws: Workspace, group: TagGroup, to: TagGroup | null, renamed: ReadonlyMap<string, string> = new Map()): string | null {
+  const used = usedRoles(root).roles;
+  let waiting: RoleDef[] = [];
+  try {
+    waiting = readRolesFile(root) ?? [];
+  } catch {
+    /* a file that is not valid cannot be accepted, so nothing in it counts yet */
+  }
+  const lists = [...used.map((role) => ({ role, waits: false })), ...waiting.map((role) => ({ role, waits: true }))].filter(({ role }) => role.cannotSee.length);
+  if (!lists.length) return null;
+  const values = new Set(group.values.map((v) => v.name));
+  for (const el of buildIndex(ws).elements.values()) {
+    const value = el.properties?.[TAG_PREFIX + group.name];
+    if (value !== undefined) values.add(value);
+  }
+  const kept = new Set(to?.values.map((v) => v.name));
+  for (const { role, waits } of lists) {
+    const hides = tagTest(role.cannotSee);
+    const lost = [...values].find((value) => {
+      if (!hides(tagged(group.name, value))) return false;
+      const next = renamed.get(value) ?? value;
+      return !to || !kept.has(next) || !hides(tagged(to.name, next));
+    });
+    // A list can also name a value that nothing has at the moment: it counts as soon as something has it, so the group keeps its name.
+    const named = role.cannotSee.find((entry) => {
+      const value = valueNamed(entry, group.name);
+      return value !== null && (!to || !tagTest([entry])(tagged(to.name, value)));
+    });
+    if (lost === undefined && named === undefined) continue;
+    const what = lost === undefined ? named! : `${group.name}: ${lost}`;
+    const who = waits ? `A change of the role ${role.name} that waits to be accepted hides "${what}"` : `The role ${role.name} cannot see "${what}"`;
+    return `${who}, so it cannot be renamed or removed: people with that role would see those parts. Change what the role cannot see first, under People and permissions.`;
+  }
+  return null;
+}
+
+/**
+ * The same where a whole model takes the place of another (the apply of a draft, an undo, a redo). Which old name became which new one cannot be
+ * told there, so a renamed group or value counts as removed.
+ */
+export function hidingRolesLose(root: string, before: { workspace: Workspace; sidecar: { tagGroups: readonly TagGroup[] } }, after: { sidecar: { tagGroups: readonly TagGroup[] } }): string | null {
+  for (const group of before.sidecar.tagGroups) {
+    const to = after.sidecar.tagGroups.find((g) => g.name === group.name) ?? null;
+    if (to && group.values.every((v) => to.values.some((w) => w.name === v.name))) continue;
+    const why = hidingRoleNames(root, before.workspace, group, to);
+    if (why) return why;
+  }
+  return null;
 }
 
 /**

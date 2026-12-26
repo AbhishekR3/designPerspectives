@@ -7,6 +7,10 @@
  * same notices (it reads no clock; `now` is a parameter). `projectNotices` gathers the input from a project's stores, from the
  * main model only: never a draft's decisions or checklist.
  *
+ * For a person whose role has a "Cannot see" list (Wave 19, SEC-04) the input holds only what they see: main without the hidden parts, the
+ * name of a comment's target from there or from a draft as they see it, their items of the checklist, and the drafts as the caller's list
+ * has them. A thread about something else is told as every other place tells it (HIDDEN_TARGET), whether that is hidden or gone.
+ *
  * Imports only core and shared code (no server and no assistant code).
  */
 
@@ -20,9 +24,11 @@ import { parseKey } from "./diagrams.js";
 import type { Drafts } from "./drafts.js";
 import { buildIndex, getProps, OWNER_KEY, type Index } from "./modelEdits.js";
 import type { Project } from "./project.js";
+import type { SeenPlaces } from "./seenPlaces.js";
 import { lineBreaksAsSpaces } from "./util.js";
 import type { Workspace } from "./workspace.js";
 import { decisionFlags, isoDay } from "../shared/decisionAlerts.js";
+import { HIDDEN_TARGET } from "../shared/hidingWords.js";
 import { shownOwner, type OwnerElement } from "../shared/owner.js";
 import type { ChecklistItem, CommentTarget, CommentThread, DecisionSummary, DraftInfo, Notice, NoticeKind } from "../shared/types.js";
 
@@ -55,8 +61,8 @@ export interface NoticeInput {
   /** The names this person writes under (the signed-in name; with sign-in off, the typed name and the git name). */
   me: string[];
   signedIn: boolean;
-  /** Element IDs the person may not see (Wave 19); empty until then. */
-  hidden: ReadonlySet<string>;
+  /** What stands for a target that neither main nor a draft has. */
+  unknown?: string;
   /** Event notices at or before this time (ms) are left out. */
   since: number | null;
   /** The server's time (ms). */
@@ -92,7 +98,7 @@ function lookupsOf(ws: Workspace): Lookups {
   try {
     l = { idx: buildIndex(ws), inMain: targetsIn(ws), nameIn: targetNamesIn(ws) };
   } catch {
-    // Duplicate IDs in the model: already an error elsewhere. Nothing is then known about owners, names or hidden objects.
+    // Duplicate IDs in the model: already an error elsewhere. Nothing is then known about owners or names.
     l = { idx: null, inMain: () => false, nameIn: (t) => t.id };
   }
   lookups.set(ws, l);
@@ -105,26 +111,6 @@ function elementOfDiagram(idx: Index, key: string): string | null {
   if (!ref || ref.scope === null) return null;
   return idx.elements.has(ref.scope) ? ref.scope : null;
 }
-
-/** The IDs of the elements a target is about: its element, both ends of its relationship, or the element (or ends) of its diagram. */
-function elementsOf(idx: Index, t: CommentTarget): string[] {
-  let id = t.id;
-  if (t.type === "diagram") {
-    const scope = parseKey(t.id)?.scope;
-    if (scope === null || scope === undefined) return [];
-    id = scope;
-  } else if (t.type === "element") return [id];
-  if (idx.elements.has(id)) return [id];
-  const rel = idx.relationships.get(id);
-  return rel ? [rel.sourceId, rel.destinationId] : [];
-}
-
-const isHiddenTarget = (idx: Index | null, hidden: ReadonlySet<string>, t: CommentTarget): boolean => {
-  if (!hidden.size) return false;
-  // A model that cannot be indexed cannot say what a target is about: hidden, so no name of a hidden element shows.
-  if (!idx) return true;
-  return elementsOf(idx, t).some((id) => hidden.has(id));
-};
 
 /** The owner an element shows (MOD-18): its own, else the nearest ancestor's. Only the element and its ancestors are read. */
 function ownerOfElement(idx: Index, id: string): string {
@@ -241,10 +227,7 @@ const commentSource: NoticeSource = {
       if (!Number.isFinite(newest)) continue;
       // Leave an event that is not wanted out before its text is built (a draft is only read for a thread that is listed).
       if (input.since !== null && newest <= input.since) continue;
-      let target: string;
-      if (isHiddenTarget(idx, input.hidden, t.target)) target = "a hidden element";
-      else if (inMain(t.target)) target = nameIn(t.target);
-      else target = input.draftName(t.target) ?? "an object not in the main model";
+      const target = inMain(t.target) ? nameIn(t.target) : (input.draftName(t.target) ?? input.unknown ?? "an object not in the main model");
       const text = commentText(t, counted, firstCounted, target);
       out.push({ subject: `comment:${t.id}`, kind: "comment", at: isoOf(newest), sig: String(others), change: "count", text, target: { type: "thread", id: t.id } });
     }
@@ -295,7 +278,6 @@ const decisionSource: NoticeSource = {
     for (const d of input.decisions) {
       const flags = decisionFlags(d, input.today);
       if (!flags.length) continue;
-      if (d.affects.some((id) => input.hidden.has(id))) continue;
       // JSON, so no text can run one part into the next.
       const sig = JSON.stringify([flags.map((f) => `${f.kind}=${f.text}`), [...d.assumptionsWrong].sort(byText)]);
       out.push({
@@ -368,13 +350,16 @@ export interface ProjectNoticeOptions {
   since: number | null;
   /** The server's time (ms). */
   now: number;
-  hidden?: ReadonlySet<string>;
+  /** What a person with a rule sees of the project; left out: everything. `checklist` is of what they see then too. */
+  places?: SeenPlaces;
+  /** The IDs of the assumptions marked wrong; left out: those of `checklist`. A decision needs a look for one the person does not see too, as `GET /api/state` says. */
+  wrong?: ReadonlySet<string>;
 }
 
 /** Gather the input from the stores and compute. Main only: a draft's decisions and checklist never count. */
 export function projectNotices(o: ProjectNoticeOptions): { notices: Notice[]; total: number } {
-  const { project, drafts, comments } = o;
-  const wrong = wrongIds(o.checklist);
+  const { project, drafts, comments, places } = o;
+  const wrong = o.wrong ?? wrongIds(o.checklist);
   const draftLooks = new Map<string, Lookups | null>();
   let draftIds: string[] | null = null;
   const draftName = (t: CommentTarget): string | null => {
@@ -397,18 +382,20 @@ export function projectNotices(o: ProjectNoticeOptions): { notices: Notice[]; to
   };
   // One look at the folder for all threads and their file times (not one per thread).
   const threads = comments.listWithTimes();
+  const main = places?.main ?? project;
+  const person = o.signedIn ? (o.me[0] ?? null) : null;
   return computeNotices({
     threads,
-    workspace: project.workspace,
-    drafts: drafts.list(),
-    baseKey: (id) => drafts.baseKey(id),
-    draftName,
-    decisions: project.decisions.map((d) => decisionSummary(d, wrong)),
+    workspace: main.workspace,
+    drafts: drafts.list(places?.sight, person),
+    baseKey: (id) => drafts.baseKey(drafts.named(id, places?.sight ?? null, person)),
+    draftName: places ? (t) => places.nameOf(t) : draftName,
+    ...(places ? { unknown: HIDDEN_TARGET } : {}),
+    decisions: main.decisions.map((d) => decisionSummary(d, wrong)),
     today: isoDay(new Date(o.now)),
     checklist: o.checklist,
     me: o.me,
     signedIn: o.signedIn,
-    hidden: o.hidden ?? new Set(),
     since: o.since,
     now: o.now,
   });

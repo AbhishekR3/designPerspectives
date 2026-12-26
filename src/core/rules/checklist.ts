@@ -11,21 +11,26 @@
  * never changes what an item of the checklist shows. `descriptions`, `technology` and `labels` are findings of the preset
  * "C4 basics" (c4.ts), so they are not made here; `model-errors` and `unmapped` are never findings (`checklistOnly`).
  *
+ * A person whose role has a "Cannot see" list gets the result for the part they see (`RuleEnv.seen`): what an object lacks is said of the
+ * visible ones, and where an answer would be untrue because of something hidden ("no flow yet") the rule was not checked for them.
+ *
  * Every rule is cheap: the model rules walk the index once, the import rules read small JSON files.
  */
 
 import { decisionsUnlisted } from "../decisions.js";
 import type { Sidecar } from "../designPerspectivesFile.js";
-import { DECISIONS_UNLISTED, inGroup, notRun, withIndex, type Check, type Found, type LineGroup, type ProducerResult } from "../findings.js";
+import { DECISIONS_UNLISTED, hidesIn, inGroup, linesOf, notRun, withIndex, type Check, type Found, type Hides, type LineGroup, type ProducerResult } from "../findings.js";
 import { listFlows } from "../flows.js";
 import { buildIndex, CODE_KEY, getJson, type Index } from "../modelEdits.js";
 import { errors as modelErrors } from "../validate.js";
+import type { HiddenSet } from "../visibility.js";
 import type { Kind, Workspace } from "../workspace.js";
 import { intakeUnanswered, readState } from "../../import/analysis.js";
 import { readIntake } from "../../import/intake.js";
 import { lowConfidence, readReview } from "../../import/review.js";
 import { readEvidence } from "../../import/scan.js";
-import { unmappedCodeWarnings } from "../../import/unmappedCode.js";
+import { unmappedCode, unmappedCodeWarnings } from "../../import/unmappedCode.js";
+import { HIDDEN_NOT_CHECKED } from "../../shared/hidingWords.js";
 import { storedProblemText, unansweredText } from "../../shared/intakeWords.js";
 import { ruleDef } from "../../shared/rules.js";
 import type { ChecklistCheck, ChecklistRule, Decision } from "../../shared/types.js";
@@ -35,10 +40,16 @@ import { namesOf, oneLine, plural, type ReviewFiles, type RuleContext } from "./
 /** At most this many failing IDs are sent with a result. */
 export const MAX_IDS = 50;
 
-export interface RuleEnv extends ReviewFiles {
+/** The parts of a version that the model rules read. */
+interface ModelParts {
   workspace: Workspace;
   sidecar: Sidecar;
   decisions: Decision[];
+}
+
+export interface RuleEnv extends ReviewFiles, ModelParts {
+  /** For a person whose role has a "Cannot see" list: the version as they see it (`sel().src`) and what is hidden in it; the parts above are of the whole version then. Left out: they see all of it. */
+  seen?: ModelParts & { hidden: HiddenSet };
 }
 
 /** The result of a rule with the ID of everything that fails it. */
@@ -91,7 +102,7 @@ const ON_MODEL = {
       ? fail(missing.length, `${plural(missing.length, "container or component", "containers and components")} not mapped to code: ${namesOf(idx, missing)}.`, missing)
       : pass("Every container and component of yours is mapped to code.");
   },
-} as const satisfies Partial<Record<ChecklistRule, (idx: Index) => Outcome>>;
+} as const satisfies Partial<Record<ChecklistRule, (idx: Index, shown?: (id: string) => boolean) => Outcome>>;
 
 /** The rules that read the files of the code import. */
 const ON_IMPORT = {
@@ -193,17 +204,57 @@ function outcome(rule: ChecklistRule, env: RuleEnv, idx: Index | null): Outcome 
   }
 }
 
+/** The index of a model; null when two of its objects share an ID: the model rules say so. */
+function indexOf(ws: Workspace): Index | null {
+  try {
+    return buildIndex(ws);
+  } catch {
+    return null;
+  }
+}
+
+/** The result says nothing: the reader sees only a part of what it is about. */
+const NOT_FOR_THEM: Outcome = fail(0, HIDDEN_NOT_CHECKED);
+
+/** A rule for a person who sees a part of the version. `idx` and `env` are of the whole version, `seenIdx` and `seen` of that part. */
+function outcomeInPart(rule: ChecklistRule, env: RuleEnv, idx: Index | null, seen: ModelParts, seenIdx: Index | null, hides: Hides): Outcome {
+  if (has(ON_IMPORT, rule)) return NOT_FOR_THEM; // an area of the whole project
+  switch (rule) {
+    // Whether there is one at all: that they see none says nothing of the whole model, and dp says so whether or not there is a hidden one.
+    case "people":
+    case "flows":
+    case "decisions":
+    case "containers": {
+      const here = outcome(rule, { ...env, ...seen }, seenIdx);
+      return here.passing ? here : NOT_FOR_THEM;
+    }
+    // Files of a hidden part belong to a component, which is not said.
+    case "unmapped": {
+      if (!idx) return NOT_FOR_THEM;
+      try {
+        const lines = linesOf(unmappedCode(env.root, idx, hides.path).found.filter((f) => f.target.type === "element" && !hides.any([f.target.id])));
+        const [first] = lines;
+        return first === undefined ? pass("No source file is left outside the components.") : fail(lines.length, first);
+      } catch {
+        return NOT_FOR_THEM;
+      }
+    }
+    // What a visible object lacks, and the problems of the part they see.
+    default:
+      return outcome(rule, { ...env, ...seen }, seenIdx);
+  }
+}
+
 /** The result of each rule asked for. */
 export function checkRules(rules: Iterable<ChecklistRule>, env: RuleEnv): Partial<Record<ChecklistRule, ChecklistCheck>> {
-  let idx: Index | null;
-  try {
-    idx = buildIndex(env.workspace);
-  } catch {
-    idx = null; // duplicate IDs: the model rules say so
-  }
+  const idx = indexOf(env.workspace);
+  const { seen } = env;
+  const hides = seen ? hidesIn(env.workspace, idx, seen.hidden) : null;
+  const seenIdx = seen && hides ? indexOf(seen.workspace) : null;
+  const look = (r: ChecklistRule): Outcome => (seen && hides ? outcomeInPart(r, env, idx, seen, seenIdx, hides) : outcome(r, env, idx));
   const out: Partial<Record<ChecklistRule, ChecklistCheck>> = {};
   for (const r of new Set(rules)) {
-    const { passing, count, detail, ids } = outcome(r, env, idx);
+    const { passing, count, detail, ids } = look(r);
     out[r] = { passing, count, detail, ids: ids.slice(0, MAX_IDS) };
   }
   return out;
@@ -256,9 +307,24 @@ function containers(idx: Index): ProducerResult {
   ]);
 }
 
+/**
+ * Whether there is any at all, for a person who sees a part: that they see none says nothing of the whole model, and dp says so whether or
+ * not there is a hidden one (`outcomeInPart`, as on the checklist).
+ */
+const anySeen = (rule: OwnRule, some: boolean): ProducerResult => (some ? { rules: [rule], found: [] } : notRun([rule], HIDDEN_NOT_CHECKED));
+
+/** Every system of their own that they see has a container that they see. */
+function containersSeen(idx: Index, hides: Hides): boolean {
+  const own = ofKind(idx, "softwareSystem").filter((id) => !idx.isExternal(id) && !hides.any([id]));
+  return own.length > 0 && own.every((id) => idx.childrenOf(id).some((child) => !hides.any([child])));
+}
+
+/** A flow that is made of hidden steps only is not there for them. */
+const flowsSeen = (ws: Workspace, hides: Hides): boolean => ws.views.dynamicViews.some((v) => !v.relationships.length || v.relationships.some((step) => !hides.any([step.id])));
+
 /** The checklist's rules as checks, in the order `dp check` prints them: all off until a team switches one on. */
 export function checklistChecks(ctx: RuleContext): Check[] {
-  const { index, review } = ctx;
+  const { index, review, hides } = ctx;
   const imported = (rule: keyof typeof ON_IMPORT, line?: (o: Outcome) => string): Check => ({
     rules: [rule],
     run: () => {
@@ -268,18 +334,30 @@ export function checklistChecks(ctx: RuleContext): Check[] {
     },
   });
   return [
-    withIndex(index, ["people"], (idx) => onProject("people", ON_MODEL.people(idx))),
-    withIndex(index, ["containers"], containers),
+    withIndex(index, ["people"], (idx) =>
+      hides
+        ? anySeen(
+            "people",
+            ofKind(idx, "person").some((id) => !hides.any([id])),
+          )
+        : onProject("people", ON_MODEL.people(idx)),
+    ),
+    withIndex(index, ["containers"], (idx) => (hides ? anySeen("containers", containersSeen(idx, hides)) : containers(idx))),
     withIndex(index, ["code-paths"], (idx) => onElements("code-paths", idx, ON_MODEL["code-paths"](idx), "is not mapped to code", codePathsLine)),
     {
       rules: ["decisions"],
       run: () => {
         if (ctx.decisionsDir !== undefined && decisionsUnlisted(ctx.decisionsDir)) return notRun(["decisions"], DECISIONS_UNLISTED);
         if (!ctx.decisions.length && ctx.noDecisions) return notRun(["decisions"], ctx.noDecisions);
-        return onProject("decisions", decisions(ctx.decisions));
+        return hides
+          ? anySeen(
+              "decisions",
+              ctx.decisions.some((d) => !hides.decision(d.file)),
+            )
+          : onProject("decisions", decisions(ctx.decisions));
       },
     },
-    withIndex(index, ["flows"], () => onProject("flows", flows(ctx.workspace))),
+    withIndex(index, ["flows"], () => (hides ? anySeen("flows", flowsSeen(ctx.workspace, hides)) : onProject("flows", flows(ctx.workspace)))),
     imported("intake", (o) => `${ruleDef("intake").means} ${o.detail}`),
     imported("scan"),
     imported("level-c1"),

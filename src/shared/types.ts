@@ -1,7 +1,7 @@
 // API contract shared by the server (src/) and the browser UI (ui/). Pure types and constants only:
 // no Node or DOM imports, so both sides can import it.
 
-import type { HubPermission, Permission, PermissionInfo, RoleDef, RoleDiff } from "./permissions.js";
+import type { HubPermission, Permission, PermissionInfo, ProjectPermission, RoleDef, RoleDiff } from "./permissions.js";
 import type { RulesSettings } from "./rules.js";
 
 export * from "./permissions.js";
@@ -73,6 +73,12 @@ export interface RatingPatch {
  *  a relationship or a diagram; a flow is a diagram, `flow-<name>`), plus the project itself. A diagram needs a
  *  stored view: landscape, context, container, component diagrams and flows (not connector or code diagrams). */
 export type ObjectTarget = CommentTarget | { type: "project" };
+
+/** What a person with a rule is told of a target that is not in what they can see: hidden, deleted and draft-only read alike (SEC-04, REC-01). */
+export interface HiddenTarget {
+  type: "hidden";
+}
+export type ShownTarget = CommentTarget | HiddenTarget;
 
 export interface CostItem {
   item: string;
@@ -495,8 +501,9 @@ export interface PeopleProject {
   /** The hub project ID; null in a single project. */
   id: string | null;
   name: string;
-  /** The roles the project defines (what is used: the accepted copy, or the presets), for the role dropdowns. */
-  roles: { id: string; name: string }[];
+  /** The roles the project defines (what is used: the accepted copy, or the presets), for the role dropdowns. `withheld`: the permissions in
+   *  the definition that a "Cannot see" list keeps from the role (absent when none). */
+  roles: { id: string; name: string; withheld?: ProjectPermission[] }[];
   /** The caller holds `people.manage` there (else they see the column as a hub.admin holder only). */
   canManage: boolean;
   /** The project was made with "Only people I add": a person without a role of their own there has no access (their
@@ -559,6 +566,11 @@ export interface RolesInfo {
   /** The lenses a role may start in (the built-in ones, then the project's own on main), for the default-lens choice. A
    *  role naming a lens not listed falls back to Architect. */
   lenses: { id: string; name: string }[];
+  /**
+   * By role ID: what is in the role's definition and its "Cannot see" list keeps from it (`withheld` in shared/permissions.ts); absent when
+   * no role in `roles` has a list. A person whose own role has one gets the other roles without theirs, and with the permissions they really give.
+   */
+  withheld?: Record<string, ProjectPermission[]>;
 }
 
 /** GET /api/roles/pending (`people.manage`). */
@@ -858,8 +870,12 @@ export interface UnreadableFile {
   /** Why it could not be read, in words. */
   reason: string;
 }
+/** A thread as an answer holds it. With a hidden target it has no `diagram`, `position`, `anchor` or `missing` either. */
+export interface ShownThread extends Omit<CommentThread, "target"> {
+  target: ShownTarget;
+}
 export interface CommentList {
-  threads: CommentThread[];
+  threads: ShownThread[];
   /** Present only when some comment file could not be read. */
   unreadable?: UnreadableFile[];
 }
@@ -1085,6 +1101,8 @@ export interface AttachmentUsage {
   /** Hashes the version shown (with the comments and the reference notes) refers to that the store does not hold: not
    *  pulled yet, or removed by hand. */
   missing: string[];
+  /** For a person with a rule: the files, the bytes and the lists are of what they see. */
+  partial?: true;
 }
 
 /** POST /api/attachments/remove-unused: the hashes of the files removed. */
@@ -1525,6 +1543,18 @@ export interface AppState {
   compare: { against: string; title: string; summary: ChangeSummary } | null;
   /** Null when the model folder is not in a git repository. */
   git: { branch: string | null; refs: string[] } | null;
+  /** Set when the person's role has a "Cannot see" list (SEC-04), whether or not it hides anything now: this answer is the model without those parts. */
+  partial?: PartialView;
+}
+
+/** What a person with a rule is told of what is left out: that it is, and where a mark stands. Never what, how much or which way. */
+export interface PartialView {
+  /** The name of the role. */
+  role: string;
+  /** Visible elements with a line to a part the person cannot see. */
+  elements: string[];
+  /** Flows (keys) with steps the person cannot see. */
+  flows: string[];
 }
 
 // ------------------------------------------------------------------ planned change (Stage C)
@@ -1886,6 +1916,8 @@ export interface DraftInfo {
   changed?: { by: string; at: string };
   /** An import made it, so it has a review (`GET /api/import/review`); absent for any other draft. */
   imported?: true;
+  /** For a person with a rule: it touches parts they cannot see, so `title` is a fixed text, `description`, `branch` and `link` are empty, and the counts are of the visible parts. */
+  partial?: true;
 }
 
 export interface ApplyPreview {
@@ -2399,6 +2431,8 @@ export interface ProjectCard {
   thumb: Thumb | null;
   /** The key the browser keeps "seen" notices under for this project: the same as NoticeList.scope (Wave 34). */
   noticeScope: string;
+  /** For a person with a rule there: every number and the picture are of what they see. */
+  partial?: true;
 }
 
 /** Something on the home page that asks for a look, with where to go. */
@@ -2607,6 +2641,8 @@ export interface HistoryEntry {
   author: string;
   subject: string;
   changes: HistoryChange[];
+  /** For a person with a rule: it touches parts they cannot see, so `subject` is a fixed text and `changes` holds the visible ones. */
+  partial?: true;
 }
 
 export interface HistoryList {
@@ -2619,6 +2655,8 @@ export interface HistoryList {
     noCommitYet: boolean;
     /** This person may commit its main model from dp: they hold `commit` there, and the server may write. */
     mayCommit: boolean;
+    /** They see a part of the project, and the numbers are of that. */
+    partial?: true;
   }[];
   /** Newest first. */
   commits: HistoryEntry[];
@@ -2763,6 +2801,8 @@ export interface CommitDone {
   problem?: string;
   /** The committer, when git names somebody else than the author. */
   committer?: GitPerson;
+  /** For a person who does not see the whole project: only that it was made, and where. `subject` is empty and `files` null. */
+  partial?: true;
 }
 
 /** `POST /api/commit`, and what an apply with "commit when a draft is applied" says of its commit. HTTP 200 also when it was refused by git or a hook. */
@@ -4133,6 +4173,8 @@ export interface BmoDestination {
 
 /** `POST /api/bmo/preview`: exactly what a run would send, and where. `hash` must be sent back with the run. */
 export interface BmoPreview {
+  /** The role whose rule left parts out of this prompt (SEC-04); absent when the person sees everything. */
+  builtFor?: string;
   task: BmoTaskId;
   output: BmoTaskOutput;
   promptVersion: string;
@@ -4423,6 +4465,8 @@ export interface BmoConversationTurn {
   state: "waiting" | "answered";
   /** The question as it is stored (masked). The parts and the combine turn of a split all hold the split's question. */
   question: string;
+  /** The person's role sees other parts of the project than when this was asked (Wave 19): `question` says so, and nothing else of the turn is there. */
+  notShown?: true;
   /** Turns of one split share `group` (the first part's `n` when the split was made). */
   split?: {
     group: number;
@@ -4936,6 +4980,8 @@ export interface FindResponse {
 
 /** `GET /api/context?format=json` (and `dp context --json`): the context pack of an object or diagram, without the system text. */
 export interface ContextResponse {
+  /** The role whose rule left parts out of this pack (SEC-04); absent when the person sees everything. */
+  builtFor?: string;
   target: { type: "element" | "relationship" | "diagram"; id: string; name: string };
   /** The kind of pack: explain (the default), review (the challenge pack of a diagram), code (explain with the code excerpts). */
   for: "explain" | "review" | "code";

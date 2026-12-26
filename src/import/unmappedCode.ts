@@ -41,8 +41,11 @@ function* withParents(rel: string): Generator<string> {
 
 const sourceFiles = (e: Evidence): string[] => e.facts.filter((f) => f.level === "c4" && f.kind === "source-file").map((f) => f.path);
 
-/** The containers with source files that no component maps, one finding each. `idx`: the model of the version checked. */
-export function unmappedCode(projectRoot: string, idx: Index): ProducerResult {
+/**
+ * The containers with source files that no component maps, one finding each. `idx`: the whole model of the version checked, so that a file
+ * of a hidden component is mapped. `closed`: whether the reader may not see a file, which is then neither named nor counted.
+ */
+export function unmappedCode(projectRoot: string, idx: Index, closed?: (rel: string) => boolean): ProducerResult {
   const notRun: { rules: readonly RuleId[]; reason: string }[] = [];
   const cannot = (reason: string): void => void notRun.push({ rules: RULES, reason });
   const evidence = readEvidence(projectRoot);
@@ -89,7 +92,7 @@ export function unmappedCode(projectRoot: string, idx: Index): ProducerResult {
       if ((mapped = components.has(at))) break;
       for (const id of containers.get(at) ?? []) ids.add(id);
     }
-    if (mapped || !ids.size || globs.some((g) => globMatches(g, f))) continue;
+    if (mapped || !ids.size || globs.some((g) => globMatches(g, f)) || closed?.(f)) continue;
     for (const id of ids) looseOf.get(id)!.push(f);
   }
 

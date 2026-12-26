@@ -154,7 +154,7 @@ describe("a repository whose settings name programs", () => {
 
 describe("a clone that does not hold every file's content (a partial clone)", () => {
   /** A repository with three commits of the demo's model, and a clone that holds only the newest version's contents. */
-  function partialClone(): { dir: string; old: string; decision: string; held: (file: string) => boolean } {
+  function partialClone(): { dir: string; old: string; held: (file: string) => boolean } {
     const from = demoDir({ withSampleNotes: true });
     git(from, ["init", "-q", "-b", "main"]);
     const ws = path.join(from, "architecture", "workspace.json");
@@ -171,7 +171,6 @@ describe("a clone that does not hold every file's content (a partial clone)", ()
     return {
       dir,
       old,
-      decision: `decisions/${path.basename(decision)}`,
       held: (file) => {
         try {
           git(dir, ["cat-file", "-e", `${old}:${file}`], undefined, { GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "none" });
@@ -184,19 +183,19 @@ describe("a clone that does not hold every file's content (a partial clone)", ()
   }
 
   it("an older version is refused with what to do, never shown as a version with no model or fewer decisions, and nothing is downloaded", async () => {
-    const { dir, old, decision, held } = partialClone();
+    const { dir, old, held } = partialClone();
     const c = client(dir);
     expect(held("architecture/workspace.json")).toBe(false);
     for (const shown of [c.at(`ref:${old}`), c.at("main", `ref:${old}`)]) {
       const r = await shown.get("/api/state");
       expect(r.status).toBe(422);
       expect(r.json().detail).toBe(
-        `${decision} in commit ${old.slice(0, 7)} cannot be read: the repository was cloned without all its content, and dp downloads nothing. ` +
+        `The model folder in commit ${old.slice(0, 7)} cannot be read: the repository was cloned without all its content, and dp downloads nothing. ` +
           "To see this version, clone the repository again in full from its original address.",
       );
     }
     // The commit before the last has the newest decisions and an older workspace.
-    expect((await c.at("ref:HEAD~1").get("/api/state")).json().detail).toMatch(/^workspace\.json in commit [0-9a-f]{7} cannot be read/);
+    expect((await c.at("ref:HEAD~1").get("/api/state")).json().detail).toMatch(/^The model folder in commit [0-9a-f]{7} cannot be read/);
     await ok(c.at("ref:HEAD").get("/api/state"));
     expect(held("architecture/workspace.json")).toBe(false);
 

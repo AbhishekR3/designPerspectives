@@ -30,7 +30,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
-import { HUB_PERMISSIONS, isHubPermission, isRoleId, PRESET_IDS, PRESETS, type HubPermission, type RoleDef } from "../shared/permissions.js";
+import { effectivePermissions, HUB_PERMISSIONS, isHubPermission, isRoleId, PRESET_IDS, PRESETS, withheld, type HubPermission, type RoleDef } from "../shared/permissions.js";
 import { NO_ACCESS, roleIn } from "../shared/roleWords.js";
 import type { Role } from "../shared/types.js";
 import { gitText } from "./gitRun.js";
@@ -298,14 +298,22 @@ export function defaultScopes(users: readonly UserEntry[]): RoleScope[] {
 /** The role `id` as `scope` defines it, or undefined. */
 const roleOf = (scope: RoleScope, id: string): RoleDef | undefined => scope.roles.find((r) => r.id === id);
 
-/** The people who can manage the project `scope`: they can open it and hold `people.manage` there. */
-export function managersOf(users: readonly UserEntry[], scope: RoleScope): UserEntry[] {
-  return users.filter((u) => {
+/** Whether a role can manage a project: it opens it and holds `people.manage`, which no role with a "Cannot see" list does (`WITHHELD`). */
+const manages = (r: RoleDef | undefined): r is RoleDef => {
+  const held = r ? effectivePermissions(r) : [];
+  return held.includes("open") && held.includes("people.manage");
+};
+
+/** The people whose role in the project `scope` passes `test`. */
+const peopleWith = (users: readonly UserEntry[], scope: RoleScope, test: (r: RoleDef) => boolean): UserEntry[] =>
+  users.filter((u) => {
     const r = roleIn(u, scope.id, scope);
     const def = r === NO_ACCESS ? undefined : roleOf(scope, r);
-    return !!def && def.permissions.includes("open") && def.permissions.includes("people.manage");
+    return !!def && test(def);
   });
-}
+
+/** The people who can manage the project `scope`: they can open it and hold `people.manage` there. */
+export const managersOf = (users: readonly UserEntry[], scope: RoleScope): UserEntry[] => peopleWith(users, scope, manages);
 
 /** What `users` leave without a manager, by key ("hub", or "project:<id>"), each with the reason in words. */
 export function managerProblems(users: readonly UserEntry[], scopes: readonly RoleScope[]): Map<string, string> {
@@ -313,7 +321,9 @@ export function managerProblems(users: readonly UserEntry[], scopes: readonly Ro
   for (const s of scopes) {
     if (managersOf(users, s).length) continue;
     const what = s.id === null ? "this project" : `the project "${s.id}"`;
-    out.set(`project:${s.id ?? ""}`, `would leave no one who can manage ${what}: every project keeps at least one person who holds \`people.manage\` there.`);
+    // Somebody's role has the permission and a "Cannot see" list, which takes it away: without a word about it the refusal would look wrong.
+    const listed = peopleWith(users, s, (r) => withheld(r).includes("people.manage")).length ? ' A role with a "Cannot see" list does not hold it.' : "";
+    out.set(`project:${s.id ?? ""}`, `would leave no one who can manage ${what}: every project keeps at least one person who holds \`people.manage\` there.${listed}`);
   }
   if (!users.some((u) => hubPermissionsOf(u).includes("hub.admin"))) {
     out.set("hub", "would leave no one who holds the hub permission `hub.admin` (add and remove projects and accounts): the hub keeps at least one.");
@@ -583,7 +593,6 @@ export function onlyPeopleIAdd(file: string, projectId: string, creator: string,
   const users = needUsers(file);
   const i = findUser(users, creator);
   if (i < 0) throw new UsersError(`No user named "${creator}".`);
-  const manages = (r: RoleDef | undefined): r is RoleDef => !!r && r.permissions.includes("open") && r.permissions.includes("people.manage");
   const me = users[i]!;
   const ownId = me.projects && Object.hasOwn(me.projects, projectId) ? me.projects[projectId] : undefined;
   const own = ownId === undefined || ownId === NO_ACCESS ? undefined : roleOf(scope, ownId);

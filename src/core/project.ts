@@ -130,6 +130,39 @@ export interface ModelSource {
   reloadIfChanged(): boolean;
 }
 
+/** The model of a version, as an edit leaves it. */
+export interface ModelParts {
+  workspace: Workspace;
+  sidecar: Sidecar;
+  decisions: Decision[];
+}
+
+/** A change of the model: it works on the copies it is given. */
+export type EditFn<T> = (ws: Workspace, sc: Sidecar, decisions: Decision[]) => T;
+
+/** Models whose views and flows are known to be in step with their elements: the results of edits. A file read from disk may not be. */
+const synced = new WeakSet<Workspace>();
+export const isSynced = (ws: Workspace): boolean => synced.has(ws);
+
+/**
+ * Run `fn` on copies of a model and make the result one that can be saved: views and flows in step, layout of what is gone dropped, and
+ * no new error. Throws a ModelError with the new errors. Writes nothing; every edit goes through here.
+ */
+export function tryEdit<T>(model: Readonly<ModelParts> & { readonly loadErrors: string[] }, fn: EditFn<T>): { result: T } & ModelParts {
+  const ws = structuredClone(model.workspace);
+  const sc = structuredClone(model.sidecar);
+  const decs = structuredClone(model.decisions);
+  const result = fn(ws, sc, decs);
+  syncViews(ws);
+  syncFlows(ws);
+  prune(ws, sc);
+  decs.sort((a, b) => a.file.localeCompare(b.file));
+  const added = addedErrors(model.loadErrors, errors(ws, sc, decs));
+  if (added.length) throw new ModelError(added.join(" "));
+  synced.add(ws);
+  return { result, workspace: ws, sidecar: sc, decisions: decs };
+}
+
 /** A read-only model version read from a folder's files (e.g. a draft's base copy). */
 export class FileSnapshot implements ModelSource {
   readonly readOnly = true;
@@ -152,7 +185,7 @@ export class FileSnapshot implements ModelSource {
   reloadIfChanged(): boolean {
     const now = `${stampOf(this.wsPath)}|${stampOf(this.scPath)}|${decisionsStamp(this.dir)}`;
     if (now === this.stamp) return false;
-    if (!fs.existsSync(this.wsPath)) throw new NotFound(`No ${this.wsPath}`);
+    if (!fs.existsSync(this.wsPath)) throw new NotFound("This draft has no copy of main as it was when the draft was started (its base folder).");
     this.workspace = readWorkspace(this.wsPath);
     this.sidecar = fs.existsSync(this.scPath) ? parseSidecar(fs.readFileSync(this.scPath, "utf-8")) : emptySidecar();
     this.decisions = readDecisions(this.dir);
@@ -215,7 +248,11 @@ export class Project implements ModelSource {
   }
 
   load(): void {
-    if (!fs.existsSync(this.wsPath)) throw new NotFound(`No ${path.relative(this.root, this.wsPath) || WORKSPACE_FILE} in ${this.root}`);
+    if (!fs.existsSync(this.wsPath)) {
+      // A draft's folder is named after its title, which not everybody is told.
+      const isMain = this.dir === path.join(this.root, ARCH_DIR);
+      throw new NotFound(isMain ? `No ${path.relative(this.root, this.wsPath) || WORKSPACE_FILE} in ${this.root}` : `The model of this draft is gone (${WORKSPACE_FILE} in its folder).`);
+    }
     const stamp = this.fileStamp(); // before the files are read: what another program writes meanwhile is then found by the next look
     this.workspace = readWorkspace(this.wsPath);
     this.sidecar = fs.existsSync(this.scPath) ? parseSidecar(fs.readFileSync(this.scPath, "utf-8")) : emptySidecar();
@@ -239,34 +276,27 @@ export class Project implements ModelSource {
    * Run `fn` on copies of the model as `edit` does (sync, prune, the same validation, the same ModelError), but write
    * nothing and record nothing: the changed copies and `fn`'s result. The BMO evaluation applies an import this way.
    */
-  dryEdit<T>(fn: (ws: Workspace, sc: Sidecar, decisions: Decision[]) => T): { result: T; workspace: Workspace; sidecar: Sidecar; decisions: Decision[] } {
+  dryEdit<T>(fn: EditFn<T>): { result: T } & ModelParts {
     this.reloadIfChanged();
-    const ws = structuredClone(this.workspace);
-    const sc = structuredClone(this.sidecar);
-    const decs = structuredClone(this.decisions);
-    const result = fn(ws, sc, decs);
-    syncViews(ws);
-    syncFlows(ws);
-    prune(ws, sc);
-    decs.sort((a, b) => a.file.localeCompare(b.file));
-    const added = addedErrors(this.loadErrors, errors(ws, sc, decs));
-    if (added.length) throw new ModelError(added.join(" "));
-    return { result, workspace: ws, sidecar: sc, decisions: decs };
+    return tryEdit(this, fn);
   }
 
   /** Run `fn` on copies of the model; keep the result only if it adds no validation error. `effect`: what the step does beside the model (the apply of a draft), all or nothing with it. */
-  edit<T>(fn: (ws: Workspace, sc: Sidecar, decisions: Decision[]) => T, record = true, effect?: StepEffect): T {
+  edit<T>(fn: EditFn<T>, record = true, effect?: StepEffect): T {
     const { result, workspace: ws, sidecar: sc, decisions: decs } = this.dryEdit(fn);
-    if (effect) {
-      this.take([ws, sc, decs, effect], effect);
-      return result;
-    }
+    if (effect) this.take([ws, sc, decs, effect], effect);
+    else this.put({ workspace: ws, sidecar: sc, decisions: decs }, record);
+    return result;
+  }
+
+  /** Make `model` the current one as the result of an edit, as one step of the history, or as none without `record`. It is synced and checked already: by `edit`, or by the edit of a person who does not see all of it (visibleEdit.ts). */
+  put({ workspace: ws, sidecar: sc, decisions: decs }: ModelParts, record = true): void {
     const was = this.now();
+    synced.add(ws);
     // An edit that is no undo step (boxes placed by the automatic layout, a detail saved with the edit before it) is the
     // app's, not the person's: `onWrite` is not told (a draft does not note it as a change, DRF-03).
     this.write(ws, sc, decs, record);
     if (record) this.record(was);
-    return result;
   }
 
   /**

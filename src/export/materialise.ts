@@ -18,6 +18,11 @@
  *
  * `main` is read from the project's `architecture/` on disk; `ref:<git ref>` from that commit, through git.ts.
  * The temporary project has no code folder of its own: the snapshot is built with `noCode`, so no code is read.
+ *
+ * For a role with a "Cannot see" list (`--as`, Wave 19) there are two such folders. `dir`, which everything of the export is made from, holds
+ * the model and the decisions without the hidden parts. `seen.whole` is the copy as it was: what says that something is wrong, missing or
+ * unused is worked out there with the hidden set beside it (snapshot.ts), since it would be untrue of the parts that are left. The comments
+ * and the checklist are the same in both: what they are about is filtered in the answers.
  */
 
 import fs from "node:fs";
@@ -30,20 +35,36 @@ import { isReferenceFile, REFERENCE_DIR } from "../core/reference.js";
 import { commitDay, findRepo, GitError, GitSnapshot, recordFilesAt, resolveRef, type Repo } from "../core/git.js";
 import { withoutProperties } from "../core/modelEdits.js";
 import { isObj, stableJson, type Obj } from "../core/util.js";
+import { modelFilesFor } from "../core/draftFiles.js";
 import { ARCH_DIR, NotFound, Project, SIDECAR_FILE, WORKSPACE_FILE } from "../core/project.js";
+import type { HideRule } from "../core/visibility.js";
+import type { Sight, VisibleModel } from "../core/visibleModel.js";
 import { BMO_SUGGESTED } from "../shared/bmoReview.js";
 import type { RoleDef } from "../shared/permissions.js";
 import type { ChecklistItem } from "../shared/types.js";
+import { sightFrom, versionFor } from "./asRole.js";
 import { NOT_AVAILABLE_YET, removedProperties, type ExportChoices, type WithoutName } from "./options.js";
 
 export interface MaterialiseOptions {
   version: "main" | `ref:${string}`;
   choices: ExportChoices;
+  /** What the role of the export cannot see (`AsRole.rule`); null: all of it is exported. Never left out: a forgotten rule would export everything. */
+  rule: HideRule | null;
+}
+
+/** The version as a role with a "Cannot see" list sees it. */
+export interface SeenVersion {
+  sight: Sight;
+  view: VisibleModel;
+  /** The temporary project folder with the whole version; only what `sight` lets through may leave it. */
+  whole: string;
 }
 
 export interface Materialised {
-  /** The temporary project folder (holds `architecture/`). */
+  /** The temporary project folder (holds `architecture/`), without what the role cannot see. */
   dir: string;
+  /** Null without a rule. */
+  seen: SeenVersion | null;
   source: {
     /** "main" or the git ref as given (without "ref:"). */
     ref: string;
@@ -57,7 +78,7 @@ export interface Materialised {
   };
   /** What of the design reviews was not copied. */
   leftOutRows: LeftOutRows;
-  /** Remove the temporary folder. */
+  /** Remove what was made in the temporary folder. */
   cleanup(): void;
 }
 
@@ -232,6 +253,9 @@ function fromGit(root: string, ref: string, choices: ExportChoices): { files: Co
   return { files, sha, date: commitDay(repo, sha), roles: snap.roles };
 }
 
+/** Whether a copied file is of the model: the workspace, the sidecar or a decision. */
+const isOfModel = (rel: string): boolean => rel === WORKSPACE_FILE || rel === SIDECAR_FILE || rel.startsWith(`${DECISIONS_DIR}/`);
+
 /** Copy the chosen version of the project at `projectRoot` into a new temporary project, with the `--without` choices applied. */
 export function materialise(projectRoot: string, opts: MaterialiseOptions): Materialised {
   const root = path.resolve(projectRoot);
@@ -245,27 +269,42 @@ export function materialise(projectRoot: string, opts: MaterialiseOptions): Mate
 
   const { files, leftOut } = withoutRows(read.files, opts.choices);
 
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dp-export-"));
-  const cleanup = () => fs.rmSync(tmp, { recursive: true, force: true });
-  try {
-    const arch = path.join(tmp, ARCH_DIR);
-    for (const f of files) {
-      const to = path.join(arch, ...f.rel.split("/"));
+  const made: string[] = [];
+  const cleanup = () => made.forEach((dir) => fs.rmSync(dir, { recursive: true, force: true }));
+  /** A new temporary project folder with these files in its `architecture/`. */
+  const folder = (copied: readonly Copied[]): string => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dp-export-"));
+    made.push(tmp);
+    for (const f of copied) {
+      const to = path.join(tmp, ARCH_DIR, ...f.rel.split("/"));
       fs.mkdirSync(path.dirname(to), { recursive: true });
       fs.writeFileSync(to, f.data);
     }
+    return tmp;
+  };
+  let dir: string;
+  let seen: SeenVersion | null = null;
+  try {
+    dir = folder(files);
     const keys = removedProperties(opts.choices);
     const urls = opts.choices.without.has("links");
     if (keys.length || urls) {
-      const project = new Project(tmp);
+      const project = new Project(dir);
       // Only when something is removed: a choice that finds nothing leaves the copy as it was, byte for byte.
       const probe = structuredClone(project.workspace);
       withoutProperties(probe, keys, { urls });
       if (JSON.stringify(probe) !== JSON.stringify(project.workspace)) project.edit((ws) => withoutProperties(ws, keys, { urls }), false);
     }
+    if (opts.rule) {
+      const sight = sightFrom(root, opts.rule);
+      const view = versionFor(sight, new Project(dir));
+      seen = { sight, view, whole: dir };
+      const model = [...modelFilesFor(view)].map(([rel, data]): Copied => ({ rel: rel.split(path.sep).join("/"), data }));
+      dir = folder([...model, ...files.filter((f) => !isOfModel(f.rel))]);
+    }
   } catch (e) {
     cleanup();
     throw e;
   }
-  return { dir: tmp, source: { ref, sha: read.sha, commitDate: read.date, roles: read.roles }, leftOutRows: leftOut, cleanup };
+  return { dir, seen, source: { ref, sha: read.sha, commitDate: read.date, roles: read.roles }, leftOutRows: leftOut, cleanup };
 }

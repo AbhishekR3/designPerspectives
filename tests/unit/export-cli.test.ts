@@ -193,7 +193,7 @@ describe("--as", () => {
 });
 
 describe("hiding rules", () => {
-  it("a role that cannot see a tag refuses the export and writes nothing, with or without --as", () => {
+  it("a role that cannot see a tag, in roles nobody accepted here, refuses the export and writes nothing, with or without --as", () => {
     const dir = demoDir();
     const roles = presetRoles();
     roles.push({ id: "outsider", name: "Outsider", permissions: ["open"], defaultLens: roles[0]!.defaultLens, cannotSee: ["Internal"] });
@@ -208,7 +208,7 @@ describe("hiding rules", () => {
     }
   });
 
-  it("a hiding rule in the exported commit refuses it, even when the roles on disk are clean", () => {
+  it("a hiding rule in the exported commit refuses it without --as, even when the roles on disk are clean", () => {
     const dir = demoDir();
     const roles = presetRoles();
     roles.push({ id: "outsider", name: "Outsider", permissions: ["open"], defaultLens: roles[0]!.defaultLens, cannotSee: ["Internal"] });

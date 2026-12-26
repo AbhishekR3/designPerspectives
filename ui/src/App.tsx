@@ -1097,6 +1097,12 @@ export default function App({
   const openThread = async (id: string, focus = false) => {
     const t = comments.threads.find((x) => x.id === id);
     if (!t) return;
+    if (t.target.type === "hidden") {
+      // About a part this person's role does not show: only the list holds it.
+      if (!(await (key ? open(key) : true))) return;
+      if (!rightOpen) toggleRight();
+      return comments.show(id, true, focus);
+    }
     const { type, id: about } = t.target;
     const line = type === "relationship" && !t.missing ? revealLine(about, true) : null;
     const inList = !!t.missing || (type === "relationship" && !line);

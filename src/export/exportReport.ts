@@ -22,10 +22,13 @@ import type { Project } from "../core/project.js";
 import { allViews, type Element, type Relationship as WsRelationship } from "../core/workspace.js";
 import { buildIndex, splitTech } from "../core/modelEdits.js";
 import { isObj } from "../core/util.js";
+import { matchesNothing } from "../core/visibility.js";
+import { builtFor } from "../shared/hidingWords.js";
 import { isRuleId, ruleDef } from "../shared/rules.js";
 import type { AppState, AttachmentRef, ChecklistResponse, CommentList, Decision, ExportData, ExportMeta, FindingsResponse, MetricsResponse, ReferenceListResponse } from "../shared/types.js";
+import type { AsRole } from "./asRole.js";
 import { localPathsInExtra } from "./snapshot.js";
-import type { LeftOutRows } from "./materialise.js";
+import type { LeftOutRows, SeenVersion } from "./materialise.js";
 import { EXISTS_NOW, EXPORT_WITH, type ExportChoices, type WithName, type WithoutName } from "./options.js";
 
 // ---------------------------------------------------------------- the report's shape
@@ -92,8 +95,9 @@ export interface ReportInput {
   files: ReadonlyMap<string, Buffer>;
   meta: ExportMeta;
   choices: ExportChoices;
-  /** The role named with --as: its ID and name. */
-  role: { id: string; name: string } | null;
+  /** The role named with --as, and what it sees of the version (null: all of it). */
+  role: AsRole | null;
+  seen: SeenVersion | null;
   /** The field names given with --allow-secret-looking. */
   allow: readonly string[];
   /** The folder the export is written to, as shown to the person. */
@@ -358,6 +362,32 @@ function leftOutOfReviews({ draftReviews, rows, followUps, comments, bmoWords }:
   return out;
 }
 
+/** Who the export is for, and what it leaves out for them. The report is read by the person who exports, who has every file: it is not in the export. */
+function audienceLines({ role, seen }: Pick<ReportInput, "role" | "seen">): string[] {
+  if (!role) return ["No hiding rules: everything in the model is in the export."];
+  const out = [`Exported as ${role.name} (${role.id}).`];
+  if (!role.rule || !seen) {
+    out.push(role.hiding ? 'Nothing is on the "Cannot see" list of that role, so it sees everything in the model.' : "This project has no hiding rules, so that role sees everything in the model.");
+    return out;
+  }
+  const { real, hidden } = seen.view;
+  const idx = buildIndex(real.workspace);
+  const gone = (ids: Iterable<string>, of: ReadonlySet<string>): number => [...ids].filter((id) => of.has(id)).length;
+  const decisions = gone(
+    real.decisions.map((d) => d.file),
+    hidden.decisions,
+  );
+  out.push(
+    builtFor(role.name),
+    `It cannot see: ${role.rule.cannotSee.join(", ")}.`,
+    `Left out for it: ${plural(gone(idx.elements.keys(), hidden.elements), "element")}, ${plural(gone(idx.relationships.keys(), hidden.relationships), "relationship")}, ${plural(decisions, "decision")}, and what is only about them.`,
+  );
+  const nothing = matchesNothing(real.workspace, role.rule.cannotSee);
+  if (nothing.length) out.push(`Matches nothing in this version, so it leaves nothing out: ${nothing.join(", ")}.`);
+  out.push("dp leaves out objects, not words: a comment, a note or a document in which somebody wrote about them stays as it is.", "People who have the repository can still read every file in it.");
+  return out;
+}
+
 /** The report of an export, from the temporary project and the files that will be written. */
 export function buildReport(input: ReportInput): ExportReport {
   const { answers } = readAnswers(input.files);
@@ -464,10 +494,7 @@ export function buildReport(input: ReportInput): ExportReport {
     list("Attached files", attachedRows, "Listed by name and size: the files themselves are not in the export. Keep only the file names of paths on someone's computer with --without local-paths."),
   ];
 
-  // Who it is for. A project with a hiding rule is refused before this (exportHtml.ts), so there is none here.
-  const audience = input.role
-    ? { role: input.role.name, lines: [`Exported as ${input.role.name} (${input.role.id}).`, "This project has no hiding rules, so that role sees everything in the model."] }
-    : { role: null, lines: ["No hiding rules: everything in the model is in the export."] };
+  const audience = { role: input.role?.name ?? null, lines: audienceLines(input) };
 
   const byChoice = [...input.choices.without].sort(byText).map((n) => `--without ${n}: ${WITHOUT_WORDS[n]}${EXISTS_NOW.includes(n) ? " left out" : ": nothing of this kind exists yet"}`);
   const byDefault = EXPORT_WITH.filter((n) => !input.choices.with.has(n)).map((n) => WITH_WORDS[n]);

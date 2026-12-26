@@ -7,7 +7,7 @@
 import { createContext, useContext, useMemo } from "react";
 import { useStore, useStoreApi } from "@xyflow/react";
 import { lineAnchorEdges, type AnchorBox, type AnchorSpace } from "./anchors";
-import type { CommentThread, Diagram } from "../types";
+import type { Diagram, ShownThread } from "../types";
 
 /** A new sticky note being written. `x`, `y` are canvas units, an offset from `on` when it is set; null: the centre of the view. */
 export interface StickyDraft {
@@ -39,7 +39,7 @@ export interface StickyUi {
   /** Ask, then delete one. */
   remove(id: string): Promise<void>;
   /** Make a sticky note from a placed comment of this diagram; the comment stays. */
-  fromComment(t: CommentThread): Promise<boolean>;
+  fromComment(t: ShownThread): Promise<boolean>;
 }
 
 const NONE: StickyUi = {

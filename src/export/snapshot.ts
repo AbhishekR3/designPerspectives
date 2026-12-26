@@ -42,6 +42,12 @@
  * (`local`) is listed by the path stored, which the guard lets through in that field only (`mapLocalAttachments`);
  * with `--without local-paths` it keeps the file name only and `pathRemoved` is set, as for a decision's link.
  *
+ * A role that cannot see something (`--as`, Wave 19): the app runs on the folder without the hidden parts, as that role (`AppOptions.viewAs`),
+ * so nothing it reads there can name them. The answers that say something is wrong, missing or unused, `/findings` and `/checklist`, are asked
+ * of the whole version instead with the hidden set beside it, as on the server, by the same routes: of the parts that are left they would say
+ * untrue things, such as that nobody creates some data. So is `/comments`: only the whole version says which file a hidden part holds, and a
+ * comment can be on a file.
+ *
  * Same input, same bytes: no clock, no process counter, no absolute path. JSON keeps the key order the server gives
  * (deterministic; some objects are ordered maps, so keys are not sorted), with every "<" and U+2028/U+2029 escaped
  * so the same text can sit inside a <script> element.
@@ -51,7 +57,13 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { buildApp } from "../server/app.js";
+import { Hono } from "hono";
+import { buildApp, onError, type ServerOptions } from "../server/app.js";
+import { authorize } from "../server/auth.js";
+import { registerChecklist } from "../server/routes/checklist.js";
+import { registerComments } from "../server/routes/comments.js";
+import { registerFindings } from "../server/routes/findings.js";
+import type { Ctx } from "../server/routeContext.js";
 import type { KeySource } from "../core/credentials.js";
 import type {
   AppState,
@@ -74,6 +86,8 @@ import type {
   ReferenceEntry,
   ReferenceListResponse,
 } from "../shared/types.js";
+
+import type { SeenVersion } from "./materialise.js";
 
 export type { ExportMeta } from "../shared/types.js";
 
@@ -146,6 +160,8 @@ const STATE: Clean<AppState> = {
   drafts: () => [],
   compare: () => null,
   git: () => null,
+  // `--as ROLE`: the marks on what connects to left-out parts, and the role's name, which the report gives too.
+  partial: "keep",
 };
 
 /** `/hub`: a hub of one, nobody signed in, nothing to manage; the project's folder is not shown. */
@@ -317,6 +333,8 @@ const NO_KEYS: KeySource = {
 };
 
 export interface SnapshotOptions {
+  /** What the role of the export sees (materialise.ts); null: everything. Never left out, so that nobody exports the whole model by forgetting it. */
+  seen: SeenVersion | null;
   /** More folders whose paths must not appear in any file (the project folder, the code folder). The temporary folder
    *  and the home folder are always checked. */
   forbid?: readonly { label: string; path: string }[];
@@ -328,15 +346,42 @@ export interface SnapshotOptions {
   metrics?: boolean;
 }
 
+/** The options of the apps the answers come from. */
+const APP: ServerOptions = { readOnly: true, noCode: true, keys: NO_KEYS, testingOff: "A static export has no testing mode." };
+
+/** What is asked of the whole version, with what the role cannot see beside it. */
+const FROM_WHOLE: ReadonlySet<string> = new Set(["/findings", "/checklist", "/comments"]);
+
+/** The routes of `FROM_WHOLE`. */
+function checksOf({ sight, view, whole }: SeenVersion): Hono {
+  const { ctx } = buildApp(whole, APP);
+  const seen: Ctx = {
+    ...ctx,
+    sel: () => ({ ...ctx.sel(), src: view, real: view.real, hidden: view.hidden, sight }),
+    viewOf: (version, ...withThese) => sight.see(version, ...withThese),
+    sightFor: () => sight,
+  };
+  const app = new Hono();
+  onError(app);
+  app.use("/api/*", authorize(seen)); // only what leaves the hidden parts out answers a role with a list
+  registerFindings(app, seen);
+  registerChecklist(app, seen);
+  registerComments(app, seen);
+  return app;
+}
+
 /**
  * The files of the export's data (relative path → text), from the temporary project in `dir` (materialise.ts).
  * Throws when a read fails, when an answer has a field the cleaning tables do not know, or when a file would carry
  * a local path.
  */
-export async function buildSnapshot(dir: string, meta: ExportMeta, opts: SnapshotOptions = {}): Promise<Map<string, string>> {
-  const { app } = buildApp(dir, { readOnly: true, noCode: true, keys: NO_KEYS, testingOff: "A static export has no testing mode." });
+export async function buildSnapshot(dir: string, meta: ExportMeta, opts: SnapshotOptions): Promise<Map<string, string>> {
+  const { seen } = opts;
+  const { app } = buildApp(dir, { ...APP, viewAs: seen && { rule: seen.sight.rule, marks: seen.view.marks } });
+  const checks = seen && checksOf(seen);
   const get = async (apiPath: string): Promise<{ status: number; body: unknown }> => {
-    const res = await app.request(`http://127.0.0.1/api${apiPath}`, { headers: { Host: "127.0.0.1" } });
+    const from = checks && FROM_WHOLE.has(apiPath) ? checks : app;
+    const res = await from.request(`http://127.0.0.1/api${apiPath}`, { headers: { Host: "127.0.0.1" } });
     const text = await res.text();
     let body: unknown = text;
     try {
@@ -383,7 +428,7 @@ export async function buildSnapshot(dir: string, meta: ExportMeta, opts: Snapsho
   // has no such diagram, as the live app would answer 404 there too).
   const listed = new Set([...state.diagrams.map((d) => d.key), ...state.flows.map((f) => f.key)]);
   const queue = [...listed];
-  const seen = new Set(queue);
+  const asked = new Set(queue);
   while (queue.length) {
     const key = queue.shift()!;
     const apiPath = `/diagrams/${encodeURIComponent(key)}`;
@@ -397,8 +442,8 @@ export async function buildSnapshot(dir: string, meta: ExportMeta, opts: Snapsho
     }
     lazyAnswers.set(apiPath, d);
     for (const k of linkedKeys(d)) {
-      if (seen.has(k)) continue;
-      seen.add(k);
+      if (asked.has(k)) continue;
+      asked.add(k);
       queue.push(k);
     }
   }
@@ -432,7 +477,8 @@ export async function buildSnapshot(dir: string, meta: ExportMeta, opts: Snapsho
   guardAnswers["/decisions"] = exemptLocalTargets(guardAnswers["/decisions"] as Decision[]);
   const guardData: ExportData = { ...data, answers: guardAnswers };
   checked.set(INDEX_FILE, `window.__DP_EXPORT__ = ${scriptJson(guardData)};\n`);
-  guardPaths(checked, [{ label: "the temporary folder", path: dir }, { label: "the home folder", path: os.homedir() }, ...(opts.forbid ?? [])]);
+  const temporary = [dir, ...(seen ? [seen.whole] : [])].map((p) => ({ label: "the temporary folder", path: p }));
+  guardPaths(checked, [...temporary, { label: "the home folder", path: os.homedir() }, ...(opts.forbid ?? [])]);
   return new Map([...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }
 

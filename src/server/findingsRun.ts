@@ -5,6 +5,9 @@
  *
  * The inputs are those of `dp check` on main; key code is read within the limits of a code search, because these answers are asked
  * for after every edit. Code is read with dp's built-in list of dot paths only (SEC-02), never what this computer added.
+ *
+ * The checks run on the whole version (`sel().real`) with what is hidden from the person beside it (`sel().hidden`): on the part they see
+ * they would say untrue things, such as that nothing uses a file (Wave 19). `finish` in core/findings.ts leaves out what tells of it.
  */
 
 import type { Context } from "hono";
@@ -13,7 +16,7 @@ import { projectRefs, versionRefs, type RefSources } from "../core/attachmentRef
 import { READ_MANY_MAX_BYTES, type CodeSource } from "../core/codeFiles.js";
 import { SEARCH_BUDGET_MS } from "../core/codeSearch.js";
 import { ownFolderTest } from "../core/codeView.js";
-import { indexOrNull } from "../core/designReview.js";
+import { indexOrNull, type ReviewRun } from "../core/designReview.js";
 import { computeFindings, type ComputedFindings, type FindingsInput } from "../core/findingChecks.js";
 import type { Index } from "../core/modelEdits.js";
 import { Project } from "../core/project.js";
@@ -25,12 +28,18 @@ import type { Ctx } from "./routeContext.js";
 const EXPORTED = "A static export holds the model only, so";
 const AT_REF = "A git version has only the model and the code, so";
 
-/** What was checked, and what came of it. */
+/** What was checked, and what came of it: the run holds nothing hidden from the person, but the model is the whole one, for looking up what a finding is about and never for a text. */
 export interface VersionFindings {
   workspace: Workspace;
   /** Null when two objects share an ID: a model problem, shown with the model. */
   index: Index | null;
   run: ComputedFindings;
+}
+
+/** A run for `reviewChecker` and `decisionChecker`: what they say is in words of the version the person sees. */
+export function asSeen(ctx: Pick<Ctx, "sel">, whole: VersionFindings): Omit<ReviewRun, "own"> {
+  const { src, sight } = ctx.sel();
+  return sight ? { run: whole.run, workspace: src.workspace, index: indexOrNull(src.workspace), inPart: true } : whole;
 }
 
 /**
@@ -40,9 +49,6 @@ export interface VersionFindings {
 export type FindingsRunner = (c: Context, opts?: { first?: string; rules?: RulesSettings }) => VersionFindings;
 
 export function findingsRunner(ctx: Ctx): FindingsRunner {
-  /** The elements the request's person may not see: none until Wave 19 fills it. */
-  const hiddenFor = (_c: Context): ReadonlySet<string> => new Set();
-
   /** What may refer to a stored file, from the server's own stores. */
   const refSources = (): RefSources | { problem: string } => {
     try {
@@ -70,7 +76,7 @@ export function findingsRunner(ctx: Ctx): FindingsRunner {
         noDecisions: "This static export holds no decisions, and it can have left them out, so whether the project has any was not checked.",
       };
     }
-    const { ref } = ctx.sel();
+    const { ref, sight } = ctx.sel();
     const checklist = { open: () => ctx.checklist };
     const attachments = { store: ctx.attachments, sources: refSources() };
     // The files of the code import belong to main, and are held against a draft too, as on the checklist.
@@ -80,7 +86,7 @@ export function findingsRunner(ctx: Ctx): FindingsRunner {
         code: codeAt(ctx.disk),
         keyCode: keyCodeAt(ctx.disk, first),
         scan: { root: ctx.project.root },
-        attachments: { ...attachments, refs: projectRefs },
+        attachments: { ...attachments, refs: sight ? (src) => versionRefs(ctx.sel().real, src) : projectRefs },
         checklist,
         review,
       };
@@ -94,7 +100,7 @@ export function findingsRunner(ctx: Ctx): FindingsRunner {
         scan: { root: ctx.project.root },
         attachments: {
           ...attachments,
-          refs: (src) => versionRefs(ctx.sel().src, src),
+          refs: (src) => versionRefs(ctx.sel().real, src),
           storeRules: { problem: "Stored files that nothing uses, and how full the store is, are checked on the main model only." },
         },
         checklist,
@@ -112,11 +118,11 @@ export function findingsRunner(ctx: Ctx): FindingsRunner {
     };
   };
 
-  return (c, { first, rules } = {}) => {
-    const { src } = ctx.sel();
-    const { workspace, decisions, sidecar } = src;
+  return (_c, { first, rules } = {}) => {
+    const { real, hidden } = ctx.sel();
+    const { workspace, decisions, sidecar } = real;
     const index = indexOrNull(workspace);
-    const decisionsDir = src instanceof Project ? src.decisionsDir : undefined;
+    const decisionsDir = real instanceof Project ? real.decisionsDir : undefined;
     return {
       workspace,
       index,
@@ -128,7 +134,7 @@ export function findingsRunner(ctx: Ctx): FindingsRunner {
         rules: rules ?? readRules(sidecar),
         tagGroups: sidecar.tagGroups,
         characteristics: sidecar.characteristics,
-        hidden: hiddenFor(c),
+        hidden,
         ...inputs(first),
       }),
     };

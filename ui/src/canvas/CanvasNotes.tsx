@@ -13,7 +13,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { ViewportPortal, useReactFlow, useStore, useStoreApi } from "@xyflow/react";
 import { Composer, useAuthor, type CommentsApi } from "../common/comments";
-import { COMMENT_KIND_LABEL, type CommentAnchor, type CommentThread, type Diagram, type Pt } from "../types";
+import { COMMENT_KIND_LABEL, type CommentAnchor, type ShownThread, type Diagram, type Pt } from "../types";
 import { anchorPoint, pickAnchor } from "./anchors";
 import { useAnchorSpace } from "./stickyState";
 
@@ -48,7 +48,7 @@ interface Gesture {
   pointer: Pt;
 }
 
-const tipOf = (t: CommentThread) => `${COMMENT_KIND_LABEL[t.kind]} by ${t.author}${t.replies.length ? ` (${t.replies.length} ${t.replies.length === 1 ? "reply" : "replies"})` : ""}\n${t.text}`;
+const tipOf = (t: ShownThread) => `${COMMENT_KIND_LABEL[t.kind]} by ${t.author}${t.replies.length ? ` (${t.replies.length} ${t.replies.length === 1 ? "reply" : "replies"})` : ""}\n${t.text}`;
 
 export function CanvasNotes({
   diagram,
@@ -103,7 +103,7 @@ export function CanvasNotes({
   }, [viewCentre, diagramKey, rf, storeApi]);
 
   /** The anchor to save for a note at `pos`: what is under the pointer after a drop; for a move by keys, the one it has (kept, with the new offset). */
-  const anchorFor = (pos: Pt, pointer: Pt | undefined, t: CommentThread | undefined): CommentAnchor | null | undefined => {
+  const anchorFor = (pos: Pt, pointer: Pt | undefined, t: ShownThread | undefined): CommentAnchor | null | undefined => {
     const sp = spaceNow();
     if (pointer) {
       const pick = pickAnchor(sp, pointer);
@@ -134,7 +134,7 @@ export function CanvasNotes({
   };
 
   const notes = comments.threads.filter((t) => t.target.type === "diagram" && t.target.id === diagramKey && t.position && t.status === "open");
-  const posOf = (t: CommentThread): Pt => {
+  const posOf = (t: ShownThread): Pt => {
     if (drag?.id === t.id) return drag.pos;
     if (pending[t.id]) return pending[t.id]!;
     const base = t.anchor ? anchorPoint(space, t.anchor.id) : null;
@@ -142,7 +142,7 @@ export function CanvasNotes({
   };
   const flowAt = (e: { clientX: number; clientY: number }) => rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
 
-  const down = (e: PointerEvent<HTMLElement>, t: CommentThread) => {
+  const down = (e: PointerEvent<HTMLElement>, t: ShownThread) => {
     if (e.button !== 0) return;
     e.stopPropagation(); // not a pan, not a click on the canvas behind
     if (!canMove) return;
@@ -179,7 +179,7 @@ export function CanvasNotes({
       setDrag(null);
     }
   };
-  const key = (e: KeyboardEvent<HTMLElement>, t: CommentThread) => {
+  const key = (e: KeyboardEvent<HTMLElement>, t: ShownThread) => {
     const arrow = { ArrowLeft: [-NUDGE, 0], ArrowRight: [NUDGE, 0], ArrowUp: [0, -NUDGE], ArrowDown: [0, NUDGE] }[e.key];
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();

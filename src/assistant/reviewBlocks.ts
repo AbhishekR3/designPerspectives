@@ -196,7 +196,8 @@ export function noteEntry(note: ReferenceEntry, key: string): { item: PackItem; 
     if (cut) leftOut.push({ what: `the rest of ${q(heading)} of ${key}`, ...TO_CHECK });
   }
   out.push(...checkedBy(rulesOfRow({ type: "note", id: note.slug }, () => note)));
-  return { item: plainItem(key, `the problem ${key}`, out.join("\n") + "\n"), leftOut };
+  // A person wrote the note, and it can be read as it is by everyone who can open the project.
+  return { item: { ...plainItem(key, `the problem ${key}`, out.join("\n") + "\n"), typed: true }, leftOut };
 }
 
 export function decisionEntry(d: Decision): { item: PackItem; leftOut: LeftOut[] } {
@@ -269,7 +270,7 @@ export function characteristicsItem(idx: Index, id: string, defs: readonly Chara
 export const FINDINGS_HEAD = "What dp's own checks found in this part, by fixed rules, from the model alone (cite the objects by their IDs):";
 const NAMED_MAX = 12;
 /** Of these a prompt has only the title of the rule: their own titles name what is sensitive. */
-const NAMELESS: ReadonlySet<string> = new Set<RuleId>(["security/unencrypted-sensitive", "data/sensitive-delete", "data/sensitive-readers"]);
+export const NAMELESS: ReadonlySet<string> = new Set<RuleId>(["security/unencrypted-sensitive", "data/sensitive-delete", "data/sensitive-readers"]);
 
 /**
  * The open findings of the scope. A rule that the project has off runs only when something that was asked about has it as its check;

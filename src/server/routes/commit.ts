@@ -15,7 +15,8 @@
  * tunnel or another account.
  *
  * What an apply says of its commit goes to whoever applied. A person without `commit` gets numbers and reasons, and no name of a file
- * outside `architecture/` and `.git`: a reason may name one in there, and they may read `architecture/` anyway.
+ * outside `architecture/` and `.git`: a reason may name one in there, and they may read `architecture/` anyway. A person whose role has a
+ * "Cannot see" list may not: the commit holds the whole model folder, so they get to know that it was made or not, and no more (Wave 19).
  */
 
 import path from "node:path";
@@ -41,6 +42,11 @@ const NOT_HERE = "The programs of a repository are accepted in a browser on the 
 
 /** A title longer than this is no title. The message cuts it to one line of 72 characters. */
 const TITLE_MAX = 500;
+
+/** What a person who does not see the whole project is told of a commit that is not made, before an apply and after it. */
+const NO_COMMIT_AHEAD = "the project cannot be committed now. Someone who can see the whole project can find out why.";
+const NO_COMMIT = "Someone who can see the whole project can find out why.";
+const COMMIT_UNCLEAR = "dp cannot tell whether it is committed. Someone who can see the whole project can find out.";
 
 const GIT_VERSION = refuse("git-version", "You are looking at a version from git. Go back to the main model, then commit.");
 
@@ -90,7 +96,8 @@ function askOf(ctx: Ctx, c: Context): CommitAsk {
 /** For the apply preview: what the commit after the apply would do. `writesCode`: the apply writes code files. Undefined: dp makes none. */
 export function commitAhead(ctx: Ctx, c: Context, writesCode: boolean): ApplyPreviewResponse["commit"] {
   if (ctx.readOnly || !commitsOnApply(ctx.project.root)) return undefined;
-  const { branch, refused, starts } = commitOutlook(askOf(ctx, c));
+  const { branch, refused: why, starts } = commitOutlook(askOf(ctx, c));
+  const refused = why !== null && ctx.sel().sight ? NO_COMMIT_AHEAD : why;
   return { branch, refused, ...(starts && writesCode ? { runsCode: true } : {}) };
 }
 
@@ -112,12 +119,20 @@ function withoutNames(answer: CommitAnswer): CommitAnswer {
   };
 }
 
+/** The same for a person who does not see the whole project: whether the commit was made, and where. How many files are in it, and what went wrong, can be about a part they cannot see. */
+function onlyWhether(answer: CommitAnswer): CommitAnswer {
+  if (!answer.ok) return { ok: false, code: answer.code, reason: answer.code === "unclear" ? COMMIT_UNCLEAR : NO_COMMIT };
+  const { sha, branch } = answer.commit;
+  return { ok: true, commit: { sha, subject: "", branch, files: null, beside: [], besideTotal: 0, partial: true } };
+}
+
 /** Commit what an apply wrote, when the project is set to that. Never throws: the apply is done. Undefined: no commit was to be made, or git has it all already. */
 export async function commitApplied(ctx: Ctx, c: Context, { draft, files }: ApplyRecord): Promise<CommitAnswer | undefined> {
   try {
     if (!commitsOnApply(ctx.project.root)) return undefined;
     const answer = await commitUnlessDone(askOf(ctx, c), { text: { title: draft.title, why: draft.description }, apply: { draft: draft.id, files } });
     if (answer === null) return undefined;
+    if (ctx.sel().sight) return onlyWhether(answer);
     // The setting is the project's, so anyone who applies causes the commit.
     return mayCommit(ctx, c) ? answer : withoutNames(answer);
   } catch (e) {

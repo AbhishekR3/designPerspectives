@@ -142,7 +142,7 @@ describe("with the demo, through the API", () => {
 
   it("`--without owners` removes every stored owner, so none is left to inherit", async () => {
     const dir = demoDir();
-    const m = materialise(dir, { version: "main", choices: parseChoices([], ["owners"]) });
+    const m = materialise(dir, { version: "main", choices: parseChoices([], ["owners"]), rule: null });
     try {
       const c = client(m.dir);
       const s = await ok(c.get("/api/state"));
@@ -154,7 +154,7 @@ describe("with the demo, through the API", () => {
       m.cleanup();
     }
     // Without the choice the owners are there to inherit.
-    const kept = materialise(dir, { version: "main", choices: parseChoices([], []) });
+    const kept = materialise(dir, { version: "main", choices: parseChoices([], []), rule: null });
     try {
       const s = await ok(client(kept.dir).get("/api/state"));
       const byId = new Map<string, OwnerElement>(s.elements.map((e: any) => [e.id, e]));

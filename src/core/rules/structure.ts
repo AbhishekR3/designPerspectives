@@ -8,7 +8,22 @@
  */
 
 import { decisionsUnlisted } from "../decisions.js";
-import { DECISIONS_UNLISTED, decisionsUnread, inGroup, lineName, notRun, withIndex, type Check, type Found, type ProducerResult } from "../findings.js";
+import {
+  DECISIONS_UNLISTED,
+  decisionsUnread,
+  inGroup,
+  lineName,
+  namingDecisions,
+  notRun,
+  resting,
+  restingOnAll,
+  withIndex,
+  type Check,
+  type Found,
+  type NotRun,
+  type ProducerResult,
+  type RestsOn,
+} from "../findings.js";
 import { coupling } from "../metrics.js";
 import { elementTags, firstRows, splitTech, storedRatings, type Index } from "../modelEdits.js";
 import type { Relationship } from "../workspace.js";
@@ -28,6 +43,7 @@ import {
   oneLine,
   plural,
   remembered,
+  restingAround,
   SYMBOLS,
   symbolOf,
   technologyText,
@@ -56,8 +72,8 @@ interface Loop {
   /** The boxes of the loop that are not on that way, in the order of the model. */
   others: string[];
   level: LoopLevel;
-  /** Whether lines of parts count for the boxes. */
-  lifted: boolean;
+  /** The parts of the boxes, whose lines count for them. */
+  parts: string[];
 }
 
 /**
@@ -88,8 +104,8 @@ const WALK_SHOWN = 3;
 
 const loopLine = oneLine((n) => plural(n, "loop of dependencies", "loops of dependencies"));
 
-/** `ends`: the elements whose lines make the loop, where those lines count for what the elements are in. */
-function loopFinding(idx: Index, { target, walk, others, level, lifted }: Loop, steps: (from: string, to: string) => number, ends: readonly string[]): Found {
+/** `ends`: the elements whose lines make the loop, where those lines count for what the elements are in. `made`: those lines, which its text counts. */
+function loopFinding(idx: Index, { target, walk, others, level, parts }: Loop, steps: (from: string, to: string) => number, ends: readonly string[], made: readonly string[]): Found {
   const size = walk.length + others.length;
   const isLong = walk.length > WALK_SHOWN;
   const way = [...walk.slice(0, WALK_SHOWN).map((id) => nameOf(idx, id)), ...(isLong ? ["…"] : []), nameOf(idx, target)].join(" → ");
@@ -105,6 +121,7 @@ function loopFinding(idx: Index, { target, walk, others, level, lifted }: Loop, 
       title: `"${nameOf(idx, target)}" has a line to itself`,
       detail: "Nothing depends on itself: take the line out, or draw it between the parts it is about.",
       evidence: [{ element: target, fact: "has a line to itself" }],
+      restsOn: resting(made),
     };
   }
   let title = `The lines go round in a loop: ${way}`;
@@ -117,9 +134,11 @@ function loopFinding(idx: Index, { target, walk, others, level, lifted }: Loop, 
   return {
     ...base,
     title,
-    detail: `${others.length ? "The lines out of each of them lead to every other one" : "The lines out of each one lead back to it"}, so none can be changed, tested or released without the others. Break the loop at the line that only tells the other something: send an event there, or move what both need into a box of its own.${lifted ? (level === "system" ? " A line of a part counts for its system here." : " A line of a component counts for its container here.") : ""}`,
+    detail: `${others.length ? "The lines out of each of them lead to every other one" : "The lines out of each one lead back to it"}, so none can be changed, tested or released without the others. Break the loop at the line that only tells the other something: send an event there, or move what both need into a box of its own.${parts.length ? (level === "system" ? " A line of a part counts for its system here." : " A line of a component counts for its container here.") : ""}`,
     evidence: listed([...onWalk, ...others.map((element) => ({ element, fact: "in the loop too" }))]),
     involved: [...walk, ...others, ...ends],
+    // Its text counts the lines, and says that the boxes have parts.
+    restsOn: (hides) => hides.any(made) || (parts.length > 0 && restingOnAll(parts)(hides)),
   };
 }
 
@@ -173,19 +192,23 @@ function cycles(idx: Index): ProducerResult {
       const members = byFirst.get(target) ?? [];
       const walk = wayRound(graph.outOf, new Set(members), target);
       const onWalk = new Set(walk);
-      return { target, walk, others: members.filter((id) => !onWalk.has(id)), level, lifted: level !== "component" && members.some((id) => idx.childrenOf(id).length > 0) };
+      return { target, walk, others: members.filter((id) => !onWalk.has(id)), level, parts: level === "component" ? [] : members.flatMap((id) => idx.childrenOf(id)) };
     });
     const steps = countSteps(edges, made);
     const loopOf = loopNumbers(here);
-    const ends = here.map(() => new Set<string>());
-    if (level !== "component") {
-      for (const { sourceId, destinationId } of lines) {
-        const [from, to] = [at(sourceId), at(destinationId)];
-        const n = from === null ? undefined : loopOf.get(from);
-        if (n !== undefined && to !== null && from !== to && loopOf.get(to) === n) ends[n]?.add(sourceId).add(destinationId);
-      }
+    const of = here.map(() => ({ ends: new Set<string>(), lines: [] as string[] }));
+    for (const { id, sourceId, destinationId } of lines) {
+      const [from, to] = [at(sourceId), at(destinationId)];
+      const n = from === null ? undefined : loopOf.get(from);
+      const loop = n !== undefined && to !== null && loopOf.get(to) === n ? of[n] : undefined;
+      if (!loop || (from === to && sourceId !== destinationId)) continue;
+      loop.lines.push(id);
+      if (level !== "component" && from !== to) loop.ends.add(sourceId).add(destinationId);
     }
-    found.push(...made.map((loop) => loopFinding(idx, loop, steps, [...(ends[loopOf.get(loop.target) ?? -1] ?? [])])));
+    for (const loop of made) {
+      const { ends = [], lines: counted = [] } = of[loopOf.get(loop.target) ?? -1] ?? {};
+      found.push(loopFinding(idx, loop, steps, [...ends], counted));
+    }
     told.push(...here);
   }
   return { rules, found };
@@ -236,13 +259,17 @@ function layers(ctx: RuleContext, idx: Index): ProducerResult {
 
   const layerFact = (layer: Layer): string => `Layer: ${layer.value}${layer.own ? "" : ", from what it is inside of"}`;
   const without = new Set<string>();
+  /** The lines that were not checked for it. */
+  const passed: string[] = [];
   const found: Found[] = [];
   for (const r of linesOf(idx)) {
     const [from, to] = [layerOf(r.sourceId), layerOf(r.destinationId)];
     if (!from || !to) {
       const missing = [r.sourceId, r.destinationId].filter((id) => !layerOf(id));
       // Nobody gives a person, or a system from outside, a layer: a line there is not judged, and that is no gap.
-      if (!missing.some((id) => isPerson(idx, id) || idx.isExternal(id))) for (const id of missing) without.add(id);
+      if (missing.some((id) => isPerson(idx, id) || idx.isExternal(id))) continue;
+      for (const id of missing) without.add(id);
+      passed.push(r.id);
       continue;
     }
     if (from.at <= to.at) continue;
@@ -261,7 +288,7 @@ function layers(ctx: RuleContext, idx: Index): ProducerResult {
   }
   if (!without.size) return { rules, found };
   const reason = `${plural(without.size, "box has", "boxes have")} no layer in the tag group "${chosen}", so lines there were not checked: ${namesOf(idx, [...without])}.`;
-  return { rules, found, notRun: [{ rules, reason }] };
+  return { rules, found, notRun: [{ rules, reason, restsOn: resting([...without, ...passed]) }] };
 }
 
 // ------------------------------------------------------------------ how many depend on a box, and on how many it depends
@@ -273,18 +300,30 @@ function rowsWhere(ctx: RuleContext, idx: Index, isMany: (row: MetricRow) => boo
   return many.size ? [...idx.elements.keys()].flatMap((id) => many.get(id) ?? []) : [];
 }
 
+/** Where the lines to a box start, or those from it end, and which lines they are: one can be at a part of the box. */
+interface FarEnds {
+  ends: Set<string>;
+  lines: string[];
+}
+
 /**
  * What the lines to each of these boxes start at, or what those from it end at, as the lines are drawn. A box is counted with whole
  * systems beside it, and a line can be at one container of such a system: the finding is about that container too.
  */
-function farEnds(idx: Index, rows: readonly MetricRow[], way: "to" | "from"): (box: string) => string[] {
-  const ends = new Map(rows.map((row) => [row.id, new Set<string>()]));
-  if (ends.size)
-    for (const { sourceId, destinationId } of linesOf(idx)) {
+function farEnds(idx: Index, rows: readonly MetricRow[], way: "to" | "from"): (box: string) => FarEnds {
+  const none = (): FarEnds => ({ ends: new Set(), lines: [] });
+  const of = new Map(rows.map((row) => [row.id, none()]));
+  if (of.size)
+    for (const { id, sourceId, destinationId } of linesOf(idx)) {
       const [near, far] = way === "to" ? [destinationId, sourceId] : [sourceId, destinationId];
-      for (const box of idx.ancestors(near)) if (!isInside(idx, far, box)) ends.get(box)?.add(far);
+      for (const box of idx.ancestors(near)) {
+        const at = of.get(box);
+        if (!at || isInside(idx, far, box)) continue;
+        at.ends.add(far);
+        at.lines.push(id);
+      }
     }
-  return (box) => [...(ends.get(box) ?? [])];
+  return (box) => of.get(box) ?? none();
 }
 
 const dependsOnIt = (element: string): FindingEvidence => ({ element, fact: "depends on it" });
@@ -304,7 +343,8 @@ function manyDependents(ctx: RuleContext, idx: Index): Found[] {
       title: `${ca} boxes depend on "${nameOf(idx, id)}"`,
       detail: `These have a line to it: ${namesOf(idx, dependents)}. A change here can break every one of them, so keep it stable and well tested, or split it by who needs what. This is its Ca on the Metrics page; the limit is ${from}.`,
       evidence: listed(dependents.map(dependsOnIt)),
-      involved: [...dependents, ...endsTo(id)],
+      involved: [...dependents, ...endsTo(id).ends],
+      restsOn: resting(endsTo(id).lines),
       line: inGroup(group, `${nameOf(idx, id)} (${ca})`),
     };
   });
@@ -324,7 +364,8 @@ function manyDependencies(ctx: RuleContext, idx: Index): Found[] {
       title: `"${nameOf(idx, id)}" depends on ${ce} boxes`,
       detail: `It has a line to these: ${namesOf(idx, dependsOn)}. A change or an outage of any of them can reach it. See whether it does too much: split it, or let one box stand between. This is its Ce on the Metrics page; the limit is ${from}.`,
       evidence: listed(dependsOn.map(itDependsOn)),
-      involved: [...dependsOn, ...endsFrom(id)],
+      involved: [...dependsOn, ...endsFrom(id).ends],
+      restsOn: resting(endsFrom(id).lines),
       line: inGroup(group, `${nameOf(idx, id)} (${ce})`),
     };
   });
@@ -347,7 +388,8 @@ function godComponents(ctx: RuleContext, idx: Index): Found[] {
       title: `${ca} boxes depend on "${nameOf(idx, id)}", and it depends on ${ce}`,
       detail: `These have a line to it: ${namesOf(idx, near.dependents)}. It has a line to these: ${namesOf(idx, near.dependsOn)}. Many need it, so it is hard to change, and it needs many, so it has to change often. See whether it does several jobs, and give each one a box of its own. The limits are ${dependents} and ${dependencies}.`,
       evidence: [...listed(near.dependents.map(dependsOnIt), rowsBeside(ce)), ...listed(near.dependsOn.map(itDependsOn), rowsBeside(ca))],
-      involved: [...near.dependents, ...near.dependsOn, ...endsTo(id), ...endsFrom(id)],
+      involved: [...near.dependents, ...near.dependsOn, ...endsTo(id).ends, ...endsFrom(id).ends],
+      restsOn: resting([...endsTo(id).lines, ...endsFrom(id).lines]),
       line: inGroup(group, `${nameOf(idx, id)} (${ca} and ${ce})`),
     };
   });
@@ -398,6 +440,8 @@ function frontendDatabase(idx: Index): ProducerResult {
   const unclear = new Set<string>();
   /** The whole systems with a database in them that a front end has a line to. */
   const atSystem = new Set<string>();
+  /** The lines from a front end to those systems. */
+  const intoSystems: string[] = [];
   for (const r of lines) {
     const [from, to] = [endAt(r.sourceId), endAt(r.destinationId)];
     if (from.box === null || from.box === to.box) continue; // what a front end keeps within itself is its own
@@ -415,18 +459,33 @@ function frontendDatabase(idx: Index): ProducerResult {
       });
     } else if (front !== undefined) {
       if (arrives) continue;
-      if (to.container !== null && maybeDatabase(to.container)) unclear.add(to.container);
-      if (hasDatabase(to.id)) atSystem.add(to.id);
-    } else if (arrives === "database" && !from.own && !from.around && from.container !== null && maybeFront(from.container)) unclear.add(from.container);
+      if (to.container !== null && maybeDatabase(to.container)) {
+        unclear.add(to.container);
+      }
+      if (hasDatabase(to.id)) {
+        atSystem.add(to.id);
+        intoSystems.push(r.id);
+      }
+    } else if (arrives === "database" && !from.own && !from.around && from.container !== null && maybeFront(from.container)) {
+      unclear.add(from.container);
+    }
   }
-  const reasons: string[] = [];
+  const open: NotRun[] = [];
   if (unclear.size)
-    reasons.push(`${plural(unclear.size, "container has", "containers have")} no symbol, so dp cannot tell whether a line there goes from a front end to a database: ${namesOf(idx, [...unclear])}.`);
+    open.push({
+      rules,
+      reason: `${plural(unclear.size, "container has", "containers have")} no symbol, so dp cannot tell whether a line there goes from a front end to a database: ${namesOf(idx, [...unclear])}.`,
+      // Whether one can be a front end or a database is told by who has a line to it, and by whether it calls somebody.
+      restsOn: restingAround(idx, unclear),
+    });
   if (atSystem.size)
-    reasons.push(
-      `A front end has a line to ${plural(atSystem.size, "whole software system")} with a database inside, and the model does not say which container it goes to: ${namesOf(idx, [...atSystem])}. Draw the line at the container.`,
-    );
-  return { rules, found, notRun: reasons.map((reason) => ({ rules, reason })) };
+    open.push({
+      rules,
+      reason: `A front end has a line to ${plural(atSystem.size, "whole software system")} with a database inside, and the model does not say which container it goes to: ${namesOf(idx, [...atSystem])}. Draw the line at the container.`,
+      // The database that a system is said to have inside is one of its containers.
+      restsOn: resting([...intoSystems, ...[...atSystem].flatMap((id) => [id, ...idx.childrenOf(id)])]),
+    });
+  return { rules, found, notRun: open };
 }
 
 // ------------------------------------------------------------------ names
@@ -492,7 +551,7 @@ function withoutDecision(ctx: RuleContext, idx: Index): ProducerResult {
   if (ctx.decisionsDir !== undefined && decisionsUnlisted(ctx.decisionsDir)) return notRun(rules, DECISIONS_UNLISTED);
   if (!ctx.decisions.length) return notRun(rules, ctx.noDecisions ?? `${ruleDef("decisions").means.replace(/\.$/, "")}, so there is none to look for behind a container.`);
   const unread = ctx.decisions.filter((d) => d.error !== undefined).map((d) => d.file);
-  if (unread.length === ctx.decisions.length) return notRun(rules, decisionsUnread(unread));
+  if (unread.length === ctx.decisions.length) return notRun(rules, decisionsUnread(unread), namingDecisions(unread));
 
   const decided = new Set<string | null>();
   for (const d of ctx.decisions) {
@@ -502,6 +561,8 @@ function withoutDecision(ctx: RuleContext, idx: Index): ProducerResult {
       for (const about of r ? [r.sourceId, r.destinationId] : [id]) decided.add(containerOf(idx, about));
     }
   }
+  /** With no decision at all the rule is silent, so what it finds says that there is one. */
+  const restsOn: RestsOn = (hides) => ctx.decisions.every((d) => hides.decision(d.file));
   const found = containers
     .filter((id) => !decided.has(id))
     .map((id): Found => ({
@@ -512,9 +573,10 @@ function withoutDecision(ctx: RuleContext, idx: Index): ProducerResult {
       detail:
         "Nor is one about a part of it, or about a line at one of them. Write down why it runs on its own and why with this technology, or name it in the decision that says so. Only proposed and accepted decisions count.",
       evidence: [{ element: id, fact: `technology: ${technologyText(splitTech(idx.el(id).technology)) || "not said"}` }],
+      restsOn,
       line: inGroup(undecidedLine, nameOf(idx, id)),
     }));
-  return { rules, found, ...(unread.length ? { notRun: [{ rules, reason: decisionsUnread(unread) }] } : {}) };
+  return { rules, found, ...(unread.length ? { notRun: [{ rules, reason: decisionsUnread(unread), restsOn: namingDecisions(unread) }] } : {}) };
 }
 
 // ------------------------------------------------------------------ services
@@ -547,7 +609,7 @@ function tooManyServices(ctx: RuleContext, idx: Index): ProducerResult {
   if (!unclear.length) return { rules, found };
   const [may, their] = unclear.length === 1 ? ["1 software system may have", "its"] : [`${unclear.length} software systems may have`, "their"];
   const reason = `${may} ${from} services or more, but too many of ${their} containers have no symbol to tell: ${namesOf(idx, unclear)}.`;
-  return { rules, found, notRun: [{ rules, reason }] };
+  return { rules, found, notRun: [{ rules, reason, restsOn: resting(unclear.flatMap((id) => [id, ...idx.childrenOf(id)])) }] };
 }
 
 // ------------------------------------------------------------------ driving characteristics

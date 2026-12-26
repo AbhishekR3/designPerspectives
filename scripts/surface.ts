@@ -201,7 +201,7 @@ function routeLists(extend?: (app: ReturnType<typeof createApp>) => void): { rou
 function roleActions(): Record<string, SurfaceRole> {
   const out: Record<string, SurfaceRole> = {};
   for (const role of ROLES) {
-    const who: Who = { user: { name: "someone", role }, role, loginRequired: true, readOnlyServer: false };
+    const who: Who = { user: { name: "someone", role }, role, cannotSee: [], loginRequired: true, readOnlyServer: false };
     const allowed = (action: (typeof ACTIONS)[number], ref: string, author: string) => decide(action, who, ref, author) === null;
     const always = ACTIONS.filter((a) => allowed(a, "main", "another") && allowed(a, "draft:x", "another"));
     const ownDraftsOnly = ACTIONS.filter((a) => !always.includes(a) && allowed(a, "draft:x", "someone"));

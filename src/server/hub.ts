@@ -92,7 +92,9 @@ import { ARCH_DIR, atomicWrite, DEMO_DIR, initProject, NotFound, Project, WORKSP
 import { attachmentsPath, AttachmentStore } from "../core/attachments.js";
 import { refsInVersion } from "../core/attachmentRefs.js";
 import { readDemoHistory, writeDemoHistory } from "../demo/demoHistory.js";
-import { Auth } from "./auth.js";
+import { answeringRoute, Auth } from "./auth.js";
+import { needsWhole } from "./readFilters.js";
+import { NEEDS_WHOLE } from "../shared/hidingWords.js";
 import { buildApp, onError, type ServerOptions } from "./app.js";
 import type { Ctx, InRepository } from "./routeContext.js";
 import { installProtection, isUpload } from "./requestProtection.js";
@@ -103,7 +105,7 @@ import { projectCodeGate } from "../assistant/fileGate.js";
 import { readNotSecret } from "../assistant/notSecret.js";
 import { fill } from "../import/interviewFamilies.js";
 import { TEXTS } from "../import/interviewTexts.js";
-import { needAdmin, registerCredentials, registerHub, whoOf, type HubCtx, type HubEntry } from "./routes/hub.js";
+import { catalogSeen, hasRuleIn, needAdmin, registerCredentials, registerHub, ruleAnywhere, whoOf, type HubCtx, type HubEntry } from "./routes/hub.js";
 import { registerHelpSearch } from "./routes/help.js";
 import { registerPeople } from "./routes/people.js";
 import { atThisComputer, codeFolderAsked, codeFolderRefused, registerHubSettings } from "./routes/hubSettings.js";
@@ -577,7 +579,8 @@ export class Hub {
     if (hit) void this.closeTesting(id, hit);
     const code = this.codeOf(id);
     // Each project keeps its own traces folder and comments.
-    const catalog = id === CATALOG_ID ? () => null : () => this.catalogWorkspace();
+    // The catalog as the person of the request sees it: what is not there for them reads as what was never there (Wave 19).
+    const catalog = id === CATALOG_ID ? () => null : () => this.catalogWorkspace(built.ctx.sel().person);
     const built = buildApp(root, {
       ...this.opts,
       codeRoot: codeServed(code),
@@ -591,6 +594,7 @@ export class Hub {
       catalog,
       projectId: id,
       inRepository: (common) => this.inRepository(common),
+      ruleInHub: (person) => hasRuleIn({ mode: "hub", auth: this.auth, entries: () => this.entries() }, person),
       credentials: this.credentials,
       // A hub never opens a file on the computer it runs on (Wave 16b, SEC-03): its pages offer Copy path only.
       opener: null,
@@ -621,14 +625,14 @@ export class Hub {
     await Promise.all([...this.apps.values()].map((a) => a.ctx.testing.close()));
   }
 
-  /** The catalog's main model (null: no catalog, or it cannot be loaded). */
-  catalogWorkspace() {
-    this.reload();
-    if (!this.file.catalog) return null;
+  /** The catalog's main model as a person sees it (null: no catalog, or it cannot be loaded). `person`: null when sign-in is off. */
+  private catalogWorkspace(person: string | null): Workspace | null {
     try {
-      const p = this.load(CATALOG_ID, path.resolve(this.dir, this.file.catalog)).ctx.project;
-      p.reloadIfChanged();
-      return p.workspace;
+      this.entries()
+        .find((e) => e.catalog)
+        ?.ctx()
+        .project.reloadIfChanged();
+      return catalogSeen({ mode: "hub", auth: this.auth, entries: () => this.entries() }, person);
     } catch {
       return null;
     }
@@ -1098,6 +1102,13 @@ export function createHubApp(dir: string, opts: ServerOptions = {}): { app: Hono
   installProtection(app, { allowedHosts: opts.allowedHosts });
   app.use("/api/*", auth.authenticate);
   app.use("/api/*", logPerson);
+  // The last middleware before the routes: what the hub answers itself and does not filter (readFilters.ts) is refused to a person who has a
+  // rule in any project they may open. What it passes on to a project is decided there.
+  app.use("/api/*", async function hubReadGuard(c, next) {
+    const key = answeringRoute(c);
+    if (key !== null && needsWhole(key) && ruleAnywhere(hubCtx, c)) return c.json({ detail: NEEDS_WHOLE }, 403);
+    await next();
+  });
   auth.register(app);
 
   const hubCtx: HubCtx = {

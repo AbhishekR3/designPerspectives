@@ -10,6 +10,7 @@
  */
 
 import {
+  effectivePermissions,
   isHubPermission,
   isRoleId,
   PERMISSION_INFO,
@@ -86,8 +87,9 @@ const order = (list: readonly ProjectPermission[]): ProjectPermission[] => PROJE
 const minus = <T>(x: readonly T[], y: readonly T[]): T[] => x.filter((v) => !y.includes(v));
 const ticks = (list: readonly string[]) => list.map((p) => `\`${p}\``).join(", ");
 
-/** The permissions a role gives in effect: none without `open` (such a role cannot open the project). */
-const effective = (r: { permissions: readonly ProjectPermission[] } | undefined): readonly ProjectPermission[] => (r && r.permissions.includes("open") ? r.permissions : []);
+/** The permissions a role gives in effect: none without `open` (such a role cannot open the project), and with a "Cannot see" list not the withheld ones. */
+const effective = (r: { permissions: readonly ProjectPermission[]; cannotSee?: readonly string[] } | undefined): readonly ProjectPermission[] =>
+  r && r.permissions.includes("open") ? effectivePermissions(r) : [];
 
 // ---------------------------------------------------------------- role definitions
 
@@ -182,8 +184,8 @@ export function holdersIn(list: Pick<PeopleList, "projects" | "people">, project
 
 // ---------------------------------------------------------------- one person's access
 
-/** A role of one project as the access words need it: its name, and its permissions when known (for the gains and losses). */
-export type RoleLabel = Pick<RoleDef, "id" | "name"> & { permissions?: readonly ProjectPermission[] };
+/** A role of one project as the access words need it: its name, and its permissions with its "Cannot see" list when known (for the gains and losses). */
+export type RoleLabel = Pick<RoleDef, "id" | "name"> & { permissions?: readonly ProjectPermission[]; cannotSee?: readonly string[] };
 
 /** One person's role change in one project, in words. */
 export interface AccessChange {
@@ -215,7 +217,7 @@ export function accessChange(person: string, from: string, to: string, roles: re
     to === NO_ACCESS ? `${person}: no access${at} (was ${label(from)}).` : from === NO_ACCESS ? `${person}: ${label(to)}${at} (had no access).` : `${person}: ${label(from)} to ${label(to)}${at}.`;
   const held = (id: string): readonly ProjectPermission[] => {
     const r = def(id);
-    return r?.permissions ? effective({ permissions: r.permissions }) : [];
+    return r?.permissions ? effective({ permissions: r.permissions, cannotSee: r.cannotSee }) : [];
   };
   const gained = order(minus(held(to), held(from)));
   const lost = order(minus(held(from), held(to)));

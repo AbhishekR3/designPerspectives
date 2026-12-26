@@ -41,7 +41,7 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { cleanRel, filesOf, realCodeRoot, whyNoCode, type CodeGate, type CodeSource } from "../core/codeFiles.js";
-import { withoutOwnFolders } from "../core/codeView.js";
+import { closedIn, withoutOwnFolders } from "../core/codeView.js";
 import { ImportReader } from "../core/importReader.js";
 import { diagramOf, diffModels } from "../core/diff.js";
 import * as decisions from "../core/decisions.js";
@@ -54,19 +54,22 @@ import { buildIndex, elementSummary, ModelError, pathsCover, relationshipSummary
 import { modelRun } from "../core/modelRun.js";
 import { extOf, PICK_TEXT } from "../core/openTypes.js";
 import { isHidden, LOCAL_PATH_MAX, realLoose, trimSlashes, withRealpathMemo } from "../core/util.js";
-import { NotFound, ownFolders, type ModelSource, type Project } from "../core/project.js";
+import { NotFound, ownFolders, type EditFn, type ModelSource, type Project } from "../core/project.js";
+import { editSeen } from "../core/visibleEdit.js";
+import { isVisibleModel, type Sight } from "../core/visibleModel.js";
 import { checkProject, diffMarkdown, type CheckResult } from "../core/cliReports.js";
 import { ARCHITECT, BUILTIN_LENSES, REMOVED_LENS_IDS, SECTIONS } from "../core/designPerspectivesFile.js";
 import { ImportRejected, importToDraft } from "../import/importer.js";
 import { AttachmentStore, attachmentsPath } from "../core/attachments.js";
-import { CommentStore, commentsPath, targetNamesIn, targetsIn } from "../core/comments.js";
+import { CommentStore, commentsPath, seenThreadsIn, targetNamesIn, targetsIn } from "../core/comments.js";
 import { ReferenceStore, referencePath } from "../core/reference.js";
 import { rolesFor } from "../core/roles.js";
 import { readRules } from "../core/rules/settings.js";
 import { readIntake } from "../import/intake.js";
 import type { InterviewForPrompt } from "../import/interviewPrompt.js";
 import { readEvidence } from "../import/scan.js";
-import { CHOSEN_RULES, RULE_IDS } from "../shared/rules.js";
+import { HIDDEN_NOT_CHECKED, NEEDS_WHOLE } from "../shared/hidingWords.js";
+import { CHOSEN_RULES, isGap, RULE_IDS } from "../shared/rules.js";
 import { saysNothing } from "../shared/text.js";
 import {
   AMBIGUOUS_MAX,
@@ -115,7 +118,6 @@ import {
   fileItem,
   LOCAL_FILE_KEY,
   modelItem,
-  NO_HIDDEN,
   type ContextPack,
   type LeftOut,
   type PackItem,
@@ -126,7 +128,7 @@ import { attachedFiles, localFileName, PICK_DIRECT_ONLY, PICK_NOT_ATTACHED, PICK
 import { checkPaste, pasteExpectedOf, replyProblemText, type PasteCheck } from "./pasteCheck.js";
 import { diagramStickyItems, noteItems, objectStickyItems, objectWords } from "./packNotes.js";
 import { accessPhrase, asLines, changesText, conditionPhrase, diagramText, modelText, objectText, overviewText, parentChain, unlabelledRelationships } from "./modelText.js";
-import { fileGate, searchGate } from "./fileGate.js";
+import { fileGate, searchGate, withoutGlob } from "./fileGate.js";
 import { keyCodeBlockText } from "./keyCodeProposals.js";
 import { noteKey, templateFor, TEMPLATES, type BlockName, type Template, type Variant } from "./prompts.js";
 import { buildWithRedaction, canonicalSendAsIs, RedactionScope, withRedaction, type MaskReport } from "./redact.js";
@@ -141,6 +143,7 @@ import {
   elementScope,
   findingItems,
   listEntry,
+  NAMELESS,
   noteEntry,
   refsScope,
   scopeBehind,
@@ -148,6 +151,7 @@ import {
   type ReviewScope,
 } from "./reviewBlocks.js";
 import type { AskedEntry } from "./reviewRows.js";
+import { codeSeenIn, draftWords, needWhole, shownKey, viewIn, visibilityOf } from "./sight.js";
 import { STORED_KEYS, STORED_PART } from "./storedSelectors.js";
 import { estimateCost, effectiveCommand, effectiveModel, runTokenLimit, windowOptionsOf, destination as settingsBase, type BmoSettings, type WindowOptions } from "./settings.js";
 import {
@@ -536,6 +540,12 @@ export interface BmoEnv {
   drafts: Drafts;
   disk: CodeSource;
   view: BmoView;
+  /**
+   * What the person's role sees of the project's versions (Wave 19, SEC-04); null or left out: everything. `view` is then the version, and
+   * its code, as they see them: a caller with whole versions gets both from `envSeenBy` (sight.ts). `project`, `drafts` and `disk` stay the
+   * whole ones, so nothing here may read them for a text without the sight.
+   */
+  sight?: Sight | null;
   /** The project's comment threads (default: read from `architecture/comments/`). One store for every version shown. */
   comments?: readonly CommentThread[];
   /**
@@ -596,6 +606,8 @@ export interface Planned {
   localFile?: PickedFile;
   /** The reviews (Wave 11): which part of the design it is about, and how many things it asks about. */
   review?: NonNullable<BmoPreview["review"]>;
+  /** The role whose "Cannot see" list left parts out (Wave 19), by its name; not there for a person who sees everything. */
+  builtFor?: string;
 }
 
 /** What a question can be split by (Wave 33): its objects, the children of its one object, or the boxes of its diagram. */
@@ -774,7 +786,8 @@ const MAX_LINTS = 60;
 function challengeLints(env: BmoEnv, d: Diagram): string[] {
   // checkProject reads the main model, its drafts and the code mapping; another version has only its own load errors.
   let check: Pick<CheckResult, "errors" | "modelErrors" | "warnings" | "findings">;
-  if (env.view.ref === "main") {
+  if (env.view.ref === "main" && env.sight) check = checkSeen(env.view.src);
+  else if (env.view.ref === "main") {
     // The key-code lines come with the same gate as BMO's excerpts: a closed file is never named as missing or found.
     const gate = searchGate(env);
     // The names of sensitive items can be secrets, so a context pack leaves them out (`dp.sensitive`); so does this.
@@ -792,8 +805,9 @@ function challengeLints(env: BmoEnv, d: Diagram): string[] {
   const isHere = ({ target, evidence }: Finding): boolean =>
     (target.type === "relationship" ? lines.has(target.id) : target.type === "diagram" ? target.id === d.key : target.type === "element" && boxes.has(target.id)) ||
     evidence.some((e) => e.element !== undefined && boxes.has(e.element));
-  const chosen = (severity: Finding["severity"]): string[] =>
-    check.findings.filter((f) => f.severity === severity && !f.acknowledged && CHOSEN_RULES.some((r) => r === f.rule) && isHere(f)).map((f) => f.title);
+  // For a person with a rule no finding is a line of `checkProject`, so each of them is told by its title.
+  const byTitle = (rule: string): boolean => !!env.sight || CHOSEN_RULES.some((r) => r === rule);
+  const chosen = (severity: Finding["severity"]): string[] => check.findings.filter((f) => f.severity === severity && !f.acknowledged && byTitle(f.rule) && isHere(f)).map((f) => f.title);
   const found = [
     ...check.modelErrors.map((e) => `Model problem: ${e}`),
     ...[...raised.filter(touches), ...chosen("error")].map((e) => `Problem: ${e}`),
@@ -806,12 +820,33 @@ function challengeLints(env: BmoEnv, d: Diagram): string[] {
   return [...cut(found, Math.max(half, MAX_LINTS - ofDiagram.length)), ...cut(ofDiagram, Math.max(half, MAX_LINTS - found.length))];
 }
 
+/**
+ * What `checkProject` gives for a person whose role has a rule (Wave 19): the checks of the model alone, which leave out what tells of
+ * something hidden. The other checks read files and records that nobody asked whether the person may see them. Of an empty field the diagram's
+ * own lints tell (`checkProject` has only a number), and what is sensitive is not named.
+ */
+function checkSeen(src: ModelSource): Pick<CheckResult, "errors" | "modelErrors" | "warnings" | "findings"> {
+  const errors = src.loadErrors;
+  const findings = modelRun(src).run.items.map((i) => i.finding);
+  return { errors, modelErrors: errors, warnings: [], findings: findings.filter((f) => !isGap(f.rule) && !NAMELESS.has(f.rule)) };
+}
+
+/** The base of a draft and the draft as the person sees them, and the code of both. */
+function draftSides(env: BmoEnv, id: string): { base: ModelSource; draft: ModelSource; code: NonNullable<Parameters<typeof diffModels>[3]> } {
+  const [base, draft] = [env.drafts.base(id), env.drafts.get(id)];
+  const planned = [...env.drafts.codePlan(id).files().keys()];
+  if (!env.sight) return { base, draft, code: { before: env.disk, after: env.drafts.code(id), planned } };
+  const [was, is] = [env.sight.see(base, draft), env.sight.see(draft, base)];
+  const after = codeSeenIn(env.project, env.view.code, is);
+  const closed = closedIn(after)!;
+  return { base: was, draft: is, code: { before: codeSeenIn(env.project, env.disk, is), after, planned: planned.filter((p) => !closed(p)) } };
+}
+
 /** The changes of a draft against the main model it was made from: what the changes panel shows, and the same as Markdown. */
 function draftChanges(env: BmoEnv, id: string): DraftChangesInput {
-  const base = env.drafts.base(id);
-  const draft = env.drafts.get(id);
-  const cs = diffModels(base, draft, "base", { before: env.disk, after: env.drafts.code(id), planned: [...env.drafts.codePlan(id).files().keys()] });
-  const info = env.drafts.info(id);
+  const { base, draft, code } = draftSides(env, id);
+  const cs = diffModels(base, draft, "base", code);
+  const info = draftWords(env, id);
   return {
     draft: { title: info.title, ...(info.description ? { description: info.description } : {}) },
     changes: cs,
@@ -916,7 +951,7 @@ function extrasFor(
         const closed = l.reason.startsWith("not opened");
         leftOut.push({
           what: more ? "more files under the code paths" : `the file ${l.path}`,
-          reason: closed ? l.reason : `budget: ${l.reason.replace(/^did not fit in the budget of/, "did not fit in the code budget of")}`,
+          reason: closed ? (env.sight ? withoutGlob(l.reason) : l.reason) : `budget: ${l.reason.replace(/^did not fit in the budget of/, "did not fit in the code budget of")}`,
           block: "code",
           ...(closed ? {} : { by: l.reason.startsWith("did not fit") ? ("cap" as const) : ("files" as const) }),
           ...(more ? {} : { key: `file:${l.path}`, of: ownerOf(l.path) }),
@@ -930,8 +965,8 @@ function extrasFor(
       }
     }
   }
-  // Scan facts about the code paths (dp's own scan; only when the lens shows code).
-  if (o.facts && paths.length && showsCode) {
+  // Scan facts about the code paths (dp's own scan; only when the lens shows code). The scan read the whole code folder, so a person with a rule gets none.
+  if (o.facts && paths.length && showsCode && !env.sight) {
     const ev = readEvidence(env.project.root);
     const under = (p: string) => paths.some((r) => p === r || p.startsWith(`${r}/`));
     const facts = (ev?.facts ?? []).filter((f) => under(f.path)).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -1015,12 +1050,20 @@ function threadsOf(env: BmoEnv): readonly CommentThread[] {
   }
 }
 
+/** What a person with a rule reads beside the version, and a prompt can hold: the threads as they see them, and the words of the draft they are in. */
+function readBeside(env: BmoEnv): unknown {
+  const { src, ref } = env.view;
+  if (!isVisibleModel(src)) return null;
+  return [threadsOf(env).map(seenThreadsIn(src.workspace, src.hidden)), ref.startsWith("draft:") ? draftWords(env, ref.slice("draft:".length)) : null];
+}
+
 /**
  * The notes, sticky notes, comment threads (and for ask the roles) of a scope, as pack items, and the threads a person
  * may still pick. `picked`: the `threads` selector, each a thread about the scope (a ModelError says which is not).
  */
-function peopleExtras(env: BmoEnv, scope: PeopleScope, picked: readonly string[] = [], hidden: VisibilityRule = NO_HIDDEN): { extras: PackExtras; pickable: BmoPickableThread[] } {
+function peopleExtras(env: BmoEnv, scope: PeopleScope, picked: readonly string[] = []): { extras: PackExtras; pickable: BmoPickableThread[] } {
   const ws = env.view.src.workspace;
+  const hidden: VisibilityRule = visibilityOf(env.view.src);
   const idx = buildIndex(ws);
   const extras: PackExtras = {};
   const notes = noteItems(ws, scope.noteIds);
@@ -1052,8 +1095,10 @@ function peopleExtras(env: BmoEnv, scope: PeopleScope, picked: readonly string[]
   );
   // Whose thread it is, for the splitter: its object, or the one a note placed on a diagram sits next to.
   const on = new Map(threads.map((t) => [t.id, t.target.type === "diagram" ? t.anchor?.id : t.target.id]));
-  if (c.items.length) extras.comments = c.items.map((it) => ({ ...it, of: [on.get(it.id!)].filter((x): x is string => x !== undefined) }));
-  if (scope.roles) extras.roles = [rolesItem(rolesFor(env.project.root), authors.signIn)];
+  if (c.items.length) extras.comments = c.items.map((it) => ({ ...it, of: [on.get(it.id!)].filter((x): x is string => x !== undefined && !hidden.ids.has(x)) }));
+  if (scope.roles) {
+    extras.roles = [rolesItem(rolesFor(env.project.root), authors.signIn)];
+  }
   return { extras, pickable: c.pickable };
 }
 
@@ -1156,6 +1201,7 @@ function fitPack(task: Task<unknown>, inputs: unknown, ctx: TaskContext, fixedPr
  * (`opts.window`), which then also lowers what dp fills up to. `opts.variant`: "direct" (default) or "handoff".
  */
 export function planTask(env: BmoEnv, sel: Selectors, opts: PlanOptions = {}): Planned {
+  viewIn(env);
   // The build's redaction (Wave 25a): the person's choice and the project's own "not a secret" list (`.dp/` of the project,
   // in a hub too). Every file read and every build of this plan runs with it.
   const list = readNotSecret(env.project.root);
@@ -1166,7 +1212,8 @@ export function planTask(env: BmoEnv, sel: Selectors, opts: PlanOptions = {}): P
   };
   const first = plan(opts);
   const fill = refillFor(first);
-  return fill === null ? first : plan({ ...opts, fillTokens: fill });
+  const made = fill === null ? first : plan({ ...opts, fillTokens: fill });
+  return env.sight ? { ...made, builtFor: env.sight.rule.name } : made;
 }
 
 /**
@@ -1211,12 +1258,14 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
     ...sizes,
     redaction: r,
   });
-  const viewContext = (): TaskContext => ({
+  /** `base`: the version a draft was made from, where the prompt tells of it. */
+  const viewContext = (base?: ModelSource): TaskContext => ({
     model: { workspace: env.view.src.workspace, sidecar: env.view.src.sidecar, decisions: env.view.src.decisions },
     code: env.view.code,
     variant,
     ...sizes,
     redaction,
+    ...(env.sight ? { hidden: visibilityOf(env.view.src, base, () => readBeside(env)) } : {}),
   });
   const noScope: Planned["scope"] = { diagram: null, lens: null };
   const codeRoom = codeRoomOf(template, variant, sizes, opts.fixedPrompt);
@@ -1235,6 +1284,7 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
     case "import-level":
     case "describe-to-model":
     case "suggest-labels": {
+      needWhole(env);
       const req = parseHandoffRequest({
         task: sel.task,
         ...(sel.level ? { level: sel.level } : {}),
@@ -1463,7 +1513,7 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
         // The changes block already says what changed; only the decisions are added (no field list per object).
         inputs.extras = { ...(x.decisions ? { decisions: x.decisions } : {}), leftOut: [] };
       }
-      return done({ task, inputs, context: viewContext(), effect, draftId: id, scope: noScope });
+      return done({ task, inputs, context: viewContext(draftSides(env, id).base), effect, draftId: id, scope: noScope });
     }
     case "help": {
       const question = (sel.text ?? "").trim();
@@ -1474,13 +1524,14 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
       }
       const hits = searchHelp(opts.helpCorpus ?? loadCorpus(), question, HELP_SECTIONS);
       const inputs: HelpInput = { question, sections: hits.map((h) => ({ id: h.section.id, heading: h.section.heading, text: h.section.text })) };
-      return done({ task, inputs, context: mainContext(), effect, scope: noScope });
+      return done({ task, inputs, context: env.sight ? viewContext() : mainContext(), effect, scope: noScope });
     }
     case "antipattern-review":
     case "check-decisions":
     case "propose-ratings": {
       const { narrow, diagram, ...review } = planReview(env, sel, sel.task, { codeRoom, limits: sizes.limits });
-      return done({ task, context: { ...viewContext(), narrow }, effect, scope: { diagram, lens: null }, ...review });
+      const base = sel.changes ? draftSides(env, draftOf(env)).base : undefined;
+      return done({ task, context: { ...viewContext(base), narrow }, effect, scope: { diagram, lens: null }, ...review });
     }
     case "ask":
       return planAsk(env, sel, { ...(passBudgetTokens === undefined ? {} : { passBudgetTokens }), ...sizes, fixedPrompt: !!opts.fixedPrompt, variant, redaction, measure: !!opts.measure });
@@ -1639,9 +1690,9 @@ function reviewPart(env: BmoEnv, sel: Selectors, sections: readonly string[]): R
   }
   if (!env.view.ref.startsWith("draft:")) throw new ModelError('Only a draft has "changes": open the draft first, or choose another part of the design.');
   const id = draftOf(env);
-  const base = env.drafts.base(id);
+  const { base } = draftSides(env, id);
   const { changes, untold } = toldChanges(diffModels(base, src, "base"));
-  const { title } = env.drafts.info(id);
+  const { title } = draftWords(env, id);
   if (!changes.elements.length && !changes.relationships.length)
     throw new ModelError(`The draft "${title}" changes no box and no line, so there is nothing to look at. Moved boxes, styles and fields that are never sent (such as links) do not count.`);
   const was = buildIndex(base.workspace);
@@ -1800,7 +1851,9 @@ function planReview(
     const about = d ? decisionPart(idx, d) : scope.unchecked.length ? { scope: { type: "project" as const }, reasons: [] } : undefined;
     // A person can ask about any decision; one about another part has nothing here that dp could find.
     const elsewhere = d && !decisionsFor([d], idx, scope).length ? ["The decision is not about this part of the design, so dp did not check it here."] : [];
-    return check(from, rulesFor(from), about && { ...about, reasons: [...about.reasons, ...elsewhere, ...scope.unchecked] });
+    // What is gone from the version may be hidden in another one, so it is not named to a person with a rule.
+    const gone = about?.reasons.length && env.sight ? [HIDDEN_NOT_CHECKED] : (about?.reasons ?? []);
+    return check(from, rulesFor(from), about && { ...about, reasons: [...gone, ...elsewhere, ...scope.unchecked] });
   };
 
   const list = ratings && sel.element !== undefined ? characteristicsItem(idx, sel.element, defs) : null;
@@ -2176,6 +2229,7 @@ export function planAsk(env: BmoEnv, sel: Selectors, opts: Sizes & Pick<PlanOpti
     ...(opts.packTokens === undefined ? {} : { packTokens: opts.packTokens }),
     ...(opts.limits ? { limits: opts.limits } : {}),
     ...(opts.redaction ? { redaction: opts.redaction } : {}),
+    ...(env.sight ? { hidden: visibilityOf(env.view.src, undefined, () => readBeside(env)) } : {}),
   };
   const question = (sel.text ?? "").trim();
   if (!question) throw new ModelError('Type a question ("text").');
@@ -2442,8 +2496,14 @@ function fileNames(p: { pack: ContextPack; attachments: readonly { path: string 
   return new Map([...found].map(([file, x]) => [file, x.always || taken.filter((n) => n === x.name).length > 1 ? `${x.name} (${x.more})` : x.name]));
 }
 
+/** The program of the command backend runs in the project's folder and can read all of it, so a person with a rule gets no answer from it (Wave 19). */
+function refuseCommand(dest: Destination): void {
+  if (dest.command) throw new BmoError("refused", NEEDS_WHOLE);
+}
+
 /** The exact prompt of a plan, the files in it and its hash. Throws BmoError (`refused`, `too-large`) when it cannot be built. */
 export function previewOf(plan: Planned, s: BmoSettings, dest: Destination): BmoPreview {
+  if (plan.builtFor !== undefined) refuseCommand(dest);
   const p = preview(plan.task, plan.inputs, plan.context);
   const m = maskReportOf(plan, p);
   const choice = sendAsIsOf(plan);
@@ -2457,6 +2517,7 @@ export function previewOf(plan: Planned, s: BmoSettings, dest: Destination): Bmo
     return name === undefined ? x : { ...x, name };
   };
   return {
+    ...(plan.builtFor === undefined ? {} : { builtFor: plan.builtFor }),
     task: p.task,
     output: p.output,
     promptVersion: p.promptVersion,
@@ -2517,6 +2578,14 @@ export class StalePreview extends BmoError {
   }
 }
 
+/** While BMO answered, the person's role or what it hides changed: the answer is about parts that they may not see now, so it is neither shown nor stored. */
+export class SightChanged extends BmoError {
+  constructor() {
+    super("refused", "What you can see in this project changed while BMO answered, so the answer is not shown. Ask again.");
+    this.name = "SightChanged";
+  }
+}
+
 export interface RunDeps {
   env: BmoEnv;
   settings: BmoSettings;
@@ -2528,6 +2597,8 @@ export interface RunDeps {
   who: string | null;
   /** Credit for a draft an import file makes (default: the Drafts' author). */
   author?: string | null;
+  /** What the person's role sees now, asked again when the answer is there (Wave 19): null for a person who sees everything, undefined for one who may not open the project any more. Left out: as at the start. */
+  sightNow?: () => Sight | null | undefined;
   /** Takes the checked file of a part of an import (`Planned.importPart`), which makes no draft of its own (Wave 33). */
   onImportPart?: (file: ImportFile, warnings: FieldError[]) => void;
   /** Takes the checked file of a whole import task instead of making a draft (Wave 15b). */
@@ -2588,6 +2659,7 @@ export function makeImportDraft(env: Pick<BmoEnv, "project" | "drafts" | "disk">
  * `BmoInvalid`, or a `ModelError` when carrying the answer out fails.
  */
 export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string): Promise<BmoRunResult> {
+  if (viewIn(deps.env)) refuseCommand(deps.dest);
   const p = preview(plan.task, plan.inputs, plan.context);
   if (!confirmHash || confirmHash !== planHashOf(plan, p.hash, deps.dest)) throw new StalePreview();
   const masks = maskReportOf(plan, p);
@@ -2629,6 +2701,8 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
     }
   };
 
+  const { sight, view } = deps.env;
+  const saw = shownKey(sight ?? null, deps.env);
   let outcome;
   let read: PasteCheck | null = null;
   const backend: Backend = {
@@ -2650,6 +2724,16 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
     throw err;
   }
   const usage = outcome.usage;
+  // Before anything of the answer goes out, what is wrong with it too: it was made from what the person could see when they asked.
+  const now = deps.sightNow ? deps.sightNow() : (sight ?? null);
+  if (sight || now) {
+    view.src.reloadIfChanged();
+    if (!now || shownKey(now, deps.env) !== saw) {
+      const changed = new SightChanged();
+      log(changed.kind, { ...(usage ? { usage } : {}), error: changed.message });
+      throw changed;
+    }
+  }
   const info = { usage: usage ?? null, model: outcome.model ?? deps.dest.model, estCost: usage ? estimateCost(deps.settings, usage) : null };
   const res = outcome.result;
   if (!res.ok) {
@@ -2673,11 +2757,13 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
     } else {
       const id = plan.draftId!;
       const taken = deps.env.drafts.decisionNumbers(); // above main's and every open draft's numbers
-      const made = deps.env.drafts.get(id).edit((_ws, sc, decs) => {
+      const file: EditFn<{ id: string; file: string; title: string }> = (_ws, sc, decs) => {
         const did = decisions.createDecision(decs, res.decision, { taken, proposedBy: "BMO", characteristics: sc.characteristics.map((c) => c.name) }); // BMO filed it (status always proposed)
         const d = decs.find((x) => x.id === did)!;
         return { id: did, file: d.file, title: d.title };
-      });
+      };
+      const draft = deps.env.drafts.get(id);
+      const made = sight ? editSeen(draft, sight.see(draft, deps.env.drafts.base(id)), file) : draft.edit(file);
       result = { output: "decision", decision: made, ...info };
     }
     log("ok", { ...(usage ? { usage } : {}), ...(res.output === "text" ? { citations: res.answer.counts } : {}) });

@@ -15,8 +15,8 @@
  *   index always equals what was sent.
  * - Visibility: items a `VisibilityRule` hides (by object ID or path) never enter a pack; lines of dp's own text (model
  *   text, lints, decisions) that name a hidden ID, a hidden element's quoted name, a relationship touching one, or a hidden
- *   path are taken out (what the person typed is kept as typed); and the manifest never names them (a non-empty rule adds one line, with no names
- *   or counts). The rule is empty until Wave 19.
+ *   path are taken out (what the person typed is kept as typed); and the manifest never names them (a rule adds one line, with no names
+ *   or counts). This is the second net: the version a pack is built from does not hold the hidden parts any more (Wave 19, `sight.ts`).
  * - Same input, same bytes: no dates, items in the order given, maps sorted where they become text.
  *
  * `PACK_FIELDS` says, for every field a panel shows about an object (the core fields and every `dp.*` key), where
@@ -41,10 +41,20 @@ import { redactAgain, redactItem, type FileSelector } from "./redact.js";
 
 // ------------------------------------------------------------------ inputs
 
-/** What a person may not see (Wave 19 supplies it from their role): object IDs and path prefixes. Empty until then. */
+/** What a person may not see: object IDs and path prefixes. `visibilityOf` (sight.ts) makes it from the "Cannot see" list of their role. */
 export interface VisibilityRule {
   ids: ReadonlySet<string>;
   paths: readonly string[];
+  /** Worked out from the whole version, because the version a pack is built from does not hold the hidden parts. Set for a role with a list also when that hides nothing now. */
+  role?: {
+    /** Names of the hidden elements. */
+    names: readonly string[];
+    /** Whether a path of the code folder is closed; `paths` then says only what to look for in a text. */
+    closes(rel: string): boolean;
+    /** Whether a part that the person can see holds this word, or this name, itself. A line with it tells them nothing then, and one that went missing would. */
+    saysWord(word: string): boolean;
+    saysName(name: string): boolean;
+  };
 }
 
 export const NO_HIDDEN: VisibilityRule = { ids: new Set<string>(), paths: [] };
@@ -594,32 +604,45 @@ export function docItems(code: CodeSource, gate: FileSelector, opts: DocOptions)
 const fmt = (n: number): string => n.toLocaleString("en-US");
 const MAX_MANIFEST_LINES = 60;
 
-/** The rule as the pack applies it: the hidden IDs plus the relationships that touch a hidden element, and the hidden elements' names as the model text quotes them. */
+/** The rule as the pack applies it: the hidden IDs plus the relationships that touch a hidden element, and the hidden elements' names, also as the model text quotes them. */
 interface Hidden extends VisibilityRule {
-  names: string[];
+  names: { name: string; quoted: string }[];
 }
 
 function expand(rule: VisibilityRule, ws: Workspace | undefined): Hidden {
+  const quote = (names: Iterable<string>) => [...new Set(names)].map((name) => ({ name, quoted: JSON.stringify(name) })).sort((a, b) => cmp(a.quoted, b.quoted));
+  if (rule.role) return { ...rule, names: quote(rule.role.names) };
   if (!rule.ids.size || !ws) return { ...rule, names: [] };
   const m = buildIndex(ws);
   const ids = new Set(rule.ids);
   for (const r of m.relationships.values()) if (ids.has(r.sourceId) || ids.has(r.destinationId)) ids.add(r.id);
-  const names = [...rule.ids].filter((id) => m.elements.has(id)).map((id) => JSON.stringify(m.elements.get(id)!.name));
-  return { ids, paths: rule.paths, names: [...new Set(names)].sort(cmp) };
+  return { ids, paths: rule.paths, names: quote([...rule.ids].filter((id) => m.elements.has(id)).map((id) => m.elements.get(id)!.name)) };
 }
 
-const isHiddenPath = (p: string | undefined, rule: VisibilityRule): boolean =>
-  !!p &&
+/** Whether a word of a text is a hidden path, or one inside a hidden folder. */
+const isHiddenPath = (p: string, rule: VisibilityRule): boolean =>
   rule.paths.some((h) => {
     const x = trimEndSlashes(h);
     return x !== "" && (p === x || p.startsWith(`${x}/`));
-  });
+  }) &&
+  (rule.role?.closes(p) ?? true);
+
+/** The same for the file an item is made of. */
+const isClosed = (p: string | undefined, rule: VisibilityRule): boolean => !!p && (rule.role ? rule.role.closes(p) : isHiddenPath(p, rule));
+
+/** Kinds of items whose text a person wrote and can read as it is, whatever it names. */
+const OWN_WORDS: ReadonlySet<PackItemKind> = new Set(["attachment", "answer"]);
+/** Blocks whose left-out lines are about files the person can open, or a name they typed: kept whatever they name, since one that went missing would say that it is a hidden one. */
+const OWN_FILES: ReadonlySet<BlockName | undefined> = new Set(["docs", "attached-files"]);
+/** Whether the lines of an item are looked at one by one. */
+const isLookedAt = (it: PackItem, rule: VisibilityRule): boolean => !(it.kind === "file" || it.kind === "doc" || it.kind === "help" || it.typed || (rule.role && OWN_WORDS.has(it.kind)));
 
 /** Word tokens of model text that could be IDs: runs without spaces, quotes, brackets or separators. */
-const idTokens = (text: string): string[] => text.match(/[^\s"'`(),;[\]{}<>=]+/g)?.map((t) => t.replace(/[:.]+$/, "")) ?? [];
+export const idTokens = (text: string): string[] => text.match(/[^\s"'`(),;[\]{}<>=]+/g)?.map((t) => t.replace(/[:.]+$/, "")) ?? [];
 
 /** Whether a line of text names a hidden ID, a hidden element by its quoted name, or a hidden path (or a path inside a hidden folder). */
-const mentionsHidden = (line: string, rule: Hidden): boolean => rule.names.some((n) => line.includes(n)) || idTokens(line).some((t) => rule.ids.has(t) || isHiddenPath(t, rule));
+const mentionsHidden = (line: string, rule: Hidden): boolean =>
+  rule.names.some((n) => line.includes(n.quoted) && !rule.role?.saysName(n.name)) || idTokens(line).some((t) => (rule.ids.has(t) || isHiddenPath(t, rule)) && !rule.role?.saysWord(t));
 
 /** Text without the lines that name something hidden. */
 function withoutHidden(text: string, rule: Hidden): string {
@@ -847,7 +870,7 @@ function placedBlock(name: string, content: string, redactions: number): Block {
  */
 export function buildPack(i: PackInput): ContextPack {
   const t = i.template;
-  const ruleSet = !!i.hidden && (i.hidden.ids.size > 0 || i.hidden.paths.length > 0);
+  const ruleSet = !!i.hidden && (!!i.hidden.role || i.hidden.ids.size > 0 || i.hidden.paths.length > 0);
   const hidden = expand(i.hidden ?? NO_HIDDEN, i.workspace);
   const order = new Map(t.blocks.map((b, n) => [b, n] as const));
   for (const b of i.blocks) if (!order.has(b.name)) throw new Error(`The template ${t.id} has no block "${b.name}".`);
@@ -856,7 +879,7 @@ export function buildPack(i: PackInput): ContextPack {
   const all = i.totalTokens === null ? null : Math.max(0, Math.floor(i.totalTokens));
   const leftOut: LeftOut[] = [];
   // What the caller left out is never named when it is about something hidden.
-  for (const l of i.leftOut ?? []) if (!mentionsHidden(l.what, hidden)) leftOut.push(l);
+  for (const l of i.leftOut ?? []) if ((hidden.role && OWN_FILES.has(l.block)) || !mentionsHidden(l.what, hidden)) leftOut.push(l);
 
   const placedAll: Placed[] = [];
   /** The keys of everything placed (items, head lines, the manifest): what the preview's masked items are filtered by. */
@@ -880,8 +903,8 @@ export function buildPack(i: PackInput): ContextPack {
     const joiner = b.joiner ?? "\n";
     // Visibility first: a hidden item is not measured, not placed and not named.
     const visible = b.items
-      .filter((it) => !isHiddenPath(it.path, hidden) && !(it.ids ?? []).some((id) => hidden.ids.has(id)))
-      .map((it) => (it.kind === "file" || it.kind === "doc" || it.kind === "help" || it.typed ? it : { ...it, text: withoutHidden(it.text, hidden) }));
+      .filter((it) => !isClosed(it.path, hidden) && ![...(it.ids ?? []), ...((hidden.role && it.of) ?? [])].some((id) => hidden.ids.has(id)))
+      .map((it) => (isLookedAt(it, hidden) ? { ...it, text: withoutHidden(it.text, hidden) } : it));
     const red = visible.map((it) => {
       const r = redacted(b.name, it.text, it);
       return { item: it, red: r.text, redactions: r.count + (it.premasked ?? it.sent?.redactions ?? 0), tokens: estimateTokens(r.text + joiner) };

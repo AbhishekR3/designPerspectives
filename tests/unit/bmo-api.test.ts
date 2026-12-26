@@ -232,7 +232,7 @@ describe("on by default (no LLM connected), and the settings", () => {
     expect(ROUTE_RULES["POST /api/bmo/run"]).toBe("bmo.run");
     for (const role of ["architect", "engineer", "viewer"] as const) {
       for (const readOnlyServer of [false, true]) {
-        const who: Who = { user: null, role, loginRequired: false, readOnlyServer };
+        const who: Who = { user: null, role, cannotSee: [], loginRequired: false, readOnlyServer };
         expect(decide("bmo.run", who, "main")).toBeNull();
       }
     }

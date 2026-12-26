@@ -24,6 +24,7 @@ import { elementsOfTarget } from "./targets.js";
 import type { Workspace } from "./workspace.js";
 import { NOT_FOLLOWED } from "../shared/bmoReview.js";
 import { complianceRules } from "../shared/compliance.js";
+import { HIDDEN_NOT_CHECKED } from "../shared/hidingWords.js";
 import { isRuleId, RULE_IDS, ruleDef, ruleState, type RuleId, type RuleOverride, type RulesSettings } from "../shared/rules.js";
 import {
   isDesignReviewVerdict,
@@ -218,13 +219,14 @@ export interface DecisionPart {
   reasons: readonly string[];
 }
 
-export function decisionPart(idx: Index, { affects }: Pick<Decision, "affects">): DecisionPart {
+/** `inPart`: for a person who sees a part of the project; what is gone is not named, as it can have been a hidden thing (see `ReviewRun`). */
+export function decisionPart(idx: Index, { affects }: Pick<Decision, "affects">, inPart = false): DecisionPart {
   if (!affects.length) return { scope: { type: "project" }, reasons: [] };
   const [within, relationships] = [affects.filter((id) => idx.elements.has(id)), affects.filter((id) => idx.relationships.has(id))];
   const gone = affects.filter((id) => !idx.elements.has(id) && !idx.relationships.has(id)).map((id) => `"${id}"`);
   return {
     scope: within.length + relationships.length ? { type: "parts", within, elements: [], relationships } : null,
-    reasons: gone.length ? [`The decision is also about ${some(gone)}, which ${gone.length === 1 ? "is" : "are"} not in the model any more.`] : [],
+    reasons: gone.length && !inPart ? [`The decision is also about ${some(gone)}, which ${gone.length === 1 ? "is" : "are"} not in the model any more.`] : [],
   };
 }
 
@@ -326,6 +328,11 @@ export interface ReviewRun {
   run: FindingsRun;
   /** The settings of the project itself. */
   own: RulesSettings;
+  /**
+   * The run is one for a person who sees a part of the project (Wave 19), and the workspace is that part. A finding or an object that is
+   * not there can be a hidden one, so dp then says neither that it is gone nor what it was called.
+   */
+  inPart?: boolean;
 }
 
 const NAMED = 3;
@@ -366,7 +373,7 @@ function narrowed(ws: Workspace, idx: Index, { here, unsure }: Seen, scope: Chec
 export type RowChecker = (from: DesignReviewOfRow["from"], needed: readonly RuleId[], part?: DecisionPart) => DesignReviewCheck;
 
 /** What dp says about the rows of a review of `scope`. */
-export function reviewChecker({ workspace: ws, index: idx, run, own }: ReviewRun, scope: CheckScope): RowChecker {
+export function reviewChecker({ workspace: ws, index: idx, run, own, inPart = false }: ReviewRun, scope: CheckScope): RowChecker {
   const ordered = inPageOrder(run, { workspace: ws, index: idx });
   const problem = scopeProblem(idx, scope);
   const about = (t: ObjectTarget): string => (idx ? targetText(ws, idx, t) : t.type === "project" ? "the project" : `"${t.id}"`);
@@ -382,6 +389,7 @@ export function reviewChecker({ workspace: ws, index: idx, run, own }: ReviewRun
     if (finding) return { state: finding.acknowledged ? "acknowledged" : "found", findings: [finding], more: 0, reasons, rules };
     const skipped = run.skipped.find((s) => s.id === id);
     if (skipped) return nothingChecked("not-checked", rules, [`dp could not tell whether this is still so for ${about(skipped.target)}.`, ...reasons]);
+    if (inPart) return nothingChecked("not-checked", rules, reasons.length ? reasons : [HIDDEN_NOT_CHECKED]);
     return nothingChecked(reasons.length ? "not-checked" : "gone", rules, reasons);
   };
 
@@ -417,7 +425,7 @@ export function reviewChecker({ workspace: ws, index: idx, run, own }: ReviewRun
  */
 export function decisionChecker(r: ReviewRun, scope: CheckScope = { type: "project" }): (d: ReviewDecision) => DesignReviewCheck {
   const check = reviewChecker(r, scope);
-  return (d) => check({ type: "decision", id: d.id }, complianceRules(d.compliance), r.index ? decisionPart(r.index, d) : undefined);
+  return (d) => check({ type: "decision", id: d.id }, complianceRules(d.compliance), r.index ? decisionPart(r.index, d, r.inPart) : undefined);
 }
 
 /** What the row of a decision needs of it. */
@@ -431,13 +439,19 @@ export function notInForce({ status, error }: Pick<Decision, "status" | "error">
 
 /**
  * What dp says beside the row of a decision (Wave 11). One that is gone has nothing to check, like a note that is gone; one that is
- * no longer in force is not checked, and dp says why.
+ * no longer in force is not checked, and dp says why. `r`: the run behind `check`.
  */
-export function decisionRowCheck(check: RowChecker, idx: Index | null, from: DesignReviewOfRow["from"], needed: readonly RuleId[], decision: RowDecision | undefined): DesignReviewCheck {
+export function decisionRowCheck(
+  check: RowChecker,
+  r: Pick<ReviewRun, "index" | "inPart">,
+  from: DesignReviewOfRow["from"],
+  needed: readonly RuleId[],
+  decision: RowDecision | undefined,
+): DesignReviewCheck {
   if (!decision) return check(from, []);
   const why = notInForce(decision);
   if (why !== null) return nothingChecked("not-checked", [], [why]);
-  return check(from, needed, idx ? decisionPart(idx, decision) : undefined);
+  return check(from, needed, r.index ? decisionPart(r.index, decision, r.inPart) : undefined);
 }
 
 /** What dp says about the rows of a review of another version than the one shown: nothing, and why. */

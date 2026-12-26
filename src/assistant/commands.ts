@@ -8,8 +8,9 @@
  *   "Searched; no LLM is on."
  * - An object or diagram argument is resolved by ID, then by exact name (case ignored), then as a diagram key; an argument that
  *   several objects match lists the candidates and does nothing else.
- * - The visibility rule (empty until Wave 19) takes hidden objects out of every result; a comment thread about a hidden element
- *   is named "a hidden element" (REC-01: comments are visible to everyone who can open the project).
+ * - The visibility rule takes hidden objects out of every result. For a role with a "Cannot see" list (Wave 19) the model given is without
+ *   them already, and a comment thread about something that is not in it says so in fixed words (REC-01: comments are visible to everyone who
+ *   can open the project): hidden, deleted and only in a draft read alike.
  */
 
 import { diagramList, relLabel } from "../core/diagrams.js";
@@ -18,7 +19,8 @@ import { buildIndex, NOTES_KEY, type Index } from "../core/modelEdits.js";
 import { notesOf } from "../core/notesList.js";
 import type { Workspace } from "../core/workspace.js";
 import { buildIndex as buildWordIndex, search, tokenize } from "../core/wordIndex.js";
-import { PERMISSION_INFO, type RoleDef } from "../shared/permissions.js";
+import { HIDDEN_TARGET } from "../shared/hidingWords.js";
+import { effectivePermissions, PERMISSION_INFO, type RoleDef } from "../shared/permissions.js";
 import { trimTrailingNewlines } from "../shared/text.js";
 import {
   CODE_SEARCH_QUERY_MAX,
@@ -168,6 +170,10 @@ const USAGE = [
   "With an LLM on, start a command with / (/find payments) so the line is not sent to the LLM.",
 ];
 
+/** What a comment thread is about: `known` when the model has it. For a role with a list nothing else is said of one that it does not have, its ID neither. */
+const aboutText = (t: CommentThread, hidden: VisibilityRule, known: string | undefined): string =>
+  hidden.role ? (known ?? HIDDEN_TARGET) : hidden.ids.has(t.target.id) ? "a hidden element" : (known ?? t.target.id);
+
 // ------------------------------------------------------------------ find
 
 /** Everything the search covers, as one ranked list (at most `limit`). */
@@ -241,8 +247,7 @@ export function findAll(c: CommandContext, query: string, limit = LIMIT): BmoFin
     body("decision", d.id, [d.decision, d.context, d.consequences]);
   }
   for (const t of c.comments) {
-    const hiddenTarget = hidden.ids.has(t.target.id);
-    const about = hiddenTarget ? "a hidden element" : (nameOfTarget(idx, ws, t) ?? t.target.id);
+    const about = aboutText(t, hidden, nameOfTarget(idx, ws, t));
     const all = [t.text, ...t.replies.map((r) => r.text)].join("\n");
     add(
       "comment",
@@ -257,12 +262,13 @@ export function findAll(c: CommandContext, query: string, limit = LIMIT): BmoFin
     body("comment", t.id, [all]);
   }
   for (const r of c.roles) {
-    const perms = r.permissions.map((p) => PERMISSION_INFO.find((i) => i.name === p)?.text ?? p);
+    const held = effectivePermissions(r); // what the role really gives
+    const perms = held.map((p) => PERMISSION_INFO.find((i) => i.name === p)?.text ?? p);
     add("role", r.id, `Role ${r.name}`, [
       { name: "id", text: r.id },
-      { name: "permissions", text: `${r.permissions.join(" ")}\n${perms.join("\n")}` },
+      { name: "permissions", text: `${held.join(" ")}\n${perms.join("\n")}` },
     ]);
-    body("role", r.id, [`Can: ${r.permissions.join(", ")}`, ...perms]);
+    body("role", r.id, [`Can: ${held.join(", ")}`, ...perms]);
   }
   const slugs = new Set<string>();
   for (const e of c.reference ?? []) {
@@ -404,9 +410,10 @@ function runNotes(c: CommandContext, query: string): BmoCommandResult {
   }
   for (const s of stickies) out.push(stickyLine(s, !target || target.type !== "diagram"));
   const order = (a: CommentThread, b: CommentThread) => (a.status === b.status ? (a.id < b.id ? -1 : 1) : a.status === "open" ? -1 : 1);
+  const idx = hidden.role ? buildIndex(c.workspace) : null;
   for (const th of [...threads].sort(order)) {
-    const hiddenTarget = hidden.ids.has(th.target.id);
-    out.push(...threadLines(th, !target || hiddenTarget ? ` about ${hiddenTarget ? "a hidden element" : th.target.id}` : ""));
+    const known = idx && nameOfTarget(idx, c.workspace, th) === undefined ? undefined : th.target.id;
+    out.push(...threadLines(th, !target || hidden.ids.has(th.target.id) ? ` about ${aboutText(th, hidden, known)}` : ""));
   }
   const found = out.length > 1;
   if (!found) out.push({ text: "No notes, sticky notes or comment threads." });

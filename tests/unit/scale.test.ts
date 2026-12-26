@@ -24,14 +24,17 @@ import { searchGate } from "../../src/assistant/fileGate.js";
 import { diagram, diagramList } from "../../src/core/diagrams.js";
 import { ACCESS_KEY, buildIndex, CHARS_KEY, createElement, DATA_KEY, deleteElement, elementSummary, relationshipSummary, setProp, updateElement } from "../../src/core/modelEdits.js";
 import { initProject, Project } from "../../src/core/project.js";
+import { presetRoles, saveRoles } from "../../src/core/roles.js";
 import { defaultIntake } from "../../src/import/intake.js";
 import { loadInterview, scanMark } from "../../src/import/importStatus.js";
 import { laterCards, planInterview } from "../../src/import/interview.js";
 import { scanRepo } from "../../src/import/scan.js";
 import { accessMatrix } from "../../src/shared/dataAccess.js";
+import { PROJECT_PERMISSIONS } from "../../src/shared/permissions.js";
 import { PRESET_IDS, RULE_IDS } from "../../src/shared/rules.js";
 import {
   CHECKLIST_RULES,
+  type AppState,
   type CharacteristicsResponse,
   type CommitState,
   type DesignReviewResponse,
@@ -52,11 +55,11 @@ import { levelSetup } from "../../src/assistant/importTasks.js";
 import { mergedImport } from "../../src/assistant/importParts.js";
 import { createApp } from "../../src/server/app.js";
 import { acceptHubCode, createHubApp } from "../../src/server/hub.js";
-import { Client, client } from "./helpers.js";
+import { Client, client, writeTestUsers, type Res } from "./helpers.js";
 import { envOf, importFile, scanShop, serviceObject, shopDir } from "./importPartsFixture.js";
 import { between, BmoWalk, item, thing } from "./interviewBmoFixture.js";
 import { Walk, type Repo } from "./interviewWalkFixture.js";
-import { CODE_SIZE, hashFolder, largeCodeTree, scaleFactor, SIZE_L, SIZE_M, writeLargeProject } from "./largeModel.js";
+import { CODE_SIZE, hashFolder, largeCodeTree, largeWorkspace, scaleFactor, SIZE_L, SIZE_M, writeLargeProject } from "./largeModel.js";
 
 /**
  * Time budgets in milliseconds: three times the time measured on the first run on the reference machine, so a slow
@@ -141,6 +144,14 @@ const BASE_BUDGET = {
   // Wave 17b, arm64, Apple M6, 2026-12-25, four runs: a hub of 100 projects that each name a code folder, half of them outside the hub.
   hubCode: 250, // measured 31 to 34 ms: GET /api/hub after hub.json changed (1,600 ms when each project's folders were asked of the disk for every other one); floor
   hubChoose: 250, // measured 34 to 38 ms: a person looks at one project's settings, chooses another folder and opens the New project dialog; floor
+  // Wave 19, arm64, Apple M6, 2026-12-26, three runs, load average 5 to 11: model L for a person whose role cannot see 630 of its 5,020 elements.
+  seenFirst: 2_200, // measured 708 to 728 ms: GET /api/state, the first request of an app (it opens the model and works out what is hidden)
+  seenState: 300, // measured 82 to 101 ms: the same again
+  seenDiagram: 250, // measured 35 to 48 ms: GET /api/diagrams/components-s01-c01; floor
+  seenFindings: 390, // measured 122 to 130 ms: GET /api/findings
+  seenDrafts: 20_000, // measured 6,639 to 6,709 ms: the first GET /api/state with two open drafts, each of which is looked through for hidden parts, once (about 3 s each; a person without a list waits about 0.3 s for each)
+  seenEdit: 8_800, // measured 2,811 to 3,009 ms: an edit of one description through the route (about 0.8 s for a person without a list)
+  seenAfterEdit: 7_800, // measured 2,540 to 2,677 ms: such an edit and GET /api/state after it, with the two drafts looked through already
   commitSecond: 1_400, // measured 231 to 264 ms, at least 5x like the first: the same again, with the IDs kept
 };
 const BUDGET = Object.fromEntries(Object.entries(BASE_BUDGET).map(([k, v]) => [k, v * scaleFactor])) as typeof BASE_BUDGET;
@@ -557,6 +568,65 @@ describe.skipIf(!RUN_L)("model L: 5,000 elements and 20,000 lines", () => {
     expect(rows).toHaveLength(rules.length + 12);
     // Every rule ran over the whole model, and what is about this container was picked from it.
     expect(rows.find((r) => r.item.review?.from.id === "c4/line-technology")?.dp.state).toBe("found");
+  });
+});
+
+describe.skipIf(!RUN_L)('model L for a person whose role has a "Cannot see" list (Wave 19)', () => {
+  let root: string;
+  /** The IDs of the hidden elements: a container of each system with all in it, and every tenth component. */
+  let hidden: string[];
+  const saysNothing = (text: string): void => expect(hidden.find((id) => text.includes(`"${id}"`))).toBeUndefined();
+  const signedIn = (): Promise<Client> => new Client(root).as("gil");
+
+  beforeAll(async () => {
+    root = tmp();
+    const ws = largeWorkspace(SIZE_L);
+    const idx = buildIndex(ws);
+    const secret = [...idx.elements.keys()].filter((id) => /^s\d+-c07$|-k10$|-k20$/.test(id));
+    for (const id of secret) idx.el(id).tags += ",secret";
+    hidden = [...idx.elements.keys()].filter((id) => secret.includes(id) || id.includes("-c07-"));
+    initProject(root);
+    fs.writeFileSync(path.join(root, "architecture", "workspace.json"), dumpWorkspace(ws));
+    saveRoles(root, [...presetRoles(), { id: "guest", name: "Guest", permissions: [...PROJECT_PERMISSIONS], defaultLens: "architect", cannotSee: ["secret"] }], null);
+    writeTestUsers(root, [{ name: "gil", role: "guest" }]);
+    new Project(root).edit(() => undefined); // its views, as dp writes them
+  });
+
+  it("answers the first state of a server, the state again, a diagram and the findings", { timeout: 300_000 }, async () => {
+    const fresh = [await signedIn(), await signedIn(), await signedIn()];
+    let gil = fresh[0]!;
+    const first = await timedBest("L state with a rule, first look", BUDGET.seenFirst, () => (gil = fresh.shift()!).get("/api/state"));
+    const state = first.json() as AppState;
+    expect(state.elements).toHaveLength(5_020 - hidden.length);
+    expect(hidden.length).toBeGreaterThan(600);
+    saysNothing(first.text);
+    const again = await timedBest("L state with a rule, again", BUDGET.seenState, () => gil.get("/api/state"));
+    expect(again.text).toBe(first.text);
+    const shown = await timedBest("L component diagram with a rule", BUDGET.seenDiagram, () => gil.get("/api/diagrams/components-s01-c01"));
+    expect(shown.status).toBe(200);
+    saysNothing(shown.text);
+    const found = await timedBest("L findings with a rule", BUDGET.seenFindings, () => gil.get("/api/findings"));
+    expect(found.status).toBe(200);
+    saysNothing(found.text);
+  });
+
+  it("makes an edit, and answers the state after it, with two open drafts", { timeout: 300_000 }, async () => {
+    const drafts = new Drafts(new Project(root));
+    for (let i = 0; i < 2; i++) drafts.get(drafts.create(`Plan ${i}`)).edit((ws) => void (buildIndex(ws).el(`s02-c0${i + 1}`).description = `As planned ${i}`));
+    const gil = await signedIn();
+    const lists = await timedBest("L state with a rule and two drafts, first look", BUDGET.seenDrafts, () => gil.get("/api/state"), 1);
+    expect((lists.json() as AppState).drafts).toHaveLength(2);
+    let n = 0;
+    const edit = (): Promise<Res> => gil.patch("/api/elements/s01-c01", { description: `Said ${n++} times` });
+    const made = await timedBest("L edit with a rule", BUDGET.seenEdit, edit);
+    expect(made.status, made.text).toBe(200);
+    const after = await timedBest("L state after an edit, with a rule and two drafts", BUDGET.seenAfterEdit, async () => {
+      expect((await edit()).status).toBe(200);
+      return gil.get("/api/state");
+    });
+    saysNothing(after.text);
+    const kept = readWorkspace(path.join(root, "architecture", "workspace.json"));
+    expect(hidden.filter((id) => !buildIndex(kept).elements.has(id))).toEqual([]);
   });
 });
 

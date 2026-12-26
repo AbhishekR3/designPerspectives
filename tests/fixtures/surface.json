@@ -110,6 +110,10 @@
       "name": "dp bmo run",
       "options": [
         {
+          "flags": "--as <role>",
+          "value": "required"
+        },
+        {
           "flags": "--code-root <folder>",
           "value": "required"
         },
@@ -379,6 +383,10 @@
       "name": "dp context",
       "options": [
         {
+          "flags": "--as <role>",
+          "value": "required"
+        },
+        {
           "flags": "--code",
           "value": "none"
         },
@@ -576,6 +584,10 @@
       ],
       "name": "dp export csv",
       "options": [
+        {
+          "flags": "--as <role>",
+          "value": "required"
+        },
         {
           "default": "main",
           "flags": "--model <version>",
@@ -1243,7 +1255,7 @@
         "must": ["diagram", "id", "to"]
       },
       "turn": {
-        "may": ["answer", "at", "estTokens", "file", "hash", "leftOut", "limits", "model", "problem", "provider", "rests", "split", "template", "version", "warnings"],
+        "may": ["answer", "at", "estTokens", "file", "hash", "leftOut", "limits", "model", "problem", "provider", "rests", "sight", "split", "template", "version", "warnings"],
         "must": ["kind", "n", "selectors", "state"]
       },
       "warning": {

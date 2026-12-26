@@ -73,6 +73,10 @@
  *   as the import handoff is; reading an answer back is not (it writes only the run log, like /run).
  * - A stored conversation (Wave 33) is its owner's alone: no permission opens another person's. Storing one is not a change of the
  *   project, so a read-only server does it too.
+ * - A person whose role has a "Cannot see" list (Wave 19) gets a prompt of the version as they see it, and the preview says so (`builtFor`).
+ *   Refused to them: the settings (they say where everybody's prompts go), the import tasks, the command backend (its program can read the
+ *   whole project folder), a file on this computer (it can be one of the project's own), and an answer from `result.json`, which anybody's
+ *   agent can have written: they paste the reply. When their role or what it hides changed while BMO answered, the answer is not shown.
  * - A handoff of a conversation is tagged (handoffBackend.ts): an answer whose field `dp` names another prompt is refused (409),
  *   and with sign-in on, where others write in the same folder, so is a result.json without one. Writing the files waits for no
  *   command run (409 while one goes on). Once such an answer was taken, the files are removed: the folder is everyone's.
@@ -151,8 +155,11 @@ import {
   type BmoSettings,
 } from "../../assistant/settings.js";
 import { MAX_ANSWER_BYTES, preview, sizeRefusal } from "../../assistant/tasks.js";
+import { entriesSeen } from "../../assistant/sight.js";
 import { ModelError } from "../../core/modelEdits.js";
 import { mergedList } from "../../core/reference.js";
+import type { Sight } from "../../core/visibleModel.js";
+import { NEEDS_WHOLE, ROLE_HIDES } from "../../shared/hidingWords.js";
 import type {
   BmoDestination,
   BmoNotSecretList,
@@ -172,15 +179,18 @@ import { logError } from "../../core/logContext.js";
 import type { Obj } from "../../core/util.js";
 import { authorLookupOf } from "../../assistant/packComments.js";
 import { PICK_NOT_HERE, PICK_SIGN_IN, readPickedFile } from "../../assistant/packAttachments.js";
-import { decide, heldHub, READ_ONLY_SERVER, type Who } from "../auth.js";
+import { actingAs, decide, heldHub, READ_ONLY_SERVER, type Who } from "../auth.js";
 import { canOpenHere } from "../openLocal.js";
 import { chatsOf, registerBmoConversations, turnRef, type Asked } from "./bmoConversations.js";
-import { whoOf, type HubCtx } from "./hub.js";
+import { ruleAnywhere, whoOf, type HubCtx } from "./hub.js";
 import { HttpError, objBody, type Ctx } from "../routeContext.js";
 import { intoCards, needCards, needCardsTask, putOnCards } from "./bmoCards.js";
 
 /** A read-only server and the command backend: the run writes the prompt's files in the project before the program starts. */
 const COMMAND_READ_ONLY = `${READ_ONLY_SERVER} BMO's command backend writes the prompt's files in the project folder before it runs the command.`;
+
+/** A person with a rule and an answer in the folder that every agent of the project writes to. */
+const PASTE_ONLY = `${ROLE_HIDES} So dp reads no answer from the project folder for you: paste the reply of your agent or chat app.`;
 
 /** Where the plain-language refusals of a draft task point: the handoff, which needs no model call. */
 const handoffHint = (task: string): string => `For your own coding agent, ${importPromptBy(task)}; the result comes back through the import file.`;
@@ -289,7 +299,7 @@ function legacyRefusal(s: BmoSettings, w: Who, project: string | null): string |
  */
 export function registerHubBmo(app: Hono, hub: HubCtx, credentials: CredentialStore, fake: boolean, fetchFn?: Fetch, command: CommandOptions = {}): void {
   const root = hub.dir;
-  const admin = (c: Context): boolean => decide("bmo.settings", whoOf(hub, c), "main") === null;
+  const admin = (c: Context): boolean => decide("bmo.settings", whoOf(hub, c), "main") === null && !ruleAnywhere(hub, c);
   const status = (c: Context): BmoStatus => {
     const { s, problem } = settingsOf(root);
     // With a plugged-in backend (tests) the provider checks are skipped, as in a project; "Use an LLM" off is never skipped.
@@ -331,6 +341,7 @@ export function registerHubBmo(app: Hono, hub: HubCtx, credentials: CredentialSt
     if (problem) return answer("refused", problem);
     if (!s.enabled) return answer("refused", LLM_OFF);
     if (route === "command") {
+      if (ruleAnywhere(hub, c)) return answer("refused", NEEDS_WHOLE); // the program can read the projects from any folder
       const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dp-bmo-test-"));
       try {
         const r = await testCommand(s, root, tmp, command);
@@ -368,6 +379,12 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
 
   const settings = (): { s: BmoSettings; problem: string | null } => settingsOf(root);
 
+  /**
+   * Whether the caller has a rule in this project, or in another project of the hub. The settings are the hub's, and the program of the command
+   * backend can read the other projects from this one's folder.
+   */
+  const ruled = (c: Context): boolean => !!sel().sight || !!ctx.ruleInHub?.(who(c).user?.name);
+
   /** May the caller run BMO now? `bmo.run` here, then "Use an LLM", then the settings; a plugged-in backend (tests) skips
    *  only the provider checks. `handoff`: BMO's handoff, which needs no direct route (the provider checks are not made). */
   const gate = (c: Context, s: BmoSettings, problem: string | null, handoff = false): { ok: true } | { ok: false; status: 403 | 409; reason: string } => {
@@ -378,6 +395,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     // with it off nothing is built and no backend is ever called (COD-10).
     if (!s.enabled) return { ok: false, status: 409, reason: problem ?? LLM_OFF };
     if (handoff || ctx.bmoBackend) return { ok: true };
+    if (s.backend === "command" && ruled(c)) return { ok: false, status: 403, reason: NEEDS_WHOLE };
     if (problem) return { ok: false, status: 409, reason: problem };
     // The command backend (Wave 25b): ready when a command is set (routeFor); `canRun` stays the direct route's check. It
     // writes the prompt's files in the project before the program runs, so a read-only server refuses it.
@@ -386,13 +404,14 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     return r.ok ? r : { ok: false, status: 409, reason: r.reason };
   };
 
-  /** The settings are the hub's (shared by every project): the hub permission `bmo.settings`, held by the person. */
-  const canAdmin = (c: Context): boolean => decide("bmo.settings", who(c), "main") === null;
+  /** The settings are the hub's (shared by every project): the hub permission `bmo.settings`, held by the person. Not with a rule: the settings say where the prompts of people who see everything go. */
+  const canAdmin = (c: Context): boolean => decide("bmo.settings", who(c), "main") === null && !ruled(c);
 
   const statusOf = (c: Context): BmoStatus => {
     const { s, problem } = settings();
     const g = gate(c, s, problem);
-    return statusFor(root, s, problem, ctx.credentials, g, canAdmin(c), !!ctx.bmoBackend);
+    const status = statusFor(root, s, problem, ctx.credentials, g, canAdmin(c), !!ctx.bmoBackend);
+    return commandRoute(s) && ruled(c) ? { ...status, route: "none", routeReady: { ok: false, reason: NEEDS_WHOLE } } : status;
   };
 
   app.get("/api/bmo", (c) => c.json(statusOf(c)));
@@ -400,10 +419,11 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
   // ---------------------------------------------------------------- the "not a secret" list (Wave 25a, COD-03)
 
   // The project's own list (`<project>/.dp/`, in a hub too): key names and paths only, never a value, so anyone who can read
-  // BMO's status may read it. Changing it is the hub permission `bmo.settings` (ROUTE_RULES), never on a read-only server.
+  // BMO's status may read it, without what names a hidden part. Changing it is the hub permission `bmo.settings` (ROUTE_RULES), never on a read-only server.
   const notSecretList = (): BmoNotSecretList => {
     const r = readNotSecret(project.root);
-    return { entries: r.entries, file: NOT_SECRET_REL, problem: r.problem };
+    const { sight, hidden } = sel();
+    return { entries: sight ? entriesSeen(r.entries, hidden) : r.entries, file: NOT_SECRET_REL, problem: r.problem };
   };
   app.get("/api/bmo/not-secret", (c) => c.json(notSecretList()));
   app.put("/api/bmo/not-secret", async (c) => {
@@ -435,6 +455,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       return answer(r.result, r.reason);
     }
     if (route === "command") {
+      if (ruled(c)) return answer("refused", NEEDS_WHOLE);
       let dir: string;
       try {
         dir = openBmoHandoffDir(project.root, true)!;
@@ -478,6 +499,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
    * also hold the hub permission `bmo.settings`, since the file is read with the rights of the account that runs dp.
    */
   const localReadRefusal = (c: Context): string | null => {
+    if (sel().sight) return NEEDS_WHOLE; // the project's own files are on this computer too
     if (!canOpenHere(ctx.opener, c)) return PICK_NOT_HERE;
     const w = who(c);
     if (w.loginRequired && !heldHub(w).includes("bmo.settings")) return PICK_SIGN_IN;
@@ -493,12 +515,20 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       drafts,
       disk,
       view: { src: s.src, ref: s.ref, code: s.code },
+      sight: s.sight,
       comments: ctx.comments.list(),
       authors: authorLookupOf(ctx.auth, ctx.projectId ?? null, project.root),
       notes: () => mergedList(ctx.reference, ctx.hubReference),
       // A file on this computer is read for one run only where that is allowed (and only the one the person picked).
       ...(localReadRefusal(c) === null ? { readLocal: (stored: string) => readPickedFile(stored) } : {}),
     };
+  };
+
+  /** What the person's role sees when the answer is there: it can have another list by then, or they another role. */
+  const sightNow = (c: Context) => (): Sight | null | undefined => {
+    const w = who(c);
+    const now = ctx.auth.roleAndRule(w.user?.name, ctx.projectId ?? null, project.root);
+    return now ? ctx.sightFor(w.user ? actingAs(w, now.role) : w) : undefined;
   };
 
   /** Rights beyond `bmo.run` that this task needs (see the file header); throws 403 / 422. `cards`: the answer goes onto the cards. */
@@ -534,6 +564,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     const g = gate(c, s, problem, !!handoff);
     if (!g.ok) throw new HttpError(g.status, g.reason);
     if (cards) needCardsTask(selectors.task);
+    if (sel().sight && (HANDOFF_TASKS as readonly string[]).includes(selectors.task)) throw new HttpError(403, NEEDS_WHOLE);
     if (selectors.localFile !== undefined) {
       const why = localReadRefusal(c);
       if (why) throw new HttpError(403, why);
@@ -657,7 +688,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       // The answer to a prompt over the run size would be refused when it comes back, so it is not written.
       const tooLarge = sizeRefusal(plan.task, built.estTokens, plan.context);
       if (tooLarge) throw tooLarge;
-      const how = { template: built.template, ...(asked.chat ? { tag: tagOf(built.hash, asked.chat.owner) } : {}) };
+      const how = { template: built.template, builtFor: plan.builtFor, ...(asked.chat ? { tag: tagOf(built.hash, asked.chat.owner) } : {}) };
       // A command that runs now works in the same folder: its prompt and its answer are not written over.
       const manifest = await withCommandLock(project.root, () => Promise.resolve(writeBmoHandoff(project.root, plan.task, built, how)));
       const offer: HandoffOffer = {
@@ -678,6 +709,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     const b = await objBody(c);
     const reply = b.reply;
     if (reply !== undefined && typeof reply !== "string") throw new HttpError(422, '"reply" must be text: the answer as the agent or chat app wrote it.');
+    if (reply === undefined && sel().sight) throw new HttpError(403, PASTE_ONLY);
     if (typeof reply === "string" && Buffer.byteLength(reply, "utf-8") > MAX_ANSWER_BYTES)
       return c.json({ detail: `The reply is over ${MAX_ANSWER_BYTES} bytes.`, suggestedWindow: null } satisfies BmoTooLongFailure, 413);
     let release = () => {};
@@ -741,7 +773,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       // The manifest's hash is the prompt's (checked just above): the files written are what was previewed.
       const confirmed = planHashOf(plan, built.hash, dest);
       const result = await chats.storing(c, asked, plan, { hash: confirmed, dest }, (onImportPart) =>
-        runBmo({ env: env(c), settings: s, backend, dest, dpDir, who: w.user?.name ?? null, author: w.user?.name, signal: c.req.raw.signal, onImportPart }, plan, confirmed),
+        runBmo({ env: env(c), settings: s, backend, dest, dpDir, who: w.user?.name ?? null, author: w.user?.name, sightNow: sightNow(c), signal: c.req.raw.signal, onImportPart }, plan, confirmed),
       );
       // The answer to a part of an import that could not be kept is still wanted: the page shows it in short only. Not when it was
       // not kept for a value in it: the prompt holds that value too.
@@ -788,6 +820,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
             dpDir,
             who: w.user?.name ?? null,
             author: w.user?.name,
+            sightNow: sightNow(c),
             signal: c.req.raw.signal,
             onImportPart,
             ...(plan.cards ? { onImportFile: onCards(c, asked.selectors, plan, dest) } : {}),

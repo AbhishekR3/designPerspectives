@@ -1,17 +1,23 @@
 /** Draft routes: create, edit, discard, the coding plan, update from main, and apply (with the offer to delete comment
- *  threads about objects the apply removes, REC-01, and the commit after it when the project is set to that, DRF-07). */
+ *  threads about objects the apply removes, REC-01, and the commit after it when the project is set to that, DRF-07).
+ *
+ *  A person whose role has a "Cannot see" list gets all of it as the version without the hidden parts has it (Wave 19, SEC-04). What they
+ *  do is refused with PARTS_HIDDEN when it would touch one of those, and the messages about files on disk are kept from them (`forPerson`).
+ *  An `:id` is the one their lists give (`draftIn`), which for a draft whose title they are not told is a stand-in. */
 
 import type { Context, Hono } from "hono";
 import { isObj } from "../../core/util.js";
 import type { CodeSource } from "../../core/codeFiles.js";
-import { hideFolders } from "../../core/codeView.js";
+import { closedCode, hideFolders } from "../../core/codeView.js";
 import { ownFolderTest } from "../../assistant/fileGate.js";
 import { MAX_THREADS, targetNamesIn, threadsAboutRemoved } from "../../core/comments.js";
-import type { ApplyRecord } from "../../core/drafts.js";
+import { ApplyConflict, DraftLinked, RebaseConflict, type ApplyRecord } from "../../core/drafts.js";
+import { ModelError } from "../../core/modelEdits.js";
 import type { Workspace } from "../../core/workspace.js";
+import { NEEDS_WHOLE } from "../../shared/hidingWords.js";
 import type { ApplyPreviewResponse, ApplyResponse, ApplyThread, CommentThread, RebaseChoice, RebaseSide } from "../../shared/types.js";
 import { decide } from "../auth.js";
-import { body, HttpError, needStr, objBody, optStr, strList, type Ctx } from "../routeContext.js";
+import { body, HttpError, markSeen, needStr, objBody, optStr, strList, type Ctx } from "../routeContext.js";
 import { mayChangeComment } from "./comments.js";
 import { commitAhead, commitApplied, noCodeDuringGit } from "./commit.js";
 
@@ -47,7 +53,7 @@ async function rebaseChoices(c: Context): Promise<RebaseChoice[]> {
 }
 
 export function registerDrafts(app: Hono, ctx: Ctx): void {
-  const { drafts, disk, gitCodes, ok, comments } = ctx;
+  const { drafts, draftIn, disk, gitCodes, ok, comments } = ctx;
 
   /** What the last apply did, until it is taken. An apply is synchronous, so the route that made it takes its own. */
   let applied: ApplyRecord | null = null;
@@ -58,6 +64,23 @@ export function registerDrafts(app: Hono, ctx: Ctx): void {
     const record = applied;
     applied = null;
     return record;
+  };
+
+  /** What the request's person sees of the project; null: everything. */
+  const sight = () => ctx.sel().sight;
+
+  /**
+   * Run a change of a draft for the request's person. The conflicts of one with a rule were worked out on what they see, so they may go to
+   * them (`markSeen`); a message about a link in the draft's folder names a file there, which can be that of a hidden decision.
+   */
+  const forPerson = <T>(work: () => T): T => {
+    try {
+      return work();
+    } catch (e) {
+      if (!sight()) throw e;
+      if (e instanceof ApplyConflict || e instanceof RebaseConflict) throw markSeen(e);
+      throw e instanceof DraftLinked ? new ModelError(NEEDS_WHOLE) : e;
+    }
   };
 
   /** Deleting a thread needs `comment` (the apply route's own rule is `draft.apply`), then authorship or `comment.moderate`.
@@ -77,51 +100,63 @@ export function registerDrafts(app: Hono, ctx: Ctx): void {
     const user = ctx.who(c).user;
     const author = user ? user.name : (optStr(b, "author")?.trim() ?? null);
     if (author !== null && author.length > 80) throw new HttpError(422, '"author" can be at most 80 characters.');
-    return c.json({ id: drafts.create(needStr(b, "title"), optStr(b, "description") ?? "", author) });
+    return c.json({ id: drafts.create(needStr(b, "title"), optStr(b, "description") ?? "", author, undefined, sight()) });
   });
 
   app.patch("/api/drafts/:id", async (c) => {
     const b = await objBody(c);
-    drafts.update(c.req.param("id"), {
-      title: optStr(b, "title") ?? undefined,
-      description: optStr(b, "description") ?? undefined,
-      branch: optStr(b, "branch") ?? undefined,
-      link: optStr(b, "link") ?? undefined,
-    });
+    drafts.update(
+      draftIn(c.req.param("id")),
+      {
+        title: optStr(b, "title") ?? undefined,
+        description: optStr(b, "description") ?? undefined,
+        branch: optStr(b, "branch") ?? undefined,
+        link: optStr(b, "link") ?? undefined,
+      },
+      sight(),
+    );
     return ok(c);
   });
 
   app.delete("/api/drafts/:id", (c) => {
-    drafts.remove(c.req.param("id"));
+    drafts.remove(draftIn(c.req.param("id")), sight());
     return ok(c);
   });
 
   /**
    * The draft's coding plan. ?against=disk (the code folder) or ref:<branch> checks progress, in the code as every reader of
-   * code sees it: without the project's own folders (`hideFolders`), so a code path into them reads as missing.
+   * code sees it: without the project's own folders (`hideFolders`), so a code path into them reads as missing, and for a person with a
+   * rule without the files that are closed to them (`closedCode`).
    */
-  const planTarget = (against: string | undefined): CodeSource | null => {
+  const planTarget = (id: string, against: string | undefined): CodeSource | null => {
     if (!against || against === "none") return null;
     let code: CodeSource;
     if (against === "disk") code = disk;
     else if (against.startsWith("ref:")) code = gitCodes.at(against.slice(4));
     else throw new HttpError(422, 'Check against "disk" or "ref:<branch>".');
+    if (sight()) return closedCode(ctx.project, code, () => ctx.viewOf(drafts.get(id), drafts.base(id))!.hidden);
     return hideFolders(code, ownFolderTest(ctx.project, code));
   };
-  app.get("/api/drafts/:id/plan", (c) => c.json(drafts.plan(c.req.param("id"), planTarget(c.req.query("against")))));
+  app.get("/api/drafts/:id/plan", (c) => {
+    const id = draftIn(c.req.param("id"));
+    return c.json(drafts.plan(id, planTarget(id, c.req.query("against")), sight()));
+  });
 
   // Update the draft from main. The preview only computes; an update with something still open is a 409 with the rows (app.ts).
-  app.post("/api/drafts/:id/rebase-preview", async (c) => c.json(drafts.rebasePreview(c.req.param("id"), await rebaseChoices(c))));
-  app.post("/api/drafts/:id/rebase", async (c) => c.json(drafts.rebase(c.req.param("id"), await rebaseChoices(c))));
+  app.post("/api/drafts/:id/rebase-preview", async (c) => c.json(drafts.rebasePreview(draftIn(c.req.param("id")), await rebaseChoices(c), sight())));
+  app.post("/api/drafts/:id/rebase", async (c) => {
+    const choices = await rebaseChoices(c);
+    return c.json(forPerson(() => drafts.rebase(draftIn(c.req.param("id")), choices, sight())));
+  });
 
   // ?code=0 / {"code": false}: apply the model changes only, not the planned code edits.
   const codeFlag = (v: unknown) => !(v === false || v === "0" || v === "false");
   app.get("/api/drafts/:id/apply-preview", (c) => {
     const code = codeFlag(c.req.query("code"));
-    const { preview, merged } = drafts.previewWithResult(c.req.param("id"), { code });
+    const { preview, before, after } = drafts.previewWithResult(draftIn(c.req.param("id")), { code, sight: sight() });
     // A merge with conflicts is not applied, so it removes nothing yet.
-    const offered = merged ? offerFor(ctx.project.workspace, merged.workspace) : [];
-    const nameOf = targetNamesIn(ctx.project.workspace);
+    const offered = after ? offerFor(before.workspace, after.workspace) : [];
+    const nameOf = targetNamesIn(before.workspace);
     const threads: ApplyThread[] = offered.map((t) => ({
       id: t.id,
       kind: t.kind,
@@ -147,25 +182,30 @@ export function registerDrafts(app: Hono, ctx: Ctx): void {
     const b = await body(c);
     const sent = isObj(b) && b.deleteThreads !== undefined ? strList(b.deleteThreads, '"deleteThreads"') : [];
     if (sent.length > MAX_THREADS) throw new HttpError(422, `"deleteThreads" can name at most ${MAX_THREADS} threads.`);
-    const id = c.req.param("id");
+    const id = draftIn(c.req.param("id"));
     const code = codeFlag(isObj(b) ? b.code : undefined);
-    if (code && drafts.codePlan(id).files().size) noCodeDuringGit(ctx, "apply");
+    if (code && (sight() ? drafts.info(id, sight()).plannedFiles : drafts.codePlan(id).files().size)) noCodeDuringGit(ctx, "apply");
     takeApplied();
-    const outcome = drafts.applyAndReport(id, {
-      code,
-      threads: {
-        store: comments,
-        wanted: [...new Set(sent)],
-        whyNot: (before, after) => {
-          const all = new Map(comments.list().map((t) => [t.id, t]));
-          const offered = new Set(offerFor(before, after).map((t) => t.id));
-          return (id) => {
-            const t = all.get(id);
-            return !t ? "That comment no longer exists." : !offered.has(id) ? "It is not about an object this apply removed." : whyNotDelete(c, t);
-          };
+    const outcome = forPerson(() =>
+      drafts.applyAndReport(id, {
+        code,
+        sight: sight(),
+        threads: {
+          store: comments,
+          wanted: [...new Set(sent)],
+          whyNot: (before, after) => {
+            const all = new Map(comments.list().map((t) => [t.id, t]));
+            const offered = new Set(offerFor(before, after).map((t) => t.id));
+            return (id) => {
+              const t = all.get(id);
+              // One about something they cannot see reads as one that was never there.
+              if (!t && !sight()) return "That comment no longer exists.";
+              return t && offered.has(id) ? whyNotDelete(c, t) : "It is not about an object this apply removed.";
+            };
+          },
         },
-      },
-    });
+      }),
+    );
     const record = takeApplied();
     // The apply is done and stands, whatever becomes of its commit.
     const commit = record ? await commitApplied(ctx, c, record) : undefined;

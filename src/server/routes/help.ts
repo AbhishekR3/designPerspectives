@@ -11,6 +11,9 @@
  *   GET /api/bmo/command?line=             a chat line run as a fixed command (find, help, show, notes, decisions about; a leading
  *                                          `/` is allowed) or, if it is not a command, as `find` (searchedInstead: true)
  *
+ * A person whose role has a "Cannot see" list gets all of it from the version as they see it (Wave 19, sight.ts). What stays: words, in the
+ * reference notes, in comments and in the docs of files that are open to them, whatever they name.
+ *
  * `q` and `target` are at most 500 characters; `line` at most BMO_ASK_LIMITS.questionChars (4000), the chat's own limit.
  */
 
@@ -23,6 +26,7 @@ import { loadCorpus, searchHelp, type HelpSection } from "../../assistant/help.j
 import { authorLookupOf } from "../../assistant/packComments.js";
 import { defaultSettings, readSettings } from "../../assistant/settings.js";
 import type { BmoEnv } from "../../assistant/runTask.js";
+import { visibilityOf } from "../../assistant/sight.js";
 import { searchCode } from "../../core/codeSearch.js";
 import { mergedList } from "../../core/reference.js";
 import { rolesFor } from "../../core/roles.js";
@@ -78,7 +82,15 @@ export function registerHelp(app: Hono, ctx: Ctx, opts: { hub?: boolean } = {}):
 
   const env = (): BmoEnv => {
     const s = sel();
-    return { project, drafts, disk, view: { src: s.src, ref: s.ref, code: s.code }, comments: ctx.comments.list(), authors: authorLookupOf(ctx.auth, ctx.projectId ?? null, project.root) };
+    return {
+      project,
+      drafts,
+      disk,
+      view: { src: s.src, ref: s.ref, code: s.code },
+      sight: s.sight,
+      comments: ctx.comments.list(),
+      authors: authorLookupOf(ctx.auth, ctx.projectId ?? null, project.root),
+    };
   };
   /** The settings' size budget when the file reads, else the default: these routes must work with no BMO settings. */
   const budget = (): number => {
@@ -102,13 +114,14 @@ export function registerHelp(app: Hono, ctx: Ctx, opts: { hub?: boolean } = {}):
       workspace: s.src.workspace,
       decisions: s.src.decisions,
       comments: ctx.comments.list(),
+      ...(s.sight ? { hidden: visibilityOf(s.src) } : {}),
       roles: rolesFor(project.root),
       corpus: helpCorpus(),
       reference: mergedList(ctx.reference, ctx.hubReference),
       show: (t) => asHttp(() => contextOf(env(), t, { passBudgetTokens: budget() }).markdown),
       // `where`: the code of the version shown, through BMO's file gate; nothing is built for an LLM and nothing is sent.
       search: (name) => {
-        const gate = searchGate({ project, view: { code: s.code } });
+        const gate = searchGate({ project, view: { code: s.code, src: s.src } });
         return "problem" in gate ? gate : searchCode(s.code, gate, name);
       },
     };
@@ -126,7 +139,8 @@ export function registerHelp(app: Hono, ctx: Ctx, opts: { hub?: boolean } = {}):
     const format = c.req.query("format") ?? "markdown";
     if (format !== "markdown" && format !== "json") throw new HttpError(422, '"format" must be markdown or json.');
     const code = ["1", "true"].includes(c.req.query("code") ?? "");
-    const r = resolveTarget(env().view.src.workspace, target);
+    const { src } = sel();
+    const r = resolveTarget(src.workspace, target, visibilityOf(src));
     if ("none" in r) throw new HttpError(404, `No element, relationship or diagram "${target}" (an ID, an exact name or a diagram key).`);
     if ("ambiguous" in r) throw new HttpError(422, `"${target}" matches more than one object. Say which, by its ID: ${r.ambiguous.map((t) => t.id).join(", ")}.`);
     const out = asHttp(() => contextOf(env(), r.target, { for: f as ContextFor, code, passBudgetTokens: budget() }));

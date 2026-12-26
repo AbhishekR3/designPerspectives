@@ -54,7 +54,11 @@ export function driftOf(copy: Index, copyId: string, catalog: Index, catalogId: 
   return out;
 }
 
-export function sharedUsage(projects: UsageProject[], catalog: Workspace | null): SharedUsage {
+/**
+ * `inPart`: the catalog is given without what the person cannot see of it. A copy of an entry that is not in it is then one of a hidden entry
+ * or of a deleted one, and nothing is said of either.
+ */
+export function sharedUsage(projects: UsageProject[], catalog: Workspace | null, inPart = false): SharedUsage {
   const cat = catalog ? index(catalog) : null;
   const assets = new Map<string, AssetUse>();
   const elements = new Map<string, SharedUsage["elements"][number]>();
@@ -93,6 +97,11 @@ export function sharedUsage(projects: UsageProject[], catalog: Workspace | null)
     const linked = getProps(idx.el(id))[CATALOG_KEY];
     return linked && cat?.elements.has(linked) ? `cat:${linked}` : `${p}:${id}`;
   };
+  /** A copy whose catalog entry, and so the data that is listed there, the person does not see. */
+  const unseenEntry = (idx: Index, id: string): boolean => {
+    const linked = inPart && idx.elements.has(id) && getProps(idx.el(id))[CATALOG_KEY];
+    return !!linked && !cat?.elements.has(linked);
+  };
   const indexes = new Map<string, Index>();
   for (const p of projects) {
     const idx = index(p.ws);
@@ -101,8 +110,9 @@ export function sharedUsage(projects: UsageProject[], catalog: Workspace | null)
     for (const el of idx.elements.values()) {
       const linked = getProps(el)[CATALOG_KEY];
       if (linked) {
-        if (!cat || !cat.elements.has(linked)) missing.push({ project: p.id, elementId: el.id, name: el.name, catalogId: linked });
-        else {
+        if (!cat || !cat.elements.has(linked)) {
+          if (!inPart) missing.push({ project: p.id, elementId: el.id, name: el.name, catalogId: linked });
+        } else {
           const d = driftOf(idx, el.id, cat, linked);
           if (d.length) drift.push({ project: p.id, elementId: el.id, name: el.name, catalogId: linked, fields: d });
           elements.get(linked)!.usedBy.push({ project: p.id, elementId: el.id, name: el.name, drift: d });
@@ -128,6 +138,7 @@ export function sharedUsage(projects: UsageProject[], catalog: Workspace | null)
         ];
         const hit = ends.map(([holder, other]) => ({ asset: idx.elements.has(holder) ? assets.get(`${holderKey(p.id, idx, holder)}/${a.asset}`) : undefined, other })).find((x) => x.asset);
         if (!hit?.asset) {
+          if (ends.some(([holder]) => unseenEntry(idx, holder))) continue;
           unknown.push({ project: p.id, relationshipId: r.id, asset: a.asset, holder: idx.elements.get(r.destinationId)?.name ?? r.destinationId });
           continue;
         }

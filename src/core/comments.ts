@@ -46,11 +46,13 @@ import {
   type CommentTarget,
   type CommentThread,
   type Pt,
+  type ShownThread,
   type UnreadableFile,
 } from "../shared/types.js";
 import { isObj, type Obj } from "./util.js";
-import { applyAttachmentChange, attachmentEntry, buildIndex, cleanAttachmentRefs, ModelError, publicRef, refKey, type AttachOptions } from "./modelEdits.js";
+import { applyAttachmentChange, attachmentEntry, buildIndex, cleanAttachmentRefs, idStillValid, ModelError, publicRef, refKey, type AttachOptions } from "./modelEdits.js";
 import { keyIsValid, parseKey, relLabel, titleOf, validRef } from "./diagrams.js";
+import { hidesObject, type HiddenSet } from "./visibility.js";
 import type { Workspace } from "./workspace.js";
 import { NotFound } from "./project.js";
 import { readRecordData, RecordFiles, type RecordCopy, type RecordFilesOptions } from "./recordFiles.js";
@@ -516,6 +518,30 @@ export function targetNamesIn(ws: Workspace): (t: CommentTarget) => string {
     if (r && validRef(idx, r)) return titleOf(idx, r);
     const flow = ws.views.dynamicViews.find((v) => v.key === t.id);
     return flow ? flow.title || flow.description || flow.key : t.id;
+  };
+}
+
+/** Whether a note may be stuck to a box or line (its ID on a diagram) in a version as a person with a rule sees it: the version has it, and it is no file that is closed to them. */
+export function anchorsIn(ws: Workspace, hidden: HiddenSet): (id: string) => boolean {
+  const idx = buildIndex(ws);
+  return (id) => idStillValid(idx, id) && !hidesObject(hidden, id);
+}
+
+/**
+ * A thread as a person with a rule gets it (Wave 19). `ws`: the version shown, as they see it. A comment is never hidden, but what it is
+ * about is told only when that version has it: hidden, deleted and only in a draft read alike, with nothing beside it that would tell.
+ */
+export function seenThreadsIn(ws: Workspace, hidden: HiddenSet): (t: CommentThread) => ShownThread {
+  const has = targetsIn(ws);
+  const holds = anchorsIn(ws, hidden);
+  return (t) => {
+    const { anchor, ...about } = t;
+    if (!has(t.target)) {
+      const { position: _position, ...words } = about;
+      return { ...words, target: { type: "hidden" }, diagram: null };
+    }
+    const seen: CommentThread = { ...about, diagram: t.diagram !== null && has({ type: "diagram", id: t.diagram }) ? t.diagram : null };
+    return anchor && holds(anchor.id) ? { ...seen, anchor } : seen;
   };
 }
 

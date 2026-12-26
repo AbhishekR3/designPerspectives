@@ -6,8 +6,10 @@ import { isObj, type Obj } from "../../core/util.js";
 import * as ops from "../../core/modelEdits.js";
 import { buildIndex, ModelError, slugify, unique } from "../../core/modelEdits.js";
 import { changeRules } from "../../core/rules/settings.js";
+import { hidingRoleNames } from "../../core/roles.js";
+import { HiddenPart } from "../../core/visibleEdit.js";
 import { BUILTIN_LENSES, edgeLayoutData, emptyLayout, isLineShape, knownSections, LINE_SHAPES, makeLens, SECTIONS } from "../../core/designPerspectivesFile.js";
-import type { CostBand, CostSettings, EdgeLayout, Lens, Level } from "../../shared/types.js";
+import type { CostBand, CostSettings, EdgeLayout, Lens, Level, TagGroup } from "../../shared/types.js";
 import { body, HttpError, needStr, num, objBody, optStr, point, setSizes, strList, updateList, type Ctx } from "../routeContext.js";
 
 const ROUTINGS: readonly string[] = LINE_SHAPES;
@@ -67,6 +69,25 @@ export function registerSidecar(app: Hono, ctx: Ctx): void {
   };
   const groupValues = (values: TagValueIn[]) => values.filter((v) => v.name.trim()).map((v) => ({ name: v.name.trim(), color: v.color }));
 
+  /**
+   * Refuse to rename or remove a tag group or a value that this may not be done with (Wave 19): for a person who does not see the whole
+   * project any, because hidden elements may have it, and whether one does is not said; for everybody one that a role's "Cannot see" list
+   * names, because the elements would be shown again to people with that role. `to`: the group afterwards, null when it is removed.
+   */
+  const needMayRename = (name: string, to: TagGroup | null, renames: ReadonlyMap<string, string> = new Map()): void => {
+    const { sight, real } = ctx.sel();
+    real.reloadIfChanged();
+    const group = real.sidecar.tagGroups.find((g) => g.name === name);
+    if (!group) return; // the edit says so
+    if (sight) {
+      const kept = new Set(to?.values.map((v) => v.name));
+      if (to?.name !== name || renames.size || group.values.some((v) => !kept.has(v.name))) throw new HiddenPart();
+      return;
+    }
+    const why = hidingRoleNames(ctx.project.root, real.workspace, group, to, renames);
+    if (why) throw new ModelError(why);
+  };
+
   app.post("/api/tag-groups", async (c) => {
     const b = tagGroupIn(await objBody(c));
     const description = b.description === undefined ? "" : ops.cleanTagGroupDescription(b.description);
@@ -82,18 +103,19 @@ export function registerSidecar(app: Hono, ctx: Ctx): void {
   app.put("/api/tag-groups/:name", async (c) => {
     const name = c.req.param("name");
     const b = tagGroupIn(await objBody(c));
+    const newName = b.name.trim();
+    const values = groupValues(b.values);
+    const renames = new Map<string, string>();
+    for (const v of b.values) if (v.previousName && v.name.trim() && v.previousName !== v.name.trim()) renames.set(v.previousName, v.name.trim());
+    if (newName) needMayRename(name, { name: newName, values }, renames);
     edit((ws, sc) => {
       const group = sc.tagGroups.find((g) => g.name === name);
       if (!group) throw new ModelError(`No tag group named "${name}".`);
-      const newName = b.name.trim();
       if (!newName) throw new ModelError("A tag group needs a name.");
       if (newName !== name) {
         if (sc.tagGroups.some((g) => g.name === newName)) throw new ModelError(`A tag group named "${newName}" already exists.`);
         ops.renameTagGroupEverywhere(ws, sc, name, newName);
       }
-      const values = groupValues(b.values);
-      const renames = new Map<string, string>();
-      for (const v of b.values) if (v.previousName && v.name.trim() && v.previousName !== v.name.trim()) renames.set(v.previousName, v.name.trim());
       ops.rewriteTagValues(ws, newName, renames, new Set(values.map((v) => v.name)));
       group.name = newName;
       if (b.description !== undefined) {
@@ -108,6 +130,7 @@ export function registerSidecar(app: Hono, ctx: Ctx): void {
 
   app.delete("/api/tag-groups/:name", (c) => {
     const name = c.req.param("name");
+    needMayRename(name, null);
     edit((ws, sc) => {
       if (!sc.tagGroups.some((g) => g.name === name)) throw new ModelError(`No tag group named "${name}".`);
       ops.removeTagGroupEverywhere(ws, sc, name);
@@ -127,6 +150,13 @@ export function registerSidecar(app: Hono, ctx: Ctx): void {
       const text = (key: string): string | undefined => (x[key] === undefined ? undefined : (optStr(x, key) ?? ""));
       return { name: needStr(x, "name"), previousName: optStr(x, "previousName"), description: text("description"), category: text("category"), measure: text("measure") };
     });
+    const { sight, src } = ctx.sel();
+    if (sight) {
+      // Hidden elements may have stars on any of them, and whether one does is not said: none is renamed or removed.
+      const kept = new Set(entries.map((e) => e.name.trim()));
+      const isRenamed = entries.some((e) => e.previousName && e.previousName !== e.name.trim());
+      if (isRenamed || src.sidecar.characteristics.some((x) => !kept.has(x.name))) throw new HiddenPart();
+    }
     edit((ws, sc, decisions) => ops.replaceCharacteristics(ws, sc, decisions, entries));
     return ok(c);
   });
@@ -239,6 +269,11 @@ export function registerSidecar(app: Hono, ctx: Ctx): void {
     }
     const tech = patch.lineTechnology;
     if (tech !== undefined && tech !== null && typeof tech !== "boolean") throw new HttpError(422, "lineTechnology must be true, false or null.");
+    // As for the positions of a diagram (routes/model.ts): what the layout placed without the hidden boxes is not stored.
+    if (auto && ctx.sel().sight) {
+      delete patch.positions;
+      if (!Object.keys(patch).length) return ok(c);
+    }
     edit((ws, sc) => {
       if (!diagrams.keyIsValid(ws, buildIndex(ws), key)) throw new HttpError(404, `No diagram ${key}`);
       const lay = (sc.layouts[key] ??= emptyLayout());

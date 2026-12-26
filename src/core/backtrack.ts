@@ -81,6 +81,13 @@ export interface HistorySources {
   modelSha: string | null;
   /** The model at a commit (GitModels.at), for the model history. */
   modelAt: ((sha: string) => Workspace) | null;
+  /** For a person whose role has a "Cannot see" list (Wave 19, SEC-04): what they may read of the commits. The model, the code and `working` are as they see them already. */
+  sees?: {
+    /** A commit's subject, or what stands in its place. */
+    subject: (commit: LogEntry) => string;
+    /** `modelAt` as they see it beside another commit (null: none), with which it is compared: what is hidden in one of the two is hidden in both, or it would read as added or removed. */
+    modelAt: (sha: string, beside: string | null) => Workspace;
+  };
 }
 
 interface Draft {
@@ -234,6 +241,9 @@ function maskedText(gate: GateOrProblem, file: string, text: string | null): str
   return text.slice(0, BINARY_PROBE).includes("\u0000") ? null : gate.mask(file, text);
 }
 
+/** A commit as the person may read it. */
+const shownCommit = (c: LogEntry, sees: HistorySources["sees"]): LogEntry => (sees ? { ...c, subject: sees.subject(c) } : c);
+
 /** What is the same about a file in every step: one read, and at most one masking and one reading of its definitions. */
 interface FileFacts {
   info: Omit<BacktrackFile, "highlights" | "pinOwner">;
@@ -243,7 +253,7 @@ interface FileFacts {
   definitions(): FoundDefinition[];
 }
 
-function fileFacts(file: string, text: string | null, history: FileHistory, gate: GateOrProblem): FileFacts {
+function fileFacts(file: string, text: string | null, history: FileHistory, gate: GateOrProblem, sees: HistorySources["sees"]): FileFacts {
   let kept: string | null | undefined;
   const masked = (): string | null => (kept === undefined ? (kept = maskedText(gate, file, text)) : kept);
   const shown = isHidden(file) ? masked() : text;
@@ -254,7 +264,7 @@ function fileFacts(file: string, text: string | null, history: FileHistory, gate
       path: file,
       exists: text !== null,
       functions: functions.map((f) => ({ name: f.name, kind: f.kind, line: f.line, changed: history.changed.some((r) => r.from <= f.end && r.to >= f.line) })),
-      commits: history.recent.slice(0, FILE_COMMITS),
+      commits: history.recent.slice(0, FILE_COMMITS).map((c) => shownCommit(c, sees)),
       commitsInWindow: history.recent.length,
       uncommitted: history.uncommitted,
     },
@@ -297,7 +307,7 @@ interface Used {
   steps: number[];
 }
 
-/** `code`, with the texts already read given from memory, so the import reader reads no file of a step a second time. */
+/** `code`, with the texts already read given from memory, so the import reader reads no file of a step a second time. Everything else is asked of `code`, so what is hidden in it (codeView.ts) stays hidden. */
 function alreadyRead(code: CodeSource, texts: ReadonlyMap<string, string | null>): CodeSource {
   return {
     hasRoot: code.hasRoot,
@@ -458,28 +468,29 @@ function modelChanges(src: HistorySources, steps: Draft[]): Map<number, ModelCha
   // Each commit in this list changed the model file, so the next older one holds the version before it.
   const usable = commits.length === LOG_LIMIT ? commits.length - 1 : commits.length;
   const idxAt = new Map<string, Index | null>();
-  /** The model at a commit; null when that version cannot be read. */
-  const index = (sha: string) => {
-    let i = idxAt.get(sha);
+  /** The model at a commit; null when that version cannot be read. `beside`: the commit it is compared with. */
+  const index = (sha: string, beside: string | null) => {
+    const key = src.sees ? `${sha} ${beside}` : sha;
+    let i = idxAt.get(key);
     if (i === undefined) {
       try {
-        i = buildIndex(src.modelAt!(sha));
+        i = buildIndex(src.sees ? src.sees.modelAt(sha, beside) : src.modelAt!(sha));
       } catch {
         i = null;
       }
-      idxAt.set(sha, i);
+      idxAt.set(key, i);
     }
     return i;
   };
   for (let n = 0; n < usable; n++) {
     const c = commits[n]!;
     const older = commits[n + 1];
-    const after = index(c.sha);
-    const before = older ? index(older.sha) : null;
+    const after = index(c.sha, older?.sha ?? null);
+    const before = older ? index(older.sha, c.sha) : null;
     if (!after || (older && !before)) continue; // what this commit changed cannot be told
     for (const s of steps) {
       const list = out.get(s.index)!;
-      const record = (change: ModelChange["change"], what: string) => list.push({ ...c, change, what });
+      const record = (change: ModelChange["change"], what: string) => list.push({ ...shownCommit(c, src.sees), change, what });
       if (s.stageId) {
         const a = before ? stageOf(before, s.relationshipId, s.stageId) : null;
         const b = stageOf(after, s.relationshipId, s.stageId);
@@ -526,7 +537,7 @@ function trace(ws: Workspace, code: CodeSource, gate: GateOrProblem, src: Histor
   const batch = new Map(readFiles(code, all)); // one process for all files at a git version; what it gives no text for is read alone
   const texts = new Map(all.map((f) => [f, batch.get(f) ?? code.read(f)]));
   const histories = fileHistories(new Map([...texts].filter((e): e is [string, string] => e[1] !== null)), code, src, since);
-  const facts = new Map([...texts].map(([f, text]) => [f, fileFacts(f, text, histories.get(f) ?? NO_HISTORY, gate)]));
+  const facts = new Map([...texts].map(([f, text]) => [f, fileFacts(f, text, histories.get(f) ?? NO_HISTORY, gate, src.sees)]));
   const used = usedByOtherSteps(alreadyRead(code, texts), gate, filesOf, facts);
   const result: BacktrackStep[] = steps.map((s) => {
     const files = filesOf.get(s.index)!.map((f) => stepFile(idx, s, facts.get(f)!, used.get(f) ?? []));

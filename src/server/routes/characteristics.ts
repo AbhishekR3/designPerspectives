@@ -8,20 +8,16 @@
  * PUT /api/characteristics (routes/sidecar.ts).
  */
 
-import type { Context, Hono } from "hono";
+import type { Hono } from "hono";
 import { characteristicsResponse } from "../../core/characteristics.js";
 import type { ModelSource } from "../../core/project.js";
 import type { CharacteristicsResponse } from "../../shared/types.js";
 import type { Ctx } from "../routeContext.js";
 
 export function registerCharacteristics(app: Hono, ctx: Ctx): void {
-  /** The elements the request's person may not see: none until Wave 19 fills it. */
-  const hiddenFor = (_c: Context): ReadonlySet<string> => new Set();
-
   app.get("/api/characteristics", (c) => {
     const { src, cmp, cmpTitle, cmpRef } = ctx.sel();
-    const hidden = hiddenFor(c);
-    const table = (m: ModelSource) => ({ workspace: m.workspace, characteristics: m.sidecar.characteristics, decisions: m.decisions, hidden });
+    const table = (m: ModelSource) => ({ workspace: m.workspace, characteristics: m.sidecar.characteristics, decisions: m.decisions });
     return c.json(characteristicsResponse(table(src), cmp ? { ...table(cmp), title: cmpTitle ?? cmpRef ?? "" } : null) satisfies CharacteristicsResponse);
   });
 }

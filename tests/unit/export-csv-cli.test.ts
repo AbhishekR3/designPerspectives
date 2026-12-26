@@ -240,7 +240,7 @@ describe("hiding rules", () => {
     if (accept) acceptRoles(dir, null);
   };
 
-  it.each([[false], [true]])("a role that cannot see something refuses with 1 and writes nothing (accepted: %s)", (accept) => {
+  it.each([[false], [true]])("a role that cannot see something refuses without --as, with 1, and writes nothing (accepted: %s)", (accept) => {
     const dir = demoDir();
     withHidingRole(dir, accept);
     const file = outFile();
@@ -253,7 +253,7 @@ describe("hiding rules", () => {
     expect(std.out.length).toBe(0);
   });
 
-  it("a hiding rule in the commit refuses it, even when the roles on disk are clean", () => {
+  it("a hiding rule in the commit refuses it without --as, even when the roles on disk are clean", () => {
     const dir = demoDir();
     withHidingRole(dir, false);
     const sha = gitCommit(dir, "With a hiding rule", "2025-03-14T10:00:00Z");

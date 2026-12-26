@@ -37,9 +37,13 @@ import {
   decisionsUnread,
   endsAsEvidence,
   finish,
+  hasRule,
+  hidesIn,
   inGroup,
   lineName,
+  namingDecisions,
   notRun as nothing,
+  resting,
   runChecks,
   SHARED_ID,
   statesOf,
@@ -48,19 +52,23 @@ import {
   type FindingKey,
   type FindingsRun,
   type Found,
+  type HiddenInput,
   type LineGroup,
+  type NotRun,
   type ProducerResult,
+  type RealPath,
 } from "./findings.js";
 import { STEP_DATA_PROPERTY, stepSamples } from "./flows.js";
 import { checkKeyCodes, keyCodeEntriesOf, type KeyCodeBudget, type KeyCodeCheckInput } from "./keyCode.js";
 import { ACCESS_KEY, CHARS_KEY, CODE_KEY, DATA_KEY, EXAMPLE_KEY, getJson, KEY_CODE_KEY, SENSITIVE_KEY, STAGES_KEY, storedCodePaths, type Index } from "./modelEdits.js";
-import { accessFacts, ruleContext, type AccessFacts } from "./rules/context.js";
+import { accessFacts, peopleInSight, ruleContext, type AccessFacts } from "./rules/context.js";
 import { runRules, type OrProblem, type ReviewFiles, type RuleContext } from "./rules/index.js";
 import { isObj, sha1, str } from "./util.js";
 import type { Workspace } from "./workspace.js";
 import { unmappedCode } from "../import/unmappedCode.js";
 import { accessWords, type AccessColumn, type AccessEntry } from "../shared/dataAccess.js";
 import { nameFinder, readImpact } from "../shared/characteristics.js";
+import { HIDDEN_NOT_CHECKED } from "../shared/hidingWords.js";
 import type { RuleId, RulesSettings } from "../shared/rules.js";
 import { SAMPLE_MAX } from "../shared/samples.js";
 import { trimNewlines, trimSample } from "../shared/text.js";
@@ -96,8 +104,8 @@ export interface FindingsInput {
   tagGroups: readonly TagGroup[];
   /** The list of characteristics of the version's sidecar, which the expected impacts of decisions name. */
   characteristics: readonly CharacteristicDef[];
-  /** Element IDs the reader may not see (Wave 19); empty until then. */
-  hidden?: ReadonlySet<string>;
+  /** What the reader may not see (`sel().hidden` in a route); left out: nothing. Everything else here is of the whole version: `finish` leaves out what tells of it. */
+  hidden?: HiddenInput;
   /**
    * The code of the version, read with dp's built-in list of dot paths only (SEC-02), so every computer gives the same answer.
    * `own`: whether a path lies in the project's own folders (`ownFolderTest` in codeView.ts, made over `source`). `folder`: the
@@ -134,8 +142,6 @@ export interface ComputedFindings extends FindingsRun {
   notes: string[];
 }
 
-type NotRun = NonNullable<ProducerResult["notRun"]>;
-
 const NO_CODE = "There is no code to read, so nothing was checked against it.";
 const PROJECT: ObjectTarget = { type: "project" };
 
@@ -163,12 +169,17 @@ export function computeFindings(input: FindingsInput): ComputedFindings {
   const { workspace, index, decisions, decisionsDir, noDecisions } = input;
   const notes: string[] = [];
   const state = statesOf(input.rules);
-  const review = input.review ?? { problem: "The files of the code import are not looked at here." };
-  const ctx = ruleContext({ workspace, index, decisions, decisionsDir, noDecisions, review, tagGroups: input.tagGroups, state });
+  // The code import is an area of the whole project, so its form, scan, levels and drafts are nothing for a person who sees a part.
+  const review = hasRule(input.hidden) ? { problem: HIDDEN_NOT_CHECKED } : (input.review ?? { problem: "The files of the code import are not looked at here." });
+  const hides = hasRule(input.hidden) ? hidesIn(workspace, index, input.hidden) : null;
+  const ctx = ruleContext({ workspace, index, decisions, decisionsDir, noDecisions, review, tagGroups: input.tagGroups, state, hides });
   const results = [...runChecks(ownChecks(input, ctx, notes), state), ...runRules(ctx)];
   if (index) results.push(unreadLists(index, workspace));
-  return { ...finish(results, { workspace, index, hidden: input.hidden, settings: input.rules }), notes };
+  return { ...finish(results, { workspace, index, hidden: input.hidden, realPath: realPathIn(input), settings: input.rules }), notes };
 }
+
+/** Where a path of the version's code leads (`CodeSource.resolved`); undefined without code. */
+const realPathIn = ({ code }: FindingsInput): RealPath | undefined => ("problem" in code ? undefined : (rel) => code.source.resolved?.(rel));
 
 /** The checks that are not in src/core/rules/, in the order `dp check` prints what they find. `notes`: gets the lines that are no findings. */
 export function ownChecks(input: FindingsInput, { state, access }: RuleContext, notes: string[]): Check[] {
@@ -195,7 +206,9 @@ export function ownChecks(input: FindingsInput, { state, access }: RuleContext, 
 function unmapped(input: FindingsInput, idx: Index): ProducerResult {
   const code = codeOf(input);
   if ("problem" in code) return nothing(["code/unmapped"], code.problem);
-  return "problem" in input.scan ? nothing(["code/unmapped"], input.scan.problem) : unmappedCode(input.scan.root, idx);
+  if ("problem" in input.scan) return nothing(["code/unmapped"], input.scan.problem);
+  // Files of hidden parts are not named, nor counted: they are left out before the rest is told.
+  return unmappedCode(input.scan.root, idx, hidesIn(input.workspace, idx, input.hidden, realPathIn(input))?.path);
 }
 
 /** The lists of an object that a check reads from its properties: what each is, and the rules that need it. */
@@ -224,21 +237,30 @@ const LISTS: readonly { key: string; what: string; rules: readonly RuleId[] }[] 
 
 /** Every reader takes a value that cannot be read for an empty one, so this says which rules saw less than is stored. */
 function unreadLists(idx: Index, ws: Workspace): ProducerResult {
-  const unread = new Set<string>();
-  for (const o of [...idx.elements.values(), ...idx.relationships.values()]) {
+  /** By the key, the first object it cannot be read of. */
+  const unread = new Map<string, string>();
+  for (const [id, o] of [...idx.elements, ...idx.relationships]) {
     for (const { key } of LISTS) {
       const raw = o.properties?.[key];
-      if (raw && !unread.has(key) && !Array.isArray(parsed(raw))) unread.add(key);
+      if (raw && !unread.has(key) && !Array.isArray(parsed(raw))) unread.set(key, id);
     }
   }
-  const notRun = LISTS.filter((l) => unread.has(l.key)).map((l) => ({
-    rules: l.rules,
-    reason: `Some of the model's ${l.what} cannot be read (${l.key} is not a list), so the checks saw only the rest.`,
-  }));
+  const notRun: NotRun[] = LISTS.flatMap((l) => {
+    const first = unread.get(l.key);
+    if (first === undefined) return [];
+    return [{ rules: l.rules, reason: `Some of the model's ${l.what} cannot be read (${l.key} is not a list), so the checks saw only the rest.`, restsOn: resting([first]) }];
+  });
   // The samples of a flow's steps are one object on its view.
-  const steps = ws.views.dynamicViews.map((v) => v.properties?.[STEP_DATA_PROPERTY]);
-  if (steps.some((raw) => raw && !isObj(parsed(raw)))) {
-    notRun.push({ rules: ["sample/too-long"], reason: `The data of some flow's steps cannot be read (${STEP_DATA_PROPERTY} is not an object), so the checks saw only the rest.` });
+  const steps = ws.views.dynamicViews.find((v) => {
+    const raw = v.properties?.[STEP_DATA_PROPERTY];
+    return raw && !isObj(parsed(raw));
+  });
+  if (steps) {
+    notRun.push({
+      rules: ["sample/too-long"],
+      reason: `The data of some flow's steps cannot be read (${STEP_DATA_PROPERTY} is not an object), so the checks saw only the rest.`,
+      restsOn: (hides) => hides.diagram(steps.key),
+    });
   }
   return { rules: [], found: [], notRun };
 }
@@ -414,10 +436,10 @@ function decisionKeys(decisions: readonly Decision[]): (d: Decision) => string {
 const decisionFact = (d: Decision): FindingEvidence => ({ fact: `Decision ${d.id}: ${d.title}` });
 
 /** What a decision that cannot be read says is not known, so no acknowledgement about decisions is stale while there is one. */
-function unreadDecisions(input: FindingsInput, rules: readonly RuleId[]): NotRun {
+function unreadDecisions(input: FindingsInput, rules: readonly RuleId[]): NotRun[] {
   if (input.decisionsDir !== undefined && decisionsUnlisted(input.decisionsDir)) return [{ rules, reason: DECISIONS_UNLISTED }];
   const files = input.decisions.flatMap((d) => (d.error === undefined ? [] : [d.file]));
-  return files.length ? [{ rules, reason: decisionsUnread(files) }] : [];
+  return files.length ? [{ rules, reason: decisionsUnread(files), restsOn: namingDecisions(files) }] : [];
 }
 
 function decisionSubjects(input: FindingsInput, idx: Index): ProducerResult {
@@ -430,6 +452,7 @@ function decisionSubjects(input: FindingsInput, idx: Index): ProducerResult {
     title: `Decision ${d.id} is about something that is not in the model`,
     detail: `"${d.title}" is about "${id}", and nothing in the model has that ID any more. Take it out of the decision, or name what took its place.`,
     evidence: [decisionFact(d), { fact: `Not in the model: ${id}` }],
+    restsOn: (hides) => hides.decision(d.file) || hides.any([id]),
     line,
   }));
   return { rules, found, notRun: unreadDecisions(input, rules) };
@@ -459,6 +482,7 @@ function decisionImpacts(input: FindingsInput): ProducerResult {
         ? `"${d.title}" says "${text}" under impacts. Write the characteristic, a colon and the stars from -4 to +4 in steps of 0.25, like Scalability:+1.`
         : `"${d.title}" names "${text}" under impacts, and the list of characteristics has no such name. Use a name of the list, add this one to it, or take it out of the decision.`,
       evidence: [decisionFact(d), { fact: `${unread ? "Cannot be read" : "Not in the list"}: ${text}` }],
+      restsOn: namingDecisions([d.file]),
       line: unread ? `Decision ${d.id} has an expected impact that cannot be read ("${text}").` : `Decision ${d.id} expects a change of "${text}", which is not in the list of characteristics.`,
     }));
   });
@@ -470,7 +494,7 @@ function decisionReferences(input: FindingsInput): ProducerResult {
   const decisionKey = decisionKeys(input.decisions);
   const found: Found[] = [];
   const skipped: FindingKey[] = [];
-  const notRun: NotRun = unreadDecisions(input, DECISION_RULES);
+  const notRun: NotRun[] = unreadDecisions(input, DECISION_RULES);
   const readable = input.decisions.filter((d) => d.error === undefined);
 
   const code = codeOf(input);
@@ -495,6 +519,7 @@ function decisionReferences(input: FindingsInput): ProducerResult {
           title: `Decision ${d.id} ${title}: ${shownPath(t)}`,
           detail,
           evidence: [decisionFact(d), ...links],
+          restsOn: namingDecisions([d.file]),
           line: `Decision ${d.id} links to "${t}", ${line}`,
         });
       };
@@ -527,6 +552,7 @@ function decisionReferences(input: FindingsInput): ProducerResult {
             title: `Decision ${d.id} cites an assumption that is not in the checklist`,
             detail: `"${d.title}" rests on the checklist item ${a}, which is not there any more. Take it out of the decision, or cite the item that took its place.`,
             evidence: [decisionFact(d), { fact: `Checklist item: ${a}` }],
+            restsOn: namingDecisions([d.file]),
             line: `Decision ${d.id} cites an assumption that is not in the checklist (${a}).`,
           });
         }
@@ -572,12 +598,13 @@ const byHolderAndData = (a: Pick<AccessColumn, "holderName" | "holderId" | "asse
  */
 export function dataAccess(idx: Index, facts: AccessFacts | null = accessFacts(idx)): ProducerResult {
   if (!facts) return { rules: DATA_RULES, found: [] };
+  const inSight = peopleInSight(idx, "deletes");
   const { elements, ...m } = facts;
   const nameOf = (id: string): string => m.names.get(id) ?? id;
   const columns = [...m.columns].sort(byHolderAndData);
   const found: Found[] = [];
   const skipped: FindingKey[] = [];
-  const notRun: NotRun = [];
+  const notRun: NotRun[] = [];
   const holder = (c: Pick<AccessColumn, "holderId">): ObjectTarget => ({ type: "element", id: c.holderId });
 
   const deletes = new Map(m.deletes.map((d) => [d.columnKey, d] as const));
@@ -603,6 +630,8 @@ export function dataAccess(idx: Index, facts: AccessFacts | null = accessFacts(i
         ...[...between].map((element) => ({ element, fact: "on the way there" })),
         ...(more ? [{ fact: `and ${d.count - who.length} more people` }] : []),
       ],
+      // The people it only counts: the number tells nothing hidden when the part a person sees gives the same.
+      restsOn: (hides) => !!more && inSight(hides).get(c.key) !== d.count,
       line: `Sensitive data "${c.asset}" in ${c.holderName} can be deleted by ${d.count === 1 ? "1 person" : `${d.count} people`}: ${who.join("; ")}${more}.`,
     });
   }
@@ -617,6 +646,7 @@ export function dataAccess(idx: Index, facts: AccessFacts | null = accessFacts(i
       title: "Who can delete sensitive data was not checked",
       detail: `The model is too large for the check (${size}). The Data access page still shows every letter: look there for who can reach which data.`,
       evidence: [{ fact: size }, { fact: `The check stops after ${count(s.maxSteps)} steps` }],
+      restsOn: resting(idx.elements.keys()),
       line: `The check for sensitive data that people can delete was skipped: the model is too large for it (${size}; following the lines from the people takes more than ${count(s.maxSteps)} steps). Nothing was checked for deletes. The Data access page still shows every letter: look there for who can reach which data.`,
     });
   }
@@ -650,6 +680,7 @@ export function dataAccess(idx: Index, facts: AccessFacts | null = accessFacts(i
         ...(list.length > LISTED ? [{ fact: `and ${list.length - LISTED} more lines` }] : []),
       ],
       involved: list.map((e) => e.actingId),
+      restsOn: resting(list.map((e) => e.relationshipId)),
       line: `Nobody creates "${c.asset}" of ${c.holderName}: lines read, update or delete it, but none creates it.`,
     });
   }
@@ -767,10 +798,12 @@ const missingLines: LineGroup<string> = {
 /** The stored files nothing uses, a store near its cap, and the files something refers to that are not stored. Read only: nothing is written. */
 function storedFiles(input: FindingsInput): ProducerResult {
   if ("problem" in input.attachments) return nothing(FILE_RULES, input.attachments.problem);
-  const { store, refs, storeRules } = input.attachments;
+  const { store, refs } = input.attachments;
+  // What only hidden things use, how many files there are and how much they take is of the whole project.
+  const storeRules = hasRule(input.hidden) ? { problem: HIDDEN_NOT_CHECKED } : input.attachments.storeRules;
   const found: Found[] = [];
   const skipped: FindingKey[] = [];
-  const notRun: NotRun = [];
+  const notRun: NotRun[] = [];
   const files = store.list();
   if (storeRules) notRun.push({ rules: ["attachment/unused", "attachment/store-near-cap"], reason: storeRules.problem });
   if (!store.readable())
@@ -828,6 +861,8 @@ function storedFiles(input: FindingsInput): ProducerResult {
   return { rules: FILE_RULES, found, skipped, notRun };
 }
 
+const told = (what: string | undefined, hidden: (what: string) => boolean): boolean => what !== undefined && hidden(what);
+
 /** The finding about a file that is referred to but not stored, naming where it is referred to. */
 function missingFile(hash: string, uses: readonly RefUse[]): Found {
   /** Where it is referred to, once each, with the elements each place names. */
@@ -858,6 +893,7 @@ function missingFile(hash: string, uses: readonly RefUse[]): Found {
       ...(places.size > LISTED ? [{ fact: `and ${places.size - LISTED} more places` }] : []),
     ],
     involved: [...places.values()].flatMap((named) => [...named]),
+    restsOn: (hides) => uses.some((u) => told(u.decision, hides.decision) || told(u.view, hides.diagram) || told(u.line, (id) => hides.any([id])) || told(u.note, hides.note)),
     line: inGroup(missingLines, `The attached file ${attached ? `"${attached.name}" (${hash})` : hash} ${notHere} ${where}`),
   };
 }

@@ -79,7 +79,8 @@ export const INTERVIEW_SECTION = "Import interview";
 export const REVIEW_SECTION = "Design reviews";
 export const FOLLOW_UP_SECTION = "Follow-ups from design reviews";
 
-const GONE = "That checklist item no longer exists. It may have been deleted by someone else.";
+/** The error for an item that is not there. */
+export const ITEM_GONE = "That checklist item no longer exists. It may have been deleted by someone else.";
 const isTime = (v: unknown): v is string => typeof v === "string" && !Number.isNaN(Date.parse(v));
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 /** Two texts are the same item when they match ignoring case, spacing and a closing full stop or question mark. */
@@ -226,6 +227,11 @@ function cleanAddedSource(v: unknown): "person" | "bmo" {
 export const takenFromBmo = (i: Pick<ChecklistItem, "source" | "kind" | "author">): boolean => i.source === "bmo" && i.kind === "task" && i.author !== BMO_AUTHOR;
 /** Every other item with BMO's words: what BMO asks. */
 export const askedByBmo = (i: ChecklistItem): boolean => i.source === "bmo" && !takenFromBmo(i);
+
+/** The start of `starter` of an item that an "I don't know" of the interview made. */
+const FROM_INTERVIEW = "interview:";
+/** What the code import put on the checklist: BMO's questions, and those of the interview nobody could answer. Their words name what the scan found. */
+export const askedByImport = (i: ChecklistItem): boolean => askedByBmo(i) || i.starter?.startsWith(FROM_INTERVIEW) === true;
 
 function cleanStatus(v: unknown): ChecklistStatus {
   if (!CHECKLIST_STATUSES.includes(v as ChecklistStatus)) throw new ModelError(`The status must be one of: ${CHECKLIST_STATUSES.join(", ")}.`);
@@ -560,7 +566,7 @@ export class ChecklistStore {
     this.files.load();
     this.files.refuse(id);
     const i = this.files.find(id);
-    if (!i) throw new NotFound(GONE);
+    if (!i) throw new NotFound(ITEM_GONE);
     return structuredClone(i);
   }
 
@@ -801,15 +807,15 @@ export class ChecklistStore {
 
   // ---- design reviews (Wave 31)
 
-  /** Start a design review: one open item per row, all or none. `draft`: the draft that is reviewed; without one, the main model. Returns the rows. */
-  addReview(rows: readonly NewReviewRow[], meta: { scope: ObjectTarget; draft?: { id: string; title: string }; author: string }): ChecklistItem[] {
+  /** Start a design review: one open item per row, all or none. `draft`: the draft that is reviewed; without one, the main model. `inPart`: the person does not see every row there is, so a refusal counts none. Returns the rows. */
+  addReview(rows: readonly NewReviewRow[], meta: { scope: ObjectTarget; draft?: { id: string; title: string }; author: string; inPart?: boolean }): ChecklistItem[] {
     this.files.load();
     this.files.refuse();
     if (!rows.length) throw new ModelError("A design review needs at least one row.");
     const there = this.rows();
     if (there.length + rows.length > MAX_REVIEW_ROWS) {
       throw new ModelError(
-        `All design reviews together can have at most ${MAX_REVIEW_ROWS} rows: there are ${there.length}, and this one has ${rows.length}. Delete a review you no longer need, or choose fewer rows.`,
+        `All design reviews together can have at most ${MAX_REVIEW_ROWS} rows${meta.inPart ? "" : `: there are ${there.length}, and this one has ${rows.length}`}. Delete a review you no longer need, or choose fewer rows.`,
       );
     }
     const at = this.time();
@@ -950,9 +956,6 @@ export function typedAnswers(root: string): string[] {
     .flatMap((i) => [i.answer ?? "", i.source === "person" ? i.text : ""])
     .filter(Boolean);
 }
-
-/** The start of `starter` of an item that an "I don't know" of the interview made. */
-const FROM_INTERVIEW = "interview:";
 
 /**
  * The answered items as notes for BMO's next turn: the item (labelled as such) and what the person answered. Nothing of a design
