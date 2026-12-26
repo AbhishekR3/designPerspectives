@@ -42,7 +42,7 @@ When several people work in drafts, main moves while a draft is open. A draft ca
 
 ### Decisions and docs
 
-DRF-01, DRF-02, DRF-03, REC-01, REC-04 and SEC-04 say what holds now, and `docs/decisions-history.md` has a line for each. `docs/planned-change.md` has two new parts, "Update a draft from main" and "Undo an apply", with the recovery by hand. The user guide, `docs/determinism.md` and the security model in `docs/CONTRIBUTING.md` are up to date. [Wave 17](wave-17-project-history.md) names the hook, and [Wave 19](wave-19-lenses-for-roles.md) says what it has to hide in the two new answers. The manual test plan has section 6a, rows MT-DRAFT-630 to 647. The demo tour has stop 32.
+DRF-01, DRF-02, DRF-03, REC-01, REC-04 and SEC-04 say what holds now, and `docs/decisions-history.md` has a line for each. `docs/planned-change.md` has two new parts, "Update a draft from main" and "Undo an apply", with the recovery by hand. The user guide, `docs/determinism.md` and the security model in `docs/CONTRIBUTING.md` are up to date. [Wave 17](wave-17-review.md) names the hook, and [Wave 19](wave-19-lenses-for-roles.md) says what it has to hide in the two new answers. The manual test plan has section 6a, rows MT-DRAFT-630 to 647. The demo tour has stop 32.
 
 `docs/planned_features.md` had no entry for the update or the undo, so there was nothing to mark as built.
 

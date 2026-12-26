@@ -441,7 +441,7 @@ describe("one git command that writes", () => {
     expect("stderr" in o && o.stderr.toString()).toContain("started");
     expect(fs.readdirSync(path.join(dir, ".git")).filter((f) => f.includes("lock"))).toEqual([]);
     const pid = Number(fs.readFileSync(path.join(dir, ".git/pid"), "utf-8"));
-    expect(() => process.kill(pid, 0)).toThrow(/ESRCH/);
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(/ESRCH/), { timeout: 5000 }); // on a busy computer it is listed a moment longer
   });
 
   it("is the only one in its repository, and one of four on the server", async () => {

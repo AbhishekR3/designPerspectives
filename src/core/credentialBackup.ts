@@ -9,7 +9,8 @@
  * (scrypt N 2^16, r 8, p 1), so no name, value or setting is in clear. A backup is written only outside every
  * project, hub and git working tree (so it is never committed by accident) and never over an existing file.
  * A restore adds what is missing and replaces what differs only after a confirmation that lists it; values
- * in the backup that do not open with its key are listed and skipped. There is no rekey.
+ * in the backup that do not open with its key are listed and skipped. There is no rekey. The host of a git token goes with
+ * it and stays sealed in; a backup from a dp that knew none is read as before (an older dp does not read one that has a host).
  *
  * This module reads and writes no BMO settings itself: the caller passes their text and a writer.
  */
@@ -21,13 +22,15 @@ import { ARCH_DIR } from "./project.js";
 import { inGitWorkTree } from "./users.js";
 import { createExclusive, isObj, realLoose } from "./util.js";
 import {
-  credentialAad,
   isSealed,
   knownProvider,
   MAX_ENTRIES,
   NAME_RE,
+  openEntry,
   openText,
+  sealEntry,
   sealText,
+  tokenHost,
   type CredentialsDoc,
   type CredentialStore,
   type Key,
@@ -128,6 +131,9 @@ export function writeBackup(store: CredentialStore, to: string, passphrase: stri
   store.sealPlain();
   const credentials = store.snapshot();
   if (credentials.credentials.some((s) => typeof s.value === "string")) throw new ModelError("Some credentials are not sealed yet; try again.");
+  // Reading a backup is strict and all or nothing: one entry that somebody changed in the file would make the whole of it useless, and that would show only when it is needed.
+  const odd = credentials.credentials.find((s) => !parseEntry(s));
+  if (odd) throw new ModelError(`The entry "${odd.name}" in .dp/credentials.json is not as dp writes it, so a backup of it could not be restored. Remove it and add it again.`);
   const key = credentials.credentials.length ? store.keys.forSealing() : store.keys.current();
   const payload: BackupPayload = { key: key ? { from: key.from, secret: key.secret } : null, credentials, bmo: bmoText };
   const sealed = sealText(passphrase, AAD, JSON.stringify(payload), KDF);
@@ -211,14 +217,16 @@ function parsePayload(v: unknown): BackupPayload | null {
 }
 
 function parseEntry(e: unknown): StoredCredential | null {
-  if (!isObj(e) || !onlyKeys(e, ["name", "provider", "scopes", "note", "created", "updated", "lastUsed", "lastTested", "value"])) return null;
+  if (!isObj(e) || !onlyKeys(e, ["name", "provider", "host", "scopes", "note", "created", "updated", "lastUsed", "lastTested", "value"])) return null;
   if (!isStr(e.name) || !NAME_RE.test(e.name) || !knownProvider(e.provider)) return null;
   if (!Array.isArray(e.scopes) || !e.scopes.every(isStr) || !isStr(e.note) || !isStr(e.created) || !isStr(e.updated)) return null;
   if (e.lastUsed !== null && !isStr(e.lastUsed)) return null;
   if (!isSealed(e.value)) return null;
+  if (e.host !== undefined && (!isStr(e.host) || tokenHost({ provider: e.provider, host: e.host }) === undefined)) return null;
   const out: StoredCredential = {
     name: e.name,
     provider: e.provider,
+    ...(e.host !== undefined ? { host: e.host } : {}),
     scopes: e.scopes as string[],
     note: e.note,
     created: e.created,
@@ -239,12 +247,12 @@ const sealedCopy = (s: Sealed): Sealed => ({ alg: s.alg, salt: s.salt, iv: s.iv,
 
 /** The bundle's entries with their plain values (null: does not open with the bundle's key). In memory only. */
 function openedEntries(payload: BackupPayload): { entry: StoredCredential; plain: string | null }[] {
-  return payload.credentials.credentials.map((entry) => ({ entry, plain: openText(payload.key?.secret ?? null, credentialAad(entry.name, entry.provider), entry.value) }));
+  return payload.credentials.credentials.map((entry) => ({ entry, plain: openEntry(payload.key?.secret ?? null, entry) }));
 }
 
-/** Two entries are the same when their value, provider, scopes and note are. */
+/** Two entries are the same when their value, provider, host, scopes and note are. */
 function sameEntry(a: StoredCredential, aPlain: string, b: StoredCredential, bPlain: string | null): boolean {
-  return bPlain === aPlain && a.provider === b.provider && a.note === b.note && JSON.stringify(a.scopes) === JSON.stringify(b.scopes);
+  return bPlain === aPlain && a.provider === b.provider && a.host === b.host && a.note === b.note && JSON.stringify(a.scopes) === JSON.stringify(b.scopes);
 }
 
 function currentPlain(store: CredentialStore): Map<string, { entry: StoredCredential; plain: string | null }> {
@@ -256,7 +264,7 @@ function currentPlain(store: CredentialStore): Map<string, { entry: StoredCreden
   }
   const out = new Map<string, { entry: StoredCredential; plain: string | null }>();
   for (const entry of store.snapshot().credentials) {
-    out.set(entry.name, { entry, plain: typeof entry.value === "string" ? entry.value : openText(secret, credentialAad(entry.name, entry.provider), entry.value) });
+    out.set(entry.name, { entry, plain: openEntry(secret, entry) });
   }
   return out;
 }
@@ -315,9 +323,7 @@ export function restoreBackup(
     }
     const target = current ?? store.keys.forSealing();
     const keep = target.secret === payload.key.secret;
-    const entries = opened
-      .filter((o) => wanted.has(o.entry.name))
-      .map(({ entry, plain }) => (keep ? entry : { ...entry, value: sealText(target.secret, credentialAad(entry.name, entry.provider), plain!) }));
+    const entries = opened.filter((o) => wanted.has(o.entry.name)).map(({ entry, plain }) => (keep ? entry : { ...entry, value: sealEntry(target.secret, entry, plain!) }));
     store.replaceEntries(entries);
   }
   if (writesBmo) opts.writeBmo(payload.bmo!);

@@ -4,13 +4,24 @@
  */
 
 import { useChanged, useUnsavedGuard } from "../common/useUnsavedGuard";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
+import { GIT_TOKENS, isGitTokenProvider, lacksHost, NO_TOKEN_HOST, type GitTokenProvider } from "../../../src/shared/gitTokens";
 import { api, ApiError } from "../api";
+import { hostHint, hostProblem } from "../common/credentialText";
 import { confirmDialog } from "../common/dialogs";
 import { Icon } from "../common/icons";
 import { errorMessage, notify } from "../common/notify";
 import { Modal } from "../panels/formParts";
-import { BACKUP_PASSPHRASE_MAX, BACKUP_PASSPHRASE_MIN, CREDENTIAL_PROVIDERS, type CredentialList, type CredentialRestorePlan, type CredentialTestResult, type HubInfo } from "../types";
+import {
+  BACKUP_PASSPHRASE_MAX,
+  BACKUP_PASSPHRASE_MIN,
+  CREDENTIAL_PROVIDERS,
+  type CredentialInfo,
+  type CredentialList,
+  type CredentialRestorePlan,
+  type CredentialTestResult,
+  type HubInfo,
+} from "../types";
 import { ago } from "./HomePage";
 import { BmoSettings } from "./BmoSettings";
 
@@ -140,7 +151,7 @@ export function CredentialsPage({ hub }: { hub: HubInfo }) {
       {manage && adding && <CredentialForm onCancel={() => setAdding(false)} onSave={(b) => act(() => api.addCredential(b), `Added ${b.name}.`).then((ok) => ok && setAdding(false))} />}
 
       {list.credentials.length === 0 ? (
-        <p className="muted">No credentials yet. BMO's direct backend uses one (Claude API, OpenAI API, or another server that speaks the OpenAI API).</p>
+        <p className="muted">No credentials yet. BMO's direct backend uses one (Claude API, OpenAI API, or another server that speaks the OpenAI API), and a push can use a git token.</p>
       ) : (
         <div className="table-wrap">
           <table className="home-table" data-testid="credentials-table">
@@ -168,10 +179,20 @@ export function CredentialsPage({ hub }: { hub: HubInfo }) {
                     {c.locked && (
                       <>
                         {" "}
-                        <span className="pill-badge err" title="Sealed with another key (DP_SECRET_KEY or dp's key file). Rotate it to enter the value again.">
+                        <span className="pill-badge err" title="Sealed with another key (DP_SECRET_KEY or dp's key file), or changed in the file. Rotate it to enter the value again.">
                           locked
                         </span>
                       </>
+                    )}
+                    {c.host && (
+                      <div className="muted small" data-testid={`credential-host-${c.name}`}>
+                        {c.host}
+                      </div>
+                    )}
+                    {manage && lacksHost(c) && (
+                      <div className="muted small" data-testid={`credential-no-host-${c.name}`}>
+                        {NO_TOKEN_HOST}
+                      </div>
                     )}
                   </td>
                   <td className="small">{c.scopes.join(", ") || <span className="muted">—</span>}</td>
@@ -189,12 +210,16 @@ export function CredentialsPage({ hub }: { hub: HubInfo }) {
                       {status[c.name] ?? ""}
                     </div>
                   </td>
-                  <td className="nowrap">
+                  <td className={rotating === c.name ? undefined : "nowrap"}>
                     <button className="small" onClick={() => void runTest(c.name)} disabled={testing !== null} aria-busy={testing === c.name} data-testid={`cred-test-${c.name}`}>
                       Test
                     </button>
                     {!manage ? null : rotating === c.name ? (
-                      <RotateForm onCancel={() => setRotating(null)} onSave={(v) => act(() => api.rotateCredential(c.name, v), `Rotated ${c.name}.`).then((ok) => ok && setRotating(null))} />
+                      <RotateForm
+                        credential={c}
+                        onCancel={() => setRotating(null)}
+                        onSave={(b) => act(() => api.rotateCredential(c.name, b), `Rotated ${c.name}.`).then((ok) => ok && setRotating(null))}
+                      />
                     ) : (
                       <>
                         <button className="small" onClick={() => setRotating(c.name)} data-testid={`rotate-${c.name}`}>
@@ -231,8 +256,57 @@ export function CredentialsPage({ hub }: { hub: HubInfo }) {
   );
 }
 
-function CredentialForm({ onCancel, onSave }: { onCancel(): void; onSave(b: { name: string; provider: string; scopes: string[]; note: string; value: string }): Promise<unknown> }) {
-  const [f, setF] = useState({ name: "", provider: "anthropic", scopes: "", note: "", value: "" });
+/** The host of a git token. What is wrong with it shows once a save was `tried`, until it is right. */
+function HostField({
+  provider,
+  has,
+  value,
+  tried,
+  onChange,
+  input,
+}: {
+  provider: GitTokenProvider;
+  has?: string;
+  value: string;
+  tried: boolean;
+  onChange(v: string): void;
+  input: RefObject<HTMLInputElement | null>;
+}) {
+  const id = useId();
+  const problem = tried ? hostProblem(value) : null;
+  return (
+    <div className="field">
+      <label className="field">
+        <span>Host</span>
+        <input
+          ref={input}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={GIT_TOKENS[provider].host ?? "git.example.org"}
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          aria-invalid={problem ? true : undefined}
+          aria-describedby={problem ? `${id}-problem ${id}-hint` : `${id}-hint`}
+          data-testid="credential-host"
+        />
+      </label>
+      {problem && (
+        <div className="field-error" id={`${id}-problem`} role="alert" data-testid="credential-host-problem">
+          {problem}
+        </div>
+      )}
+      <span className="muted small" id={`${id}-hint`}>
+        {hostHint(provider, has)}
+      </span>
+    </div>
+  );
+}
+
+function CredentialForm({ onCancel, onSave }: { onCancel(): void; onSave(b: { name: string; provider: string; host?: string; scopes: string[]; note: string; value: string }): Promise<unknown> }) {
+  const [f, setF] = useState({ name: "", provider: "anthropic", host: "", scopes: "", note: "", value: "" });
+  const [tried, setTried] = useState(false);
+  const hostInput = useRef<HTMLInputElement>(null);
   const set = (k: keyof typeof f, v: string) => setF((x) => ({ ...x, [k]: v }));
   // One save at a time: a second Enter or click while the first is on its way would store the credential twice (or fail as a duplicate).
   const [busy, setBusy] = useState(false);
@@ -243,9 +317,17 @@ function CredentialForm({ onCancel, onSave }: { onCancel(): void; onSave(b: { na
       onSubmit={(e) => {
         e.preventDefault();
         if (busy) return;
+        const { host, ...rest } = f;
+        const git = isGitTokenProvider(f.provider);
+        if (git && hostProblem(host)) {
+          setTried(true);
+          hostInput.current?.focus();
+          return;
+        }
         setBusy(true);
         void onSave({
-          ...f,
+          ...rest,
+          ...(git && host.trim() ? { host: host.trim() } : {}),
           name: f.name.trim(),
           scopes: f.scopes
             .split(",")
@@ -275,13 +357,14 @@ function CredentialForm({ onCancel, onSave }: { onCancel(): void; onSave(b: { na
           <input value={f.scopes} onChange={(e) => set("scopes", e.target.value)} placeholder="repo, read:org" />
         </label>
       </div>
+      {isGitTokenProvider(f.provider) && <HostField provider={f.provider} value={f.host} tried={tried} onChange={(v) => set("host", v)} input={hostInput} />}
       <label className="field">
         <span>What it is for</span>
         <input value={f.note} onChange={(e) => set("note", e.target.value)} placeholder="Which service it is used for" />
       </label>
       <label className="field">
         <span>Value</span>
-        <input type="password" autoComplete="off" value={f.value} onChange={(e) => set("value", e.target.value)} data-testid="credential-value" />
+        <input type="password" autoComplete="new-password" value={f.value} onChange={(e) => set("value", e.target.value)} data-testid="credential-value" />
         <span className="muted small">Shown once, here. After saving, no part of the value is shown again.</span>
       </label>
       <div className="row end">
@@ -296,27 +379,56 @@ function CredentialForm({ onCancel, onSave }: { onCancel(): void; onSave(b: { na
   );
 }
 
-function RotateForm({ onCancel, onSave }: { onCancel(): void; onSave(v: string): Promise<unknown> }) {
+function RotateForm({ credential: c, onCancel, onSave }: { credential: CredentialInfo; onCancel(): void; onSave(b: { value: string; host?: string }): Promise<unknown> }) {
   const [v, setV] = useState("");
+  const [host, setHost] = useState(c.host ?? "");
+  const [tried, setTried] = useState(false);
+  const hostInput = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
-  const confirmLeave = useUnsavedGuard(v !== "", { scope: "page:credentials", message: "The new value is not saved.", onDiscard: onCancel });
-  return (
-    <form
-      className="row"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!v.trim() || busy) return;
-        setBusy(true);
-        void onSave(v).finally(() => setBusy(false));
-      }}
-    >
-      <input type="password" autoFocus autoComplete="off" value={v} onChange={(e) => setV(e.target.value)} placeholder="New value" aria-label="New value" data-testid="rotate-value" />
+  const confirmLeave = useUnsavedGuard(v !== "" || host !== (c.host ?? ""), { scope: "page:credentials", message: "The new value is not saved.", onDiscard: onCancel });
+  const value = (
+    <input type="password" autoFocus autoComplete="new-password" value={v} onChange={(e) => setV(e.target.value)} placeholder="New value" aria-label="New value" data-testid="rotate-value" />
+  );
+  const buttons = (
+    <>
       <button type="submit" className="small primary" disabled={busy || !v.trim()} aria-busy={busy}>
         Save
       </button>
       <button type="button" className="small ghost" onClick={async () => (await confirmLeave()) && onCancel()}>
         Cancel
       </button>
+    </>
+  );
+  return (
+    <form
+      className={isGitTokenProvider(c.provider) ? "cred-form" : "row"}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!v.trim() || busy) return;
+        if (hostProblem(host)) {
+          setTried(true);
+          hostInput.current?.focus();
+          return;
+        }
+        setBusy(true);
+        void onSave({ value: v, ...(host.trim() ? { host: host.trim() } : {}) }).finally(() => setBusy(false));
+      }}
+    >
+      {isGitTokenProvider(c.provider) ? (
+        <>
+          <label className="field">
+            <span>New value</span>
+            {value}
+          </label>
+          <HostField provider={c.provider} has={c.host} value={host} tried={tried} onChange={setHost} input={hostInput} />
+          <div className="row">{buttons}</div>
+        </>
+      ) : (
+        <>
+          {value}
+          {buttons}
+        </>
+      )}
     </form>
   );
 }

@@ -1,5 +1,5 @@
 /**
- * What git would start for a commit because the repository itself says so: its hooks, and its settings (DRF-07). `git clone` brings
+ * What git would start for a commit or a push because the repository itself says so: its hooks, and its settings (DRF-07). `git clone` brings
  * neither along, but a folder that came as an archive or a copy can, and hooks are also how a team checks its commits. So dp shows
  * them and runs them only after one OK on the computer that runs dp, and asks again when they change.
  *
@@ -25,7 +25,7 @@ import type { GitProgram, GitPrograms } from "../shared/types.js";
 import { folderKey, readAccepted, recordFile, writeAccepted, type AcceptRecord } from "./acceptRecord.js";
 import { SECRET_NAME } from "./childRun.js";
 import { gitText } from "./gitRun.js";
-import { isTrue, ofRepository, refuse, type GitPlace, type GitSetting, type Refused } from "./gitPlace.js";
+import { isTrue, ofRepository, refuse, type EitherRefusal, type GitPlace, type GitSetting, type Refused } from "./gitPlace.js";
 import { terminalLine } from "./util.js";
 
 const RECORD: AcceptRecord = { file: "git-programs-accepted.json", again: "accept the programs again", showPath: false, elsewhere: true };
@@ -243,14 +243,14 @@ export interface NamedPrograms {
  * The programs of the repository; null: it names none. A `Refused` when dp cannot read them all, so nobody could be shown what would
  * run. `mask`: takes secrets out of a text that is shown (null: it could not, and the text is left out).
  */
-export function programsOf(place: GitPlace, mask: (text: string) => string | null): NamedPrograms | Refused | null {
+export function programsOf(place: GitPlace, mask: (text: string) => string | null): NamedPrograms | Refused<EitherRefusal> | null {
   const settings = place.settings.filter((s) => ofRepository(s) && !harmless(s));
   let hooks: { dir: string; files: HookFile[] }[];
   try {
     hooks = hooksFolders(place).map((dir) => ({ dir, files: hookFiles(dir) }));
   } catch (e) {
     if (!(e instanceof HooksProblem)) throw e;
-    return refuse("outside", `${e.message}, so dp cannot show you all that a commit would start. Commit with git.`);
+    return refuse("outside", `${e.message}, so dp cannot show you all that git would start. Use git itself for this repository.`);
   }
   const runs = hooks.flatMap(({ dir, files }) => files.filter((f) => f.runs).map((f) => ({ rel: f.rel, file: path.join(dir, ...f.rel.split("/")) })));
   if (!settings.length && !runs.length) return null;
@@ -330,9 +330,14 @@ export const NOT_ACCEPTED_YET = "This repository starts programs of its own when
 export const NOT_FROM_ELSEWHERE =
   "This repository starts programs of its own. They are accepted only for commits made on the computer that runs dp by someone with the permission `hub.admin`. Such a person can allow the others too: there, under Commit… on the History page, or with `dp commit --accept-programs --also-elsewhere`.";
 
+/** The same two for a push. One OK holds for commits and pushes: it is for what the repository names, whatever starts it. */
+export const NOT_ACCEPTED_FOR_PUSH = "This repository starts programs of its own when dp asks its remote or pushes, and nobody has accepted them on the computer that runs dp yet.";
+const NOT_FROM_ELSEWHERE_FOR_PUSH =
+  "This repository starts programs of its own. They are accepted only for commits and pushes made on the computer that runs dp by someone with the permission `hub.admin`. Such a person can allow the others too: there, under Push… on the History page, or with `dp push --accept-programs --also-elsewhere`.";
+
 /** Why these programs must not start for this request, or null. `here`: a person with `hub.admin` made it on the computer that runs dp. */
-export function programsRefusal(programs: GitPrograms | null, here: boolean): Refused | null {
+export function programsRefusal(programs: GitPrograms | null, here: boolean, by: "commit" | "push" = "commit"): Refused<EitherRefusal> | null {
   if (programs === null) return null;
-  if (!programs.accepted) return refuse("programs", NOT_ACCEPTED_YET);
-  return here || programs.elsewhere ? null : refuse("programs", NOT_FROM_ELSEWHERE);
+  if (!programs.accepted) return refuse("programs", by === "push" ? NOT_ACCEPTED_FOR_PUSH : NOT_ACCEPTED_YET);
+  return here || programs.elsewhere ? null : refuse("programs", by === "push" ? NOT_FROM_ELSEWHERE_FOR_PUSH : NOT_FROM_ELSEWHERE);
 }

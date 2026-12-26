@@ -16,10 +16,7 @@
  */
 
 import crypto from "node:crypto";
-import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { stripVTControlCharacters } from "node:util";
 import { unsureText } from "../shared/commitWords.js";
 import type { ChangeSet, CommitAnswer, CommitDone, CommitState, CommitText, GitPerson, LeftToGit } from "../shared/types.js";
 import { AppliedDraft } from "./applyStep.js";
@@ -36,12 +33,13 @@ import { gitPlace, isRefused, isTrue, refuse, settingOf, type GitPlace, type Git
 import { contentsOfCommit, newCommit, newWords, type CommitContents, type FoundCommit } from "./gitNewCommit.js";
 import { mayStart, programsOf, programsRefusal, withOk, type NamedPrograms } from "./gitPrograms.js";
 import { gitText, withoutReplacements } from "./gitRun.js";
+import { gitSaid } from "./gitSaid.js";
 import { outOfSubmodules } from "./gitSubmodules.js";
 import { gitBusy, GitBusy, gitJob, literalPath, runGitWrite } from "./gitWriteRun.js";
 import { logError } from "./logContext.js";
 import { ModelError } from "./modelEdits.js";
 import { ARCH_DIR, type Project } from "./project.js";
-import { present, readPlainFile, terminalSafe } from "./util.js";
+import { present, readPlainFile } from "./util.js";
 
 /** How long a commit may take, the repository's hooks included. */
 export const COMMIT_LIMIT_MS = 120_000;
@@ -49,9 +47,6 @@ const ADD_LIMIT_MS = 60_000;
 /** How many files the state lists, and how many are named of those that are not in the commit as they should be. */
 export const FILES_SHOWN = 200;
 export const BESIDE_SHOWN = 20;
-/** How much of what git or a hook printed is shown: its last lines. */
-const SAID_LINES = 20;
-const SAID_CHARS = 2048;
 
 /** Who asks, for which project, and from where. */
 export interface CommitAsk {
@@ -408,7 +403,7 @@ async function commitNow(ask: CommitAsk, order: CommitOrder, place: GitPlace): P
   /** After a commit that was not made. */
   const undone = async (r: Refused, said?: ChildOutcome): Promise<CommitAnswer> => {
     const back = index === null || (await index.putBack().catch(() => false));
-    return no(back ? r : refuse(r.code, `${r.reason} Git still has the new files marked as to be added (git add -N).`), said && saidBy(said, place, ask));
+    return no(back ? r : refuse(r.code, `${r.reason} Git still has the new files marked as to be added (git add -N).`), said && gitSaid(said, place, ask.main.root, ask.mask));
   };
   if (index) {
     const added = await runGitWrite({
@@ -443,7 +438,7 @@ async function commitNow(ask: CommitAsk, order: CommitOrder, place: GitPlace): P
     settings,
     reflog: words,
   });
-  const output = made.ok ? undefined : saidBy(made, place, ask);
+  const output = made.ok ? undefined : gitSaid(made, place, ask.main.root, ask.mask);
 
   let commit: FoundCommit | null;
   try {
@@ -564,33 +559,4 @@ function wentWrongAfter(o: NotDone): string {
   if (o.why === "timeout") return `After the commit, a hook of this repository took longer than ${COMMIT_LIMIT_MS / 1000} seconds, so dp stopped it.`;
   if (o.why === "cancelled") return "After the commit, a hook of this repository was stopped.";
   return "After the commit, git or a hook of this repository ended with an error.";
-}
-
-const escaped = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/** The last lines that git or a hook printed, for people: no secret, no colour, and not where the project and the home folder are. */
-function saidBy(o: ChildOutcome, place: GitPlace, ask: CommitAsk): string | undefined {
-  if (!("stderr" in o)) return undefined;
-  let text = stripVTControlCharacters((o.stderr.length ? o.stderr : o.stdout).toString("utf-8"));
-  const home = os.homedir();
-  const realHome = present(home) ? fs.realpathSync(home) : home;
-  const asOpened = path.resolve(ask.main.root, path.relative(place.project, place.top));
-  const names: [string, string][] = [
-    [place.gitDir, ".git"],
-    [place.common, ".git"],
-    [place.top, "."],
-    [asOpened, "."],
-    [realHome, "~"],
-    [home, "~"],
-  ];
-  for (const [dir, name] of names) if (dir.length > 1) text = text.replace(new RegExp(`${escaped(dir)}(?![\\p{L}\\p{N}_-])`, "gu"), name);
-  const masked = ask.mask(text);
-  if (masked === null) return undefined;
-  const lines = terminalSafe(masked)
-    .split("\n")
-    .map((l) => l.trimEnd())
-    .filter(Boolean)
-    .slice(-SAID_LINES);
-  const all = lines.join("\n");
-  return all.length > SAID_CHARS ? `…${all.slice(1 - SAID_CHARS)}` : all;
 }

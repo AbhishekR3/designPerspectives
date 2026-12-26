@@ -1,7 +1,8 @@
 /** Text cleaning in linear time: joinLines, trimSample, reference sections, decision one-line fields and the BMO answer text give the same results as the older patterns, and a long run of white space does not hold the server. */
+import { stripVTControlCharacters } from "node:util";
 import { describe, expect, it } from "vitest";
 import { answerMarkdown } from "../../src/assistant/tasks.js";
-import { joinLines, ONE_LINE_BAD, terminalLine, terminalSafe, trimEndSlashes, trimSlashes } from "../../src/core/util.js";
+import { joinLines, ONE_LINE_BAD, terminalLine, terminalSafe, trimEndSlashes, trimSlashes, withoutTerminalCodes } from "../../src/core/util.js";
 import { trimSample } from "../../src/shared/text.js";
 import type { BmoCitedAnswer } from "../../src/assistant/citations.js";
 import { client, demoDir, demoWs } from "./helpers.js";
@@ -48,6 +49,43 @@ describe("text printed to a terminal (terminalSafe, terminalLine)", () => {
     expect(terminalSafe("a\tb\nc\rd\u0085e\u2028f\u202eg\u009bh")).toBe("a\tb\nc d e f g h");
     expect(terminalLine("one\ntwo\r\nthree\u2029four")).toBe("one two three four");
     expect(terminalSafe("plain text, café, 日本, emoji 🎉")).toBe("plain text, café, 日本, emoji 🎉");
+  });
+
+  it("withoutTerminalCodes takes out what node's own function does, and what that one leaves of a title", () => {
+    for (const text of [
+      "plain text, café, 日本",
+      "a \u001b[31mred\u001b[0m b",
+      "\u001b[38;2;1;2;3mx\u001b[m",
+      "\u001b[2K\u001b[1Gprogress",
+      "\u001b[?25lx\u001b[?25h",
+      "\u009b31mx\u009b0m",
+      "\u001b(Bx",
+      "\u001b]8;;https://x.example/a\u0007link\u001b]8;;\u0007 t",
+      "\u001b]8;;https://x.example/a\u001b\\link\u001b]8;;\u001b\\ t",
+      "a\u001b[31",
+    ])
+      expect(withoutTerminalCodes(text), JSON.stringify(text)).toBe(stripVTControlCharacters(text));
+    expect(withoutTerminalCodes("\u001b]0;a title\u0007b \u001b[4:3mc")).toBe("b c");
+    // One that never ends takes nothing with it.
+    expect(withoutTerminalCodes("a \u001b]0;never ended\nmore")).toBe("a 0;never ended\nmore");
+  });
+
+  it("withoutTerminalCodes is linear in a text of codes that never end", () => {
+    const n = 2 ** 20;
+    for (const [head, part] of [
+      ["\u001b", ";#"],
+      ["\u001b[", ";"],
+      ["\u001b[", " "],
+      ["\u001b]", "x"],
+      ["", "\u001b["],
+      ["", "\u001b]"],
+      ["", "\u009b;"],
+      ["", "\u001b "],
+    ] as const) {
+      const from = performance.now();
+      withoutTerminalCodes(head + part.repeat(n / part.length));
+      expect(performance.now() - from, JSON.stringify([head, part])).toBeLessThan(1000 * scaleFactor);
+    }
   });
 
   it("ONE_LINE_BAD finds every control character, tab and line breaks too, and the direction marks", () => {

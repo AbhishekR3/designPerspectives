@@ -4,6 +4,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { Command, InvalidArgumentError, Option } from "commander";
@@ -20,7 +21,9 @@ import { WHY_MAX } from "./core/commitMessage.js";
 import { setCommitsOnApply } from "./core/commitSetting.js";
 import { commitModel, commitState, type CommitAsk } from "./core/gitCommit.js";
 import { gitPlace, isRefused } from "./core/gitPlace.js";
-import { acceptPrograms, NOT_ACCEPTED_YET } from "./core/gitPrograms.js";
+import { acceptPrograms, NOT_ACCEPTED_FOR_PUSH, NOT_ACCEPTED_YET } from "./core/gitPrograms.js";
+import { lookAtRemote, pushCommits, pushState, type PushAsk } from "./core/gitPush.js";
+import { acceptRemote } from "./core/gitRemote.js";
 import { checkProject, commentDiffCounts, diffMarkdown, type CheckOptions } from "./core/cliReports.js";
 import { ChecklistStore, checklistPath } from "./core/checklist.js";
 import { checklistLines, checklistResponse } from "./core/checklistView.js";
@@ -51,6 +54,8 @@ import { ReferenceStore, referencePath } from "./core/reference.js";
 import { REVIEW_LIST } from "./core/designReview.js";
 import { acceptRoles, pendingRoles, projectScopes, RolesError, rolesFor, rolesOnDisk, usedRoles } from "./core/roles.js";
 import { alsoSaid, committedText, ON_APPLY_IGNORED, unsureText } from "./shared/commitWords.js";
+import { lacksHost, NO_TOKEN_HOST } from "./shared/gitTokens.js";
+import { pushedText, waitingText } from "./shared/pushWords.js";
 import { HUB_PERMISSIONS, type RoleDef } from "./shared/permissions.js";
 import { isPresetId, PRESET_IDS, type PresetId } from "./shared/rules.js";
 import { buildApp, LOOPBACK_HOSTS } from "./server/app.js";
@@ -142,7 +147,7 @@ import { exportCsv } from "./core/exportCsv.js";
 import { stderrRequestLog } from "./server/requestLog.js";
 import { formatReport } from "./export/exportReport.js";
 import { EXPORT_WITH, EXPORT_WITHOUT } from "./export/options.js";
-import { acceptHubCode, checkHubFolder, codeFromHub, codeGiven, codeServed, copyDemoHub, createHubApp, HUB_FILE, HubError, idInHub, initHub, servedProjects } from "./server/hub.js";
+import { acceptHubCode, checkHubFolder, codeFromHub, codeGiven, codeServed, copyDemoHub, createHubApp, HUB_FILE, HubError, hubFolderOf, idInHub, initHub, servedProjects } from "./server/hub.js";
 
 /**
  * The dot paths dp reads for what a person is shown on this computer (SEC-02): the built-in list and what the project adds here.
@@ -221,6 +226,8 @@ export const CHECKLIST_EXIT = { ok: 0, noModel: 2 } as const;
 export const METRICS_EXIT = { ok: 0, notMeasured: 1, noModel: 2 } as const;
 /** `dp commit`'s exit codes: committed, or the setting is set; refused, failed, or nothing to commit; no model (openProject). */
 export const COMMIT_EXIT = { done: 0, refused: 1, noModel: 2 } as const;
+/** Exit codes of `dp push`: pushed, set, or nothing to push; refused, or it did not work; no model. */
+export const PUSH_EXIT = { done: 0, refused: 1, noModel: 2 } as const;
 /** Exit codes of `dp roles accept`: accepted, or nothing to accept; refused (the guard) or a file that is not valid. */
 export const ROLES_EXIT = { done: 0, refused: 1 } as const;
 /** Exit codes of `dp context`: printed, or the target is not in the model (or is ambiguous). A folder with no model exits 2 (openProject), as in every command. */
@@ -464,7 +471,7 @@ export function program(): Command {
     .description("Integration credentials for dp itself, in <folder>/.dp/credentials.json (never in git). Values are always sealed with DP_SECRET_KEY or dp's own key file.");
   const store = (folder: string) => credentialStore(folder, true);
   const fail = (e: unknown) => {
-    if (e instanceof ModelError) {
+    if (e instanceof ModelError || e instanceof HubError) {
       console.error(e.message);
       process.exit(1);
     }
@@ -480,8 +487,9 @@ export function program(): Command {
         if (!l.credentials.length) console.log("No credentials.");
         for (const c of l.credentials) {
           const tested = c.lastTested ? `  tested ${c.lastTested.result} ${c.lastTested.at}` : "";
+          const host = c.host ? `  for ${c.host}` : lacksHost(c) ? `  (no host. ${NO_TOKEN_HOST})` : "";
           console.log(
-            `  ${c.name.padEnd(24)} ${c.provider.padEnd(14)}${c.scopes.length ? `  [${c.scopes.join(", ")}]` : ""}${tested}${c.locked ? "  (locked: sealed with another key)" : ""}${c.legacy ? "  (old provider)" : ""}`,
+            `  ${c.name.padEnd(24)} ${c.provider.padEnd(14)}${host}${c.scopes.length ? `  [${c.scopes.join(", ")}]` : ""}${tested}${c.locked ? "  (locked: sealed with another key)" : ""}${c.legacy ? "  (old provider)" : ""}`,
           );
         }
         if (l.key.problem) console.error(l.key.problem);
@@ -491,13 +499,19 @@ export function program(): Command {
     });
   cred
     .command("test")
-    .description("Check a credential with one free request to its provider (the model list; no tokens). Exit code: 0 works, 1 otherwise.")
+    .description(
+      "Check a credential with one free request to its provider (the model list; no tokens), or a git token at the project's remote it was chosen for (git ls-remote). Exit code: 0 works, 1 otherwise.",
+    )
     .argument("<name>")
     .argument("[folder]", "Project or hub folder.", ".")
     .action(async (name: string, folder: string) => {
       try {
         const st = store(folder);
-        const a = await testCredential(st, name, { fetch: directFetchOf((url, init) => fetch(url, init)), root: st.root });
+        const a = await testCredential(st, name, {
+          fetch: directFetchOf((url, init) => fetch(url, init)),
+          root: st.root,
+          git: { roots: () => servedProjects(st.root).map((p) => p.root) },
+        });
         console.log(`${a.name}: ${a.result}. ${a.reason}`);
         process.exit(a.result === "works" ? 0 : 1);
       } catch (e) {
@@ -568,11 +582,15 @@ export function program(): Command {
     .argument("<name>", "e.g. github-token")
     .argument("[folder]", "Project or hub folder.", ".")
     .option("--provider <provider>", `One of: ${CREDENTIAL_PROVIDERS.join(", ")}.`, "anthropic")
+    .option(
+      "--host <host>",
+      "For a git token (github, gitlab, other): the host it is for, with a port when it has one of its own. dp gives it to no other host. Default: github.com, gitlab.com, and none for other.",
+    )
     .option("--scopes <list>", "Comma-separated scopes, for your reference.")
     .option("--note <text>", "What it is for.")
-    .action((name: string, folder: string, o: { provider: string; scopes?: string; note?: string }) => {
+    .action((name: string, folder: string, o: { provider: string; host?: string; scopes?: string; note?: string }) => {
       try {
-        store(folder).add({ name, provider: o.provider, scopes: o.scopes ?? [], note: o.note ?? "", value: fs.readFileSync(0, "utf-8") });
+        store(folder).add({ name, provider: o.provider, host: o.host, scopes: o.scopes ?? [], note: o.note ?? "", value: fs.readFileSync(0, "utf-8") });
         console.log(`Added ${name}.`);
       } catch (e) {
         fail(e);
@@ -583,9 +601,10 @@ export function program(): Command {
     .description("Give a credential a new value, read from standard input.")
     .argument("<name>")
     .argument("[folder]", "Project or hub folder.", ".")
-    .action((name: string, folder: string) => {
+    .option("--host <host>", "For a git token (github, gitlab, other): the host it is for. Default: the one it has, else github.com or gitlab.com.")
+    .action((name: string, folder: string, o: { host?: string }) => {
       try {
-        store(folder).rotate(name, fs.readFileSync(0, "utf-8"));
+        store(folder).rotate(name, fs.readFileSync(0, "utf-8"), o.host);
         console.log(`Rotated ${name}.`);
       } catch (e) {
         fail(e);
@@ -834,6 +853,107 @@ export function program(): Command {
         if (answer.output) console.log(terminalSafe(answer.output));
       } catch (e) {
         if (!(e instanceof ModelError)) throw e;
+        refuse(e.message);
+      }
+    });
+
+  p.command("push")
+    .description(
+      `Push the commits of the project's branch to the remote of its repository (origin): all of them, also those that are not about the architecture. Never with force, and dp never pulls. It pushes only to an address that was accepted on this computer, and signs in with git's own sign-in, then with the saved token that was accepted with the address. Exit code: ${PUSH_EXIT.done} pushed, set or nothing to push, ${PUSH_EXIT.refused} refused or failed, ${PUSH_EXIT.noModel} no model.`,
+    )
+    .argument("[path]", "Project folder containing architecture/.", ".")
+    .option("--set-remote <address>", "Set the remote's address (https:// or ssh), accept it on this computer, and stop.")
+    .option("--token <name>", "With --set-remote: the saved credential that may be used there when the remote refuses git's own sign-in.")
+    .option("--yes", "Do not ask: accept the address that the repository has, and push commits that are not about the architecture too.")
+    .option("--accept-programs", "Accept the programs this repository names (its hooks and settings) as they are listed now, for commits and pushes made on this computer, and go on.")
+    .option("--also-elsewhere", "With --accept-programs: also for commits and pushes that people ask for in a browser on another computer, or without the permission hub.admin.")
+    .action(async (dir: string, o: { setRemote?: string; token?: string; yes?: boolean; acceptPrograms?: boolean; alsoElsewhere?: boolean }) => {
+      const project = openProject(dir, undefined, true);
+      const say = (...list: string[]): void => list.forEach((line) => console.log(terminalLine(line)));
+      const refuse = (list: string | readonly string[], printed?: string): void => {
+        for (const line of [list].flat()) console.error(terminalLine(line));
+        if (printed) console.error(terminalSafe(printed));
+        process.exitCode = PUSH_EXIT.refused;
+      };
+      /** On a terminal the person is asked; elsewhere only --yes says so. */
+      const agreed = (question: string): Promise<boolean> =>
+        new Promise((resolve) => {
+          if (o.yes || !process.stdin.isTTY) return resolve(o.yes === true);
+          const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
+          rl.on("close", () => resolve(false)); // Ctrl+C or Ctrl+D; after an answer it changes nothing
+          rl.question(`${question} [y/N] `, (answer) => {
+            resolve(/^y(?:es)?$/i.test(answer.trim()));
+            rl.close();
+          });
+        });
+      try {
+        if (o.token !== undefined && o.setRemote === undefined) return refuse("--token goes with --set-remote.");
+        if (o.alsoElsewhere && !o.acceptPrograms) return refuse("--also-elsewhere goes with --accept-programs.");
+        // A project of a hub uses the hub's credentials. They are read only when a token is asked for: a push without one works also when that file is damaged.
+        const credentials = credentialStore(hubFolderOf(project.root) ?? project.root);
+        const accept = async (address: string, credential: string | null): Promise<string | null> => {
+          const no = await acceptRemote(project.root, { address, credential, hostOf: (name) => credentials.forGit(name)?.host ?? null, terminal: true, who: "a terminal" });
+          if (!no) say(`dp pushes this project to ${address.trim()} from now on${credential === null ? "" : `, with the saved token "${credential}" when git's own sign-in is refused`}.`);
+          return no?.reason ?? null;
+        };
+        if (o.setRemote !== undefined) {
+          const why = await accept(o.setRemote, o.token ?? null);
+          return why === null ? undefined : refuse(why);
+        }
+        const ask: PushAsk = {
+          root: project.root,
+          here: true,
+          canAccept: true,
+          mask: (text) => {
+            const r = redactText(text);
+            return r.failed ? null : r.text;
+          },
+          tokens: credentials,
+        };
+        let state = pushState(ask, { push: true, accept: true });
+        if (state.refused?.code === "not-accepted" && state.remote) {
+          say(`This repository pushes to ${state.remote.address}, and nobody has accepted that address on this computer yet.`);
+          if (!(await agreed("Push there from now on?"))) return refuse("Nothing was pushed. Run dp push --yes to accept the address and push, or dp push --set-remote for another one.");
+          const why = await accept(state.remote.address, null);
+          if (why !== null) return refuse(why);
+          state = pushState(ask, { push: true, accept: true });
+        }
+        const programs = state.programs && (!state.programs.accepted || (o.alsoElsewhere && !state.programs.elsewhere)) ? state.programs : null;
+        if (programs && (!state.refused || state.refused.code === "programs")) {
+          const list = programs.list.map((g) => `  ${g.kind} ${g.name}, from ${g.from}${g.value === undefined ? "" : `: ${g.value}`}`);
+          if (!o.acceptPrograms) return refuse([NOT_ACCEPTED_FOR_PUSH, ...list, "Look at them, then run dp push --accept-programs. dp asks again when they change."]);
+          const place = gitPlace(project.root);
+          if (isRefused(place)) return refuse(place.reason);
+          acceptPrograms(place, programs.hash, o.alsoElsewhere ?? false);
+          say(o.alsoElsewhere ? "Accepted for every commit and push from dp, whoever asks for it and on whichever computer:" : "Accepted for commits and pushes made on this computer:", ...list);
+        } else if (state.refused) return refuse(`${state.refused.reason}${state.refused.code === "no-remote" ? " Set one with dp push --set-remote ADDRESS." : ""}`);
+        const look = await lookAtRemote(ask);
+        if (!look.ok) {
+          if (look.code !== "up-to-date") return refuse(look.reason, look.output);
+          return say(look.reason);
+        }
+        say(
+          `${look.branch} to ${look.address}${look.first ? ", which does not have this branch yet" : ""}: ${look.commits ? waitingText(look.commits, look.other) : "it has all of these commits already, on another branch"}.`,
+        );
+        say(...look.list.map((c) => `  ${c.sha.slice(0, 7)} ${c.subject}${c.other ? "  (outside architecture/)" : ""}`));
+        if (look.commits > look.list.length) say(`  and ${look.commits - look.list.length} older ones`);
+        if (look.other && !(await agreed("Push all of them?"))) return refuse("Nothing was pushed. Some of these commits are not about the architecture; run dp push --yes to push them too.");
+        // Ctrl+C stops git. dp stays until it has seen whether the remote has the commits; a second Ctrl+C ends dp at once.
+        const stop = new AbortController();
+        const quiet = (): void => void (["SIGINT", "SIGTERM"] as const).forEach((sig) => process.off(sig, onSignal));
+        const onSignal = (sig: NodeJS.Signals): void => {
+          if (!stop.signal.aborted) return stop.abort();
+          quiet();
+          process.kill(process.pid, sig);
+        };
+        for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, onSignal);
+        const answer = await pushCommits({ ...ask, signal: stop.signal }, look.of);
+        quiet();
+        if (!answer.ok) return refuse(answer.reason, answer.output);
+        say(pushedText(answer.push));
+        if (answer.output) console.log(terminalSafe(answer.output));
+      } catch (e) {
+        if (!(e instanceof ModelError) && !(e instanceof HubError)) throw e;
         refuse(e.message);
       }
     });

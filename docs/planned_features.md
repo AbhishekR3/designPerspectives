@@ -191,7 +191,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 
 - Status: Built in [Wave 23](waves/wave-23-review.md) (SEC-07)
 - Feature Information: Every saved secret is sealed with a key, with no setup step. The key comes from `DP_SECRET_KEY`, else from a key file dp creates on the first save (32 random bytes, mode 0600, in a mode 0700 folder under `$XDG_CONFIG_HOME/dp/` or `~/.config/dp/`; never in a project or hub folder). Saving is refused, with the reason, when neither source works; there is never a fallback to plain text.
-- Feature Value to this tool: Two features keep secrets in the credentials store: BMO's provider keys and, from Wave 17c, a git token. Credentials are saved in the tool, encrypted and secure, without a setup step.
+- Feature Value to this tool: Two features keep secrets in the credentials store: BMO's provider keys and a git token (Wave 17c). Credentials are saved in the tool, encrypted and secure, without a setup step.
 - Technical Notes:
   - Size: S to M.
   - Links: SEC-06, SEC-07; manual test plan MT-DRAFT-163, MT-DRAFT-181 and gap G-36.

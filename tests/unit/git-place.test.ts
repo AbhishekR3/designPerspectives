@@ -163,6 +163,15 @@ describe("refused", () => {
     expect(whyNot(odd)).toMatchObject({ code: "outside", reason: expect.stringContaining("characters that dp cannot read") });
   });
 
+  it("a HEAD made to be slow holds nobody up: git stops at the NUL, and dp does not take it", () => {
+    const dir = shopRepo();
+    fs.writeFileSync(path.join(dir, ".git/HEAD"), `ref: refs/heads/main\0${" ".repeat(300_000)}x`);
+    expect(git(dir, "symbolic-ref", "HEAD").trim()).toBe("refs/heads/main");
+    const from = performance.now();
+    expect(whyNot(dir)).toMatchObject({ code: "outside" });
+    expect(performance.now() - from).toBeLessThan(2000);
+  });
+
   it("a link among what git would write to, and what it leads to stays untouched", async () => {
     const names = ["COMMIT_EDITMSG", "config", "index", "logs", "logs/HEAD", "logs/refs/heads/main", "refs/heads/main", "refs/heads", "objects/ab"];
     names.push("logs/refs/heads/team/other", "refs/tags/v1", "MERGE_RR", "rr-cache"); // also where git may write only later

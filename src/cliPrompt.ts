@@ -131,8 +131,8 @@ export async function confirmYes(prompt: string): Promise<boolean> {
   const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
   return new Promise((resolve) => {
     rl.question(prompt, (a) => {
+      resolve(a.trim().toLowerCase() === "yes"); // before the close: its listener answers no
       rl.close();
-      resolve(a.trim().toLowerCase() === "yes");
     });
     rl.on("close", () => resolve(false));
   });

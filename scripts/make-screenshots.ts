@@ -19,6 +19,7 @@ import { DiskCode } from "../src/core/codeFiles.js";
 import { ownFolderTest } from "../src/core/codeView.js";
 import { Drafts } from "../src/core/drafts.js";
 import { initProject, Project, staticDir } from "../src/core/project.js";
+import { readDemoHistory, writeDemoHistory } from "../src/demo/demoHistory.js";
 import { scanProject } from "../src/import/importStatus.js";
 import { createApp } from "../src/server/app.js";
 
@@ -109,6 +110,10 @@ async function closeUp(page: Page, ids: string[], room: { x: number; y: number; 
   await page.mouse.move(1, 1);
 }
 
+/** A change to the project behind the page, as its buttons make it. */
+const call = (page: Page, url: string, body: object): Promise<unknown> =>
+  page.evaluate(async (c) => fetch(c.url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(c.body) }).then(async (r) => r.json()), { url, body });
+
 const FOLDED = { "dp.leftOpen": "0", "dp.rightOpen": "0", "dp.paletteOpen": "0" };
 
 /** The same boxes of the same diagram, in the lens of one audience: two of these side by side show what a lens does. Cut to the boxes, because each is half as wide on the page. */
@@ -161,16 +166,24 @@ const SHOTS: Record<string, Shot> = {
     open: (at) => `${at.bank}#/d/landscape?p=findings`,
     // The line that stop 26 of the demo's tour draws: a web page straight to a database.
     stage: async (page) => {
-      const call = (method: string, url: string, body: object) =>
-        page.evaluate(async (c) => fetch(c.url, { method: c.method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(c.body) }).then(async (r) => r.json()), {
-          method,
-          url,
-          body,
-        });
-      await call("POST", "/api/relationships", { sourceId: "single-page-application", destinationId: "database", description: "Reads the account names from", technology: "HTTPS" });
+      await call(page, "/api/relationships", { sourceId: "single-page-application", destinationId: "database", description: "Reads the account names from", technology: "HTTPS" });
       await page.reload();
       await settle(page, 1800);
-      return async () => void (await call("POST", "/api/undo", {}));
+      return async () => void (await call(page, "/api/undo", {}));
+    },
+  },
+  history: {
+    size: { width: 1000, height: 640 },
+    open: (at) => `${at.bank}#/history`,
+    stage: async (page) => {
+      await call(page, "/api/relationships", { sourceId: "fraud-analyst", destinationId: "payments-service", description: "Releases or blocks held payments in", technology: "HTTPS" });
+      await page.reload();
+      await page.getByTestId(/^gitcommit-open-/).click();
+      await page.getByTestId("gitcommit-title").fill("the fraud analyst releases held payments");
+      await page.getByTestId("gitcommit-why").fill("Customers asked who decides about a payment that waits.");
+      await page.getByTestId("gitcommit-why").blur();
+      await settle(page);
+      return async () => void (await call(page, "/api/undo", {}));
     },
   },
   metrics: {
@@ -245,6 +258,12 @@ async function main(names: string[]): Promise<void> {
     const noNetwork = async (): Promise<never> => Promise.reject(new Error("no request leaves this computer"));
     const bank = path.join(root, "bank");
     initProject(bank, { demo: true });
+    // Its made-up git history, and a made-up person who commits: a picture never shows the settings of whoever takes it.
+    fs.writeFileSync(path.join(root, "gitconfig"), "[user]\n\tname = Ana Lima\n\temail = ana.lima@bank.example\n");
+    process.env.GIT_CONFIG_GLOBAL = path.join(root, "gitconfig");
+    process.env.GIT_CONFIG_NOSYSTEM = "1";
+    const past = readDemoHistory(path.join(process.cwd(), "demo"));
+    if (past) writeDemoHistory(bank, past);
     // As if a person had connected a model on their own computer; the canned backend below answers in its place.
     fs.mkdirSync(path.join(bank, ".dp"), { recursive: true });
     fs.writeFileSync(path.join(bank, ".dp", "bmo.json"), JSON.stringify({ enabled: true, backend: "direct", provider: "ollama", model: "gemma3" }));

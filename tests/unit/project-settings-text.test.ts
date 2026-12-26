@@ -142,11 +142,19 @@ describe("the code folder in a project's settings", () => {
 
 describe("what a card and the remove dialog say", () => {
   it("names the history that goes, and why one stays", () => {
-    const h = { commits: 3, goes: true, state: "a" };
-    expect(historyLine(h)).toBe("Its history goes too: 3 commits.");
-    expect(historyLine({ ...h, commits: 1 })).toBe("Its history goes too: 1 commit.");
-    expect(historyLine({ commits: 0, goes: true, state: null })).toBe("Its git history goes too; it has no commits yet.");
+    const h = { commits: 3, notPushed: 0, goes: true, state: "a" };
+    expect(historyLine(h)).toBe("Its history goes too: 3 commits, all of them were pushed, as far as this repository knows.");
+    expect(historyLine({ ...h, commits: 1 })).toBe("Its history goes too: 1 commit, which was pushed, as far as this repository knows.");
+    expect(historyLine({ commits: 0, notPushed: 0, goes: true, state: null })).toBe("Its git history goes too; it has no commits yet.");
     expect(historyLine({ ...h, goes: false, why: "It holds code." })).toBe("Its git history stays. It holds code.");
+  });
+
+  it("says how many commits of a history that goes were never pushed", () => {
+    const h = { commits: 12, notPushed: 3, goes: true, state: "a" };
+    expect(historyLine(h)).toBe("Its history goes too: 12 commits, 3 of them were never pushed.");
+    expect(historyLine({ ...h, notPushed: 1 })).toBe("Its history goes too: 12 commits, 1 of them was never pushed.");
+    expect(historyLine({ ...h, notPushed: 12 })).toBe("Its history goes too: 12 commits, none of them was ever pushed.");
+    expect(historyLine({ ...h, commits: 1, notPushed: 1 })).toBe("Its history goes too: 1 commit, which was never pushed.");
   });
 
   it("heads the code problem only for someone who can fix it", () => {

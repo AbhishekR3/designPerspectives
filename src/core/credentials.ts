@@ -10,7 +10,10 @@
  *
  * Values are always sealed: AES-256-GCM with a key derived by scrypt from the secret key and a fresh salt
  * per value; the credential's name and provider are bound in as associated data, so a sealed value cannot
- * be moved to another entry. The secret key comes, in this order, from:
+ * be moved to another entry. A git token (github, gitlab, other) may have a `host`, the only one dp gives it to (DRF-07):
+ * it is typed with the value and bound in too, so a host changed, added or taken away in the file locks the value. An entry
+ * without a host, as every older dp wrote them, is bound to its name and provider only and opens as before; dp never guesses
+ * its host. The secret key comes, in this order, from:
  *
  *   1. the environment variable DP_SECRET_KEY;
  *   2. dp's own key file, `credentials.key` in `$XDG_CONFIG_HOME/dp/` (an absolute XDG_CONFIG_HOME) or
@@ -31,6 +34,8 @@ import path from "node:path";
 import { atomicWrite, createExclusive, isObj } from "./util.js";
 import { ModelError } from "./modelEdits.js";
 import { ensureGitignored } from "./users.js";
+import { readGitHost } from "../shared/gitAddress.js";
+import { GIT_TOKENS, isGitTokenProvider, type GitTokenProvider } from "../shared/gitTokens.js";
 import { CREDENTIAL_PROVIDERS, LEGACY_CREDENTIAL_PROVIDERS, type CredentialInfo, type CredentialList, type CredentialProvider, type CredentialTestResult } from "../shared/types.js";
 
 export const CREDENTIALS_FILE = path.join(".dp", "credentials.json");
@@ -54,7 +59,6 @@ export interface Sealed {
 }
 
 const b64 = (b: Buffer) => b.toString("base64");
-const aad = (name: string, provider: string) => `${name}\0${provider}`;
 
 /** The scrypt options for a `kdf` (null: out of bounds, never run). Memory is capped at 128 MiB and the
  *  cost bounded, so a crafted file cannot make dp spend minutes or gigabytes opening it. */
@@ -234,11 +238,16 @@ export function fixedKey(secret: string): KeySource {
 
 // ------------------------------------------------------------------ the store
 
+/** What is said when the store cannot be read, to people who push and need not know where its files are. */
+export const CREDENTIALS_NOT_READ = "dp cannot read its saved credentials. Its log says why.";
+
 /** One saved credential as the file holds it. `value` is sealed (a plain string only in a file from an
  *  older dp, sealed on the next write); `last4` is an older dp's hint, dropped on the next write. */
 export interface StoredCredential {
   name: string;
   provider: CredentialProvider;
+  /** The host a git token is for, as `readGitHost` writes it. Part of what is sealed; only with a sealed value. */
+  host?: string;
   scopes: string[];
   note: string;
   created: string;
@@ -259,8 +268,47 @@ const isLegacy = (p: string) => (LEGACY_CREDENTIAL_PROVIDERS as readonly string[
 const isOffered = (p: string) => (CREDENTIAL_PROVIDERS as readonly string[]).includes(p);
 /** A provider a saved credential may carry (offered or legacy). */
 export const knownProvider = (p: unknown): p is CredentialProvider => typeof p === "string" && (isOffered(p) || isLegacy(p));
-/** The associated data a credential's value is sealed with. */
-export const credentialAad = (name: string, provider: string) => aad(name, provider);
+/** What a credential's value is bound to: its name and provider, and its host when it has one. */
+type Bound = Pick<StoredCredential, "name" | "provider" | "host">;
+const boundParts = (s: Bound): string[] => [s.name, s.provider, ...(s.host === undefined ? [] : [s.host])];
+const aad = (s: Bound): string => boundParts(s).join("\0");
+
+/** Seal a credential's `value` with `secret`, bound to `s`. */
+export const sealEntry = (secret: string, s: Bound, value: string): Sealed => sealText(secret, aad(s), value);
+
+/** The value of a credential, or null when it does not open with `secret` as the entry it is in. The entry comes from a file, so a
+ *  part that is no text, or that holds the separator (and so could stand for two parts), never opens. */
+export function openEntry(secret: string | null, s: Pick<StoredCredential, "name" | "provider" | "host" | "value">): string | null {
+  if (typeof s.value === "string") return s.value;
+  return boundParts(s).every((p) => typeof p === "string" && !p.includes("\0")) ? openText(secret, aad(s), s.value) : null;
+}
+
+/** The host of a git token, or undefined: none, or not one that dp wrote. Whether it is still the one that was typed, only opening the value tells. */
+export function tokenHost(s: Pick<StoredCredential, "provider" | "host">): string | undefined {
+  if (!isGitTokenProvider(s.provider) || typeof s.host !== "string") return undefined;
+  const read = readGitHost(s.host);
+  return "host" in read && read.host === s.host ? s.host : undefined;
+}
+
+/** The host typed with a value, or undefined when there is none; refused for a credential that is no git token. */
+function typedHost(provider: CredentialProvider, given: unknown): string | undefined {
+  if (given === undefined || given === null) return undefined;
+  if (typeof given !== "string") throw new ModelError("The host must be text.");
+  if (!given.trim()) return undefined;
+  if (!isGitTokenProvider(provider)) throw new ModelError(`Only a git token has a host. Its provider is one of: ${Object.keys(GIT_TOKENS).join(", ")}.`);
+  const read = readGitHost(given);
+  if ("problem" in read) throw new ModelError(read.problem);
+  return read.host;
+}
+
+const usualHost = (provider: CredentialProvider): string | undefined => (isGitTokenProvider(provider) ? (GIT_TOKENS[provider].host ?? undefined) : undefined);
+
+/** Whether a token for `host` can stay one under another provider: not under one that has no host, nor one of github.com under GitLab, or the other way round. */
+function hostStays(host: string, provider: CredentialProvider): boolean {
+  if (!isGitTokenProvider(provider)) return false;
+  const usual = usualHost(provider);
+  return usual === undefined || host === usual || !Object.values(GIT_TOKENS).some((g) => g.host === host);
+}
 
 export class CredentialStore {
   readonly file: string;
@@ -295,7 +343,8 @@ export class CredentialStore {
       throw new ModelError(`${this.file} is not a credentials file.`);
     }
     if (!isObj(doc) || !Array.isArray(doc.credentials)) throw new ModelError(`${this.file} is not a credentials file.`);
-    return doc.credentials as StoredCredential[];
+    // A plain value is from a dp that knew no host: one beside it was put there by hand, and sealing the value would make it count.
+    return (doc.credentials as StoredCredential[]).map((s) => (typeof s.value === "string" && s.host !== undefined ? withoutHost(s) : s));
   }
 
   private writable(): void {
@@ -311,7 +360,7 @@ export class CredentialStore {
       const rest = withoutLast4(s);
       if (typeof rest.value !== "string") return rest;
       key ??= this.keys.forSealing();
-      return { ...rest, value: sealText(key.secret, aad(rest.name, rest.provider), rest.value) };
+      return { ...rest, value: sealEntry(key.secret, rest, rest.value) };
     });
     fs.mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
     atomicWrite(this.file, JSON.stringify({ version: 1, credentials: out } satisfies CredentialsDoc, null, 2) + "\n", 0o600);
@@ -329,7 +378,7 @@ export class CredentialStore {
   }
 
   private plainOf(s: StoredCredential, key: Key | null): string | null {
-    return typeof s.value === "string" ? s.value : openText(key?.secret ?? null, aad(s.name, s.provider), s.value);
+    return openEntry(key?.secret ?? null, s);
   }
 
   /** Whether a sealed value opens with `key`, remembered per value and key (the boolean only: scrypt is slow, and a list
@@ -337,10 +386,10 @@ export class CredentialStore {
   private readonly opens = new Map<string, boolean>();
   private lockedWith(s: StoredCredential, key: Key | null): boolean {
     if (typeof s.value === "string") return false;
-    const id = `${s.value.tag}|${s.value.salt}|${s.name}|${s.provider}|${key ? crypto.createHash("sha256").update(key.secret).digest("hex") : ""}`;
+    const id = JSON.stringify([s.value.tag, s.value.salt, boundParts(s), key ? crypto.createHash("sha256").update(key.secret).digest("hex") : ""]);
     let ok = this.opens.get(id);
     if (ok === undefined) {
-      ok = openText(key?.secret ?? null, aad(s.name, s.provider), s.value) !== null;
+      ok = this.plainOf(s, key) !== null;
       if (this.opens.size > 2000) this.opens.clear();
       this.opens.set(id, ok);
     }
@@ -353,9 +402,11 @@ export class CredentialStore {
   }
 
   private info(s: StoredCredential, key: Key | null): CredentialInfo {
+    const host = tokenHost(s);
     return {
       name: s.name,
       provider: s.provider,
+      ...(host ? { host } : {}),
       scopes: s.scopes,
       note: s.note,
       created: s.created,
@@ -385,11 +436,11 @@ export class CredentialStore {
     return plain;
   }
 
-  private stored(value: string, name: string, provider: string): Sealed {
+  private stored(value: string, bound: Bound): Sealed {
     const v = value.trim();
     if (!v) throw new ModelError("A credential needs a value.");
     if (v.length > MAX_VALUE) throw new ModelError("That value is too long for a credential.");
-    return sealText(this.keys.forSealing().secret, aad(name, provider), v);
+    return sealEntry(this.keys.forSealing().secret, bound, v);
   }
 
   add(input: unknown): void {
@@ -401,26 +452,44 @@ export class CredentialStore {
     if (list.some((s) => s.name === name)) throw new ModelError(`There is already a credential "${name}". Rotate it to change its value.`);
     if (list.length >= MAX_ENTRIES) throw new ModelError("There are too many credentials.");
     const provider = this.offeredProvider(input.provider);
+    const host = typedHost(provider, input.host) ?? usualHost(provider);
+    const bound: Bound = { name, provider, ...(host ? { host } : {}) };
     const at = this.now().toISOString();
-    list.push({ name, provider, scopes: scopes(input.scopes), note: note(input.note), created: at, updated: at, lastUsed: null, value: this.stored(String(input.value ?? ""), name, provider) });
+    list.push({ ...bound, scopes: scopes(input.scopes), note: note(input.note), created: at, updated: at, lastUsed: null, value: this.stored(String(input.value ?? ""), bound) });
     this.write(list);
   }
 
-  /** A new value for an existing credential (a legacy provider is kept). */
-  rotate(name: string, value: unknown): void {
+  /** A new value for an existing credential (a legacy provider is kept). `host`: the one a git token is for; when none is given, the
+   *  one it has, else the provider's usual one. */
+  rotate(name: string, value: unknown, host?: unknown): void {
     this.writable();
     const list = this.read();
     const s = this.find(list, name);
-    s.value = this.stored(typeof value === "string" ? value : "", s.name, s.provider);
+    const next = typedHost(s.provider, host) ?? this.hostKept(s) ?? usualHost(s.provider);
+    if (next) s.host = next;
+    else delete s.host;
+    s.value = this.stored(typeof value === "string" ? value : "", s);
+    delete s.lastTested; // that was the old one
     s.updated = this.now().toISOString();
     this.write(list);
   }
 
+  /** The host an entry has, for a new value that is typed without one. What the file says beside a value that does not open may
+   *  have been changed there: unless it is the provider's usual one, it is asked for again and not sealed in unseen. */
+  private hostKept(s: StoredCredential): string | undefined {
+    const host = tokenHost(s);
+    if (host && host !== usualHost(s.provider) && this.lockedWith(s, this.keys.current()))
+      throw new ModelError(`"${s.name}" is locked, so dp cannot tell which host it was for. Give the host with the new value.`);
+    return host;
+  }
+
   /** Provider, scopes and note; a provider change re-seals the value (it is bound to the provider). A
-   *  legacy provider may be kept or moved to an offered one, never to another legacy one. */
+   *  legacy provider may be kept or moved to an offered one, never to another legacy one. The host changes only with the
+   *  value (`rotate`), so a provider that it cannot stay with is refused. */
   update(name: string, patch: unknown): void {
     this.writable();
     if (!isObj(patch)) throw new ModelError("Send the fields to change as a JSON object.");
+    if (patch.host !== undefined) throw new ModelError("The host of a token is saved with its value. Type the token again to give it another host.");
     const list = this.read();
     const s = this.find(list, name);
     if (patch.provider !== undefined && patch.provider !== s.provider) {
@@ -428,8 +497,10 @@ export class CredentialStore {
       if (provider !== s.provider) {
         const plain = this.plainOf(s, this.keys.current()); // a key that cannot be used throws its own KeyProblem
         if (plain === null) throw new ModelError(`"${name}" is locked (sealed with another key); rotate its value instead.`);
+        if (s.host !== undefined && !hostStays(s.host, provider))
+          throw new ModelError(`"${name}" is a token for ${s.host}, which does not go with the provider ${provider}. Remove it, and add it again with its value.`);
         s.provider = provider;
-        s.value = sealText(this.keys.forSealing().secret, aad(s.name, provider), plain);
+        s.value = sealEntry(this.keys.forSealing().secret, s, plain);
       }
     }
     if (patch.scopes !== undefined) s.scopes = scopes(patch.scopes);
@@ -470,12 +541,27 @@ export class CredentialStore {
     return s ? this.plainOf(s, this.currentKey().key) : null;
   }
 
-  /** Store a connection test's result as "last tested"; false when nothing was written (a read-only store,
-   *  or a plain value from an older dp that cannot be sealed for want of a key). */
-  recordTest(name: string, result: CredentialTestResult): boolean {
+  /** The provider and the host of a git token, for a push and its test; null when there is no such credential, it is no git
+   *  token, or it has no host. No value is opened, so whether this is still what was typed shows when `get` or `peek` gives the
+   *  value: ask for that right after this, with nothing in between. */
+  forGit(name: string): { provider: GitTokenProvider; host: string } | null {
+    const s = this.read().find((x) => x.name === name);
+    const host = s && tokenHost(s);
+    return host && isGitTokenProvider(s.provider) ? { provider: s.provider, host } : null;
+  }
+
+  /** The value as it is saved now, to see after a test whether it is still the one that was tested (`recordTest`). */
+  seal(name: string): string {
+    return JSON.stringify(this.find(this.read(), name).value);
+  }
+
+  /** Store a connection test's result as "last tested". `seal`: of the value that was tested. False when nothing was written (a
+   *  read-only store, another value by now, or a plain value from an older dp that cannot be sealed for want of a key). */
+  recordTest(name: string, result: CredentialTestResult, seal: string): boolean {
     if (this.readOnly) return false;
     const list = this.read();
     const s = this.find(list, name);
+    if (JSON.stringify(s.value) !== seal) return false;
     s.lastTested = { at: this.now().toISOString(), result };
     try {
       this.write(list);
@@ -533,6 +619,12 @@ function scopes(v: unknown): string[] {
 function withoutLast4(s: StoredCredential): StoredCredential {
   const out = { ...s };
   delete out.last4;
+  return out;
+}
+
+function withoutHost(s: StoredCredential): StoredCredential {
+  const out = { ...s };
+  delete out.host;
   return out;
 }
 

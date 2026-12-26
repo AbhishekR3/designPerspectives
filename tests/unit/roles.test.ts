@@ -46,7 +46,6 @@ describe("roles.json parse", () => {
 
   const bad: [string, object, RegExp][] = [
     ["an unknown permission", { ...good, permissions: ["open", "fly"] }, /unknown permission "fly"/],
-    ["a reserved permission", { ...good, permissions: ["open", "push"] }, /"push".*later version/],
     ["a bad id slug (capitals)", { ...good, id: "Reviewer" }, /no valid "id"/],
     ["a bad id slug (starts with a digit)", { ...good, id: "1st" }, /no valid "id"/],
     ["the id none", { ...good, id: "none" }, /no valid "id"/],

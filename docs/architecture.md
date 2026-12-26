@@ -21,7 +21,7 @@ C4Context
   Person(engineer, "Engineer", "Reads diagrams, proposes drafts")
   Person(viewer, "Viewer", "Reads diagrams (viewer role)")
   System(dp, "designPerspectives (dp)", "Model-based C4 tool: server, CLI and browser UI")
-  System_Ext(git, "Git", "History of the model and code; commits of the model on request")
+  System_Ext(git, "Git", "History of the model and code; commits and pushes on request")
   System_Ext(code, "Code folder", "The user's own source code, read only")
   System_Ext(llm, "LLM providers", "Claude API, OpenAI API, Ollama, OpenAI-compatible servers")
   System_Ext(agent, "User's coding agent", "Reads a handoff folder; dp calls no model")
@@ -29,7 +29,7 @@ C4Context
   Rel(architect, dp, "Uses")
   Rel(engineer, dp, "Uses")
   Rel(viewer, dp, "Uses")
-  Rel(dp, git, "Reads history, commits the model", "git CLI")
+  Rel(dp, git, "Reads history, commits the model, pushes", "git CLI")
   Rel(dp, code, "Scans and maps code")
   Rel(dp, llm, "Sends a previewed prompt (BMO)", "HTTPS fetch")
   Rel(dp, agent, "Writes handoff prompt", "files")
@@ -38,7 +38,7 @@ C4Context
 
 Notes:
 
-- Git is read through `src/core/git.ts` (the git CLI, DRF-05). dp writes to it only to commit `architecture/`, when a person asks or when a draft is applied with that setting on (`src/core/gitCommit.ts`, DRF-07); it never pushes or pulls. The CI pipeline of dp itself is GitLab; the CI box above is any CI that runs `dp check` or `dp diff`.
+- Git is read through `src/core/git.ts` (the git CLI, DRF-05). dp writes to it to commit `architecture/`, when a person asks or when a draft is applied with that setting on (`src/core/gitCommit.ts`), and to set the address of the remote and push to it when a person asks (`src/core/gitPush.ts`, `gitRemote.ts`; DRF-07). It never forces and never pulls. The CI pipeline of dp itself is GitLab; the CI box above is any CI that runs `dp check` or `dp diff`.
 - LLM calls happen only through BMO, which is on by default with the handoff backend (PRO-01). The preview shows the exact prompt and its hash; a run is refused unless the hash matches.
 
 ## 2. Containers
@@ -130,6 +130,7 @@ One sentence each, from CLAUDE.md:
 - **core/diagrams.ts**: computes what each diagram shows from the model; higher levels show derived edges.
 - **core/drafts.ts, diff.ts, merge.ts, modelUnits.ts, codingPlan.ts, git.ts**: planned change; a draft is a copy of the model under `architecture/drafts/<id>/`, compared with `ChangeSet` and applied by three-way merge.
 - **core/gitCommit.ts, gitPlace.ts, commitFiles.ts, commitMessage.ts, commitSetting.ts, gitNewCommit.ts, gitPrograms.ts, gitSubmodules.ts, gitWriteRun.ts, gitIndex.ts**: the commit of the model folder: where the repository is, which files changed, the message, the setting to commit on apply, the OK for the programs a repository names, keeping git out of submodules, knowing its own new commit, the one place git is started to change a repository, and putting the index back after a failed commit; `server/routes/commit.ts` holds the routes.
+- **core/gitPush.ts, gitRemote.ts, gitConnect.ts, gitTokenRun.ts, gitSaid.ts**: the push: what would go and the push itself, the accepted and proposed address of the remote, how git signs in and what a remote's no means, handing a saved token to git over a pipe, and showing what git printed; `server/routes/push.ts` holds the routes.
 - **core/codeFolder.ts, codeFolderRecord.ts, ownRepository.ts, newProjectFiles.ts**: the code folder of a hub project (which folders are refused, the record on this computer) and a git repository of a project's own (how it is made, when a removal takes it).
 - **core/notices.ts**: "since you looked": what is new to a person (comments by others, a draft someone changed or that is behind main, a decision that needs a look, open BMO questions), computed on each request from what is on disk; `NOTICE_SOURCES` lists the kinds. The server keeps no record of who read what: the browser does.
 - **shared/rules.ts, core/rules/, core/findings.ts, core/findingChecks.ts**: the one table of rules and presets, the checks behind them, and the findings they give for `dp check`, the Findings page, the home page and the export; `core/rulesData.ts` reads which of them a project runs from the sidecar.

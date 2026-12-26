@@ -595,6 +595,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14 | Kept: states that it applies wherever a version is chosen and where the repository is found; the "amends" history was removed. |
 | 2026-12-22 | Changed (Wave 5b): every git command that reads a repository starts in one place with each program a repository's settings could name turned off; dp compares texts itself instead of running `git status` and `git diff`; nothing is downloaded, so a version missing from a partial clone is refused with the advice to clone it in full, and a repository that takes over 20 seconds for one command is left alone for 60 seconds. Trade-off: files over 1 MB, links and files git keeps in another form are not marked as changed. |
 | 2026-12-25 | Changed (Wave 17a): dp now writes to git, only to commit (DRF-07), in modules apart from the readers; a folder that only looks like a repository inside the work tree is not used (`safe.bareRepository=explicit`). |
+| 2026-12-26 | Changed (Wave 17c): dp also connects to a remote, to ask it and to push, when a person asks (DRF-07), in modules apart from the readers. |
 
 ## DRF-06 - History: what each commit changed in the models
 
@@ -605,6 +606,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14 | Kept and shortened; hub note on which repository each project's commits come from.                                                                            |
 | 2026-12-15 | Changed: a conventional commit message template is the single default (`arch(<project>): <title>`, then why, a change list, the draft id and who applied it). |
 | 2026-12-25 | Changed (Wave 17a): the page offers **Commit…** (DRF-07) above the commits, so it no longer says that git is only read. |
+| 2026-12-26 | Changed (Wave 17c): each project in git has a line with what is not pushed, **Push…** and **Set remote…**. |
 
 ## DRF-07 - dp commits a project's architecture history, a project can have its own repository, and dp pushes on request
 
@@ -616,6 +618,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Changed: a project folder can be its own git repository (chosen when it is created); a hub project can have its own code folder; Commit comes first, then Push on request (permission `push`, never forced, refused when the remote has newer commits); commit on apply is off by default. |
 | 2026-12-25 | Built (Wave 17a): commit from History and `dp commit`, commit on apply, and the message, with an `Also:` line added to the template; dp writes the change list and the last lines, the title and the why are the person's. Owner's answers: a repository that names programs needs one OK on the computer that runs dp, asked again only when they change, given by a person with `hub.admin` in a browser on that computer or with `dp commit --accept-programs` there (`--also-elsewhere` for the others); catalog copies waiting in `workspace.json` go into a commit a person asked for and are listed under Changes. Also decided: an OK for this computer, and signing with the owner's key, count only for a person with `hub.admin` asking from it; commit on apply counts only where it was switched on; dp names the files it leaves to git and says what a commit holds that it did not ask for; it looks again right before git starts; an unreadable model in the last commit does not stop the repair; BMO's hand-off files are never committed; an apply, undo or redo that writes code waits while dp runs git; a person without `commit` is told no file names; git is kept out of submodules; a file dp keeps out of git but git has is left and named (its removal is committed); dp knows its own commit by the words it gives git for the reflog and says when it cannot tell; Commit… is offered only to holders of `commit`; commit on apply is forgotten when a project's files are deleted or a new project is made in the folder; in a commit rerere and replacement objects are not used; undo leaves the commit. Parts 17b and 17c are not built. |
 | 2026-12-25 | Built (Wave 17b): a repository of a project's own, from New project and `dp init --own-history`, with no first commit; the ID in `.git/dp-made` and `gitByDp`; a removal with files takes such a repository only when nothing in it is anyone else's; the OK for a repository's programs is forgotten when dp deletes or remakes it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| 2026-12-26 | Built (Wave 17c): push from History and `dp push`. Owner's answers: a repository that also holds code is pushed whole, after the number of other commits is shown and confirmed; a person with `push` proposes an address and a person with `credentials` or `hub.admin`, or `dp push` on the server, accepts it with the saved token, if any; a repository with several projects needs `push` in all of them. Changed: the token goes to git over a pipe from a credential helper of dp's own, not through the environment. Added in the build: the look at the remote before a push, one accepted address per repository on this computer, no token after a hook or with connection settings of the repository's own. |
 
 ## SEC-01 - Request protection for the local server
 
@@ -645,6 +648,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-23 | Changed: `dp check` warns about a code path into the project's own folders, which no reader of code opens; with `--strict` that warning fails the check. |
 | 2026-12-25 | Changed (Wave 17a): git writes `.git` for a commit dp asks for, the one exception to "nothing under a dot folder" beside `.dp/`; the hooks and settings a repository names start only after the OK of DRF-07. |
 | 2026-12-25 | Added (Wave 17b): which folders a hub refuses as a code folder, and that the folder is held to the real path that was checked. Limit recorded: a code folder that holds dp's own program is allowed.          |
+| 2026-12-26 | Changed (Wave 17c): git also writes `.git` for a push and the remote's address. |
 
 ## SEC-03 - A referenced local file opens in the system's default app, with limits
 
@@ -676,6 +680,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-22 | Changed (Wave 33a): removing a person also deletes their stored BMO conversations (COD-09). |
 | 2026-12-25 | Changed (Wave 18): updating a draft from main follows the draft right; undo and redo of an apply need `draft.apply` as well as `edit`. |
 | 2026-12-25 | Changed (Wave 17a): the permission `commit` (Architect in the presets; 21 project permissions); `push` stays reserved. Accepting a repository's programs needs `hub.admin` and a browser on the computer that runs dp. |
+| 2026-12-26 | Built (Wave 17c): the permission `push` is granted (Architect only in the presets), no permission name is reserved, and accepting a remote's address takes `credentials` or `hub.admin`. |
 
 ## SEC-05 - "No access" to a hub project
 
@@ -702,6 +707,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-16    | Built (Wave 23): Test connection for the Claude API, OpenAI API and Ollama credentials; no hint shown; `credentials` permission, with list and Test allowed on a read-only server; provider list for new credentials. |
 | 2026-12-17 | Credentials are managed with the `credentials` hub permission held by the person, not by the Architect role (Wave 26a). |
 | 2026-12-22 | Changed (Wave 14a): `openai-compatible` added to the providers of new credentials; its connection test goes to the BMO settings' address only when the settings name that credential. |
+| 2026-12-26 | Built (Wave 17c): a git token has a host, saved only with the value, and Test connection asks the accepted address with the token. |
 
 ## SEC-07 - Credentials are always encrypted at rest
 
@@ -714,6 +720,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Changed: the key file path is `$XDG_CONFIG_HOME/dp/`, else `~/.config/dp/`; the Windows path is gone because Windows is not supported.                                                                                       |
 | 2026-12-16 | Built (Wave 23): values always sealed, no plain-text fallback; key source order with the key file and its refusals; old plain values sealed on the first writable open; backup and restore with a passphrase; no rekey. |
 | 2026-12-17 | Restoring a backup that adds or replaces the BMO settings needs `bmo.settings` as well (Wave 26a security fix). |
+| 2026-12-26 | Changed (Wave 17c): the host of a git token is bound into its sealed value and goes with a backup. |
 
 ## REC-01 - Comments, ideas and questions live in their own file, open to every role
 
@@ -833,6 +840,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14 | Kept: removing a project is "Not built" (Wave 24).                                                                                                                                     |
 | 2026-12-15 | Changed: deleting a project removes the whole folder only when dp created it inside the hub; otherwise only `architecture/`, `.dp/` and a `.git` dp made; the dialog lists every path. |
 | 2026-12-25 | Built (Wave 17b): the removal lists and deletes a `.git` that dp made, under stated conditions, with the number of commits shown first; a removal that would take another project's code folder is refused, and no code folder is deleted. Changed: `.gitignore` stays. |
+| 2026-12-26 | Built (Wave 17c): the removal says how many commits were never pushed, and the accepted address is forgotten with a repository that goes. |
 
 ## HUB-06 - Shared elements live once in a catalog; projects keep linked copies; data is listed with who reads and writes it
 
@@ -855,6 +863,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Changed: linked copies are synced only after the project's access check.                                                                                    |
 | 2026-12-17 | Built in Wave 26a: the catalog sync runs only for projects the person may open (`/api/hub`, `/api/home`, `/api/catalog/usage`, a project request after its access check). |
 | 2026-12-25 | Changed (Wave 17a; owner's answer): "dp does not commit these changes" reads "on its own": copies waiting in `workspace.json` go into a commit a person asked for, and are listed under Changes. |
+| 2026-12-26 | Built (Wave 17c): a repository with several projects is pushed only by a person with `push` in all of them, and `hub.admin` when it holds the hub. |
 
 ## COD-01 - Stage B (codebase to model) moves to the Future stage [superseded by 051]
 

@@ -32,7 +32,7 @@ Everything designPerspectives (dp) does today, feature by feature. For a short i
   found beside each. No LLM. [BMO can look at the same problems](#ask-bmo-to-review-a-part) as a second opinion.
 - **Reference notes**: a library of patterns, anti-patterns and checklists kept beside the model, per project and shared across a hub. Fifteen starter entries can be added with one click ([docs/decisions.md](decisions.md), REC-06).
 - **Your files, on your machine.** The model is two JSON files in your repository (`architecture/`),
-  written for a clean `git diff`. Nothing is sent anywhere unless you connect an LLM, and then only what you previewed (see BMO below).
+  written for a clean `git diff`. Nothing is sent anywhere unless you connect an LLM, and then only what you previewed (see BMO below), or you push your commits to a remote ([Pushing to a remote](#pushing-to-a-remote)).
 
 ## Install
 
@@ -212,6 +212,7 @@ prompt that does not fit before sending it. The size is an estimate that can be 
 | `dp metrics [PATH]`                   | How the parts of the model depend on each other: Ca, Ce, instability and cycles for each system, container and component, counted from the model's lines. Exit code 0 OK, 1 a model that cannot be measured (or a wrong option), 2 no model.                                                                                                                                 | `--level system\|container\|component`; `--json`; `--csv`                                                                                                                                                                                                                                                            |
 | `dp export html [PATH]`               | Write a read-only snapshot of one project as a folder that opens in a browser with no server (from a web host or from disk). Without `--yes` it only prints the report of what the export holds and writes nothing. Exit code 0 OK, 1 refused, 2 no model or unreadable version. | `--out DIR` (required); `--model main\|ref:<git ref>`; `--as ROLE`; `--with` / `--without` lists; `--date YYYY-MM-DD`; `--allow-secret-looking FIELD`; `--code-root DIR`; `--yes` to write |
 | `dp export csv [PATH]`                | Write the model's elements as CSV: ID, name, type, parent, technology, owner (shown, with where it is inherited from) and one column per tag group. Exit code 0 OK, 1 refused, 2 no model or unreadable version. | `--model main\|ref:<git ref>`; `--out FILE` (with a byte order mark; without it the text goes to standard output) |
+| `dp push [PATH]`                      | Push the project's commits to its remote ([Pushing to a remote](#pushing-to-a-remote)). Exit code 0 pushed, set or nothing to push, 1 refused or failed, 2 no model. | `--set-remote ADDRESS` (set and accept the address, and stop); `--token NAME` (with `--set-remote`); `--yes`; `--accept-programs`; `--also-elsewhere` (with `--accept-programs`) |
 | `dp plan DRAFT [PATH]`                | The coding plan of a draft: what to build, connect, change or remove.                                                                                                                                                                                                                                                     | `--check` how much the code already does (exit 1 while steps are open); `--against REF`; `--format md\|json`; `--out FILE`; `--code-root DIR`                                                                                                                                                                        |
 | `dp scan [PATH]`                      | Scan the code for what a C4 model needs: dependencies, Dockerfiles, compose, folders and imports. No network, no model. Writes `architecture/import/evidence.json` and `analysis.json`, and says how many questions of the guided import wait. Exit code 0 OK, 1 problem, 2 no model.                                                                                            | `--plan` print the readiness table; `--prompt` write the handoff files for one level; `--level c1\|c2\|c3` (with `--prompt`); `--container ID` (with `--prompt --level c3`); `--json`; `--code-root DIR`                                                                                                             |
 | `dp import FILE [PATH]`               | Check a JSON import file and bring it into the model as a draft. Nothing reaches the main model until its items are accepted and the draft is applied. Exit code 0 OK, 1 problems, 2 no model.                                                                                                                            | `--check` check only, create nothing; `--title TITLE`; `--schema` print the JSON Schema and exit (no file needed); `--code-root DIR`                                                                                                                                                                                 |
@@ -231,10 +232,10 @@ prompt that does not fit before sending it. The size is an estimate that can be 
 | `dp roles list [PATH]`                | Show the roles in use (`architecture/roles.json`, the accepted copy, or the presets), and a change on disk that waits.                                                                                                                                                                                                    | `--project ID`; `--users FILE`                                                                                                                                                                                                                                                                                       |
 | `dp roles accept [PATH]`              | Accept a changed `architecture/roles.json`: until then it grants nothing. Exit 1 when refused (for example, nobody would be left to manage the project).                                                                                                                                                                  | `--project ID`; `--users FILE`                                                                                                                                                                                                                                                                                       |
 | `dp credentials list [FOLDER]`        | List credentials: names, providers and scopes, never values.                                                                                                                                                                                                                                                              |                                                                                                                                                                                                                                                                                                                      |
-| `dp credentials add NAME [FOLDER]`    | Add a credential. The value is read from standard input.                                                                                                                                                                                                                                                                  | `--provider NAME`; `--scopes LIST`; `--note TEXT`                                                                                                                                                                                                                                                                    |
-| `dp credentials rotate NAME [FOLDER]` | Give a credential a new value, read from standard input.                                                                                                                                                                                                                                                                  |                                                                                                                                                                                                                                                                                                                      |
+| `dp credentials add NAME [FOLDER]`    | Add a credential. The value is read from standard input. | `--provider NAME`; `--host HOST` (for a git token); `--scopes LIST`; `--note TEXT` |
+| `dp credentials rotate NAME [FOLDER]` | Give a credential a new value, read from standard input. | `--host HOST` (for a git token) |
 | `dp credentials remove NAME [FOLDER]` | Remove a credential.                                                                                                                                                                                                                                                                                                      |                                                                                                                                                                                                                                                                                                                      |
-| `dp credentials test NAME [FOLDER]`   | Test a credential with one free call (the model list of the provider). Prints works, refused, can't reach or locked. Exit 0 when it works, 1 otherwise. The value is never printed. |                                                                                                                                                                                                                                                                                                                      |
+| `dp credentials test NAME [FOLDER]`   | Test a credential with one free call (the model list of the provider), or a git token at the remote it was chosen for. Prints works, refused, can't reach or locked. Exit 0 when it works, 1 otherwise. The value is never printed. | |
 | `dp credentials backup --to PATH`     | Write one passphrase-protected file with the key, the sealed credentials and the BMO settings. The passphrase is typed at a prompt. PATH must be absolute and outside projects, hubs and git working trees. |                                                                                                                                                                                                                                                                                                                      |
 | `dp credentials restore PATH [--yes]` | Restore a backup file. Asks for the passphrase; lists what it would add or replace, and replaces nothing without `--yes` (or a typed yes).                                                                                                                                                                              |                                                                                                                                                                                                                                                                                                                      |
 | `dp --version`                        | Show the version.                                                                                                                                                                                                                                                                                                         |                                                                                                                                                                                                                                                                                                                      |
@@ -254,6 +255,9 @@ dp plan tell-customers-when-a-payment-is-held --check
 dp users add sam --role engineer --password-stdin < password.txt
 dp users role sam viewer --project payments
 dp credentials add claude-key --provider anthropic < key.txt   # the value stays out of your shell history
+dp credentials add git-token --provider other --host git.example.org < token.txt
+dp push --set-remote https://git.example.org/team/arch.git --token git-token
+dp push
 ```
 
 **Network access.** `dp serve` listens on `127.0.0.1` by default, and the server answers only requests
@@ -315,7 +319,8 @@ makes a new folder. The dialog also offers a history and a code folder of the pr
 ([below](#a-projects-own-history-and-code-folder)). When a folder brings settings of its own (roles, a "not a secret" list, commit on apply), dp says what they
 change and asks before it uses them. An architect (the hub permission `hub.admin`) can remove a project from the home
 page: first it is unlisted from the hub and its files stay; then, in a separate confirmed step, its
-files can be deleted too. Only a folder dp made inside the hub goes whole, and not when the project's **Code folder** is inside it. For any
+files can be deleted too. What somebody adds or changes inside a listed path between the list and your
+confirmation is deleted with it. Only a folder dp made inside the hub goes whole, and not when the project's **Code folder** is inside it. For any
 other project `architecture/` and `.dp/` are deleted, and the git history dp made for it (see below). A folder that
 you named as **Code folder** is never deleted, and links are never followed. A `hub.json` you write by
 hand is trusted: its paths are checked when the hub loads, but only write entries for folders you
@@ -364,10 +369,14 @@ earlier versions of the code come from its repository.
   need code give the reason, and offer no scan and no write of planned code. Put the folder back, or choose another
   one in **Settings…**. This includes a folder that is gone ("The code folder is not there any more") or whose path
   now leads somewhere else ("The code folder leads to another place now"): dp writes nothing there, does not make the
-  folder again, and refuses a scan, so that the last one is kept.
+  folder again, and refuses a scan, so that the last one is kept. In a draft, files already planned still show in
+  its change list and in the open viewer, but not on the code diagram. On a disk that ignores letter case (a Mac, as
+  usually set up), a rename by case only (`shop` to `Shop`) also turns the code off, until you open the project's
+  **Settings…**, `hub.json` changes or dp restarts.
 - **Commands on one project.** `dp check`, `dp scan`, `dp serve` and the other commands run on a project folder
   inside a hub use the code folder that `hub.json` names, and say so in one line on standard error. `--code-root`
-  overrides it. `dp check --hub` uses each project's code folder and warns about one it cannot use. In CI, a folder
+  overrides it. A command that reads code checks that folder against the hub's own users file (`.dp/users.json`),
+  not against a file the hub is served with by `--users FILE`, so keep such a file out of every code folder. `dp check --hub` uses each project's code folder and warns about one it cannot use. In CI, a folder
   outside the hub that nobody confirmed on that machine is not used: give it with `--code-root`.
 
 **When model and code are in two repositories,** they no longer share commits. `dp diff --base` in the code
@@ -378,7 +387,7 @@ folder's. A project that stays inside its code repository works as before.
 **Removing a project with its history.** When the whole folder goes, its `.git` goes too. When the folder stays,
 `.git` goes only if dp made it for this project and nothing in it is anyone else's: every commit, stash and staged
 file holds only `architecture/` and `.gitignore`, no other work tree or submodule uses it, and dp can see all of
-its history. The dialog says "Its history goes too: N commits." or why it stays. If something is committed between
+its history. The dialog says "Its history goes too: N commits" and how many of them were never pushed, as far as the repository knows, or why the history stays. The accepted address of its remote is forgotten with it. If something is committed between
 the list and your confirmation, dp asks you to look again.
 
 `catalog/` holds the elements several projects share (people, systems, databases). A project keeps a
@@ -394,7 +403,8 @@ from that person everywhere in the hub.
 
 **History** (`#/history`) lists the git commits that changed the models, each with what it changed
 (added, changed, removed objects, by project) and a link to that version compared with the one
-before, plus what is not committed yet. **Commit…** there commits the model folder ([below](#committing-the-model)).
+before, plus what is not committed yet. **Commit…** there commits the model folder ([below](#committing-the-model)),
+and **Push…** sends the commits to the project's remote ([Pushing to a remote](#pushing-to-a-remote)).
 
 **Credentials** (architects): keys and tokens dp uses to reach other services. Values are always sealed
 (AES-256-GCM) in `.dp/credentials.json`, never in git, and never shown again after saving; the list shows
@@ -403,10 +413,18 @@ set it; otherwise dp creates a key file on the first save at `~/.config/dp/crede
 `$XDG_CONFIG_HOME/dp/`), outside every project. Each row has **Test**, which makes one free call to the
 provider. **Back up…** and **Restore…** write and read one file protected by a passphrase you type.
 
+A **git token** (provider `github`, `gitlab` or `other`) also has a **Host**, such as `git.example.org`, or
+`git.example.org:8443` with a port: dp gives the token to no other host. Left empty, it is `github.com` for
+`github`, `gitlab.com` for `gitlab` and none for `other`. The host is saved with the value, so you change it by
+rotating the credential. A token saved by an earlier version of dp has no host; the page says to type the token
+again. Its **Test** asks the remote for which the token was chosen ([Pushing to a remote](#pushing-to-a-remote)).
+An earlier version of dp shows a token that has a host as locked, and cannot restore a backup that holds one.
+
 ## Committing the model
 
 dp can turn what changed in a project's `architecture/` folder into a git commit, with a message that says what
-changed. You can also go on committing with git yourself. dp does not push or pull.
+changed. You can also go on committing with git yourself. dp pushes only when you ask ([below](#pushing-to-a-remote))
+and never pulls.
 
 **What a commit holds:** every file under `architecture/` that differs from the last commit (the model, layout,
 decisions, drafts, comments, checklist, reference notes and attached files), and nothing else. What you have
@@ -509,6 +527,80 @@ others too. git signs with your key only for that same person there
   secrets masked, and puts git's index back. When dp cannot see what happened, it puts the index back only if the
   index is still as dp's own `git add` left it.
 
+## Pushing to a remote
+
+dp can send the commits of the project's branch to the remote of its repository (git's `origin`). It pushes only
+when you ask, never with force, and it never pulls, fetches, merges or rebases. Tags and submodules are not sent.
+
+**Where things stand.** On **History**, each project in git has a line: "No remote is set, so dp does
+not push this history.", or what is not pushed yet "as of the last push or pull", with the last push. dp asks the remote only when
+you press **Push…** or **Test connection**, so the line says what git last knew. After a change of the address it
+says "Nothing was pushed from here yet." until dp or git hears from the new address: a push, **Push…**, **Test connection** or a fetch. Everyone who may open the project
+sees these counts; the address is shown to people who may push or accept it. A repository that holds several projects
+has one line. With all projects shown, a repository with nothing to push and nothing waiting has no line.
+
+**Set the remote.** Press **Set remote…** (or **Change remote…**) and type the **Address**: `https://host/path`,
+`ssh://user@host/path` or `user@host:path`. An address must not hold a password or a token. A local folder is not
+taken, and an address of this computer itself can be set only with `dp push --set-remote`.
+
+- With the permission `credentials` or `hub.admin`, the button is **Set remote**. dp writes git's `origin` and
+  **accepts** the address on this computer. For an https address you can choose a saved token of that host, for when
+  git's own sign-in is refused.
+- With `push` alone, the button is **Propose**. git's settings do not change. Someone who may accept sees the proposal
+  on History and presses **Look at it…**.
+
+Once an address is accepted, everyone who may push in the project can push there. A changed address has to be
+accepted again, whoever changed it, and so does a remote that the repository already had. dp keeps one accepted
+address per repository, in `git-remotes-accepted.json` next to its key file, so it counts on this computer only.
+
+**Push.** **Push…** first asks the remote what a push would send. It shows the address and the branch, the number of
+commits, the newest 20, and how many change something outside `architecture/`. A push sends all of them: in a
+repository that also holds code, the code commits go too. Press **Push N commits** (**Push the branch** when the remote has the commits already, on another branch). If something changed after the
+dialog looked, dp says so and looks again. The repository's `pre-push` hook runs. **Test connection** in the remote
+dialog (with `push`, for the accepted address) makes the same look. An answer does not show that a push will be
+taken: a remote that anyone may read answers without a sign-in.
+
+**From the terminal.** `dp push [PATH]` prints the address, the branch and the commits, then pushes. It asks `[y/N]`
+when the address is not accepted here yet, and when some commits are not about the architecture; without a terminal,
+give `--yes`. `dp push --set-remote ADDRESS [--token NAME]` sets and accepts the address and stops.
+`--accept-programs` (with `--also-elsewhere`) gives the OK for the repository's programs, as for `dp commit`. Ctrl+C
+stops git, and dp still looks whether the remote has the commits. Exit code 0 pushed, set or nothing to push,
+1 refused or failed, 2 no model. A terminal has no sign-in, so the permissions above do not apply to it. It counts
+only its own project's `architecture/` as the architecture, also in a repository with several projects.
+
+**Sign-in.** dp first lets git sign in as it does for you: your credential helpers, or your ssh keys. Nothing can
+prompt: a passphrase has to be in your ssh agent, and the host known to ssh. When an https remote refuses that and a
+saved token was accepted with the address, dp tries once more with the token. It reaches git over a pipe, never as an
+argument, an environment variable, a file or a line in a log. With ssh there is no token.
+
+**In a hub,** a repository that holds several projects is pushed as one. From the browser you need `push` in every
+project that lies in it, and `hub.admin` when it also holds the hub folder; otherwise dp says what is missing. The
+terminal on the computer that runs dp always works.
+
+**What dp refuses, and what to do:**
+
+| dp says | What to do |
+| ------- | ---------- |
+| The remote has commits this project does not have. | `git pull origin BRANCH` in the project folder, then push again. |
+| The remote has every commit of this branch already. | Nothing. |
+| No remote yet, or nobody has accepted the address | Set it, or ask someone with `credentials` or `hub.admin` to accept it. |
+| The remote has several addresses, a separate push address, is a mirror or is not a git server | Push with git. |
+| Git's settings turn the address into another one (`insteadOf`) | Write the address that git ends up with, or push with git. |
+| The repository starts programs of its own | Accept them, as for a commit (**Push…** or `dp push --accept-programs` on the computer that runs dp). |
+| The repository has settings of its own for how git connects | dp hands it no token: any `http.*`, `credential.*`, `url.*`, `protocol.*`, ssh, proxy or push-address setting in it. Use git's own sign-in, or push with git. |
+| The remote asks for a sign-in only after a hook has started | dp hands out a token only before that. Push with git. |
+| The saved token is locked, gone or for another host | Type it again on the Credentials page (with its host). |
+| The remote refused, hides the address or cannot be reached | Check the address, the sign-in, the certificate or ssh's known hosts on the computer that runs dp. |
+| No branch, or no commit yet | Switch to a branch, or commit first. |
+
+A redirect is not followed: write the address the repository really has. A push is also refused on a read-only server,
+while a version from git is on screen, and for a repository dp does not work with at all, as for a commit (a `.git`
+that leads elsewhere, links where git writes, a form of git dp does not know).
+
+A single-project `dp serve` on a project inside a hub's folder reads saved tokens from the project's own `.dp/`,
+not from the hub's, and does not check the other projects of a shared repository. To use a hub token, serve the hub
+or use `dp push`.
+
 ## Sign-in and roles (optional)
 
 Sign-in is off by default. A project turns it on by having a users file at `.dp/users.json`, which
@@ -532,15 +624,16 @@ else has access to it until you give them a role, people added later included.
 | Preset    | Can do                                                                                                                                               |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Architect | Everything: the main model, any draft (change, discard, apply), planned code edits in drafts, people and roles; with a hub-wide Architect role also the hub permissions |
-| Engineer  | Reads everything; comments and attaches files to comments; creates drafts; changes and discards only the drafts they started; cannot change the main model, apply a draft or commit to git; plans code edits only in their own drafts |
+| Engineer  | Reads everything; comments and attaches files to comments; creates drafts; changes and discards only the drafts they started; cannot change the main model, apply a draft, commit to git or push; plans code edits only in their own drafts |
 | Viewer    | Reads everything; comments and attaches files to comments; changes nothing                                                                           |
 
 Three permissions belong to a person, not to a role: `hub.admin` (add and remove projects and accounts, reset
 passwords), `credentials` and `bmo.settings`. `dp users hub NAME --set LIST` changes them. Every project keeps
 at least one person who can manage its people, and the hub one with `hub.admin`; a change that would leave none is refused.
 Updating a draft from main counts as changing it. Undoing or redoing the apply of a draft also needs `draft.apply`.
-Committing to git needs `commit`, which only the Architect preset holds; a project that accepted its own roles
-before `commit` existed has to add it to a role and accept the change.
+Committing to git needs `commit`, and pushing needs `push`; only the Architect preset holds them. A project that
+accepted its own roles before they existed has to add them to a role and accept the change. Accepting the address of
+a remote needs `credentials` or `hub.admin`.
 
 Drafts made before sign-in was turned on have no author, so only people who may change any draft can change them. Every
 preset can write comments and attach files to them. Comments are visible to everyone who can open the project; no role hides one. Architects and engineers change the checklist, design reviews included; a viewer reads it. Git versions are read-only for everyone. Sessions end after
@@ -573,6 +666,8 @@ The users file holds password hashes and must not be committed. `.dp/` is added 
 | `.dp/trash/apply-<n>/`                 | What an apply of a draft took away, for Undo: the last 5. dp deletes those older than 30 days when it starts and after an apply. Not in git; it can hold secrets from the code. |
 | `.dp/credentials.json`                 | Integration credentials, every value sealed. Not in git; mode 0600.                                                                                                                                                                                                                                                                                                                                      |
 | `~/.config/dp/credentials.key`         | The key that seals credentials when `DP_SECRET_KEY` is not set (32 random bytes, mode 0600). Created on the first save; outside every project and hub. Back it up with `dp credentials backup`. |
+| `.dp/push.json`                        | An address of the remote that somebody proposed and nobody has accepted yet, with who and when. Not in git; mode 0600. |
+| `~/.config/dp/git-remotes-accepted.json` | The accepted address of each repository's remote, with the saved token that may be used there, next to the key file (or under `$XDG_CONFIG_HOME/dp/`), outside every project. |
 | `.dp/commit.json`                      | Whether dp commits when a draft is applied (`{"onApply": true}`). Counts only with its record below. Not in git; mode 0600. |
 | `~/.config/dp/commit-on-apply-accepted.json` | Where commit on apply was switched on on this computer, next to the key file (or under `$XDG_CONFIG_HOME/dp/`), outside every project. |
 | `~/.config/dp/git-programs-accepted.json` | The OK for the hooks and settings of a repository, one per repository, next to the key file (or under `$XDG_CONFIG_HOME/dp/`), outside every project. |

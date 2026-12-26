@@ -55,8 +55,6 @@ A **draft** is a copy in which you change what you like. It shows what is new, d
 
 ![A draft called "Tell customers when a payment is held". A new box, "Held Payment Notifier", is green and marked Added. The box "Payments Service" is orange and marked Changed. The other boxes are faded.](docs/images/draft.png)
 
-_The new part sends the customer a message._
-
 ### Remember why
 
 Each decision is kept with the model: the reason, what else was considered and which parts it is about. You can also put a question or an idea on any box, and others reply.
@@ -64,6 +62,12 @@ Each decision is kept with the model: the reason, what else was considered and w
 ![The Decisions page. The decision "Choose a fraud scoring provider" is open. It is marked Proposed, has a date to decide by, a short background, and two choices with the reason against each.](docs/images/decisions.png)
 
 _Still open: which company should check payments for fraud._
+
+### Keep every version
+
+Press **Commit** to save a version of your model, with your reason and a list of what changed. The **History** page shows them all. **Push** sends them to your team's shared copy; nothing is sent before you press it. This works through git, which most software teams use.
+
+![The window "Commit the model". The title is "the fraud analyst releases held payments", and the reason is "Customers asked who decides about a payment that waits." Below, the app lists what changed: one connection was added, from Fraud Analyst to Payments Service. At the bottom are the buttons Cancel and Commit.](docs/images/history.png)
 
 ### See what needs a look
 
@@ -73,15 +77,13 @@ You can review a design yourself, with a list of common problems. BMO, the optio
 
 ![The Findings page. A warning says that a line goes from the web page "Single-Page Application" straight to the "Database". It explains why that is risky, what to do instead, and has the buttons Acknowledge and a link to the rule. Below are suggestions, such as "No decision is about Event Stream".](docs/images/findings.png)
 
-_The app says why this line is risky, and never stops you from saving._
-
 ### See which parts lean on each other
 
 The app counts how many others need each part and how many it needs, and finds parts that need each other in a circle.
 
 ![A table of ten systems: how many others need each one, how many it needs, and which are in a cycle](docs/images/metrics.png)
 
-_Five others need the old mainframe. Only what your team has drawn counts._
+_Five others need the old mainframe._
 
 ### Say how good each part must be
 
@@ -105,7 +107,7 @@ You can search for any name. If your team connects an AI, you can ask **BMO**, t
 
 ![A chat beside the diagram. The question is "What happens when a payment looks suspicious?" BMO answers that the Fraud Detection System scores every payment and suspicious ones are held for review, and that a Fraud Analyst releases or blocks them. Each statement ends with a link to the part it comes from.](docs/images/ask.png)
 
-_An example. The label after a statement takes you to that part of the diagram._
+_An example._
 
 ## Look without installing
 
@@ -143,10 +145,10 @@ Your browser opens the made-up bank. It is your own copy, so change what you lik
 
 ## Good to know
 
-- **Your information stays with you.** The model is text files in your project's folder, so your team can store it with the code. There is no online service behind it.
+- **Your information stays with you.** The model is text files in your project's folder. There is no online service behind it.
 - **Nothing goes to an AI** unless you connect one and say so. The app shows you the exact text first, with values that look like passwords hidden.
 - **A lens is not a lock.** Everyone who can open a project can read all of it, costs and notes included.
-- **It is not live editing.** Share the files the way your team shares its code, or run the app on one computer for the team. If two people change the same thing at once, the last one counts.
+- **It is not live editing.** Share the files, or run the app on one computer for the team. If two people change the same thing at once, the last one counts.
 - **It is not finished.** This is Version **0.11.0**. What this page shows works today. The [plan for 1.0.0](docs/product-vision.md) says what comes next.
 
 ## Words you will see in the app

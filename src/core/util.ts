@@ -426,6 +426,16 @@ const TERMINAL_UNSAFE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200e\u2
  */
 export const terminalSafe = (text: string): string => text.replace(TERMINAL_UNSAFE, " ");
 
+// What a program prints to change how a terminal shows its text: a control sequence (a colour, a cleared line; one that is cut off at
+// the end too), a text for the terminal itself (a title, the address of a link), and the short ones. No part can match where the part
+// before it stopped, so each character is read a few times at most, also in a text made to be slow (node:util's
+// stripVTControlCharacters takes minutes for such a one).
+// eslint-disable-next-line no-control-regex
+const TERMINAL_CODES = /(?:\u001b\[|\u009b)[0-?]*[ -/]*(?:[@-~]|$)|\u001b\][^\u0007\u001b\u009c\n]*(?:\u0007|\u001b\\|\u009c)|\u001b[ -/]*[0-~]/g;
+
+/** `text` without the codes for a terminal in it, for what a program printed. What is left can still hold single control characters: `terminalSafe`. Linear. */
+export const withoutTerminalCodes = (text: string): string => text.replace(TERMINAL_CODES, "");
+
 /** `terminalSafe` for one line: line breaks become spaces too (`joinLines`). */
 export const terminalLine = (text: string): string => terminalSafe(joinLines(text));
 
