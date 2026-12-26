@@ -113,8 +113,10 @@ export function diffRoles(before: readonly RoleDef[], after: readonly RoleDef[],
       continue;
     }
     if (!was && now) {
-      roles.push({ id, name: now.name, change: "added", gained: order(now.permissions), lost: [] });
+      const hides = now.cannotSee.length > 0;
+      roles.push({ id, name: now.name, change: "added", gained: order(now.permissions), lost: [], ...(hides ? { cannotSee: { added: [...now.cannotSee], removed: [] } } : {}) });
       lines.push(`New role ${now.name}${now.permissions.length ? ` with ${ticks(order(now.permissions))}` : " with no permissions"}.`);
+      if (hides) lines.push(`${now.name} cannot see ${now.cannotSee.join(", ")}.`);
       continue;
     }
     const x = was!;
@@ -156,7 +158,10 @@ export function diffRoles(before: readonly RoleDef[], after: readonly RoleDef[],
 
 /** One role's change in plain words, without Markdown (History and the change list): "Role Engineer gains draft.apply". */
 export function roleChangeText(ch: RoleChange): string {
-  if (ch.change === "added") return `New role ${ch.name}${ch.gained.length ? ` with ${ch.gained.join(", ")}` : " with no permissions"}`;
+  if (ch.change === "added") {
+    const hides = ch.cannotSee?.added.length ? `; cannot see ${ch.cannotSee.added.join(", ")}` : "";
+    return `New role ${ch.name}${ch.gained.length ? ` with ${ch.gained.join(", ")}` : " with no permissions"}${hides}`;
+  }
   if (ch.change === "removed") return `Role ${ch.name} removed`;
   const parts: string[] = [];
   if (ch.renamed) parts.push(`renamed from ${ch.renamed.from}`);
