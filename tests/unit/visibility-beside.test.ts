@@ -9,6 +9,7 @@ import { createFlow, updateFlow } from "../../src/core/flows.js";
 import { createElement, createRelationship, ModelError, updateElement } from "../../src/core/modelEdits.js";
 import { initProject, Project } from "../../src/core/project.js";
 import { presetRoles, projectScopes, saveRoles } from "../../src/core/roles.js";
+import { standIn } from "../../src/core/seenDrafts.js";
 import { setRole, usersPath } from "../../src/core/users.js";
 import { createHubApp, initHub, servedProjects } from "../../src/server/hub.js";
 import { CANNOT_FILTER, HIDDEN_COMMIT, HIDDEN_DRAFT, HIDDEN_NOT_CHECKED, HIDDEN_TARGET, PARTS_HIDDEN } from "../../src/shared/hidingWords.js";
@@ -311,8 +312,9 @@ describe("what dp checks for an item", () => {
     },
   };
 
-  it("whether there is any person, flow, decision or container: somebody with a rule who sees none reads the same whether or not there is a hidden one", async () => {
-    const said = async (kind: string): Promise<Record<string, [string, boolean][]>> => {
+  it("whether there is any person, flow, decision or container: somebody with a rule who sees none reads the same whether or not there is a hidden one, as a finding too", async () => {
+    const RULES = ["people", "flows", "decisions", "containers"];
+    const said = async (kind: string): Promise<{ ada: [string, boolean][]; gina: [string, boolean][]; findings: { ada: unknown; gina: unknown } }> => {
       const dir = tmpDir();
       initProject(dir, { name: "Shop" });
       new Project(dir).edit((ws, sc, decisions) => {
@@ -324,16 +326,24 @@ describe("what dp checks for an item", () => {
       const c = client(dir, { users: USERS });
       const [ada, gina] = [await c.as("ada"), await c.as("gina")];
       await ok(ada.post("/api/checklist/starters/start"));
-      const of = async (who: Client) =>
-        (await ok(who.get("/api/checklist"))).items.flatMap((i: any) => (["people", "flows", "decisions", "containers"].includes(i.rule) ? [[`${i.rule}: ${i.check.detail}`, i.check.passing]] : []));
-      return { ada: await of(ada), gina: await of(gina) };
+      const of = async (who: Client) => (await ok(who.get("/api/checklist"))).items.flatMap((i: any) => (RULES.includes(i.rule) ? [[`${i.rule}: ${i.check.detail}`, i.check.passing]] : []));
+      await ok(ada.patch("/api/rules-settings", { overrides: Object.fromEntries(RULES.map((r) => [r, { off: false }])) }));
+      const found = async (who: Client) => {
+        const { findings, notChecked } = await ok(who.get("/api/findings"));
+        const why = notChecked.filter((n: any) => n.rules.some((r: string) => RULES.includes(r))).map((n: any) => [n.reason, n.rules.filter((r: string) => RULES.includes(r)).sort()]);
+        return [findings.filter((f: any) => RULES.includes(f.rule)).map((f: any) => f.title), why];
+      };
+      return { ada: await of(ada), gina: await of(gina), findings: { ada: await found(ada), gina: await found(gina) } };
     };
     const [none, hidden, shown] = [await said("none"), await said("hidden"), await said("shown")];
     expect(none.gina).toHaveLength(4);
     expect(hidden.gina).toEqual(none.gina);
-    expect(none.gina!.every(([text, passing]) => !passing && text.endsWith(HIDDEN_NOT_CHECKED))).toBe(true);
+    expect(none.gina.every(([text, passing]) => !passing && text.endsWith(HIDDEN_NOT_CHECKED))).toBe(true);
     expect(hidden.ada).not.toEqual(none.ada);
     expect(shown.gina).toEqual(shown.ada);
+    expect([none, hidden].map((x) => x.findings.gina)).toEqual(Array(2).fill([[], [[HIDDEN_NOT_CHECKED, [...RULES].sort()]]]));
+    expect([none, hidden, shown].map((x) => (x.findings.ada as unknown[][])[0]!.length)).toEqual([4, 0, 0]);
+    expect(shown.findings.gina).toEqual([[], []]);
   });
 });
 
@@ -611,6 +621,11 @@ describe("stored files", () => {
     const toThread = (hash: string) => ok(ada.post("/api/comments", { kind: "comment", target: dia("flow-unlock"), text: "See", attachments: add(hash) }));
     const open = await lose("one", toApi);
     const closed = [await lose("two", toFlow), await lose("three", toDecision), await lose("four", toThread), await lose("five", toApi, toFlow), await lose("six", toApi, toDecision)];
+    // A sticky note on a hidden box of a diagram they see, and a comment on a line that is gone by now, whose ID names its ends.
+    closed.push(await lose("seven", (hash) => ok(ada.post("/api/diagrams/containers-shop/stickies", { text: `See ![it](attachment:${hash})`, x: 1, y: 1, on: "vault" }))));
+    const line = (await ok(ada.post("/api/relationships", { sourceId: "web", destinationId: "vault", description: "Asks" }))).id as string;
+    closed.push(await lose("eight", (hash) => ok(ada.post("/api/comments", { kind: "comment", target: rel(line), text: "See", attachments: add(hash) }))));
+    await ok(ada.delete(`/api/relationships/${line}`));
     const told = async (who: Client, url: string): Promise<string[]> => {
       const { text } = await who.get(url);
       if (who === gina) saysNothing(text, url);
@@ -618,6 +633,13 @@ describe("stored files", () => {
     };
     expect(await told(ada, "/api/findings")).toEqual([open, ...closed]);
     expect(await told(gina, "/api/findings")).toEqual([open]);
+    // A line that main hides stays hidden in a draft that puts it between two parts they see.
+    const { id: draft } = await ok(ada.post("/api/drafts", { title: "Next" }));
+    const there = ada.at(`draft:${draft}`);
+    await ok(there.patch("/api/relationships/orders--vault", { destinationId: "bank" }));
+    const moved = await lose("nine", (hash) => attach(there, "/api/relationships/orders--vault", hash, "words.txt"));
+    const [all, part] = [await there.get("/api/findings"), await gina.at(`draft:${standIn(path.join(dir, "architecture"), draft)}`).get("/api/findings")];
+    expect([all.text.includes(moved), part.status, part.text.includes(moved)]).toEqual([true, 200, false]);
     // The number of the home page is that of the findings, and a review of theirs has no more either.
     const number = async (who: Client): Promise<number> => (await ok(who.get("/api/findings"))).findings.filter((f: any) => !f.acknowledged && inTheNumber(f)).length;
     for (const who of [ada, gina]) expect((await ok(who.get("/api/home"))).projects[0].problems.warnings).toBe(await number(who));

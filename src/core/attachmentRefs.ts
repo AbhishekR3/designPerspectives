@@ -58,9 +58,11 @@ export interface RefUse {
   where: string;
   /** The IDs of the elements `where` names: the element, the ends of a relationship, what a diagram or a comment is about. */
   elements: string[];
-  /** The file of the decision, or the key of the diagram or flow, that `where` names. */
+  /** What else `where` tells of: the file of the decision, the key of the diagram or flow, the ID of the relationship or of the sticky note. */
   decision?: string;
   view?: string;
+  line?: string;
+  note?: string;
   name?: string;
   type?: AttachmentType;
   /** Bytes. */
@@ -77,7 +79,7 @@ export function* hashesIn(text: string): Iterable<string> {
 const LOOSE_MAX_BYTES = 20 * 1024 * 1024;
 
 /** What `where` names (`RefUse`). */
-type About = Pick<RefUse, "elements" | "decision" | "view">;
+type About = Pick<RefUse, "elements" | "decision" | "view" | "line" | "note">;
 const NOBODY: About = { elements: [] };
 
 /** Collects references; `loose` adds every hash that a text dp cannot read may hold. */
@@ -125,7 +127,7 @@ export function refsInVersion(ws: Workspace, decisions: readonly Decision[], opt
   for (const el of idx.elements.values()) fromHolder(el, `"${el.name}"`, `The notes of "${el.name}"`, { elements: [el.id] });
   for (const r of idx.relationships.values()) {
     const name = `${idx.elements.get(r.sourceId)?.name ?? r.sourceId} → ${idx.elements.get(r.destinationId)?.name ?? r.destinationId}`;
-    fromHolder(r, `Relationship "${name}"`, `The notes of relationship "${name}"`, { elements: [r.sourceId, r.destinationId] });
+    fromHolder(r, `Relationship "${name}"`, `The notes of relationship "${name}"`, { elements: [r.sourceId, r.destinationId], line: r.id });
   }
   const flows = new Set(ws.views.dynamicViews);
   for (const v of allViews(ws)) {
@@ -134,7 +136,7 @@ export function refsInVersion(ws: Workspace, decisions: readonly Decision[], opt
     fromHolder(v, name, null, about);
     const raw = v.properties?.[STICKIES_KEY];
     if (raw === undefined) continue;
-    for (const st of readStickies(v)) refs.text(st.text, `A sticky note on ${name.charAt(0).toLowerCase()}${name.slice(1)}`, about);
+    for (const st of readStickies(v)) refs.text(st.text, `A sticky note on ${name.charAt(0).toLowerCase()}${name.slice(1)}`, { ...about, note: st.id });
     if (opts.unreadable && stickyProblems(raw).length) refs.loose(raw, `The sticky notes of ${name.charAt(0).toLowerCase()}${name.slice(1)}`, about);
   }
   refsInDecisions(refs, decisions, !!opts.unreadable);
@@ -173,7 +175,7 @@ export function refsInThreads(threads: readonly CommentThread[], nameOf: (t: Com
   const refs = new Refs();
   for (const t of threads) {
     const name = nameOf(t.target);
-    const about: About = { elements: elementsOf(t.target), ...(t.target.type === "diagram" && { view: t.target.id }) };
+    const about: About = { elements: elementsOf(t.target), ...(t.target.type === "diagram" && { view: t.target.id }), ...(t.target.type === "relationship" && { line: t.target.id }) };
     const where = `A comment about "${name}"`;
     for (const a of t.attachments ?? []) refs.file(a, where, about);
     refs.text(t.text, where, about);

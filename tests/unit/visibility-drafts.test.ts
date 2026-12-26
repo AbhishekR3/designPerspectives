@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { setCommitsOnApply } from "../../src/core/commitSetting.js";
+import { createDecision } from "../../src/core/decisions.js";
 import { diffModels } from "../../src/core/diff.js";
 import { Drafts, registerDraftHooks } from "../../src/core/drafts.js";
 import { GitModels } from "../../src/core/git.js";
@@ -17,6 +18,7 @@ import { presetRoles, projectScopes, saveRoles } from "../../src/core/roles.js";
 import { standIn } from "../../src/core/seenDrafts.js";
 import { setRole, usersPath } from "../../src/core/users.js";
 import { sightOf } from "../../src/core/visibleModel.js";
+import { allViews } from "../../src/core/workspace.js";
 import { reviewHooks } from "../../src/import/review.js";
 import { createHubApp, initHub, servedProjects } from "../../src/server/hub.js";
 import { HIDDEN_COMMIT, HIDDEN_DRAFT, NEEDS_WHOLE, PARTS_HIDDEN } from "../../src/shared/hidingWords.js";
@@ -362,6 +364,31 @@ describe("applying a draft", () => {
     expect(files.get("workspace.json")).toContain("Nicer");
     expect(files.get("workspace.json")).toContain("Search");
     expect(fs.existsSync(path.join(main, "drafts", id))).toBe(false);
+  });
+
+  it("their own with a new flow and a new diagram is theirs to apply and to update, whatever numbers the diagrams get", async () => {
+    for (const moves of [false, true]) {
+      const { ada, gina, draft, dir } = await place();
+      const { id, gina: hers } = await draft(gina, "Plan");
+      await ok(hers.post("/api/flows", { title: "Return" }));
+      await ok(hers.post("/api/elements", { kind: "container", parentId: "bank", name: "Desk" })); // the bank's own diagram comes with it
+      if (moves) await ok(ada.post("/api/flows", { title: "Refund" }));
+      if (moves) await ok(gina.post(`/api/drafts/${id}/rebase`, { choices: [] }));
+      await ok(gina.post(`/api/drafts/${id}/apply`, {}));
+      const { workspace } = new Project(dir);
+      const keys = allViews(workspace).map((v) => v.key);
+      expect(keys).toEqual(expect.arrayContaining(["flow-return", "containers-bank", ...(moves ? ["flow-refund"] : [])]));
+    }
+  });
+
+  it("a decision in their own draft is theirs to apply, also where a hidden one stands between two that everybody sees", async () => {
+    // 0006 replaces the hidden 0002, which replaced 0001: dp works out what replaced 0001 again at the next change of a decision.
+    const { gina, draft, listed } = await place((_ws, _sc, d) => createDecision(d, { title: "Move the vault", affects: ["web"], supersedes: ["0002"], status: "accepted" }));
+    const { id, gina: hers } = await draft(gina, "Plan");
+    await ok(hers.post("/api/decisions", { title: "Write it down", affects: ["web"] }));
+    expect(await listed(gina, id)).toMatchObject({ id, title: "Plan" });
+    await ok(gina.post(`/api/drafts/${id}/apply`, {}));
+    expect((await ok(gina.get("/api/decisions"))).map((d: { title: string }) => d.title)).toContain("Write it down");
   });
 
   it("one that changes a hidden part is refused with one sentence, whether or not something else conflicts, and writes nothing", async () => {

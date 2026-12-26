@@ -307,9 +307,24 @@ function containers(idx: Index): ProducerResult {
   ]);
 }
 
+/**
+ * Whether there is any at all, for a person who sees a part: that they see none says nothing of the whole model, and dp says so whether or
+ * not there is a hidden one (`outcomeInPart`, as on the checklist).
+ */
+const anySeen = (rule: OwnRule, some: boolean): ProducerResult => (some ? { rules: [rule], found: [] } : notRun([rule], HIDDEN_NOT_CHECKED));
+
+/** Every system of their own that they see has a container that they see. */
+function containersSeen(idx: Index, hides: Hides): boolean {
+  const own = ofKind(idx, "softwareSystem").filter((id) => !idx.isExternal(id) && !hides.any([id]));
+  return own.length > 0 && own.every((id) => idx.childrenOf(id).some((child) => !hides.any([child])));
+}
+
+/** A flow that is made of hidden steps only is not there for them. */
+const flowsSeen = (ws: Workspace, hides: Hides): boolean => ws.views.dynamicViews.some((v) => !v.relationships.length || v.relationships.some((step) => !hides.any([step.id])));
+
 /** The checklist's rules as checks, in the order `dp check` prints them: all off until a team switches one on. */
 export function checklistChecks(ctx: RuleContext): Check[] {
-  const { index, review } = ctx;
+  const { index, review, hides } = ctx;
   const imported = (rule: keyof typeof ON_IMPORT, line?: (o: Outcome) => string): Check => ({
     rules: [rule],
     run: () => {
@@ -319,18 +334,30 @@ export function checklistChecks(ctx: RuleContext): Check[] {
     },
   });
   return [
-    withIndex(index, ["people"], (idx) => onProject("people", ON_MODEL.people(idx))),
-    withIndex(index, ["containers"], containers),
+    withIndex(index, ["people"], (idx) =>
+      hides
+        ? anySeen(
+            "people",
+            ofKind(idx, "person").some((id) => !hides.any([id])),
+          )
+        : onProject("people", ON_MODEL.people(idx)),
+    ),
+    withIndex(index, ["containers"], (idx) => (hides ? anySeen("containers", containersSeen(idx, hides)) : containers(idx))),
     withIndex(index, ["code-paths"], (idx) => onElements("code-paths", idx, ON_MODEL["code-paths"](idx), "is not mapped to code", codePathsLine)),
     {
       rules: ["decisions"],
       run: () => {
         if (ctx.decisionsDir !== undefined && decisionsUnlisted(ctx.decisionsDir)) return notRun(["decisions"], DECISIONS_UNLISTED);
         if (!ctx.decisions.length && ctx.noDecisions) return notRun(["decisions"], ctx.noDecisions);
-        return onProject("decisions", decisions(ctx.decisions));
+        return hides
+          ? anySeen(
+              "decisions",
+              ctx.decisions.some((d) => !hides.decision(d.file)),
+            )
+          : onProject("decisions", decisions(ctx.decisions));
       },
     },
-    withIndex(index, ["flows"], () => onProject("flows", flows(ctx.workspace))),
+    withIndex(index, ["flows"], () => (hides ? anySeen("flows", flowsSeen(ctx.workspace, hides)) : onProject("flows", flows(ctx.workspace)))),
     imported("intake", (o) => `${ruleDef("intake").means} ${o.detail}`),
     imported("scan"),
     imported("level-c1"),

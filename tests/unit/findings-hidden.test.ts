@@ -5,6 +5,8 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { createDecision } from "../../src/core/decisions.js";
 import { computeFindings } from "../../src/core/findingChecks.js";
+import { hidesIn } from "../../src/core/findings.js";
+import { createFlow, updateFlow } from "../../src/core/flows.js";
 import { buildIndex, DATA_KEY, getJson } from "../../src/core/modelEdits.js";
 import { modelRun } from "../../src/core/modelRun.js";
 import { initProject, Project } from "../../src/core/project.js";
@@ -15,7 +17,7 @@ import { PRESET_IDS, RULE_IDS, ruleDef } from "../../src/shared/rules.js";
 import { box, flow, line, model, type Obj } from "./detectorFixture.js";
 import { brokenShop, inputOf, put } from "./findingsFixture.js";
 import { tmpDir } from "./helpers.js";
-import { random, SECRET } from "./visibleFixture.js";
+import { byHand, random, SECRET, shop } from "./visibleFixture.js";
 
 /** Whether a text has a name or an ID in it as a whole word: "k1" is not in "k1x0". */
 const names = (text: string, name: string): boolean => new RegExp(`(?<![\\w])${name}(?![\\w])`).test(text);
@@ -158,6 +160,17 @@ describe("the shop with one of every warning, one part hidden after the other", 
     const found = (over = {}) => computeFindings(inputOf(dir, over)).items.filter((i) => JSON.stringify(i.finding).includes("side.ts"));
     expect(found().map((i) => i.finding.rule)).toContain("key-code/name-missing");
     expect(found({ hidden })).toEqual([]);
+  });
+
+  it("a flow of another program, whose key reads like that of a diagram, is told of like any other", () => {
+    const project = shop();
+    project.edit((ws) => updateFlow(ws, createFlow(ws, "Pay"), { steps: [{ relationshipId: "payments--bank", description: "Pay" }] }));
+    const keyed = byHand(project, (ws) => {
+      for (const v of ws.views.dynamicViews) if (v.key === "flow-pay") v.key = "components-pay";
+    });
+    const index = buildIndex(keyed.workspace);
+    const hides = hidesIn(keyed.workspace, index, sightOf(keyed, SECRET).see(keyed).hidden)!;
+    expect(["components-pay", "flow-unlock", "components-vault", "components-gone", "flow-gone"].map(hides.diagram)).toEqual([false, true, true, true, true]);
   });
 
   it("a decision about something the model does not have is not told of: nothing says whether it is hidden or gone", () => {

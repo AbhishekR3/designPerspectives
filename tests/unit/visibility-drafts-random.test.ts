@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { NO_CODE } from "../../src/core/codeFiles.js";
+import { syncSupersedes } from "../../src/core/decisions.js";
 import { ApplyConflict, Drafts, RebaseConflict } from "../../src/core/drafts.js";
 import { ModelError } from "../../src/core/modelEdits.js";
 import { canon, flatten, type Unit, type Units } from "../../src/core/modelUnits.js";
@@ -22,8 +23,10 @@ const KINDS = Object.keys(EDITS);
 
 const unitsOf = (m: ModelParts): Units => flatten(m.workspace, m.sidecar, m.decisions);
 
-/** What a model holds, whatever the order of its parts and the numbers of its views, which the hidden ones among them move. */
-function content(m: ModelParts): Record<string, string> {
+/** What a model holds, whatever the order of its parts and the numbers of its views, which the hidden ones among them move. What replaced a decision is as dp's next edit has it: in a chain of three it settles only then. */
+function content({ workspace, sidecar, decisions }: ModelParts): Record<string, string> {
+  const m = { workspace, sidecar, decisions: structuredClone(decisions) };
+  syncSupersedes(m.decisions);
   const text = (u: Unit): string => (u.t === "view" ? canon({ ...u, v: { ...u.v, order: 0 } }) : canon(u));
   return Object.fromEntries([...unitsOf(m)].map(([key, u]): [string, string] => [key, text(u)]).sort(([a], [b]) => (a < b ? -1 : 1)));
 }
@@ -89,7 +92,7 @@ const open = (root: string, id: string): World => {
 const made = new Map<string, number>();
 
 /** A shop with a draft; main and the draft changed at random. The draft's changes are those a person with the rule can make, or now and then anybody's. */
-function world(seed: number): World & { alone: boolean } {
+function world(seed: number, still = false): World & { alone: boolean } {
   const next = random(seed);
   const n = (below: number): number => Math.floor(next() * below);
   const root = shop().root;
@@ -112,11 +115,11 @@ function world(seed: number): World & { alone: boolean } {
   };
   some(main, n(3), false);
   w.id = w.drafts.create("Plan", "", null, "2026-01-02"); // no day that a decision has
-  const alone = n(4) > 0;
+  const alone = still || n(4) > 0;
   some(w.drafts.get(w.id), 1 + n(4), alone);
   // What they may edit is theirs to apply, update and discard: no edit that was taken shuts them out of their own draft.
   if (alone) expect(w.drafts.info(w.id, w.sight).partial, "their own draft").toBeUndefined();
-  some(main, n(5), false);
+  if (!still) some(main, n(5), false);
   return { ...w, alone };
 }
 
@@ -236,6 +239,14 @@ describe("a random draft in the hands of a person with a rule", () => {
       delete theirs![key];
     }
     expect(ours).toEqual(theirs);
+  });
+
+  it.each(cases)("seed %i, on a main that nobody changed since: what they were let do in the draft is theirs to apply", (seed) => {
+    const { main, drafts, sight, id } = world(seed, true);
+    const was = hiddenPart(main);
+    const applied = outcome(() => drafts.applyAndReport(id, { sight }));
+    expect(applied.ok ? null : applied.error).toBeNull();
+    expect(hiddenPart(main)).toEqual(was);
   });
 
   it("the seeds do try it all", () => {
