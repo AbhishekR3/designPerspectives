@@ -65,7 +65,7 @@ DRF-05, DRF-06, DRF-07, HUB-01, HUB-04, HUB-05, HUB-07, SEC-02, SEC-04, SEC-06 a
 
 ## How it was checked
 
-- **CI.** Every step passed for each part before its merge. 17a, on `ea5e0d3`: 8,302 unit, API and CLI tests, 636 in the files with time budgets, 1,072 browser tests. 17b, on `5af16d5`: 8,483, 637 and 1,081. 17c: TODO-CI. The demo and the package were checked each time.
+- **CI.** Every step passed for each part before its merge. 17a, on `ea5e0d3`: 8,302 unit, API and CLI tests, 636 in the files with time budgets, 1,072 browser tests. 17b, on `5af16d5`: 8,483, 637 and 1,081. 17c, on `5c7f335`: 8,827, 637 and 1,093. The demo and the package were checked each time.
 - **Real git, no stand-in for it.** The tests make real repositories in temporary folders. 17c pushes to a real git server over https on this computer (`tests/unit/gitHttpServer.ts`), which asks for a sign-in at different moments, redirects, refuses or cuts the line, and over ssh to a stand-in for the program `ssh`.
 - **Tests.** `tests/TESTS.csv` went from 7,520 rows to 8,140. Agents that did not build a part wrote its independent tests and its browser tests.
 - **By hand, 17a:** stop 33 of the tour and the rows MT-DRAFT-649, 651, 653, 654 and 655, in a browser and a terminal, with two accounts in a hub.
