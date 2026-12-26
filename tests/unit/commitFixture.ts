@@ -5,6 +5,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 import { commitModel, commitState, type CommitAsk, type CommitOrder } from "../../src/core/gitCommit.js";
+import { gitPlace, isRefused } from "../../src/core/gitPlace.js";
+import { acceptPrograms, programsOf } from "../../src/core/gitPrograms.js";
 import { initProject, Project } from "../../src/core/project.js";
 import type { CommitAnswer, CommitDone } from "../../src/shared/types.js";
 import { tmpDir } from "./helpers.js";
@@ -59,6 +61,15 @@ export function shopRepo(): string {
 }
 
 export const hook = (dir: string, name: string, script: string): string => put(dir, `.git/hooks/${name}`, `#!/bin/sh\n${script}\n`, 0o755);
+
+/** Accept what the repository names, for commits made here. */
+export function accept(dir: string): void {
+  const place = gitPlace(dir);
+  if (isRefused(place)) expect.fail(place.reason);
+  const named = programsOf(place, (t) => t);
+  if (!named || isRefused(named)) expect.fail("no programs");
+  acceptPrograms(place, named.hash, false);
+}
 
 export function askFor(dir: string, over: Partial<CommitAsk> = {}): CommitAsk {
   return { main: new Project(dir), name: path.basename(dir), person: null, here: true, canAccept: true, mask: (text) => text, ...over };

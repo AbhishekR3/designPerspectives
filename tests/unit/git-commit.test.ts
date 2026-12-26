@@ -176,7 +176,7 @@ describe("what goes into a commit", () => {
     expect(done(await commit(dir)).besideTotal).toBe(0);
     expect(git(dir, "show", "HEAD:architecture/big/a.bin")).toBe("CONTENT\n");
     put(dir, "architecture/big/a.bin", "changed\n");
-    expect(commitState(askFor(dir)).refused).toMatchObject({ code: "nothing", reason: expect.stringContaining("Of 1 file dp cannot tell") });
+    expect(commitState(askFor(dir)).refused).toMatchObject({ code: "nothing", reason: expect.stringContaining("1 file may have changed and is left out. dp cannot tell whether it changed") });
   });
 
   it("what a sparse checkout left out is not removed", async () => {
@@ -314,7 +314,7 @@ describe("a commit that a hook refuses", () => {
     hook(dir, "pre-commit", "echo y >> architecture/note.txt; echo x > made.txt; git add -A");
     accept(dir);
     put(dir, "architecture/note.txt", "x\n");
-    expect(done(await commit(dir))).toMatchObject({ files: 1, beside: ["architecture/note.txt", "made.txt"], besideTotal: 2 });
+    expect(done(await commit(dir))).toMatchObject({ files: 2, beside: ["architecture/note.txt", "made.txt"], besideTotal: 2 });
   });
 
   it("a hook after the commit that fails changes nothing: the commit is there", async () => {

@@ -659,9 +659,13 @@ div.start-status:empty {
   padding: 0;
   overflow-wrap: anywhere;
 }
-.commit-files ul {
-  max-height: 200px;
-  overflow-y: auto;
+/* At least 24 px high, to press. */
+.commit-files summary {
+  padding: var(--space-2) 0;
+}
+.commit-onapply .check,
+.commit-programs .check {
+  min-height: 24px;
 }
 .commit-title {
   display: flex;

@@ -2539,7 +2539,13 @@ export interface HistoryEntry {
 
 export interface HistoryList {
   /** Per project: whether it is in a git repository, and what is not committed yet (main model vs HEAD). */
-  projects: { project: string; git: boolean; uncommitted: ChangeSummary | null }[];
+  projects: {
+    project: string;
+    git: boolean;
+    uncommitted: ChangeSummary | null;
+    /** This person may commit its main model from dp: they hold `commit` there, and the server may write. */
+    mayCommit: boolean;
+  }[];
   /** Newest first. */
   commits: HistoryEntry[];
 }
@@ -2564,7 +2570,7 @@ export interface GitPrograms {
   list: GitProgram[];
   /** Somebody accepted exactly these here. */
   accepted: boolean;
-  /** The OK also holds for a commit asked for from another computer. */
+  /** The OK also holds for a commit asked for from another computer, or by a person who may not accept programs. */
   elsewhere: boolean;
   /** This person may accept them with this request (`hub.admin`, in a browser on the computer that runs dp). */
   canAccept: boolean;
@@ -2589,6 +2595,7 @@ export type CommitRefusal =
   | "changed" // not what the person was shown
   | "hook" // git or one of the repository's hooks refused
   | "timeout"
+  | "unclear" // git was started, and dp cannot tell whether the commit was made
   | "failed";
 
 /** A file in `architecture/` that is not as in the last commit. */
@@ -2596,6 +2603,20 @@ export interface CommitFile {
   /** Relative to `architecture/`. */
   path: string;
   change: "added" | "changed" | "removed";
+}
+
+/** A file in `architecture/` that changed, or may have, and that dp leaves to git. */
+export interface LeftToGit {
+  /** Relative to `architecture/`. */
+  path: string;
+  /** "other-form": git keeps it as something else than its bytes (Git LFS, a filter), so dp cannot compare it. "skip-worktree": git was told to leave it as it is, so a commit would not hold it. "kept-out": dp keeps it out of git (code excerpts and typed text in `import/`), and git has it all the same. */
+  why: "other-form" | "skip-worktree" | "kept-out";
+}
+
+/** Whom git names in a commit. */
+export interface GitPerson {
+  name: string;
+  email: string;
 }
 
 /** The fields of a commit message a person writes; dp writes the rest (core/commitMessage.ts). */
@@ -2615,25 +2636,31 @@ export interface CommitState {
   branch: string | null;
   /** The repository: its folder's name, and whether it is the project's folder itself. */
   repository: { name: string; own: boolean } | null;
-  /** The model now against the last commit (against an empty model before the first one). */
+  /** The model now against the last commit (against an empty model before the first one). Null also when the model in the last commit cannot be read. */
   summary: ChangeSummary | null;
   /** Names what is shown here; a commit sends it back, and is refused with "changed" when it does not hold any more. */
   of?: string;
   /** The files, sorted by path, at most 200; `total` counts all. */
   files?: { list: CommitFile[]; total: number };
-  /** Changed files dp cannot compare, because git keeps them in another form (Git LFS, a filter): they are not in the commit. Not there for none. */
+  /** How many files changed, or may have, and are not in the commit because dp leaves them to git. Not there for none. */
   unsure?: number;
+  /** The first 20 of them, with why. */
+  unsureFiles?: LeftToGit[];
   /** The first line's fixed part, `arch(<project>): `, and the suggested text. */
   prefix?: string;
   suggested?: CommitText;
   /** The rest of the message as it will be written, without the title and the why. */
   rest?: string;
   /** Who the commit will name, from git's own settings on the computer that runs dp. */
-  author?: { name: string; email: string };
+  author?: GitPerson;
+  /** Whom git will name as the committer, when that is somebody else than the author. */
+  committer?: GitPerson;
   /** Null when the repository names no program. */
   programs?: GitPrograms | null;
   /** Whether dp commits each time a draft is applied (`.dp/commit.json`, on this computer only). */
   onApply?: boolean;
+  /** `.dp/commit.json` says so, and it does not count: nobody switched it on on this computer (it came with the folder). */
+  onApplyIgnored?: true;
 }
 
 /** `POST /api/commit`. */
@@ -2647,15 +2674,27 @@ export interface CommitDone {
   /** The first line of its message. */
   subject: string;
   branch: string;
-  files: number;
-  /** Files that went in beside those dp asked for, or with another content: one of the repository's hooks did that. At most 20. */
+  /** How many files are in the commit, whoever put them there. Null: dp could not read what is in it. */
+  files: number | null;
+  /** Files that went in beside those dp asked for, or with another content: one of the repository's hooks did that, or they were saved meanwhile. At most 20; none, with their number in `besideTotal`, for a person who may not commit. */
   beside: string[];
   besideTotal: number;
+  /** Files dp asked for that the commit does not hold, named and counted like `beside`. Not there for none. */
+  missing?: string[];
+  missingTotal?: number;
+  /** Files an apply wrote that dp leaves to git, as in `CommitState`. */
+  unsure?: number;
+  unsureFiles?: LeftToGit[];
+  /** The commit is there, and this went wrong after it, in words. */
+  problem?: string;
+  /** The committer, when git names somebody else than the author. */
+  committer?: GitPerson;
 }
 
 /** `POST /api/commit`, and what an apply with "commit when a draft is applied" says of its commit. HTTP 200 also when it was refused by git or a hook. */
 export type CommitAnswer =
-  { ok: true; commit: CommitDone } | { ok: false; code: CommitRefusal; reason: string; /** The last lines a hook or git printed, masked; only for a person with `commit`. */ output?: string };
+  // `output`: the last lines a hook or git printed, masked, when something went wrong; only for a person with `commit`.
+  { ok: true; commit: CommitDone; output?: string } | { ok: false; code: CommitRefusal; reason: string; output?: string };
 
 // ------------------------------------------------------------------ import file (COD-02, Stage B)
 
@@ -3732,8 +3771,8 @@ export interface ApplyThread {
 /** `GET /api/drafts/:id/apply-preview`: the preview, plus the threads about objects the apply removes. */
 export interface ApplyPreviewResponse extends ApplyPreview {
   threads: ApplyThread[];
-  /** There when dp commits after an apply (`CommitState.onApply`): on which branch, or why it would not. */
-  commit?: { branch: string | null; refused: string | null };
+  /** There when dp commits after an apply (`CommitState.onApply`): on which branch, or why it would not. `runsCode`: git may start programs that the repository names (hooks, filters), and this apply writes code files, which they may run. */
+  commit?: { branch: string | null; refused: string | null; runsCode?: true };
 }
 
 /** `POST /api/drafts/:id/apply`: `kept` and `held` are set when an import draft stayed with items not accepted.

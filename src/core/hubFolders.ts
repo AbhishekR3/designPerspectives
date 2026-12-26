@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { BmoNotSecretEntry, HubFoldersAnswer } from "../shared/types.js";
 import { SKIP_DIRS } from "./codeFiles.js";
-import { commitsOnApply } from "./commitSetting.js";
+import { saysOnApply } from "./commitSetting.js";
 import { ARCH_DIR, WORKSPACE_FILE } from "./project.js";
 import { insideFolder } from "./projectRemoval.js";
 import { ACCEPTED_FILE, diffRoles, presetRoles, serializeRoles, usedRoles } from "./roles.js";
@@ -110,16 +110,16 @@ export interface Brought {
 
 /**
  * What `.dp/` of a folder would make dp act on: accepted roles that are not the presets, the "not a secret" list, and commits when a
- * draft is applied. null: nothing. A `.dp/` is outside git by dp's own rule, but a clone, a copy or a zip can still hold one, and dp keeps no record of
- * where these were accepted: a repository could give every viewer of the hub every right in the project. `notSecret`: the
- * folder's list as it would be applied (`readNotSecret`, src/assistant/notSecret.ts); core never imports from the assistant.
+ * draft is applied (which counts only once it was accepted here, commitSetting.ts: a yes is that). null: nothing. A `.dp/` is outside git by
+ * dp's own rule, but a clone, a copy or a zip can still hold one, and dp keeps no record of where the first two were accepted: a
+ * repository could give every viewer of the hub every right in the project. `notSecret`: the folder's list as it would be applied (`readNotSecret`, src/assistant/notSecret.ts); core never imports from the assistant.
  */
 export function broughtSettings(folder: string, notSecret: readonly BmoNotSecretEntry[]): Brought | null {
   const used = usedRoles(folder);
   const roles = used.problem
     ? [`${ACCEPTED_FILE.split(path.sep).join("/")} cannot be read, so nobody could open the project until its roles are accepted again on the server.`]
     : diffRoles(presetRoles(), used.roles).lines;
-  const also = commitsOnApply(folder) ? ["dp would commit each time a draft is applied."] : [];
+  const also = saysOnApply(folder) ? ["dp would commit each time a draft is applied."] : [];
   if (!roles.length && !notSecret.length && !also.length) return null;
   // The definitions themselves too: a sentence about a new role leaves out its lens and what it cannot see.
   const hash = crypto

@@ -6,18 +6,26 @@
  * tracks, and what is new and not ignored. Only the content counts, and whether a file is a link: a link is its target's name, and is
  * never followed.
  *
+ * A change that git would not see must not be listed: the commit would hold less than was shown, or nothing.
+ *
  * - Line ends: a file with CRLF that is the committed one with LF counts as unchanged, whatever the settings say.
- * - Another form: git can keep a file as something else than its bytes (Git LFS, a filter, an encoding). Such a file is counted when
- *   HEAD does not have it; else dp cannot tell, says so, and leaves it to git.
- * - Left out: what is in a `.dp` folder or in a repository of its own, and files that dp is just writing.
+ * - Links on a disk without them (`core.symlinks` off) are plain files that hold the target's name, and count as links.
+ * - Left to git, and said (`unsure`): a file that git keeps as something else than its bytes (Git LFS, a filter, an encoding) and that
+ *   HEAD has, because dp cannot tell whether it changed; a changed file that git was told to leave as it is (skip-worktree); and one that
+ *   git has although dp keeps it out of git (`import/`: excerpts of the code, and what people typed). That such a file is gone is
+ *   committed like any other.
+ * - Left out: what is in a `.dp` folder or in a repository of its own, files that dp is just writing, and what dp keeps out of git and git
+ *   does not have, also when the `.gitignore` in `import/` is gone.
  */
 
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import type { CommitFile } from "../shared/types.js";
+import { keptOutOfGit } from "../import/keptOut.js";
+import { nameInLine } from "../shared/commitWords.js";
+import type { CommitFile, LeftToGit } from "../shared/types.js";
 import { keptInAnotherForm } from "./git.js";
-import { refuse, settingOf, type GitPlace, type Refused } from "./gitPlace.js";
+import { isTrue, refuse, settingOf, type GitPlace, type Refused } from "./gitPlace.js";
 import { gitText, lsTree, type TreeEntry } from "./gitRun.js";
 import { WORKSPACE_FILE } from "./project.js";
 import { entryAt } from "./util.js";
@@ -41,15 +49,16 @@ export interface ChangedFile extends CommitFile {
 export interface FolderChanges {
   /** Sorted by path. */
   files: ChangedFile[];
-  /** How many files may have changed, and dp cannot tell. */
-  unsure: number;
+  /** Files that changed, or may have, and that a commit from dp would not hold. Sorted by path. */
+  unsure: LeftToGit[];
 }
 
 // ------------------------------------------------------------------ the ID of a file
 
 type Algo = "sha1" | "sha256";
 
-const LF_BYTES_MAX = 32 * 1024 * 1024;
+/** A larger file is read piece by piece. */
+const WHOLE_BYTES_MAX = 32 * 1024 * 1024;
 const PIECE = 4 * 1024 * 1024;
 
 const idOf = (algo: Algo, data: Buffer): string => crypto.createHash(algo).update(`blob ${data.length}\0`).update(data).digest("hex");
@@ -73,17 +82,47 @@ export function contentIds(algo: Algo, data: Buffer): string[] {
   return [idOf(algo, data), ...(lf ? [idOf(algo, lf)] : [])];
 }
 
-/** The same for a plain file on disk, a large one piece by piece. Throws when it cannot be read, or is no plain file any more. */
+/** The bytes of an open file from its start, piece by piece; a piece holds until the next one. */
+function* piecesOf(fd: number): Generator<Buffer> {
+  const piece = Buffer.allocUnsafe(PIECE);
+  let at = 0;
+  for (let n = fs.readSync(fd, piece, 0, PIECE, at); n > 0; n = fs.readSync(fd, piece, 0, PIECE, at)) {
+    at += n;
+    yield piece.subarray(0, n);
+  }
+}
+
+const [LF, CR] = [10, 13];
+
+/** `contentIds` of a file too large to hold at once. The ID starts with the size, so what is dropped is counted before it is hashed. */
+function largeIds(algo: Algo, fd: number, size: number): string[] {
+  const raw = crypto.createHash(algo).update(`blob ${size}\0`);
+  let [pairs, last] = [0, 0];
+  for (const piece of piecesOf(fd)) {
+    raw.update(piece);
+    for (let at = piece.indexOf(LF); at >= 0; at = piece.indexOf(LF, at + 1)) if ((at ? piece[at - 1] : last) === CR) pairs++;
+    last = piece.at(-1) ?? last;
+  }
+  if (!pairs) return [raw.digest("hex")];
+  const lf = crypto.createHash(algo).update(`blob ${size - pairs}\0`);
+  let held = false; // the CR at the end of a piece: what follows it is in the next one
+  for (const piece of piecesOf(fd)) {
+    if (held && piece[0] !== LF) lf.update("\r");
+    held = piece.at(-1) === CR;
+    const body = held ? piece.subarray(0, -1) : piece;
+    lf.update(withLf(body) ?? body);
+  }
+  if (held) lf.update("\r");
+  return [raw.digest("hex"), lf.digest("hex")];
+}
+
+/** The same for a plain file on disk. Throws when it cannot be read, or is no plain file any more. */
 function fileIds(algo: Algo, file: string): string[] {
   const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
   try {
     const st = fs.fstatSync(fd);
     if (!st.isFile()) throw new Error("not a plain file");
-    if (st.size <= LF_BYTES_MAX) return contentIds(algo, fs.readFileSync(fd));
-    const hash = crypto.createHash(algo).update(`blob ${st.size}\0`);
-    const piece = Buffer.allocUnsafe(PIECE);
-    for (let n = fs.readSync(fd, piece); n > 0; n = fs.readSync(fd, piece)) hash.update(piece.subarray(0, n));
-    return [hash.digest("hex")];
+    return st.size <= WHOLE_BYTES_MAX ? contentIds(algo, fs.readFileSync(fd)) : largeIds(algo, fd, st.size);
   } finally {
     fs.closeSync(fd);
   }
@@ -144,16 +183,20 @@ export function folderChanges(place: GitPlace, head: string | null): FolderChang
     return link;
   };
 
+  const symlinks = settingOf(place.settings, "core.symlinks");
+  const noLinks = symlinks !== undefined && !isTrue(symlinks);
   const files: ChangedFile[] = [];
+  const unsure: LeftToGit[] = [];
   let bytes = 0;
   for (const file of paths) {
     const rel = file.slice(place.prefix.length);
     const was = tree.get(file);
     const state = list.get(file);
-    if (leftOut(rel) || was?.type === "commit") continue;
+    const keptOut = keptOutOfGit(rel);
+    if (leftOut(rel) || was?.type === "commit" || (keptOut && !was && (state === "?" || state === undefined))) continue;
     const link = linkAbove(file);
     // Git would write to, or read from, where the link leads.
-    if (link !== null) return refuse("outside", `The folder ${link.slice(place.prefix.length)}/ in architecture/ is a link now, and git has files in it. Commit with git.`);
+    if (link !== null) return refuse("outside", `The folder ${nameInLine(link.slice(place.prefix.length))}/ in architecture/ is a link now, and git has files in it. Commit with git.`);
     const at = path.join(place.top, file);
     const st = entryAt(at);
     if (!st || !(st.isFile() || st.isSymbolicLink())) {
@@ -178,18 +221,25 @@ export function folderChanges(place: GitPlace, head: string | null): FolderChang
         if (known.size > KNOWN_MAX) known.delete(known.keys().next().value!); // it holds more than one
       }
     }
-    const sameKind = was !== undefined && (was.mode === LINK_MODE) === st.isSymbolicLink();
+    const sameKind = was !== undefined && ((was.mode === LINK_MODE) === st.isSymbolicLink() || (noLinks && st.isFile()));
     if (sameKind && ids.includes(was.id)) continue;
-    files.push({ path: rel, change: was ? "changed" : "added", ids, unknown: state === "?", otherForm: false, folderNow: false });
+    if (keptOut) unsure.push({ path: rel, why: "kept-out" });
+    // "S" and here all the same: git commits it by no name.
+    else if (state === "S") unsure.push({ path: rel, why: "skip-worktree" });
+    else files.push({ path: rel, change: was ? "changed" : "added", ids, unknown: state === "?", otherForm: false, folderNow: false });
   }
-  const empty = files.find((f) => f.folderNow && !files.some((o) => o.path.startsWith(`${f.path}/`)));
-  if (empty) return refuse("outside", `The file ${empty.path} in architecture/ is a folder now, and git would take nothing in it. Commit with git.`);
+  /** Every folder on the way to one of the files. */
+  const folders = new Set<string>();
+  for (const f of files) for (let dir = path.posix.dirname(f.path); dir !== "." && !folders.has(dir); dir = path.posix.dirname(dir)) folders.add(dir);
+  const empty = files.find((f) => f.folderNow && !folders.has(f.path));
+  if (empty) return refuse("outside", `The file ${nameInLine(empty.path)} in architecture/ is a folder now, and git would take nothing in it. Commit with git.`);
 
   const other = keptInAnotherForm(
     place.top,
     files.filter((f) => f.change !== "removed").map((f) => place.prefix + f.path),
   );
   for (const f of files) f.otherForm = other.has(place.prefix + f.path);
-  const sure = files.filter((f) => f.change !== "changed" || !f.otherForm);
-  return { files: sure.sort(byUnit), unsure: files.length - sure.length };
+  const cannotTell = (f: ChangedFile): boolean => f.change === "changed" && f.otherForm;
+  unsure.push(...files.filter(cannotTell).map((f): LeftToGit => ({ path: f.path, why: "other-form" })));
+  return { files: files.filter((f) => !cannotTell(f)).sort(byUnit), unsure: unsure.sort(byUnit) };
 }

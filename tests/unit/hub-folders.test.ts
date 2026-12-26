@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { notSecretPath, notSecretText, readNotSecret } from "../../src/assistant/notSecret.js";
-import { setCommitsOnApply } from "../../src/core/commitSetting.js";
+import { onApplySetting, setCommitsOnApply } from "../../src/core/commitSetting.js";
 import { broughtSettings, HUB_FOLDERS_MAX, hubFolders } from "../../src/core/hubFolders.js";
 import { initProject } from "../../src/core/project.js";
 import { acceptedPath, presetRoles, rolesFor, serializeRoles, type RoleDef } from "../../src/core/roles.js";
@@ -255,6 +255,22 @@ describe("a folder that brings its own .dp settings", () => {
     expect(asked.status).toBe(409);
     expect(asked.json()).toMatchObject({ detail: expect.stringContaining("commits when a draft is applied"), also: [expect.stringContaining("dp would commit")] });
     await ok(c.post("/api/hub/projects", { id: "cloned", brought: asked.json().hash }));
+    expect(onApplySetting(root)).toBe("on");
+  });
+
+  it("the same setting in a folder that came from another computer counts once the hub's question was answered with yes, and not before", async () => {
+    const dir = newHub();
+    const root = path.join(dir, "cloned");
+    write(path.join(root, "main.ts"));
+    write(path.join(root, ".dp", "commit.json"), '{"onApply": true}');
+    expect(onApplySetting(root)).toBe("ignored");
+    expect(broughtSettings(root, [])?.also).toEqual(["dp would commit each time a draft is applied."]);
+    const c = hubClient(dir);
+    const asked = await c.post("/api/hub/projects", { id: "cloned" });
+    expect(asked.status).toBe(409);
+    expect(onApplySetting(root)).toBe("ignored");
+    await ok(c.post("/api/hub/projects", { id: "cloned", brought: asked.json().hash }));
+    expect(onApplySetting(root)).toBe("on");
   });
 
   it("broken files: a list that cannot be read is not applied, so it brings nothing; broken accepted roles lock everyone out, so they are said", () => {

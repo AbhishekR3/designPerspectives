@@ -113,23 +113,67 @@ describe("refused", () => {
       ["core.worktree", elsewhere],
       ["core.bare", "true"],
       ["extensions.newthing", "true"],
+      ["extensions.refStorage", "files://elsewhere"], // git then keeps the branches and their logs in that place
+      ["extensions.refStorage", ""],
     ] as const) {
       const dir = shopRepo();
+      if (key.startsWith("extensions.")) git(dir, "config", "core.repositoryformatversion", "1");
       git(dir, "config", key, value);
-      if (key === "extensions.newthing") git(dir, "config", "core.repositoryformatversion", "1");
       expect(whyNot(dir).code, key).toBe("outside");
     }
   });
 
+  it("branches kept in another place: nothing is written to the logs there", async () => {
+    const dir = shopRepo();
+    const [refs, victim] = [path.join(tmpDir(), "refs"), put(tmpDir(), "victim", "mine\n")];
+    fs.cpSync(path.join(dir, ".git"), refs, { recursive: true });
+    fs.rmSync(path.join(refs, "logs/refs/heads/main"));
+    fs.symlinkSync(victim, path.join(refs, "logs/refs/heads/main"));
+    git(dir, "config", "core.repositoryformatversion", "1");
+    git(dir, "config", "extensions.refStorage", `files://${refs}`);
+    put(dir, "architecture/note.txt", "x\n");
+    expect(refused(await commit(dir))).toMatchObject({ code: "outside", reason: expect.stringContaining("a form of git that dp does not know") });
+    expect(fs.readFileSync(victim, "utf-8")).toBe("mine\n");
+  });
+
+  it("a branch that is not named plainly: one that stands for another, an odd space at the end, a name that is no text", async () => {
+    const victim = put(tmpDir(), "victim", "mine\n");
+    const linked = (dir: string, log: string) => {
+      const at = path.join(dir, ".git/logs/refs/heads", log);
+      fs.rmSync(at, { force: true });
+      fs.symlinkSync(victim, at);
+    };
+    // HEAD names "mid", which stands for "main": git writes a log for both.
+    const chained = shopRepo();
+    git(chained, "symbolic-ref", "refs/heads/mid", "refs/heads/main");
+    git(chained, "symbolic-ref", "HEAD", "refs/heads/mid");
+    expect(whyNot(chained)).toMatchObject({ code: "outside", reason: expect.stringContaining("a name that stands for another branch") });
+    linked(chained, "mid");
+    const spaced = shopRepo();
+    git(spaced, "checkout", "-q", "-b", "side\u00a0");
+    expect(placeOf(spaced).branch).toBe("side\u00a0");
+    linked(spaced, "side\u00a0");
+    for (const dir of [chained, spaced]) {
+      put(dir, "architecture/note.txt", "x\n");
+      expect(refused(await commit(dir)).reason).toMatch(/^In the repository's \.git folder, logs\/refs\/heads\/(?:mid|side\u00a0) is a link/);
+    }
+    expect(fs.readFileSync(victim, "utf-8")).toBe("mine\n");
+    const odd = shopRepo();
+    fs.writeFileSync(path.join(odd, ".git/HEAD"), Buffer.concat([Buffer.from("ref: refs/heads/caf"), Buffer.from([0xe9, 0x0a])]));
+    expect(whyNot(odd)).toMatchObject({ code: "outside", reason: expect.stringContaining("characters that dp cannot read") });
+  });
+
   it("a link among what git would write to, and what it leads to stays untouched", async () => {
     const names = ["COMMIT_EDITMSG", "config", "index", "logs", "logs/HEAD", "logs/refs/heads/main", "refs/heads/main", "refs/heads", "objects/ab"];
+    names.push("logs/refs/heads/team/other", "refs/tags/v1", "MERGE_RR", "rr-cache"); // also where git may write only later
     for (const name of names) {
       const dir = shopRepo();
       const at = path.join(dir, ".git", name);
       const victim = path.join(tmpDir(), "victim");
       if (fs.existsSync(at)) fs.renameSync(at, victim);
-      else if (name === "objects/ab") fs.mkdirSync(victim);
+      else if (name === "objects/ab" || name === "rr-cache") fs.mkdirSync(victim);
       else fs.writeFileSync(victim, "mine\n");
+      fs.mkdirSync(path.dirname(at), { recursive: true });
       fs.symlinkSync(victim, at);
       const was = fs.statSync(victim).isFile() ? fs.readFileSync(victim) : null;
       put(dir, "architecture/note.txt", "x\n");
@@ -151,6 +195,46 @@ describe("refused", () => {
     const [dir, other] = [shopRepo(), shopRepo()];
     vi.stubEnv("GIT_DIR", path.join(other, ".git"));
     expect(whyNot(dir).code).toBe("outside");
+  });
+});
+
+describe("how git spells the model folder", () => {
+  /** A repository with a committed project in a folder of this name. */
+  function projectIn(name: string): { top: string; dir: string } {
+    const top = initRepo(tmpDir());
+    const dir = path.join(top, name);
+    initProject(dir);
+    git(top, "add", "-A");
+    git(top, "commit", "-q", "-m", "first");
+    put(dir, "architecture/note.txt", "x\n");
+    return { top, dir };
+  }
+  const tree = (top: string): string[] => git(top, "ls-tree", "-r", "-z", "--name-only", "HEAD").split("\0").filter(Boolean);
+
+  // On macOS git composes the accents of a name, and the disk gives them back as they were typed.
+  it.each([
+    ["decomposed", "cafe\u0301"],
+    ["composed", "caf\u00e9"],
+  ])("accents in a folder's name, %s", async (_what, name) => {
+    const { top, dir } = projectIn(name);
+    const [folder] = tree(top)[0]!.split("/");
+    expect(placeOf(dir).prefix).toBe(`${folder}/architecture/`);
+    expect(done(await commit(dir))).toMatchObject({ files: 1, besideTotal: 0 });
+    expect(new Set(tree(top).map((f) => f.split("/")[0]))).toEqual(new Set([folder]));
+  });
+
+  it("a folder whose name changed only in upper and lower case, on a disk that takes both for one", async ({ skip }) => {
+    const { top, dir } = projectIn("Shop");
+    if (!fs.existsSync(path.join(top, "SHOP"))) skip(); // two folders there, and a rename like any other
+    fs.renameSync(dir, path.join(top, "shop"));
+    const renamed = path.join(top, "shop");
+    expect(placeOf(renamed).prefix).toBe("Shop/architecture/");
+    expect(done(await commit(renamed))).toMatchObject({ files: 1, besideTotal: 0 });
+    expect(tree(top)).toEqual(["Shop/architecture/designperspectives.json", "Shop/architecture/note.txt", "Shop/architecture/workspace.json"]);
+    // Half of the rename is staged: git has the folder twice.
+    const id = git(top, "rev-parse", "HEAD:Shop/architecture/note.txt").trim();
+    git(top, "update-index", "--add", "--cacheinfo", `100644,${id},shop/architecture/note.txt`);
+    expect(whyNot(renamed)).toMatchObject({ code: "outside", reason: expect.stringContaining("under two spellings") });
   });
 });
 

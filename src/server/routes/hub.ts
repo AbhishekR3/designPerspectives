@@ -15,6 +15,7 @@ import { homeSummary, type HomeProject } from "../../core/homeSummary.js";
 import { history, uncommitted } from "../../core/history.js";
 import type { GitModels } from "../../core/git.js";
 import { projectNotices } from "../../core/notices.js";
+import { NO_ACCESS } from "../../core/users.js";
 import type { Project } from "../../core/project.js";
 import type {
   CredentialBackupAnswer,
@@ -151,6 +152,14 @@ export function whoOf(hub: HubCtx, c: Context): Who {
   return c.get("dpWho") ?? signedOutWho(hub.readOnly);
 }
 
+/** The caller as they act in one project (`id`: null in a server of one project): their role there and its permissions (none without access). */
+export function whoIn(hub: HubCtx, c: Context, p: { id: string | null; root: string }): Who {
+  const who = whoOf(hub, c);
+  if (!who.user) return who;
+  const role = hub.auth.access(who.user.name, p.id, p.root);
+  return { ...who, role: role?.id ?? NO_ACCESS, roleName: role?.name, permissions: role ? [...role.permissions] : [] };
+}
+
 /** 403 unless the request may do hub administration (the hub permission `hub.admin`; everyone when sign-in is off). */
 export function needAdmin(hub: HubCtx, c: Context): void {
   const why = decide("hub.admin", whoOf(hub, c), "main");
@@ -272,19 +281,20 @@ export function registerHub(app: Hono, hub: HubCtx): void {
   app.get("/api/history", (c) => {
     const want = c.req.query("project") || null;
     const limit = Math.max(1, Math.min(100, Number(c.req.query("limit")) || 20));
-    const list: { id: string; project: Project; models: GitModels }[] = [];
+    const list: { id: string; project: Project; models: GitModels; mayCommit: boolean }[] = [];
     for (const e of visibleEntries(hub, c)) {
       if (want && e.id !== want) continue;
       try {
         const x = e.ctx();
-        list.push({ id: e.id, project: x.project, models: x.gitModels });
+        const who = whoIn(hub, c, { id: hub.mode === "hub" ? e.id : null, root: e.root });
+        list.push({ id: e.id, project: x.project, models: x.gitModels, mayCommit: decide("commit", who, "main") === null });
       } catch {
         /* cannot be loaded */
       }
     }
     if (want && !list.length) throw new HttpError(404, `No project "${want}".`);
     return c.json({
-      projects: list.map((p) => ({ project: p.id, git: !!p.models.get(), uncommitted: uncommitted(p.project, p.models) })),
+      projects: list.map((p) => ({ project: p.id, git: !!p.models.get(), uncommitted: uncommitted(p.project, p.models), mayCommit: p.mayCommit })),
       commits: history(list, limit),
     } satisfies HistoryList);
   });

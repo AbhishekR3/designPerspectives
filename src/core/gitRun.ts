@@ -15,10 +15,14 @@
  *
  * Commands run without a shell. A path is taken as it is written, never as a pattern.
  *
+ * Replaced objects (`git replace`) read as their replacement, as in git itself: people join an old history to a new one that way. Only what
+ * is worked out for a commit reads what is really there (`withoutReplacements`).
+ *
  * One request can need many commands, so a repository that is too slow (or made to be) would hold the server for the sum of
  * their time limits. After a command reaches its limit, every command in that repository fails at once for a while (`GitTimeout`).
  */
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -33,6 +37,10 @@ const SAFE_ARGS = [
 
 /** `none` is no protocol's name, so git refuses every connection, a remote helper (`ext::`) and a local one included. */
 const SAFE_ENV = { GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "none", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" };
+
+const asStored = new AsyncLocalStorage<true>();
+/** Do `work` with every object read as it is stored, whatever `refs/replace/` says. Git writes a commit that way for dp (gitWriteRun.ts), so what a commit would hold must be worked out from the same. */
+export const withoutReplacements = <T>(work: () => T): T => asStored.run(true, work);
 
 /** Something a person should know about reading a repository; the message is shown as it is. */
 export class GitError extends Error {}
@@ -90,7 +98,7 @@ export function gitBytes(cwd: string, args: readonly string[], opts: GitRunOptio
   try {
     return execFileSync("git", [...SAFE_ARGS, ...args], {
       cwd,
-      env: { ...process.env, ...SAFE_ENV },
+      env: { ...process.env, ...SAFE_ENV, ...(asStored.getStore() ? { GIT_NO_REPLACE_OBJECTS: "1" } : {}) },
       ...(opts.input === undefined ? {} : { input: opts.input }),
       stdio: [opts.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
       maxBuffer: opts.maxBuffer ?? 128 * 1024 * 1024,

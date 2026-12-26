@@ -104,7 +104,14 @@ describe("the message", () => {
   });
 
   it("has no Why and no last paragraph when there is nothing to say there", () => {
-    expect(commitMessage("arch(shop): ", { title: "x", why: " \n " }, messageRest(changes(), {}, {}))).toBe("arch(shop): x\n\nChanges: 0 added, 0 changed, 0 removed\n");
+    expect(commitMessage("arch(shop): ", { title: "x", why: " \n " }, messageRest(changes(), {}, {}))).toBe("arch(shop): x\n\nChanges: 0 added, 0 changed, 0 removed\n(nothing in the model itself)\n");
+  });
+
+  it("says that the model before could not be read, where the changes would stand", () => {
+    expect(messageRest(null, { comments: 2 }, { by: { how: "Committed-by", name: "Ann" } })).toBe(
+      "Changes: not known\n(dp could not read the model in the commit before)\nAlso: 2 comments\n\nCommitted-by: Ann",
+    );
+    expect(suggestedText(null, { comments: 2 })).toEqual({ title: "repair the model files", why: "" });
   });
 });
 

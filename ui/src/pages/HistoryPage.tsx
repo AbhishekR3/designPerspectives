@@ -105,7 +105,7 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
           {data.projects.map((p) => {
             const changed = !!p.uncommitted && p.uncommitted.added + p.uncommitted.changed + p.uncommitted.removed > 0;
             // With one project shown there is a box without model changes too: comments, drafts or a first commit may be waiting.
-            const mayCommit = p.git && !hub.readOnly;
+            const mayCommit = p.git && p.mayCommit;
             if (!changed && !(mayCommit && data.projects.length === 1)) return null;
             const label = isHub ? `${name.get(p.project) ?? p.project}: ` : "";
             return (

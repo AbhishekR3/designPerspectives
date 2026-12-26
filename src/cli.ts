@@ -49,6 +49,7 @@ import {
 import { ReferenceStore, referencePath } from "./core/reference.js";
 import { REVIEW_LIST } from "./core/designReview.js";
 import { acceptRoles, pendingRoles, projectScopes, RolesError, rolesFor, rolesOnDisk, usedRoles } from "./core/roles.js";
+import { alsoSaid, committedText, ON_APPLY_IGNORED, unsureText } from "./shared/commitWords.js";
 import { HUB_PERMISSIONS, type RoleDef } from "./shared/permissions.js";
 import { isPresetId, PRESET_IDS, type PresetId } from "./shared/rules.js";
 import { buildApp, LOOPBACK_HOSTS } from "./server/app.js";
@@ -732,12 +733,14 @@ export function program(): Command {
     .option("--accept-programs", "Accept the programs this repository names (its hooks and settings) as they are listed now, for commits made on this computer, and go on.")
     .option(
       "--also-elsewhere",
-      "With --accept-programs: also for commits that people ask for in a browser on another computer. A hook runs files of the project, which people can change through drafts.",
+      "With --accept-programs: also for commits that people ask for in a browser on another computer, or without the permission hub.admin. A hook runs files of the project, which people can change through drafts.",
     )
     .action(async (dir: string, o: { message?: string; onApply?: "on" | "off"; acceptPrograms?: boolean; alsoElsewhere?: boolean }) => {
       const project = openProject(dir);
-      const refuse = (...lines: string[]): void => {
-        for (const line of lines) console.error(terminalSafe(line));
+      // Each is one line: a line break in a name must not make another one. `printed`: what git or a hook printed, as it is.
+      const refuse = (lines: string | readonly string[], printed?: string): void => {
+        for (const line of [lines].flat()) console.error(terminalLine(line));
+        if (printed) console.error(terminalSafe(printed));
         process.exitCode = COMMIT_EXIT.refused;
       };
       try {
@@ -762,27 +765,29 @@ export function program(): Command {
         };
         const state = commitState(ask);
         if (o.alsoElsewhere && !o.acceptPrograms) return refuse("--also-elsewhere goes with --accept-programs.");
+        if (state.onApplyIgnored) console.error(`${ON_APPLY_IGNORED} Run dp commit --on-apply on to switch it on.`);
         // Accepted before, for commits made here only: --also-elsewhere widens that.
         const programs = state.programs && (!state.programs.accepted || (o.alsoElsewhere && !state.programs.elsewhere)) ? state.programs : null;
         if (programs && (o.acceptPrograms || !state.refused)) {
           const list = programs.list.map((g) => `  ${g.kind} ${g.name}, from ${g.from}${g.value === undefined ? "" : `: ${g.value}`}`);
-          if (!o.acceptPrograms) return refuse(NOT_ACCEPTED_YET, ...list, "Look at them, then run dp commit --accept-programs. dp asks again when they change.");
+          if (!o.acceptPrograms) return refuse([NOT_ACCEPTED_YET, ...list, "Look at them, then run dp commit --accept-programs. dp asks again when they change."]);
           const place = gitPlace(project.root);
           if (isRefused(place)) return refuse(place.reason);
           acceptPrograms(place, programs.hash, o.alsoElsewhere ?? false);
           console.log(
-            terminalSafe([o.alsoElsewhere ? "Accepted for every commit from dp, also when it is asked for on another computer:" : "Accepted for commits made on this computer:", ...list].join("\n")),
+            [o.alsoElsewhere ? "Accepted for every commit from dp, whoever asks for it and on whichever computer:" : "Accepted for commits made on this computer:", ...list]
+              .map(terminalLine)
+              .join("\n"),
           );
         }
         if (state.refused) return refuse(state.refused.reason);
         const answer = await commitModel(ask, { text: { title: first || (state.suggested?.title ?? ""), why }, of: state.of });
-        if (!answer.ok) return refuse(answer.reason, ...(answer.output ? [answer.output] : []));
-        const { sha, subject, branch, files, beside, besideTotal } = answer.commit;
-        console.log(terminalSafe(`Committed ${files} file${files === 1 ? "" : "s"} as ${sha.slice(0, 7)} on ${branch}: ${subject}`));
-        if (besideTotal) {
-          const rest = besideTotal - beside.length;
-          console.log(terminalSafe(`A hook of this repository also put in, or changed: ${beside.join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`));
-        }
+        if (!answer.ok) return refuse(answer.reason, answer.output);
+        const done = answer.commit;
+        console.log(terminalLine(`${committedText(done).slice(0, -1)}: ${done.subject}`));
+        // What the state left to git was not in the answer: nobody asked for it.
+        for (const line of [...alsoSaid(done).map((s) => s.text), ...(state.unsure ? [unsureText(state.unsure, state.unsureFiles)] : [])]) console.log(terminalLine(line));
+        if (answer.output) console.log(terminalSafe(answer.output));
       } catch (e) {
         if (!(e instanceof ModelError)) throw e;
         refuse(e.message);
@@ -2483,7 +2488,6 @@ function codeAt(codes: GitCodes, ref: string): CodeSource {
   }
 }
 
-/** Open the model in `dir`, or exit: 2 if there is none, 1 if it cannot be read. */
 /** What a commit message calls the project: its ID when it is in a hub (found in the folders above it), else its folder's name. */
 function projectName(root: string): string {
   const real = fs.realpathSync(root);
@@ -2499,6 +2503,7 @@ function projectName(root: string): string {
   return path.basename(real);
 }
 
+/** Open the model in `dir`, or exit: 2 if there is none, 1 if it cannot be read. */
 function openProject(dir: string, codeRoot?: string): Project {
   try {
     return new Project(dir, codeRoot ?? null);

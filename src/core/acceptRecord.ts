@@ -1,7 +1,8 @@
 /**
  * What was accepted on this computer, kept next to dp's key file (`keyDir()`), outside every project, so that nothing a clone, a
  * copy or a zip brings can count as accepted: BMO's commands (assistant/commandAccept.ts, COD-08), the lists a project adds
- * (acceptedHere.ts, SEC-02, SEC-03) and the programs a repository names (gitPrograms.ts, DRF-07). One file for each.
+ * (acceptedHere.ts, SEC-02, SEC-03), the programs a repository names (gitPrograms.ts, DRF-07) and committing when a draft is applied
+ * (commitSetting.ts, DRF-07). One file for each.
  *
  *   {"version": 1, "accepted": {"<real path of a folder>": {"hash": "<sha256>", "at": "<ISO time>"}}}
  *

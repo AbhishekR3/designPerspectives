@@ -4,11 +4,13 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { findingId } from "../../src/core/ackData.js";
 import { acknowledgeFinding } from "../../src/core/acknowledgements.js";
 import { checkProject, dataAccessWarnings } from "../../src/core/cliReports.js";
 import { ChecklistStore, checklistPath } from "../../src/core/checklist.js";
+import { folderChanges } from "../../src/core/commitFiles.js";
+import { gitPlace, isRefused } from "../../src/core/gitPlace.js";
 import { CommentStore, commentsPath } from "../../src/core/comments.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { reviewable } from "../../src/core/designReview.js";
@@ -28,7 +30,7 @@ import { laterCards, planInterview } from "../../src/import/interview.js";
 import { scanRepo } from "../../src/import/scan.js";
 import { accessMatrix } from "../../src/shared/dataAccess.js";
 import { PRESET_IDS, RULE_IDS } from "../../src/shared/rules.js";
-import { CHECKLIST_RULES, type CharacteristicsResponse, type DesignReviewResponse, type FindingsResponse, type ImportFile, type MetricsResponse } from "../../src/shared/types.js";
+import { CHECKLIST_RULES, type CharacteristicsResponse, type CommitState, type DesignReviewResponse, type FindingsResponse, type ImportFile, type MetricsResponse } from "../../src/shared/types.js";
 import { stableJson } from "../../src/core/util.js";
 import { dumpWorkspace, readWorkspace } from "../../src/core/workspace.js";
 import { DEFAULT_CHARACTERISTICS } from "../../src/core/designPerspectivesFile.js";
@@ -122,6 +124,11 @@ const BASE_BUDGET = {
   // Wave 18, arm64, Apple M6, 2026-12-25, three runs or more, while other programs ran beside them. At least 5x.
   rebasePreview: 2_000, // measured 268 to 350 ms: an update from main on model M with 500 rows, all chosen, so it merges and compares too
   applyUndo: 2_500, // measured 350 to 450 ms: the apply of a draft that changes 500 components of model M, with its copy in .dp/trash, and its undo
+  // Wave 17a, arm64, Apple M6, 2026-12-25: GET /api/commit on model L with 600 uncommitted comment threads and drafts' files, in a
+  // repository that holds it.
+  commitFirst: 2_200, // measured 366 to 436 ms, four runs, load average 6 to 8: every file of the model folder is read and hashed
+  commitFolders: 4_000, // measured 716 to 770 ms, four runs, load average 4 to 5: 6,000 files of the last commit that are folders now, with long names. A search through all files for each of them took 47 s for 9,000
+  commitSecond: 1_400, // measured 231 to 264 ms, at least 5x like the first: the same again, with the IDs kept
 };
 const BUDGET = Object.fromEntries(Object.entries(BASE_BUDGET).map(([k, v]) => [k, v * scaleFactor])) as typeof BASE_BUDGET;
 const TIMEOUT = 120_000;
@@ -950,5 +957,63 @@ describe("GET /api/findings on large projects (Wave 6)", () => {
     expect(r.notChecked.flatMap((n) => n.rules)).toEqual([]);
     expect(r.findings.some((f) => f.rule === "code/unmapped")).toBe(true);
     expect(r.findings.filter((f) => f.rule.startsWith("key-code/"))).toEqual([]);
+  });
+});
+
+describe.skipIf(!RUN_L)("committing model L: 600 files of comments and drafts that are not in the last commit (Wave 17a)", () => {
+  afterAll(() => vi.unstubAllEnvs());
+
+  it("answers GET /api/commit, first and again", { timeout: 300_000 }, async () => {
+    // Neither the person's git settings nor their key folder.
+    vi.stubEnv("GIT_CONFIG_GLOBAL", "/dev/null");
+    vi.stubEnv("GIT_CONFIG_NOSYSTEM", "1");
+    vi.stubEnv("XDG_CONFIG_HOME", tmp());
+    for (const as of ["AUTHOR", "COMMITTER"]) {
+      vi.stubEnv(`GIT_${as}_NAME`, "ana");
+      vi.stubEnv(`GIT_${as}_EMAIL`, "ana@example.com");
+    }
+    const root = tmp();
+    writeLargeProject(root, SIZE_L);
+    const git = (...args: string[]): void => void execFileSync("git", args, { cwd: root, stdio: "ignore" });
+    git("init", "-q", "-b", "main", "--template=");
+    git("add", "-A");
+    git("commit", "-q", "-m", "first");
+    const comments = new CommentStore(commentsPath(root));
+    for (let i = 0; i < 500; i++) comments.add({ kind: "comment", target: { type: "element", id: "s01-c01" }, text: `Why ${i}?`, author: "ana" });
+    const drafts = new Drafts(new Project(root));
+    for (let i = 0; i < 20; i++) drafts.create(`Plan ${i}`);
+    // dp keeps the ID of a file only once it has been still for two seconds.
+    const written = Date.now();
+    await vi.waitUntil(() => Date.now() - written > 2100, { timeout: 5000, interval: 50 });
+    const app = createApp(root);
+    const look = async (): Promise<CommitState> => (await (await app.request("/api/commit")).json()) as CommitState;
+    const first = await timed("L GET /api/commit, first look", BUDGET.commitFirst, look);
+    expect(first.refused).toBeNull();
+    expect(first.files!.total).toBeGreaterThanOrEqual(600);
+    expect(first.files!.list).toHaveLength(200);
+    const again = await timedBest("L GET /api/commit, again", BUDGET.commitSecond, look);
+    expect(again.of).toBe(first.of);
+  });
+
+  it("goes through thousands of files that are folders now", { timeout: 300_000 }, async () => {
+    const root = tmp();
+    const many = path.join(root, "architecture", ...["a", "b", "c"].map((c) => c.repeat(200)));
+    writeLargeProject(root, { ...SIZE_L, systems: 1 });
+    fs.mkdirSync(many, { recursive: true });
+    const files = Array.from({ length: 6000 }, (_, i) => path.join(many, `f${i}`));
+    for (const f of files) fs.writeFileSync(f, "x\n");
+    const git = (...args: string[]): string => execFileSync("git", args, { cwd: root, encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] });
+    git("init", "-q", "-b", "main", "--template=");
+    git("add", "-A");
+    git("-c", "user.name=ana", "-c", "user.email=ana@example.com", "commit", "-q", "-m", "first");
+    for (const f of files) {
+      fs.rmSync(f);
+      fs.mkdirSync(f);
+      fs.writeFileSync(path.join(f, "in"), "y\n");
+    }
+    const place = gitPlace(root);
+    if (isRefused(place)) expect.fail(place.reason);
+    const changes = await timedBest("6,000 files that are folders now", BUDGET.commitFolders, () => folderChanges(place, git("rev-parse", "HEAD").trim()));
+    expect(isRefused(changes) ? changes.reason : changes.files.length).toBe(12_000);
   });
 });

@@ -54,8 +54,24 @@ export function gitWriteEnv(env: NodeJS.ProcessEnv, protocols = "none"): Record<
 
 const settings = (...list: string[]): string[] => list.flatMap((s) => ["-c", s]);
 
-/** Before every command: nothing watches the folder, nothing cleans up in the background, and only a real repository counts. */
-const WRITE_ARGS = ["--no-pager", ...settings("core.fsmonitor=false", "maintenance.auto=false", "gc.auto=0", "diff.ignoreSubmodules=all", "safe.bareRepository=explicit")];
+/**
+ * Before every command: nothing watches the folder, nothing cleans up in the background, and only a real repository counts. Recorded
+ * conflict solutions (rerere) stay out of it: after a commit git writes them to the files that `.git/MERGE_RR` names, which can be any
+ * file. Nor does git look into submodules for a status: that starts programs of theirs that nobody was shown (gitSubmodules.ts).
+ */
+const WRITE_ARGS = [
+  "--no-pager",
+  ...settings(
+    "core.fsmonitor=false",
+    "maintenance.auto=false",
+    "gc.auto=0",
+    "rerere.enabled=false",
+    "diff.ignoreSubmodules=all",
+    "status.submoduleSummary=false",
+    "log.showSignature=false",
+    "safe.bareRepository=explicit",
+  ),
+];
 
 /** What is kept of what git and the hooks print: more than is ever shown, so that masking sees whole lines. */
 const KEPT_BYTES = 64 * 1024;
@@ -73,6 +89,10 @@ export interface GitWriteCall {
    * each path instead (`literalPath`).
    */
   hooks: boolean;
+  /** Settings for this command alone, over all others: "name=value". */
+  settings?: readonly string[];
+  /** What git's own log of where HEAD was (`git reflog`) says of this command, in place of "commit". The hooks get it too, and with it the git commands in them. */
+  reflog?: string;
   protocols?: string;
   signal?: AbortSignal;
 }
@@ -83,9 +103,9 @@ export const literalPath = (p: string): string => `:(literal)${p}`;
 /** Run one git command that writes, inside a `gitJob`. It is started before this returns, so what the caller checked just before still holds. */
 export function runGitWrite(call: GitWriteCall): Promise<ChildOutcome> {
   return runChild({
-    argv: ["git", ...WRITE_ARGS, ...(call.hooks ? [] : ["--literal-pathspecs", ...settings("core.hooksPath=/dev/null")]), ...call.args],
+    argv: ["git", ...WRITE_ARGS, ...settings(...(call.settings ?? [])), ...(call.hooks ? [] : ["--literal-pathspecs", ...settings("core.hooksPath=/dev/null")]), ...call.args],
     cwd: call.top,
-    env: gitWriteEnv(process.env, call.protocols),
+    env: { ...gitWriteEnv(process.env, call.protocols), ...(call.reflog === undefined ? {} : { GIT_REFLOG_ACTION: call.reflog }) },
     stdin: call.input ?? "",
     timeoutMs: call.timeoutMs,
     maxStdoutBytes: 16 * 1024 * 1024,
@@ -104,6 +124,9 @@ export class GitBusy extends Error {}
 
 /** The repositories where a job goes on, by the real path of the folder their work trees share (`GitPlace.common`). */
 const jobs = new Set<string>();
+
+/** Whether dp runs git to change this repository now. Null: there is none. */
+export const gitRunsIn = (common: string | null): boolean => common !== null && jobs.has(common);
 
 /** Why a job cannot start in this repository now, or null. */
 export function gitBusy(common: string): string | null {

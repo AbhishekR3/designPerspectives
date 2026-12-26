@@ -1,7 +1,10 @@
 /** Committing the model folder (DRF-07) in words: the panel on the History page, the Apply dialog and the undo notice. Pure. */
 
-import type { CommitAnswer, CommitDone, CommitFile, CommitText, GitProgram } from "../../../src/shared/types.js";
-import { plural } from "./plural.js";
+import { alsoSaid, doneText } from "../../../src/shared/commitWords.js";
+import type { ApplyPreviewResponse, CommitAnswer, CommitFile, CommitText, GitProgram } from "../../../src/shared/types.js";
+
+// What dp says of a commit itself is shared with `dp commit`.
+export { alsoSaid, besideText, committedText, committerText, doneText, missingText, ON_APPLY_IGNORED, unsureText } from "../../../src/shared/commitWords.js";
 
 /** The longest first line of a commit message, in characters (the server cuts a longer one). */
 export const SUBJECT_MAX = 72;
@@ -9,37 +12,30 @@ export const SUBJECT_MAX = 72;
 /** A commit's short name, as `git log --oneline` shows it. */
 const short = (sha: string): string => sha.slice(0, 7);
 
-export const committedText = (c: CommitDone): string => `Committed ${plural(c.files, "file")} as ${short(c.sha)} on ${c.branch}.`;
-
-/** What a hook put into the commit beside what dp asked for, or null. The server names the first of them only. */
-export function besideText(c: CommitDone): string | null {
-  if (!c.besideTotal) return null;
-  const more = c.besideTotal - c.beside.length;
-  const names = `${c.beside.join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
-  return `A hook of this repository also put ${plural(c.besideTotal, "file")} in, or changed ${c.besideTotal === 1 ? "it" : "them"}: ${names}.`;
-}
-
-/** What became of the commit made when a draft was applied. A refusal never undoes the apply, so it says so first. */
-export function applyCommitText(a: CommitAnswer): string {
-  if (!a.ok) return `The draft is applied, but dp did not commit it. ${a.reason}`;
-  const beside = besideText(a.commit);
-  return beside ? `${committedText(a.commit)}\n${beside}` : committedText(a.commit);
-}
+/** What became of the commit made when a draft was applied. A refusal never undoes the apply, so it says so first. "unclear": nobody knows whether dp committed it. */
+export const applyCommitText = (a: CommitAnswer): string =>
+  a.ok ? doneText(a.commit) : a.code === "unclear" ? `The draft is applied. ${a.reason}` : `The draft is applied, but dp did not commit it. ${a.reason}`;
+/** Whether there is more to read in that than that the commit was made. */
+export const commitSays = (a: CommitAnswer): boolean => !a.ok || alsoSaid(a.commit).length > 0;
 
 /** Said before an apply, when dp commits after it. */
-export function applyPreviewCommit(c: { branch: string | null; refused: string | null }): string {
+export function applyPreviewCommit(c: NonNullable<ApplyPreviewResponse["commit"]>): string {
   if (c.refused) return `dp would commit this, but: ${c.refused}`;
-  return c.branch ? `dp will commit this on the branch ${c.branch}.` : "dp will commit this.";
+  const said = c.branch ? `dp will commit this on the branch ${c.branch}.` : "dp will commit this.";
+  return c.runsCode ? `${said} The programs that the repository names run then, and they may start code that this draft writes: look at its code files first.` : said;
 }
 
-/** Said after an undo or a redo of an apply that dp had committed. */
-export const afterUndoCommit = (way: "undo" | "redo", sha: string): string => `The commit ${short(sha)} stays. What ${way} wrote is a new change that is not committed yet.`;
+/** Said while a draft is applied. The hooks of a repository can take minutes. */
+export const applyingText = (commits: boolean): string => (commits ? "Applying, then committing. The hooks of the repository can take a while." : "Applying…");
+
+/** Said after an undo of an apply that dp had committed. A redo says nothing: it writes again what the commit holds. */
+export const afterUndoCommit = (sha: string): string => `The commit ${short(sha)} stays. What undo wrote is a new change that is not committed yet.`;
 
 /** How long the first line is, with its fixed part, and whether it is cut. Counted in characters, not in UTF-16 units. */
 export function titleHint(prefix: string, title: string): { text: string; over: boolean } {
   const n = [...`${prefix}${title.trim()}`].length;
   const over = n > SUBJECT_MAX;
-  const text = `${n} of ${SUBJECT_MAX} characters in the first line, "${prefix.trim()}" included.`;
+  const text = `${n} of ${SUBJECT_MAX} characters in the first line.`;
   return { text: over ? `${text} The rest of the line is cut off.` : text, over };
 }
 
@@ -60,10 +56,6 @@ export const repositoryText = (r: { name: string; own: boolean }): string => (r.
 export const authorText = (a: { name: string; email: string }): string =>
   `The commit will name ${a.name} <${a.email}>. This comes from git's own settings on the computer that runs dp, not from who is signed in here.`;
 
-/** Said of files that git keeps in another form, such as Git LFS: dp cannot tell whether they changed, so it leaves them out. */
-export const unsureText = (n: number): string =>
-  `${plural(n, "more file")} may have changed. git keeps ${n === 1 ? "it" : "them"} in another form (Git LFS or a filter), so dp cannot tell and leaves ${n === 1 ? "it" : "them"} out: commit ${n === 1 ? "it" : "them"} with git.`;
-
 const CHANGE_WORDS: Record<CommitFile["change"], string> = { added: "new", changed: "changed", removed: "removed" };
 export const fileChange = (f: CommitFile): string => CHANGE_WORDS[f.change];
 
@@ -73,5 +65,7 @@ export const programText = (p: GitProgram): string => `${p.kind === "hook" ? "Ho
 export const PROGRAMS_INTRO =
   "This repository names programs that git would start on the computer that runs dp. dp commits only after somebody there has accepted them, and asks again when they change.";
 export const PROGRAMS_SCRIPTS = "Scripts inside the project that a hook calls are not covered by this.";
+/** The people an OK for commits made here only leaves out. */
+export const PROGRAMS_OTHERS = "asked for from another computer, or by someone without the permission to run the hub";
 export const PROGRAMS_ELSEWHERE_RISK = "Hooks run files of the project, and people who plan code changes in drafts can change those files.";
 export const PROGRAMS_SOMEONE_ELSE = "Someone with the permission to run the hub must accept them on the computer that runs dp, or with `dp commit --accept-programs` there.";

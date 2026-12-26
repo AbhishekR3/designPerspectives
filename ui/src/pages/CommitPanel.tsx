@@ -7,14 +7,18 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { api, ApiError } from "../api";
 import {
+  alsoSaid,
   authorText,
-  besideText,
   committedText,
+  committerText,
+  doneText,
   fileChange,
   isTyped,
+  ON_APPLY_IGNORED,
   programText,
   PROGRAMS_ELSEWHERE_RISK,
   PROGRAMS_INTRO,
+  PROGRAMS_OTHERS,
   PROGRAMS_SCRIPTS,
   PROGRAMS_SOMEONE_ELSE,
   repositoryText,
@@ -26,7 +30,8 @@ import { errorMessage, notify } from "../common/notify";
 import { plural } from "../common/plural";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import { Modal } from "../panels/formParts";
-import type { CommitDone, CommitState, CommitText, GitPrograms } from "../types";
+import { Words } from "./PeopleTab";
+import type { CommitAnswer, CommitState, CommitText, GitPrograms } from "../types";
 
 /** Why the last press of Commit made none. */
 interface Failure {
@@ -40,11 +45,13 @@ export function CommitPanel({ project, name, onCommitted, onClose }: { project: 
   const [typed, setTyped] = useState<Partial<CommitText>>({});
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
-  const [done, setDone] = useState<CommitDone | null>(null);
+  const [done, setDone] = useState<Extract<CommitAnswer, { ok: true }> | null>(null);
   const ids = { prefix: useId(), hint: useId(), title: useId(), why: useId(), programs: useId(), waits: useId() };
   const [accepted, setAccepted] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
   const doneRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const failureRef = useRef<HTMLDivElement>(null);
   const open = useRef(true);
   useEffect(() => {
     open.current = true;
@@ -79,35 +86,58 @@ export function CommitPanel({ project, name, onCommitted, onClose }: { project: 
     if (focused.current || !suggested) return;
     focused.current = true;
     const at = document.activeElement;
-    if (!at || at === document.body || at.closest(".modal-head") || at.getAttribute("role") === "dialog") titleRef.current?.focus();
+    // Cancel is where the dialog puts the focus while it has no field yet.
+    if (!at || at === document.body || at === cancelRef.current || at.closest(".modal-head") || at.getAttribute("role") === "dialog") titleRef.current?.focus();
   }, [suggested]);
+  // Reading git again can take away what had the focus (the Commit button, a switch): it stays in the dialog.
+  useEffect(() => {
+    if (state && !done && document.activeElement === document.body) (titleRef.current ?? cancelRef.current)?.focus();
+  }, [state, done]);
+  // At a small window or a high zoom the reason stands above what is in view.
+  useEffect(() => {
+    if (failure) failureRef.current?.scrollIntoView({ block: "nearest" });
+  }, [failure]);
   useEffect(() => {
     if (done) doneRef.current?.focus();
   }, [done]);
 
+  // A hook can also fail after the commit was made.
+  const output = failure?.output ?? done?.output;
   const programs = state?.programs ?? null;
   const waitsForPrograms = !!programs && !programs.accepted;
-  const why = !state?.of ? null : waitsForPrograms ? "Accept the programs above first." : !text.title.trim() ? "Write a title first." : null;
+  const why = !state?.of
+    ? null
+    : waitsForPrograms
+      ? programs.canAccept
+        ? "Accept the programs above first."
+        : "The programs above have to be accepted first."
+      : !text.title.trim()
+        ? "Write a title first."
+        : null;
 
   // The block with the button goes away with the OK: the focus moves on to the title.
   const acceptedNow = () => {
     setAccepted(true);
-    titleRef.current?.focus();
+    (titleRef.current ?? cancelRef.current)?.focus();
   };
 
   const commit = async () => {
     if (busy || why || !state?.of) return;
     setBusy(true);
     setFailure(null);
+    // A status region is read as a whole: what was said once is not left in it.
+    setAccepted(false);
     try {
       const r = await api.commit(project, { title: text.title, why: text.why, of: state.of });
       // Closed meanwhile: what happened is still said.
-      if (!open.current) notify.report(r.ok ? [committedText(r.commit), besideText(r.commit)].filter(Boolean).join("\n") : `dp did not commit. ${r.reason}`);
+      if (!open.current) notify.report(r.ok ? doneText(r.commit) : r.code === "unclear" ? r.reason : `dp did not commit. ${r.reason}`);
       if (r.ok) {
-        setDone(r.commit);
+        setDone(r);
         onCommitted();
       } else {
         setFailure({ text: r.reason, output: r.output });
+        // There is a new commit, whoever made it: the list behind the dialog has to show it.
+        if (r.code === "unclear") onCommitted();
         await load();
       }
     } catch (e) {
@@ -128,28 +158,38 @@ export function CommitPanel({ project, name, onCommitted, onClose }: { project: 
         {!state && !loadError && <p className="muted">Reading git…</p>}
         {busy && <p className="muted">Committing… This can take a while when the repository has hooks.</p>}
         {accepted && !done && <p data-testid="gitcommit-accepted">The programs are accepted.</p>}
+        {state && !done && !state.can && (
+          <p className="warn-note" data-testid="gitcommit-cannot">
+            You cannot commit here. That needs the commit permission in this project, on a server that is not read-only.
+          </p>
+        )}
+        {state?.refused && !done && (
+          <p className="warn-note" data-testid="gitcommit-refused">
+            <Words text={state.refused.reason} />
+          </p>
+        )}
         {done && (
           <>
-            <p data-testid="gitcommit-done">{committedText(done)}</p>
-            {done.besideTotal > 0 && (
-              <p className="warn-note" data-testid="gitcommit-beside">
-                {besideText(done)}
+            <p data-testid="gitcommit-done">{committedText(done.commit)}</p>
+            {alsoSaid(done.commit).map((s) => (
+              <p key={s.about} className="warn-note" data-testid={`gitcommit-${s.about}`}>
+                {s.text}
               </p>
-            )}
+            ))}
           </>
         )}
       </div>
-      <div role="alert">
+      <div role="alert" ref={failureRef}>
         {loadError && <p className="error-text">Could not read git: {loadError}</p>}
         {failure && (
           <p className="error-text" data-testid="gitcommit-failure">
-            {failure.text}
+            <Words text={failure.text} />
           </p>
         )}
       </div>
-      {failure?.output && (
-        <pre className="commit-output" tabIndex={0} aria-label="What git or the hook printed" data-testid="gitcommit-output">
-          {failure.output}
+      {output && (
+        <pre className="commit-output" role="group" tabIndex={0} aria-label="What git or the hook printed" data-testid="gitcommit-output">
+          {output}
         </pre>
       )}
       {state && !done && (
@@ -160,14 +200,14 @@ export function CommitPanel({ project, name, onCommitted, onClose }: { project: 
               {state.branch && `Branch ${state.branch}.`}
             </p>
           )}
-          {!state.can && (
-            <p className="warn-note" data-testid="gitcommit-cannot">
-              You cannot commit here. That needs the commit permission in this project, on a server that is not read-only.
-            </p>
-          )}
           {state.author && (
             <p className="muted small" data-testid="gitcommit-author">
               {authorText(state.author)}
+            </p>
+          )}
+          {state.committer && (
+            <p className="warn-note" data-testid="gitcommit-committer">
+              {committerText(state.committer)}
             </p>
           )}
           {state.files && state.files.total > 0 && (
@@ -187,7 +227,7 @@ export function CommitPanel({ project, name, onCommitted, onClose }: { project: 
           )}
           {!!state.unsure && (
             <p className="muted small" data-testid="gitcommit-unsure">
-              {unsureText(state.unsure)}
+              {unsureText(state.unsure, state.unsureFiles)}
             </p>
           )}
           {state.of && (
@@ -209,6 +249,10 @@ export function CommitPanel({ project, name, onCommitted, onClose }: { project: 
                 <span id={ids.hint} className={titleHint(state.prefix ?? "", text.title).over ? "commit-over" : "muted"} data-testid="gitcommit-title-hint">
                   {titleHint(state.prefix ?? "", text.title).text}
                 </span>
+                {/* The count is not read at each key; going over the limit is said once. */}
+                <span className="sr-only" role="status">
+                  {titleHint(state.prefix ?? "", text.title).over ? "The first line is too long. The rest of it is cut off." : ""}
+                </span>
               </div>
               <label className="field" htmlFor={ids.why}>
                 <span>Why (you can leave this empty)</span>
@@ -217,7 +261,7 @@ export function CommitPanel({ project, name, onCommitted, onClose }: { project: 
               {state.rest && (
                 <div className="field">
                   <span aria-hidden="true">dp adds this to the message</span>
-                  <pre className="commit-output" tabIndex={0} aria-label="What dp adds to the message" data-testid="gitcommit-rest">
+                  <pre className="commit-output" role="group" tabIndex={0} aria-label="What dp adds to the message" data-testid="gitcommit-rest">
                     {state.rest}
                   </pre>
                 </div>
@@ -227,7 +271,7 @@ export function CommitPanel({ project, name, onCommitted, onClose }: { project: 
           {programs && !programs.accepted && <Programs project={project} programs={programs} id={ids.programs} reload={load} onAccepted={acceptedNow} />}
           {programs?.accepted && programs.canAccept && (
             <SavedSwitch
-              label="Start this repository's programs also for commits asked for from another computer"
+              label={`Start this repository's programs also for commits ${PROGRAMS_OTHERS}`}
               hint={PROGRAMS_ELSEWHERE_RISK}
               on={programs.elsewhere}
               save={(elsewhere) => api.acceptPrograms(project, { hash: programs.hash, elsewhere })}
@@ -236,12 +280,14 @@ export function CommitPanel({ project, name, onCommitted, onClose }: { project: 
             />
           )}
           {state.can && state.onApply !== undefined && (
-            <SavedSwitch label="Commit each time a draft is applied" on={state.onApply} save={(on) => api.commitOnApply(project, on)} reload={load} testId="gitcommit-onapply" />
-          )}
-          {state.refused && (
-            <p className="warn-note" data-testid="gitcommit-refused">
-              {state.refused.reason}
-            </p>
+            <SavedSwitch
+              label="Commit each time a draft is applied"
+              hint={state.onApplyIgnored && ON_APPLY_IGNORED}
+              on={state.onApply}
+              save={(on) => api.commitOnApply(project, on)}
+              reload={load}
+              testId="gitcommit-onapply"
+            />
           )}
         </>
       )}
@@ -258,7 +304,7 @@ export function CommitPanel({ project, name, onCommitted, onClose }: { project: 
           </button>
         ) : (
           <>
-            <button type="button" onClick={() => void confirmLeave().then((ok) => ok && onClose())} data-testid="gitcommit-cancel">
+            <button ref={cancelRef} type="button" onClick={() => void confirmLeave().then((ok) => ok && onClose())} data-testid="gitcommit-cancel">
               Cancel
             </button>
             {state?.can && !state.refused && state.of && (
@@ -320,7 +366,7 @@ function Programs({ project, programs, id, reload, onAccepted }: { project: stri
         <>
           <label className="check">
             <input type="checkbox" checked={elsewhere} onChange={(e) => setElsewhere(e.target.checked)} aria-describedby={riskId} data-testid="gitcommit-elsewhere" />
-            Also for commits asked for from another computer
+            Also for commits {PROGRAMS_OTHERS}
           </label>
           <p className="muted small" id={riskId}>
             {PROGRAMS_ELSEWHERE_RISK}
@@ -331,7 +377,7 @@ function Programs({ project, programs, id, reload, onAccepted }: { project: stri
         </>
       ) : (
         <p className="warn-note" data-testid="gitcommit-accept-elsewhere">
-          {PROGRAMS_SOMEONE_ELSE}
+          <Words text={PROGRAMS_SOMEONE_ELSE} />
         </p>
       )}
     </section>

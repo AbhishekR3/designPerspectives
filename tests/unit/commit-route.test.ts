@@ -2,12 +2,14 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { initProject } from "../../src/core/project.js";
 import type { AppOptions } from "../../src/server/app.js";
 import { createHubApp, initHub } from "../../src/server/hub.js";
 import type { CommitState } from "../../src/shared/types.js";
 import { filesIn, git, head, hook, initRepo, message, ownGitWorld, put, shopRepo } from "./commitFixture.js";
+import { gitPlace, isRefused } from "../../src/core/gitPlace.js";
+import { gitJob } from "../../src/core/gitWriteRun.js";
 import { Client, client, ok, tmpDir } from "./helpers.js";
 
 ownGitWorld();
@@ -148,14 +150,44 @@ describe("accepting the programs of a repository", () => {
     expect(await ok(accept(c, true))).toMatchObject({ elsewhere: true });
     await ok(commit(away));
   });
+
+  it("on this computer counts for people with hub.admin only: a connection from here can be anybody's", async () => {
+    const dir = withHook();
+    git(dir, "config", "commit.gpgsign", "true");
+    git(dir, "config", "gpg.program", "false"); // a program that cannot sign
+    const c = local(dir, { users: true });
+    const roles = (await ok((await c.as("architect")).get("/api/roles"))).roles as { id: string; permissions: string[] }[];
+    await ok((await c.as("architect")).put("/api/roles", { roles: roles.map((x) => (x.id === "engineer" ? { ...x, permissions: [...x.permissions, "commit"] } : x)) }));
+    const [owner, other] = [await c.as("architect"), await c.as("engineer")];
+    await ok(accept(owner));
+    expect((await stateOf(owner)).refused).toBeNull();
+    expect((await stateOf(other)).refused).toMatchObject({ code: "programs", reason: expect.stringContaining("by someone with the permission `hub.admin`") });
+    expect((await commit(other)).status).toBe(409);
+    await ok(accept(owner, true));
+    expect((await ok(commit(other))).ok, "the owner's key signs nothing for somebody else").toBe(true);
+    put(dir, "architecture/note.txt", "y\n");
+    expect((await ok(commit(owner))).ok).toBe(false);
+  });
+
+  it("no answer holds a sign-in that is in the name of a setting", async () => {
+    const dir = withHook();
+    for (const key of ["url.https://ann:s3cr3t@example.com/.insteadOf", "http.https://ann:s3cr3t@example.com/.proxy", "remote.https://ann:s3cr3t@example.com/.uploadpack"])
+      git(dir, "config", key, "x");
+    const c = local(dir);
+    const state = await c.get("/api/commit");
+    expect((state.json() as CommitState).programs?.list.map((p) => p.name)).toEqual(expect.arrayContaining(["url.….insteadof", "http.….proxy", "remote.….uploadpack"]));
+    const accepted = await accept(c);
+    const made = await commit(c);
+    for (const r of [state, accepted, made]) expect([r.status, r.text.includes("s3cr3t")]).toEqual([200, false]);
+  });
 });
 
 describe("committing when a draft is applied", () => {
   /** A draft with one new system, in a project that commits on apply. */
-  async function withDraft(c: Client, title = "Add payments"): Promise<string> {
+  async function withDraft(c: Client, title = "Add payments", system = "Payments"): Promise<string> {
     await ok(c.put("/api/commit/on-apply", { on: true }));
     const { id } = await ok(c.post("/api/drafts", { title, description: "Asked for." }));
-    await element(c.at(`draft:${id}`), "Payments");
+    await element(c.at(`draft:${id}`), system);
     return id;
   }
 
@@ -198,6 +230,7 @@ describe("committing when a draft is applied", () => {
     // Someone whose role applies drafts and does not commit.
     const roles = (await ok(architect.get("/api/roles"))).roles as { id: string; permissions: string[] }[];
     await ok(architect.put("/api/roles", { roles: roles.map((x) => (x.id === "engineer" ? { ...x, permissions: [...x.permissions, "draft.apply", "draft.edit.any", "edit"] } : x)) }));
+    await ok(accept(architect, true)); // this person may not accept programs, so the OK has to be for others too
     const answer = await ok((await c.as("engineer")).post(`/api/drafts/${id}/apply`, {}));
     expect(answer.commit).toEqual({ ok: false, code: "hook", reason: expect.any(String) });
     fs.rmSync(path.join(dir, ".git/hooks"), { recursive: true });
@@ -215,6 +248,175 @@ describe("committing when a draft is applied", () => {
     expect((await ok(c.post(`/api/drafts/${id}/apply`, {}))).commit.ok).toBe(true);
     expect(filesIn(dir)).toEqual([`architecture/attachments/${used.hash}.txt`, "architecture/workspace.json"]);
     expect((await stateOf(c)).files?.list.map((f) => f.path)).toEqual([`attachments/${unused.hash}.txt`]);
+  });
+
+  it("an apply that was undone, taken again and committed again names the new commit", async () => {
+    const dir = shopRepo();
+    const c = local(dir);
+    const id = await withDraft(c);
+    await ok(c.post(`/api/drafts/${id}/apply`, {}));
+    const first = head(dir);
+    await ok(c.post("/api/undo"));
+    await ok(commit(c)); // without it
+    expect((await ok(c.post("/api/redo"))).applied, "no commit on the branch holds it now").not.toHaveProperty("commit");
+    await ok(commit(c));
+    expect(head(dir)).not.toBe(first);
+    expect((await ok(c.post("/api/undo"))).applied).toMatchObject({ commit: head(dir).slice(0, 7) });
+    // And with no commit in between: a later one that holds it.
+    await ok(c.post("/api/redo"));
+    await element(c, "Stock");
+    await ok(commit(c));
+    await ok(c.post("/api/undo"));
+    expect((await ok(c.post("/api/undo"))).applied).toMatchObject({ commit: head(dir).slice(0, 7) });
+  });
+
+  it("says what it left to git, with names only for people who may commit; the same apply again says nothing", async () => {
+    const dir = shopRepo();
+    vi.stubEnv("GIT_CONFIG_GLOBAL", put(tmpDir(), "gitconfig", '[filter "same"]\n\tclean = cat\n'));
+    put(dir, ".gitattributes", "architecture/decisions/* filter=same\n");
+    const c = local(dir, { users: true });
+    const architect = await c.as("architect");
+    await ok(architect.post("/api/decisions", { title: "Use a queue" }));
+    git(dir, "add", "-A", "architecture");
+    git(dir, "commit", "-q", "-m", "a decision");
+    const [decision] = (await ok(architect.get("/api/decisions"))) as { id: string }[];
+    const id = await withDraft(architect);
+    await ok(architect.at(`draft:${id}`).put(`/api/decisions/${decision!.id}`, { context: "Orders come in bursts." }));
+    const { commit: made } = await ok(architect.post(`/api/drafts/${id}/apply`, {}));
+    expect(made).toMatchObject({ ok: true, commit: { files: 1, unsure: 1, unsureFiles: [{ path: expect.stringMatching(/^decisions\//), why: "other-form" }] } });
+    // Undone and applied again, everything but that file is in git already.
+    await ok(architect.post("/api/undo"));
+    const again = await ok(architect.post(`/api/drafts/${id}/apply`, {}));
+    expect(again.commit).toEqual({
+      ok: false,
+      code: "nothing",
+      reason: "What the apply wrote is in files that dp leaves to git: git keeps them in another form (Git LFS or a filter), or was told to leave them as they are. Commit them with git.",
+    });
+
+    const plain = shopRepo();
+    const p = local(plain);
+    const one = await withDraft(p);
+    expect((await ok(p.post(`/api/drafts/${one}/apply`, {}))).commit.ok).toBe(true);
+    await ok(p.post("/api/undo"));
+    expect(await ok(p.post(`/api/drafts/${one}/apply`, {}))).not.toHaveProperty("commit");
+  });
+
+  it("tells a person without commit how many files are not as they should be, and names none", async () => {
+    const dir = shopRepo();
+    hook(dir, "pre-commit", "echo x > hooked.txt; git add hooked.txt; git reset -q -- architecture/decisions");
+    const c = local(dir, { users: true });
+    const architect = await c.as("architect");
+    const roles = (await ok(architect.get("/api/roles"))).roles as { id: string; permissions: string[] }[];
+    await ok(architect.put("/api/roles", { roles: roles.map((x) => (x.id === "engineer" ? { ...x, permissions: [...x.permissions, "draft.apply", "draft.edit.any", "edit"] } : x)) }));
+    await ok(accept(architect, true));
+    vi.stubEnv("GIT_COMMITTER_NAME", "Robot");
+    const applied = async (as: string) => {
+      fs.rmSync(path.join(dir, "hooked.txt"), { force: true });
+      const id = await withDraft(architect, `Plan of ${as}`, `System of ${as}`);
+      await ok(architect.at(`draft:${id}`).post("/api/decisions", { title: `Decision of ${as}` }));
+      const r = await (await c.as(as)).post(`/api/drafts/${id}/apply`, {});
+      git(dir, "commit", "-q", "--no-verify", "-m", "without it");
+      return r;
+    };
+    expect((await ok(Promise.resolve(await applied("architect")))).commit.commit).toMatchObject({
+      beside: ["hooked.txt"],
+      besideTotal: 1,
+      missing: [expect.stringMatching(/^architecture\/decisions\//)],
+      missingTotal: 1,
+      committer: { name: "Robot" },
+    });
+    const seen = await applied("engineer");
+    const { commit: said } = seen.json() as { commit: { ok: boolean; commit: object } };
+    expect(said.commit).toMatchObject({ beside: [], besideTotal: 1, missingTotal: 1 });
+    expect(Object.keys(said.commit).sort()).toEqual(["beside", "besideTotal", "branch", "files", "missingTotal", "sha", "subject"]);
+    expect(JSON.stringify(said)).not.toMatch(/hooked|decisions|Robot/);
+  });
+
+  it("the history of one project says whether this person may commit", async () => {
+    const dir = shopRepo();
+    const may = async (c: Client): Promise<unknown> => (await ok(c.get("/api/history"))).projects;
+    expect(await may(local(dir))).toMatchObject([{ mayCommit: true }]);
+    expect(await may(client(dir, { readOnly: true }))).toMatchObject([{ mayCommit: false }]);
+    const c = local(dir, { users: true });
+    expect(await may(await c.as("architect"))).toMatchObject([{ mayCommit: true }]);
+    expect(await may(await c.as("engineer"))).toMatchObject([{ mayCommit: false }]);
+    expect(await may(await client(dir, { users: true, readOnly: true }).as("architect"))).toMatchObject([{ mayCommit: false }]);
+  });
+
+  it("a setting that came with the folder does not count, and is said", async () => {
+    const dir = shopRepo();
+    put(dir, ".dp/commit.json", '{"onApply": true}');
+    const c = local(dir);
+    expect(await stateOf(c)).toMatchObject({ onApply: false, onApplyIgnored: true });
+    const { id } = await ok(c.post("/api/drafts", { title: "Plan" }));
+    await element(c.at(`draft:${id}`), "Payments");
+    const at = head(dir);
+    expect(await ok(c.get(`/api/drafts/${id}/apply-preview`))).not.toHaveProperty("commit");
+    expect(await ok(c.post(`/api/drafts/${id}/apply`, {}))).not.toHaveProperty("commit");
+    expect(head(dir)).toBe(at);
+    await ok(c.put("/api/commit/on-apply", { on: true }));
+    const on = await stateOf(c);
+    expect(on.onApply).toBe(true);
+    expect(on).not.toHaveProperty("onApplyIgnored");
+  });
+
+  it("a draft that writes code: the preview says that a hook or a filter may start it, and it is not applied while dp runs git there", async () => {
+    const dir = shopRepo();
+    const c = local(dir);
+    const id = await withDraft(c);
+    await ok(c.at(`draft:${id}`).post("/api/code/file", { path: "src/run.ts", content: "export {};\n" }));
+    const preview = async (code = "1") => (await ok(c.get(`/api/drafts/${id}/apply-preview?code=${code}`))).commit;
+    expect(await preview(), "no hooks").toEqual({ branch: "main", refused: null });
+    hook(dir, "pre-commit", "exit 0");
+    expect(await preview(), "refused anyway").toEqual({ branch: "main", refused: expect.stringContaining("nobody has accepted them") });
+    await ok(accept(c));
+    expect(await preview()).toEqual({ branch: "main", refused: null, runsCode: true });
+    expect(await preview("0")).toEqual({ branch: "main", refused: null });
+    // A filter is started for a commit too. A setting that starts nothing is no reason to warn.
+    fs.rmSync(path.join(dir, ".git/hooks/pre-commit"));
+    git(dir, "config", "commit.gpgsign", "false");
+    await ok(accept(c));
+    expect(await preview()).toEqual({ branch: "main", refused: null });
+    git(dir, "config", "filter.style.clean", "./tools/style.sh");
+    await ok(accept(c));
+    expect(await preview()).toEqual({ branch: "main", refused: null, runsCode: true });
+
+    const place = gitPlace(dir);
+    if (isRefused(place)) expect.fail(place.reason);
+    let end = (): void => {};
+    const job = gitJob(place.common, () => new Promise<void>((resolve) => (end = resolve)));
+    try {
+      const r = await c.post(`/api/drafts/${id}/apply`, {});
+      expect([r.status, r.json().detail]).toEqual([
+        409,
+        "dp is running git in this repository at the moment, and this draft writes code files that a hook may be using. Nothing was applied. Try again when that has ended.",
+      ]);
+      expect(fs.existsSync(path.join(dir, "src/run.ts"))).toBe(false);
+      expect((await ok(c.get("/api/state"))).drafts.map((d: { id: string }) => d.id)).toContain(id);
+    } finally {
+      end();
+      await job;
+    }
+    expect((await ok(c.post(`/api/drafts/${id}/apply`, {}))).commit).toMatchObject({ ok: true, commit: { besideTotal: 0 } });
+    expect(fs.existsSync(path.join(dir, "src/run.ts"))).toBe(true);
+
+    // Undoing it, and taking it again, writes the code folder too.
+    for (const way of ["undo", "redo"] as const) {
+      const busy = gitJob(place.common, () => new Promise<void>((resolve) => (end = resolve)));
+      try {
+        const r = await c.post(`/api/${way}`);
+        expect([r.status, r.json().detail]).toEqual([
+          409,
+          `dp is running git in this repository at the moment, and this ${way} writes code files that a hook may be using. Nothing was changed. Try again when that has ended.`,
+        ]);
+        expect(fs.existsSync(path.join(dir, "src/run.ts"))).toBe(way === "undo");
+      } finally {
+        end();
+        await busy;
+      }
+      expect((await ok(c.post(`/api/${way}`))).applied).toMatchObject({ title: expect.any(String) });
+      expect(fs.existsSync(path.join(dir, "src/run.ts"))).toBe(way === "redo");
+    }
   });
 
   it("without a repository the apply goes ahead and says so", async () => {

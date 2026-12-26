@@ -2,6 +2,7 @@
 
 import type { Context, Hono } from "hono";
 import { searchGate } from "../../assistant/fileGate.js";
+import { AppliedDraft } from "../../core/applyStep.js";
 import { backtrack, type HistorySources } from "../../core/backtrack.js";
 import { wrongIds } from "../../core/checklist.js";
 import { DiskCode, NO_CODE } from "../../core/codeFiles.js";
@@ -12,6 +13,7 @@ import { version, type StepWay } from "../../core/project.js";
 import type { ChangeSet, UndoneApply, UndoResponse } from "../../shared/types.js";
 import { decide } from "../auth.js";
 import { codePair, HttpError, state, type Ctx, type Selection } from "../routeContext.js";
+import { noCodeDuringGit } from "./commit.js";
 
 export function registerRead(app: Hono, ctx: Ctx): void {
   const { project, drafts, gitModels, readOnly, sel } = ctx;
@@ -47,6 +49,7 @@ export function registerRead(app: Hono, ctx: Ctx): void {
 /**
  * Undo and redo of the selected (editable) model. A step that is the apply of a draft also changes the code folder, the drafts
  * and the comments, so it asks for `draft.apply` on top of the route's own rule (DRF-01); refused, the step stays where it is.
+ * So does one that writes code files while dp runs git there (409).
  */
 export function registerHistory(app: Hono, ctx: Ctx): void {
   const { writable, who } = ctx;
@@ -58,6 +61,7 @@ export function registerHistory(app: Hono, ctx: Ctx): void {
       const refused = decide("draft.apply", who(c), "main");
       if (refused) throw new HttpError(403, `The ${way === "undo" ? "last change on main" : "change to do again"} is ${next.what ?? "the apply of a draft"}. ${refused}`);
     }
+    if (next instanceof AppliedDraft && next.codeWritten().length) noCodeDuringGit(ctx, way);
     const step = model.step(way);
     const applied = step?.effect?.kind === "apply" ? (step.report as UndoneApply) : null;
     return c.json({ ok: step !== null, ...(applied ? { applied } : {}) } satisfies UndoResponse);

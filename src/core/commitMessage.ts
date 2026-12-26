@@ -1,5 +1,5 @@
 /**
- * The message of a commit dp makes (DRF-07). The same input gives the same bytes. Pure: no file, no git, no Node.
+ * The message of a commit dp makes (DRF-07). The same input gives the same bytes. Pure: it reads no file and starts no program.
  *
  *   arch(<project>): <title>
  *
@@ -17,7 +17,9 @@
  * - Everything a person or a file can say is put on one line first, so no name and no title can end a line of the message. The why
  *   keeps its lines: each after the first starts with two spaces, and an empty one is dropped, so none of them can look like a line
  *   that dp writes.
- * - The last paragraph is dp's alone: git reads it as the trailers of the commit.
+ * - The last paragraph is dp's alone: git reads it as the trailers of the commit. It is not there when dp knows neither a draft nor a
+ *   person, and then git looks at the paragraph before it. Git takes that for trailers when every line has the form of one, so with no
+ *   change to list it says so in a line that has not: `(nothing in the model itself)`, or that the model before could not be read.
  */
 
 import type { ChangeSet, CommitText, ObjectChange } from "../shared/types.js";
@@ -140,11 +142,17 @@ export interface Trailers {
   by?: { how: "Applied-by" | "Committed-by"; name: string };
 }
 
-/** Everything after the title and the why. */
-export function messageRest(cs: ChangeSet, also: AlsoCounts, trailers: Trailers): string {
+function changesIn(cs: ChangeSet | null): string[] {
+  if (cs === null) return ["Changes: not known", "(dp could not read the model in the commit before)"];
   const { added, changed, removed } = cs.summary;
+  const lines = changeLines(cs);
+  return [`Changes: ${added} added, ${changed} changed, ${removed} removed`, ...(lines.length ? lines : ["(nothing in the model itself)"])];
+}
+
+/** Everything after the title and the why. `cs` null: the model in the commit before cannot be read. */
+export function messageRest(cs: ChangeSet | null, also: AlsoCounts, trailers: Trailers): string {
   const words = alsoKinds(also).map((k) => ALSO[k][1](also[k] ?? 0));
-  const changes = [`Changes: ${added} added, ${changed} changed, ${removed} removed`, ...changeLines(cs), ...(words.length ? [`Also: ${words.join(", ")}`] : [])];
+  const changes = [...changesIn(cs), ...(words.length ? [`Also: ${words.join(", ")}`] : [])];
   const by = trailers.by && oneLine(trailers.by.name);
   const last = [...(trailers.draft ? [`Draft: ${oneLine(trailers.draft)}`] : []), ...(trailers.by && by ? [`${trailers.by.how}: ${by}`] : [])];
   return [changes.join("\n"), ...(last.length ? [last.join("\n")] : [])].join("\n\n");
@@ -165,8 +173,9 @@ export const messageSubject = (prefix: string, title: string): string => cut(`${
 export const commitMessage = (prefix: string, text: CommitText, rest: string): string =>
   `${[messageSubject(prefix, text.title), whyParagraph(text.why), rest].filter((p) => p !== null).join("\n\n")}\n`;
 
-/** What a person is offered as the text of a commit. */
-export function suggestedText(cs: ChangeSet, also: AlsoCounts): CommitText {
+/** What a person is offered as the text of a commit. `cs` null: the model in the commit before cannot be read. */
+export function suggestedText(cs: ChangeSet | null, also: AlsoCounts): CommitText {
+  if (cs === null) return { title: "repair the model files", why: "" };
   const all = allOf(cs);
   const [only] = all;
   if (only && all.length === 1) return { title: `${{ added: "add", changed: "change", removed: "remove" }[only.change]} ${wordsOf(only)}`, why: "" };

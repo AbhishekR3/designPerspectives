@@ -2,7 +2,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { api, ApiError } from "../api";
 import { errorMessage } from "../common/notify";
-import { applyCommitText, applyPreviewCommit } from "../common/commitText";
+import { applyCommitText, applyingText, applyPreviewCommit, commitSays } from "../common/commitText";
 import { Modal } from "../panels/formParts";
 import { BmoSheet } from "../common/BmoSheet";
 import type { AppState, ApplyPreviewResponse, ApplyResponse, CodingPlan, Conflict, InterviewSection, ReviewState } from "../types";
@@ -62,6 +62,7 @@ export function ApplyDialog({
   const [result, setResult] = useState<{ r: ApplyResponse; accepted: number | null; names: Map<string, string>; next: InterviewSection | null } | null>(null);
   const part = useRef<Promise<string | null> | null>(null);
   const aboutId = useId();
+  const commitAheadId = useId();
   // Asked while the draft is there: once it is applied, nothing says which part it was made from.
   useEffect(() => {
     part.current = guided ? partOf(draftId) : null;
@@ -108,6 +109,7 @@ export function ApplyDialog({
   // The server says when no item is accepted: then nothing is applied, whatever else the draft changed (positions, styles, tag groups).
   const nothing = !!held && held.nothingAccepted;
   const apply = async () => {
+    if (busy) return;
     if (beforeApply && !(await beforeApply())) return;
     setBusy(true);
     try {
@@ -115,8 +117,7 @@ export function ApplyDialog({
       const r = await api.applyDraft(draftId, withCode, deleteThreads && conflicts.length === 0 ? mine.map((t) => t.id) : []);
       const from = r.kept ? null : ((await part.current) ?? null);
       const next = from ? await partAfter(from) : null;
-      const commitSays = !!r.commit && (!r.commit.ok || r.commit.commit.besideTotal > 0);
-      if (next || commitSays || r.threadsDeleted.length || r.threadsKept.length || r.renumbered?.length || r.undo === "model" || r.notes?.length) {
+      if (next || (r.commit && commitSays(r.commit)) || r.threadsDeleted.length || r.threadsKept.length || r.renumbered?.length || r.undo === "model" || r.notes?.length) {
         setResult({ r, accepted, names: new Map((preview?.threads ?? []).map((t) => [t.id, t.targetName])), next });
         return;
       }
@@ -173,14 +174,13 @@ export function ApplyDialog({
             </>
           )}
           {result.r.commit && (
-            <>
-              <p data-testid="apply-commit-result">{applyCommitText(result.r.commit)}</p>
-              {!result.r.commit.ok && result.r.commit.output && (
-                <pre className="commit-output" tabIndex={0} aria-label="What git or the hook printed" data-testid="apply-commit-output">
-                  {result.r.commit.output}
-                </pre>
-              )}
-            </>
+            <div data-testid="apply-commit-result">
+              {applyCommitText(result.r.commit)
+                .split("\n")
+                .map((line) => (
+                  <p key={line}>{codeSpans(line)}</p>
+                ))}
+            </div>
           )}
           {result.r.undo === "model" && <p data-testid="apply-undo-model">{undoModelOnly(result.r.undoReason)}</p>}
           {result.r.notes?.length > 0 && (
@@ -191,10 +191,16 @@ export function ApplyDialog({
             </ul>
           )}
         </div>
+        {/* Outside the description above: what a hook printed is read when the focus is moved to it, not with the title. */}
+        {result.r.commit?.output && (
+          <pre className="commit-output" role="group" tabIndex={0} aria-label="What git or the hook printed" data-testid="apply-commit-output">
+            {result.r.commit.output}
+          </pre>
+        )}
         {result.next && <p>The draft is in the main model. The guided import can go on from here.</p>}
         <div className="modal-actions">
           <span className="spacer" />
-          <button className={result.next ? undefined : "primary"} onClick={() => onApplied(result.r, result.accepted)} data-testid="apply-result-done">
+          <button className={result.next ? undefined : "primary"} data-autofocus={result.next ? undefined : true} onClick={() => onApplied(result.r, result.accepted)} data-testid="apply-result-done">
             Done
           </button>
           {result.next && (
@@ -207,12 +213,13 @@ export function ApplyDialog({
     );
   return (
     <>
-      <Modal title={`Apply "${title}" to the main model`} onClose={onClose} wide>
+      {/* Not closed while it applies: the answer, a refused commit included, is shown here and nowhere else. */}
+      <Modal title={`Apply "${title}" to the main model`} onClose={() => !busy && onClose()} wide>
         {note && <p data-testid="apply-which">{note}</p>}
         {!preview && !error && <p className="muted">Checking…</p>}
         {preview && preview.code.length > 0 && (
           <label className="check" title="Without this, only the model changes are applied; write the code yourself (see the coding plan)">
-            <input type="checkbox" checked={withCode} onChange={(e) => setWithCode(e.target.checked)} data-testid="apply-with-code" />
+            <input type="checkbox" checked={withCode} disabled={busy} onChange={(e) => setWithCode(e.target.checked)} data-testid="apply-with-code" />
             Also write the {preview.code.length} planned code edit{preview.code.length === 1 ? "" : "s"} to the code folder
           </label>
         )}
@@ -325,18 +332,30 @@ export function ApplyDialog({
             {empty ? <p className="muted">The draft changes nothing.</p> : <ChangeList changes={cs} />}
           </>
         )}
-        {preview?.commit && conflicts.length === 0 && !nothing && <p data-testid="apply-commit">{applyPreviewCommit(preview.commit)}</p>}
+        {preview?.commit && conflicts.length === 0 && !nothing && (
+          <p id={commitAheadId} data-testid="apply-commit">
+            {codeSpans(applyPreviewCommit(preview.commit))}
+          </p>
+        )}
         <div className="modal-actions">
           <button onClick={() => setSummaryOpen(true)} disabled={!preview} title="BMO writes a short summary of this draft for a pull request" data-testid="apply-summary">
             Summary for a pull request
           </button>
-          <span className="spacer" />
-          <button onClick={onClose}>Cancel</button>
+          {/* Always there, so that a screen reader hears it when the text comes. */}
+          <span className="spacer muted small" role="status" data-testid="apply-busy">
+            {busy && applyingText(!!preview?.commit)}
+          </span>
+          {/* Not `disabled` while it applies: the focus stays on the button that was pressed, in the dialog. */}
+          <button onClick={() => !busy && onClose()} aria-disabled={busy}>
+            Cancel
+          </button>
           <button
             className="primary"
             onClick={apply}
-            disabled={!preview || conflicts.length > 0 || busy || nothing}
+            disabled={!preview || conflicts.length > 0 || nothing}
+            aria-disabled={busy}
             title={nothing ? "Nothing is accepted yet" : undefined}
+            aria-describedby={preview?.commit && conflicts.length === 0 && !nothing ? commitAheadId : undefined}
             aria-busy={busy}
             data-testid="apply-confirm"
           >
@@ -356,13 +375,13 @@ const STATUS: Record<string, { icon: string; label: string; cls: string }> = {
   unchecked: { icon: "·", label: "Not checked yet", cls: "unchecked" },
 };
 
-/** The draft's coding plan: what to build, and how much of it the code already does. */
-/** A line of the coding plan, which is Markdown too: what stands between backticks is code. A backtick without its pair stays as it is. */
-function withCode(line: string) {
+/** A line of the coding plan, which is Markdown too, or a sentence that names a command: what stands between backticks is code. A backtick without its pair stays as it is. */
+function codeSpans(line: string) {
   const parts = line.split("`");
   return parts.length % 2 ? parts.map((t, n) => (n % 2 ? <code key={n}>{t}</code> : t)) : line;
 }
 
+/** The draft's coding plan: what to build, and how much of it the code already does. */
 export function PlanDialog({ state, draftId, onClose, onSaved }: { state: AppState; draftId: string; onClose(): void; onSaved(): void }) {
   const draft = state.drafts.find((d) => d.id === draftId);
   const [branch, setBranch] = useState(draft?.branch ?? "");
@@ -487,7 +506,7 @@ export function PlanDialog({ state, draftId, onClose, onSaved }: { state: AppSta
                         <div className="plan-title">{i.title}</div>
                         {i.details.map((d, k) => (
                           <div key={k} className="muted small">
-                            {withCode(d)}
+                            {codeSpans(d)}
                           </div>
                         ))}
                         {i.evidence && <div className="small plan-evidence">{i.evidence}</div>}

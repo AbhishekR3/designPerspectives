@@ -63,10 +63,17 @@ export class IndexBefore {
     }
   }
 
-  /** False: dp could not, and git still has the new files marked as to be added. */
+  /**
+   * Put the old bytes back while the index is still as dp's own `add` left it. False: it is not. Also right when nobody knows whether the
+   * commit was made: git writes the index with it, so then it is not as dp left it.
+   */
+  putBackBytes(): boolean {
+    return same(readPlainFile(this.file), this.bytes) || (this.left !== undefined && this.swap(this.left));
+  }
+
+  /** Only after a commit that was not made. False: dp could not, and git still has the new files marked as to be added. */
   async putBack(): Promise<boolean> {
-    if (same(readPlainFile(this.file), this.bytes)) return true;
-    if (this.left !== undefined && this.swap(this.left)) return true;
+    if (this.putBackBytes()) return true;
     // Only what is still as `add --intent-to-add` leaves it: no content yet. A person may have staged the file itself since.
     const empty = gitText(this.place.top, ["hash-object", "-t", "blob", "--stdin"], { input: "" }).trim();
     const now = rowsOf(this.place);

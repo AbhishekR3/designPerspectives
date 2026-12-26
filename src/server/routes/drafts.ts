@@ -13,7 +13,7 @@ import type { ApplyPreviewResponse, ApplyResponse, ApplyThread, CommentThread, R
 import { decide } from "../auth.js";
 import { body, HttpError, needStr, objBody, optStr, strList, type Ctx } from "../routeContext.js";
 import { mayChangeComment } from "./comments.js";
-import { commitAhead, commitApplied } from "./commit.js";
+import { commitAhead, commitApplied, noCodeDuringGit } from "./commit.js";
 
 /** How much of a thread's text the apply offer shows. */
 const OFFER_TEXT = 120;
@@ -117,7 +117,8 @@ export function registerDrafts(app: Hono, ctx: Ctx): void {
   // ?code=0 / {"code": false}: apply the model changes only, not the planned code edits.
   const codeFlag = (v: unknown) => !(v === false || v === "0" || v === "false");
   app.get("/api/drafts/:id/apply-preview", (c) => {
-    const { preview, merged } = drafts.previewWithResult(c.req.param("id"), { code: codeFlag(c.req.query("code")) });
+    const code = codeFlag(c.req.query("code"));
+    const { preview, merged } = drafts.previewWithResult(c.req.param("id"), { code });
     // A merge with conflicts is not applied, so it removes nothing yet.
     const offered = merged ? offerFor(ctx.project.workspace, merged.workspace) : [];
     const nameOf = targetNamesIn(ctx.project.workspace);
@@ -130,7 +131,7 @@ export function registerDrafts(app: Hono, ctx: Ctx): void {
       text: t.text.slice(0, OFFER_TEXT),
       mayDelete: whyNotDelete(c, t) === null,
     }));
-    const commit = commitAhead(ctx, c);
+    const commit = commitAhead(ctx, c, code && preview.code.length > 0);
     return c.json({ ...preview, threads, ...(commit ? { commit } : {}) } satisfies ApplyPreviewResponse);
   });
 
@@ -139,15 +140,19 @@ export function registerDrafts(app: Hono, ctx: Ctx): void {
    * this apply and does not have after it (the offer, computed again against the result), and the person may delete it
    * (`whyNotDelete`). Anything else, and a delete that fails, is listed in `threadsKept` with why; it never undoes the
    * apply. Undoing the apply brings the deleted ones back (DRF-01).
+   * One that writes code files is refused (409) while dp runs git there.
    * `commit`: with "commit when a draft is applied" on, what became of the commit of exactly what the apply wrote (DRF-07).
    */
   app.post("/api/drafts/:id/apply", async (c) => {
     const b = await body(c);
     const sent = isObj(b) && b.deleteThreads !== undefined ? strList(b.deleteThreads, '"deleteThreads"') : [];
     if (sent.length > MAX_THREADS) throw new HttpError(422, `"deleteThreads" can name at most ${MAX_THREADS} threads.`);
+    const id = c.req.param("id");
+    const code = codeFlag(isObj(b) ? b.code : undefined);
+    if (code && drafts.codePlan(id).files().size) noCodeDuringGit(ctx, "apply");
     takeApplied();
-    const outcome = drafts.applyAndReport(c.req.param("id"), {
-      code: codeFlag(isObj(b) ? b.code : undefined),
+    const outcome = drafts.applyAndReport(id, {
+      code,
       threads: {
         store: comments,
         wanted: [...new Set(sent)],

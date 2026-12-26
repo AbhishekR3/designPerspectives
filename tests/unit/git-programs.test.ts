@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { redactText } from "../../src/assistant/redact.js";
 import { gitPlace, isRefused, type GitPlace, type Refused } from "../../src/core/gitPlace.js";
-import { acceptPrograms, HOOK_FILES_MAX, programsOf, programsRefusal, withOk, type NamedPrograms } from "../../src/core/gitPrograms.js";
+import { acceptPrograms, HOOK_FILES_MAX, mayStart, programsOf, programsRefusal, withOk, type NamedPrograms } from "../../src/core/gitPrograms.js";
 import { git, hook, ownGitWorld, put, shopRepo } from "./commitFixture.js";
 import { tmpDir } from "./helpers.js";
 
@@ -43,6 +43,10 @@ describe("what a repository names", () => {
       ["pull.rebase", "true"],
       ["core.protectHFS", "true"],
       ["gc.auto", "0"],
+      ["gc.refs/remotes/*.reflogExpire", "never"],
+      ["status.showUntrackedFiles", "all"],
+      ["core.sparseCheckout", "true"],
+      ["index.sparse", "true"],
     ] as const) {
       git(dir, "config", key, value);
     }
@@ -61,11 +65,36 @@ describe("what a repository names", () => {
       ["alias.commit", "!run.sh"],
       ["commit.gpgsign", "true"],
       ["some.newthing", "1"],
+      // In sections of which most names are harmless: these start a program.
+      ["gc.recentObjectsHook", "run.sh"],
+      ["status.submoduleSummary", "true"],
+      ["pull.twohead", "mine"],
     ];
     for (const [key, value] of settings) git(dir, "config", key, value);
     expect(names(dir).sort()).toEqual(["hook post-commit", "hook pre-commit", ...settings.map(([key]) => `setting ${key.toLowerCase()}`)].sort());
     expect(programs(dir).list.find((p) => p.name === "gpg.program")).toEqual({ kind: "setting", name: "gpg.program", from: ".git/config", value: "run.sh" });
     expect(programs(dir).list.find((p) => p.name === "pre-commit")).toEqual({ kind: "hook", name: "pre-commit", from: ".git/hooks/pre-commit" });
+  });
+
+  it("which of them git may start for a commit: every hook, and every setting that is not known to start nothing then", () => {
+    const starts = (name: string): boolean => mayStart({ kind: "setting", name, from: ".git/config" });
+    expect(mayStart({ kind: "hook", name: "pre-commit", from: ".git/hooks/pre-commit" })).toBe(true);
+    for (const name of ["filter.style.clean", "filter.x.process", "gpg.program", "gpg.ssh.defaultkeycommand", "hook.lint.command", "core.hookspath", "diff.x.textconv", "some.newthing"])
+      expect(starts(name), name).toBe(true);
+    for (const name of [
+      "commit.gpgsign",
+      "user.signingkey",
+      "http.….extraheader",
+      "url.….insteadof",
+      "credential.helper",
+      "remote.origin.pushurl",
+      "push.default",
+      "include.path",
+      "core.fsmonitor",
+      "core.editor",
+      "alias.commit",
+    ])
+      expect(starts(name), name).toBe(false);
   });
 
   it("a hooks folder that the repository's settings name, in the work tree or outside it", () => {
@@ -95,6 +124,25 @@ describe("what a repository names", () => {
     expect(names(dir)).toEqual(["hook pre-commit"]);
   });
 
+  it("the repository's own hooks beside a hooks folder of the person's: those often start them", () => {
+    const dir = shopRepo();
+    const own = tmpDir();
+    put(own, "hooks/pre-commit", '#!/bin/sh\nexec "$(git rev-parse --git-common-dir)/hooks/pre-commit"\n', 0o755);
+    vi.stubEnv("GIT_CONFIG_GLOBAL", put(own, "gitconfig", `[core]\n\thooksPath = ${own}/hooks\n`));
+    expect(found(dir)).toBeNull();
+    hook(dir, "pre-commit", "exit 0");
+    const { hash, list } = programs(dir);
+    expect(list).toEqual([{ kind: "hook", name: "pre-commit", from: ".git/hooks/pre-commit" }]);
+    put(own, "hooks/post-commit", "#!/bin/sh\n", 0o755);
+    expect(programs(dir).hash, "the person's own are theirs to change").toBe(hash);
+    hook(dir, "pre-commit", "exit 1");
+    expect(programs(dir).hash).not.toBe(hash);
+    // Both folders when the one the person's settings name is one of this repository.
+    put(dir, ".githooks/commit-msg", "#!/bin/sh\n", 0o755);
+    vi.stubEnv("GIT_CONFIG_GLOBAL", put(own, "gitconfig2", "[core]\n\thooksPath = .githooks\n"));
+    expect(programs(dir).list.map((p) => p.from)).toEqual([".githooks/commit-msg", ".git/hooks/pre-commit"]);
+  });
+
   it("no value that can hold a sign-in, none of a file outside the repository, and no secret in the others", () => {
     const dir = shopRepo();
     const outside = put(tmpDir(), "extra", "[gpg]\n\tprogram = from-outside\n");
@@ -110,13 +158,49 @@ describe("what a repository names", () => {
     }
     const { list } = programs(dir);
     const values = Object.fromEntries(list.map((p) => [p.name, p.value]));
-    expect(values["http.https://example.com/.extraheader"]).toBeUndefined();
-    expect(values["credential.helper"]).toBeUndefined();
+    expect(values).toMatchObject({ "http.….extraheader": undefined, "url.….insteadof": undefined, "credential.helper": undefined });
     expect(values["core.sshcommand"]).not.toContain("abcdefghijklmnop");
-    expect(values["core.editor"]).toHaveLength(200);
+    expect(values["core.editor"]).toBe(`${"x".repeat(200)}… (300 more characters)`);
     const included = list.find((p) => p.name === "gpg.program");
     expect(included).toEqual({ kind: "setting", name: "gpg.program", from: "extra, a file outside the repository" });
-    expect(JSON.stringify(list)).not.toMatch(/c2VjcmV0|hunter2|from-outside/);
+    expect(JSON.stringify(list)).not.toMatch(/c2VjcmV0|hunter2|from-outside|token/);
+  });
+
+  it("no sign-in in the name of a setting: what stands for an address is left out, and secrets are taken out of the rest", () => {
+    const dir = shopRepo();
+    const at = "https://ann:s3cr3t-w0rd@example.com/";
+    const key = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz";
+    for (const [name, value] of [
+      [`url.${at}.insteadOf`, "https://example.com/"],
+      [`http.${at}.sslVerify`, "false"],
+      [`credential.${at}.helper`, "run.sh"],
+      [`remote.${at}.uploadpack`, "run.sh"],
+      ["remote.origin.pushurl", at],
+      [`includeIf.gitdir:${at}.path`, "/nowhere"],
+      [`branch.${at}.thing`, "1"],
+      [`filter.${key}.clean`, "run.sh"],
+      ["sendemail.smtpPass", "s3cr3t-w0rd"],
+      [`filter.${"n".repeat(300)}.clean`, "run.sh"],
+    ] as const) {
+      git(dir, "config", name, value);
+    }
+    const { list } = programs(dir);
+    expect(list.map((p) => p.name)).toEqual(
+      expect.arrayContaining(["url.….insteadof", "http.….sslverify", "credential.….helper", "remote.….uploadpack", "remote.….pushurl", "includeif.….path", "branch.….thing", "sendemail.smtppass"]),
+    );
+    expect(list.map((p) => p.name)).toContain(`filter.${"n".repeat(193)}… (113 more characters)`);
+    expect(JSON.stringify(list)).not.toMatch(/s3cr3t|example\.com|abcdefghijklm/);
+    // Nothing can be said of a name that could not be looked through.
+    const unread = programsOf(placeOf(dir), () => null);
+    expect(unread && !isRefused(unread) && unread.list.every((p) => p.value === undefined && /^[a-z]+\.…$/.test(p.name))).toBe(true);
+  });
+
+  it("spaces cannot push the rest of a value out of sight, and what is cut off is counted", () => {
+    const dir = shopRepo();
+    git(dir, "config", "gpg.program", `gpg${" ".repeat(300)}; run.sh`);
+    git(dir, "config", "core.editor", "x".repeat(201));
+    const values = Object.fromEntries(programs(dir).list.map((p) => [p.name, p.value]));
+    expect(values).toEqual({ "gpg.program": "gpg ; run.sh", "core.editor": `${"x".repeat(200)}… (1 more character)` });
   });
 
   it("too much to show whole is refused", () => {

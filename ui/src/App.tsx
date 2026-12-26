@@ -16,7 +16,7 @@ import { inSnapshot, isExport } from "./exportMode";
 import { LocalFilesProvider } from "./common/LocalFiles";
 import { SnapshotBanner } from "./common/SnapshotBanner";
 import { ApplyDialog, PlanDialog } from "./drafts/ApplyDialog";
-import { applyCommitText } from "./common/commitText";
+import { applyCommitText, commitSays } from "./common/commitText";
 import { ChangeDetails, ChangeList, GhostPanel } from "./drafts/ChangeList";
 import { draftDiagram } from "./drafts/draftDiagram";
 import { applyNote } from "./common/versions";
@@ -2387,11 +2387,8 @@ export default function App({
                 setModal(null);
                 // A report about an earlier undo is out of date now.
                 notify.clearReport();
-                // What became of "commit when a draft is applied": a refusal, or a hook's extra files, stays until it is dismissed.
-                if (r.commit) {
-                  if (r.commit.ok && !r.commit.commit.besideTotal) notify.success(applyCommitText(r.commit));
-                  else notify.report(applyCommitText(r.commit));
-                }
+                // "Commit when a draft is applied": a refusal, or more to say of the commit, stood in the dialog until the person pressed Done.
+                if (r.commit && !commitSays(r.commit)) notify.success(applyCommitText(r.commit));
                 if (r.kept) {
                   // An import draft with items that are not accepted stays open, with only those items left in it.
                   notify.success(
@@ -2401,7 +2398,13 @@ export default function App({
                   return;
                 }
                 if (!next) notify.success(`Applied "${modal.title}" to the main model.`);
-                void switchVersion("main", null).then(() => (next ? openImportAt(next) : undefined));
+                void switchVersion("main", null).then(() => {
+                  if (next) return openImportAt(next);
+                  // The strip and its Apply button are gone with the draft: the focus goes to the diagram.
+                  window.setTimeout(() => {
+                    if (document.activeElement === document.body) document.querySelector<HTMLElement>('[data-testid="canvas"]')?.focus();
+                  }, 0);
+                });
               }}
             />
           )}

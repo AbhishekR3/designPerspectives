@@ -3,14 +3,19 @@
  *
  *   GET  /api/commit                                 CommitState: what a commit would hold now, or why there can be none
  *   POST /api/commit            {of, title, why}     CommitAnswer
- *   PUT  /api/commit/on-apply   {on}                 commit each time a draft is applied (`.dp/commit.json`)
+ *   PUT  /api/commit/on-apply   {on}                 commit each time a draft is applied (`.dp/commit.json`, counted on this computer only)
  *   POST /api/commit/programs   {hash, elsewhere?}   GitPrograms: accept the programs that the repository names
  *
  * It is main's folder that is committed, so a request that shows a draft may commit too. One that shows a git version may not: nobody
  * should commit what they do not see.
  *
  * The last route says that programs may run on this computer. It takes a person with `hub.admin` in a browser on the computer that runs
- * dp, on a server that answers this computer alone (AppOptions `localAdmin`), and a header that a page on another site cannot send.
+ * dp, on a server that answers this computer alone (AppOptions `localAdmin`), and a header that a page on another site cannot send. An
+ * OK given for commits made here only counts for the same people: a connection from this computer alone can be anybody's, through a
+ * tunnel or another account.
+ *
+ * What an apply says of its commit goes to whoever applied. A person without `commit` gets numbers and reasons, and no name of a file
+ * outside `architecture/` and `.git`: a reason may name one in there, and they may read `architecture/` anyway.
  */
 
 import path from "node:path";
@@ -18,10 +23,12 @@ import type { Context, Hono } from "hono";
 import type { ApplyRecord } from "../../core/drafts.js";
 import { WHY_MAX } from "../../core/commitMessage.js";
 import { commitsOnApply, setCommitsOnApply } from "../../core/commitSetting.js";
-import { commitModel, commitOutlook, commitOverview, commitState, type CommitAsk } from "../../core/gitCommit.js";
-import { gitPlace, isRefused, refuse } from "../../core/gitPlace.js";
+import { commitModel, commitOutlook, commitOverview, commitState, commitUnlessDone, settingSaid, type CommitAsk } from "../../core/gitCommit.js";
+import { gitPlace, isRefused, refuse, repositoryOf } from "../../core/gitPlace.js";
 import { acceptPrograms, programsOf, withOk } from "../../core/gitPrograms.js";
+import { gitRunsIn } from "../../core/gitWriteRun.js";
 import { logError } from "../../core/logContext.js";
+import type { StepWay } from "../../core/project.js";
 import { redactText } from "../../assistant/redact.js";
 import type { ApplyPreviewResponse, CommitAnswer, CommitRefusal, CommitState, GitPrograms } from "../../shared/types.js";
 import { decide } from "../auth.js";
@@ -56,6 +63,7 @@ const STATUS: Readonly<Record<CommitRefusal, 200 | 409 | 422>> = {
   changed: 409,
   hook: 200,
   timeout: 200,
+  unclear: 200,
   failed: 200,
 };
 
@@ -65,13 +73,13 @@ const mayCommit = (ctx: Ctx, c: Context): boolean => decide("commit", ctx.who(c)
 
 function askOf(ctx: Ctx, c: Context): CommitAsk {
   const who = ctx.who(c);
-  const here = madeHere(ctx, c);
+  const here = madeHere(ctx, c) && decide("hub.admin", who, "main") === null;
   return {
     main: ctx.project,
     name: ctx.projectId ?? path.basename(ctx.project.root),
     person: who.user?.name ?? null,
     here,
-    canAccept: here && decide("hub.admin", who, "main") === null,
+    canAccept: here,
     mask: (text) => {
       const r = redactText(text);
       return r.failed ? null : r.text;
@@ -79,20 +87,39 @@ function askOf(ctx: Ctx, c: Context): CommitAsk {
   };
 }
 
-/** For the apply preview: what the commit after the apply would do. Undefined: dp makes none. */
-export function commitAhead(ctx: Ctx, c: Context): ApplyPreviewResponse["commit"] {
-  return !ctx.readOnly && commitsOnApply(ctx.project.root) ? commitOutlook(askOf(ctx, c)) : undefined;
+/** For the apply preview: what the commit after the apply would do. `writesCode`: the apply writes code files. Undefined: dp makes none. */
+export function commitAhead(ctx: Ctx, c: Context, writesCode: boolean): ApplyPreviewResponse["commit"] {
+  if (ctx.readOnly || !commitsOnApply(ctx.project.root)) return undefined;
+  const { branch, refused, starts } = commitOutlook(askOf(ctx, c));
+  return { branch, refused, ...(starts && writesCode ? { runsCode: true } : {}) };
 }
 
-/** Commit what an apply wrote, when the project is set to that. Never throws: the apply is done. Undefined: no commit was to be made, or nothing was left to commit. */
+/** Refuse to write code files (an apply, or undoing or redoing one) while dp runs git there: a hook that somebody accepted could start a file that was just written. */
+export function noCodeDuringGit(ctx: Ctx, by: "apply" | StepWay): void {
+  if ([ctx.project.root, ctx.project.codeRoot].some((dir) => gitRunsIn(repositoryOf(dir)))) {
+    const [what, not] = by === "apply" ? ["draft", "applied"] : [by, "changed"];
+    throw new HttpError(409, `dp is running git in this repository at the moment, and this ${what} writes code files that a hook may be using. Nothing was ${not}. Try again when that has ended.`);
+  }
+}
+
+/** The same answer without the lists of files, which can name any file of the repository, and without what a hook printed. */
+function withoutNames(answer: CommitAnswer): CommitAnswer {
+  if (!answer.ok) return { ok: false, code: answer.code, reason: answer.reason };
+  const { sha, subject, branch, files, besideTotal, missingTotal, unsure, problem } = answer.commit;
+  return {
+    ok: true,
+    commit: { sha, subject, branch, files, beside: [], besideTotal, ...(missingTotal ? { missingTotal } : {}), ...(unsure ? { unsure } : {}), ...(problem ? { problem } : {}) },
+  };
+}
+
+/** Commit what an apply wrote, when the project is set to that. Never throws: the apply is done. Undefined: no commit was to be made, or git has it all already. */
 export async function commitApplied(ctx: Ctx, c: Context, { draft, files }: ApplyRecord): Promise<CommitAnswer | undefined> {
   try {
     if (!commitsOnApply(ctx.project.root)) return undefined;
-    const answer = await commitModel(askOf(ctx, c), { text: { title: draft.title, why: draft.description }, apply: { draft: draft.id, files } });
-    if (answer.ok) return answer;
-    if (answer.code === "nothing") return undefined;
-    // What a hook printed is for people who may commit. The setting is the project's, so anyone who applies causes the commit.
-    return mayCommit(ctx, c) ? answer : { ok: false, code: answer.code, reason: answer.reason };
+    const answer = await commitUnlessDone(askOf(ctx, c), { text: { title: draft.title, why: draft.description }, apply: { draft: draft.id, files } });
+    if (answer === null) return undefined;
+    // The setting is the project's, so anyone who applies causes the commit.
+    return mayCommit(ctx, c) ? answer : withoutNames(answer);
   } catch (e) {
     logError("The commit after an apply failed; the apply itself is done:", e);
     return { ok: false, code: "failed", reason: "dp could not commit. Its log says why." };
@@ -105,7 +132,7 @@ export function registerCommit(app: Hono, ctx: Ctx): void {
   app.get("/api/commit", (c) => {
     const reduced = (): CommitState => ({ can: false, refused: null, ...commitOverview(root) });
     if (!mayCommit(ctx, c)) return c.json(reduced());
-    if (ctx.sel().ref.startsWith("ref:")) return c.json({ ...reduced(), can: true, refused: GIT_VERSION, onApply: commitsOnApply(root) } satisfies CommitState);
+    if (ctx.sel().ref.startsWith("ref:")) return c.json({ ...reduced(), can: true, refused: GIT_VERSION, ...settingSaid(root) } satisfies CommitState);
     return c.json(commitState(askOf(ctx, c)));
   });
 

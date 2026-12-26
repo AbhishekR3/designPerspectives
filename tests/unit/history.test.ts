@@ -70,6 +70,6 @@ describe.runIf(hasGit)("history", () => {
 
   it("without git: no commits, and says so", async () => {
     const h = await ok(client().get("/api/history"));
-    expect(h).toEqual({ projects: [{ project: "main", git: false, uncommitted: null }], commits: [] });
+    expect(h).toEqual({ projects: [{ project: "main", git: false, uncommitted: null, mayCommit: true }], commits: [] });
   });
 });
