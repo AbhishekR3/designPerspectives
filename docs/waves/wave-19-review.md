@@ -49,12 +49,12 @@ SEC-08 is new. SEC-04, SEC-05, MOD-13, MOD-19, REC-01, REC-03, REC-04, REC-05, D
 
 ## How it was checked
 
-The CI script of 19b runs on this commit; its numbers follow.
+Every step of `npm run ci` passed on the last commit of each part with a change of code: `7cee2fd5` for 19a (10,137 unit, API and CLI tests, and 1,095 in the browser) and `73bee7bb` for 19b (10,230 and 1,119). After the second one only this paragraph and the sentence on the screenshots changed.
 
 - **Independent tests** (`visibility-leaks`, `visibility-equivalence`, `visibility-edits` and `visibility-attacks` in `tests/unit/`), by an agent that built none of it. 43 tests. One walks every route that reads (and those that only compute) as a person with a list, in main, in a draft, in an old commit and beside another version, and looks for the hidden words in each answer and header; the same walk as an architect finds each of those words, so it looks in the right places. One compares every answer with that of a project from which the hidden parts were really deleted. One makes random edits and checks that the hidden part stays byte for byte. When a guard is taken out of the code, they fail.
 - **By hand, in a terminal:** stop 34 of the tour. The export for Partner leaves out 8 elements, 8 relationships and 1 decision. A search of the written folder for every hidden ID and name gave one hit in 128 files, "Event Stream" in a sentence that a person typed. The same search in the export for Architect gave 165.
 - **By hand, BMO as Partner:** with `gemma3:1b`, "explain" for the API Application gave an answer with 4 of 4 cites that hold. The prompts for a diagram, the landscape and a review hold no hidden part, apart from words that people typed. By the hand-off, reading an answer from the folder is refused, a pasted one works, and a statement that cites the hidden Mobile App is held back.
-- **By hand, in a browser:** stop 34 of the tour, by a script against a real `dp serve` on a copy of the demo, with two signed-in people, an architect and somebody with the role Partner. Rows MT-DRAFT-682 to 691, 695, 698 and 699 went as they say, with no error on the page, and none of the answers sent to the second person held a hidden name. I looked at the screenshots. Rows 692 to 694 and 696 are the terminal and BMO checks above. Row 697 (a hub) was not walked: tests cover it.
+- **By hand, in a browser:** stop 34 of the tour, by a script against a real `dp serve` on a copy of the demo, with two signed-in people, an architect and somebody with the role Partner. Rows MT-DRAFT-682 to 691, 695, 698 and 699 went as they say, with no error on the page, and none of the answers sent to the second person held a hidden name. The screenshots were looked at. Rows 692 to 694 and 696 are the terminal and BMO checks above. Row 697 (a hub) was not walked: tests cover it.
 
 ### The reviews
 
