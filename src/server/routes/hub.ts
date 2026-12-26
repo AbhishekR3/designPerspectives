@@ -238,8 +238,7 @@ export function ruleAnywhere(hub: HubCtx, c: Context): boolean {
 }
 
 /** The same for a person by name (undefined: nobody is signed in). */
-export const hasRuleIn = (hub: Pick<HubCtx, "mode" | "auth" | "entries">, name: string | undefined): boolean =>
-  name !== undefined && hub.entries().some((e) => !!hub.auth.roleAndRule(name, placeOf(hub, e).id, e.root)?.rule);
+export const hasRuleIn = (hub: Pick<HubCtx, "mode" | "auth" | "entries">, name: string | undefined): boolean => name !== undefined && hub.entries().some((e) => ruleAt(hub, name, e) !== null);
 
 /** 403 unless the request may do hub administration (the hub permission `hub.admin`; everyone when sign-in is off). */
 export function needAdmin(hub: HubCtx, c: Context): void {

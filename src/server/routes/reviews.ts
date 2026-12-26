@@ -74,7 +74,7 @@ import {
   type ReferenceEntry,
 } from "../../shared/types.js";
 import { checklistRequests } from "../checklistRequest.js";
-import { findingsRunner } from "../findingsRun.js";
+import { asSeen, findingsRunner } from "../findingsRun.js";
 import { HttpError, needStr, objBody, optStr, strList, type Ctx } from "../routeContext.js";
 import { placesOf } from "../seenPlaces.js";
 import { commentAuthor, NOT_IN_VERSION } from "./comments.js";
@@ -193,10 +193,7 @@ export function registerReviews(app: Hono, ctx: Ctx): void {
       return d && notInForce(d) === null ? d : undefined;
     };
     const needed = new Map(rows.map((r) => [r.id, rulesOfRow(r.review.from, noteOf, inForce)] as const));
-    const whole = findings(c, { first, rules: reviewRules(settings, [...needed.values()].flat()) });
-    // What dp says is in words of the version the person sees.
-    const { src, sight } = sel();
-    const run = sight ? { run: whole.run, workspace: src.workspace, index: indexOrNull(src.workspace), inPart: true } : whole;
+    const run = asSeen(ctx, findings(c, { first, rules: reviewRules(settings, [...needed.values()].flat()) }));
     const check = reviewChecker({ ...run, own: settings }, scope);
     const dp = ({ id: row, review: { from } }: ReviewItem) => {
       const rules = needed.get(row) ?? [];

@@ -185,7 +185,7 @@ export class FileSnapshot implements ModelSource {
   reloadIfChanged(): boolean {
     const now = `${stampOf(this.wsPath)}|${stampOf(this.scPath)}|${decisionsStamp(this.dir)}`;
     if (now === this.stamp) return false;
-    if (!fs.existsSync(this.wsPath)) throw new NotFound(`No ${this.wsPath}`);
+    if (!fs.existsSync(this.wsPath)) throw new NotFound("This draft has no copy of main as it was when the draft was started (its base folder).");
     this.workspace = readWorkspace(this.wsPath);
     this.sidecar = fs.existsSync(this.scPath) ? parseSidecar(fs.readFileSync(this.scPath, "utf-8")) : emptySidecar();
     this.decisions = readDecisions(this.dir);
@@ -248,7 +248,11 @@ export class Project implements ModelSource {
   }
 
   load(): void {
-    if (!fs.existsSync(this.wsPath)) throw new NotFound(`No ${path.relative(this.root, this.wsPath) || WORKSPACE_FILE} in ${this.root}`);
+    if (!fs.existsSync(this.wsPath)) {
+      // A draft's folder is named after its title, which not everybody is told.
+      const isMain = this.dir === path.join(this.root, ARCH_DIR);
+      throw new NotFound(isMain ? `No ${path.relative(this.root, this.wsPath) || WORKSPACE_FILE} in ${this.root}` : `The model of this draft is gone (${WORKSPACE_FILE} in its folder).`);
+    }
     const stamp = this.fileStamp(); // before the files are read: what another program writes meanwhile is then found by the next look
     this.workspace = readWorkspace(this.wsPath);
     this.sidecar = fs.existsSync(this.scPath) ? parseSidecar(fs.readFileSync(this.scPath, "utf-8")) : emptySidecar();

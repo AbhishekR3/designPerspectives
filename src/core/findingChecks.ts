@@ -890,6 +890,7 @@ function missingFile(hash: string, uses: readonly RefUse[]): Found {
       ...(places.size > LISTED ? [{ fact: `and ${places.size - LISTED} more places` }] : []),
     ],
     involved: [...places.values()].flatMap((named) => [...named]),
+    restsOn: (hides) => uses.some((u) => (u.decision !== undefined && hides.decision(u.decision)) || (u.view !== undefined && hides.diagram(u.view))),
     line: inGroup(missingLines, `The attached file ${attached ? `"${attached.name}" (${hash})` : hash} ${notHere} ${where}`),
   };
 }

@@ -87,7 +87,10 @@ export function seesRow(row: RowAbout, places: SeenPlaces): boolean {
     case "finding": {
       // A title says how many steps a flow has.
       if (row.target?.type === "diagram" && at.marks.flows.includes(row.target.id)) return false;
-      if (!ruleOf(from.id).startsWith("decision/")) return true;
+      const rule = ruleOf(from.id);
+      // Nothing here says what uses a stored file.
+      if (rule.startsWith("attachment/")) return false;
+      if (!rule.startsWith("decision/")) return true;
       const number = ABOUT_DECISION.exec(row.text)?.[1];
       return own !== null && number !== undefined && seesDecision(own, number);
     }

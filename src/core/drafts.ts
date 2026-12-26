@@ -884,8 +884,8 @@ export class Drafts {
     });
     const project = this.get(id);
     project.reloadIfChanged();
-    if (project.workspace !== draft.workspace || this.base(id).workspace !== base.workspace) {
-      throw new ModelError("The draft was changed on disk while it was being updated. Nothing was changed. Try again.");
+    if (this.main.workspace !== main.workspace || project.workspace !== draft.workspace || this.base(id).workspace !== base.workspace) {
+      throw new ModelError("Main or the draft was changed on disk while the draft was being updated. Nothing was changed. Try again.");
     }
     project.commit(merged, swap);
     return { ok: true, renumbered, renamed, notes: preview.notes };

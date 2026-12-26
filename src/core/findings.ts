@@ -279,7 +279,11 @@ export function hidesIn(ws: Workspace, idx: Index | null, given: HiddenInput | u
   };
   /** The lines a flow goes over. A plain set of IDs is only asked what a diagram is about. */
   const steps = new Map(ruled ? ws.views.dynamicViews.map((v) => [v.key, v.relationships.map((step) => step.id)]) : []);
-  const diagram = (key: string): boolean => hidesDiagram(hidden, key) || any(elementsOfTarget(ws, idx, { type: "diagram", id: key })) || any(steps.get(key) ?? []);
+  const isThere = (key: string): boolean => {
+    const r = parseKey(key);
+    return r ? validRef(idx, r) : steps.has(key);
+  };
+  const diagram = (key: string): boolean => hidesDiagram(hidden, key) || (ruled && !isThere(key)) || any(elementsOfTarget(ws, idx, { type: "diagram", id: key })) || any(steps.get(key) ?? []);
   const target = (t: ObjectTarget): boolean => {
     if (t.type === "project") return false;
     return t.type === "diagram" ? diagram(t.id) : any([t.id]);

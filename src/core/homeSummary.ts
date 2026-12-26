@@ -9,7 +9,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { projectRefs, type RefSources } from "./attachmentRefs.js";
+import { versionRefs, type RefSources } from "./attachmentRefs.js";
 import { AttachmentStore, attachmentsPath } from "./attachments.js";
 import { checklistPath, ChecklistStore, wrongAssumptionIds } from "./checklist.js";
 import { decisionSummary } from "./decisions.js";
@@ -175,7 +175,7 @@ function checksSeen(project: Project, places: SeenPlaces, { sight, person, refSo
     hidden: places.main.hidden,
     code: { source, own: ownFolderTest(project, source) },
     scan: { root },
-    attachments: { store: new AttachmentStore(attachmentsPath(root), { readOnly: true }), sources: { ...refSources(), titleOf: (id) => drafts.nameFor(id, sight, person).title }, refs: projectRefs },
+    attachments: { store: new AttachmentStore(attachmentsPath(root), { readOnly: true }), sources: refSources(), refs: (src) => versionRefs(project, src) },
     checklist: { open: () => new ChecklistStore(checklistPath(root), { readOnly: true }) },
   });
   return { modelErrors, findings: items.map((i) => i.finding), notChecked };

@@ -30,7 +30,7 @@ import type { Sidecar } from "../../core/designPerspectivesFile.js";
 import type { Workspace } from "../../core/workspace.js";
 import { complianceRules } from "../../shared/compliance.js";
 import type { Decision, DecisionComplianceResponse } from "../../shared/types.js";
-import { findingsRunner } from "../findingsRun.js";
+import { asSeen, findingsRunner } from "../findingsRun.js";
 import { HttpError, objBody, type Ctx } from "../routeContext.js";
 import { attachOptionsOf } from "../seenFiles.js";
 
@@ -129,7 +129,7 @@ export function registerDecisions(app: Hono, ctx: Ctx): void {
       own,
       named.flatMap((n) => n.rules),
     );
-    const check = decisionChecker({ ...findings(c, { rules: settings }), own });
+    const check = decisionChecker({ ...asSeen(ctx, findings(c, { rules: settings })), own });
     const checked = forChecks();
     return c.json({ decisions: named.map(({ d, rules }) => ({ id: d.id, rules, dp: check(checked(d)) })) } satisfies DecisionComplianceResponse);
   });

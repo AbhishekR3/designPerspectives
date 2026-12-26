@@ -729,8 +729,7 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
   const reference = new ReferenceStore(referencePath(project.root), "project", { readOnly });
   const refSources = (): RefSources => {
     project.reloadIfChanged();
-    const { sight } = sel();
-    return { project, drafts, comments, reference, nameOf: targetNamesIn(project.workspace), ...(sight ? { titleOf: (id) => drafts.nameFor(id, sight).title } : {}) };
+    return { project, drafts, comments, reference, nameOf: targetNamesIn(project.workspace) };
   };
   let gitNameCache: string | null | undefined;
   const gitName = (): string | null => (gitNameCache === undefined ? (gitNameCache = gitUserName(project.dir)) : gitNameCache);

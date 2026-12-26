@@ -107,7 +107,7 @@ export function editSeen<T>(project: Project, view: VisibleModel, fn: EditFn<T>,
   }
   keepsHidden(view, real, unitsAsStored(model));
   const next = asSeen(view, model);
-  seesTheirs(view, after, next.units);
+  seesTheirs(after, next.units);
   project.put(model, record);
   next.keep();
   return result;
@@ -218,12 +218,19 @@ function keepsHidden(view: VisibleModel, real: Units, result: Units): void {
   }
 }
 
+/** The views in the order of their numbers. The numbers themselves count what is hidden too. */
+const viewsInOrder = (units: Units): string[] =>
+  [...units.values()]
+    .flatMap((u) => (u.t === "view" ? [u.v] : []))
+    .sort((a, b) => Number(a.order ?? Infinity) - Number(b.order ?? Infinity) || 0)
+    .map((v) => String(v.key));
+
 /** What the person sees of the result is what they made. */
-function seesTheirs(view: VisibleModel, made: Units, seen: Units): void {
-  refuseIf(seen.size !== made.size);
+function seesTheirs(made: Units, seen: Units): void {
+  refuseIf(seen.size !== made.size || !same(viewsInOrder(seen), viewsInOrder(made)));
   for (const [key, a] of made) {
     const s = seen.get(key);
-    refuseIf(!alike(s, a) && !(a.t === "view" && s?.t === "view" && !view.units.has(key) && alike(withoutOrder(s), withoutOrder(a))));
+    refuseIf(!alike(s, a) && !(a.t === "view" && s?.t === "view" && alike(withoutOrder(s), withoutOrder(a))));
   }
 }
 

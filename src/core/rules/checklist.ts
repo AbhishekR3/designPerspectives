@@ -65,15 +65,15 @@ const cannotRead = (count: number, detail: string, reason: string): Outcome => (
 
 const ofKind = (idx: Index, ...kinds: Kind[]): string[] => [...idx.elements.keys()].filter((id) => kinds.includes(idx.kindOf(id)));
 
-/** The rules that read the model's index. `shown`: whether the reader may see an element, for a rule that looks at the whole model for them. */
+/** The rules that read the model's index. */
 const ON_MODEL = {
   people: (idx) => {
     const n = ofKind(idx, "person").length;
     return n ? pass(`${plural(n, "person", "people")} in the model.`) : fail(1, "No person in the model yet.");
   },
 
-  containers: (idx, shown = () => true) => {
-    const own = ofKind(idx, "softwareSystem").filter((id) => !idx.isExternal(id) && shown(id));
+  containers: (idx) => {
+    const own = ofKind(idx, "softwareSystem").filter((id) => !idx.isExternal(id));
     if (!own.length) return fail(1, "No system of your own yet (a system that is not external).");
     const empty = own.filter((id) => !idx.childrenOf(id).length);
     return empty.length ? fail(empty.length, `${plural(empty.length, "system")} without containers: ${namesOf(idx, empty)}.`, empty) : pass("Every system of yours has containers.");
@@ -220,18 +220,13 @@ const NOT_FOR_THEM: Outcome = fail(0, HIDDEN_NOT_CHECKED);
 function outcomeInPart(rule: ChecklistRule, env: RuleEnv, idx: Index | null, seen: ModelParts, seenIdx: Index | null, hides: Hides): Outcome {
   if (has(ON_IMPORT, rule)) return NOT_FOR_THEM; // an area of the whole project
   switch (rule) {
-    // Whether there is one at all: none among the visible ones says nothing of the whole model.
+    // Whether there is one at all: that they see none says nothing of the whole model, and dp says so whether or not there is a hidden one.
     case "people":
     case "flows":
-    case "decisions": {
-      const here = outcome(rule, { ...env, ...seen }, seenIdx);
-      return here.passing || !outcome(rule, env, idx).passing ? here : NOT_FOR_THEM;
-    }
-    // A visible system whose containers are all hidden has containers.
+    case "decisions":
     case "containers": {
-      if (!idx) return NOT_FOR_THEM;
-      const here = ON_MODEL.containers(idx, (id) => !hides.any([id]));
-      return here.passing || here.ids.length || !ofKind(idx, "softwareSystem").some((id) => !idx.isExternal(id)) ? here : NOT_FOR_THEM;
+      const here = outcome(rule, { ...env, ...seen }, seenIdx);
+      return here.passing ? here : NOT_FOR_THEM;
     }
     // Files of a hidden part belong to a component, which is not said.
     case "unmapped": {
