@@ -632,6 +632,8 @@ const isClosed = (p: string | undefined, rule: VisibilityRule): boolean => !!p &
 
 /** Kinds of items whose text a person wrote and can read as it is, whatever it names. */
 const OWN_WORDS: ReadonlySet<PackItemKind> = new Set(["attachment", "answer"]);
+/** Blocks whose left-out lines are about files the person can open, or a name they typed: kept whatever they name, since one that went missing would say that it is a hidden one. */
+const OWN_FILES: ReadonlySet<BlockName | undefined> = new Set(["docs", "attached-files"]);
 /** Whether the lines of an item are looked at one by one. */
 const isLookedAt = (it: PackItem, rule: VisibilityRule): boolean => !(it.kind === "file" || it.kind === "doc" || it.kind === "help" || it.typed || (rule.role && OWN_WORDS.has(it.kind)));
 
@@ -877,7 +879,7 @@ export function buildPack(i: PackInput): ContextPack {
   const all = i.totalTokens === null ? null : Math.max(0, Math.floor(i.totalTokens));
   const leftOut: LeftOut[] = [];
   // What the caller left out is never named when it is about something hidden.
-  for (const l of i.leftOut ?? []) if (!mentionsHidden(l.what, hidden)) leftOut.push(l);
+  for (const l of i.leftOut ?? []) if ((hidden.role && OWN_FILES.has(l.block)) || !mentionsHidden(l.what, hidden)) leftOut.push(l);
 
   const placedAll: Placed[] = [];
   /** The keys of everything placed (items, head lines, the manifest): what the preview's masked items are filtered by. */

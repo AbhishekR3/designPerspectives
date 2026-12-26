@@ -128,6 +128,21 @@ describe("dp export html --as", () => {
     expect(answer<ChecklistResponse>(r, "/checklist").items.map((i) => i.text)).toEqual(["Look at web"]);
   });
 
+  it("a comment that is placed on a file of a hidden part does not say which", async () => {
+    const root = await guarded();
+    const c = client(root);
+    for (const [text, id] of [
+      ["Look in here", "file:src/vault/keys.ts"],
+      ["And in here", "file:src/orders/o.ts"],
+    ])
+      await ok(c.post("/api/comments", { kind: "comment", target: { type: "diagram", id: "components-api" }, text, author: "Ada", anchor: { id, dx: 1, dy: 2 }, position: { x: 1, y: 2 } }));
+    const [guest, whole] = [await runExport(root, { as: "guest" }), await runExport(root, { as: "architect" })];
+    expect(saying(guest)).toEqual([]);
+    const anchors = (r: ExportResult) => Object.fromEntries(answer<CommentList>(r, "/comments").threads.map((t) => [t.text, t.anchor?.id]));
+    expect(anchors(guest)).toMatchObject({ "Look in here": undefined, "And in here": "file:src/orders/o.ts" });
+    expect(anchors(whole)).toMatchObject({ "Look in here": "file:src/vault/keys.ts" });
+  });
+
   it("the checks look at the whole model, so nothing untrue is said of what a role sees in part", async () => {
     const root = await guarded();
     // A list of receipts that the orders read and the vault makes: of the parts that the guest sees, nothing makes it.

@@ -208,24 +208,29 @@ export function hidesObject(hidden: HiddenSet, key: string): boolean {
   switch (key.slice(0, at)) {
     // An imported ID can hold "->" or ":" itself. Each reading is tried, and one that names something hidden is enough.
     case "derived":
-      return splits(rest, "->").some(([a, b]) => hidden.ids.has(a) || hidden.ids.has(b));
+      return anySplit(rest, "->", (a, b) => hidden.ids.has(a) || hidden.ids.has(b));
     case "stage":
     case "conn":
-      return splits(rest, ":").some(([rel]) => hidden.ids.has(rel));
+      return anySplit(rest, ":", (rel) => hidden.ids.has(rel));
     case "file": {
       const closed = closesPath(hidden);
-      return closed(rest) || splits(rest, "->").some(([a, b]) => closed(a) || closed(b));
+      return closed(rest) || anySplit(rest, "->", (a, b) => closed(a) || closed(b));
     }
     default:
       return false;
   }
 }
 
-/** The text cut in two at each place where `mark` stands. */
-function splits(text: string, mark: string): [string, string][] {
-  const out: [string, string][] = [];
-  for (let i = text.indexOf(mark); i >= 0; i = text.indexOf(mark, i + 1)) out.push([text.slice(0, i), text.slice(i + mark.length)]);
-  return out;
+/** No key that dp makes holds its mark so many times. A request may hold a key of any length, and each reading of it costs its whole length. */
+const READINGS_MAX = 20;
+
+/** Whether a text, cut in two at one of the places where `mark` stands, is `hidden`. One with too many of them to try counts as hidden. */
+function anySplit(text: string, mark: string, hidden: (before: string, after: string) => boolean): boolean {
+  let n = 0;
+  for (let i = text.indexOf(mark); i >= 0; i = text.indexOf(mark, i + 1)) {
+    if (++n > READINGS_MAX || hidden(text.slice(0, i), text.slice(i + mark.length))) return true;
+  }
+  return false;
 }
 
 /** Whether a diagram is about something hidden, by its key. A flow is about nothing by itself: which of its steps are left says the version without the hidden parts. */
@@ -261,19 +266,36 @@ function above(p: string): string | null {
   return i > 0 ? p.slice(0, i) : ".";
 }
 
-const tests = new WeakMap<HiddenSet, (rel: string) => boolean>();
+/** The longest path that a system takes. Nothing longer is a file, and to look through its folders costs its length each time. */
+const PATH_MAX = 4096;
+
+interface PathTests {
+  /** `closesPath`. */
+  path: (rel: string) => boolean;
+  /** `closesPlace`. */
+  place: (rel: string) => boolean;
+}
+const tests = new WeakMap<HiddenSet, PathTests>();
 
 /**
- * Whether a path of the code folder is closed: the longest code path that covers it is held by hidden parts only. A path that visible parts
- * hold counts only when main has it, so nobody opens a file by mapping it in a draft. For a folder the answer is about the folder itself:
- * one with an open path inside is not closed.
+ * Whether a file, or a folder that somebody names, is closed: the longest code path that covers it is held by hidden parts only. A path that
+ * visible parts hold counts only when main has it, so nobody opens a file by mapping it in a draft. Who holds a folder reads everything in it
+ * that nobody holds more closely, so the folder of a hidden part is closed also when a visible part has a folder of its own inside.
  *
  * What covers a path is as `pathsCover` has it ("." is the whole code folder). A hidden path also covers the path in other letters (case,
  * Unicode form), since on some disks that is the same file, and a hidden path typed by hand is read as it was meant ("./src/", "src\\pay").
  */
-export function closesPath(hidden: HiddenSet): (rel: string) => boolean {
-  if (hidden.everything) return () => true;
-  if (!hidden.code.hidden.length) return () => false;
+export const closesPath = (hidden: HiddenSet): ((rel: string) => boolean) => testsOf(hidden).path;
+
+/** The same for a place in the code folder that is looked at: a folder with an open path somewhere inside is there, or nobody could get to that. */
+export const closesPlace = (hidden: HiddenSet): ((rel: string) => boolean) => testsOf(hidden).place;
+
+const always = (): boolean => true;
+const never = (): boolean => false;
+
+function testsOf(hidden: HiddenSet): PathTests {
+  if (hidden.everything) return { path: always, place: always };
+  if (!hidden.code.hidden.length) return { path: never, place: never };
   const known = tests.get(hidden);
   if (known) return known;
   const clean = (p: string): string => normpath(p.trim().replace(/\\/g, "/"));
@@ -282,9 +304,7 @@ export function closesPath(hidden: HiddenSet): (rel: string) => boolean {
   /** The folders with an open path somewhere inside. */
   const leads = new Set<string>();
   for (const p of open) for (let f = above(p); f !== null && !leads.has(f); f = above(f)) leads.add(f);
-  const test = (rel: string): boolean => {
-    const path = clean(rel);
-    if (leads.has(path)) return false;
+  const covered = (path: string): boolean => {
     // From the path itself outwards: the first that is held is the longest.
     for (let p: string | null = path; p !== null; p = above(p)) {
       if (open.has(p)) return false;
@@ -292,6 +312,10 @@ export function closesPath(hidden: HiddenSet): (rel: string) => boolean {
     }
     return false;
   };
-  tests.set(hidden, test);
-  return test;
+  const made: PathTests = {
+    path: (rel) => rel.length > PATH_MAX || covered(clean(rel)),
+    place: (rel) => rel.length > PATH_MAX || (!leads.has(clean(rel)) && covered(clean(rel))),
+  };
+  tests.set(hidden, made);
+  return made;
 }

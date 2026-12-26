@@ -14,6 +14,7 @@ import { commitForRole } from "../../core/history.js";
 import { ModelError } from "../../core/modelEdits.js";
 import { notesOf } from "../../core/notesList.js";
 import { version, type ModelSource, type Project, type StepOutcome, type StepWay } from "../../core/project.js";
+import { usedRoles } from "../../core/roles.js";
 import { needSeenStep } from "../../core/seenDrafts.js";
 import type { Sight } from "../../core/visibleModel.js";
 import { HIDDEN_COMMIT, HIDDEN_DRAFT, NEEDS_WHOLE } from "../../shared/hidingWords.js";
@@ -25,8 +26,15 @@ import { noCodeDuringGit } from "./commit.js";
 export function registerRead(app: Hono, ctx: Ctx): void {
   const { project, drafts, gitModels, readOnly, sel, disk } = ctx;
 
-  /** For process monitors: the server is up and the model files load. */
-  app.get("/api/health", (c) => c.json({ ok: true, version: version(), loadErrors: project.loadErrors.length }));
+  /**
+   * For process monitors: the server is up and the model files load. It answers without a sign-in, so where a role does not see everything it
+   * says only that there are problems (1), not how many: a person who counts theirs would know how many are about hidden parts.
+   */
+  app.get("/api/health", (c) => {
+    const n = project.loadErrors.length;
+    const some = ctx.auth.loginRequired && usedRoles(project.root).roles.some((r) => r.cannotSee.length > 0);
+    return c.json({ ok: true, version: version(), loadErrors: some ? Math.min(n, 1) : n });
+  });
 
   app.get("/api/state", (c) => c.json(state(project, readOnly, sel(), drafts, gitModels, ctx.access(c), wrongIds(ctx.checklist.list()), disk)));
 

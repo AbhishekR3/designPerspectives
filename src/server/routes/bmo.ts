@@ -379,6 +379,12 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
 
   const settings = (): { s: BmoSettings; problem: string | null } => settingsOf(root);
 
+  /**
+   * Whether the caller has a rule in this project, or in another project of the hub. The settings are the hub's, and the program of the command
+   * backend can read the other projects from this one's folder.
+   */
+  const ruled = (c: Context): boolean => !!sel().sight || !!ctx.ruleInHub?.(who(c).user?.name);
+
   /** May the caller run BMO now? `bmo.run` here, then "Use an LLM", then the settings; a plugged-in backend (tests) skips
    *  only the provider checks. `handoff`: BMO's handoff, which needs no direct route (the provider checks are not made). */
   const gate = (c: Context, s: BmoSettings, problem: string | null, handoff = false): { ok: true } | { ok: false; status: 403 | 409; reason: string } => {
@@ -389,7 +395,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     // with it off nothing is built and no backend is ever called (COD-10).
     if (!s.enabled) return { ok: false, status: 409, reason: problem ?? LLM_OFF };
     if (handoff || ctx.bmoBackend) return { ok: true };
-    if (s.backend === "command" && sel().sight) return { ok: false, status: 403, reason: NEEDS_WHOLE };
+    if (s.backend === "command" && ruled(c)) return { ok: false, status: 403, reason: NEEDS_WHOLE };
     if (problem) return { ok: false, status: 409, reason: problem };
     // The command backend (Wave 25b): ready when a command is set (routeFor); `canRun` stays the direct route's check. It
     // writes the prompt's files in the project before the program runs, so a read-only server refuses it.
@@ -399,13 +405,13 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
   };
 
   /** The settings are the hub's (shared by every project): the hub permission `bmo.settings`, held by the person. Not with a rule: the settings say where the prompts of people who see everything go. */
-  const canAdmin = (c: Context): boolean => decide("bmo.settings", who(c), "main") === null && !sel().sight;
+  const canAdmin = (c: Context): boolean => decide("bmo.settings", who(c), "main") === null && !ruled(c);
 
   const statusOf = (c: Context): BmoStatus => {
     const { s, problem } = settings();
     const g = gate(c, s, problem);
     const status = statusFor(root, s, problem, ctx.credentials, g, canAdmin(c), !!ctx.bmoBackend);
-    return commandRoute(s) && sel().sight ? { ...status, route: "none", routeReady: { ok: false, reason: NEEDS_WHOLE } } : status;
+    return commandRoute(s) && ruled(c) ? { ...status, route: "none", routeReady: { ok: false, reason: NEEDS_WHOLE } } : status;
   };
 
   app.get("/api/bmo", (c) => c.json(statusOf(c)));
@@ -449,7 +455,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       return answer(r.result, r.reason);
     }
     if (route === "command") {
-      if (sel().sight) return answer("refused", NEEDS_WHOLE);
+      if (ruled(c)) return answer("refused", NEEDS_WHOLE);
       let dir: string;
       try {
         dir = openBmoHandoffDir(project.root, true)!;

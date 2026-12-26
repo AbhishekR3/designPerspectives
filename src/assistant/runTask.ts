@@ -56,12 +56,12 @@ import { extOf, PICK_TEXT } from "../core/openTypes.js";
 import { isHidden, LOCAL_PATH_MAX, realLoose, trimSlashes, withRealpathMemo } from "../core/util.js";
 import { NotFound, ownFolders, type EditFn, type ModelSource, type Project } from "../core/project.js";
 import { editSeen } from "../core/visibleEdit.js";
-import type { Sight } from "../core/visibleModel.js";
+import { isVisibleModel, type Sight } from "../core/visibleModel.js";
 import { checkProject, diffMarkdown, type CheckResult } from "../core/cliReports.js";
 import { ARCHITECT, BUILTIN_LENSES, REMOVED_LENS_IDS, SECTIONS } from "../core/designPerspectivesFile.js";
 import { ImportRejected, importToDraft } from "../import/importer.js";
 import { AttachmentStore, attachmentsPath } from "../core/attachments.js";
-import { CommentStore, commentsPath, targetNamesIn, targetsIn } from "../core/comments.js";
+import { CommentStore, commentsPath, seenThreadsIn, targetNamesIn, targetsIn } from "../core/comments.js";
 import { ReferenceStore, referencePath } from "../core/reference.js";
 import { rolesFor } from "../core/roles.js";
 import { readRules } from "../core/rules/settings.js";
@@ -1050,6 +1050,13 @@ function threadsOf(env: BmoEnv): readonly CommentThread[] {
   }
 }
 
+/** What a person with a rule reads beside the version, and a prompt can hold: the threads as they see them, and the words of the draft they are in. */
+function readBeside(env: BmoEnv): unknown {
+  const { src, ref } = env.view;
+  if (!isVisibleModel(src)) return null;
+  return [threadsOf(env).map(seenThreadsIn(src.workspace, src.hidden)), ref.startsWith("draft:") ? draftWords(env, ref.slice("draft:".length)) : null];
+}
+
 /**
  * The notes, sticky notes, comment threads (and for ask the roles) of a scope, as pack items, and the threads a person
  * may still pick. `picked`: the `threads` selector, each a thread about the scope (a ModelError says which is not).
@@ -1258,7 +1265,7 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
     variant,
     ...sizes,
     redaction,
-    ...(env.sight ? { hidden: visibilityOf(env.view.src, base) } : {}),
+    ...(env.sight ? { hidden: visibilityOf(env.view.src, base, () => readBeside(env)) } : {}),
   });
   const noScope: Planned["scope"] = { diagram: null, lens: null };
   const codeRoom = codeRoomOf(template, variant, sizes, opts.fixedPrompt);
@@ -2222,7 +2229,7 @@ export function planAsk(env: BmoEnv, sel: Selectors, opts: Sizes & Pick<PlanOpti
     ...(opts.packTokens === undefined ? {} : { packTokens: opts.packTokens }),
     ...(opts.limits ? { limits: opts.limits } : {}),
     ...(opts.redaction ? { redaction: opts.redaction } : {}),
-    ...(env.sight ? { hidden: visibilityOf(env.view.src) } : {}),
+    ...(env.sight ? { hidden: visibilityOf(env.view.src, undefined, () => readBeside(env)) } : {}),
   };
   const question = (sel.text ?? "").trim();
   if (!question) throw new ModelError('Type a question ("text").');

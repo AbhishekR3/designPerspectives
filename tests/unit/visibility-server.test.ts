@@ -182,6 +182,63 @@ describe("the model a person sees", () => {
     refused(await gina.at(`draft:${herDraft(dir, id)}`).get("/api/diagrams/landscape"), 422, CANNOT_FILTER);
   });
 
+  it("a version that dp cannot read says only that, not what is in its files", async () => {
+    const { ada, gina, dir } = await place();
+    const file = path.join(dir, "architecture", "workspace.json");
+    const good = fs.readFileSync(file, "utf-8");
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", ...args], { cwd: dir, stdio: "pipe" });
+    git("init", "-q", "-b", "main");
+    const commit = (text: string, tag: string) => {
+      fs.writeFileSync(file, text);
+      git("add", "architecture/workspace.json");
+      git("commit", "-q", "-m", tag);
+      git("tag", tag);
+    };
+    commit('{"model": the vault', "broken");
+    commit(good, "whole");
+    const { id } = await ok(ada.post("/api/drafts", { title: "Torn" }));
+    const hers = `draft:${herDraft(dir, id)}`;
+    const says = async (who: Client, url = "/api/state", status = 422): Promise<string> => {
+      const r = await who.get(url);
+      expect(r.status, r.text).toBe(status);
+      return detail(r);
+    };
+    for (const url of ["/api/state", "/api/diagrams/landscape", "/api/findings"]) {
+      expect(await says(ada.at("ref:broken"), url)).toMatch(/^The model in commit \w+ cannot be read: .*vau/);
+      expect(await says(gina.at("ref:broken"), url)).toBe(CANNOT_FILTER);
+      expect(await says(gina.at("main", "ref:broken"), url)).toBe(CANNOT_FILTER);
+    }
+    // One that is not there is what the person asked for, and says so.
+    expect(await says(gina.at("ref:none"), "/api/state", 404)).toBe(await says(ada.at("ref:none"), "/api/state", 404));
+    expect((await gina.at("ref:whole").get("/api/state")).status).toBe(200);
+
+    fs.writeFileSync(path.join(dir, "architecture", "drafts", id, "workspace.json"), '{"model": the vault');
+    for (const at of [gina.at(hers), gina.at("main", hers)]) saysNothing((await at.get("/api/state")).text);
+    fs.writeFileSync(file, '{"model": the vault');
+    saysNothing((await gina.get("/api/state")).text);
+    saysNothing((await gina.at("ref:whole").get("/api/state")).text);
+  });
+
+  it("how many problems the model has is not told to anybody who is not signed in, as soon as a role has a list", async () => {
+    const broken = (project: Project) =>
+      byHand(project, (ws) => {
+        for (const id of ["payments--keys", "orders--vault"])
+          for (const r of ws.model.softwareSystems
+            .flatMap((s: any) => s.containers ?? [])
+            .flatMap((c: any) => c.components ?? [])
+            .flatMap((c: any) => c.relationships ?? []))
+            if (r.id === id) r.destinationId = "gone";
+      });
+    const project = broken(shop());
+    expect(project.loadErrors.length).toBeGreaterThan(1);
+    const health = async (roles: RoleDef[]) => {
+      saveRoles(project.root, roles, null);
+      return (await ok(client(project.root, { users: USERS }).get("/api/health"))).loadErrors as number;
+    };
+    expect(await health([...presetRoles(), role("guest"), FULL])).toBe(project.loadErrors.length);
+    expect(await health(ROLES)).toBe(1);
+  });
+
   it("a git version from before the tag hides what main hides now", async () => {
     const project = shop();
     const dir = project.root;
@@ -532,6 +589,24 @@ describe("findings, figures and compliance", () => {
     expect((await about(gina)).filter((rule: string) => rule.startsWith("structure/"))).toEqual([]);
     await ok(ada.delete("/api/elements/vault"));
     expect(await about(gina)).toEqual(await about(ada));
+  });
+
+  it("findings: a loop that is made by a line that they cannot see is not told", async () => {
+    // In the draft the line from the orders to the vault goes to the page instead, and closes a loop. In main it is a line to a hidden part.
+    const { ada, gina, dir } = await place();
+    await ok(ada.patch("/api/rules-settings", everyPreset));
+    const { id } = await ok(ada.post("/api/drafts", { title: "Round" }));
+    const file = path.join(dir, "architecture", "drafts", id, "workspace.json");
+    const ws = JSON.parse(fs.readFileSync(file, "utf-8"));
+    const parts = ws.model.softwareSystems.find((x: any) => x.id === "shop").containers.flatMap((x: any) => x.components ?? []);
+    parts.flatMap((x: any) => x.relationships ?? []).find((r: any) => r.id === "orders--vault").destinationId = "page";
+    fs.writeFileSync(file, JSON.stringify(ws));
+    const loops = async (who: Client) => (await ok(who.get("/api/findings"))).findings.filter((f: any) => f.rule === "structure/cycle").map((f: any) => f.target.id);
+    expect(await loops(ada)).toEqual([]);
+    expect(await loops(ada.at(`draft:${id}`))).not.toEqual([]);
+    const hers = gina.at(`draft:${herDraft(dir, id)}`);
+    expect((await ok(hers.get("/api/state"))).relationships.map((r: any) => r.id)).not.toContain("orders--vault");
+    expect(await loops(hers)).toEqual([]);
   });
 
   it("acknowledging and clearing works for what is told, and only for that", async () => {

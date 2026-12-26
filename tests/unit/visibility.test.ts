@@ -6,6 +6,7 @@ import { createElement, createRelationship, deleteElement, setJson, updateElemen
 import { emptySidecar } from "../../src/core/designPerspectivesFile.js";
 import {
   closesPath,
+  closesPlace,
   hiddenIn,
   hidesDiagram,
   hidesKey,
@@ -292,14 +293,33 @@ describe("a file", () => {
     expect(closed("src/a.ts")).toBe(true);
     expect(closed("src/web/a.ts")).toBe(false);
     expect(closed("lib/a.ts")).toBe(false);
-    // The folder on the way to it is no secret, what else is in it is.
-    expect(closed("src")).toBe(false);
+    // What else is in the folder on the way to it is a secret.
     expect(closed("src/webs")).toBe(true);
+  });
+
+  it("a folder with an open one inside is there to look at, and nobody can name it to hold all that is in it", () => {
+    const hidden = { ...NOTHING_HIDDEN, code: { hidden: ["src", "."], open: ["src/web/ui", "lib"] } };
+    for (const p of ["src", "src/web", "src/", "./src", "."]) expect([p, closesPath(hidden)(p), closesPlace(hidden)(p)]).toEqual([p, true, false]);
+    for (const p of ["src/other", "docs"]) expect([p, closesPath(hidden)(p), closesPlace(hidden)(p)]).toEqual([p, true, true]);
+    for (const p of ["src/web/ui", "src/web/ui/a.ts", "lib"]) expect([p, closesPath(hidden)(p), closesPlace(hidden)(p)]).toEqual([p, false, false]);
+  });
+
+  it("a key or a path of any length is judged at once", () => {
+    const hidden = { ...NOTHING_HIDDEN, ids: new Set(["vault"]), code: { hidden: ["src/vault"], open: [] } };
+    const start = performance.now();
+    for (const key of [`derived:${"a->".repeat(200_000)}b`, `stage:${"a:".repeat(300_000)}`, `file:${"a/->".repeat(150_000)}b`, `file:${"a/".repeat(300_000)}`])
+      expect(hidesObject(hidden, key), key.slice(0, 12)).toBe(true);
+    expect(performance.now() - start).toBeLessThan(1500);
+    // What dp makes itself is read as before.
+    expect(hidesObject(hidden, "derived:web->api")).toBe(false);
+    expect(hidesObject(hidden, "derived:a->b->vault")).toBe(true);
+    expect(hidesObject(hidden, "file:src/a.ts->src/vault/k.ts")).toBe(true);
+    expect(hidesObject(hidden, "file:src/a.ts->src/b.ts")).toBe(false);
   });
 
   it("is closed everywhere for a hidden part that holds the code folder", () => {
     const closed = set(["."], ["docs"]);
-    expect([closed("a.ts"), closed("src/x/y.ts"), closed("docs/a.md"), closed(".")]).toEqual([true, true, false, false]);
+    expect([closed("a.ts"), closed("src/x/y.ts"), closed("docs/a.md"), closed(".")]).toEqual([true, true, false, true]);
     expect(set(["."], [])(".")).toBe(true);
     // A tie goes to what is visible.
     expect(set(["."], ["."])("a.ts")).toBe(false);

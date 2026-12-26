@@ -11,7 +11,8 @@ import { closedCode, closedIn, hideFolders } from "../core/codeView.js";
 import type { DotRule } from "../core/dotPaths.js";
 import { DotPathList } from "../core/dotPathList.js";
 import { ownFolderTest } from "../assistant/fileGate.js";
-import { currentBranch, GitCodes, GitModels, gitUserName, listRefs } from "../core/git.js";
+import { currentBranch, GitCodes, GitModels, gitUserName, listRefs, UnreadableModel } from "../core/git.js";
+import { GitError } from "../core/gitRun.js";
 import { isoDay } from "../shared/decisionAlerts.js";
 import { decisionSummary } from "../core/decisions.js";
 import { CredentialStore, type KeySource } from "../core/credentials.js";
@@ -390,6 +391,8 @@ export interface AppOptions {
   localAdmin?: boolean;
   /** Internal (Wave 17c, DRF-07): what of the hub lies in the git repository at this shared folder (`GitPlace.common`); a hub sets it for each project. Absent: no hub. */
   inRepository?: ((common: string) => InRepository) | null;
+  /** Internal (Wave 19, SEC-04): whether a person has a rule in any project of the hub that they may open; a hub sets it for each project. Absent: no hub. */
+  ruleInHub?: ((person: string | undefined) => boolean) | null;
 }
 
 /** What of a hub one git repository holds: a push sends all of it. */
@@ -487,6 +490,8 @@ export interface Ctx {
   localAdmin: boolean;
   /** AppOptions.inRepository, or null: no hub. */
   inRepository: ((common: string) => InRepository) | null;
+  /** AppOptions.ruleInHub, or null: no hub. */
+  ruleInHub: ((person: string | undefined) => boolean) | null;
   /** AppOptions.noCode: this app is a static export's, which reads no code and checks no store beside the model. */
   noCode: boolean;
   /** The server's clock in milliseconds (AppOptions.now, else Date.now). */
@@ -611,6 +616,20 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     if (against === "main" && ref.startsWith("draft:")) return [project, "Main model as it is now", disk.withDots(dots)];
     return resolve(against, dots, sight, person);
   };
+  /**
+   * How a request reads a version. What dp says of one that it cannot read can name anything in its files, and where they are, so a person
+   * with a rule is told only that. A draft or a commit that is not there, or a word that names no version, comes from the request itself.
+   */
+  const readerFor =
+    (sight: Sight | null) =>
+    <T>(read: () => T): T => {
+      try {
+        return read();
+      } catch (e) {
+        if (!sight || e instanceof HttpError || e instanceof NotFound || (e instanceof GitError && !(e instanceof UnreadableModel))) throw e;
+        throw new HttpError(422, CANNOT_FILTER);
+      }
+    };
   /** The copy of main that a draft was made from, for a person with a rule: what was hidden in it is hidden in the draft. One that cannot be read says nothing of that, so the draft is not shown then. */
   const baseFor = (ref: string | null): ModelSource | null => {
     if (!ref?.startsWith("draft:")) return null;
@@ -634,18 +653,16 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     const person = who(c).user?.name ?? null;
     // The one place where what the person calls a draft becomes the ID it has on disk: before anything reads it.
     const onDisk = (ref: string): string => (ref.startsWith("draft:") ? `draft:${drafts.named(draftId(ref), sight, person)}` : ref);
+    const read = readerFor(sight);
+    // Main says what is hidden, whatever version is shown.
+    if (sight) read(() => project.reloadIfChanged());
     const ref = onDisk(header("x-dp-model") ?? "main");
-    const [s, title, code] = resolve(ref, dots, sight, person);
-    s.reloadIfChanged();
+    const [s, title, code] = read(() => resolve(ref, dots, sight, person));
+    read(() => s.reloadIfChanged());
     const compared = header("x-dp-compare");
     const against = compared === null ? null : onDisk(compared);
-    let cmp: ModelSource | null = null;
-    let cmpTitle: string | null = null;
-    let cmpCode: CodeSource | null = null;
-    if (against) {
-      [cmp, cmpTitle, cmpCode] = resolveCompare(ref, against, dots, sight, person);
-      cmp.reloadIfChanged();
-    }
+    const [cmp, cmpTitle, cmpCode] = against ? read(() => resolveCompare(ref, against, dots, sight, person)) : [null, null, null];
+    if (cmp) read(() => cmp.reloadIfChanged());
     // Both drafts' files: a file that only the other one plans, and that no component maps, is a difference too.
     const inDrafts = [ref, against].filter((r) => r?.startsWith("draft:")).map((r) => draftId(r!));
     const planned = [...new Set(inDrafts.flatMap((id) => [...drafts.codePlan(id).files().keys()]))];
@@ -658,7 +675,7 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
       return selection.run({ ...shared, ...all }, next);
     }
     // What is hidden in one of the two versions is hidden in both, and what was hidden in the copy of main that a draft came from is hidden in the draft.
-    const bases = [baseFor(ref), baseFor(against)];
+    const bases = read(() => [baseFor(ref), baseFor(against)]);
     const src = sight.see(s, cmp, ...bases);
     const seenCmp = cmp && sight.see(cmp, s, ...bases);
     const seen = seenCode(project, code, () => hiddenOf(src));
@@ -763,6 +780,7 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     opener,
     localAdmin: opts.localAdmin ?? false,
     inRepository: opts.inRepository ?? null,
+    ruleInHub: opts.ruleInHub ?? null,
     noCode: !!opts.noCode,
     now,
     gitName,

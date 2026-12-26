@@ -96,19 +96,44 @@ export function draftWords({ drafts, sight }: Pick<BmoEnv, "drafts" | "sight">, 
   return { title, description };
 }
 
+/** Every text in a value, as it is and on one line (a pack puts names on one), with the texts in a `dp.*` value, which is JSON. */
+function* textsIn(v: unknown): Generator<string> {
+  if (typeof v === "string") {
+    yield v;
+    const line = v.replace(/\s+/g, " ").trim();
+    if (line !== v) yield line;
+    if (/^[[{]/.test(v)) {
+      let inner: unknown;
+      try {
+        inner = JSON.parse(v);
+      } catch {
+        return; // words that only look like it
+      }
+      yield* textsIn(inner);
+    }
+  } else if (typeof v === "object" && v !== null) {
+    for (const [k, x] of Object.entries(v)) {
+      if (!Array.isArray(v)) yield k;
+      yield* textsIn(x);
+    }
+  }
+}
+
 /**
  * The rule for the packs of a version (`contextPack.ts`), from what is hidden in the whole one; NO_HIDDEN for a person who sees everything.
- * `also`: another version, as they see it, that the pack tells of (a draft's base).
+ * `also`: another version, as they see it, that the pack tells of (a draft's base). `read`: what else of the pack they typed or can read
+ * themselves (the threads they see, the words of a draft): a line left out for a word in it would tell them that a guess of theirs is the
+ * name of something hidden.
  */
-export function visibilityOf(src: ModelSource, also?: ModelSource): VisibilityRule {
+export function visibilityOf(src: ModelSource, also?: ModelSource, read?: () => unknown): VisibilityRule {
   if (!isVisibleModel(src)) return NO_HIDDEN;
   const { hidden } = src;
   let own: { text: string; words: ReadonlySet<string> } | undefined;
   // What the versions say themselves, read once and only when a text of the pack does name something hidden.
   const said = (): NonNullable<typeof own> => {
     if (!own) {
-      const text = JSON.stringify([src, also].map((s) => s && [s.workspace, s.sidecar, s.decisions]));
-      own = { text, words: new Set(idTokens(text.replace(/\\[nrt"\\]/g, " "))) };
+      const text = [...textsIn([src, also].map((s) => s && [s.workspace, s.sidecar, s.decisions])), ...textsIn(read?.())].join("\n");
+      own = { text, words: new Set(idTokens(text)) };
     }
     return own;
   };
@@ -119,7 +144,7 @@ export function visibilityOf(src: ModelSource, also?: ModelSource): VisibilityRu
       names: [...hidden.names].filter((n) => n.trim() !== "").sort(),
       closes: closesPath(hidden),
       saysWord: (word) => said().words.has(word),
-      saysName: (name) => said().text.includes(JSON.stringify(name).slice(1, -1)),
+      saysName: (name) => said().text.includes(name),
     },
   };
 }
