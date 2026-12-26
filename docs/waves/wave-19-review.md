@@ -5,7 +5,7 @@
 | **Wave**      | 19, Lenses that hide data by project rules: 19a (the server hides) and 19b (the page shows it, three lenses); changes to SEC-04, SEC-05, MOD-13 and 22 more entries, and the new SEC-08 |
 | **Release**   | 0.12.0 (with Waves 9, 11, 18, 17)                                                                     |
 | **Branches**  | `feat/w19-lenses-for-roles` and `feat/w19b-lenses-and-page`, each in a worktree of its own            |
-| **Merges**    | 19a: PR #98, merge commit `f36b01e`, December 26, 2026. 19b: not merged yet |
+| **Merges**    | 19a: PR #98, merge commit `f36b01e`, December 26, 2026. 19b: PR #99, merge commit `c007452`, December 26, 2026 |
 | **Size**      | planned M–L with a split point; built in two parts, larger than planned (19a changes most routes)     |
 | **Real runs** | BMO on scratch copies of the demo, as a role that cannot see everything: the hand-off, and the local Ollama model `gemma3:1b`, which was available |
 
