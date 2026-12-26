@@ -58,6 +58,11 @@ export interface RefUse {
   where: string;
   /** The IDs of the elements `where` names: the element, the ends of a relationship, what a diagram or a comment is about. */
   elements: string[];
+  /** What else `where` tells of: the file of the decision, the key of the diagram or flow, the ID of the relationship or of the sticky note. */
+  decision?: string;
+  view?: string;
+  line?: string;
+  note?: string;
   name?: string;
   type?: AttachmentType;
   /** Bytes. */
@@ -73,21 +78,25 @@ export function* hashesIn(text: string): Iterable<string> {
 /** Largest file searched when dp cannot read it (larger: no store caps let dp write one, so it is not dp's). */
 const LOOSE_MAX_BYTES = 20 * 1024 * 1024;
 
-/** Collects references; `loose` adds every hash that a text dp cannot read may hold. `elements`: the elements `where` names. */
+/** What `where` names (`RefUse`). */
+type About = Pick<RefUse, "elements" | "decision" | "view" | "line" | "note">;
+const NOBODY: About = { elements: [] };
+
+/** Collects references; `loose` adds every hash that a text dp cannot read may hold. */
 class Refs {
   readonly out: RefUse[] = [];
   constructor(private readonly prefix = "") {}
 
-  file(a: AttachmentRef, where: string, elements: string[] = []): void {
-    if ("hash" in a) this.out.push({ hash: a.hash, where: this.prefix + where, elements, name: a.name, type: a.type, size: a.size });
+  file(a: AttachmentRef, where: string, about: About = NOBODY): void {
+    if ("hash" in a) this.out.push({ hash: a.hash, where: this.prefix + where, ...about, name: a.name, type: a.type, size: a.size });
   }
 
-  text(text: string | null | undefined, where: string, elements: string[] = []): void {
-    if (text) for (const hash of attachmentRefsIn(text)) this.out.push({ hash, where: this.prefix + where, elements });
+  text(text: string | null | undefined, where: string, about: About = NOBODY): void {
+    if (text) for (const hash of attachmentRefsIn(text)) this.out.push({ hash, where: this.prefix + where, ...about });
   }
 
-  loose(text: string | null | undefined, where: string, elements: string[] = []): void {
-    if (text) for (const hash of hashesIn(text)) this.out.push({ hash, where: this.prefix + where, elements });
+  loose(text: string | null | undefined, where: string, about: About = NOBODY): void {
+    if (text) for (const hash of hashesIn(text)) this.out.push({ hash, where: this.prefix + where, ...about });
   }
 }
 
@@ -107,27 +116,27 @@ export function refsInVersion(ws: Workspace, decisions: readonly Decision[], opt
   } catch {
     return refsInRaw(ws, decisions, opts); // duplicate IDs: an error of its own; search the whole workspace instead
   }
-  const fromHolder = (h: Holder, where: string, notesWhere: string | null, elements: string[]) => {
+  const fromHolder = (h: Holder, where: string, notesWhere: string | null, about: About) => {
     const raw = h.properties?.[ATTACHMENTS_KEY];
     if (raw !== undefined) {
-      for (const a of cleanAttachmentRefs(raw)) refs.file(a, where, elements);
-      if (opts.unreadable && attachmentProblems(raw).length) refs.loose(raw, where, elements);
+      for (const a of cleanAttachmentRefs(raw)) refs.file(a, where, about);
+      if (opts.unreadable && attachmentProblems(raw).length) refs.loose(raw, where, about);
     }
-    if (notesWhere) refs.text(h.properties?.[NOTES_KEY], notesWhere, elements);
+    if (notesWhere) refs.text(h.properties?.[NOTES_KEY], notesWhere, about);
   };
-  for (const el of idx.elements.values()) fromHolder(el, `"${el.name}"`, `The notes of "${el.name}"`, [el.id]);
+  for (const el of idx.elements.values()) fromHolder(el, `"${el.name}"`, `The notes of "${el.name}"`, { elements: [el.id] });
   for (const r of idx.relationships.values()) {
     const name = `${idx.elements.get(r.sourceId)?.name ?? r.sourceId} → ${idx.elements.get(r.destinationId)?.name ?? r.destinationId}`;
-    fromHolder(r, `Relationship "${name}"`, `The notes of relationship "${name}"`, [r.sourceId, r.destinationId]);
+    fromHolder(r, `Relationship "${name}"`, `The notes of relationship "${name}"`, { elements: [r.sourceId, r.destinationId], line: r.id });
   }
   const flows = new Set(ws.views.dynamicViews);
   for (const v of allViews(ws)) {
     const name = viewName(idx, v, flows.has(v));
-    const about = elementsOfTarget(ws, idx, { type: "diagram", id: v.key });
+    const about = { elements: elementsOfTarget(ws, idx, { type: "diagram", id: v.key }), view: v.key };
     fromHolder(v, name, null, about);
     const raw = v.properties?.[STICKIES_KEY];
     if (raw === undefined) continue;
-    for (const st of readStickies(v)) refs.text(st.text, `A sticky note on ${name.charAt(0).toLowerCase()}${name.slice(1)}`, about);
+    for (const st of readStickies(v)) refs.text(st.text, `A sticky note on ${name.charAt(0).toLowerCase()}${name.slice(1)}`, { ...about, note: st.id });
     if (opts.unreadable && stickyProblems(raw).length) refs.loose(raw, `The sticky notes of ${name.charAt(0).toLowerCase()}${name.slice(1)}`, about);
   }
   refsInDecisions(refs, decisions, !!opts.unreadable);
@@ -144,18 +153,19 @@ function refsInRaw(ws: Workspace, decisions: readonly Decision[], opts: { unread
 
 function refsInDecisions(refs: Refs, decisions: readonly Decision[], unreadable: boolean): void {
   for (const d of decisions) {
+    const about = { elements: [], decision: d.file };
     if (d.error !== undefined) {
-      if (unreadable) refs.loose(d.raw, `The decision file "${d.file}" (it cannot be read)`);
+      if (unreadable) refs.loose(d.raw, `The decision file "${d.file}" (it cannot be read)`, about);
       continue;
     }
-    for (const a of d.attachments ?? []) refs.file(a, `Decision ${d.id}`);
+    for (const a of d.attachments ?? []) refs.file(a, `Decision ${d.id}`, about);
     const where = `The text of decision ${d.id}`;
     const texts = [d.context, d.decision, d.consequences, d.compliance, ...d.alternatives.flatMap((a) => [a.notes, a.whyNot, ...a.wouldChooseIf]), ...d.triggers.map((t) => t.text)];
-    for (const t of texts) refs.text(t, where);
+    for (const t of texts) refs.text(t, where, about);
     for (const s of d.extra) {
-      refs.text(s.body, where);
+      refs.text(s.body, where, about);
       // An Attachments section dp did not read (a line it does not know): it keeps what it may refer to.
-      if (unreadable && s.heading.trim().toLowerCase() === "attachments") refs.loose(s.body, `Decision ${d.id}`);
+      if (unreadable && s.heading.trim().toLowerCase() === "attachments") refs.loose(s.body, `Decision ${d.id}`, about);
     }
   }
 }
@@ -164,15 +174,15 @@ function refsInDecisions(refs: Refs, decisions: readonly Decision[], unreadable:
 export function refsInThreads(threads: readonly CommentThread[], nameOf: (t: CommentTarget) => string, elementsOf: (t: CommentTarget) => string[]): RefUse[] {
   const refs = new Refs();
   for (const t of threads) {
-    const about = nameOf(t.target);
-    const elements = elementsOf(t.target);
-    const where = `A comment about "${about}"`;
-    for (const a of t.attachments ?? []) refs.file(a, where, elements);
-    refs.text(t.text, where, elements);
+    const name = nameOf(t.target);
+    const about: About = { elements: elementsOf(t.target), ...(t.target.type === "diagram" && { view: t.target.id }), ...(t.target.type === "relationship" && { line: t.target.id }) };
+    const where = `A comment about "${name}"`;
+    for (const a of t.attachments ?? []) refs.file(a, where, about);
+    refs.text(t.text, where, about);
     for (const r of t.replies) {
-      const rw = `A reply in a comment about "${about}"`;
-      for (const a of r.attachments ?? []) refs.file(a, rw, elements);
-      refs.text(r.text, rw, elements);
+      const rw = `A reply in a comment about "${name}"`;
+      for (const a of r.attachments ?? []) refs.file(a, rw, about);
+      refs.text(r.text, rw, about);
     }
   }
   return refs.out;
@@ -253,8 +263,6 @@ export interface RefSources {
   reference: ReferenceStore;
   /** What a comment is about, in words (comments.ts `targetNamesIn` on the main model). */
   nameOf: (t: CommentTarget) => string;
-  /** What a draft is called, for a person with a rule, who is not told every title (`Drafts.nameFor`); left out: its title. */
-  titleOf?: (draftId: string) => string;
 }
 
 /** Every hash the attachments of comments and replies that dp cannot read may hold (comments.ts keeps them as written). */
@@ -285,8 +293,7 @@ function recordRefs(src: RefSources, unreadable: boolean): RefUse[] {
 }
 
 /** The title of a draft as a reference names it. */
-function draftTitle({ drafts, titleOf }: Pick<RefSources, "drafts" | "titleOf">, id: string): string {
-  if (titleOf) return titleOf(id);
+function draftTitle(drafts: Drafts, id: string): string {
   try {
     return drafts.info(id).title;
   } catch {
@@ -297,6 +304,7 @@ function draftTitle({ drafts, titleOf }: Pick<RefSources, "drafts" | "titleOf">,
 /**
  * The references of the main model and of each open draft (named "Draft "…": "), with the comments and the reference
  * notes: what `dp check` looks for missing files in. A draft that cannot be read is left out (dp check reports it).
+ * For a person who sees a part of the project the drafts are left out (`versionRefs` of main): what main hides says nothing of a draft.
  */
 export function projectRefs(src: RefSources): RefUse[] {
   const out = refsInVersion(src.project.workspace, src.project.decisions);
@@ -304,7 +312,7 @@ export function projectRefs(src: RefSources): RefUse[] {
     try {
       const d = src.drafts.get(id);
       d.reloadIfChanged();
-      out.push(...refsInVersion(d.workspace, d.decisions, { prefix: `Draft "${draftTitle(src, id)}": ` }));
+      out.push(...refsInVersion(d.workspace, d.decisions, { prefix: `Draft "${draftTitle(src.drafts, id)}": ` }));
     } catch {
       /* a draft that cannot be read */
     }

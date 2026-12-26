@@ -135,7 +135,7 @@ function modelFolderFiles(repo: Repo, sha: string, paths: readonly string[], kee
   const out = new Map<string, Buffer>();
   for (const rel of [...wanted.keys()].sort()) {
     const data = bytes.get(wanted.get(rel)!);
-    if (!data) throw missing(rel);
+    if (!data) throw missing("The model folder"); // not which file: a person who sees a part of the project may read this
     out.set(rel, data);
   }
   return out;

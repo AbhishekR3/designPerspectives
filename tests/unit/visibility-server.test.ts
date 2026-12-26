@@ -182,6 +182,29 @@ describe("the model a person sees", () => {
     refused(await gina.at(`draft:${herDraft(dir, id)}`).get("/api/diagrams/landscape"), 422, CANNOT_FILTER);
   });
 
+  it.each([
+    ["its copy of main", "base/workspace.json"],
+    ["its model", "workspace.json"],
+  ])("a draft that has lost %s does not say where its files are, or what it is called", async (_what, file) => {
+    const { ada, gina, dir } = await place();
+    const { id } = await ok(ada.post("/api/drafts", { title: "Move the vault" }));
+    const hers = herDraft(dir, id);
+    const at = `draft:${hers}`;
+    fs.rmSync(path.join(dir, "architecture", "drafts", id, file));
+    const urls = ["/api/state", "/api/changes", "/api/diagrams/landscape", "/api/findings", "/api/notices", "/api/home", `/api/drafts/${hers}/plan`, `/api/drafts/${hers}/apply-preview`];
+    const answers = [
+      ...(await Promise.all([gina.at(at), gina.at(at, "base"), gina.at(at, "main"), gina.at("main", at)].flatMap((who) => urls.map((url) => who.get(url))))),
+      await gina.post(`/api/drafts/${hers}/rebase-preview`, {}),
+      await gina.post(`/api/drafts/${hers}/apply`, {}),
+    ];
+    for (const r of answers) {
+      saysNothing(r.text);
+      expect(r.text).not.toContain(dir);
+      expect(r.status, r.text).toBeLessThan(500);
+    }
+    expect(answers.some((r) => r.status === 404)).toBe(true);
+  });
+
   it("a version that dp cannot read says only that, not what is in its files", async () => {
     const { ada, gina, dir } = await place();
     const file = path.join(dir, "architecture", "workspace.json");
@@ -766,7 +789,11 @@ describe("tag groups and characteristics", () => {
     await rename(ada.at(`draft:${draft}`), "Access", "Reach");
     list("Access: Secret");
     expect(await shown()).toBe(false);
-    says(await ada.post(`/api/drafts/${draft}/apply`, {}), "Access: Secret");
+    // The preview says so already, in the same words.
+    const [preview, apply] = [await ok(ada.get(`/api/drafts/${draft}/apply-preview`)), await ada.post(`/api/drafts/${draft}/apply`, {})];
+    expect(apply.status, apply.text).toBe(409);
+    expect(apply.json().conflicts).toEqual(preview.conflicts);
+    expect(preview.conflicts).toEqual([{ label: "Tag groups", reason: expect.stringMatching(/Guest.*Access: Secret/) }]);
     expect(await shown()).toBe(false);
 
     list();

@@ -70,12 +70,12 @@ export function useElementActions(p: {
   const deleteMany = useCallback(
     (ids: string[]) => {
       const els = ids.map((id) => state?.elements.find((x) => x.id === id)).filter((x): x is NonNullable<typeof x> => !!x);
-      if (els.length === 0) return;
+      if (!state || els.length === 0) return;
       const inside = els.some((e) => e.childCount > 0);
       void askDelete(() =>
         confirmDialog({
           title: els.length === 1 ? `Delete "${els[0].name}"?` : `Delete ${els.length} objects?`,
-          message: `${inside ? "Their connections and everything inside them are deleted too." : "Their connections are deleted too."}${shownByDelete(state!, ids)}`,
+          message: `${inside ? "Their connections and everything inside them are deleted too." : "Their connections are deleted too."}${shownByDelete(state, ids)}`,
           confirmLabel: "Delete",
           danger: true,
         }),
@@ -96,7 +96,7 @@ export function useElementActions(p: {
             duplicate: (id) => void pasteFrom(id),
             remove: (id) => {
               const el = state?.elements.find((x) => x.id === id);
-              if (el)
+              if (state && el)
                 void askDelete(() => confirmDeleteElement(el, `Its connections are deleted too.${shownByDelete(state, [id])}`)).then(
                   (go) => go && mutate(() => api.deleteElement(id)).then((ok) => ok && setSelection(null)),
                 );

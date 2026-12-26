@@ -249,7 +249,7 @@ export const CLEANED: {
     vel: { names: "an element", clean: (u, cut) => (cut.hidden.elements.has(String(u.v.id)) ? undefined : u) },
     vrel: { names: "a line", clean: (u, cut) => (cut.hidden.relationships.has(String(u.v.id)) ? undefined : u) },
     // Before the views are put in step: a note whose object is not shown would come free there, with its text.
-    stk: { names: "what the note is stuck to", clean: (u, cut) => (u.v.on !== undefined && hidesObject(cut.hidden, u.v.on) ? undefined : u) },
+    stk: { names: "what the note is stuck to", clean: (u, cut) => (cut.hidden.notes.has(u.v.id) ? undefined : u) },
     ack: { names: "a finding, through its ID", clean: (u, cut) => (cut.ack(u) ? undefined : u) },
     views: { names: "anything: views and settings of views that are not dp's own", clean: gone },
     sc: { names: "anything, in a part dp does not know", clean: (u, cut) => cleanValue(CLEANED.sidecar, u, cut) },
@@ -332,16 +332,13 @@ function cleanDecision(u: UnitOf<"dec">, cut: Cut): UnitOf<"dec"> {
 
 /** A view of dp's own diagrams goes with what the diagram is about. A flow stays while it has a step left. */
 function cleanView(u: UnitOf<"view">, cut: Cut): UnitOf<"view"> | undefined {
-  if (u.mode === "whole") return undefined;
-  if (u.mode === "diagram" && hidesDiagram(cut.hidden, String(u.v.key))) return undefined;
+  const key = String(u.v.key);
+  if (u.mode === "whole" || (u.mode === "diagram" ? hidesDiagram(cut.hidden, key) : cut.hidden.flows.has(key))) return undefined;
   let v = cleanFields(u.v, VIEW_FIELDS, cut);
   if (u.mode === "flow") {
     const steps = u.v.relationships as RelationshipView[];
     const left = steps.filter((s) => !cut.hidden.relationships.has(s.id));
-    if (left.length < steps.length) {
-      if (!left.length) return undefined;
-      v = withoutSteps(v, left);
-    }
+    if (left.length < steps.length) v = withoutSteps(v, left);
   }
   return v === u.v ? u : { ...u, v };
 }

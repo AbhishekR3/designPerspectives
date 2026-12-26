@@ -4,9 +4,12 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { createDecision } from "../../src/core/decisions.js";
+import { createFlow, updateFlow } from "../../src/core/flows.js";
 import { createElement, createRelationship, ModelError, updateElement } from "../../src/core/modelEdits.js";
 import { initProject, Project } from "../../src/core/project.js";
 import { presetRoles, projectScopes, saveRoles } from "../../src/core/roles.js";
+import { standIn } from "../../src/core/seenDrafts.js";
 import { setRole, usersPath } from "../../src/core/users.js";
 import { createHubApp, initHub, servedProjects } from "../../src/server/hub.js";
 import { CANNOT_FILTER, HIDDEN_COMMIT, HIDDEN_DRAFT, HIDDEN_NOT_CHECKED, HIDDEN_TARGET, PARTS_HIDDEN } from "../../src/shared/hidingWords.js";
@@ -285,6 +288,65 @@ describe("the checklist", () => {
   });
 });
 
+describe("what dp checks for an item", () => {
+  type Change = NonNullable<Parameters<typeof shop>[0]>;
+  const secret = { tags: { Access: "Secret" } };
+  /** The shop with no person, flow, decision or container at all, with hidden ones only, or with one of each that everybody sees. */
+  const SHOPS: Record<string, Change> = {
+    none: () => {},
+    hidden: (ws, sc, decisions) => {
+      createElement(ws, { kind: "person", name: "Locksmith", id: "smith" });
+      updateElement(ws, sc, "smith", secret);
+      createElement(ws, { kind: "container", name: "Safe", id: "safe", parentId: "shop" });
+      updateElement(ws, sc, "safe", secret);
+      const line = createRelationship(ws, { sourceId: "smith", destinationId: "safe", description: "Opens" });
+      updateFlow(ws, createFlow(ws, "Open the safe"), { steps: [{ relationshipId: line, description: "Turn" }] });
+      createDecision(decisions, { title: "Buy a safe", affects: ["safe"], status: "accepted" });
+    },
+    shown: (ws, _sc, decisions) => {
+      createElement(ws, { kind: "person", name: "Customer", id: "customer" });
+      createElement(ws, { kind: "container", name: "Web", id: "web", parentId: "shop" });
+      const line = createRelationship(ws, { sourceId: "customer", destinationId: "web", description: "Opens" });
+      updateFlow(ws, createFlow(ws, "Buy"), { steps: [{ relationshipId: line, description: "Click" }] });
+      createDecision(decisions, { title: "Sell online", affects: ["web"], status: "accepted" });
+    },
+  };
+
+  it("whether there is any person, flow, decision or container: somebody with a rule who sees none reads the same whether or not there is a hidden one, as a finding too", async () => {
+    const RULES = ["people", "flows", "decisions", "containers"];
+    const said = async (kind: string): Promise<{ ada: [string, boolean][]; gina: [string, boolean][]; findings: { ada: unknown; gina: unknown } }> => {
+      const dir = tmpDir();
+      initProject(dir, { name: "Shop" });
+      new Project(dir).edit((ws, sc, decisions) => {
+        sc.tagGroups.push({ name: "Access", values: [{ name: "Secret", color: "#aabbcc" }] });
+        createElement(ws, { kind: "softwareSystem", name: "Shop", id: "shop" });
+        SHOPS[kind]!(ws, sc, decisions);
+      });
+      saveRoles(dir, ROLES, null);
+      const c = client(dir, { users: USERS });
+      const [ada, gina] = [await c.as("ada"), await c.as("gina")];
+      await ok(ada.post("/api/checklist/starters/start"));
+      const of = async (who: Client) => (await ok(who.get("/api/checklist"))).items.flatMap((i: any) => (RULES.includes(i.rule) ? [[`${i.rule}: ${i.check.detail}`, i.check.passing]] : []));
+      await ok(ada.patch("/api/rules-settings", { overrides: Object.fromEntries(RULES.map((r) => [r, { off: false }])) }));
+      const found = async (who: Client) => {
+        const { findings, notChecked } = await ok(who.get("/api/findings"));
+        const why = notChecked.filter((n: any) => n.rules.some((r: string) => RULES.includes(r))).map((n: any) => [n.reason, n.rules.filter((r: string) => RULES.includes(r)).sort()]);
+        return [findings.filter((f: any) => RULES.includes(f.rule)).map((f: any) => f.title), why];
+      };
+      return { ada: await of(ada), gina: await of(gina), findings: { ada: await found(ada), gina: await found(gina) } };
+    };
+    const [none, hidden, shown] = [await said("none"), await said("hidden"), await said("shown")];
+    expect(none.gina).toHaveLength(4);
+    expect(hidden.gina).toEqual(none.gina);
+    expect(none.gina.every(([text, passing]) => !passing && text.endsWith(HIDDEN_NOT_CHECKED))).toBe(true);
+    expect(hidden.ada).not.toEqual(none.ada);
+    expect(shown.gina).toEqual(shown.ada);
+    expect([none, hidden].map((x) => x.findings.gina)).toEqual(Array(2).fill([[], [[HIDDEN_NOT_CHECKED, [...RULES].sort()]]]));
+    expect([none, hidden, shown].map((x) => (x.findings.ada as unknown[][])[0]!.length)).toEqual([4, 0, 0]);
+    expect(shown.findings.gina).toEqual([[], []]);
+  });
+});
+
 describe("design reviews", () => {
   const start = (who: Client, picks: object): Promise<any> => ok(who.post("/api/reviews", { scope: { type: "project" }, ...picks }));
 
@@ -376,6 +438,26 @@ describe("design reviews", () => {
       saysNothing(seen.text);
       expect(seen.json().rows).toHaveLength(12);
     }
+  });
+
+  it("what a row for them would be left out of is not offered, and is refused before anything is stored", async () => {
+    const { dir, project, ada, gina } = await place();
+    // Two files with one number, as after a merge in git: one about nothing that is hidden, one about the vault.
+    const folder = path.join(project.dir, "decisions");
+    const about = fs.readdirSync(folder).find((f) => f.startsWith("0004"))!;
+    fs.copyFileSync(path.join(folder, about), path.join(folder, "0002-another.md"));
+    const [whole, choices] = [await ok(ada.get("/api/reviews/choices")), await ok(gina.get("/api/reviews/choices"))];
+    expect(whole.decisions.map((d: any) => d.id)).toContain("0002");
+    expect((await ok(gina.get("/api/state"))).decisions.map((d: any) => d.id)).toContain("0002");
+    expect(choices.decisions.map((d: any) => d.id)).not.toContain("0002");
+    const was = files(dir);
+    const r = await gina.post("/api/reviews", { scope: { type: "project" }, decisions: ["0002"] });
+    expect(said(r)).toEqual([422, JSON.stringify({ detail: PARTS_HIDDEN })]);
+    expect(files(dir)).toEqual(was);
+    // Of everything that is offered they get a row.
+    const picks = { decisions: choices.decisions.map((d: any) => d.id), findings: choices.findings.map((f: any) => f.id).slice(0, 80) };
+    const { rows } = await start(gina, picks);
+    expect(rows).toHaveLength(picks.decisions.length + picks.findings.length);
   });
 
   it("a finding of a row that is gone is not called gone", async () => {
@@ -522,6 +604,74 @@ describe("stored files", () => {
     expect(r.status).toBe(422);
     saysNothing(r.text);
     expect(await hashes(ada)).toEqual([open, closed, loose].sort());
+  });
+
+  it("a file that is gone from the store is told of where they see what has it, and nowhere when something hidden has it too", async () => {
+    const { dir, ada, gina } = await place();
+    const lose = async (name: string, ...places: ((hash: string) => Promise<any>)[]): Promise<string> => {
+      const hash = await store(ada, new TextEncoder().encode(`${name}\n`), `${name}.txt`);
+      for (const put of places) await put(hash);
+      fs.rmSync(path.join(dir, "architecture", "attachments", `${hash}.txt`));
+      return hash;
+    };
+    const add = (hash: string) => ({ add: [{ hash, name: "words.txt" }] });
+    const toApi = (hash: string) => attach(ada, "/api/elements/api", hash, "words.txt");
+    const toFlow = (hash: string) => attach(ada, "/api/diagrams/flow-unlock", hash, "words.txt");
+    const toDecision = (hash: string) => ok(ada.put("/api/decisions/0002", { attachments: add(hash) }));
+    const toThread = (hash: string) => ok(ada.post("/api/comments", { kind: "comment", target: dia("flow-unlock"), text: "See", attachments: add(hash) }));
+    const open = await lose("one", toApi);
+    const closed = [await lose("two", toFlow), await lose("three", toDecision), await lose("four", toThread), await lose("five", toApi, toFlow), await lose("six", toApi, toDecision)];
+    // A sticky note on a hidden box of a diagram they see, and a comment on a line that is gone by now, whose ID names its ends.
+    closed.push(await lose("seven", (hash) => ok(ada.post("/api/diagrams/containers-shop/stickies", { text: `See ![it](attachment:${hash})`, x: 1, y: 1, on: "vault" }))));
+    const line = (await ok(ada.post("/api/relationships", { sourceId: "web", destinationId: "vault", description: "Asks" }))).id as string;
+    closed.push(await lose("eight", (hash) => ok(ada.post("/api/comments", { kind: "comment", target: rel(line), text: "See", attachments: add(hash) }))));
+    await ok(ada.delete(`/api/relationships/${line}`));
+    const told = async (who: Client, url: string): Promise<string[]> => {
+      const { text } = await who.get(url);
+      if (who === gina) saysNothing(text, url);
+      return [open, ...closed].filter((hash) => text.includes(hash));
+    };
+    expect(await told(ada, "/api/findings")).toEqual([open, ...closed]);
+    expect(await told(gina, "/api/findings")).toEqual([open]);
+    // A line that main hides stays hidden in a draft that puts it between two parts they see.
+    const { id: draft } = await ok(ada.post("/api/drafts", { title: "Next" }));
+    const there = ada.at(`draft:${draft}`);
+    await ok(there.patch("/api/relationships/orders--vault", { destinationId: "bank" }));
+    const moved = await lose("nine", (hash) => attach(there, "/api/relationships/orders--vault", hash, "words.txt"));
+    const [all, part] = [await there.get("/api/findings"), await gina.at(`draft:${standIn(path.join(dir, "architecture"), draft)}`).get("/api/findings")];
+    expect([all.text.includes(moved), part.status, part.text.includes(moved)]).toEqual([true, 200, false]);
+    // The number of the home page is that of the findings, and a review of theirs has no more either.
+    const number = async (who: Client): Promise<number> => (await ok(who.get("/api/findings"))).findings.filter((f: any) => !f.acknowledged && inTheNumber(f)).length;
+    for (const who of [ada, gina]) expect((await ok(who.get("/api/home"))).projects[0].problems.warnings).toBe(await number(who));
+    const { review } = await ok(gina.post("/api/reviews", { scope: { type: "project" }, list: true }));
+    expect(await told(gina, `/api/reviews/${review.id}`)).toEqual([]);
+    for (const url of ["/api/reviews/choices", "/api/checklist"])
+      expect(
+        (await told(gina, url)).filter((hash) => hash !== open),
+        url,
+      ).toEqual([]);
+  });
+
+  it.each(["with DELETE", "with the unused ones"])("a file they upload and take away again %s reads the same whether something hidden has it or not", async (how) => {
+    const { dir, ada, gina, open, closed } = await stored();
+    const takeAway = async (bytes: Uint8Array, name: string) => {
+      const { hash, name: _name, ...answer } = await ok(gina.upload(bytes, name));
+      ageStoredFiles(dir);
+      const listed = await ok(gina.get("/api/attachments"));
+      const r = how === "with DELETE" ? await gina.delete(`/api/attachments/${hash}`) : await gina.post("/api/attachments/remove-unused");
+      const after = await ok(gina.get("/api/attachments"));
+      const text = JSON.stringify([answer, listed.unused, r.status, r.json(), (await gina.get(`/api/attachments/${hash}`)).status, after.files.length, after.unused]);
+      return text
+        .replaceAll(hash, "hash")
+        .replace(/"(size|projectBytes)":\d+/g, "")
+        .replace(/"type":"\w+"/, "");
+    };
+    const [held, own] = [await takeAway(PDF, "a.pdf"), await takeAway(JPEG, "a.jpg")];
+    expect(held).toBe(own);
+    expect(held).toContain("404");
+    // The store still has the one that the vault holds, and only that one.
+    expect(await hashes(ada)).toEqual([open, closed].sort());
+    expect((await ada.get(`/api/attachments/${closed}`)).status).toBe(200);
   });
 });
 

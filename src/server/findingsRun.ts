@@ -16,7 +16,7 @@ import { projectRefs, versionRefs, type RefSources } from "../core/attachmentRef
 import { READ_MANY_MAX_BYTES, type CodeSource } from "../core/codeFiles.js";
 import { SEARCH_BUDGET_MS } from "../core/codeSearch.js";
 import { ownFolderTest } from "../core/codeView.js";
-import { indexOrNull } from "../core/designReview.js";
+import { indexOrNull, type ReviewRun } from "../core/designReview.js";
 import { computeFindings, type ComputedFindings, type FindingsInput } from "../core/findingChecks.js";
 import type { Index } from "../core/modelEdits.js";
 import { Project } from "../core/project.js";
@@ -34,6 +34,12 @@ export interface VersionFindings {
   /** Null when two objects share an ID: a model problem, shown with the model. */
   index: Index | null;
   run: ComputedFindings;
+}
+
+/** A run for `reviewChecker` and `decisionChecker`: what they say is in words of the version the person sees. */
+export function asSeen(ctx: Pick<Ctx, "sel">, whole: VersionFindings): Omit<ReviewRun, "own"> {
+  const { src, sight } = ctx.sel();
+  return sight ? { run: whole.run, workspace: src.workspace, index: indexOrNull(src.workspace), inPart: true } : whole;
 }
 
 /**
@@ -70,7 +76,7 @@ export function findingsRunner(ctx: Ctx): FindingsRunner {
         noDecisions: "This static export holds no decisions, and it can have left them out, so whether the project has any was not checked.",
       };
     }
-    const { ref } = ctx.sel();
+    const { ref, sight } = ctx.sel();
     const checklist = { open: () => ctx.checklist };
     const attachments = { store: ctx.attachments, sources: refSources() };
     // The files of the code import belong to main, and are held against a draft too, as on the checklist.
@@ -80,7 +86,7 @@ export function findingsRunner(ctx: Ctx): FindingsRunner {
         code: codeAt(ctx.disk),
         keyCode: keyCodeAt(ctx.disk, first),
         scan: { root: ctx.project.root },
-        attachments: { ...attachments, refs: projectRefs },
+        attachments: { ...attachments, refs: sight ? (src) => versionRefs(ctx.sel().real, src) : projectRefs },
         checklist,
         review,
       };

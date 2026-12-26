@@ -20,8 +20,9 @@
 
 import { elementTags, normpath, storedCodePaths } from "./modelEdits.js";
 import { parseKey } from "./diagrams.js";
+import { readStickies } from "./stickyData.js";
 import { sha1, str } from "./util.js";
-import { DEFAULT_TAGS, type Element, type Relationship, type Workspace } from "./workspace.js";
+import { allViews, DEFAULT_TAGS, type Element, type Relationship, type Workspace } from "./workspace.js";
 import type { Decision, TagGroup } from "../shared/types.js";
 import { asTag } from "../shared/text.js";
 
@@ -51,6 +52,10 @@ export interface HiddenSet {
   names: ReadonlySet<string>;
   /** Decision files that are hidden: about something hidden, or not readable. */
   decisions: ReadonlySet<string>;
+  /** Flows of which no step is left, by key. */
+  flows: ReadonlySet<string>;
+  /** Sticky notes on something hidden, by ID. */
+  notes: ReadonlySet<string>;
   /** Code paths (`dp.code.paths` of elements and lines): those hidden parts hold, and those that visible parts hold in main as it is now. */
   code: { hidden: readonly string[]; open: readonly string[] };
 }
@@ -63,6 +68,8 @@ export const NOTHING_HIDDEN: HiddenSet = {
   ids: new Set(),
   names: new Set(),
   decisions: new Set(),
+  flows: new Set(),
+  notes: new Set(),
   code: { hidden: [], open: [] },
 };
 
@@ -198,6 +205,11 @@ export function hiddenBeside(version: VersionParts, rule: HideRule, main: Hidden
   const decisions = fromOthers((h) => h.decisions);
   for (const d of version.decisions) if (everything || d.error !== undefined || d.affects.some((id) => ids.has(id))) decisions.add(d.file);
 
+  // A flow or a note can be about something else in another version, and says there what it says here: it goes along, as a decision does.
+  const flows = fromOthers((h) => h.flows);
+  for (const v of version.workspace.views.dynamicViews) if (v.relationships.length && v.relationships.every((s) => relationships.has(s.id))) flows.add(v.key);
+  const notes = fromOthers((h) => h.notes);
+
   const closed = fromOthers((h) => h.code.hidden);
   const open = new Set<string>();
   const holds = (into: Set<string>, o: Element | Relationship): void => storedCodePaths(o).forEach((p) => into.add(p));
@@ -206,8 +218,13 @@ export function hiddenBeside(version: VersionParts, rule: HideRule, main: Hidden
   for (const { r } of lines) holds(relationships.has(r.id) ? closed : open, r);
   const code = everything ? { hidden: ["."], open: [] } : { hidden: [...closed].sort(), open: main ? main.code.open : [...open].sort() };
 
-  const said = [[...new Set(rule.cannotSee.map(asTag))], elements, relationships, names, decisions].map((x) => [...x].sort());
-  return { key: sha1(JSON.stringify([everything, said, code])), everything, elements, relationships, ids, names, decisions, code };
+  const made: HiddenSet = { key: "", everything, elements, relationships, ids, names, decisions, flows, notes, code };
+  for (const v of allViews(version.workspace)) {
+    const all = hidesDiagram(made, v.key);
+    for (const note of readStickies(v)) if (all || (note.on !== undefined && hidesObject(made, note.on))) notes.add(note.id);
+  }
+  const said = [[...new Set(rule.cannotSee.map(asTag))], elements, relationships, names, decisions, flows, notes].map((x) => [...x].sort());
+  return { ...made, key: sha1(JSON.stringify([everything, said, code])) };
 }
 
 // ------------------------------------------------------------------ asking
@@ -249,9 +266,9 @@ function anySplit(text: string, mark: string, hidden: (before: string, after: st
   return false;
 }
 
-/** Whether a diagram is about something hidden, by its key. A flow is about nothing by itself: which of its steps are left says the version without the hidden parts. */
+/** Whether a diagram is about something hidden, by its key. A flow is when none of its steps is left; which steps a shown flow keeps says the version without the hidden parts. */
 export function hidesDiagram(hidden: HiddenSet, key: string): boolean {
-  if (hidden.everything) return true;
+  if (hidden.everything || hidden.flows.has(key)) return true;
   const scope = parseKey(key)?.scope;
   return scope !== undefined && scope !== null && hidden.ids.has(scope);
 }

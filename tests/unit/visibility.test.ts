@@ -245,8 +245,8 @@ describe("a key", () => {
   });
 
   it("of a diagram", () => {
-    for (const key of ["components-vault", "code-keys", "code-vault", "connector-payments--keys", "context-vault"]) expect(hidesDiagram(h, key), key).toBe(true);
-    for (const key of ["landscape", "context-shop", "containers-shop", "components-api", "connector-page--orders", "flow-buy", "flow-unlock", ""]) expect(hidesDiagram(h, key), key).toBe(false);
+    for (const key of ["components-vault", "code-keys", "code-vault", "connector-payments--keys", "context-vault", "flow-unlock"]) expect(hidesDiagram(h, key), key).toBe(true);
+    for (const key of ["landscape", "context-shop", "containers-shop", "components-api", "connector-page--orders", "flow-buy", ""]) expect(hidesDiagram(h, key), key).toBe(false);
   });
 
   it("with an imported ID that has the marks of a key in it", () => {

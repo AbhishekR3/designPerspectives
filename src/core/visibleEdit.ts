@@ -218,12 +218,19 @@ function keepsHidden(view: VisibleModel, real: Units, result: Units): void {
   }
 }
 
+/** The views that were there before, in the order of their numbers. The numbers themselves count what is hidden too, and a new view gets one of its own (`carry`). */
+const viewsInOrder = (view: VisibleModel, units: Units): string[] =>
+  [...units]
+    .flatMap(([key, u]) => (u.t === "view" && view.units.has(key) ? [u.v] : []))
+    .sort((a, b) => Number(a.order ?? Infinity) - Number(b.order ?? Infinity) || 0)
+    .map((v) => String(v.key));
+
 /** What the person sees of the result is what they made. */
 function seesTheirs(view: VisibleModel, made: Units, seen: Units): void {
-  refuseIf(seen.size !== made.size);
+  refuseIf(seen.size !== made.size || !same(viewsInOrder(view, seen), viewsInOrder(view, made)));
   for (const [key, a] of made) {
     const s = seen.get(key);
-    refuseIf(!alike(s, a) && !(a.t === "view" && s?.t === "view" && !view.units.has(key) && alike(withoutOrder(s), withoutOrder(a))));
+    refuseIf(!alike(s, a) && !(a.t === "view" && s?.t === "view" && alike(withoutOrder(s), withoutOrder(a))));
   }
 }
 
@@ -260,7 +267,7 @@ function notSeen(model: ModelParts, hidden: HiddenSet): Map<string, Fields> | nu
     if (s) for (const field of [...fields.keys()]) if (workedOut(u, field)) fields.delete(field);
     // The number of a view says nothing: dp gives a file without them numbers at its first edit, and that edit can be undone.
     if (u.t === "view") fields.delete("field order");
-    out.set(key, fields);
+    if (!s || fields.size) out.set(key, fields);
   }
   return out;
 }

@@ -171,7 +171,8 @@ export function computeFindings(input: FindingsInput): ComputedFindings {
   const state = statesOf(input.rules);
   // The code import is an area of the whole project, so its form, scan, levels and drafts are nothing for a person who sees a part.
   const review = hasRule(input.hidden) ? { problem: HIDDEN_NOT_CHECKED } : (input.review ?? { problem: "The files of the code import are not looked at here." });
-  const ctx = ruleContext({ workspace, index, decisions, decisionsDir, noDecisions, review, tagGroups: input.tagGroups, state });
+  const hides = hasRule(input.hidden) ? hidesIn(workspace, index, input.hidden) : null;
+  const ctx = ruleContext({ workspace, index, decisions, decisionsDir, noDecisions, review, tagGroups: input.tagGroups, state, hides });
   const results = [...runChecks(ownChecks(input, ctx, notes), state), ...runRules(ctx)];
   if (index) results.push(unreadLists(index, workspace));
   return { ...finish(results, { workspace, index, hidden: input.hidden, realPath: realPathIn(input), settings: input.rules }), notes };
@@ -860,6 +861,8 @@ function storedFiles(input: FindingsInput): ProducerResult {
   return { rules: FILE_RULES, found, skipped, notRun };
 }
 
+const told = (what: string | undefined, hidden: (what: string) => boolean): boolean => what !== undefined && hidden(what);
+
 /** The finding about a file that is referred to but not stored, naming where it is referred to. */
 function missingFile(hash: string, uses: readonly RefUse[]): Found {
   /** Where it is referred to, once each, with the elements each place names. */
@@ -890,6 +893,7 @@ function missingFile(hash: string, uses: readonly RefUse[]): Found {
       ...(places.size > LISTED ? [{ fact: `and ${places.size - LISTED} more places` }] : []),
     ],
     involved: [...places.values()].flatMap((named) => [...named]),
+    restsOn: (hides) => uses.some((u) => told(u.decision, hides.decision) || told(u.view, hides.diagram) || told(u.line, (id) => hides.any([id])) || told(u.note, hides.note)),
     line: inGroup(missingLines, `The attached file ${attached ? `"${attached.name}" (${hash})` : hash} ${notHere} ${where}`),
   };
 }

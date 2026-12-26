@@ -65,15 +65,15 @@ const cannotRead = (count: number, detail: string, reason: string): Outcome => (
 
 const ofKind = (idx: Index, ...kinds: Kind[]): string[] => [...idx.elements.keys()].filter((id) => kinds.includes(idx.kindOf(id)));
 
-/** The rules that read the model's index. `shown`: whether the reader may see an element, for a rule that looks at the whole model for them. */
+/** The rules that read the model's index. */
 const ON_MODEL = {
   people: (idx) => {
     const n = ofKind(idx, "person").length;
     return n ? pass(`${plural(n, "person", "people")} in the model.`) : fail(1, "No person in the model yet.");
   },
 
-  containers: (idx, shown = () => true) => {
-    const own = ofKind(idx, "softwareSystem").filter((id) => !idx.isExternal(id) && shown(id));
+  containers: (idx) => {
+    const own = ofKind(idx, "softwareSystem").filter((id) => !idx.isExternal(id));
     if (!own.length) return fail(1, "No system of your own yet (a system that is not external).");
     const empty = own.filter((id) => !idx.childrenOf(id).length);
     return empty.length ? fail(empty.length, `${plural(empty.length, "system")} without containers: ${namesOf(idx, empty)}.`, empty) : pass("Every system of yours has containers.");
@@ -220,18 +220,13 @@ const NOT_FOR_THEM: Outcome = fail(0, HIDDEN_NOT_CHECKED);
 function outcomeInPart(rule: ChecklistRule, env: RuleEnv, idx: Index | null, seen: ModelParts, seenIdx: Index | null, hides: Hides): Outcome {
   if (has(ON_IMPORT, rule)) return NOT_FOR_THEM; // an area of the whole project
   switch (rule) {
-    // Whether there is one at all: none among the visible ones says nothing of the whole model.
+    // Whether there is one at all: that they see none says nothing of the whole model, and dp says so whether or not there is a hidden one.
     case "people":
     case "flows":
-    case "decisions": {
-      const here = outcome(rule, { ...env, ...seen }, seenIdx);
-      return here.passing || !outcome(rule, env, idx).passing ? here : NOT_FOR_THEM;
-    }
-    // A visible system whose containers are all hidden has containers.
+    case "decisions":
     case "containers": {
-      if (!idx) return NOT_FOR_THEM;
-      const here = ON_MODEL.containers(idx, (id) => !hides.any([id]));
-      return here.passing || here.ids.length || !ofKind(idx, "softwareSystem").some((id) => !idx.isExternal(id)) ? here : NOT_FOR_THEM;
+      const here = outcome(rule, { ...env, ...seen }, seenIdx);
+      return here.passing ? here : NOT_FOR_THEM;
     }
     // Files of a hidden part belong to a component, which is not said.
     case "unmapped": {
@@ -312,9 +307,24 @@ function containers(idx: Index): ProducerResult {
   ]);
 }
 
+/**
+ * Whether there is any at all, for a person who sees a part: that they see none says nothing of the whole model, and dp says so whether or
+ * not there is a hidden one (`outcomeInPart`, as on the checklist).
+ */
+const anySeen = (rule: OwnRule, some: boolean): ProducerResult => (some ? { rules: [rule], found: [] } : notRun([rule], HIDDEN_NOT_CHECKED));
+
+/** Every system of their own that they see has a container that they see. */
+function containersSeen(idx: Index, hides: Hides): boolean {
+  const own = ofKind(idx, "softwareSystem").filter((id) => !idx.isExternal(id) && !hides.any([id]));
+  return own.length > 0 && own.every((id) => idx.childrenOf(id).some((child) => !hides.any([child])));
+}
+
+/** A flow that is made of hidden steps only is not there for them. */
+const flowsSeen = (ws: Workspace, hides: Hides): boolean => ws.views.dynamicViews.some((v) => !v.relationships.length || v.relationships.some((step) => !hides.any([step.id])));
+
 /** The checklist's rules as checks, in the order `dp check` prints them: all off until a team switches one on. */
 export function checklistChecks(ctx: RuleContext): Check[] {
-  const { index, review } = ctx;
+  const { index, review, hides } = ctx;
   const imported = (rule: keyof typeof ON_IMPORT, line?: (o: Outcome) => string): Check => ({
     rules: [rule],
     run: () => {
@@ -324,18 +334,30 @@ export function checklistChecks(ctx: RuleContext): Check[] {
     },
   });
   return [
-    withIndex(index, ["people"], (idx) => onProject("people", ON_MODEL.people(idx))),
-    withIndex(index, ["containers"], containers),
+    withIndex(index, ["people"], (idx) =>
+      hides
+        ? anySeen(
+            "people",
+            ofKind(idx, "person").some((id) => !hides.any([id])),
+          )
+        : onProject("people", ON_MODEL.people(idx)),
+    ),
+    withIndex(index, ["containers"], (idx) => (hides ? anySeen("containers", containersSeen(idx, hides)) : containers(idx))),
     withIndex(index, ["code-paths"], (idx) => onElements("code-paths", idx, ON_MODEL["code-paths"](idx), "is not mapped to code", codePathsLine)),
     {
       rules: ["decisions"],
       run: () => {
         if (ctx.decisionsDir !== undefined && decisionsUnlisted(ctx.decisionsDir)) return notRun(["decisions"], DECISIONS_UNLISTED);
         if (!ctx.decisions.length && ctx.noDecisions) return notRun(["decisions"], ctx.noDecisions);
-        return onProject("decisions", decisions(ctx.decisions));
+        return hides
+          ? anySeen(
+              "decisions",
+              ctx.decisions.some((d) => !hides.decision(d.file)),
+            )
+          : onProject("decisions", decisions(ctx.decisions));
       },
     },
-    withIndex(index, ["flows"], () => onProject("flows", flows(ctx.workspace))),
+    withIndex(index, ["flows"], () => (hides ? anySeen("flows", flowsSeen(ctx.workspace, hides)) : onProject("flows", flows(ctx.workspace)))),
     imported("intake", (o) => `${ruleDef("intake").means} ${o.detail}`),
     imported("scan"),
     imported("level-c1"),

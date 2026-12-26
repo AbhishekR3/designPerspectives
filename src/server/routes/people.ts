@@ -52,7 +52,7 @@ import { logError } from "../../core/logContext.js";
 import { removeConversationsOfPerson } from "../../assistant/conversations.js";
 import type { OneTimePasswordAnswer, PeopleList, PeopleProject, Person, RolesAnswer, RolesInfo, RolesPending } from "../../shared/types.js";
 import { effectivePermissions, withheld } from "../../shared/permissions.js";
-import { decide, heldHub, heldProject, ruleOf } from "../auth.js";
+import { decide, heldHub, heldProject } from "../auth.js";
 import { HttpError, objBody, type Ctx } from "../routeContext.js";
 import { whoIn, whoOf, type HubCtx } from "./hub.js";
 
@@ -293,13 +293,14 @@ export function registerRoles(app: Hono, ctx: Ctx): void {
 
   app.get("/api/roles", (c) => {
     const used = usedRoles(root);
-    const canManage = heldProject(ctx.who(c)).includes("people.manage");
+    const { sight } = ctx.sel(); // of the person, or of the role that an export is made for
+    const canManage = !sight && heldProject(ctx.who(c)).includes("people.manage");
     let pending: boolean | null = null;
     if (canManage) pending = pendingRoles(root) !== null;
     ctx.project.reloadIfChanged();
     const lenses = lensesOf(ctx.project.sidecar).map((l) => ({ id: l.id, name: l.name }));
     // Another role's list would tell a person with a list of their own that there is something, and its name: they get that role as it acts.
-    const own = ruleOf(ctx.who(c))?.role;
+    const own = sight?.rule.role;
     const roles = own === undefined ? used.roles : used.roles.map((r) => (r.id === own ? r : { ...r, permissions: effectivePermissions(r), cannotSee: [] }));
     const kept = roles.filter((r) => r.cannotSee.length).map((r) => [r.id, withheld(r)] as const);
     const { workspace, sidecar } = ctx.project;

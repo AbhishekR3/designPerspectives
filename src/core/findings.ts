@@ -135,6 +135,8 @@ export interface Hides {
   decision(file: string): boolean;
   /** Whether a diagram or a flow is, by its key: what it is about, or a step of it, whose numbers are those of the whole flow. */
   diagram(key: string): boolean;
+  /** Whether a sticky note is, by its ID. */
+  note(id: string): boolean;
   /** Whether a path of the code folder is closed. */
   path(rel: string): boolean;
 }
@@ -260,7 +262,7 @@ export function hidesIn(ws: Workspace, idx: Index | null, given: HiddenInput | u
   const { ids } = hidden;
   const ruled = hasRule(hidden);
   if (!ruled && !ids.size) return null;
-  if (!idx || hidden.everything) return { target: () => true, any: () => true, decision: () => true, diagram: () => true, path: () => true };
+  if (!idx || hidden.everything) return { target: () => true, any: () => true, decision: () => true, diagram: () => true, note: () => true, path: () => true };
   const known = new Map<string, boolean>();
   const look = (id: string): boolean => {
     if (ids.has(id)) return true;
@@ -279,7 +281,11 @@ export function hidesIn(ws: Workspace, idx: Index | null, given: HiddenInput | u
   };
   /** The lines a flow goes over. A plain set of IDs is only asked what a diagram is about. */
   const steps = new Map(ruled ? ws.views.dynamicViews.map((v) => [v.key, v.relationships.map((step) => step.id)]) : []);
-  const diagram = (key: string): boolean => hidesDiagram(hidden, key) || any(elementsOfTarget(ws, idx, { type: "diagram", id: key })) || any(steps.get(key) ?? []);
+  const isThere = (key: string): boolean => {
+    const r = parseKey(key);
+    return steps.has(key) || (r !== null && validRef(idx, r));
+  };
+  const diagram = (key: string): boolean => hidesDiagram(hidden, key) || (ruled && !isThere(key)) || any(elementsOfTarget(ws, idx, { type: "diagram", id: key })) || any(steps.get(key) ?? []);
   const target = (t: ObjectTarget): boolean => {
     if (t.type === "project") return false;
     return t.type === "diagram" ? diagram(t.id) : any([t.id]);
@@ -290,7 +296,7 @@ export function hidesIn(ws: Workspace, idx: Index | null, given: HiddenInput | u
     const real = ruled ? realPath?.(rel) : undefined;
     return typeof real === "string" && real !== rel && closed(real);
   };
-  return { target, any, decision: (file) => hidden.decisions.has(file), diagram, path };
+  return { target, any, decision: (file) => hidden.decisions.has(file), diagram, note: (id) => hidden.notes.has(id), path };
 }
 
 /** Whether a finding tells of something the reader may not see. The path of a stored file is none of the code folder. */

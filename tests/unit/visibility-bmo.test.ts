@@ -356,6 +356,14 @@ describe("the environment of a run", () => {
     // Somebody writes the word into a part that the person sees: a line with it tells nothing then, and one that went missing would.
     project.edit((ws, sc) => updateElement(ws, sc, "orders", { description: "Ask the vault." }));
     expect(visibilityOf(view.src).role!.saysWord("vault")).toBe(true);
+    // A longer word that begins with the name is another name.
+    const says = (description: string): boolean => {
+      project.edit((ws, sc) => updateElement(ws, sc, "orders", { description }));
+      return visibilityOf(view.src).role!.saysName("The vault");
+    };
+    expect(says("The vaults of others, and NotThe vault.")).toBe(false);
+    expect(says('The vaults of others, and "The vault".')).toBe(true);
+    expect(says("The vault")).toBe(true);
   });
 
   it.each([
@@ -688,6 +696,12 @@ describe("in a hub", () => {
     expect(part.status, part.text).toBe(200);
     saysNothing(part.text);
     expect(part.json().builtFor).toBe("Guest");
+
+    // While the roles of a project cannot be read, nobody can tell who has a rule there: it counts as one.
+    fs.writeFileSync(path.join(dir, "shop", ".dp", "roles-accepted.json"), "{");
+    expect(await ok(gina.get("/api/bmo"))).toMatchObject({ canAdmin: false, settings: null });
+    refused(await gina.put("/api/bmo/settings", { enabled: false }), 403, NEEDS_WHOLE);
+    expect(fs.readFileSync(path.join(dir, ".dp", "bmo.json"), "utf-8")).toBe(settings);
   });
 });
 

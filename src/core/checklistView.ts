@@ -60,11 +60,14 @@ export function itemsSeen(items: readonly ChecklistItem[], places: SeenPlaces, n
 /** What the title of a finding about a decision starts with (findingChecks.ts). */
 const ABOUT_DECISION = /^Decision (\d+)\b/;
 
+/** What of a row says what it is about: one that is stored, or one that a new review would get. */
+type RowAbout = Pick<ReviewItem, "text" | "target"> & { review: Pick<ReviewItem["review"], "scope" | "from" | "elements"> & { draft?: { id: string } } };
+
 /**
  * Whether a row of a design review is about nothing hidden, in the version the review is about: main, or its draft. A draft that was
  * applied or discarded is not there to ask, so what the row names has to be in main.
  */
-function seesRow(row: ReviewItem, places: SeenPlaces): boolean {
+export function seesRow(row: RowAbout, places: SeenPlaces): boolean {
   const { scope, draft, from, elements = [] } = row.review;
   const own = draft ? places.draft(draft.id) : places.main;
   const at = own ?? places.main;
@@ -84,7 +87,10 @@ function seesRow(row: ReviewItem, places: SeenPlaces): boolean {
     case "finding": {
       // A title says how many steps a flow has.
       if (row.target?.type === "diagram" && at.marks.flows.includes(row.target.id)) return false;
-      if (!ruleOf(from.id).startsWith("decision/")) return true;
+      const rule = ruleOf(from.id);
+      // Nothing here says what uses a stored file.
+      if (rule.startsWith("attachment/")) return false;
+      if (!rule.startsWith("decision/")) return true;
       const number = ABOUT_DECISION.exec(row.text)?.[1];
       return own !== null && number !== undefined && seesDecision(own, number);
     }

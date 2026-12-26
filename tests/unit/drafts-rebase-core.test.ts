@@ -1877,13 +1877,27 @@ describe("another program that writes while a draft is updated", () => {
       edits(s.dir, describeAs("login", "Written meanwhile"), path.join(s.folder, sub));
       written = filesOf(s.folder);
     });
-    expect(() => s.drafts.rebase(s.id)).toThrow(/changed on disk while it was being updated\. Nothing was changed\. Try again\./);
+    expect(() => s.drafts.rebase(s.id)).toThrow(/^Main or the draft was changed on disk while the draft was being updated\. Nothing was changed\. Try again\.$/);
     expect(filesOf(s.folder)).toEqual(written);
     vi.restoreAllMocks();
     s.drafts.rebase(s.id);
     const idx = buildIndex(s.draft.workspace);
     expect(idx.el("web").description).toBe("Main's words");
     if (!sub) expect(idx.el("login").description).toBe("Written meanwhile");
+  });
+
+  it("in main, and dp has read it by then: the update is refused, and the draft stays as it was", () => {
+    const s = prepared();
+    const was = filesOf(s.folder);
+    meanwhile(() => {
+      edits(s.dir, describeAs("api", "Written meanwhile"));
+      s.main.reloadIfChanged();
+    });
+    expect(() => s.drafts.rebase(s.id)).toThrow(/^Main or the draft was changed on disk while the draft was being updated\. Nothing was changed\. Try again\.$/);
+    expect(filesOf(s.folder)).toEqual(was);
+    vi.restoreAllMocks();
+    s.drafts.rebase(s.id);
+    expect(buildIndex(s.draft.workspace).el("api").description).toBe("Written meanwhile");
   });
 
   it("in main while dp reads it: the next look finds it, and no later edit of dp writes over it", () => {

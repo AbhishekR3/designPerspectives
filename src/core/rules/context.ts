@@ -44,6 +44,8 @@ export interface RuleContext {
   held: () => AccessFacts;
   /** Whether a rule is on, and its limits. */
   state: StateOf;
+  /** For a person whose role has a "Cannot see" list, what that hides. Only for a rule that asks whether there is any at all; what a finding tells of is left out by `finish` (findings.ts). */
+  hides?: Hides | null;
 }
 
 /** What the data access checks read (src/core/findingChecks.ts, data.ts), from one walk of the people. */
