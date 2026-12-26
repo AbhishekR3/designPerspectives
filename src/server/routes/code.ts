@@ -216,6 +216,23 @@ export function registerCode(app: Hono, ctx: Ctx): void {
     const p = c.req.query("path");
     if (p === undefined) throw new HttpError(422, '"path" is required.');
     const v = view();
+    // What a draft plans is in the draft: it is shown, and can be taken out, while there is no code folder too.
+    if (v.draft && codeFolderNow(project) !== null) {
+      const rel = codeRel(p);
+      const plan = drafts.codePlan(v.draft);
+      const planned = rel ? plan.files().get(rel) : undefined;
+      if (rel && planned) {
+        refuseLarge(plan.size(rel));
+        return c.json({
+          path: rel,
+          content: plan.content(rel) ?? "",
+          mtime: plan.mtime(rel) ?? 0,
+          planned: planned.change,
+          readOnly: !ctx.access(c).can.editThis,
+          original: null,
+        } satisfies CodeFile);
+      }
+    }
     // The path is made clean first (inside the code root, no hidden part the rule closes, never absolute), so the own-folder
     // test sees the path that is read: an absolute path to architecture/ would otherwise pass the test and be read on main.
     const rel = shownRelOf(p, v.code);

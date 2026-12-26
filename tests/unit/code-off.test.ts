@@ -72,6 +72,28 @@ describe("a code folder that is gone", () => {
     expect(plan.items.map((i) => [i.status, i.evidence])).toEqual([["unchecked", GONE.slice(0, -1)]]);
   });
 
+  it("does not stop a draft from showing what it plans, which is in the draft; another file says why it cannot be shown", async () => {
+    const { c, repo } = apart();
+    const { id } = await ok(c.post("/api/drafts", { title: "Plan" }));
+    const draft = c.header("X-DP-Model", `draft:${id}`);
+    const file = async (at: string) => {
+      const r = await draft.get("/api/code/file", { path: at });
+      return r.status === 200 ? { status: 200, ...r.json() } : { status: r.status, detail: r.json().detail };
+    };
+    await ok(draft.post("/api/code/file", NEW));
+    const { mtime } = await ok(draft.get("/api/code/file", { path: FETCH }));
+    await ok(draft.put("/api/code/file", { path: FETCH, content: "changed\n", mtime }));
+    fs.renameSync(repo, `${repo}-away`);
+    expect(await file(NEW.path)).toMatchObject({ status: 200, content: NEW.content, planned: "added", readOnly: false, original: null });
+    expect(await file(FETCH)).toMatchObject({ status: 200, content: "changed\n", planned: "changed", original: null });
+    expect(await file("sample_code/other.ts")).toEqual({ status: 422, detail: GONE });
+    expect(await file("../x")).toMatchObject({ status: 422 });
+    // On main the same path is a file of the folder, which is gone.
+    expect((await c.get("/api/code/file", { path: FETCH })).status).toBe(422);
+    fs.renameSync(`${repo}-away`, repo);
+    expect((await file(FETCH)).original).toMatchObject({ content: expect.any(String) });
+  });
+
   it("does not stop a draft from dropping a planned edit, which touches only the draft", async () => {
     const { c, repo } = apart();
     const { id } = await ok(c.post("/api/drafts", { title: "Plan" }));

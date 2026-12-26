@@ -104,9 +104,9 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
           )}
           {data.projects.map((p) => {
             const changed = !!p.uncommitted && p.uncommitted.added + p.uncommitted.changed + p.uncommitted.removed > 0;
-            // With one project shown there is a box without model changes too: comments, drafts or a first commit may be waiting.
+            // A first commit is offered wherever it waits. With one project shown there is a box without model changes too: comments or drafts may be waiting.
             const mayCommit = p.git && p.mayCommit;
-            if (!changed && !(mayCommit && data.projects.length === 1)) return null;
+            if (!changed && !(mayCommit && (p.noCommitYet || data.projects.length === 1))) return null;
             const label = isHub ? `${name.get(p.project) ?? p.project}: ` : "";
             return (
               <div key={p.project} className="home-box hist-pending" data-testid={changed ? `uncommitted-${p.project}` : `gitcommit-box-${p.project}`}>
@@ -114,8 +114,12 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
                   <span>
                     <strong>{label}not committed yet</strong> <Summary s={p.uncommitted!} />
                   </span>
+                ) : p.noCommitYet ? (
+                  <span>
+                    <strong>{label}nothing committed yet.</strong> The first commit holds the model as it is now.
+                  </span>
                 ) : (
-                  <span>{label}No model changes to show. Comments, drafts or a first commit may still be waiting.</span>
+                  <span>{label}No model changes to show. Comments or drafts may still be waiting.</span>
                 )}
                 <span className="hist-pending-actions">
                   {changed && <a href={projectLink(pr(p.project), { compare: "ref:HEAD" })}>See the changes on the diagrams →</a>}

@@ -1171,7 +1171,7 @@ export interface CodeFile {
   readOnly: boolean;
   /**
    * In a draft, for a file with a planned edit (Wave 16b): the code folder's file as it is now, to compare with the plan;
-   * null when it is not there (a planned new file) or cannot be read as text. Absent for a file with no planned edit, on main
+   * null when it is not there (a planned new file), cannot be read as text, or there is no code folder to read it from. Absent for a file with no planned edit, on main
    * and at a git ref.
    */
   original?: { content: string; mtime: number } | null;
@@ -2611,6 +2611,8 @@ export interface HistoryList {
     project: string;
     git: boolean;
     uncommitted: ChangeSummary | null;
+    /** It is in a repository that has no commit yet: the first one is waiting. */
+    noCommitYet: boolean;
     /** This person may commit its main model from dp: they hold `commit` there, and the server may write. */
     mayCommit: boolean;
   }[];

@@ -326,6 +326,9 @@ export function FileEditor({
         setError(e instanceof Error ? e.message : String(e));
       }
     });
+  // With no code folder there is only what the draft holds, and the reason in place of the file.
+  const codeOff = useCodeOff();
+  const noOriginal = codeOff ?? NOT_IN_FOLDER;
   const plannedEdit = inDraft && (planned === "changed" || planned === "added") && originalFile !== undefined;
   const versionLabel = atRef
     ? "Earlier version from git, read-only"
@@ -339,7 +342,7 @@ export function FileEditor({
   // The code folder holds this file (so "Open in your editor" has something to open).
   const inFolder = !atRef && (!inDraft || planned === null || planned === "deleted" || (planned === "changed" && originalFile !== null));
   const ext = extOf(path);
-  const canEditor = content !== null && !masked && canOpen && inFolder && SOURCE_TEXT.includes(ext) && neverReason(ext) === null;
+  const canEditor = content !== null && codeOff === null && !masked && canOpen && inFolder && SOURCE_TEXT.includes(ext) && neverReason(ext) === null;
   const showTab = plannedEdit ? tab : "planned";
   const confirmLeave = useUnsavedGuard(dirty, { scope: "dialog", message: "This file has changes that are not saved.", onDiscard: onClose });
   return (
@@ -387,8 +390,8 @@ export function FileEditor({
           {planned ? PLANNED_TEXT[planned] : "Saving here plans the change in the draft."} The code folder is only written when the draft is applied.
           <span className="spacer" />
           {planned && (
-            <button className="small" onClick={() => act(() => api.revertCodeFile(path), planned === "added")} data-testid="code-revert">
-              {planned === "added" ? "Drop the new file" : "Revert to the code folder's version"}
+            <button className="small" onClick={() => act(() => api.revertCodeFile(path), planned === "added" || codeOff !== null)} data-testid="code-revert">
+              {planned === "added" ? "Drop the new file" : codeOff !== null ? "Drop the planned edit" : "Revert to the code folder's version"}
             </button>
           )}
           {planned !== "deleted" && planned !== "added" && (
@@ -416,7 +419,7 @@ export function FileEditor({
         <textarea
           className="code-editor"
           readOnly
-          value={originalFile ? originalFile.content : NOT_IN_FOLDER}
+          value={originalFile ? originalFile.content : noOriginal}
           spellCheck={false}
           aria-label="Original (code folder), read-only"
           data-testid="code-original"
@@ -429,7 +432,7 @@ export function FileEditor({
             <textarea
               className="code-editor"
               readOnly
-              value={originalFile ? originalFile.content : NOT_IN_FOLDER}
+              value={originalFile ? originalFile.content : noOriginal}
               spellCheck={false}
               aria-label="Original (code folder), read-only"
               data-testid="code-compare-original"
@@ -445,7 +448,7 @@ export function FileEditor({
         <textarea
           ref={editor}
           className="code-editor"
-          value={content}
+          value={planned === "deleted" && codeOff !== null ? codeOff : content}
           readOnly={frozen}
           spellCheck={false}
           // Ctrl/Cmd+S saves to the draft here; the shortcut of every page (common/saveShortcut.ts) leaves this element alone.

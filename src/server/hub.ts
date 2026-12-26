@@ -42,8 +42,8 @@ import {
   CODE_OFF_FOR_OTHERS,
   codeAnswer,
   codeFoldersOfOthers,
+  codeToKeep,
   lookOnce,
-  namedCodeOf,
   OWN_FOLDER,
   problemSaid,
   SharedCode,
@@ -692,13 +692,9 @@ export class Hub {
 
   /** The plan for an entry of `hub.json`; one that is not in it any more has every project listed now as another one, also one with its ID. */
   private planFor(p: HubProject): RemovalPlan {
-    const places = this.places();
-    const others = [
-      ...this.file.projects.filter((x) => x !== p).map((x) => path.resolve(this.dir, x.path)),
-      ...(this.file.catalog ? [path.resolve(this.dir, this.file.catalog)] : []),
-      ...codeFoldersOfOthers(places, this.file.projects.includes(p) ? p.id : ""),
-    ];
-    return removalPlan(this.dir, p, others, namedCodeOf(places, p));
+    const code = codeToKeep(this.places(), p);
+    const others = [...this.file.projects.filter((x) => x !== p).map((x) => path.resolve(this.dir, x.path)), ...(this.file.catalog ? [path.resolve(this.dir, this.file.catalog)] : []), ...code.others];
+    return removalPlan(this.dir, p, others, code.own);
   }
 
   /**

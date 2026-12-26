@@ -753,6 +753,40 @@ describe("removing a project that has its code folder in its own folder", () => 
   });
 });
 
+describe("a code folder in the hub that hub.json names by another way to the hub", () => {
+  /** The hub's folder under a second name: a link beside it. */
+  function twoNames(inHub: string, more: Record<string, unknown> = {}) {
+    const dir = hubDir();
+    const second = path.join(real(tmpDir()), "second");
+    fs.symlinkSync(dir, second);
+    const f = readHubFile(dir);
+    writeHubFile(dir, { ...f, projects: f.projects.map((p) => (p.id === "shop" ? { ...p, ...more, codeRoot: path.join(second, inHub) } : p)) });
+    return dir;
+  }
+
+  it("is not deleted with its project, nor with another one, though nobody confirmed it", async () => {
+    const own = twoNames("shop/src", { madeByDp: true });
+    const { hub } = serveHub(own);
+    expect(hub.removalPlan("shop")).toMatchObject({ whole: false, paths: [path.join(own, "shop", "architecture")], codeInside: real(path.join(own, "shop", "src")) });
+    const other = twoNames("bank/lib");
+    put(other, "bank/lib/x.ts", "x\n");
+    const f = readHubFile(other);
+    writeHubFile(other, { ...f, projects: f.projects.map((p) => (p.id === "bank" ? { ...p, madeByDp: true } : p)) });
+    expect(serveHub(other).hub.removalPlan("bank").refused).toMatch(/holds .*bank\/lib, which belongs to another project/);
+  });
+
+  it("counts once it is accepted on the command line", async () => {
+    const dir = twoNames("code");
+    const { c } = serveHub(dir);
+    expect(await problemOf(c)).toContain("Nobody has confirmed");
+    const said = acceptHubCode(dir);
+    expect(said).toEqual({ lines: [expect.stringMatching(/^shop: .*\/hub\/code \(hub\.json names .*\/second\/code, which leads there; new\)$/)], refused: false });
+    const again = serveHub(dir);
+    expect(await problemOf(again.c)).toBeUndefined();
+    expect(await files(again.c, "web")).toEqual(["web/page.ts"]);
+  });
+});
+
 describe("the command line", () => {
   const tsx = path.resolve("node_modules/.bin/tsx");
   const dp = (...args: string[]) => spawnSync(tsx, ["src/cli.ts", ...args], { encoding: "utf-8", env: process.env });

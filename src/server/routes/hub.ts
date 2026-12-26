@@ -13,7 +13,7 @@ import { ModelError } from "../../core/modelEdits.js";
 import type { Fetch } from "../../core/util.js";
 import { catalogEntries, sharedUsage } from "../../core/catalog.js";
 import { homeSummary, type HomeProject } from "../../core/homeSummary.js";
-import { history, uncommitted } from "../../core/history.js";
+import { history, noCommitYet, uncommitted } from "../../core/history.js";
 import type { GitModels } from "../../core/git.js";
 import { projectNotices } from "../../core/notices.js";
 import { NO_ACCESS } from "../../core/users.js";
@@ -303,7 +303,10 @@ export function registerHub(app: Hono, hub: HubCtx): void {
     }
     if (want && !list.length) throw new HttpError(404, `No project "${want}".`);
     return c.json({
-      projects: list.map((p) => ({ project: p.id, git: !!p.models.get(), uncommitted: uncommitted(p.project, p.models), mayCommit: p.mayCommit })),
+      projects: list.map((p) => {
+        const changes = uncommitted(p.project, p.models);
+        return { project: p.id, git: !!p.models.get(), uncommitted: changes, noCommitYet: changes === null && noCommitYet(p.models), mayCommit: p.mayCommit };
+      }),
       commits: history(list, limit),
     } satisfies HistoryList);
   });

@@ -331,13 +331,13 @@ function mayLook(hub: Looking, p: CodeProject, abs: string): boolean {
 
 /**
  * The code folders of the other projects that name one. One that may not be asked for is compared by its name alone. One that is or holds
- * the hub is no code folder (`problemAt`), and would be shared with every project in it: it is left out.
+ * the hub is no code folder (`problemAt`), and would be shared with every project in it: it is left out. `ask`: ask the disk about all of them.
  */
-const othersCode = (hub: Looking, id: string): { project: CodeProject; at: Spot; look: boolean }[] =>
+const othersCode = (hub: Looking, id: string, ask = false): { project: CodeProject; at: Spot; look: boolean }[] =>
   hub.file.projects.flatMap((project) => {
     if (project.id === id || project.codeRoot === undefined) return [];
     const abs = path.resolve(hub.dir, project.codeRoot);
-    const look = mayLook(hub, project, abs);
+    const look = ask || mayLook(hub, project, abs);
     const at = look ? hub.look.at(abs) : new Spot(abs, [], hub.look.ci);
     if (at.holds(hub.look.at(hub.dir)) || insideFolder(abs, path.resolve(hub.dir), hub.look.ci)) return [];
     return [{ project, at, look }];
@@ -358,15 +358,18 @@ export function takenAsCode(hub: HubPlaces, folder: string): string | null {
   return name === undefined ? null : `is in, or holds, the code folder of the project "${name}", whose people could then read this one`;
 }
 
-/** The code folders of the other projects, by their real paths: a removal must not take one, and no new project can be made there. */
+/** The code folders of the other projects, by their real paths: no new project can be made there. */
 export const codeFoldersOfOthers = (hub: HubPlaces, id: string): string[] => othersCode(looking(hub), id).flatMap((o) => (o.look ? [o.at.real] : []));
 
-/** The real path of the code folder that `hub.json` names for `p` itself; null: it names none, or one that the disk is not asked about. */
-export function namedCodeOf(given: HubPlaces, p: CodeProject): string | null {
-  if (p.codeRoot === undefined) return null;
+/**
+ * The code folders that a removal of `p` must not take, by their real paths: its own, and those of the other projects. The disk is asked
+ * about every one, also when nobody confirmed it: a path can lead into the project's folder under another name of the hub, and what
+ * `hub.json` calls code is never deleted.
+ */
+export function codeToKeep(given: HubPlaces, p: CodeProject): { own: string | null; others: string[] } {
   const hub = looking(given);
-  const abs = path.resolve(hub.dir, p.codeRoot);
-  return mayLook(hub, p, abs) ? hub.look.at(abs).real : null;
+  const listed = hub.file.projects.includes(p) ? p.id : "";
+  return { own: p.codeRoot === undefined ? null : hub.look.at(p.codeRoot).real, others: othersCode(hub, listed, true).map((o) => o.at.real) };
 }
 
 /** A folder as an answer shows it: relative to the hub when it is inside, otherwise absolute. */
@@ -385,7 +388,8 @@ export function acceptCodeFolders(given: HubPlaces): { lines: string[]; refused:
     const at = hub.look.now(abs);
     const why = isOwn(hub, p, at) ? null : problemAt(hub, p.id, at);
     if (why !== null) return [{ p, refused: why }];
-    if (insideHub(hub, at)) return [{ p, inside: shownFolder(hub.dir, at.real) }];
+    // Only one that is written as a folder in the hub: a path that comes into it another way counts with a record (`codeAnswer`).
+    if (insideHub(hub, at) && insideByName(hub, abs)) return [{ p, inside: shownFolder(hub.dir, at.real) }];
     const known = confirmedNow(hub, p) === at.real;
     if (!known) confirmFolder(hub.dir, p.id, { folder: at.real, named: namedFolder(hub.dir, p.codeRoot) });
     const leads = sameName(abs, at.real, hub.look.ci) ? [] : [`hub.json names ${abs}, which leads there`];

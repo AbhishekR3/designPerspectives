@@ -54,9 +54,10 @@ describe("a hub project with its own history", () => {
     const folder = await mine(c, dir, false);
     const before = await history(c);
     expect(before.commits).toEqual([]);
-    expect(before.projects).toEqual([expect.objectContaining({ project: "mine", git: true, mayCommit: true })]);
+    expect(before.projects).toEqual([expect.objectContaining({ project: "mine", git: true, noCommitYet: true, mayCommit: true })]);
 
     await commitFromDp(c, "Payments", "Payments");
+    expect((await history(c)).projects).toEqual([expect.objectContaining({ project: "mine", noCommitYet: false })]);
     expect((await history(c)).commits).toHaveLength(1);
     expect(filesIn(folder).every((f) => f.startsWith("architecture/") || f === ".gitignore")).toBe(true);
 
