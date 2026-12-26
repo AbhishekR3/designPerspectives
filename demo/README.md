@@ -18,6 +18,7 @@ Everything in this folder is sample material for learning designPerspectives: a 
 | `web-app/`                                  | The page of the demo system: a small "Internet banking" page that calls real services, started by `dp serve --demo`   |
 | `hub/`                                      | A demo hub: a shared catalog and two projects (`dp init --hub --demo` copies it)                                      |
 | `import-example.json`                       | An example code import file (`dp import --schema` prints its schema)                                                  |
+| `roles-example.json`                        | An example role file: the three presets and a role that does not see what is planned (stop 34)                        |
 | `bmo-eval/`                                 | Cases and canned answers for `dp bmo eval` (BMO's evaluation on this demo model)                                      |
 | `bmo-example/`                              | Two example prompts with their replies for BMO by handoff, to try BMO without a key                                   |
 | `ci-examples/`                              | Example CI jobs that run `dp check` and `dp diff` on pull requests (GitHub Actions and GitLab CI)                     |
@@ -120,12 +121,15 @@ A lens is a set of defaults for one audience: which levels it starts on, which o
 
 - **Architect**: everything.
 - **Engineer**: containers, components and code.
+- **DevOps**: containers and components, coloured by technology.
+- **Security**: the stars of the characteristic Security, and what is sensitive.
+- **Business**: the landscape and the systems, coloured by cost, no technology.
 - **Security review**: Risk overlay; the panel shows sensitive data and tradeoffs, and leaves out cost, usage and code.
 - **Product owner**: landscape to containers, Lifecycle overlay, no technology.
 - **Operations**: Tier overlay; details (SLOs, alerts, runbooks) and usage.
 - **Finance**: cost overlay; cost, usage and notes in the panel, no technology.
 
-A lens is not access control: it only chooses what shows, and anyone can switch to another lens to see the rest.
+The first five come with dp; the other four belong to this demo. A lens is not access control: it only chooses what shows, and anyone can switch to another lens to see the rest. What a role cannot see is set elsewhere (stop 34).
 
 ### 7. Look inside a connector
 
@@ -463,6 +467,43 @@ dp can commit the model folder itself, with a message that says what changed. It
 4. Take it away with `git remote remove origin`.
 
 With a repository of your own at a hosting service, set its address the same way, or with **Set remote…** in the browser, and press **Push…**: dp shows the commits before it sends them.
+
+### 34. Two people, two views of the same diagram
+
+A role can have a "Cannot see" list of tags. dp then leaves out the elements that carry one of them, with everything inside them, for each person with that role. Here a partner of the bank does not see what is only planned: the elements tagged **Lifecycle: Planned**.
+
+Work in a new folder for this stop:
+
+```bash
+dp init --demo bank-roles
+cd bank-roles
+cp "$(npm root -g)/designperspectives/demo/roles-example.json" architecture/roles.json
+dp roles accept
+dp users init
+dp users add pat --role partner
+dp serve
+```
+
+The third line copies `roles-example.json` from this folder, where a global install has it. A role file counts only once it is accepted, which is what the fourth line does. The next two print a password for each person, once: keep the ones of **architect** and **pat**.
+
+1. Sign in as **architect** and open the **System landscape** (the house button). It has **Analytics Platform**. In the containers of **Internet Banking System** there is **Mobile App**. Click it: beside "Container in Internet Banking System" the panel says **Only some**. Point at the symbol to read which roles see it.
+2. Open a private browser window, so that both people stay signed in, and sign in as **pat**. The page opens in the **Business** lens, which the role names, on the same landscape without **Analytics Platform**.
+3. As Pat, choose the **Architect** lens and open the containers of **Internet Banking System**. **Mobile App** is not there. A small crossed-out eye on **API Application** says that it connects to parts you cannot see, and not to which ones. Pat's name at the top right opens a menu that says the same of the whole project.
+4. Still as Pat, open the comment on this diagram. It speaks of the mobile app. dp leaves out elements, not words that somebody wrote: comments are there for everyone who can open the project.
+5. As **architect**, open **People and permissions**, then **Roles**. The last rows of the table are what each role **Cannot see**. Remove the entry for Partner, press **Save** and confirm, and reload Pat's window: everything is back. Put **Lifecycle: Planned** in again before you go on.
+
+Stop the server and go back up with `cd ..`. A snapshot for the partner leaves out the same parts:
+
+```bash
+dp export html bank-roles --as partner --out partner-site
+dp export html bank-roles --as partner --out partner-site --yes
+```
+
+The first prints the report and writes nothing; the second writes `partner-site/`. Without `--as`, dp refuses and lists the roles, because this project has one with a "Cannot see" list.
+
+Read **Who it is for** in the report: the role, its list, and how much was left out. Open `partner-site/index.html`: it shows the landscape as Pat sees it.
+
+The list decides what dp shows. Someone who has the git repository can still read every file in it.
 
 ### Start your own
 

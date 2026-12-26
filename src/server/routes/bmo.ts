@@ -158,6 +158,7 @@ import { MAX_ANSWER_BYTES, preview, sizeRefusal } from "../../assistant/tasks.js
 import { entriesSeen } from "../../assistant/sight.js";
 import { ModelError } from "../../core/modelEdits.js";
 import { mergedList } from "../../core/reference.js";
+import type { HiddenSet } from "../../core/visibility.js";
 import type { Sight } from "../../core/visibleModel.js";
 import { NEEDS_WHOLE, ROLE_HIDES } from "../../shared/hidingWords.js";
 import type {
@@ -180,6 +181,7 @@ import type { Obj } from "../../core/util.js";
 import { authorLookupOf } from "../../assistant/packComments.js";
 import { PICK_NOT_HERE, PICK_SIGN_IN, readPickedFile } from "../../assistant/packAttachments.js";
 import { actingAs, decide, heldHub, READ_ONLY_SERVER, type Who } from "../auth.js";
+import { rolesMissing } from "../audience.js";
 import { canOpenHere } from "../openLocal.js";
 import { chatsOf, registerBmoConversations, turnRef, type Asked } from "./bmoConversations.js";
 import { ruleAnywhere, whoOf, type HubCtx } from "./hub.js";
@@ -658,12 +660,18 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     }
   };
 
+  /** What the preview needs to say who can read what is in each block (SEC-08): nothing with sign-in off; null for a person with a list, who is told nothing of the others'. */
+  const missing = (c: Context): readonly HiddenSet[] | null | undefined => {
+    if (!who(c).loginRequired) return undefined;
+    return sel().sight ? null : rolesMissing(project, drafts, sel()).map((m) => m.hidden);
+  };
+
   app.post("/api/bmo/preview", async (c) => {
     const b = await objBody(c);
     const route = routeOf(b);
     const { asked, s, plan } = await prepare(c, b, ["route"], route === "handoff" ? { write: true } : undefined);
     try {
-      return c.json({ ...previewOf(plan, s, route === "handoff" ? handoffDest(s) : destinationOf(s, ctx.bmoBackend)), ...turnRef(asked) } satisfies BmoPreview);
+      return c.json({ ...previewOf(plan, s, route === "handoff" ? handoffDest(s) : destinationOf(s, ctx.bmoBackend), missing(c)), ...turnRef(asked) } satisfies BmoPreview);
     } catch (e) {
       return fail(c, asBmoError(e));
     }

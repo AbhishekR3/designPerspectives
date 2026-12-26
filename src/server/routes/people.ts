@@ -46,7 +46,8 @@ import {
   type UserEntry,
 } from "../../core/users.js";
 import { isObj, type Obj } from "../../core/util.js";
-import { BUILTIN_LENSES } from "../../core/designPerspectivesFile.js";
+import { lensesOf } from "../../core/designPerspectivesFile.js";
+import { tagsIn } from "../../core/visibility.js";
 import { logError } from "../../core/logContext.js";
 import { removeConversationsOfPerson } from "../../assistant/conversations.js";
 import type { OneTimePasswordAnswer, PeopleList, PeopleProject, Person, RolesAnswer, RolesInfo, RolesPending } from "../../shared/types.js";
@@ -296,12 +297,13 @@ export function registerRoles(app: Hono, ctx: Ctx): void {
     let pending: boolean | null = null;
     if (canManage) pending = pendingRoles(root) !== null;
     ctx.project.reloadIfChanged();
-    const lenses = [...BUILTIN_LENSES, ...ctx.project.sidecar.lenses].map((l) => ({ id: l.id, name: l.name }));
+    const lenses = lensesOf(ctx.project.sidecar).map((l) => ({ id: l.id, name: l.name }));
     // Another role's list would tell a person with a list of their own that there is something, and its name: they get that role as it acts.
     const own = ruleOf(ctx.who(c))?.role;
     const roles = own === undefined ? used.roles : used.roles.map((r) => (r.id === own ? r : { ...r, permissions: effectivePermissions(r), cannotSee: [] }));
     const kept = roles.filter((r) => r.cannotSee.length).map((r) => [r.id, withheld(r)] as const);
-    const extra = kept.length ? { withheld: Object.fromEntries(kept) } : {};
+    const { workspace, sidecar } = ctx.project;
+    const extra = { ...(kept.length ? { withheld: Object.fromEntries(kept) } : {}), ...(canManage ? { tags: tagsIn(workspace, sidecar.tagGroups) } : {}) };
     return c.json({ roles, source: used.source, problem: used.problem, presets: presetRoles(), groups: permissionGroups(), canManage, pending, lenses, ...extra } satisfies RolesInfo);
   });
 

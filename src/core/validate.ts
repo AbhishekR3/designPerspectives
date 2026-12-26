@@ -24,7 +24,7 @@ import {
   type Index,
 } from "./modelEdits.js";
 import { variantProblems } from "./flows.js";
-import { BUILTIN_LENSES, LEVELS, type Sidecar } from "./designPerspectivesFile.js";
+import { lensesOf, LEVELS, type Sidecar } from "./designPerspectivesFile.js";
 import { readStickies, STICKIES_KEY, stickyProblems } from "./stickyData.js";
 import { allViews, VIEW_LISTS, type Workspace } from "./workspace.js";
 import type { Decision } from "../shared/types.js";
@@ -190,8 +190,9 @@ function modelErrors(ws: Workspace, sidecar: Sidecar): string[] {
   }
   for (const [n, c] of counts(sidecar.lenses, (l) => l.id)) if (c > 1) out.push(`Two lenses have the ID "${n}".`);
   const charNames = new Set(sidecar.characteristics.map((c) => c.name));
+  const builtins = lensesOf(sidecar).filter((l) => l.builtin);
   for (const lens of sidecar.lenses) {
-    const builtin = BUILTIN_LENSES.find((b) => b.id === lens.id);
+    const builtin = builtins.find((b) => b.id === lens.id);
     if (builtin) out.push(`The lens ID "${builtin.id}" is reserved for the built-in ${builtin.name} lens.`);
     const bad = lens.visibleLevels.filter((lv) => !(LEVELS as readonly string[]).includes(lv));
     if (bad.length) out.push(`Lens "${lens.name}" has unknown levels: ${bad.join(", ")}.`);

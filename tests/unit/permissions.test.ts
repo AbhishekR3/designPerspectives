@@ -400,9 +400,10 @@ describe("default lens from the role", () => {
   it("starts in the role's lens", async () => {
     expect(await lensOf("engineer")).toBe("engineer");
     expect(await lensOf("architect")).toBe("architect");
+    expect(await lensOf("devops")).toBe("devops");
   });
   it("a lens the project lacks (or the removed Overview) falls back to architect", async () => {
-    expect(await lensOf("devops")).toBe("architect");
+    expect(await lensOf("field-work")).toBe("architect");
     expect(await lensOf("overview")).toBe("architect");
   });
   it("the presets start in their own lens", async () => {
