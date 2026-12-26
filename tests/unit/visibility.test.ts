@@ -11,7 +11,6 @@ import {
   hidesDiagram,
   hidesKey,
   hidesObject,
-  hidesTarget,
   matchesNothing,
   NOTHING_HIDDEN,
   ruleFor,
@@ -262,20 +261,6 @@ describe("a key", () => {
     const review: HiddenSet = { ...NOTHING_HIDDEN, elements: new Set(["review"]), ids: new Set(["review"]) };
     expect(hidesKey(review, "code-review")).toBe(true);
     expect(hidesObject(review, "code-review")).toBe(false);
-  });
-
-  it("of a target: never the project; a flow only when none of its steps is left", () => {
-    expect(hidesTarget(h, { type: "project" })).toBe(false);
-    expect(hidesTarget({ ...h, everything: true }, { type: "project" })).toBe(false);
-    expect(hidesTarget(h, { type: "hidden" })).toBe(true);
-    expect(hidesTarget(NOTHING_HIDDEN, { type: "hidden" })).toBe(true);
-    expect(hidesTarget(h, { type: "element", id: "keys" })).toBe(true);
-    expect(hidesTarget(h, { type: "element", id: "page" })).toBe(false);
-    expect(hidesTarget(h, { type: "relationship", id: "orders--vault" })).toBe(true);
-    expect(hidesTarget(h, { type: "diagram", id: "components-vault" })).toBe(true);
-    expect(hidesTarget(h, { type: "diagram", id: "landscape" })).toBe(false);
-    expect(hidesTarget(h, { type: "diagram", id: "flow-unlock" })).toBe(false);
-    expect(hidesTarget(h, { type: "diagram", id: "flow-unlock" }, (key) => key === "flow-unlock")).toBe(true);
   });
 });
 

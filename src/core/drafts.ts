@@ -58,6 +58,7 @@ import { dropPending, dropReview, importFilePath, pendingPath, reviewPath } from
 import { ModelError, slugify, unique } from "./modelEdits.js";
 import { FileSnapshot, NotFound, Project, SIDECAR_FILE, WORKSPACE_FILE, atomicWrite, type ModelSource, type StepEffect, type StepWay } from "./project.js";
 import { planRebase, type RebaseResult, type Version } from "./rebase.js";
+import { hidingRolesLose } from "./roles.js";
 import { behindStandIn, carriedInto, closedFiles, likeStandIn, openPlan, replaceContents, seenVersions, standIn, touchesHidden, type DraftVersions } from "./seenDrafts.js";
 import { flatten, isLayoutUnit, sameUnit, unflatten, unitLabel, UnitError, type Units } from "./modelUnits.js";
 import { closedCode } from "./codeView.js";
@@ -757,6 +758,8 @@ export class Drafts {
     }
     const rebased = hold?.rebased ?? null;
     if (hold && !rebased) throw new ApplyConflict([{ label: "Draft", reason: "The held items could not be kept in the draft." }]);
+    const shows = hidingRolesLose(main.root, main, merged);
+    if (shows) throw sight ? new HiddenPart() : new ModelError(shows);
     const { title, description, author } = this.describe(id, false);
     const before = { workspace: main.workspace, sidecar: main.sidecar, decisions: main.decisions };
     const job = this.applyJob(id, title, rebased);
@@ -896,10 +899,12 @@ export class Drafts {
     const about = { numbers: this.decisionNumbers(id), imported: isImportDraft(this.main.dir, id) || fs.existsSync(reviewPath(this.main.dir, id)) };
     if (!sight) return { ...planRebase({ ...versions, ...about, problems: { main: this.main.loadErrors, draft: project.loadErrors } }, choices), ...versions, hidden: false };
 
+    // Read once more, with main first: what is hidden is worked out from the very versions that the plan is made of.
     const real = this.versionsOf(id);
+    const read = { main: as(real.main), base: as(real.base), draft: as(real.draft) };
     const seen = seenVersions(sight, real);
     // A decision of the draft whose number something hidden in main has by now gets a new one first: the plan cannot know of that number.
-    const taken = versions.main.decisions.filter((d) => seen.main.hidden.decisions.has(d.file));
+    const taken = read.main.decisions.filter((d) => seen.main.hidden.decisions.has(d.file));
     const { decisions, renumbered } = planRenumbering(seen.base.decisions, taken, seen.draft.decisions, about.numbers);
     const { preview, merged } = planRebase(
       { ...about, base: as(seen.base), main: as(seen.main), draft: { ...as(seen.draft), decisions }, problems: { main: seen.main.loadErrors, draft: seen.draft.loadErrors } },
@@ -920,7 +925,7 @@ export class Drafts {
       preview.changes = null;
       preview.notes = [];
     }
-    return { preview, merged: carried, ...versions, hidden };
+    return { preview, merged: carried, ...read, hidden };
   }
 
   /** Refuse when the folder that holds the drafts is a link: the drafts are outside the project then, and a step would write or move something there. */

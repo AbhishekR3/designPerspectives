@@ -17,11 +17,10 @@ import { AppliedDraft } from "./applyStep.js";
 import type { CodePlan, CodeSource, PlannedFile } from "./codeFiles.js";
 import { closedCode, closedIn, type ProjectFolders } from "./codeView.js";
 import { ModelError } from "./modelEdits.js";
-import { canon, flatten, type Units } from "./modelUnits.js";
 import { nextRevision, type ModelParts, type ModelSource, type Project, type StepWay } from "./project.js";
 import type { HiddenSet } from "./visibility.js";
-import { editSeen, HiddenPart, mayStep, sameHidden } from "./visibleEdit.js";
-import { unitsInStep, type Sight, type VisibleModel } from "./visibleModel.js";
+import { editSeen, HiddenPart, sameHidden } from "./visibleEdit.js";
+import type { Sight, VisibleModel } from "./visibleModel.js";
 
 /** Made anew by each process and told to nobody, so whoever guesses a title cannot work out the stand-in of its ID and compare. */
 const KEY = randomBytes(32);
@@ -42,59 +41,25 @@ export const likeStandIn = (id: string): boolean => /^hidden-[0-9a-f]{16}/.test(
 export function touchesHidden(sight: Sight, before: ModelParts, after: ModelParts): boolean {
   try {
     sameHidden(sight, before, after);
-    return !sameGone(sight, before, after);
+    return false;
   } catch (e) {
     if (e instanceof ModelError) return true;
     throw e;
   }
 }
 
-/**
- * Throws HiddenPart when the step that an undo or a redo would take touches something hidden, or writes a code file that is closed: what
- * `mayStep` says, and the two things it does not see, which are what goes only because another goes (`goneFrom`) and a path that is a link
- * to a closed file. `code`: the code folder.
- */
+/** Throws HiddenPart when the step that an undo or a redo would take touches something hidden, or writes a code file that is closed, by its path or through a link. `code`: the code folder. */
 export function needSeenStep(sight: Sight, project: Project, code: CodeSource, way: StepWay): void {
-  mayStep(sight, project, way);
+  project.reloadIfChanged();
   const step = (way === "undo" ? project.undoStack : project.redoStack).at(-1);
   if (!step) return;
   const [workspace, sidecar, decisions, effect] = step;
   const next: ModelParts = { workspace, sidecar, decisions };
-  if (!sameGone(sight, project, next)) throw new HiddenPart();
-  const written = effect instanceof AppliedDraft ? effect.codeWritten() : [];
-  if (written.some(closedFiles(project, code, [sight.hiddenIn(project), sight.hiddenIn(next)]))) throw new HiddenPart();
+  sameHidden(sight, project, next);
+  if (effect?.kind !== "apply") return;
+  if (!(effect instanceof AppliedDraft)) throw new HiddenPart(); // which files it writes cannot be told
+  if (effect.codeWritten().some(closedFiles(project, code, [sight.hiddenIn(project), sight.hiddenIn(next)]))) throw new HiddenPart();
 }
-
-function sameGone(sight: Sight, before: ModelParts, after: ModelParts): boolean {
-  const [was, is] = [goneFrom(sight, before, after), goneFrom(sight, after, before)];
-  return was.size === is.size && [...was].every(([key, unit]) => is.get(key) === unit);
-}
-
-/**
- * The units of a model that the person does not see at all, as text. `sameHidden` looks at each unit on its own, so it does not count what
- * only goes because of another: a note, or the place of a box, on a flow of which no step is left.
- */
-function goneFrom(sight: Sight, model: ModelParts, beside: ModelParts): Map<string, string> {
-  const seen = seenUnits(sight, model, beside);
-  const out = new Map<string, string>();
-  for (const [key, u] of unitsInStep(model)) {
-    if (seen.has(key)) continue;
-    // The number of a view says nothing: dp gives a file without them numbers at its first edit.
-    const { order: _order, ...view } = u.t === "view" ? u.v : {};
-    out.set(key, canon(u.t === "view" ? { ...u, v: view } : u));
-  }
-  return out;
-}
-
-/** The units of a model as the person sees it beside another. The lists of drafts ask for those of the versions that were worked out for them already, and that is most of the work. */
-function seenUnits(sight: Sight, model: ModelParts, beside: ModelParts): Units {
-  if (isVersion(model) && isVersion(beside)) return sight.see(model, beside).units;
-  const { workspace, sidecar, decisions } = sight.filter(model, beside as ModelSource);
-  return flatten(workspace, sidecar, decisions);
-}
-
-/** Whether a model is one that dp keeps, and not a copy that has no revision to tell it by. */
-const isVersion = (model: ModelParts): model is ModelSource => "revision" in model;
 
 /** Main as it was when the draft was made, main as it is, and the draft. */
 export interface DraftVersions<T extends ModelSource = ModelSource> {

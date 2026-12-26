@@ -16,7 +16,7 @@ import { FileSnapshot, Project } from "../../src/core/project.js";
 import { addSticky } from "../../src/core/stickies.js";
 import { readStickies, STICKIES_KEY } from "../../src/core/stickyData.js";
 import { stableJson } from "../../src/core/util.js";
-import { CLEANED, isVisibleModel, realOf, seenBy, sightOf, type VisibleModel } from "../../src/core/visibleModel.js";
+import { CLEANED, isVisibleModel, realOf, sightOf, type VisibleModel } from "../../src/core/visibleModel.js";
 import { allViews, dumpWorkspace, type Workspace } from "../../src/core/workspace.js";
 import { CANNOT_FILTER } from "../../src/shared/hidingWords.js";
 import type { ObjectTarget } from "../../src/shared/types.js";
@@ -486,10 +486,9 @@ describe("a sight", () => {
     expect(sightOf(sight.see(main), SECRET)).toBe(sight);
   });
 
-  it("gives a person with no rule the version itself", () => {
+  it("is told apart from the version it stands for", () => {
     const main = shop();
-    expect(seenBy(null, main)).toBe(main);
-    const v = seenBy(sightOf(main, SECRET), main);
+    const v = sightOf(main, SECRET).see(main);
     expect(isVisibleModel(v)).toBe(true);
     expect(isVisibleModel(main)).toBe(false);
     expect(realOf(v)).toBe(main);

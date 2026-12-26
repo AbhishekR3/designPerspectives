@@ -121,6 +121,8 @@ interface Given {
   n: (below: number) => number;
   one: <T>(list: readonly T[]) => T;
   word: string;
+  /** Decision numbers that a new one may not get, though the model given does not hold them. */
+  taken: readonly string[];
 }
 
 const LEVEL_KINDS = { person: null, softwareSystem: "container", container: "component", component: null } as const;
@@ -190,14 +192,18 @@ export const EDITS: Record<string, (g: Given) => unknown> = {
   "change a note": (g) => updateSticky(g.ws, ...g.one(notes(g)), { text: `Changed ${g.word}`, x: g.n(100) }),
   "delete a note": (g) => deleteSticky(g.ws, ...g.one(notes(g))),
   "new decision": (g) =>
-    createDecision(g.decisions, {
-      title: `Decision ${g.word}`,
-      date: "2026-12-26",
-      status: g.one(["accepted", "proposed"]),
-      affects: [g.one(elementsIn(g))],
-      context: g.word,
-      supersedes: g.n(2) ? [g.one(g.decisions).id] : [],
-    }),
+    createDecision(
+      g.decisions,
+      {
+        title: `Decision ${g.word}`,
+        date: "2026-12-26",
+        status: g.one(["accepted", "proposed"]),
+        affects: [g.one(elementsIn(g))],
+        context: g.word,
+        supersedes: g.n(2) ? [g.one(g.decisions).id] : [],
+      },
+      { taken: g.taken },
+    ),
   "change a decision": (g) => updateDecision(g.decisions, g.one(g.decisions).id, { context: `Because ${g.word}`, affects: [g.one([...elementsIn(g), ...lines(g)])] }),
   "decide again": (g) => setDecisionStatus(g.decisions, g.one(g.decisions).id, g.one(["accepted", "rejected", "proposed"])),
   "delete a decision": (g) => deleteDecision(g.decisions, g.one(g.decisions).id),
@@ -228,9 +234,9 @@ export const EDITS: Record<string, (g: Given) => unknown> = {
   cost: (g) => ops.updateElement(g.ws, g.sc, g.one(elementsIn(g)), { cost: [{ item: g.word, monthly: g.n(100) }] }),
 };
 
-/** An edit of a kind: the same choices for the same seed and the same model. */
+/** An edit of a kind: the same choices for the same seed and the same model. `taken`: as the server has them of every version (`Drafts.decisionNumbers`). */
 export const editOf =
-  (kind: string, seed: number): Edit =>
+  (kind: string, seed: number, taken: readonly string[] = []): Edit =>
   (ws, sc, decisions) => {
     const next = random(seed);
     const n = (below: number): number => Math.floor(next() * below);
@@ -238,7 +244,7 @@ export const editOf =
       if (!list.length) throw new ops.ModelError("There is nothing to choose from.");
       return list[n(list.length)]!;
     };
-    return EDITS[kind]!({ ws, sc, decisions, idx: ops.buildIndex(ws), n, one, word: `w${seed.toString(36)}` });
+    return EDITS[kind]!({ ws, sc, decisions, idx: ops.buildIndex(ws), n, one, word: `w${seed.toString(36)}`, taken });
   };
 
 /** The files of a model folder with their text, sorted by name. */

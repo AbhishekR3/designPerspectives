@@ -62,9 +62,6 @@ export interface Sight {
   ): { workspace: Workspace; sidecar: Sidecar; decisions: Decision[]; hidden: HiddenSet };
 }
 
-/** `see` for a person who may have no rule: the version itself then. */
-export const seenBy = (sight: Sight | null, version: ModelSource, ...withThese: (ModelSource | null | undefined)[]): ModelSource => (sight ? sight.see(version, ...withThese) : version);
-
 // ------------------------------------------------------------------ what may name something hidden
 
 /** What is hidden in the version that is cleaned, with what cleaning asks again and again. */

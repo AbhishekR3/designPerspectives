@@ -22,7 +22,7 @@ import { elementTags, normpath, storedCodePaths } from "./modelEdits.js";
 import { parseKey } from "./diagrams.js";
 import { sha1, str } from "./util.js";
 import { DEFAULT_TAGS, type Element, type Relationship, type Workspace } from "./workspace.js";
-import type { Decision, ObjectTarget, ShownTarget } from "../shared/types.js";
+import type { Decision } from "../shared/types.js";
 
 /** A role with a "Cannot see" list, as the accepted definitions of the project have it. */
 export interface HideRule {
@@ -245,14 +245,6 @@ export function hidesDiagram(hidden: HiddenSet, key: string): boolean {
  * For a key whose kind is not known. An element called "code-review" reads like the code diagram of "review" here; who knows the kind asks `hidesObject` or `hidesDiagram`.
  */
 export const hidesKey = (hidden: HiddenSet, key: string): boolean => hidesObject(hidden, key) || hidesDiagram(hidden, key);
-
-/** Whether a target (of a comment, a finding, a checklist item) is hidden. The project never is; a flow is not (it is shown without its hidden steps) unless none of its steps is left (`flowGone`). */
-export function hidesTarget(hidden: HiddenSet, target: ObjectTarget | ShownTarget, flowGone?: (key: string) => boolean): boolean {
-  if (target.type === "project") return false;
-  if (target.type === "hidden" || hidden.everything) return true;
-  if (target.type !== "diagram") return hidden.ids.has(target.id);
-  return hidesDiagram(hidden, target.id) || (flowGone?.(target.id) ?? false);
-}
 
 // ------------------------------------------------------------------ code
 

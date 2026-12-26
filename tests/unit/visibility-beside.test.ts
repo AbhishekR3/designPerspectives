@@ -185,6 +185,16 @@ describe("comments", () => {
     await ok(gina.patch(`/api/comments/${here.id}`, { anchor: { id: "api", dx: 0, dy: 0 } }));
   });
 
+  it("a person with no list gets the first thing that is wrong with a comment, as before", async () => {
+    const { ada } = await place();
+    const about = async (kind: string, target: object) => JSON.parse((await ada.post("/api/comments", { kind, target, text: "Look" })).text).detail;
+    const [kind, target, both] = [await about("shout", { type: "element", id: "vault" }), await about("comment", { type: "cloud", id: "x" }), await about("shout", { type: "cloud", id: "x" })];
+    expect(kind).toBeTruthy();
+    expect(target).toBeTruthy();
+    expect(target).not.toBe(kind);
+    expect(both).toBe(kind);
+  });
+
   const HIDDEN_ONES = { count: 0 };
   afterAll(() => expect(HIDDEN_ONES.count).toBeGreaterThan(20)); // an edit can take the vault's tag away
   // The oracle is what other routes answer the same person: what the state and the diagrams have, a comment may be about.

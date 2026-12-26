@@ -3,15 +3,16 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { setCommitsOnApply } from "../../src/core/commitSetting.js";
+import { diffModels } from "../../src/core/diff.js";
 import { Drafts, registerDraftHooks } from "../../src/core/drafts.js";
 import { GitModels } from "../../src/core/git.js";
 import { gitPlace, isRefused } from "../../src/core/gitPlace.js";
 import { acceptPrograms, programsOf } from "../../src/core/gitPrograms.js";
 import { commitForRole } from "../../src/core/history.js";
 import { updateElement } from "../../src/core/modelEdits.js";
-import type { Project } from "../../src/core/project.js";
+import { Project } from "../../src/core/project.js";
 import { presetRoles, projectScopes, saveRoles } from "../../src/core/roles.js";
 import { standIn } from "../../src/core/seenDrafts.js";
 import { setRole, usersPath } from "../../src/core/users.js";
@@ -574,6 +575,26 @@ describe("updating a draft from main", () => {
       expect(r.json().renumbered, what).toEqual([{ from: decided.id, to: "0007", title: "Search it" }]);
     }
     expect(fs.readdirSync(path.join(main, "drafts", id, "decisions")).filter((f) => /^000[67]/.test(f))).toEqual([`${decided.id}-lock-it-twice.md`, "0007-search-it.md"]);
+  });
+
+  it.each([
+    ["sees everything", null],
+    ["does not", SECRET],
+  ])("what another program writes to main meanwhile is not taken for a change of the draft, for a person who %s", (_who, rule) => {
+    const p = shop();
+    const drafts = new Drafts(p);
+    const id = drafts.create("Mine");
+    drafts.get(id).edit((ws, sc) => void updateElement(ws, sc, "web", { notes: "mine" }));
+    p.edit((ws, sc) => void updateElement(ws, sc, "page", { description: "Main moved" }));
+    // The plan of the update asks for the numbers of the decisions between its two looks at main.
+    const numbers = drafts.decisionNumbers.bind(drafts);
+    const asked = vi.spyOn(drafts, "decisionNumbers").mockImplementationOnce((...args) => {
+      new Project(p.root).edit((ws, sc) => void updateElement(ws, sc, "customer", { description: "Meanwhile" }));
+      return numbers(...args);
+    });
+    drafts.rebase(id, [], rule && sightOf(p, rule));
+    expect(asked).toHaveBeenCalled();
+    expect(diffModels(drafts.base(id), drafts.get(id), "base").elements.map((e) => e.id)).toEqual(["web"]);
   });
 
   it("when only hidden parts changed there is nothing to update", async () => {

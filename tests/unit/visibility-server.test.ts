@@ -341,6 +341,25 @@ describe("changing what is seen", () => {
     expect(file("0005")).toEqual([lost]);
   });
 
+  it("a decision that replaces one which a hidden decision replaced too is theirs to apply, to discard and to take back", async () => {
+    // 0002, about the vault, replaces 0001.
+    const { gina, ada } = await place();
+    const mine = { title: "Use another API", affects: ["api"], supersedes: ["0001"], status: "accepted", context: "Why not" };
+    const { id } = await ok(gina.post("/api/drafts", { title: "Mine" }));
+    await ok(gina.at(`draft:${id}`).post("/api/decisions", mine));
+    const listed = (await ok(gina.get("/api/state"))).drafts.find((d: any) => d.id === id);
+    expect(listed).toMatchObject({ title: "Mine" });
+    expect(listed.partial).toBeUndefined();
+    await ok(gina.post(`/api/drafts/${id}/apply`, {}));
+    const replaced = async () => (await ok(ada.get("/api/state"))).decisions.find((d: any) => d.id === "0001").supersededBy as string[];
+    expect(await replaced()).toHaveLength(2);
+    await ok(gina.post("/api/undo"));
+    expect(await replaced()).toEqual(["0002"]);
+    await ok(gina.post("/api/decisions", mine));
+    await ok(gina.post("/api/undo"));
+    expect(await replaced()).toEqual(["0002"]);
+  });
+
   it("an answer that lists what went with a change lists only what was seen", async () => {
     const { ada, gina } = await place((ws, sc) => {
       const id = createElement(ws, { kind: "container", name: "Search", parentId: "shop" });
@@ -729,6 +748,45 @@ describe("tag groups and characteristics", () => {
       await ok(who.put("/api/tag-groups/Access", { name: "Access", values: [{ name: "Public", color: "#aabbcc", previousName: "Open" }, ...values("Secret", "More")] }));
       await ok(who.delete("/api/tag-groups/Team"));
     }
+  });
+
+  it("nor by a draft from before the list, or by taking a step back or again, on main or in a draft", async () => {
+    const { dir, ada, gina, fred } = await place(undefined);
+    saveRoles(dir, [...presetRoles(), role("guest"), FULL], null);
+    const says = (r: Res, entry: string): void => {
+      expect(r.status, r.text).toBe(422);
+      expect(detail(r)).toContain("Guest");
+      expect(detail(r)).toContain(entry);
+    };
+    const rename = (who: Client, from: string, to: string) => ok(who.put(`/api/tag-groups/${from}`, { name: to, values: values("Open", "Secret") }));
+    const list = (...cannotSee: string[]) => saveRoles(dir, [...presetRoles(), role("guest", ...cannotSee), FULL], null);
+    const shown = async () => (await gina.get("/api/state")).text.includes("The vault");
+
+    const draft = (await ok(ada.post("/api/drafts", { title: "Reach" }))).id as string;
+    await rename(ada.at(`draft:${draft}`), "Access", "Reach");
+    list("Access: Secret");
+    expect(await shown()).toBe(false);
+    says(await ada.post(`/api/drafts/${draft}/apply`, {}), "Access: Secret");
+    expect(await shown()).toBe(false);
+
+    list();
+    await rename(ada, "Access", "Rights");
+    list("Rights: Secret");
+    expect(await shown()).toBe(false);
+    says(await ada.post("/api/undo"), "Rights: Secret");
+    // For a person with a list too, who is not told what the list names.
+    refused(await gina.post("/api/undo"));
+    expect(await shown()).toBe(false);
+    list("Access: Secret");
+    await ok(ada.post("/api/undo"));
+    expect(await shown()).toBe(false);
+    says(await fred.post("/api/redo"), "Access: Secret");
+    expect(await shown()).toBe(false);
+
+    // What takes away nothing that a list names is as before.
+    await ok(ada.put("/api/tag-groups/Access", { name: "Access", values: values("Open", "Secret", "More") }));
+    await ok(ada.post("/api/undo"));
+    await ok(ada.post("/api/redo"));
   });
 
   it("nor what a change of the roles that waits names", async () => {

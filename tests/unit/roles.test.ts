@@ -1,4 +1,4 @@
-/** Wave 26a role files: roles.json parse and byte-stable writer, the accept step, the last-manager guard, diffRoles, roleAccess, drafts, hub access and catalog sync. */
+/** Wave 26a role files: roles.json parse and byte-stable writer, the accept step, the last-manager guard, diffRoles, drafts, hub access and catalog sync. */
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -14,7 +14,6 @@ import {
   presetRoles,
   readRolesFile,
   removePermission,
-  roleAccess,
   RolesError,
   RolesStale,
   rolesPath,
@@ -425,20 +424,6 @@ describe("diffRoles", () => {
     const after = presetRoles();
     after[2]!.permissions = ["comment", "attach", "bmo.run"];
     expect(diffRoles(before, after, users([{ name: "val", role: "viewer" }])).people).toEqual([{ name: "val", gained: [], lost: ["open", "comment", "attach", "bmo.run"] }]);
-  });
-});
-
-describe("roleAccess", () => {
-  it("returns permissions, cannotSee and default lens, and null for an unknown id", () => {
-    const dir = demoDir();
-    expect(roleAccess(dir, "viewer")).toEqual({ permissions: ["open", "comment", "attach", "bmo.run"], cannotSee: [], defaultLens: "architect" });
-    saveRoles(dir, [...presetRoles(), role("sec", "Sec", ["open", "checklist"], "engineer", ["pii"])], null);
-    expect(roleAccess(dir, "sec")).toEqual({ permissions: ["open", "checklist"], cannotSee: ["pii"], defaultLens: "engineer" });
-    expect(roleAccess(dir, "nobody")).toBeNull();
-    expect(roleAccess(dir, "constructor")).toBeNull();
-    const copy = roleAccess(dir, "sec")!;
-    copy.permissions.push("edit");
-    expect(roleAccess(dir, "sec")!.permissions).toEqual(["open", "checklist"]); // a copy
   });
 });
 
