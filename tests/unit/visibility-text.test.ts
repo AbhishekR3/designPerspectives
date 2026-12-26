@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { BLOCK_ORDER } from "../../src/assistant/prompts.js";
 import { PRESETS } from "../../src/shared/permissions.js";
 import { BLOCK_WORDS, blockRows } from "../../ui/src/common/bmoBlocksText.js";
-import { elementSeen, lineSeen, listSeen, SEEN_BY_ANYONE, SEEN_BY_YOU, seenAs, seenBySome } from "../../ui/src/common/visibilityText.js";
+import { elementSeen, lineSeen, listSeen, SEEN_BY_ANYONE, SEEN_BY_YOU, seenAs, seenBySome, shownByDelete } from "../../ui/src/common/visibilityText.js";
 
 const audience = {
   roles: [
@@ -36,6 +36,20 @@ describe("who sees an element or a line", () => {
     expect(lineSeen({ audience }, { sourceId: "web", destinationId: "payments" })!.words).toBe("Only some roles can see this: Architect, Engineer");
     expect(lineSeen({ audience }, { sourceId: "reports", destinationId: "payments" })!.words).toBe("Only some roles can see this: Architect");
     expect(lineSeen({ audience }, { sourceId: "web", destinationId: "mail" })).toBeNull();
+  });
+});
+
+describe("the question before a delete", () => {
+  const elements = Object.entries({ shop: null, api: "shop", payments: "api", web: "shop", ledger: null }).map(([id, parentId]) => ({ id, parentId }));
+
+  it("says that what was about a hidden part shows again, for the part, what holds it and one of several", () => {
+    const words = " A role that cannot see all of this will then see what was about it, such as a decision.";
+    for (const ids of [["payments"], ["api"], ["shop"], ["web", "ledger"]]) expect(shownByDelete({ audience, elements }, ids), String(ids)).toBe(words);
+  });
+
+  it("says nothing of a part that everyone sees, or without the server's word", () => {
+    expect(shownByDelete({ audience, elements }, ["web"])).toBe("");
+    expect(shownByDelete({ elements }, ["payments"])).toBe("");
   });
 });
 

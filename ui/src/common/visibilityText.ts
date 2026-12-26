@@ -38,6 +38,13 @@ function endsSeen({ audience }: WithAudience, ids: readonly string[]): Seen | nu
   return missing.size ? seenBySome(audience.roles.filter((r) => !missing.has(r.id)).map((r) => r.name)) : null;
 }
 
+/** For the question before a delete, when some role does not see one of the elements or a part inside them: the tag that hides goes with it. "" when nothing is hidden. */
+export function shownByDelete({ audience, elements }: WithAudience & { elements: readonly { id: string; parentId: string | null }[] }, ids: readonly string[]): string {
+  const parents = new Map(audience ? elements.map((e) => [e.id, e.parentId]) : []);
+  const goes = (id: string | null | undefined): boolean => !!id && (ids.includes(id) || goes(parents.get(id)));
+  return audience && Object.keys(audience.hidden).some(goes) ? " A role that cannot see all of this will then see what was about it, such as a decision." : "";
+}
+
 /** Who sees what a role's "Cannot see" list hides, for the Roles tab: the roles that open the project and have none of its entries on theirs. Null for an empty list. */
 export function listSeen(roles: readonly Pick<RoleDef, "name" | "permissions" | "cannotSee">[], role: Pick<RoleDef, "cannotSee">): Seen | null {
   if (!role.cannotSee.length) return null;

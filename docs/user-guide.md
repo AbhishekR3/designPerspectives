@@ -746,7 +746,10 @@ would show again without anyone having decided it. Change the list first.
 - With sign-in off nobody has a role, so nothing is hidden.
 - dp goes by the tags. A new element shows to everyone until somebody tags it, and it shows again when the tag is taken off.
 - dp leaves out parts, not words. A name that somebody wrote in a comment or a description stays readable.
+- When somebody deletes a hidden element, its tag goes with it. What was about it shows again: its decisions, the sticky notes that were on it, its code files. dp says so before the delete.
+- A new project made from a copy of this one starts with the starter roles. Set the lists again there.
 - When two objects of a version have the same ID, dp cannot tell its parts apart, and shows such a person nothing of it until that is fixed.
+- On a very large model (5,000 elements) a change by such a person takes about three seconds instead of one.
 
 ## Files
 

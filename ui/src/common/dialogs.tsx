@@ -158,10 +158,10 @@ function DialogView({ req }: { req: Request }) {
 }
 
 /** "Delete "X" and the N element(s) inside it?" (the wording shared by every way to delete an element). */
-export function confirmDeleteElement(el: { name: string; childCount: number }, opts: { connections?: boolean } = {}): Promise<boolean> {
+export function confirmDeleteElement(el: { name: string; childCount: number }, message: string): Promise<boolean> {
   return confirmDialog({
     title: `Delete "${el.name}"${el.childCount ? ` and the ${el.childCount} element(s) inside it` : ""}?`,
-    message: opts.connections ? "Its connections are deleted too." : undefined,
+    message,
     confirmLabel: "Delete",
     danger: true,
   });

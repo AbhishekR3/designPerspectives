@@ -48,6 +48,11 @@ test.describe("one diagram, two people", () => {
     await expect(seen).toContainText("Only some");
     await expect(seen).toHaveAttribute("aria-label", "Only some roles can see this: Architect, Engineer, Viewer");
     await expect(a.page.locator('[data-testid^="hidden-links-"]')).toHaveCount(0);
+    // The tag that hides goes with the box: the question before a delete says what that means.
+    await a.page.keyboard.press("Delete");
+    const question = a.page.getByRole("dialog");
+    await expect(question).toContainText("A role that cannot see all of this will then see what was about it, such as a decision.");
+    await question.getByRole("button", { name: "Cancel" }).click();
     await expect(a.page.getByTestId("visible-only")).toHaveCount(0);
     // A line to it is for the same people.
     const { edges } = (await callAs(server, "architect", "GET", `/diagrams/${KEY}`)).json;
@@ -58,6 +63,10 @@ test.describe("one diagram, two people", () => {
     await node(a.page, "database").click();
     await expect(a.page.getByTestId("field-name")).toHaveValue("Database");
     await expect(seen).toHaveCount(0);
+    await a.page.keyboard.press("Delete");
+    await expect(question).toContainText("Its connections are deleted too.");
+    await expect(question).not.toContainText("A role that");
+    await question.getByRole("button", { name: "Cancel" }).click();
     await a.page.getByTestId("user-chip").click();
     await expect(a.page.getByTestId("role-hides")).toHaveCount(0);
     await a.context.close();
