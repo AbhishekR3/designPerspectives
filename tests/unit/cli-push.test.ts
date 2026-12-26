@@ -69,6 +69,18 @@ describe("dp push", () => {
     expect(git(bare, "rev-parse", "side").trim()).toBe(head(dir));
   });
 
+  it("reads the saved credentials only for a push that needs one", async () => {
+    const ssh = standInSsh();
+    const [dir, bare] = [shopRepo(), bareRepo(ssh.root)];
+    put(dir, ".dp/credentials.json", "{");
+    expect(await dp([dir, "--set-remote", ADDRESS])).toMatchObject({ status: PUSH_EXIT.done, stderr: "" });
+    expect(await dp([dir, "--yes"])).toMatchObject({ status: PUSH_EXIT.done, stderr: "" });
+    expect(there(bare)).toBe(head(dir));
+    const token = await dp([dir, "--set-remote", "https://git.example.org/shop.git", "--token", "gh"]);
+    expect([token.status, token.stderr]).toEqual([PUSH_EXIT.refused, expect.stringContaining("not a credentials file")]);
+    expect(fs.readFileSync(path.join(dir, ".dp/credentials.json"), "utf-8")).toBe("{");
+  });
+
   it("an address that the repository has already is asked about, and --yes accepts it; what cannot be, is said", async () => {
     const ssh = standInSsh();
     const [dir, bare] = [shopRepo(), bareRepo(ssh.root)];

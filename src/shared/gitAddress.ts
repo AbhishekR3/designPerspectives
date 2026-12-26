@@ -73,7 +73,8 @@ export function readGitAddress(text: string): GitAddress | { problem: string } {
   const address = text.trim();
   if (!address) return { problem: "Write the address of the remote." };
   if (address.length > ADDRESS_MAX) return { problem: `The address can be at most ${ADDRESS_MAX} characters.` };
-  if (/^[a-z][a-z0-9+.-]*:\/\/[^/]*:[^/]*@/i.test(address) || /^https:\/\/[^/]*@/i.test(address)) {
+  // The last is one that lost its "https://": "user:TOKEN@host/path" would be read as the path "TOKEN@host/path" on a host "user".
+  if (/^[a-z][a-z0-9+.-]*:\/\/[^/]*:[^/]*@/i.test(address) || /^https:\/\/[^/]*@/i.test(address) || (!address.includes("://") && /:.*@/.test(address))) {
     return { problem: "The address must not hold a user name or a token. Save the token as a credential, and choose it when the address is accepted." };
   }
   if (!/^[!-~]+$/.test(address) || /[\\?#]/.test(address)) return { problem: `The address holds a character that dp does not take. ${FORMS}` };
@@ -82,8 +83,8 @@ export function readGitAddress(text: string): GitAddress | { problem: string } {
   const ssh = https ? null : SSH.exec(address);
   const scp = https || ssh || address.includes("://") ? null : SCP.exec(address);
   const m = https ?? ssh ?? scp;
-  // One letter before the colon is a drive.
-  if (!m || (scp && /^[A-Za-z]:/.test(address))) return { problem: `dp pushes only over https and ssh. ${FORMS}` };
+  // One letter before the colon is a drive, and "https:/host/path" is no host called "https".
+  if (!m || (scp && /^(?:[A-Za-z]|https?):/i.test(address))) return { problem: `dp pushes only over https and ssh. ${FORMS}` };
   const where = readHost(m[1]!, scp ? undefined : m[2], https ? 443 : 22);
   if ("problem" in where) return where;
   const wrong = pathProblem(scp ? m[2]! : m[3]!);

@@ -258,6 +258,7 @@ function stateNow(ask: PushAsk, may: { push: boolean; accept: boolean }): PushSt
   const around = ask.around?.(place.common);
   state.branch = place.branch;
   state.repository = { name: path.basename(place.top), own: place.top === place.project, ...(around ? { projects: [...around.projects] } : {}) };
+  let told = false;
   try {
     const origin = originOf(place);
     state.hasRemote = origin.kind !== "none";
@@ -266,6 +267,7 @@ function stateNow(ask: PushAsk, may: { push: boolean; accept: boolean }): PushSt
       state.known = knownOf(ask, place, place.branch, heard);
       state.lastPush = lastPushOf(place, place.branch, heard);
     }
+    told = true;
     if (!more) return state;
     const accepted = isAccepted(place, origin);
     if (origin.kind === "address") state.remote = { address: origin.address.address, accepted, credential: accepted ? (acceptedRemote(place.common)?.credential ?? null) : null };
@@ -281,7 +283,8 @@ function stateNow(ask: PushAsk, may: { push: boolean; accept: boolean }): PushSt
     state.refused ??= programsRefusal(named, ask.here, "push");
     return may.push ? { ...state, programs: named } : state;
   } catch (e) {
-    return { ...state, refused: more ? (state.refused ?? wentWrong(e)) : null };
+    // "Nothing was pushed" is something else than "dp could not count".
+    return { ...state, ...(told ? {} : { hasRemote: null, known: null }), refused: more ? (state.refused ?? wentWrong(e)) : null };
   }
 }
 
@@ -291,7 +294,7 @@ const COUNTED_MAX = 200;
 
 /** What the remote did not have when git last heard from it (a push, a pull, a fetch), or dp did. */
 function knownOf(ask: PushAsk, place: GitPlace, branch: string, { refs, has }: Heard): PushState["known"] {
-  const seen = [...has.values()].map((b) => b.sha);
+  const seen = [...has.values()].flatMap((b) => b.sha ?? []);
   const known = [...new Set([...refs.flatMap((r) => (r.type === "commit" ? [r.sha] : [])), ...hereOf(place, seen)])];
   const commit = newestOf(place.top, branch);
   if (!known.length || commit === null) return null;
@@ -341,6 +344,8 @@ function notedPush(place: GitPlace, branch: string): number | null {
 interface Seen {
   ready: Ready;
   look: Extract<PushLook, { ok: true }>;
+  /** The commit that the remote's branch is on; undefined: the remote does not have it. */
+  there: string | undefined;
   /** The saved token that the remote took, by its name. */
   by: string | null;
 }
@@ -372,7 +377,7 @@ async function lookNow(ask: PushAsk): Promise<Seen | NotDone> {
   const { heads, by } = asked;
   const there = heads.get(branch);
   const here = hereOf(place, [...new Set(heads.values())]);
-  if (there !== undefined && here.includes(there)) noteSeen({ common: place.common, address: address.address, branch, sha: there, pushed: false });
+  if (there === undefined || here.includes(there)) noteSeen({ place, address: address.address, branch, sha: there ?? null, pushed: false });
   if (there === commit) return no(refuse("up-to-date", "The remote has every commit of this branch already."));
   if (there !== undefined && !(here.includes(there) && leadsTo(place, there, commit))) return no(refuse("ahead", pullFirst(branch)));
   const { commits, other } = waitingFor(place, commit, here, foldersOf(ask, place));
@@ -381,7 +386,7 @@ async function lookNow(ask: PushAsk): Promise<Seen | NotDone> {
     .update(JSON.stringify([address.address, branch, commit, there ?? null, commits, other.size]))
     .digest("hex");
   const list = newest(place, commit, here, other, ask.mask);
-  return { ready, by, look: { ok: true, address: address.address, branch, commits, other: other.size, first: there === undefined, list, of } };
+  return { ready, by, there, look: { ok: true, address: address.address, branch, commits, other: other.size, first: there === undefined, list, of } };
 }
 
 /** Do `work` as the repository's one git job. What goes wrong is the answer. */
@@ -438,7 +443,7 @@ async function pushNow(ask: PushAsk, seen: Seen): Promise<PushAnswer> {
   if (isRefused(r)) return no(r);
   const output = r.outcome.ok ? undefined : gitSaid(r.outcome, place, ask.root, ask.mask);
   const done = (by: string | null): PushAnswer => {
-    noteSeen({ common: place.common, address: address.address, branch, sha: commit, pushed: true });
+    noteSeen({ place, address: address.address, branch, sha: commit, pushed: true });
     const push: PushDone = { address: address.address, branch, sha: commit, commits: look.commits, first: look.first, token: by };
     return { ok: true, push, ...(output ? { output } : {}) };
   };
@@ -451,7 +456,16 @@ async function pushNow(ask: PushAsk, seen: Seen): Promise<PushAnswer> {
   // It may have sent all of it. Nobody stops this look: what happened is what the person has to know.
   const heads = await headsAfter(ask, ready, r.by !== null || seen.by !== null);
   if (heads === null) return no(refuse("unclear", `${why.reason} After that dp could not ask the remote whether it has the commits. Look again before you push again.`), output);
-  if (heads.get(branch) === commit) return done(r.by);
+  const now = heads.get(branch);
+  if (now === commit) return done(r.by);
+  if (now !== seen.there)
+    return no(
+      refuse(
+        "unclear",
+        `${why.reason} After that the branch at the remote was neither where it was before nor on your commit: somebody else pushed there, maybe on top of yours. Look again before you push again.`,
+      ),
+      output,
+    );
   const { code, reason } = why;
   const maybeAtWork = brokeOff(r.outcome) && code !== "hook" && code !== "refused";
   return no(refuse(code, maybeAtWork ? `${reason} The remote did not have the commits right after that, but it may still be at work. Look again before you push again.` : reason), output);
@@ -499,7 +513,7 @@ function whyNot({ outcome, hooks, no: noOne }: Connected): No {
   if (outcome.ok) return refuse("failed", "Git said that it pushed, but not what became of this branch.");
   // Before it sends anything git asks the pre-push hook. When that says no, git has nothing to say on its own, and what is printed is the hook's.
   if (hooks.saidNo && outcome.why === "exit") return refuse("hook", "The pre-push hook of this repository refused the push.");
-  return noOne ?? noAnswer(outcome, "Git, with the hooks of this repository,", PUSH_LIMIT_MS);
+  return noOne ?? noAnswer(outcome, "Git, with the hooks of this repository,", PUSH_LIMIT_MS, hooks);
 }
 
 // ------------------------------------------------------------------ the test of a saved token

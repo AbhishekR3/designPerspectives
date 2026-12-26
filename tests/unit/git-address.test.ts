@@ -47,6 +47,14 @@ describe("readGitAddress", () => {
     "https://me@git.example.org/a",
     "https://me:pw@git.example.org/a",
     "ssh://git:pw@git.example.org/a",
+    "me:pw@git.example.org/a",
+    "me:pw@git.example.org:a",
+    "https:me:pw@git.example.org/a",
+    "https:/me:pw@git.example.org/a",
+    "git@git.example.org:me:pw@b/a",
+    // an address that lost a part
+    "https:/git.example.org/a",
+    "HTTPS:git.example.org/a",
     // hidden or odd characters
     "https://git.example.org/a b",
     "https://git.example.org/a\nb",

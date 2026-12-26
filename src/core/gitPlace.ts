@@ -270,7 +270,9 @@ function symbolicRef(top: string): string | null {
 function namedByHead(top: string, gitDir: string, tables: boolean): string | null {
   // Every git that keeps its branches in tables knows this option; an older one does not.
   if (tables) return gitText(top, ["symbolic-ref", "--no-recurse", "--quiet", "HEAD"]).replace(/\n$/, "");
-  return /^ref:[ \t\r\n]*([^\n]*?)[ \t\r\n]*$/.exec(readPlainFile(path.join(gitDir, "HEAD"))?.toString("utf-8") ?? "")?.[1] ?? null;
+  // No name is as long as that, and git reads a HEAD with anything behind a NUL: the search takes far too long in a long one.
+  const head = readPlainFile(path.join(gitDir, "HEAD"));
+  return head === null || head.length > 4096 ? null : (/^ref:[ \t\r\n]*([^\n]*?)[ \t\r\n]*$/.exec(head.toString("utf-8"))?.[1] ?? null);
 }
 
 // ------------------------------------------------------------------ how git spells the model folder

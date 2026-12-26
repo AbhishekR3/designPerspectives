@@ -173,7 +173,9 @@ describe("what is noted when another address takes the place of one", () => {
       ['"knew": ""', '"knew": "x"'],
       ['"knew": ""', '"knew": []'],
       ['"knew": ""', '"knew": "", "more": 1'],
-      [sha, "HEAD"],
+      [`"sha": "${sha}"`, '"sha": "HEAD"'],
+      [`"ref": "${sha}"`, '"ref": "main"'],
+      [`"ref": "${sha}"`, '"rev": null'],
       ['"since": "2', '"since": "x'],
     ] as const) {
       expect(doc).toContain(from);
@@ -226,6 +228,32 @@ describe("a remote that dp does not push to", () => {
   });
 });
 
+describe("where git's settings hold the address", () => {
+  it("in another file than the repository's own: git would write a second one beside it, so dp changes nothing", async () => {
+    const dir = shopRepo();
+    put(dir, ".git/team.cfg", `[remote "origin"]\n\turl = ${HERE}\n`);
+    git(dir, "config", "include.path", "team.cfg");
+    const before = config(dir);
+    expect(await acceptRemote(dir, order())).toMatchObject({ code: "remote", reason: expect.stringContaining("not in the repository's own settings file (.git/config)") });
+    expect([config(dir), state(dir).remote]).toEqual([before, { address: HERE, accepted: false, credential: null }]);
+    // The one it has can be accepted: nothing is written then.
+    await acceptHere(dir, HERE);
+    expect([config(dir), state(dir).remote?.accepted]).toEqual([before, true]);
+  });
+
+  it("an empty insteadOf is the start of every address: dp asks git where it leads, and does not go there", async () => {
+    const ssh = standInSsh();
+    const dir = shopRepo();
+    git(dir, "remote", "add", "origin", "ithub.com:team/repo");
+    git(dir, "config", "url.g.insteadOf", "");
+    expect(state(dir).remote?.address).toBe("github.com:team/repo"); // where git ends up
+    await acceptHere(dir, "github.com:team/repo");
+    accept(dir);
+    expect(notPushed(await lookAtRemote(pushAsk(dir)))).toMatchObject({ code: "remote", reason: expect.stringContaining("insteadOf") });
+    expect(ssh.calls()).toEqual([]);
+  });
+});
+
 describe("proposing an address", () => {
   it("is kept beside git's settings, private and out of git, until somebody accepts one", async () => {
     const dir = shopRepo();
@@ -241,6 +269,9 @@ describe("proposing an address", () => {
     proposeRemote(dir, HERE, null);
     expect(state(dir)).toMatchObject({ remote: { address: ADDRESS, accepted: true }, proposed: { address: HERE, by: null }, refused: null });
     proposeRemote(dir, ADDRESS, "tina");
+    expect(state(dir).proposed).toBeUndefined();
+    // Nothing of it is left to come back later.
+    git(dir, "remote", "set-url", "origin", HERE);
     expect(state(dir).proposed).toBeUndefined();
   });
 
@@ -263,6 +294,11 @@ describe("proposing an address", () => {
     expect(now()).toBeUndefined();
     proposeRemote(one, c, "ann", at(5));
     expect(now()).toMatchObject({ address: c });
+    // Taken back in one, it is taken back in all.
+    put(two, PUSH_FILE_REL, JSON.stringify({ proposed: { address: b, by: "bob", at: at(5)().toISOString() } }));
+    proposeRemote(one, HERE.trim(), "ann", at(5), () => [one, two]);
+    expect([proposedRemote(one), proposedRemote(two), now()]).toEqual([null, null, undefined]);
+    proposeRemote(one, c, "ann", at(5));
     // Accepted in a hub, it is taken out everywhere.
     expect(await acceptRemote(one, order({ address: c, projectsIn: () => [one, two, path.join(top, "gone")] }), at(6))).toBeNull();
     expect([proposedRemote(one), proposedRemote(two)]).toEqual([null, null]);

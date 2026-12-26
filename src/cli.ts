@@ -889,8 +889,8 @@ export function program(): Command {
       try {
         if (o.token !== undefined && o.setRemote === undefined) return refuse("--token goes with --set-remote.");
         if (o.alsoElsewhere && !o.acceptPrograms) return refuse("--also-elsewhere goes with --accept-programs.");
-        // A project of a hub uses the hub's credentials.
-        const credentials = credentialStore(hubFolderOf(project.root) ?? project.root, true);
+        // A project of a hub uses the hub's credentials. They are read only when a token is asked for: a push without one works also when that file is damaged.
+        const credentials = credentialStore(hubFolderOf(project.root) ?? project.root);
         const accept = async (address: string, credential: string | null): Promise<string | null> => {
           const no = await acceptRemote(project.root, { address, credential, hostOf: (name) => credentials.forGit(name)?.host ?? null, terminal: true, who: "a terminal" });
           if (!no) say(`dp pushes this project to ${address.trim()} from now on${credential === null ? "" : `, with the saved token "${credential}" when git's own sign-in is refused`}.`);

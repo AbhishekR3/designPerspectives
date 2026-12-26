@@ -87,6 +87,7 @@ function aroundOf(ctx: Ctx, c: Context): PushAsk["around"] {
 
 export function registerPush(app: Hono, ctx: Ctx): void {
   const { root } = ctx.project;
+  const projectsIn = (common: string): string[] => ctx.inRepository?.(common).projects.map((p) => p.root) ?? [];
   const may = (c: Context, action: "push" | "push.accept" | "hub.admin"): boolean => decide(action, ctx.who(c), "main") === null;
   const ofGit = (): boolean => ctx.sel().ref.startsWith("ref:");
   const refused = (c: Context, r: { code: PushRefusal; reason: string }): Response => c.json({ detail: r.reason, code: r.code }, STATUS[r.code]);
@@ -145,7 +146,7 @@ export function registerPush(app: Hono, ctx: Ctx): void {
   });
 
   app.put("/api/push/remote", async (c) => {
-    const no = proposeRemote(root, needStr(await objBody(c), "address"), ctx.who(c).user?.name ?? null);
+    const no = proposeRemote(root, needStr(await objBody(c), "address"), ctx.who(c).user?.name ?? null, undefined, projectsIn);
     return no ? refused(c, no) : c.json(stateFor(c));
   });
 
@@ -162,7 +163,7 @@ export function registerPush(app: Hono, ctx: Ctx): void {
             throw new HttpError(422, CREDENTIALS_NOT_READ);
           },
         ),
-      projectsIn: (common) => ctx.inRepository?.(common).projects.map((p) => p.root) ?? [],
+      projectsIn,
       terminal: false,
       who: ctx.who(c).user?.name ?? "sign-in off",
     });

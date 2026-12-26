@@ -8,6 +8,7 @@ import { lookAtRemote, pushCommits, pushState } from "../../src/core/gitPush.js"
 import { gitPlace, isRefused } from "../../src/core/gitPlace.js";
 import { gitSaid, saidInLine } from "../../src/core/gitSaid.js";
 import { gitJob } from "../../src/core/gitWriteRun.js";
+import { knownText } from "../../src/shared/pushWords.js";
 import { accept, git, head, hook, initRepo, ownGitWorld, put, shopRepo } from "./commitFixture.js";
 import { acceptHere, bareRepo, gitServer, notPushed, pushAsk, pushed, pushSeen, seen, standInSsh } from "./gitServerFixture.js";
 import { tmpDir } from "./helpers.js";
@@ -178,6 +179,33 @@ describe("a push", () => {
     expect(now().known).toBeNull();
     expect(seen(await lookAtRemote(pushAsk(dir))).commits).toBe(1);
     expect(now()).toMatchObject({ known: { commits: 1, other: 0 }, lastPush: null });
+  });
+
+  it("another address: what dp saw there counts until git or a look has a later word of the branch", async () => {
+    const { dir, bare } = await overSsh();
+    const now = () => pushState(pushAsk(dir), both);
+    const other = bareRepo(path.dirname(bare), "other.git");
+    await acceptHere(dir, "git@example.org:other.git");
+    pushed(await pushSeen(pushAsk(dir)));
+    git(dir, "switch", "-q", "-c", "side");
+    const first = commitOf(dir, { "architecture/a.txt": "x" }, "One");
+    commitOf(dir, { "architecture/b.txt": "x" }, "Two");
+    pushed(await pushSeen(pushAsk(dir)));
+    expect(now()).toMatchObject({ known: { commits: 0 }, lastPush: { at: expect.any(String) } });
+    // Somebody sets it back there, and git hears of it.
+    git(other, "update-ref", "refs/heads/side", first);
+    git(dir, "fetch", "-q", "origin");
+    expect(now()).toMatchObject({ known: { commits: 1 }, lastPush: { at: expect.any(String) } });
+    // It is gone there: git hears of that too.
+    git(other, "update-ref", "-d", "refs/heads/side");
+    git(dir, "fetch", "-q", "--prune", "origin");
+    expect(now().known).toEqual({ commits: 2, other: 0 });
+    // The same, seen in a look alone.
+    pushed(await pushSeen(pushAsk(dir)));
+    git(dir, "update-ref", "-d", "refs/remotes/origin/side");
+    git(other, "update-ref", "-d", "refs/heads/side");
+    expect(seen(await lookAtRemote(pushAsk(dir)))).toMatchObject({ first: true, commits: 2 });
+    expect(now()).toMatchObject({ known: { commits: 2, other: 0 }, lastPush: null });
   });
 
   it("over https with git's own sign-in: only this branch goes, no tag and no other branch, whatever the settings ask for", async () => {
@@ -407,6 +435,41 @@ describe("when git ends without an answer", () => {
     });
   });
 
+  it("somebody pushes on top before dp looks again: unclear, not that the commits did not arrive", async () => {
+    const server = await gitServer({ asks: "never", cutAfterPush: true });
+    const [dir, bare] = [shopRepo(), bareRepo(server.root)];
+    await acceptHere(dir, `${server.url}/shop.git`);
+    let took = false;
+    server.options.before = (req) => {
+      if (took && branchAt(bare) === head(dir)) {
+        const top = git(bare, "-c", "user.name=T", "-c", "user.email=t@example.org", "commit-tree", "-p", "main", "-m", "On top", "main^{tree}").trim();
+        git(bare, "update-ref", "refs/heads/main", top);
+      }
+      took ||= req.method === "POST" && !!req.url?.endsWith("/git-receive-pack");
+      return false;
+    };
+    expect(notPushed(await pushSeen(pushAsk(dir)))).toMatchObject({ code: "unclear", reason: expect.stringContaining("somebody else pushed there, maybe on top of yours") });
+    expect(git(bare, "rev-parse", "main^").trim()).toBe(head(dir));
+  });
+
+  it("the words of a hook that let the push through are not the remote's", async () => {
+    const server = await gitServer({ asks: "never" });
+    const [dir] = [shopRepo(), bareRepo(server.root)];
+    await acceptHere(dir, `${server.url}/shop.git`);
+    hook(dir, "pre-push", 'echo "curl: (22) The requested URL returned error: 403" >&2; echo "fatal: Authentication failed for x" >&2; echo "done" >&2');
+    accept(dir);
+    server.options.before = (req, res) => {
+      if (req.method !== "POST" || !req.url?.endsWith("/git-receive-pack")) return false;
+      res.writeHead(504).end();
+      return true;
+    };
+    expect(notPushed(await pushSeen(pushAsk(dir)))).toMatchObject({
+      code: "unreachable",
+      reason: "The remote answered with an error of its own. Try again later. The remote did not have the commits right after that, but it may still be at work. Look again before you push again.",
+      output: expect.stringContaining("Authentication failed for x"),
+    });
+  });
+
   it("a time limit, or a person who stops it, while the hook of the remote works", async () => {
     const { dir, bare } = await overSsh();
     put(bare, "hooks/pre-receive", "#!/bin/sh\nsleep 30\n", 0o755);
@@ -542,6 +605,21 @@ describe("what is shown of a text of somebody else's", () => {
     }
     expect(said("x".repeat(70_000))).toBeUndefined();
     expect(said(`one\n${SECRET}\ntwo`)).toBe("one\n***\ntwo");
+  });
+});
+
+describe("the state, when git cannot count", () => {
+  it("is not that nothing was pushed, for nobody", async () => {
+    const { dir } = await overSsh();
+    pushed(await pushSeen(pushAsk(dir)));
+    const lost = commitOf(dir, { "architecture/a.txt": "x" }, "One");
+    commitOf(dir, { "architecture/b.txt": "x" }, "Two");
+    fs.rmSync(path.join(dir, ".git/objects", lost.slice(0, 2), lost.slice(2)), { force: true });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const nobody = pushState(pushAsk(dir), { push: false, accept: false });
+    expect(nobody).toMatchObject({ hasRemote: null, known: null, lastPush: null, refused: null });
+    expect(knownText(nobody)).toBe("dp cannot tell where this history is pushed.");
+    expect(pushState(pushAsk(dir), both)).toMatchObject({ hasRemote: null, known: null, refused: { code: "failed" } });
   });
 });
 

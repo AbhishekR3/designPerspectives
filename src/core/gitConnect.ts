@@ -15,7 +15,7 @@ import type { GitAddress } from "../shared/gitAddress.js";
 import type { PushRefusal } from "../shared/types.js";
 import type { ChildOutcome } from "./childRun.js";
 import { refuse, settingOf, type GitPlace, type Refused } from "./gitPlace.js";
-import { forAddress, runGitWatched, runGitWithToken, type GitToken, type HooksSeen, type TokenRun } from "./gitTokenRun.js";
+import { forAddress, NO_HOOKS, runGitWatched, runGitWithToken, type GitToken, type HooksSeen, type TokenRun } from "./gitTokenRun.js";
 import { runGitWrite, type GitWriteCall } from "./gitWriteRun.js";
 
 /** How long a remote has to say what it has. */
@@ -73,10 +73,18 @@ const NO_ENTRY: readonly (readonly [RegExp, NoEntry])[] = [
   [/^fatal: repository .* not found$|requested URL returned error: 404|Repository not found|does not appear to be a git repository/m, "hidden"],
   [/Permission denied \((?:publickey|password|keyboard)/, "keys"],
 ];
+/**
+ * What git says itself of how its command ended. A hook prints to the same place, and before that, so once one has run only the last lines
+ * are taken, as far back as they look like git's.
+ */
+function gitsWords(o: ChildOutcome, hooks: HooksSeen): string {
+  const lines = textOf(o).split("\n");
+  return (hooks.started ? lines.slice(lines.findLastIndex((l) => l !== "" && !/^(?:fatal|error|send-pack): /.test(l)) + 1) : lines).join("\n");
+}
 /** Null: it is not the sign-in that went wrong. */
-export function noEntry(o: ChildOutcome): NoEntry | null {
+export function noEntry(o: ChildOutcome, hooks: HooksSeen = NO_HOOKS): NoEntry | null {
   if (o.ok || o.why !== "exit") return null;
-  const said = textOf(o);
+  const said = gitsWords(o, hooks);
   return NO_ENTRY.find(([text]) => text.test(said))?.[1] ?? null;
 }
 
@@ -129,7 +137,7 @@ const NO_ANSWER: readonly (readonly [RegExp, PushRefusal, string])[] = [
 ];
 
 /** Why git could not do what it was asked for; the sign-in is looked at before (`noEntry`). `who`: who takes the time, "The remote". */
-export function noAnswer(o: Exclude<ChildOutcome, { ok: true }>, who: string, limitMs: number): Refused<PushRefusal> {
+export function noAnswer(o: Exclude<ChildOutcome, { ok: true }>, who: string, limitMs: number, hooks: HooksSeen = NO_HOOKS): Refused<PushRefusal> {
   switch (o.why) {
     case "start":
       return o.errno === "ENOENT" ? refuse("no-git", "Git is not installed on the computer that runs dp, or dp cannot find it.") : refuse("failed", `dp could not start git (${o.errno ?? "error"}).`);
@@ -140,7 +148,7 @@ export function noAnswer(o: Exclude<ChildOutcome, { ok: true }>, who: string, li
     case "cancelled":
       return refuse("failed", "It was stopped.");
     case "exit": {
-      const said = textOf(o);
+      const said = gitsWords(o, hooks);
       const [, code, reason] = NO_ANSWER.find(([text]) => text.test(said)) ?? [null, "failed" as const, "Git ended with an error."];
       return refuse(code, reason);
     }
@@ -195,7 +203,7 @@ export async function signedIn(c: Connection, call: GitWriteCall, withToken: Git
     const stop = c.check();
     if (stop) return stop;
     const { outcome, hooks } = await runGitWatched(connecting(call, c.address, c.place));
-    const no = noEntry(outcome);
+    const no = noEntry(outcome, hooks);
     if (no === null) return { outcome, hooks, by: null };
     own = { outcome, hooks, by: null, no: refuse("refused", OWN_NO[no]) };
     if (c.address.kind !== "https") return own;
@@ -208,7 +216,7 @@ export async function signedIn(c: Connection, call: GitWriteCall, withToken: Git
   if (token === null) return own ?? refuse("refused", "No saved token was accepted with this address.");
   if ("code" in token) return own ? { ...own, no: alsoSaid(token.code, token.reason) } : token;
   const run = await runGitWithToken(connecting(withToken, c.address, c.place), c.address, token);
-  const no = noEntry(run.outcome);
+  const no = noEntry(run.outcome, run.hooks);
   return {
     outcome: run.outcome,
     hooks: run.hooks,

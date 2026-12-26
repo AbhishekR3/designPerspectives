@@ -92,12 +92,14 @@ interface After {
   since: string;
   /** The refs that git had of the remote then, as `digestOf` says them: one that is still the same says nothing of this address. Null: too many to note, so none of git's does. */
   knew: string[] | null;
-  /** What dp itself saw there last, by branch: the commit it is on, and when dp pushed there (null: it never did). */
+  /** What dp itself saw there last, by branch: the commit it was on, and when dp pushed there (null: it never did). */
   has: Record<string, SeenBranch>;
 }
 interface SeenBranch {
   sha: string;
   at: string | null;
+  /** The commit that git's own ref of the branch was on then; null: it had none. Once git has another word, what dp saw is older than that. */
+  ref: string | null;
 }
 /** Of so many refs dp notes what they were. (The record holds every repository's, and a file of more than 4 MB is not read.) */
 const KNEW_MAX = 5000;
@@ -117,6 +119,7 @@ const FORM: EntryForm<AcceptedRemote> = {
   write: ({ address, credential, at, after }) => ({ address, credential, at, ...(after ? { after: { since: after.since, knew: after.knew && after.knew.join(" "), has: after.has } } : {}) }),
 };
 
+const isCommit = (v: unknown): v is string => typeof v === "string" && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(v);
 const isTime = (v: unknown): v is string => typeof v === "string" && !Number.isNaN(Date.parse(v));
 function readAfter(v: unknown): After | null {
   if (!isObj(v) || Object.keys(v).sort().join() !== "has,knew,since") return null;
@@ -124,10 +127,10 @@ function readAfter(v: unknown): After | null {
   if (!isTime(since) || !isObj(has) || (knew !== null && (typeof knew !== "string" || !/^(?:[0-9a-f]{12}(?: |$))*$/.test(knew)))) return null;
   const branches: [string, SeenBranch][] = [];
   for (const [branch, seen] of Object.entries(has)) {
-    if (!isObj(seen) || Object.keys(seen).sort().join() !== "at,sha") return null;
-    const { sha, at } = seen;
-    if (typeof sha !== "string" || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha) || !(at === null || isTime(at))) return null;
-    branches.push([branch, { sha, at }]);
+    if (!isObj(seen) || Object.keys(seen).sort().join() !== "at,ref,sha") return null;
+    const { sha, at, ref } = seen;
+    if (!isCommit(sha) || !(at === null || isTime(at)) || !(ref === null || isCommit(ref))) return null;
+    branches.push([branch, { sha, at, ref }]);
   }
   return { since, knew: knew === null ? null : knew.split(" ").filter(Boolean), has: Object.fromEntries(branches) };
 }
@@ -148,13 +151,14 @@ function refsOf(place: GitPlace): HeardRef[] {
     return sha && type && name ? [{ sha, type, name }] : [];
   });
 }
+const refOf = (refs: readonly HeardRef[], branch: string): string | null => refs.find((r) => r.name === `refs/remotes/origin/${branch}`)?.sha ?? null;
 const digestOf = ({ sha, name }: HeardRef): string => crypto.createHash("sha256").update(`${sha} ${name}`).digest("hex").slice(0, 12);
 
 export interface Heard {
   /** Git's refs of the remote that say something of the address it has now. */
   refs: HeardRef[];
-  /** What dp itself saw there, by branch. */
-  has: ReadonlyMap<string, SeenBranch>;
+  /** What dp itself saw there, by branch: the commit (null: git has a later word of the branch), and when dp last pushed it there. */
+  has: ReadonlyMap<string, { sha: string | null; at: string | null }>;
   /** Git's log of its refs says something of this address from then on (ms). */
   since: number;
 }
@@ -165,21 +169,28 @@ export function heardOf(place: GitPlace, origin: Origin): Heard {
   const after = isAccepted(place, origin) ? acceptedRemote(place.common)?.after : undefined;
   if (!after) return { refs, has: new Map(), since: -Infinity };
   const knew = after.knew && new Set(after.knew);
-  return { refs: knew ? refs.filter((r) => !knew.has(digestOf(r))) : [], has: new Map(Object.entries(after.has)), since: Date.parse(after.since) };
+  const has = Object.entries(after.has).map(([branch, { sha, at, ref }]) => [branch, { sha: refOf(refs, branch) === ref ? sha : null, at }] as const);
+  return { refs: knew ? refs.filter((r) => !knew.has(digestOf(r))) : [], has: new Map(has), since: Date.parse(after.since) };
 }
 
-/** dp saw that a branch is on this commit at the accepted address; `pushed`: because dp just pushed it. Never throws: what was asked for is done. */
-export function noteSeen(o: { common: string; address: string; branch: string; sha: string; pushed: boolean }, now: () => Date = () => new Date()): void {
+/** dp saw that a branch is on this commit at the accepted address, or that it is not there (null); `pushed`: because dp just pushed it. Never throws: what was asked for is done. */
+export function noteSeen(o: { place: GitPlace; address: string; branch: string; sha: string | null; pushed: boolean }, now: () => Date = () => new Date()): void {
   try {
+    const { common } = o.place;
     const file = recordFile(RECORD);
     const entries = readEntries(RECORD, file, FORM);
-    const entry = entries[o.common];
+    const entry = entries[common];
     if (!entry?.after || entry.address !== o.address) return;
-    const { has } = entry.after;
-    const was = Object.hasOwn(has, o.branch) ? has[o.branch] : undefined;
-    if (!o.pushed && was?.sha === o.sha) return;
-    const seen: SeenBranch = { sha: o.sha, at: o.pushed ? now().toISOString() : (was?.at ?? null) };
-    writeEntries(RECORD, file, FORM, { ...entries, [o.common]: { ...entry, after: { ...entry.after, has: { ...has, [o.branch]: seen } } } });
+    const has = new Map(Object.entries(entry.after.has));
+    const was = has.get(o.branch);
+    if (o.sha === null) {
+      if (!has.delete(o.branch)) return;
+    } else {
+      const ref = refOf(refsOf(o.place), o.branch);
+      if (!o.pushed && was?.sha === o.sha && was.ref === ref) return;
+      has.set(o.branch, { sha: o.sha, at: o.pushed ? now().toISOString() : (was?.at ?? null), ref });
+    }
+    writeEntries(RECORD, file, FORM, { ...entries, [common]: { ...entry, after: { ...entry.after, has: Object.fromEntries(has) } } });
   } catch (e) {
     logError("dp could not note what the remote has:", e);
   }
@@ -271,13 +282,20 @@ export function isAccepted(place: GitPlace, origin: Origin): origin is Extract<O
   return origin.kind === "address" && acceptedRemote(place.common)?.address === origin.address.address;
 }
 
-/** Propose an address (`by`: the signed-in person). The newest counts, so proposing the one that is accepted takes back what was proposed. Null: done. */
-export function proposeRemote(root: string, typed: string, by: string | null, now: () => Date = () => new Date()): Refused<PushRefusal> | null {
+/**
+ * Propose an address (`by`: the signed-in person). The newest counts, so to propose the one that is accepted takes back what was proposed, in
+ * all the projects of the repository (`projectsIn`, as in `AcceptOrder`). Null: done.
+ */
+export function proposeRemote(root: string, typed: string, by: string | null, now: () => Date = () => new Date(), projectsIn: AcceptOrder["projectsIn"] = () => []): Refused<PushRefusal> | null {
   const { address } = wanted(typed, false);
   return thisRepositoryAlone(() => {
     const place = gitPlace(root);
     if (isRefused(place)) return place;
-    writeProposal(root, { address, by, at: now().toISOString() });
+    const origin = originOf(place);
+    if (isAccepted(place, origin) && origin.address.address === address) {
+      writeProposal(root, null);
+      settle(projectsIn(place.common));
+    } else writeProposal(root, { address, by, at: now().toISOString() });
     return null;
   });
 }
@@ -299,13 +317,16 @@ export interface AcceptOrder {
 }
 
 /** Git's own settings turn this address into another one, or into this one. */
-export const isRewritten = (place: GitPlace, address: string): boolean => place.settings.some((s) => /^url\..*\.(?:insteadof|pushinsteadof)$/s.test(s.key) && !!s.value && address.startsWith(s.value));
+export const isRewritten = (place: GitPlace, address: string): boolean =>
+  place.settings.some((s) => /^url\..*\.(?:insteadof|pushinsteadof)$/s.test(s.key) && s.value !== null && address.startsWith(s.value)); // an empty value is the start of every address
 export const REWRITTEN = "Git's settings on the computer that runs dp turn this address into another one (insteadOf). Write the address that git ends up with, or push with git.";
 
 /** Git takes an address for the name of a remote when it has one of that name, in its settings or (a name without "/") in a file of an older git, and goes where that leads. */
 export const isRemoteName = (place: GitPlace, address: string): boolean =>
   place.settings.some((s) => s.key.startsWith(`remote.${address}.`)) || (!address.includes("/") && ["remotes", "branches"].some((dir) => present(path.join(place.common, dir, address))));
 export const REMOTE_NAME = "Git's settings have another remote whose name is the address of this one, so git could go somewhere else. Remove that remote with git, or push with git.";
+
+const ELSEWHERE = "The address of this remote is not in the repository's own settings file (.git/config), but in another one that git reads too. Change it there with git.";
 
 /** What was proposed in these projects is settled. Never throws: a proposal that stays is older than what was accepted, and not shown any more. */
 function settle(roots: readonly string[]): void {
@@ -341,6 +362,9 @@ export async function acceptRemote(root: string, o: AcceptOrder, now: () => Date
     const after: After | undefined = another ? { since: at, knew: refs.length > KNEW_MAX ? null : refs.map(digestOf), has: {} } : was?.after;
     if (!has(origin)) {
       if (isRewritten(place, address)) return refuse("remote", REWRITTEN);
+      // Git changes this one file. With the address in another one it would write a second address beside the first, and a push goes to both.
+      const own = path.join(place.common, "config");
+      if (place.settings.some((s) => s.key === "remote.origin.url" && s.file !== own)) return refuse("remote", ELSEWHERE);
       const set = await runGitWrite({ top: place.top, args: ["remote", origin.kind === "none" ? "add" : "set-url", "--", "origin", address], hooks: false, timeoutMs: 20_000 });
       const then = gitPlace(root);
       if (isRefused(then)) return then;
