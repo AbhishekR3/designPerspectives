@@ -10,6 +10,8 @@ import { errorMessage } from "../common/notify";
 import { listText, showsPushLine } from "../common/pushText";
 import { CHANGE_COLORS } from "../colourOverlays";
 import type { ChangeSummary, HistoryChange, HistoryList, HubInfo } from "../types";
+import { VISIBLE_ONLY } from "../../../src/shared/hidingWords";
+import { VisibleOnly } from "../common/Visibility";
 import { projectLink } from "../hooks/useNavigation";
 import { usePushStates } from "../hooks/usePushStates";
 import { CommitPanel } from "./CommitPanel";
@@ -18,7 +20,8 @@ import { PushLine } from "./PushLine";
 import { PushPanel } from "./PushPanel";
 import { RemoteDialog } from "./RemoteDialog";
 
-function Summary({ s }: { s: ChangeSummary }) {
+/** `partial`: the commit touches parts this person cannot see, so nothing to show is not the same as no change to the model. */
+function Summary({ s, partial = false }: { s: ChangeSummary; partial?: boolean }) {
   const parts: [number, string, string][] = [
     [s.added, "added", `+${s.added}`],
     [s.changed, "changed", `~${s.changed}`],
@@ -32,7 +35,7 @@ function Summary({ s }: { s: ChangeSummary }) {
           {text}
         </span>
       ))}
-      {!shown.length && <span className="muted">{s.layout ? "layout only" : "drafts or files only"}</span>}
+      {!shown.length && <span className="muted">{partial ? VISIBLE_ONLY : s.layout ? "layout only" : "drafts or files only"}</span>}
     </span>
   );
 }
@@ -151,7 +154,7 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
                   <>
                     {changed ? (
                       <span>
-                        <strong>{label}not committed yet</strong> <Summary s={p.uncommitted!} />
+                        <strong>{label}not committed yet</strong> <Summary s={p.uncommitted!} /> <VisibleOnly on={!!p.partial} testId={`uncommitted-visible-only-${p.project}`} />
                       </span>
                     ) : p.noCommitYet ? (
                       <span>
@@ -203,7 +206,7 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
                     {c.changes.map((ch) => (
                       <span key={ch.project} className="hist-proj">
                         {isHub && <span className="muted small">{name.get(ch.project) ?? ch.project} </span>}
-                        <Summary s={ch.summary} />
+                        <Summary s={ch.summary} partial={c.partial} />
                       </span>
                     ))}
                   </span>
@@ -227,7 +230,7 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
                             )}
                           </ul>
                         ) : (
-                          <p className="muted small">No change to the main model (drafts, layout or other files).</p>
+                          <p className="muted small">{c.partial ? "No change in the parts you can see." : "No change to the main model (drafts, layout or other files)."}</p>
                         )}
                         <a href={projectLink(pr(ch.project), { model: `ref:${c.sha}`, compare: ch.parent ? `ref:${ch.parent}` : undefined })} data-testid={`open-commit-${c.sha.slice(0, 7)}`}>
                           Open this version{ch.parent ? ", compared with the one before" : ""} →

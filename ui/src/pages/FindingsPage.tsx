@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { FindingsList } from "../common/Findings";
 import { emptyFields, findingsSummary } from "../common/findingsText";
 import { Icon } from "../common/icons";
+import { VisibleOnly } from "../common/Visibility";
 import { dialogOpen } from "../panels/formParts";
 import type { FindingsApi } from "../hooks/useFindings";
 import { useFindingTargets } from "../hooks/useFindingTargets";
@@ -77,6 +78,7 @@ export function FindingsPage({ state, findings, can, onClose, onReveal, onOpenDi
           Findings
         </h1>
         <span className="muted small page-sub">{state.model.ref === "main" ? "Main model" : state.model.title}</span>
+        <VisibleOnly on={!!state.partial} />
         <div className="page-actions">
           <span className="muted small" data-testid="findings-count">
             {data ? findingsSummary(data) : ""}

@@ -1521,6 +1521,20 @@ ul.warn-note.stack {
 .bmo-chat-trimmed {
   padding-left: 18px;
 }
+/* What a prompt holds: its blocks in one wrapped line, each with its number of items and who sees it. */
+.bmo-holds {
+  list-style: none;
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-3);
+}
+.bmo-holds li {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
 .bmo-chat-chips {
   display: flex;
   flex-wrap: wrap;
@@ -2070,6 +2084,44 @@ button.cl-chip.target:hover {
   display: block;
   font-weight: 400;
   max-width: 48ch;
+}
+/* A permission the role's definition has and its "Cannot see" list keeps back (Wave 19). */
+.roles-grid .kept-back {
+  display: block;
+  max-width: 24ch;
+  margin: 2px auto 0;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--amber);
+}
+.roles-grid .cannot-see {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 140px;
+}
+.roles-grid .cannot-see ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.roles-grid .cannot-see .chip .icon {
+  min-width: 24px;
+  min-height: 24px;
+}
+.roles-grid .cannot-see input {
+  width: 100%;
+  min-width: 120px;
+}
+.cannot-see-about {
+  max-width: 80ch;
+}
+.cannot-see-about p {
+  margin: 0 0 var(--space-2);
 }
 .warn-text {
   color: var(--amber);

@@ -30,6 +30,7 @@ import { Icon } from "./icons";
 import { ReferenceLocalButton, useLocalFiles } from "./LocalFiles";
 import { notify, run, errorMessage } from "./notify";
 import { plural } from "./plural";
+import { VisibleOnly } from "./Visibility";
 
 export const isStored = (a: AttachmentRef): a is StoredAttachment => "hash" in a;
 export const attachmentKey = (a: AttachmentRef): string => (isStored(a) ? a.hash : a.local);
@@ -453,6 +454,7 @@ export function ProjectFiles({ canClean, version }: { canClean: boolean; version
       <span className={usage.nearCap ? "warning-text" : "muted"}>
         Project files: {formatSize(usage.totalBytes)} of {formatSize(usage.capBytes || ATTACHMENT_PROJECT_MAX_BYTES)}
       </span>
+      <VisibleOnly on={!!usage.partial} />
       {canClean && unused > 0 && (
         <button type="button" className="link small" onClick={() => void clean()} data-testid="remove-unused-attachments">
           Remove {plural(unused, "unused file")}

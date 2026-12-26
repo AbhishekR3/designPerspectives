@@ -62,7 +62,15 @@ export function TurnLog(p: TurnLogProps) {
   return (
     <>
       {blocksOf(p.conversation).map((b) =>
-        b.kind === "ask" ? (
+        b.kind === "ask" && b.turn.notShown ? (
+          // The question text is dp's own here: what was asked, and the answer, are from when the person's role showed them something else.
+          <div key={`ask-${b.turn.n}`} className="bmo-turns-block" data-testid="bmo-turn-not-shown">
+            <ChatMessage role="note">
+              <p className="bmo-msg-text">{b.turn.question}</p>
+            </ChatMessage>
+            {p.after(b.turn.n, b.turn.n)}
+          </div>
+        ) : b.kind === "ask" ? (
           <div key={`ask-${b.turn.n}`} className="bmo-turns-block">
             <Question turn={b.turn} {...p} />
             <TurnAnswer turn={b.turn} {...p} />

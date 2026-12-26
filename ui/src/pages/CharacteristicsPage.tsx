@@ -48,6 +48,7 @@ import { isExport } from "../exportMode";
 import { VitalitySection } from "./VitalitySection";
 import { DrivingToggle, RatingDetails } from "../common/RatingParts";
 import { StarsField } from "../common/StarsField";
+import { VisibleOnly } from "../common/Visibility";
 import type { CharacteristicsApi } from "../hooks/useCharacteristics";
 import { dialogOpen, TextField } from "../panels/formParts";
 import { KIND_LABEL, type AppState, type CharacteristicDecision, type CharacteristicDef, type ElementSummary, type RatingPatch } from "../types";
@@ -161,6 +162,7 @@ export function CharacteristicsPage({ state, table, partId, onRate, onPart, onCl
           </button>
         )}
         {versions ?? <span className="muted small page-sub">{state.model.ref === "main" ? "Main model" : state.model.title}</span>}
+        <VisibleOnly on={!!state.partial} />
       </header>
       <div className="notes-body-wrap char-wrap">
         {partId && !part ? (

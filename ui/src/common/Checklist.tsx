@@ -17,6 +17,7 @@ import { Icon } from "./icons";
 import { plural } from "./plural";
 import { newReviewPage, progressText, reviewLock, reviewName, reviewPage, rowState } from "./reviewText";
 import { useDismiss } from "./useDismiss";
+import { VisibleOnly } from "./Visibility";
 import { isExport } from "../exportMode";
 import type { ChecklistApi, ChecklistPatch } from "../hooks/useChecklist";
 import { ANSWER_MAX, CHECKLIST_KIND_LABEL, CHECKLIST_KINDS, verdictLabel, type AppState, type ChecklistItem, type ChecklistKind, type CommentTarget, type DesignReviewSummary } from "../types";
@@ -203,6 +204,7 @@ export function ChecklistCard({ state, api, selected, onReveal, onOpenDiagram, o
             {doneCount} of {counted} done
           </span>
         )}
+        <VisibleOnly on={!!state.partial} />
         <span className="grow" />
         <button className="ghost tiny" onClick={onClose} aria-label="Close the checklist" title="Close (L)" data-testid="checklist-close">
           <Icon name="close" size={12} />

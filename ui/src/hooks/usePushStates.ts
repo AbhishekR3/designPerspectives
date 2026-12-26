@@ -20,7 +20,8 @@ export function usePushStates(history: HistoryList | null, isHub: boolean): Read
     void (async () => {
       const covered = new Set<string>();
       for (const p of history.projects) {
-        if (!p.git || covered.has(p.project)) continue;
+        // Pushing is for someone who sees the whole project: the server would refuse the question.
+        if (!p.git || p.partial || covered.has(p.project)) continue;
         try {
           const state = await api.pushState(isHub ? p.project : null);
           if (!live) return;

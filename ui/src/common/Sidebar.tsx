@@ -170,9 +170,11 @@ export function Sidebar({
                         {g.name} <span className="muted">({g.values.map((v) => v.name).join(", ")})</span>
                       </span>
                     </button>
-                    <button className="ghost icon" onClick={() => onDeleteTagGroup(g)} aria-label={`Delete ${g.name}`} title={`Delete the tag group ${g.name}`}>
-                      ×
-                    </button>
+                    {!state.partial && (
+                      <button className="ghost icon" onClick={() => onDeleteTagGroup(g)} aria-label={`Delete ${g.name}`} title={`Delete the tag group ${g.name}`}>
+                        ×
+                      </button>
+                    )}
                   </>
                 ) : (
                   <span className="tree-label" title={title} aria-description={g.description || undefined} data-testid={`taggroup-${g.name}`}>

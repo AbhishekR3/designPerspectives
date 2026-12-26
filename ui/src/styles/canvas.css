@@ -159,6 +159,23 @@
   color: var(--muted);
   font-weight: 500;
 }
+/* "connects to parts you cannot see": on the bottom edge, where only the marks of the Test mode stand, and that mode is not for a person whose role
+   leaves something out. */
+.hidden-links {
+  position: absolute;
+  bottom: -14px; /* Below the last row of chips, which can reach this corner. */
+  right: 8px;
+  z-index: var(--z-ov-chip);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 18px;
+  color: var(--text);
+  background: #111316;
+  border: 1px dashed var(--muted);
+  border-radius: 5px;
+}
 .c4-node.no-value {
   opacity: 0.5;
 }

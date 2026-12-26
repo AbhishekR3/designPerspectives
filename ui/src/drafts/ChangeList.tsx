@@ -17,10 +17,19 @@ const TYPE_LABEL: Record<string, string> = {
   settings: "Settings",
 };
 
-/** Every change, grouped by type. Clicking one opens the diagram that shows it (a decision: the decision). */
-export function ChangeList({ changes, onPick }: { changes: ChangeSet; onPick?(c: ObjectChange): void }) {
+/**
+ * Every change, grouped by type. Clicking one opens the diagram that shows it (a decision: the decision).
+ * `partial`: this person's role has a "Cannot see" list, so an empty list is not the same as no change.
+ */
+export function ChangeList({ changes, onPick, partial = false }: { changes: ChangeSet; onPick?(c: ObjectChange): void; partial?: boolean }) {
   const groups = (["elements", "relationships", "flows", "decisions", "stickies", "acks", "settings"] as const).filter((g) => changes[g]?.length);
-  if (!groups.length && !changes.code.length) return <p className="empty-note">No changes{changes.summary.layout ? ` (only ${plural(changes.summary.layout, "layout change")})` : ""}.</p>;
+  if (!groups.length && !changes.code.length)
+    return (
+      <p className="empty-note">
+        No changes{partial ? " in the parts you can see" : ""}
+        {changes.summary.layout ? ` (only ${plural(changes.summary.layout, "layout change")})` : ""}.
+      </p>
+    );
   return (
     <div className="change-list" data-testid="change-list">
       {groups.map((g) => (

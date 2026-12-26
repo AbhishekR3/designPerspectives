@@ -24,8 +24,8 @@ const openComposer = async (page: Page) => {
   return composer;
 };
 
-/** Put a stored file on an element through the API, as the page would, so a test can open it. */
-async function attachToElement(server: Parameters<typeof uploadAs>[0], id: string, fileName: string, bytes: Uint8Array | string): Promise<string> {
+/** Put a stored file on an element through the API, as the page would, and load the page again: it may have read the model before the file was there. */
+async function attachToElement(page: Page, server: Parameters<typeof uploadAs>[0], id: string, fileName: string, bytes: Uint8Array | string): Promise<string> {
   const up = await uploadAs(server, null, fileName, bytes);
   expect(up.status, JSON.stringify(up.json)).toBe(200);
   const r = await fetch(`${server.url}api/elements/${id}/attachments`, {
@@ -34,6 +34,7 @@ async function attachToElement(server: Parameters<typeof uploadAs>[0], id: strin
     body: JSON.stringify({ add: [{ hash: up.json.hash, name: fileName }] }),
   });
   expect(r.status).toBe(200);
+  await page.reload();
   return up.json.hash;
 }
 
@@ -145,7 +146,7 @@ test.describe("attached files", () => {
   });
 
   test("a PDF opens in a new tab from a blob address (or downloads, where the browser blocks the tab)", async ({ page, server, context }) => {
-    const hash = await attachToElement(server, API, "spec.pdf", PDF);
+    const hash = await attachToElement(page, server, API, "spec.pdf", PDF);
     await openDiagram(page, KEY);
     await node(page, API).click();
     const chip = page.getByTestId("section-attachments").getByTestId(`attachment-${hash}`);
@@ -170,7 +171,7 @@ test.describe("attached files", () => {
   });
 
   test("a Markdown file is read in the dialog as plain text: an embedded tag shows as text", async ({ page, server }) => {
-    const hash = await attachToElement(server, API, "notes.md", "# Runbook\n\nRestart with <b>care</b> and <script>window.__x = 1</script>.\n");
+    const hash = await attachToElement(page, server, API, "notes.md", "# Runbook\n\nRestart with <b>care</b> and <script>window.__x = 1</script>.\n");
     await openDiagram(page, KEY);
     await node(page, API).click();
     await page.getByTestId("section-attachments").getByTestId(`attachment-${hash}`).click();
@@ -186,7 +187,7 @@ test.describe("attached files", () => {
   });
 
   test("a Word file downloads", async ({ page, server }) => {
-    const hash = await attachToElement(server, API, "plan.docx", docx());
+    const hash = await attachToElement(page, server, API, "plan.docx", docx());
     await openDiagram(page, KEY);
     await node(page, API).click();
     const download = page.waitForEvent("download");
@@ -242,7 +243,7 @@ test.describe("attached files", () => {
   });
 
   test("a stored file is opened from the project's own address with the sandbox policy", async ({ page, server }) => {
-    const hash = await attachToElement(server, API, "plan.docx", docx());
+    const hash = await attachToElement(page, server, API, "plan.docx", docx());
     const r = await page.request.get(`${server.url}api/attachments/${hash}`);
     expect(r.headers()["content-security-policy"]).toBe("sandbox; default-src 'none'");
     expect(r.headers()["x-content-type-options"]).toBe("nosniff");
@@ -250,7 +251,7 @@ test.describe("attached files", () => {
   });
 
   test("the keyboard: Tab reaches the attach button and a thumbnail, Enter opens it, Escape closes it", async ({ page, server }) => {
-    const hash = await attachToElement(server, API, "key.png", png("keyboard"));
+    const hash = await attachToElement(page, server, API, "key.png", png("keyboard"));
     await openDiagram(page, KEY);
     await node(page, API).click();
     const active = () => page.evaluate(() => document.activeElement?.getAttribute("data-testid") ?? "");

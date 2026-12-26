@@ -10,6 +10,8 @@ import { trimNewlines } from "../../../src/shared/text";
 import { sampleProblem } from "../../../src/shared/samples";
 import { stepInfo, stepSummaryLine, type StepEnd, type StepInfo } from "./flowStepInfo";
 import { LIVENESS_LABEL, type FlowTesting } from "../testing/flowTesting";
+import { HIDDEN_STEPS } from "../../../src/shared/hidingWords";
+import { HiddenNote } from "../common/Visibility";
 
 export function FlowPanel({
   flow,
@@ -99,6 +101,7 @@ export function FlowPanel({
       <h4>
         Steps <span className="count">{flow.steps.length}</span>
       </h4>
+      {state.partial?.flows.includes(flow.key) && <HiddenNote words={HIDDEN_STEPS} testId="flow-hidden-steps" />}
       <ol className="steps" data-testid="flow-steps">
         {flow.steps.map((s, i) => (
           <li key={`${i}-${s.relationshipId}`} className={flowStep === i ? "current" : ""}>

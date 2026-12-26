@@ -6,7 +6,7 @@ import type { BmoCommandResult, BmoPreview, BmoRunResult, BmoSendAsIs } from "..
 import { chipAction, chipTitle, type ChipHandlers } from "./BmoAnswer";
 import { BmoHandoffSteps, type KeptReplies } from "./BmoHandoff";
 import { BmoLocalFilePick } from "./BmoLocalFile";
-import { CommandShown, destinationText, kb, MaskedValues, PreviewMeta, type AskAgainWith } from "./BmoSheet";
+import { BuiltFor, CommandShown, destinationText, kb, MaskedValues, PreviewMeta, type AskAgainWith } from "./BmoSheet";
 import { plural } from "./plural";
 import { noRepeat } from "./bmoTurnsText";
 import { splitReason } from "./importPartsText";
@@ -112,6 +112,7 @@ export function PreviewCard({
           {title}
         </h3>
       )}
+      <BuiltFor preview={preview} />
       <p className="bmo-chat-card-title">
         <strong>{handoff ? "Ready to write" : "Ready to send"}</strong> <span className="muted small">to {where}</span>
       </p>
@@ -148,7 +149,7 @@ export function PreviewCard({
           No object referred to: a short overview of the model (its systems and containers) is sent.
         </p>
       )}
-      <BmoLocalFilePick files={preview.pickableLocalFiles ?? []} picked={localPick} read={preview.localFile} onPick={onPickLocal} />
+      {!preview.builtFor && <BmoLocalFilePick files={preview.pickableLocalFiles ?? []} picked={localPick} read={preview.localFile} onPick={onPickLocal} />}
       {ask && ask.history.given > 0 && <p className="small muted">{plural(ask.history.sent, "earlier message")} sent for context.</p>}
       {preview.files.length > 0 ? (
         <details className="small" data-testid="bmo-chat-preview-files">

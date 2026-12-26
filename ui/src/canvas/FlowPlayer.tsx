@@ -5,6 +5,8 @@ import type { AppState, Diagram, Flow } from "../types";
 import { baseName, stepInfo } from "../panels/flowStepInfo";
 import { compareWithLabel, variantGroups } from "../../../src/shared/variants";
 import { LIVENESS_LABEL, type FlowTesting } from "../testing/flowTesting";
+import { HIDDEN_STEPS } from "../../../src/shared/hidingWords";
+import { HiddenNote } from "../common/Visibility";
 
 /** Flows menu and, while a flow is open, the step card: Introduction, the steps, Conclusion. */
 export function FlowCard({
@@ -50,6 +52,8 @@ export function FlowCard({
   }, [open]);
 
   const menuGroups = variantGroups(state.flows);
+  /** The person's role leaves steps of this flow out. */
+  const stepsHidden = (key: string) => !!state.partial?.flows.includes(key);
   const item = (f: Flow) => (
     <button
       key={f.key}
@@ -65,7 +69,12 @@ export function FlowCard({
       <span className="truncate" title={f.title}>
         {f.title}
       </span>{" "}
-      {f.variant && <span className="pill">{f.variant}</span>} <span className="muted">{plural(f.steps.length, "step")}</span>
+      {f.variant && <span className="pill">{f.variant}</span>} <span className="muted nowrap">{plural(f.steps.length, "step")}</span>
+      {stepsHidden(f.key) && (
+        <span className="steps-hidden" role="img" aria-label={HIDDEN_STEPS} data-tip={HIDDEN_STEPS} data-testid={`flow-hidden-${f.key}`}>
+          <Icon name="eyeOff" size={12} />
+        </span>
+      )}
     </button>
   );
   const n = flow?.steps.length ?? 0;
@@ -251,6 +260,7 @@ export function FlowCard({
               Next <Icon name="forward" size={13} />
             </button>
           </div>
+          {stepsHidden(flow.key) && <HiddenNote words={HIDDEN_STEPS} testId="player-hidden-steps" />}
           <div className={`flow-step ${phase}`}>
             {phase === "intro" && (
               <>
@@ -316,7 +326,7 @@ export function FlowCard({
               <>
                 <div className="flow-step-title">Conclusion</div>
                 <span className="pill end">⚑ Conclusion</span>
-                <p className="small muted">{n === 1 ? "The one step is" : `All ${n} steps are`} shown on the diagram.</p>
+                <p className="small muted">{stepsHidden(flow.key) ? "The steps you can see are" : n === 1 ? "The one step is" : `All ${n} steps are`} shown on the diagram.</p>
               </>
             )}
           </div>

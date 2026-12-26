@@ -20,6 +20,7 @@ import { ProjectSettingsDialog } from "./ProjectSettingsDialog";
 import { ConnectLlm } from "../common/ConnectLlm";
 import { connectChoice, routeChosen, setConnectChoice } from "../common/bmoConnect";
 import { isExport } from "../exportMode";
+import { VisibleOnly } from "../common/Visibility";
 import type { BmoStatus } from "../types";
 
 /** "3 days ago" for an ISO date. */
@@ -471,6 +472,9 @@ function ProjectTile({ p, hub, role, newCount, onRemove, onSettings }: { p: Proj
           <CodeProblem p={p} hub={hub} />
           <p className="muted small p-card-foot">
             {stats(p)}
+            {/* Beside the counts, and there when there are none to show: the place must not say whether something is left out. */}
+            {p.partial && (stats(p) ? " · " : "")}
+            <VisibleOnly on={!!p.partial} testId={`project-visible-only-${p.id}`} />
             {p.lastCommit && (
               <span title={p.lastCommit.subject}>
                 {" "}
@@ -519,7 +523,9 @@ function ProjectTable({ cards, hub, newCounts, onRemove, onSettings }: { cards: 
               <a href={projectLink(hub.mode === "hub" ? p.id : null)}>{p.name}</a>
               <CodeProblem p={p} hub={hub} />
             </td>
-            <td className="muted small">{p.error ?? stats(p)}</td>
+            <td className="muted small">
+              {p.error ?? stats(p)} <VisibleOnly on={!!p.partial} testId={`project-visible-only-row-${p.id}`} />
+            </td>
             <td className="muted small">{p.lastCommit ? `${ago(p.lastCommit.date)} · ${p.lastCommit.author}` : "—"}</td>
             <td>
               <Badges p={p} newCount={newCounts[p.id] ?? 0} />

@@ -71,6 +71,7 @@ import { HelpCard } from "./common/HelpCard";
 import { Icon } from "./common/icons";
 import { lineToShow } from "./common/lineToShow";
 import { UserChip } from "./common/UserChip";
+import { VisibleOnly } from "./common/Visibility";
 import { peopleLink } from "./pages/PeoplePage";
 import type { LineShape } from "./canvas/lineShapes";
 import { canSpread, diagramEditable, menuItems, menuSelection, spreadLabels, useContextMenu } from "./contextMenus";
@@ -507,8 +508,9 @@ export default function App({
     return () => setPlaceSource(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reads refs only
   }, []);
-  const canTestHere = version.model === "main" && !version.compare && !isExport();
-  const testingOn = testingParam && canTestHere;
+  // Not for a person whose role leaves something out (the server refuses it), which is known once the state is in.
+  const canTestHere = version.model === "main" && !version.compare && !isExport() && !state?.partial;
+  const testingOn = testingParam && canTestHere && !!state;
   useEffect(() => {
     if (testingParam && !canTestHere) setTesting(false, { replace: true });
   }, [testingParam, canTestHere, setTesting]);
@@ -943,7 +945,7 @@ export default function App({
   /** Who may update a draft from main: who may edit it (the same check as the draft's Rename in its menu). */
   const mayUpdate = (id: string) => {
     const d = state.drafts.find((x) => x.id === id);
-    return !!d && !exportView && !state.readOnlyServer && (d.canEdit ?? state.can.createDraft);
+    return !!d && !d.partial && !exportView && !state.readOnlyServer && (d.canEdit ?? state.can.createDraft);
   };
   const openUpdate = (id: string, title: string, thenApply = false) => setModal({ type: "update", draftId: id, title, thenApply });
   /** The button that opened the dialog can be gone (the strip's, once the draft is up to date): the focus then goes to the strip. */
@@ -1293,7 +1295,7 @@ export default function App({
     <div className="float bar tools" data-testid="bar-tools">
       {state.me && (
         <>
-          <UserChip me={state.me} viewOnly={!state.can.createDraft} onSignOut={onSignOut} permissions={state.permissions} canManagePeople={hub?.canManagePeople} />
+          <UserChip me={state.me} viewOnly={!state.can.createDraft} onSignOut={onSignOut} permissions={state.permissions} canManagePeople={hub?.canManagePeople} partial={!!state.partial} />
           <span className="divider" />
         </>
       )}
@@ -1347,7 +1349,7 @@ export default function App({
           {comments.openTotal > 0 && <span className="comments-count">{comments.openTotal > 99 ? "99+" : comments.openTotal}</span>}
         </button>
       )}
-      {!exportView && (
+      {!exportView && !state.partial && (
         <button
           className={`ghost testing-btn${testingOn ? " on" : ""}`}
           onClick={() => setTesting(!testingOn)}
@@ -1639,6 +1641,7 @@ export default function App({
                     onShowAllFiles={() => linkedOnly.set(false)}
                     conditionTexts={conditionTexts}
                     onlyHereSteps={onlyHereSteps}
+                    partial={state.partial}
                   >
                     <CanvasStickies diagram={diagram} />
                     <CanvasNotes diagram={diagram} comments={comments} draft={noteDraft && noteDraft.key === diagram.key ? noteDraft : null} onDraftDone={() => setNoteDraft(null)} onOpen={openNote} />
@@ -1860,7 +1863,7 @@ export default function App({
                   {tools}
                 </div>
               </div>
-              {helpOpen && <HelpCard onClose={closeHelp} query={helpQuery} project={project} />}
+              {helpOpen && <HelpCard onClose={closeHelp} query={helpQuery} project={project} partial={!!state.partial} />}
               {checklistOpen && (
                 <ChecklistCard
                   state={state}
@@ -2247,6 +2250,7 @@ export default function App({
                         </>
                       )}
                     </dl>
+                    <VisibleOnly on={!!state.partial} testId="diagram-visible-only" />
                     {hasConditions && (
                       <label className="field inline">
                         <span>Show lines</span>
@@ -2307,7 +2311,7 @@ export default function App({
                     {changes && (
                       <>
                         <h3 className="panel-subtitle">Changes compared with {againstLabel}</h3>
-                        <ChangeList changes={changes} onPick={(c) => (c.type === "decision" ? openDecision(c.id) : pickChange(c))} />
+                        <ChangeList changes={changes} partial={!!state.partial} onPick={(c) => (c.type === "decision" ? openDecision(c.id) : pickChange(c))} />
                       </>
                     )}
                   </div>
@@ -2448,8 +2452,8 @@ export default function App({
               }}
             />
           )}
-          {modal?.type === "tag" && <TagGroupEditor group={modal.group} onClose={() => setModal(null)} mutate={mutate} />}
-          {modal?.type === "chars" && <CharacteristicsEditor items={state.characteristics} onClose={() => setModal(null)} mutate={mutate} />}
+          {modal?.type === "tag" && <TagGroupEditor group={modal.group} partial={!!state.partial} onClose={() => setModal(null)} mutate={mutate} />}
+          {modal?.type === "chars" && <CharacteristicsEditor items={state.characteristics} partial={!!state.partial} onClose={() => setModal(null)} mutate={mutate} />}
           {modal?.type === "cost" && <CostSettingsEditor settings={state.costSettings} onClose={() => setModal(null)} mutate={mutate} />}
           {modal?.type === "lens" && (
             <LensEditor

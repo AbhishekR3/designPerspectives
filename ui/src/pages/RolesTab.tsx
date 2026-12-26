@@ -5,6 +5,7 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
+import { withheld } from "../../../src/shared/permissions";
 import { diffRoles, holdersIn, roleChangeText, roleIdFor } from "../../../src/shared/roleWords";
 import { api, ApiError } from "../api";
 import { errorMessage, notify } from "../common/notify";
@@ -13,6 +14,7 @@ import { Modal } from "../panels/formParts";
 import { PROJECT_PERMISSIONS, type HubInfo, type PeopleList, type ProjectPermission, type RoleDef, type RoleDiff, type RolesInfo, type RolesPending } from "../types";
 import { peopleLink } from "./PeoplePage";
 import { Words } from "./PeopleTab";
+import { CannotSeeRows } from "./CannotSee";
 import { DotPathsSection } from "./DotPaths";
 import { OpenTypesSection } from "./OpenTypes";
 
@@ -144,6 +146,9 @@ function RolesEditor({
   const toggle = (id: string, perm: ProjectPermission, on: boolean) => change(id, (r) => ({ ...r, permissions: order.filter((p) => (p === perm ? on : r.permissions.includes(p))) }));
   const diff = diffRoles(info.roles, draft, holdersIn(list, projectId), projectId);
   const waiting = info.pending === true;
+  /** The person's own role here has a list: what needs the whole project is not offered to them. */
+  const myRole = holdersIn(list, projectId).find((h) => h.name === hub.me?.name)?.role;
+  const inPart = !!info.roles.find((r) => r.id === myRole)?.cannotSee.length;
 
   return (
     <div data-testid="roles-editor">
@@ -175,7 +180,7 @@ function RolesEditor({
       )}
       {/* dp opens files on this computer for one project only, never in a hub: there it is not asked. */}
       {hub.mode === "single" && <OpenTypesSection />}
-      <DotPathsSection project={projectId} />
+      {!inPart && <DotPathsSection project={projectId} />}
       <div className="row roles-actions">
         <span className="muted grow">
           {info.source === "presets" ? "These are the preset roles: nothing has been saved for this project yet." : "The roles this project uses."} A change takes effect on the person's next request.
@@ -256,47 +261,39 @@ function RolesEditor({
                         <Words text={p.text} />
                       </span>
                     </th>
-                    {draft.map((r) => (
-                      <td key={r.id} className="center">
-                        <input
-                          type="checkbox"
-                          aria-label={`${r.name}: ${p.name}`}
-                          checked={r.permissions.includes(p.name as ProjectPermission)}
-                          disabled={!editable}
-                          onChange={(e) => toggle(r.id, p.name as ProjectPermission, e.target.checked)}
-                          data-testid={`perm-${r.id}-${p.name}`}
-                        />
-                      </td>
-                    ))}
+                    {draft.map((r) => {
+                      // Live: it follows the list as it is edited below.
+                      const kept = withheld(r).includes(p.name as ProjectPermission);
+                      return (
+                        <td key={r.id} className="center">
+                          <input
+                            type="checkbox"
+                            aria-label={`${r.name}: ${p.name}`}
+                            aria-describedby={kept ? `kept-${r.id}-${p.name}` : undefined}
+                            checked={r.permissions.includes(p.name as ProjectPermission)}
+                            disabled={!editable}
+                            onChange={(e) => toggle(r.id, p.name as ProjectPermission, e.target.checked)}
+                            data-testid={`perm-${r.id}-${p.name}`}
+                          />
+                          {kept && (
+                            <span className="kept-back" id={`kept-${r.id}-${p.name}`} data-testid={`kept-${r.id}-${p.name}`}>
+                              kept back while this role has a "Cannot see" list
+                            </span>
+                          )}
+                        </td>
+                      );
+                    })}
                   </tr>
                 ))}
               </tbody>
             ))}
-          {draft.some((r) => r.cannotSee.length > 0) && (
-            <tbody>
-              <tr className="group-row">
-                <th colSpan={draft.length + 1} scope="colgroup">
-                  Cannot see
-                </th>
-              </tr>
-              <tr data-testid="cannot-see-row">
-                <th scope="row">
-                  <span className="muted small perm-text">
-                    Tags and tag group values. The server leaves out the elements that carry one, and everything inside them. Set in architecture/roles.json.
-                  </span>
-                </th>
-                {draft.map((r) => (
-                  <td key={r.id} className="small">
-                    {r.cannotSee.length ? r.cannotSee.join(", ") : "—"}
-                  </td>
-                ))}
-              </tr>
-            </tbody>
+          {(editable || draft.some((r) => r.cannotSee.length > 0)) && (
+            <CannotSeeRows roles={draft} tags={info.tags} editable={editable} signIn={list.signIn} onChange={(id, cannotSee) => change(id, (r) => ({ ...r, cannotSee }))} />
           )}
         </table>
       </div>
       <p className="muted small" data-testid="roles-comments-note">
-        Comments are visible to everyone who can open the project; no role hides them.
+        Comments are visible to everyone who can open the project; no role hides them. One about something a role cannot see says so without naming it.
       </p>
       <p className="muted small">Every project keeps at least one person who can manage it, so a save that would leave nobody with people.manage is refused.</p>
       {adding && (

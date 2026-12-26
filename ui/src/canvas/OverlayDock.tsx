@@ -22,6 +22,7 @@ import { noneLabel, type MetricMarks } from "../common/metricsText";
 import type { AppState, Diagram, MetricLevel, MetricsResponse, TagGroup } from "../types";
 import { diagramCost } from "../diagramCost";
 import { plural } from "../common/plural";
+import { VisibleOnly } from "../common/Visibility";
 
 type Tab = "tags" | "tech" | "char" | "cost" | "findings" | "coupling" | "changes";
 const TABS: { id: Tab; label: string; icon: string }[] = [
@@ -326,7 +327,7 @@ export function Dock({
                   · {cost.outsideLabel.toLowerCase()}: {formatMoney(cost.outside, state.costSettings.currency)}/mo
                 </span>
               )}
-              <span className="muted"> · totals include everything inside each object</span>
+              <span className="muted"> · totals include everything inside each object</span> <VisibleOnly on={!!state.partial} />
             </div>
           )}
           {tab === "findings" && findings && findings.elsewhere > 0 && (
@@ -373,6 +374,8 @@ export function Dock({
                 null,
                 c.none,
               )}
+              {/* The cost tab says it beside its total. */}
+              <VisibleOnly on={!!state.partial && tab !== "cost"} />
             </div>
           )}
           {!active && tab && subTabs.length > 0 && <div className="dock-note muted small">Choose one above to colour the objects.</div>}
