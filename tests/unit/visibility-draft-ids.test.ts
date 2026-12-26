@@ -228,7 +228,7 @@ describe("a draft of their own", () => {
 describe("no answer holds the title or the ID made from it", () => {
   it("every route that reads, in main, in the draft and beside it", async () => {
     const { ada, gina, known, dir, inDraft } = await place();
-    // A finding that says where: a file that the draft attaches to the page, and that is gone from the store.
+    // A finding of main that names the draft: a file that the draft attaches to the page, and that is gone from the store.
     const { hash } = await ok(inDraft.upload(new TextEncoder().encode("Some words\n"), "words.txt"));
     await ok(inDraft.post("/api/elements/web/attachments", { add: [{ hash, name: "words.txt" }] }));
     fs.rmSync(path.join(dir, "architecture", "attachments", `${hash}.txt`));
@@ -259,7 +259,11 @@ describe("no answer holds the title or the ID made from it", () => {
       expect.arrayContaining(["/api/state", "/api/home", "/api/home/notices", "/api/notices", "/api/checklist", `/api/reviews/${review.id}`, `/api/reviews/${old.id}`, "/api/findings"]),
     );
     expect((await ada.get("/api/findings")).text).toContain(`Draft \\"${TITLE}\\": `);
-    expect((await gina.get("/api/findings")).text).toContain(`Draft \\"${HIDDEN_DRAFT}\\": `);
+    // She is told of it in the draft itself, where it is the draft's own.
+    const missing = async (at: Client): Promise<string[]> =>
+      (await ok(at.get("/api/findings"))).findings.filter((f: { rule: string }) => f.rule === "attachment/missing").map((f: { title: string }) => f.title);
+    expect(await missing(gina)).toEqual([]);
+    expect(await missing(gina.at(`draft:${known}`))).toHaveLength(1);
     const home = await ok(gina.get("/api/home"));
     expect(home.attention.filter((a: { kind: string }) => a.kind === "draft-behind")).toMatchObject([
       { text: `Draft "${HIDDEN_DRAFT}" is 1 change behind main`, target: { type: "draft", id: known } },

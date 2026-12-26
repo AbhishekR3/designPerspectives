@@ -4,6 +4,8 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { createDecision } from "../../src/core/decisions.js";
+import { createFlow, updateFlow } from "../../src/core/flows.js";
 import { createElement, createRelationship, ModelError, updateElement } from "../../src/core/modelEdits.js";
 import { initProject, Project } from "../../src/core/project.js";
 import { presetRoles, projectScopes, saveRoles } from "../../src/core/roles.js";
@@ -285,6 +287,56 @@ describe("the checklist", () => {
   });
 });
 
+describe("what dp checks for an item", () => {
+  type Change = NonNullable<Parameters<typeof shop>[0]>;
+  const secret = { tags: { Access: "Secret" } };
+  /** The shop with no person, flow, decision or container at all, with hidden ones only, or with one of each that everybody sees. */
+  const SHOPS: Record<string, Change> = {
+    none: () => {},
+    hidden: (ws, sc, decisions) => {
+      createElement(ws, { kind: "person", name: "Locksmith", id: "smith" });
+      updateElement(ws, sc, "smith", secret);
+      createElement(ws, { kind: "container", name: "Safe", id: "safe", parentId: "shop" });
+      updateElement(ws, sc, "safe", secret);
+      const line = createRelationship(ws, { sourceId: "smith", destinationId: "safe", description: "Opens" });
+      updateFlow(ws, createFlow(ws, "Open the safe"), { steps: [{ relationshipId: line, description: "Turn" }] });
+      createDecision(decisions, { title: "Buy a safe", affects: ["safe"], status: "accepted" });
+    },
+    shown: (ws, _sc, decisions) => {
+      createElement(ws, { kind: "person", name: "Customer", id: "customer" });
+      createElement(ws, { kind: "container", name: "Web", id: "web", parentId: "shop" });
+      const line = createRelationship(ws, { sourceId: "customer", destinationId: "web", description: "Opens" });
+      updateFlow(ws, createFlow(ws, "Buy"), { steps: [{ relationshipId: line, description: "Click" }] });
+      createDecision(decisions, { title: "Sell online", affects: ["web"], status: "accepted" });
+    },
+  };
+
+  it("whether there is any person, flow, decision or container: somebody with a rule who sees none reads the same whether or not there is a hidden one", async () => {
+    const said = async (kind: string): Promise<Record<string, [string, boolean][]>> => {
+      const dir = tmpDir();
+      initProject(dir, { name: "Shop" });
+      new Project(dir).edit((ws, sc, decisions) => {
+        sc.tagGroups.push({ name: "Access", values: [{ name: "Secret", color: "#aabbcc" }] });
+        createElement(ws, { kind: "softwareSystem", name: "Shop", id: "shop" });
+        SHOPS[kind]!(ws, sc, decisions);
+      });
+      saveRoles(dir, ROLES, null);
+      const c = client(dir, { users: USERS });
+      const [ada, gina] = [await c.as("ada"), await c.as("gina")];
+      await ok(ada.post("/api/checklist/starters/start"));
+      const of = async (who: Client) =>
+        (await ok(who.get("/api/checklist"))).items.flatMap((i: any) => (["people", "flows", "decisions", "containers"].includes(i.rule) ? [[`${i.rule}: ${i.check.detail}`, i.check.passing]] : []));
+      return { ada: await of(ada), gina: await of(gina) };
+    };
+    const [none, hidden, shown] = [await said("none"), await said("hidden"), await said("shown")];
+    expect(none.gina).toHaveLength(4);
+    expect(hidden.gina).toEqual(none.gina);
+    expect(none.gina!.every(([text, passing]) => !passing && text.endsWith(HIDDEN_NOT_CHECKED))).toBe(true);
+    expect(hidden.ada).not.toEqual(none.ada);
+    expect(shown.gina).toEqual(shown.ada);
+  });
+});
+
 describe("design reviews", () => {
   const start = (who: Client, picks: object): Promise<any> => ok(who.post("/api/reviews", { scope: { type: "project" }, ...picks }));
 
@@ -542,6 +594,40 @@ describe("stored files", () => {
     expect(r.status).toBe(422);
     saysNothing(r.text);
     expect(await hashes(ada)).toEqual([open, closed, loose].sort());
+  });
+
+  it("a file that is gone from the store is told of where they see what has it, and nowhere when something hidden has it too", async () => {
+    const { dir, ada, gina } = await place();
+    const lose = async (name: string, ...places: ((hash: string) => Promise<any>)[]): Promise<string> => {
+      const hash = await store(ada, new TextEncoder().encode(`${name}\n`), `${name}.txt`);
+      for (const put of places) await put(hash);
+      fs.rmSync(path.join(dir, "architecture", "attachments", `${hash}.txt`));
+      return hash;
+    };
+    const add = (hash: string) => ({ add: [{ hash, name: "words.txt" }] });
+    const toApi = (hash: string) => attach(ada, "/api/elements/api", hash, "words.txt");
+    const toFlow = (hash: string) => attach(ada, "/api/diagrams/flow-unlock", hash, "words.txt");
+    const toDecision = (hash: string) => ok(ada.put("/api/decisions/0002", { attachments: add(hash) }));
+    const toThread = (hash: string) => ok(ada.post("/api/comments", { kind: "comment", target: dia("flow-unlock"), text: "See", attachments: add(hash) }));
+    const open = await lose("one", toApi);
+    const closed = [await lose("two", toFlow), await lose("three", toDecision), await lose("four", toThread), await lose("five", toApi, toFlow), await lose("six", toApi, toDecision)];
+    const told = async (who: Client, url: string): Promise<string[]> => {
+      const { text } = await who.get(url);
+      if (who === gina) saysNothing(text, url);
+      return [open, ...closed].filter((hash) => text.includes(hash));
+    };
+    expect(await told(ada, "/api/findings")).toEqual([open, ...closed]);
+    expect(await told(gina, "/api/findings")).toEqual([open]);
+    // The number of the home page is that of the findings, and a review of theirs has no more either.
+    const number = async (who: Client): Promise<number> => (await ok(who.get("/api/findings"))).findings.filter((f: any) => !f.acknowledged && inTheNumber(f)).length;
+    for (const who of [ada, gina]) expect((await ok(who.get("/api/home"))).projects[0].problems.warnings).toBe(await number(who));
+    const { review } = await ok(gina.post("/api/reviews", { scope: { type: "project" }, list: true }));
+    expect(await told(gina, `/api/reviews/${review.id}`)).toEqual([]);
+    for (const url of ["/api/reviews/choices", "/api/checklist"])
+      expect(
+        (await told(gina, url)).filter((hash) => hash !== open),
+        url,
+      ).toEqual([]);
   });
 
   it.each(["with DELETE", "with the unused ones"])("a file they upload and take away again %s reads the same whether something hidden has it or not", async (how) => {

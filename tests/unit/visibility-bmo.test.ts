@@ -696,6 +696,12 @@ describe("in a hub", () => {
     expect(part.status, part.text).toBe(200);
     saysNothing(part.text);
     expect(part.json().builtFor).toBe("Guest");
+
+    // While the roles of a project cannot be read, nobody can tell who has a rule there: it counts as one.
+    fs.writeFileSync(path.join(dir, "shop", ".dp", "roles-accepted.json"), "{");
+    expect(await ok(gina.get("/api/bmo"))).toMatchObject({ canAdmin: false, settings: null });
+    refused(await gina.put("/api/bmo/settings", { enabled: false }), 403, NEEDS_WHOLE);
+    expect(fs.readFileSync(path.join(dir, ".dp", "bmo.json"), "utf-8")).toBe(settings);
   });
 });
 
