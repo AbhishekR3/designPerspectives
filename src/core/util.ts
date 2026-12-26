@@ -61,6 +61,16 @@ export function present(file: string): boolean {
   }
 }
 
+/** What is at this path: a link itself, not what it leads to. Undefined: nothing, also when a file is where one of the folders above would be. */
+export function entryAt(file: string): fs.BigIntStats | undefined {
+  try {
+    return fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOTDIR") return undefined;
+    throw e;
+  }
+}
+
 /** Whether `dir` is a folder itself, never a link to one. */
 export function realFolder(dir: string): boolean {
   try {

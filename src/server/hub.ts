@@ -110,8 +110,9 @@ export class BroughtSettings extends Error {
     readonly folder: string,
     readonly what: Brought,
   ) {
-    const parts = [...(what.roles.length ? ["accepted roles"] : []), ...(what.notSecret.length ? ['a "not a secret" list'] : [])];
-    super(`The folder "${folder}" brings its own settings for dp in .dp/: ${parts.join(" and ")}. They would count as if someone had accepted them here, so look at them first.`);
+    const parts = [...(what.roles.length ? ["accepted roles"] : []), ...(what.notSecret.length ? ['a "not a secret" list'] : []), ...(what.also ? ["commits when a draft is applied"] : [])];
+    const list = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts.join("");
+    super(`The folder "${folder}" brings its own settings for dp in .dp/: ${list}. They would count as if someone had accepted them here, so look at them first.`);
   }
 }
 

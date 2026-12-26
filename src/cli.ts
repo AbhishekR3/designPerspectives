@@ -16,6 +16,11 @@ import { DotPathList } from "./core/dotPathList.js";
 import { ownFolderTest, projectCodeGate, searchGate } from "./assistant/fileGate.js";
 import { Drafts } from "./core/drafts.js";
 import { GitCodes, GitError, GitModels, gitUserName } from "./core/git.js";
+import { WHY_MAX } from "./core/commitMessage.js";
+import { setCommitsOnApply } from "./core/commitSetting.js";
+import { commitModel, commitState, type CommitAsk } from "./core/gitCommit.js";
+import { gitPlace, isRefused } from "./core/gitPlace.js";
+import { acceptPrograms, NOT_ACCEPTED_YET } from "./core/gitPrograms.js";
 import { checkProject, commentDiffCounts, diffMarkdown, type CheckOptions } from "./core/cliReports.js";
 import { ChecklistStore, checklistPath } from "./core/checklist.js";
 import { checklistLines, checklistResponse } from "./core/checklistView.js";
@@ -77,6 +82,7 @@ import {
 } from "./assistant/eval.js";
 import { cannedVerdict, reportJson, reportMarkdown, type CaseScore } from "./assistant/evalScore.js";
 import { removeConversationsOfPerson } from "./assistant/conversations.js";
+import { redactText } from "./assistant/redact.js";
 import { BMO_HANDOFF_INSTRUCTION, bmoHandoffDir, handoffBackendAt, openBmoHandoffDir, readHandoffResultAt, readManifestAt, writeBmoHandoff } from "./assistant/handoffBackend.js";
 import { HANDOFF_TASKS, importPromptBy, writeImportHandoff } from "./assistant/importTasks.js";
 import { BMO_HANDOFF_FOLDER } from "./assistant/prompts.js";
@@ -208,6 +214,8 @@ export const CHECK_EXIT = { ok: 0, problems: 1, noModel: 2 } as const;
 export const CHECKLIST_EXIT = { ok: 0, noModel: 2 } as const;
 /** `dp metrics`'s exit codes: printed; the model cannot be measured (or `--json` with `--csv`); no model (openProject). */
 export const METRICS_EXIT = { ok: 0, notMeasured: 1, noModel: 2 } as const;
+/** `dp commit`'s exit codes: committed, or the setting is set; refused, failed, or nothing to commit; no model (openProject). */
+export const COMMIT_EXIT = { done: 0, refused: 1, noModel: 2 } as const;
 /** Exit codes of `dp roles accept`: accepted, or nothing to accept; refused (the guard) or a file that is not valid. */
 export const ROLES_EXIT = { done: 0, refused: 1 } as const;
 /** Exit codes of `dp context`: printed, or the target is not in the model (or is ambiguous). A folder with no model exits 2 (openProject), as in every command. */
@@ -348,6 +356,8 @@ export function program(): Command {
             // Opening a file on this computer (Wave 16b, SEC-03): a single project on a loopback address, with no other
             // name allowed (--allow-host may put a proxy in front); never a hub (createHubApp passes none to its projects).
             opener: !o.hub && loopback !== null && o.allowHost.length === 0 ? systemOpener() : null,
+            // Accepting the programs a repository names (Wave 17a, DRF-07): on the same terms, and for a hub too.
+            localAdmin: loopback !== null && o.allowHost.length === 0,
             requestLog: o.logRequests ? stderrRequestLog : undefined,
           };
           if (o.hub && (o.codeRoot || o.traces)) console.error("In a hub, each project's code and traces folders are its own folder: --code-root and --traces are ignored.");
@@ -710,6 +720,73 @@ export function program(): Command {
       const s = cs.summary;
       // The exit code, not process.exit: standard output to a pipe drains first.
       if (o.exitCode && s.added + s.changed + s.removed + s.code > 0) process.exitCode = 1;
+    });
+
+  p.command("commit")
+    .description(
+      `Commit the project's architecture/ folder to git, and nothing else: what else is staged stays staged. dp writes the message from what changed in the model. The repository's hooks run once somebody accepted them here. Exit code: ${COMMIT_EXIT.done} committed or set, ${COMMIT_EXIT.refused} refused, failed or nothing to commit, ${COMMIT_EXIT.noModel} no model.`,
+    )
+    .argument("[path]", "Project folder containing architecture/.", ".")
+    .option("-m, --message <text>", "The first line is the title, the rest says why (default: a title made from what changed).")
+    .addOption(new Option("--on-apply <on|off>", "Set whether dp serve commits each time a draft is applied (on this computer only), and stop.").choices(["on", "off"]))
+    .option("--accept-programs", "Accept the programs this repository names (its hooks and settings) as they are listed now, for commits made on this computer, and go on.")
+    .option(
+      "--also-elsewhere",
+      "With --accept-programs: also for commits that people ask for in a browser on another computer. A hook runs files of the project, which people can change through drafts.",
+    )
+    .action(async (dir: string, o: { message?: string; onApply?: "on" | "off"; acceptPrograms?: boolean; alsoElsewhere?: boolean }) => {
+      const project = openProject(dir);
+      const refuse = (...lines: string[]): void => {
+        for (const line of lines) console.error(terminalSafe(line));
+        process.exitCode = COMMIT_EXIT.refused;
+      };
+      try {
+        if (o.onApply) {
+          setCommitsOnApply(project.root, o.onApply === "on");
+          console.log(o.onApply === "on" ? "dp serve now commits architecture/ each time a draft of this project is applied." : "dp serve does not commit when a draft of this project is applied.");
+          return;
+        }
+        const [first = "", ...more] = (o.message ?? "").trim().split(/\r\n|\r|\n/);
+        const why = more.join("\n").trim();
+        if ([...why].length > WHY_MAX) return refuse(`The text after the first line of --message can be at most ${WHY_MAX.toLocaleString("en")} characters.`);
+        const ask: CommitAsk = {
+          main: project,
+          name: projectName(project.root),
+          person: null,
+          here: true,
+          canAccept: true,
+          mask: (text) => {
+            const r = redactText(text);
+            return r.failed ? null : r.text;
+          },
+        };
+        const state = commitState(ask);
+        if (o.alsoElsewhere && !o.acceptPrograms) return refuse("--also-elsewhere goes with --accept-programs.");
+        // Accepted before, for commits made here only: --also-elsewhere widens that.
+        const programs = state.programs && (!state.programs.accepted || (o.alsoElsewhere && !state.programs.elsewhere)) ? state.programs : null;
+        if (programs && (o.acceptPrograms || !state.refused)) {
+          const list = programs.list.map((g) => `  ${g.kind} ${g.name}, from ${g.from}${g.value === undefined ? "" : `: ${g.value}`}`);
+          if (!o.acceptPrograms) return refuse(NOT_ACCEPTED_YET, ...list, "Look at them, then run dp commit --accept-programs. dp asks again when they change.");
+          const place = gitPlace(project.root);
+          if (isRefused(place)) return refuse(place.reason);
+          acceptPrograms(place, programs.hash, o.alsoElsewhere ?? false);
+          console.log(
+            terminalSafe([o.alsoElsewhere ? "Accepted for every commit from dp, also when it is asked for on another computer:" : "Accepted for commits made on this computer:", ...list].join("\n")),
+          );
+        }
+        if (state.refused) return refuse(state.refused.reason);
+        const answer = await commitModel(ask, { text: { title: first || (state.suggested?.title ?? ""), why }, of: state.of });
+        if (!answer.ok) return refuse(answer.reason, ...(answer.output ? [answer.output] : []));
+        const { sha, subject, branch, files, beside, besideTotal } = answer.commit;
+        console.log(terminalSafe(`Committed ${files} file${files === 1 ? "" : "s"} as ${sha.slice(0, 7)} on ${branch}: ${subject}`));
+        if (besideTotal) {
+          const rest = besideTotal - beside.length;
+          console.log(terminalSafe(`A hook of this repository also put in, or changed: ${beside.join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`));
+        }
+      } catch (e) {
+        if (!(e instanceof ModelError)) throw e;
+        refuse(e.message);
+      }
     });
 
   p.command("plan")
@@ -2407,6 +2484,21 @@ function codeAt(codes: GitCodes, ref: string): CodeSource {
 }
 
 /** Open the model in `dir`, or exit: 2 if there is none, 1 if it cannot be read. */
+/** What a commit message calls the project: its ID when it is in a hub (found in the folders above it), else its folder's name. */
+function projectName(root: string): string {
+  const real = fs.realpathSync(root);
+  for (let at = path.dirname(real); at !== path.dirname(at); at = path.dirname(at)) {
+    if (!fs.existsSync(path.join(at, HUB_FILE))) continue;
+    try {
+      const entry = servedProjects(at).find((p) => fs.existsSync(p.root) && fs.realpathSync(p.root) === real);
+      if (entry?.id) return entry.id;
+    } catch (e) {
+      if (!(e instanceof HubError)) throw e; // a hub file dp cannot read: the folder's name will do
+    }
+  }
+  return path.basename(real);
+}
+
 function openProject(dir: string, codeRoot?: string): Project {
   try {
     return new Project(dir, codeRoot ?? null);

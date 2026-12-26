@@ -1,5 +1,5 @@
 /** Draft routes: create, edit, discard, the coding plan, update from main, and apply (with the offer to delete comment
- *  threads about objects the apply removes, REC-01). */
+ *  threads about objects the apply removes, REC-01, and the commit after it when the project is set to that, DRF-07). */
 
 import type { Context, Hono } from "hono";
 import { isObj } from "../../core/util.js";
@@ -7,11 +7,13 @@ import type { CodeSource } from "../../core/codeFiles.js";
 import { hideFolders } from "../../core/codeView.js";
 import { ownFolderTest } from "../../assistant/fileGate.js";
 import { MAX_THREADS, targetNamesIn, threadsAboutRemoved } from "../../core/comments.js";
+import type { ApplyRecord } from "../../core/drafts.js";
 import type { Workspace } from "../../core/workspace.js";
 import type { ApplyPreviewResponse, ApplyResponse, ApplyThread, CommentThread, RebaseChoice, RebaseSide } from "../../shared/types.js";
 import { decide } from "../auth.js";
 import { body, HttpError, needStr, objBody, optStr, strList, type Ctx } from "../routeContext.js";
 import { mayChangeComment } from "./comments.js";
+import { commitAhead, commitApplied } from "./commit.js";
 
 /** How much of a thread's text the apply offer shows. */
 const OFFER_TEXT = 120;
@@ -46,6 +48,17 @@ async function rebaseChoices(c: Context): Promise<RebaseChoice[]> {
 
 export function registerDrafts(app: Hono, ctx: Ctx): void {
   const { drafts, disk, gitCodes, ok, comments } = ctx;
+
+  /** What the last apply did, until it is taken. An apply is synchronous, so the route that made it takes its own. */
+  let applied: ApplyRecord | null = null;
+  drafts.afterApply.push((record) => {
+    applied = record;
+  });
+  const takeApplied = (): ApplyRecord | null => {
+    const record = applied;
+    applied = null;
+    return record;
+  };
 
   /** Deleting a thread needs `comment` (the apply route's own rule is `draft.apply`), then authorship or `comment.moderate`.
    *  Null when this person may delete it, else why not. */
@@ -117,7 +130,8 @@ export function registerDrafts(app: Hono, ctx: Ctx): void {
       text: t.text.slice(0, OFFER_TEXT),
       mayDelete: whyNotDelete(c, t) === null,
     }));
-    return c.json({ ...preview, threads } satisfies ApplyPreviewResponse);
+    const commit = commitAhead(ctx, c);
+    return c.json({ ...preview, threads, ...(commit ? { commit } : {}) } satisfies ApplyPreviewResponse);
   });
 
   /**
@@ -125,11 +139,13 @@ export function registerDrafts(app: Hono, ctx: Ctx): void {
    * this apply and does not have after it (the offer, computed again against the result), and the person may delete it
    * (`whyNotDelete`). Anything else, and a delete that fails, is listed in `threadsKept` with why; it never undoes the
    * apply. Undoing the apply brings the deleted ones back (DRF-01).
+   * `commit`: with "commit when a draft is applied" on, what became of the commit of exactly what the apply wrote (DRF-07).
    */
   app.post("/api/drafts/:id/apply", async (c) => {
     const b = await body(c);
     const sent = isObj(b) && b.deleteThreads !== undefined ? strList(b.deleteThreads, '"deleteThreads"') : [];
     if (sent.length > MAX_THREADS) throw new HttpError(422, `"deleteThreads" can name at most ${MAX_THREADS} threads.`);
+    takeApplied();
     const outcome = drafts.applyAndReport(c.req.param("id"), {
       code: codeFlag(isObj(b) ? b.code : undefined),
       threads: {
@@ -145,7 +161,10 @@ export function registerDrafts(app: Hono, ctx: Ctx): void {
         },
       },
     });
+    const record = takeApplied();
+    // The apply is done and stands, whatever becomes of its commit.
+    const commit = record ? await commitApplied(ctx, c, record) : undefined;
     // `kept` and `held`: an import draft with items not accepted stays, with those items (COD-02).
-    return c.json({ ok: true, ...outcome } satisfies ApplyResponse);
+    return c.json({ ok: true, ...outcome, ...(commit ? { commit } : {}) } satisfies ApplyResponse);
   });
 }

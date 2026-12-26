@@ -16,6 +16,7 @@ import { inSnapshot, isExport } from "./exportMode";
 import { LocalFilesProvider } from "./common/LocalFiles";
 import { SnapshotBanner } from "./common/SnapshotBanner";
 import { ApplyDialog, PlanDialog } from "./drafts/ApplyDialog";
+import { applyCommitText } from "./common/commitText";
 import { ChangeDetails, ChangeList, GhostPanel } from "./drafts/ChangeList";
 import { draftDiagram } from "./drafts/draftDiagram";
 import { applyNote } from "./common/versions";
@@ -2386,6 +2387,11 @@ export default function App({
                 setModal(null);
                 // A report about an earlier undo is out of date now.
                 notify.clearReport();
+                // What became of "commit when a draft is applied": a refusal, or a hook's extra files, stays until it is dismissed.
+                if (r.commit) {
+                  if (r.commit.ok && !r.commit.commit.besideTotal) notify.success(applyCommitText(r.commit));
+                  else notify.report(applyCommitText(r.commit));
+                }
                 if (r.kept) {
                   // An import draft with items that are not accepted stays open, with only those items left in it.
                   notify.success(

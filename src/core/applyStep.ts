@@ -127,6 +127,8 @@ export class AppliedDraft implements StepEffect {
   /** What the apply did with the threads it was asked to delete. */
   readonly threadsDeleted: string[] = [];
   readonly threadsKept: { id: string; reason: string }[] = [];
+  /** The commit dp made that holds what the apply wrote (gitCommit.ts), by its short hash; null: none that dp knows of. */
+  committed: string | null = null;
 
   private readonly store: Recovery;
   private readonly code: AppliedCode;
@@ -309,7 +311,7 @@ export class AppliedDraft implements StepEffect {
   }
 
   report(): UndoneApply {
-    return { ...this.outcome, ...(this.notes.length ? { note: this.notes.join(" ") } : {}) };
+    return { ...this.outcome, ...(this.notes.length ? { note: this.notes.join(" ") } : {}), ...(this.committed ? { commit: this.committed } : {}) };
   }
 
   private nothingYet(): UndoneApply {

@@ -26,12 +26,13 @@
  *   standard output, read like a pasted reply (`checkPaste`: one JSON answer, fenced or not). The task's validator and the
  *   citation check then run as for every other backend.
  *
- * Nothing here logs or returns the environment. `runCommand` is shared with the route's Test (`testCommand`).
+ * Nothing here logs or returns the environment. `runCommand` is shared with the route's Test (`testCommand`). How a program is
+ * started, limited and ended is core/childRun.ts, which dp's git commands use too.
  */
 
-import { spawn as nodeSpawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { runChild, SECRET_NAME, type SpawnFn } from "../core/childRun.js";
 import type { BmoSettings } from "./settings.js";
 import { effectiveCommand } from "./settings.js";
 import { isCommandAccepted, NOT_ACCEPTED } from "./commandAccept.js";
@@ -44,8 +45,8 @@ import { MAX_ANSWER_BYTES, type Preview, type Task } from "./tasks.js";
 
 /** The environment variables a command may get, when the server has them; nothing else is passed. */
 export const COMMAND_ENV_KEYS = ["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TERM"] as const;
-/** A name that looks like it holds a secret is never passed, even when it is on the allow-list. */
-export const SECRET_NAME = /KEY|TOKEN|SECRET|PASS|CRED/i;
+/** A name that looks like it holds a secret (SECRET_NAME) is never passed, even when it is on the allow-list. */
+export { SECRET_NAME, type SpawnFn };
 /** Never passed, whatever the lists above say. */
 const NEVER_PASSED: ReadonlySet<string> = new Set(["DP_SECRET_KEY"]);
 /** What is kept of standard error (only its first line is ever shown, masked). */
@@ -61,9 +62,6 @@ export function cleanEnv(env: NodeJS.ProcessEnv): Record<string, string> {
   }
   return out;
 }
-
-/** How a command is started (tests give their own, to see that nothing is started). */
-export type SpawnFn = (command: string, args: readonly string[], options: SpawnOptions) => ChildProcess;
 
 /** What the server (or a test) may change about running commands: never the command itself. */
 export interface CommandOptions {
@@ -85,9 +83,6 @@ export type CommandOutcome =
       stderr?: string;
     };
 
-/** How long dp still reads the output after the program exited (what it printed last may still be in the pipe). */
-export const EXIT_GRACE_MS = 200;
-
 /** The first line of standard error, masked and cut short; empty when there is none (or masking failed). */
 function firstLine(stderr: Buffer): string {
   const line =
@@ -97,75 +92,6 @@ function firstLine(stderr: Buffer): string {
       .find((l) => l.trim()) ?? "";
   const r = redactText(line.trim().slice(0, 300));
   return r.failed ? "" : r.text.slice(0, 200);
-}
-
-/** Kill the command's whole process group (it was started in its own), else the process alone. */
-function killGroup(child: ChildProcess): void {
-  if (child.pid === undefined) return;
-  try {
-    process.kill(-child.pid, "SIGKILL");
-  } catch {
-    try {
-      child.kill("SIGKILL");
-    } catch {
-      /* already gone */
-    }
-  }
-}
-
-// ------------------------------------------------------------------ the live process groups
-
-/**
- * The process groups of the commands running now. A command runs in its own group (and session), so Ctrl+C at dp's
- * terminal never reaches it: dp kills these groups itself when it exits, or when it gets SIGINT, SIGTERM or SIGHUP. The
- * handlers are installed while a command runs and removed when none does.
- */
-const liveGroups = new Set<number>();
-const STOP_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
-
-function killLiveGroups(): void {
-  for (const pid of liveGroups) {
-    try {
-      process.kill(-pid, "SIGKILL");
-    } catch {
-      /* already gone */
-    }
-  }
-  liveGroups.clear();
-}
-
-/** On a stop signal: kill the groups, then, when nothing else in dp handles the signal, end as the signal ends a process by default. */
-function onStopSignal(sig: NodeJS.Signals): void {
-  killLiveGroups();
-  removeHandlers();
-  if (process.listenerCount(sig) === 0) process.kill(process.pid, sig);
-}
-
-const signalHandlers = new Map<NodeJS.Signals, () => void>(STOP_SIGNALS.map((sig) => [sig, () => onStopSignal(sig)]));
-let handlersOn = false;
-
-function installHandlers(): void {
-  if (handlersOn) return;
-  handlersOn = true;
-  process.on("exit", killLiveGroups);
-  for (const [sig, h] of signalHandlers) process.on(sig, h);
-}
-
-function removeHandlers(): void {
-  if (!handlersOn) return;
-  handlersOn = false;
-  process.off("exit", killLiveGroups);
-  for (const [sig, h] of signalHandlers) process.off(sig, h);
-}
-
-function addLive(pid: number): void {
-  liveGroups.add(pid);
-  installHandlers();
-}
-
-function dropLive(pid: number): void {
-  liveGroups.delete(pid);
-  if (!liveGroups.size) removeHandlers();
 }
 
 // ------------------------------------------------------------------ one command run at a time per project
@@ -198,102 +124,44 @@ export async function withCommandLock<T>(projectDir: string, fn: () => Promise<T
 /**
  * Run `argv` (no shell) in `cwd` with the cleaned environment, `stdin` on its standard input, under `timeoutMs`, with the
  * output caps. Resolves with standard output on exit code 0, else with why it failed (in words, never the environment).
- * The run ends when the program exits (output still in the pipe is read for EXIT_GRACE_MS), not when every holder of its
+ * The run ends when the program exits (output still in the pipe is read for a moment), not when every holder of its
  * pipes has closed them: whatever it left running in its group is killed then.
  */
-export function runCommand(
+export async function runCommand(
   call: { argv: readonly string[]; cwd: string; stdin: string; timeoutMs: number; signal?: AbortSignal },
   opts: Pick<CommandOptions, "spawn" | "maxStdoutBytes"> = {},
 ): Promise<CommandOutcome> {
-  const spawn = opts.spawn ?? (nodeSpawn as SpawnFn);
   const cap = opts.maxStdoutBytes ?? MAX_ANSWER_BYTES;
   const program = call.argv[0]!;
-  const secs = Math.round(call.timeoutMs / 100) / 10;
-  return new Promise((resolve) => {
-    let done = false;
-    let child: ChildProcess | undefined;
-    const out: Buffer[] = [];
-    let outBytes = 0;
-    const err: Buffer[] = [];
-    let errBytes = 0;
-    let stopped: CommandOutcome | null = null;
-    const timers: NodeJS.Timeout[] = [];
-    /** Kill what is left of the group and let go of the pipes. */
-    const cleanUp = () => {
-      if (!child) return;
-      killGroup(child);
-      child.stdout?.destroy();
-      child.stderr?.destroy();
-      if (child.pid !== undefined) dropLive(child.pid);
-    };
-    const finish = (o: CommandOutcome) => {
-      if (done) return;
-      done = true;
-      for (const t of timers) clearTimeout(t);
-      call.signal?.removeEventListener("abort", onAbort);
-      cleanUp();
-      resolve(o);
-    };
-    const stop = (o: CommandOutcome) => {
-      if (stopped || done) return;
-      stopped = o;
-      if (child) killGroup(child);
-      // The program ends at once (SIGKILL); should its exit not be seen, the run ends anyway, shortly after.
-      timers.push(setTimeout(() => finish(o), 2000).unref());
-    };
-    const onAbort = () => stop({ ok: false, why: "cancelled", message: "The run was cancelled." });
-    /** The program ended: the answer is what it printed. */
-    const ended = (code: number | null, signal: NodeJS.Signals | null) => {
-      if (done) return;
-      if (stopped) return finish(stopped);
-      if (code === 0) return finish({ ok: true, stdout: Buffer.concat(out).toString("utf-8") });
-      const line = firstLine(Buffer.concat(err));
-      const end = code === null ? `was stopped by ${signal ?? "a signal"}` : `ended with code ${code}`;
-      finish({ ok: false, why: "exit", message: `The command ${end}.`, ...(line ? { stderr: line } : {}) });
-    };
-    try {
-      child = spawn(program, call.argv.slice(1), { shell: false, cwd: call.cwd, env: cleanEnv(process.env), stdio: ["pipe", "pipe", "pipe"], detached: true, windowsHide: true });
-    } catch (e) {
-      finish({ ok: false, why: "start-failed", message: `dp could not start ${program}: ${(e as NodeJS.ErrnoException).code ?? "an error"}.` });
-      return;
-    }
-    const c = child;
-    if (c.pid !== undefined) addLive(c.pid);
-    c.on("error", (e: NodeJS.ErrnoException) => {
-      if (e.code === "ENOENT") finish({ ok: false, why: "not-found", message: `dp could not start ${program}: not found.` });
-      else if (e.code === "EACCES") finish({ ok: false, why: "start-failed", message: `dp could not start ${program}: not allowed to run it (EACCES).` });
-      else if (c.pid === undefined) finish({ ok: false, why: "start-failed", message: `dp could not start ${program}: ${e.code ?? "an error"}.` });
-    });
-    c.stdout?.on("data", (b: Buffer) => {
-      if (stopped || done) return;
-      outBytes += b.length;
-      if (outBytes > cap) {
-        stop({ ok: false, why: "too-large", message: `The command printed more than ${cap} bytes; dp stopped it.` });
-        return;
-      }
-      out.push(b);
-    });
-    c.stderr?.on("data", (b: Buffer) => {
-      if (errBytes >= MAX_STDERR_BYTES) return;
-      const part = b.subarray(0, MAX_STDERR_BYTES - errBytes);
-      errBytes += part.length;
-      err.push(part);
-    });
-    // A program that does not read its input closes the pipe: that is not an error of the run.
-    c.stdin?.on("error", () => {});
-    c.stdin?.end(call.stdin, "utf-8");
-    timers.push(setTimeout(() => stop({ ok: false, why: "timeout", message: `The command did not answer within ${secs} s.` }), call.timeoutMs));
-    if (call.signal) {
-      if (call.signal.aborted) onAbort();
-      else call.signal.addEventListener("abort", onAbort, { once: true });
-    }
-    // The pipes closed: everything printed has been read.
-    c.on("close", (code, signal) => ended(code, signal));
-    // The program exited, and a helper it left may hold the pipes open: what is still in them is read for a moment, then the run ends.
-    c.on("exit", (code, signal) => {
-      timers.push(setTimeout(() => ended(code, signal), EXIT_GRACE_MS));
-    });
+  const r = await runChild({
+    argv: [program, ...call.argv.slice(1)],
+    cwd: call.cwd,
+    env: cleanEnv(process.env),
+    stdin: call.stdin,
+    timeoutMs: call.timeoutMs,
+    maxStdoutBytes: cap,
+    stderr: { bytes: MAX_STDERR_BYTES, keep: "start" },
+    ending: "kill",
+    ...(call.signal ? { signal: call.signal } : {}),
+    ...(opts.spawn ? { spawn: opts.spawn } : {}),
   });
+  if (r.ok) return { ok: true, stdout: r.stdout.toString("utf-8") };
+  switch (r.why) {
+    case "start":
+      if (r.errno === "ENOENT") return { ok: false, why: "not-found", message: `dp could not start ${program}: not found.` };
+      return { ok: false, why: "start-failed", message: `dp could not start ${program}: ${r.errno === "EACCES" ? "not allowed to run it (EACCES)" : (r.errno ?? "an error")}.` };
+    case "timeout":
+      return { ok: false, why: "timeout", message: `The command did not answer within ${Math.round(call.timeoutMs / 100) / 10} s.` };
+    case "too-large":
+      return { ok: false, why: "too-large", message: `The command printed more than ${cap} bytes; dp stopped it.` };
+    case "cancelled":
+      return { ok: false, why: "cancelled", message: "The run was cancelled." };
+    case "exit": {
+      const line = firstLine(r.stderr);
+      const end = r.code === null ? `was stopped by ${r.signal ?? "a signal"}` : `ended with code ${r.code}`;
+      return { ok: false, why: "exit", message: `The command ${end}.`, ...(line ? { stderr: line } : {}) };
+    }
+  }
 }
 
 /** What the command backend runs for one previewed prompt: the project, the task and the prompt built for it (the handoff variant).

@@ -1,5 +1,6 @@
 /** What the app says about undoing the apply of a draft (DRF-01): before, in the Apply dialog, and after an undo or a redo. */
 import type { UndoneApply } from "../../../src/shared/types.js";
+import { afterUndoCommit } from "../common/commitText.js";
 
 /** How many of the files that were left as they are the notice names. */
 const LEFT_NAMED = 3;
@@ -44,9 +45,10 @@ export function historyReport(way: "undo" | "redo", a: UndoneApply): HistoryRepo
     for (const f of a.codeLeft.slice(0, LEFT_NAMED)) lines.push(`${f.path}: ${f.reason}`);
     if (a.codeLeft.length > LEFT_NAMED) lines.push(`And ${a.codeLeft.length - LEFT_NAMED} more.`);
   }
+  if (a.commit) lines.push(afterUndoCommit(way, a.commit));
   if (a.note) lines.push(a.note);
   const offersDraft = way === "undo" && a.draft === "restored";
-  return { text: lines.join("\n"), stays: offersDraft || a.codeLeft.length > 0 || a.draft === "missing" || !!a.note, offersDraft };
+  return { text: lines.join("\n"), stays: offersDraft || a.codeLeft.length > 0 || a.draft === "missing" || !!a.note || !!a.commit, offersDraft };
 }
 
 /** Said before an apply: what Undo will bring back. `held`: the draft stays, with what is not accepted. */

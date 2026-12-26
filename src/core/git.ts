@@ -164,6 +164,48 @@ export function commitDay(repo: Repo, sha: string): string | null {
   }
 }
 
+/** Whether a file of the model folder holds part of the model as a version shows it: the workspace, the sidecar, a decision, or the roles. */
+export const isModelFile = (rel: string): boolean => rel === WORKSPACE_FILE || rel === SIDECAR_FILE || rel === ROLES_FILE_NAME || DECISION_PATH.test(rel);
+
+/** Those files in a commit, by their path in the model folder, with their bytes as committed. */
+export const modelFilesAt = (repo: Repo, sha: string): Map<string, Buffer> => modelFolderFiles(repo, sha, ["", `${DECISIONS_DIR}/`], isModelFile);
+
+/** A version of the model, read from its files. */
+export interface ModelVersion {
+  workspace: Workspace;
+  sidecar: Sidecar;
+  decisions: Decision[];
+  /** Null: no roles file, the presets apply. Undefined: the file is not valid, and roles are left out of a comparison. */
+  roles: RoleDef[] | null | undefined;
+  /** False when there is no `workspace.json`: the version then has no model. */
+  present: boolean;
+}
+
+/** The model that these files hold (`isModelFile`, by their path in the model folder). `where` ends a message: "in commit 1234567". Throws a GitError when a file cannot be read. */
+export function modelFrom(files: ReadonlyMap<string, Buffer>, where: string): ModelVersion {
+  const text = (rel: string): string | null => files.get(rel)?.toString("utf-8") ?? null;
+  const ws = text(WORKSPACE_FILE);
+  const sc = text(SIDECAR_FILE);
+  const present = ws !== null;
+  let workspace: Workspace;
+  let sidecar: Sidecar;
+  try {
+    workspace = ws === null ? emptyWorkspace("(no model in this commit)") : parseWorkspace(ws);
+    sidecar = sc === null ? emptySidecar() : parseSidecar(sc);
+  } catch (e) {
+    throw new GitError(`The model ${where} cannot be read: ${(e as Error).message}`);
+  }
+  const decisions = present ? [...files].filter(([rel]) => DECISION_PATH.test(rel)).map(([rel, data]) => parseDecision(path.posix.basename(rel), data.toString("utf-8"))) : [];
+  const rolesText = text(ROLES_FILE_NAME);
+  let roles: RoleDef[] | null | undefined;
+  try {
+    roles = rolesText === null ? null : parseRolesText(rolesText, `roles.json ${where}`);
+  } catch {
+    roles = undefined;
+  }
+  return { workspace, sidecar, decisions, roles, present };
+}
+
 /** The model in one commit (read-only). A commit without the model shows an empty model. */
 export class GitSnapshot implements ModelSource {
   readonly readOnly = true;
@@ -183,26 +225,13 @@ export class GitSnapshot implements ModelSource {
     repo: Repo,
     readonly sha: string,
   ) {
-    const files = modelFolderFiles(repo, sha, ["", `${DECISIONS_DIR}/`], (rel) => rel === WORKSPACE_FILE || rel === SIDECAR_FILE || rel === ROLES_FILE_NAME || DECISION_PATH.test(rel));
-    const text = (rel: string): string | null => files.get(rel)?.toString("utf-8") ?? null;
-    const ws = text(WORKSPACE_FILE);
-    const sc = text(SIDECAR_FILE);
-    this.present = ws !== null;
+    const m = modelFrom(modelFilesAt(repo, sha), `in commit ${short(sha)}`);
+    this.workspace = m.workspace;
+    this.sidecar = m.sidecar;
+    this.decisions = m.decisions;
+    this.roles = m.roles;
+    this.present = m.present;
     this.revision = `git:${sha}`;
-    try {
-      this.workspace = ws === null ? emptyWorkspace("(no model in this commit)") : parseWorkspace(ws);
-      this.sidecar = sc === null ? emptySidecar() : parseSidecar(sc);
-    } catch (e) {
-      throw new GitError(`The model in commit ${short(sha)} cannot be read: ${(e as Error).message}`);
-    }
-    this.decisions = [];
-    if (this.present) for (const rel of files.keys()) if (DECISION_PATH.test(rel)) this.decisions.push(parseDecision(path.posix.basename(rel), text(rel)!));
-    const roles = text(ROLES_FILE_NAME);
-    try {
-      this.roles = roles === null ? null : parseRolesText(roles, `roles.json in commit ${short(sha)}`);
-    } catch {
-      this.roles = undefined;
-    }
     this.loadErrors = errors(this.workspace, this.sidecar, this.decisions);
   }
 

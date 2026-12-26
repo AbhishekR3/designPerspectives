@@ -2,6 +2,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { api, ApiError } from "../api";
 import { errorMessage } from "../common/notify";
+import { applyCommitText, applyPreviewCommit } from "../common/commitText";
 import { Modal } from "../panels/formParts";
 import { BmoSheet } from "../common/BmoSheet";
 import type { AppState, ApplyPreviewResponse, ApplyResponse, CodingPlan, Conflict, InterviewSection, ReviewState } from "../types";
@@ -114,7 +115,8 @@ export function ApplyDialog({
       const r = await api.applyDraft(draftId, withCode, deleteThreads && conflicts.length === 0 ? mine.map((t) => t.id) : []);
       const from = r.kept ? null : ((await part.current) ?? null);
       const next = from ? await partAfter(from) : null;
-      if (next || r.threadsDeleted.length || r.threadsKept.length || r.renumbered?.length || r.undo === "model" || r.notes?.length) {
+      const commitSays = !!r.commit && (!r.commit.ok || r.commit.commit.besideTotal > 0);
+      if (next || commitSays || r.threadsDeleted.length || r.threadsKept.length || r.renumbered?.length || r.undo === "model" || r.notes?.length) {
         setResult({ r, accepted, names: new Map((preview?.threads ?? []).map((t) => [t.id, t.targetName])), next });
         return;
       }
@@ -168,6 +170,16 @@ export function ApplyDialog({
                   </li>
                 ))}
               </ul>
+            </>
+          )}
+          {result.r.commit && (
+            <>
+              <p data-testid="apply-commit-result">{applyCommitText(result.r.commit)}</p>
+              {!result.r.commit.ok && result.r.commit.output && (
+                <pre className="commit-output" tabIndex={0} aria-label="What git or the hook printed" data-testid="apply-commit-output">
+                  {result.r.commit.output}
+                </pre>
+              )}
             </>
           )}
           {result.r.undo === "model" && <p data-testid="apply-undo-model">{undoModelOnly(result.r.undoReason)}</p>}
@@ -313,6 +325,7 @@ export function ApplyDialog({
             {empty ? <p className="muted">The draft changes nothing.</p> : <ChangeList changes={cs} />}
           </>
         )}
+        {preview?.commit && conflicts.length === 0 && !nothing && <p data-testid="apply-commit">{applyPreviewCommit(preview.commit)}</p>}
         <div className="modal-actions">
           <button onClick={() => setSummaryOpen(true)} disabled={!preview} title="BMO writes a short summary of this draft for a pull request" data-testid="apply-summary">
             Summary for a pull request

@@ -680,7 +680,7 @@ describe("bad input", () => {
       { roles: bad.map((r) => ({ ...r, permissions: [...r.permissions, "fly"] })) },
       { roles: bad.map((r) => ({ ...r, extra: 1 })) },
       { roles: bad.map((r) => ({ ...r, permissions: [...r.permissions, "hub.admin"] })) },
-      { roles: bad.map((r) => ({ ...r, permissions: [...r.permissions, "commit"] })) },
+      { roles: bad.map((r) => ({ ...r, permissions: [...r.permissions, "push"] })) },
       { roles: [...bad, { ...bad[0], name: "Dup" }] },
       "nope",
     ]) {

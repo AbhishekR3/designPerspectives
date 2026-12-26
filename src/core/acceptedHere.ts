@@ -4,20 +4,18 @@
  * dp opens or reads here.
  *
  *   <project>/.dp/<file>           {"added": [...]}   mode 0600, `.dp/` made 0700 when missing
- *   <key folder>/<record>          next to dp's key file (`keyDir()`), outside every project; mode 0600 in a 0700 folder,
- *                                  written atomically, never through a link
- *     {"version": 1, "accepted": {"<real path of the project folder>": {"hash": "<sha256>", "at": "<ISO time>"}}}
+ *   <key folder>/<record>          next to dp's key file, outside every project, with the hash for each project folder
+ *                                  (acceptRecord.ts)
  *
  * A `.dp/` folder can still arrive in a clone, a copy or a zip, so dp records a sha256 for each list it wrote itself, per
  * project folder (its real path, so a copy elsewhere needs its own save). A list counts only while it matches that record. A
- * record that cannot be used (a link, not a plain file, readable by other accounts, another owner, damaged) accepts nothing
- * and is never written over (the precedent: BMO's accepted commands, assistant/commandAccept.ts).
+ * record that cannot be used accepts nothing and is never written over.
  */
 
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { keyDir } from "./credentials.js";
+import { folderKey, readAccepted, recordFile, writeAccepted, type AcceptRecord } from "./acceptRecord.js";
 import { ModelError } from "./modelEdits.js";
 import { atomicWrite, isObj } from "./util.js";
 
@@ -41,8 +39,9 @@ export const sha256 = (data: string | Buffer): string => crypto.createHash("sha2
 /** The list's file as messages name it. */
 const relOf = (list: HereList): string => `.dp/${list.file}`;
 const listPath = (projectRoot: string, list: HereList): string => path.join(path.resolve(projectRoot), ".dp", list.file);
+const recordOf = (list: HereList): AcceptRecord => ({ file: list.record, again: `save ${list.what} again`, showPath: list.showPath });
 /** The record's path (`dir`: the key folder, default `keyDir()` read from the environment now). */
-const recordPath = (list: HereList, dir: string = keyDir()): string => path.join(path.resolve(dir), list.record);
+const recordPath = (list: HereList, dir?: string): string => recordFile(recordOf(list), dir);
 
 /** The files a list's answer depends on: it holds while neither changes. */
 export const filesOfList = (projectRoot: string, list: HereList): string[] => [listPath(projectRoot, list), recordPath(list)];
@@ -108,67 +107,9 @@ function writeListFile(projectRoot: string, list: HereList, text: string): void 
 
 // ------------------------------------------------------------------ the record
 
-interface Accepted {
-  hash: string;
-  at: string;
-}
-interface AcceptedDoc {
-  version: 1;
-  accepted: Record<string, Accepted>;
-}
-
-const HASH_RE = /^[0-9a-f]{64}$/;
-
-/** The key of a project in the record: the real path of its folder (the folder must exist). */
-const projectKey = (projectRoot: string): string => fs.realpathSync(path.resolve(projectRoot));
-
-/** The record, strictly: ModelError when it cannot be used; an empty record when there is none. */
-function readAccepted(list: HereList, file: string): AcceptedDoc {
-  const name = list.showPath ? file : `${list.record} (next to dp's key file)`;
-  let st: fs.Stats;
-  try {
-    st = fs.lstatSync(file);
-  } catch (e) {
-    if (isMissing(e)) return { version: 1, accepted: {} };
-    throw new ModelError(`dp cannot read ${name}: ${(e as NodeJS.ErrnoException).code ?? "error"}.`);
-  }
-  if (st.isSymbolicLink()) throw new ModelError(`${name} is a symbolic link; dp only uses a plain file it made.`);
-  if (!st.isFile()) throw new ModelError(`${name} is not a plain file.`);
-  if (st.mode & 0o077) throw new ModelError(`${name} can be read or written by other accounts; dp will not use it. Run \`chmod 600${list.showPath ? ` ${file}\`` : "` on it"}.`);
-  const uid = typeof process.getuid === "function" ? process.getuid() : undefined;
-  if (typeof uid === "number" && st.uid !== uid) throw new ModelError(`${name} belongs to another account; dp will not use it.`);
-  if (st.size > 4 * 1024 * 1024) throw new ModelError(`${name} is damaged.`);
-  let doc: unknown;
-  try {
-    doc = JSON.parse(fs.readFileSync(file, "utf-8"));
-  } catch {
-    throw new ModelError(`${name} is damaged (not JSON).`);
-  }
-  const damaged = () => new ModelError(`${name} is damaged; remove it and save ${list.what} again.`);
-  if (!isObj(doc) || doc.version !== 1 || !isObj(doc.accepted) || Object.keys(doc).some((k) => k !== "version" && k !== "accepted")) throw damaged();
-  const accepted: Record<string, Accepted> = {};
-  for (const [root, e] of Object.entries(doc.accepted)) {
-    if (!path.isAbsolute(root) || !isObj(e) || Object.keys(e).some((k) => k !== "hash" && k !== "at")) throw damaged();
-    if (typeof e.hash !== "string" || !HASH_RE.test(e.hash) || typeof e.at !== "string") throw damaged();
-    accepted[root] = { hash: e.hash, at: e.at };
-  }
-  return { version: 1, accepted };
-}
-
-/** Write the record: projects in sorted order, `hash` before `at`; mode 0600 in a 0700 folder; never over a link. */
-function writeAccepted(list: HereList, file: string, doc: AcceptedDoc): void {
-  const dir = path.dirname(file);
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  fs.chmodSync(dir, 0o700); // this one folder only, never its parents
-  readAccepted(list, file); // a record that cannot be used (a link included) is never written over
-  const accepted: Record<string, Accepted> = {};
-  for (const root of Object.keys(doc.accepted).sort()) accepted[root] = { hash: doc.accepted[root]!.hash, at: doc.accepted[root]!.at };
-  atomicWrite(file, JSON.stringify({ version: 1, accepted }, null, 2) + "\n", 0o600);
-}
-
 /** The hash this computer recorded when dp saved the project's list here, or undefined. ModelError when the record cannot be used. */
 export function recordedHash(projectRoot: string, list: HereList, dir?: string): string | undefined {
-  return readAccepted(list, recordPath(list, dir)).accepted[projectKey(projectRoot)]?.hash;
+  return readAccepted(recordOf(list), recordPath(list, dir))[folderKey(projectRoot)]?.hash;
 }
 
 /**
@@ -177,8 +118,8 @@ export function recordedHash(projectRoot: string, list: HereList, dir?: string):
  */
 export function saveHere(projectRoot: string, list: HereList, text: string, hash: string, dir?: string, now: () => Date = () => new Date()): void {
   const file = recordPath(list, dir);
-  const doc = readAccepted(list, file);
+  const accepted = readAccepted(recordOf(list), file);
   writeListFile(projectRoot, list, text);
-  doc.accepted[projectKey(projectRoot)] = { hash, at: now().toISOString() };
-  writeAccepted(list, file, doc);
+  accepted[folderKey(projectRoot)] = { hash, at: now().toISOString() };
+  writeAccepted(recordOf(list), file, accepted);
 }

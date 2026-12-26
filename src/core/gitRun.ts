@@ -1,5 +1,5 @@
 /**
- * The one place dp starts `git` to read a repository (SEC-02, DRF-05).
+ * The one place dp starts `git` to read a repository (SEC-02, DRF-05). Changing one is gitWriteRun.ts.
  *
  * A repository's own settings (`.git/config`) can name programs: a file monitor, hooks, a signature checker, a filter, an
  * external diff, a remote helper. `git clone` never brings such settings along, but a folder that came as an archive can,
@@ -9,7 +9,9 @@
  * - commands that compare the working folder with a commit (`git status`, `git diff`) are not used: they run the filters and
  *   the diff programs the settings name, and no option turns all of them off. dp reads both texts and compares them itself
  *   (`changedLines.ts`);
- * - nothing is downloaded: an object a partial clone does not hold reads as missing.
+ * - nothing is downloaded: an object a partial clone does not hold reads as missing;
+ * - a folder that is laid out like a repository inside the work tree (HEAD, objects/, refs/ as plain files, which a commit can
+ *   bring) is not taken for one: git would find it first when dp runs in the model folder, with its settings.
  *
  * Commands run without a shell. A path is taken as it is written, never as a pattern.
  *
@@ -22,8 +24,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { realLoose } from "./util.js";
 
-/** Before the command: each turns off one program a repository's settings could start, or a special reading of a path. */
-const SAFE_ARGS = ["--no-pager", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false"];
+/** Before the command: each turns off one program a repository's settings could start, a special reading of a path, or a repository that only looks like one. */
+const SAFE_ARGS = [
+  "--no-pager",
+  "--literal-pathspecs",
+  ...["core.fsmonitor=false", "core.hooksPath=/dev/null", "log.showSignature=false", "safe.bareRepository=explicit"].flatMap((setting) => ["-c", setting]),
+];
 
 /** `none` is no protocol's name, so git refuses every connection, a remote helper (`ext::`) and a local one included. */
 const SAFE_ENV = { GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "none", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" };
