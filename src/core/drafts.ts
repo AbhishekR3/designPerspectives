@@ -206,14 +206,23 @@ export function isImportDraft(modelDir: string, draftId: string): boolean {
   return fs.existsSync(importFilePath(modelDir, draftId)) || fs.existsSync(pendingPath(modelDir, draftId));
 }
 
+/** How many objects main added, changed or removed since `base`. */
+function howFar(base: ModelSource, main: ModelSource): number {
+  const { added, changed, removed } = diffModels(base, main, "main").summary;
+  return added + changed + removed;
+}
+
 export class Drafts {
   readonly dir: string;
   private open = new Map<string, Project>();
   private bases = new Map<string, FileSnapshot>();
   /** How far main has moved from each draft's base, by the revisions of the two models. */
   private behindCache = new Map<string, { key: string; n: number }>();
-  /** The same for each person's rule, and whether the draft changes something that they cannot see, by the revisions of its three versions. */
-  private readonly seenCache = new WeakMap<Sight, Map<string, { key: string; behind: number; touches: boolean }>>();
+  /**
+   * The same for each person's rule, by the revisions of the draft's three versions; and whether the draft changes something that they
+   * cannot see, by what main hides instead of main's revision, since that is all it asks of main and it takes the longest.
+   */
+  private readonly seenCache = new WeakMap<Sight, Map<string, { behind?: { key: string; n: number }; touches?: { key: string; is: boolean } }>>();
   /** Each draft's base key (`baseKey`), by the base file's inode, size and time when it was hashed. */
   private baseKeys = new Map<string, { stamp: string; key: string }>();
   /**
@@ -380,18 +389,20 @@ export class Drafts {
     try {
       const real = this.versionsOf(id);
       const seen = seenVersions(sight, real);
-      const key = [real.main, real.base, real.draft].map((v) => v.revision).join("|");
-      const known = this.seenCache.get(sight) ?? new Map<string, { key: string; behind: number; touches: boolean }>();
+      const own = `${real.base.revision}|${real.draft.revision}`;
+      const known = this.seenCache.get(sight) ?? new Map();
       this.seenCache.set(sight, known);
-      let hit = known.get(id);
-      if (hit?.key !== key) {
-        const { added, changed, removed } = diffModels(seen.base, seen.main, "main").summary;
-        hit = { key, behind: added + changed + removed, touches: touchesHidden(sight, real.base, real.draft) };
-        known.set(id, hit);
-      }
+      const { behind, touches } = known.get(id) ?? {};
+      const [atMain, atHidden] = [`${own}|${real.main.revision}`, `${own}|${sight.hiddenIn(real.main).key}`];
+      const now = {
+        behind: behind?.key === atMain ? behind : { key: atMain, n: howFar(seen.base, seen.main) },
+        touches: touches?.key === atHidden ? touches : { key: atHidden, is: touchesHidden(sight, real.base, real.draft) },
+      };
+      known.set(id, now);
       const files = [...this.codePlan(id).files().keys()];
-      const open = files.length ? files.filter((rel) => !this.closedTo(id, seen)(rel)).length : 0;
-      return { behind: hit.behind, touches: hit.touches || open < files.length, open };
+      const closed = files.length ? this.closedTo(id, seen) : () => false;
+      const open = files.filter((rel) => !closed(rel)).length;
+      return { behind: now.behind.n, touches: now.touches.is || open < files.length, open };
     } catch {
       return null; // no readable base copy, or a model with a mistake in it
     }
@@ -419,8 +430,7 @@ export class Drafts {
       const key = `${this.main.revision}|${base.revision}`;
       const hit = this.behindCache.get(id);
       if (hit?.key === key) return hit.n;
-      const { added, changed, removed } = diffModels(base, this.main, "main").summary;
-      const n = added + changed + removed;
+      const n = howFar(base, this.main);
       this.behindCache.set(id, { key, n });
       return n;
     } catch {
