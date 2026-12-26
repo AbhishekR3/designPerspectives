@@ -29,7 +29,7 @@ describe("preset roles", () => {
   const byId = (id: string) => PRESETS.find((r) => r.id === id)!;
   it("Architect holds every project permission and starts in the architect lens", () => {
     expect(byId("architect").permissions).toEqual([...PROJECT_PERMISSIONS]);
-    expect(PROJECT_PERMISSIONS).toHaveLength(21);
+    expect(PROJECT_PERMISSIONS).toHaveLength(22);
     expect(byId("architect").defaultLens).toBe("architect");
   });
   it("Engineer is today's engineer plus `attach` (Wave 16), in the engineer lens", () => {
@@ -49,7 +49,7 @@ describe("preset roles", () => {
     expect(PRESETS.map((r) => r.id)).toEqual(["architect", "engineer", "viewer"]);
   });
   it("reserved permissions are in no preset, are not project permissions, and a roles file naming one is refused", () => {
-    expect([...RESERVED_PERMISSIONS].sort()).toEqual(["push"]); // `commit` was reserved until Wave 17a
+    expect([...RESERVED_PERMISSIONS].sort()).toEqual([]); // `commit` was reserved until Wave 17a, `push` until Wave 17c
     for (const r of RESERVED_PERMISSIONS) {
       for (const preset of PRESETS) expect((preset.permissions as readonly string[]).includes(r)).toBe(false);
       expect((PROJECT_PERMISSIONS as readonly string[]).includes(r)).toBe(false);
@@ -94,7 +94,7 @@ describe("one route per permission, from ROUTE_RULES", () => {
   it("every project permission but the scoped extras has a rule in ROUTE_RULES, so a new permission is covered or this fails", () => {
     for (const p of perms) expect(Object.values(ROUTE_RULES), p).toContain(p);
     for (const a of Object.values(ROUTE_RULES)) {
-      expect([...PROJECT_PERMISSIONS, ...HUB_PERMISSIONS, "credentials.check"], a).toContain(a);
+      expect([...PROJECT_PERMISSIONS, ...HUB_PERMISSIONS, "credentials.check", "push.accept"], a).toContain(a);
     }
   });
 
@@ -348,7 +348,7 @@ describe("fixed rules", () => {
   it("sign-in off: every permission", async () => {
     const st = await ok(client(demoDir()).get("/api/state"));
     expect(st.permissions).toEqual(PERMISSION_INFO.map((i) => i.name));
-    expect(st.permissions).toHaveLength(24);
+    expect(st.permissions).toHaveLength(25);
     expect(st.loginRequired).toBe(false);
     expect(st.readOnlyServer).toBe(false);
   });

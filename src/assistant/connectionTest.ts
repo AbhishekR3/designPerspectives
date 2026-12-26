@@ -4,12 +4,18 @@
  * The key goes only to the provider's pinned address (Ollama, which gets none: the address in the BMO settings when they name
  * one; a server that speaks the OpenAI chat API: the address the BMO settings pair with exactly this credential, else no call
  * is made), redirects are not followed, and nothing in the answer, a log or an error holds the value.
+ *
+ * A git token (github, gitlab, other; Wave 17c) is tested by git itself: `git ls-remote` with this token only, at the remote it was
+ * chosen for (DRF-07), and at no other address.
  */
 
 import { ModelError } from "../core/modelEdits.js";
 import type { CredentialStore } from "../core/credentials.js";
+import { testGitToken } from "../core/gitPush.js";
+import { GIT_TOKENS, isGitTokenProvider, NO_TOKEN_HOST } from "../shared/gitTokens.js";
 import type { CredentialProvider, CredentialTestAnswer, CredentialTestResult } from "../shared/types.js";
 import { ANTHROPIC_VERSION, cleanError, keyAskedFor, NAME_A_CREDENTIAL, readCapped, type DirectFetch } from "./providerBackend.js";
+import { redactText } from "./redact.js";
 import { credentialFor, destination, needsNoKey, PROVIDER_BASE, readSettings, type BmoSettings } from "./settings.js";
 
 export interface TestRequest {
@@ -56,22 +62,43 @@ export const TESTERS: Partial<Record<CredentialProvider, Tester>> = {
 };
 
 const PROVIDER_LABEL: Record<string, string> = { github: "GitHub", gitlab: "GitLab", other: "other" };
+const LOCKED = "The credential is sealed with another key, so dp cannot open it to test it.";
 
-export async function testCredential(store: CredentialStore, name: string, opts: { fetch: DirectFetch; root: string; now?: () => Date; timeoutMs?: number }): Promise<CredentialTestAnswer> {
+/** `git`: the project folders to look for a git token's remote in, in this order (`test`: a stand-in for asking it, in tests); without it there is no test for a git token. */
+export async function testCredential(
+  store: CredentialStore,
+  name: string,
+  opts: { fetch: DirectFetch; root: string; git?: { roots(): readonly string[]; test?: typeof testGitToken }; now?: () => Date; timeoutMs?: number },
+): Promise<CredentialTestAnswer> {
   const entry = store.list().credentials.find((c) => c.name === name);
   if (!entry) throw new ModelError(`There is no credential "${name}".`);
-  const tester = TESTERS[entry.provider];
-  if (!tester) throw new ModelError(`There is no connection test for ${PROVIDER_LABEL[entry.provider] ?? entry.provider} credentials.`);
   const at = () => (opts.now ?? (() => new Date()))().toISOString();
-  const finish = (result: CredentialTestResult, reason: string, key: string): CredentialTestAnswer => {
+  const finish = (result: CredentialTestResult, reason: string, key: string, record = true): CredentialTestAnswer => {
     let saved = false;
     try {
-      saved = store.recordTest(name, result);
+      saved = record && store.recordTest(name, result);
     } catch {
       /* the result is still answered */
     }
     return { name, result, reason: cleanError(reason, key), at: at(), saved };
   };
+
+  if (opts.git && isGitTokenProvider(entry.provider)) {
+    // The host and then, with nothing in between, the value: a token goes only to the host it was saved with.
+    const saved = store.forGit(name);
+    const token = store.peek(name);
+    if (!saved) throw new ModelError(`${NO_TOKEN_HOST} dp gives "${name}" to no other.`);
+    if (token === null) return finish("locked", LOCKED, "");
+    const mask = (text: string): string | null => {
+      const r = redactText(text);
+      return r.failed ? null : r.text;
+    };
+    const r = await (opts.git.test ?? testGitToken)({ roots: opts.git.roots(), name, host: saved.host, user: GIT_TOKENS[saved.provider].user, token, mask });
+    if (!r) throw new ModelError(`Choose "${name}" for a project's remote first: dp sends a stored token only to the address it was chosen for.`);
+    return finish(r.result, r.reason, token, r.record);
+  }
+  const tester = TESTERS[entry.provider];
+  if (!tester) throw new ModelError(`There is no connection test for ${PROVIDER_LABEL[entry.provider] ?? entry.provider} credentials.`);
 
   let settings: BmoSettings | null = null;
   try {
@@ -88,7 +115,7 @@ export async function testCredential(store: CredentialStore, name: string, opts:
   } catch {
     key = null;
   }
-  if (key === null) return finish("locked", "The credential is sealed with another key, so dp cannot open it to test it.", "");
+  if (key === null) return finish("locked", LOCKED, "");
   const r = await probe({ base, path: tester.path, headers: tester.headers(tester.keyless ? "" : key) }, opts);
   return finish(r.result, r.reason, key);
 }

@@ -1,16 +1,22 @@
 /**
  * History (DRF-06): the git commits that changed the models, newest first, each with what it changed
- * in each project, and what is not committed yet. It reads git, and commits when a person asks it to (DRF-07, `CommitPanel.tsx`).
+ * in each project, and what is not committed yet. It reads git, and commits and pushes when
+ * a person asks it to (DRF-07, `CommitPanel.tsx`, `PushPanel.tsx`, `RemoteDialog.tsx`).
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { errorMessage } from "../common/notify";
+import { listText, showsPushLine } from "../common/pushText";
 import { CHANGE_COLORS } from "../colourOverlays";
 import type { ChangeSummary, HistoryChange, HistoryList, HubInfo } from "../types";
 import { projectLink } from "../hooks/useNavigation";
+import { usePushStates } from "../hooks/usePushStates";
 import { CommitPanel } from "./CommitPanel";
 import { ago } from "./HomePage";
+import { PushLine } from "./PushLine";
+import { PushPanel } from "./PushPanel";
+import { RemoteDialog } from "./RemoteDialog";
 
 function Summary({ s }: { s: ChangeSummary }) {
   const parts: [number, string, string][] = [
@@ -53,6 +59,12 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
     wasCommitting.current = committing !== null;
   }, [committing]);
 
+  // The project whose Push or remote dialog is open.
+  const [pushing, setPushing] = useState<string | null>(null);
+  const [remote, setRemote] = useState<{ project: string; address: string } | null>(null);
+  const dialog = pushing !== null || remote !== null;
+  const closedOne = useRef(false);
+
   // The latest request wins: a reload after a commit must not be overtaken by an older one.
   const asked = useRef(0);
   const load = useCallback(() => {
@@ -67,6 +79,17 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
     load();
   }, [load]);
 
+  const { states, loading } = usePushStates(data, isHub);
+  const remoteState = remote && states.get(remote.project)?.state;
+  // The button that opened a dialog can go away with what the dialog did, also a while after it closed: then the heading takes the focus.
+  useEffect(() => {
+    if (dialog) closedOne.current = true;
+    else if (closedOne.current) {
+      if (document.activeElement === document.body) heading.current?.focus();
+      if (!loading) closedOne.current = false;
+    }
+  }, [dialog, loading, states]);
+
   return (
     <div className="home" data-testid="history-page">
       <header className="home-head">
@@ -74,7 +97,7 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
           <h1 ref={heading} tabIndex={-1}>
             History
           </h1>
-          <p className="muted">Commits that changed the model{isHub ? "s" : ""}, and what each one changed. This page reads git, and commits when you ask it to.</p>
+          <p className="muted">Commits that changed the model{isHub ? "s" : ""}, and what each one changed. This page reads git, and commits and pushes when you ask it to.</p>
         </div>
       </header>
       {isHub && (
@@ -106,29 +129,53 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
             const changed = !!p.uncommitted && p.uncommitted.added + p.uncommitted.changed + p.uncommitted.removed > 0;
             // A first commit is offered wherever it waits. With one project shown there is a box without model changes too: comments or drafts may be waiting.
             const mayCommit = p.git && p.mayCommit;
-            if (!changed && !(mayCommit && (p.noCommitYet || data.projects.length === 1))) return null;
-            const label = isHub ? `${name.get(p.project) ?? p.project}: ` : "";
+            const commitPart = changed || (!!mayCommit && (p.noCommitYet || data.projects.length === 1));
+            const load = p.git ? states.get(p.project) : undefined;
+            const pushPart = !!load && (!load.state || showsPushLine(p.project, load.state, data.projects.length === 1));
+            if (!commitPart && !pushPart) return null;
+            const title = name.get(p.project) ?? p.project;
+            const label = isHub ? `${title}: ` : "";
+            // One push for a repository that holds several projects: the line names them all.
+            const inside = load?.state?.repository?.projects ?? [];
+            const several = data.projects.length > 1 && inside.length > 1;
+            const pushName = isHub ? (several ? listText(inside.map((id) => name.get(id) ?? id)) : title) : "";
+            const also = data.projects.length === 1 ? listText(inside.filter((id) => id !== p.project).map((id) => name.get(id) ?? id)) : "";
             return (
-              <div key={p.project} className="home-box hist-pending" data-testid={changed ? `uncommitted-${p.project}` : `gitcommit-box-${p.project}`}>
-                {changed ? (
-                  <span>
-                    <strong>{label}not committed yet</strong> <Summary s={p.uncommitted!} />
-                  </span>
-                ) : p.noCommitYet ? (
-                  <span>
-                    <strong>{label}nothing committed yet.</strong> The first commit holds the model as it is now.
-                  </span>
-                ) : (
-                  <span>{label}No model changes to show. Comments or drafts may still be waiting.</span>
+              <div key={p.project} className="home-box hist-pending" data-testid={changed ? `uncommitted-${p.project}` : commitPart ? `gitcommit-box-${p.project}` : `push-box-${p.project}`}>
+                {commitPart && (
+                  <>
+                    {changed ? (
+                      <span>
+                        <strong>{label}not committed yet</strong> <Summary s={p.uncommitted!} />
+                      </span>
+                    ) : p.noCommitYet ? (
+                      <span>
+                        <strong>{label}nothing committed yet.</strong> The first commit holds the model as it is now.
+                      </span>
+                    ) : (
+                      <span>{label}No model changes to show. Comments or drafts may still be waiting.</span>
+                    )}
+                    <span className="hist-pending-actions">
+                      {changed && <a href={projectLink(pr(p.project), { compare: "ref:HEAD" })}>See the changes on the diagrams →</a>}
+                      {mayCommit && (
+                        <button type="button" onClick={() => setCommitting(p.project)} aria-haspopup="dialog" data-testid={`gitcommit-open-${p.project}`}>
+                          Commit…<span className="sr-only">{isHub ? ` ${title}` : ""}</span>
+                        </button>
+                      )}
+                    </span>
+                  </>
                 )}
-                <span className="hist-pending-actions">
-                  {changed && <a href={projectLink(pr(p.project), { compare: "ref:HEAD" })}>See the changes on the diagrams →</a>}
-                  {mayCommit && (
-                    <button type="button" onClick={() => setCommitting(p.project)} aria-haspopup="dialog" data-testid={`gitcommit-open-${p.project}`}>
-                      Commit…<span className="sr-only">{isHub ? ` ${name.get(p.project) ?? p.project}` : ""}</span>
-                    </button>
-                  )}
-                </span>
+                {pushPart && (
+                  <PushLine
+                    project={p.project}
+                    label={pushName}
+                    name={pushName}
+                    also={also}
+                    load={load}
+                    onPush={() => setPushing(p.project)}
+                    onRemote={(address) => setRemote({ project: p.project, address })}
+                  />
+                )}
               </div>
             );
           })}
@@ -184,6 +231,17 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
         </>
       )}
       {committing !== null && <CommitPanel project={pr(committing)} name={isHub ? (name.get(committing) ?? committing) : null} onCommitted={load} onClose={() => setCommitting(null)} />}
+      {pushing !== null && <PushPanel project={pr(pushing)} name={isHub ? (name.get(pushing) ?? pushing) : null} onChanged={load} onClose={() => setPushing(null)} />}
+      {remote && remoteState && (
+        <RemoteDialog
+          project={pr(remote.project)}
+          name={isHub ? (name.get(remote.project) ?? remote.project) : null}
+          state={remoteState}
+          address={remote.address}
+          onSaved={load}
+          onClose={() => setRemote(null)}
+        />
+      )}
     </div>
   );
 }

@@ -2257,6 +2257,8 @@ export interface ProjectRemovalPreview {
 export interface ProjectHistoryRemoval {
   /** Commits in it, on every branch. */
   commits: number;
+  /** How many of them are on no remote, as far as this repository knows: all of them when it never pushed. */
+  notPushed: number;
   /** The history goes with the files. */
   goes: boolean;
   /** Why it stays, as a sentence (only when `goes` is false). */
@@ -2530,6 +2532,8 @@ export interface CredentialInfo {
   locked: boolean;
   /** The provider is one no longer offered for new credentials (`LEGACY_CREDENTIAL_PROVIDERS`). */
   legacy: boolean;
+  /** The host a git token is for (github, gitlab, other), with a port when that is not 443: dp gives it to no other. Not there: the token was saved without one, and dp does not use it for git. */
+  host?: string;
 }
 
 export interface CredentialList {
@@ -2542,7 +2546,7 @@ export interface CredentialList {
 }
 
 /** The answer of a connection test (`POST /api/credentials/:name/test`). `saved`: the result was stored as
- *  "last tested" (false on a read-only server). */
+ *  "last tested" (false on a read-only server, and when the answer says nothing about the token). */
 export interface CredentialTestAnswer {
   name: string;
   result: CredentialTestResult;
@@ -2765,6 +2769,120 @@ export interface CommitDone {
 export type CommitAnswer =
   // `output`: the last lines a hook or git printed, masked, when something went wrong; only for a person with `commit`.
   { ok: true; commit: CommitDone; output?: string } | { ok: false; code: CommitRefusal; reason: string; output?: string };
+
+// ------------------------------------------------------------------ pushing the project's commits (DRF-07, Wave 17c)
+
+/** Why dp does not push, or what became of asking the remote. The texts are for people; the UI decides by the code. */
+export type PushRefusal =
+  | "no-git" // git is not installed, or too old
+  | "no-repository"
+  | "outside" // the repository is one dp does not work in
+  | "too-large"
+  | "detached" // not on a branch
+  | "no-commit" // nothing was ever committed on this branch
+  | "read-only"
+  | "git-version" // the request shows a git version
+  | "programs" // the repository names programs nobody accepted
+  | "several" // the repository holds projects (or the hub) for which this person may not push
+  | "no-remote"
+  | "remote" // git has a remote that dp does not push to
+  | "not-accepted" // nobody accepted this address here
+  | "busy" // dp is already running git there
+  | "changed" // not what the person was shown
+  | "ahead" // the remote has commits this repository lacks: pull first
+  | "up-to-date"
+  | "refused" // the remote did not let dp in, or took nothing
+  | "unreachable"
+  | "locked" // the saved token cannot be opened
+  | "hook" // the repository's own pre-push hook said no
+  | "timeout"
+  | "unclear" // git was started, and dp cannot tell whether the remote has the commits
+  | "failed";
+
+/** A saved git token as a person who may accept an address chooses it: never its value. */
+export interface PushToken {
+  name: string;
+  /** The host it is for, with a port when that is not 443. */
+  host: string;
+  /** It cannot be opened with the key this server has. */
+  locked: boolean;
+}
+
+/** `GET /api/push`: where the project's commits go, and how many are not there yet, as far as this repository knows. Asks nobody on the network and starts no program of the repository. */
+export interface PushState {
+  /** This person holds `push` and the server may write. */
+  can: boolean;
+  /** This person may accept an address (`credentials` or `hub.admin`), and the server may write. */
+  canAccept: boolean;
+  /** Why no push can be made now, as a sentence; null when one can. */
+  refused: { code: PushRefusal; reason: string } | null;
+  branch: string | null;
+  /** The repository: its folder's name, whether it is the project's folder itself, and in a hub the IDs of all its projects in there that this person may open, this one included. */
+  repository: { name: string; own: boolean; projects?: string[] } | null;
+  /** The repository has a remote named `origin`, whether dp can use it or not. */
+  hasRemote: boolean;
+  /** What the remote `origin` is; only for a person who may push or accept. Null: there is none, or dp cannot use it (`remoteProblem`). */
+  remote: { address: string; accepted: boolean; /** The saved token that may be used there, by its name. */ credential: string | null } | null;
+  /** Why dp does not push to the remote that git has. It never holds the address: that can hold a sign-in. */
+  remoteProblem?: string;
+  /** An address somebody proposed that nobody has accepted yet; only for a person who may push or accept. */
+  proposed?: { address: string; by: string | null; at: string };
+  /** The saved git tokens that have a host; only for a person who may accept. */
+  tokens?: PushToken[];
+  /** Commits on this branch that the remote did not have when git last heard from it, and how many of them change something outside this project's `architecture/`. Null: git never heard from it. */
+  known: { commits: number; other: number } | null;
+  /** The last push that git noted here, also one made in a terminal. */
+  lastPush: { at: string } | null;
+  /** Null when the repository names no program; only for a person who may push. */
+  programs?: GitPrograms | null;
+}
+
+/** A commit that a push would send. */
+export interface PushCommit {
+  sha: string;
+  subject: string;
+  /** It changes something outside this project's `architecture/`. */
+  other: boolean;
+}
+
+/** `POST /api/push/look`: what a push would send now, after asking the remote. HTTP 200 also when the remote said no. */
+export type PushLook =
+  | {
+      ok: true;
+      address: string;
+      branch: string;
+      /** Commits the remote does not have, and how many of them change something outside this project's `architecture/`. */
+      commits: number;
+      other: number;
+      /** The remote does not have this branch yet. */
+      first: boolean;
+      /** The newest 20 of them. */
+      list: PushCommit[];
+      /** Names what is shown here; a push sends it back, and is refused with "changed" when it does not hold any more. */
+      of: string;
+    }
+  | { ok: false; code: PushRefusal; reason: string; /** What git printed, masked: its last lines. */ output?: string };
+
+/** What a push did. */
+export interface PushDone {
+  address: string;
+  branch: string;
+  /** The commit the remote's branch is on now. */
+  sha: string;
+  commits: number;
+  first: boolean;
+  /** Which sign-in the remote took: git's own, or the saved token of this name. */
+  token: string | null;
+}
+
+/** `POST /api/push` (`{of}`). HTTP 200 also when git, a hook or the remote refused. */
+export type PushAnswer = { ok: true; push: PushDone; output?: string } | { ok: false; code: PushRefusal; reason: string; output?: string };
+
+/** `POST /api/push/accept`: this address may be pushed to from here, with this saved token when git's own sign-in is refused (null: none). */
+export interface PushAcceptInput {
+  address: string;
+  credential: string | null;
+}
 
 // ------------------------------------------------------------------ import file (COD-02, Stage B)
 

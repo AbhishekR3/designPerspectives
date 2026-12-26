@@ -174,7 +174,7 @@ describe("test connection: the one request", () => {
     }
   });
 
-  it("github, gitlab and other have no test: refused, no call; an unknown name too", async () => {
+  it("github, gitlab and other have no test without the folders their remotes are in: refused, no call; an unknown name too", async () => {
     for (const provider of ["github", "gitlab", "other"]) {
       const { s, dir } = store(provider);
       const { f, calls } = fake({});
@@ -328,7 +328,7 @@ describe("test connection: the route", () => {
     expect(list.text).not.toContain(KEY);
   });
 
-  it("404 for an unknown name, 422 for a provider without a test; no call either way", async () => {
+  it("404 for an unknown name, 422 for a git token that no project's remote names; no call either way", async () => {
     const dir = demoDir();
     const s = new CredentialStore(dir, { keys });
     s.add({ name: "gh", provider: "github", value: KEY });
@@ -337,6 +337,7 @@ describe("test connection: the route", () => {
     expect((await c.post("/api/credentials/nothing/test")).status).toBe(404);
     const r = await c.post("/api/credentials/gh/test");
     expect(r.status).toBe(422);
+    expect(r.json().detail).toContain('Choose "gh" for a project\'s remote first');
     expect(r.text).not.toContain(KEY);
     expect(calls).toHaveLength(0);
   });
@@ -410,13 +411,14 @@ describe("dp credentials test", () => {
     expect(stateOf(dir)[0].lastTested.result).toBe("unreachable");
   });
 
-  it("exits 1 for an unknown name and for a provider with no test", async () => {
+  it("exits 1 for an unknown name and for a git token that no project's remote names", async () => {
     const dir = tmpDir();
     const xdg = tmpDir();
     new CredentialStore(dir, { keys: keySource({ env: null, dir: path.join(xdg, "dp") }) }).add({ name: "gh", provider: "github", value: KEY });
     expect((await dp(xdg, "credentials", "test", "nothing", dir)).status).toBe(1);
     const r = await dp(xdg, "credentials", "test", "gh", dir);
     expect(r.status).toBe(1);
+    expect(r.stderr).toContain('Choose "gh" for a project\'s remote first');
     expect(r.stderr).not.toContain(KEY);
   });
 });

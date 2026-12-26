@@ -376,11 +376,12 @@ export function registerCredentials(app: Hono, hub: HubCtx, store: CredentialSto
     needCredentials(hub, c, "credentials.check");
     const n = name(c.req.param("name"));
     if (!store.has(n)) throw new HttpError(404, `There is no credential "${n}".`);
-    return c.json((await testCredential(store, n, { fetch: directFetchOf(fetchFn), root: store.root })) satisfies CredentialTestAnswer);
+    return c.json((await testCredential(store, n, { fetch: directFetchOf(fetchFn), root: store.root, git: { roots: () => hub.entries().map((e) => e.root) } })) satisfies CredentialTestAnswer);
   });
   app.put("/api/credentials/:name", async (c) => {
     needCredentials(hub, c, "credentials");
-    store.rotate(name(c.req.param("name")), (await objBody(c)).value);
+    const b = await objBody(c);
+    store.rotate(name(c.req.param("name")), b.value, b.host);
     return c.json({ ok: true });
   });
   app.patch("/api/credentials/:name", async (c) => {

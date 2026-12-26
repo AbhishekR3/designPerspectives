@@ -19,6 +19,7 @@ import type { ProjectHistoryRemoval } from "../shared/types.js";
 import { sha256 } from "./acceptedHere.js";
 import { gitPlace, isRefused } from "./gitPlace.js";
 import { forgetPrograms } from "./gitPrograms.js";
+import { forgetRemote } from "./gitRemote.js";
 import { gitBytes, gitText, GitTimeout, thisRepositoryAlone } from "./gitRun.js";
 import { runGitInit } from "./gitWriteRun.js";
 import { ModelError } from "./modelEdits.js";
@@ -87,7 +88,9 @@ export function makeOwnRepository(root: string): OwnRepository {
     if (ignored === null) fs.rmSync(ignore, { force: true });
     else fs.writeFileSync(ignore, ignored);
   };
-  forgetPrograms(dotGit); // an OK for the programs of a repository that was here before is not one for this one
+  // What somebody accepted for a repository that was here before is not accepted for this one.
+  forgetPrograms(dotGit);
+  forgetRemote(dotGit);
   try {
     // Git would go on in a .git that somebody made since dp looked, and it would then count as dp's: so dp makes the folder, or nothing.
     try {
@@ -242,21 +245,26 @@ export function removalHistory(folder: string, o: { whole: boolean; inHub: boole
   const dotGit = path.join(folder, ".git");
   if (!present(dotGit)) return null;
   // A file or a link leads to a repository in another place (a work tree, a submodule): that one is not deleted.
-  if (!realFolder(dotGit)) return { commits: 0, goes: false, why: "It is in another folder, which stays.", state: null };
+  if (!realFolder(dotGit)) return { commits: 0, notPushed: 0, goes: false, why: "It is in another folder, which stays.", state: null };
   try {
     return thisRepositoryAlone(() => {
       const top = fs.realpathSync.native(folder);
       sureOf(top);
       const leads = leadsIn(top);
       // Every commit that goes, not only those of the current branch.
-      const commits = leads.commits.length ? Number(gitText(top, ["rev-list", "--count", "--stdin"], input(leads.commits))) : 0;
-      const found = { commits, state: leads.state };
+      const count = (from: readonly string[]): number => (leads.commits.length ? Number(gitText(top, ["rev-list", "--count", "--stdin"], input(from))) : 0);
+      // What git last heard of any remote: a push, a pull or a fetch.
+      const remotes = gitText(top, ["for-each-ref", "--format=%(objecttype) %(objectname)", "refs/remotes"])
+        .split("\n")
+        .flatMap((line) => (line.startsWith("commit ") ? [`^${line.slice("commit ".length)}`] : []));
+      const commits = count(leads.commits);
+      const found = { commits, notPushed: remotes.length ? count([...leads.commits, ...new Set(remotes)]) : commits, state: leads.state };
       if (o.whole) return { ...found, goes: true };
       const why = o.inHub ? whyItStays(top, o.gitByDp, leads) : "The project's folder is outside the hub.";
       return { ...found, goes: why === null, ...(why === null ? {} : { why }) };
     });
   } catch (e) {
     const why = e instanceof GitTimeout ? e.message : "Git cannot read it.";
-    return o.whole ? { unknown: why } : { commits: 0, goes: false, why, state: null };
+    return o.whole ? { unknown: why } : { commits: 0, notPushed: 0, goes: false, why, state: null };
   }
 }

@@ -25,6 +25,7 @@ export const PROJECT_PERMISSIONS = [
   "draft.discard.any",
   "draft.apply",
   "commit",
+  "push",
   "code",
   "import",
   "import.final",
@@ -39,8 +40,8 @@ export type ProjectPermission = (typeof PROJECT_PERMISSIONS)[number];
 export const HUB_PERMISSIONS = ["hub.admin", "credentials", "bmo.settings"] as const;
 export type HubPermission = (typeof HUB_PERMISSIONS)[number];
 
-/** Names later waves add (Wave 17c: push). Never granted yet. (`attach` was reserved until Wave 16 added it, `commit` until Wave 17a.) */
-export const RESERVED_PERMISSIONS = ["push"] as const;
+/** Names later waves add. Never granted yet; none now. (`attach` was reserved until Wave 16 added it, `commit` until Wave 17a, `push` until Wave 17c.) */
+export const RESERVED_PERMISSIONS = [] as const satisfies readonly string[];
 export type ReservedPermission = (typeof RESERVED_PERMISSIONS)[number];
 
 export type Permission = ProjectPermission | HubPermission;
@@ -74,6 +75,7 @@ export const PERMISSION_INFO: readonly PermissionInfo[] = [
   { name: "draft.discard.any", group: "Drafts", text: "Discard anyone's draft." },
   { name: "draft.apply", group: "Drafts", text: "Apply a draft to main." },
   { name: "commit", group: "History", text: "Commit the model folder to git, and choose whether dp commits when a draft is applied." },
+  { name: "push", group: "History", text: "Push the project's commits to its remote, and propose the remote's address." },
   { name: "code", group: "Code", text: "Plan code edits in a draft the person may change; they reach the code folder when the draft is applied." },
   { name: "import", group: "Import", text: "Scan code, fill the intake, check an import file, make an import draft." },
   { name: "import.final", group: "Import", text: "Finalize or reopen an import level; change what the import ignores." },

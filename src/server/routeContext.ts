@@ -307,6 +307,16 @@ export interface AppOptions {
    * (routes/commit.ts). False when absent. Not a CLI option.
    */
   localAdmin?: boolean;
+  /** Internal (Wave 17c, DRF-07): what of the hub lies in the git repository at this shared folder (`GitPlace.common`); a hub sets it for each project. Absent: no hub. */
+  inRepository?: ((common: string) => InRepository) | null;
+}
+
+/** What of a hub one git repository holds: a push sends all of it. */
+export interface InRepository {
+  /** The projects, the catalog included, in the hub's order. */
+  projects: { id: string; root: string }[];
+  /** The hub's own folder too, with its list of projects. */
+  hub: boolean;
 }
 
 /** Everything the route modules work with, built once per app by `createContext`. */
@@ -379,6 +389,8 @@ export interface Ctx {
   opener: Opener | null;
   /** AppOptions.localAdmin: this server answers the computer it runs on alone. */
   localAdmin: boolean;
+  /** AppOptions.inRepository, or null: no hub. */
+  inRepository: ((common: string) => InRepository) | null;
   /** AppOptions.noCode: this app is a static export's, which reads no code and checks no store beside the model. */
   noCode: boolean;
   /** The server's clock in milliseconds (AppOptions.now, else Date.now). */
@@ -578,6 +590,7 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     bmoCommand: opts.bmoCommand ?? {},
     opener,
     localAdmin: opts.localAdmin ?? false,
+    inRepository: opts.inRepository ?? null,
     noCode: !!opts.noCode,
     now,
     gitName,

@@ -18,6 +18,7 @@ import { registerAttachments } from "./routes/attachments.js";
 import { registerCharacteristics } from "./routes/characteristics.js";
 import { registerCode } from "./routes/code.js";
 import { registerCommit } from "./routes/commit.js";
+import { registerPush } from "./routes/push.js";
 import { registerChecklist } from "./routes/checklist.js";
 import { registerReference } from "./routes/reference.js";
 import { registerReviews } from "./routes/reviews.js";
@@ -109,6 +110,7 @@ export function buildApp(root: string, opts: ServerOptions & { hub?: boolean } =
   registerRead(app, ctx);
   registerDrafts(app, ctx);
   registerCommit(app, ctx); // the model folder to git (Wave 17a); an apply uses it too (drafts.ts)
+  registerPush(app, ctx); // the repository's commits to its remote (Wave 17c)
   registerImport(app, ctx); // before the model routes: its paths are under /api/import
   registerBmo(app, ctx); // before the model routes: its paths are under /api/bmo
   registerHelp(app, ctx, { hub: !!opts.hub }); // GET only: /api/help/search (a hub answers it itself), /api/find, /api/context, /api/bmo/command

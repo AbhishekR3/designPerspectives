@@ -769,3 +769,66 @@ div.start-status:empty {
   font-size: 12px;
   color: var(--muted);
 }
+
+/* Where the commits go (DRF-07): in the box of its project, on its own row below what is not committed. */
+.push-line {
+  flex: 1 1 100%;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+}
+.hist-pending > .push-line:not(:first-child) {
+  border-top: 1px solid var(--line);
+  padding-top: var(--space-3);
+}
+.push-facts {
+  flex: 1 1 260px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.push-facts p,
+.push-said p,
+.remote-form > p {
+  margin: 0;
+}
+.push-facts > p + p {
+  margin-top: var(--space-2);
+}
+.push-said p + p {
+  margin-top: var(--space-2);
+}
+.push-waits {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.push-said {
+  overflow-wrap: anywhere;
+}
+.push-commits {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.push-commits li {
+  padding: 2px 0;
+}
+/* The words mark a commit; the frame only makes them easy to find. */
+.push-outside {
+  margin-left: var(--space-3);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--amber);
+  border-radius: var(--radius);
+  color: var(--amber);
+  font-size: 12px;
+}
+.remote-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}

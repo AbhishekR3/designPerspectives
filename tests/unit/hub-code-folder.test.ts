@@ -596,7 +596,7 @@ describe("removing a project", () => {
     const programs = (): string => fs.readFileSync(path.join(keyDir(), "git-programs-accepted.json"), "utf-8");
     expect(programs()).toContain(real(folder));
     const now = await preview(c, "mine");
-    expect(now.history).toEqual({ commits: 1, goes: true, state: expect.any(String) });
+    expect(now.history).toEqual({ commits: 1, notPushed: 1, goes: true, state: expect.any(String) });
     // Not only the current branch: what is on another one goes too.
     git(folder, "branch", "side");
     expect((await remove(c, "mine", { paths: now.paths, historyState: now.history?.state })).status).toBe(409);

@@ -58,7 +58,7 @@ describe("the public surface", () => {
     const lines = surfaceLines(await buildSurface());
     expect(lines).toContain("role file roles: architecture/roles.json");
     expect(lines).toContain("role file preset viewer: bmo.run");
-    expect(lines).toContain("role file reserved permission push");
+    expect(lines).toContain("role file project permission push");
   });
 
   it("lists every dp.* property key used in src/ (DP_PROPERTY_KEYS, the header of modelEdits.ts)", () => {

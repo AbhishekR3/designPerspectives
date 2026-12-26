@@ -37,6 +37,10 @@
  * - `commit` (DRF-07) commits main's model folder. Accepting the programs that the repository names is `hub.admin`, and only in a browser
  *   on the computer that runs dp (routes/commit.ts). With "commit when a draft is applied" on, an apply commits for everyone who holds
  *   `draft.apply`: the setting is the project's.
+ * - `push` (DRF-07) sends the project's commits to the address of its remote that somebody accepted, and proposes one. Accepting an address
+ *   (`push.accept`) takes a hub permission, `credentials` or `hub.admin`: a saved token of the hub can go there. In a hub, pushing also asks
+ *   for `push` in every other project that the same repository holds, and `hub.admin` when it holds the hub itself (routes/push.ts asks
+ *   `decide()` again): a push sends all of it.
  * - A route with no ROUTE_RULES entry is refused to everyone but holders of every project permission (and a test fails).
  * A refusal names the missing permission ("You need `draft.apply` here: ...").
  *
@@ -97,10 +101,11 @@ const OPEN_PATHS = new Set(["/api/login", "/api/logout", "/api/me", "/api/health
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /**
- * The permission each route needs: a project permission, a hub permission, or "credentials.check" (list and test
- * credentials: held with `credentials`; writes nothing, so a read-only server allows it to a signed-in holder).
+ * The permission each route needs: a project permission, a hub permission, "credentials.check" (list and test
+ * credentials: held with `credentials`; writes nothing, so a read-only server allows it to a signed-in holder), or "push.accept"
+ * (accept the address of a remote: held with `credentials` or `hub.admin`).
  */
-export type Action = ProjectPermission | HubPermission | "credentials.check";
+export type Action = ProjectPermission | HubPermission | "credentials.check" | "push.accept";
 
 /** `list`, which must name every Action: a missing one is a type error here. */
 const everyAction = <T extends readonly Action[]>(list: T & ([Action] extends [T[number]] ? unknown : "ACTIONS is missing an Action")): T => list;
@@ -120,6 +125,7 @@ export const ACTIONS = everyAction([
   "draft.discard.any",
   "draft.apply",
   "commit",
+  "push",
   "code",
   "import",
   "import.final",
@@ -132,6 +138,7 @@ export const ACTIONS = everyAction([
   "credentials",
   "bmo.settings",
   "credentials.check",
+  "push.accept",
 ] as const);
 
 /**
@@ -324,6 +331,12 @@ export const ROUTE_RULES: Record<string, Action> = {
   "POST /api/commit": "commit",
   "PUT /api/commit/on-apply": "commit",
   "POST /api/commit/programs": "hub.admin",
+  // routes/push.ts (Wave 17c): the commits of main's branch, whatever version the request shows (the route refuses a git version).
+  // `look` changes nothing here, but it connects to the remote, and starts what the repository names for that.
+  "POST /api/push": "push",
+  "POST /api/push/look": "push",
+  "PUT /api/push/remote": "push",
+  "POST /api/push/accept": "push.accept",
   // routes/hubSettings.ts, a hub's own route: the hub's app asks for it in the handler (`needAdmin`), as for every route of its own
   "PATCH /api/hub/projects/:id": "hub.admin",
 };
@@ -383,6 +396,7 @@ export function heldHub(who: Who): readonly HubPermission[] {
 const HINTS: Partial<Record<Permission, string>> = {
   "draft.apply": "You can keep working on the draft; someone who holds it applies it.",
   commit: "Your changes are saved in the project's folder; someone who holds it commits them.",
+  push: "The commits are safe in the project's repository; someone who holds it pushes them.",
   "import.final": "You can import and review drafts; someone who holds it finalizes the level.",
   credentials: "Saved credentials are shared by the whole hub.",
   "bmo.settings": "The BMO settings are shared by the whole hub.",
@@ -434,6 +448,10 @@ export function decide(action: Action | undefined, who: Who, ref: string, author
     return heldHub(who).includes("credentials") ? null : needPermission("credentials", who);
   }
   if (who.readOnlyServer) return READ_ONLY_SERVER;
+  if (action === "push.accept") {
+    const holds = heldHub(who);
+    return holds.includes("credentials") || holds.includes("hub.admin") ? null : needPermission("credentials", who, "Or `hub.admin`. You can propose the address with `push`.");
+  }
   if (action === undefined) {
     return PROJECT_PERMISSIONS.every(has)
       ? null

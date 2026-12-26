@@ -1,6 +1,6 @@
 /**
- * Where a project's git repository is, for writing to it (DRF-07). Reading asks git alone (`findRepo` in git.ts); a commit goes
- * where the repository says, and a repository that came with a folder from somewhere else can say anything: a `.git` that leads into
+ * Where a project's git repository is, for writing to it and pushing from it (DRF-07). Reading asks git alone (`findRepo` in git.ts); a
+ * commit goes where the repository says, and a repository that came with a folder from somewhere else can say anything: a `.git` that leads into
  * another project's, a work tree in another place, a log that is a link to a file of the person's. So dp finds the repository
  * itself, from the real project folder upwards, asks git too, and writes only when both name the same folders and everything that
  * git would write to is really in them.
@@ -11,18 +11,20 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import type { CommitRefusal } from "../shared/types.js";
+import type { CommitRefusal, PushRefusal } from "../shared/types.js";
 import { gitText, GitTimeout, lsTree } from "./gitRun.js";
 import { ARCH_DIR } from "./project.js";
 import { entryAt, present, readPlainFile, realFolder } from "./util.js";
 
-/** Why dp does not commit: the code for programs, the sentence for people. It never holds an absolute path. */
-export interface Refused {
-  code: CommitRefusal;
+/** Why dp does not commit, or push (`Refused<PushRefusal>`): the code for programs, the sentence for people. It never holds an absolute path. */
+export interface Refused<C extends string = CommitRefusal> {
+  code: C;
   reason: string;
 }
-export const refuse = (code: CommitRefusal, reason: string): Refused => ({ code, reason });
-export const isRefused = (v: object): v is Refused => "code" in v && "reason" in v;
+export const refuse = <C extends CommitRefusal | PushRefusal>(code: C, reason: string): Refused<C> => ({ code, reason });
+export const isRefused = (v: object): v is Refused<CommitRefusal | PushRefusal> => "code" in v && "reason" in v;
+/** Why dp does neither: what is wrong with the repository itself. */
+export type EitherRefusal = CommitRefusal & PushRefusal;
 
 /** One of git's settings, as `git config --list` gives it. */
 export interface GitSetting {
@@ -52,7 +54,8 @@ export interface GitPlace {
 }
 
 const NO_REPOSITORY = "This project is not in a git repository. Run git init in the project folder to start one.";
-const NOT_HERE = "dp commits only to a repository whose files are all in its own folder.";
+const NOT_HERE = "dp works only with a repository whose files are all in its own folder.";
+const USE_GIT = "Use git itself for this repository.";
 
 /** The settings of the repository itself, not the person's or the computer's. */
 export const ofRepository = (s: GitSetting): boolean => s.scope === "local" || s.scope === "worktree";
@@ -143,8 +146,8 @@ function readSettings(top: string): GitSetting[] {
 const entriesOf = (dir: string): fs.Dirent[] => (realFolder(dir) ? fs.readdirSync(dir, { withFileTypes: true }) : []);
 
 /** The first link among what git would write to for a commit, by its name in the folder, as a Refused; null: there is none. */
-function linkIn(dir: string): Refused | null {
-  const refused = (name: string): Refused => refuse("outside", `In the repository's .git folder, ${name} is a link, and git would write through it to another place. ${NOT_HERE}`);
+function linkIn(dir: string): Refused<EitherRefusal> | null {
+  const refused = (name: string): Refused<EitherRefusal> => refuse("outside", `In the repository's .git folder, ${name} is a link, and git would write through it to another place. ${NOT_HERE}`);
   for (const name of GIT_FILES) if (isLink(path.join(dir, name))) return refused(name);
   const object = entriesOf(path.join(dir, "objects")).find((e) => e.isSymbolicLink());
   if (object) return refused(`objects/${object.name}`);
@@ -155,7 +158,7 @@ function linkIn(dir: string): Refused | null {
       const name = `${at}/${e.name}`;
       if (e.isSymbolicLink()) return refused(name);
       if (++looked > LOOKED_MAX)
-        return refuse("too-large", `The repository's .git folder holds more than ${LOOKED_MAX.toLocaleString("en")} branches and logs, too many for dp to look through for links. Commit with git.`);
+        return refuse("too-large", `The repository's .git folder holds more than ${LOOKED_MAX.toLocaleString("en")} branches and logs, too many for dp to look through for links. ${USE_GIT}`);
       if (e.isDirectory()) open.push(name);
     }
   }
@@ -163,7 +166,7 @@ function linkIn(dir: string): Refused | null {
 }
 
 /** The project's repository, or why dp does not write to it. */
-export function gitPlace(root: string): GitPlace | Refused {
+export function gitPlace(root: string): GitPlace | Refused<EitherRefusal> {
   const project = real(root);
   if (project === null) return refuse("no-repository", "The project folder is not there any more.");
   const model = path.join(project, ARCH_DIR);
@@ -173,14 +176,14 @@ export function gitPlace(root: string): GitPlace | Refused {
     if (top === path.dirname(top)) return refuse("no-repository", NO_REPOSITORY);
     top = path.dirname(top);
   }
-  if (present(path.join(model, ".git"))) return refuse("outside", `The folder ${ARCH_DIR}/ is a git repository of its own. dp commits to the repository that holds the whole project folder.`);
+  if (present(path.join(model, ".git"))) return refuse("outside", `The folder ${ARCH_DIR}/ is a git repository of its own. dp works with the repository that holds the whole project folder.`);
   try {
     return inRepository(project, top);
   } catch (e) {
     if (e instanceof GitTimeout) return refuse("failed", e.message);
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return refuse("no-git", "Git is not installed on the computer that runs dp, or dp cannot find it.");
     const said = String((e as { stderr?: unknown }).stderr ?? "");
-    if (/unknown option|usage: git/.test(said)) return refuse("no-git", "The git on the computer that runs dp is too old for a commit from dp: it needs version 2.26 or later.");
+    if (/unknown option|usage: git/.test(said)) return refuse("no-git", "The git on the computer that runs dp is too old for dp: it needs version 2.26 or later.");
     if (said.includes("dubious ownership")) {
       return refuse("outside", "Git does not trust this repository, because another account owns its folder. Run git status in the project folder: git says there how to allow it.");
     }
@@ -198,15 +201,19 @@ function gitFolders(top: string): { gitDir: string; common: string | null; linke
   return { gitDir, common: linked ? pathIn(path.join(gitDir, "commondir"), gitDir) : gitDir, linked };
 }
 
-/** The shared folder of the repository that holds `dir` (`GitPlace.common`, by which git jobs are counted), whether dp would commit there or not; null: none does. Starts no program. */
-export function repositoryOf(dir: string): string | null {
-  for (let at = real(dir); at !== null; at = at === path.dirname(at) ? null : path.dirname(at)) {
-    if (present(path.join(at, ".git"))) return gitFolders(at)?.common ?? null;
-  }
+/** The top folder of the work tree that `dir` is in, by the nearest `.git`; null: it is in none. */
+function workTreeOf(dir: string): string | null {
+  for (let at = real(dir); at !== null; at = at === path.dirname(at) ? null : path.dirname(at)) if (present(path.join(at, ".git"))) return at;
   return null;
 }
 
-function inRepository(project: string, top: string): GitPlace | Refused {
+/** The shared folder of the repository that holds `dir` (`GitPlace.common`, by which git jobs are counted), whether dp would commit there or not; null: none does. Starts no program. */
+export function repositoryOf(dir: string): string | null {
+  const top = workTreeOf(dir);
+  return top === null ? null : (gitFolders(top)?.common ?? null);
+}
+
+function inRepository(project: string, top: string): GitPlace | Refused<EitherRefusal> {
   const dotGit = path.join(top, ".git");
   const st = fs.lstatSync(dotGit);
   if (st.isSymbolicLink()) return refuse("outside", `The repository's .git is a link to a folder in another place. ${NOT_HERE}`);
@@ -224,7 +231,7 @@ function inRepository(project: string, top: string): GitPlace | Refused {
 
   const settings = readSettings(top);
   const own = settings.filter(ofRepository);
-  if (own.some((s) => s.key.startsWith("extensions.") && !knownExtension(s))) return refuse("outside", "This repository uses a form of git that dp does not know. Commit with git.");
+  if (own.some((s) => s.key.startsWith("extensions.") && !knownExtension(s))) return refuse("outside", `This repository uses a form of git that dp does not know. ${USE_GIT}`);
   // (Git itself does not read these two for a linked work tree: they are those of the repository it belongs to.)
   const worktree = settingOf(own, "core.worktree");
   if (!linked) {
@@ -234,16 +241,16 @@ function inRepository(project: string, top: string): GitPlace | Refused {
   // A .git file can name any repository on this computer. The one it names must know this folder as its own.
   if (!st.isDirectory()) {
     const back = linked ? path.dirname(gitDir) === path.join(common, "worktrees") && pathIn(path.join(gitDir, "gitdir"), gitDir) === dotGit : !!worktree;
-    if (!back) return refuse("outside", "The file .git names a repository that does not know this folder as its own. Commit with git.");
+    if (!back) return refuse("outside", `The file .git names a repository that does not know this folder as its own. ${USE_GIT}`);
   }
 
   const link = linkIn(gitDir) ?? (common === gitDir ? null : linkIn(common));
   if (link !== null) return link;
   const ref = symbolicRef(top);
   const branch = ref?.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : null;
-  if (branch?.includes("\uFFFD")) return refuse("outside", "The name of the branch this repository is on holds characters that dp cannot read. Commit with git.");
+  if (branch?.includes("\uFFFD")) return refuse("outside", `The name of the branch this repository is on holds characters that dp cannot read. ${USE_GIT}`);
   if (branch !== null && ref !== namedByHead(top, gitDir, settingOf(own, "extensions.refstorage") === "reftable")) {
-    return refuse("outside", "This repository is on a name that stands for another branch (a symbolic ref). Switch to the branch itself with git, then commit.");
+    return refuse("outside", "This repository is on a name that stands for another branch (a symbolic ref). Switch to the branch itself with git, then try again.");
   }
   const prefix = prefixOf(top, project);
   return typeof prefix === "string" ? { top, project, prefix, gitDir, common, branch, settings } : prefix;
@@ -291,7 +298,7 @@ function foldersInHead(top: string, at: string): string[] {
  * old name of a folder of which only upper and lower case changed. With another spelling git would take every file for a new one. So:
  * git's own word for the project folder, and for each folder on the way the name in the last commit when that is the same folder.
  */
-function prefixOf(top: string, project: string): string | Refused {
+function prefixOf(top: string, project: string): string | Refused<EitherRefusal> {
   const said = `${project === top ? "" : gitText(project, ["rev-parse", "--show-prefix"]).replace(/\n$/, "")}${ARCH_DIR}/`;
   let at = "";
   let known = true;
@@ -305,4 +312,26 @@ function prefixOf(top: string, project: string): string | Refused {
     return refuse("outside", "Git has the model folder under two spellings of its name: a folder was renamed, and that is not committed yet. Commit the rename with git first.");
   }
   return at;
+}
+
+/**
+ * The model folders of the project and of `others`, the folders of more projects in the same repository, as git spells them. The last commit,
+ * which must be there, is asked about all of them at once; only one that it does not have under its name on the disk is looked at closer.
+ */
+export function modelFolders(place: GitPlace, others: readonly string[]): string[] {
+  const found = others.flatMap((root) => {
+    const [project, top] = [real(root), workTreeOf(root)];
+    if (project === null || top === null || project === place.project) return [];
+    return [{ project, top, said: path.join(path.relative(top, project), ARCH_DIR) }];
+  });
+  if (!found.length) return [place.prefix];
+  // A name with a line break would be two questions.
+  const asked = found.map(({ said }) => (said.includes("\n") ? "" : said));
+  const types = gitText(place.top, ["cat-file", "--batch-check=%(objecttype)"], { input: asked.map((said) => `HEAD:${said}\n`).join("") }).split("\n");
+  const spelled = found.map(({ project, top, said }, i) => {
+    if (asked[i] && types[i] === "tree") return `${said}/`;
+    const prefix = prefixOf(top, project);
+    return typeof prefix === "string" ? prefix : `${said}/`;
+  });
+  return [place.prefix, ...spelled];
 }

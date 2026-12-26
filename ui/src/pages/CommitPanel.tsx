@@ -15,11 +15,9 @@ import {
   fileChange,
   isTyped,
   ON_APPLY_IGNORED,
-  programText,
   PROGRAMS_ELSEWHERE_RISK,
   PROGRAMS_INTRO,
   PROGRAMS_OTHERS,
-  PROGRAMS_SCRIPTS,
   PROGRAMS_SOMEONE_ELSE,
   repositoryText,
   shownText,
@@ -31,7 +29,10 @@ import { plural } from "../common/plural";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import { Modal } from "../panels/formParts";
 import { Words } from "./PeopleTab";
-import type { CommitAnswer, CommitState, CommitText, GitPrograms } from "../types";
+import { ProgramsBlock } from "./ProgramsBlock";
+import type { CommitAnswer, CommitState, CommitText } from "../types";
+
+const PROGRAM_WORDS = { intro: PROGRAMS_INTRO, elsewhere: `Also for commits ${PROGRAMS_OTHERS}`, someoneElse: PROGRAMS_SOMEONE_ELSE };
 
 /** Why the last press of Commit made none. */
 interface Failure {
@@ -46,7 +47,7 @@ export function CommitPanel({ project, name, onCommitted, onClose }: { project: 
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [done, setDone] = useState<Extract<CommitAnswer, { ok: true }> | null>(null);
-  const ids = { prefix: useId(), hint: useId(), title: useId(), why: useId(), programs: useId(), waits: useId() };
+  const ids = { prefix: useId(), hint: useId(), title: useId(), why: useId(), waits: useId() };
   const [accepted, setAccepted] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
   const doneRef = useRef<HTMLButtonElement>(null);
@@ -268,7 +269,7 @@ export function CommitPanel({ project, name, onCommitted, onClose }: { project: 
               )}
             </>
           )}
-          {programs && !programs.accepted && <Programs project={project} programs={programs} id={ids.programs} reload={load} onAccepted={acceptedNow} />}
+          {programs && !programs.accepted && <ProgramsBlock project={project} programs={programs} words={PROGRAM_WORDS} testId="gitcommit" reload={load} onAccepted={acceptedNow} />}
           {programs?.accepted && programs.canAccept && (
             <SavedSwitch
               label={`Start this repository's programs also for commits ${PROGRAMS_OTHERS}`}
@@ -325,62 +326,6 @@ export function CommitPanel({ project, name, onCommitted, onClose }: { project: 
         )}
       </div>
     </Modal>
-  );
-}
-
-/** What git would start in this repository, and the one OK for it. */
-function Programs({ project, programs, id, reload, onAccepted }: { project: string | null; programs: GitPrograms; id: string; reload(): Promise<void>; onAccepted(): void }) {
-  const [elsewhere, setElsewhere] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const riskId = useId();
-  const accept = async () => {
-    if (busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await api.acceptPrograms(project, { hash: programs.hash, elsewhere });
-      onAccepted();
-      await reload();
-    } catch (e) {
-      setError(e instanceof ApiError && e.status === 409 ? "The programs changed since they were shown. Look at the list again." : errorMessage(e));
-      await reload();
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <section className="commit-programs" aria-labelledby={id} data-testid="gitcommit-programs">
-      <h4 id={id}>Programs of this repository</h4>
-      <p>{PROGRAMS_INTRO}</p>
-      <ul>
-        {programs.list.map((p) => (
-          <li key={`${p.kind} ${p.name} ${p.from} ${p.value ?? ""}`}>
-            <code>{programText(p)}</code>
-          </li>
-        ))}
-      </ul>
-      <p className="muted small">{PROGRAMS_SCRIPTS}</p>
-      <div role="alert">{error && <p className="error-text">{error}</p>}</div>
-      {programs.canAccept ? (
-        <>
-          <label className="check">
-            <input type="checkbox" checked={elsewhere} onChange={(e) => setElsewhere(e.target.checked)} aria-describedby={riskId} data-testid="gitcommit-elsewhere" />
-            Also for commits {PROGRAMS_OTHERS}
-          </label>
-          <p className="muted small" id={riskId}>
-            {PROGRAMS_ELSEWHERE_RISK}
-          </p>
-          <button type="button" className="commit-accept" onClick={() => void accept()} aria-disabled={busy} data-testid="gitcommit-accept">
-            Accept these programs
-          </button>
-        </>
-      ) : (
-        <p className="warn-note" data-testid="gitcommit-accept-elsewhere">
-          <Words text={PROGRAMS_SOMEONE_ELSE} />
-        </p>
-      )}
-    </section>
   );
 }
 

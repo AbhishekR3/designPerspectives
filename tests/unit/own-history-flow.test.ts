@@ -65,7 +65,7 @@ describe("a hub project with its own history", () => {
     const cli = spawnSync(process.execPath, ["--import", "tsx", "src/cli.ts", "commit", folder, "-m", "Orders"], { encoding: "utf-8", env: process.env });
     expect(cli.status, cli.stderr).toBe(0);
     expect((await history(c)).commits).toHaveLength(2);
-    expect((await preview(c)).history).toEqual({ commits: 2, goes: true, state: STATE });
+    expect((await preview(c)).history).toEqual({ commits: 2, notPushed: 2, goes: true, state: STATE });
   }, 30_000);
 
   it("is removed with its files only with the state of it the person saw", async () => {

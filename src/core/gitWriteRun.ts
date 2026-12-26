@@ -1,5 +1,5 @@
 /**
- * The one place dp starts `git` to change a repository (DRF-07). Reading one is gitRun.ts, and starts nothing the repository
+ * The one place dp starts `git` to change a repository, or to connect to another one (DRF-07). Reading one is gitRun.ts, and starts nothing the repository
  * names; a commit runs the repository's hooks, so who calls this has checked first that a person accepted them (gitPrograms.ts).
  *
  * - No shell, and always from the repository's top folder: a folder inside the work tree that looks like a repository is not used.
@@ -95,6 +95,10 @@ export interface GitWriteCall {
   /** What git's own log of where HEAD was (`git reflog`) says of this command, in place of "commit". The hooks get it too, and with it the git commands in them. */
   reflog?: string;
   protocols?: string;
+  /** Variables for this command alone, over all others. */
+  env?: Readonly<Record<string, string>>;
+  /** A pipe on descriptor 3 (`ChildCall.line`). */
+  line?: (line: string) => string | null;
   signal?: AbortSignal;
 }
 
@@ -106,12 +110,13 @@ export function runGitWrite(call: GitWriteCall): Promise<ChildOutcome> {
   return runChild({
     argv: ["git", ...WRITE_ARGS, ...settings(...(call.settings ?? [])), ...(call.hooks ? [] : ["--literal-pathspecs", ...settings("core.hooksPath=/dev/null")]), ...call.args],
     cwd: call.top,
-    env: { ...gitWriteEnv(process.env, call.protocols), ...(call.reflog === undefined ? {} : { GIT_REFLOG_ACTION: call.reflog }) },
+    env: { ...gitWriteEnv(process.env, call.protocols), ...(call.reflog === undefined ? {} : { GIT_REFLOG_ACTION: call.reflog }), ...call.env },
     stdin: call.input ?? "",
     timeoutMs: call.timeoutMs,
     maxStdoutBytes: 16 * 1024 * 1024,
     stderr: { bytes: KEPT_BYTES, keep: "end" },
     ending: "gentle",
+    ...(call.line ? { line: call.line } : {}),
     ...(call.signal ? { signal: call.signal } : {}),
   });
 }

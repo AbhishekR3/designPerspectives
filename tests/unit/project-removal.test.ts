@@ -103,7 +103,15 @@ describe("what the delete step may take", () => {
     // The demo has a made-up git history, which goes with its folder: whoever deletes it says which state of it they were shown.
     const commits = Number(git(demo, "rev-list", "--count", "HEAD"));
     const plan = hub.removalPlan("demo");
-    expect(plan).toEqual({ folder: demo, madeByDp: true, whole: true, codeInside: null, paths: [demo], history: { commits, goes: true, state: expect.any(String) }, refused: null });
+    expect(plan).toEqual({
+      folder: demo,
+      madeByDp: true,
+      whole: true,
+      codeInside: null,
+      paths: [demo],
+      history: { commits, notPushed: commits, goes: true, state: expect.any(String) },
+      refused: null,
+    });
     const log = quiet();
     expect(await hub.removeProject("demo", { deleteFiles: true, expected: [demo], historyState: plan.history?.state, who: "sam" })).toEqual({ deleted: [demo], failed: [] });
     expect(fs.existsSync(demo)).toBe(false);
@@ -330,7 +338,7 @@ describe("the routes", () => {
       onlyPeopleIAdd: false,
       paths: ["demo"],
       refused: null,
-      history: { commits: expect.any(Number), goes: true, state: expect.any(String) },
+      history: { commits: expect.any(Number), notPushed: expect.any(Number), goes: true, state: expect.any(String) },
     });
     expect((await c.get("/api/hub/projects/catalog/removal")).status).toBe(422);
     expect((await c.get("/api/hub/projects/nope/removal")).status).toBe(404);

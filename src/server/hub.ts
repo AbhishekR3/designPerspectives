@@ -68,6 +68,7 @@ import { acceptOnApply, forgetOnApply } from "../core/commitSetting.js";
 import { broughtSettings, hubFolders, shownModelName, type Brought } from "../core/hubFolders.js";
 import { repositoryOf } from "../core/gitPlace.js";
 import { forgetPrograms } from "../core/gitPrograms.js";
+import { forgetRemote } from "../core/gitRemote.js";
 import { gitRunsIn } from "../core/gitWriteRun.js";
 import { keepFiles, newPaths, removePaths } from "../core/newProjectFiles.js";
 import { isMadeId, makeOwnRepository, ownRepositoryProblem } from "../core/ownRepository.js";
@@ -93,7 +94,7 @@ import { refsInVersion } from "../core/attachmentRefs.js";
 import { readDemoHistory, writeDemoHistory } from "../demo/demoHistory.js";
 import { Auth } from "./auth.js";
 import { buildApp, onError, type ServerOptions } from "./app.js";
-import type { Ctx } from "./routeContext.js";
+import type { Ctx, InRepository } from "./routeContext.js";
 import { installProtection, isUpload } from "./requestProtection.js";
 import { logPerson, markForwarded, requestLog } from "./requestLog.js";
 import { registerHubBmo } from "./routes/bmo.js";
@@ -558,6 +559,12 @@ export class Hub {
     return hit.root === root && hit.code === usedCode(this.codeOf(id));
   }
 
+  /** What of this hub lies in the git repository at the shared folder `common` (routes/push.ts). Starts no program. */
+  private inRepository(common: string): InRepository {
+    const holds = (dir: string): boolean => repositoryOf(dir) === common;
+    return { projects: this.entries().flatMap(({ id, root }) => (holds(root) ? [{ id, root }] : [])), hub: holds(this.dir) };
+  }
+
   /** The project's app (built on first use; again if its folder in hub.json changed, or what `codeOf` says of its code folder). */
   load(id: string, root: string): LoadedProject {
     const hit = this.apps.get(id);
@@ -579,6 +586,7 @@ export class Hub {
       hub: true,
       catalog,
       projectId: id,
+      inRepository: (common) => this.inRepository(common),
       credentials: this.credentials,
       // A hub never opens a file on the computer it runs on (Wave 16b, SEC-03): its pages offer Copy path only.
       opener: null,
@@ -700,8 +708,8 @@ export class Hub {
   /**
    * Remove project `id` from the hub (HUB-05). The project is unlisted first (hub.json written without it; the other entries
    * and unknown fields kept), its app dropped and its testing session closed; then, with `deleteFiles`, the files of its
-   * removal plan are deleted, and what was switched on for its folder on this computer (commit on apply, and the programs of a
-   * repository that goes) is forgotten. A failed delete never leaves a half-listed project: what could not be deleted is returned.
+   * removal plan are deleted, and what was switched on for its folder on this computer (commit on apply, and the programs and the
+   * remote of a repository that goes) is forgotten. A failed delete never leaves a half-listed project: what could not be deleted is returned.
    * `expected`: the absolute paths the person was shown, and `historyState` the state of a history that goes too (null: nothing was
    * committed yet); when they differ from the plan now, `RemovalChanged` is thrown and nothing is done. Nor is it while dp runs git in the
    * project's repository. Closing the testing session takes a moment in which others go on working, so the plan is made again right before
@@ -744,8 +752,8 @@ export class Hub {
     }
     // From here to the delete nothing else runs.
     if (takes) forgetOnApply(plan.folder);
-    // Before it goes: its place on the disk is what the OK was given for, and another repository can come there.
-    if (takes && plan.history?.goes) forgetPrograms(realLoose(path.join(plan.folder, ".git")));
+    // Before it goes: its place on the disk is what was accepted, and another repository can come there.
+    if (takes && plan.history?.goes) for (const forget of [forgetPrograms, forgetRemote]) forget(realLoose(path.join(plan.folder, ".git")));
     const result = takes ? deletePaths(plan.paths) : { deleted: [], failed: opts.deleteFiles ? plan.paths.map((at) => ({ path: at, error: CHANGED_MEANWHILE })) : [] };
     const by = opts.who ?? "sign-in off";
     const files = opts.deleteFiles
@@ -1318,17 +1326,22 @@ function fromHubAbove<T>(root: string, ask: (dir: string, real: string) => T | n
   }
 }
 
-/** The ID that the nearest hub above it gives the project in `root`, or null. A `hub.json` that dp cannot read names no project. */
-export const idInHub = (root: string): string | null =>
+/** The nearest hub above it that lists the project in `root`, and the ID it has there, or null. A `hub.json` that dp cannot read names no project. */
+const listedAbove = (root: string): { dir: string; id: string } | null =>
   fromHubAbove(root, (dir, real) => {
     if (!present(path.join(dir, HUB_FILE))) return null;
     try {
-      return servedProjects(dir).find((p) => realLoose(p.root) === real)?.id ?? null;
+      const id = servedProjects(dir).find((p) => realLoose(p.root) === real)?.id;
+      return id ? { dir, id } : null;
     } catch (e) {
       if (!(e instanceof HubError)) throw e;
       return null;
     }
   });
+
+export const idInHub = (root: string): string | null => listedAbove(root)?.id ?? null;
+/** The folder of that hub, which has the saved credentials of its projects. */
+export const hubFolderOf = (root: string): string | null => listedAbove(root)?.dir ?? null;
 
 /** What a hub above a project says of its code folder. `note`: what to tell the person at the computer about it, as a sentence. */
 export interface ListedCode {

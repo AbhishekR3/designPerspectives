@@ -28,6 +28,10 @@ import type {
   DecisionInput,
   DecisionStatus,
   HistoryList,
+  PushAcceptInput,
+  PushAnswer,
+  PushLook,
+  PushState,
   HomeNotices,
   HomeSummary,
   HubFoldersAnswer,
@@ -523,6 +527,12 @@ export const api = {
   /** `X-DP-Local`: the server accepts programs only from a page on its own computer, which sends this. */
   acceptPrograms: (project: string | null, body: { hash: string; elsewhere?: boolean }) =>
     request<GitPrograms>("POST", "/commit/programs", body, { project, main: true, headers: { "X-DP-Local": "1" } }),
+  // Pushing those commits (DRF-07). `pushLook`, `push` ask the remote; nothing else does.
+  pushState: (project: string | null) => request<PushState>("GET", "/push", undefined, { project, main: true }),
+  pushLook: (project: string | null) => request<PushLook>("POST", "/push/look", {}, { project, main: true }),
+  push: (project: string | null, of: string) => request<PushAnswer>("POST", "/push", { of }, { project, main: true }),
+  proposeRemote: (project: string | null, address: string) => request<PushState>("PUT", "/push/remote", { address }, { project, main: true }),
+  acceptRemote: (project: string | null, input: PushAcceptInput) => request<PushState>("POST", "/push/accept", input, { project, main: true }),
   // A new project (HUB-01): what the server asks back is a 409 with `existing` or `brought` (`createProject` in startChoice.ts).
   // `X-DP-Local`: a code folder outside the hub is accepted only from a page on the computer that runs dp, which sends this.
   addProject: (body: NewProjectBody) => request<NewProjectAnswer>("POST", "/hub/projects", body, { hubLevel: true, ...(body.codeRoot ? { headers: { "X-DP-Local": "1" } } : {}) }),
@@ -548,8 +558,8 @@ export const api = {
   saveRoles: (project: string | null, roles: RoleDef[]) => request<RolesAnswer>("PUT", "/roles", { roles }, { project, hubLevel: true }),
   acceptRoles: (project: string | null, hash: string) => request<RolesAnswer>("POST", "/roles/accept", { hash }, { project, hubLevel: true }),
   credentials: () => request<CredentialList>("GET", "/credentials", undefined, { hubLevel: true }),
-  addCredential: (body: { name: string; provider: string; scopes: string[]; note: string; value: string }) => request("POST", "/credentials", body, { hubLevel: true }),
-  rotateCredential: (name: string, value: string) => request("PUT", `/credentials/${enc(name)}`, { value }, { hubLevel: true }),
+  addCredential: (body: { name: string; provider: string; host?: string; scopes: string[]; note: string; value: string }) => request("POST", "/credentials", body, { hubLevel: true }),
+  rotateCredential: (name: string, body: { value: string; host?: string }) => request("PUT", `/credentials/${enc(name)}`, body, { hubLevel: true }),
   updateCredential: (name: string, body: { provider?: string; scopes?: string[]; note?: string }) => request("PATCH", `/credentials/${enc(name)}`, body, { hubLevel: true }),
   testCredential: (name: string) => request<CredentialTestAnswer>("POST", `/credentials/${enc(name)}/test`, undefined, { hubLevel: true }),
   backupCredentials: (body: { to: string; passphrase: string }) => request<CredentialBackupAnswer>("POST", "/credentials/backup", body, { hubLevel: true }),

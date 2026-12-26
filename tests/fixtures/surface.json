@@ -23,6 +23,8 @@
     "import.final",
     "open",
     "people.manage",
+    "push",
+    "push.accept",
     "reference",
     "testing"
   ],
@@ -413,6 +415,10 @@
       "name": "dp credentials add",
       "options": [
         {
+          "flags": "--host <host>",
+          "value": "required"
+        },
+        {
           "flags": "--note <text>",
           "value": "required"
         },
@@ -495,7 +501,13 @@
           "name": "folder"
         }
       ],
-      "name": "dp credentials rotate"
+      "name": "dp credentials rotate",
+      "options": [
+        {
+          "flags": "--host <host>",
+          "value": "required"
+        }
+      ]
     },
     {
       "arguments": [
@@ -795,6 +807,37 @@
         {
           "flags": "--out <file>",
           "value": "required"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp push",
+      "options": [
+        {
+          "flags": "--accept-programs",
+          "value": "none"
+        },
+        {
+          "flags": "--also-elsewhere",
+          "value": "none"
+        },
+        {
+          "flags": "--set-remote <address>",
+          "value": "required"
+        },
+        {
+          "flags": "--token <name>",
+          "value": "required"
+        },
+        {
+          "flags": "--yes",
+          "value": "none"
         }
       ]
     },
@@ -1386,6 +1429,7 @@
         "draft.discard.any",
         "draft.apply",
         "commit",
+        "push",
         "code",
         "import",
         "import.final",
@@ -1395,7 +1439,7 @@
         "reference",
         "people.manage"
       ],
-      "reserved": ["push"]
+      "reserved": []
     },
     "presets": {
       "architect": {
@@ -1414,6 +1458,7 @@
           "draft.discard.any",
           "draft.apply",
           "commit",
+          "push",
           "code",
           "import",
           "import.final",
@@ -1460,6 +1505,8 @@
         "import.final",
         "open",
         "people.manage",
+        "push",
+        "push.accept",
         "reference",
         "testing"
       ],
@@ -2269,6 +2316,31 @@
       "method": "POST",
       "path": "/api/people/:name/password",
       "permission": "hub.admin"
+    },
+    {
+      "method": "GET",
+      "path": "/api/push",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/push",
+      "permission": "push"
+    },
+    {
+      "method": "POST",
+      "path": "/api/push/accept",
+      "permission": "push.accept"
+    },
+    {
+      "method": "POST",
+      "path": "/api/push/look",
+      "permission": "push"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/push/remote",
+      "permission": "push"
     },
     {
       "method": "POST",

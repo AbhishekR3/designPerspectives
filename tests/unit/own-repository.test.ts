@@ -191,9 +191,9 @@ describe("what a removal with files does to the history", () => {
 
   it("goes when dp made it and only the model is in it; there may be no commit yet", async () => {
     const { dir, id } = await owned();
-    expect(kept(dir, id)).toEqual({ commits: 1, goes: true, state: STATE });
+    expect(kept(dir, id)).toEqual({ commits: 1, notPushed: 1, goes: true, state: STATE });
     const fresh = shop();
-    expect(kept(fresh, makeOwnRepository(fresh).id)).toEqual({ commits: 0, goes: true, state: null });
+    expect(kept(fresh, makeOwnRepository(fresh).id)).toEqual({ commits: 0, notPushed: 0, goes: true, state: null });
     expect(removalHistory(shop(), { whole: false, inHub: true })).toBeNull();
   });
 
@@ -387,7 +387,7 @@ describe("what a removal with files does to the history", () => {
     const moved = path.join(tmpDir(), "moved.git");
     fs.renameSync(path.join(dir, ".git"), moved);
     fs.symlinkSync(moved, path.join(dir, ".git"));
-    const stays = { commits: 0, goes: false, why: "It is in another folder, which stays.", state: null };
+    const stays = { commits: 0, notPushed: 0, goes: false, why: "It is in another folder, which stays.", state: null };
     for (const whole of [true, false]) expect(removalHistory(dir, { whole, inHub: true, gitByDp: id })).toEqual(stays);
     fs.rmSync(path.join(dir, ".git"));
     fs.writeFileSync(path.join(dir, ".git"), `gitdir: ${moved}\n`);
@@ -398,7 +398,7 @@ describe("what a removal with files does to the history", () => {
     const { dir, id } = await owned();
     initRepo(path.dirname(dir));
     fs.rmSync(path.join(dir, ".git", "HEAD"));
-    expect(kept(dir, id)).toEqual({ commits: 0, goes: false, why: "Git cannot read it.", state: null });
+    expect(kept(dir, id)).toEqual({ commits: 0, notPushed: 0, goes: false, why: "Git cannot read it.", state: null });
     expect(removalHistory(dir, { whole: true, inHub: true, gitByDp: id })).toEqual({ unknown: "Git cannot read it." });
   });
 

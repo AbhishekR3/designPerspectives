@@ -69,8 +69,16 @@ export async function saveCodeFolder(
 /** The line on a project card. Who may not change it gets a whole sentence from the server, which needs no heading. */
 export const codeProblemText = (why: string, canAdmin: boolean): string => (canAdmin ? `No code: ${why}` : why);
 
+/** How much of a history that goes is nowhere else, as far as the repository knows. */
+function pushedPart(commits: number, notPushed: number): string {
+  if (!notPushed) return `${commits === 1 ? "which was" : "all of them were"} pushed, as far as this repository knows`;
+  if (notPushed >= commits) return commits === 1 ? "which was never pushed" : "none of them was ever pushed";
+  return `${notPushed} of them ${notPushed === 1 ? "was" : "were"} never pushed`;
+}
+
 /** What the removal with files does to the project's own history. */
 export function historyLine(h: ProjectHistoryRemoval): string {
   if (!h.goes) return `Its git history stays. ${h.why ?? ""}`.trim();
-  return h.commits === 0 ? "Its git history goes too; it has no commits yet." : `Its history goes too: ${plural(h.commits, "commit")}.`;
+  if (h.commits === 0) return "Its git history goes too; it has no commits yet.";
+  return `Its history goes too: ${plural(h.commits, "commit")}, ${pushedPart(h.commits, h.notPushed)}.`;
 }
