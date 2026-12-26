@@ -14,7 +14,7 @@ import { handoffPrompt } from "../src/assistant/handoffBackend.js";
 import { parseSelectors, planOptionsOf, planTask, type BmoEnv } from "../src/assistant/runTask.js";
 import { readSettings } from "../src/assistant/settings.js";
 import { preview } from "../src/assistant/tasks.js";
-import { DiskCode } from "../src/core/codeFiles.js";
+import { diskCodeOf } from "../src/core/codeFiles.js";
 import { REVIEW_LIST } from "../src/core/designReview.js";
 import { Drafts } from "../src/core/drafts.js";
 import { initProject, Project } from "../src/core/project.js";
@@ -231,7 +231,7 @@ export function buildBmoExample(): BmoExample {
     initProject(root, { demo: true });
     const project = new Project(root, null);
     const drafts = new Drafts(project);
-    const disk = new DiskCode(project.codeRoot);
+    const disk = diskCodeOf(project);
     const env: BmoEnv = {
       project,
       drafts,

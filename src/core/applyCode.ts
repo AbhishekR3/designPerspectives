@@ -4,13 +4,13 @@
  * A file is written only while it holds what the step it belongs to left there. Undo puts back what a file held before the apply only
  * when it still holds what the apply wrote; redo writes the planned edit again only when the file holds what it held before. Any other
  * file was changed by someone since: it is left as it is and named, with why. Where a file is, and whether dp may write there, is
- * looked at again each time (`safePath`, `inProtectedFolder`).
+ * looked at again each time (`safePath`, `inProtectedFolder`), and so is the code folder itself: one that is gone is never made again.
  */
 
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { CodePlan, inProtectedFolder, PROTECTED_MESSAGE, safePath } from "./codeFiles.js";
+import { codeFolderNow, CodePlan, inProtectedFolder, PROTECTED_MESSAGE, safePath } from "./codeFiles.js";
 import { writeCodeFile } from "./codeMap.js";
 import { missingFolders, removeEmptyFolder, type FileJournal } from "./fileJournal.js";
 import { ModelError } from "./modelEdits.js";
@@ -83,11 +83,14 @@ export class AppliedCode {
     private readonly main: Project,
     plan: CodePlan | null,
   ) {
+    const planned = [...(plan?.files() ?? [])];
+    const noFolder = planned.length ? codeFolderNow(main) : null;
+    if (noFolder !== null) throw new ModelError(`This draft holds planned code edits, and there is no folder to write them to. ${noFolder} Nothing was applied.`);
     // What a file will hold once the edits before it are written: two paths can lead to one file.
     const written = new Map<string, Buffer | null>();
-    for (const [rel, p] of plan?.files() ?? []) {
+    for (const [rel, p] of planned) {
       this.named(rel, "redo", () => {
-        const target = safePath(main.codeRoot, rel);
+        const target = safePath(main, rel);
         const on = written.has(target) ? { data: written.get(target)!, mode: NEW_MODE } : readFile(target);
         if (!on) throw new ModelError(`There is something else than a file at the place of ${rel} in the code folder. Nothing was applied.`);
         const was = on.data;
@@ -187,7 +190,7 @@ export class AppliedCode {
   private change(f: CodeFile, way: StepWay, journal: FileJournal, content: () => Buffer | null): string | null {
     const [from, to] = way === "undo" ? [f.after, f.before] : [f.before, f.after];
     // Where it is can be told only now: a file before it can have made its folder, in other letters on a disk that ignores case.
-    if (this.fresh) f.target = safePath(this.main.codeRoot, f.rel);
+    if (this.fresh) f.target = safePath(this.main, f.rel);
     const now = this.look(f);
     if ("reason" in now) return now.reason;
     const held = now.data && hashOf(now.data);
@@ -207,7 +210,7 @@ export class AppliedCode {
       // A file that is there keeps the permissions it has; one that the apply removed gets those it had.
       atomicWrite(f.target, data, now.data ? now.mode : f.mode);
     } else if (now.data) {
-      writeCodeFile(this.main.codeRoot, f.rel, data.toString("utf-8"), null);
+      writeCodeFile(this.main, f.rel, data.toString("utf-8"), null);
     } else {
       const made = missingFolders(f.target);
       f.folders = [...made, ...f.folders.filter((d) => !made.includes(d))].sort((a, b) => b.length - a.length);
@@ -219,15 +222,17 @@ export class AppliedCode {
   /** What is at a file's place, or why dp leaves it alone. */
   private look(f: CodeFile): { data: Buffer | null; mode: number } | { reason: string } {
     const { main } = this;
+    const noFolder = codeFolderNow(main);
+    if (noFolder !== null) return { reason: noFolder };
     try {
-      const at = safePath(main.codeRoot, f.rel);
+      const at = safePath(main, f.rel);
       // Where nothing is, only the letters can differ: the folder that gave them is not there (see `change`).
       if (at !== f.target && (at.toLowerCase() !== f.target.toLowerCase() || present(at))) return { reason: "Its path leads somewhere else than when the draft was applied (a link)." };
     } catch (e) {
       if (e instanceof ModelError) return { reason: e.message };
       throw e;
     }
-    if (inProtectedFolder(main.codeRoot, f.rel, [main.dir, path.join(main.root, ".dp")])) return { reason: PROTECTED_MESSAGE };
+    if (inProtectedFolder(main, f.rel, [main.dir, path.join(main.root, ".dp")])) return { reason: PROTECTED_MESSAGE };
     return readFile(f.target) ?? { reason: "There is something else than a file at its place." };
   }
 

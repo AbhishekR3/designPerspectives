@@ -27,7 +27,8 @@ import { DECISIONS_DIR, decisionsDir, decisionsStamp, readDecisions, writeDecisi
 import { FileJournal } from "./fileJournal.js";
 import { syncFlows } from "./flows.js";
 import { logError } from "./logContext.js";
-import { atomicWrite, stableJson } from "./util.js";
+import { atomicWrite, realFresh, stableJson } from "./util.js";
+import type { CodePlace } from "./codeFiles.js";
 import { ModelError } from "./modelEdits.js";
 import { emptySidecar, NEW_PROJECT_CHARACTERISTICS, parseSidecar, sidecarData, type Sidecar } from "./designPerspectivesFile.js";
 import { addedErrors, errors } from "./validate.js";
@@ -166,7 +167,12 @@ export class Project implements ModelSource {
   static HISTORY = 50;
   readonly readOnly = false;
   readonly root: string;
-  readonly codeRoot: string;
+  /** The code folder, or null when there is none to read (`codeOff`). It was there when the project was opened; whether it still is, `codeFolderNow` says (codeFiles.ts). */
+  readonly codeRoot: string | null;
+  /** The real path the code folder had then, when it was given; null for the project's own folder. The folder counts only while it is there (`CodePlace`). */
+  readonly codeReal: string | null;
+  /** Why there was no code folder then, as a sentence that everyone who may open the project can read; null when there was one. */
+  readonly codeOff: string | null;
   readonly dir: string;
   readonly wsPath: string;
   readonly scPath: string;
@@ -181,10 +187,18 @@ export class Project implements ModelSource {
   revision = "";
   private stamp: Stamp = "";
 
-  /** `dir`: the folder holding the model files (default `<root>/architecture`; drafts live elsewhere). */
-  constructor(root: string, codeRoot?: string | null, dir?: string) {
+  /**
+   * `code`: the code folder a person named (left out: the project's own folder), which is from now on the folder that leads to; or a place
+   * that was checked before, or that says why the project has none, which is said and never replaced by a guess.
+   * `dir`: the folder holding the model files (default `<root>/architecture`; drafts live elsewhere).
+   */
+  constructor(root: string, code?: string | CodePlace | null, dir?: string) {
     this.root = path.resolve(root);
-    this.codeRoot = codeRoot ? path.resolve(codeRoot) : this.root;
+    const named = typeof code === "string" && code ? path.resolve(code) : null;
+    const at: CodePlace = typeof code === "object" && code !== null ? code : named === null ? { codeRoot: this.root } : { codeRoot: named, codeReal: realFresh(named) };
+    this.codeRoot = at.codeRoot;
+    this.codeReal = at.codeReal ?? null;
+    this.codeOff = at.codeOff ?? null;
     this.dir = dir ? path.resolve(dir) : path.join(this.root, ARCH_DIR);
     this.wsPath = path.join(this.dir, WORKSPACE_FILE);
     this.scPath = path.join(this.dir, SIDECAR_FILE);

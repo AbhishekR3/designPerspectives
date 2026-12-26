@@ -7,12 +7,20 @@ import { createContext, useContext, useState, type ReactNode } from "react";
 import { Modal } from "../panels/formParts";
 import { Icon } from "./icons";
 import { errorMessage } from "./notify";
+import { CodeOffContext } from "./codeOff";
 
 const LocalFilesContext = createContext<{ canOpen: boolean }>({ canOpen: false });
 
-/** Says whether this request may open files on this computer (`state.can.openLocal`). Outside it, nothing opens. */
-export function LocalFilesProvider({ canOpen, children }: { canOpen: boolean; children: ReactNode }) {
-  return <LocalFilesContext.Provider value={{ canOpen }}>{children}</LocalFilesContext.Provider>;
+/**
+ * Says whether this request may open files on this computer (`state.can.openLocal`; outside it, nothing opens), and why the
+ * project has no code to read, while it has none (`codeOff`, read with `useCodeOff`).
+ */
+export function LocalFilesProvider({ canOpen, codeOff = null, children }: { canOpen: boolean; codeOff?: string | null; children: ReactNode }) {
+  return (
+    <CodeOffContext.Provider value={codeOff}>
+      <LocalFilesContext.Provider value={{ canOpen }}>{children}</LocalFilesContext.Provider>
+    </CodeOffContext.Provider>
+  );
 }
 
 export const useLocalFiles = () => useContext(LocalFilesContext);

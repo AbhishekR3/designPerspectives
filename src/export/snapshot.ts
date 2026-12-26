@@ -113,6 +113,7 @@ const STATE: Clean<AppState> = {
   workspace: "keep",
   root: () => "",
   codeRoot: () => "",
+  codeOff: () => undefined,
   elements: "keep",
   relationships: "keep",
   diagrams: "keep",

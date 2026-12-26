@@ -7,6 +7,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { api } from "../api";
+import { useCodeOff } from "../common/codeOff";
 import { CopyButton } from "../common/CopyButton";
 import { ReferenceLocalButton, useLocalFiles } from "../common/LocalFiles";
 import { errorMessage } from "../common/notify";
@@ -796,6 +797,8 @@ const sameRef = (a: InterviewFileRef, b: InterviewFileRef): boolean => JSON.stri
 export function FileRefs({ files, onChange, onOpenFile }: { files: readonly InterviewFileRef[]; onChange: ((files: InterviewFileRef[]) => void) | null; onOpenFile: OpenFile }) {
   const [picking, setPicking] = useState(false);
   const { canOpen } = useLocalFiles();
+  const codeOff = useCodeOff();
+  const codeOffId = useId();
   const add = (f: InterviewFileRef) => {
     if (!files.some((x) => sameRef(x, f))) onChange?.([...files, f]);
   };
@@ -826,7 +829,14 @@ export function FileRefs({ files, onChange, onOpenFile }: { files: readonly Inte
       {onChange &&
         (files.length < FILES_MAX ? (
           <div className="row wrap">
-            <button type="button" className="small" onClick={() => setPicking(true)} data-testid="iv-add-code-file">
+            <button
+              type="button"
+              className="small"
+              onClick={() => !codeOff && setPicking(true)}
+              aria-disabled={codeOff ? true : undefined}
+              aria-describedby={codeOff ? codeOffId : undefined}
+              data-testid="iv-add-code-file"
+            >
               Add a file of this code
             </button>
             <ReferenceLocalButton
@@ -836,6 +846,11 @@ export function FileRefs({ files, onChange, onOpenFile }: { files: readonly Inte
               }}
               note={homePathText(canOpen)}
             />
+            {codeOff && (
+              <span className="muted small" id={codeOffId}>
+                {codeOff}
+              </span>
+            )}
           </div>
         ) : (
           <p className="muted small">At most {FILES_MAX} files.</p>

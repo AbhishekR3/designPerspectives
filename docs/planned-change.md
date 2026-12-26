@@ -49,6 +49,8 @@ land model and code together. Everything here runs locally; git is the only coll
 - In the app: **Coding plan… → Check against: Branch …** (or the code folder, if the branch is checked out).
 - On the command line: `dp plan <draft> --against feature/audit-log`, or `dp plan <draft> --check`
   for the working copy. Exit code 1 while steps are open, so it can run in CI.
+- The branch is looked up in the repository of the code folder. When model and code are in two repositories
+  (a hub project with its own history or code folder), check out both.
 
 What is checked automatically:
 

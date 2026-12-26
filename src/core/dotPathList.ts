@@ -16,6 +16,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { cannotUse, filesOfList, listText, readListFile, recordedHash, saveHere, sha256, type HereList } from "./acceptedHere.js";
+import { codeFolderNow, NO_CODE_FOLDER, realCodeRoot, type CodePlace } from "./codeFiles.js";
 import { keyDir } from "./credentials.js";
 import { ADDED_DOTS_MAX, BUILT_IN_DOTS, BUILT_IN_ENTRIES, dotRule, entryProblem, NEVER_DOTS, usefulEntries, type DotRule } from "./dotPaths.js";
 import { ModelError } from "./modelEdits.js";
@@ -30,11 +31,10 @@ export const DOTS_NOT_SET_HERE = `The added dot paths in .dp/${LIST.file} were n
 /** The answer without what depends on the request (`canSave`). */
 export type DotPathsState = Omit<DotPaths, "canSave">;
 
-export interface DotPathPlaces {
+/** The code folder is the one the entries are relative to: while there is none, no list counts and none is saved. */
+export interface DotPathPlaces extends CodePlace {
   /** The project folder: its `.dp/` holds the list. */
   projectRoot: string;
-  /** The code folder the entries are relative to. */
-  codeRoot: string;
   /** The files that hold accounts: the users file in use (in a hub, the hub's) and the project's own. */
   usersFiles: readonly string[];
 }
@@ -62,7 +62,9 @@ export function parseAddedDots(v: unknown): string[] {
 
 /** The real paths a list is judged by. */
 interface RealPlaces {
-  code: string;
+  /** Null: there is no code folder now, and `off` says why. */
+  code: string | null;
+  off: string | null;
   users: string[];
   /** dp's own folders, each with the words a refusal names it by. */
   own: { dir: string; name: string; holds: string }[];
@@ -78,18 +80,18 @@ function relIn(dir: string, file: string): string | null {
 }
 
 /** Which entry would open a users file or one of dp's own folders as code (a sentence), or null. */
-function opensPrivate(added: readonly string[], at: RealPlaces): string | null {
+function opensPrivate(added: readonly string[], code: string, at: RealPlaces): string | null {
   if (!added.length) return null;
   /** The entry that opens the file `rel`, unless it is open without the list. */
   const opener = (rel: string): string | undefined => (BUILT_IN_DOTS.file(rel) ? undefined : added.find((e) => dotRule([e.toLowerCase()]).file(rel)));
   for (const file of at.users) {
-    const rel = relIn(at.code, file);
+    const rel = relIn(code, file);
     const entry = rel === null ? undefined : opener(rel);
     if (entry !== undefined) return `"${entry}" would open the users file (accounts and password hashes) as code.`;
   }
   for (const { dir, name, holds } of at.own) {
-    if (relIn(dir, at.code) !== null) return `The code folder is inside ${name}, so no dot path can be added.`;
-    const rel = relIn(at.code, dir);
+    if (relIn(dir, code) !== null) return `The code folder is inside ${name}, so no dot path can be added.`;
+    const rel = relIn(code, dir);
     if (rel === null) continue;
     // Any name in the folder stands for all of them; an entry can also name a dot path inside it.
     const entry = opener(`${rel}/x`) ?? added.find((e) => e.toLowerCase().startsWith(`${rel}/`));
@@ -128,9 +130,11 @@ export class DotPathList {
   constructor(private readonly places: DotPathPlaces) {}
 
   private real(): RealPlaces {
-    const { projectRoot, codeRoot, usersFiles } = this.places;
+    const { projectRoot, usersFiles } = this.places;
+    const off = codeFolderNow(this.places);
     return {
-      code: realLoose(codeRoot),
+      code: off === null ? realCodeRoot(this.places) : null,
+      off,
       users: usersFiles.map(realLoose),
       own: [
         { dir: realLoose(keyDir()), name: "dp's key folder", holds: "its key and its records on this computer" },
@@ -168,12 +172,14 @@ export class DotPathList {
     const list = checked(file.added);
     if ("wrong" in list) return answer([], cannotUse(LIST, list.wrong.replace(/\.$/, "")));
     if (!list.added.length) return answer([], null); // nothing is added, so there is nothing to accept
+    const { code } = real;
+    if (code === null) return answer(list.added, real.off);
     try {
-      if (recordedHash(projectRoot, LIST) !== hashOf(file.bytes, real.code)) return answer(list.added, DOTS_NOT_SET_HERE);
+      if (recordedHash(projectRoot, LIST) !== hashOf(file.bytes, code)) return answer(list.added, DOTS_NOT_SET_HERE);
     } catch (e) {
       return answer(list.added, `dp ignores the added dot paths: ${e instanceof ModelError ? e.message : "this computer's record of them cannot be read."}`);
     }
-    const why = opensPrivate(list.added, real);
+    const why = opensPrivate(list.added, code, real);
     return answer(list.added, why && `dp ignores the added dot paths: ${why}`);
   }
 
@@ -184,10 +190,12 @@ export class DotPathList {
    */
   save(added: readonly string[]): DotPathsState {
     const real = this.real();
-    const why = opensPrivate(added, real) ?? folderAsFile(added, real.code);
+    const { code } = real;
+    if (code === null) throw new ModelError(real.off ?? NO_CODE_FOLDER);
+    const why = opensPrivate(added, code, real) ?? folderAsFile(added, code);
     if (why) throw new ModelError(why);
     const text = listText(added);
-    saveHere(this.places.projectRoot, LIST, text, hashOf(Buffer.from(text), real.code));
+    saveHere(this.places.projectRoot, LIST, text, hashOf(Buffer.from(text), code));
     return this.state();
   }
 }

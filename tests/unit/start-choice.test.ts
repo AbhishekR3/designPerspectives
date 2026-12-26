@@ -43,7 +43,7 @@ import { Client, ok, tmpDir, writeTestUsers } from "./helpers.js";
 
 const ALL: StartId[] = ["code-llm", "code", "empty", "hand-llm", "demo", "adopt", "copy"];
 const folder = (path: string, model: string | null = null, code = true): HubFolder => ({ path, model, code });
-const form = (o: Partial<StartForm> = {}): StartForm => ({ start: "empty", name: null, id: null, folder: null, from: "", onlyPeopleIAdd: false, ...o });
+const form = (o: Partial<StartForm> = {}): StartForm => ({ start: "empty", name: null, id: null, folder: null, from: "", onlyPeopleIAdd: false, ownHistory: false, codeRoot: "", ...o });
 
 describe("the choices", () => {
   it("are seven, in order; a copy only where there is a project to copy", () => {
@@ -94,7 +94,7 @@ describe("the choices", () => {
 
 describe("the folders of the hub", () => {
   const FOLDERS = [folder("shop"), folder("bank", "Bank model", false), folder("teams/cards", "Cards"), folder("new", null, false)];
-  const answer = (more = 0): HubFoldersAnswer => ({ dir: "/srv/hub", folders: FOLDERS, more });
+  const answer = (more = 0): HubFoldersAnswer => ({ dir: "/srv/hub", folders: FOLDERS, repository: null, more });
 
   it("the code choices offer folders that hold something, Adopt those that hold a model", () => {
     expect(foldersFor("code", answer()).map((f) => folderText("code", f))).toEqual(["shop", "teams/cards (it holds the model “Cards”)"]);

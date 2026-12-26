@@ -147,7 +147,7 @@ const LISTED = 20;
 
 /** The code of the version, or why there is none. */
 const codeOf = (input: FindingsInput): OrProblem<{ source: CodeSource; own: (rel: string) => boolean; folder?: string }> =>
-  "problem" in input.code || input.code.source.hasRoot ? input.code : { problem: NO_CODE };
+  "problem" in input.code || input.code.source.hasRoot ? input.code : { problem: input.code.source.off ?? NO_CODE };
 
 /** A stored path as a finding shows it. dp refuses an absolute path; one written by hand is shown by its last name, so no text of a finding holds a path of a computer. */
 function shownPath(p: string): string {
@@ -308,7 +308,7 @@ function codePathsAndKeyCode(input: FindingsInput, idx: Index, notes: string[]):
   };
 
   const keyed = input.keyCode;
-  const unread = keyed === undefined ? "no code file is opened here." : "problem" in keyed ? keyed.problem : keyed.source.hasRoot ? null : NO_CODE;
+  const unread = keyed === undefined ? "no code file is opened here." : "problem" in keyed ? keyed.problem : keyed.source.hasRoot ? null : (keyed.source.off ?? NO_CODE);
   let unreadEntries = false;
   const asked: (KeyCodeCheckInput & { target: ObjectTarget; name: string; found: Found[] })[] = [];
   for (const [id, el] of idx.elements) {

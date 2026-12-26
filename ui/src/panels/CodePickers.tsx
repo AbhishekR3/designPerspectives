@@ -1,5 +1,6 @@
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { useCodeOff } from "../common/codeOff";
 import { api } from "../api";
 import { Modal, useBusy } from "./formParts";
 import { confirmDialog, promptDialog } from "../common/dialogs";
@@ -94,6 +95,8 @@ export function OpenCodeDiagram({ onOpen }: { onOpen(): void }) {
 export function CodePaths({ paths, onSave }: { paths: string[]; onSave(paths: string[]): void }) {
   const [picking, setPicking] = useState(false);
   const [text, setText] = useState("");
+  const codeOff = useCodeOff();
+  const why = useId();
   const add = (p: string) => {
     const v = p.trim();
     if (v && !paths.includes(v)) onSave([...paths, v]);
@@ -116,10 +119,15 @@ export function CodePaths({ paths, onSave }: { paths: string[]; onSave(paths: st
         <button onClick={() => add(text)} disabled={!text.trim()}>
           Add
         </button>
-        <button onClick={() => setPicking(true)} data-testid="code-browse">
+        <button onClick={() => !codeOff && setPicking(true)} aria-disabled={codeOff ? true : undefined} aria-describedby={codeOff ? why : undefined} data-testid="code-browse">
           Browse…
         </button>
       </div>
+      {codeOff && (
+        <p className="muted small edit-only" id={why} data-testid="code-browse-off">
+          {codeOff}
+        </p>
+      )}
       {picking && (
         <CodePicker
           onClose={() => setPicking(false)}
@@ -168,7 +176,10 @@ export function CodeEndPicker({
       live = false;
     };
   }, [ownerId, key]);
+  const codeOff = useCodeOff();
+  const why = useId();
   const choices = files ?? [];
+  // With no code to read, nothing says whether a file is there.
   const listed = !value || choices.includes(value);
   if (readOnly) {
     return (
@@ -180,15 +191,20 @@ export function CodeEndPicker({
   return (
     <label className="field">
       <span>{label}</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)} data-testid={testId}>
+      <select value={value} onChange={(e) => onChange(e.target.value)} aria-describedby={codeOff ? why : undefined} data-testid={testId}>
         <option value="">— not set (guess from imports) —</option>
-        {!listed && <option value={value}>{value} (not found in the code)</option>}
+        {!listed && <option value={value}>{codeOff ? value : `${value} (not found in the code)`}</option>}
         {choices.map((f) => (
           <option key={f} value={f}>
             {f}
           </option>
         ))}
       </select>
+      {codeOff && (
+        <span className="muted small" id={why}>
+          {codeOff}
+        </span>
+      )}
     </label>
   );
 }
@@ -310,6 +326,9 @@ export function FileEditor({
         setError(e instanceof Error ? e.message : String(e));
       }
     });
+  // With no code folder there is only what the draft holds, and the reason in place of the file.
+  const codeOff = useCodeOff();
+  const noOriginal = codeOff ?? NOT_IN_FOLDER;
   const plannedEdit = inDraft && (planned === "changed" || planned === "added") && originalFile !== undefined;
   const versionLabel = atRef
     ? "Earlier version from git, read-only"
@@ -323,7 +342,7 @@ export function FileEditor({
   // The code folder holds this file (so "Open in your editor" has something to open).
   const inFolder = !atRef && (!inDraft || planned === null || planned === "deleted" || (planned === "changed" && originalFile !== null));
   const ext = extOf(path);
-  const canEditor = !masked && canOpen && inFolder && SOURCE_TEXT.includes(ext) && neverReason(ext) === null;
+  const canEditor = content !== null && codeOff === null && !masked && canOpen && inFolder && SOURCE_TEXT.includes(ext) && neverReason(ext) === null;
   const showTab = plannedEdit ? tab : "planned";
   const confirmLeave = useUnsavedGuard(dirty, { scope: "dialog", message: "This file has changes that are not saved.", onDiscard: onClose });
   return (
@@ -366,13 +385,13 @@ export function FileEditor({
           {PLANNED_TEXT[planned]}
         </div>
       )}
-      {inDraft && !readOnly && (
+      {inDraft && !readOnly && content !== null && (
         <div className="draft-note small" data-testid="code-draft-note">
           {planned ? PLANNED_TEXT[planned] : "Saving here plans the change in the draft."} The code folder is only written when the draft is applied.
           <span className="spacer" />
           {planned && (
-            <button className="small" onClick={() => act(() => api.revertCodeFile(path), planned === "added")} data-testid="code-revert">
-              {planned === "added" ? "Drop the new file" : "Revert to the code folder's version"}
+            <button className="small" onClick={() => act(() => api.revertCodeFile(path), planned === "added" || codeOff !== null)} data-testid="code-revert">
+              {planned === "added" ? "Drop the new file" : codeOff !== null ? "Drop the planned edit" : "Revert to the code folder's version"}
             </button>
           )}
           {planned !== "deleted" && planned !== "added" && (
@@ -400,7 +419,7 @@ export function FileEditor({
         <textarea
           className="code-editor"
           readOnly
-          value={originalFile ? originalFile.content : NOT_IN_FOLDER}
+          value={originalFile ? originalFile.content : noOriginal}
           spellCheck={false}
           aria-label="Original (code folder), read-only"
           data-testid="code-original"
@@ -413,7 +432,7 @@ export function FileEditor({
             <textarea
               className="code-editor"
               readOnly
-              value={originalFile ? originalFile.content : NOT_IN_FOLDER}
+              value={originalFile ? originalFile.content : noOriginal}
               spellCheck={false}
               aria-label="Original (code folder), read-only"
               data-testid="code-compare-original"
@@ -429,7 +448,7 @@ export function FileEditor({
         <textarea
           ref={editor}
           className="code-editor"
-          value={content}
+          value={planned === "deleted" && codeOff !== null ? codeOff : content}
           readOnly={frozen}
           spellCheck={false}
           // Ctrl/Cmd+S saves to the draft here; the shortcut of every page (common/saveShortcut.ts) leaves this element alone.
@@ -455,7 +474,7 @@ export function FileEditor({
         />
       )}
       <div className="modal-actions">
-        <span className="muted small">{saved ? "Saved to the draft." : dirty ? "Unsaved changes" : readOnly ? "" : "Ctrl/Cmd+S saves to the draft"}</span>
+        <span className="muted small">{saved ? "Saved to the draft." : dirty ? "Unsaved changes" : readOnly || content === null ? "" : "Ctrl/Cmd+S saves to the draft"}</span>
         {canEditor && (
           <>
             <button type="button" className="small" onClick={() => void run(() => api.openCodeLocal(path))} data-testid="code-open-editor">
@@ -466,7 +485,7 @@ export function FileEditor({
         )}
         <span className="spacer" />
         <button onClick={async () => (await confirmLeave()) && onClose()}>Close</button>
-        {!readOnly && (
+        {!readOnly && content !== null && (
           <button className="primary" onClick={() => void save()} disabled={!canSave} aria-busy={saving} data-testid="code-save">
             Save
           </button>

@@ -32,7 +32,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { checklistPath, ChecklistStore } from "../core/checklist.js";
-import { DiskCode, type CodeGate, type CodeSource } from "../core/codeFiles.js";
+import { diskCodeOf, type CodeGate, type CodeSource } from "../core/codeFiles.js";
 import { withoutOwnFolders } from "../core/codeView.js";
 import { projectCodeGate } from "../assistant/fileGate.js";
 import { createDecision } from "../core/decisions.js";
@@ -467,7 +467,7 @@ function gateFor(main: Project, code: CodeSource): CodeGate {
 export function importToDraft(drafts: Drafts, file: ImportFile, opts: ImportOptions): ImportResult {
   const main = drafts.main;
   main.reloadIfChanged();
-  const code = withoutOwnFolders(main, opts.code ?? new DiskCode(main.codeRoot));
+  const code = withoutOwnFolders(main, opts.code ?? diskCodeOf(main));
   const check = checkImport(file, main, code, file.objects.some((o) => o.keyCode?.length) ? gateFor(main, code) : null, opts.settled);
   if (check.errors.length) throw new ImportRejected(check.errors, check.warnings);
   refuseLinkedOut(main.dir); // before the draft: a refusal leaves nothing behind

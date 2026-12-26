@@ -60,7 +60,7 @@
  * by its key; `connect("db", "letmein")` and `The login: password = letmein` are not), and it does not read binary files or images at all.
  */
 
-import { cleanRel, type CodeSource } from "../core/codeFiles.js";
+import { cleanRel, whyNoCode, type CodeSource } from "../core/codeFiles.js";
 import { NO_DOTS } from "../core/dotPaths.js";
 import { isHidden } from "../core/util.js";
 import type { Intake } from "../import/intake.js";
@@ -193,7 +193,7 @@ export function selectFiles(code: CodeSource, intake: Pick<Intake, "mustNotOpen"
     const rel = cleanRel(rel0);
     const why = closedAsGiven(rel);
     if (why || rel === null) return why;
-    if (!code.hasRoot) return "there is no code folder";
+    if (!code.hasRoot) return whyNoCode(code) ?? "there is no code folder";
     if (code.kind(rel) !== "file") return "it is not a readable file in the code folder";
     return closedByLink(rel);
   };

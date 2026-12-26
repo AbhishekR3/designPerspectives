@@ -138,7 +138,14 @@ export function ImportInterview({ state, route, go, refresh, onOpenDraft, checkl
 
   const scanFailed = iv.failed?.at === "scan" ? iv.failed : null;
   const scanButton = (label: string, primary: boolean) => (
-    <button className={primary ? "primary" : undefined} onClick={() => !busy && void scan()} aria-disabled={busy || undefined} aria-busy={iv.busy === "scan"} data-testid="iv-scan">
+    <button
+      className={primary ? "primary" : undefined}
+      onClick={() => !busy && !state.codeOff && void scan()}
+      aria-disabled={busy || !!state.codeOff || undefined}
+      aria-describedby={state.codeOff ? "iv-code-off" : undefined}
+      aria-busy={iv.busy === "scan"}
+      data-testid="iv-scan"
+    >
       {iv.busy === "scan" ? "Scanning…" : label}
     </button>
   );
@@ -199,6 +206,7 @@ export function ImportInterview({ state, route, go, refresh, onOpenDraft, checkl
         <div className="warn-note iv-note" data-testid="iv-rescan">
           <span>{data.rescan}</span>
           {mayAnswer && scanButton("Scan again", false)}
+          {state.codeOff && <span id="iv-code-off">{state.codeOff}</span>}
         </div>
       )}
       {scanFailed && (
@@ -209,7 +217,7 @@ export function ImportInterview({ state, route, go, refresh, onOpenDraft, checkl
       {!data && !iv.loadError && <p className="muted iv-note">Loading…</p>}
       {data && data.sections === null && (
         <div className="iv-main">
-          <ScanFirst button={mayAnswer ? scanButton("Scan the code", true) : null} />
+          <ScanFirst button={mayAnswer ? scanButton("Scan the code", true) : null} codeOff={state.codeOff} />
         </div>
       )}
       {data?.sections && (
@@ -250,7 +258,7 @@ export function ImportInterview({ state, route, go, refresh, onOpenDraft, checkl
   );
 }
 
-function ScanFirst({ button }: { button: ReactNode }) {
+function ScanFirst({ button, codeOff }: { button: ReactNode; codeOff: string | undefined }) {
   const head = useHeadFocus();
   return (
     <section className="iv-card" data-testid="iv-scan-first">
@@ -258,6 +266,11 @@ function ScanFirst({ button }: { button: ReactNode }) {
         First dp reads the code.
       </h2>
       <p>It reads files only, with no LLM and no network.</p>
+      {codeOff && (
+        <p id="iv-code-off" data-testid="iv-code-off">
+          {codeOff}
+        </p>
+      )}
       {button && <div className="row">{button}</div>}
     </section>
   );

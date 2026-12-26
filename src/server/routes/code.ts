@@ -39,7 +39,21 @@ import fs from "node:fs";
 import type { Hono } from "hono";
 import * as codemod from "../../core/codeMap.js";
 import path from "node:path";
-import { checkSize, cleanRel, codeRel, inProtectedFolder, MAX_BYTES, PROTECTED_MESSAGE, readPath, safePath, shownRel, tooLargeMessage, type CodeSource } from "../../core/codeFiles.js";
+import {
+  checkSize,
+  cleanRel,
+  codeFolderNow,
+  codeRel,
+  inProtectedFolder,
+  MAX_BYTES,
+  OUTSIDE_MESSAGE,
+  PROTECTED_MESSAGE,
+  readPath,
+  safePath,
+  shownRel,
+  tooLargeMessage,
+  type CodeSource,
+} from "../../core/codeFiles.js";
 import { noCodeToSearch, searchCode, searchQuery } from "../../core/codeSearch.js";
 import { parseAddedDots } from "../../core/dotPathList.js";
 import { NO_DOTS } from "../../core/dotPaths.js";
@@ -66,8 +80,9 @@ export function registerCode(app: Hono, ctx: Ctx): void {
     return { draft: s.ref.startsWith("draft:") ? draftId(s.ref) : null, git: s.ref.startsWith("ref:"), code: s.code };
   };
   const inRoot = (rel: string): string => {
-    if (!rel) throw new ModelError("That path is outside the code folder.");
-    if (project.codeRoot === null) throw new ModelError("No code folder is set. Start the app with --code-root <folder>.");
+    if (!rel) throw new ModelError(OUTSIDE_MESSAGE);
+    const off = codeFolderNow(project);
+    if (off !== null) throw new ModelError(off);
     return rel;
   };
   /** The path of a request that writes, plans, reverts or opens a file: never a hidden one. */
@@ -77,7 +92,7 @@ export function registerCode(app: Hono, ctx: Ctx): void {
   /** A path that a code edit (planned or direct) may write: not in the project's own folders. */
   const writeRel = (p: unknown): string => {
     const rel = relOf(p);
-    if (inProtectedFolder(project.codeRoot, rel, [project.dir, path.join(project.root, ".dp")])) throw new ModelError(PROTECTED_MESSAGE);
+    if (inProtectedFolder(project, rel, [project.dir, path.join(project.root, ".dp")])) throw new ModelError(PROTECTED_MESSAGE);
     return rel;
   };
   const draftOnly = (what: string): string => {
@@ -93,9 +108,10 @@ export function registerCode(app: Hono, ctx: Ctx): void {
   app.get("/api/code/tree", (c) => {
     const v = view();
     const at = c.req.query("path") ?? "";
+    if (v.code.off !== undefined) throw new ModelError(v.code.off);
     if (own(at, v.code)) throw new HttpError(404, "No such folder.");
     // On main the code folder's path is checked first, for its messages (no code folder, a path outside it); the listing is of the shown source.
-    if (!v.draft && !v.git) readPath(project.codeRoot, at, v.code.dots ?? NO_DOTS);
+    if (!v.draft && !v.git) readPath(project, at, v.code.dots ?? NO_DOTS);
     return c.json({ entries: codemod.listTree(v.code, at) });
   });
 
@@ -165,7 +181,7 @@ export function registerCode(app: Hono, ctx: Ctx): void {
   /** The code folder's file as it is now, or null (not there, or not readable as text here). */
   const originalOf = (rel: string): CodeFile["original"] => {
     try {
-      const f = codemod.readCodeFile(project.codeRoot, rel);
+      const f = codemod.readCodeFile(project, rel);
       return { content: f.content, mtime: f.mtime };
     } catch {
       return null;
@@ -200,6 +216,23 @@ export function registerCode(app: Hono, ctx: Ctx): void {
     const p = c.req.query("path");
     if (p === undefined) throw new HttpError(422, '"path" is required.');
     const v = view();
+    // What a draft plans is in the draft: it is shown, and can be taken out, while there is no code folder too.
+    if (v.draft && codeFolderNow(project) !== null) {
+      const rel = codeRel(p);
+      const plan = drafts.codePlan(v.draft);
+      const planned = rel ? plan.files().get(rel) : undefined;
+      if (rel && planned) {
+        refuseLarge(plan.size(rel));
+        return c.json({
+          path: rel,
+          content: plan.content(rel) ?? "",
+          mtime: plan.mtime(rel) ?? 0,
+          planned: planned.change,
+          readOnly: !ctx.access(c).can.editThis,
+          original: null,
+        } satisfies CodeFile);
+      }
+    }
     // The path is made clean first (inside the code root, no hidden part the rule closes, never absolute), so the own-folder
     // test sees the path that is read: an absolute path to architecture/ would otherwise pass the test and be read on main.
     const rel = shownRelOf(p, v.code);
@@ -219,11 +252,11 @@ export function registerCode(app: Hono, ctx: Ctx): void {
         refuseLarge(plan.size(rel));
         return c.json({ path: rel, content: plan.content(rel) ?? "", mtime: plan.mtime(rel) ?? 0, planned: planned.change, readOnly, original: originalOf(rel) } satisfies CodeFile);
       }
-      const onDisk = codemod.readCodeFile(project.codeRoot, rel);
+      const onDisk = codemod.readCodeFile(project, rel);
       return c.json({ ...onDisk, planned: planned?.change ?? null, readOnly, ...(planned ? { original: { content: onDisk.content, mtime: onDisk.mtime } } : {}) } satisfies CodeFile);
     }
     // Main: the code folder's file, never saved from here (CODE_ON_MAIN).
-    return c.json({ ...codemod.readCodeFile(project.codeRoot, rel), planned: null, readOnly: true } satisfies CodeFile);
+    return c.json({ ...codemod.readCodeFile(project, rel), planned: null, readOnly: true } satisfies CodeFile);
   });
 
   app.put("/api/code/file", async (c) => {
@@ -237,12 +270,12 @@ export function registerCode(app: Hono, ctx: Ctx): void {
     const planned = plan.files().get(rel);
     const current = disk.read(rel);
     if (!planned && current === null) throw new ModelError("No such file. Use New file to plan a new one.");
-    const curMtime = planned && planned.change !== "deleted" ? plan.mtime(rel) : current === null ? null : codemod.readCodeFile(project.codeRoot, rel).mtime;
+    const curMtime = planned && planned.change !== "deleted" ? plan.mtime(rel) : current === null ? null : codemod.readCodeFile(project, rel).mtime;
     if (mtime !== null && curMtime !== null && Math.abs(curMtime - mtime) > 0.001) {
       throw new ModelError("The file changed since you opened it. Reopen it to see the new version.");
     }
     plan.write(rel, str(b.content), current);
-    return c.json({ path: rel, mtime: plan.mtime(rel) ?? (current === null ? 0 : codemod.readCodeFile(project.codeRoot, rel).mtime) });
+    return c.json({ path: rel, mtime: plan.mtime(rel) ?? (current === null ? 0 : codemod.readCodeFile(project, rel).mtime) });
   });
 
   /** Plan a new file (drafts only). */
@@ -288,7 +321,10 @@ export function registerCode(app: Hono, ctx: Ctx): void {
   app.post("/api/code/revert", async (c) => {
     const b = await objBody(c);
     const id = draftOnly("Reverting files");
-    drafts.codePlan(id).revert(relOf(b.path));
+    // Only the draft is touched, so this works while there is no code folder too.
+    const rel = codeRel(str(b.path));
+    if (!rel) throw new ModelError(OUTSIDE_MESSAGE);
+    drafts.codePlan(id).revert(rel);
     return ok(c);
   });
 
@@ -303,7 +339,7 @@ export function registerCode(app: Hono, ctx: Ctx): void {
     const rel = relOf(b.path); // inside the code root, no hidden part
     // The project's own folders are not code (owner answer 5): the viewer does not show their files, so none opens here either.
     if (own(rel)) throw new ModelError(NO_FILE);
-    const target = safePath(project.codeRoot, rel); // inside the code root with links followed, no hidden part there either
+    const target = safePath(project, rel); // inside the code root with links followed, no hidden part there either
     let real: string;
     let stat: fs.Stats;
     try {

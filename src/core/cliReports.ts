@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { checklistPath, ChecklistStore } from "./checklist.js";
-import { DiskCode } from "./codeFiles.js";
+import { diskCodeOf } from "./codeFiles.js";
 import { ownFolderTest } from "./codeView.js";
 import { keyCodeListText } from "./keyCode.js";
 import { computeFindings, dataAccess, longSamples, type ComputedFindings, type FindingsInput } from "./findingChecks.js";
@@ -77,6 +77,8 @@ export interface CheckOptions {
   comments?: boolean;
   /** Say "the code folder" in the lines instead of its absolute path: for text that leaves this computer (BMO's prompts). */
   noFolderPath?: boolean;
+  /** Warn when there is no code folder to check against, with the reason: nothing that is mapped to code was checked then. Only `dp check` asks. */
+  saysNoCode?: boolean;
   /**
    * Check the key code of every element (`dp.code.key`, COD-15) against this code, through this gate (the caller builds it:
    * `projectCodeGate` in src/assistant/fileGate.ts; core never imports the assistant). Absent: no key-code lines at all (the
@@ -163,7 +165,7 @@ export function checkProject(main: Project, opts: CheckOptions = {}): CheckResul
   } catch {
     /* comments that cannot be read: their own checks report them */
   }
-  const source = new DiskCode(main.codeRoot);
+  const source = diskCodeOf(main);
   const rules = rulesFor(main, opts);
   const run = computeFindings({
     workspace: main.workspace,
@@ -173,7 +175,7 @@ export function checkProject(main: Project, opts: CheckOptions = {}): CheckResul
     rules,
     tagGroups: main.sidecar.tagGroups,
     characteristics: main.sidecar.characteristics,
-    code: { source, own: ownFolderTest(main, source), folder: opts.noFolderPath ? undefined : main.codeRoot },
+    code: { source, own: ownFolderTest(main, source), folder: opts.noFolderPath ? undefined : (main.codeRoot ?? undefined) },
     keyCode: opts.keyCode,
     scan: { root: main.root },
     attachments: { store: new AttachmentStore(attachmentsPath(main.root), { readOnly: true }), sources: refSourcesOf(main, drafts, comments), refs: projectRefs },
@@ -194,7 +196,7 @@ export function checkProject(main: Project, opts: CheckOptions = {}): CheckResul
   const result: CheckResult = {
     errors: [...modelErrors, ...lines("error")],
     modelErrors,
-    warnings: lines("warning"),
+    warnings: [...(opts.saysNoCode && source.off !== undefined ? [`No code: ${source.off}`] : []), ...lines("warning")],
     infos,
     findings: run.items.map((i) => i.finding),
     acknowledged: run.items.filter((i) => i.finding.acknowledged).length,

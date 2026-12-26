@@ -730,6 +730,10 @@
         {
           "flags": "--name <name>",
           "value": "required"
+        },
+        {
+          "flags": "--own-history",
+          "value": "none"
         }
       ]
     },
@@ -880,6 +884,10 @@
       ],
       "name": "dp serve",
       "options": [
+        {
+          "flags": "--accept-code-folders",
+          "value": "none"
+        },
         {
           "default": [],
           "flags": "--allow-host <name>",
@@ -1311,8 +1319,18 @@
       "permission": "handler"
     },
     {
+      "method": "PATCH",
+      "path": "/api/hub/projects/:id",
+      "permission": "handler"
+    },
+    {
       "method": "GET",
       "path": "/api/hub/projects/:id/removal",
+      "permission": "open"
+    },
+    {
+      "method": "GET",
+      "path": "/api/hub/projects/:id/settings",
       "permission": "open"
     },
     {

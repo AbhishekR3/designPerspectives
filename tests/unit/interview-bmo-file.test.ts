@@ -9,8 +9,10 @@ import { keepForCards, madeText, NOT_KEPT, type KeepRun } from "../../src/assist
 import { CONVERSATION_KEY_FILE } from "../../src/assistant/localKey.js";
 import type { SentValues } from "../../src/assistant/redact.js";
 import { ChecklistStore, checklistPath } from "../../src/core/checklist.js";
-import { DiskCode } from "../../src/core/codeFiles.js";
+import { DiskCode, diskCodeOf } from "../../src/core/codeFiles.js";
+import { Drafts } from "../../src/core/drafts.js";
 import { createElement, updateElement } from "../../src/core/modelEdits.js";
+import { Project } from "../../src/core/project.js";
 import { evidencePath } from "../../src/import/scan.js";
 import { ensureImportGitignore, importDir, readIntake, writeIntake } from "../../src/import/intake.js";
 import { interviewResponse, loadInterview, scanMark } from "../../src/import/importStatus.js";
@@ -638,6 +640,30 @@ describe("the page with BMO's answers", () => {
     expect(code()).toMatchObject({ card: "c3:api/src/prices~files", value: [{ path: "api/src/prices/sale.ts" }] });
     fs.rmSync(path.join(w.dir, "api/src/prices/sale.ts"));
     expect(code()).toBeUndefined();
+  });
+
+  it("goes on offering key code while there is no code folder to look for its files in", () => {
+    const w = new Kept();
+    w.change({ "api/src/orders/take.ts": "export {};\n", "api/src/prices/list.ts": "export {};\n", "api/src/prices/sale.ts": "export {};\n" });
+    w.say("c2:api", "yes").bring("c2");
+    const inApi = { level: "c3", container: "api" };
+    const prices = part("Prices", { type: "component", parent: "api", codePaths: ["api/src/prices"] });
+    const keyCode = [{ path: "api/src/prices/list.ts" }];
+    w.keep(file({ level: "c3", objects: [{ ...prices, keyCode }] }), { run: inApi });
+    const gone = path.join(tmpDir(), "code");
+    for (const place of [
+      { codeRoot: null, codeOff: "Nobody has confirmed this folder." },
+      { codeRoot: gone, codeReal: gone },
+    ]) {
+      const main = new Project(w.dir, place);
+      const drafts = new Drafts(main);
+      const code = (): unknown => loadInterview(main, drafts).bmo!.suggestions.find((s) => s.field === "code");
+      expect(code()).toMatchObject({ card: "c3:api/src/prices~files", value: keyCode });
+      // Nor does an answer that adds nothing take the place of the one with these files.
+      const next = keepForCards({ project: main, drafts, disk: diskCodeOf(main) }, { ...ASKED, ...inApi }, file({ level: "c3", objects: [prices] }), [], NOTHING_SENT);
+      expect(next).toMatchObject({ text: "This answer adds nothing new. BMO's earlier suggestions stay." });
+      expect(code()).toMatchObject({ value: keyCode });
+    }
   });
 
   it("an answer with only such key code has nothing left to say, so one that adds nothing takes its place", () => {

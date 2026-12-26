@@ -19,15 +19,15 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { DiskCode, type CodeGate, type CodeSource } from "../core/codeFiles.js";
-import { ownFolderTest } from "../core/codeView.js";
+import { diskCodeOf, type CodeGate, type CodeSource } from "../core/codeFiles.js";
+import { ownFolderTest, type ProjectFolders } from "../core/codeView.js";
 import { readIgnore } from "../import/analysis.js";
 import { importDir, intakePath, readIntake, type Intake } from "../import/intake.js";
 import { redactText, selectFiles, type FileSelector } from "./redact.js";
 
 /** What a gate is built from: the project's folders and the code of the version shown. A `BmoEnv` is one. */
 export interface GateEnv {
-  project: { readonly root: string; readonly codeRoot: string };
+  project: ProjectFolders;
   view: { readonly code: CodeSource };
 }
 
@@ -91,7 +91,7 @@ export function searchGate(env: GateEnv): CodeGate | { problem: string } {
  * The gate of `dp check` for a project: its code folder (or `code`, for a test) and the file gate over it, or why there is
  * none. The result is `CheckOptions.keyCode` (src/core/cliReports.ts).
  */
-export function projectCodeGate(project: GateEnv["project"], code: CodeSource = new DiskCode(project.codeRoot)): { source: CodeSource; gate: CodeGate } | { problem: string } {
+export function projectCodeGate(project: GateEnv["project"], code: CodeSource = diskCodeOf(project)): { source: CodeSource; gate: CodeGate } | { problem: string } {
   const gate = searchGate({ project, view: { code } });
   return "problem" in gate ? gate : { source: code, gate };
 }

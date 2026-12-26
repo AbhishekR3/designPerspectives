@@ -10,12 +10,11 @@
 import type { Context } from "hono";
 import { projectCodeGate } from "../assistant/fileGate.js";
 import { projectRefs, versionRefs, type RefSources } from "../core/attachmentRefs.js";
-import { NO_CODE, READ_MANY_MAX_BYTES, type CodeSource } from "../core/codeFiles.js";
+import { READ_MANY_MAX_BYTES, type CodeSource } from "../core/codeFiles.js";
 import { SEARCH_BUDGET_MS } from "../core/codeSearch.js";
 import { ownFolderTest } from "../core/codeView.js";
 import { indexOrNull } from "../core/designReview.js";
 import { computeFindings, type ComputedFindings, type FindingsInput } from "../core/findingChecks.js";
-import { GitTimeout } from "../core/gitRun.js";
 import type { Index } from "../core/modelEdits.js";
 import { Project } from "../core/project.js";
 import { readRules } from "../core/rules/settings.js";
@@ -102,13 +101,7 @@ export function findingsRunner(ctx: Ctx): FindingsRunner {
         review,
       };
     }
-    let code: CodeSource;
-    try {
-      code = ctx.gitCodes.at(ref.slice("ref:".length));
-    } catch (e) {
-      if (e instanceof GitTimeout) throw e; // not known, so not shown as a version without code
-      code = NO_CODE; // the code folder is in another repository without that ref
-    }
+    const code = ctx.gitCodes.of(ref.slice("ref:".length));
     return {
       code: codeAt(code),
       keyCode: keyCodeAt(code, first),

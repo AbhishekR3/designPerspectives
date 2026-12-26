@@ -5,10 +5,10 @@
  */
 
 import { diffModels, type Snapshot } from "./diff.js";
-import { logFor, parentOf, type GitModels } from "./git.js";
+import { logFor, parentOf, resolveRef, type GitModels } from "./git.js";
 import { emptySidecar } from "./designPerspectivesFile.js";
 import { rolesOnDisk } from "./roles.js";
-import type { Project } from "./project.js";
+import { NotFound, type Project } from "./project.js";
 import { emptyWorkspace } from "./workspace.js";
 import type { ChangeSummary, HistoryChange, HistoryEntry, HistoryItem } from "../shared/types.js";
 
@@ -45,6 +45,18 @@ export function uncommitted(project: Project, models: GitModels): ChangeSummary 
     return diffModels(models.at("HEAD"), now, "HEAD").summary;
   } catch {
     return null; // no commit yet
+  }
+}
+
+/** Whether the model is in a repository in which nothing was committed yet. */
+export function noCommitYet(models: GitModels): boolean {
+  const repo = models.get();
+  if (!repo) return false;
+  try {
+    resolveRef(repo, "HEAD");
+    return false;
+  } catch (e) {
+    return e instanceof NotFound; // git that did not answer in time says nothing
   }
 }
 

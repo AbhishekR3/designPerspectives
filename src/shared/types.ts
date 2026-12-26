@@ -373,8 +373,11 @@ export interface Diagram {
   code?: {
     ownerName: string;
     paths: string[];
+    /** Code paths that nothing is at. Empty when there is no code to read (`hasRoot` false). */
     missing: string[];
     hasRoot: boolean;
+    /** Why there is no code to read for the version shown, as a sentence; only when `hasRoot` is false. Not in a static export. */
+    off?: string;
     truncated: boolean;
     /** Imports of the files shown that match several files, so dp draws no line for them (at most AMBIGUOUS_MAX, in file and line order); missing when there is none. */
     ambiguous?: AmbiguousImport[];
@@ -1168,7 +1171,7 @@ export interface CodeFile {
   readOnly: boolean;
   /**
    * In a draft, for a file with a planned edit (Wave 16b): the code folder's file as it is now, to compare with the plan;
-   * null when it is not there (a planned new file) or cannot be read as text. Absent for a file with no planned edit, on main
+   * null when it is not there (a planned new file), cannot be read as text, or there is no code folder to read it from. Absent for a file with no planned edit, on main
    * and at a git ref.
    */
   original?: { content: string; mtime: number } | null;
@@ -1473,7 +1476,10 @@ export interface ChecklistResponse {
 export interface AppState {
   workspace: { name: string; description: string };
   root: string;
-  codeRoot: string;
+  /** The code folder, or null when there is none to read (`codeOff`). */
+  codeRoot: string | null;
+  /** Why there is no code to read, as a sentence (HUB-04). Not there while the code folder can be used. */
+  codeOff?: string;
   elements: ElementSummary[];
   relationships: Relationship[];
   diagrams: DiagramInfo[];
@@ -2127,6 +2133,8 @@ export interface BacktrackResult {
   until: string | null;
   /** False when the code folder or the model is not in a git repository, or its repository does not have the git version shown. */
   codeHistory: boolean;
+  /** Why there is no code to read for the version shown, as a sentence; missing while there is. */
+  codeOff?: string;
   modelHistory: boolean;
   /** Why some history is missing, in words (git took too long). Null: none is, as far as dp knows. */
   historyProblem: string | null;
@@ -2215,7 +2223,7 @@ export interface HubInfo {
   readOnly: boolean;
 }
 
-/** `POST /api/hub/projects` (body `{id, name?, path?, template?, from?, adopt?, expectModel?, brought?, onlyPeopleIAdd?}`): the new project's ID. */
+/** `POST /api/hub/projects` (body `{id, name?, path?, template?, from?, adopt?, expectModel?, brought?, onlyPeopleIAdd?, ownHistory?, codeRoot?, leadsTo?, shared?}`): the new project's ID. */
 export interface NewProjectAnswer {
   id: string;
   /** Set when the body asked for "only people I add" (SEC-05): the creator's role in the new project (one that holds
@@ -2233,15 +2241,32 @@ export interface ProjectRemovalPreview {
   madeByDp: boolean;
   /** The whole folder would go; otherwise only `architecture/` and `.dp/`. */
   whole: boolean;
+  /** The project's code folder, when it is in a folder that dp created, which stays for that reason (HUB-05); null otherwise. */
+  codeInside: string | null;
   /** hub.json says the project was made with "Only people I add" (SEC-05): adding it back the same way needs that box again. */
   onlyPeopleIAdd: boolean;
   /** Every path the delete would remove, relative to the hub folder when inside it, otherwise absolute; empty when refused. */
   paths: string[];
   /** Why the files cannot be deleted (the project can still be removed from the hub), or null. */
   refused: string | null;
+  /** The project's own git history (a `.git` in its folder), or null when it has none. */
+  history: ProjectHistoryRemoval | null;
 }
 
-/** `DELETE /api/hub/projects/:id` (body `{deleteFiles?, paths?}`, `paths` as the preview gave them). */
+/** What a removal with files does to the git history in the project's folder (DRF-07, HUB-05). */
+export interface ProjectHistoryRemoval {
+  /** Commits in it, on every branch. */
+  commits: number;
+  /** The history goes with the files. */
+  goes: boolean;
+  /** Why it stays, as a sentence (only when `goes` is false). */
+  why?: string;
+  /** Stands for all it holds now: the current branch, every branch, tag and stash. The delete request sends it back as `historyState`:
+   *  when something was added since, that answers 409. Null: nothing was ever committed. */
+  state: string | null;
+}
+
+/** `DELETE /api/hub/projects/:id` (body `{deleteFiles?, paths?, historyState?}`, `paths` and `history.state` as the preview gave them). */
 export interface ProjectRemovalAnswer {
   removed: string;
   /** Paths deleted, written as in the preview. */
@@ -2275,6 +2300,43 @@ export interface BroughtSettingsAnswer {
   also?: string[];
 }
 
+/** `GET /api/hub/projects/:id/settings` and the answer of `PATCH /api/hub/projects/:id` (body `{codeRoot, leadsTo?, shared?}`): a project's code folder in a hub (HUB-04). */
+export interface HubProjectSettings {
+  id: string;
+  name: string;
+  /** The project's folder as hub.json writes it. */
+  folder: string;
+  /** The code folder as hub.json writes it (relative to the hub, or absolute), or null: the project's own folder. */
+  codeRoot: string | null;
+  /** The code folder dp means, relative to the hub when inside it, otherwise absolute. */
+  codeFolder: string;
+  /** Why dp shows no code from it, as a sentence, or null. */
+  problem: string | null;
+  /** `problem` is only that nobody confirmed the folder on the computer that runs dp: choosing the same folder again there confirms it. */
+  toConfirm?: true;
+  /** Other projects of the hub that read the same code, or a part of it, by name. */
+  sharedWith: string[];
+  /** This request comes from the computer that runs dp, so a folder outside the hub can be chosen too. */
+  anywhere: boolean;
+  /** Open drafts that hold planned code edits: their paths will mean files in the new folder. */
+  plannedCode: number;
+}
+
+/** The 409 answer when other projects already read the code folder that was asked for; sending `shared: true` chooses it all the same. */
+export interface SharedCodeAnswer {
+  detail: string;
+  sharedWith: string[];
+}
+
+/**
+ * The 409 answer when a code folder outside the hub is a link, or below one: `leadsTo` is the folder it really is. Sending the same
+ * request with `leadsTo` set to exactly that path chooses it.
+ */
+export interface LeadsToAnswer {
+  detail: string;
+  leadsTo: string;
+}
+
 /** `GET /api/hub/folders`: folders inside the hub a new project can use (never one that is a project already). */
 export interface HubFoldersAnswer {
   /** The hub's folder on the computer that runs dp. */
@@ -2286,7 +2348,11 @@ export interface HubFoldersAnswer {
     model: string | null;
     /** It holds something besides `architecture/` and `.dp/`. */
     code: boolean;
+    /** It has a `.git` of its own, so dp makes no history there. Not there when it has none. */
+    git?: true;
   }[];
+  /** The name of the git repository the hub's folder is in (every project's history is kept there), or null. */
+  repository: string | null;
   /** How many more there are (at most 200 are listed). */
   more: number;
 }
@@ -2299,6 +2365,8 @@ export interface HubProject {
   path: string;
   /** Set when the project's model cannot be loaded. */
   error: string | null;
+  /** Why dp shows no code for this project (HUB-04): with the folder for a person with `hub.admin`, in general words for others. */
+  codeProblem?: string;
   /** The hub's shared catalog. */
   catalog: boolean;
   /** The signed-in user's role in this project (null when sign-in is off). */
@@ -2543,6 +2611,8 @@ export interface HistoryList {
     project: string;
     git: boolean;
     uncommitted: ChangeSummary | null;
+    /** It is in a repository that has no commit yet: the first one is waiting. */
+    noCommitYet: boolean;
     /** This person may commit its main model from dp: they hold `commit` there, and the server may write. */
     mayCommit: boolean;
   }[];

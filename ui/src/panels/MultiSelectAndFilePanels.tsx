@@ -1,4 +1,5 @@
 import { isExport } from "../exportMode";
+import { codePanelNote, notFoundPaths } from "../common/codeOff";
 import { useEffect, useId, useRef, useState } from "react";
 import { api } from "../api";
 import { CodePaths, NewPlannedFile } from "./CodePickers";
@@ -379,6 +380,8 @@ export function CodeDiagramPanel(p: Common & { linkedOnly?: LinkedFilesOnly; onR
   const isRel = state.relationships.some((r) => r.id === ownerId);
   const owner = isRel ? state.relationships.find((r) => r.id === ownerId)! : state.elements.find((e) => e.id === ownerId)!;
   if (!owner || !diagram.code) return null;
+  const noCode = codePanelNote(diagram.code, state.codeOff ?? null, isExport());
+  const notFound = notFoundPaths(diagram.code, isExport());
   const save = (paths: string[]) => mutate(() => (isRel ? api.updateRelationship(ownerId, { codePaths: paths }) : api.updateElement(ownerId, { codePaths: paths })));
   return (
     <div className="panel-body" data-testid="code-panel">
@@ -395,11 +398,15 @@ export function CodeDiagramPanel(p: Common & { linkedOnly?: LinkedFilesOnly; onR
         {CODE_COVERAGE}
       </p>
       {p.linkedOnly?.offered && <LinkedOnly linked={p.linkedOnly} />}
-      {!diagram.code.hasRoot && (isExport() ? <p className="muted">Code files are not part of this snapshot.</p> : <p className="error">No code folder is set. Start with --code-root.</p>)}
+      {noCode && (
+        <p className={isExport() ? "muted" : "warning"} data-testid="code-panel-off">
+          {noCode}
+        </p>
+      )}
       <Fields>
         <CodePaths paths={diagram.code.paths} onSave={save} />
       </Fields>
-      {diagram.code.missing.length > 0 && !isExport() && <p className="warning">Not found in the code folder: {diagram.code.missing.join(", ")}</p>}
+      {notFound.length > 0 && <p className="warning">Not found in the code folder: {notFound.join(", ")}</p>}
       {diagram.code.truncated && <p className="muted small">Only the first files are shown.</p>}
       <AmbiguousImports
         list={diagram.code.ambiguous ?? []}

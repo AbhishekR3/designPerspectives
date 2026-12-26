@@ -1010,6 +1010,7 @@ export default function App({
           mayImport: state.can.import,
           mayDraft: state.can.createDraft,
           mayBmo: state.permissions.includes("bmo.run"),
+          codeOff: state.codeOff,
         })
       : null;
   /** A page or the chat lies over the card: nothing under them may take the focus. A wide canvas has room beside the chat. */
@@ -1470,7 +1471,7 @@ export default function App({
   );
 
   return (
-    <LocalFilesProvider canOpen={!!state.can.openLocal}>
+    <LocalFilesProvider canOpen={!!state.can.openLocal} codeOff={exportView ? null : (state.codeOff ?? null)}>
       <StickyContext.Provider value={stickyUi}>
         <div className={`app${leftOpen ? "" : " left-closed"}`} style={{ gridTemplateColumns }}>
           {leftOpen ? (
@@ -2088,7 +2089,7 @@ export default function App({
                     )
                   ) : (
                     <div className="empty-hint" data-testid="empty-hint">
-                      {emptyHint(diagram.level, state.readOnly)}
+                      {emptyHint(diagram.level, state.readOnly, !!diagram.code && !diagram.code.hasRoot)}
                     </div>
                   )}
                 </div>

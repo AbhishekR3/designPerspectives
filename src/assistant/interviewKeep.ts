@@ -121,7 +121,7 @@ function whatStays(
   if (!earlier) return null;
   const { plan, inputs } = loadInterview(project, drafts, { bmo: false });
   if (!plan || !inputs) return null;
-  const said = (all: BmoKept["runs"]) => suggest({ base: plan, inputs, kept: { runs: all, problem: null }, workspace, scan: run.scan, there: (rel) => disk.kind(rel) === "file" });
+  const said = (all: BmoKept["runs"]) => suggest({ base: plan, inputs, kept: { runs: all, problem: null }, workspace, scan: run.scan, code: disk });
   const gives = ({ made }: ReturnType<typeof said>): boolean => (made.get(section)?.suggestions ?? 0) + (made.get(section)?.extras ?? 0) > 0;
   try {
     const [before, now] = [said(runs), said({ ...runs, [section]: run })];

@@ -7,7 +7,7 @@
  */
 
 import path from "node:path";
-import { inFolders, type CodeEntry, type CodeSource, type FileListOptions, type SkipTest } from "./codeFiles.js";
+import { inFolders, realCodeRoot, type CodeEntry, type CodePlace, type CodeSource, type FileListOptions, type SkipTest } from "./codeFiles.js";
 import { ownFolders } from "./project.js";
 import { realLoose } from "./util.js";
 
@@ -32,6 +32,9 @@ export function hideFolders(source: CodeSource, hidden: SkipTest): CodeSource {
     },
     get label() {
       return inner.label;
+    },
+    get off() {
+      return inner.off;
     },
     get dots() {
       return inner.dots;
@@ -75,11 +78,17 @@ export function hideFolders(source: CodeSource, hidden: SkipTest): CodeSource {
   return out;
 }
 
-/** Whether a path of `code` (relative to the code root) lies in the project's own folders. */
-export function ownFolderTest(project: { readonly root: string; readonly codeRoot: string }, code: CodeSource): SkipTest {
+/** A project's folder and its code folder. */
+export interface ProjectFolders extends CodePlace {
+  readonly root: string;
+}
+
+/** Whether a path of `code` (relative to the code root) lies in the project's own folders. Without a code folder nothing does. */
+export function ownFolderTest(project: ProjectFolders, code: CodeSource): SkipTest {
   const hidden = hiddenBy(code);
   if (hidden) return hidden;
-  const codeRoot = realLoose(project.codeRoot);
+  const codeRoot = realCodeRoot(project);
+  if (codeRoot === null) return () => false;
   const folders = ownFolders(realLoose(project.root), codeRoot);
   // Where a folder really is, asked of the disk too: a source says nothing about a link into a dot folder, which its rule may open.
   const real = folders.map((f) => path.relative(codeRoot, realLoose(path.join(codeRoot, f))));
@@ -87,5 +96,4 @@ export function ownFolderTest(project: { readonly root: string; readonly codeRoo
 }
 
 /** `code` without the project's own folders. Made for each use: a folder made since still counts. */
-export const withoutOwnFolders = (project: { readonly root: string; readonly codeRoot: string }, code: CodeSource): CodeSource =>
-  hiddenBy(code) ? code : hideFolders(code, ownFolderTest(project, code));
+export const withoutOwnFolders = (project: ProjectFolders, code: CodeSource): CodeSource => (hiddenBy(code) ? code : hideFolders(code, ownFolderTest(project, code)));

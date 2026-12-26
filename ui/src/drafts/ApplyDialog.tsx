@@ -1,6 +1,7 @@
 /** Confirm applying a draft, and the draft's coding plan. */
 import { useEffect, useId, useRef, useState } from "react";
 import { api, ApiError } from "../api";
+import { useCodeOff } from "../common/codeOff";
 import { errorMessage } from "../common/notify";
 import { applyCommitText, applyingText, applyPreviewCommit, commitSays } from "../common/commitText";
 import { Modal } from "../panels/formParts";
@@ -74,7 +75,11 @@ export function ApplyDialog({
   const [conflicts, setConflicts] = useState<Conflict[]>([]);
   const [busy, setBusy] = useState(false);
   // A draft with a branch has its code written there, so the planned edits are not written to the working copy unless asked for.
-  const [withCode, setWithCode] = useState(!branch);
+  const [wanted, setWithCode] = useState(!branch);
+  // With no code folder the planned edits cannot be written: only the model can be applied.
+  const codeOff = useCodeOff();
+  const codeOffId = useId();
+  const withCode = wanted && codeOff === null;
   useEffect(() => {
     // The answers of an earlier choice (conflicts, an error) do not belong to this one.
     setPreview(null);
@@ -219,9 +224,22 @@ export function ApplyDialog({
         {!preview && !error && <p className="muted">Checking…</p>}
         {preview && preview.code.length > 0 && (
           <label className="check" title="Without this, only the model changes are applied; write the code yourself (see the coding plan)">
-            <input type="checkbox" checked={withCode} disabled={busy} onChange={(e) => setWithCode(e.target.checked)} data-testid="apply-with-code" />
+            <input
+              type="checkbox"
+              checked={withCode}
+              disabled={busy}
+              aria-disabled={codeOff ? true : undefined}
+              aria-describedby={codeOff ? codeOffId : undefined}
+              onChange={(e) => !codeOff && setWithCode(e.target.checked)}
+              data-testid="apply-with-code"
+            />
             Also write the {preview.code.length} planned code edit{preview.code.length === 1 ? "" : "s"} to the code folder
           </label>
+        )}
+        {codeOff && preview && preview.code.length > 0 && (
+          <p className="small" id={codeOffId} data-testid="apply-code-off">
+            {codeOff}
+          </p>
         )}
         {!withCode && preview && preview.code.length > 0 && (
           <p className="muted small" data-testid="apply-code-dropped">
@@ -385,7 +403,9 @@ function codeSpans(line: string) {
 export function PlanDialog({ state, draftId, onClose, onSaved }: { state: AppState; draftId: string; onClose(): void; onSaved(): void }) {
   const draft = state.drafts.find((d) => d.id === draftId);
   const [branch, setBranch] = useState(draft?.branch ?? "");
-  const [against, setAgainst] = useState<string>(draft?.branch && state.git ? `ref:${draft.branch}` : "disk");
+  const [chosen, setAgainst] = useState<string>(draft?.branch && state.git ? `ref:${draft.branch}` : "disk");
+  // With no code folder there is nothing to check against.
+  const against = state.codeOff ? "none" : chosen;
   const [plan, setPlan] = useState<CodingPlan | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -466,13 +486,24 @@ export function PlanDialog({ state, draftId, onClose, onSaved }: { state: AppSta
         </label>
         <label className="field inline">
           <span>Check against</span>
-          <select value={against} onChange={(e) => setAgainst(e.target.value)} data-testid="plan-against">
+          <select value={against} onChange={(e) => setAgainst(e.target.value)} aria-describedby={state.codeOff ? "plan-code-off" : undefined} data-testid="plan-against">
             <option value="none">Not checked</option>
-            <option value="disk">The code folder (working copy)</option>
-            {state.git && draft?.branch && <option value={`ref:${draft.branch}`}>Branch {draft.branch}</option>}
+            <option value="disk" disabled={!!state.codeOff}>
+              The code folder (working copy)
+            </option>
+            {state.git && draft?.branch && (
+              <option value={`ref:${draft.branch}`} disabled={!!state.codeOff}>
+                Branch {draft.branch}
+              </option>
+            )}
           </select>
         </label>
       </div>
+      {state.codeOff && (
+        <p className="small" id="plan-code-off" data-testid="plan-code-off">
+          {state.codeOff}
+        </p>
+      )}
       {!plan && !error && (
         <p className="muted" data-testid="plan-loading">
           Checking…

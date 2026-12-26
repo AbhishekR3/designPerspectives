@@ -12,7 +12,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { ChecklistStore, checklistPath } from "../core/checklist.js";
-import { DiskCode, type CodeSource } from "../core/codeFiles.js";
+import { diskCodeOf, type CodeSource } from "../core/codeFiles.js";
 import { atomicWrite, isHidden, lineBreaksAsSpaces, terminalLine, trimSlashes } from "../core/util.js";
 import { logError } from "../core/logContext.js";
 import type { Drafts } from "../core/drafts.js";
@@ -332,7 +332,7 @@ export function loadInterview(project: Project, drafts: Drafts, o: { bmo?: boole
     // With no container on main the scan finds its roots by itself, so it would find the same ones again.
     inputs: scanInputs(intake, onMain.length ? onMain.map((r) => r || ".") : additionsOf(evidence).inputs.roots, foldersAddedBack(file)),
     stale: isStale(evidence),
-    rootName: path.basename(project.codeRoot),
+    rootName: path.basename(project.codeRoot ?? project.root),
     ...givenName(project),
     openDrafts: openDrafts(drafts, file),
     ledger: readLedger(ledgerPath(project.dir)),
@@ -358,9 +358,8 @@ function withBmo(project: Project, inputs: InterviewInputs, base: InterviewPlan)
   const some = Object.keys(kept.runs).length > 0;
   if (!some && !kept.problem && !questions.length && !Object.keys(inputs.file.answers).some((id) => id.startsWith("bmo:"))) return {};
   const scan = some ? scanMark(root) : "";
-  const code = new DiskCode(project.codeRoot);
   try {
-    const { bmo, found, made } = suggest({ base, inputs, kept, workspace: project.workspace, scan, there: (rel) => code.kind(rel) === "file" });
+    const { bmo, found, made } = suggest({ base, inputs, kept, workspace: project.workspace, scan, code: diskCodeOf(project) });
     if (!questions.length && !Object.keys(found).length) return { bmo, made };
     const now: InterviewInputs = { ...inputs, bmo: { found, questions } };
     return { inputs: now, plan: planInterview(now), bmo, made };
@@ -376,7 +375,7 @@ function givenName(project: Project): { projectName?: string } {
   const name = lineBreaksAsSpaces(project.workspace.name ?? "")
     .trim()
     .slice(0, NAME_CHARS);
-  const folders = [project.root, project.codeRoot].map((p) => nameSlug(path.basename(p)));
+  const folders = [project.root, project.codeRoot ?? project.root].map((p) => nameSlug(path.basename(p)));
   return name && ![...folders, "workspace"].includes(nameSlug(name)) ? { projectName: name } : {};
 }
 
@@ -600,7 +599,10 @@ function containersOnMain(project: Project): string[][] {
 
 /** Walk the code, write `evidence.json` and `analysis.json`. Refused with a ModelError while the intake file has errors. */
 export function scanProject(project: Project, drafts: Drafts, code: CodeSource, own?: (rel: string) => boolean): { evidence: Evidence; analysis: Analysis } {
-  if (!code.hasRoot) throw new ModelError("There is no code folder to scan.");
+  const hasCode = (): void => {
+    if (!code.hasRoot) throw new ModelError(code.off ?? "There is no code folder to scan.");
+  };
+  hasCode();
   const { intake, errors } = readIntake(project.root);
   if (errors.length) throw new ModelError(`The intake has problems, so the scan is not run: ${errors.map((e) => terminalLine(e.path ? `${e.path} ${e.message}` : e.message)).join("; ")}`);
   // One that cannot be read says nothing of what it closes; `readIntake` takes it for none.
@@ -610,6 +612,7 @@ export function scanProject(project: Project, drafts: Drafts, code: CodeSource, 
   const addBack = foldersAddedBack(readInterview(project.root).file);
   const containers = containersOnMain(project);
   const evidence = scanRepo(code, intake, { containerRoots: containers.flat(), containers, addBack, ...(own ? { own } : {}) });
+  hasCode(); // a folder that went away meanwhile would leave less than there is, over the last scan
   writeEvidence(project.root, evidence);
   const analysis = currentAnalysis(project, drafts, intake)!.analysis;
   writeAnalysis(project.root, analysis);

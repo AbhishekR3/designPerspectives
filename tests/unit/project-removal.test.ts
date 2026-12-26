@@ -10,6 +10,7 @@ import { AttachmentStore, attachmentsPath, COPY_OVER_CAP, MAX_PROJECT_BYTES } fr
 import { checkProject } from "../../src/core/cliReports.js";
 import { caseInsensitiveDisk } from "../../src/core/util.js";
 import { JPEG, PDF, PNG } from "./attachmentFiles.js";
+import { git } from "./commitFixture.js";
 import { Client, ok, tmpDir } from "./helpers.js";
 
 afterEach(() => {
@@ -99,9 +100,12 @@ describe("what the delete step may take", () => {
     const dir = newHub();
     const { hub } = createHubApp(dir);
     const demo = path.join(dir, "demo");
-    expect(hub.removalPlan("demo")).toEqual({ folder: demo, madeByDp: true, whole: true, paths: [demo], refused: null });
+    // The demo has a made-up git history, which goes with its folder: whoever deletes it says which state of it they were shown.
+    const commits = Number(git(demo, "rev-list", "--count", "HEAD"));
+    const plan = hub.removalPlan("demo");
+    expect(plan).toEqual({ folder: demo, madeByDp: true, whole: true, codeInside: null, paths: [demo], history: { commits, goes: true, state: expect.any(String) }, refused: null });
     const log = quiet();
-    expect(await hub.removeProject("demo", { deleteFiles: true, expected: [demo], who: "sam" })).toEqual({ deleted: [demo], failed: [] });
+    expect(await hub.removeProject("demo", { deleteFiles: true, expected: [demo], historyState: plan.history?.state, who: "sam" })).toEqual({ deleted: [demo], failed: [] });
     expect(fs.existsSync(demo)).toBe(false);
     expect(listed(dir)).toEqual([]);
     expect(fs.existsSync(path.join(dir, "catalog", "architecture"))).toBe(true);
@@ -316,7 +320,18 @@ describe("the routes", () => {
     const { app } = createHubApp(dir);
     const c = new Client("", {}, app);
     const preview = (await c.get("/api/hub/projects/demo/removal")).json();
-    expect(preview).toEqual({ id: "demo", name: "Demo bank", folder: "demo", madeByDp: true, whole: true, onlyPeopleIAdd: false, paths: ["demo"], refused: null });
+    expect(preview).toEqual({
+      id: "demo",
+      name: "Demo bank",
+      folder: "demo",
+      madeByDp: true,
+      whole: true,
+      codeInside: null,
+      onlyPeopleIAdd: false,
+      paths: ["demo"],
+      refused: null,
+      history: { commits: expect.any(Number), goes: true, state: expect.any(String) },
+    });
     expect((await c.get("/api/hub/projects/catalog/removal")).status).toBe(422);
     expect((await c.get("/api/hub/projects/nope/removal")).status).toBe(404);
     expect((await c.req("DELETE", "/api/hub/projects/demo", { deleteFiles: "yes" })).status).toBe(422);
@@ -324,8 +339,14 @@ describe("the routes", () => {
     const changed = await c.req("DELETE", "/api/hub/projects/demo", { deleteFiles: true, paths: ["demo/architecture"] });
     expect(changed.status).toBe(409);
     expect(changed.json().detail).toBe("The files to delete changed since the list was shown. Look again.");
+    // Its git history goes too, so the request also says which state of it the preview gave: left out 422, another one 409.
+    const all = { deleteFiles: true, paths: preview.paths };
+    expect((await c.req("DELETE", "/api/hub/projects/demo", all)).status).toBe(422);
+    expect((await c.req("DELETE", "/api/hub/projects/demo", { ...all, historyState: 7 })).status).toBe(422);
+    for (const historyState of [null, "0".repeat(64)]) expect((await c.req("DELETE", "/api/hub/projects/demo", { ...all, historyState })).status, String(historyState)).toBe(409);
+    expect(fs.existsSync(path.join(dir, "demo", ".git"))).toBe(true);
     quiet();
-    const done = await c.req("DELETE", "/api/hub/projects/demo", { deleteFiles: true, paths: preview.paths });
+    const done = await c.req("DELETE", "/api/hub/projects/demo", { ...all, historyState: preview.history.state });
     expect(done.json()).toEqual({ removed: "demo", deleted: ["demo"], failed: [] });
     expect(fs.existsSync(path.join(dir, "demo"))).toBe(false);
     // With no body: unlisted, files kept (here: nothing left to list).

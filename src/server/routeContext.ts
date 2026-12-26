@@ -6,13 +6,12 @@ import type { Context, MiddlewareHandler } from "hono";
 import * as diagrams from "../core/diagrams.js";
 import { diffModels } from "../core/diff.js";
 import { Drafts } from "../core/drafts.js";
-import { DiskCode, NO_CODE, type CodeSource } from "../core/codeFiles.js";
+import { codeFolderNow, DiskCode, diskCodeOf, type CodePlace, type CodeSource } from "../core/codeFiles.js";
 import { hideFolders } from "../core/codeView.js";
 import type { DotRule } from "../core/dotPaths.js";
 import { DotPathList } from "../core/dotPathList.js";
 import { ownFolderTest } from "../assistant/fileGate.js";
 import { currentBranch, GitCodes, GitModels, gitUserName, listRefs } from "../core/git.js";
-import { GitTimeout } from "../core/gitRun.js";
 import { isoDay } from "../shared/decisionAlerts.js";
 import { decisionSummary } from "../core/decisions.js";
 import { CredentialStore, type KeySource } from "../core/credentials.js";
@@ -89,6 +88,16 @@ export interface Access {
   canDiscard: (d: DraftInfo) => boolean;
   /** Whether the user may change the draft: its model, planned code, title and details. */
   canEdit: (d: DraftInfo) => boolean;
+  /** Whether the user may see where on this computer a code folder of its own is (in a hub: `hub.admin`). */
+  codePath: boolean;
+}
+
+/** The code folder as the person may see it: in a hub, one apart from the project can be anywhere on this computer, so only people who run the hub get its whole path, and everyone else its name. */
+function shownCodeRoot(project: Project, access: Access | undefined): Pick<AppState, "codeRoot" | "codeOff"> {
+  const { root, codeRoot } = project;
+  const codeOff = codeFolderNow(project);
+  if (codeRoot === null || codeOff !== null) return { codeRoot: null, ...(codeOff === null ? {} : { codeOff }) };
+  return { codeRoot: codeRoot === root || access?.codePath !== false ? codeRoot : path.basename(codeRoot) };
 }
 
 /** `wrong`: the IDs of the checklist's assumptions marked wrong (`wrongIds`), for each decision's `assumptionsWrong`. */
@@ -148,7 +157,7 @@ export function state(project: Project, readOnly = false, sel?: Selection, draft
     styles: Object.fromEntries(Object.entries(sc.styles).map(([k, v]) => [k, styleData(v) as Style])),
     canUndo: (editable?.undoStack.length ?? 0) > 0,
     canRedo: (editable?.redoStack.length ?? 0) > 0,
-    codeRoot: project.codeRoot,
+    ...shownCodeRoot(project, access),
     sections: [...SECTIONS],
     readOnly: !can.editThis,
     readOnlyServer: readOnly,
@@ -246,7 +255,8 @@ export function strList(v: unknown, what: string): string[] {
 // ---------------------------------------------------------------- the shared context
 
 export interface AppOptions {
-  codeRoot?: string | null;
+  /** The code folder: one a person named, or a place that was checked before, or that says why the project has none (HUB-04; a sentence that everyone who may open it can read). Default: the project's own folder. */
+  codeRoot?: string | CodePlace | null;
   readOnly?: boolean;
   /** Users file for sign-in (default `<root>/.dp/users.json`; sign-in is off when it does not exist). */
   usersFile?: string | null;
@@ -393,7 +403,7 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
   const project = new Project(root, opts.codeRoot);
   const auth = opts.auth ?? new Auth(root, { usersFile: opts.usersFile, readOnly, codeRoot: project.codeRoot, now: opts.now, limits: opts.authLimits });
   // A single project's Auth refuses such a file itself; a hub's looks at the hub folder, not at each project's code folder.
-  if (opts.auth && readableAsCode(project.codeRoot, auth.file)) {
+  if (opts.auth && project.codeRoot !== null && readableAsCode(project.codeRoot, auth.file)) {
     throw new HttpError(500, "This project cannot be opened: the hub's users file is inside its folder, where dp could show it as code. Someone with access to the server must move that file.");
   }
   const now = opts.now ?? Date.now;
@@ -405,9 +415,10 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
   // rebase after a partial apply). Outside a request (no selection) there is no person, and nothing is recorded.
   const drafts = new Drafts(project, gitUserName(project.dir), { changedBy: () => selection.getStore()?.person ?? null, now });
   const gitModels = new GitModels(project.dir);
-  const gitCodes = new GitCodes(opts.noCode ? null : project.codeRoot);
-  const disk = new DiskCode(opts.noCode ? null : project.codeRoot);
-  const dotPaths = new DotPathList({ projectRoot: project.root, codeRoot: project.codeRoot, usersFiles: [auth.file, usersPath(project.root)] });
+  const gitCodes = new GitCodes(opts.noCode ? null : project);
+  const disk = opts.noCode ? new DiskCode(null) : diskCodeOf(project);
+  const { codeRoot, codeReal, codeOff } = project;
+  const dotPaths = new DotPathList({ projectRoot: project.root, codeRoot, codeReal, codeOff, usersFiles: [auth.file, usersPath(project.root)] });
   const ok = (c: Context) => c.json({ ok: true });
   let credentials = opts.credentials;
   if (!credentials) {
@@ -423,7 +434,7 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
   /** A version's code without the project's own folders (`hideFolders`): what every reader of the version's code sees. The test is made per call, so a folder made since still counts. */
   const shown = (code: CodeSource): CodeSource => hideFolders(code, ownFolderTest(project, code));
   /** The code folder as a request shows it. `dots`: the dot paths that count now (`dotPaths.rule()`), asked once per request, so both sides of a comparison have the same. */
-  const shownDisk = (dots: DotRule): CodeSource => shown(new DiskCode(disk.root, dots));
+  const shownDisk = (dots: DotRule): CodeSource => shown(disk.withDots(dots));
 
   const sel = (): Selection =>
     selection.getStore() ?? {
@@ -457,14 +468,7 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     if (ref.startsWith("ref:")) {
       const name = ref.slice("ref:".length);
       const snap = gitModels.at(name);
-      let code: CodeSource;
-      try {
-        code = gitCodes.at(name, dots);
-      } catch (e) {
-        if (e instanceof GitTimeout) throw e; // not known, so not shown as a version without code
-        code = NO_CODE; // the code folder is in another repository without that ref
-      }
-      return [snap, `Git: ${name} (${snap.sha.slice(0, 7)})${snap.present ? "" : ", no model"}`, shown(code)];
+      return [snap, `Git: ${name} (${snap.sha.slice(0, 7)})${snap.present ? "" : ", no model"}`, shown(gitCodes.of(name, dots))];
     }
     throw new HttpError(422, `Unknown model version "${ref}".`);
   };
@@ -519,6 +523,7 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
       defaultLens: defaultLensFor(w),
       canDiscard: (d) => permissions(w, `draft:${d.id}`, d.author ?? null).discardDraft,
       canEdit: (d) => permissions(w, `draft:${d.id}`, d.author ?? null).editThis,
+      codePath: !opts.projectId || decide("hub.admin", w, "main") === null,
     };
   };
 

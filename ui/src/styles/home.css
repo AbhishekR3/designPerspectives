@@ -572,12 +572,22 @@ a.home-link:hover {
 .p-card-wrap > .p-card {
   flex: 1;
 }
-.p-card-remove {
+.p-card-tools {
   position: absolute;
   top: var(--space-2);
   right: var(--space-2);
+  display: flex;
+  gap: var(--space-2);
+}
+/* They lie over the card's picture. The element in the selector beats `button.ghost`, which has no ground of its own. */
+.p-card-tools button {
   background: var(--float);
   border: 1px solid var(--line);
+}
+.p-card-settings {
+  min-height: 24px;
+}
+.p-card-remove {
   opacity: 0;
   transition: opacity 0.1s;
 }
@@ -595,6 +605,52 @@ a.home-link:hover {
 .remove-project-paths code {
   font-family: var(--mono, monospace);
   word-break: break-all;
+}
+
+.p-row-tools {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+/* A project without its code (HUB-04): the icon and the words, never the colour alone. */
+.p-code-problem {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  margin: 0;
+  color: var(--amber);
+  overflow-wrap: anywhere;
+}
+.p-code-problem svg {
+  flex: none;
+  margin-top: 2px;
+}
+.settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.settings-form p,
+.settings-form ul {
+  margin: 0;
+}
+.settings-form ul {
+  padding-left: var(--space-5);
+}
+.settings-form p,
+.settings-form code {
+  overflow-wrap: anywhere;
+}
+.settings-form > button {
+  align-self: flex-start;
+}
+.start-history p {
+  margin: var(--space-1) 0 0;
+}
+.start-form input[aria-disabled="true"],
+[data-testid="apply-with-code"][aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: default;
 }
 
 /* The New project dialog (HUB-01). */

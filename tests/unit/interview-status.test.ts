@@ -188,7 +188,7 @@ describe("with a plan made by hand", () => {
       scan();
       const none = loadInterview(project, drafts).inputs!;
       expect(none.inputs).toEqual(additionsOf(none.evidence).inputs);
-      expect(none.rootName).toBe(path.basename(project.codeRoot));
+      expect(none.rootName).toBe(path.basename(project.root));
 
       const code = shop();
       const ws = JSON.parse(fs.readFileSync(path.join(code.dir, "architecture", "workspace.json"), "utf-8"));

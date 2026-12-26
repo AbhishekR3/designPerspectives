@@ -302,6 +302,7 @@ function alreadyRead(code: CodeSource, texts: ReadonlyMap<string, string | null>
   return {
     hasRoot: code.hasRoot,
     label: code.label,
+    off: code.off,
     dots: code.dots,
     kind: (rel) => code.kind(rel),
     list: (rel) => code.list(rel),
@@ -541,6 +542,7 @@ function trace(ws: Workspace, code: CodeSource, gate: GateOrProblem, src: Histor
     recentDays: days,
     since: new Date(since).toISOString(),
     until: src.modelSha === null ? null : new Date(now).toISOString(),
+    ...(code.off === undefined ? {} : { codeOff: code.off }),
     codeHistory: Boolean(src.codeDir && logFor(src.codeDir, ["."], 1, src.codeSha).length),
     modelHistory: Boolean(src.modelDir && src.modelAt && logFor(src.modelDir, ["workspace.json"], 1, src.modelSha).length),
     historyProblem: (src.codeDir && slowGit(src.codeDir)) || (src.modelDir && slowGit(src.modelDir)) || null,

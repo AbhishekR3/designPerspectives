@@ -7,7 +7,7 @@
  */
 
 import path from "node:path";
-import { GitCode, MAX_BYTES, NO_CODE, type CodeSource } from "./codeFiles.js";
+import { codeFolderNow, GitCode, MAX_BYTES, NO_CODE, noCode, type CodeAt, type CodePlace, type CodeSource } from "./codeFiles.js";
 import { COMMENTS_DIR, threadsFromFiles } from "./comments.js";
 import { DECISIONS_DIR, parseDecision } from "./decisions.js";
 import { BUILT_IN_DOTS, type DotRule } from "./dotPaths.js";
@@ -302,16 +302,21 @@ export function commentsAtSha(repo: Repo, sha: string): CommentThread[] | null {
   return threadsFromFiles(threads, single).threads;
 }
 
-/** The code folder as it is at a ref (the code folder may be in another repository than the model). */
+/** The code folder as it is at a ref (the code folder may be in another repository than the model). Git is asked in the folder itself, so not while that is gone or leads to another place. */
 export class GitCodes {
   private cache = new Map<string, GitCode>();
   private repo: Repo | null = null;
+  private readonly place: CodePlace;
 
-  constructor(readonly codeRoot: string | null) {}
+  constructor(code: CodeAt) {
+    this.place = code === null || typeof code === "string" ? { codeRoot: code } : code;
+  }
 
   /** The code folder's repository, looked for until there is one (see `GitModels.get`). */
   private get(): Repo | null {
-    if (!this.repo && this.codeRoot !== null) this.repo = findRepo(this.codeRoot);
+    const { codeRoot } = this.place;
+    if (codeRoot === null || codeFolderNow(this.place) !== null) return null;
+    this.repo ??= findRepo(codeRoot);
     return this.repo;
   }
 
@@ -327,10 +332,36 @@ export class GitCodes {
     }
   }
 
-  /** The code at `ref`. `dots`: which dot paths it reads and lists; the sources of one commit share what git was asked (`GitCode.withDots`). */
+  /**
+   * The code of the version `ref` of the model, for whatever shows or compares it. A code folder in another repository, where nothing has
+   * that name, has no code to show for it, and says so.
+   */
+  of(ref: string, dots: DotRule = BUILT_IN_DOTS): CodeSource {
+    try {
+      return this.at(ref, dots);
+    } catch (e) {
+      if (e instanceof GitTimeout) throw e; // not known, so not shown as a version without code
+      return noCode(
+        e instanceof NotFound
+          ? `The repository of the code folder has no "${ref}", so this version has no code to show.`
+          : `Git cannot read the code folder at "${ref}", so this version has no code to show.`,
+      );
+    }
+  }
+
+  /** No code in any version, and why. A `GitTimeout` when git did not say in time whether there is a repository. */
+  private none(): CodeSource {
+    const { codeRoot, codeOff } = this.place;
+    if (codeRoot === null) return codeOff ? noCode(codeOff) : NO_CODE;
+    const off = codeFolderNow(this.place);
+    if (off === null) checkPaused(codeRoot);
+    return noCode(off ?? "The code folder is not in a git repository, so this version has no code to show.");
+  }
+
+  /** The code at `ref`; throws when the code folder's repository does not have it. `dots`: which dot paths it reads and lists; the sources of one commit share what git was asked (`GitCode.withDots`). */
   at(ref: string, dots: DotRule = BUILT_IN_DOTS): CodeSource {
     const repo = this.get();
-    if (!repo) return NO_CODE;
+    if (!repo) return this.none();
     const sha = resolveRef(repo, ref);
     let c = this.cache.get(sha);
     if (!c) {

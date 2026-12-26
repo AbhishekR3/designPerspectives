@@ -44,7 +44,7 @@ import { checkPaste } from "../src/assistant/pasteCheck.js";
 import { BmoInvalid, destinationOf, parseSelectors, planOptionsOf, planTask, previewOf, runBmo, type BmoEnv } from "../src/assistant/runTask.js";
 import { readSettings, requireLlmOn } from "../src/assistant/settings.js";
 import { preview, sizeRefusal } from "../src/assistant/tasks.js";
-import { DiskCode } from "../src/core/codeFiles.js";
+import { diskCodeOf, type DiskCode } from "../src/core/codeFiles.js";
 import { Drafts } from "../src/core/drafts.js";
 import { gitUserName } from "../src/core/git.js";
 import { keyCodeListText } from "../src/core/keyCode.js";
@@ -195,7 +195,7 @@ async function main(): Promise<void> {
   const { mode, dir, body } = parseArgs(process.argv.slice(2));
   const project = new Project(dir, null);
   const drafts = new Drafts(project);
-  const disk = new DiskCode(project.codeRoot);
+  const disk = diskCodeOf(project);
   if (body.task === undefined || CARD_TASKS.includes(body.task)) return mode === "write" ? writeImport({ project, drafts, disk }, body) : checkImportReply({ project, drafts, disk }, body.task);
   // The model on disk, as the routes build it for X-DP-Model: main (src/server/routes/bmo.ts, `env`). With --local-file, the
   // picked file is read as the server reads it where dp runs on this computer and the request comes from it.

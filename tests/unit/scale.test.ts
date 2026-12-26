@@ -30,7 +30,17 @@ import { laterCards, planInterview } from "../../src/import/interview.js";
 import { scanRepo } from "../../src/import/scan.js";
 import { accessMatrix } from "../../src/shared/dataAccess.js";
 import { PRESET_IDS, RULE_IDS } from "../../src/shared/rules.js";
-import { CHECKLIST_RULES, type CharacteristicsResponse, type CommitState, type DesignReviewResponse, type FindingsResponse, type ImportFile, type MetricsResponse } from "../../src/shared/types.js";
+import {
+  CHECKLIST_RULES,
+  type CharacteristicsResponse,
+  type CommitState,
+  type DesignReviewResponse,
+  type FindingsResponse,
+  type HubFoldersAnswer,
+  type HubInfo,
+  type ImportFile,
+  type MetricsResponse,
+} from "../../src/shared/types.js";
 import { stableJson } from "../../src/core/util.js";
 import { dumpWorkspace, readWorkspace } from "../../src/core/workspace.js";
 import { DEFAULT_CHARACTERISTICS } from "../../src/core/designPerspectivesFile.js";
@@ -41,7 +51,7 @@ import { planSplit } from "../../src/assistant/turns.js";
 import { levelSetup } from "../../src/assistant/importTasks.js";
 import { mergedImport } from "../../src/assistant/importParts.js";
 import { createApp } from "../../src/server/app.js";
-import { createHubApp } from "../../src/server/hub.js";
+import { acceptHubCode, createHubApp } from "../../src/server/hub.js";
 import { Client, client } from "./helpers.js";
 import { envOf, importFile, scanShop, serviceObject, shopDir } from "./importPartsFixture.js";
 import { between, BmoWalk, item, thing } from "./interviewBmoFixture.js";
@@ -128,6 +138,9 @@ const BASE_BUDGET = {
   // repository that holds it.
   commitFirst: 2_200, // measured 366 to 436 ms, four runs, load average 6 to 8: every file of the model folder is read and hashed
   commitFolders: 4_000, // measured 716 to 770 ms, four runs, load average 4 to 5: 6,000 files of the last commit that are folders now, with long names. A search through all files for each of them took 47 s for 9,000
+  // Wave 17b, arm64, Apple M6, 2026-12-25, four runs: a hub of 100 projects that each name a code folder, half of them outside the hub.
+  hubCode: 250, // measured 31 to 34 ms: GET /api/hub after hub.json changed (1,600 ms when each project's folders were asked of the disk for every other one); floor
+  hubChoose: 250, // measured 34 to 38 ms: a person looks at one project's settings, chooses another folder and opens the New project dialog; floor
   commitSecond: 1_400, // measured 231 to 264 ms, at least 5x like the first: the same again, with the IDs kept
 };
 const BUDGET = Object.fromEntries(Object.entries(BASE_BUDGET).map(([k, v]) => [k, v * scaleFactor])) as typeof BASE_BUDGET;
@@ -396,6 +409,48 @@ describe("notices: 5,000 comment threads on model M, and a hub of 20 projects (W
       for (const p of body.projects) expect(p.total).toBe(100);
     } finally {
       for (const h of hubs) await h.close();
+    }
+  });
+});
+
+describe("a hub of 100 projects that each name a code folder (Wave 17b)", () => {
+  it("answers GET /api/hub after a change of hub.json, and a person who chooses a folder", { timeout: TIMEOUT }, async () => {
+    const top = fs.realpathSync.native(tmp());
+    vi.stubEnv("XDG_CONFIG_HOME", path.join(top, "config"));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const dir = path.join(top, "hub");
+    const projects = Array.from({ length: 100 }, (_, i) => {
+      initProject(path.join(dir, `p${i}`), { name: `Project ${i}` });
+      const code = i % 2 ? path.join(dir, "repos", `r${i}`) : path.join(top, "code", `r${i}`);
+      fs.mkdirSync(path.join(code, "src"), { recursive: true });
+      return { id: `p${i}`, path: `p${i}`, codeRoot: i % 2 ? `repos/r${i}` : code };
+    });
+    fs.mkdirSync(path.join(dir, "repos", "free"));
+    const write = (name: string): void => fs.writeFileSync(path.join(dir, "hub.json"), JSON.stringify({ version: 1, name, projects }));
+    write("Hub");
+    expect(acceptHubCode(dir)).toMatchObject({ refused: false });
+    const { app, hub } = createHubApp(dir, { localAdmin: true });
+    try {
+      const c = new Client("", {}, app).from("127.0.0.1").header("X-DP-Local", "1");
+      const look = async (): Promise<HubInfo> => (await c.get("/api/hub")).json();
+      await look(); // opens every project, which is not what is measured
+      let n = 0;
+      const info = await timedBest("hub of 100 code folders, GET /api/hub", BUDGET.hubCode, () => {
+        write(`Hub ${"x".repeat(++n)}`); // another size, so dp reads it again
+        return look();
+      });
+      expect(info.name).toBe(`Hub ${"x".repeat(n)}`);
+      expect(info.projects.filter((p) => p.codeProblem)).toEqual([]);
+      const folders = await timedBest("hub of 100 code folders, choosing one", BUDGET.hubChoose, async () => {
+        expect((await c.get("/api/hub/projects/p1/settings")).json().problem).toBeNull();
+        expect((await c.patch("/api/hub/projects/p1", { codeRoot: n++ % 2 ? "repos/r1" : "repos/r1/src" })).status).toBe(200);
+        return (await c.get("/api/hub/folders")).json() as HubFoldersAnswer;
+      });
+      expect(folders.folders.map((f) => f.path)).toEqual(["repos/free"]);
+    } finally {
+      await hub.close();
+      log.mockRestore();
+      vi.unstubAllEnvs();
     }
   });
 });

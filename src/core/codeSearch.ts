@@ -476,6 +476,7 @@ export function searchCode(source: CodeSource, gate: CodeGate, query: string, op
 
 function search(source: CodeSource, gate: CodeGate, query: string, opts: CodeSearchOptions): CodeSearchResult {
   const q = searchQuery(query);
+  if (source.off !== undefined) throw new ModelError(source.off); // "no file holds it" would not be true
   const limit = limitOf(opts.limit);
   const scope = opts.scope ?? null;
   const now = opts.now ?? (() => performance.now());

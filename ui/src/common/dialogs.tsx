@@ -78,6 +78,8 @@ function DialogView({ req }: { req: Request }) {
   // The focus starts on a button, below the message: without this a screen reader says the title and the button only.
   const messageId = useId();
   const message = req.kind === "confirm" ? req.message : undefined;
+  // The lists are part of what is asked (which folder, which projects), so they are read out with the message.
+  const described = !!message || (req.kind === "confirm" && !!req.lists?.length);
 
   /** When the dialog came up, on the clock of the key events. */
   const [since] = useState(() => performance.now());
@@ -100,23 +102,23 @@ function DialogView({ req }: { req: Request }) {
   });
 
   return (
-    <Modal title={req.title} onClose={() => finish(false)} testId="dialog" describedBy={message ? messageId : undefined}>
-      {message && (
-        <p className="dialog-message" id={messageId}>
-          {message}
-        </p>
+    <Modal title={req.title} onClose={() => finish(false)} testId="dialog" describedBy={described ? messageId : undefined}>
+      {described && (
+        <div id={messageId}>
+          {message && <p className="dialog-message">{message}</p>}
+          {req.kind === "confirm" &&
+            req.lists?.map((l) => (
+              <section className="dialog-list" key={l.title}>
+                <h3>{l.title}</h3>
+                <ul>
+                  {l.items.map((x, i) => (
+                    <li key={i}>{x}</li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+        </div>
       )}
-      {req.kind === "confirm" &&
-        req.lists?.map((l) => (
-          <section className="dialog-list" key={l.title}>
-            <h3>{l.title}</h3>
-            <ul>
-              {l.items.map((x, i) => (
-                <li key={i}>{x}</li>
-              ))}
-            </ul>
-          </section>
-        ))}
       {req.kind === "prompt" && (
         <label className="field">
           {req.label && <span>{req.label}</span>}

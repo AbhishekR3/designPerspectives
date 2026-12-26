@@ -40,7 +40,7 @@
 
 import { createHash } from "node:crypto";
 import path from "node:path";
-import { cleanRel, filesOf, type CodeGate, type CodeSource } from "../core/codeFiles.js";
+import { cleanRel, filesOf, realCodeRoot, whyNoCode, type CodeGate, type CodeSource } from "../core/codeFiles.js";
 import { withoutOwnFolders } from "../core/codeView.js";
 import { ImportReader } from "../core/importReader.js";
 import { diagramOf, diffModels } from "../core/diff.js";
@@ -889,7 +889,7 @@ function extrasFor(
   if (o.code && paths.length) {
     if (!showsCode) leftOut.push({ what: "code excerpts", reason: `lens: the lens "${o.lensName ?? "of this task"}" does not show code`, block: "code" });
     else if (gate && "problem" in gate) leftOut.push({ what: "code excerpts", reason: `not opened: ${gate.problem}`, block: "code" });
-    else if (!env.view.code.hasRoot) leftOut.push({ what: "code excerpts", reason: `not opened: there is no code to read in ${env.view.code.label}`, block: "code" });
+    else if (!env.view.code.hasRoot) leftOut.push({ what: "code excerpts", reason: `not opened: ${whyNoCode(env.view.code) ?? `there is no code to read in ${env.view.code.label}`}`, block: "code" });
     else if (gate) {
       const cap = o.noCodeCap ? Infinity : Math.min(o.codeCap ?? Infinity, gate.intake.settings.passBudgetTokens, o.codeRoom ?? Infinity);
       // In a small context window one file may take half of the room: a longer one is cut there, and not left out whole.
@@ -941,10 +941,11 @@ function extrasFor(
   if (o.docs && gate && (o.terms.length || o.selectedDocs?.length)) {
     if ("problem" in gate) leftOut.push({ what: "Markdown docs", reason: `not opened: ${gate.problem}`, block: "docs" });
     else if (env.view.code.hasRoot) {
+      const codeRoot = realCodeRoot(env.project);
       const d = docItems(env.view.code, gate.gate, {
         terms: o.terms.slice(0, MAX_DOC_TERMS),
         // The walk does not go into them; the gate refuses them anyway (a picked doc, a link), on the real path too.
-        skip: ownFolders(realLoose(env.project.root), realLoose(env.project.codeRoot)),
+        skip: codeRoot === null ? [] : ownFolders(realLoose(env.project.root), codeRoot),
         ...(o.selectedDocs ? { selected: o.selectedDocs } : {}),
       });
       if (d.items.length) out.docs = d.items;
@@ -1367,7 +1368,7 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
       if (!idx.elements.has(sel.element)) throw new ModelError(`There is no element "${sel.element}" in this version of the model.`);
       const s = elementSummary(idx, sel.element);
       if (!s.codePaths.length) throw new ModelError(`"${s.name}" has no code paths, so there is no code to propose from: map its code first.`);
-      if (!env.view.code.hasRoot) throw new ModelError(`There is no code to read in ${env.view.code.label}: this version of the model has no code folder.`);
+      if (!env.view.code.hasRoot) throw new ModelError(env.view.code.off ?? `There is no code to read in ${env.view.code.label}: this version of the model has no code folder.`);
       // The code is the whole of this task: when dp cannot tell which files are closed (the import intake or ignore list
       // cannot be read), it is refused before anything is built, rather than sending a prompt with no code.
       const gate = searchGate(env);
@@ -1402,7 +1403,7 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
       if (!idx.elements.has(sel.element)) throw new ModelError(`There is no element "${sel.element}" in this version of the model.`);
       const s = elementSummary(idx, sel.element);
       if (!s.codePaths.length) throw new ModelError(`"${s.name}" has no code paths, so there are no imports to ask about: map its code first.`);
-      if (!env.view.code.hasRoot) throw new ModelError(`There is no code to read in ${env.view.code.label}: this version of the model has no code folder.`);
+      if (!env.view.code.hasRoot) throw new ModelError(env.view.code.off ?? `There is no code to read in ${env.view.code.label}: this version of the model has no code folder.`);
       // Without the gate dp cannot tell which files are closed, so nothing is read.
       const gate = searchGate(env);
       if ("problem" in gate) throw new ModelError(`Unclear imports cannot be asked about now: ${gate.problem}`);

@@ -51,10 +51,10 @@ import path from "node:path";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { matchedRoutes } from "hono/route";
-import { BUILT_IN_DOTS } from "../core/dotPaths.js";
+import { readableAsCode } from "../core/codeFiles.js";
 import { logError } from "../core/logContext.js";
 import { rolesFor, usedRoles } from "../core/roles.js";
-import { isObj, realLoose } from "../core/util.js";
+import { isObj } from "../core/util.js";
 import { dummyHash, hubPermissionsOf, MAX_PASSWORD, NO_ACCESS, readUsers, roleIn, usersPath, UsersError, verifyPassword, type ProjectRole, type UserEntry } from "../core/users.js";
 import type { ProjectRule } from "../shared/roleWords.js";
 import {
@@ -324,6 +324,8 @@ export const ROUTE_RULES: Record<string, Action> = {
   "POST /api/commit": "commit",
   "PUT /api/commit/on-apply": "commit",
   "POST /api/commit/programs": "hub.admin",
+  // routes/hubSettings.ts, a hub's own route: the hub's app asks for it in the handler (`needAdmin`), as for every route of its own
+  "PATCH /api/hub/projects/:id": "hub.admin",
 };
 
 /** Who is asking, as the request's middleware found it. */
@@ -555,23 +557,15 @@ function stampOf(file: string): string {
   }
 }
 
-/**
- * True if `file` is inside `root` where the code routes could read it: not at a hidden path, or at one dp's built-in list opens
- * (`.github/`, dotPaths.ts; letter case is ignored, as some disks do). The dot paths a project adds are checked against the
- * users file when they are used (dotPathList.ts).
- */
-export function readableAsCode(root: string, file: string): boolean {
-  const rel = path.relative(realLoose(root), realLoose(file));
-  if (rel === "" || path.isAbsolute(rel) || rel === ".." || rel.startsWith(`..${path.sep}`)) return false;
-  return BUILT_IN_DOTS.file(rel.split(path.sep).join("/").toLowerCase());
-}
+// The rule is in core, where the code folder of a hub project is checked with it too (codeFolder.ts); kept here for its importers.
+export { readableAsCode };
 
 export interface AuthOptions {
   /** Users file (default `<root>/.dp/users.json`). A given file must exist. */
   usersFile?: string | null;
   readOnly?: boolean;
-  /** The code folder: a users file inside it must be in a hidden folder dp does not read, or the code routes could show it. */
-  codeRoot: string;
+  /** The code folder: a users file inside it must be in a hidden folder dp does not read, or the code routes could show it. Null: there is none. */
+  codeRoot: string | null;
   /** Clock in milliseconds (tests). */
   now?: () => number;
   /** Caps on sessions and on names with recorded failures (tests). */
@@ -598,7 +592,7 @@ export class Auth {
     this.now = opts.now ?? Date.now;
     this.limits = { ...AUTH_LIMITS, ...opts.limits };
     if (opts.usersFile && !fs.existsSync(this.file)) throw new UsersError(`There is no users file at ${this.file}.`);
-    if (readableAsCode(opts.codeRoot, this.file)) {
+    if (opts.codeRoot !== null && readableAsCode(opts.codeRoot, this.file)) {
       throw new UsersError(`The users file ${this.file} is inside the code folder, where the app could read it. Keep it in .dp/ or outside the code folder.`);
     }
     this.stamp = stampOf(this.file);

@@ -1,7 +1,7 @@
 /**
  * A hub of projects (HUB-04): `dp serve --hub DIR` serves several project folders from one server.
  *
- *   DIR/hub.json            {"version": 1, "name": "...", "catalog": "catalog", "projects": [{"id", "path", "name"?, "onlyPeopleIAdd"?, "madeByDp"?}]}
+ *   DIR/hub.json            {"version": 1, "name": "...", "catalog": "catalog", "projects": [{"id", "path", "name"?, "codeRoot"?, "onlyPeopleIAdd"?, "madeByDp"?, "gitByDp"?}]}
  *   DIR/catalog/            the shared catalog: a normal project folder (H4)
  *   DIR/.dp/users.json      one sign-in for every project (optional)
  *   DIR/.dp/credentials.json  integration credentials (H5)
@@ -20,26 +20,58 @@
  * src/shared/roleWords.ts), so people added later get no access either. `"madeByDp": true` on a project (written only for
  * a folder dp created: the new-project dialog on a folder that did not exist, the demo of a new hub, the demo hub's projects
  * copied into a new hub; never for an adopted folder or a hand-written entry): removing the project with its files may delete
- * the whole folder (core/projectRemoval.ts); without it only `architecture/` and `.dp/` may go. Fields dp does not know, at
- * the top and on each project, are kept as they are when dp writes the file.
+ * the whole folder (core/projectRemoval.ts); without it only `architecture/` and `.dp/` may go, and a git repository that dp made
+ * for the project: `"gitByDp"` is the ID that is in it too (core/ownRepository.ts). `"codeRoot"` is the project's code folder, relative
+ * to the hub or absolute (core/codeFolder.ts); without it the code is in the project's own folder. Fields dp does not know, at the top
+ * and on each project, are kept as they are when dp writes the file.
+ *
+ * The code folder is worked out from `hub.json` whenever a project's app is asked for (`Hub.load`), and the app is built again when the
+ * answer changed. A folder that cannot be used never stops the hub: that project has no code then, and says why.
  */
 
 import fs from "node:fs";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { Hono, type Context } from "hono";
-import { caseInsensitiveDisk, isHidden, isObj, realLoose, stableJson } from "../core/util.js";
-import { inPrivateFolder } from "../core/codeFiles.js";
+import { caseInsensitiveDisk, isHidden, isObj, present, realLoose, stableJson } from "../core/util.js";
+import { codeFolderNow, inPrivateFolder, type CodePlace } from "../core/codeFiles.js";
+import {
+  acceptCodeFolders,
+  belowCommon,
+  chooseCodeFolder,
+  CODE_OFF_FOR_OTHERS,
+  codeAnswer,
+  codeFoldersOfOthers,
+  codeToKeep,
+  lookOnce,
+  OWN_FOLDER,
+  problemSaid,
+  SharedCode,
+  sharedWith,
+  shownFolder,
+  takenAsCode,
+  type CodeAnswer,
+  type CodeChoice,
+  type CodeProblem,
+  type HubPlaces,
+} from "../core/codeFolder.js";
+import { confirmedFolders, confirmFolder, forgetFolder, namedFolder, type ConfirmedFolder } from "../core/codeFolderRecord.js";
 import { ACKS_KEY } from "../core/ackData.js";
 import { ModelError, withoutProperties, withoutRaters } from "../core/modelEdits.js";
 import { hubReferencePath, ReferenceStore } from "../core/reference.js";
-import { clearProjectRoles, isProjectId, onlyPeopleIAdd, UsersError, type OnlyPeopleIAdd } from "../core/users.js";
+import { clearProjectRoles, isProjectId, onlyPeopleIAdd, UsersError, usersPath, type OnlyPeopleIAdd } from "../core/users.js";
 import { projectScopes, rolesFor } from "../core/roles.js";
 import { syncCopies } from "../core/catalog.js";
 import { CredentialStore } from "../core/credentials.js";
 import { checkProject, type CheckOptions, type CheckResult } from "../core/cliReports.js";
 import { acceptOnApply, forgetOnApply } from "../core/commitSetting.js";
 import { broughtSettings, hubFolders, shownModelName, type Brought } from "../core/hubFolders.js";
-import { deletePaths, insideFolder, removalPlan, type RemovalPlan } from "../core/projectRemoval.js";
+import { repositoryOf } from "../core/gitPlace.js";
+import { forgetPrograms } from "../core/gitPrograms.js";
+import { gitRunsIn } from "../core/gitWriteRun.js";
+import { keepFiles, newPaths, removePaths } from "../core/newProjectFiles.js";
+import { isMadeId, makeOwnRepository, ownRepositoryProblem } from "../core/ownRepository.js";
+import { deletePaths, insideFolder, nameInside, removalPlan, type RemovalPlan } from "../core/projectRemoval.js";
 import { logError, logLine } from "../core/logContext.js";
 import type { Sidecar } from "../core/designPerspectivesFile.js";
 import type { Workspace } from "../core/workspace.js";
@@ -50,13 +82,13 @@ import type {
   Decision,
   ExistingModelAnswer,
   HubFoldersAnswer,
+  HubProjectSettings,
   NewProjectAnswer,
   ProjectRemovalAnswer,
   ProjectRemovalPreview,
 } from "../shared/types.js";
-import { ARCH_DIR, atomicWrite, DEMO_DIR, initProject, NotFound, Project, SIDECAR_FILE, WORKSPACE_FILE } from "../core/project.js";
-import { DECISIONS_DIR } from "../core/decisions.js";
-import { ATTACHMENTS_DIR, attachmentsPath, AttachmentStore } from "../core/attachments.js";
+import { ARCH_DIR, atomicWrite, DEMO_DIR, initProject, NotFound, Project, WORKSPACE_FILE } from "../core/project.js";
+import { attachmentsPath, AttachmentStore } from "../core/attachments.js";
 import { refsInVersion } from "../core/attachmentRefs.js";
 import { readDemoHistory, writeDemoHistory } from "../demo/demoHistory.js";
 import { Auth } from "./auth.js";
@@ -73,6 +105,7 @@ import { TEXTS } from "../import/interviewTexts.js";
 import { needAdmin, registerCredentials, registerHub, whoOf, type HubCtx, type HubEntry } from "./routes/hub.js";
 import { registerHelpSearch } from "./routes/help.js";
 import { registerPeople } from "./routes/people.js";
+import { atThisComputer, codeFolderAsked, codeFolderRefused, registerHubSettings } from "./routes/hubSettings.js";
 import { registerHubReference } from "./routes/reference.js";
 import { registerUi } from "./routes/ui.js";
 import { body as readBody, HttpError, objBody, sealAtStart } from "./routeContext.js";
@@ -122,10 +155,14 @@ export interface HubProject {
   id: string;
   path: string;
   name?: string;
+  /** The folder of its code, relative to the hub or absolute (left out: the project's own folder). */
+  codeRoot?: string;
   /** Made with "Only people I add": people without a role of their own there have no access (written only when true). */
   onlyPeopleIAdd?: true;
   /** dp created the project folder, so removing the project with its files may delete all of it (written only when true). */
   madeByDp?: true;
+  /** dp made the git repository in the project folder: the ID in `.git/dp-made` (written only when there). */
+  gitByDp?: string;
   /** Fields dp does not know, kept as they are. */
   extra?: Record<string, unknown>;
 }
@@ -141,7 +178,7 @@ export interface HubFile {
 }
 
 const HUB_KEYS = ["version", "name", "catalog", "projects"];
-const PROJECT_KEYS = ["id", "path", "name", "onlyPeopleIAdd", "madeByDp"];
+const PROJECT_KEYS = ["id", "path", "name", "codeRoot", "onlyPeopleIAdd", "madeByDp", "gitByDp"];
 
 /** The fields of `o` that are not in `known` (undefined when there are none). */
 function extraOf(o: Record<string, unknown>, known: readonly string[]): Record<string, unknown> | undefined {
@@ -152,15 +189,6 @@ function extraOf(o: Record<string, unknown>, known: readonly string[]): Record<s
 /** Comparison of resolved folders: `fold` (a disk that ignores letter case) compares ignoring case. */
 const fold = (p: string, ci: boolean) => (ci ? p.toLowerCase() : p);
 const inside = insideFolder;
-
-/** The part of `real` below the deepest folder it shares with `base` (both absolute). */
-function belowCommon(base: string, real: string, ci: boolean): string {
-  const a = base.split(path.sep);
-  const b = real.split(path.sep);
-  let i = 0;
-  while (i < a.length && i < b.length && fold(a[i]!, ci) === fold(b[i]!, ci)) i++;
-  return b.slice(i).join(path.sep);
-}
 
 /**
  * Why `p` cannot be a project's (or the catalog's) folder in the hub `dir`, or null when it can.
@@ -306,14 +334,19 @@ export function checkHub(dir: string, raw: unknown, file = path.join(dir, HUB_FI
     if (p.onlyPeopleIAdd !== undefined && typeof p.onlyPeopleIAdd !== "boolean") throw new HubError(`Project "${p.id}" in ${file}: "onlyPeopleIAdd" must be true or false.`);
     // What a removal may delete depends on it: a value that is not true or false is refused, never read as either.
     if (p.madeByDp !== undefined && typeof p.madeByDp !== "boolean") throw new HubError(`Project "${p.id}" in ${file}: "madeByDp" must be true or false.`);
+    if (p.gitByDp !== undefined && !isMadeId(p.gitByDp)) throw new HubError(`Project "${p.id}" in ${file}: "gitByDp" must be the 32 characters that dp wrote there.`);
+    // Whether the folder can be used is another question, asked when the project is opened (core/codeFolder.ts).
+    if (p.codeRoot !== undefined && (typeof p.codeRoot !== "string" || !p.codeRoot.trim())) throw new HubError(`Project "${p.id}" in ${file}: "codeRoot" must be the path of a folder.`);
     ids.add(p.id);
     const extra = extraOf(p, PROJECT_KEYS);
     out.projects.push({
       id: p.id,
       path: p.path,
       ...(typeof p.name === "string" && p.name.trim() ? { name: p.name.trim() } : {}),
+      ...(p.codeRoot !== undefined ? { codeRoot: p.codeRoot } : {}),
       ...(p.onlyPeopleIAdd === true ? { onlyPeopleIAdd: true as const } : {}),
       ...(p.madeByDp === true ? { madeByDp: true as const } : {}),
+      ...(p.gitByDp !== undefined ? { gitByDp: p.gitByDp } : {}),
       ...(extra ? { extra } : {}),
     });
   }
@@ -331,14 +364,16 @@ export function checkHub(dir: string, raw: unknown, file = path.join(dir, HUB_FI
   return out;
 }
 
-/** Write hub.json: the known fields in a fixed order, `onlyPeopleIAdd` and `madeByDp` only where they are true, then the unknown ones. */
+/** Write hub.json: the known fields in a fixed order, each optional one only where it is set, then the unknown ones. */
 export function writeHubFile(dir: string, hub: HubFile): void {
   const projects = hub.projects.map((p) => ({
     id: p.id,
     path: p.path,
     ...(p.name ? { name: p.name } : {}),
+    ...(p.codeRoot !== undefined ? { codeRoot: p.codeRoot } : {}),
     ...(p.onlyPeopleIAdd ? { onlyPeopleIAdd: true } : {}),
     ...(p.madeByDp ? { madeByDp: true } : {}),
+    ...(p.gitByDp !== undefined ? { gitByDp: p.gitByDp } : {}),
     ...p.extra,
   }));
   atomicWrite(path.join(dir, HUB_FILE), stableJson({ version: 1, name: hub.name, catalog: hub.catalog, projects, ...hub.extra }));
@@ -375,12 +410,30 @@ export function initHub(dir: string, opts: { name?: string | null; demo?: boolea
   return file;
 }
 
+/** A project's app, with the folder and the code folder it was built for (`usedCode`). */
+interface LoadedProject {
+  root: string;
+  code: string;
+  app: Hono;
+  ctx: Ctx;
+}
+
+/** What an app is built for: another answer, another app. */
+const usedCode = (c: CodeAnswer): string => (c.kind === "own" ? "own" : c.kind === "folder" ? `folder ${c.real}` : `off ${c.problem.plain}`);
+
+/** A code folder that could not be used is looked at again after this long (milliseconds). */
+const LOOK_AGAIN = 2000;
+
 /** The hub as the hub-level routes see it, plus the project apps. */
 export class Hub {
   readonly dir: string;
   private file!: HubFile;
   private stamp = "";
-  private apps = new Map<string, { root: string; app: Hono; ctx: Ctx }>();
+  private apps = new Map<string, LoadedProject>();
+  /** The code folder of each project that names one, as `codeOf` last worked it out, for which `hub.json` and when. */
+  private codes = new Map<string, { file: HubFile; at: number; answer: CodeAnswer }>();
+  /** The hub's folders as `codeOf` last saw them, for the same: with many projects, each is compared with all of them. */
+  private seen: { at: number; hub: HubPlaces } | null = null;
   /** Per project: the catalog and project revisions last brought in step (HUB-07). */
   private syncKeys = new Map<string, string>();
   /** Catalog changes copied into projects, newest first. */
@@ -443,7 +496,16 @@ export class Hub {
     this.reload();
     const list: HubEntry[] = this.file.projects.map((p) => {
       const root = path.resolve(this.dir, p.path);
-      return { id: p.id, name: p.name ?? "", path: p.path, root, catalog: false, onlyPeopleIAdd: p.onlyPeopleIAdd === true, ctx: () => this.load(p.id, root).ctx };
+      return {
+        id: p.id,
+        name: p.name ?? "",
+        path: p.path,
+        root,
+        catalog: false,
+        onlyPeopleIAdd: p.onlyPeopleIAdd === true,
+        ctx: () => this.load(p.id, root).ctx,
+        codeProblem: () => this.codeProblem(p.id),
+      };
     });
     if (this.file.catalog) {
       const root = path.resolve(this.dir, this.file.catalog);
@@ -457,17 +519,57 @@ export class Hub {
     return referenceOffReason(this.dir, this.file);
   }
 
-  /** The project's app (built on first use; again if its folder in hub.json changed). */
-  load(id: string, root: string): { app: Hono; ctx: Ctx } {
+  /** The hub as the rules for code folders see it (core/codeFolder.ts), looked at now and for one answer. */
+  private places(file: HubFile = this.file): HubPlaces {
+    return lookOnce({ dir: this.dir, usersFile: this.auth.file, file });
+  }
+
+  /**
+   * The code folder of a listed project. The disk is not asked on every request: a folder that can be used is looked at again when
+   * `hub.json` changes, and one that cannot also on later requests, so that a disk that was put back is found without a restart.
+   */
+  private codeOf(id: string): CodeAnswer {
+    const now = (this.opts.now ?? Date.now)();
+    const fresh = (at: number): boolean => now >= at && now - at < LOOK_AGAIN;
+    const hit = this.codes.get(id);
+    if (hit?.file === this.file && (hit.answer.kind !== "off" || fresh(hit.at))) return hit.answer;
+    if (this.seen?.hub.file !== this.file || !fresh(this.seen.at)) this.seen = { at: now, hub: this.places() };
+    const answer = codeAnswer(this.seen.hub, id);
+    this.codes.set(id, { file: this.file, at: this.seen.at, answer }); // as old as the look it came from
+    return answer;
+  }
+
+  /** Why a listed project has no code, or null. A folder that could be used can be gone since: the project's app stays, and its reads say so too. */
+  private codeProblem(id: string): CodeProblem | null {
+    const code = this.codeOf(id);
+    if (code.kind === "off") return code.problem;
+    if (code.kind === "own") return null;
+    const now = codeFolderNow({ codeRoot: code.real, codeReal: code.real });
+    return now === null ? null : { text: now.replace("The code folder", `The code folder ${code.real}`), plain: CODE_OFF_FOR_OTHERS };
+  }
+
+  /** The next `codeOf` of a project asks the disk and the record again. */
+  private lookAgain(id: string): void {
+    this.codes.delete(id);
+    this.seen = null;
+  }
+
+  private fits(hit: LoadedProject, id: string, root: string): boolean {
+    return hit.root === root && hit.code === usedCode(this.codeOf(id));
+  }
+
+  /** The project's app (built on first use; again if its folder in hub.json changed, or what `codeOf` says of its code folder). */
+  load(id: string, root: string): LoadedProject {
     const hit = this.apps.get(id);
-    if (hit && hit.root === root) return hit;
-    // Its folder changed: the old app's intercept points and paused calls go with it.
-    if (hit) void hit.ctx.testing.close();
-    // Each project keeps its own code folder (its own root), traces folder and comments.
+    if (hit && this.fits(hit, id, root)) return hit;
+    // The old app's intercept points and paused calls go with it. Whoever can wait lets go of it first (`letGo`).
+    if (hit) void this.closeTesting(id, hit);
+    const code = this.codeOf(id);
+    // Each project keeps its own traces folder and comments.
     const catalog = id === CATALOG_ID ? () => null : () => this.catalogWorkspace();
     const built = buildApp(root, {
       ...this.opts,
-      codeRoot: null,
+      codeRoot: codeServed(code),
       tracesDir: null,
       hubReferenceDir: this.referenceOff() ? null : hubReferencePath(this.dir),
       // Each project has its own testing session (its own `.dp/testing.json`). The catalog describes shared parts, not a running system.
@@ -481,9 +583,25 @@ export class Hub {
       // A hub never opens a file on the computer it runs on (Wave 16b, SEC-03): its pages offer Copy path only.
       opener: null,
     });
-    const entry = { root, ...built };
+    const entry: LoadedProject = { root, code: usedCode(code), ...built };
     this.apps.set(id, entry);
     return entry;
+  }
+
+  private async closeTesting(id: string, loaded: LoadedProject): Promise<void> {
+    try {
+      await loaded.ctx.testing.close();
+    } catch (e) {
+      logError(`Could not close the testing session of ${id}: ${(e as Error).message}`);
+    }
+  }
+
+  /** Let go of an app that `load` would build again, once its intercept points are closed: the next one may open the same ports. */
+  private async letGo(id: string, root: string): Promise<void> {
+    const hit = this.apps.get(id);
+    if (!hit || this.fits(hit, id, root)) return;
+    await this.closeTesting(id, hit);
+    if (this.apps.get(id) === hit) this.apps.delete(id);
   }
 
   /** Close every project's testing session: intercept points, paused calls, waiting pages. */
@@ -569,42 +687,66 @@ export class Hub {
 
   /** What removing project `id` with its files would delete (core/projectRemoval.ts), checked against the other projects and the catalog. */
   removalPlan(id: string): RemovalPlan {
-    const p = this.listed(id, "removed");
-    const others = [...this.file.projects.filter((x) => x.id !== id).map((x) => path.resolve(this.dir, x.path)), ...(this.file.catalog ? [path.resolve(this.dir, this.file.catalog)] : [])];
-    return removalPlan(this.dir, p, others);
+    return this.planFor(this.listed(id, "removed"));
+  }
+
+  /** The plan for an entry of `hub.json`; one that is not in it any more has every project listed now as another one, also one with its ID. */
+  private planFor(p: HubProject): RemovalPlan {
+    const code = codeToKeep(this.places(), p);
+    const others = [...this.file.projects.filter((x) => x !== p).map((x) => path.resolve(this.dir, x.path)), ...(this.file.catalog ? [path.resolve(this.dir, this.file.catalog)] : []), ...code.others];
+    return removalPlan(this.dir, p, others, code.own);
   }
 
   /**
    * Remove project `id` from the hub (HUB-05). The project is unlisted first (hub.json written without it; the other entries
    * and unknown fields kept), its app dropped and its testing session closed; then, with `deleteFiles`, the files of its
-   * removal plan are deleted, and what was switched on for its folder on this computer (commit on apply) is forgotten. A failed delete never leaves a half-listed project: what could not be deleted is returned.
-   * `expected`: the absolute paths the person was shown; when they differ from the plan now, `RemovalChanged` is thrown and
-   * nothing is done. The users file's role assignments and `.dp/bmo.json` entries are left as they are (adding the folder
-   * back with adopt gives people their roles back; a new model with this ID clears them, see `addProject`). One line on standard
-   * error says who removed what, and whether the files were kept or deleted.
+   * removal plan are deleted, and what was switched on for its folder on this computer (commit on apply, and the programs of a
+   * repository that goes) is forgotten. A failed delete never leaves a half-listed project: what could not be deleted is returned.
+   * `expected`: the absolute paths the person was shown, and `historyState` the state of a history that goes too (null: nothing was
+   * committed yet); when they differ from the plan now, `RemovalChanged` is thrown and nothing is done. Nor is it while dp runs git in the
+   * project's repository. Closing the testing session takes a moment in which others go on working, so the plan is made again right before
+   * the delete: when it is another one by then, no file is deleted, and each path is returned with that reason.
+   * What this computer recorded of the project's code folder goes with every removal; that folder is never deleted. The users file's role
+   * assignments and `.dp/bmo.json` entries are left as they are (adding the folder back with adopt gives people their roles back; a new
+   * model with this ID clears them, see `addProject`). One line on standard error says who removed what, and whether the files were kept
+   * or deleted.
    */
-  async removeProject(id: string, opts: { deleteFiles?: boolean; expected?: readonly string[]; who?: string | null } = {}): Promise<{ deleted: string[]; failed: { path: string; error: string }[] }> {
-    const plan = this.removalPlan(id);
+  async removeProject(
+    id: string,
+    opts: { deleteFiles?: boolean; expected?: readonly string[]; historyState?: string | null; who?: string | null } = {},
+  ): Promise<{ deleted: string[]; failed: { path: string; error: string }[] }> {
+    const p = this.listed(id, "removed");
+    const plan = this.planFor(p);
+    noGitIn([plan.folder], "The project was not removed.");
     if (opts.deleteFiles) {
       if (plan.refused) throw new ModelError(`The files cannot be deleted: ${plan.refused} Remove the project from the hub without deleting its files.`);
-      const shown = opts.expected?.map((p) => path.resolve(p));
+      const shown = opts.expected?.map((x) => path.resolve(x));
       if (shown && !sameList(shown, plan.paths)) throw new RemovalChanged();
+      if (shown && plan.history?.goes) {
+        if (opts.historyState === undefined)
+          throw new ModelError('The project\'s git history would be deleted too. Look at the list again, and send "historyState": the "state" of the history in it.');
+        if (opts.historyState !== plan.history.state) throw new RemovalChanged();
+      }
     }
     // Unlisted in one synchronous step, so no request can open the project again in between.
-    writeHubFile(this.dir, { ...this.file, projects: this.file.projects.filter((p) => p.id !== id) });
+    writeHubFile(this.dir, { ...this.file, projects: this.file.projects.filter((x) => x !== p) });
     this.reload();
     const loaded = this.apps.get(id);
     this.apps.delete(id);
     this.syncKeys.delete(id);
+    this.lookAgain(id);
+    forgetFolder(this.dir, id);
+    let takes = opts.deleteFiles === true;
     if (loaded) {
-      try {
-        await loaded.ctx.testing.close();
-      } catch (e) {
-        logError(`Could not close the testing session of ${id}: ${(e as Error).message}`);
-      }
+      await this.closeTesting(id, loaded);
+      this.reload();
+      takes &&= isDeepStrictEqual(this.planFor(p), plan) && !gitRunsIn(repositoryOf(plan.folder));
     }
-    if (opts.deleteFiles) forgetOnApply(plan.folder);
-    const result = opts.deleteFiles ? deletePaths(plan.paths) : { deleted: [], failed: [] };
+    // From here to the delete nothing else runs.
+    if (takes) forgetOnApply(plan.folder);
+    // Before it goes: its place on the disk is what the OK was given for, and another repository can come there.
+    if (takes && plan.history?.goes) forgetPrograms(realLoose(path.join(plan.folder, ".git")));
+    const result = takes ? deletePaths(plan.paths) : { deleted: [], failed: opts.deleteFiles ? plan.paths.map((at) => ({ path: at, error: CHANGED_MEANWHILE })) : [] };
     const by = opts.who ?? "sign-in off";
     const files = opts.deleteFiles
       ? `deleted: ${result.deleted.join(", ") || "nothing"}${result.failed.length ? `; not deleted: ${result.failed.map((f) => `${f.path} (${f.error})`).join(", ")}` : ""}`
@@ -613,10 +755,11 @@ export class Hub {
     return result;
   }
 
-  /** The folders a new project can start from (HUB-01): none that `addProject` would refuse, and none of a listed project or the catalog. */
+  /** The folders a new project can start from (HUB-01): none that `addProject` would refuse, and none of a listed project, its code or the catalog. */
   folders(): HubFoldersAnswer {
     this.reload();
-    return hubFolders(this.dir, (p) => addProblem(this.dir, p), [...this.file.projects.map((p) => p.path), ...(this.file.catalog ? [this.file.catalog] : [])]);
+    const taken = [...this.file.projects.map((p) => p.path), ...(this.file.catalog ? [this.file.catalog] : []), ...codeFoldersOfOthers(this.places(), "")];
+    return hubFolders(this.dir, (p) => addProblem(this.dir, p), taken);
   }
 
   /** The main model of project `id` (not the catalog), as its routes read it: what "Start from a copy" copies. */
@@ -627,11 +770,107 @@ export class Hub {
     return { workspace: project.workspace, sidecar: project.sidecar, decisions: project.decisions, attachments };
   }
 
-  app(id: string): Hono {
+  /** The app that answers the requests for `id`, a project or the catalog. */
+  async open(id: string): Promise<Hono> {
     const e = this.entries().find((x) => x.id === id);
     if (!e) throw new NotFound(`No project "${id}" in this hub.`);
-    const root = e.catalog ? path.resolve(this.dir, this.file.catalog!) : path.resolve(this.dir, e.path);
-    return this.load(id, root).app;
+    await this.letGo(id, e.root);
+    return this.load(id, e.root).app;
+  }
+
+  // ------------------------------------------------------------------ the code folder of a project (HUB-04)
+
+  private withCodeFolder(id: string): HubProject {
+    if (id === CATALOG_ID) throw new ModelError("The shared catalog has no code folder.");
+    return this.listed(id, "changed");
+  }
+
+  /** What the settings of project `id` show. `anywhere`: whoever asks may choose a folder outside the hub. */
+  async settings(id: string, anywhere: boolean): Promise<HubProjectSettings> {
+    const p = this.withCodeFolder(id);
+    this.lookAgain(id); // a person who looks here wants to know how it is now
+    const code = this.codeOf(id);
+    const root = path.resolve(this.dir, p.path);
+    const problem = code.kind === "off" ? code.problem : null;
+    await this.letGo(id, root);
+    let name = p.name ?? "";
+    let plannedCode = 0;
+    try {
+      const { project, drafts } = this.load(id, root).ctx;
+      name ||= project.workspace.name;
+      plannedCode = drafts.ids().filter((d) => drafts.codePlan(d).files().size > 0).length;
+    } catch {
+      /* the model cannot be loaded: its card on the home page says so */
+    }
+    return {
+      id,
+      name: name || id,
+      folder: p.path,
+      codeRoot: p.codeRoot ?? null,
+      codeFolder: shownFolder(this.dir, code.kind === "folder" ? code.real : code.kind === "own" ? root : path.resolve(this.dir, p.codeRoot ?? p.path)),
+      problem: problem?.text ?? null,
+      ...(problem?.toConfirm === undefined ? {} : { toConfirm: true as const }),
+      sharedWith: code.kind === "folder" ? sharedWith(this.places(), id, code.real) : [],
+      anywhere,
+      plannedCode,
+    };
+  }
+
+  /**
+   * Give project `id` the code folder a person typed (null: its own folder), and record it on this computer when it is outside the hub.
+   * Choosing the folder it already has is how a folder that `hub.json` names is confirmed here. `here`: they are at this computer.
+   * `leadsTo`: the folder they were told that the path leads to (`LeadsTo`). `shared`: they know that other projects read it too;
+   * `SharedCode` is thrown without. Every refusal comes before anything is written.
+   */
+  async setCodeFolder(id: string, typed: string | null, opts: { here: boolean; leadsTo?: string; shared?: boolean; who?: string | null }): Promise<void> {
+    const p = this.withCodeFolder(id);
+    const places = this.places();
+    const choice = typed === null ? OWN_FOLDER : chooseCodeFolder(places, id, typed, opts.here, opts.leadsTo);
+    this.askShared(places, id, choice, opts.shared);
+    const root = path.resolve(this.dir, p.path);
+    const was = this.codeOf(id);
+    noGitIn([root, was.kind === "folder" ? was.real : null, choice.real], "The code folder was not changed.");
+    const putBack = this.recordCode(id, choice);
+    const by = `(by ${opts.who ?? "sign-in off"})`;
+    if ((p.codeRoot ?? null) !== choice.codeRoot) {
+      try {
+        const { codeRoot: _was, ...rest } = p;
+        const next: HubProject = choice.codeRoot === null ? rest : { ...rest, codeRoot: choice.codeRoot };
+        writeHubFile(this.dir, { ...this.file, projects: this.file.projects.map((x) => (x.id === id ? next : x)) });
+      } catch (e) {
+        putBack();
+        throw e;
+      }
+      logLine(`The code folder of project "${id}" in the hub ${this.dir} is now ${choice.real ?? "the project's own folder"} ${by}`);
+    } else if (choice.outside) logLine(confirmedSaid(id, this.dir, choice, by));
+    this.lookAgain(id);
+    this.reload();
+    await this.letGo(id, root);
+  }
+
+  private askShared(hub: HubPlaces, id: string, choice: CodeChoice, known: boolean | undefined): void {
+    const names = choice.real === null || known ? [] : sharedWith(hub, id, choice.real);
+    if (names.length) throw new SharedCode(names);
+  }
+
+  /** Record the chosen folder on this computer when it needs that, or forget what was recorded for the project. The answer puts it back. */
+  private recordCode(id: string, choice: CodeChoice): () => void {
+    let was: ConfirmedFolder | undefined;
+    try {
+      was = confirmedFolders(this.dir).get(id);
+    } catch {
+      /* a record that cannot be used: `confirmFolder` says so when it is needed */
+    }
+    if (choice.outside && choice.codeRoot !== null && choice.real !== null) confirmFolder(this.dir, id, { folder: choice.real, named: namedFolder(this.dir, choice.codeRoot) });
+    else forgetFolder(this.dir, id);
+    return () => {
+      if (!was) return forgetFolder(this.dir, id);
+      try {
+        confirmFolder(this.dir, id, was);
+      } catch (e) {
+        logError(`Could not put the record of the code folder of "${id}" back: ${(e as Error).message}`);
+      }
+    };
   }
 
   /**
@@ -644,6 +883,10 @@ export class Hub {
    * `expectModel`: the caller means to use the model that is there, so a folder without one is refused. `brought`: the hash of
    * the settings in the folder's `.dp/` the person confirmed (`broughtSettings`); while the folder brings some and it is not
    * their hash, `BroughtSettings` is thrown, whatever the template. Every refusal comes before anything is written.
+   *
+   * `code`: the code folder the person typed (`setCodeFolder` has the rules). `ownHistory`: dp makes a git repository in the folder,
+   * with no commit in it, and lists its ID as `"gitByDp"` (core/ownRepository.ts); not for the demo model, and not for a folder that has a
+   * `.git` or is in a repository.
    *
    * `"copy"` copies only the model: the workspace, the sidecar and the decision records, written as any edit writes them, and
    * the stored files that model refers to (`AttachmentStore.copyFrom`; a file only a comment, a reference note or a draft
@@ -659,8 +902,8 @@ export class Hub {
    * before anyone can open it): "only people I add" gives the creator their role there in the users file; `adopted` says
    * the model was already there. `keepFiles`: the files it may change (the users file, when there is one, is always kept
    * as well). When it or the clearing throws, or hub.json cannot be written, the project is not listed and what this call
-   * did is undone: each kept file gets its bytes back (or is removed when it did not exist), and what `initProject` made here
-   * is removed: the first folder on the way to the project folder that did not exist before (all of it is new), or, in a
+   * did is undone: the repository it made goes and `.gitignore` is as it was, the record of the code folder is put back, each kept
+   * file gets its bytes back (or is removed when it did not exist), and what `initProject` made here is removed: the first folder on the way to the project folder that did not exist before (all of it is new), or, in a
    * folder that existed, the parts of the model that did not exist before. Nothing that was there before is deleted, so
    * an adopted folder is never touched, and the same request can be sent again.
    */
@@ -677,6 +920,8 @@ export class Hub {
       copyFrom?: CopySource;
       expectModel?: boolean;
       brought?: string | null;
+      ownHistory?: boolean;
+      code?: { typed: string; here: boolean; leadsTo?: string; shared?: boolean; who?: string | null };
     } = {},
   ): void {
     this.reload();
@@ -685,7 +930,8 @@ export class Hub {
     if (id === CATALOG_ID || this.file.projects.some((p) => p.id === id)) throw new ModelError(`There is already a project "${id}".`);
     const rel = folder?.trim() || id;
     // From the browser: a new folder inside the hub only (hub.json itself may list folders elsewhere).
-    const why = addProblem(this.dir, rel);
+    const places = this.places();
+    const why = addProblem(this.dir, rel) ?? takenAsCode(places, path.resolve(this.dir, rel));
     if (why) throw new ModelError(`The project folder "${rel}" ${why}.`);
     const root = path.resolve(this.dir, rel);
     const entry: HubProject = {
@@ -704,6 +950,12 @@ export class Hub {
       if (e instanceof HubError) throw new ModelError(e.message);
       throw e;
     }
+    const then: HubPlaces = { ...places, file: next };
+    const code = opts.code ? chooseCodeFolder(then, id, opts.code.typed, opts.code.here, opts.code.leadsTo) : OWN_FOLDER;
+    if (code.codeRoot !== null) entry.codeRoot = code.codeRoot;
+    if (opts.ownHistory && template === "demo") throw new ModelError("The demo bank is a sample, so there is no choice of history for it.");
+    const noHistory = opts.ownHistory ? ownRepositoryProblem(root) : null;
+    if (noHistory) throw new ModelError(noHistory);
     const wsFile = path.join(root, ARCH_DIR, WORKSPACE_FILE);
     let made: string[] = [];
     const adopted = fs.existsSync(wsFile);
@@ -720,6 +972,7 @@ export class Hub {
     }
     const brings = broughtSettings(root, readNotSecret(root).entries);
     if (brings && opts.brought !== brings.hash) throw new BroughtSettings(rel, brings);
+    this.askShared(then, id, code, opts.code?.shared);
     if (!adopted) {
       const from = template === "copy" ? opts.copyFrom : undefined;
       // Every file the copied model refers to, with what it holds that dp cannot read (as no removal touches those either).
@@ -746,9 +999,14 @@ export class Hub {
       }
     }
     const usersFile = this.auth.file;
-    const keep = [...new Set([...(opts.keepFiles ?? []), ...(fs.existsSync(usersFile) ? [usersFile] : [])])];
-    const kept = keep.map((f) => ({ file: f, text: fs.existsSync(f) ? fs.readFileSync(f) : null, mode: fs.existsSync(f) ? fs.statSync(f).mode & 0o777 : 0 }));
+    const putBack = [keepFiles([...(opts.keepFiles ?? []), ...(fs.existsSync(usersFile) ? [usersFile] : [])])];
     try {
+      if (opts.ownHistory) {
+        const repository = makeOwnRepository(root);
+        putBack.push(() => repository.takeBack());
+        entry.gitByDp = repository.id;
+      }
+      putBack.push(this.recordCode(id, code));
       if (!adopted) {
         try {
           clearProjectRoles(usersFile, id, projectScopes(this.entries()));
@@ -760,17 +1018,17 @@ export class Hub {
       beforeListing?.(root, adopted);
       writeHubFile(this.dir, next);
     } catch (e) {
-      for (const k of kept) {
+      for (const back of putBack.reverse()) {
         try {
-          if (k.text === null) fs.rmSync(k.file, { force: true });
-          else if (!fs.existsSync(k.file) || !fs.readFileSync(k.file).equals(k.text)) restoreFile(k.file, k.text, k.mode);
+          back();
         } catch (u) {
-          logError(`Could not put ${k.file} back after a failed new project: ${(u as Error).message}`);
+          logError(`Could not take everything back after a failed new project: ${(u as Error).message}`);
         }
       }
       removePaths(made);
       throw e;
     }
+    if (code.outside) logLine(confirmedSaid(id, this.dir, code, `(by ${opts.code?.who ?? "sign-in off"})`));
     this.reload();
     if (!brings?.also) return;
     try {
@@ -788,57 +1046,19 @@ export class RemovalChanged extends Error {
   }
 }
 
+/** The line for every time that a person confirms a code folder outside the hub on this computer. */
+const confirmedSaid = (id: string, hubDir: string, choice: CodeChoice, by: string): string =>
+  `The folder ${choice.real} was confirmed on this computer as the code folder of project "${id}" in the hub ${hubDir} ${by}`;
+
+/** Why `removeProject` deleted no file of a project that is not listed any more. */
+const CHANGED_MEANWHILE = "something changed here while the project was being removed from the hub, so nothing was deleted";
+
+/** Refuse (409) while dp runs git in a repository that holds one of these folders. `not`: what was not done then. */
+function noGitIn(folders: readonly (string | null)[], not: string): void {
+  if (folders.some((dir) => dir !== null && gitRunsIn(repositoryOf(dir)))) throw new HttpError(409, `dp is running git in this repository at the moment. ${not} Try again when that has ended.`);
+}
+
 const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
-
-/** Write `bytes` back to `file` (atomically, with its old mode). */
-function restoreFile(file: string, bytes: Buffer, mode: number): void {
-  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${Date.now()}.restore`);
-  try {
-    fs.writeFileSync(tmp, bytes, { mode });
-    fs.chmodSync(tmp, mode);
-    fs.renameSync(tmp, file);
-  } catch (e) {
-    fs.rmSync(tmp, { force: true });
-    throw e;
-  }
-}
-
-/** True when something (a file, a folder, a link, even a broken one) is at `p`. */
-const present = (p: string): boolean => fs.lstatSync(p, { throwIfNoEntry: false }) !== undefined;
-
-/**
- * What making the model in `root` may add that is not there now, to remove when the new project is not listed: the first folder
- * on the way from the hub folder to `root` that does not exist (everything in it will be new), or, when `root` exists, the
- * parts of a model that do not exist in it yet (`architecture/` or its files and folders, the demo's `sample_code/` and
- * `traces/sample.jsonl`) and `files` (the attached files of a copy, listed one by one: their folder may be there with other
- * files in it). Never anything that exists now.
- */
-function newPaths(hubDir: string, root: string, files: readonly string[]): string[] {
-  const rel = path.relative(hubDir, root);
-  if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
-    let at = hubDir;
-    for (const part of rel.split(path.sep)) {
-      at = path.join(at, part);
-      if (!present(at)) return [at];
-    }
-  } else if (!present(root)) return [];
-  const arch = path.join(root, ARCH_DIR);
-  const traces = path.join(root, "traces");
-  const demoParts = [path.join(root, "sample_code"), present(traces) ? path.join(traces, "sample.jsonl") : traces];
-  const model = present(arch) ? [WORKSPACE_FILE, SIDECAR_FILE, DECISIONS_DIR, "drafts", ATTACHMENTS_DIR].map((f) => path.join(arch, f)) : [arch];
-  return [...model, ...demoParts, ...files].filter((p) => !present(p));
-}
-
-/** Remove what `newPaths` listed (each was not there before; a failure is logged, not thrown). */
-function removePaths(paths: readonly string[]): void {
-  for (const p of paths) {
-    try {
-      fs.rmSync(p, { recursive: true, force: true });
-    } catch (e) {
-      logError(`Could not remove ${p} after a failed new project: ${(e as Error).message}`);
-    }
-  }
-}
 
 const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -900,6 +1120,8 @@ export function createHubApp(dir: string, opts: ServerOptions = {}): { app: Hono
     if (b.brought !== undefined && b.brought !== null && typeof b.brought !== "string") throw new HttpError(422, '"brought" must be the hash the answer about the folder\'s settings gave.');
     const copyFrom = template === "copy" ? copySource(c, b.from) : undefined;
     if (b.onlyPeopleIAdd !== undefined && typeof b.onlyPeopleIAdd !== "boolean") throw new HttpError(422, '"onlyPeopleIAdd" must be true or false.');
+    if (b.ownHistory !== undefined && typeof b.ownHistory !== "boolean") throw new HttpError(422, '"ownHistory" must be true or false.');
+    const code = codeFolderAsked(b);
     // "Only people I add" (SEC-05): refused with sign-in off, where there are no people to keep out (the option would
     // promise a privacy it cannot give: turning sign-in on later gives everyone their role everywhere).
     const creator = b.onlyPeopleIAdd === true ? whoOf(hubCtx, c).user?.name : null;
@@ -926,13 +1148,15 @@ export function createHubApp(dir: string, opts: ServerOptions = {}): { app: Hono
         copyFrom,
         expectModel: b.expectModel === true,
         brought: typeof b.brought === "string" ? b.brought : null,
+        ownHistory: b.ownHistory === true,
+        code: code.typed === null ? undefined : { ...code, typed: code.typed, here: atThisComputer(opts.localAdmin, c), who: whoOf(hubCtx, c).user?.name ?? null },
       });
     } catch (e) {
       // The page asks the person and sends the request again with `adopt`.
       if (e instanceof ExistingModel) return c.json({ detail: e.message, existing: true, folder: e.folder, workspaceName: e.workspaceName } satisfies ExistingModelAnswer, 409);
       // ... and again with `brought`, once the person has seen what the folder's own settings change.
       if (e instanceof BroughtSettings) return c.json({ detail: e.message, brought: true, folder: e.folder, ...e.what } satisfies BroughtSettingsAnswer, 409);
-      throw e;
+      return codeFolderRefused(c, e);
     }
     const o = done.only;
     return c.json({ id, onlyPeopleIAdd: o ? { role: o.role.id, roleName: o.role.name, noAccess: o.noAccess } : null } satisfies NewProjectAnswer);
@@ -960,10 +1184,7 @@ export function createHubApp(dir: string, opts: ServerOptions = {}): { app: Hono
   }
 
   /** A path of a removal plan as the page shows it: relative to the hub folder when inside it, otherwise absolute. */
-  const shown = (p: string) => {
-    const rel = path.relative(hubDir, p);
-    return rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel.split(path.sep).join("/") : p;
-  };
+  const shown = (p: string): string => nameInside(hubDir, p) ?? p;
 
   app.get("/api/hub/projects/:id/removal", (c) => {
     needAdmin(hubCtx, c);
@@ -976,9 +1197,11 @@ export function createHubApp(dir: string, opts: ServerOptions = {}): { app: Hono
       folder: e.path,
       madeByDp: plan.madeByDp,
       whole: plan.whole,
+      codeInside: plan.codeInside === null ? null : shownFolder(hubDir, plan.codeInside),
       onlyPeopleIAdd: e.onlyPeopleIAdd === true,
       paths: plan.paths.map(shown),
       refused: plan.refused,
+      history: plan.history,
     } satisfies ProjectRemovalPreview);
   });
 
@@ -992,9 +1215,12 @@ export function createHubApp(dir: string, opts: ServerOptions = {}): { app: Hono
     if (b.paths !== undefined && (!Array.isArray(b.paths) || b.paths.some((p) => typeof p !== "string"))) throw new HttpError(422, '"paths" must be a list of the paths the removal preview gave.');
     // What was shown is what goes: deleting files needs the list the person saw.
     if (b.deleteFiles === true && b.paths === undefined) throw new HttpError(422, 'Deleting the files needs "paths": the list the removal preview gave.');
+    // The state of a history that goes with the files is asked for in the same way (`removeProject`).
+    if (b.historyState !== undefined && b.historyState !== null && typeof b.historyState !== "string")
+      throw new HttpError(422, '"historyState" must be the "state" of the history that the removal preview gave, or null.');
     const expected = Array.isArray(b.paths) ? (b.paths as string[]).map((p) => path.resolve(hubDir, p)) : undefined;
     try {
-      const done = await hub.removeProject(id, { deleteFiles: b.deleteFiles === true, expected, who: whoOf(hubCtx, c).user?.name ?? null });
+      const done = await hub.removeProject(id, { deleteFiles: b.deleteFiles === true, expected, historyState: b.historyState, who: whoOf(hubCtx, c).user?.name ?? null });
       return c.json({ removed: id, deleted: done.deleted.map(shown), failed: done.failed.map((f) => ({ path: shown(f.path), error: f.error })) } satisfies ProjectRemovalAnswer);
     } catch (e) {
       if (e instanceof RemovalChanged) throw new HttpError(409, e.message);
@@ -1002,13 +1228,15 @@ export function createHubApp(dir: string, opts: ServerOptions = {}): { app: Hono
     }
   });
 
+  registerHubSettings(app, hubCtx, hub, opts.localAdmin ?? false);
+
   registerHubReference(app, hubCtx, new ReferenceStore(hubReferencePath(hubDir), "hub", { readOnly }), () => hub.referenceOff());
 
   // Everything else under /api/ belongs to one project.
   app.all("/api/*", async (c) => {
     const id = c.req.header("x-dp-project")?.trim();
     if (!id) throw new HttpError(422, "This server serves several projects: say which one with the X-DP-Project header.");
-    const target = hub.app(id);
+    const target = await hub.open(id);
     const req = c.req.raw;
     // The body goes on as bytes, never decoded: an upload is a file (passed on as a stream, so the project's store cuts
     // it off at its limit and nothing here holds it in memory); any other body was read once as JSON text above (the
@@ -1070,9 +1298,94 @@ export interface HubCheckResult extends Pick<CheckResult, "errors" | "warnings" 
   notCheckedByProject: Record<string, CheckResult["notChecked"]>;
 }
 
-/** `dp check --hub`: every project and the catalog, each message prefixed with the project. */
+/** The code folder as `Project` takes it: held to the real path that was checked. `said`: a problem in the words of who will read them. Null: the project's own folder. */
+const codePlace = (code: CodeAnswer, said: (p: CodeProblem) => string): CodePlace | null =>
+  code.kind === "own" ? null : code.kind === "folder" ? { codeRoot: code.real, codeReal: code.real } : { codeRoot: null, codeOff: said(code.problem) };
+/** For a command at this computer. */
+export const codeGiven = (code: CodeAnswer): CodePlace | null => codePlace(code, problemSaid);
+/** For a server, which other people can use too. */
+export const codeServed = (code: CodeAnswer): CodePlace | null => codePlace(code, (p) => p.plain);
+
+/** `dp serve <hub> --hub --accept-code-folders`: confirm the code folders that `hub.json` names now. */
+export const acceptHubCode = (dir: string, usersFile = usersPath(dir)): ReturnType<typeof acceptCodeFolders> => acceptCodeFolders({ dir: path.resolve(dir), usersFile, file: readHubFile(dir) });
+
+/** The first answer of `ask` for the folders above the project in `root`, the nearest first; null: none has one. `real`: the project's real folder. */
+function fromHubAbove<T>(root: string, ask: (dir: string, real: string) => T | null): T | null {
+  const real = realLoose(root);
+  for (let at = path.dirname(real); ; at = path.dirname(at)) {
+    const found = ask(at, real);
+    if (found !== null || at === path.dirname(at)) return found;
+  }
+}
+
+/** The ID that the nearest hub above it gives the project in `root`, or null. A `hub.json` that dp cannot read names no project. */
+export const idInHub = (root: string): string | null =>
+  fromHubAbove(root, (dir, real) => {
+    if (!present(path.join(dir, HUB_FILE))) return null;
+    try {
+      return servedProjects(dir).find((p) => realLoose(p.root) === real)?.id ?? null;
+    } catch (e) {
+      if (!(e instanceof HubError)) throw e;
+      return null;
+    }
+  });
+
+/** What a hub above a project says of its code folder. `note`: what to tell the person at the computer about it, as a sentence. */
+export interface ListedCode {
+  code: CodeAnswer;
+  note: string | null;
+}
+
+/** What the `hub.json` in `dir` says of the project whose real folder is `real`; null: there is none, or it does not list the project. */
+function codeListedIn(dir: string, real: string): ListedCode | null {
+  const file = path.join(dir, HUB_FILE);
+  let raw: unknown;
+  try {
+    if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return null;
+  } catch {
+    return null;
+  }
+  try {
+    raw = JSON.parse(fs.readFileSync(file, "utf-8"));
+  } catch (e) {
+    return { code: { kind: "own" }, note: `dp cannot read ${file}, so it does not know whether that names another code folder for this project: ${(e as Error).message}` };
+  }
+  const ci = caseInsensitiveDisk(dir);
+  const mine =
+    isObj(raw) && Array.isArray(raw.projects) ? raw.projects.find((p) => isObj(p) && typeof p.path === "string" && fold(realLoose(path.resolve(dir, p.path)), ci) === fold(real, ci)) : undefined;
+  if (!isObj(mine)) return null;
+  if (mine.codeRoot === undefined) return { code: { kind: "own" }, note: null };
+  let code: CodeAnswer;
+  try {
+    code = codeAnswer({ dir, usersFile: usersPath(dir), file: checkHub(dir, raw) }, String(mine.id));
+  } catch (e) {
+    if (!(e instanceof HubError)) throw e;
+    code = { kind: "off", problem: { text: e.message, plain: CODE_OFF_FOR_OTHERS } };
+  }
+  // Which folder is read, and why that one: nothing else on the command line says so.
+  return { code, note: code.kind === "off" ? `No code: ${problemSaid(code.problem)}` : code.kind === "folder" ? `Code: ${code.real}, as ${file} says.` : null };
+}
+
+/**
+ * The code folder of the project in `root` for a command on that project alone: the one that the nearest hub above it names, under the
+ * rules of the hub, else its own folder. A folder that the hub names is said (`note`); one that dp cannot use too, and it is never
+ * replaced by another one. A project outside its hub's folder does not find that hub.
+ */
+export function codeFromHub(root: string): ListedCode {
+  let unread: ListedCode | null = null;
+  const listed = fromHubAbove(root, (dir, real) => {
+    const found = codeListedIn(dir, real);
+    if (!found?.note || found.code.kind !== "own") return found;
+    unread ??= found; // a hub.json that cannot be read: another one further up may still list the project
+    return null;
+  });
+  return listed ?? unread ?? { code: { kind: "own" }, note: null };
+}
+
+/** `dp check --hub`: every project and the catalog, each message prefixed with the project. A code folder that cannot be used is a warning of its project. */
 export function checkHubFolder(dir: string, opts: CheckOptions = {}): HubCheckResult {
   const file = readHubFile(dir);
+  const hub = lookOnce({ dir: path.resolve(dir), usersFile: usersPath(dir), file });
   const errors: string[] = [];
   const warnings: string[] = [];
   const infos: string[] = [];
@@ -1084,8 +1397,8 @@ export function checkHubFolder(dir: string, opts: CheckOptions = {}): HubCheckRe
   const roots = [...file.projects.map((p) => [p.id, path.resolve(dir, p.path)] as const), ...(file.catalog ? [[CATALOG_ID, path.resolve(dir, file.catalog)] as const] : [])];
   for (const [id, root] of roots) {
     try {
-      const project = new Project(root);
-      const r = checkProject(project, { ...opts, keyCode: projectCodeGate(project) });
+      const project = new Project(root, codeGiven(codeAnswer(hub, id)));
+      const r = checkProject(project, { ...opts, saysNoCode: true, keyCode: projectCodeGate(project) });
       errors.push(...r.errors.map((e) => `[${id}] ${e}`));
       warnings.push(...r.warnings.map((w) => `[${id}] ${w}`));
       infos.push(...r.infos.map((i) => `[${id}] ${i}`));

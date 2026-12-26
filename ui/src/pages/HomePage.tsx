@@ -4,6 +4,7 @@
  */
 
 import { plural } from "../common/plural";
+import { codeProblemText } from "../common/projectSettingsText";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { StatusBadge } from "./DecisionsPage";
@@ -15,6 +16,7 @@ import { DECISION_KIND_INFO, type AttentionItem, type HomeSummary, type HubInfo,
 import { projectLink } from "../hooks/useNavigation";
 import { NewProjectDialog } from "./NewProjectDialog";
 import { RemoveProjectDialog } from "./RemoveProjectDialog";
+import { ProjectSettingsDialog } from "./ProjectSettingsDialog";
 import { ConnectLlm } from "../common/ConnectLlm";
 import { connectChoice, routeChosen, setConnectChoice } from "../common/bmoConnect";
 import { isExport } from "../exportMode";
@@ -77,6 +79,16 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
   const [view, setView] = useState<"grid" | "list">(() => (storage.get(HOME_VIEW_KEY) === "list" ? "list" : "grid"));
   const [creating, setCreating] = useState(false);
   const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
+  const [settings, setSettings] = useState<{ id: string; name: string } | null>(null);
+  // After a removal the button that opened the dialog goes with its card: the focus goes to "New project" instead.
+  const newProject = useRef<HTMLButtonElement>(null);
+  const removed = useRef(false);
+  // An effect of the page runs after the closed dialog has given the focus back, so this one has the last word.
+  useEffect(() => {
+    if (removing || !removed.current) return;
+    removed.current = false;
+    newProject.current?.focus();
+  }, [removing]);
   const [showAll, setShowAll] = useState(false);
   // Wave 25a: the quiet "BMO has no LLM yet" line, until a route is chosen on this machine. A static export asks nothing.
   const [bmo, setBmo] = useState<BmoStatus | null>(null);
@@ -177,7 +189,7 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
         </div>
         <span className="grow" />
         {hub.mode === "hub" && hub.canAdmin && (
-          <button className="primary" onClick={() => setCreating(true)} data-testid="project-new">
+          <button ref={newProject} className="primary" onClick={() => setCreating(true)} data-testid="project-new">
             <Icon name="plus" size={14} /> New project
           </button>
         )}
@@ -201,11 +213,11 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
           {view === "grid" ? (
             <div className="p-cards">
               {cards.map((p) => (
-                <ProjectTile key={p.id} p={p} hub={hub} newCount={newCounts[p.id] ?? 0} role={hub.projects.find((x) => x.id === p.id)?.role ?? null} onRemove={setRemoving} />
+                <ProjectTile key={p.id} p={p} hub={hub} newCount={newCounts[p.id] ?? 0} role={hub.projects.find((x) => x.id === p.id)?.role ?? null} onRemove={setRemoving} onSettings={setSettings} />
               ))}
             </div>
           ) : (
-            <ProjectTable cards={cards} hub={hub} newCounts={newCounts} onRemove={setRemoving} />
+            <ProjectTable cards={cards} hub={hub} newCounts={newCounts} onRemove={setRemoving} onSettings={setSettings} />
           )}
 
           {home.decisions.length > 0 && (
@@ -336,9 +348,22 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
       {removing && (
         <RemoveProjectDialog
           project={removing}
-          onClose={() => setRemoving(null)}
+          onClose={() => {
+            setRemoving(null);
+          }}
           onRemoved={async () => {
+            removed.current = true;
             await onChanged();
+            load();
+          }}
+        />
+      )}
+      {settings && (
+        <ProjectSettingsDialog
+          project={settings}
+          onClose={() => setSettings(null)}
+          onSaved={() => {
+            void onChanged();
             load();
           }}
         />
@@ -407,9 +432,26 @@ function Badges({ p, newCount = 0 }: { p: ProjectCard; newCount?: number }) {
   );
 }
 
-const canRemove = (hub: HubInfo, p: ProjectCard) => hub.mode === "hub" && hub.canAdmin && !hub.readOnly && !p.catalog;
+/** May this person change the project's settings here, and remove it: never for the shared catalog. */
+const canManage = (hub: HubInfo, p: ProjectCard) => hub.mode === "hub" && hub.canAdmin && !hub.readOnly && !p.catalog;
 
-function ProjectTile({ p, hub, role, newCount, onRemove }: { p: ProjectCard; hub: HubInfo; role: string | null; newCount: number; onRemove(p: { id: string; name: string }): void }) {
+/** Why the project shows no code (HUB-04), in words and with an icon. */
+function CodeProblem({ p, hub }: { p: ProjectCard; hub: HubInfo }) {
+  const why = hub.projects.find((x) => x.id === p.id)?.codeProblem;
+  return why ? (
+    <p className="p-code-problem small" data-testid={`project-code-problem-${p.id}`}>
+      <Icon name="warning" size={14} />
+      <span>{codeProblemText(why, hub.canAdmin)}</span>
+    </p>
+  ) : null;
+}
+
+interface Manage {
+  onRemove(p: { id: string; name: string }): void;
+  onSettings(p: { id: string; name: string }): void;
+}
+
+function ProjectTile({ p, hub, role, newCount, onRemove, onSettings }: { p: ProjectCard; hub: HubInfo; role: string | null; newCount: number } & Manage) {
   const href = projectLink(hub.mode === "hub" ? p.id : null);
   return (
     <div className="p-card-wrap">
@@ -426,6 +468,7 @@ function ProjectTile({ p, hub, role, newCount, onRemove }: { p: ProjectCard; hub
             )}
           </div>
           {p.error ? <p className="error-text small">{p.error}</p> : p.description ? <p className="muted small clamp2">{p.description}</p> : null}
+          <CodeProblem p={p} hub={hub} />
           <p className="muted small p-card-foot">
             {stats(p)}
             {p.lastCommit && (
@@ -437,22 +480,27 @@ function ProjectTile({ p, hub, role, newCount, onRemove }: { p: ProjectCard; hub
           </p>
         </div>
       </a>
-      {canRemove(hub, p) && (
-        <button
-          className="ghost icon p-card-remove"
-          aria-label={`Remove ${p.name} from this hub`}
-          title="Remove…"
-          onClick={() => onRemove({ id: p.id, name: p.name })}
-          data-testid={`project-remove-${p.id}`}
-        >
-          <Icon name="trash" size={14} />
-        </button>
+      {canManage(hub, p) && (
+        <div className="p-card-tools">
+          <button
+            className="ghost icon p-card-remove"
+            aria-label={`Remove ${p.name} from this hub`}
+            title="Remove…"
+            onClick={() => onRemove({ id: p.id, name: p.name })}
+            data-testid={`project-remove-${p.id}`}
+          >
+            <Icon name="trash" size={14} />
+          </button>
+          <button className="ghost small p-card-settings" aria-label={`Settings… (${p.name})`} onClick={() => onSettings({ id: p.id, name: p.name })} data-testid={`project-settings-${p.id}`}>
+            Settings…
+          </button>
+        </div>
       )}
     </div>
   );
 }
 
-function ProjectTable({ cards, hub, newCounts, onRemove }: { cards: ProjectCard[]; hub: HubInfo; newCounts: Record<string, number>; onRemove(p: { id: string; name: string }): void }) {
+function ProjectTable({ cards, hub, newCounts, onRemove, onSettings }: { cards: ProjectCard[]; hub: HubInfo; newCounts: Record<string, number> } & Manage) {
   return (
     <table className="home-table" data-testid="project-list">
       <thead>
@@ -469,6 +517,7 @@ function ProjectTable({ cards, hub, newCounts, onRemove }: { cards: ProjectCard[
           <tr key={p.id}>
             <td>
               <a href={projectLink(hub.mode === "hub" ? p.id : null)}>{p.name}</a>
+              <CodeProblem p={p} hub={hub} />
             </td>
             <td className="muted small">{p.error ?? stats(p)}</td>
             <td className="muted small">{p.lastCommit ? `${ago(p.lastCommit.date)} · ${p.lastCommit.author}` : "—"}</td>
@@ -476,10 +525,15 @@ function ProjectTable({ cards, hub, newCounts, onRemove }: { cards: ProjectCard[
               <Badges p={p} newCount={newCounts[p.id] ?? 0} />
             </td>
             <td>
-              {canRemove(hub, p) && (
-                <button className="ghost" onClick={() => onRemove({ id: p.id, name: p.name })} data-testid={`project-remove-row-${p.id}`} aria-label={`Remove ${p.name} from this hub`}>
-                  Remove…
-                </button>
+              {canManage(hub, p) && (
+                <span className="p-row-tools">
+                  <button className="ghost" onClick={() => onSettings({ id: p.id, name: p.name })} data-testid={`project-settings-row-${p.id}`} aria-label={`Settings… (${p.name})`}>
+                    Settings…
+                  </button>
+                  <button className="ghost" onClick={() => onRemove({ id: p.id, name: p.name })} data-testid={`project-remove-row-${p.id}`} aria-label={`Remove ${p.name} from this hub`}>
+                    Remove…
+                  </button>
+                </span>
               )}
             </td>
           </tr>

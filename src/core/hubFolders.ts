@@ -10,6 +10,7 @@ import type { BmoNotSecretEntry, HubFoldersAnswer } from "../shared/types.js";
 import { SKIP_DIRS } from "./codeFiles.js";
 import { saysOnApply } from "./commitSetting.js";
 import { ARCH_DIR, WORKSPACE_FILE } from "./project.js";
+import { repositoryName } from "./ownRepository.js";
 import { insideFolder } from "./projectRemoval.js";
 import { ACCEPTED_FILE, diffRoles, presetRoles, serializeRoles, usedRoles } from "./roles.js";
 import { isHidden, isObj, ONE_LINE_BAD, realLoose, terminalLine, withRealpathMemo } from "./util.js";
@@ -68,15 +69,16 @@ function modelName(m: { file: string; size: number }, folderName: string): strin
 /**
  * The folders of `dir`, and one level deeper in a folder that holds no files of its own (a folder of repositories; one with a
  * `.git` or a model is a project itself), sorted, at most 200. `refused`: why a path cannot be a project (server/hub.ts), asked
- * before the folder is read; such a folder is left out. `listed`: the paths of the hub's projects and its catalog, left out too,
- * and so is a folder that holds one (projects need separate folders), though not what lies beside the project in it.
+ * before the folder is read; such a folder is left out. `listed`: the paths of the hub's projects, their code folders and its catalog,
+ * left out too, and so is a folder that holds one (projects need separate folders), though not what lies beside the project in it.
+ * With it, what decides whether dp can give a new project a git history of its own: a `.git` in the folder, and a repository around the hub.
  */
 export function hubFolders(dir: string, refused: (p: string) => string | null, listed: readonly string[]): HubFoldersAnswer {
   return withRealpathMemo(() => {
     const hub = path.resolve(dir);
     const hubReal = realLoose(hub);
     const taken = listed.map((p) => realLoose(path.resolve(hub, p)));
-    const found: { rel: string; code: boolean; model: ReturnType<typeof modelFile> }[] = [];
+    const found: { rel: string; code: boolean; git: boolean; model: ReturnType<typeof modelFile> }[] = [];
     const look = (rel: string, deeper: boolean): void => {
       const abs = path.join(hub, rel);
       const real = realLoose(abs);
@@ -85,15 +87,22 @@ export function hubFolders(dir: string, refused: (p: string) => string | null, l
       const entries = entriesOf(abs);
       if (!entries) return;
       const model = modelFile(hubReal, abs);
-      if (!taken.some((t) => insideFolder(real, t))) found.push({ rel, code: entries.some((e) => !isHidden(e.name) && e.name !== ARCH_DIR), model });
-      if (!deeper || model || entries.some((e) => e.name === ".git" || (!e.isDirectory() && !isHidden(e.name)))) return;
+      const git = entries.some((e) => e.name === ".git");
+      if (!taken.some((t) => insideFolder(real, t))) found.push({ rel, code: entries.some((e) => !isHidden(e.name) && e.name !== ARCH_DIR), git, model });
+      if (!deeper || model || git || entries.some((e) => !e.isDirectory() && !isHidden(e.name))) return;
       for (const name of foldersIn(entries)) if (name !== ARCH_DIR && !SKIP_DIRS.has(name)) look(`${rel}/${name}`, false);
     };
     for (const name of foldersIn(entriesOf(hub) ?? [])) look(name, true);
     const shown = found.slice(0, HUB_FOLDERS_MAX);
     return {
       dir: hub,
-      folders: shown.map((f) => ({ path: f.rel, model: f.model && modelName(f.model, f.rel.slice(f.rel.lastIndexOf("/") + 1)), code: f.code })),
+      folders: shown.map((f) => ({
+        path: f.rel,
+        model: f.model && modelName(f.model, f.rel.slice(f.rel.lastIndexOf("/") + 1)),
+        code: f.code,
+        ...(f.git ? { git: true } : {}),
+      })),
+      repository: repositoryName(hub),
       more: found.length - shown.length,
     };
   });

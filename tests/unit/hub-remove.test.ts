@@ -140,7 +140,7 @@ describe("a project removed with its files kept", () => {
     quiet();
     const shown = await ok(c.get("/api/hub/projects/demo/removal"));
     expect(shown.paths).toEqual(["demo"]);
-    await ok(c.req("DELETE", "/api/hub/projects/demo", { deleteFiles: true, paths: shown.paths }));
+    await ok(c.req("DELETE", "/api/hub/projects/demo", { deleteFiles: true, paths: shown.paths, historyState: shown.history.state }));
     expect(fs.existsSync(path.join(dir, "demo"))).toBe(false);
     expect(listed(dir)).toEqual([]);
     await ok(c.post("/api/hub/projects", { id: "demo", template: "demo" }));

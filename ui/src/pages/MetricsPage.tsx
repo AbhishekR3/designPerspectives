@@ -525,8 +525,8 @@ function ScanTab({ state, onOpenFindings, onOpenImport }: { state: AppState; onO
         !data.problem && (
           <div className="empty-start" data-testid="metrics-no-scan">
             <h2>No code scan yet</h2>
-            <p>Scan the code on the Import code page, and its imports give figures here.</p>
-            {onOpenImport ? (
+            <p>{state.codeOff ?? "Scan the code on the Import code page, and its imports give figures here."}</p>
+            {state.codeOff && !isExport() ? null : onOpenImport ? (
               <button onClick={onOpenImport} data-testid="metrics-to-import">
                 Import code
               </button>

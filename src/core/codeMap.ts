@@ -24,7 +24,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { blankNode } from "./connectors.js";
 import { drillKey, keyFor, scopeName, titleOf, type DiagramRef, type RawDiagram, type RawEdge, type RawNode } from "./diagrams.js";
-import { checkSize, cleanRel, DiskCode, MAX_BYTES, readPath, safePath, sha1, shownRel, SKIP_DIRS, tooLargeMessage, type CodeSource } from "./codeFiles.js";
+import { checkSize, cleanRel, DiskCode, MAX_BYTES, readPath, safePath, sha1, shownRel, SKIP_DIRS, tooLargeMessage, type CodeAt, type CodeSource } from "./codeFiles.js";
 import { NO_DOTS } from "./dotPaths.js";
 import { definitionsIn, type FoundDefinition } from "./codeReader.js";
 import { SHOWN_EXT } from "./fileTypes.js";
@@ -44,7 +44,7 @@ export const MAX_FILES = 60;
 /** Where a connection between two elements is checked against the code, at most this many files of each end are looked at. */
 export const END_FILES_MAX = 5000;
 
-/** A code folder path or a code source. */
+/** A code folder's path or a code source. A project gives its source (`diskCodeOf`), so that the folder is held to the one that was checked. */
 export type CodeInput = CodeSource | string | null;
 export const asSource = (c: CodeInput): CodeSource => (c === null || typeof c === "string" ? new DiskCode(c) : c);
 
@@ -309,8 +309,10 @@ export function codeDiagram(idx: Index, ref: DiagramRef, code: CodeInput): RawDi
     code: {
       ownerName: scopeName(idx, ref),
       paths,
-      missing,
+      // With no code to read, no path can be called missing: `off` says why. (A static export holds no code and gives no reason.)
+      missing: src.off === undefined ? missing : [],
       hasRoot: src.hasRoot,
+      ...(src.off === undefined ? {} : { off: src.off }),
       truncated: files.length >= MAX_FILES,
       ...(ambiguous.length ? { ambiguous: ambiguous.slice(0, AMBIGUOUS_MAX) } : {}),
       ...(ambiguous.length > AMBIGUOUS_MAX ? { ambiguousMore: ambiguous.length - AMBIGUOUS_MAX } : {}),
@@ -345,8 +347,8 @@ export function listTree(code: CodeInput, rel = ""): TreeEntry[] {
 
 const mtimeOf = (p: string) => fs.statSync(p).mtimeMs / 1000;
 
-export function readCodeFile(codeRoot: string | null, rel: string): { path: string; content: string; mtime: number } {
-  const target = safePath(codeRoot, rel);
+export function readCodeFile(code: CodeAt, rel: string): { path: string; content: string; mtime: number } {
+  const target = safePath(code, rel);
   if (!isFileOn(target)) throw new ModelError("No such file.");
   const size = fs.statSync(target).size;
   if (size > MAX_BYTES) throw new ModelError(tooLargeMessage(size));
@@ -355,8 +357,8 @@ export function readCodeFile(codeRoot: string | null, rel: string): { path: stri
   return { path: rel, content: data.toString("utf-8"), mtime: mtimeOf(target) };
 }
 
-export function writeCodeFile(codeRoot: string | null, rel: string, content: string, expectedMtime?: number | null): { path: string; mtime: number } {
-  const target = safePath(codeRoot, rel);
+export function writeCodeFile(code: CodeAt, rel: string, content: string, expectedMtime?: number | null): { path: string; mtime: number } {
+  const target = safePath(code, rel);
   checkSize(content);
   if (!isFileOn(target)) throw new ModelError("No such file. New files cannot be created from here.");
   if (expectedMtime !== null && expectedMtime !== undefined && Math.abs(mtimeOf(target) - expectedMtime) > 0.001) {
