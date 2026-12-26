@@ -181,7 +181,10 @@ export interface ModelVersion {
   present: boolean;
 }
 
-/** The model that these files hold (`isModelFile`, by their path in the model folder). `where` ends a message: "in commit 1234567". Throws a GitError when a file cannot be read. */
+/** A version whose files are not a model. The message says what is wrong with them, so it can name anything in them. */
+export class UnreadableModel extends GitError {}
+
+/** The model that these files hold (`isModelFile`, by their path in the model folder). `where` ends a message: "in commit 1234567". Throws an UnreadableModel when a file cannot be read. */
 export function modelFrom(files: ReadonlyMap<string, Buffer>, where: string): ModelVersion {
   const text = (rel: string): string | null => files.get(rel)?.toString("utf-8") ?? null;
   const ws = text(WORKSPACE_FILE);
@@ -193,7 +196,7 @@ export function modelFrom(files: ReadonlyMap<string, Buffer>, where: string): Mo
     workspace = ws === null ? emptyWorkspace("(no model in this commit)") : parseWorkspace(ws);
     sidecar = sc === null ? emptySidecar() : parseSidecar(sc);
   } catch (e) {
-    throw new GitError(`The model ${where} cannot be read: ${(e as Error).message}`);
+    throw new UnreadableModel(`The model ${where} cannot be read: ${(e as Error).message}`);
   }
   const decisions = present ? [...files].filter(([rel]) => DECISION_PATH.test(rel)).map(([rel, data]) => parseDecision(path.posix.basename(rel), data.toString("utf-8"))) : [];
   const rolesText = text(ROLES_FILE_NAME);

@@ -119,7 +119,7 @@ export function registerComments(app: Hono, ctx: Ctx): void {
     const b = await objBody(c);
     const author = authorOf(c, optStr(b, "author"));
     const files = filesOf(c, b.attachments, author);
-    needSeen(cleanTarget(b.target), b.diagram, b.anchor);
+    if (sel().sight) needSeen(cleanTarget(b.target), b.diagram, b.anchor);
     const thread = comments.add({ kind: b.kind, target: b.target, diagram: b.diagram, position: b.position, anchor: b.anchor, text: b.text, author, attachments: files.change }, files.opts);
     return c.json(one(thread));
   });

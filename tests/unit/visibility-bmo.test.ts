@@ -16,7 +16,7 @@ import { CommentStore, commentsPath } from "../../src/core/comments.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { createRelationship, updateElement, updateRelationship } from "../../src/core/modelEdits.js";
 import type { Project } from "../../src/core/project.js";
-import { presetRoles, projectScopes, saveRoles } from "../../src/core/roles.js";
+import { presetRoles, projectScopes, rolesPath, saveRoles } from "../../src/core/roles.js";
 import { changeRules } from "../../src/core/rules/settings.js";
 import { standIn } from "../../src/core/seenDrafts.js";
 import { addSticky } from "../../src/core/stickies.js";
@@ -484,6 +484,82 @@ describe("when the answer comes", () => {
   });
 });
 
+describe("a word that somebody tries out", () => {
+  /** A prompt without what is worked out from its bytes, and without when and as what a comment was made. */
+  const still = (text: string): string =>
+    text
+      .replace(/fence="?\w+"?/g, "fence")
+      .replace(/\bc-[0-9a-f]{10}\b/g, "thread")
+      .replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "then");
+  /** What gina's prompt is with a guess in it, with the guess taken out: the same for a hidden word and one that nothing has. */
+  const both = async (send: (p: Place, word: string) => Promise<Res>, [hidden, invented]: [string, string]): Promise<string> => {
+    const texts: string[] = [];
+    for (const word of [hidden, invented]) {
+      const r = await send(await place(), word);
+      expect(r.status, r.text).toBe(200);
+      const p: BmoPreview = r.json();
+      texts.push(still(`${promptOf(p)}\n${(p.pack?.leftOut ?? []).map((l) => `${l.what}: ${l.reason}`).join("\n")}`).replaceAll(word, "(the word)"));
+    }
+    expect(texts[0]).toBe(texts[1]);
+    expect(texts[0]).toContain("(the word)");
+    return texts[0]!;
+  };
+
+  it.each([
+    ["src/vault/README.md", "src/zebra/README.md"],
+    ["src/vault/deep/plan.md", "src/zebra/deep/plan.md"],
+    ["./src/vault/none.md", "./src/zebra/none.md"],
+  ])("as a doc to read: %s is left out in the words for one that is not there", async (hidden, invented) => {
+    await both(({ gina }, word) => gina.post("/api/bmo/preview", { task: "ask", text: "What does it say?", refs: ["orders"], docs: [word] }), [hidden.replace("./", ""), invented.replace("./", "")]);
+  });
+
+  it.each([
+    ["vault", "zebra"],
+    ["The vault", "The zebra"],
+    ["The  vault", "The  zebra"],
+    ["orders--vault", "orders--zebra"],
+  ])("as the name of an attached file: %s is listed like any other", async (hidden, invented) => {
+    const file = (word: string) => ({ add: [{ local: `/Users/gina/${word}` }] });
+    const ask = (who: Client) => who.post("/api/bmo/preview", { task: "ask", text: "What is attached?", refs: ["orders"] });
+    await both(
+      async ({ gina }, word) => {
+        await ok(gina.post("/api/elements/orders/attachments", file(word)));
+        return ask(gina);
+      },
+      [hidden, invented],
+    );
+    await both(
+      async ({ gina }, word) => {
+        await ok(gina.post("/api/comments", { kind: "comment", target: { type: "element", id: "orders" }, text: "See the file.", attachments: file(word) }));
+        return ask(gina);
+      },
+      [hidden, invented],
+    );
+  });
+
+  it.each([
+    ["vault", "zebra"],
+    ['Ask "The vault"', 'Ask "The zebra"'],
+  ])("as the title of their own draft: %s stays", async (hidden, invented) => {
+    const inDraft = async ({ gina }: Place, word: string, body: object): Promise<Res> => {
+      const { id } = await ok(gina.post("/api/drafts", { title: word, description: `About ${word}` }));
+      await ok(gina.at(`draft:${id}`).patch("/api/elements/orders", { description: "Takes an order, and says so." }));
+      return gina.at(`draft:${id}`).post("/api/bmo/preview", body);
+    };
+    const plain = (s: string) => s.replace(/"/g, "");
+    for (const body of [{ task: "draft-summary" }, { task: "decision-from-draft" }, { task: "antipattern-review", changes: true, entries: ["list:loop"] }]) {
+      const texts: string[] = [];
+      for (const word of [hidden, invented]) {
+        const r = await inDraft(await place(), word, body);
+        expect(r.status, r.text).toBe(200);
+        texts.push(still(plain(promptOf(r.json()))).replaceAll(plain(word), "(the word)"));
+      }
+      expect(texts[0]).toBe(texts[1]);
+      if (body.task !== "antipattern-review") expect(texts[0]).toContain("(the word)");
+    }
+  });
+});
+
 describe("the routes a prompt can take", () => {
   it("a command is no route: not in the status, the preview, a run, a planned question or the test", async () => {
     const { dir, as, gina, ada } = await place({}, { real: true });
@@ -533,6 +609,32 @@ describe("the routes a prompt can take", () => {
     refused(await gina.post("/api/bmo/preview", { ...EXPLAIN, localFile: path.join(dir, "architecture", "workspace.json") }), 403, NEEDS_WHOLE);
     refused(await gina.put("/api/bmo/settings", { enabled: false }), 403, NEEDS_WHOLE);
     refused(await gina.put("/api/bmo/not-secret", { entries: [] }), 403, NEEDS_WHOLE);
+  });
+
+  it("a backup brings no other BMO settings in for them, since those say where everybody's prompts go; for somebody without a rule it does", async () => {
+    const { dir, as, ada } = await place();
+    const backup = path.join(tmpDir(), "all.dpbackup");
+    const pass = "a long enough passphrase";
+    await ok(ada.post("/api/credentials", { name: "key", provider: "anthropic", value: "sk-ant-0123456789" }));
+    await ok(ada.post("/api/credentials/backup", { to: backup, passphrase: pass }));
+    const now = { enabled: true, backend: "direct", provider: "ollama", model: "another" };
+    writeSettings(dir, now);
+    setHubPermissions(usersPath(dir), "gina", ["credentials", "bmo.settings"], projectScopes([{ id: null, root: dir }]));
+    const gina = await as("gina");
+    const settings = () => fs.readFileSync(path.join(dir, ".dp", "bmo.json"), "utf-8");
+    const before = settings();
+    const restore = (who: Client, more = {}) => who.post("/api/credentials/restore", { from: backup, passphrase: pass, ...more });
+    const no = await restore(gina);
+    refused(no, 403, `This backup replaces the BMO settings. ${NEEDS_WHOLE}`);
+    fs.rmSync(path.join(dir, ".dp", "bmo.json"));
+    refused(await restore(gina), 403, `This backup adds the BMO settings. ${NEEDS_WHOLE}`);
+    fs.writeFileSync(path.join(dir, ".dp", "bmo.json"), before);
+    const asked = await restore(ada);
+    expect(asked.status, asked.text).toBe(409);
+    await ok(restore(ada, { confirm: asked.json().confirm }));
+    expect(settings()).toContain('"m"');
+    // The same settings are no change of them.
+    await ok(restore(gina));
   });
 
   it("the not-a-secret list leaves out the files and objects that they do not see", async () => {
@@ -586,6 +688,62 @@ describe("in a hub", () => {
     expect(part.status, part.text).toBe(200);
     saysNothing(part.text);
     expect(part.json().builtFor).toBe("Guest");
+  });
+});
+
+describe("in a hub, from a project where the person sees everything", () => {
+  /** The shop, where gina is a guest, and another project; the program of the command backend writes the file `ran`. */
+  async function hub() {
+    const { dir: shopDir } = await place();
+    const dir = tmpDir();
+    initHub(dir, { name: "Hub" });
+    fs.cpSync(shopDir, path.join(dir, "shop"), { recursive: true });
+    fs.cpSync(shopDir, path.join(dir, "other"), { recursive: true });
+    fs.rmSync(rolesPath(path.join(dir, "other"))); // the same shop, where no role has a list
+    const file = path.join(dir, "hub.json");
+    const projects = ["shop", "other"].map((id) => ({ id, path: id }));
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf-8")), projects }));
+    writeTestUsers(dir, [
+      { name: "ada", role: "architect" },
+      { name: "gina", role: "architect" },
+    ]);
+    setRole(usersPath(dir), "gina", "guest", "shop", projectScopes(servedProjects(dir)));
+    const ran = path.join(dir, "ran");
+    writeAcceptedSettings(dir, { enabled: true, backend: "command", command: { argv: [process.execPath, "-e", `require("fs").writeFileSync(${JSON.stringify(ran)}, "")`], timeoutSeconds: 20 } });
+    const c = new Client("", {}, createHubApp(dir).app);
+    const [ada, gina] = (await Promise.all([c.as("ada"), c.as("gina")])).map((who) => who.header("X-DP-Project", "other")) as [Client, Client];
+    return { dir, ran, ada, gina };
+  }
+
+  it("no program is started for them there, which could read the other project from its folder", async () => {
+    const { ran, ada, gina } = await hub();
+    const ask = { task: "explain", element: "web", lens: "architect" };
+    expect((await ok(gina.get("/api/state"))).partial).toBeUndefined();
+    expect(await ok(ada.get("/api/bmo"))).toMatchObject({ route: "command", canRun: { ok: true }, canAdmin: true });
+    expect(await ok(gina.get("/api/bmo"))).toMatchObject({
+      route: "none",
+      routeReady: { ok: false, reason: NEEDS_WHOLE },
+      canRun: { ok: false, reason: NEEDS_WHOLE },
+      canAdmin: false,
+      settings: null,
+    });
+    expect((await ada.post("/api/bmo/preview", ask)).status).toBe(200);
+    refused(await gina.post("/api/bmo/preview", ask), 403, NEEDS_WHOLE);
+    refused(await gina.post("/api/bmo/run", { ...ask, hash: "0" }), 403, NEEDS_WHOLE);
+    expect(await ok(gina.post("/api/bmo/test", { route: "command" }))).toEqual({ route: "command", result: "refused", reason: NEEDS_WHOLE });
+    expect(fs.existsSync(ran)).toBe(false);
+    // Their own agent gets the prompt of the project that they see, as before.
+    await ok(gina.post("/api/bmo/preview", { ...ask, route: "handoff" }));
+  });
+
+  it("the settings, which every project shares, are not theirs to change or to accept there", async () => {
+    const { dir, ada, gina } = await hub();
+    const settings = () => fs.readFileSync(path.join(dir, ".dp", "bmo.json"), "utf-8");
+    const before = settings();
+    refused(await gina.put("/api/bmo/settings", { enabled: true, backend: "direct", provider: "ollama", model: "mine" }), 403, NEEDS_WHOLE);
+    refused(await gina.post("/api/bmo/command/accept", { hash: "0" }), 403, NEEDS_WHOLE);
+    expect(settings()).toBe(before);
+    await ok(ada.put("/api/bmo/settings", { enabled: false }));
   });
 });
 

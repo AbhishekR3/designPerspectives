@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { DiskCode } from "../../src/core/codeFiles.js";
 import { createDecision, deleteDecision, updateDecision } from "../../src/core/decisions.js";
 import { setPositions, UnknownDiagram } from "../../src/core/diagrams.js";
 import { Drafts } from "../../src/core/drafts.js";
@@ -23,15 +24,19 @@ import {
   updateRelationship,
 } from "../../src/core/modelEdits.js";
 import { flatten, sameUnit, type Units } from "../../src/core/modelUnits.js";
-import { Project, type EditFn } from "../../src/core/project.js";
+import { Project, type EditFn, type StepWay } from "../../src/core/project.js";
+import { needSeenStep } from "../../src/core/seenDrafts.js";
 import { addSticky } from "../../src/core/stickies.js";
 import { readStickies } from "../../src/core/stickyData.js";
-import { editSeen, HiddenPart, mayStep, sameHidden } from "../../src/core/visibleEdit.js";
-import { sightOf } from "../../src/core/visibleModel.js";
+import { editSeen, HiddenPart, sameHidden } from "../../src/core/visibleEdit.js";
+import { sightOf, type Sight } from "../../src/core/visibleModel.js";
 import { allViews, type Workspace } from "../../src/core/workspace.js";
 import { PARTS_HIDDEN } from "../../src/shared/hidingWords.js";
 import { demoDir, tmpDir } from "./helpers.js";
 import { byHand, editOf, EDITS, modelFiles, ruleOf, SECRET, shop } from "./visibleFixture.js";
+
+/** Whether a person may take the next step back, or again, with the code folder as it is. */
+const mayStep = (sight: Sight, project: Project, way: StepWay): void => needSeenStep(sight, project, new DiskCode(project.root), way);
 
 /** What an edit did: its answer, or its error. */
 function outcome(run: () => unknown): { answer: unknown } | { error: string } {
@@ -502,6 +507,8 @@ describe("two models with the same hidden parts", () => {
     compare((ws) => void createRelationship(ws, { sourceId: "page", destinationId: "bank", description: "x" }))();
     compare((ws) => updateRelationship(ws, "page--orders", { description: "x" }))();
     compare((_ws, _sc, d) => updateDecision(d, "0001", { context: "x" }))();
+    // 0002, which is hidden, replaces 0001 too: who else does is worked out by dp, and no change of 0002.
+    compare((_ws, _sc, d) => updateDecision(d, "0004", { supersedes: ["0001"] }))();
     compare((ws) => setPositions(ws, "containers-shop", { web: { x: 1, y: 1 } }))();
     compare((ws) => updateFlow(ws, "flow-buy", { title: "x" }))();
   });

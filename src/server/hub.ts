@@ -105,7 +105,7 @@ import { projectCodeGate } from "../assistant/fileGate.js";
 import { readNotSecret } from "../assistant/notSecret.js";
 import { fill } from "../import/interviewFamilies.js";
 import { TEXTS } from "../import/interviewTexts.js";
-import { catalogSeen, needAdmin, registerCredentials, registerHub, ruleAnywhere, whoOf, type HubCtx, type HubEntry } from "./routes/hub.js";
+import { catalogSeen, hasRuleIn, needAdmin, registerCredentials, registerHub, ruleAnywhere, whoOf, type HubCtx, type HubEntry } from "./routes/hub.js";
 import { registerHelpSearch } from "./routes/help.js";
 import { registerPeople } from "./routes/people.js";
 import { atThisComputer, codeFolderAsked, codeFolderRefused, registerHubSettings } from "./routes/hubSettings.js";
@@ -594,6 +594,7 @@ export class Hub {
       catalog,
       projectId: id,
       inRepository: (common) => this.inRepository(common),
+      ruleInHub: (person) => hasRuleIn({ mode: "hub", auth: this.auth, entries: () => this.entries() }, person),
       credentials: this.credentials,
       // A hub never opens a file on the computer it runs on (Wave 16b, SEC-03): its pages offer Copy path only.
       opener: null,

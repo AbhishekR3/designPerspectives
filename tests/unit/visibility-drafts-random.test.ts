@@ -85,6 +85,9 @@ const open = (root: string, id: string): World => {
   return { root, main, drafts: new Drafts(main), sight: sightOf(main, SECRET), id };
 };
 
+/** What a person with the rule made over all seeds, by kind: a kind that is always refused tries nothing out. */
+const made = new Map<string, number>();
+
 /** A shop with a draft; main and the draft changed at random. The draft's changes are those a person with the rule can make, or now and then anybody's. */
 function world(seed: number): World & { alone: boolean } {
   const next = random(seed);
@@ -95,10 +98,12 @@ function world(seed: number): World & { alone: boolean } {
   const kind = (): string => KINDS[n(KINDS.length)]!;
   const some = (project: Project, count: number, seen: boolean): void => {
     for (let done = 0, tries = 0; done < count && tries < count * 8; tries++) {
-      const edit = editOf(kind(), n(2 ** 30));
+      const what = kind();
+      const edit = editOf(what, n(2 ** 30), [...w.drafts.decisionNumbers()]);
       try {
         if (seen) editSeen(project, w.sight.see(project, w.drafts.base(w.id)), edit);
         else project.edit(edit);
+        if (seen) made.set(what, (made.get(what) ?? 0) + 1);
         done++;
       } catch (e) {
         if (!(e instanceof ModelError)) throw e;
@@ -109,6 +114,8 @@ function world(seed: number): World & { alone: boolean } {
   w.id = w.drafts.create("Plan", "", null, "2026-01-02"); // no day that a decision has
   const alone = n(4) > 0;
   some(w.drafts.get(w.id), 1 + n(4), alone);
+  // What they may edit is theirs to apply, update and discard: no edit that was taken shuts them out of their own draft.
+  if (alone) expect(w.drafts.info(w.id, w.sight).partial, "their own draft").toBeUndefined();
   some(main, n(5), false);
   return { ...w, alone };
 }
@@ -234,5 +241,7 @@ describe("a random draft in the hands of a person with a rule", () => {
   it("the seeds do try it all", () => {
     if (SEEDS < 60) return;
     for (const [what, times] of Object.entries(seen)) expect(times, what).toBeGreaterThan(2);
+    expect(made.size, "kinds of edits").toBeGreaterThan(20);
+    expect(made.get("new decision"), "decisions").toBeGreaterThan(2);
   });
 });

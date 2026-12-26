@@ -254,6 +254,9 @@ export function diagramActions(c: {
 
   const savePositions = (p: Record<string, Pt>, auto = false) => {
     if (!key || !Object.keys(p).length || state.readOnly) return;
+    // The server keeps no automatic layout of a diagram that is not shown whole (routes/model.ts). Sent all the same, each save would load the
+    // diagram again, find the same boxes without a place and save once more, without end.
+    if (auto && state.partial) return;
     if (diagram?.level === "connector" || diagram?.level === "code") mutate(() => api.layout(key, { positions: p }, auto));
     else mutate(() => api.positions(key, p, auto));
   };

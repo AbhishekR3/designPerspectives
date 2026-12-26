@@ -10,23 +10,25 @@ import { emptySidecar } from "../../src/core/designPerspectivesFile.js";
 import { diagram, diagramRefs, setPositions } from "../../src/core/diagrams.js";
 import { diffModels } from "../../src/core/diff.js";
 import { listFlows } from "../../src/core/flows.js";
-import { buildIndex, createRelationship, DP_PROPERTY_KEYS, getJson, setJson, setProp, setStyle, updateElement, updateRelationship } from "../../src/core/modelEdits.js";
+import { buildIndex, createRelationship, DP_PROPERTY_KEYS, getJson, ModelError, setJson, setProp, setStyle, updateElement, updateRelationship } from "../../src/core/modelEdits.js";
 import { flatten, sameUnit } from "../../src/core/modelUnits.js";
 import { FileSnapshot, Project } from "../../src/core/project.js";
 import { addSticky } from "../../src/core/stickies.js";
 import { readStickies, STICKIES_KEY } from "../../src/core/stickyData.js";
 import { stableJson } from "../../src/core/util.js";
-import { CLEANED, isVisibleModel, realOf, seenBy, sightOf, type VisibleModel } from "../../src/core/visibleModel.js";
+import { CLEANED, isVisibleModel, realOf, sightOf, type VisibleModel } from "../../src/core/visibleModel.js";
 import { allViews, dumpWorkspace, type Workspace } from "../../src/core/workspace.js";
 import { CANNOT_FILTER } from "../../src/shared/hidingWords.js";
 import type { ObjectTarget } from "../../src/shared/types.js";
 import { demoDir, tmpDir } from "./helpers.js";
-import { byHand, ruleOf, SECRET, shop } from "./visibleFixture.js";
+import { byHand, editOf, EDITS, random, ruleOf, SECRET, shop } from "./visibleFixture.js";
 
 const seen = (p: Project, rule = SECRET): VisibleModel => sightOf(p, rule).see(p);
 const view = (ws: Workspace, key: string): ReturnType<typeof allViews>[number] => allViews(ws).find((v) => v.key === key)!;
+/** What a version holds for a person, as one text. */
+const heldBy = (v: VisibleModel): string => [dumpWorkspace(v.workspace), stableJson(v.sidecar), JSON.stringify(v.decisions), JSON.stringify(v.marks), v.loadErrors.join("\n")].join("\n");
 /** Everything a person could read of a version, as one text. */
-const textOf = (v: VisibleModel): string => [dumpWorkspace(v.workspace), stableJson(v.sidecar), JSON.stringify(v.decisions), JSON.stringify(v.marks), v.loadErrors.join("\n"), v.revision].join("\n");
+const textOf = (v: VisibleModel): string => `${heldBy(v)}\n${v.revision}`;
 
 const el = (id: string): ObjectTarget => ({ type: "element", id });
 const PROJECT: ObjectTarget = { type: "project" };
@@ -486,10 +488,9 @@ describe("a sight", () => {
     expect(sightOf(sight.see(main), SECRET)).toBe(sight);
   });
 
-  it("gives a person with no rule the version itself", () => {
+  it("is told apart from the version it stands for", () => {
     const main = shop();
-    expect(seenBy(null, main)).toBe(main);
-    const v = seenBy(sightOf(main, SECRET), main);
+    const v = sightOf(main, SECRET).see(main);
     expect(isVisibleModel(v)).toBe(true);
     expect(isVisibleModel(main)).toBe(false);
     expect(realOf(v)).toBe(main);
@@ -564,6 +565,56 @@ describe("a view follows", () => {
     expect(v.revision).toBe(revision);
     expect(v.reloadIfChanged()).toBe(true);
     expect(v.workspace.model.people[0]!.name).toBe("The buyer, renamed");
+  });
+
+  // With many drafts open each edit of main would otherwise build three versions of every one of them again.
+  it("main only as far as what it hides: an edit of something else leaves the view of a draft as it is, and main is built once for all drafts", () => {
+    const [main, base, draft, other] = [shop(), shop(), shop(), shop()];
+    const sight = sightOf(main, SECRET);
+    const [v, plain] = [sight.see(draft, base), sight.see(main)];
+    const [ws, revision] = [v.workspace, v.revision];
+    main.edit((w, sc) => void updateElement(w, sc, "page", { description: "Now" }));
+    expect(v.revision).toBe(revision);
+    expect(v.workspace).toBe(ws);
+    expect(sight.see(main, base, draft).workspace).toBe(plain.workspace);
+    expect(sight.see(main, other).workspace).toBe(plain.workspace);
+  });
+
+  it("the view of main alone is kept, however many drafts are looked at", () => {
+    const main = shop();
+    const sight = sightOf(main, SECRET);
+    const plain = sight.see(main);
+    for (let i = 0; i < 12; i++) sight.see(main, shop());
+    expect(sight.see(main)).toBe(plain);
+  });
+
+  // What is kept is worked out again by nobody, so it must be what a server that has just started would show.
+  it("after random edits of main, a draft and its base every view is as one that was built just now", () => {
+    const views = (main: Project, base: Project, draft: Project): VisibleModel[] => {
+      const sight = sightOf(main, SECRET);
+      return [sight.see(main), sight.see(main, base, draft), sight.see(base, draft), sight.see(draft, base)];
+    };
+    const said = (v: VisibleModel): [string, string[]] => [heldBy(v), [...v.cleaned].sort()];
+    let differ = 0;
+    for (let seed = 1; seed <= 12; seed++) {
+      const all = [shop(), shop(), shop((ws, sc) => void updateElement(ws, sc, "bank", { tags: { Access: "Secret" } }))];
+      const next = random(seed);
+      const pick = <T>(list: readonly T[]): T => list[Math.floor(next() * list.length)]!;
+      for (let i = 0; i < 14; i++) {
+        const p = pick(all);
+        try {
+          if (next() < 0.2) p.undo();
+          else if (next() < 0.25) p.edit((ws, sc) => void updateElement(ws, sc, pick(["vault", "bank", "api"]), { tags: { Access: pick(["Secret", null]) } }));
+          else p.edit(editOf(pick(Object.keys(EDITS)), seed * 100 + i));
+        } catch (e) {
+          if (!(e instanceof ModelError)) throw e;
+        }
+        const kept = views(all[0]!, all[1]!, all[2]!).map(said);
+        expect(kept, `seed ${seed}, edit ${i}`).toEqual(views(new Project(all[0]!.root), new Project(all[1]!.root), new Project(all[2]!.root)).map(said));
+        if (kept[0]![0] !== kept[1]![0]) differ++;
+      }
+    }
+    expect(differ).toBeGreaterThan(20); // else nothing beside main ever hid a part of it, and the test says little
   });
 
   it("a version that is only read, such as the base of a draft", () => {

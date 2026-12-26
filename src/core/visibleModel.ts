@@ -62,9 +62,6 @@ export interface Sight {
   ): { workspace: Workspace; sidecar: Sidecar; decisions: Decision[]; hidden: HiddenSet };
 }
 
-/** `see` for a person who may have no rule: the version itself then. */
-export const seenBy = (sight: Sight | null, version: ModelSource, ...withThese: (ModelSource | null | undefined)[]): ModelSource => (sight ? sight.see(version, ...withThese) : version);
-
 // ------------------------------------------------------------------ what may name something hidden
 
 /** What is hidden in the version that is cleaned, with what cleaning asks again and again. */
@@ -494,16 +491,38 @@ export const alike = (a: Unit | undefined, b: Unit | undefined): boolean => a ==
 
 // ------------------------------------------------------------------ the version without the hidden parts
 
-/** A version without what is hidden in it. */
+/** A version without what is hidden in it, and what was worked out of it since. */
 interface Shown extends ModelParts {
-  units: Units;
-  hidden: HiddenSet;
+  readonly units: Units;
+  readonly hidden: HiddenSet;
+  loadErrors?: string[];
+  marks?: Omit<PartialView, "role">;
+  cleaned?: ReadonlySet<string>;
 }
 
-/** `model` without what `hidden` hides. */
+/** How many of them are kept for one version: one for each set of hidden things that was asked for lately. */
+const SHOWN_KEPT = 8;
+
+const shownOf = new WeakMap<Workspace, { of: ModelParts; by: Map<string, Shown> }>();
+
+/**
+ * `model` without what `hidden` hides. Made once for all that hide the same in it: beside each open draft main is another view, and nearly
+ * always the same model.
+ */
 function without(model: ModelParts, hidden: HiddenSet): Shown {
-  const m: ModelParts = hidden.everything ? { workspace: emptyWorkspace(), sidecar: emptySidecar(), decisions: [] } : modelOf(visibleUnits(unitsAsStored(model), hidden));
-  return { ...m, units: flatten(m.workspace, m.sidecar, m.decisions), hidden };
+  const { workspace, sidecar, decisions } = model;
+  let had = shownOf.get(workspace);
+  if (had?.of.sidecar !== sidecar || had.of.decisions !== decisions) shownOf.set(workspace, (had = { of: { workspace, sidecar, decisions }, by: new Map() }));
+  const { by } = had;
+  let shown = by.get(hidden.key);
+  if (!shown) {
+    const m: ModelParts = hidden.everything ? { workspace: emptyWorkspace(), sidecar: emptySidecar(), decisions: [] } : modelOf(visibleUnits(unitsAsStored(model), hidden));
+    shown = { ...m, units: flatten(m.workspace, m.sidecar, m.decisions), hidden };
+  }
+  by.delete(hidden.key);
+  by.set(hidden.key, shown);
+  if (by.size > SHOWN_KEPT) by.delete(by.keys().next().value!);
+  return shown;
 }
 
 /**
@@ -537,11 +556,11 @@ function marksOf(real: ModelParts, shown: Shown): Omit<PartialView, "role"> {
 
 type Sources = readonly (ModelSource | null | undefined)[];
 
-/** One version as one role sees it. What it holds is built when it is first asked for, and again after the version, main or a version beside it changed. */
+/** One version as one role sees it. What it holds is built when it is first asked for, and again after the version, a version beside it, or what main hides changed. */
 class Seen implements VisibleModel {
   private at = "";
   private rev = "";
-  private built: { shown?: Shown; loadErrors?: string[]; marks?: Omit<PartialView, "role">; cleaned?: ReadonlySet<string>; hidden?: HiddenSet } = {};
+  private built: { shown?: Shown; hidden?: HiddenSet } = {};
 
   constructor(
     private readonly sight: RoleSight,
@@ -550,8 +569,10 @@ class Seen implements VisibleModel {
     private readonly beside: readonly ModelSource[],
   ) {}
 
+  /** Main counts by what it hides, not by its revision: else each edit of main would build every open draft again. */
   private stamp(): string {
-    return [this.real, this.sight.main, ...this.beside].map((s) => s.revision).join("|");
+    const { main } = this.sight;
+    return [this.real.revision, this.real === main ? "" : this.sight.setOf(main).key, ...this.beside.map((s) => s.revision)].join("|");
   }
 
   /** What was built of the versions as they are now: nothing yet after a change. */
@@ -599,17 +620,17 @@ class Seen implements VisibleModel {
   /** Worked out on what is shown, so no text names a hidden thing. */
   get loadErrors(): string[] {
     const { shown } = this;
-    return (this.now().loadErrors ??= shown.hidden.everything ? [CANNOT_FILTER] : errors(shown.workspace, shown.sidecar, shown.decisions));
+    return (shown.loadErrors ??= shown.hidden.everything ? [CANNOT_FILTER] : errors(shown.workspace, shown.sidecar, shown.decisions));
   }
 
   get marks(): Omit<PartialView, "role"> {
     const { shown } = this;
-    return (this.now().marks ??= marksOf(this.real, shown));
+    return (shown.marks ??= marksOf(this.real, shown));
   }
 
   get cleaned(): ReadonlySet<string> {
-    const { units, hidden } = this.shown;
-    return (this.now().cleaned ??= hidden.everything ? new Set(units.keys()) : cleanedIn(units, unitsInStep(this.real)));
+    const { shown } = this;
+    return (shown.cleaned ??= shown.hidden.everything ? new Set(shown.units.keys()) : cleanedIn(shown.units, unitsInStep(this.real)));
   }
 
   get readOnly(): boolean {
@@ -656,7 +677,7 @@ export function asSeen(view: VisibleModel, model: ModelParts): { units: Units; k
   return view.after(model);
 }
 
-/** Views kept for one version: one for each set of versions beside it that was asked for lately. */
+/** Views kept for one version: the one with nothing beside it, and one for each set of versions beside it that was asked for lately. */
 const VIEWS_KEPT = 8;
 
 class RoleSight implements Sight {
@@ -672,7 +693,7 @@ class RoleSight implements Sight {
   /** What a version hides with main, without any other version beside it; for main, what it hides by itself. */
   setOf(version: ModelSource): HiddenSet {
     const isMain = version === this.main;
-    const at = isMain ? version.revision : `${version.revision}|${this.main.revision}`;
+    const at = isMain ? version.revision : `${version.revision}|${this.setOf(this.main).key}`;
     const had = this.own.get(version);
     if (had?.at === at) return had.set;
     const set = hiddenBeside(version, this.rule, isMain ? null : this.setOf(this.main));
@@ -697,7 +718,11 @@ class RoleSight implements Sight {
     };
     const seen = had.find(same) ?? new Seen(this, version, beside);
     this.besides.set(seen, beside);
-    this.views.set(version, [seen, ...had.filter((v) => v !== seen)].slice(0, VIEWS_KEPT));
+    const lately = [seen, ...had.filter((v) => v !== seen)];
+    this.views.set(
+      version,
+      lately.filter((v, i) => i < VIEWS_KEPT || !this.besides.get(v)!.length),
+    );
     return seen;
   }
 

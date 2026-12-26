@@ -12,7 +12,7 @@ import path from "node:path";
 import { cleanRel, inFolders, realCodeRoot, type CodeEntry, type CodePlace, type CodeSource, type FileListOptions, type SkipTest } from "./codeFiles.js";
 import { ownFolders } from "./project.js";
 import { realLoose } from "./util.js";
-import { closesPath, sameFile, type HiddenSet } from "./visibility.js";
+import { closesPlace, sameFile, type HiddenSet } from "./visibility.js";
 
 /** The test each `hideFolders` source hides by. */
 const HIDDEN = new WeakMap<CodeSource, SkipTest>();
@@ -125,7 +125,7 @@ function foldersAround(hidden: HiddenSet): Set<string> {
 
 /**
  * `source` for a person who does not see the whole model: without the project's own folders, and without the files that only parts hold
- * which the person cannot see (`closesPath`). Such a file is not there: the person gets the answers of a code folder that does not have it.
+ * which the person cannot see (`closesPlace`). Such a file is not there: the person gets the answers of a code folder that does not have it.
  *
  * - By every name: a link is judged by the file it leads to as well (`resolved`, `leadsTo`) and by the places it leads through, and one
  *   that dp cannot follow is closed.
@@ -142,7 +142,7 @@ export function closedCode(project: ProjectFolders, source: CodeSource, hidden: 
   const closes = (rel: string): boolean => {
     const now = hidden();
     if (now !== of) [of, around] = [now, foldersAround(now)];
-    return closesPath(now)(rel) || (around.has(sameFile(rel)) && nothingIn(rel));
+    return closesPlace(now)(rel) || (around.has(sameFile(rel)) && nothingIn(rel));
   };
   const nothingIn = (dir: string): boolean => {
     if (source.kind(dir) === "file") return false;
@@ -154,7 +154,7 @@ export function closedCode(project: ProjectFolders, source: CodeSource, hidden: 
   };
   /** Whether a folder or a link on the way to `at` is closed, by the name the disk has for the folder it is in. */
   const passesClosed = (at: string): boolean => {
-    const closesName = closesPath(hidden());
+    const closesName = closesPlace(hidden());
     for (let i = at.indexOf("/"); i > 0; i = at.indexOf("/", i + 1)) {
       const dir = leadsTo(source, at.slice(0, i));
       const [next = ""] = at.slice(i + 1).split("/", 1);

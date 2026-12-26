@@ -58,6 +58,7 @@ import { dropPending, dropReview, importFilePath, pendingPath, reviewPath } from
 import { ModelError, slugify, unique } from "./modelEdits.js";
 import { FileSnapshot, NotFound, Project, SIDECAR_FILE, WORKSPACE_FILE, atomicWrite, type ModelSource, type StepEffect, type StepWay } from "./project.js";
 import { planRebase, type RebaseResult, type Version } from "./rebase.js";
+import { hidingRolesLose } from "./roles.js";
 import { behindStandIn, carriedInto, closedFiles, likeStandIn, openPlan, replaceContents, seenVersions, standIn, touchesHidden, type DraftVersions } from "./seenDrafts.js";
 import { flatten, isLayoutUnit, sameUnit, unflatten, unitLabel, UnitError, type Units } from "./modelUnits.js";
 import { closedCode } from "./codeView.js";
@@ -205,14 +206,23 @@ export function isImportDraft(modelDir: string, draftId: string): boolean {
   return fs.existsSync(importFilePath(modelDir, draftId)) || fs.existsSync(pendingPath(modelDir, draftId));
 }
 
+/** How many objects main added, changed or removed since `base`. */
+function howFar(base: ModelSource, main: ModelSource): number {
+  const { added, changed, removed } = diffModels(base, main, "main").summary;
+  return added + changed + removed;
+}
+
 export class Drafts {
   readonly dir: string;
   private open = new Map<string, Project>();
   private bases = new Map<string, FileSnapshot>();
   /** How far main has moved from each draft's base, by the revisions of the two models. */
   private behindCache = new Map<string, { key: string; n: number }>();
-  /** The same for each person's rule, and whether the draft changes something that they cannot see, by the revisions of its three versions. */
-  private readonly seenCache = new WeakMap<Sight, Map<string, { key: string; behind: number; touches: boolean }>>();
+  /**
+   * The same for each person's rule, by the revisions of the draft's three versions; and whether the draft changes something that they
+   * cannot see, by what main hides instead of main's revision, since that is all it asks of main and it takes the longest.
+   */
+  private readonly seenCache = new WeakMap<Sight, Map<string, { behind?: { key: string; n: number }; touches?: { key: string; is: boolean } }>>();
   /** Each draft's base key (`baseKey`), by the base file's inode, size and time when it was hashed. */
   private baseKeys = new Map<string, { stamp: string; key: string }>();
   /**
@@ -379,18 +389,20 @@ export class Drafts {
     try {
       const real = this.versionsOf(id);
       const seen = seenVersions(sight, real);
-      const key = [real.main, real.base, real.draft].map((v) => v.revision).join("|");
-      const known = this.seenCache.get(sight) ?? new Map<string, { key: string; behind: number; touches: boolean }>();
+      const own = `${real.base.revision}|${real.draft.revision}`;
+      const known = this.seenCache.get(sight) ?? new Map();
       this.seenCache.set(sight, known);
-      let hit = known.get(id);
-      if (hit?.key !== key) {
-        const { added, changed, removed } = diffModels(seen.base, seen.main, "main").summary;
-        hit = { key, behind: added + changed + removed, touches: touchesHidden(sight, real.base, real.draft) };
-        known.set(id, hit);
-      }
+      const { behind, touches } = known.get(id) ?? {};
+      const [atMain, atHidden] = [`${own}|${real.main.revision}`, `${own}|${sight.hiddenIn(real.main).key}`];
+      const now = {
+        behind: behind?.key === atMain ? behind : { key: atMain, n: howFar(seen.base, seen.main) },
+        touches: touches?.key === atHidden ? touches : { key: atHidden, is: touchesHidden(sight, real.base, real.draft) },
+      };
+      known.set(id, now);
       const files = [...this.codePlan(id).files().keys()];
-      const open = files.length ? files.filter((rel) => !this.closedTo(id, seen)(rel)).length : 0;
-      return { behind: hit.behind, touches: hit.touches || open < files.length, open };
+      const closed = files.length ? this.closedTo(id, seen) : () => false;
+      const open = files.filter((rel) => !closed(rel)).length;
+      return { behind: now.behind.n, touches: now.touches.is || open < files.length, open };
     } catch {
       return null; // no readable base copy, or a model with a mistake in it
     }
@@ -418,8 +430,7 @@ export class Drafts {
       const key = `${this.main.revision}|${base.revision}`;
       const hit = this.behindCache.get(id);
       if (hit?.key === key) return hit.n;
-      const { added, changed, removed } = diffModels(base, this.main, "main").summary;
-      const n = added + changed + removed;
+      const n = howFar(base, this.main);
       this.behindCache.set(id, { key, n });
       return n;
     } catch {
@@ -757,6 +768,8 @@ export class Drafts {
     }
     const rebased = hold?.rebased ?? null;
     if (hold && !rebased) throw new ApplyConflict([{ label: "Draft", reason: "The held items could not be kept in the draft." }]);
+    const shows = hidingRolesLose(main.root, main, merged);
+    if (shows) throw sight ? new HiddenPart() : new ModelError(shows);
     const { title, description, author } = this.describe(id, false);
     const before = { workspace: main.workspace, sidecar: main.sidecar, decisions: main.decisions };
     const job = this.applyJob(id, title, rebased);
@@ -896,10 +909,12 @@ export class Drafts {
     const about = { numbers: this.decisionNumbers(id), imported: isImportDraft(this.main.dir, id) || fs.existsSync(reviewPath(this.main.dir, id)) };
     if (!sight) return { ...planRebase({ ...versions, ...about, problems: { main: this.main.loadErrors, draft: project.loadErrors } }, choices), ...versions, hidden: false };
 
+    // Read once more, with main first: what is hidden is worked out from the very versions that the plan is made of.
     const real = this.versionsOf(id);
+    const read = { main: as(real.main), base: as(real.base), draft: as(real.draft) };
     const seen = seenVersions(sight, real);
     // A decision of the draft whose number something hidden in main has by now gets a new one first: the plan cannot know of that number.
-    const taken = versions.main.decisions.filter((d) => seen.main.hidden.decisions.has(d.file));
+    const taken = read.main.decisions.filter((d) => seen.main.hidden.decisions.has(d.file));
     const { decisions, renumbered } = planRenumbering(seen.base.decisions, taken, seen.draft.decisions, about.numbers);
     const { preview, merged } = planRebase(
       { ...about, base: as(seen.base), main: as(seen.main), draft: { ...as(seen.draft), decisions }, problems: { main: seen.main.loadErrors, draft: seen.draft.loadErrors } },
@@ -920,7 +935,7 @@ export class Drafts {
       preview.changes = null;
       preview.notes = [];
     }
-    return { preview, merged: carried, ...versions, hidden };
+    return { preview, merged: carried, ...read, hidden };
   }
 
   /** Refuse when the folder that holds the drafts is a link: the drafts are outside the project then, and a step would write or move something there. */

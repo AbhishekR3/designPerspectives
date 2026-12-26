@@ -104,8 +104,8 @@ const WALK_SHOWN = 3;
 
 const loopLine = oneLine((n) => plural(n, "loop of dependencies", "loops of dependencies"));
 
-/** `ends`: the elements whose lines make the loop, where those lines count for what the elements are in. */
-function loopFinding(idx: Index, { target, walk, others, level, parts }: Loop, steps: (from: string, to: string) => number, ends: readonly string[]): Found {
+/** `ends`: the elements whose lines make the loop, where those lines count for what the elements are in. `made`: those lines, which its text counts. */
+function loopFinding(idx: Index, { target, walk, others, level, parts }: Loop, steps: (from: string, to: string) => number, ends: readonly string[], made: readonly string[]): Found {
   const size = walk.length + others.length;
   const isLong = walk.length > WALK_SHOWN;
   const way = [...walk.slice(0, WALK_SHOWN).map((id) => nameOf(idx, id)), ...(isLong ? ["…"] : []), nameOf(idx, target)].join(" → ");
@@ -121,6 +121,7 @@ function loopFinding(idx: Index, { target, walk, others, level, parts }: Loop, s
       title: `"${nameOf(idx, target)}" has a line to itself`,
       detail: "Nothing depends on itself: take the line out, or draw it between the parts it is about.",
       evidence: [{ element: target, fact: "has a line to itself" }],
+      restsOn: resting(made),
     };
   }
   let title = `The lines go round in a loop: ${way}`;
@@ -136,8 +137,8 @@ function loopFinding(idx: Index, { target, walk, others, level, parts }: Loop, s
     detail: `${others.length ? "The lines out of each of them lead to every other one" : "The lines out of each one lead back to it"}, so none can be changed, tested or released without the others. Break the loop at the line that only tells the other something: send an event there, or move what both need into a box of its own.${parts.length ? (level === "system" ? " A line of a part counts for its system here." : " A line of a component counts for its container here.") : ""}`,
     evidence: listed([...onWalk, ...others.map((element) => ({ element, fact: "in the loop too" }))]),
     involved: [...walk, ...others, ...ends],
-    // Its text says that the boxes have parts.
-    ...(parts.length ? { restsOn: restingOnAll(parts) } : {}),
+    // Its text counts the lines, and says that the boxes have parts.
+    restsOn: (hides) => hides.any(made) || (parts.length > 0 && restingOnAll(parts)(hides)),
   };
 }
 
@@ -195,15 +196,19 @@ function cycles(idx: Index): ProducerResult {
     });
     const steps = countSteps(edges, made);
     const loopOf = loopNumbers(here);
-    const ends = here.map(() => new Set<string>());
-    if (level !== "component") {
-      for (const { sourceId, destinationId } of lines) {
-        const [from, to] = [at(sourceId), at(destinationId)];
-        const n = from === null ? undefined : loopOf.get(from);
-        if (n !== undefined && to !== null && from !== to && loopOf.get(to) === n) ends[n]?.add(sourceId).add(destinationId);
-      }
+    const of = here.map(() => ({ ends: new Set<string>(), lines: [] as string[] }));
+    for (const { id, sourceId, destinationId } of lines) {
+      const [from, to] = [at(sourceId), at(destinationId)];
+      const n = from === null ? undefined : loopOf.get(from);
+      const loop = n !== undefined && to !== null && loopOf.get(to) === n ? of[n] : undefined;
+      if (!loop || (from === to && sourceId !== destinationId)) continue;
+      loop.lines.push(id);
+      if (level !== "component" && from !== to) loop.ends.add(sourceId).add(destinationId);
     }
-    found.push(...made.map((loop) => loopFinding(idx, loop, steps, [...(ends[loopOf.get(loop.target) ?? -1] ?? [])])));
+    for (const loop of made) {
+      const { ends = [], lines: counted = [] } = of[loopOf.get(loop.target) ?? -1] ?? {};
+      found.push(loopFinding(idx, loop, steps, [...ends], counted));
+    }
     told.push(...here);
   }
   return { rules, found };

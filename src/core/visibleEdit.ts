@@ -11,13 +11,12 @@
  * made. So a case nobody thought of above is refused, not written.
  */
 
-import { AppliedDraft } from "./applyStep.js";
 import { syncSupersedes } from "./decisions.js";
 import { FLOW_PROPERTY } from "./flows.js";
 import { DRAFT_ON_MAIN, merge3, modelOf } from "./merge.js";
 import { CODE_FROM_KEY, CODE_TO_KEY, getJson, ModelError, STAGES_KEY, storedCodePaths, storedKeyCode } from "./modelEdits.js";
 import { canon, flatten, sameRulesForm, UnitError, type Unit, type Units } from "./modelUnits.js";
-import { tryEdit, type EditFn, type ModelParts, type Project, type StepWay } from "./project.js";
+import { tryEdit, type EditFn, type ModelParts, type ModelSource, type Project } from "./project.js";
 import { deepEqual, isObj, type Obj } from "./util.js";
 import { addedErrors, errors } from "./validate.js";
 import { closesPath, hiddenBeside, type HiddenSet } from "./visibility.js";
@@ -242,6 +241,8 @@ export function sameHidden(sight: Sight, before: ModelParts, after: ModelParts):
     const now = is!.get(key);
     refuseIf(!now || now.size !== fields.size || [...fields].some(([field, value]) => !now.has(field) || !same(now.get(field), value)));
   }
+  const [gone, goes] = [goneFrom(sight, before, after), goneFrom(sight, after, before)];
+  refuseIf(gone.size !== goes.size || [...gone].some(([key, unit]) => goes.get(key) !== unit));
 }
 
 /** The hidden units of a model, and of the cleaned ones the fields that are not shown as they are; null when nothing of it can be shown. */
@@ -255,6 +256,8 @@ function notSeen(model: ModelParts, hidden: HiddenSet): Map<string, Fields> | nu
     if (s === u) continue;
     const fields = fieldsOf(u);
     if (s) for (const [field, value] of fieldsOf(s)) if (same(fields.get(field), value)) fields.delete(field);
+    // What dp works out changes with what the person decides: that their decision replaced one is no change of the hidden one that did too.
+    if (s) for (const field of [...fields.keys()]) if (workedOut(u, field)) fields.delete(field);
     // The number of a view says nothing: dp gives a file without them numbers at its first edit, and that edit can be undone.
     if (u.t === "view") fields.delete("field order");
     out.set(key, fields);
@@ -262,15 +265,27 @@ function notSeen(model: ModelParts, hidden: HiddenSet): Map<string, Fields> | nu
   return out;
 }
 
-/** Throws HiddenPart when the step that an undo or a redo would take changes something hidden, or writes a code file that is closed. */
-export function mayStep(sight: Sight, project: Project, way: StepWay): void {
-  project.reloadIfChanged();
-  const step = (way === "undo" ? project.undoStack : project.redoStack).at(-1);
-  if (!step) return;
-  const [workspace, sidecar, decisions, effect] = step;
-  const next: ModelParts = { workspace, sidecar, decisions };
-  sameHidden(sight, project, next);
-  if (effect?.kind !== "apply") return;
-  if (!(effect instanceof AppliedDraft)) throw new HiddenPart(); // which files it writes cannot be told
-  for (const model of [project, next]) refuseIf(effect.codeWritten().some(closesPath(sight.hiddenIn(model))));
+/**
+ * The units of a model that the person does not see at all, as text. `notSeen` looks at each unit on its own, so it does not count what only
+ * goes because of another: a note, or the place of a box, on a flow of which no step is left.
+ */
+function goneFrom(sight: Sight, model: ModelParts, beside: ModelParts): Map<string, string> {
+  const seen = seenUnits(sight, model, beside);
+  const out = new Map<string, string>();
+  for (const [key, u] of unitsInStep(model)) {
+    if (seen.has(key)) continue;
+    // The number of a view says nothing: dp gives a file without them numbers at its first edit.
+    out.set(key, canon(u.t === "view" ? withoutOrder(u) : u));
+  }
+  return out;
+}
+
+/** Whether a model is one that dp keeps, and not a copy that has no revision to tell it by. */
+const isVersion = (model: ModelParts): model is ModelSource => "revision" in model;
+
+/** The units of a model as the person sees it beside another. The lists of drafts ask for those of the versions that were worked out for them already, and that is most of the work. */
+function seenUnits(sight: Sight, model: ModelParts, beside: ModelParts): Units {
+  if (isVersion(model) && isVersion(beside)) return sight.see(model, beside).units;
+  const { workspace, sidecar, decisions } = sight.filter(model, beside as ModelSource);
+  return flatten(workspace, sidecar, decisions);
 }

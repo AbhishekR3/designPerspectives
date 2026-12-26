@@ -17,7 +17,7 @@ import { homeSummary, type HomeProject } from "../../core/homeSummary.js";
 import { allHiddenOf, hiddenOf, history, noCommitYet, uncommitted, type HiddenOf } from "../../core/history.js";
 import type { GitModels } from "../../core/git.js";
 import { projectNotices } from "../../core/notices.js";
-import { CANNOT_FILTER } from "../../shared/hidingWords.js";
+import { CANNOT_FILTER, NEEDS_WHOLE } from "../../shared/hidingWords.js";
 import { ARCH_DIR, type Project } from "../../core/project.js";
 import { usedRoles } from "../../core/roles.js";
 import type { HideRule } from "../../core/visibility.js";
@@ -234,9 +234,12 @@ export const placeOf = (hub: Pick<HubCtx, "mode">, e: Pick<HubEntry, "id" | "roo
 
 /** Whether the caller has a rule in any project they may open: then a route of the hub that is not filtered is refused to them (readFilters.ts). */
 export function ruleAnywhere(hub: HubCtx, c: Context): boolean {
-  const { user } = whoOf(hub, c);
-  return !!user && hub.entries().some((e) => !!hub.auth.roleAndRule(user.name, placeOf(hub, e).id, e.root)?.rule);
+  return hasRuleIn(hub, whoOf(hub, c).user?.name);
 }
+
+/** The same for a person by name (undefined: nobody is signed in). */
+export const hasRuleIn = (hub: Pick<HubCtx, "mode" | "auth" | "entries">, name: string | undefined): boolean =>
+  name !== undefined && hub.entries().some((e) => !!hub.auth.roleAndRule(name, placeOf(hub, e).id, e.root)?.rule);
 
 /** 403 unless the request may do hub administration (the hub permission `hub.admin`; everyone when sign-in is off). */
 export function needAdmin(hub: HubCtx, c: Context): void {
@@ -441,7 +444,7 @@ export function registerCredentials(app: Hono, hub: HubCtx, store: CredentialSto
     // stored key, are sent): a `credentials` holder without it may restore credentials, never settings.
     const bmo = restorePlan(store, payload, readSettingsText(store.root)).bmoSettings;
     if (bmo === "add" || bmo === "replace") {
-      const why = decide("bmo.settings", whoOf(hub, c), "main");
+      const why = decide("bmo.settings", whoOf(hub, c), "main") ?? (ruleAnywhere(hub, c) ? NEEDS_WHOLE : null); // as `PUT /api/bmo/settings`
       if (why) throw new HttpError(403, `This backup ${bmo === "add" ? "adds" : "replaces"} the BMO settings. ${why}`);
     }
     try {

@@ -45,7 +45,8 @@
  * A role that cannot see something (`--as`, Wave 19): the app runs on the folder without the hidden parts, as that role (`AppOptions.viewAs`),
  * so nothing it reads there can name them. The answers that say something is wrong, missing or unused, `/findings` and `/checklist`, are asked
  * of the whole version instead with the hidden set beside it, as on the server, by the same routes: of the parts that are left they would say
- * untrue things, such as that nobody creates some data.
+ * untrue things, such as that nobody creates some data. So is `/comments`: only the whole version says which file a hidden part holds, and a
+ * comment can be on a file.
  *
  * Same input, same bytes: no clock, no process counter, no absolute path. JSON keeps the key order the server gives
  * (deterministic; some objects are ordered maps, so keys are not sorted), with every "<" and U+2028/U+2029 escaped
@@ -60,6 +61,7 @@ import { Hono } from "hono";
 import { buildApp, onError, type ServerOptions } from "../server/app.js";
 import { authorize } from "../server/auth.js";
 import { registerChecklist } from "../server/routes/checklist.js";
+import { registerComments } from "../server/routes/comments.js";
 import { registerFindings } from "../server/routes/findings.js";
 import type { Ctx } from "../server/routeContext.js";
 import type { KeySource } from "../core/credentials.js";
@@ -348,7 +350,10 @@ export interface SnapshotOptions {
 /** The options of the apps the answers come from. */
 const APP: ServerOptions = { readOnly: true, noCode: true, keys: NO_KEYS, testingOff: "A static export has no testing mode." };
 
-/** The routes that say what is wrong, missing or unused, over the whole version with what the role cannot see beside it. */
+/** What is asked of the whole version, with what the role cannot see beside it. */
+const FROM_WHOLE: ReadonlySet<string> = new Set(["/findings", "/checklist", "/comments"]);
+
+/** The routes of `FROM_WHOLE`. */
 function checksOf({ sight, view, whole }: SeenVersion): Hono {
   const { ctx } = buildApp(whole, APP);
   const seen: Ctx = {
@@ -362,6 +367,7 @@ function checksOf({ sight, view, whole }: SeenVersion): Hono {
   app.use("/api/*", authorize(seen)); // only what leaves the hidden parts out answers a role with a list
   registerFindings(app, seen);
   registerChecklist(app, seen);
+  registerComments(app, seen);
   return app;
 }
 
@@ -375,7 +381,7 @@ export async function buildSnapshot(dir: string, meta: ExportMeta, opts: Snapsho
   const { app } = buildApp(dir, { ...APP, viewAs: seen && { rule: seen.sight.rule, marks: seen.view.marks } });
   const checks = seen && checksOf(seen);
   const get = async (apiPath: string): Promise<{ status: number; body: unknown }> => {
-    const from = checks && (apiPath === "/findings" || apiPath === "/checklist") ? checks : app;
+    const from = checks && FROM_WHOLE.has(apiPath) ? checks : app;
     const res = await from.request(`http://127.0.0.1/api${apiPath}`, { headers: { Host: "127.0.0.1" } });
     const text = await res.text();
     let body: unknown = text;

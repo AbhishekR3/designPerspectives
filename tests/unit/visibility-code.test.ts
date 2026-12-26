@@ -454,6 +454,42 @@ describe("nobody opens a closed file by mapping it (security finding 1)", () => 
     }
   }, 60_000);
 
+  it.each([
+    ["a folder of a hidden part with one of a visible part inside", "src/vault", { vault: ["src/vault"], web: ["src/web", "src/vault/ui"] }],
+    ["the folder in between", "src/vault/deep", { vault: ["src/vault"], web: ["src/web", "src/vault/deep/ui"] }],
+    ["the whole code folder", ".", { vault: ["."], web: ["src/web"], api: ["src/orders"] }],
+    ["a folder in the code folder that a hidden part holds", "src", { vault: ["."], web: ["src/web"], api: ["src/orders"] }],
+  ])("not by its folder: %s", async (_what, folder, holds: Record<string, string[]>) => {
+    const change = (ws: any, sc: any) => {
+      for (const [id, codePaths] of Object.entries(holds)) updateElement(ws, sc, id, { codePaths });
+      if (folder === "." || folder === "src") for (const id of ["keys", "orders"]) updateElement(ws, sc, id, { codePaths: [] });
+    };
+    const from = (await place({ change })).root;
+    write(from, { "src/vault/ui/u.ts": "export const u = 1;\n", "src/vault/deep/ui/u.ts": "export const u = 1;\n" });
+    const closed = folder === "src/vault/deep" ? "src/vault/deep/down/note.md" : FILE;
+    const ways: Record<string, (who: Client) => Promise<Res>> = {
+      "code paths of an element": (who) => who.patch("/api/elements/api", { codePaths: [folder] }),
+      "code paths beside its own": (who) => who.patch("/api/elements/api", { codePaths: ["src/orders", `${folder}/`] }),
+      "code paths of many elements": (who) => who.post("/api/elements/update", { updates: [{ id: "web", patch: { codePaths: [folder] } }] }),
+      "code paths of a line": (who) => who.patch("/api/relationships/orders--payments", { codePaths: [folder] }),
+    };
+    for (const [way, run] of Object.entries(ways)) {
+      const { gina, draft } = await place({ from });
+      expect((await read(gina, closed)).status, way).toBe(422);
+      for (const who of [gina.at(`draft:${draft}`), gina]) {
+        const r = await run(who);
+        expect([r.status, r.json().detail], way).toEqual([422, PARTS_HIDDEN]);
+        expect((await read(who, closed)).status, way).toBe(422);
+      }
+      await gina.post(`/api/drafts/${draft}/apply`, {});
+      expect((await read(gina, closed)).status, way).toBe(422);
+    }
+    // The folder is there to look through, with what is open in it.
+    const { gina } = await place({ from });
+    const shown = await gina.get("/api/code/tree", { path: folder });
+    expect(shown.status, shown.text).toBe(200);
+  });
+
   it("not when somebody who sees everything maps it in a draft; it opens when main has it, and closes again", async () => {
     const { gina, ada, draft, root } = await place();
     const known = seenDraft(root, draft);

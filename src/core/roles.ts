@@ -30,7 +30,7 @@ import { ensureGitignored, managerProblems, USERS_DIR, type RoleScope, type User
 import { atomicWrite, isObj } from "./util.js";
 import { tagTest } from "./visibility.js";
 import type { Element, Workspace } from "./workspace.js";
-import { effectivePermissions, isRoleId, PRESETS, PROJECT_PERMISSIONS, RESERVED_PERMISSIONS, type ProjectPermission, type RoleDef, type RoleDiff } from "../shared/permissions.js";
+import { isRoleId, PRESETS, PROJECT_PERMISSIONS, RESERVED_PERMISSIONS, type ProjectPermission, type RoleDef, type RoleDiff } from "../shared/permissions.js";
 import { diffRoles } from "../shared/roleWords.js";
 import type { TagGroup } from "../shared/types.js";
 
@@ -215,13 +215,6 @@ export function usedRoles(root: string): UsedRoles {
 /** The role definitions dp acts on in the project at `root`: the accepted copy, or the presets when there is none. */
 export const rolesFor = (root: string): RoleDef[] => usedRoles(root).roles;
 
-/** What a role allows in a project (null: the project does not define it). The one function the static export (Wave 21a)
- *  uses to act as a role: its permissions (without the withheld ones), its hiding rules and the lens its holders start in. */
-export function roleAccess(root: string, roleId: string): { permissions: ProjectPermission[]; cannotSee: string[]; defaultLens: string } | null {
-  const r = rolesFor(root).find((x) => x.id === roleId);
-  return r ? { permissions: effectivePermissions(r), cannotSee: [...r.cannotSee], defaultLens: r.defaultLens } : null;
-}
-
 /** The roles of each project, for the last-manager guard and the role checks of src/core/users.ts; `onlyPeopleIAdd`
  *  (hub.json) goes with the project, so the guard sees who can open it. */
 export const projectScopes = (projects: readonly { id: string | null; root: string; onlyPeopleIAdd?: boolean }[]): RoleScope[] =>
@@ -363,6 +356,20 @@ export function hidingRoleNames(root: string, ws: Workspace, group: TagGroup, to
     const what = lost === undefined ? named! : `${group.name}: ${lost}`;
     const who = waits ? `A change of the role ${role.name} that waits to be accepted hides "${what}"` : `The role ${role.name} cannot see "${what}"`;
     return `${who}, so it cannot be renamed or removed: people with that role would see those parts. Change what the role cannot see first, under People and permissions.`;
+  }
+  return null;
+}
+
+/**
+ * The same where a whole model takes the place of another (the apply of a draft, an undo, a redo). Which old name became which new one cannot be
+ * told there, so a renamed group or value counts as removed.
+ */
+export function hidingRolesLose(root: string, before: { workspace: Workspace; sidecar: { tagGroups: readonly TagGroup[] } }, after: { sidecar: { tagGroups: readonly TagGroup[] } }): string | null {
+  for (const group of before.sidecar.tagGroups) {
+    const to = after.sidecar.tagGroups.find((g) => g.name === group.name) ?? null;
+    if (to && group.values.every((v) => to.values.some((w) => w.name === v.name))) continue;
+    const why = hidingRoleNames(root, before.workspace, group, to);
+    if (why) return why;
   }
   return null;
 }
