@@ -92,7 +92,9 @@ import { ARCH_DIR, atomicWrite, DEMO_DIR, initProject, NotFound, Project, WORKSP
 import { attachmentsPath, AttachmentStore } from "../core/attachments.js";
 import { refsInVersion } from "../core/attachmentRefs.js";
 import { readDemoHistory, writeDemoHistory } from "../demo/demoHistory.js";
-import { Auth } from "./auth.js";
+import { answeringRoute, Auth } from "./auth.js";
+import { needsWhole } from "./readFilters.js";
+import { NEEDS_WHOLE } from "../shared/hidingWords.js";
 import { buildApp, onError, type ServerOptions } from "./app.js";
 import type { Ctx, InRepository } from "./routeContext.js";
 import { installProtection, isUpload } from "./requestProtection.js";
@@ -103,7 +105,7 @@ import { projectCodeGate } from "../assistant/fileGate.js";
 import { readNotSecret } from "../assistant/notSecret.js";
 import { fill } from "../import/interviewFamilies.js";
 import { TEXTS } from "../import/interviewTexts.js";
-import { needAdmin, registerCredentials, registerHub, whoOf, type HubCtx, type HubEntry } from "./routes/hub.js";
+import { needAdmin, registerCredentials, registerHub, ruleAnywhere, whoOf, type HubCtx, type HubEntry } from "./routes/hub.js";
 import { registerHelpSearch } from "./routes/help.js";
 import { registerPeople } from "./routes/people.js";
 import { atThisComputer, codeFolderAsked, codeFolderRefused, registerHubSettings } from "./routes/hubSettings.js";
@@ -1098,6 +1100,13 @@ export function createHubApp(dir: string, opts: ServerOptions = {}): { app: Hono
   installProtection(app, { allowedHosts: opts.allowedHosts });
   app.use("/api/*", auth.authenticate);
   app.use("/api/*", logPerson);
+  // The last middleware before the routes: what the hub answers itself and does not filter (readFilters.ts) is refused to a person who has a
+  // rule in any project they may open. What it passes on to a project is decided there.
+  app.use("/api/*", async function hubReadGuard(c, next) {
+    const key = answeringRoute(c);
+    if (key !== null && needsWhole(key) && ruleAnywhere(hubCtx, c)) return c.json({ detail: NEEDS_WHOLE }, 403);
+    await next();
+  });
   auth.register(app);
 
   const hubCtx: HubCtx = {

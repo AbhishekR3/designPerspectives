@@ -1,7 +1,7 @@
 // API contract shared by the server (src/) and the browser UI (ui/). Pure types and constants only:
 // no Node or DOM imports, so both sides can import it.
 
-import type { HubPermission, Permission, PermissionInfo, RoleDef, RoleDiff } from "./permissions.js";
+import type { HubPermission, Permission, PermissionInfo, ProjectPermission, RoleDef, RoleDiff } from "./permissions.js";
 import type { RulesSettings } from "./rules.js";
 
 export * from "./permissions.js";
@@ -501,8 +501,9 @@ export interface PeopleProject {
   /** The hub project ID; null in a single project. */
   id: string | null;
   name: string;
-  /** The roles the project defines (what is used: the accepted copy, or the presets), for the role dropdowns. */
-  roles: { id: string; name: string }[];
+  /** The roles the project defines (what is used: the accepted copy, or the presets), for the role dropdowns. `withheld`: the permissions in
+   *  the definition that a "Cannot see" list keeps from the role (absent when none). */
+  roles: { id: string; name: string; withheld?: ProjectPermission[] }[];
   /** The caller holds `people.manage` there (else they see the column as a hub.admin holder only). */
   canManage: boolean;
   /** The project was made with "Only people I add": a person without a role of their own there has no access (their
@@ -565,6 +566,11 @@ export interface RolesInfo {
   /** The lenses a role may start in (the built-in ones, then the project's own on main), for the default-lens choice. A
    *  role naming a lens not listed falls back to Architect. */
   lenses: { id: string; name: string }[];
+  /**
+   * By role ID: what is in the role's definition and its "Cannot see" list keeps from it (`withheld` in shared/permissions.ts); absent when
+   * no role in `roles` has a list. A person whose own role has one gets the other roles without theirs, and with the permissions they really give.
+   */
+  withheld?: Record<string, ProjectPermission[]>;
 }
 
 /** GET /api/roles/pending (`people.manage`). */

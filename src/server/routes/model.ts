@@ -29,6 +29,8 @@ export function registerModel(app: Hono, ctx: Ctx): void {
     const auto = ["true", "1", "yes", "on"].includes((c.req.query("auto") ?? "").toLowerCase());
     const sizes = b.sizes;
     if (sizes !== undefined && !isObj(sizes)) throw new HttpError(422, '"sizes" must be an object.');
+    // A layout of a diagram without its hidden boxes would put boxes on top of them for everyone else: the person's page keeps it, nothing is stored.
+    if (auto && ctx.sel().sight) return ok(c);
     edit((ws, sc) => {
       diagrams.setPositions(ws, key, positions);
       if (sizes) setSizes((sc.layouts[key] ??= emptyLayout()), sizes);

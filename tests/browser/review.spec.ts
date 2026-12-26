@@ -402,7 +402,9 @@ test.describe("two people on one row", () => {
     await expect(page.getByTestId(`review-thread-${row}`)).toHaveText("Show the comment");
     const [thread] = await threads(server);
     const state = (await api(server, "/state")) as { elements: { id: string; name: string }[] };
-    expect(state.elements.find((e) => e.id === thread!.target.id)?.name).toBe(name);
+    const about = thread!.target;
+    expect(about.type).toBe("element");
+    expect(state.elements.find((e) => about.type !== "hidden" && e.id === about.id)?.name).toBe(name);
   });
 });
 

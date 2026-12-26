@@ -1,6 +1,6 @@
 /** The rules of the preset "Security basics" (Wave 8): what the model says, not a scan of what runs. */
 
-import { endsAsEvidence, inGroup, lineName, notRun, withIndex, type Check, type FindingKey, type Found, type ProducerResult } from "../findings.js";
+import { endsAsEvidence, inGroup, lineName, notRun, resting, withIndex, type Check, type FindingKey, type Found, type NotRun, type ProducerResult } from "../findings.js";
 import { getJson, SENSITIVE_KEY, DATA_KEY, splitTech, TAG_PREFIX, type Index } from "../modelEdits.js";
 import { isObj, str } from "../util.js";
 import type { Element, Relationship } from "../workspace.js";
@@ -19,6 +19,7 @@ import {
   oneLine,
   plural,
   remembered,
+  restingAround,
   technologyText,
   type AccessFacts,
   type RuleContext,
@@ -68,12 +69,14 @@ function externalFacing(idx: Index): ProducerResult {
       detail: `It has ${plural(lines.length, "line")} from outside, from: ${namesOf(idx, who)}. Check here who asks, what they may do and how often.`,
       evidence: listed(who.map((element) => ({ element, fact: firstNames((of.get(element) ?? []).map(overLine)) }))),
       involved: who,
+      restsOn: resting(lines.map((r) => r.id)),
       line: inGroup(facingLine, name),
     };
   });
-  const open = [...new Set(atSystem.filter((r) => !drawn.has(pair(r.destinationId, r.sourceId))).map((r) => r.destinationId))];
+  const unsaid = atSystem.filter((r) => !drawn.has(pair(r.destinationId, r.sourceId)));
+  const open = [...new Set(unsaid.map((r) => r.destinationId))];
   const reason = `${plural(open.length, "software system has", "software systems have")} a line from outside, and the model does not say which of the containers gets it: ${namesOf(idx, open)}. Draw the line to the container.`;
-  return { rules: [rule], found, notRun: open.length ? [{ rules: [rule], reason }] : [] };
+  return { rules: [rule], found, notRun: open.length ? [{ rules: [rule], reason, restsOn: resting(unsaid.map((r) => r.id)) }] : [] };
 }
 
 // ------------------------------------------------------------------ sensitive data that is not encrypted
@@ -217,9 +220,9 @@ function unencrypted(idx: Index, facts: AccessFacts | null, limits: { technologi
   const entriesOf = groupBy(facts?.entries ?? [], (e) => e.relationshipId);
   const found: Found[] = [];
   const skipped: FindingKey[] = [];
-  const silent: string[] = [];
+  const silent: Relationship[] = [];
   /** Lines without data letters over something that does not encrypt, at a box with sensitive data. */
-  const open: string[] = [];
+  const open: Relationship[] = [];
   const hasOwn = remembered((id) => sensitiveIn(idx.el(id)).length > 0);
   const hasInside = remembered((id) => hasOwn(id) || idx.childrenOf(id).some((c) => hasOwn(c) || idx.childrenOf(c).some(hasOwn)));
   /** Whether there is sensitive data at an end of a line: its own, that of something inside it, or that of the container it is in. */
@@ -240,10 +243,10 @@ function unencrypted(idx: Index, facts: AccessFacts | null, limits: { technologi
     })[0];
     const tag = tagIn(r, tags);
     if (!by && tag === null) {
-      if (names.size && !technologies.length) silent.push(lineName(idx, r));
+      if (names.size && !technologies.length) silent.push(r);
       continue;
     }
-    if (!names.size && !unknown.length) open.push(lineName(idx, r));
+    if (!names.size && !unknown.length) open.push(r);
     for (const asset of unknown) skipped.push({ rule, target, facts: [asset] });
     const line = lineName(idx, r);
     const why = by ? `goes over ${technologyText([by.technology])}` : `is on a line with ${tag}`;
@@ -276,16 +279,25 @@ function unencrypted(idx: Index, facts: AccessFacts | null, limits: { technologi
       });
     }
   }
-  const reasons: string[] = [];
+  const named = (lines: readonly Relationship[]): string => firstNames(lines.map((r) => lineName(idx, r)));
+  const reasons: NotRun[] = [];
   if (silent.length)
-    reasons.push(
-      `${plural(silent.length, "line", "lines")} with sensitive data ${silent.length === 1 ? "names" : "name"} no technology, so dp cannot tell whether ${silent.length === 1 ? "it encrypts" : "they encrypt"} it: ${firstNames(silent)}. Write the technology on ${silent.length === 1 ? "it" : "them"}.`,
-    );
+    reasons.push({
+      rules: [rule],
+      reason: `${plural(silent.length, "line", "lines")} with sensitive data ${silent.length === 1 ? "names" : "name"} no technology, so dp cannot tell whether ${silent.length === 1 ? "it encrypts" : "they encrypt"} it: ${named(silent)}. Write the technology on ${silent.length === 1 ? "it" : "them"}.`,
+      restsOn: resting(silent.map((r) => r.id)),
+    });
   if (open.length)
-    reasons.push(
-      `${plural(open.length, "line that is", "lines that are")} not encrypted ${open.length === 1 ? "goes" : "go"} to or from a box with sensitive data and ${open.length === 1 ? "has" : "have"} no data letters, so dp cannot tell whether that data goes over ${open.length === 1 ? "it" : "them"}: ${firstNames(open)}. Choose the letters on ${open.length === 1 ? "it" : "them"}.`,
-    );
-  return { rules: [rule], found, skipped, notRun: reasons.map((reason) => ({ rules: [rule], reason })) };
+    reasons.push({
+      rules: [rule],
+      reason: `${plural(open.length, "line that is", "lines that are")} not encrypted ${open.length === 1 ? "goes" : "go"} to or from a box with sensitive data and ${open.length === 1 ? "has" : "have"} no data letters, so dp cannot tell whether that data goes over ${open.length === 1 ? "it" : "them"}: ${named(open)}. Choose the letters on ${open.length === 1 ? "it" : "them"}.`,
+      // The sensitive data can be that of a part of the box.
+      restsOn: restingAround(
+        idx,
+        open.flatMap((r) => [r.sourceId, r.destinationId]),
+      ),
+    });
+  return { rules: [rule], found, skipped, notRun: reasons };
 }
 
 /** A limit that is a list of words: the team's, or dp's own. */

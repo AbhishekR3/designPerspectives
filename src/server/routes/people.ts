@@ -50,7 +50,8 @@ import { BUILTIN_LENSES } from "../../core/designPerspectivesFile.js";
 import { logError } from "../../core/logContext.js";
 import { removeConversationsOfPerson } from "../../assistant/conversations.js";
 import type { OneTimePasswordAnswer, PeopleList, PeopleProject, Person, RolesAnswer, RolesInfo, RolesPending } from "../../shared/types.js";
-import { decide, heldHub, heldProject } from "../auth.js";
+import { effectivePermissions, withheld } from "../../shared/permissions.js";
+import { decide, heldHub, heldProject, ruleOf } from "../auth.js";
 import { HttpError, objBody, type Ctx } from "../routeContext.js";
 import { whoIn, whoOf, type HubCtx } from "./hub.js";
 
@@ -119,7 +120,10 @@ function columns(hub: HubCtx, c: Context): { cols: (PeopleProject & { root: stri
       name: p.name,
       root: p.root,
       canManage: p.canManage,
-      roles: usedRoles(p.root).roles.map((r) => ({ id: r.id, name: r.name })),
+      roles: usedRoles(p.root).roles.map((r) => {
+        const kept = withheld(r);
+        return { id: r.id, name: r.name, ...(kept.length ? { withheld: kept } : {}) };
+      }),
       onlyPeopleIAdd: p.onlyPeopleIAdd,
     }));
   return { cols, hubAdmin };
@@ -293,7 +297,12 @@ export function registerRoles(app: Hono, ctx: Ctx): void {
     if (canManage) pending = pendingRoles(root) !== null;
     ctx.project.reloadIfChanged();
     const lenses = [...BUILTIN_LENSES, ...ctx.project.sidecar.lenses].map((l) => ({ id: l.id, name: l.name }));
-    return c.json({ roles: used.roles, source: used.source, problem: used.problem, presets: presetRoles(), groups: permissionGroups(), canManage, pending, lenses } satisfies RolesInfo);
+    // Another role's list would tell a person with a list of their own that there is something, and its name: they get that role as it acts.
+    const own = ruleOf(ctx.who(c))?.role;
+    const roles = own === undefined ? used.roles : used.roles.map((r) => (r.id === own ? r : { ...r, permissions: effectivePermissions(r), cannotSee: [] }));
+    const kept = roles.filter((r) => r.cannotSee.length).map((r) => [r.id, withheld(r)] as const);
+    const extra = kept.length ? { withheld: Object.fromEntries(kept) } : {};
+    return c.json({ roles, source: used.source, problem: used.problem, presets: presetRoles(), groups: permissionGroups(), canManage, pending, lenses, ...extra } satisfies RolesInfo);
   });
 
   app.get("/api/roles/pending", (c) => {

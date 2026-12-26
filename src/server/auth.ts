@@ -46,7 +46,13 @@
  *
  * The presets reproduce the three fixed roles of 0.6.0, plus `attach` wherever `comment` is (Wave 16; src/shared/permissions.ts, PRESETS). A person with no
  * access to a project (`none`, a role the project does not define, or a role without `open`) is refused everything there,
- * reading included (`projectAccess`). Lenses stay a default view: every role reads everything (MOD-11).
+ * reading included (`projectAccess`). Lenses stay a default view (MOD-11); what a role does not see at all is its "Cannot see" list:
+ * - `projectAccess` puts the list into the request (`Who.cannotSee`, read with `ruleOf`); the version the request shows is then built without
+ *   those parts (routeContext.ts `selectVersion`), whatever the lens.
+ * - Such a role does not hold the permissions that show or need the whole project (`WITHHELD`, src/shared/permissions.ts), whatever its
+ *   definition says; a refusal says that it needs someone who sees the whole project.
+ * - Every route declares how it is filtered (readFilters.ts). One that is not, or has no entry, is refused to a person with a list
+ *   (`authorize`, reading included), and a test fails.
  */
 
 import crypto from "node:crypto";
@@ -61,18 +67,23 @@ import { rolesFor, usedRoles } from "../core/roles.js";
 import { isObj } from "../core/util.js";
 import { dummyHash, hubPermissionsOf, MAX_PASSWORD, NO_ACCESS, readUsers, roleIn, usersPath, UsersError, verifyPassword, type ProjectRole, type UserEntry } from "../core/users.js";
 import type { ProjectRule } from "../shared/roleWords.js";
+import { ruleFor, type HideRule } from "../core/visibility.js";
+import { NEEDS_WHOLE } from "../shared/hidingWords.js";
 import {
+  effectivePermissions,
   HUB_PERMISSIONS,
   isHubPermission,
   PERMISSION_INFO,
   presetById,
   PROJECT_PERMISSIONS,
+  WITHHELD,
   type HubPermission,
   type Permission,
   type ProjectPermission,
   type RoleDef,
 } from "../shared/permissions.js";
 import type { MeResponse, Permissions, Role, SessionUser } from "../shared/types.js";
+import { needsWhole } from "./readFilters.js";
 import type { Ctx } from "./routeContext.js";
 
 /** Cookie name stem; the name used is `dp_session_<port>`, see sessionCookie(). */
@@ -96,8 +107,8 @@ export const ROLES_BROKEN =
   "Nobody has access to this project: its accepted role definitions (.dp/roles-accepted.json) cannot be read. Someone with access to the server repairs them with `dp roles accept` (see the server log).";
 export const READ_ONLY_VERSION = "This version of the model is read-only.";
 
-/** Routes that answer without a session. */
-const OPEN_PATHS = new Set(["/api/login", "/api/logout", "/api/me", "/api/health"]);
+/** Routes that answer without a session: they say nothing about the model, and nobody's role in the project is looked up for them. */
+export const OPEN_PATHS: ReadonlySet<string> = new Set(["/api/login", "/api/logout", "/api/me", "/api/health"]);
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /**
@@ -349,9 +360,12 @@ export interface Who {
   role: Role;
   /** That role's name as the project defines it (what people see; set by `projectAccess`). Absent: refusals name the id. */
   roleName?: string;
-  /** The project permissions the role holds here (set by `projectAccess`). Absent (a `Who` made by hand): the preset of
-   *  `role`, or every permission when sign-in is off. */
+  /** The project permissions the role holds here (set by `projectAccess`), without those its "Cannot see" list keeps from it.
+   *  Absent (a `Who` made by hand): the preset of `role`, or every permission when sign-in is off. */
   permissions?: readonly ProjectPermission[];
+  /** The role's "Cannot see" list in this project; empty: it sees everything. Read it with `ruleOf`, which does not take a list that was
+   *  not looked up yet for an empty one. */
+  cannotSee: readonly string[];
   /** The hub permissions the person holds. Absent: derived from `role` as for a users-file entry without a `hub` list. */
   hub?: readonly HubPermission[];
   /** The lens the role starts in (absent: the preset's). */
@@ -373,10 +387,30 @@ export const signedOutWho = (readOnlyServer: boolean): Who => ({
   user: null,
   role: "architect",
   permissions: [...PROJECT_PERMISSIONS],
+  cannotSee: [],
   hub: [...HUB_PERMISSIONS],
   loginRequired: false,
   readOnlyServer,
 });
+
+/** The list of a signed-in person whose project is not known yet: only `Auth` puts it there, and `ruleOf` refuses it. */
+const NOT_LOOKED_UP: readonly string[] = Object.freeze([]);
+
+/**
+ * What `who` cannot see in the project they act in, or null when they see everything. Throws for a signed-in person whose role in a project
+ * was not looked up (a hub-level route has to ask `Auth.roleAndRule`, or `whoIn` in routes/hub.ts): not knowing is never "no rule".
+ */
+export function ruleOf(who: Who): HideRule | null {
+  if (!who.user && !who.loginRequired) return null;
+  if (!Array.isArray(who.cannotSee) || who.cannotSee === NOT_LOOKED_UP) throw new Error("It is not known what this person cannot see: their role in the project was not looked up.");
+  return ruleFor({ id: who.role, name: roleWords(who), cannotSee: who.cannotSee });
+}
+
+/** `who` as they act in a project with `role` (null: no access to it). The one place that puts a role into a `Who`. */
+export const actingAs = (who: Who, role: RoleDef | null): Who =>
+  role
+    ? { ...who, role: role.id, roleName: role.name, permissions: effectivePermissions(role), cannotSee: [...role.cannotSee] }
+    : { ...who, role: NO_ACCESS, roleName: undefined, permissions: [], cannotSee: NOT_LOOKED_UP };
 
 /** The project permissions `who` holds (before the read-only and version rules). */
 export function heldProject(who: Who): readonly ProjectPermission[] {
@@ -407,6 +441,8 @@ const roleWords = (who: Who): string => who.roleName ?? who.role;
 
 /** The refusal for a missing permission: names it, and the role (or the person, for a hub permission) that lacks it. */
 export function needPermission(p: Permission, who: Who, hint: string = HINTS[p] ?? ""): string {
+  // The definition may well have it: what stands against it is what the role cannot see.
+  if (who.cannotSee?.length && (WITHHELD as readonly Permission[]).includes(p)) return NEEDS_WHOLE;
   const hub = isHubPermission(p);
   const whose = !who.user ? "" : hub ? ": you do not hold it" : `: the ${roleWords(who)} role does not hold it`;
   return `You need ${hub ? "the hub permission " : ""}\`${p}\` here${whose}.${hint ? ` ${hint}` : ""}`;
@@ -643,7 +679,8 @@ export class Auth {
   /**
    * The role a signed-in user acts with in the project at `root` (`project`: its ID in a hub, null for a single project),
    * or null for no access: "none" (also no role of their own in a project made with "Only people I add"), a role the
-   * project's accepted definitions do not have, or a role without `open`.
+   * project's accepted definitions do not have, or a role without `open`. Its permissions are those it really gives: with a
+   * "Cannot see" list not the withheld ones.
    */
   access(name: string, project: string | null, root: string): RoleDef | null {
     this.refresh();
@@ -652,7 +689,16 @@ export class Auth {
     const id = roleIn(u, project, this.projectRule(project));
     if (id === NO_ACCESS) return null;
     const def = rolesFor(root).find((r) => r.id === id);
-    return def && def.permissions.includes("open") ? def : null;
+    return def && def.permissions.includes("open") ? { ...def, permissions: effectivePermissions(def) } : null;
+  }
+
+  /**
+   * The same with what the role cannot see there: for everything that answers a person about a project outside its own app, where no
+   * middleware put their role into the request (the routes of the hub, the home page). Null: no access. `name` null: sign-in is off.
+   */
+  roleAndRule(name: string | null | undefined, project: string | null, root: string): { role: RoleDef; rule: HideRule | null } | null {
+    const role = name ? this.access(name, project, root) : !this.loginRequired ? (presetById("architect") ?? null) : null;
+    return role && { role, rule: ruleFor(role) };
   }
 
   /**
@@ -673,7 +719,7 @@ export class Auth {
       if (w?.user && !OPEN_PATHS.has(c.req.path)) {
         const role = this.access(w.user.name, project, root);
         if (!role) return c.json({ detail: usedRoles(root).problem ? ROLES_BROKEN : NO_ACCESS_HERE }, 403);
-        c.set("dpWho", { ...w, role: role.id, roleName: role.name, permissions: [...role.permissions], defaultLens: role.defaultLens, user: { ...w.user, role: role.id, roleName: role.name } });
+        c.set("dpWho", { ...actingAs(w, role), defaultLens: role.defaultLens, user: { ...w.user, role: role.id, roleName: role.name } });
       }
       await next();
     };
@@ -755,7 +801,7 @@ export class Auth {
   private who(user: SessionUser | null): Who {
     if (!this.on) return signedOutWho(this.readOnly);
     const u = user ? this.users.get(user.name.toLowerCase()) : undefined;
-    return { user, role: user?.role ?? NO_ACCESS, permissions: [], hub: u ? hubPermissionsOf(u) : [], loginRequired: true, readOnlyServer: this.readOnly };
+    return { user, role: user?.role ?? NO_ACCESS, permissions: [], cannotSee: NOT_LOOKED_UP, hub: u ? hubPermissionsOf(u) : [], loginRequired: true, readOnlyServer: this.readOnly };
   }
 
   /** Middleware (before the version is selected): finds the session; 401 without one when sign-in is
@@ -894,19 +940,32 @@ function isHttps(c: Context): boolean {
   return fwd === "https" || new URL(c.req.url).protocol === "https:";
 }
 
-/** Middleware (after the version is selected): refuses changes the request's person may not make. */
+/**
+ * The key (ROUTE_RULES, READ_FILTERS) of the route that will answer the request, asked in the last middleware before the routes: the first
+ * one registered after it that matches the method (so an "ALL" route here is a handler). Keyed on that route's own method, so an "ALL"
+ * route (the 404 answer) finds its rule. Null when nothing answers: Hono's own 404. A HEAD is answered by the GET route.
+ */
+export function answeringRoute(c: Context): string | null {
+  const method = c.req.method === "HEAD" ? "GET" : c.req.method;
+  const route = matchedRoutes(c)
+    .slice(c.req.routeIndex + 1)
+    .find((r) => r.method === method || r.method === "ALL");
+  return route ? `${route.method} ${route.path}` : null;
+}
+
+/**
+ * Middleware (after the version is selected), the last before the routes: refuses changes the request's person may not make, and to a
+ * person whose role has a "Cannot see" list also every route, reading included, that does not leave those parts out (readFilters.ts).
+ */
 export function authorize(ctx: Ctx): MiddlewareHandler {
   return async function dpAuthorize(c, next) {
-    const method = c.req.method;
-    if (SAFE_METHODS.has(method)) return next();
-    // The route that will answer: the first one registered after this middleware that matches the
-    // method (all middleware is registered before it, so an "ALL" route here is a handler).
-    const route = matchedRoutes(c)
-      .slice(c.req.routeIndex + 1)
-      .find((r) => r.method === method || r.method === "ALL");
-    if (!route) return next(); // nothing answers: Hono's own 404
-    // Keyed on the matched route's own method, so an "ALL" route (the 404 answer) finds its rule.
-    const key = `${route.method} ${route.path}`;
+    const safe = SAFE_METHODS.has(c.req.method);
+    const partial = ctx.sel().sight !== null;
+    if (safe && !partial) return next();
+    const key = answeringRoute(c);
+    if (key === null) return next(); // nothing answers
+    if (partial && needsWhole(key)) return c.json({ detail: NEEDS_WHOLE }, 403);
+    if (safe) return next();
     const action = ROUTE_RULES[key];
     const who = c.get("dpWho");
     // The attachment store is the project's: its changes are decided on main, whatever version the request shows.

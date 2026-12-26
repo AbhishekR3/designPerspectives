@@ -11,6 +11,9 @@
  * (Wave 11). It uses the run of the Findings page (findingsRun.ts), code included, so a rule says the same in both places. A
  * static export does not carry it.
  *
+ * A person who does not see the whole project gets the decisions of the version they see: one about something hidden, or whose file cannot
+ * be read, is not there (404).
+ *
  * POST and PUT take `attachments` as an AttachmentChange (`{add?, remove?}`, Wave 16a): the decision's `## Attachments`
  * section. Attaching a stored file also needs `attach`; who attaches and when are set by the server (`ctx.attachOptions`).
  */
@@ -21,7 +24,7 @@ import { wrongIds } from "../../core/checklist.js";
 import * as decisions from "../../core/decisions.js";
 import { decisionChecker, notInForce, reviewRules } from "../../core/designReview.js";
 import { gitUserName } from "../../core/git.js";
-import { addsStoredFile, attachmentChange } from "../../core/modelEdits.js";
+import { addsStoredFile, attachmentChange, buildIndex } from "../../core/modelEdits.js";
 import { readRules } from "../../core/rules/settings.js";
 import type { Sidecar } from "../../core/designPerspectivesFile.js";
 import type { Workspace } from "../../core/workspace.js";
@@ -95,6 +98,19 @@ export function registerDecisions(app: Hono, ctx: Ctx): void {
     return { ...rest, assumptionsWrong: decisions.assumptionsWrongOf(d, wrong) };
   };
   const wrong = () => wrongIds(checklist.list());
+  /**
+   * A decision for dp's checks. For a person who does not see the whole project it is about what the version they see has: a reason that
+   * names what is gone would tell what a hidden part was called. One about nothing of that stays as it is: dp then says only that all is gone.
+   */
+  const forChecks = (): ((d: Decision) => Decision) => {
+    const { sight, src } = sel();
+    if (!sight) return (d) => d;
+    const { elements, relationships } = buildIndex(src.workspace);
+    return (d) => {
+      const affects = d.affects.filter((id) => elements.has(id) || relationships.has(id));
+      return affects.length ? { ...d, affects } : d;
+    };
+  };
 
   app.get("/api/decisions", (c) => {
     const w = wrong();
@@ -113,7 +129,8 @@ export function registerDecisions(app: Hono, ctx: Ctx): void {
       named.flatMap((n) => n.rules),
     );
     const check = decisionChecker({ ...findings(c, { rules: settings }), own });
-    return c.json({ decisions: named.map(({ d, rules }) => ({ id: d.id, rules, dp: check(d) })) } satisfies DecisionComplianceResponse);
+    const checked = forChecks();
+    return c.json({ decisions: named.map(({ d, rules }) => ({ id: d.id, rules, dp: check(checked(d)) })) } satisfies DecisionComplianceResponse);
   });
 
   app.get("/api/decisions/:id", (c) => c.json(shown(one(c.req.param("id")), wrong())));

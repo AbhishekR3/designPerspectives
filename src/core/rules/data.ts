@@ -3,7 +3,7 @@
  * access page has them (`accessCheck` in src/shared/dataAccess.ts); a shared database also from the lines that have none.
  */
 
-import { inGroup, withIndex, type Check, type FindingKey, type Found, type ProducerResult } from "../findings.js";
+import { inGroup, notRun, resting, restingOnAll, withIndex, type Check, type FindingKey, type Found, type NotRun, type ProducerResult, type RestsOn } from "../findings.js";
 import { DATA_KEY, getJson, type Index } from "../modelEdits.js";
 import { isObj } from "../util.js";
 import type { RuleId } from "../../shared/rules.js";
@@ -27,8 +27,11 @@ import {
   namesDatabase,
   namesOf,
   oneLine,
+  peopleInSight,
   plural,
   remembered,
+  restingAround,
+  restingOnLetters,
   symbolOf,
   withSymbol,
   type AccessFacts,
@@ -44,10 +47,10 @@ function besides(idx: Index, systems: Iterable<string>, boxes: Iterable<string>,
   return [...systems].filter((id) => !known.has(id));
 }
 
-/** What a rule about data letters says of a model that has none (`matters`: there is something the letters could tell it). */
-function noLetters(rule: RuleId, matters: boolean, who: string): ProducerResult {
+/** What a rule about data letters says of a model that has none. `at`: the holders of data that the letters could tell it something about. */
+function noLetters(rule: RuleId, at: readonly string[], who: string, restsOn: RestsOn): ProducerResult {
   const reason = `dp finds no data letters on the lines of the model, so it does not know who ${who} in it. Choose them in the Data access section of a line.`;
-  return { rules: [rule], found: [], notRun: matters ? [{ rules: [rule], reason }] : [] };
+  return { rules: [rule], found: [], notRun: at.length ? [{ rules: [rule], reason, restsOn }] : [] };
 }
 
 /** The elements that hold data that `counts`. */
@@ -117,6 +120,9 @@ function silentAt(idx: Index, facts: AccessFacts | null): (holder: string) => Si
   });
 }
 
+/** The holders, and the containers they are in: a line to the container may be one to what is in it. */
+const withContainers = (idx: Index, holders: Iterable<string>): string[] => [...holders].flatMap((id) => [id, containerOf(idx, id) ?? id]);
+
 /** How many containers may write, with those that do not say: `by` do, and `more` are whole systems that do, besides `by`. Never looks at all who do not say, who can be many for each of many pieces of data. */
 function mostWriters(idx: Index, quiet: Silent, by: Iterable<string>, more: readonly string[]): number {
   const writers = [...by];
@@ -155,13 +161,16 @@ function severalWriters(idx: Index, facts: AccessFacts | null, from: number): Pr
   if (!facts) {
     const silentOf = silentAt(idx, facts);
     const mayHaveSeveral = (id: string): boolean => onlyStores(idx, id) !== false && mostWriters(idx, silentOf(id), [], []) >= from;
-    return noLetters(rule, holdersOf(idx, (x) => x.kind !== "topic").some(mayHaveSeveral), "writes the data");
+    // One is enough to say so: a model can have many.
+    const first = holdersOf(idx, (x) => x.kind !== "topic").find(mayHaveSeveral);
+    const at = first === undefined ? [] : [first];
+    return noLetters(rule, at, "writes the data", restingAround(idx, withContainers(idx, at)));
   }
   const found: Found[] = [];
   const skipped: FindingKey[] = [];
-  const unsure: string[] = [];
+  const unsure: { text: string; at: string }[] = [];
   /** Data that lines without letters may write as well. */
-  const silent: string[] = [];
+  const silent: { text: string; at: string }[] = [];
   const silentOf = silentAt(idx, facts);
   /** Holders with several writers of which nobody can tell whether they only store the data. */
   const unclear = new Set<string>();
@@ -187,11 +196,12 @@ function severalWriters(idx: Index, facts: AccessFacts | null, from: number): Pr
     const key: FindingKey = { rule, target: { type: "element", id: c.holderId }, facts: [c.asset] };
     const whole = besides(idx, systems, by.keys(), c.holderId);
     const known = by.size + whole.length;
+    const about = { text: `"${c.asset}" of "${c.holderName}"`, at: c.holderId };
     if (stores === null) {
       if (known < from) {
         if (mostWriters(idx, silentOf(c.holderId), by.keys(), whole) >= from) {
           skipped.push(key);
-          silent.push(`"${c.asset}" of "${c.holderName}"`);
+          silent.push(about);
         }
         continue;
       }
@@ -202,7 +212,7 @@ function severalWriters(idx: Index, facts: AccessFacts | null, from: number): Pr
     if (by.size < from) {
       if (mostWriters(idx, silentOf(c.holderId), by.keys(), whole) >= from) {
         skipped.push(key);
-        (known >= from ? unsure : silent).push(`"${c.asset}" of "${c.holderName}"`);
+        (known >= from ? unsure : silent).push(about);
       } else if (by.size && (c.holderExternal || isLinked(idx, c.holderId))) skipped.push(key);
       continue;
     }
@@ -213,23 +223,35 @@ function severalWriters(idx: Index, facts: AccessFacts | null, from: number): Pr
       detail: `Who writes: ${namesOf(idx, writers)}. Counted by the letters C, U and D on the lines; a component counts for its container. Let one of them own the data and the others ask that one, or acknowledge this and say why they cannot get in each other's way.`,
       evidence: listed(writers.map((element) => ({ element, fact: by.get(element)?.words() }))),
       involved: writers,
+      // Which letters a container has can come from a line of one of its components.
+      restsOn: resting((writes.get(c.key) ?? []).map((e) => e.relationshipId)),
       line: inGroup(writersLine, `"${c.asset}" of ${c.holderName}`),
     });
   }
-  const reasons: string[] = [];
+  const open: NotRun[] = [];
+  const noneSeen = restingOnLetters(facts);
+  const says = (reason: string, holders: Iterable<string>): void => {
+    const around = restingAround(idx, withContainers(idx, holders));
+    open.push({ rules: [rule], reason, restsOn: (hides) => noneSeen(hides) || around(hides) });
+  };
+  const at = (list: readonly { at: string }[]): string[] => list.map((x) => x.at);
+  const texts = (list: readonly { text: string }[]): string => firstNames(list.map((x) => x.text));
   if (unsure.length)
-    reasons.push(
-      `${plural(unsure.length, "piece of data is", "pieces of data are")} written over a line of a whole software system, and the model does not say by which of its containers, so dp cannot tell whether several write ${unsure.length === 1 ? "it" : "them"}: ${firstNames(unsure)}. Draw the line at the container.`,
+    says(
+      `${plural(unsure.length, "piece of data is", "pieces of data are")} written over a line of a whole software system, and the model does not say by which of its containers, so dp cannot tell whether several write ${unsure.length === 1 ? "it" : "them"}: ${texts(unsure)}. Draw the line at the container.`,
+      at(unsure),
     );
   if (silent.length)
-    reasons.push(
-      `Lines without data letters go to what holds ${plural(silent.length, "piece")} of data, so dp cannot tell whether several containers write ${silent.length === 1 ? "it" : "them"}: ${firstNames(silent)}. Choose the letters on those lines.`,
+    says(
+      `Lines without data letters go to what holds ${plural(silent.length, "piece")} of data, so dp cannot tell whether several containers write ${silent.length === 1 ? "it" : "them"}: ${texts(silent)}. Choose the letters on those lines.`,
+      at(silent),
     );
   if (unclear.size)
-    reasons.push(
+    says(
       `Several containers write data of ${namesOf(idx, [...unclear])}, and ${unclear.size === 1 ? "its symbol does" : "their symbols do"} not say whether ${unclear.size === 1 ? "it" : "they"} only ${unclear.size === 1 ? "stores" : "store"} the data or ${unclear.size === 1 ? "works" : "work"} with it. Choose a symbol such as Database or Service.`,
+      unclear,
     );
-  return { rules: [rule], found, skipped, notRun: reasons.map((reason) => ({ rules: [rule], reason })) };
+  return { rules: [rule], found, skipped, notRun: open };
 }
 
 // ------------------------------------------------------------------ a shared database
@@ -292,6 +314,8 @@ function sharedDatabase(idx: Index, facts: AccessFacts | null, from: number): Pr
   const unsure: string[] = [];
   /** Those that only their technology calls a database. */
   const unclear: string[] = [];
+  /** The name of a database: one that a file edited by hand left without says its ID. */
+  const named = (list: readonly string[]): string => firstNames(list.map((id) => nameIn(idx, id)));
   const inOrder = modelOrder(idx);
   /** Those that write or do not say. */
   const counted = (list: ReadonlyMap<string, Use>): string[] => [...list].flatMap(([id, u]) => (u.writes || u.unsaid ? [id] : []));
@@ -304,14 +328,14 @@ function sharedDatabase(idx: Index, facts: AccessFacts | null, from: number): Pr
     if (idx.kindOf(db) === "container" && byTechnology(db)) {
       if (users.length + whole.length >= from) {
         skipped.push(key);
-        unclear.push(name);
+        unclear.push(db);
       }
       continue;
     }
     if (users.length < from) {
       if (users.length + whole.length >= from) {
         skipped.push(key);
-        unsure.push(name);
+        unsure.push(db);
       }
       continue;
     }
@@ -336,19 +360,25 @@ function sharedDatabase(idx: Index, facts: AccessFacts | null, from: number): Pr
       detail: say.filter(Boolean).join(" "),
       evidence: listed(users.map((element) => ({ element, fact: boxes.get(element)?.writes?.words("data in it") ?? "has a line to it without data letters" }))),
       involved: users,
+      // It counts those that only read, and the lines at a part of the database too.
+      restsOn: restingAround(idx, [db]),
       line: inGroup(sharedLine, name),
     });
   }
-  const reasons: string[] = [];
+  const open: NotRun[] = [];
   if (unsure.length)
-    reasons.push(
-      `${plural(unsure.length, "database has", "databases have")} a line at a whole software system, and the model does not say at which of its containers, so dp cannot tell whether several share ${unsure.length === 1 ? "it" : "them"}: ${firstNames(unsure)}. Draw the line at the container.`,
-    );
+    open.push({
+      rules: [rule],
+      reason: `${plural(unsure.length, "database has", "databases have")} a line at a whole software system, and the model does not say at which of its containers, so dp cannot tell whether several share ${unsure.length === 1 ? "it" : "them"}: ${named(unsure)}. Draw the line at the container.`,
+      restsOn: restingAround(idx, unsure),
+    });
   if (unclear.length)
-    reasons.push(
-      `Several containers use ${firstNames(unclear)}, which ${unclear.length === 1 ? "has" : "have"} the technology of a database but no symbol, so dp cannot tell whether they share a database there. Choose the symbol Database, or the one that fits.`,
-    );
-  return { rules: [rule], found, skipped, notRun: reasons.map((reason) => ({ rules: [rule], reason })) };
+    open.push({
+      rules: [rule],
+      reason: `Several containers use ${named(unclear)}, which ${unclear.length === 1 ? "has" : "have"} the technology of a database but no symbol, so dp cannot tell whether they share a database there. Choose the symbol Database, or the one that fits.`,
+      restsOn: restingAround(idx, unclear),
+    });
+  return { rules: [rule], found, skipped, notRun: open };
 }
 
 // ------------------------------------------------------------------ who can read sensitive data
@@ -358,17 +388,24 @@ const readersLine = oneLine((n) => `People can read ${plural(n, "piece")} of sen
 /** Who can read each piece of sensitive data, as `data/sensitive-delete` (findingChecks.ts) has it for deleting: from the same walks of the people. */
 function sensitiveReaders(idx: Index, facts: AccessFacts | null): ProducerResult {
   const rule = "data/sensitive-readers";
-  const hasPeople = [...idx.elements.keys()].some((id) => idx.kindOf(id) === "person");
-  if (!facts) return noLetters(rule, hasPeople && holdersOf(idx, (x) => !!x.sensitive).length > 0, "can read the sensitive data");
+  const people = [...idx.elements.keys()].filter((id) => idx.kindOf(id) === "person");
+  const hasPeople = people.length > 0;
+  const noneSeen = restingOnAll(people);
+  if (!facts) {
+    const holders = hasPeople ? holdersOf(idx, (x) => !!x.sensitive) : [];
+    const allHidden = restingOnAll(holders);
+    return noLetters(rule, holders, "can read the sensitive data", (hides) => noneSeen(hides) || allHidden(hides));
+  }
   if (facts.readsSkipped) {
     const { people, elements, lines } = facts.readsSkipped;
     const n = (x: number): string => x.toLocaleString("en-US");
     const reason = `The model is too large to check who can read sensitive data (${n(people)} people, ${n(elements)} elements and ${n(lines)} lines). The Data access page still shows every letter.`;
-    return { rules: [rule], found: [], notRun: [{ rules: [rule], reason }] };
+    return notRun([rule], reason, resting(idx.elements.keys()));
   }
   const found: Found[] = [];
   const skipped: FindingKey[] = [];
   const reads = new Map(facts.reads.map((r) => [r.columnKey, r]));
+  const inSight = peopleInSight(idx, "reads");
   /** What has a line to something else that has no letters, whichever way the line goes: somebody may read what it holds over that line. `inside`: one at a component of the container. */
   const quiet = { itself: new Set<string>(), inside: new Set<string>() };
   const lettered = new Set(facts.entries.map((e) => e.relationshipId));
@@ -410,20 +447,31 @@ function sensitiveReaders(idx: Index, facts: AccessFacts | null): ProducerResult
       detail: `Who can: ${who.join("; ")}${more ? `; and ${more} more` : ""}. Ask of each whether they need it: if they do, acknowledge this and say why; if not, change the letters on the lines.`,
       evidence: [...[...rows].map(([element, fact]) => ({ element, fact })), ...(more ? [{ fact: `and ${plural(more, "more person", "more people")}` }] : [])],
       involved: r.people.flatMap((x) => [x.id, ...x.example.through]),
+      // The people it only counts, as in findingChecks.ts.
+      restsOn: (hides) => r.count > r.people.length && inSight(hides).get(c.key) !== r.count,
       line: inGroup(readersLine, `"${c.asset}" of ${c.holderName}`),
     });
   }
-  const reasons: string[] = [];
+  const open: NotRun[] = [];
+  const noLetterSeen = restingOnLetters(facts);
+  const aroundSilent = restingAround(idx, withContainers(idx, silent));
   if (silent.size)
-    reasons.push(
-      `${plural(silent.size, "box holds", "boxes hold")} sensitive data at the end of lines without data letters, so dp does not know who can read it over those: ${namesOf(idx, [...silent])}. Choose the letters on those lines.`,
-    );
-  const stopped = facts.columns.some((c) => c.sensitive) ? peopleAtSystems(idx) : [];
+    open.push({
+      rules: [rule],
+      reason: `${plural(silent.size, "box holds", "boxes hold")} sensitive data at the end of lines without data letters, so dp does not know who can read it over those: ${namesOf(idx, [...silent])}. Choose the letters on those lines.`,
+      restsOn: (hides) => noneSeen(hides) || noLetterSeen(hides) || aroundSilent(hides),
+    });
+  const sensitive = facts.columns.filter((c) => c.sensitive).map((c) => c.holderId);
+  const stopped = sensitive.length ? peopleAtSystems(idx) : [];
+  const [noDataSeen, aroundStopped] = [restingOnAll(sensitive), restingAround(idx, stopped)];
   if (stopped.length)
-    reasons.push(
-      `${plural(stopped.length, "person has", "people have")} a line to a whole software system and to none of its containers, so dp does not see what ${stopped.length === 1 ? "that person" : "they"} can reach inside it: ${namesOf(idx, stopped)}. Draw the line to the container.`,
-    );
-  return { rules: [rule], found, skipped, notRun: reasons.map((reason) => ({ rules: [rule], reason })) };
+    open.push({
+      rules: [rule],
+      reason: `${plural(stopped.length, "person has", "people have")} a line to a whole software system and to none of its containers, so dp does not see what ${stopped.length === 1 ? "that person" : "they"} can reach inside it: ${namesOf(idx, stopped)}. Draw the line to the container.`,
+      // It is said only where there is sensitive data.
+      restsOn: (hides) => noDataSeen(hides) || noLetterSeen(hides) || aroundStopped(hides),
+    });
+  return { rules: [rule], found, skipped, notRun: open };
 }
 
 /** The people with a line to a whole software system and to nothing inside it: their way ends there (MOD-17). */

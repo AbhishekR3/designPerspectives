@@ -790,7 +790,7 @@ describe("roles", () => {
   });
 
   it("decide(): git versions are read-only for every role; unlisted routes are architect-only", () => {
-    const who = (role: Who["role"]): Who => ({ user: { name: role, role }, role, loginRequired: true, readOnlyServer: false });
+    const who = (role: Who["role"]): Who => ({ user: { name: role, role }, role, cannotSee: [], loginRequired: true, readOnlyServer: false });
     for (const r of ROLES) {
       expect(decide("edit", who(r), "ref:HEAD")).toBe(READ_ONLY_VERSION);
       expect(decide("code", who(r), "ref:main")).toBe(READ_ONLY_VERSION);
@@ -802,7 +802,7 @@ describe("roles", () => {
   });
 
   it("decide(): credentials are the architects'; credentials.check also on a read-only server", () => {
-    const who = (role: Who["role"], readOnlyServer = false): Who => ({ user: { name: role, role }, role, loginRequired: true, readOnlyServer });
+    const who = (role: Who["role"], readOnlyServer = false): Who => ({ user: { name: role, role }, role, cannotSee: [], loginRequired: true, readOnlyServer });
     for (const ref of ["main", "draft:x", "ref:HEAD"]) {
       for (const r of ROLES) {
         const arch = r === "architect";
@@ -834,7 +834,7 @@ describe("roles", () => {
   });
 
   it("decide(): import for architects and engineers on any version, import.final for architects; neither on a read-only server", () => {
-    const who = (role: Who["role"], readOnlyServer = false): Who => ({ user: { name: role, role }, role, loginRequired: true, readOnlyServer });
+    const who = (role: Who["role"], readOnlyServer = false): Who => ({ user: { name: role, role }, role, cannotSee: [], loginRequired: true, readOnlyServer });
     const expected: Record<string, Record<Who["role"], boolean>> = {
       import: { architect: true, engineer: true, viewer: false },
       testing: { architect: true, engineer: true, viewer: false },

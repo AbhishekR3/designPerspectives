@@ -152,7 +152,7 @@ describe("one route per permission, from ROUTE_RULES", () => {
   it("a route with no rule is refused to anyone who lacks a project permission", async () => {
     const { c } = project([role("most", without("people.manage"))], [{ name: "most", role: "most" }]);
     const most = await c.as("most");
-    expect(decide(undefined, { user: { name: "m", role: "most" }, role: "most", permissions: without("people.manage"), loginRequired: true, readOnlyServer: false }, "main")).toMatch(
+    expect(decide(undefined, { user: { name: "m", role: "most" }, role: "most", permissions: without("people.manage"), cannotSee: [], loginRequired: true, readOnlyServer: false }, "main")).toMatch(
       /No permission rule/,
     );
     expect((await most.get("/api/state")).status).toBe(200);
@@ -170,7 +170,7 @@ describe("refusals name the role as people see it", () => {
   });
 
   it("the no-rule refusal names it too, and a Who without a name falls back to the id", () => {
-    const base: Who = { user: { name: "rita", role: "sec-review" }, role: "sec-review", permissions: ["open"], loginRequired: true, readOnlyServer: false };
+    const base: Who = { user: { name: "rita", role: "sec-review" }, role: "sec-review", permissions: ["open"], cannotSee: [], loginRequired: true, readOnlyServer: false };
     expect(decide(undefined, { ...base, roleName: "Security reviewer" }, "main")).toBe(
       "No permission rule covers this request, so it needs every project permission: the Security reviewer role does not hold them all.",
     );
@@ -368,8 +368,8 @@ describe("fixed rules", () => {
     const r = await arch.patch("/api/elements/database", { owner: "x" });
     expect(r.status).toBe(403);
     expect(r.json().detail).toBe(READ_ONLY_SERVER);
-    expect(decide("comment", { user: null, role: "architect", loginRequired: false, readOnlyServer: true }, "main")).toBe(READ_ONLY_SERVER);
-    expect(decide("bmo.run", { user: null, role: "architect", loginRequired: false, readOnlyServer: true }, "main")).toBeNull();
+    expect(decide("comment", { user: null, role: "architect", cannotSee: [], loginRequired: false, readOnlyServer: true }, "main")).toBe(READ_ONLY_SERVER);
+    expect(decide("bmo.run", { user: null, role: "architect", cannotSee: [], loginRequired: false, readOnlyServer: true }, "main")).toBeNull();
   });
 
   it("a read-only server leaves a role without bmo.run with only open", async () => {
@@ -380,7 +380,7 @@ describe("fixed rules", () => {
 
   it("a git version (ref:) refuses edit and code for every role, and the state's can-flags are off", () => {
     for (const perms of [PROJECT_PERMISSIONS, ["open", "edit", "code", "draft.edit.any"] as const]) {
-      const who: Who = { user: { name: "p", role: "r" }, role: "r", permissions: perms, hub: [], loginRequired: true, readOnlyServer: false };
+      const who: Who = { user: { name: "p", role: "r" }, role: "r", permissions: perms, hub: [], cannotSee: [], loginRequired: true, readOnlyServer: false };
       expect(decide("edit", who, "ref:HEAD")).toBe(READ_ONLY_VERSION);
       expect(decide("code", who, "ref:main")).toBe(READ_ONLY_VERSION);
       expect(decide("open", who, "ref:HEAD")).toBeNull();
@@ -411,8 +411,8 @@ describe("default lens from the role", () => {
     expect((await ok((await c.as("viewer")).get("/api/state"))).defaultLens).toBe("architect");
   });
   it("defaultLensFor: null when sign-in is off", () => {
-    expect(defaultLensFor({ user: null, role: "architect", loginRequired: false, readOnlyServer: false })).toBeNull();
-    expect(defaultLensFor({ user: { name: "a", role: "r" }, role: "r", defaultLens: "engineer", loginRequired: true, readOnlyServer: false })).toBe("engineer");
+    expect(defaultLensFor({ user: null, role: "architect", cannotSee: [], loginRequired: false, readOnlyServer: false })).toBeNull();
+    expect(defaultLensFor({ user: { name: "a", role: "r" }, role: "r", defaultLens: "engineer", cannotSee: [], loginRequired: true, readOnlyServer: false })).toBe("engineer");
   });
 });
 
@@ -424,7 +424,7 @@ describe("AppState.permissions", () => {
     changeUser(usersPath(dir), "some", { hub: ["credentials"] });
     const st2 = await ok((await c.as("some")).get("/api/state"));
     expect(st2.permissions).toEqual(["open", "comment.moderate", "draft.edit", "code", "credentials"]);
-    expect(heldPermissions({ user: null, role: "x", permissions: ["open"], hub: ["hub.admin"], loginRequired: true, readOnlyServer: false })).toEqual(["open", "hub.admin"]);
+    expect(heldPermissions({ user: null, role: "x", permissions: ["open"], hub: ["hub.admin"], cannotSee: [], loginRequired: true, readOnlyServer: false })).toEqual(["open", "hub.admin"]);
   });
 
   it("the presets list their bundles", async () => {

@@ -15,7 +15,12 @@
  * hand) counts for nothing, and is stale whenever its rule is on.
  *
  * No title, detail, evidence or reason in a finding holds an absolute path; only a line of `dp check` may. Evidence names, by
- * element ID, every element whose name the title or the detail shows: `hidden` is applied to the target and the evidence.
+ * element ID, every element whose name the title or the detail shows.
+ *
+ * **What a reader may not see** (Wave 19): the checks run on the whole model, because on the part a person sees they would say untrue
+ * things ("nothing uses this file"), and `finish` leaves out every finding that tells of something hidden: its target, what the evidence
+ * names, all it is about (`involved`) and what its texts count or rest on without a name (`restsOn`). So a visible box with a hidden
+ * neighbour loses the whole finding that counts it. A reason why something was not checked becomes one fixed sentence then.
  *
  * Here too are the two kinds computed from the model alone: broken connections and structural bottleneck candidates. The
  * checks that read code, decisions, data access, samples and stored files are in findingChecks.ts, with `computeFindings`,
@@ -32,7 +37,9 @@ import { parseKey, titleOf, validRef } from "./diagrams.js";
 import { getJson, STAGES_KEY, type Index } from "./modelEdits.js";
 import { elementsOfTarget } from "./targets.js";
 import { isObj, str, terminalLine } from "./util.js";
-import { VIEW_LISTS, type View, type Workspace } from "./workspace.js";
+import { closesPath, hidesDiagram, NOTHING_HIDDEN, type HiddenSet } from "./visibility.js";
+import { VIEW_LISTS, type Relationship, type View, type Workspace } from "./workspace.js";
+import { HIDDEN_NOT_CHECKED } from "../shared/hidingWords.js";
 import { DEFAULT_RULES, isPresetId, isRuleId, ruleDef, RULES, ruleState, type RuleId, type RulesSettings, type RuleState } from "../shared/rules.js";
 import { FINDINGS_PER_RULE, type Finding, type FindingEvidence, type FindingSeverity, type FindingsResponse, type ObjectTarget, type StaleAcknowledgement } from "../shared/types.js";
 
@@ -66,8 +73,8 @@ export function decisionsUnread(files: readonly string[]): string {
   return `${one ? "A decision file" : `${files.length} decision files`} cannot be read, so what ${one ? "it says" : "they say"} was not checked: ${shown.join(", ")}${files.length > 3 ? ` and ${files.length - 3} more` : ""}.`;
 }
 
-/** The result of a check that did not run, with why: a sentence for people, with no absolute path. */
-export const notRun = (rules: readonly RuleId[], reason: string): ProducerResult => ({ rules, found: [], notRun: [{ rules, reason }] });
+/** The result of a check that did not run, with why: a sentence for people, with no absolute path. `restsOn`: as in `NotRun`. */
+export const notRun = (rules: readonly RuleId[], reason: string, restsOn?: RestsOn): ProducerResult => ({ rules, found: [], notRun: [{ rules, reason, ...(restsOn && { restsOn }) }] });
 
 /** A check that needs the model's index, and says so when there is none. */
 export const withIndex = (idx: Index | null, rules: readonly RuleId[], look: (idx: Index) => ProducerResult): Check => ({ rules, run: () => (idx ? look(idx) : notRun(rules, SHARED_ID)) });
@@ -107,9 +114,59 @@ export interface Found extends FindingKey {
   evidence: FindingEvidence[];
   /** The IDs of all elements it is about, where the evidence may name only the first ones, and of all lines where it is about several. Not sent; a design review of one part looks at them. */
   involved?: readonly string[];
+  /** Whether its texts tell of something hidden that neither the evidence nor `involved` names. */
+  restsOn?: RestsOn;
   couldNotCheck?: string[];
   /** What `dp check` prints (it may hold an absolute path; nothing else here may); null when it prints nothing for it. */
   line: CheckLine | null;
+}
+
+/**
+ * What a reader may not see, for a text that counts something without naming it, or that is true only because of it. Asked only for a
+ * reader who may not see everything, so it may work out what the check itself had no need of.
+ */
+export interface Hides {
+  /**
+   * Whether one of these elements and relationships is hidden. For a person whose role has a "Cannot see" list, one that the model does not
+   * have counts as hidden too: nothing says whether it was deleted, is hidden in another version, or never was there.
+   */
+  any(ids: Iterable<string>): boolean;
+  /** Whether a decision is, by its file. */
+  decision(file: string): boolean;
+  /** Whether a diagram or a flow is, by its key: what it is about, or a step of it, whose numbers are those of the whole flow. */
+  diagram(key: string): boolean;
+  /** Whether a path of the code folder is closed. */
+  path(rel: string): boolean;
+}
+
+/** Whether a text rests on something hidden. */
+export type RestsOn = (hides: Hides) => boolean;
+
+/** `RestsOn` of a text about these elements and relationships. */
+export const resting = (ids: Iterable<string>): RestsOn => {
+  const list = [...ids];
+  return (hides) => hides.any(list);
+};
+
+/** `RestsOn` of a text that says that one of these is there, whichever: one that is seen is enough for it. */
+export const restingOnAll = (ids: Iterable<string>): RestsOn => {
+  const list = [...ids];
+  return (hides) => list.every((id) => hides.any([id]));
+};
+
+/** `RestsOn` of a text that names these decision files. */
+export const namingDecisions =
+  (files: readonly string[]): RestsOn =>
+  (hides) =>
+    files.some((f) => hides.decision(f));
+
+/** Rules that did not run, or not on everything, and why. */
+export interface NotRun {
+  rules: readonly RuleId[];
+  /** A sentence for people with no absolute path. */
+  reason: string;
+  /** Whether it names or counts something hidden: the reader gets a sentence that says neither then. A reason without this one says nothing about a part of the model. */
+  restsOn?: RestsOn;
 }
 
 export interface ProducerResult {
@@ -119,9 +176,9 @@ export interface ProducerResult {
   found: Found[];
   /**
    * Rules that did not run this time, or not on everything (one of several files could not be read: `found` then holds what the rest
-   * gave), and why, in a sentence for people with no absolute path. No acknowledgement of such a rule is called stale.
+   * gave), and why. No acknowledgement of such a rule is called stale.
    */
-  notRun?: { rules: readonly RuleId[]; reason: string }[];
+  notRun?: NotRun[];
   /** Single findings it could not tell about: neither found nor gone. */
   skipped?: FindingKey[];
 }
@@ -157,8 +214,10 @@ export interface FinishInput {
   workspace: Workspace;
   /** Its index; null when it cannot be built (two objects share an ID): then only the project's acknowledgements are known and none is stale. */
   index: Index | null;
-  /** Element IDs the reader may not see (Wave 19); empty until then. */
-  hidden?: ReadonlySet<string>;
+  /** What the reader may not see; left out: nothing. */
+  hidden?: HiddenInput;
+  /** Where a path of the code folder leads, for `hidden`; left out: no code was looked at. */
+  realPath?: RealPath;
   /** Which rules are on and how serious each is (`readRules` of the version's sidecar); dp's defaults when left out. */
   settings?: RulesSettings;
 }
@@ -174,17 +233,73 @@ function idMaker(): (k: FindingKey) => string {
   };
 }
 
-/**
- * Whether the reader may not see something about `target` that names the elements `named`: the target itself, an end of its
- * relationship, the element its diagram is about, or a named element is hidden or lies inside a hidden one. A model that
- * cannot be indexed cannot say what a target is about: hidden then, as src/core/notices.ts has it.
- */
-function hiddenTest(ws: Workspace, idx: Index | null, hidden: ReadonlySet<string>): (target: ObjectTarget, named?: readonly string[]) => boolean {
-  if (!hidden.size) return () => false;
-  if (!idx) return () => true;
-  const isHidden = (id: string): boolean => idx.ancestors(id).some((a) => hidden.has(a));
-  return (target, named = []) => [...elementsOfTarget(ws, idx, target), ...named].some(isHidden);
+/** What a reader may not see: what their role hides in the version (visibility.ts), or only the IDs of elements. */
+export type HiddenInput = HiddenSet | ReadonlySet<string>;
+
+/** The path a path of the code folder really is, with links resolved (`CodeSource.resolved`); null or undefined when nothing says. */
+export type RealPath = (rel: string) => string | null | undefined;
+
+const hiddenSet = (given: HiddenInput = NOTHING_HIDDEN): HiddenSet => ("ids" in given ? given : { ...NOTHING_HIDDEN, elements: given, ids: given });
+
+/** Whether the reader's role has a "Cannot see" list, whatever it hides now: only the set of such a role has a key. */
+export const hasRule = (given?: HiddenInput): boolean => hiddenSet(given).key !== "";
+
+/** Whether something about a target is hidden, beside the questions of `Hides`. */
+interface HidesTarget extends Hides {
+  target(t: ObjectTarget): boolean;
 }
+
+/**
+ * What `given` hides in this version; null when the reader may see all of it. An element is hidden when it is in the set or inside one that
+ * is, a relationship when it is or an end of it is. A model that cannot be indexed cannot say what a target is about: all of it is
+ * hidden then, as src/core/notices.ts has it. `realPath`: where a path of the code folder leads, so that a link into a closed place is
+ * closed as well: whoever names it in an open part would else be told what is in the file.
+ */
+export function hidesIn(ws: Workspace, idx: Index | null, given: HiddenInput | undefined, realPath?: RealPath): HidesTarget | null {
+  const hidden = hiddenSet(given);
+  const { ids } = hidden;
+  const ruled = hasRule(hidden);
+  if (!ruled && !ids.size) return null;
+  if (!idx || hidden.everything) return { target: () => true, any: () => true, decision: () => true, diagram: () => true, path: () => true };
+  const known = new Map<string, boolean>();
+  const look = (id: string): boolean => {
+    if (ids.has(id)) return true;
+    if (idx.elements.has(id)) return idx.ancestors(id).some((a) => ids.has(a));
+    const r = idx.relationships.get(id);
+    return r ? any([r.sourceId, r.destinationId]) : ruled;
+  };
+  const isHidden = (id: string): boolean => {
+    const was = known.get(id) ?? look(id);
+    known.set(id, was);
+    return was;
+  };
+  const any = (list: Iterable<string>): boolean => {
+    for (const id of list) if (isHidden(id)) return true;
+    return false;
+  };
+  /** The lines a flow goes over. A plain set of IDs is only asked what a diagram is about. */
+  const steps = new Map(ruled ? ws.views.dynamicViews.map((v) => [v.key, v.relationships.map((step) => step.id)]) : []);
+  const diagram = (key: string): boolean => hidesDiagram(hidden, key) || any(elementsOfTarget(ws, idx, { type: "diagram", id: key })) || any(steps.get(key) ?? []);
+  const target = (t: ObjectTarget): boolean => {
+    if (t.type === "project") return false;
+    return t.type === "diagram" ? diagram(t.id) : any([t.id]);
+  };
+  const closed = closesPath(hidden);
+  const path = (rel: string): boolean => {
+    if (closed(rel)) return true;
+    const real = ruled ? realPath?.(rel) : undefined;
+    return typeof real === "string" && real !== rel && closed(real);
+  };
+  return { target, any, decision: (file) => hidden.decisions.has(file), diagram, path };
+}
+
+/** Whether a finding tells of something the reader may not see. The path of a stored file is none of the code folder. */
+const tellsHidden = (hides: HidesTarget, f: Found): boolean =>
+  hides.target(f.target) ||
+  hides.any(f.evidence.flatMap((e) => (e.element === undefined ? [] : [e.element]))) ||
+  hides.any(f.involved ?? []) ||
+  (!f.rule.startsWith("attachment/") && f.evidence.some((e) => e.path !== undefined && hides.path(e.path))) ||
+  (f.restsOn?.(hides) ?? false);
 
 /** The results without the rules that are off, as if nothing had looked for them: not found, not skipped, not "not checked". */
 function onlyOn(results: readonly ProducerResult[], state: StateOf): ProducerResult[] {
@@ -193,7 +308,7 @@ function onlyOn(results: readonly ProducerResult[], state: StateOf): ProducerRes
     rules: r.rules.filter(on),
     found: r.found.filter((f) => on(f.rule)),
     skipped: r.skipped?.filter((k) => on(k.rule)),
-    notRun: r.notRun?.map((n) => ({ rules: n.rules.filter(on), reason: n.reason })).filter((n) => n.rules.length),
+    notRun: r.notRun?.map((n) => ({ ...n, rules: n.rules.filter(on) })).filter((n) => n.rules.length),
   }));
 }
 
@@ -218,7 +333,7 @@ export function unknownSettings(settings: RulesSettings): FindingsRun["notChecke
  */
 export function finish(given: readonly ProducerResult[], input: FinishInput): FindingsRun {
   const { workspace: ws, index: idx, settings = DEFAULT_RULES } = input;
-  const isHidden = hiddenTest(ws, idx, input.hidden ?? new Set());
+  const hides = hidesIn(ws, idx, input.hidden, input.realPath);
   const state = statesOf(settings);
   const results = onlyOn(given, state);
 
@@ -243,13 +358,7 @@ export function finish(given: readonly ProducerResult[], input: FinishInput): Fi
   for (const f of results.flatMap((r) => r.found)) {
     const id = idFor(f);
     known.add(id);
-    if (
-      isHidden(
-        f.target,
-        f.evidence.flatMap((e) => (e.element === undefined ? [] : [e.element])),
-      )
-    )
-      continue;
+    if (hides && tellsHidden(hides, f)) continue;
     const { severity } = state(f.rule);
     const finding: Finding = { id, rule: f.rule, target: f.target, severity, class: ruleDef(f.rule).class, outcome: "found", title: f.title, detail: f.detail, evidence: f.evidence };
     if (f.couldNotCheck?.length) finding.couldNotCheck = f.couldNotCheck;
@@ -261,7 +370,7 @@ export function finish(given: readonly ProducerResult[], input: FinishInput): Fi
   for (const k of results.flatMap((r) => r.skipped ?? [])) {
     const id = idFor(k);
     known.add(id);
-    if (!isHidden(k.target)) skipped.push({ id, rule: k.rule, target: k.target });
+    if (!hides?.target(k.target)) skipped.push({ id, rule: k.rule, target: k.target });
   }
 
   const missed = results.flatMap((r) => r.notRun ?? []);
@@ -272,15 +381,16 @@ export function finish(given: readonly ProducerResult[], input: FinishInput): Fi
     for (const { ack, target } of acks) {
       const rule = ruleOf(ack.finding);
       if (isRuleId(rule) && !state(rule).on) continue;
-      if (isHidden(target) || (!misplaced.has(ack) && (known.has(ack.finding) || !ran.has(rule)))) continue;
+      if (hides?.target(target) || (!misplaced.has(ack) && (known.has(ack.finding) || !ran.has(rule)))) continue;
       stale.push({ finding: ack.finding, reason: ack.reason, ...(ack.by === undefined ? {} : { by: ack.by }), date: ack.date, rule, target });
     }
   }
   const byReason = new Map<string, Set<string>>();
   for (const n of missed) {
-    const rules = byReason.get(n.reason) ?? new Set<string>();
+    const reason = hides && n.restsOn?.(hides) ? HIDDEN_NOT_CHECKED : n.reason;
+    const rules = byReason.get(reason) ?? new Set<string>();
     for (const r of n.rules) rules.add(r);
-    byReason.set(n.reason, rules);
+    byReason.set(reason, rules);
   }
   return { items, stale, notChecked: [...[...byReason].map(([reason, rules]) => ({ rules: [...rules], reason })), ...unknownSettings(settings)], skipped };
 }
@@ -406,6 +516,7 @@ export function brokenConnections(ws: Workspace, idx: Index): ProducerResult {
         title: `The ${end} of "${lineName(idx, r)}" is not in the model`,
         detail: `The relationship "${r.id}" ${end === "source" ? "starts at" : "points to"} the element "${id}", and the model has no element with that ID. Delete the relationship, or give it an end that exists.`,
         evidence: [{ fact: `Missing ${end}: ${id}` }, ...endsAsEvidence(idx, r)],
+        restsOn: resting([id]),
         line: null,
       });
     }
@@ -430,6 +541,7 @@ export function brokenConnections(ws: Workspace, idx: Index): ProducerResult {
           title: `${name} ${isFlow ? "has a step over" : "names"} a relationship that is not in the model`,
           detail: `${isFlow && steps.length ? `Step ${steps.join(", ")} uses` : "It names"} the relationship "${id}", and the model has no relationship with that ID.`,
           evidence: [{ fact: `Missing relationship: ${id}` }, ...(isFlow && steps.length ? [{ fact: `Step ${steps.join(", ")}` }] : [])],
+          restsOn: resting([id]),
           line: null,
         });
       }
@@ -447,6 +559,7 @@ export function brokenConnections(ws: Workspace, idx: Index): ProducerResult {
         title,
         detail: `The stage names the element "${st.elementId}", and the model has no element with that ID, so opening the stage leads nowhere. Choose the element that does this step, or none.`,
         evidence: [{ fact: `Stage: ${stage}` }, { fact: `Missing element: ${st.elementId}` }, ...endsAsEvidence(idx, r)],
+        restsOn: resting([st.elementId]),
         line: `${title} (${st.elementId}): the stage leads nowhere.`,
       });
     }
@@ -479,7 +592,7 @@ const bottleneckLines: LineGroup<string> = {
  * line to the system. Chains (who gets there through others, over the same lines) are shown and do not decide.
  */
 export function bottlenecks(idx: Index, opts: { maxSteps?: number; dependents?: number } = {}): ProducerResult {
-  let steps = opts.maxSteps ?? BOTTLENECK_STEPS;
+  const budget = { left: opts.maxSteps ?? BOTTLENECK_STEPS };
   const limit = opts.dependents ?? BOTTLENECK_DEPENDENTS;
   /** Container or software system → those with a line to it → how many lines. */
   const into = new Map<string, Map<string, number>>();
@@ -488,35 +601,49 @@ export function bottlenecks(idx: Index, opts: { maxSteps?: number; dependents?: 
     const kind = idx.kindOf(id);
     return kind === "person" ? null : kind === "component" ? idx.parentOf(id) : id;
   };
-  for (const r of idx.relationships.values()) {
+  /** The boxes at the ends of a line, when it counts. */
+  const countedAt = (r: Pick<Relationship, "sourceId" | "destinationId">): { from: string; to: string } | null => {
     const from = box(r.sourceId);
     const to = box(r.destinationId);
-    if (from === null || to === null || from === to || idx.parentOf(from) === to || idx.parentOf(to) === from) continue;
-    const lines = into.get(to) ?? new Map<string, number>();
-    lines.set(from, (lines.get(from) ?? 0) + 1);
-    into.set(to, lines);
+    return from === null || to === null || from === to || idx.parentOf(from) === to || idx.parentOf(to) === from ? null : { from, to };
+  };
+  for (const r of idx.relationships.values()) {
+    const at = countedAt(r);
+    if (!at) continue;
+    const lines = into.get(at.to) ?? new Map<string, number>();
+    lines.set(at.from, (lines.get(at.from) ?? 0) + 1);
+    into.set(at.to, lines);
   }
+  /** The lines that count, by the box they go to: which ones they are matters only to a reader who may not see all of them. */
+  let lineIds: Map<string, string[]> | null = null;
+  const linesInto = (id: string): readonly string[] => {
+    if (!lineIds) {
+      lineIds = new Map([...into.keys()].map((to) => [to, []]));
+      for (const r of idx.relationships.values()) lineIds.get(countedAt(r)?.to ?? "")?.push(r.id);
+    }
+    return lineIds.get(id) ?? [];
+  };
   /** Without the software systems that one of these containers is in. */
   const distinct = (ids: readonly string[]): string[] => {
     const parents = new Set(ids.map((id) => idx.parentOf(id)));
     return ids.filter((id) => !parents.has(id));
   };
   const starts = new Set([...into.values()].flatMap((lines) => [...lines.keys()]));
-  /** Everything that gets to `id` over the lines, however many it takes; not what `id` is in, nor what is in it. Null when it takes too many steps. */
-  const reach = (id: string): string[] | null => {
+  /** `id` and everything that gets to it over the lines, however many it takes. Null when it takes more steps than are left. */
+  const reach = (id: string, steps: { left: number }): string[] | null => {
     const seen = new Set([id]);
     const queue = [id];
     // Done once everything a line starts at was seen: in a dense model that is after a few of them.
     const all = starts.size + (starts.has(id) ? 0 : 1);
     for (let i = 0; i < queue.length && seen.size < all; i++) {
       for (const from of into.get(queue[i]!)?.keys() ?? []) {
-        if (--steps < 0) return null;
+        if (--steps.left < 0) return null;
         if (seen.has(from)) continue;
         seen.add(from);
         queue.push(from);
       }
     }
-    return queue.filter((x) => x !== id && idx.parentOf(x) !== id && idx.parentOf(id) !== x);
+    return queue;
   };
 
   const name = (id: string): string => idx.elements.get(id)!.name;
@@ -528,7 +655,8 @@ export function bottlenecks(idx: Index, opts: { maxSteps?: number; dependents?: 
     if (direct.length < limit) continue;
     // Those that get there only through others: not one of the direct ones, nor in one of them.
     const isDirect = new Set(direct);
-    const reached = reach(id);
+    // Not what it is in, nor what is in it.
+    const reached = reach(id, budget)?.filter((x) => x !== id && idx.parentOf(x) !== id && idx.parentOf(id) !== x) ?? null;
     const through = reached === null ? null : distinct(reached).filter((x) => !isDirect.has(x) && !isDirect.has(idx.parentOf(x) ?? "")).length;
     const title = `Many parts depend on "${name(id)}"`;
     const more = direct.length > NAMED ? ` and ${direct.length - NAMED} more` : "";
@@ -552,6 +680,7 @@ export function bottlenecks(idx: Index, opts: { maxSteps?: number; dependents?: 
         },
         { fact: `The rule: ${limit} or more with a line to it` },
       ],
+      restsOn: (hides) => ((reached && reach(id, { left: Infinity })) ?? [id]).some((x) => hides.any([x]) || hides.any(linesInto(x))),
       couldNotCheck: [
         "How much traffic the lines carry.",
         "How many copies of it run.",

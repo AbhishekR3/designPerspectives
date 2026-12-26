@@ -101,9 +101,24 @@ export interface RoleDef {
   permissions: ProjectPermission[];
   /** The lens the role's holders start in (a built-in or project lens id; one that does not exist falls back to "architect"). */
   defaultLens: string;
-  /** Tags and tag-group values the role's holders cannot see. Stored and kept; enforced from Wave 19. */
+  /** Tags and tag-group values the role's holders cannot see (src/core/visibility.ts says what an entry matches). Not empty: the role also does not hold `WITHHELD`. */
   cannotSee: string[];
 }
+
+/**
+ * What a role with a "Cannot see" list does not hold, whatever its definition says (Wave 19): each of these shows or needs the whole
+ * project (the code import, the whole code folder, a commit or a push of every file), or could take the list away (`people.manage`).
+ * Every place that asks what a role may do asks `effectivePermissions`, never the definition's own list.
+ */
+export const WITHHELD: readonly ProjectPermission[] = ["commit", "push", "import", "import.final", "testing", "people.manage"];
+
+type Limited = { permissions: readonly ProjectPermission[]; cannotSee?: readonly string[] };
+
+/** The permissions in the role's definition that its "Cannot see" list keeps from it; none for a role with an empty list. */
+export const withheld = (role: Limited): ProjectPermission[] => (role.cannotSee?.length ? role.permissions.filter((p) => WITHHELD.includes(p)) : []);
+
+/** The permissions a role really gives: those of its definition without the withheld ones. */
+export const effectivePermissions = (role: Limited): ProjectPermission[] => (role.cannotSee?.length ? role.permissions.filter((p) => !WITHHELD.includes(p)) : [...role.permissions]);
 
 /**
  * The presets: the bundles the three fixed roles held before roles were defined per project, plus `attach` (Wave 16, the

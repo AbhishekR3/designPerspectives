@@ -16,7 +16,7 @@ import { homeSummary, type HomeProject } from "../../core/homeSummary.js";
 import { history, noCommitYet, uncommitted } from "../../core/history.js";
 import type { GitModels } from "../../core/git.js";
 import { projectNotices } from "../../core/notices.js";
-import { NO_ACCESS } from "../../core/users.js";
+import { CANNOT_FILTER } from "../../shared/hidingWords.js";
 import type { Project } from "../../core/project.js";
 import type {
   CredentialBackupAnswer,
@@ -31,7 +31,7 @@ import type {
   AttentionItem,
   SharedUsage,
 } from "../../shared/types.js";
-import { decide, heldHub, signedOutWho, type Who } from "../auth.js";
+import { actingAs, decide, heldHub, signedOutWho, type Who } from "../auth.js";
 import type { Auth } from "../auth.js";
 import type { Ctx } from "../routeContext.js";
 import { HttpError, objBody } from "../routeContext.js";
@@ -155,12 +155,22 @@ export function whoOf(hub: HubCtx, c: Context): Who {
   return c.get("dpWho") ?? signedOutWho(hub.readOnly);
 }
 
-/** The caller as they act in one project (`id`: null in a server of one project): their role there and its permissions (none without access). */
+/**
+ * The caller as they act in one project (`id`: null in a server of one project): their role there, the permissions it gives (none without
+ * access) and what it cannot see. What a route of the hub reads of a project's model goes through `e.ctx().sightFor(whoIn(...))`.
+ */
 export function whoIn(hub: HubCtx, c: Context, p: { id: string | null; root: string }): Who {
   const who = whoOf(hub, c);
-  if (!who.user) return who;
-  const role = hub.auth.access(who.user.name, p.id, p.root);
-  return { ...who, role: role?.id ?? NO_ACCESS, roleName: role?.name, permissions: role ? [...role.permissions] : [] };
+  return who.user ? actingAs(who, hub.auth.access(who.user.name, p.id, p.root)) : who;
+}
+
+/** The project of an entry as `whoIn` takes it. */
+export const placeOf = (hub: HubCtx, e: Pick<HubEntry, "id" | "root">): { id: string | null; root: string } => ({ id: hub.mode === "hub" ? e.id : null, root: e.root });
+
+/** Whether the caller has a rule in any project they may open: then a route of the hub that is not filtered is refused to them (readFilters.ts). */
+export function ruleAnywhere(hub: HubCtx, c: Context): boolean {
+  const { user } = whoOf(hub, c);
+  return !!user && hub.entries().some((e) => !!hub.auth.roleAndRule(user.name, placeOf(hub, e).id, e.root)?.rule);
 }
 
 /** 403 unless the request may do hub administration (the hub permission `hub.admin`; everyone when sign-in is off). */
@@ -202,7 +212,9 @@ export function hubInfo(hub: HubCtx, c: Context): HubInfo {
         const ws = e.ctx().project.workspace;
         return { id: e.id, name: e.name || ws.name, description: ws.description || "", path: e.path, error: null, ...codeProblem(e), catalog: e.catalog, role };
       } catch (err) {
-        return { id: e.id, name: e.name || e.id, description: "", path: e.path, error: (err as Error).message, ...codeProblem(e), catalog: e.catalog, role };
+        // What is wrong with a model can name any part of it.
+        const error = who.user && hub.auth.roleAndRule(who.user.name, placeOf(hub, e).id, e.root)?.rule ? CANNOT_FILTER : (err as Error).message;
+        return { id: e.id, name: e.name || e.id, description: "", path: e.path, error, ...codeProblem(e), catalog: e.catalog, role };
       }
     }),
   };

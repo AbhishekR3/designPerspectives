@@ -1,6 +1,6 @@
 /** Local web server: a JSON API over the model files, plus the built browser UI. */
 
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { AttachmentError } from "../core/attachments.js";
 import { ApplyConflict, RebaseConflict } from "../core/drafts.js";
@@ -9,9 +9,10 @@ import * as diagrams from "../core/diagrams.js";
 import { ModelError } from "../core/modelEdits.js";
 import { NotFound } from "../core/project.js";
 import { logError } from "../core/logContext.js";
-import { createContext, HttpError, type AppOptions, type Ctx } from "./routeContext.js";
+import { createContext, HttpError, isSeen, type AppOptions, type Ctx } from "./routeContext.js";
 import { migrateAllowedRoles } from "../assistant/settings.js";
-import { authorize } from "./auth.js";
+import { PARTS_HIDDEN } from "../shared/hidingWords.js";
+import { authorize, ruleOf } from "./auth.js";
 import { installProtection } from "./requestProtection.js";
 import { logPerson, requestLog, routeOf, type RequestLogWriter } from "./requestLog.js";
 import { registerAttachments } from "./routes/attachments.js";
@@ -54,9 +55,26 @@ export function createApp(root: string, opts: ServerOptions = {}): Hono {
   return buildApp(root, opts).app;
 }
 
-/** Errors as JSON answers; the same mapping for a project's app and for the hub's. */
+/** Whether the request's person may not see everything. One whose role was not looked up counts as such (a request the hub answers itself). */
+function seesPart(c: Context): boolean {
+  const who = c.get("dpWho");
+  try {
+    return who !== undefined && ruleOf(who) !== null;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Errors as JSON answers; the same mapping for a project's app and for the hub's.
+ *
+ * A person with a rule gets the message of an ordinary error as it is: a change ran on what they see, so it can only name that, and
+ * `HiddenPart` names nothing. The two conflicts are worked out on the real models and list what is in them, so such a person gets
+ * PARTS_HIDDEN, unless the code that threw one filtered it and says so (`markSeen`).
+ */
 export function onError(app: Hono): void {
   app.onError((err, c) => {
+    if ((err instanceof ApplyConflict || err instanceof RebaseConflict) && !isSeen(err) && seesPart(c)) return c.json({ detail: PARTS_HIDDEN }, 409);
     if (err instanceof GitError) return c.json({ detail: err.message }, 422);
     if (err instanceof ApplyConflict) return c.json({ detail: err.message, conflicts: err.conflicts }, 409);
     if (err instanceof RebaseConflict) return c.json({ detail: err.message, conflicts: err.conflicts, rebase: err.preview }, 409);

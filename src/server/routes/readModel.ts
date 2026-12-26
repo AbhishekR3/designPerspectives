@@ -10,6 +10,7 @@ import { compareDiagram, diagramOf, diffModels } from "../../core/diff.js";
 import { commitTime } from "../../core/git.js";
 import { notesOf } from "../../core/notesList.js";
 import { version, type StepWay } from "../../core/project.js";
+import { mayStep } from "../../core/visibleEdit.js";
 import type { ChangeSet, UndoneApply, UndoResponse } from "../../shared/types.js";
 import { decide } from "../auth.js";
 import { codePair, HttpError, state, type Ctx, type Selection } from "../routeContext.js";
@@ -49,13 +50,16 @@ export function registerRead(app: Hono, ctx: Ctx): void {
 /**
  * Undo and redo of the selected (editable) model. A step that is the apply of a draft also changes the code folder, the drafts
  * and the comments, so it asks for `draft.apply` on top of the route's own rule (DRF-01); refused, the step stays where it is.
- * So does one that writes code files while dp runs git there (409).
+ * So does one that writes code files while dp runs git there (409), and, for a person who does not see the whole project, one that changes
+ * a hidden part (422, before anything else is said of the step).
  */
 export function registerHistory(app: Hono, ctx: Ctx): void {
-  const { writable, who } = ctx;
+  const { writable, who, sel } = ctx;
 
   const take = (c: Context, way: StepWay): Response => {
     const model = writable();
+    const { sight } = sel();
+    if (sight) mayStep(sight, model, way);
     const next = model.peek(way);
     if (next?.kind === "apply") {
       const refused = decide("draft.apply", who(c), "main");
