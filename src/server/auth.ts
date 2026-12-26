@@ -983,7 +983,7 @@ export function authorize(ctx: Ctx): MiddlewareHandler {
         } catch {
           /* not a draft id: drafts.info says there is no such draft */
         }
-        author = ctx.drafts.info(id).author ?? null;
+        author = ctx.drafts.info(ctx.draftIn(id)).author ?? null;
       } else if ((action === "edit" || action === "code") && ref.startsWith("draft:")) {
         author = ctx.drafts.info(ctx.draftId(ref)).author ?? null; // the version selected was found, so the draft exists
       }

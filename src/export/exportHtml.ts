@@ -2,8 +2,9 @@
  * `dp export html` (PRO-18, Wave 21a): a read-only snapshot of one project as a folder that opens in a browser with
  * no server, from a web host or from disk.
  *
- * `exportHtml` checks the options, the hiding rules and the out folder, then makes the export in memory:
- * materialise.ts copies the chosen version (with the `--without` choices applied) into a temporary project,
+ * `exportHtml` checks the options, the role the export is for (`--as`, asRole.ts: required when a role of the project
+ * cannot see something) and the out folder, then makes the export in memory: materialise.ts copies the chosen version
+ * (with the `--without` choices applied, and without what that role cannot see) into a temporary project,
  * snapshot.ts asks the real app for every answer the page needs, the built export UI (`static-export/assets/`) and the
  * fixed page are added, and exportReport.ts says what will leave the machine and checks it for secrets. Nothing is
  * written: `writeExport` writes the folder, which the CLI calls only with `--yes` and only when nothing was refused.
@@ -18,18 +19,16 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { exportAssetsDir, NotFound, Project, version as dpVersion, ARCH_DIR, WORKSPACE_FILE } from "../core/project.js";
-import { readRolesFile, roleAccess, rolesFor, usedRoles } from "../core/roles.js";
 import { USERS_DIR } from "../core/users.js";
 import { realLoose } from "../core/util.js";
-import type { RoleDef } from "../shared/permissions.js";
 import type { ExportMeta } from "../shared/types.js";
+import { asRole, ExportRefused } from "./asRole.js";
 import { materialise } from "./materialise.js";
 import { buildSnapshot } from "./snapshot.js";
 import { buildReport, type ExportReport } from "./exportReport.js";
 import { EXPORT_WITH, EXPORT_WITHOUT, isWithName, isWithoutName, NOT_AVAILABLE_YET, type ExportChoices } from "./options.js";
 
-/** An export that is refused: a bad option, an out folder it may not use, a hiding rule, an unknown role (exit 1). */
-export class ExportRefused extends Error {}
+export { ExportRefused };
 
 /** The `dp export html` exit codes (public surface, scripts/surface.ts). */
 export const EXPORT_EXIT = { ok: 0, refused: 1, noModel: 2 } as const;
@@ -63,8 +62,6 @@ export function pageHtml(title: string): string {
 /** The files of the export build of the UI, copied to `assets/`. */
 export const ASSET_FILES = ["app.css", "app.js", "diagram-layout.js"] as const;
 
-export const HIDING_REFUSED = "This project has hiding rules (roles that cannot see some tags). They are stored but not enforced yet, so an export cannot keep that data out; nothing was written.";
-
 // ---------------------------------------------------------------- options
 
 export interface ExportOptions {
@@ -75,6 +72,7 @@ export interface ExportOptions {
   codeRoot?: string | null;
   /** "main" (default) or "ref:<git ref>": the CLI's --model, the values of the X-DP-Model header. */
   version?: string;
+  /** The role the export is for: its ID or its name. */
   as?: string | null;
   with?: readonly string[];
   without?: readonly string[];
@@ -124,35 +122,6 @@ export function parseDate(d: string | null | undefined): string | null {
   const ok = m && new Date(Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!)).toISOString().slice(0, 10) === d;
   if (!ok) throw new ExportRefused(`--date ${d}: use a day as YYYY-MM-DD, e.g. 2026-12-17.`);
   return d;
-}
-
-// ---------------------------------------------------------------- hiding rules and --as
-
-/** Refuse when any role the project has, uses or had at the exported commit can not see something (Wave 19 is not built). */
-export function checkHidingRules(root: string, commit: { roles: RoleDef[] | null | undefined; sha: string } | null): void {
-  const used = usedRoles(root);
-  if (used.problem) throw new ExportRefused(`The roles of this project cannot be used, so its hiding rules cannot be checked: ${used.problem} Nothing was written.`);
-  let onDisk: RoleDef[] | null;
-  try {
-    onDisk = readRolesFile(root);
-  } catch (e) {
-    throw new ExportRefused(`${(e as Error).message} Its hiding rules cannot be checked, so nothing was written.`);
-  }
-  if (commit && commit.roles === undefined)
-    throw new ExportRefused(`architecture/roles.json in commit ${commit.sha.slice(0, 7)} is not valid, so its hiding rules cannot be checked; nothing was written.`);
-  const all = [...used.roles, ...(onDisk ?? []), ...(commit?.roles ?? [])];
-  if (all.some((r) => r.cannotSee.length > 0)) throw new ExportRefused(HIDING_REFUSED);
-}
-
-/** The role named with --as, or an error naming the roles there are. */
-export function roleFor(root: string, id: string): { id: string; name: string } {
-  const access = roleAccess(root, id);
-  const def = rolesFor(root).find((r) => r.id === id);
-  if (!access || !def) {
-    const there = rolesFor(root).map((r) => `${r.id} (${r.name})`);
-    throw new ExportRefused(`There is no role "${id}" in this project.${there.length ? ` Roles: ${there.join(", ")}.` : ""}`);
-  }
-  return { id: def.id, name: def.name };
 }
 
 // ---------------------------------------------------------------- the out folder
@@ -286,13 +255,12 @@ export async function exportHtml(opts: ExportOptions): Promise<ExportResult> {
   const assets = exportAssetsDir();
   if (!assets) throw new Error("The export UI is not built (static-export/): run npm run build in ui/ first.");
 
-  // The roles on disk first (cheap); the commit's roles once it has been read.
-  checkHidingRules(root, null);
-  const role = opts.as ? roleFor(root, opts.as) : null;
+  // The roles in use first (cheap); the commit's roles, a reason to ask for a role too, once it has been read.
+  const role = asRole(root, opts.as);
 
-  const mat = materialise(root, { version: versionArg, choices });
+  const mat = materialise(root, { version: versionArg, choices, rule: role?.rule ?? null });
   try {
-    if (isRef) checkHidingRules(root, { roles: mat.source.roles, sha: mat.source.sha ?? "" });
+    if (isRef) asRole(root, opts.as, { roles: mat.source.roles, sha: mat.source.sha ?? "" });
     const project = new Project(mat.dir);
     const meta: ExportMeta = {
       project: project.workspace.name,
@@ -307,6 +275,7 @@ export async function exportHtml(opts: ExportOptions): Promise<ExportResult> {
         { label: "the project folder", path: root },
         { label: "the code folder", path: codeRoot },
       ],
+      seen: mat.seen,
       localPaths: choices.without.has("local-paths") ? "name" : "keep",
       findings: !choices.without.has("findings"),
       metrics: choices.with.has("metrics"),
@@ -316,7 +285,7 @@ export async function exportHtml(opts: ExportOptions): Promise<ExportResult> {
     for (const name of ASSET_FILES) files.set(`assets/${name}`, fs.readFileSync(path.join(assets, name)));
     for (const [rel, text] of data) files.set(rel, Buffer.from(text, "utf8"));
     const sorted = new Map([...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
-    const report = buildReport({ project, files: sorted, meta, choices, role, allow: opts.allowSecretLooking ?? [], out: outDir, leftOutRows: mat.leftOutRows });
+    const report = buildReport({ project, files: sorted, meta, choices, role, allow: opts.allowSecretLooking ?? [], out: outDir, leftOutRows: mat.leftOutRows, seen: mat.seen });
     return { report, files: sorted, outDir };
   } finally {
     mat.cleanup();

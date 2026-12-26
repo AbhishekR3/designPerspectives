@@ -53,10 +53,13 @@ import {
 import { ReferenceStore, referencePath } from "./core/reference.js";
 import { REVIEW_LIST } from "./core/designReview.js";
 import { acceptRoles, pendingRoles, projectScopes, RolesError, rolesFor, rolesOnDisk, usedRoles } from "./core/roles.js";
+import { matchesNothing } from "./core/visibility.js";
+import type { Workspace } from "./core/workspace.js";
 import { alsoSaid, committedText, ON_APPLY_IGNORED, unsureText } from "./shared/commitWords.js";
 import { lacksHost, NO_TOKEN_HOST } from "./shared/gitTokens.js";
 import { pushedText, waitingText } from "./shared/pushWords.js";
-import { HUB_PERMISSIONS, type RoleDef } from "./shared/permissions.js";
+import { builtFor, NEEDS_WHOLE } from "./shared/hidingWords.js";
+import { effectivePermissions, HUB_PERMISSIONS, withheld, type RoleDef } from "./shared/permissions.js";
 import { isPresetId, PRESET_IDS, type PresetId } from "./shared/rules.js";
 import { buildApp, LOOPBACK_HOSTS } from "./server/app.js";
 import type { TestSession } from "./server/testSession.js";
@@ -124,6 +127,7 @@ import { HANDOFF_KEY, windowKey, WINDOW_LIMITS, WINDOW_SOURCE_WORDS } from "./as
 import { readRuntime, reportedWindow } from "./assistant/localRuntime.js";
 import { commandBackend } from "./assistant/commandBackend.js";
 import { acceptCommand, commandAcceptance, commandOf, forgetCommand, NOT_ACCEPTED, savingAccepts } from "./assistant/commandAccept.js";
+import { envSeenBy, viewIn, visibilityOf } from "./assistant/sight.js";
 import { resolveTarget, runCommand, runHelp, type CommandContext } from "./assistant/commands.js";
 import { contextOf, CONTEXT_FOR, type ContextFor } from "./assistant/contextText.js";
 import { loadCorpus } from "./assistant/help.js";
@@ -142,6 +146,7 @@ import { lowConfidence, readReview } from "./import/review.js";
 import { readEvidence } from "./import/scan.js";
 import { IMPORT_SCHEMA, MAX_FILE_BYTES, parseImportFile } from "./import/schema.js";
 import type { BmoPreview, HandoffOffer } from "./shared/types.js";
+import { asRole, checkApart, ExportRefused, sightFrom, type AsRole } from "./export/asRole.js";
 import { EXPORT_EXIT, exportHtml, writeExport } from "./export/exportHtml.js";
 import { exportCsv } from "./core/exportCsv.js";
 import { stderrRequestLog } from "./server/requestLog.js";
@@ -1200,18 +1205,41 @@ const collectList = (value: string, prev: string[] | undefined): string[] => [
 ];
 const collectOne = (value: string, prev: string[] | undefined): string[] => [...(prev ?? []), value];
 
+/** `--as` of the commands that make something others read (src/export/asRole.ts). */
+const asOption = (what: string): Option =>
+  new Option("--as <role>", `The role ${what} is for (its ID or its name): what it cannot see is left out. Needed as soon as a role of the project has a "Cannot see" list.`);
+
+/** What `make` gives, or the reason a role must be named or cannot be used on standard error and exit code `code`. */
+function orRefused<T>(code: number, make: () => T): T {
+  try {
+    return make();
+  } catch (e) {
+    if (!(e instanceof ExportRefused)) throw e;
+    console.error(terminalLine(e.message));
+    process.exit(code);
+  }
+}
+
+/** The versions and the code that BMO's packs are built from, as the role of `--as` sees them. */
+function envFor(role: AsRole | null, env: BmoEnv): BmoEnv {
+  if (!role?.rule) return env;
+  const seen = envSeenBy(env, sightFrom(env.project.root, role.rule, env.project));
+  checkApart(viewIn(seen)!);
+  return seen;
+}
+
 /** `dp export html`: a read-only snapshot of one project that opens in a browser with no server (PRO-18). */
 function exportCommands(p: Command): void {
   const exp = p.command("export").description("Export a project for people who cannot run dp.");
   exp
     .command("html")
     .description(
-      `Write a read-only snapshot of one project as a folder that opens in a browser with no server (from a web host or from disk). Without --yes it only prints what the export would hold and writes nothing. Exit code: ${EXPORT_EXIT.ok} OK, ${EXPORT_EXIT.refused} refused (a secret-looking value, a hiding rule, the out folder, an option), ${EXPORT_EXIT.noModel} no model or the version cannot be read.`,
+      `Write a read-only snapshot of one project as a folder that opens in a browser with no server (from a web host or from disk). Without --yes it only prints what the export would hold and writes nothing. Exit code: ${EXPORT_EXIT.ok} OK, ${EXPORT_EXIT.refused} refused (a secret-looking value, a role that must be named, the out folder, an option), ${EXPORT_EXIT.noModel} no model or the version cannot be read.`,
     )
     .argument("[path]", "Project folder containing architecture/ (in a hub: one project's folder).", ".")
     .requiredOption("--out <folder>", "Folder to write: new, empty, or an earlier export (replaced whole). Not the project or code folder, a parent of either, or inside architecture/ or .dp/.")
     .option("--model <version>", "main (the model on disk) or ref:<git ref> (a commit, e.g. ref:HEAD). A draft is never exported.", "main")
-    .option("--as <role>", "The role the export is made for (its ID); named in the page and the report.")
+    .addOption(asOption("the export"))
     .option("--with <list>", `Add what is left out by default (comma-separated or repeated): ${EXPORT_WITH.join(", ")}.`, collectList)
     .option("--without <list>", `Leave out what is in by default (comma-separated or repeated): ${EXPORT_WITHOUT.join(", ")}.`, collectList)
     .option("--date <day>", "The date the page shows, YYYY-MM-DD (default: the commit's date for ref:, none for main).")
@@ -1262,7 +1290,7 @@ function exportCommands(p: Command): void {
   exp
     .command("csv")
     .description(
-      `Write the elements of the model (ID, name, type, parent, technology, owner, one column per tag group) as CSV, to standard output or to a file. A project with hiding rules is refused. Exit code: ${EXPORT_EXIT.ok} OK, ${EXPORT_EXIT.refused} refused (a hiding rule, a draft, the out file), ${EXPORT_EXIT.noModel} no model or the version cannot be read.`,
+      `Write the elements of the model (ID, name, type, parent, technology, owner, one column per tag group) as CSV, to standard output or to a file. Exit code: ${EXPORT_EXIT.ok} OK, ${EXPORT_EXIT.refused} refused (a role that must be named, a draft, the out file), ${EXPORT_EXIT.noModel} no model or the version cannot be read.`,
     )
     .argument("[path]", "Project folder containing architecture/ (in a hub: one project's folder).", ".")
     .option("--model <version>", "main (the model on disk) or ref:<git ref> (a commit, e.g. ref:HEAD). A draft is never exported.", "main")
@@ -1270,10 +1298,11 @@ function exportCommands(p: Command): void {
       "--out <file>",
       "Write the CSV to this file (with a byte order mark, for a spreadsheet; an existing file is replaced) instead of standard output. Not a folder, and not inside architecture/ or .dp/.",
     )
-    .action((dir: string, o: { model: string; out?: string }) => {
+    .addOption(asOption("the CSV"))
+    .action((dir: string, o: { model: string; out?: string; as?: string }) => {
       let result;
       try {
-        result = exportCsv({ root: dir, version: o.model, out: o.out ?? null });
+        result = exportCsv({ root: dir, version: o.model, as: o.as ?? null, out: o.out ?? null });
       } catch (e) {
         console.error((e as Error).message);
         process.exit(e instanceof NotFound || e instanceof GitError ? EXPORT_EXIT.noModel : EXPORT_EXIT.refused);
@@ -1694,6 +1723,7 @@ function bmoCommands(p: Command): void {
       "Send the prompt shown (backend handoff: write it for your own agent or chat app; backend command: run the program shown with it). Without it nothing is sent or written and the exit code is 1.",
     )
     .option("--read-result", `Backend handoff: check the answer in ${BMO_HANDOFF_FOLDER}/result.json, written for the prompt these same options build, and print it as a direct run would.`)
+    .addOption(asOption("the prompt"))
     .action(
       async (
         task: string,
@@ -1714,6 +1744,7 @@ function bmoCommands(p: Command): void {
           showPrompt?: boolean;
           yesSend?: boolean;
           readResult?: boolean;
+          as?: string;
         },
       ) => {
         const err = (m: string) => console.error(m);
@@ -1722,6 +1753,7 @@ function bmoCommands(p: Command): void {
           process.exit(1);
         };
         const project = openProject(dir, o.codeRoot);
+        const role = orRefused(1, () => asRole(project.root, o.as));
         const settings = settingsOf(project.root);
         const creds = credentialStore(project.root);
         // The person at the command line is the local owner: every permission, as with sign-in off. With the backend handoff
@@ -1731,6 +1763,9 @@ function bmoCommands(p: Command): void {
         const handoff = route === "handoff";
         // The command backend (Wave 25b): dp runs the configured program with the prompt (the handoff variant) on its standard input.
         const command = route === "command";
+        // An agent that runs in the project's folder can read every file in it, so its answer is not one for a role that sees a part.
+        if (role?.rule && command) die(`The command backend runs your program in the project's folder, where it can read every file. ${NEEDS_WHOLE}`);
+        if (role?.rule && o.readResult) die(`An answer in ${BMO_HANDOFF_FOLDER}/ can come from an agent that read every file of the project. ${NEEDS_WHOLE}`);
         if (command) {
           if ((HANDOFF_TASKS as readonly string[]).includes(task)) die(`The task "${task}" makes an import file: the command backend does not run it; ${importPromptBy(task)}.`);
           if (o.readResult) die("--read-result reads BMO's handoff, and the BMO backend is command: --yes-send runs the command and reads its answer.");
@@ -1757,9 +1792,10 @@ function bmoCommands(p: Command): void {
           }
           if (o.draft) drafts.info(o.draft); // NotFound for an unknown draft
           const dots = dotsHere(project);
-          const env: BmoEnv = o.draft
+          const whole: BmoEnv = o.draft
             ? { project, drafts, disk, view: { src: drafts.get(o.draft), ref: `draft:${o.draft}`, code: drafts.code(o.draft, dots) } }
             : { project, drafts, disk, view: { src: project, ref: "main", code: diskCodeOf(project, dots) } };
+          const env = orRefused(1, () => envFor(role, whole));
           if (o.question !== undefined) text = o.question;
           const listed = (v: string): string[] =>
             v
@@ -1800,6 +1836,7 @@ function bmoCommands(p: Command): void {
             err(`  timeout:  ${dest.command.timeoutSeconds} s`);
             err("dp runs this program with the prompt on its standard input; no shell.");
           } else err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}) would be sent to ${dest.provider} ${dest.model ?? ""} at ${dest.host}.`);
+          if (pv.builtFor !== undefined) err(terminalLine(builtFor(pv.builtFor)));
           if (pv.pack.leftOut.length) err(`Left out of the prompt: ${pv.pack.leftOut.length} (--show-prompt shows the manifest).`);
           const bytes = pv.files.reduce((n, f) => n + f.bytes, 0);
           err(`Files in the prompt: ${pv.files.length}${pv.files.length ? ` (${bytes} bytes)` : ""}.`);
@@ -1838,7 +1875,14 @@ function bmoCommands(p: Command): void {
           } else if (handoff) {
             if (!o.yesSend) die("Nothing was written. Run the same command with --yes-send to write exactly this for your own agent or chat app.");
             const built = buildPreview(plan.task, plan.inputs, plan.context);
-            writeBmoHandoff(project.root, plan.task, built, { template: built.template });
+            writeBmoHandoff(project.root, plan.task, built, { template: built.template, ...(plan.builtFor === undefined ? {} : { builtFor: plan.builtFor }) });
+            if (plan.builtFor !== undefined) {
+              err(
+                `Wrote ${BMO_HANDOFF_FOLDER}/ for ${plan.task.id}, template ${built.template}. Give this file to a chat app and read the reply there: an agent in the project's folder can read every file, so dp reads no answer from there for this role.`,
+              );
+              console.log(`${BMO_HANDOFF_FOLDER}/prompt.md`);
+              return;
+            }
             err(`Wrote ${BMO_HANDOFF_FOLDER}/ for ${plan.task.id}, template ${built.template}. Give your agent or chat app this line, then run the same command with --read-result:`);
             console.log(BMO_HANDOFF_INSTRUCTION);
             return;
@@ -2404,12 +2448,39 @@ function rolesCommands(p: Command): void {
   };
   /** A line about one project: "Project <id>: <text>" in a hub, the text alone (capitalised) in a single project. */
   const head = (id: string | null, text: string) => (id === null ? text[0]!.toUpperCase() + text.slice(1) : `Project ${id}: ${text}`);
-  const roleLine = (r: RoleDef) =>
-    `  ${r.name} (${r.id}): ${r.permissions.length ? r.permissions.join(", ") : "no permissions"}; starts in the ${r.defaultLens} lens${r.cannotSee.length ? `; cannot see ${r.cannotSee.join(", ")}` : ""}`;
+  /** A role: what it may do, and for one with a "Cannot see" list what that list takes from it and which entries of it do nothing. `model`: read only then. */
+  const roleLines = (r: RoleDef, model: () => Workspace | null): string[] => {
+    const may = effectivePermissions(r);
+    const line = `  ${r.name} (${r.id}): ${may.length ? may.join(", ") : "no permissions"}; starts in the ${r.defaultLens} lens`;
+    if (!r.cannotSee.length) return [line];
+    const kept = withheld(r);
+    const ws = model();
+    const nothing = ws && matchesNothing(ws, r.cannotSee);
+    return [
+      `${line}; cannot see ${r.cannotSee.join(", ")}`,
+      ...(kept.length ? [`    Not given while something is on that list, although the role names ${kept.length === 1 ? "it" : "them"}: ${kept.join(", ")}.`] : []),
+      ...(!nothing ? ["    Whether the entries match anything was not checked: the model cannot be read."] : nothing.length ? [`    Matches nothing in the model now: ${nothing.join(", ")}.`] : []),
+    ];
+  };
+  /** The model of a place, read once, or null when it cannot be. */
+  const modelOf = (root: string): (() => Workspace | null) => {
+    let ws: Workspace | null | undefined;
+    return () => {
+      if (ws !== undefined) return ws;
+      try {
+        ws = new Project(root).workspace;
+      } catch {
+        ws = null;
+      }
+      return ws;
+    };
+  };
 
   roles
     .command("list")
-    .description("Show the roles in use, where they come from, a problem if any, and a change on disk that waits to be accepted.")
+    .description(
+      'Show the roles in use, where they come from, a problem if any, and a change on disk that waits to be accepted. For a role with a "Cannot see" list: the list, the permissions it does not get because of it, and the entries that match nothing in the model now. People who have the repository can read every file: the list is about what dp shows, exports and sends.',
+    )
     .argument("[path]", "Project or hub folder.", ".")
     .addOption(projectOpt())
     .addOption(fileOpt())
@@ -2422,7 +2493,8 @@ function rolesCommands(p: Command): void {
           console.log(`  ${used.problem}`);
         } else {
           console.log(head(place.id, `roles in use, ${used.source === "accepted" ? "as accepted" : "the presets (nothing accepted yet)"}:`));
-          for (const r of used.roles) console.log(roleLine(r));
+          const model = modelOf(place.root);
+          for (const r of used.roles) for (const line of roleLines(r, model)) console.log(terminalLine(line));
         }
         const pending = pendingRoles(place.root, { users, projectId: place.id, onlyPeopleIAdd: place.onlyPeopleIAdd === true });
         if (!pending) console.log("  Nothing waits to be accepted.");
@@ -2490,22 +2562,22 @@ function contextCommands(p: Command): void {
       return defaultSettings().passBudgetTokens;
     }
   };
-  const envOf = (project: Project): BmoEnv => {
+  const envOf = (project: Project, role: AsRole | null): BmoEnv => {
     const code = diskCodeOf(project, dotsHere(project));
-    return {
+    return envFor(role, {
       project,
       drafts: new Drafts(project, gitUserName(project.dir)),
       disk: diskCodeOf(project),
       view: { src: project, ref: "main", code },
       authors: authorLookupFromFiles(project.root),
-    };
+    });
   };
   // The lines hold the model's text, notes and comments, which anyone who may write them chose: a terminal acts on none of it.
   const print = (r: { lines: { text: string }[] }) => process.stdout.write(terminalSafe(r.lines.map((l) => l.text).join("\n")) + "\n");
 
   p.command("context")
     .description(
-      "Print the context pack BMO would get for an object or a diagram (the model text, notes, sticky notes, decisions, comments, roles, code excerpts), without the system text. Read-only; no LLM or BMO settings needed. Same redaction, file gate and hiding rule as a BMO run.",
+      "Print the context pack BMO would get for an object or a diagram (the model text, notes, sticky notes, decisions, comments, roles, code excerpts), without the system text. Read-only; no LLM or BMO settings needed. Same redaction and file gate as a BMO run, and like it for a role with --as.",
     )
     .argument("<target>", "An element or relationship ID or exact name, or a diagram key.")
     .argument("[path]", "Project folder containing architecture/.", ".")
@@ -2519,10 +2591,14 @@ function contextCommands(p: Command): void {
     )
     .option("--code", "Include the code excerpts of the object's code paths (implied by --for code).")
     .option("--json", "Print JSON (target, blocks, left out, hash) instead of Markdown.")
+    .addOption(asOption("the pack"))
     .option("--code-root <folder>", "Folder holding the source code (default: the one its hub names, else the project folder).")
-    .action((target: string, dir: string, o: { for: ContextFor; code?: boolean; json?: boolean; codeRoot?: string }) => {
+    .action((target: string, dir: string, o: { for: ContextFor; code?: boolean; json?: boolean; as?: string; codeRoot?: string }) => {
       const project = openProject(dir, o.codeRoot);
-      const r = resolveTarget(project.workspace, target);
+      const env = orRefused(CONTEXT_EXIT.unknownTarget, () => envOf(project, asRole(project.root, o.as)));
+      // In what the role sees, so that a hidden object is not known, like one that is not there.
+      const { src } = env.view;
+      const r = resolveTarget(src.workspace, target, visibilityOf(src));
       if ("none" in r) {
         console.error(`No element, relationship or diagram "${target}" (an ID, an exact name or a diagram key).`);
         process.exit(CONTEXT_EXIT.unknownTarget);
@@ -2532,7 +2608,7 @@ function contextCommands(p: Command): void {
         process.exit(CONTEXT_EXIT.unknownTarget);
       }
       try {
-        const out = contextOf(envOf(project), r.target, { for: o.for, ...(o.code ? { code: true } : {}), passBudgetTokens: budgetOf(project.root) });
+        const out = contextOf(env, r.target, { for: o.for, ...(o.code ? { code: true } : {}), passBudgetTokens: budgetOf(project.root) });
         process.stdout.write(o.json ? JSON.stringify(out.response, null, 2) + "\n" : terminalSafe(out.markdown));
       } catch (e) {
         if (e instanceof BmoError || e instanceof ModelError || e instanceof NotFound) {
@@ -2545,7 +2621,7 @@ function contextCommands(p: Command): void {
 
   p.command("find")
     .description(
-      "Search the model: names, descriptions, technologies, notes, sticky notes, decisions, comment threads, roles, the project's reference notes and dp's own docs. Ranked, the same every time. Exit code 1 when nothing is found. Unlike most commands, the project folder is --path (the words are positional): dp find payments api --path ./my-project.",
+      "Search the model: names, descriptions, technologies, notes, sticky notes, decisions, comment threads, roles, the project's reference notes and dp's own docs. Ranked, the same every time. It reads the files as they are, so it also finds what a role with a \"Cannot see\" list does not see. Exit code 1 when nothing is found. Unlike most commands, the project folder is --path (the words are positional): dp find payments api --path ./my-project.",
     )
     .argument("<words...>", "What to search for (every word after find; the project folder is --path).")
     .option("--path <folder>", "Project folder containing architecture/ (a flag here, since the words are positional).", ".")

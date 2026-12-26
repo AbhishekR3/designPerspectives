@@ -281,7 +281,9 @@ function RolesEditor({
               </tr>
               <tr data-testid="cannot-see-row">
                 <th scope="row">
-                  <span className="muted small perm-text">Kept from the file, not edited here, and enforced from Wave 19.</span>
+                  <span className="muted small perm-text">
+                    Tags and tag group values. The server leaves out the elements that carry one, and everything inside them. Set in architecture/roles.json.
+                  </span>
                 </th>
                 {draft.map((r) => (
                   <td key={r.id} className="small">

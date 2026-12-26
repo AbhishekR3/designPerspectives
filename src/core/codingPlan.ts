@@ -50,7 +50,7 @@ function sectionOf(idx: Index, id: string): string {
 const paths = (idx: Index, id: string) => getJson<string>(idx.elements.get(id), CODE_KEY);
 const code = (ps: string[]) => ps.map((p) => `\`${p}\``).join(", ");
 
-export function buildPlanItems(base: Snapshot, draft: Snapshot, cs: ChangeSet, plan: CodePlan | null): Item[] {
+export function buildPlanItems(base: Snapshot, draft: Snapshot, cs: ChangeSet, plan: Pick<CodePlan, "files" | "content"> | null): Item[] {
   const ia = buildIndex(base.workspace);
   const ib = buildIndex(draft.workspace);
   const items: Item[] = [];

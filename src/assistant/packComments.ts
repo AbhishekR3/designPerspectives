@@ -21,7 +21,7 @@ import fs from "node:fs";
 import { ModelError } from "../core/modelEdits.js";
 import { rolesFor } from "../core/roles.js";
 import { readUsers, roleIn, usersPath, type UserEntry } from "../core/users.js";
-import { PERMISSION_INFO, type RoleDef } from "../shared/permissions.js";
+import { effectivePermissions, PERMISSION_INFO, type RoleDef } from "../shared/permissions.js";
 import type { BmoPickableThread, CommentThread } from "../shared/types.js";
 import type { PackItem } from "./contextPack.js";
 
@@ -155,7 +155,8 @@ export function commentItems(threads: readonly CommentThread[], scope: CommentSc
  * The project's roles as one item (the `roles` block of "ask"): whether sign-in is on, what each permission lets a person
  * do (the sentences of the People and permissions page), and the permissions of each accepted role. No person is named.
  */
-export function rolesItem(roles: readonly RoleDef[], signIn: boolean): PackItem {
+export function rolesItem(defined: readonly RoleDef[], signIn: boolean): PackItem {
+  const roles = defined.map((r) => ({ ...r, permissions: effectivePermissions(r) })); // what a role really gives
   const out = [
     signIn
       ? "Sign-in is on: each person acts with the role the users file gives them in this project."

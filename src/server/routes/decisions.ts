@@ -32,6 +32,7 @@ import { complianceRules } from "../../shared/compliance.js";
 import type { Decision, DecisionComplianceResponse } from "../../shared/types.js";
 import { findingsRunner } from "../findingsRun.js";
 import { HttpError, objBody, type Ctx } from "../routeContext.js";
+import { attachOptionsOf } from "../seenFiles.js";
 
 const NOT_YOURS = "You can change only your own proposed decisions.";
 const ONLY_PROPOSED = "Without `edit` you can file a decision only as proposed; someone who holds `edit` (or a draft) changes its status.";
@@ -84,7 +85,7 @@ export function registerDecisions(app: Hono, ctx: Ctx): void {
   const attachOf = (c: Context, b: Record<string, unknown>) => {
     if (b.attachments === undefined) return undefined;
     if (addsStoredFile(attachmentChange(b.attachments))) ctx.needAttach(c);
-    return ctx.attachOptions(c);
+    return attachOptionsOf(ctx, c);
   };
 
   const one = (id: string) => {

@@ -45,6 +45,10 @@
  * comment, a note or a decision not saved yet is not unused. DELETE removes the one file a person picked, whatever its age.
  * A route added later under /api/attachments/<word> (GET or DELETE) must be registered before `/:hash`.
  *
+ * For a person whose role has a "Cannot see" list the store holds only the files of seenFiles.ts (Wave 19): any other is not there (404,
+ * before the ETag is looked at), no answer says that a file was stored already or counts one, and they remove none. What something hidden
+ * refers to is still never removed.
+ *
  * Opening a file on this computer (Wave 16b, SEC-03). POST /api/open-local opens, in its default app, a file a local
  * reference names: the path exactly as an attachment of an element, a relationship, a view, a decision, a comment or a
  * reply stores it, or a decision's `local:` link, in the version the request shows ("That path is not referenced here."
@@ -69,6 +73,7 @@ import { decide } from "../auth.js";
 import { canOpenHere, openRefusal, startOpener } from "../openLocal.js";
 import { ownCsp, SANDBOX_CSP, uploadRefusal } from "../requestProtection.js";
 import { HttpError, objBody, type Ctx } from "../routeContext.js";
+import { attachOptionsOf, filesOf, uploadedBy } from "../seenFiles.js";
 
 const NO_SUCH = "There is no such attachment in this project.";
 /** The refusal of a path no reference in the version shown holds. */
@@ -113,6 +118,15 @@ export function registerAttachments(app: Hono, ctx: Ctx): void {
     if (why) throw new HttpError(403, why);
   };
 
+  /** The usage of the files the person may know of. */
+  const usageOf = (seen: ((hash: string) => boolean) | null): Omit<AttachmentUsage, "unused" | "missing"> => {
+    const usage = attachments.usage();
+    if (!seen) return usage;
+    const files = usage.files.filter((f) => seen(f.hash));
+    const totalBytes = files.reduce((n, f) => n + f.size, 0);
+    return { ...usage, files, totalBytes, nearCap: nearCap(totalBytes), partial: true };
+  };
+
   app.post("/api/attachments", async (c) => {
     const refused = uploadRefusal(c); // installProtection ran it already; kept here so the route never runs without it
     if (refused) return c.json({ detail: refused.detail }, refused.status);
@@ -124,16 +138,25 @@ export function registerAttachments(app: Hono, ctx: Ctx): void {
       throw new HttpError(429, `Too many uploads: at most ${UPLOADS_PER_MINUTE} a minute. Try again in ${s} second${s === 1 ? "" : "s"}.`);
     }
     const stored = await attachments.put(c.req.raw.body ?? new Uint8Array(0), name);
+    if (ctx.sel().sight) {
+      uploadedBy(ctx, c, stored.hash);
+      const { totalBytes, capBytes, nearCap } = usageOf(filesOf(ctx, c));
+      return c.json({ ...stored, existed: false, projectBytes: totalBytes, capBytes, nearCap } satisfies UploadAnswer);
+    }
     const projectBytes = attachments.totalBytes();
     return c.json({ ...stored, projectBytes, capBytes: MAX_PROJECT_BYTES, nearCap: nearCap(projectBytes) } satisfies UploadAnswer);
   });
 
+  /** The unused files, of those the person may know of. */
+  const unusedOf = (seen: ((hash: string) => boolean) | null): string[] => attachments.unused(ctx.referencedHashes()).filter((hash) => !seen || seen(hash));
+
   /** The store's usage, with the unused files (nothing refers to them and they are past their grace: what remove-unused
    *  removes) and the files the version shown, the comments or the reference notes refer to that the store does not hold. */
   app.get("/api/attachments", (c) => {
-    const usage = attachments.usage();
-    const held = new Set(usage.files.map((f) => f.hash));
-    const unused = attachments.unused(ctx.referencedHashes());
+    const seen = filesOf(ctx, c);
+    const usage = usageOf(seen);
+    const held = new Set((seen ? attachments.list() : usage.files).map((f) => f.hash));
+    const unused = unusedOf(seen);
     const missing = [...new Set(versionRefs(ctx.sel().src, ctx.refSources()).map((r) => r.hash))].filter((h) => !held.has(h));
     return c.json({ ...usage, unused, missing } satisfies AttachmentUsage);
   });
@@ -176,7 +199,7 @@ export function registerAttachments(app: Hono, ctx: Ctx): void {
   app.get("/api/attachments/:hash", (c) => {
     const hash = c.req.param("hash");
     const info = isAttachmentHash(hash) ? attachments.info(hash) : null;
-    if (!info) return c.json({ detail: NO_SUCH }, 404);
+    if (!info || filesOf(ctx, c)?.(hash) === false) return c.json({ detail: NO_SUCH }, 404);
     const t = ATTACHMENT_TYPE_INFO[info.type];
     const disposition = t.opens === "image" ? "inline" : t.opens === "pdf" ? `inline; filename="${hash}.${t.ext}"` : `attachment; filename="${hash}.${t.ext}"`;
     const etag = `"${hash}"`;
@@ -198,7 +221,7 @@ export function registerAttachments(app: Hono, ctx: Ctx): void {
   app.delete("/api/attachments/:hash", (c) => {
     needEditOnMain(c);
     const hash = c.req.param("hash");
-    if (!isAttachmentHash(hash) || !attachments.has(hash)) return c.json({ detail: NO_SUCH }, 404);
+    if (!isAttachmentHash(hash) || !attachments.has(hash) || filesOf(ctx, c)?.(hash) === false) return c.json({ detail: NO_SUCH }, 404);
     if (ctx.referencedHashes().has(hash)) throw new ModelError("This file is still attached to something, so it cannot be removed. Take it off there first.");
     attachments.remove(hash);
     return ctx.ok(c);
@@ -206,7 +229,9 @@ export function registerAttachments(app: Hono, ctx: Ctx): void {
 
   app.post("/api/attachments/remove-unused", (c) => {
     needEditOnMain(c);
-    return c.json({ removed: attachments.removeExcept(ctx.referencedHashes()) } satisfies RemoveUnusedAnswer);
+    const seen = filesOf(ctx, c);
+    const removed = seen ? unusedOf(seen).filter((hash) => attachments.remove(hash)) : attachments.removeExcept(ctx.referencedHashes());
+    return c.json({ removed } satisfies RemoveUnusedAnswer);
   });
 
   // ------------------------------------------------------------ the files attached to an object or a diagram
@@ -223,7 +248,7 @@ export function registerAttachments(app: Hono, ctx: Ctx): void {
   const attachRoute = (target: (c: Context) => AttachTarget) => async (c: Context) => {
     const change = await changeOf(c);
     const t = target(c);
-    const opts = ctx.attachOptions(c);
+    const opts = attachOptionsOf(ctx, c);
     const files = ctx.edit((ws) => attachTo(ws, t, change, opts));
     return c.json({ ok: true, attachments: files } satisfies AttachmentsAnswer);
   };

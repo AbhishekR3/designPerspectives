@@ -7,15 +7,20 @@
  * `attach`; who attaches is the comment's author as the request names it (the signed-in person, else the name typed, else git's
  * user name), cleaned as every name on an attachment is (util.ts `cleanAttacher`: the author keeps the name as typed), and
  * when is set by the server (`ctx.attachOptions`).
+ *
+ * A comment is never hidden, but a person who does not see the whole project gets a thread about something that is not in the version they see
+ * without what it is about, whether that is hidden, deleted or only in a draft (`seenThreadsIn`, Wave 19). They can still answer, resolve,
+ * change and delete it. A new thread, or a note's place, has to be about something they see: one sentence refuses everything else.
  */
 
 import type { Context, Hono } from "hono";
-import { cleanAuthor, targetsIn } from "../../core/comments.js";
+import { anchorsIn, cleanAnchor, cleanAuthor, cleanTarget, seenThreadsIn, targetsIn } from "../../core/comments.js";
 import { addsStoredFile, attachmentChange, ModelError } from "../../core/modelEdits.js";
 import { cleanAttacher } from "../../core/util.js";
-import type { CommentList, CommentTarget, CommentThread } from "../../shared/types.js";
+import type { CommentList, CommentTarget, CommentThread, ShownThread } from "../../shared/types.js";
 import { decide, type Who } from "../auth.js";
 import { HttpError, objBody, optStr, type Ctx } from "../routeContext.js";
+import { attachOptionsOf } from "../seenFiles.js";
 
 /** May this person change or delete what `author` wrote? Their own, or anyone's with `comment.moderate` (sign-in off:
  *  everyone holds it). The caller checks `comment` itself (the route rule, or `decide` in the apply route). */
@@ -33,6 +38,9 @@ export function commentAuthor(ctx: Ctx, c: Context, sent: string | null): string
   const { user } = ctx.who(c);
   return user ? user.name : cleanAuthor(sent ?? ctx.gitName());
 }
+
+/** Why a comment, or the place of its note, is not taken: the same words for something hidden, deleted and made up. */
+export const NOT_IN_VERSION = "What the comment is about is not in this version of the model.";
 
 /** Whether a target is in the main model or any open draft: one check per version, built on first use and kept for the request. */
 export function inAnyVersion(ctx: Ctx): (t: CommentTarget) => boolean {
@@ -68,18 +76,36 @@ export function registerComments(app: Hono, ctx: Ctx): void {
     if (v === undefined) return { change: undefined, opts: undefined };
     const change = attachmentChange(v);
     if (addsStoredFile(change)) ctx.needAttach(c);
-    return { change, opts: { ...ctx.attachOptions(c), by: cleanAttacher(author) } };
+    return { change, opts: { ...attachOptionsOf(ctx, c), by: cleanAttacher(author) } };
   };
 
   /** The threads with `missing` set for the version shown (is what each one is about in it?), and with it `missingIn`:
    *  "draft" when the main model or an open draft has it, "deleted" when none does. The other versions are read only
-   *  when some thread is missing. */
-  const annotate = (threads: CommentThread[]): CommentThread[] => {
-    const here = targetsIn(sel().src.workspace);
+   *  when some thread is missing. For a person with a rule none is `missing`: which of the three it is would tell. */
+  const annotate = (threads: CommentThread[]): ShownThread[] => {
+    const { src, sight, hidden } = sel();
+    if (sight) return threads.map(seenThreadsIn(src.workspace, hidden));
+    const here = targetsIn(src.workspace);
     const elsewhere = inAnyVersion(ctx);
     return threads.map((t) => (here(t.target) ? t : { ...t, missing: true, missingIn: elsewhere(t.target) ? "draft" : "deleted" }));
   };
   const one = (t: CommentThread) => annotate([t])[0]!;
+
+  /**
+   * Refuse, for a person with a rule, a comment about something that is not in what they see, beside it (`diagram`), or stuck to such a
+   * box (`anchor`): for hidden and made-up IDs alike, before the store, whose own refusals would tell what kind of thing it is about.
+   * The version compared with counts too, since the page draws what was removed.
+   */
+  const needSeen = (target: CommentTarget, diagram: unknown, anchor: unknown): void => {
+    const { src, cmp, sight, hidden, cmpHidden } = sel();
+    if (!sight) return;
+    const stuck = anchor === undefined ? null : cleanAnchor(anchor);
+    const has = [targetsIn(src.workspace), ...(cmp ? [targetsIn(cmp.workspace)] : [])];
+    const holds = [anchorsIn(src.workspace, hidden), ...(cmp ? [anchorsIn(cmp.workspace, cmpHidden)] : [])];
+    const targets = typeof diagram === "string" && diagram ? [target, { type: "diagram" as const, id: diagram }] : [target];
+    if (targets.every((t) => has.some((is) => is(t))) && (!stuck || holds.some((is) => is(stuck.id)))) return;
+    throw new ModelError(NOT_IN_VERSION);
+  };
 
   /** The threads, and (only when there are some) the thread files that could not be read. */
   app.get("/api/comments", (c) => {
@@ -93,6 +119,7 @@ export function registerComments(app: Hono, ctx: Ctx): void {
     const b = await objBody(c);
     const author = authorOf(c, optStr(b, "author"));
     const files = filesOf(c, b.attachments, author);
+    needSeen(cleanTarget(b.target), b.diagram, b.anchor);
     const thread = comments.add({ kind: b.kind, target: b.target, diagram: b.diagram, position: b.position, anchor: b.anchor, text: b.text, author, attachments: files.change }, files.opts);
     return c.json(one(thread));
   });
@@ -114,6 +141,8 @@ export function registerComments(app: Hono, ctx: Ctx): void {
     if (b.status !== undefined && b.status !== "open" && b.status !== "resolved") throw new ModelError('The status must be "open" or "resolved".');
     const by = b.status !== undefined ? authorOf(c, optStr(b, "author")) : undefined;
     // Moving or anchoring a note is not an edit of its wording: anyone who may comment may place it.
+    const placed = b.position !== undefined || b.anchor !== undefined ? comments.get(c.req.param("id")) : undefined;
+    if (placed) needSeen(placed.target, null, b.anchor);
     const t = comments.update(
       c.req.param("id"),
       { text: b.text, kind: b.kind, position: b.position, anchor: b.anchor, status: b.status, by, attachments: files.change },

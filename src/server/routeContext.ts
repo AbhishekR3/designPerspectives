@@ -6,8 +6,8 @@ import type { Context, MiddlewareHandler } from "hono";
 import * as diagrams from "../core/diagrams.js";
 import { diffModels } from "../core/diff.js";
 import { Drafts } from "../core/drafts.js";
-import { cleanRel, codeFolderNow, DiskCode, diskCodeOf, type CodePlace, type CodeSource } from "../core/codeFiles.js";
-import { hideFolders } from "../core/codeView.js";
+import { codeFolderNow, DiskCode, diskCodeOf, type CodePlace, type CodeSource } from "../core/codeFiles.js";
+import { closedCode, closedIn, hideFolders } from "../core/codeView.js";
 import type { DotRule } from "../core/dotPaths.js";
 import { DotPathList } from "../core/dotPathList.js";
 import { ownFolderTest } from "../assistant/fileGate.js";
@@ -24,15 +24,16 @@ import { buildIndex, elementSummary, relationshipSummary } from "../core/modelEd
 import { BUILTIN_LENSES, lensData, SECTIONS, styleData, type Sidecar } from "../core/designPerspectivesFile.js";
 import { readRules } from "../core/rules/settings.js";
 import { NotFound, Project, type ModelSource, type StepWay } from "../core/project.js";
-import { closesPath, NOTHING_HIDDEN, type HiddenSet, type HideRule } from "../core/visibility.js";
-import { editSeen, HiddenPart, mayStep } from "../core/visibleEdit.js";
+import { NOTHING_HIDDEN, type HiddenSet, type HideRule } from "../core/visibility.js";
+import { needSeenStep } from "../core/seenDrafts.js";
+import { editSeen, HiddenPart } from "../core/visibleEdit.js";
 import { isVisibleModel, realOf, sightOf, type Sight, type VisibleModel } from "../core/visibleModel.js";
 import { Recovery } from "../core/recovery.js";
 import { removeGone } from "../core/applyStep.js";
 import { usersPath } from "../core/users.js";
 import type { Workspace } from "../core/workspace.js";
 import type { AppState, Decision, DraftInfo, Lens, PartialView, Permission, Permissions, SessionUser, Style } from "../shared/types.js";
-import { CANNOT_FILTER, HIDDEN_DRAFT } from "../shared/hidingWords.js";
+import { CANNOT_FILTER } from "../shared/hidingWords.js";
 import { PERMISSION_INFO } from "../shared/permissions.js";
 import { Auth, decide, defaultLensFor, heldPermissions, OPEN_PATHS, permissions, readableAsCode, ruleOf, signedOutWho, type AuthOptions, type Who } from "./auth.js";
 import { TestSession } from "./testSession.js";
@@ -60,16 +61,19 @@ export class HttpError extends Error {
 /**
  * The model version a request works on (header X-DP-Model) and the one it is compared with (header X-DP-Compare).
  *
- * All of it but `real`, `realCmp`, `hidden` and `cmpHidden` is what the person may see: for a person whose role has a "Cannot see" list
- * the versions are without the hidden parts, and the code without the files that only those parts hold (Wave 19, SEC-04). A route that
+ * All of it but `ref`, `real`, `realCmp`, `hidden` and `cmpHidden` is what the person may see: for a person whose role has a "Cannot see"
+ * list the versions are without the hidden parts, and the code without the files that only those parts hold (Wave 19, SEC-04). A route that
  * shows or changes the model needs nothing else. One that says what is wrong, missing or unused reads `real` with `hidden` beside it, since
  * the version without those parts would make it say untrue things.
  */
 export interface Selection {
   src: ModelSource;
+  /** The version as dp's own files name it, with the draft's ID on disk. Never for an answer: that is `shownRef`, which has a stand-in for the ID of a draft whose title the person is not told. */
   ref: string;
+  shownRef: string;
   title: string;
   cmp: ModelSource | null;
+  /** As an answer gives it. */
   cmpRef: string | null;
   cmpTitle: string | null;
   /** Where each version reads source files from. */
@@ -93,54 +97,32 @@ export interface Selection {
 
 const hiddenOf = (version: ModelSource | null): HiddenSet => (version && isVisibleModel(version) ? version.hidden : NOTHING_HIDDEN);
 
-/** Whether a path of the code folder is closed by `hidden` (`closesPath`), which is asked at each look, since an edit of this request can change it. */
-function closedBy(hidden: () => HiddenSet): (rel: string) => boolean {
-  let of: HiddenSet | null = null;
-  let closes: (rel: string) => boolean = () => true;
-  return (rel) => {
-    const now = hidden();
-    if (now !== of) [of, closes] = [now, closesPath(now)];
-    const clean = cleanRel(rel);
-    return clean === null || closes(clean);
-  };
-}
-
 /**
  * A version's code as the request shows it: without the project's own folders and, with `hidden`, without the files that only hidden parts
- * hold. A link into a closed folder is closed too. One wrapper for both: `hiddenBy` and `ownFolderTest` (core/codeView.ts) take the test of a
- * source that is wrapped already for all there is to it. The test is made per call, so a folder made since still counts.
+ * hold (`closedCode`). `hiddenBy` and `ownFolderTest` (core/codeView.ts) take the test of a source that is wrapped already for all there is
+ * to it. The test is made per call, so a folder made since still counts.
  */
-export function seenCode(project: Project, source: CodeSource, hidden: (() => HiddenSet) | null): CodeSource {
-  const own = ownFolderTest(project, source);
-  if (!hidden) return hideFolders(source, own);
-  const closed = closedBy(hidden);
-  return hideFolders(source, (rel, known) => {
-    if (own(rel, known) || closed(rel)) return true;
-    const real = known ?? source.resolved?.(rel);
-    return typeof real === "string" && real !== rel && closed(real);
-  });
-}
+export const seenCode = (project: Project, source: CodeSource, hidden: (() => HiddenSet) | null): CodeSource =>
+  hidden ? closedCode(project, source, hidden) : hideFolders(source, ownFolderTest(project, source));
 
-/**
- * A draft as the person sees it in a list or a title. Until something says which drafts touch hidden parts, every draft counts as one that
- * does for a person with a rule.
- *
- * HOOK (Wave 19, drafts): this is the one place that decides it, for `state()` and for the title of the version shown.
- */
-export function seenDraft(d: DraftInfo, sight: Sight | null): DraftInfo {
-  if (!sight) return d;
-  const { changed: _changed, ...rest } = d;
-  return { ...rest, title: HIDDEN_DRAFT, description: "", branch: "", link: "", behind: 0, plannedFiles: 0, partial: true };
-}
+/** What `canStep` answered for a step, for as long as neither its model nor main changes: the page asks with every state. */
+const mayTake = new WeakMap<object, { of: string; may: boolean }>();
 
-/** Whether the step that an undo or a redo would take can be taken by a person with this rule. */
-function canStep(sight: Sight, project: Project, way: StepWay): boolean {
+/** Whether the step that an undo or a redo of `project` (main or a draft) would take can be taken by a person with this rule. `code`: the code folder. */
+function canStep(sight: Sight, main: Project, project: Project, code: CodeSource, way: StepWay): boolean {
+  const step = (way === "undo" ? project.undoStack : project.redoStack).at(-1);
+  if (!step) return false;
+  const of = [JSON.stringify(sight.rule), main.revision, project.revision].join("|");
+  const known = mayTake.get(step);
+  if (known?.of === of) return known.may;
+  let may = true;
   try {
-    mayStep(sight, project, way);
-    return true;
+    needSeenStep(sight, project, code, way);
   } catch {
-    return false; // the request that takes the step says why
+    may = false; // the request that takes the step says why
   }
+  mayTake.set(step, { of, may });
+  return may;
 }
 
 /** Errors whose body holds only what the person may see (`markSeen`). */
@@ -181,8 +163,17 @@ function shownCodeRoot(project: Project, access: Access | undefined): Pick<AppSt
   return { codeRoot: codeRoot === root || access?.codePath !== false ? codeRoot : path.basename(codeRoot) };
 }
 
-/** `wrong`: the IDs of the checklist's assumptions marked wrong (`wrongIds`), for each decision's `assumptionsWrong`. */
-export function state(project: Project, readOnly = false, sel?: Selection, drafts?: Drafts, gitModels?: GitModels, access?: Access, wrong: ReadonlySet<string> = new Set()): AppState {
+/** `wrong`: the IDs of the checklist's assumptions marked wrong (`wrongIds`), for each decision's `assumptionsWrong`. `disk`: the code folder, which an undo can write to. */
+export function state(
+  project: Project,
+  readOnly = false,
+  sel?: Selection,
+  drafts?: Drafts,
+  gitModels?: GitModels,
+  access?: Access,
+  wrong: ReadonlySet<string> = new Set(),
+  disk: CodeSource = new DiskCode(null),
+): AppState {
   const src = sel?.src ?? project;
   const sight = sel?.sight ?? null;
   const legacyEdit = !(readOnly || src.readOnly);
@@ -201,12 +192,12 @@ export function state(project: Project, readOnly = false, sel?: Selection, draft
     // Opening a file on this computer is decided per request (the request's address): without one, never.
     openLocal: false,
   };
-  const draftList = (drafts?.list() ?? []).map((d) => seenDraft(d, sight));
+  const draftList = drafts?.list(sight) ?? [];
   const ws = src.workspace;
   const sc = src.sidecar;
   const real = realOf(src);
   const editable = real instanceof Project ? real : null;
-  const steps = (way: StepWay, stack: readonly unknown[] | undefined): boolean => !!editable && !!stack?.length && (sight === null || canStep(sight, editable, way));
+  const steps = (way: StepWay, stack: readonly unknown[] | undefined): boolean => !!editable && !!stack?.length && (sight === null || canStep(sight, project, editable, disk, way));
   const idx = buildIndex(ws);
   const lenses = [...BUILTIN_LENSES, ...sc.lenses];
   // A role's default lens that the model does not have (removed, or a typing slip in roles.json) falls back to Architect.
@@ -249,9 +240,9 @@ export function state(project: Project, readOnly = false, sel?: Selection, draft
     loginRequired: access?.loginRequired ?? false,
     can,
     permissions: access?.permissions ?? PERMISSION_INFO.map((i) => i.name).filter((p) => !readOnly || p === "open" || p === "bmo.run"),
-    model: { ref: sel?.ref ?? "main", title: sel?.title ?? "Main model" },
+    model: { ref: sel?.shownRef ?? "main", title: sel?.title ?? "Main model" },
     version: `${src.revision}/${sel?.cmp?.revision ?? ""}`,
-    drafts: access ? draftList.map((d) => ({ ...d, canDiscard: access.canDiscard(d), canEdit: access.canEdit(d) })) : draftList,
+    drafts: access ? draftList.map((d) => ({ ...d, canDiscard: access.canDiscard(d) && !d.partial, canEdit: access.canEdit(d) })) : draftList,
     git: (() => {
       const repo = gitModels?.get();
       return repo ? { branch: currentBranch(repo), refs: listRefs(repo) } : null;
@@ -446,6 +437,8 @@ export interface Ctx {
    */
   sightFor: (who: Who) => Sight | null;
   draftId: (ref: string) => string;
+  /** The ID on disk of the draft that the request names in its path or its body; NotFound for one that its person does not know (`Drafts.named`). The two headers went through it already. */
+  draftIn: (given: string) => string;
   /** Middleware: reads X-DP-Model / X-DP-Compare and runs the rest of the request with that selection. */
   selectVersion: MiddlewareHandler;
   /** Trace files (traces.ts). */
@@ -528,7 +521,7 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
   // A change to a draft by a signed-in person who is not its author is recorded in its draft.json (DRF-03): every write of
   // a draft on this server goes through these Drafts (edit, undo, redo, rename, planned code, BMO, the import review, the
   // rebase after a partial apply). Outside a request (no selection) there is no person, and nothing is recorded.
-  const drafts = new Drafts(project, gitUserName(project.dir), { changedBy: () => selection.getStore()?.person ?? null, now });
+  const drafts = new Drafts(project, gitUserName(project.dir), { changedBy: () => selection.getStore()?.person ?? null, inPart: () => !!selection.getStore()?.sight, now });
   const gitModels = new GitModels(project.dir);
   const gitCodes = new GitCodes(opts.noCode ? null : project);
   const disk = opts.noCode ? new DiskCode(null) : diskCodeOf(project);
@@ -552,6 +545,7 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     selection.getStore() ?? {
       src: project,
       ref: "main",
+      shownRef: "main",
       title: "Main model",
       cmp: null,
       cmpRef: null,
@@ -592,12 +586,13 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
   };
 
   const draftId = (ref: string) => ref.slice("draft:".length);
+  const draftIn: Ctx["draftIn"] = (given) => drafts.named(given, sel().sight);
   /** A version's model, title and code (as it is: `selectVersion` leaves out what the person does not see). */
-  const resolve = (ref: string, dots: DotRule, sight: Sight | null): [ModelSource, string, CodeSource] => {
+  const resolve = (ref: string, dots: DotRule, sight: Sight | null, person: string | null): [ModelSource, string, CodeSource] => {
     if (ref === "main") return [project, "Main model", disk.withDots(dots)];
     if (ref.startsWith("draft:")) {
       const id = draftId(ref);
-      return [drafts.get(id), `Draft: ${seenDraft(drafts.info(id), sight).title}`, drafts.code(id, dots)];
+      return [drafts.get(id), `Draft: ${drafts.info(id, sight, person).title}`, drafts.code(id, dots)];
     }
     if (ref.startsWith("ref:")) {
       const name = ref.slice("ref:".length);
@@ -606,7 +601,7 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     }
     throw new HttpError(422, `Unknown model version "${ref}".`);
   };
-  const resolveCompare = (ref: string, against: string, dots: DotRule, sight: Sight | null): [ModelSource, string, CodeSource] => {
+  const resolveCompare = (ref: string, against: string, dots: DotRule, sight: Sight | null, person: string | null): [ModelSource, string, CodeSource] => {
     if (against === "base") {
       if (!ref.startsWith("draft:")) throw new HttpError(422, "Only a draft has a base to compare with.");
       // A draft's planned code edits are compared with the code folder as it is now.
@@ -614,7 +609,7 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     }
     // A draft measured against main as it is now (not as it was when the draft was made).
     if (against === "main" && ref.startsWith("draft:")) return [project, "Main model as it is now", disk.withDots(dots)];
-    return resolve(against, dots, sight);
+    return resolve(against, dots, sight, person);
   };
   /** The copy of main that a draft was made from, for a person with a rule: what was hidden in it is hidden in the draft. One that cannot be read says nothing of that, so the draft is not shown then. */
   const baseFor = (ref: string | null): ModelSource | null => {
@@ -630,24 +625,33 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
   const who = (c: Context): Who => c.get("dpWho") ?? signedOutWho(readOnly);
   // Runs after the sign-in and the project access check (app.ts), so `who` is the person as this project sees them.
   const selectVersion: MiddlewareHandler = async (c, next) => {
-    const ref = c.req.header("x-dp-model")?.trim() || "main";
+    // Those paths answer without a session and say nothing about the model; for every other one a role that was not looked up throws below.
+    const open = OPEN_PATHS.has(c.req.path);
+    // With sign-in on they do not look at the version either: whether there is a draft with this ID is not for everyone to know.
+    const header = (name: string): string | null => (open && who(c).loginRequired ? null : c.req.header(name)?.trim() || null);
     const dots = dotPaths.rule();
-    // Those paths answer without a session and say nothing about the model; for every other one a role that was not looked up throws here.
-    const sight = OPEN_PATHS.has(c.req.path) ? null : sightFor(who(c));
-    const [s, title, code] = resolve(ref, dots, sight);
+    const sight = open ? null : sightFor(who(c));
+    const person = who(c).user?.name ?? null;
+    // The one place where what the person calls a draft becomes the ID it has on disk: before anything reads it.
+    const onDisk = (ref: string): string => (ref.startsWith("draft:") ? `draft:${drafts.named(draftId(ref), sight, person)}` : ref);
+    const ref = onDisk(header("x-dp-model") ?? "main");
+    const [s, title, code] = resolve(ref, dots, sight, person);
     s.reloadIfChanged();
-    const against = c.req.header("x-dp-compare")?.trim() || null;
+    const compared = header("x-dp-compare");
+    const against = compared === null ? null : onDisk(compared);
     let cmp: ModelSource | null = null;
     let cmpTitle: string | null = null;
     let cmpCode: CodeSource | null = null;
     if (against) {
-      [cmp, cmpTitle, cmpCode] = resolveCompare(ref, against, dots, sight);
+      [cmp, cmpTitle, cmpCode] = resolveCompare(ref, against, dots, sight, person);
       cmp.reloadIfChanged();
     }
     // Both drafts' files: a file that only the other one plans, and that no component maps, is a difference too.
     const inDrafts = [ref, against].filter((r) => r?.startsWith("draft:")).map((r) => draftId(r!));
     const planned = [...new Set(inDrafts.flatMap((id) => [...drafts.codePlan(id).files().keys()]))];
-    const shared = { ref, title, cmpRef: against, cmpTitle, person: who(c).user?.name ?? null, sight, real: s, realCmp: cmp };
+    const shownRef = drafts.refFor(ref, sight, person);
+    const cmpRef = against && drafts.refFor(against, sight, person);
+    const shared = { ref, shownRef, title, cmpRef, cmpTitle, person, sight, real: s, realCmp: cmp };
     if (!sight) {
       const seen = (source: CodeSource): CodeSource => seenCode(project, source, null);
       const all = { src: s, cmp, code: seen(code), cmpCode: cmpCode && seen(cmpCode), planned, hidden: NOTHING_HIDDEN, cmpHidden: NOTHING_HIDDEN };
@@ -657,13 +661,14 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     const bases = [baseFor(ref), baseFor(against)];
     const src = sight.see(s, cmp, ...bases);
     const seenCmp = cmp && sight.see(cmp, s, ...bases);
-    const closed = closedBy(() => hiddenOf(src));
+    const seen = seenCode(project, code, () => hiddenOf(src));
+    const closed = closedIn(seen)!;
     const partial: Selection = {
       ...shared,
       ...(opts.viewAs ? { marks: opts.viewAs.marks } : {}),
       src,
       cmp: seenCmp,
-      code: seenCode(project, code, () => hiddenOf(src)),
+      code: seen,
       cmpCode: cmpCode && seenCode(project, cmpCode, () => hiddenOf(seenCmp)),
       get planned() {
         return planned.filter((rel) => !closed(rel));
@@ -707,7 +712,8 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
   const reference = new ReferenceStore(referencePath(project.root), "project", { readOnly });
   const refSources = (): RefSources => {
     project.reloadIfChanged();
-    return { project, drafts, comments, reference, nameOf: targetNamesIn(project.workspace) };
+    const { sight } = sel();
+    return { project, drafts, comments, reference, nameOf: targetNamesIn(project.workspace), ...(sight ? { titleOf: (id) => drafts.nameFor(id, sight).title } : {}) };
   };
   let gitNameCache: string | null | undefined;
   const gitName = (): string | null => (gitNameCache === undefined ? (gitNameCache = gitUserName(project.dir)) : gitNameCache);
@@ -732,6 +738,7 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     viewOf,
     sightFor,
     draftId,
+    draftIn,
     selectVersion,
     traces,
     testing: new TestSession({ root: project.root, workspace: () => project.workspace, allowHosts: opts.targetAllowHosts ?? [], unavailable: opts.testingOff ?? null, now: opts.now }),

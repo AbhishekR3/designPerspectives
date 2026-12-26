@@ -33,6 +33,9 @@
  *   through BMO's handoff `import` too), before anything is sent. With `into: "cards"` that is `bmo.run` and `import`: the person
  *   means to put the answers onto the cards. It is not stored, and the answers can go either way: each has its own right.
  * - **On the cards** the answers are everyone's in the project; the conversation stays its owner's. Deleting it leaves them there.
+ * - **A person whose role has a "Cannot see" list** (Wave 19): each turn keeps what their role saw of its version (`shownKey`). When that is
+ *   not what it sees now, or a turn has none, the turn is not shown, not sent on, not asked again and not planned again; the conversation
+ *   can be deleted. A person without a list keeps and reads all of theirs, as before.
  * - **After the run** the answer is always given to the person; `conversation` in the result says where it was stored, or why not.
  *   What a "send as it is" choice let through is taken out before anything is written (`answerToStore`).
  */
@@ -48,11 +51,13 @@ import {
   isImportTurn,
   leftOutToStore,
   noRoomFor,
+  NOT_SHOWN,
   NOT_STORED_AS_IS,
   ownerOf,
   publicConversation,
   reserveTurn,
   textToStore,
+  type MayRead,
   type StoredConversation,
   type StoredTurn,
   type TurnAt,
@@ -61,6 +66,7 @@ import { labelsStillWanted, mergedImport, withoutGonePaths } from "../../assista
 import { levelSetup } from "../../assistant/importTasks.js";
 import { templateRef } from "../../assistant/prompts.js";
 import { BmoInvalid, makeImportDraft, parseSelectors, questionTooLong, StalePreview, type BmoEnv, type Planned, type PlanOptions, type RunDeps, type Selectors } from "../../assistant/runTask.js";
+import { shownKey } from "../../assistant/sight.js";
 import type { ImportLevelInput } from "../../assistant/tasks.js";
 import { planSplitInSteps, type SplitOptions, type SplitPlan } from "../../assistant/turns.js";
 import { withoutOwnFolders } from "../../core/codeView.js";
@@ -115,6 +121,8 @@ interface Chat {
   madeWith?: TurnAt[];
   /** The model version of the request (`X-DP-Model`). */
   version: string;
+  /** What the person's role saw of that version when the request came; empty for a person who sees everything. */
+  saw: Pick<StoredTurn, "sight">;
 }
 
 /** The selectors a request comes down to, whether it brought them or named a stored turn. */
@@ -127,6 +135,12 @@ export interface Asked {
 export interface Chats {
   /** The caller's own store in this project (in a hub too: never the hub's `.dp/`). */
   storeFor(c: Context): { store: ConversationStore; owner: string };
+  /** Which stored turns the caller may read now; null: every one. */
+  mayRead(): MayRead;
+  /** A version that a stored turn names, as the caller's lists name it (`Drafts.refFor`): stored is the ID that a draft has on disk. */
+  refFor(ref: string): string;
+  /** What the caller's role sees of the version `ref` now, as a stored turn keeps it. */
+  sees(ref: string): Pick<StoredTurn, "sight">;
   /** Take the turn a run is for, before anything of it is read (nothing to take without a stored conversation). Gives the release; `BmoError` "busy" when it is taken. */
   reserve(c: Context, b: Obj): () => void;
   /** The selectors of a request body; `extra`: fields the route reads itself. */
@@ -150,13 +164,18 @@ export function turnRef({ chat }: Asked): { turn?: BmoTurnRef } {
 
 // ------------------------------------------------------------------ the turns of a split
 
-/** A model version as a sentence names it. */
+/** A model version as a sentence names it, from its ref as the person knows it (`Chats.refFor`). */
 const versionWords = (ref: string): string => (ref === "main" ? "the main model" : ref.startsWith("draft:") ? `the draft ${ref.slice(6)}` : `the git version ${ref.replace(/^ref:/, "")}`);
 
-const onVersion = (turn: StoredTurn, version: string): void => {
+const onVersion = (turn: StoredTurn, version: string, { refFor }: Pick<Chats, "refFor">): void => {
   if (isImportTurn(turn)) return; // about the main model, whatever is shown
-  if (turn.version !== undefined && turn.version !== version) throw new HttpError(409, `This turn was planned on ${versionWords(turn.version)}. Switch to it, or ask the question again.`);
+  if (turn.version !== undefined && turn.version !== version) throw new HttpError(409, `This turn was planned on ${versionWords(refFor(turn.version))}. Switch to it, or ask the question again.`);
 };
+
+/** 409 for a turn that the person may not read now: it was made of parts of the project that they may not see any more. */
+function needRead(turns: readonly StoredTurn[], mayRead: MayRead): void {
+  if (mayRead && !turns.every(mayRead)) throw new HttpError(409, NOT_SHOWN);
+}
 
 /** The turns of a turn's split. */
 const splitOf = (conv: StoredConversation, turn: StoredTurn): StoredTurn[] => conv.turns.filter((t) => t.split && t.split.group === turn.split?.group);
@@ -194,9 +213,10 @@ interface Split {
 }
 
 /** The last split of a conversation, when what waits of it can be planned again; 409 says why it cannot. */
-function splitToPlan(conv: StoredConversation, version: string): Split {
+function splitToPlan(conv: StoredConversation, version: string, mayRead: MayRead, refs: Pick<Chats, "refFor">): Split {
   const group = conv.turns.findLast((t) => t.split)?.split!.group;
   const turns = conv.turns.filter((t) => group !== undefined && t.split?.group === group);
+  needRead(turns, mayRead);
   const parts = turns.filter((t) => t.kind === "part");
   const waiting = parts.filter((t) => t.state === "waiting");
   // What the parts of an import no longer cover is only known once its candidates are looked at (a scan since, a changed ignore list).
@@ -204,7 +224,7 @@ function splitToPlan(conv: StoredConversation, version: string): Split {
   if (group === undefined || (!waiting.length && !imports)) throw new HttpError(409, "No part of a question waits for an answer in this conversation, so there is nothing to plan again.");
   if (conv.turns.at(-1)!.n !== turns.at(-1)!.n) throw new HttpError(409, "Another question follows the parts that wait, so they are not planned again. Ask their question again instead.");
   const first = waiting[0] ?? parts[0]!;
-  onVersion(first, version);
+  onVersion(first, version, refs);
   const { part: _part, ...question } = first.selectors;
   return { group, question, answered: parts.filter((t) => t.state === "answered"), waiting, turns, ...(conv.draft ? { draft: conv.draft } : {}) };
 }
@@ -219,7 +239,7 @@ const unitsOf = ({ selectors: { part, refs } }: StoredTurn): string[] => [...(pa
  * The turns of a split, from number `group` on: the parts that have an answer (`kept`, numbered again), the parts planned now,
  * and the turn that combines them when there are two or more.
  */
-function turnsOf(plan: SplitPlan, o: { group: number; kept?: StoredTurn[]; version: string }): StoredTurn[] {
+function turnsOf(plan: SplitPlan, o: { group: number; kept?: StoredTurn[]; version: string; saw: Pick<StoredTurn, "sight"> }): StoredTurn[] {
   const kept = o.kept ?? [];
   const of = kept.length + plan.parts.length;
   // What the parts cover together is what a kept one is told about the others when it is asked again.
@@ -242,10 +262,11 @@ function turnsOf(plan: SplitPlan, o: { group: number; kept?: StoredTurn[]; versi
         split: { ...split, covers, ...(p.short ? { short: true as const } : {}) },
         estTokens: p.estTokens,
         version: o.version,
+        ...o.saw,
       };
     }),
   ];
-  if (of > 1) turns.push({ n: o.group + of, kind: "combine", state: "waiting", selectors: plan.question, split: { group: o.group, of }, version: o.version });
+  if (of > 1) turns.push({ n: o.group + of, kind: "combine", state: "waiting", selectors: plan.question, split: { group: o.group, of }, version: o.version, ...o.saw });
   return turns;
 }
 
@@ -304,6 +325,31 @@ export function chatsOf(ctx: Ctx): Chats {
     return { store: new ConversationStore({ projectRoot: ctx.project.root, owner, readOnly: ctx.readOnly }), owner };
   };
 
+  /** The key of the version `ref` for this request; "" for one that is gone, or that dp cannot read: no stored turn has that. */
+  const keyOf = (ref: string): string => {
+    const { sight, src, ref: shown } = ctx.sel();
+    const { project, drafts } = ctx;
+    try {
+      const version = ref === shown ? src : ref === "main" ? project : ref.startsWith("draft:") ? drafts.get(ctx.draftId(ref)) : ref.startsWith("ref:") ? ctx.gitModels.at(ref.slice(4)) : null;
+      version?.reloadIfChanged();
+      return version ? shownKey(sight, { drafts, view: { src: version, ref } }) : "";
+    } catch {
+      return "";
+    }
+  };
+  const mayRead: Chats["mayRead"] = () => {
+    if (!ctx.sel().sight) return null;
+    const keys = new Map<string, string>();
+    return ({ version, sight }) => {
+      if (version === undefined || sight === undefined) return false;
+      const now = keys.get(version) ?? keyOf(version);
+      keys.set(version, now);
+      return now === sight;
+    };
+  };
+  const refFor: Chats["refFor"] = (ref) => ctx.drafts.refFor(ref, ctx.sel().sight);
+  const sees: Chats["sees"] = (ref) => (ctx.sel().sight ? { sight: keyOf(ref) } : {});
+
   const conversationOf = (store: ConversationStore, id: string): StoredConversation => {
     const conv = store.get(id);
     if (!conv) throw new HttpError(404, NO_CONVERSATION);
@@ -318,12 +364,13 @@ export function chatsOf(ctx: Ctx): Chats {
     // The ID is looked up and never judged by its form: a wrong one is answered like one that is not there.
     const { conversation: _new, ...selectors } = parseSelectors({ ...b, conversation: NEW }, extra);
     if (selectors.history) throw new HttpError(422, '"history" is not taken with "conversation": the earlier turns are the stored ones.');
-    const chat = { ...storeFor(c), turn: null, rests: "", version: ctx.sel().ref };
+    const version = ctx.sel().ref;
+    const chat = { ...storeFor(c), turn: null, rests: "", version, saw: sees(version) };
     if (b.conversation === NEW) return { selectors, chat: { ...chat, id: null } };
     const conv = conversationOf(chat.store, b.conversation);
     const full = fullProblem(conv);
     if (full) throw new HttpError(422, full);
-    const history = earlierTurns(conv);
+    const history = earlierTurns(conv, undefined, mayRead());
     return { selectors: { ...selectors, conversation: conv.id, ...(history.length ? { history } : {}) }, chat: { ...chat, id: conv.id } };
   };
 
@@ -352,6 +399,8 @@ export function chatsOf(ctx: Ctx): Chats {
     const conv = conversationOf(store, b.conversation);
     const turn = conv.turns.find((t) => t.n === b.turn);
     if (!turn) throw new HttpError(404, `There is no turn ${b.turn} in this conversation. Open it again: its turns may have been planned anew.`);
+    const readable = mayRead();
+    needRead(turn.kind === "ask" ? [turn] : splitOf(conv, turn), readable);
     if (b.task !== undefined && b.task !== turn.selectors.task) throw new HttpError(422, `"task" is the stored turn's, "${turn.selectors.task}" (it may be left out).`);
     const imports = isImportTurn(turn);
     const { part, ...kept } = turn.selectors;
@@ -367,18 +416,18 @@ export function chatsOf(ctx: Ctx): Chats {
       if (!canAskAgain(conv, turn))
         throw new HttpError(409, "A part can be asked again until the answers of the parts are put together, and the combined answer until another question follows. Ask the question again instead.");
     }
-    if (imports) return { selectors, chat: { store, owner, id: conv.id, turn, rests: "", version: "main", madeWith: importPartOf(conv, turn, selectors) } };
+    if (imports) return { selectors, chat: { store, owner, id: conv.id, turn, rests: "", version: "main", saw: {}, madeWith: importPartOf(conv, turn, selectors) } };
     const version = ctx.sel().ref;
-    onVersion(turn, version);
+    onVersion(turn, version, { refFor });
     if (turn.kind === "combine") {
       const parts = splitOf(conv, turn).filter((t) => t.kind === "part");
       if (!parts.length || parts.some((p) => !p.answer)) throw new HttpError(409, "This turn puts the answers of the parts together, and not every part has its answer yet.");
       selectors.combine = { parts: parts.map((p) => ({ index: p.split!.index!, covers: p.split!.covers ?? [], answer: p.answer! })) };
     } else {
-      const history = earlierTurns(conv, turn.n);
+      const history = earlierTurns(conv, turn.n, readable);
       if (history.length) selectors.history = history;
     }
-    return { selectors, chat: { store, owner, id: conv.id, turn, rests: restsOn(conv, turn), version } };
+    return { selectors, chat: { store, owner, id: conv.id, turn, rests: restsOn(conv, turn), version, saw: sees(version) } };
   };
 
   /** Store the answer of a run. It never throws: the answer is there, and paid for. */
@@ -416,6 +465,7 @@ export function chatsOf(ctx: Ctx): Chats {
         provider: made.dest.provider,
         model: result.model,
         version: chat.version,
+        ...chat.saw,
         limits: plan.context.limits ?? null,
         // A key with such a value in it names nothing once it is masked, so that item cannot be asked for again.
         leftOut: leftOutToStore(plan.pack?.info.leftOut ?? digestLeftOut(plan)).map((l) => ({
@@ -477,6 +527,9 @@ export function chatsOf(ctx: Ctx): Chats {
 
   return {
     storeFor,
+    mayRead,
+    refFor,
+    sees,
     reserve(c, b) {
       if (typeof b.conversation !== "string" || b.conversation === NEW) return () => {};
       return reserveTurn(ctx.project.root, storeFor(c).owner, b.conversation, typeof b.turn === "number" ? b.turn : "next");
@@ -528,6 +581,12 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
     };
   const idOf = (c: Context): string => c.req.param("id") ?? "";
 
+  /** A conversation as the caller gets it. */
+  const shown = (conv: StoredConversation): BmoConversation => {
+    const told = publicConversation(conv, chats.mayRead());
+    return { ...told, version: chats.refFor(told.version), turns: told.turns.map((t) => (t.version === undefined ? t : { ...t, version: chats.refFor(t.version) })) };
+  };
+
   /** A plan is being made: every part is built, some of them more than once, so one at a time in a project. */
   let planning = false;
 
@@ -564,7 +623,8 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
     PATH,
     own(200, (c) => {
       const { store } = chats.storeFor(c);
-      return { ...store.list(), problem: store.problem() };
+      const { conversations, skipped } = store.list(chats.mayRead());
+      return { conversations: conversations.map((s) => ({ ...s, version: chats.refFor(s.version) })), skipped, problem: store.problem() };
     }),
   );
 
@@ -573,7 +633,7 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
     own(200, (c) => {
       const conv = chats.storeFor(c).store.get(idOf(c));
       if (!conv) throw new HttpError(404, NO_CONVERSATION);
-      return publicConversation(conv);
+      return shown(conv);
     }),
   );
 
@@ -617,7 +677,7 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
       const release = chats.reserve(c, b);
       try {
         const asked = chats.asked(c, { ...b, conversation: b.conversation ?? NEW }, ["route"]);
-        const { store, owner, id, version } = asked.chat!;
+        const { store, owner, id, version, saw } = asked.chat!;
         canStore(store);
         // What is planned is what is stored: the question is masked before, not after.
         const typed = asked.selectors.text ?? "";
@@ -629,10 +689,10 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
         if (chats.storeFor(c).owner !== owner) throw new HttpError(401, SIGN_IN);
         const conv =
           id === null
-            ? store.create({ task: "ask", title: text, version, turns: turnsOf(made, { group: 1, version }) })
-            : store.update(id, (was) => ({ ...was, version, turns: [...was.turns, ...turnsOf(made, { group: nextN(was), version })] }));
+            ? store.create({ task: "ask", title: text, version, turns: turnsOf(made, { group: 1, version, saw }) })
+            : store.update(id, (was) => ({ ...was, version, turns: [...was.turns, ...turnsOf(made, { group: nextN(was), version, saw })] }));
         if (!conv) throw new HttpError(404, NO_CONVERSATION);
-        return publicConversation(conv);
+        return shown(conv);
       } finally {
         release();
       }
@@ -651,13 +711,15 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
       const version = ctx.sel().ref;
       const conv = store.get(id);
       if (!conv) throw new HttpError(404, NO_CONVERSATION);
-      const split = splitToPlan(conv, version);
+      const mayRead = chats.mayRead();
+      const saw = chats.sees(version);
+      const split = splitToPlan(conv, version, mayRead, chats);
       if (how.cards) needCardsTask(split.question.task);
       const held: (() => void)[] = [];
       try {
         // No turn of the split is being sent (a part may be asked again), nor a question after it, and none can be until this is done.
         for (const n of [...split.turns.map((t) => t.n), "next" as const]) held.push(reserveTurn(ctx.project.root, owner, id, n));
-        const history = earlierTurns(conv, split.group);
+        const history = earlierTurns(conv, split.group, mayRead);
         const imports = split.question.task !== "ask";
         const kept = split.answered;
         const made = await plan(c, { ...split.question, ...(history.length ? { history } : {}) }, how, {
@@ -668,13 +730,13 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
         if (!made.parts.length && !kept.length) throw new BmoError("refused", "Nothing of this question is left to ask about.");
         if (!made.parts.length && !split.waiting.length) throw new HttpError(409, "Every part has its answer and nothing new has come, so there is nothing to plan again.");
         const next = store.update(id, (was) => {
-          const now = splitToPlan(was, version);
+          const now = splitToPlan(was, version, mayRead, chats);
           if (JSON.stringify(now.waiting) !== JSON.stringify(split.waiting) || (imports && JSON.stringify(now.answered) !== JSON.stringify(kept))) throw new HttpError(409, CHANGED);
           if (imports) return { ...was, ...importTurns(made, now) };
-          return { ...was, version, turns: [...was.turns.filter((t) => t.n < now.group), ...turnsOf(made, { group: now.group, kept: now.answered, version })] };
+          return { ...was, version, turns: [...was.turns.filter((t) => t.n < now.group), ...turnsOf(made, { group: now.group, kept: now.answered, version, saw })] };
         });
         if (!next) throw new HttpError(404, NO_CONVERSATION);
-        return publicConversation(next);
+        return shown(next);
       } finally {
         for (const release of held) release();
       }

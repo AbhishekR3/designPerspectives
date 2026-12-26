@@ -21,6 +21,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { diskCodeOf, type CodeGate, type CodeSource } from "../core/codeFiles.js";
 import { ownFolderTest, type ProjectFolders } from "../core/codeView.js";
+import type { ModelSource } from "../core/project.js";
+import { isVisibleModel } from "../core/visibleModel.js";
 import { readIgnore } from "../import/analysis.js";
 import { importDir, intakePath, readIntake, type Intake } from "../import/intake.js";
 import { redactText, selectFiles, type FileSelector } from "./redact.js";
@@ -28,7 +30,8 @@ import { redactText, selectFiles, type FileSelector } from "./redact.js";
 /** What a gate is built from: the project's folders and the code of the version shown. A `BmoEnv` is one. */
 export interface GateEnv {
   project: ProjectFolders;
-  view: { readonly code: CodeSource };
+  /** `src`: the version whose code it is, when the caller has it: for a person whose role has a rule (Wave 19) a file that hidden parts hold then reads as one that is not there. */
+  view: { readonly code: CodeSource; readonly src?: ModelSource };
 }
 
 // The rule is in core, as the import needs it too; kept here for its importers.
@@ -69,8 +72,32 @@ export function fileGate(env: GateEnv): { gate: FileSelector; intake: Intake; ig
     ignore = null;
   }
   if (errors.length || ignore === null) return { problem: PROBLEM };
+  if (env.view.src && isVisibleModel(env.view.src)) {
+    // Its code does not hold the files at all, and the own-folder test of its source answers for them too: a reason that named the project's own folders would tell them from a file that never was.
+    const own = () => false;
+    return { gate: withoutGlobs(selectFiles(env.view.code, intake, ignore, own)), intake, ignore, own };
+  }
   const own = ownFolderTest(env.project, env.view.code);
   return { gate: selectFiles(env.view.code, intake, ignore, own), intake, ignore, own };
+}
+
+/** A gate's reason without the pattern that closes the file: for a person with a rule, since a pattern can name what they cannot see. */
+export function withoutGlob(reason: string): string {
+  const at = reason.indexOf(' ("');
+  return at >= 0 && reason.endsWith('")') ? reason.slice(0, at) : reason;
+}
+
+function withoutGlobs(gate: FileSelector): FileSelector {
+  const plain = (why: string | null): string | null => why && withoutGlob(why);
+  return {
+    mustNotOpen: [],
+    refused: (rel) => plain(gate.refused(rel)),
+    closedBy: (rel) => plain(gate.closedBy(rel)),
+    read: (rel) => {
+      const r = gate.read(rel);
+      return "refused" in r ? { refused: withoutGlob(r.refused) } : r;
+    },
+  };
 }
 
 /** The gate of code search and the key-code checks (see the top of this file), or why every file is refused. */

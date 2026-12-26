@@ -42,10 +42,12 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { atomicWrite, isObj, stableJson } from "../core/util.js";
+import { builtFor } from "../shared/hidingWords.js";
 import { ensureImportGitignore, importDir } from "../import/intake.js";
 import { parseInterviewData, type InterviewForPrompt } from "../import/interviewPrompt.js";
 import type { HandoffManifest } from "../shared/types.js";
 import { BmoError, promptHash, type Backend } from "./backend.js";
+import { oneRow } from "./modelText.js";
 import { BMO_HANDOFF_FOLDER, HANDOFF_FOLDER, PROMPT_VERSION } from "./prompts.js";
 import { answerSchema, extractJson, MAX_ANSWER_BYTES, TASK_IDS, TOLD_FILE, type BuiltPrompt, type Task, type TaskId, type TaskOutput } from "./tasks.js";
 
@@ -211,6 +213,8 @@ export interface HandoffOptions {
   tag?: string;
   /** The prompt is for a chat app that opens and writes no file (Wave 15b): the text is the prompt alone. Built with the variant "direct". */
   chat?: true;
+  /** The role this prompt was built for (Wave 19, `BmoPreview.builtFor`): one line above everything, for the person. It is no part of the prompt's hash. */
+  builtFor?: string;
   /** Keep `result.json` when the folder was written for the same prompt before (same hash): the evaluation's preview, written again. */
   keepResult?: boolean;
 }
@@ -226,6 +230,7 @@ export function handoffPrompt<I>(task: Task<I>, built: BuiltPrompt, opts: Handof
     "",
     `Read this file and follow it; write the result to \`result.json\` in this folder (\`${folder}/\`).`,
     "",
+    ...(opts.builtFor === undefined ? [] : [oneRow(builtFor(opts.builtFor)), ""]),
     `This file was written by designPerspectives (dp) for the task \`${task.id}\`${t ? `, template \`${t}\`` : ""}, prompt version ${task.promptVersion}. It has three parts: the result to write, the instructions, and the material in fenced data blocks. Run it in your own coding agent, then load the result in dp. This folder (\`${folder}/\`) can hold excerpts of your code, so it is not committed to git: ${git}.`,
     "",
     "## The result",

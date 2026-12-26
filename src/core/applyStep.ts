@@ -174,6 +174,11 @@ export class AppliedDraft implements StepEffect {
     return this.job.id;
   }
 
+  /** What the draft was called when it was applied. */
+  get title(): string {
+    return this.job.title;
+  }
+
   /** What undoing the apply would bring back. */
   get undoes(): { undo: "all" | "model"; undoReason?: string } {
     const { copy, noCopy } = this.state;

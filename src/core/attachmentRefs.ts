@@ -253,6 +253,8 @@ export interface RefSources {
   reference: ReferenceStore;
   /** What a comment is about, in words (comments.ts `targetNamesIn` on the main model). */
   nameOf: (t: CommentTarget) => string;
+  /** What a draft is called, for a person with a rule, who is not told every title (`Drafts.nameFor`); left out: its title. */
+  titleOf?: (draftId: string) => string;
 }
 
 /** Every hash the attachments of comments and replies that dp cannot read may hold (comments.ts keeps them as written). */
@@ -283,7 +285,8 @@ function recordRefs(src: RefSources, unreadable: boolean): RefUse[] {
 }
 
 /** The title of a draft as a reference names it. */
-function draftTitle(drafts: Drafts, id: string): string {
+function draftTitle({ drafts, titleOf }: Pick<RefSources, "drafts" | "titleOf">, id: string): string {
+  if (titleOf) return titleOf(id);
   try {
     return drafts.info(id).title;
   } catch {
@@ -301,13 +304,50 @@ export function projectRefs(src: RefSources): RefUse[] {
     try {
       const d = src.drafts.get(id);
       d.reloadIfChanged();
-      out.push(...refsInVersion(d.workspace, d.decisions, { prefix: `Draft "${draftTitle(src.drafts, id)}": ` }));
+      out.push(...refsInVersion(d.workspace, d.decisions, { prefix: `Draft "${draftTitle(src, id)}": ` }));
     } catch {
       /* a draft that cannot be read */
     }
   }
   out.push(...recordRefs(src, false));
   return out;
+}
+
+/** The hashes that a version refers to as a person with a rule sees it, by its workspace: a view makes a new one when anything of it changes. */
+const seenIn = new WeakMap<Workspace, ReadonlySet<string>>();
+
+/**
+ * Whether something a person with a rule sees refers to a stored file (Wave 19): one of the `versions` as they see them, a comment or a
+ * reply (none is hidden), a reference note, or one of `texts` (the checklist items they see). To them any other file is not there.
+ */
+export function filesSeen(versions: Iterable<ModelSource>, { comments, reference }: Pick<RefSources, "comments" | "reference">, texts: () => Iterable<string>): (hash: string) => boolean {
+  const hashes = (refs: readonly RefUse[]): ReadonlySet<string> => new Set(refs.map((r) => r.hash));
+  /** Each place, read only when the ones before do not have the file. */
+  const places = (function* (): Generator<ReadonlySet<string>> {
+    for (const { workspace, decisions } of versions) {
+      const known = seenIn.get(workspace) ?? hashes(refsInVersion(workspace, decisions));
+      seenIn.set(workspace, known);
+      yield known;
+    }
+    yield hashes(
+      refsInThreads(
+        comments.list(),
+        () => "",
+        () => [],
+      ),
+    );
+    yield hashes(refsInReference(reference.list()));
+    yield new Set([...texts()].flatMap(attachmentRefsIn));
+  })();
+  const read: ReadonlySet<string>[] = [];
+  return (hash) => {
+    if (read.some((s) => s.has(hash))) return true;
+    for (let next = places.next(); !next.done; next = places.next()) {
+      read.push(next.value);
+      if (next.value.has(hash)) return true;
+    }
+    return false;
+  };
 }
 
 /** The references of one version (the one a request shows) with the comments and the reference notes. */

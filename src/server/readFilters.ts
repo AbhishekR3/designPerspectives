@@ -9,8 +9,7 @@
  * - `none`: it says nothing about any part of a model, or only gives back what the request sent.
  * - `whole`: it shows or needs the whole project, so it is refused (403, NEEDS_WHOLE).
  *
- * A route with no entry counts as `whole`, and tests/unit/read-filters.test.ts fails. A route is `LATER` while nobody wired it yet: refused like
- * `whole`, so nothing unfiltered is ever sent. None is left when the wave is built.
+ * A route with no entry counts as `whole`, and tests/unit/read-filters.test.ts fails: nothing unfiltered is ever sent.
  *
  * Who asks: `authorize` (auth.ts), the last middleware before the routes of a project's app, for reading routes too. A server of one project
  * also answers the routes of the hub there, with the person's role in that project.
@@ -25,8 +24,13 @@
 
 export type ReadFilter = "model" | "none" | "whole" | { own: string };
 
-/** Not wired yet: refused as `whole`. */
-const LATER: ReadFilter = "whole";
+const CODE_SEEN: ReadFilter = { own: "routeContext.ts seenCode (core/codeView.ts closedCode): a file that only hidden parts hold is not there" };
+const CODE_PLANNED: ReadFilter = { own: "routes/code.ts writeRel: nothing is planned, changed or dropped at a path that is closed" };
+
+const CATALOG_EDIT: ReadFilter = { own: "ctx.edit, from the catalog as the person sees it (hub.ts catalogWorkspace)" };
+const COMMENTS: ReadFilter = { own: "routes/comments.ts: every thread, without what it is about where that is not in what the person sees" };
+const CHECKLIST: ReadFilter = { own: "checklistRequest.ts: an item about something the person does not see is not there" };
+const FILES: ReadFilter = { own: "seenFiles.ts: a stored file that nothing they see refers to is not there" };
 
 const HUB_ADMIN: ReadFilter = { own: "hub.admin stands above a role's list" };
 
@@ -72,14 +76,14 @@ export const READ_FILTERS: Readonly<Record<string, ReadFilter>> = {
   "PUT /api/hub/reference/:slug": "none",
   "DELETE /api/hub/reference/:slug": "none",
   "POST /api/hub/reference/starters": "none",
-  "GET /api/home": LATER,
-  "GET /api/home/notices": LATER,
-  "GET /api/history": LATER,
-  "GET /api/catalog": LATER,
-  "GET /api/catalog/usage": LATER,
+  "GET /api/home": { own: "routes/hub.ts and core/homeSummary.ts: each project's card, lines and numbers of what the person sees there" },
+  "GET /api/home/notices": { own: "routes/notices.ts noticeStores, with the person's role in each project" },
+  "GET /api/history": { own: "routes/hub.ts and core/history.ts: each project as the person sees it; a fixed text for a commit that touches a hidden part of any (commitForRole)" },
+  "GET /api/catalog": { own: "routes/hub.ts catalogSeen: the catalog as the person's role there sees it" },
+  "GET /api/catalog/usage": { own: "routes/hub.ts usageModels: the catalog and each project as the person sees them" },
 
   // ---- the version shown
-  "GET /api/state": { own: "routeContext.ts state: the version as the person sees it; drafts by seenDraft" },
+  "GET /api/state": { own: "routeContext.ts state: the version as the person sees it; drafts.ts list(sight) for the drafts, with a stand-in for the ID of one whose title they are not told" },
   "GET /api/diagrams/:key": "model",
   "GET /api/changes": "model",
   "GET /api/notes": "model",
@@ -93,7 +97,7 @@ export const READ_FILTERS: Readonly<Record<string, ReadFilter>> = {
   "GET /api/decisions/compliance": { own: "findingsRun.ts for what dp says; the decisions as the person sees them" },
   "GET /api/decisions/:id": "model",
   "GET /api/decisions/:id/markdown": "model",
-  "GET /api/backtrack": LATER,
+  "GET /api/backtrack": { own: "routes/readModel.ts seesOf: older versions as the person sees them, commits by commitForRole; the code as in routes/code.ts" },
 
   // ---- changes of the model
   "PATCH /api/workspace": "model",
@@ -104,9 +108,9 @@ export const READ_FILTERS: Readonly<Record<string, ReadFilter>> = {
   "POST /api/elements/:id/duplicate": "model",
   "POST /api/elements/update": "model",
   "POST /api/elements/delete": "model",
-  "POST /api/elements/from-catalog": LATER,
-  "POST /api/elements/:id/catalog": LATER,
-  "POST /api/elements/:id/catalog/sync": LATER,
+  "POST /api/elements/from-catalog": CATALOG_EDIT,
+  "POST /api/elements/:id/catalog": CATALOG_EDIT,
+  "POST /api/elements/:id/catalog/sync": CATALOG_EDIT,
   "DELETE /api/elements/:id/catalog": "model",
   "POST /api/relationships": "model",
   "PATCH /api/relationships/:id": "model",
@@ -135,64 +139,64 @@ export const READ_FILTERS: Readonly<Record<string, ReadFilter>> = {
   "PUT /api/decisions/:id": "model",
   "PATCH /api/decisions/:id/status": "model",
   "DELETE /api/decisions/:id": "model",
-  "POST /api/undo": { own: "visibleEdit.ts mayStep" },
-  "POST /api/redo": { own: "visibleEdit.ts mayStep" },
+  "POST /api/undo": { own: "core/seenDrafts.ts needSeenStep; what it says of the apply of a draft: routes/readModel.ts stepSeen" },
+  "POST /api/redo": { own: "core/seenDrafts.ts needSeenStep; what it says of the apply of a draft: routes/readModel.ts stepSeen" },
 
-  // ---- drafts
-  "POST /api/drafts": LATER,
-  "PATCH /api/drafts/:id": LATER,
-  "DELETE /api/drafts/:id": LATER,
-  "POST /api/drafts/:id/apply": LATER,
-  "GET /api/drafts/:id/apply-preview": LATER,
-  "GET /api/drafts/:id/plan": LATER,
-  "POST /api/drafts/:id/rebase": LATER,
-  "POST /api/drafts/:id/rebase-preview": LATER,
+  // ---- drafts. The one in a path is looked up by what the person's lists call it (core/drafts.ts named).
+  "POST /api/drafts": { own: "core/drafts.ts create: a copy of main as it is; its answer is an ID" },
+  "PATCH /api/drafts/:id": { own: "core/drafts.ts update: refused for a draft that touches a hidden part" },
+  "DELETE /api/drafts/:id": { own: "core/drafts.ts remove: refused for a draft that touches a hidden part" },
+  "POST /api/drafts/:id/apply": { own: "core/drafts.ts applyAndReport: the merge of what they see, carried into main; routes/commit.ts commitApplied" },
+  "GET /api/drafts/:id/apply-preview": { own: "core/drafts.ts previewWithResult: the merge of what they see; routes/commit.ts commitAhead" },
+  "GET /api/drafts/:id/plan": { own: "core/drafts.ts plan: the base and the draft as they see them; the code without closed files" },
+  "POST /api/drafts/:id/rebase": { own: "core/drafts.ts rebase: the update of what they see, carried into main" },
+  "POST /api/drafts/:id/rebase-preview": { own: "core/drafts.ts rebasePreview: the update of what they see" },
 
   // ---- code
-  "GET /api/code/tree": LATER,
-  "GET /api/code/files": LATER,
-  "GET /api/code/file": LATER,
-  "PUT /api/code/file": LATER,
-  "POST /api/code/file": LATER,
-  "DELETE /api/code/file": LATER,
-  "POST /api/code/revert": LATER,
-  "GET /api/code/key": LATER,
-  "GET /api/code/search": LATER,
-  "POST /api/code/open-local": LATER,
-  "GET /api/code/dot-paths": LATER,
-  "PUT /api/code/dot-paths": LATER,
+  "GET /api/code/tree": CODE_SEEN,
+  "GET /api/code/files": CODE_SEEN,
+  "GET /api/code/file": CODE_SEEN,
+  "PUT /api/code/file": CODE_PLANNED,
+  "POST /api/code/file": CODE_PLANNED,
+  "DELETE /api/code/file": CODE_PLANNED,
+  "POST /api/code/revert": CODE_PLANNED,
+  "GET /api/code/key": CODE_SEEN,
+  "GET /api/code/search": CODE_SEEN,
+  "POST /api/code/open-local": { own: "routes/code.ts isGone: a closed file does not open, whatever version is shown" },
+  "GET /api/code/dot-paths": "whole",
+  "PUT /api/code/dot-paths": "whole",
 
   // ---- what is kept beside the model
-  "GET /api/comments": LATER,
-  "POST /api/comments": LATER,
-  "PATCH /api/comments/:id": LATER,
-  "DELETE /api/comments/:id": LATER,
-  "POST /api/comments/:id/replies": LATER,
-  "DELETE /api/comments/:id/replies/:rid": LATER,
-  "GET /api/checklist": LATER,
-  "POST /api/checklist": LATER,
-  "PATCH /api/checklist/:id": LATER,
-  "DELETE /api/checklist/:id": LATER,
-  "POST /api/checklist/:id/comment": LATER,
-  "POST /api/checklist/:id/follow-up": LATER,
-  "POST /api/checklist/clear": LATER,
-  "POST /api/checklist/starters/:id": LATER,
-  "POST /api/reviews": LATER,
-  "GET /api/reviews/:id": LATER,
-  "DELETE /api/reviews/:id": LATER,
-  "GET /api/reviews/choices": LATER,
-  "GET /api/notices": LATER,
-  "GET /api/attachments": LATER,
-  "POST /api/attachments": LATER,
-  "GET /api/attachments/:hash": LATER,
-  "DELETE /api/attachments/:hash": LATER,
-  "POST /api/attachments/remove-unused": LATER,
+  "GET /api/comments": COMMENTS,
+  "POST /api/comments": COMMENTS,
+  "PATCH /api/comments/:id": COMMENTS,
+  "DELETE /api/comments/:id": COMMENTS,
+  "POST /api/comments/:id/replies": COMMENTS,
+  "DELETE /api/comments/:id/replies/:rid": COMMENTS,
+  "GET /api/checklist": CHECKLIST,
+  "POST /api/checklist": CHECKLIST,
+  "PATCH /api/checklist/:id": CHECKLIST,
+  "DELETE /api/checklist/:id": CHECKLIST,
+  "POST /api/checklist/:id/comment": CHECKLIST,
+  "POST /api/checklist/:id/follow-up": CHECKLIST,
+  "POST /api/checklist/clear": CHECKLIST,
+  "POST /api/checklist/starters/:id": CHECKLIST,
+  "POST /api/reviews": CHECKLIST,
+  "GET /api/reviews/:id": CHECKLIST,
+  "DELETE /api/reviews/:id": CHECKLIST,
+  "GET /api/reviews/choices": CHECKLIST,
+  "GET /api/notices": { own: "routes/notices.ts noticeStores: main, the drafts, the comments and the checklist as the person sees them" },
+  "GET /api/attachments": FILES,
+  "POST /api/attachments": FILES,
+  "GET /api/attachments/:hash": FILES,
+  "DELETE /api/attachments/:hash": FILES,
+  "POST /api/attachments/remove-unused": FILES,
   "GET /api/attachments/open-types": "none",
   "PUT /api/attachments/open-types": "none",
-  "POST /api/open-local": LATER,
-  "POST /api/elements/:id/attachments": LATER,
-  "POST /api/relationships/:id/attachments": LATER,
-  "POST /api/diagrams/:key/attachments": LATER,
+  "POST /api/open-local": { own: "routes/attachments.ts: a path that the version shown, as the person sees it, or a comment names" },
+  "POST /api/elements/:id/attachments": FILES,
+  "POST /api/relationships/:id/attachments": FILES,
+  "POST /api/diagrams/:key/attachments": FILES,
   // The notes of the project's own handbook: texts beside the model, about no part of it.
   "GET /api/reference": "none",
   "POST /api/reference": "none",
@@ -203,30 +207,32 @@ export const READ_FILTERS: Readonly<Record<string, ReadFilter>> = {
   "POST /api/reference/starters": "none",
 
   // ---- BMO, search and help
-  "GET /api/bmo": LATER,
-  "PUT /api/bmo/settings": LATER,
-  "POST /api/bmo/preview": LATER,
-  "POST /api/bmo/run": LATER,
-  "POST /api/bmo/handoff": LATER,
-  "POST /api/bmo/handoff/result": LATER,
-  "POST /api/bmo/test": LATER,
-  "POST /api/bmo/runtime": LATER,
-  "GET /api/bmo/not-secret": LATER,
-  "PUT /api/bmo/not-secret": LATER,
-  "GET /api/bmo/command": LATER,
+  "GET /api/bmo": { own: "routes/bmo.ts statusOf: the settings; the command backend is no route for a person with a rule" },
+  // They say where the prompts of people who see everything go.
+  "PUT /api/bmo/settings": "whole",
+  "POST /api/bmo/preview": { own: "assistant/sight.ts: a prompt of the version as the person sees it, with a second look at its text (contextPack.ts); the import tasks are refused" },
+  "POST /api/bmo/run": { own: "as the preview; the answer is not shown when the person's role or what it hides changed meanwhile" },
+  "POST /api/bmo/handoff": { own: "as the preview" },
+  "POST /api/bmo/handoff/result": { own: "as the run; only a pasted reply, never a file of the folder" },
+  "POST /api/bmo/test": { own: "routes/bmo.ts: the command, which can read the project folder, is not started for a person with a rule" },
+  "POST /api/bmo/runtime": "none",
+  "GET /api/bmo/not-secret": { own: "assistant/sight.ts entriesSeen: without the entries that name a hidden part or a closed file" },
+  // It replaces the whole list, and with it what others would not get back.
+  "PUT /api/bmo/not-secret": "whole",
+  "GET /api/bmo/command": { own: "routes/help.ts: the version as the person sees it; comments without what they do not see" },
   // The program of the command backend runs in the project's folder, where it can read everything.
   "POST /api/bmo/command/accept": "whole",
-  "GET /api/bmo/conversations": LATER,
-  "POST /api/bmo/conversations": LATER,
-  "GET /api/bmo/conversations/:id": LATER,
-  "DELETE /api/bmo/conversations/:id": LATER,
-  "POST /api/bmo/conversations/:id/plan": LATER,
+  "GET /api/bmo/conversations": { own: "routes/bmoConversations.ts mayRead: the person's own; no title of one with a turn from when their role saw something else" },
+  "POST /api/bmo/conversations": { own: "as the preview; an import in parts is refused" },
+  "GET /api/bmo/conversations/:id": { own: "routes/bmoConversations.ts mayRead: without the turns from when their role saw something else" },
+  "DELETE /api/bmo/conversations/:id": "none",
+  "POST /api/bmo/conversations/:id/plan": { own: "as the preview; not for turns that the person may not read" },
   // What comes of an import of the code.
   "POST /api/bmo/conversations/:id/cards": "whole",
   "POST /api/bmo/conversations/:id/draft": "whole",
   "GET /api/help/search": "none",
-  "GET /api/find": LATER,
-  "GET /api/context": LATER,
+  "GET /api/find": { own: "routes/help.ts: the version as the person sees it; comments without what they do not see; docs and reference notes are words" },
+  "GET /api/context": { own: "assistant/sight.ts, as a preview" },
 
   // ---- the whole project, for good: the code import, System Testing, traces, git
   "GET /api/import": "whole",

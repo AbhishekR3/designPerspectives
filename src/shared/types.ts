@@ -1101,6 +1101,8 @@ export interface AttachmentUsage {
   /** Hashes the version shown (with the comments and the reference notes) refers to that the store does not hold: not
    *  pulled yet, or removed by hand. */
   missing: string[];
+  /** For a person with a rule: the files, the bytes and the lists are of what they see. */
+  partial?: true;
 }
 
 /** POST /api/attachments/remove-unused: the hashes of the files removed. */
@@ -2429,6 +2431,8 @@ export interface ProjectCard {
   thumb: Thumb | null;
   /** The key the browser keeps "seen" notices under for this project: the same as NoticeList.scope (Wave 34). */
   noticeScope: string;
+  /** For a person with a rule there: every number and the picture are of what they see. */
+  partial?: true;
 }
 
 /** Something on the home page that asks for a look, with where to go. */
@@ -2651,6 +2655,8 @@ export interface HistoryList {
     noCommitYet: boolean;
     /** This person may commit its main model from dp: they hold `commit` there, and the server may write. */
     mayCommit: boolean;
+    /** They see a part of the project, and the numbers are of that. */
+    partial?: true;
   }[];
   /** Newest first. */
   commits: HistoryEntry[];
@@ -2795,6 +2801,8 @@ export interface CommitDone {
   problem?: string;
   /** The committer, when git names somebody else than the author. */
   committer?: GitPerson;
+  /** For a person who does not see the whole project: only that it was made, and where. `subject` is empty and `files` null. */
+  partial?: true;
 }
 
 /** `POST /api/commit`, and what an apply with "commit when a draft is applied" says of its commit. HTTP 200 also when it was refused by git or a hook. */
@@ -4457,6 +4465,8 @@ export interface BmoConversationTurn {
   state: "waiting" | "answered";
   /** The question as it is stored (masked). The parts and the combine turn of a split all hold the split's question. */
   question: string;
+  /** The person's role sees other parts of the project than when this was asked (Wave 19): `question` says so, and nothing else of the turn is there. */
+  notShown?: true;
   /** Turns of one split share `group` (the first part's `n` when the split was made). */
   split?: {
     group: number;
@@ -4970,6 +4980,8 @@ export interface FindResponse {
 
 /** `GET /api/context?format=json` (and `dp context --json`): the context pack of an object or diagram, without the system text. */
 export interface ContextResponse {
+  /** The role whose rule left parts out of this pack (SEC-04); absent when the person sees everything. */
+  builtFor?: string;
   target: { type: "element" | "relationship" | "diagram"; id: string; name: string };
   /** The kind of pack: explain (the default), review (the challenge pack of a diagram), code (explain with the code excerpts). */
   for: "explain" | "review" | "code";

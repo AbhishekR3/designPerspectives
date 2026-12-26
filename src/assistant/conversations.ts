@@ -73,7 +73,16 @@ export interface StoredTurn extends Omit<BmoConversationTurn, "question" | "refs
   warnings?: FieldError[];
   /** The earlier parts that file was made with: their numbers, and when each was answered. */
   rests?: TurnAt[];
+  /** What the person's role saw of the turn's version when it was planned or answered (Wave 19, `shownKey` in sight.ts); not there for a person who saw everything. */
+  sight?: string;
 }
+
+/** Whether the person may still read a turn: what their role sees of its version is what it saw then. Null: they see everything, so all of them. */
+export type MayRead = ((t: StoredTurn) => boolean) | null;
+
+/** In place of the title of a conversation with a turn that the person may not read now, and of the question of that turn. */
+export const NOT_SHOWN_TITLE = "A conversation from when you could see other parts of the project";
+export const NOT_SHOWN = "This question and its answer are not shown: what you can see in this project is not what it was then. Ask it again as a new question.";
 
 /** A turn with the time of its answer. */
 export interface TurnAt {
@@ -193,7 +202,7 @@ export const CONVERSATION_FILE = {
     turn: {
       must: ["n", "kind", "state", "selectors"],
       // `file` is an import file, as `IMPORT_SCHEMA` has it.
-      may: ["split", "estTokens", "answer", "file", "warnings", "rests", "at", "hash", "template", "provider", "model", "version", "limits", "leftOut", "problem"],
+      may: ["split", "estTokens", "answer", "file", "warnings", "rests", "at", "hash", "template", "provider", "model", "version", "limits", "leftOut", "problem", "sight"],
     },
     warning: { must: ["pointer", "message"], may: [] },
     rest: { must: ["n", "at"], may: [] },
@@ -443,6 +452,7 @@ function readTurn(v: unknown): StoredTurn {
     ...opt(o, "limits", orNull(readLimits)),
     ...opt(o, "leftOut", (x) => list(x, readLeftOut)),
     ...opt(o, "problem", readProblem),
+    ...opt(o, "sight", (x) => matching(x, /^[0-9a-f]{64}$/)),
   };
 }
 
@@ -546,9 +556,9 @@ export class ConversationStore {
   }
 
   /** The owner's conversations, newest first (empty when `problem` says why; the route puts the two together). */
-  list(): Omit<BmoConversationList, "problem"> {
+  list(mayRead: MayRead = null): Omit<BmoConversationList, "problem"> {
     const { all, skipped } = this.#all();
-    return { conversations: all.map(summaryOf), skipped };
+    return { conversations: all.map((c) => summaryOf(c, mayRead)), skipped };
   }
 
   /** One conversation; null when it is not there, not the owner's or not valid: the answer never says which. */
@@ -655,66 +665,81 @@ function importOf(c: StoredConversation): { about?: BmoImportAbout; draft?: BmoC
 /** Whether an earlier part that this one was made with was answered again since, or has no answer any more. */
 const isOutdated = (t: StoredTurn, turns: readonly StoredTurn[]): boolean => !!t.rests?.some((r) => turns.find((x) => x.n === r.n)?.at !== r.at);
 
-const summaryOf = (c: StoredConversation): BmoConversationSummary => ({
+/** Whether every turn of it may be read. The title is the first question, and what an import is about names a part of the model. */
+const allRead = (c: StoredConversation, mayRead: MayRead): boolean => !mayRead || c.turns.every(mayRead);
+
+const summaryOf = (c: StoredConversation, mayRead: MayRead): BmoConversationSummary => ({
   id: c.id,
-  title: c.title,
+  title: allRead(c, mayRead) ? c.title : NOT_SHOWN_TITLE,
   task: c.task,
   version: c.version,
   created: c.created,
   updated: c.updated,
   turns: c.turns.length,
-  waiting: c.turns.filter((t) => t.state === "waiting").length,
-  ...importOf(c),
+  waiting: c.turns.filter((t) => t.state === "waiting" && (!mayRead || mayRead(t))).length,
+  ...(allRead(c, mayRead) ? importOf(c) : {}),
 });
 
 /** The first turn waiting for an answer whose turn it is: a combine turn only once every part of its split is answered. */
-function nextOf(turns: readonly StoredTurn[]): number | null {
+function nextOf(turns: readonly StoredTurn[], mayRead: MayRead): number | null {
   const ready = (t: StoredTurn): boolean => {
+    if (mayRead && !mayRead(t)) return false;
     if (t.kind !== "combine") return true;
     const parts = turns.filter((p) => p.kind === "part" && p.split?.group === t.split?.group);
-    return parts.length > 0 && parts.every((p) => p.state === "answered");
+    return parts.length > 0 && parts.every((p) => p.state === "answered" && (!mayRead || mayRead(p)));
   };
   return turns.find((t) => t.state === "waiting" && ready(t))?.n ?? null;
 }
 
-/** A conversation as its owner gets it, field by field: what only the server uses (a part's selector, picked docs) stays here. */
-export function publicConversation(c: StoredConversation): BmoConversation {
+/** A turn as its owner gets it. `all`: the turns of its conversation. */
+function publicTurn(t: StoredTurn, all: readonly StoredTurn[]): BmoConversationTurn {
+  const s = t.selectors;
+  return {
+    n: t.n,
+    kind: t.kind,
+    state: t.state,
+    question: s.text ?? "",
+    ...(t.split ? { split: t.split } : {}),
+    ...(s.refs ? { refs: s.refs } : {}),
+    ...(s.diagram !== undefined ? { diagram: s.diagram } : {}),
+    ...(s.lens !== undefined ? { lens: s.lens } : {}),
+    ...(s.include ? { include: s.include } : {}),
+    ...(t.estTokens !== undefined ? { estTokens: t.estTokens } : {}),
+    ...(t.answer ? { answer: t.answer } : {}),
+    ...(t.file ? { proposal: proposalOf(t.file, t.warnings ?? []) } : {}),
+    ...(isOutdated(t, all) ? { outdated: true as const } : {}),
+    ...(t.at !== undefined ? { at: t.at } : {}),
+    ...(t.hash !== undefined ? { hash: t.hash } : {}),
+    ...(t.template !== undefined ? { template: t.template } : {}),
+    ...(t.provider !== undefined ? { provider: t.provider } : {}),
+    ...(t.model !== undefined ? { model: t.model } : {}),
+    ...(t.version !== undefined ? { version: t.version } : {}),
+    ...(t.limits !== undefined ? { limits: t.limits } : {}),
+    ...(t.leftOut ? { leftOut: t.leftOut } : {}),
+    ...(t.problem ? { problem: t.problem } : {}),
+  };
+}
+
+/**
+ * A conversation as its owner gets it, field by field: what only the server uses (a part's selector, picked docs) stays here. Of a turn that
+ * they may not read now there is its place alone: an answer, and the names of what a question was about, can tell of hidden parts.
+ */
+export function publicConversation(c: StoredConversation, mayRead: MayRead = null): BmoConversation {
   return {
     id: c.id,
-    title: c.title,
+    title: allRead(c, mayRead) ? c.title : NOT_SHOWN_TITLE,
     task: c.task,
     version: c.version,
     created: c.created,
     updated: c.updated,
-    turns: c.turns.map((t) => {
-      const s = t.selectors;
-      return {
-        n: t.n,
-        kind: t.kind,
-        state: t.state,
-        question: s.text ?? "",
-        ...(t.split ? { split: t.split } : {}),
-        ...(s.refs ? { refs: s.refs } : {}),
-        ...(s.diagram !== undefined ? { diagram: s.diagram } : {}),
-        ...(s.lens !== undefined ? { lens: s.lens } : {}),
-        ...(s.include ? { include: s.include } : {}),
-        ...(t.estTokens !== undefined ? { estTokens: t.estTokens } : {}),
-        ...(t.answer ? { answer: t.answer } : {}),
-        ...(t.file ? { proposal: proposalOf(t.file, t.warnings ?? []) } : {}),
-        ...(isOutdated(t, c.turns) ? { outdated: true as const } : {}),
-        ...(t.at !== undefined ? { at: t.at } : {}),
-        ...(t.hash !== undefined ? { hash: t.hash } : {}),
-        ...(t.template !== undefined ? { template: t.template } : {}),
-        ...(t.provider !== undefined ? { provider: t.provider } : {}),
-        ...(t.model !== undefined ? { model: t.model } : {}),
-        ...(t.version !== undefined ? { version: t.version } : {}),
-        ...(t.limits !== undefined ? { limits: t.limits } : {}),
-        ...(t.leftOut ? { leftOut: t.leftOut } : {}),
-        ...(t.problem ? { problem: t.problem } : {}),
-      };
+    turns: c.turns.flatMap((t, i): BmoConversationTurn[] => {
+      if (!mayRead || mayRead(t)) return [publicTurn(t, c.turns)];
+      // One place for all the turns of a question that was split: they are read or not read together.
+      const first = c.turns.findIndex((x) => x === t || (x.split !== undefined && x.split.group === t.split?.group && !mayRead(x))) === i;
+      return first ? [{ n: t.n, kind: "ask", state: "answered", question: NOT_SHOWN, notShown: true }] : [];
     }),
-    next: nextOf(c.turns),
-    ...importOf(c),
+    next: nextOf(c.turns, mayRead),
+    ...(allRead(c, mayRead) ? importOf(c) : {}),
   };
 }
 
@@ -924,8 +949,9 @@ function shared(texts: readonly string[], max: number): string[] {
  * The earlier turns that go into the prompt of a turn, oldest first and within the ask limits: per answered question what the
  * person asked and what BMO answered; for a split its combined answer, or while there is none the answers its parts gave.
  * `beforeGroupOf`: the turn the prompt is for. What stands before its question counts, so every part of a split gets the same.
+ * A turn that the person may not read now is not sent on.
  */
-export function earlierTurns(c: StoredConversation, beforeGroupOf?: number): BmoTurn[] {
+export function earlierTurns(c: StoredConversation, beforeGroupOf?: number, mayRead: MayRead = null): BmoTurn[] {
   const forTurn = c.turns.find((t) => t.n === beforeGroupOf);
   const end = forTurn ? (forTurn.split?.group ?? forTurn.n) : (beforeGroupOf ?? Infinity);
   const out: BmoTurn[] = [];
@@ -935,7 +961,7 @@ export function earlierTurns(c: StoredConversation, beforeGroupOf?: number): Bmo
     if (start >= end || seen.has(start)) continue;
     seen.add(start);
     const answered = c.turns.filter((x) => (x.split?.group ?? x.n) === start && x.answer);
-    if (!answered.length) continue;
+    if (!answered.length || (mayRead && !answered.every(mayRead))) continue;
     const texts = (kind: "combine" | "other") =>
       answered
         .filter((x) => (x.kind === "combine") === (kind === "combine"))

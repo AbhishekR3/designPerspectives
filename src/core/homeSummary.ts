@@ -2,26 +2,40 @@
  * The home page summary (HUB-03): a card per project, what needs a look, what is being watched,
  * the latest decisions, and (in a hub) how the shared catalog is used. Read-only; computed from
  * each project's main model, cached by its revision, its drafts and the files of its code import.
+ *
+ * A person whose role in a project has a "Cannot see" list gets that project's card, and every line about it, of what they see there
+ * (Wave 19, SEC-04), cached for that rule.
  */
 
 import fs from "node:fs";
 import path from "node:path";
-import { wrongAssumptionIds } from "./checklist.js";
+import { projectRefs, type RefSources } from "./attachmentRefs.js";
+import { AttachmentStore, attachmentsPath } from "./attachments.js";
+import { checklistPath, ChecklistStore, wrongAssumptionIds } from "./checklist.js";
 import { decisionSummary } from "./decisions.js";
+import { indexOrNull } from "./designReview.js";
 import { diagram as staticDiagram } from "./diagrams.js";
-import { NO_CODE } from "./codeFiles.js";
+import { diskCodeOf, NO_CODE } from "./codeFiles.js";
+import { ownFolderTest } from "./codeView.js";
 import type { Drafts } from "./drafts.js";
+import { computeFindings } from "./findingChecks.js";
 import { logFor } from "./git.js";
+import { repositoryOf } from "./gitPlace.js";
+import type { HiddenOf } from "./history.js";
 import { listFlows } from "./flows.js";
 import { logError } from "./logContext.js";
 import { buildIndex, CATALOG_KEY, getProps } from "./modelEdits.js";
-import { checkProject } from "./cliReports.js";
+import { checkProject, type CheckResult } from "./cliReports.js";
 import { noticeScope } from "./notices.js";
-import type { Project } from "./project.js";
+import type { ModelSource, Project } from "./project.js";
+import { readRules } from "./rules/settings.js";
+import { SeenPlaces } from "./seenPlaces.js";
+import type { Sight } from "./visibleModel.js";
 import { importDir, REVIEWS_DIR } from "../import/lastImport.js";
 import { decisionFlags, isoDay } from "../shared/decisionAlerts.js";
+import { CANNOT_FILTER, HIDDEN_COMMIT } from "../shared/hidingWords.js";
 import { inTheNumber } from "../shared/rules.js";
-import { KEY_CODE_RULES, type AttentionItem, type DecisionSummary, type HomeSummary, type ProjectCard, type Thumb, type WatchItem } from "../shared/types.js";
+import { KEY_CODE_RULES, type AttentionItem, type DecisionSummary, type DraftInfo, type HomeSummary, type ProjectCard, type Thumb, type WatchItem } from "../shared/types.js";
 
 /** One project as the home page sees it. `load` throws when the model cannot be read. */
 export interface HomeProject {
@@ -30,7 +44,19 @@ export interface HomeProject {
   catalog: boolean;
   /** The project folder: the home page keys each card's notices by a hash of it (`noticeScope`). */
   root: string;
-  load(): { project: Project; drafts: Drafts };
+  /** The person's role there has a rule: why a project cannot be read is then not said, since the reason can name any part of it. */
+  inPart?: boolean;
+  /** `seen`: with `inPart`, what they see of it. */
+  load(): { project: Project; drafts: Drafts; seen?: SeenAtHome | null };
+}
+
+/** What a person with a rule sees of a project, as its server knows it. */
+export interface SeenAtHome {
+  sight: Sight;
+  /** Who they are: a draft of their own keeps its title and its ID in their lists (`Drafts.info`). */
+  person: string | null;
+  /** What refers to a stored file, for the checks. */
+  refSources(): RefSources;
 }
 
 const THUMB_W = 240;
@@ -51,9 +77,11 @@ interface CardResult {
   problem?: string;
   decisions: DecisionSummary[];
   texts: Texts;
-  project: Project | null;
+  /** The main model, as the person sees it. */
+  main: ModelSource | null;
 }
-const cardCache = new WeakMap<Project, { key: string; card: ProjectCard; texts: Texts }>();
+/** By the project or, for a person with a rule, by its sight, which is one for each rule. */
+const cardCache = new WeakMap<Project | Sight, { key: string; card: ProjectCard; texts: Texts }>();
 const logCache = new Map<string, { at: number; v: ProjectCard["lastCommit"] }>();
 
 function lastCommit(dir: string): ProjectCard["lastCommit"] {
@@ -65,11 +93,20 @@ function lastCommit(dir: string): ProjectCard["lastCommit"] {
   return v;
 }
 
+/** The same for a person who cannot see a part of one or more projects: the commit can be of any that its repository holds. */
+function shownCommit(dir: string, hidden: readonly HiddenOf[]): ProjectCard["lastCommit"] {
+  const last = lastCommit(dir);
+  if (!last || !hidden.length) return last;
+  const common = repositoryOf(dir);
+  const partial = hidden.some((h) => (common === null || h.repositories.includes(common)) && h.partial(last.sha));
+  return partial ? { ...last, subject: HIDDEN_COMMIT } : last;
+}
+
 /** The landscape as boxes and lines scaled into a small frame (stored positions; a grid where there are none). */
-export function thumbnail(project: Project): Thumb | null {
+export function thumbnail(main: Pick<ModelSource, "workspace" | "sidecar">): Thumb | null {
   let d;
   try {
-    d = staticDiagram(project.workspace, "landscape", project.sidecar, NO_CODE);
+    d = staticDiagram(main.workspace, "landscape", main.sidecar, NO_CODE);
   } catch {
     return null;
   }
@@ -107,10 +144,42 @@ export function thumbnail(project: Project): Thumb | null {
 }
 
 /** The decision summaries, read afresh each time: the checklist (assumptions marked wrong) is not part of the model's revision. */
-const summaries = (project: Project): DecisionSummary[] => {
-  const wrong = wrongAssumptionIds(project.root);
-  return project.decisions.map((d) => decisionSummary(d, wrong));
+const summaries = (root: string, main: ModelSource): DecisionSummary[] => {
+  const wrong = wrongAssumptionIds(root);
+  return main.decisions.map((d) => decisionSummary(d, wrong));
 };
+
+/** What the card says of the checks: the problems of the model and its drafts, and the findings. */
+type Checks = Pick<CheckResult, "modelErrors" | "findings" | "notChecked">;
+
+/**
+ * `checkProject` for a person with a rule: the problems of main and of each draft as they see them, and the findings of the whole main model
+ * without those that tell of something hidden.
+ */
+function checksSeen(project: Project, places: SeenPlaces, { sight, person, refSources }: SeenAtHome, drafts: Drafts, draftList: readonly DraftInfo[]): Checks {
+  const modelErrors = [...places.main.loadErrors];
+  for (const { id, title } of draftList) {
+    const draft = places.draft(drafts.named(id, sight, person));
+    modelErrors.push(...(draft ? draft.loadErrors.map((e) => `Draft "${title}": ${e}`) : [`Draft "${title}" cannot be read.`]));
+  }
+  const { workspace, decisions, decisionsDir, sidecar, root } = project;
+  const source = diskCodeOf(project);
+  const { items, notChecked } = computeFindings({
+    workspace,
+    decisions,
+    decisionsDir,
+    index: indexOrNull(workspace),
+    rules: readRules(sidecar),
+    tagGroups: sidecar.tagGroups,
+    characteristics: sidecar.characteristics,
+    hidden: places.main.hidden,
+    code: { source, own: ownFolderTest(project, source) },
+    scan: { root },
+    attachments: { store: new AttachmentStore(attachmentsPath(root), { readOnly: true }), sources: { ...refSources(), titleOf: (id) => drafts.nameFor(id, sight, person).title }, refs: projectRefs },
+    checklist: { open: () => new ChecklistStore(checklistPath(root), { readOnly: true }) },
+  });
+  return { modelErrors, findings: items.map((i) => i.finding), notChecked };
+}
 
 /** The state of the code import's own files, which some rules read: the form, the scan and the levels marked final, and the review of each import draft. */
 function importStamp(modelDir: string): string {
@@ -133,35 +202,43 @@ function importStamp(modelDir: string): string {
 const NO_TEXTS: Texts = { errors: [], findings: { titles: [], keyCodeUnchecked: false }, drafts: [] };
 
 /** A project's card and its decision summaries. One that cannot be made is a card that says so: the other projects of the hub stay readable. */
-export function projectCard(p: HomeProject): CardResult {
+export function projectCard(p: HomeProject, hidden: readonly HiddenOf[] = []): CardResult {
   try {
-    return readCard(p);
+    return readCard(p, hidden);
   } catch (e) {
     // Everybody who can open the project reads the card, and the message can name a path of this computer.
     logError(`The home page could not read the project "${p.id}":`, e);
     const problem = "dp stopped while it read this project. The server log says why.";
-    return { card: errorCard(p, problem), problem, decisions: [], texts: NO_TEXTS, project: null };
+    return { card: errorCard(p, problem), problem, decisions: [], texts: NO_TEXTS, main: null };
   }
 }
 
 /** The card, cached until the model, the drafts or the code import of the project change. */
-function readCard(p: HomeProject): CardResult {
+function readCard(p: HomeProject, hidden: readonly HiddenOf[]): CardResult {
+  const cannot = (said: string, problem: string): CardResult => ({ card: errorCard(p, said), problem, decisions: [], texts: NO_TEXTS, main: null });
   let project: Project;
   let drafts: Drafts;
+  let seen: SeenAtHome | null | undefined;
   try {
-    ({ project, drafts } = p.load());
+    ({ project, drafts, seen } = p.load());
     project.reloadIfChanged();
   } catch (e) {
     const { message } = e as Error;
-    return { card: errorCard(p, message), problem: `The model cannot be loaded: ${message}`, decisions: [], texts: NO_TEXTS, project: null };
+    return p.inPart ? cannot(CANNOT_FILTER, CANNOT_FILTER) : cannot(message, `The model cannot be loaded: ${message}`);
   }
-  const draftList = drafts.list();
-  const key = `${project.revision}|${draftList.map((d) => `${d.id}:${d.behind}`).join(",")}|${importStamp(project.dir)}`;
-  const hit = cardCache.get(project);
-  if (hit?.key === key) return { card: { ...hit.card, lastCommit: lastCommit(project.dir) }, decisions: summaries(project), texts: hit.texts, project };
+  const places = seen && new SeenPlaces(seen.sight, project, drafts);
+  if (places?.main.hidden.everything) return cannot(CANNOT_FILTER, CANNOT_FILTER);
+  const main = places?.main ?? project;
+  const draftList = drafts.list(seen?.sight, seen?.person);
+  // For a person with a rule the title of a draft can change with what is in it.
+  const drawn = (d: DraftInfo): string => (seen ? JSON.stringify([d.id, d.behind, d.title]) : `${d.id}:${d.behind}`);
+  const key = `${project.revision}|${draftList.map(drawn).join(",")}|${importStamp(project.dir)}`;
+  const cached = seen?.sight ?? project;
+  const hit = cardCache.get(cached);
+  if (hit?.key === key) return { card: { ...hit.card, lastCommit: shownCommit(project.dir, hidden) }, decisions: summaries(project.root, main), texts: hit.texts, main };
 
-  const ws = project.workspace;
-  let counts: ProjectCard["counts"] = { people: 0, systems: 0, containers: 0, components: 0, relationships: 0, flows: 0, decisions: project.decisions.length };
+  const ws = main.workspace;
+  let counts: ProjectCard["counts"] = { people: 0, systems: 0, containers: 0, components: 0, relationships: 0, flows: 0, decisions: main.decisions.length };
   let linked = 0;
   try {
     const idx = buildIndex(ws);
@@ -177,7 +254,7 @@ function readCard(p: HomeProject): CardResult {
   } catch {
     /* duplicate IDs: reported as an error below */
   }
-  const check = checkProject(project);
+  const check: Checks = seen && places ? checksSeen(project, places, seen, drafts, draftList) : checkProject(project);
   // The same number as the Findings button and the bell. The problems of the model have their own item, so nothing is counted twice.
   const open = check.findings.filter((f) => !f.acknowledged && inTheNumber(f));
   // The item names one: a problem before a warning.
@@ -193,10 +270,11 @@ function readCard(p: HomeProject): CardResult {
     drafts: { open: draftList.length, behind: draftList.filter((d) => d.behind > 0).length },
     problems: { errors: check.modelErrors.length, warnings: open.length },
     lastCommit: null,
-    thumb: thumbnail(project),
+    thumb: thumbnail(main),
     noticeScope: noticeScope(p.root),
+    ...(seen ? { partial: true as const } : {}),
   };
-  const decisions = summaries(project);
+  const decisions = summaries(project.root, main);
   // Problems and drafts behind main are listed under "Needs attention".
   const texts: Texts = {
     errors: check.modelErrors,
@@ -204,8 +282,8 @@ function readCard(p: HomeProject): CardResult {
     findings: { titles, keyCodeUnchecked: check.notChecked.some((n) => n.rules.includes(KEY_CODE_RULES.fileMissing)) },
     drafts: draftList.filter((d) => d.behind > 0).map((d) => ({ id: d.id, title: d.title, behind: d.behind })),
   };
-  cardCache.set(project, { key, card, texts });
-  return { card: { ...card, lastCommit: lastCommit(project.dir) }, decisions, texts, project };
+  cardCache.set(cached, { key, card, texts });
+  return { card: { ...card, lastCommit: shownCommit(project.dir, hidden) }, decisions, texts, main };
 }
 
 function errorCard(p: HomeProject, error: string): ProjectCard {
@@ -222,6 +300,7 @@ function errorCard(p: HomeProject, error: string): ProjectCard {
     lastCommit: null,
     thumb: null,
     noticeScope: noticeScope(p.root),
+    ...(p.inPart ? { partial: true as const } : {}),
   };
 }
 
@@ -231,12 +310,12 @@ const addDays = (day: string, n: number) => {
   return isoDay(d);
 };
 
-/** Everything the home page shows. `extra`: attention items from the shared catalog (hub). */
+/** Everything the home page shows. `extra`: attention items from the shared catalog (hub), and what the person cannot see of each project where their role has a rule. */
 export function homeSummary(
   name: string,
   mode: "single" | "hub",
   projects: HomeProject[],
-  extra: { attention?: AttentionItem[]; shared?: HomeSummary["shared"]; catalogUpdates?: HomeSummary["catalogUpdates"] } = {},
+  extra: { attention?: AttentionItem[]; shared?: HomeSummary["shared"]; catalogUpdates?: HomeSummary["catalogUpdates"]; hidden?: readonly HiddenOf[] } = {},
 ): HomeSummary {
   const today = isoDay();
   const soon = addDays(today, WATCH_DAYS);
@@ -246,9 +325,9 @@ export function homeSummary(
   const decisions: HomeSummary["decisions"] = [];
 
   for (const p of projects) {
-    const { card, problem, decisions: decs, texts, project } = projectCard(p);
+    const { card, problem, decisions: decs, texts, main } = projectCard(p, extra.hidden);
     cards.push(card);
-    if (problem !== undefined || !project) {
+    if (problem !== undefined || !main) {
       attention.push({ kind: "errors", severity: "error", project: p.id, text: problem ?? "", target: null });
       continue;
     }
@@ -300,7 +379,7 @@ export function homeSummary(
       if (d.kind === "time-boxed" && d.expires > today && d.expires <= soon) watch.push({ project: p.id, decision: d.id, title: d.title, kind: "expires", text: "Expires", date: d.expires });
     }
     // Open triggers need the full records.
-    for (const d of project.decisions) {
+    for (const d of main.decisions) {
       if (d.error !== undefined || (d.status !== "accepted" && d.status !== "proposed")) continue;
       for (const t of d.triggers)
         if (!t.met) watch.push({ project: p.id, decision: d.id, title: d.title, kind: "trigger", text: t.alternative ? `${t.text} (→ ${t.alternative})` : t.text, date: null });

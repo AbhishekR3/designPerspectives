@@ -11,13 +11,18 @@ import { checkSettingsText, readSettingsText, writeSettingsText } from "../../as
 import { CODE_OFF_FOR_OTHERS, problemSaid, type CodeProblem } from "../../core/codeFolder.js";
 import { ModelError } from "../../core/modelEdits.js";
 import type { Fetch } from "../../core/util.js";
-import { catalogEntries, sharedUsage } from "../../core/catalog.js";
+import { catalogEntries, sharedUsage, type UsageProject } from "../../core/catalog.js";
+import { indexOrNull } from "../../core/designReview.js";
 import { homeSummary, type HomeProject } from "../../core/homeSummary.js";
-import { history, noCommitYet, uncommitted } from "../../core/history.js";
+import { allHiddenOf, hiddenOf, history, noCommitYet, uncommitted, type HiddenOf } from "../../core/history.js";
 import type { GitModels } from "../../core/git.js";
 import { projectNotices } from "../../core/notices.js";
 import { CANNOT_FILTER } from "../../shared/hidingWords.js";
-import type { Project } from "../../core/project.js";
+import { ARCH_DIR, type Project } from "../../core/project.js";
+import { usedRoles } from "../../core/roles.js";
+import type { HideRule } from "../../core/visibility.js";
+import { sightOf, type Sight } from "../../core/visibleModel.js";
+import type { Workspace } from "../../core/workspace.js";
 import type {
   CredentialBackupAnswer,
   CredentialRestoreAnswer,
@@ -31,11 +36,11 @@ import type {
   AttentionItem,
   SharedUsage,
 } from "../../shared/types.js";
-import { actingAs, decide, heldHub, signedOutWho, type Who } from "../auth.js";
+import { actingAs, decide, heldHub, ROLES_BROKEN, ruleOf, signedOutWho, type Who } from "../auth.js";
 import type { Auth } from "../auth.js";
 import type { Ctx } from "../routeContext.js";
 import { HttpError, objBody } from "../routeContext.js";
-import { noticeQuery, signedOutNames } from "./notices.js";
+import { noticeQuery, noticeStores, signedOutNames } from "./notices.js";
 
 /** One project of the hub; `ctx()` builds it on first use and throws when its model cannot be loaded. */
 export interface HubEntry {
@@ -79,25 +84,85 @@ export function visibleEntries(hub: HubCtx, c: Context): HubEntry[] {
 }
 
 /** Bring the catalog's shared fields into the projects the person may open, and only those (HUB-07). */
-const syncVisible = (hub: HubCtx, c: Context): void => hub.sync?.(visibleEntries(hub, c).map((e) => e.id));
+const syncVisible = (hub: HubCtx, visible: HubEntry[]): void => hub.sync?.(visible.map((e) => e.id));
 
-/** Every loadable project's main model that the user may see; the catalog's definitions are used either way. */
-function usageOf(hub: HubCtx, c: Context): SharedUsage {
-  const projects: { id: string; ws: import("../../core/workspace.js").Workspace }[] = [];
-  let catalog = null;
-  const seen = new Set(visibleEntries(hub, c).map((e) => e.id));
+/**
+ * What someone (null: sign-in is off) cannot see of a project they may open, or of the catalog; null: they see everything. Someone who may
+ * not open the catalog itself gets its definitions whole, as everybody does whose projects use them. "unknown": its roles cannot be read,
+ * so nobody can tell who has a rule there.
+ */
+function ruleAt(hub: Pick<HubCtx, "auth" | "mode">, name: string | null | undefined, e: HubEntry): HideRule | "unknown" | null {
+  const known = hub.auth.roleAndRule(name, placeOf(hub, e).id, e.root);
+  return known ? known.rule : name && usedRoles(e.root).problem !== null ? "unknown" : null;
+}
+
+/** The catalog's main model as the person named `name` sees it (null: sign-in is off). Null without a catalog; throws when it cannot be loaded, or nobody can tell what they may see. */
+export function catalogSeen(hub: Pick<HubCtx, "auth" | "mode" | "entries">, name: string | null | undefined): Workspace | null {
+  const e = hub.entries().find((x) => x.catalog);
+  if (!e) return null;
+  const { project } = e.ctx();
+  const rule = ruleAt(hub, name, e);
+  if (rule === "unknown") throw new HttpError(403, ROLES_BROKEN);
+  return (rule ? sightOf(project, rule).see(project) : project).workspace;
+}
+
+/** What the shared usage is worked out from: every loadable project's main model that the user may open, and the catalog's definitions either way, each as they see it. */
+interface UsageModels {
+  projects: UsageProject[];
+  catalog: Workspace | null;
+  /** For each of them where their role has a rule: the elements they see there, none when that cannot be told. */
+  parts: Map<string, ReadonlySet<string>>;
+}
+
+function usageModels(hub: HubCtx, c: Context, visible: HubEntry[]): UsageModels {
+  const out: UsageModels = { projects: [], catalog: null, parts: new Map() };
+  const name = whoOf(hub, c).user?.name;
+  const open = new Set(visible.map((e) => e.id));
   for (const e of hub.entries()) {
-    if (!e.catalog && !seen.has(e.id)) continue;
+    if (!e.catalog && !open.has(e.id)) continue;
+    const rule = ruleAt(hub, name, e);
+    if (rule) out.parts.set(e.id, new Set());
+    if (rule === "unknown") continue;
     try {
       const p = e.ctx().project;
       p.reloadIfChanged();
-      if (e.catalog) catalog = p.workspace;
-      else projects.push({ id: e.id, ws: p.workspace });
+      const ws = (rule ? sightOf(p, rule).see(p) : p).workspace;
+      if (rule) out.parts.set(e.id, new Set(indexOrNull(ws)?.elements.keys()));
+      if (e.catalog) out.catalog = ws;
+      else out.projects.push({ id: e.id, ws });
     } catch {
       /* a project that cannot load is reported on its card */
     }
   }
-  return sharedUsage(projects, catalog);
+  return out;
+}
+
+const usageOf = (hub: HubCtx, { projects, catalog, parts }: UsageModels): SharedUsage => sharedUsage(projects, catalog, parts.has(hub.catalogId ?? ""));
+
+/** The newest catalog changes that reached a project the person may open, without the entries and the copies they do not see. */
+function updatesSeen(hub: HubCtx, visible: HubEntry[], { parts }: UsageModels): CatalogUpdate[] {
+  const open = new Set(visible.map((e) => e.id));
+  const sees = (project: string, id: string): boolean => parts.get(project)?.has(id) ?? true;
+  return (hub.updates?.() ?? [])
+    .filter((u) => sees(hub.catalogId ?? "", u.catalogId))
+    .map((u) => ({ ...u, projects: u.projects.filter((p) => open.has(p.project) && sees(p.project, p.elementId)) }))
+    .filter((u) => u.projects.length)
+    .slice(0, 10);
+}
+
+/** What the person cannot see in each project where their role has a rule: a commit can be of several projects of a hub. */
+function hiddenParts(hub: HubCtx, c: Context, visible: HubEntry[]): HiddenOf[] {
+  return visible.flatMap((e): HiddenOf[] => {
+    const who = whoIn(hub, c, placeOf(hub, e));
+    if (ruleOf(who) === null) return [];
+    try {
+      const x = e.ctx();
+      const sight = x.sightFor(who);
+      return sight ? [hiddenOf(x.project, x.gitModels, sight)] : [];
+    } catch {
+      return [allHiddenOf(path.join(e.root, ARCH_DIR))]; // it cannot be loaded
+    }
+  });
 }
 
 /** "Needs attention" items and the home page's numbers from the shared usage. */
@@ -165,7 +230,7 @@ export function whoIn(hub: HubCtx, c: Context, p: { id: string | null; root: str
 }
 
 /** The project of an entry as `whoIn` takes it. */
-export const placeOf = (hub: HubCtx, e: Pick<HubEntry, "id" | "root">): { id: string | null; root: string } => ({ id: hub.mode === "hub" ? e.id : null, root: e.root });
+export const placeOf = (hub: Pick<HubCtx, "mode">, e: Pick<HubEntry, "id" | "root">): { id: string | null; root: string } => ({ id: hub.mode === "hub" ? e.id : null, root: e.root });
 
 /** Whether the caller has a rule in any project they may open: then a route of the hub that is not filtered is refused to them (readFilters.ts). */
 export function ruleAnywhere(hub: HubCtx, c: Context): boolean {
@@ -222,7 +287,7 @@ export function hubInfo(hub: HubCtx, c: Context): HubInfo {
 
 export function registerHub(app: Hono, hub: HubCtx): void {
   app.get("/api/hub", (c) => {
-    syncVisible(hub, c);
+    syncVisible(hub, visibleEntries(hub, c));
     return c.json(hubInfo(hub, c));
   });
 
@@ -238,24 +303,27 @@ export function registerHub(app: Hono, hub: HubCtx): void {
     });
 
   app.get("/api/home", (c) => {
-    const projects: HomeProject[] = visibleEntries(hub, c).map((e) => ({
-      id: e.id,
-      name: e.name,
-      catalog: e.catalog,
-      root: e.root,
-      load: () => {
-        const x = e.ctx();
-        return { project: x.project, drafts: x.drafts };
-      },
-    }));
+    const visible = visibleEntries(hub, c);
+    const projects: HomeProject[] = visible.map((e) => {
+      const who = whoIn(hub, c, placeOf(hub, e));
+      return {
+        id: e.id,
+        name: e.name,
+        catalog: e.catalog,
+        root: e.root,
+        inPart: ruleOf(who) !== null,
+        load: () => {
+          const x = e.ctx();
+          const sight = x.sightFor(who);
+          return { project: x.project, drafts: x.drafts, seen: sight && { sight, person: who.user?.name ?? null, refSources: x.refSources } };
+        },
+      };
+    });
     // In a hub, the catalog's own card comes last and its problems show like any project's.
-    syncVisible(hub, c);
-    const seen = new Set(projects.map((p) => p.id));
-    const catalogUpdates = (hub.updates?.() ?? [])
-      .map((u) => ({ ...u, projects: u.projects.filter((p) => seen.has(p.project)) }))
-      .filter((u) => u.projects.length)
-      .slice(0, 10);
-    return c.json(homeSummary(hub.name(), hub.mode, projects, { ...usageAttention(usageOf(hub, c)), catalogUpdates }));
+    syncVisible(hub, visible);
+    const models = usageModels(hub, c, visible);
+    const catalogUpdates = updatesSeen(hub, visible, models);
+    return c.json(homeSummary(hub.name(), hub.mode, projects, { ...usageAttention(usageOf(hub, models)), catalogUpdates, hidden: hiddenParts(hub, c, visible) }));
   });
 
   /**
@@ -275,10 +343,7 @@ export function registerHub(app: Hono, hub: HubCtx): void {
         const x = e.ctx();
         x.project.reloadIfChanged();
         const r = projectNotices({
-          project: x.project,
-          drafts: x.drafts,
-          comments: x.comments,
-          checklist: x.checklist.list(),
+          ...noticeStores(x, x.sightFor(whoIn(hub, c, placeOf(hub, e))), user?.name ?? null),
           me: user ? [user.name] : signedOutNames(q.me, x.gitName()),
           signedIn: !!user,
           since: q.since,
@@ -294,39 +359,48 @@ export function registerHub(app: Hono, hub: HubCtx): void {
 
   /** The shared catalog's elements (empty without a catalog), for "add from the catalog" and "link". */
   app.get("/api/catalog", (c) => {
-    const cat = hub.entries().find((e) => e.catalog);
-    return c.json(cat ? catalogEntries(cat.ctx().project.workspace) : []);
+    const catalog = catalogSeen(hub, whoOf(hub, c).user?.name);
+    return c.json(catalog ? catalogEntries(catalog) : []);
   });
 
   /** Git history of the projects' models (DRF-06): `?project=<id>` for one, `?limit=` (default 20, at most 100). */
   app.get("/api/history", (c) => {
     const want = c.req.query("project") || null;
     const limit = Math.max(1, Math.min(100, Number(c.req.query("limit")) || 20));
-    const list: { id: string; project: Project; models: GitModels; mayCommit: boolean }[] = [];
+    const list: { id: string; project: Project; models: GitModels; mayCommit: boolean; sight: Sight | null }[] = [];
+    // One commit can change several projects: what a person cannot see in any of them counts, also in one that was not asked for.
+    const hidden: HiddenOf[] = [];
     for (const e of visibleEntries(hub, c)) {
-      if (want && e.id !== want) continue;
+      const asked = !want || e.id === want;
+      const who = whoIn(hub, c, placeOf(hub, e));
+      const inPart = ruleOf(who) !== null;
+      if (!asked && !inPart) continue;
       try {
         const x = e.ctx();
-        const who = whoIn(hub, c, { id: hub.mode === "hub" ? e.id : null, root: e.root });
-        list.push({ id: e.id, project: x.project, models: x.gitModels, mayCommit: decide("commit", who, "main") === null });
+        const sight = x.sightFor(who);
+        if (sight) hidden.push(hiddenOf(x.project, x.gitModels, sight));
+        if (asked) list.push({ id: e.id, project: x.project, models: x.gitModels, mayCommit: decide("commit", who, "main") === null, sight });
       } catch {
-        /* cannot be loaded */
+        // It cannot be loaded.
+        if (inPart) hidden.push(allHiddenOf(path.join(e.root, ARCH_DIR)));
       }
     }
     if (want && !list.length) throw new HttpError(404, `No project "${want}".`);
     return c.json({
       projects: list.map((p) => {
-        const changes = uncommitted(p.project, p.models);
-        return { project: p.id, git: !!p.models.get(), uncommitted: changes, noCommitYet: changes === null && noCommitYet(p.models), mayCommit: p.mayCommit };
+        const changes = uncommitted(p.project, p.models, p.sight);
+        const row = { project: p.id, git: !!p.models.get(), uncommitted: changes, noCommitYet: changes === null && noCommitYet(p.models), mayCommit: p.mayCommit };
+        return p.sight ? { ...row, partial: true as const } : row;
       }),
-      commits: history(list, limit),
+      commits: history(list, limit, hidden),
     } satisfies HistoryList);
   });
 
   /** Who uses which shared element and which data, across the projects (one project when not a hub). */
   app.get("/api/catalog/usage", (c) => {
-    syncVisible(hub, c);
-    return c.json(usageOf(hub, c));
+    const visible = visibleEntries(hub, c);
+    syncVisible(hub, visible);
+    return c.json(usageOf(hub, usageModels(hub, c, visible)));
   });
 }
 

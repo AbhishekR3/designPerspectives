@@ -15,9 +15,10 @@ function named(names: readonly string[], total: number): string {
   return `: ${listed(names)}${total > names.length ? ` and ${total - names.length} more` : ""}`;
 }
 
-/** The commit, its branch, and how many files are in it. */
+/** The commit, its branch, and how many files are in it (for a person who does not see the whole project: only the first two). */
 export function committedText(c: CommitDone): string {
   const where = `${c.sha.slice(0, 7)} on ${nameInLine(c.branch)}`;
+  if (c.partial) return `Committed as ${where}.`;
   if (c.files === null) return `${c.problem ? `A new commit is there: ${where}.` : `Committed as ${where}.`} dp could not read what is in it.`;
   return c.problem ? `A new commit is there: ${where}, with ${files(c.files)}.` : `Committed ${files(c.files)} as ${where}.`;
 }

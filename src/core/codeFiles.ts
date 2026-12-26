@@ -75,6 +75,13 @@ export interface CodeSource {
    */
   resolved?(rel: string): string | null;
   /**
+   * What `resolved` does not say, for a reader that must not be led to a closed file (`closedCode`, codeView.ts): a file that a draft
+   * plans at a path that is, or lies behind, a link in the code folder is an edit of the file the link leads to; and what a git version
+   * gives for a link is the path it points to. The path it really is, relative to the code root; null when that cannot be told; undefined
+   * when `resolved` says all there is.
+   */
+  leadsTo?(rel: string): string | null | undefined;
+  /**
    * The files of the source, relative to the root, sorted (plain string order), in one listing (Wave 5a: code search and the
    * key-code checks): files only, no dot path that `dots` does not cover, nothing inside a SKIP_DIRS folder below `under`, at
    * most `max` (default FILES_MAX). Optional: `filesOf` walks a source without it through `list`. The code folder walks each real folder once
@@ -746,8 +753,9 @@ export class CodePlan {
   /** Drop the planned edit of one file. */
   revert(rel: string): void {
     const files = this.files();
-    files.delete(rel);
-    fs.rmSync(this.contentPath(rel), { force: true });
+    const kept = this.contentPath(rel);
+    // Only what this path has: on a disk that ignores letter case it can name what is kept for another planned file, or a folder of them.
+    if (files.delete(rel)) fs.rmSync(kept, { force: true });
     this.save(files);
   }
 }
@@ -771,6 +779,10 @@ export class OverlayCode implements CodeSource {
   resolved(rel: string): string | null {
     if (this.planned.has(rel)) return rel;
     return this.base.resolved ? this.base.resolved(rel) : rel;
+  }
+  leadsTo(rel: string): string | null | undefined {
+    if (!this.planned.has(rel)) return this.base.leadsTo?.(rel);
+    return this.hasRoot ? this.base.resolved?.(rel) : null;
   }
   kind(rel: string) {
     if (isHidden(rel)) return closedDot(this.dots, rel) ? null : this.base.kind(rel);
@@ -978,6 +990,10 @@ export class GitCode implements CodeSource {
   kind(rel: string) {
     const trees = this.load();
     return trees.some((t) => t.files.has(rel)) ? "file" : trees.some((t) => t.dirs.has(rel)) ? "dir" : null;
+  }
+  /** A link or a submodule: its content is no code but the name of something, and nothing here follows it. */
+  leadsTo(rel: string): null | undefined {
+    return this.kind(rel) === "file" && !this.load().some((t) => t.blobs.has(rel)) ? null : undefined;
   }
   list(rel: string): CodeEntry[] {
     const names = new Map(this.load().flatMap((t) => [...(t.children.get(rel) ?? [])]));

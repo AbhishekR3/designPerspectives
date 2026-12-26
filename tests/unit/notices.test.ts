@@ -10,6 +10,7 @@ import { buildIndex, createElement, OWNER_KEY, setProp, updateElement } from "..
 import { computeNotices, noticeScope, NOTICE_EVENT_CAP, projectNotices, type NoticeInput, type NoticeThread } from "../../src/core/notices.js";
 import { Project } from "../../src/core/project.js";
 import type { Workspace } from "../../src/core/workspace.js";
+import { HIDDEN_TARGET } from "../../src/shared/hidingWords.js";
 import type { ChecklistItem, CommentTarget, CommentThread, DecisionSummary, DraftInfo } from "../../src/shared/types.js";
 import { demoDir, demoWs, tmpDir } from "./helpers.js";
 
@@ -101,7 +102,6 @@ function input(o: Partial<NoticeInput> = {}): NoticeInput {
     checklist: [],
     me: ["Me"],
     signedIn: false,
-    hidden: new Set(),
     since: null,
     now: NOW,
     ...o,
@@ -429,50 +429,11 @@ describe("the name of the target", () => {
   });
 });
 
-describe("hidden objects (Wave 19)", () => {
-  const hidden = new Set(["database"]);
-  const text = (target: CommentTarget, set: ReadonlySet<string> = hidden, ws: Workspace = WS) => comments({ threads: [nt(thread("Ana", 1, { target }))], hidden: set, workspace: ws })[0]!.text;
-
-  it("an element, a relationship with a hidden end and a diagram of a hidden element read 'a hidden element'", () => {
-    expect(text(el("database"))).toContain("about a hidden element:");
-    const idx = buildIndex(WS);
-    const toDb = [...idx.relationships.values()].find((r) => r.destinationId === "database")!;
-    const away = [...idx.relationships.values()].find((r) => r.sourceId !== "database" && r.destinationId !== "database")!;
-    expect(text({ type: "relationship", id: toDb.id })).toContain("about a hidden element:");
-    expect(text({ type: "relationship", id: away.id })).not.toContain("hidden");
-    for (const key of ["components-database", "code-database", "containers-database", "context-database"]) expect(text({ type: "diagram", id: key }), key).toContain("about a hidden element:");
-    expect(text({ type: "diagram", id: "components-api-application" })).not.toContain("hidden");
-    expect(text({ type: "diagram", id: "landscape" })).not.toContain("hidden");
-    expect(text(el("api-application"))).not.toContain("hidden");
-  });
-
-  it("a hidden element's name appears nowhere in the notice, also for a thread only a draft knows", () => {
-    const [x] = comments({ threads: [nt(thread("Ana", 1, { target: el("database") }))], hidden });
-    expect(JSON.stringify(x)).not.toMatch(/database/i);
-    // A draft would name an element only it has; a hidden one is never looked up.
-    const asked: CommentTarget[] = [];
-    comments({ threads: [nt(thread("Ana", 1, { target: el("database") }))], hidden, draftName: (t) => (asked.push(t), "Name") });
-    expect(asked).toEqual([]);
-  });
-
-  it("an empty hidden set hides nothing", () => {
-    expect(text(el("database"), new Set())).toContain("about Database:");
-  });
-
-  it("a decision that affects a hidden element is skipped; one that does not is kept", () => {
-    const decisions = [decision("0001", { status: "proposed", affects: ["database"] }), decision("0002", { status: "proposed", affects: ["atm"] }), decision("0003", { status: "proposed" })];
-    expect(run({ decisions, hidden }).notices.map((x) => x.subject)).toEqual(["decision:0002", "decision:0003"]);
-    expect(run({ decisions }).notices.map((x) => x.subject)).toEqual(["decision:0001", "decision:0002", "decision:0003"]);
-  });
-
-  it("a model that cannot be indexed (duplicate IDs) fails closed: every target is hidden, but only when something is hidden", () => {
-    const ws = structuredClone(WS);
-    const sys = ws.model.softwareSystems.find((s) => s.id === "internet-banking-system")!;
-    sys.containers!.push({ ...structuredClone(sys.containers![0]!) });
-    expect(() => buildIndex(ws)).toThrow();
-    expect(text(el("atm"), hidden, ws)).toContain("about a hidden element:");
-    expect(text({ type: "diagram", id: "landscape" }, hidden, ws)).toContain("about a hidden element:");
-    expect(text(el("atm"), new Set(), ws)).not.toContain("hidden");
+describe("a target that nothing the person sees has (Wave 19)", () => {
+  it("is told in the words the input has for it, else as an object that is not in the main model", () => {
+    const threads = [nt(thread("Ana", 1, { target: el("vault") }))];
+    expect(comments({ threads, unknown: HIDDEN_TARGET })[0]!.text).toContain(`about ${HIDDEN_TARGET}:`);
+    expect(comments({ threads })[0]!.text).toContain("about an object not in the main model:");
   });
 });
 
@@ -643,8 +604,8 @@ describe("projectNotices on a project folder", () => {
     const drafts = new Drafts(project);
     const store = new CommentStore(commentsPath(dir), { now: opts.now ?? (() => T0) });
     const checklist = new ChecklistStore(checklistPath(dir), { now: opts.now ?? (() => T0) });
-    const notices = (o: { me?: string[]; signedIn?: boolean; since?: number | null; hidden?: ReadonlySet<string> } = {}) =>
-      projectNotices({ project, drafts, comments: store, checklist: checklist.list(), me: o.me ?? ["Me"], signedIn: o.signedIn ?? false, since: o.since ?? null, now: NOW, hidden: o.hidden });
+    const notices = (o: { me?: string[]; signedIn?: boolean; since?: number | null } = {}) =>
+      projectNotices({ project, drafts, comments: store, checklist: checklist.list(), me: o.me ?? ["Me"], signedIn: o.signedIn ?? false, since: o.since ?? null, now: NOW });
     return { dir, project, drafts, store, checklist, notices };
   }
 

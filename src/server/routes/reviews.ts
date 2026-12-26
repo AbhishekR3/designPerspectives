@@ -15,6 +15,9 @@
  * A request names what a review is made of (notes, decisions, findings, rules) by ID. The texts of the rows are the server's, and so is what
  * they are about. What dp says is computed at each request, in one run of the rules the rows need (`reviewRules`): those the project
  * has off run for that answer only, except the ones a person switched off.
+ *
+ * A person who does not see the whole project gets the rows `itemsSeen` leaves (Wave 19); a review that has none for them is not there, and
+ * one with rows they do not see is not theirs to delete.
  */
 
 import type { Context, Hono } from "hono";
@@ -53,6 +56,7 @@ import { NotFound } from "../../core/project.js";
 import { mergedList, referenceSummary } from "../../core/reference.js";
 import { readRules } from "../../core/rules/settings.js";
 import { isObj, type Obj } from "../../core/util.js";
+import { HiddenPart } from "../../core/visibleEdit.js";
 import type { Workspace } from "../../core/workspace.js";
 import { complianceRules } from "../../shared/compliance.js";
 import { RULE_IDS, ruleDef } from "../../shared/rules.js";
@@ -71,7 +75,7 @@ import {
 import { checklistRequests } from "../checklistRequest.js";
 import { findingsRunner } from "../findingsRun.js";
 import { HttpError, needStr, objBody, optStr, strList, type Ctx } from "../routeContext.js";
-import { commentAuthor } from "./comments.js";
+import { commentAuthor, NOT_IN_VERSION } from "./comments.js";
 
 const LANDSCAPE: CommentTarget = { type: "diagram", id: "landscape" };
 
@@ -89,7 +93,7 @@ function sentScope(v: unknown): ObjectTarget {
 
 export function registerReviews(app: Hono, ctx: Ctx): void {
   const { checklist, comments, sel } = ctx;
-  const { nameOf, annotate, versions, needHere } = checklistRequests(ctx);
+  const { nameOf, list, needSeen, annotate, one, versions, needHere } = checklistRequests(ctx);
   const findings = findingsRunner(ctx);
   const own = () => readRules(sel().src.sidecar);
 
@@ -143,7 +147,7 @@ export function registerReviews(app: Hono, ctx: Ctx): void {
 
   /** A review as the version shown sees it. `first`: a finding the request is about. */
   const answer = (c: Context, id: string, first?: string): DesignReviewResponse => {
-    const items = checklist.list();
+    const items = list();
     const rows = items.filter((i): i is ReviewItem => isReviewItem(i) && i.review.id === id);
     const [review] = reviewSummaries(rows, versions());
     if (!review) throw new NotFound(REVIEW_GONE);
@@ -175,11 +179,14 @@ export function registerReviews(app: Hono, ctx: Ctx): void {
       return d && notInForce(d) === null ? d : undefined;
     };
     const needed = new Map(rows.map((r) => [r.id, rulesOfRow(r.review.from, noteOf, inForce)] as const));
-    const run = findings(c, { first, rules: reviewRules(settings, [...needed.values()].flat()) });
+    const whole = findings(c, { first, rules: reviewRules(settings, [...needed.values()].flat()) });
+    // What dp says is in words of the version the person sees.
+    const { src, sight } = sel();
+    const run = sight ? { run: whole.run, workspace: src.workspace, index: indexOrNull(src.workspace), inPart: true } : whole;
     const check = reviewChecker({ ...run, own: settings }, scope);
     const dp = ({ id: row, review: { from } }: ReviewItem) => {
       const rules = needed.get(row) ?? [];
-      return from.type === "decision" ? decisionRowCheck(check, run.index, from, rules, decisions.get(from.id)) : check(from, rules);
+      return from.type === "decision" ? decisionRowCheck(check, run, from, rules, decisions.get(from.id)) : check(from, rules);
     };
     return { review, rows: reviewRows(annotate(rows).filter(isReviewItem), facts, dp) };
   };
@@ -261,19 +268,27 @@ export function registerReviews(app: Hono, ctx: Ctx): void {
     ];
     const draftId = ref.startsWith("draft:") ? ctx.draftId(ref) : null;
     const draft = draftId === null ? undefined : { id: draftId, title: ctx.drafts.info(draftId).title };
-    const [made] = checklist.addReview(rows, { scope, draft, author: nameOf(c) });
+    const [made] = checklist.addReview(rows, { scope, draft, author: nameOf(c), inPart: sel().sight !== null });
     return c.json(answer(c, made?.review?.id ?? "", picked.findings[0]));
   });
 
   app.get("/api/reviews/:id", (c) => c.json(answer(c, c.req.param("id"))));
 
   app.delete("/api/reviews/:id", (c) => {
-    checklist.removeReview(c.req.param("id"));
+    const id = c.req.param("id");
+    if (sel().sight) {
+      const rowsOf = (items: ChecklistItem[]): number => items.filter((i) => i.review?.id === id).length;
+      const mine = rowsOf(list());
+      if (!mine) throw new NotFound(REVIEW_GONE);
+      if (mine < rowsOf(checklist.list())) throw new HiddenPart();
+    }
+    checklist.removeReview(id);
     return ctx.ok(c);
   });
 
   /** The row a request turns into something else: of a review that can be changed here, and with a verdict that leaves something to act on. */
   const actOn = (id: string, what: string): ReviewItem => {
+    needSeen(id);
     const row = checklist.row(id);
     needHere(row);
     if (!canActOn(row.verdict)) {
@@ -289,8 +304,12 @@ export function registerReviews(app: Hono, ctx: Ctx): void {
     const b = await objBody(c);
     onlyFields(b, ["text"]);
     const row = actOn(c.req.param("id"), "followed up");
-    const item = checklist.followUp(row.id, needStr(b, "text"), nameOf(c));
-    return c.json(annotate([item])[0] ?? item);
+    if (sel().sight) {
+      // One somebody put on a hidden part since: the store's refusal would quote it.
+      const isOpen = (i: ChecklistItem): boolean => i.followUpOf === row.id && i.status === "open";
+      if (checklist.list().some(isOpen) && !list().some(isOpen)) throw new HiddenPart();
+    }
+    return c.json(one(checklist.followUp(row.id, needStr(b, "text"), nameOf(c))));
   });
 
   app.post("/api/checklist/:id/comment", async (c) => {
@@ -303,7 +322,7 @@ export function registerReviews(app: Hono, ctx: Ctx): void {
     const { scope } = row.review;
     const about = [row.target, scope.type === "project" ? undefined : scope].find((t) => t && here(t)) ?? LANDSCAPE;
     const target = b.target === undefined || b.target === null ? about : cleanTarget(b.target);
-    if (!here(target)) throw new HttpError(422, "What the comment is about is not in this version of the model.");
+    if (!here(target)) throw new HttpError(422, NOT_IN_VERSION);
     const thread = comments.add({ kind: b.kind, target, text: b.text, author });
     let item: ChecklistItem;
     try {
@@ -317,6 +336,6 @@ export function registerReviews(app: Hono, ctx: Ctx): void {
       }
       throw e;
     }
-    return c.json({ item: annotate([item])[0] ?? item, thread } satisfies DesignReviewCommentResponse);
+    return c.json({ item: one(item), thread } satisfies DesignReviewCommentResponse);
   });
 }

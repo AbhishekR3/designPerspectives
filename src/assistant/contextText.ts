@@ -16,6 +16,8 @@
 import { compute, diagramList, parseKey } from "../core/diagrams.js";
 import { buildIndex } from "../core/modelEdits.js";
 import type { ModelSource } from "../core/project.js";
+import { isVisibleModel, type VisibleModel } from "../core/visibleModel.js";
+import { builtFor } from "../shared/hidingWords.js";
 import { ARCHITECT, makeLens } from "../core/designPerspectivesFile.js";
 import type { ContextResponse } from "../shared/types.js";
 import type { ResolvedTarget } from "./commands.js";
@@ -30,7 +32,7 @@ const NO_CODE_ID = "dp-context-no-code";
 const NO_CODE = makeLens({ id: NO_CODE_ID, name: ARCHITECT.name, visibleSections: ARCHITECT.visibleSections.filter((s) => s !== "code") });
 
 function withNoCodeLens(src: ModelSource): ModelSource {
-  return {
+  const plain: ModelSource = {
     workspace: src.workspace,
     revision: src.revision,
     sidecar: { ...src.sidecar, lenses: [...src.sidecar.lenses, NO_CODE] },
@@ -39,6 +41,24 @@ function withNoCodeLens(src: ModelSource): ModelSource {
     readOnly: true,
     reloadIfChanged: () => false,
   };
+  if (!isVisibleModel(src)) return plain;
+  // Still the version as a role sees it (Wave 19): what asks for what is hidden, or for the whole version behind it, has to find both.
+  const { real, hidden } = src;
+  const seen: VisibleModel = {
+    ...plain,
+    real,
+    hidden,
+    get marks() {
+      return src.marks;
+    },
+    get units() {
+      return src.units;
+    },
+    get cleaned() {
+      return src.cleaned;
+    },
+  };
+  return seen;
 }
 
 /** How deep a diagram level is: a line is reviewed on the deepest diagram that draws it. */
@@ -119,7 +139,9 @@ export function contextOf(env: BmoEnv, t: ResolvedTarget, opts: { for?: ContextF
   const pack = plan.pack;
   if (!pack) throw new Error("The context pack could not be built.");
   const blocks = pack.blocks.map((b) => inner(b.text));
+  const role = plan.builtFor;
   const response: ContextResponse = {
+    ...(role === undefined ? {} : { builtFor: role }),
     target: { type: t.type, id: t.id, name: t.name },
     for: kind,
     diagram,
@@ -127,7 +149,7 @@ export function contextOf(env: BmoEnv, t: ResolvedTarget, opts: { for?: ContextF
     blocks: blocks.map((b) => ({ name: b.name, text: b.body })),
     leftOut: pack.info.leftOut,
   };
-  const head = `${oneRow(`# Context for ${t.type === "diagram" ? "diagram" : t.kind} ${t.name} (${t.id})`)}\n\nFor: ${kind}${diagram && t.type !== "diagram" ? `, from the diagram ${diagram}` : ""}.`;
+  const head = `${oneRow(`# Context for ${t.type === "diagram" ? "diagram" : t.kind} ${t.name} (${t.id})`)}\n\nFor: ${kind}${diagram && t.type !== "diagram" ? `, from the diagram ${diagram}` : ""}.${role === undefined ? "" : `\n${oneRow(builtFor(role))}`}`;
   const markdown = [head, ...blocks.map((b) => `## ${b.name}\n\n${b.body}`)].join("\n\n") + "\n";
   return { response, markdown };
 }

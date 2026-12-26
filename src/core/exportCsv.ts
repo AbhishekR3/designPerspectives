@@ -2,24 +2,26 @@
  * `dp export csv` (PRO-24, Wave 27): the elements of one version of the model as CSV text (the columns are in
  * `src/shared/elementsCsv.ts`). Reads the model on disk (`main`) or a commit (`ref:<git ref>`); a draft is refused.
  *
- * Hiding rules: a CSV is a file people take elsewhere, like the HTML export, so a project with any role that cannot see
- * something is refused (the same check as `dp export html`, for the roles on disk and, for a ref, that commit's roles).
- * There is no `--as` yet: that is Wave 19's.
+ * Hiding rules (Wave 19): a CSV is a file people take elsewhere, like the HTML export, so in a project where a role cannot see
+ * something it is made for a role (`--as`, src/export/asRole.ts), without what that role cannot see.
  */
 
 import fs from "node:fs";
 import path from "node:path";
-import { checkHidingRules, ExportRefused, parseVersion } from "../export/exportHtml.js";
+import { asRole, sightFrom, versionFor, type AsRole } from "../export/asRole.js";
+import { ExportRefused, parseVersion } from "../export/exportHtml.js";
 import { elementsCsv } from "../shared/elementsCsv.js";
 import { GitModels } from "./git.js";
 import { buildIndex, elementSummary } from "./modelEdits.js";
-import { ARCH_DIR, NotFound, Project, WORKSPACE_FILE } from "./project.js";
+import { ARCH_DIR, NotFound, Project, WORKSPACE_FILE, type ModelSource } from "./project.js";
 import { atomicWrite, realLoose } from "./util.js";
 
 export interface ExportCsvOptions {
   root: string;
   /** `main` (default) or `ref:<git ref>`. */
   version?: string;
+  /** The role the CSV is for: its ID or its name. */
+  as?: string | null;
   /** A file to write (with a byte order mark, as the page's download). Null or none: the text is only returned (no byte order mark). */
   out?: string | null;
 }
@@ -90,20 +92,20 @@ export function exportCsv(opts: ExportCsvOptions): ExportCsvResult {
   const root = path.resolve(opts.root);
   const version = parseVersion(opts.version);
   const outFile = opts.out ? checkCsvOut(opts.out, root) : null;
-  let workspace;
-  let sidecar;
+  let role: AsRole | null;
+  let source: ModelSource;
   if (version === "main") {
     if (!fs.existsSync(path.join(root, ARCH_DIR, WORKSPACE_FILE))) throw new NotFound(`No ${ARCH_DIR}/${WORKSPACE_FILE} in ${root}`);
-    checkHidingRules(root, null);
-    const project = new Project(root);
-    ({ workspace, sidecar } = project);
+    role = asRole(root, opts.as);
+    source = new Project(root);
   } else {
     const snap = new GitModels(path.join(root, ARCH_DIR)).at(version.slice(4));
     if (!snap.present) throw new NotFound(`The commit ${snap.sha.slice(0, 7)} has no model.`);
-    checkHidingRules(root, null);
-    checkHidingRules(root, { roles: snap.roles, sha: snap.sha });
-    ({ workspace, sidecar } = snap);
+    role = asRole(root, opts.as, { roles: snap.roles, sha: snap.sha });
+    source = snap;
   }
+  if (role?.rule) source = versionFor(sightFrom(root, role.rule, version === "main" ? source : undefined), source);
+  const { workspace, sidecar } = source;
   const idx = buildIndex(workspace);
   const elements = [...idx.elements.keys()].map((id) => elementSummary(idx, id));
   const text = elementsCsv(elements, sidecar.tagGroups, { bom: false });

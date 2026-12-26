@@ -251,6 +251,9 @@ export function hidesTarget(hidden: HiddenSet, target: ObjectTarget | ShownTarge
 
 // ------------------------------------------------------------------ code
 
+/** A name as a disk may compare it: one form for each character, no case (upper case first, so that a long s and a sharp s count as well). */
+export const sameFile = (p: string): string => p.normalize("NFC").toUpperCase().toLowerCase();
+
 /** The rest of a path without its last part; "." for the code folder itself, null above it. */
 function above(p: string): string | null {
   if (p === ".") return null;
@@ -274,7 +277,6 @@ export function closesPath(hidden: HiddenSet): (rel: string) => boolean {
   const known = tests.get(hidden);
   if (known) return known;
   const clean = (p: string): string => normpath(p.trim().replace(/\\/g, "/"));
-  const sameFile = (p: string): string => p.normalize("NFC").toLowerCase();
   const closed = new Set(hidden.code.hidden.map((p) => sameFile(clean(p))));
   const open = new Set(hidden.code.open.map((p) => (p.length > 1 && p.endsWith("/") ? p.slice(0, -1) : p)));
   /** The folders with an open path somewhere inside. */

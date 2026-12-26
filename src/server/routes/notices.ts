@@ -8,12 +8,18 @@
  *   ?me=<name>     with sign-in off, the name the person types on comments; ignored with sign-in on
  *
  * A GET, so it has no ROUTE_RULES entry; the request log names the route's pattern, never a query value (`me` is a name).
+ *
+ * A person whose role has a "Cannot see" list gets the notices, and their number, of what they see of the project (`noticeStores`, Wave 19).
  */
 
 import type { Context, Hono } from "hono";
 import { cleanAuthor } from "../../core/comments.js";
-import { projectNotices } from "../../core/notices.js";
+import { wrongIds } from "../../core/checklist.js";
+import { projectNotices, type ProjectNoticeOptions } from "../../core/notices.js";
+import { SeenPlaces } from "../../core/seenPlaces.js";
+import type { Sight } from "../../core/visibleModel.js";
 import type { NoticeList } from "../../shared/types.js";
+import { itemsFor } from "../checklistRequest.js";
 import { HttpError, type Ctx } from "../routeContext.js";
 
 /** The longest `since` taken, in characters. */
@@ -69,6 +75,15 @@ export function signedOutNames(me: string | null, gitName: string | null): strin
   return out.length ? out : ["Anonymous"];
 }
 
+/** What the notices of a project are made from: its stores or, for a person with a rule there, what they see of them. `person`: the signed-in name. */
+export function noticeStores(x: Ctx, sight: Sight | null, person: string | null): Omit<ProjectNoticeOptions, "me" | "signedIn" | "since" | "now"> {
+  const { project, drafts, comments } = x;
+  const all = x.checklist.list();
+  if (!sight) return { project, drafts, comments, checklist: all };
+  const places = new SeenPlaces(sight, project, drafts);
+  return { project, drafts, comments, places, checklist: itemsFor(x, places, all, person), wrong: wrongIds(all) };
+}
+
 export function registerNotices(app: Hono, ctx: Ctx): void {
   app.get("/api/notices", (c) => {
     const user = ctx.who(c).user;
@@ -77,10 +92,7 @@ export function registerNotices(app: Hono, ctx: Ctx): void {
     // Main, whatever version the request selects (a draft's decisions and checklist never count).
     ctx.project.reloadIfChanged();
     const r = projectNotices({
-      project: ctx.project,
-      drafts: ctx.drafts,
-      comments: ctx.comments,
-      checklist: ctx.checklist.list(),
+      ...noticeStores(ctx, ctx.sel().sight, user?.name ?? null),
       me: user ? [user.name] : signedOutNames(q.me, ctx.gitName()),
       signedIn: !!user,
       since: q.since,

@@ -10,6 +10,7 @@ import { createDecision } from "../../src/core/decisions.js";
 import { createElement, createRelationship, updateElement } from "../../src/core/modelEdits.js";
 import { initProject, Project } from "../../src/core/project.js";
 import { presetRoles, projectScopes, rolesPath, saveRoles, serializeRoles } from "../../src/core/roles.js";
+import { standIn } from "../../src/core/seenDrafts.js";
 import { setRole, usersPath } from "../../src/core/users.js";
 import { ruleFor } from "../../src/core/visibility.js";
 import { sightOf, type VisibleModel } from "../../src/core/visibleModel.js";
@@ -56,6 +57,8 @@ function refused(r: Res, status = 422, sentence = PARTS_HIDDEN): void {
   expect(r.status, r.text).toBe(status);
   expect(r.json()).toEqual({ detail: sentence });
 }
+/** What gina's lists call a draft that touches the vault: its own ID is made from its title. */
+const herDraft = (dir: string, id: string): string => standIn(path.join(dir, "architecture"), id);
 
 describe("the model a person sees", () => {
   it("the state leaves the hidden parts out, says so, and is the ordinary one for everybody else", async () => {
@@ -142,32 +145,32 @@ describe("the model a person sees", () => {
   });
 
   it("comparing versions: a change of a hidden part is no change, and a draft's title is not told", async () => {
-    const { ada, gina } = await place();
+    const { dir, ada, gina } = await place();
     const { id } = await ok(ada.post("/api/drafts", { title: "New locks" }));
     const draft = ada.at(`draft:${id}`);
     await ok(draft.patch("/api/elements/vault", { description: "Better locks" }));
     await ok(draft.patch("/api/elements/web", { description: "The page" }));
-    const at = gina.at(`draft:${id}`, "main");
+    const at = gina.at(`draft:${herDraft(dir, id)}`, "main");
     const changes = await at.get("/api/changes?against=main");
     expect(changes.status, changes.text).toBe(200);
     saysNothing(changes.text);
     expect(changes.text).toContain("web");
     const state = await at.get("/api/state");
     saysNothing(state.text);
-    expect(state.text).not.toContain("New locks");
+    expect(state.text).not.toMatch(/new.locks/i);
     expect(state.json().model.title).toBe(`Draft: ${HIDDEN_DRAFT}`);
-    expect(state.json().drafts).toMatchObject([{ id, title: HIDDEN_DRAFT, partial: true }]);
+    expect(state.json().drafts).toMatchObject([{ id: herDraft(dir, id), title: HIDDEN_DRAFT, partial: true }]);
   });
 
   it("a tag taken away in a draft does not bring the part back: main still hides it", async () => {
-    const { ada, gina } = await place();
+    const { dir, ada, gina } = await place();
     const { id } = await ok(ada.post("/api/drafts", { title: "Open it" }));
     await ok(ada.at(`draft:${id}`).patch("/api/elements/vault", { tags: { Access: "Open" } }));
     expect((await ada.at(`draft:${id}`).get("/api/state")).text).toContain("vault");
-    saysNothing((await gina.at(`draft:${id}`).get("/api/state")).text);
+    saysNothing((await gina.at(`draft:${herDraft(dir, id)}`).get("/api/state")).text);
     // Nor does one that was made before the tag was given in main.
     await ok(ada.patch("/api/elements/api", { tags: { Access: "Secret" } }));
-    const later = await ok(gina.at(`draft:${id}`).get("/api/state"));
+    const later = await ok(gina.at(`draft:${herDraft(dir, id)}`).get("/api/state"));
     expect(later.elements.map((e: any) => e.id).sort()).toEqual(["bank", "customer", "page", "shop", "web"]);
   });
 
@@ -175,8 +178,8 @@ describe("the model a person sees", () => {
     const { ada, gina, dir } = await place();
     const { id } = await ok(ada.post("/api/drafts", { title: "No base" }));
     fs.rmSync(path.join(dir, "architecture", "drafts", id, "base"), { recursive: true });
-    refused(await gina.at(`draft:${id}`).get("/api/state"), 422, CANNOT_FILTER);
-    refused(await gina.at(`draft:${id}`).get("/api/diagrams/landscape"), 422, CANNOT_FILTER);
+    refused(await gina.at(`draft:${herDraft(dir, id)}`).get("/api/state"), 422, CANNOT_FILTER);
+    refused(await gina.at(`draft:${herDraft(dir, id)}`).get("/api/diagrams/landscape"), 422, CANNOT_FILTER);
   });
 
   it("a git version from before the tag hides what main hides now", async () => {
@@ -266,7 +269,7 @@ describe("changing what is seen", () => {
   });
 
   it("a new decision gets a number above every one there is, hidden ones and those of the drafts too, and is made", async () => {
-    const { ada, gina, project } = await place();
+    const { dir, ada, gina, project } = await place();
     // 0005, about the hidden keys, is the last one in main.
     const file = (id: string) => fs.readdirSync(project.decisionsDir).filter((f) => f.startsWith(id));
     const [lost] = file("0005");
@@ -276,7 +279,7 @@ describe("changing what is seen", () => {
     const { id } = await ok(ada.post("/api/drafts", { title: "More locks" }));
     expect((await ok(ada.at(`draft:${id}`).post("/api/decisions", { title: "Hide the vault better", affects: ["vault"] }))).id).toBe("0007");
     expect((await ok(gina.post("/api/decisions", { title: "Paint it again", affects: [] }))).id).toBe("0008");
-    expect((await ok(gina.at(`draft:${id}`).post("/api/decisions", { title: "Paint it in the draft", affects: ["web"] }))).id).toBe("0009");
+    expect((await ok(gina.at(`draft:${herDraft(dir, id)}`).post("/api/decisions", { title: "Paint it in the draft", affects: ["web"] }))).id).toBe("0009");
     expect(fs.readFileSync(path.join(project.decisionsDir, lost!), "utf-8")).toBe(words);
     expect(file("0005")).toEqual([lost]);
   });
