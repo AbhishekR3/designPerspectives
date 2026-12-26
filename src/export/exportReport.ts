@@ -364,10 +364,14 @@ function leftOutOfReviews({ draftReviews, rows, followUps, comments, bmoWords }:
 
 /** Who the export is for, and what it leaves out for them. The report is read by the person who exports, who has every file: it is not in the export. */
 function audienceLines({ role, seen }: Pick<ReportInput, "role" | "seen">): string[] {
-  if (!role) return ["No hiding rules: everything in the model is in the export."];
+  if (!role) return ['No role has a "Cannot see" list: everything in the model is in the export.'];
   const out = [`Exported as ${role.name} (${role.id}).`];
   if (!role.rule || !seen) {
-    out.push(role.hiding ? 'Nothing is on the "Cannot see" list of that role, so it sees everything in the model.' : "This project has no hiding rules, so that role sees everything in the model.");
+    out.push(
+      role.hiding
+        ? 'Nothing is on the "Cannot see" list of that role, so it sees everything in the model.'
+        : 'No role of this project has a "Cannot see" list, so that role sees everything in the model.',
+    );
     return out;
   }
   const { real, hidden } = seen.view;

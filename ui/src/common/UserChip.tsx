@@ -29,6 +29,8 @@ export function UserChip({
   partial?: boolean;
 }) {
   const label = me.roleName ?? me.role;
+  // Outside a project nothing says whether the person sees all of each one.
+  const looks = permissions && !partial ? "You can look at everything but not change it" : "You can look but not change anything";
   const [open, setOpen] = useState(false);
   const [can, setCan] = useState(false);
   const hides = useId();
@@ -41,7 +43,7 @@ export function UserChip({
   return (
     <span className="user-chip-wrap" ref={wrap}>
       {viewOnly && (
-        <span className="view-only-badge" title={partial ? "You can look but not change anything" : "You can look at everything but not change it"} data-testid="view-only">
+        <span className="view-only-badge" title={looks} data-testid="view-only">
           View only
         </span>
       )}
@@ -56,9 +58,7 @@ export function UserChip({
           <p data-testid="user-menu-who">
             Signed in as <strong>{me.name}</strong> ({label})
           </p>
-          <p className="muted small">
-            {viewOnly ? (partial ? "You can look but not change anything." : "You can look at everything but not change it.") : "What your role allows is set per project (People and permissions)."}
-          </p>
+          <p className="muted small">{viewOnly ? `${looks}.` : "What your role allows is set per project (People and permissions)."}</p>
           {partial && (
             <p className="small" id={hides} data-testid="role-hides">
               {ROLE_HIDES}
