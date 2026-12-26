@@ -7,6 +7,7 @@
     "code",
     "comment",
     "comment.moderate",
+    "commit",
     "credentials",
     "credentials.check",
     "decision.propose",
@@ -331,6 +332,34 @@
         {
           "flags": "--json",
           "value": "none"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp commit",
+      "options": [
+        {
+          "flags": "--accept-programs",
+          "value": "none"
+        },
+        {
+          "flags": "--also-elsewhere",
+          "value": "none"
+        },
+        {
+          "choices": ["on", "off"],
+          "flags": "--on-apply <on|off>",
+          "value": "required"
+        },
+        {
+          "flags": "-m, --message <text>",
+          "value": "required"
         }
       ]
     },
@@ -1232,6 +1261,11 @@
       "noModel": 2,
       "ok": 0
     },
+    "commit": {
+      "done": 0,
+      "noModel": 2,
+      "refused": 1
+    },
     "context": {
       "ok": 0,
       "unknownTarget": 1
@@ -1333,6 +1367,7 @@
         "draft.discard",
         "draft.discard.any",
         "draft.apply",
+        "commit",
         "code",
         "import",
         "import.final",
@@ -1342,7 +1377,7 @@
         "reference",
         "people.manage"
       ],
-      "reserved": ["commit", "push"]
+      "reserved": ["push"]
     },
     "presets": {
       "architect": {
@@ -1360,6 +1395,7 @@
           "draft.discard",
           "draft.discard.any",
           "draft.apply",
+          "commit",
           "code",
           "import",
           "import.final",
@@ -1391,6 +1427,7 @@
         "code",
         "comment",
         "comment.moderate",
+        "commit",
         "credentials",
         "credentials.check",
         "draft.apply",
@@ -1714,6 +1751,26 @@
       "method": "DELETE",
       "path": "/api/comments/:id/replies/:rid",
       "permission": "comment"
+    },
+    {
+      "method": "GET",
+      "path": "/api/commit",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/commit",
+      "permission": "commit"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/commit/on-apply",
+      "permission": "commit"
+    },
+    {
+      "method": "POST",
+      "path": "/api/commit/programs",
+      "permission": "hub.admin"
     },
     {
       "method": "GET",

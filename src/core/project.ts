@@ -21,6 +21,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { forgetOnApply } from "./commitSetting.js";
 import { prune, syncViews } from "./diagrams.js";
 import { DECISIONS_DIR, decisionsDir, decisionsStamp, readDecisions, writeDecisions } from "./decisions.js";
 import { FileJournal } from "./fileJournal.js";
@@ -398,6 +399,7 @@ export function initProject(root: string, opts: { demo?: boolean; name?: string 
   const clash = demoCopies.find((f) => fs.existsSync(f));
   if (clash) throw new AlreadyExists(`${clash} already exists; the demo would overwrite it`);
   fs.mkdirSync(arch, { recursive: true });
+  forgetOnApply(root); // what was switched on for an earlier project in this folder
   let wsText: string;
   let scText: string;
   if (demo) {

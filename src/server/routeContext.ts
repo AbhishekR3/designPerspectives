@@ -291,6 +291,12 @@ export interface AppOptions {
    * so does every other way of building the app (absent). Tests pass one that records the call. Not a CLI option.
    */
   opener?: Opener | null;
+  /**
+   * Internal (Wave 17a, DRF-07): this server answers the computer it runs on alone. `dp serve` sets it for a loopback address without
+   * --allow-host, for a hub too. Only then does a request from this computer count as one, for what only a person here may do
+   * (routes/commit.ts). False when absent. Not a CLI option.
+   */
+  localAdmin?: boolean;
 }
 
 /** Everything the route modules work with, built once per app by `createContext`. */
@@ -361,6 +367,8 @@ export interface Ctx {
   bmoCommand: CommandOptions;
   /** How a file on this computer is opened (AppOptions.opener), or null: opening is not possible on this server. */
   opener: Opener | null;
+  /** AppOptions.localAdmin: this server answers the computer it runs on alone. */
+  localAdmin: boolean;
   /** AppOptions.noCode: this app is a static export's, which reads no code and checks no store beside the model. */
   noCode: boolean;
   /** The server's clock in milliseconds (AppOptions.now, else Date.now). */
@@ -564,6 +572,7 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     bmoBackend: opts.bmoBackend ?? null,
     bmoCommand: opts.bmoCommand ?? {},
     opener,
+    localAdmin: opts.localAdmin ?? false,
     noCode: !!opts.noCode,
     now,
     gitName,

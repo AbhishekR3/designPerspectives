@@ -16,6 +16,7 @@ import { atomicWrite, isObj, realLoose, stableJson, type Obj } from "../core/uti
 import { secretIn } from "../assistant/redact.js";
 import { fill } from "./interviewFamilies.js";
 import { TEXTS } from "./interviewTexts.js";
+import { IMPORT_GITIGNORE } from "./keptOut.js";
 import type { Intake, IntakeDepth, IntakeError, IntakeSettings, KnownService } from "../shared/types.js";
 
 export type { Intake, IntakeError, IntakeSettings };
@@ -54,8 +55,7 @@ export function importDir(projectDir: string): string {
   return path.join(projectDir, "architecture", "import");
 }
 
-/** What `architecture/import/.gitignore` lists: the handoff folder and the typed description hold excerpts of the code and of what a person wrote, which should not be committed by accident. BMO's answers for the cards are sealed with this computer's key, so they are of no use on another. The import files and reviews stay committable (they are the record of a review; `checkImport` keeps secrets out of them). */
-export const IMPORT_GITIGNORE = ["handoff/", "handoff-description.txt", "files/*.source.txt", "bmo-suggestions.json"];
+export { IMPORT_GITIGNORE };
 
 /**
  * Make sure `<importDir>/.gitignore` lists `IMPORT_GITIGNORE` (created on the first write; lines a person added are kept). A

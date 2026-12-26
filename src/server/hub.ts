@@ -37,6 +37,7 @@ import { projectScopes, rolesFor } from "../core/roles.js";
 import { syncCopies } from "../core/catalog.js";
 import { CredentialStore } from "../core/credentials.js";
 import { checkProject, type CheckOptions, type CheckResult } from "../core/cliReports.js";
+import { acceptOnApply, forgetOnApply } from "../core/commitSetting.js";
 import { broughtSettings, hubFolders, shownModelName, type Brought } from "../core/hubFolders.js";
 import { deletePaths, insideFolder, removalPlan, type RemovalPlan } from "../core/projectRemoval.js";
 import { logError, logLine } from "../core/logContext.js";
@@ -110,8 +111,9 @@ export class BroughtSettings extends Error {
     readonly folder: string,
     readonly what: Brought,
   ) {
-    const parts = [...(what.roles.length ? ["accepted roles"] : []), ...(what.notSecret.length ? ['a "not a secret" list'] : [])];
-    super(`The folder "${folder}" brings its own settings for dp in .dp/: ${parts.join(" and ")}. They would count as if someone had accepted them here, so look at them first.`);
+    const parts = [...(what.roles.length ? ["accepted roles"] : []), ...(what.notSecret.length ? ['a "not a secret" list'] : []), ...(what.also ? ["commits when a draft is applied"] : [])];
+    const list = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts.join("");
+    super(`The folder "${folder}" brings its own settings for dp in .dp/: ${list}. They would count as if someone had accepted them here, so look at them first.`);
   }
 }
 
@@ -575,7 +577,7 @@ export class Hub {
   /**
    * Remove project `id` from the hub (HUB-05). The project is unlisted first (hub.json written without it; the other entries
    * and unknown fields kept), its app dropped and its testing session closed; then, with `deleteFiles`, the files of its
-   * removal plan are deleted. A failed delete never leaves a half-listed project: what could not be deleted is returned.
+   * removal plan are deleted, and what was switched on for its folder on this computer (commit on apply) is forgotten. A failed delete never leaves a half-listed project: what could not be deleted is returned.
    * `expected`: the absolute paths the person was shown; when they differ from the plan now, `RemovalChanged` is thrown and
    * nothing is done. The users file's role assignments and `.dp/bmo.json` entries are left as they are (adding the folder
    * back with adopt gives people their roles back; a new model with this ID clears them, see `addProject`). One line on standard
@@ -601,6 +603,7 @@ export class Hub {
         logError(`Could not close the testing session of ${id}: ${(e as Error).message}`);
       }
     }
+    if (opts.deleteFiles) forgetOnApply(plan.folder);
     const result = opts.deleteFiles ? deletePaths(plan.paths) : { deleted: [], failed: [] };
     const by = opts.who ?? "sign-in off";
     const files = opts.deleteFiles
@@ -769,6 +772,12 @@ export class Hub {
       throw e;
     }
     this.reload();
+    if (!brings?.also) return;
+    try {
+      acceptOnApply(root); // the person said yes to it
+    } catch (e) {
+      logError(`The new project "${id}" does not commit when a draft is applied, though its folder says so and that was accepted: ${(e as Error).message}`);
+    }
   }
 }
 

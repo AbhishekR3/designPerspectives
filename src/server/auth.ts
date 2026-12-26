@@ -34,6 +34,9 @@
  *   onto the cards of the guided import (`into: "cards"`, Wave 15b) needs `import` instead.
  * - `import`: a draft made from the interview's answers (Wave 15a) accepts what people answered, so its route also needs
  *   `draft.create` and `draft.edit`; an answer that loosens what may be opened needs `import.final` (routes/import.ts asks again).
+ * - `commit` (DRF-07) commits main's model folder. Accepting the programs that the repository names is `hub.admin`, and only in a browser
+ *   on the computer that runs dp (routes/commit.ts). With "commit when a draft is applied" on, an apply commits for everyone who holds
+ *   `draft.apply`: the setting is the project's.
  * - A route with no ROUTE_RULES entry is refused to everyone but holders of every project permission (and a test fails).
  * A refusal names the missing permission ("You need `draft.apply` here: ...").
  *
@@ -116,6 +119,7 @@ export const ACTIONS = everyAction([
   "draft.discard",
   "draft.discard.any",
   "draft.apply",
+  "commit",
   "code",
   "import",
   "import.final",
@@ -315,6 +319,11 @@ export const ROUTE_RULES: Record<string, Action> = {
   // Update from main changes the draft only. The preview writes nothing, but it is the first step of that change.
   "POST /api/drafts/:id/rebase-preview": "draft.edit",
   "POST /api/drafts/:id/rebase": "draft.edit",
+  // routes/commit.ts (Wave 17a): main's model folder is committed, whatever version the request shows (the route refuses a git version).
+  // Accepting the programs a repository names lets them run on this computer, so the handler also asks where the request came from
+  "POST /api/commit": "commit",
+  "PUT /api/commit/on-apply": "commit",
+  "POST /api/commit/programs": "hub.admin",
 };
 
 /** Who is asking, as the request's middleware found it. */
@@ -371,6 +380,7 @@ export function heldHub(who: Who): readonly HubPermission[] {
 /** What a refusal adds after naming the permission. */
 const HINTS: Partial<Record<Permission, string>> = {
   "draft.apply": "You can keep working on the draft; someone who holds it applies it.",
+  commit: "Your changes are saved in the project's folder; someone who holds it commits them.",
   "import.final": "You can import and review drafts; someone who holds it finalizes the level.",
   credentials: "Saved credentials are shared by the whole hub.",
   "bmo.settings": "The BMO settings are shared by the whole hub.",

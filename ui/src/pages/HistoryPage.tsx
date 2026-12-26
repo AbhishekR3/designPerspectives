@@ -1,14 +1,15 @@
 /**
  * History (DRF-06): the git commits that changed the models, newest first, each with what it changed
- * in each project, and what is not committed yet. Read-only: commit with your usual git tools.
+ * in each project, and what is not committed yet. It reads git, and commits when a person asks it to (DRF-07, `CommitPanel.tsx`).
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { errorMessage } from "../common/notify";
 import { CHANGE_COLORS } from "../colourOverlays";
 import type { ChangeSummary, HistoryChange, HistoryList, HubInfo } from "../types";
 import { projectLink } from "../hooks/useNavigation";
+import { CommitPanel } from "./CommitPanel";
 import { ago } from "./HomePage";
 
 function Summary({ s }: { s: ChangeSummary }) {
@@ -42,21 +43,38 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
   const name = useMemo(() => new Map(hub.projects.map((p) => [p.id, p.name])), [hub]);
   const pr = (id: string) => (isHub ? id : null);
 
+  // The project whose commit panel is open.
+  const [committing, setCommitting] = useState<string | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const wasCommitting = useRef(false);
+  // The panel gives the focus back to its button; after a commit that button may be gone, so the heading takes it.
+  useEffect(() => {
+    if (wasCommitting.current && committing === null && document.activeElement === document.body) heading.current?.focus();
+    wasCommitting.current = committing !== null;
+  }, [committing]);
+
+  // The latest request wins: a reload after a commit must not be overtaken by an older one.
+  const asked = useRef(0);
   const load = useCallback(() => {
-    setData(null);
+    const n = ++asked.current;
     api.history(isHub ? only : null).then(
-      (h) => (setData(h), setError(null)),
-      (e) => setError(errorMessage(e)),
+      (h) => n === asked.current && (setData(h), setError(null)),
+      (e) => n === asked.current && setError(errorMessage(e)),
     );
   }, [only, isHub]);
-  useEffect(() => load(), [load]);
+  useEffect(() => {
+    setData(null);
+    load();
+  }, [load]);
 
   return (
     <div className="home" data-testid="history-page">
       <header className="home-head">
         <div>
-          <h1>History</h1>
-          <p className="muted">Commits that changed the model{isHub ? "s" : ""}, and what each one changed. Commit with your usual git tools; this page only reads git.</p>
+          <h1 ref={heading} tabIndex={-1}>
+            History
+          </h1>
+          <p className="muted">Commits that changed the model{isHub ? "s" : ""}, and what each one changed. This page reads git, and commits when you ask it to.</p>
         </div>
       </header>
       {isHub && (
@@ -84,16 +102,32 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
               {data.projects.filter((p) => !p.git).length === 1 ? "is" : "are"} not in a git repository: there is no history to show. Run <code>git init</code> and commit to start one.
             </p>
           )}
-          {data.projects
-            .filter((p) => p.uncommitted && p.uncommitted.added + p.uncommitted.changed + p.uncommitted.removed > 0)
-            .map((p) => (
-              <div key={p.project} className="home-box hist-pending" data-testid={`uncommitted-${p.project}`}>
-                <span>
-                  <strong>{isHub ? `${name.get(p.project) ?? p.project}: ` : ""}not committed yet</strong> <Summary s={p.uncommitted!} />
+          {data.projects.map((p) => {
+            const changed = !!p.uncommitted && p.uncommitted.added + p.uncommitted.changed + p.uncommitted.removed > 0;
+            // With one project shown there is a box without model changes too: comments, drafts or a first commit may be waiting.
+            const mayCommit = p.git && p.mayCommit;
+            if (!changed && !(mayCommit && data.projects.length === 1)) return null;
+            const label = isHub ? `${name.get(p.project) ?? p.project}: ` : "";
+            return (
+              <div key={p.project} className="home-box hist-pending" data-testid={changed ? `uncommitted-${p.project}` : `gitcommit-box-${p.project}`}>
+                {changed ? (
+                  <span>
+                    <strong>{label}not committed yet</strong> <Summary s={p.uncommitted!} />
+                  </span>
+                ) : (
+                  <span>{label}No model changes to show. Comments, drafts or a first commit may still be waiting.</span>
+                )}
+                <span className="hist-pending-actions">
+                  {changed && <a href={projectLink(pr(p.project), { compare: "ref:HEAD" })}>See the changes on the diagrams →</a>}
+                  {mayCommit && (
+                    <button type="button" onClick={() => setCommitting(p.project)} aria-haspopup="dialog" data-testid={`gitcommit-open-${p.project}`}>
+                      Commit…<span className="sr-only">{isHub ? ` ${name.get(p.project) ?? p.project}` : ""}</span>
+                    </button>
+                  )}
                 </span>
-                <a href={projectLink(pr(p.project), { compare: "ref:HEAD" })}>See the changes on the diagrams →</a>
               </div>
-            ))}
+            );
+          })}
           {data.commits.length === 0 && data.projects.some((p) => p.git) && <p className="muted">No commits have changed the model yet.</p>}
           <ol className="hist" data-testid="history-list">
             {data.commits.map((c) => (
@@ -145,6 +179,7 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
           </ol>
         </>
       )}
+      {committing !== null && <CommitPanel project={pr(committing)} name={isHub ? (name.get(committing) ?? committing) : null} onCommitted={load} onClose={() => setCommitting(null)} />}
     </div>
   );
 }

@@ -740,7 +740,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
 - Status: Proposed, after 1.0.0
 - Feature Information: The tab "From the code scan" of the Metrics page also shows, per container and folder, how often its files changed lately (from git), and the source files that no other file imports and that import none.
 - Feature Value to this tool: A folder that many others depend on and that changes every week is where a change costs most. A file with no import line may be unused, or be reached in a way dp does not see.
-- Current Implementation: The tab shows files, languages, size and coupling (COD-12, Wave 7). The scan keeps imports between folders, not between files, and reads no git history. dp starts git in one place, with a repository's own programs turned off (`src/core/gitRun.ts`).
+- Current Implementation: The tab shows files, languages, size and coupling (COD-12, Wave 7). The scan keeps imports between folders, not between files, and reads no git history. dp starts git to read a repository in one place, with a repository's own programs turned off (`src/core/gitRun.ts`).
 - Proposal: [interpretation] Count the commits per file in a chosen period with one `git log` through `gitRun.ts`, and add them up per folder. For files with no import line, let the scan keep the list of such files beside its folder imports. Validate on a repository with a known history and one known unused file.
 - Technical Notes:
   - Size: M.

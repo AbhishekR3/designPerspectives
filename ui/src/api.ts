@@ -7,6 +7,10 @@ import type {
   AttachmentsAnswer,
   CodeFile,
   CodeSearchResult,
+  CommitAnswer,
+  CommitInput,
+  CommitState,
+  GitPrograms,
   KeyCodeResponse,
   OpenTypes,
   DotPaths,
@@ -171,6 +175,10 @@ export class ApiError extends Error {
     readonly data: Record<string, unknown> | null = null,
   ) {
     super(message);
+  }
+  /** Why dp refused, where the server names it (`CommitRefusal` for the commit routes). */
+  get code(): string | null {
+    return typeof this.data?.code === "string" ? this.data.code : null;
   }
   get rebase(): RebasePreview | null {
     return (this.data?.rebase as RebasePreview | undefined) ?? null;
@@ -506,6 +514,13 @@ export const api = {
   catalog: () => request<CatalogEntry[]>("GET", "/catalog", undefined, { hubLevel: true }),
   catalogUsage: () => request<SharedUsage>("GET", "/catalog/usage", undefined, { hubLevel: true }),
   history: (project?: string | null) => request<HistoryList>("GET", `/history${project ? `?project=${enc(project)}` : ""}`, undefined, { hubLevel: true }),
+  // Committing `architecture/` (DRF-07). Each call names its project and `main: true`: the version on screen says nothing about it.
+  commitState: (project: string | null) => request<CommitState>("GET", "/commit", undefined, { project, main: true }),
+  commit: (project: string | null, input: CommitInput) => request<CommitAnswer>("POST", "/commit", input, { project, main: true }),
+  commitOnApply: (project: string | null, on: boolean) => request<unknown>("PUT", "/commit/on-apply", { on }, { project, main: true }),
+  /** `X-DP-Local`: the server accepts programs only from a page on its own computer, which sends this. */
+  acceptPrograms: (project: string | null, body: { hash: string; elsewhere?: boolean }) =>
+    request<GitPrograms>("POST", "/commit/programs", body, { project, main: true, headers: { "X-DP-Local": "1" } }),
   // A new project (HUB-01): what the server asks back is a 409 with `existing` or `brought` (`createProject` in startChoice.ts).
   addProject: (body: NewProjectBody) => request<NewProjectAnswer>("POST", "/hub/projects", body, { hubLevel: true }),
   hubFolders: () => request<HubFoldersAnswer>("GET", "/hub/folders", undefined, { project: null, hubLevel: true }),

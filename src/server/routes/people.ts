@@ -50,9 +50,9 @@ import { BUILTIN_LENSES } from "../../core/designPerspectivesFile.js";
 import { logError } from "../../core/logContext.js";
 import { removeConversationsOfPerson } from "../../assistant/conversations.js";
 import type { OneTimePasswordAnswer, PeopleList, PeopleProject, Person, RolesAnswer, RolesInfo, RolesPending } from "../../shared/types.js";
-import { decide, heldHub, heldProject, type Who } from "../auth.js";
+import { decide, heldHub, heldProject } from "../auth.js";
 import { HttpError, objBody, type Ctx } from "../routeContext.js";
-import { whoOf, type HubCtx } from "./hub.js";
+import { whoIn, whoOf, type HubCtx } from "./hub.js";
 
 export const SIGN_IN_OFF = "Sign-in is off on this server, so there are no accounts to change. Turn it on with `dp users init` on the server (the roles can be prepared before).";
 
@@ -76,14 +76,6 @@ function places(hub: HubCtx): Place[] {
 
 /** The roles of every project the server serves, for the last-manager guard and the role checks. */
 const scopesOf = (hub: HubCtx): RoleScope[] => projectScopes(places(hub));
-
-/** The caller as they act in `p`: their role there and its permissions (none without access). */
-function whoIn(hub: HubCtx, c: Context, p: Place): Who {
-  const who = whoOf(hub, c);
-  if (!who.user) return who;
-  const role = hub.auth.access(who.user.name, p.id, p.root);
-  return { ...who, role: role?.id ?? NO_ACCESS, roleName: role?.name, permissions: role ? [...role.permissions] : [] };
-}
 
 const managesIn = (hub: HubCtx, c: Context, p: Place): boolean => heldProject(whoIn(hub, c, p)).includes("people.manage");
 const holdsHubAdmin = (hub: HubCtx, c: Context): boolean => heldHub(whoOf(hub, c)).includes("hub.admin");

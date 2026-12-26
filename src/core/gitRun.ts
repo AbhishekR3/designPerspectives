@@ -1,5 +1,5 @@
 /**
- * The one place dp starts `git` to read a repository (SEC-02, DRF-05).
+ * The one place dp starts `git` to read a repository (SEC-02, DRF-05). Changing one is gitWriteRun.ts.
  *
  * A repository's own settings (`.git/config`) can name programs: a file monitor, hooks, a signature checker, a filter, an
  * external diff, a remote helper. `git clone` never brings such settings along, but a folder that came as an archive can,
@@ -9,24 +9,38 @@
  * - commands that compare the working folder with a commit (`git status`, `git diff`) are not used: they run the filters and
  *   the diff programs the settings name, and no option turns all of them off. dp reads both texts and compares them itself
  *   (`changedLines.ts`);
- * - nothing is downloaded: an object a partial clone does not hold reads as missing.
+ * - nothing is downloaded: an object a partial clone does not hold reads as missing;
+ * - a folder that is laid out like a repository inside the work tree (HEAD, objects/, refs/ as plain files, which a commit can
+ *   bring) is not taken for one: git would find it first when dp runs in the model folder, with its settings.
  *
  * Commands run without a shell. A path is taken as it is written, never as a pattern.
+ *
+ * Replaced objects (`git replace`) read as their replacement, as in git itself: people join an old history to a new one that way. Only what
+ * is worked out for a commit reads what is really there (`withoutReplacements`).
  *
  * One request can need many commands, so a repository that is too slow (or made to be) would hold the server for the sum of
  * their time limits. After a command reaches its limit, every command in that repository fails at once for a while (`GitTimeout`).
  */
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { realLoose } from "./util.js";
 
-/** Before the command: each turns off one program a repository's settings could start, or a special reading of a path. */
-const SAFE_ARGS = ["--no-pager", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false"];
+/** Before the command: each turns off one program a repository's settings could start, a special reading of a path, or a repository that only looks like one. */
+const SAFE_ARGS = [
+  "--no-pager",
+  "--literal-pathspecs",
+  ...["core.fsmonitor=false", "core.hooksPath=/dev/null", "log.showSignature=false", "safe.bareRepository=explicit"].flatMap((setting) => ["-c", setting]),
+];
 
 /** `none` is no protocol's name, so git refuses every connection, a remote helper (`ext::`) and a local one included. */
 const SAFE_ENV = { GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "none", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" };
+
+const asStored = new AsyncLocalStorage<true>();
+/** Do `work` with every object read as it is stored, whatever `refs/replace/` says. Git writes a commit that way for dp (gitWriteRun.ts), so what a commit would hold must be worked out from the same. */
+export const withoutReplacements = <T>(work: () => T): T => asStored.run(true, work);
 
 /** Something a person should know about reading a repository; the message is shown as it is. */
 export class GitError extends Error {}
@@ -84,7 +98,7 @@ export function gitBytes(cwd: string, args: readonly string[], opts: GitRunOptio
   try {
     return execFileSync("git", [...SAFE_ARGS, ...args], {
       cwd,
-      env: { ...process.env, ...SAFE_ENV },
+      env: { ...process.env, ...SAFE_ENV, ...(asStored.getStore() ? { GIT_NO_REPLACE_OBJECTS: "1" } : {}) },
       ...(opts.input === undefined ? {} : { input: opts.input }),
       stdio: [opts.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
       maxBuffer: opts.maxBuffer ?? 128 * 1024 * 1024,

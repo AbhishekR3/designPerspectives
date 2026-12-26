@@ -183,6 +183,10 @@ describe("what the server asks back", () => {
     ]);
     expect(q.startOnCancel).toBe(true);
     expect(broughtQuestion({ folder: "bank", roles: [], notSecret: ["A"] }).lists).toHaveLength(1);
+    // A setting that came alone is named too: a question that lists nothing says nothing.
+    expect(broughtQuestion({ folder: "bank", roles: [], notSecret: [], also: ["dp would commit each time a draft is applied."] }).lists).toEqual([
+      { title: "What dp would do by itself", items: ["dp would commit each time a draft is applied."] },
+    ]);
   });
 
   /** A hub with the demo and a folder "bank" that holds a model and, with `roles`, accepted roles of its own. */

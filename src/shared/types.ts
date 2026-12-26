@@ -2259,8 +2259,8 @@ export interface ExistingModelAnswer {
 }
 
 /**
- * The 409 answer of `POST /api/hub/projects` when the folder brings its own `.dp/` files that dp would act on: accepted roles
- * or a "not a secret" list. Sending `brought: <hash>` confirms exactly these.
+ * The 409 answer of `POST /api/hub/projects` when the folder brings its own `.dp/` files that dp would act on: accepted roles,
+ * a "not a secret" list, or commits when a draft is applied. Sending `brought: <hash>` confirms exactly these.
  */
 export interface BroughtSettingsAnswer {
   detail: string;
@@ -2271,6 +2271,8 @@ export interface BroughtSettingsAnswer {
   roles: string[];
   /** The key names whose values would not be masked. */
   notSecret: string[];
+  /** What else dp would do by itself, in sentences ("dp would commit each time a draft is applied."); not there for nothing. */
+  also?: string[];
 }
 
 /** `GET /api/hub/folders`: folders inside the hub a new project can use (never one that is a project already). */
@@ -2537,10 +2539,162 @@ export interface HistoryEntry {
 
 export interface HistoryList {
   /** Per project: whether it is in a git repository, and what is not committed yet (main model vs HEAD). */
-  projects: { project: string; git: boolean; uncommitted: ChangeSummary | null }[];
+  projects: {
+    project: string;
+    git: boolean;
+    uncommitted: ChangeSummary | null;
+    /** This person may commit its main model from dp: they hold `commit` there, and the server may write. */
+    mayCommit: boolean;
+  }[];
   /** Newest first. */
   commits: HistoryEntry[];
 }
+
+// ------------------------------------------------------------------ committing the model folder (DRF-07, Wave 17a)
+
+/** One thing a repository itself names that git would start, or that changes what git does (core/gitPrograms.ts). */
+export interface GitProgram {
+  kind: "hook" | "setting";
+  /** A hook's name (`pre-commit`), or a setting's (`core.sshCommand`). */
+  name: string;
+  /** Where it stands: a file, relative to the repository's folder where it is inside it. */
+  from: string;
+  /** A setting's value, masked and cut; not there for a setting that can hold a sign-in, or one that comes from a file outside the repository. */
+  value?: string;
+}
+
+/** What git would start in this repository, for the one OK a person gives on the computer that runs dp. */
+export interface GitPrograms {
+  /** Names exactly these programs, with the content of the hooks: an OK holds for this hash alone. */
+  hash: string;
+  list: GitProgram[];
+  /** Somebody accepted exactly these here. */
+  accepted: boolean;
+  /** The OK also holds for a commit asked for from another computer, or by a person who may not accept programs. */
+  elsewhere: boolean;
+  /** This person may accept them with this request (`hub.admin`, in a browser on the computer that runs dp). */
+  canAccept: boolean;
+}
+
+/** Why dp does not commit. The texts are for people; the UI decides by the code. */
+export type CommitRefusal =
+  | "no-git" // git is not installed, or too old
+  | "no-repository"
+  | "outside" // the model folder is not where the repository's own work tree is, or the repository is one dp does not write to
+  | "in-progress" // a merge, rebase, cherry-pick, revert or bisect
+  | "detached" // not on a branch
+  | "locked" // another git command is running there
+  | "identity"
+  | "read-only"
+  | "git-version" // the request shows a git version
+  | "ignored" // git ignores the model folder
+  | "too-large"
+  | "nothing"
+  | "programs" // the repository names programs nobody accepted
+  | "busy" // dp is already running git there
+  | "changed" // not what the person was shown
+  | "hook" // git or one of the repository's hooks refused
+  | "timeout"
+  | "unclear" // git was started, and dp cannot tell whether the commit was made
+  | "failed";
+
+/** A file in `architecture/` that is not as in the last commit. */
+export interface CommitFile {
+  /** Relative to `architecture/`. */
+  path: string;
+  change: "added" | "changed" | "removed";
+}
+
+/** A file in `architecture/` that changed, or may have, and that dp leaves to git. */
+export interface LeftToGit {
+  /** Relative to `architecture/`. */
+  path: string;
+  /** "other-form": git keeps it as something else than its bytes (Git LFS, a filter), so dp cannot compare it. "skip-worktree": git was told to leave it as it is, so a commit would not hold it. "kept-out": dp keeps it out of git (code excerpts and typed text in `import/`), and git has it all the same. */
+  why: "other-form" | "skip-worktree" | "kept-out";
+}
+
+/** Whom git names in a commit. */
+export interface GitPerson {
+  name: string;
+  email: string;
+}
+
+/** The fields of a commit message a person writes; dp writes the rest (core/commitMessage.ts). */
+export interface CommitText {
+  /** What follows `arch(<project>): ` in the first line. */
+  title: string;
+  /** The text after "Why:"; empty for none. */
+  why: string;
+}
+
+/** `GET /api/commit`: what a commit of the project's `architecture/` would hold now. Never starts a program of the repository. */
+export interface CommitState {
+  /** This person holds `commit` and the server may write. The fields after `summary` are there only then. */
+  can: boolean;
+  /** Why no commit can be made now, as a sentence; null when one can. Programs that nobody accepted are not named here: see `programs`. "programs" is for accepted ones that do not count for this person's computer. */
+  refused: { code: CommitRefusal; reason: string } | null;
+  branch: string | null;
+  /** The repository: its folder's name, and whether it is the project's folder itself. */
+  repository: { name: string; own: boolean } | null;
+  /** The model now against the last commit (against an empty model before the first one). Null also when the model in the last commit cannot be read. */
+  summary: ChangeSummary | null;
+  /** Names what is shown here; a commit sends it back, and is refused with "changed" when it does not hold any more. */
+  of?: string;
+  /** The files, sorted by path, at most 200; `total` counts all. */
+  files?: { list: CommitFile[]; total: number };
+  /** How many files changed, or may have, and are not in the commit because dp leaves them to git. Not there for none. */
+  unsure?: number;
+  /** The first 20 of them, with why. */
+  unsureFiles?: LeftToGit[];
+  /** The first line's fixed part, `arch(<project>): `, and the suggested text. */
+  prefix?: string;
+  suggested?: CommitText;
+  /** The rest of the message as it will be written, without the title and the why. */
+  rest?: string;
+  /** Who the commit will name, from git's own settings on the computer that runs dp. */
+  author?: GitPerson;
+  /** Whom git will name as the committer, when that is somebody else than the author. */
+  committer?: GitPerson;
+  /** Null when the repository names no program. */
+  programs?: GitPrograms | null;
+  /** Whether dp commits each time a draft is applied (`.dp/commit.json`, on this computer only). */
+  onApply?: boolean;
+  /** `.dp/commit.json` says so, and it does not count: nobody switched it on on this computer (it came with the folder). */
+  onApplyIgnored?: true;
+}
+
+/** `POST /api/commit`. */
+export interface CommitInput extends CommitText {
+  of: string;
+}
+
+/** What a commit made. */
+export interface CommitDone {
+  sha: string;
+  /** The first line of its message. */
+  subject: string;
+  branch: string;
+  /** How many files are in the commit, whoever put them there. Null: dp could not read what is in it. */
+  files: number | null;
+  /** Files that went in beside those dp asked for, or with another content: one of the repository's hooks did that, or they were saved meanwhile. At most 20; none, with their number in `besideTotal`, for a person who may not commit. */
+  beside: string[];
+  besideTotal: number;
+  /** Files dp asked for that the commit does not hold, named and counted like `beside`. Not there for none. */
+  missing?: string[];
+  missingTotal?: number;
+  /** Files an apply wrote that dp leaves to git, as in `CommitState`. */
+  unsure?: number;
+  unsureFiles?: LeftToGit[];
+  /** The commit is there, and this went wrong after it, in words. */
+  problem?: string;
+  /** The committer, when git names somebody else than the author. */
+  committer?: GitPerson;
+}
+
+/** `POST /api/commit`, and what an apply with "commit when a draft is applied" says of its commit. HTTP 200 also when it was refused by git or a hook. */
+export type CommitAnswer =
+  // `output`: the last lines a hook or git printed, masked, when something went wrong; only for a person with `commit`.
+  { ok: true; commit: CommitDone; output?: string } | { ok: false; code: CommitRefusal; reason: string; output?: string };
 
 // ------------------------------------------------------------------ import file (COD-02, Stage B)
 
@@ -3617,6 +3771,8 @@ export interface ApplyThread {
 /** `GET /api/drafts/:id/apply-preview`: the preview, plus the threads about objects the apply removes. */
 export interface ApplyPreviewResponse extends ApplyPreview {
   threads: ApplyThread[];
+  /** There when dp commits after an apply (`CommitState.onApply`): on which branch, or why it would not. `runsCode`: git may start programs that the repository names (hooks, filters), and this apply writes code files, which they may run. */
+  commit?: { branch: string | null; refused: string | null; runsCode?: true };
 }
 
 /** `POST /api/drafts/:id/apply`: `kept` and `held` are set when an import draft stayed with items not accepted.
@@ -3632,6 +3788,8 @@ export interface ApplyResponse extends ApplyOutcome {
   undoReason?: string;
   /** What other parts of dp say about the apply, one sentence each. */
   notes: string[];
+  /** There when dp commits after an apply: the commit, or why there is none. The apply stands either way. */
+  commit?: CommitAnswer;
 }
 
 /** What undoing or redoing the apply of a draft did beside the model (`POST /api/undo` and `/api/redo`). */
@@ -3648,6 +3806,8 @@ export interface UndoneApply {
   /** Comment threads that are back. */
   threadsRestored: number;
   note?: string;
+  /** The commit dp made that holds this apply (its short hash): it stays, and what undo or redo wrote is not committed. A commit made with git itself is not known. */
+  commit?: string;
 }
 
 /** `ok` is false when there was nothing to undo or redo. `applied`: the step was the apply of a draft. */

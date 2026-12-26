@@ -12,6 +12,14 @@ describe("after an undo", () => {
     expect(r.text).toBe('The apply of "Payments split" is undone.\nThe draft is back, and so are 3 code files and 2 comments.');
     expect(r).toMatchObject({ stays: true, offersDraft: true });
   });
+  it("says that a commit dp made stays, and keeps the notice", () => {
+    const r = historyReport("undo", applied({ draft: "kept", commit: "1a2b3c4d5e" }));
+    expect(r.text).toContain("The commit 1a2b3c4 stays. What undo wrote is a new change that is not committed yet.");
+    expect(r.stays).toBe(true);
+  });
+  it("says nothing of the commit after a redo, which writes again what the commit holds", () => {
+    expect(historyReport("redo", applied({ draft: "removed", commit: "1a2b3c4d5e" }))).toEqual({ text: 'The draft "Payments split" is applied again.', stays: false, offersDraft: false });
+  });
   it("counts one and none", () => {
     expect(historyReport("undo", applied({ codeRestored: ["a"] })).text).toContain("The draft is back, and so is 1 code file.");
     expect(historyReport("undo", applied({ threadsRestored: 1 })).text).toContain("and so is 1 comment.");

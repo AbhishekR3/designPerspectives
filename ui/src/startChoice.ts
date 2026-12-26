@@ -207,7 +207,7 @@ export function existingQuestion(start: StartId, a: Pick<ExistingModelAnswer, "f
  * The folder's own `.dp/` would decide who may do what, or what BMO sends unmasked: it counts only after the person has seen what
  * it changes. The question starts on Cancel, so an Enter still held down from the question before never answers it with yes.
  */
-export function broughtQuestion(a: Pick<BroughtSettingsAnswer, "folder" | "roles" | "notSecret">): StartQuestion {
+export function broughtQuestion(a: Pick<BroughtSettingsAnswer, "folder" | "roles" | "notSecret" | "also">): StartQuestion {
   // The words about roles mark a permission with backticks; here everything is plain text.
   const plain = (s: string) => s.replace(/`/g, "");
   return {
@@ -216,6 +216,7 @@ export function broughtQuestion(a: Pick<BroughtSettingsAnswer, "folder" | "roles
     lists: [
       ...(a.roles.length ? [{ title: "What its accepted roles change", items: a.roles.map(plain) }] : []),
       ...(a.notSecret.length ? [{ title: "Names on its “not a secret” list: BMO sends their values as they are", items: a.notSecret }] : []),
+      ...(a.also?.length ? [{ title: "What dp would do by itself", items: a.also }] : []),
     ],
     confirmLabel: "Use these settings",
     startOnCancel: true,
@@ -254,7 +255,7 @@ export async function createProject(
         if (!(await ask(existingQuestion(start, { folder: text(d.folder), workspaceName: text(d.workspaceName) })))) throw new Error(EXISTING_REFUSED, { cause: e });
         now = { ...now, adopt: true };
       } else if (d?.brought === true && text(d.hash) && d.hash !== now.brought) {
-        if (!(await ask(broughtQuestion({ folder: text(d.folder), roles: texts(d.roles), notSecret: texts(d.notSecret) })))) throw new Error(BROUGHT_REFUSED, { cause: e });
+        if (!(await ask(broughtQuestion({ folder: text(d.folder), roles: texts(d.roles), notSecret: texts(d.notSecret), also: texts(d.also) })))) throw new Error(BROUGHT_REFUSED, { cause: e });
         now = { ...now, brought: text(d.hash) };
       } else throw e;
     }

@@ -640,3 +640,76 @@ div.start-status:empty {
   margin-right: auto;
   align-self: center;
 }
+
+/* "Commit…" on the History page and its dialog (DRF-07). */
+.hist-pending-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.commit-where,
+.commit-onapply p {
+  margin: 0;
+}
+.commit-files ul,
+.commit-programs ul {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+/* At least 24 px high, to press. */
+.commit-files summary {
+  padding: var(--space-2) 0;
+}
+.commit-onapply .check,
+.commit-programs .check {
+  min-height: 24px;
+}
+.commit-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.commit-title input {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.commit-over {
+  color: var(--amber);
+}
+/* What git, a hook or dp wrote, as it is: it scrolls inside its own box. */
+.commit-output {
+  margin: 0;
+  max-height: 180px;
+  overflow: auto;
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--raise);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.commit-programs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  border-top: 1px solid var(--line);
+  padding-top: var(--space-3);
+}
+.commit-programs h4,
+.commit-programs p,
+.commit-programs ul {
+  margin: 0;
+}
+.commit-accept {
+  align-self: flex-start;
+}
+.commit-title-field > label {
+  font-size: 12px;
+  color: var(--muted);
+}

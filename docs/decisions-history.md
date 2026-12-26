@@ -549,6 +549,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24    | Changed (Wave 8a): a preset and a changed rule are merge units of their own; rules settings that are not as dp writes them are one unit. Sticky notes (Wave 2) and acknowledgements (Wave 6), which are units too, are added to the list. |
 | 2026-12-24 | Changed (Wave 9): the same stars set on both sides are no conflict, although who set them differs (MOD-14). |
 | 2026-12-25 | Built (Wave 18): a draft can be updated from main (main's, the draft's or keep both at each conflict), and undoing an apply brings back the draft, the code files that nobody changed since and the deleted comments; nothing of the entry is left as not built. The owner's answers of this day: keep both covers different fields, joined lists and two objects with the same ID; the words are "Update from main…"; the copy for undo is on disk, the last 5 applies and at most 30 days; undo brings the comment threads back and redo leaves them. |
+| 2026-12-25 | Changed (Wave 17a): an apply that writes code files, and undoing or redoing one, is refused while dp runs git in that repository (DRF-07). |
 
 ## DRF-02 - Apply writes code first, then the model, with rollback
 
@@ -593,8 +594,9 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-11-21 | Renumbered from DEC-018 to DRF-05 (commit 3038bbe).                                                                            |
 | 2026-12-14 | Kept: states that it applies wherever a version is chosen and where the repository is found; the "amends" history was removed. |
 | 2026-12-22 | Changed (Wave 5b): every git command that reads a repository starts in one place with each program a repository's settings could name turned off; dp compares texts itself instead of running `git status` and `git diff`; nothing is downloaded, so a version missing from a partial clone is refused with the advice to clone it in full, and a repository that takes over 20 seconds for one command is left alone for 60 seconds. Trade-off: files over 1 MB, links and files git keeps in another form are not marked as changed. |
+| 2026-12-25 | Changed (Wave 17a): dp now writes to git, only to commit (DRF-07), in modules apart from the readers; a folder that only looks like a repository inside the work tree is not used (`safe.bareRepository=explicit`). |
 
-## DRF-06 - History: what each commit changed in the models (git read-only)
+## DRF-06 - History: what each commit changed in the models
 
 | Date       | Change                                                                                                                                                        |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -602,8 +604,9 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-11-21 | Renumbered from DEC-058 to DRF-06 (commit 3038bbe).                                                                                                           |
 | 2026-12-14 | Kept and shortened; hub note on which repository each project's commits come from.                                                                            |
 | 2026-12-15 | Changed: a conventional commit message template is the single default (`arch(<project>): <title>`, then why, a change list, the draft id and who applied it). |
+| 2026-12-25 | Changed (Wave 17a): the page offers **Commit…** (DRF-07) above the commits, so it no longer says that git is only read. |
 
-## DRF-07 - dp may commit the architecture folder, on request or when a draft is applied [planned, not built]
+## DRF-07 - dp commits a project's architecture history, a project can have its own repository, and dp pushes on request
 
 | Date       | Change                                                                                                                                                                                                                                                                                     |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -611,6 +614,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-11-21 | Renumbered from DEC-091 to DRF-07 (commit 3038bbe).                                                                                                                                                                                                                                        |
 | 2026-12-14 | Kept: push to the project's own remote and a separable history added; "dp now writes to the repository's history" removed.                                                                                                                                                                 |
 | 2026-12-15 | Changed: a project folder can be its own git repository (chosen when it is created); a hub project can have its own code folder; Commit comes first, then Push on request (permission `push`, never forced, refused when the remote has newer commits); commit on apply is off by default. |
+| 2026-12-25 | Built (Wave 17a): commit from History and `dp commit`, commit on apply, and the message, with an `Also:` line added to the template; dp writes the change list and the last lines, the title and the why are the person's. Owner's answers: a repository that names programs needs one OK on the computer that runs dp, asked again only when they change, given by a person with `hub.admin` in a browser on that computer or with `dp commit --accept-programs` there (`--also-elsewhere` for the others); catalog copies waiting in `workspace.json` go into a commit a person asked for and are listed under Changes. Also decided: an OK for this computer, and signing with the owner's key, count only for a person with `hub.admin` asking from it; commit on apply counts only where it was switched on; dp names the files it leaves to git and says what a commit holds that it did not ask for; it looks again right before git starts; an unreadable model in the last commit does not stop the repair; BMO's hand-off files are never committed; an apply, undo or redo that writes code waits while dp runs git; a person without `commit` is told no file names; git is kept out of submodules; a file dp keeps out of git but git has is left and named (its removal is committed); dp knows its own commit by the words it gives git for the reflog and says when it cannot tell; Commit… is offered only to holders of `commit`; commit on apply is forgotten when a project's files are deleted or a new project is made in the folder; in a commit rerere and replacement objects are not used; undo leaves the commit. Parts 17b and 17c are not built. |
 
 ## SEC-01 - Request protection for the local server
 
@@ -638,6 +642,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-22 | Changed (Wave 5b): the read allow-list is built. Built in: `.github/` at the top of the code folder and five file names (the CI file, two example settings files, `.dockerignore`, `.editorconfig`). A person with `people.manage` adds up to 50 entries per project, and they count only on the computer that saved them (owner's answer). What checks the model or writes a file for git goes by the built-in list alone (owner's answer). A hidden path is read only under its own real name, read-only and masked, in the code viewer too; a never-list no project can change. A hub's users file is never code. |
 | 2026-12-22 | Changed (Wave 33b): the check and the review of an import file skip the project's own folders too; a code path or evidence there reads as missing. |
 | 2026-12-23 | Changed: `dp check` warns about a code path into the project's own folders, which no reader of code opens; with `--strict` that warning fails the check. |
+| 2026-12-25 | Changed (Wave 17a): git writes `.git` for a commit dp asks for, the one exception to "nothing under a dot folder" beside `.dp/`; the hooks and settings a repository names start only after the OK of DRF-07. |
 
 ## SEC-03 - A referenced local file opens in the system's default app, with limits
 
@@ -668,6 +673,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-22 | Changed (Wave 5b): `people.manage` also covers the hidden paths dp may read (SEC-02): `PUT /api/code/dot-paths`. |
 | 2026-12-22 | Changed (Wave 33a): removing a person also deletes their stored BMO conversations (COD-09). |
 | 2026-12-25 | Changed (Wave 18): updating a draft from main follows the draft right; undo and redo of an apply need `draft.apply` as well as `edit`. |
+| 2026-12-25 | Changed (Wave 17a): the permission `commit` (Architect in the presets; 21 project permissions); `push` stays reserved. Accepting a repository's programs needs `hub.admin` and a browser on the computer that runs dp. |
 
 ## SEC-05 - "No access" to a hub project
 
@@ -781,6 +787,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Changed: takes in HUB-02; a "How do you want to start?" step offers code with an LLM, code without one, by hand, by hand with LLM help, the demo, adopting a folder, or a copy of another project. |
 | 2026-12-23 | Built (Wave 15a): "How do you want to start?" in the New project dialog and on an empty landscape; a start from code or from a model in a folder uses a folder inside the hub (`GET /api/hub/folders`). Changed: Adopt refuses a folder without a model (`expectModel`), a folder with a link that leads out of it is refused, and a folder that brings its own accepted roles or "not a secret" list asks first (`brought`). |
 | 2026-12-23 | Changed: a copy of another project also gets the stored files that the copied model refers to, so that no reference in it is broken; other attached files stay behind. |
+| 2026-12-25 | Changed (Wave 17a): a folder whose `.dp/` switches commit on apply on also asks first. |
 
 ## HUB-02 - New project asks before it uses a model that is already in the folder
 
@@ -842,6 +849,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14 | Kept: phrased as per-project access with SEC-05's no access; the catalog-copy remark from PRO-15 folded in.                                                 |
 | 2026-12-15 | Changed: linked copies are synced only after the project's access check.                                                                                    |
 | 2026-12-17 | Built in Wave 26a: the catalog sync runs only for projects the person may open (`/api/hub`, `/api/home`, `/api/catalog/usage`, a project request after its access check). |
+| 2026-12-25 | Changed (Wave 17a; owner's answer): "dp does not commit these changes" reads "on its own": copies waiting in `workspace.json` go into a commit a person asked for, and are listed under Changes. |
 
 ## COD-01 - Stage B (codebase to model) moves to the Future stage [superseded by 051]
 

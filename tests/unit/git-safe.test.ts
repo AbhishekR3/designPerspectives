@@ -143,6 +143,9 @@ describe("a repository whose settings name programs", () => {
     const starts = files(path.join(HERE, "src")).filter((f) => /(?:exec|spawn)\w*\(\s*["'`]git["'`]/.test(fs.readFileSync(f, "utf-8")));
     // The demo's writer commits into a repository it has just made (demoHistory.ts).
     expect(starts.map((f) => path.relative(HERE, f)).sort()).toEqual(["src/core/gitRun.ts", "src/demo/demoHistory.ts"]);
+    // Only one place gives git to the runner of programs: the one that changes a repository (Wave 17a).
+    const writes = files(path.join(HERE, "src")).filter((f) => /\bargv: \[\s*["'`]git["'`]/.test(fs.readFileSync(f, "utf-8")));
+    expect(writes.map((f) => path.relative(HERE, f))).toEqual(["src/core/gitWriteRun.ts"]);
     const compares = /\bgit(?:Text|Bytes)?\(\s*[\w.]+,\s*\[\s*"(?:status|diff|checkout|fetch|pull|clone)"/;
     expect(files(path.join(HERE, "src")).filter((f) => compares.test(fs.readFileSync(f, "utf-8")))).toEqual([]);
   });
