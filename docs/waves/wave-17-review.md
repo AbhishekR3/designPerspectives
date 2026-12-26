@@ -5,7 +5,7 @@
 | **Wave**      | 17, Project history: 17a (commit), 17b (a repository per project, a code folder per hub project) and 17c (push); changes to DRF-05, DRF-06, DRF-07, HUB-01, HUB-04, HUB-05, HUB-07, SEC-02, SEC-04, SEC-06 and SEC-07 |
 | **Release**   | 0.12.0 (with Waves 9, 11, 18, 19)                                                                     |
 | **Branches**  | `feat/w17a-commit`, `feat/w17b-own-repository`, `feat/w17c-push`, in a worktree of their own          |
-| **Merges**    | 17a: PR #94, merge commit `7dfae89`, December 25, 2026. 17b: PR #95, merge commit `5111edc`, December 25, 2026. 17c: this branch |
+| **Merges**    | 17a: PR #94, merge commit `7dfae89`, December 25, 2026. 17b: PR #95, merge commit `5111edc`, December 25, 2026. 17c: PR #96, merge commit `275759e`, December 26, 2026 |
 | **Size**      | planned L in three parts; built in three parts                                                        |
 | **Real runs** | No BMO run: the only change to a prompt is that "ask" lists the two new permissions                   |
 
