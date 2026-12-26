@@ -163,7 +163,7 @@ The owner's list, one line each, with where it is planned today.
 - [x] Checks of the model that a team chooses: [Wave 8](waves/wave-08-review.md) has one table of rules, six presets (C4 basics is on by default) and detectors for known anti-patterns. They read the model only.
 - [ ] Look once more at the checklist's items and its checks (REC-05), and at whether C4 basics stays on by default (MOD-20), with what teams said since 0.11.0.
 - [x] Roles and permissions, set in a simple UI: [Wave 26](waves/wave-26-review.md) (the People and permissions page; roles defined per project).
-- [ ] A project's own git history, pushed to its own repository (feature J): [Wave 17](waves/wave-17-project-history.md) (17a commit, 17b a repository per project, 17c push).
+- [x] A project's own git history, pushed to its own repository (feature J): [Wave 17](waves/wave-17-review.md) (17a commit, 17b a repository per project, 17c push).
 
 ## 9. Repository and legal
 
