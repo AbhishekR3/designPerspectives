@@ -11,6 +11,7 @@ import { Icon } from "../common/icons";
 import { CHANGE_COLORS, CHANGE_LABEL } from "../colourOverlays";
 import { recentLabel, type RecentVersion } from "../preferences";
 import type { AppState, DraftInfo } from "../types";
+import { PARTS_HIDDEN } from "../../../src/shared/hidingWords";
 
 const OTHER_REF = "__other";
 
@@ -75,7 +76,7 @@ function DraftRow({
     fn();
   };
   // Rename and Edit description are draft edits (`draft.edit`); Discard is for the author (`draft.discard`) or `draft.discard.any`.
-  const canDiscard = d.canDiscard ?? canEditDraft;
+  const canDiscard = !d.partial && (d.canDiscard ?? canEditDraft);
   const hasMenu = canEditDraft || canDiscard || others.length > 0;
   const by = [d.author, d.created].filter(Boolean).join(" · ");
   return (
@@ -257,7 +258,8 @@ export function DraftList({
             key={d.id}
             d={d}
             active={state.model.ref === `draft:${d.id}`}
-            canEditDraft={d.canEdit ?? state.can.createDraft}
+            // A draft that touches a part this person cannot see is not theirs to update, rename or discard (the server refuses it).
+            canEditDraft={!d.partial && (d.canEdit ?? state.can.createDraft)}
             hint={notYoursHint(d, state.can.createDraft)}
             others={state.drafts.filter((o) => o.id !== d.id)}
             onCompare={(other) => onCompare(d.id, other)}
@@ -355,7 +357,9 @@ export function VersionStrip({
   const comparingOther = state.compare && !draftToggle;
   const draft = isDraft ? state.drafts.find((d) => `draft:${d.id}` === state.model.ref) : undefined;
   const hint = notYoursHint(draft, state.can.createDraft);
-  const note = state.can.applyDraft ? applyNote(state) : null;
+  /** The draft touches a part this person cannot see: it can be read and compared, and not updated, applied or discarded. */
+  const inPart = !!draft?.partial;
+  const note = state.can.applyDraft && !inPart ? applyNote(state) : null;
   return (
     <div className="draft-strip" data-testid={isDraft ? "draft-banner" : "version-strip"}>
       <Icon name="layers" size={14} />
@@ -409,7 +413,7 @@ export function VersionStrip({
         )}
         {s && <SummaryChips s={s} compact />}
         {isDraft && <BehindBadge n={draft?.behind ?? 0} />}
-        {isDraft && onUpdate && (draft?.behind ?? 0) > 0 && (
+        {isDraft && !inPart && onUpdate && (draft?.behind ?? 0) > 0 && (
           <button className="small" onClick={onUpdate} title="Bring main's changes into this draft" data-testid="strip-update">
             Update from main…
           </button>
@@ -426,7 +430,12 @@ export function VersionStrip({
             {note}
           </span>
         )}
-        {isDraft && state.can.applyDraft && (
+        {inPart && (state.can.applyDraft || state.can.discardDraft) && (
+          <span className="muted small strip-note" data-testid="draft-in-part">
+            {PARTS_HIDDEN}
+          </span>
+        )}
+        {isDraft && !inPart && state.can.applyDraft && (
           <button className="primary small" onClick={onApply} data-testid="draft-apply">
             Apply…
           </button>
@@ -436,7 +445,7 @@ export function VersionStrip({
             Someone with the draft.apply permission applies drafts.
           </span>
         )}
-        {isDraft && state.can.discardDraft && (
+        {isDraft && !inPart && state.can.discardDraft && (
           <button className="small" onClick={onDiscard} data-testid="draft-discard">
             Discard
           </button>

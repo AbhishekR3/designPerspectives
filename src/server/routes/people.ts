@@ -46,12 +46,13 @@ import {
   type UserEntry,
 } from "../../core/users.js";
 import { isObj, type Obj } from "../../core/util.js";
-import { BUILTIN_LENSES } from "../../core/designPerspectivesFile.js";
+import { lensesOf } from "../../core/designPerspectivesFile.js";
+import { tagsIn } from "../../core/visibility.js";
 import { logError } from "../../core/logContext.js";
 import { removeConversationsOfPerson } from "../../assistant/conversations.js";
 import type { OneTimePasswordAnswer, PeopleList, PeopleProject, Person, RolesAnswer, RolesInfo, RolesPending } from "../../shared/types.js";
 import { effectivePermissions, withheld } from "../../shared/permissions.js";
-import { decide, heldHub, heldProject, ruleOf } from "../auth.js";
+import { decide, heldHub, heldProject } from "../auth.js";
 import { HttpError, objBody, type Ctx } from "../routeContext.js";
 import { whoIn, whoOf, type HubCtx } from "./hub.js";
 
@@ -113,7 +114,7 @@ function nameParam(c: Context): string {
 function columns(hub: HubCtx, c: Context): { cols: (PeopleProject & { root: string })[]; hubAdmin: boolean } {
   const hubAdmin = holdsHubAdmin(hub, c);
   const cols = places(hub)
-    .map((p) => ({ ...p, canManage: managesIn(hub, c, p) }))
+    .map((p) => ({ ...p, canManage: managesIn(hub, c, p), inPart: whoIn(hub, c, p).cannotSee.length > 0 }))
     .filter((p) => hubAdmin || p.canManage)
     .map((p) => ({
       id: p.id,
@@ -121,7 +122,7 @@ function columns(hub: HubCtx, c: Context): { cols: (PeopleProject & { root: stri
       root: p.root,
       canManage: p.canManage,
       roles: usedRoles(p.root).roles.map((r) => {
-        const kept = withheld(r);
+        const kept = p.inPart ? [] : withheld(r); // it would tell a person with a list of their own that this role has one
         return { id: r.id, name: r.name, ...(kept.length ? { withheld: kept } : {}) };
       }),
       onlyPeopleIAdd: p.onlyPeopleIAdd,
@@ -292,16 +293,22 @@ export function registerRoles(app: Hono, ctx: Ctx): void {
 
   app.get("/api/roles", (c) => {
     const used = usedRoles(root);
-    const canManage = heldProject(ctx.who(c)).includes("people.manage");
+    const { sight } = ctx.sel(); // of the person, or of the role that an export is made for
+    const canManage = !sight && heldProject(ctx.who(c)).includes("people.manage");
     let pending: boolean | null = null;
     if (canManage) pending = pendingRoles(root) !== null;
     ctx.project.reloadIfChanged();
-    const lenses = [...BUILTIN_LENSES, ...ctx.project.sidecar.lenses].map((l) => ({ id: l.id, name: l.name }));
+    const lenses = lensesOf(ctx.project.sidecar).map((l) => ({ id: l.id, name: l.name }));
     // Another role's list would tell a person with a list of their own that there is something, and its name: they get that role as it acts.
-    const own = ruleOf(ctx.who(c))?.role;
+    const own = sight?.rule.role;
     const roles = own === undefined ? used.roles : used.roles.map((r) => (r.id === own ? r : { ...r, permissions: effectivePermissions(r), cannotSee: [] }));
     const kept = roles.filter((r) => r.cannotSee.length).map((r) => [r.id, withheld(r)] as const);
-    const extra = kept.length ? { withheld: Object.fromEntries(kept) } : {};
+    const { workspace, sidecar } = ctx.project;
+    const extra = {
+      ...(kept.length ? { withheld: Object.fromEntries(kept) } : {}),
+      ...(sight ? { partial: true as const } : {}),
+      ...(canManage ? { tags: tagsIn(workspace, sidecar.tagGroups) } : {}),
+    };
     return c.json({ roles, source: used.source, problem: used.problem, presets: presetRoles(), groups: permissionGroups(), canManage, pending, lenses, ...extra } satisfies RolesInfo);
   });
 

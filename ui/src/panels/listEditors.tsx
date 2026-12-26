@@ -7,6 +7,7 @@ import { AttachButton, attachmentMarkdown, pastedImages, useUploader } from "../
 import { Icon } from "../common/icons";
 import { DrivingToggle, RatingDetails } from "../common/RatingParts";
 import { StarsField } from "../common/StarsField";
+import { VisibleOnly } from "../common/Visibility";
 import { formatMoney } from "../colourOverlays";
 import { TagInput, TextField, useBusy, useReadOnly } from "./formParts";
 import {
@@ -638,7 +639,18 @@ export function CharacteristicsEditor({
 }
 
 /** Monthly cost line items; the total of a system or container includes everything inside it. */
-export function CostEditor({ element, currency, onSave }: { element: ElementSummary; currency: string; onSave(r: CostItem[]): void }) {
+export function CostEditor({
+  element,
+  currency,
+  partial,
+  onSave,
+}: {
+  element: ElementSummary;
+  currency: string;
+  /** The person's role does not show everything inside the element. */
+  partial: boolean;
+  onSave(r: CostItem[]): void;
+}) {
   const inside = Math.round((element.costRollup - element.costTotal) * 100) / 100;
   return (
     <div data-testid="cost">
@@ -681,6 +693,7 @@ export function CostEditor({ element, currency, onSave }: { element: ElementSumm
             Inside it: {formatMoney(inside, currency)}/mo · Total: <strong>{formatMoney(element.costRollup, currency)}/mo</strong>
           </div>
         )}
+        <VisibleOnly on={partial} />
       </div>
     </div>
   );

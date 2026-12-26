@@ -58,7 +58,7 @@ import { NotFound, ownFolders, type EditFn, type ModelSource, type Project } fro
 import { editSeen } from "../core/visibleEdit.js";
 import { isVisibleModel, type Sight } from "../core/visibleModel.js";
 import { checkProject, diffMarkdown, type CheckResult } from "../core/cliReports.js";
-import { ARCHITECT, BUILTIN_LENSES, REMOVED_LENS_IDS, SECTIONS } from "../core/designPerspectivesFile.js";
+import { ARCHITECT, lensesOf, REMOVED_LENS_IDS, SECTIONS } from "../core/designPerspectivesFile.js";
 import { ImportRejected, importToDraft } from "../import/importer.js";
 import { AttachmentStore, attachmentsPath } from "../core/attachments.js";
 import { CommentStore, commentsPath, seenThreadsIn, targetNamesIn, targetsIn } from "../core/comments.js";
@@ -118,6 +118,7 @@ import {
   fileItem,
   LOCAL_FILE_KEY,
   modelItem,
+  seenByOf,
   type ContextPack,
   type LeftOut,
   type PackItem,
@@ -546,6 +547,8 @@ export interface BmoEnv {
    * whole ones, so nothing here may read them for a text without the sight.
    */
   sight?: Sight | null;
+  /** Whose drafts keep their title although they touch a part the role cannot see. Default: the person of the request; null: nobody's (what somebody else with the role gets). */
+  person?: string | null;
   /** The project's comment threads (default: read from `architecture/comments/`). One store for every version shown. */
   comments?: readonly CommentThread[];
   /**
@@ -715,7 +718,7 @@ const draftOf = (env: BmoEnv): string => {
 
 function lensOf(src: ModelSource, name: string | undefined): Lens {
   if (!name) throw new ModelError('Say which lens the answer is for ("lens": its name or ID); it decides which sections of the model are sent.');
-  const all = [...BUILTIN_LENSES, ...src.sidecar.lenses] as Lens[];
+  const all = lensesOf(src.sidecar);
   // The Overview lens of 0.6 is gone: asked for by its ID or name (and not a lens of the project), it means Architect.
   const hit = all.find((l) => l.id === name) ?? all.find((l) => l.name.toLowerCase() === name.toLowerCase()) ?? (REMOVED_LENS_IDS.includes(name.toLowerCase()) ? ARCHITECT : undefined);
   if (!hit) throw new ModelError(`There is no lens "${name}". Lenses: ${all.map((l) => l.name).join(", ")}.`);
@@ -2501,8 +2504,11 @@ function refuseCommand(dest: Destination): void {
   if (dest.command) throw new BmoError("refused", NEEDS_WHOLE);
 }
 
-/** The exact prompt of a plan, the files in it and its hash. Throws BmoError (`refused`, `too-large`) when it cannot be built. */
-export function previewOf(plan: Planned, s: BmoSettings, dest: Destination): BmoPreview {
+/**
+ * The exact prompt of a plan, the files in it and its hash. Throws BmoError (`refused`, `too-large`) when it cannot be built.
+ * `others`: with sign-in on, what `seenByOf` needs to say who can read what is in each block.
+ */
+export function previewOf(plan: Planned, s: BmoSettings, dest: Destination, others?: readonly (ContextPack | null)[] | null): BmoPreview {
   if (plan.builtFor !== undefined) refuseCommand(dest);
   const p = preview(plan.task, plan.inputs, plan.context);
   const m = maskReportOf(plan, p);
@@ -2522,7 +2528,7 @@ export function previewOf(plan: Planned, s: BmoSettings, dest: Destination): Bmo
     output: p.output,
     promptVersion: p.promptVersion,
     template: p.template,
-    pack: p.pack.info,
+    pack: others === undefined ? p.pack.info : { ...p.pack.info, blocks: seenByOf(p.pack, others) },
     scope: plan.scope,
     hash: planHashOf(plan, p.hash, dest),
     estTokens: p.estTokens,

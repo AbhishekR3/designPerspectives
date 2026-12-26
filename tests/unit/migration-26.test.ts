@@ -426,12 +426,12 @@ describe("the Overview lens is gone", () => {
     return dir;
   };
 
-  it("a project written by 0.6.0 opens and offers the architect and engineer lenses", async () => {
+  it("a project written by 0.6.0 opens and offers the built-in lenses", async () => {
     for (const name of ["demo", "small"] as const) {
       const dir = fixtureModel(name);
       const st = await ok(new Client("", {}, createApp(dir)).get("/api/state"));
       const ids = st.lenses.filter((l: any) => l.builtin).map((l: any) => l.id);
-      expect(ids).toEqual(["engineer", "architect"]);
+      expect(ids).toEqual(["engineer", "architect", "devops", "security", "business"]);
       expect(["engineer", "architect"]).toContain(st.defaultLens);
     }
   });

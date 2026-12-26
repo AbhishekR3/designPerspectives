@@ -52,7 +52,7 @@ import { crowdedPairs, movePoints, selectionInput, spreadLayout, spreadSelected 
 import { carryLines, layoutLines, reusable, updateLines, type LineInput, type LinePrevious } from "./lineLayout";
 import type { Box } from "./routing";
 import { NODE_H, NODE_W, autoLayout, defaultSize, findFreeSpot, placeMissing, type Rect, type Size } from "./layout";
-import { nodeSelection, selectedNodeIds, type CommentTarget, type Diagram, type DiagramNode, type EdgeLayout, type Lens, type Pt, type Selection } from "../types";
+import { nodeSelection, selectedNodeIds, type CommentTarget, type Diagram, type DiagramNode, type EdgeLayout, type Lens, type PartialView, type Pt, type Selection } from "../types";
 
 export interface CanvasHandle {
   freeSpot(size?: Size): Pt;
@@ -144,6 +144,8 @@ interface Props {
   onlyHereSteps: number[] | null;
   /** The condition of each relationship in full words (`conditionText`), by relationship ID: the title of a chip. */
   conditionTexts: Record<string, string>;
+  /** The person's role does not show everything: which boxes connect to a part they cannot see (`AppState.partial`). */
+  partial?: PartialView;
   /** Extra layers drawn inside the canvas (the comment notes, which pan and zoom with the diagram). */
   children?: ReactNode;
 }
@@ -222,6 +224,7 @@ export function Canvas({
   onShowAllFiles,
   onlyHereSteps,
   conditionTexts,
+  partial,
   children,
 }: Props) {
   const rf = useReactFlow();
@@ -455,6 +458,8 @@ export function Canvas({
         costLabel: dec.costLabel,
         comments: n.ghost ? null : (commentCounts.element[n.id] ?? null),
         testing: testing?.nodes[n.id] ?? null,
+        hiddenLinks: !n.ghost && !!partial?.elements.includes(n.id),
+        partial: !!partial,
         onComments: (id) => onComments({ type: "element", id }),
         actions,
         archTypes,
@@ -499,6 +504,7 @@ export function Canvas({
     onResize,
     onResizeEnd,
     commentCounts,
+    partial,
     testing,
     onComments,
   ]);

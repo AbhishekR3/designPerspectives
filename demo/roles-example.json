@@ -1,0 +1,79 @@
+{
+  "roles": [
+    {
+      "id": "architect",
+      "name": "Architect",
+      "permissions": [
+        "open",
+        "comment",
+        "comment.moderate",
+        "attach",
+        "edit",
+        "decision.propose",
+        "draft.create",
+        "draft.edit",
+        "draft.edit.any",
+        "draft.discard",
+        "draft.discard.any",
+        "draft.apply",
+        "commit",
+        "push",
+        "code",
+        "import",
+        "import.final",
+        "bmo.run",
+        "testing",
+        "checklist",
+        "reference",
+        "people.manage"
+      ],
+      "defaultLens": "architect",
+      "cannotSee": []
+    },
+    {
+      "id": "engineer",
+      "name": "Engineer",
+      "permissions": [
+        "open",
+        "comment",
+        "attach",
+        "decision.propose",
+        "draft.create",
+        "draft.edit",
+        "draft.discard",
+        "code",
+        "import",
+        "bmo.run",
+        "testing",
+        "checklist"
+      ],
+      "defaultLens": "engineer",
+      "cannotSee": []
+    },
+    {
+      "id": "viewer",
+      "name": "Viewer",
+      "permissions": [
+        "open",
+        "comment",
+        "attach",
+        "bmo.run"
+      ],
+      "defaultLens": "architect",
+      "cannotSee": []
+    },
+    {
+      "id": "partner",
+      "name": "Partner",
+      "permissions": [
+        "open",
+        "comment",
+        "bmo.run"
+      ],
+      "defaultLens": "business",
+      "cannotSee": [
+        "Lifecycle: Planned"
+      ]
+    }
+  ]
+}

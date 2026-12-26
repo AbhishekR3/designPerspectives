@@ -15,6 +15,8 @@ import { type EdgeLayout, type Relationship } from "../types";
 import type { Common } from "./panelProps";
 import { ExampleFields, NotesEditor, SensitiveEditor } from "./listEditors";
 import { PipelineData } from "../inspect/SamplePayload";
+import { Visibility } from "../common/Visibility";
+import { lineSeen } from "../common/visibilityText";
 
 export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
   const { state, diagram, mutate, lens } = p;
@@ -24,6 +26,11 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
   const rels = edge.relationshipIds.map((id) => state.relationships.find((r) => r.id === id)).filter(Boolean) as Relationship[];
   const name = (id: string) => byId.get(id)?.name ?? diagram.nodes.find((n) => n.id === id)?.name ?? id;
   const style = edge.style;
+  /** "Only some", where a role does not see one of the ends. */
+  const seenOf = (r: Relationship) => {
+    const seen = lineSeen(state, r);
+    return seen && <Visibility seen={seen} focusable testId={`line-seen-${r.id}`} />;
+  };
   const setLayout = (layout: EdgeLayout) => mutate(() => api.layout(diagram.key, { edges: { [edge.id]: layout } }));
   const has = (s: (typeof lens.visibleSections)[number]) => lens.visibleSections.includes(s);
   const lineControls = diagram.level !== "flow" && !state.readOnly && (
@@ -92,7 +99,8 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
                 →{" "}
                 <button className="link" onClick={() => p.onReveal(r.destinationId)}>
                   {name(r.destinationId)}
-                </button>
+                </button>{" "}
+                {seenOf(r)}
                 <div className="muted small">
                   {r.description}
                   {r.technologies.length > 0 && ` [${r.technologies.join(", ")}]`}
@@ -144,7 +152,7 @@ export function EdgePanel({ edgeId, ...p }: Common & { edgeId: string }) {
   return (
     <div className="panel-body" data-testid="edge-panel">
       <div className="panel-kind panel-kind-row">
-        <span>Relationship</span>
+        <span>Relationship {seenOf(r)}</span>
         <span className="row">
           {p.onAsk && (
             <button className="ghost tiny" onClick={() => p.onAsk!({ relationship: r.id })} title="Ask BMO a question about this (opens the chat)" data-testid="ask-relationship">

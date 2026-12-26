@@ -68,9 +68,9 @@ describe("blank by default", () => {
 });
 
 describe("built-in lenses", () => {
-  test("engineer and architect are listed first and flagged built-in; Overview is gone (Wave 26)", async () => {
+  test("the built-in ones are listed first and flagged; Overview is gone (Wave 26)", async () => {
     const lenses = (await ok(new Client(demoDir()).get("/api/state"))).lenses;
-    expect(lenses.filter((l: any) => l.builtin).map((l: any) => l.id)).toEqual(["engineer", "architect"]);
+    expect(lenses.filter((l: any) => l.builtin).map((l: any) => l.id)).toEqual(["engineer", "architect", "devops", "security", "business"]);
     expect(lenses.slice(0, 2).map((l: any) => [l.id, l.builtin])).toEqual([
       ["engineer", true],
       ["architect", true],
@@ -94,7 +94,7 @@ describe("built-in lenses", () => {
   });
 
   test("they are not written to the sidecar file, and their ids cannot be stored", () => {
-    expect(BUILTIN_LENSES.map((l) => l.id)).toEqual(["engineer", "architect"]);
+    expect(BUILTIN_LENSES.map((l) => l.id)).toEqual(["engineer", "architect", "devops", "security", "business"]);
     expect(sidecarData(emptySidecar())).toEqual({ version: 1, tagGroups: [], lenses: [] });
     for (const id of ["engineer", "architect"]) {
       const sc = emptySidecar();

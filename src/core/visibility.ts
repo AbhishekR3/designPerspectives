@@ -23,7 +23,8 @@ import { parseKey } from "./diagrams.js";
 import { readStickies } from "./stickyData.js";
 import { sha1, str } from "./util.js";
 import { allViews, DEFAULT_TAGS, type Element, type Relationship, type Workspace } from "./workspace.js";
-import type { Decision } from "../shared/types.js";
+import type { Decision, TagGroup } from "../shared/types.js";
+import { asTag } from "../shared/text.js";
 
 /** A role with a "Cannot see" list, as the accepted definitions of the project have it. */
 export interface HideRule {
@@ -85,12 +86,6 @@ export function ruleFor(role: { id: string; name: string; cannotSee: readonly st
 
 // ------------------------------------------------------------------ matching a tag
 
-/** A text as tags are compared: one form for each character (NFKC), no case, one space for each run of white space, none at the ends or beside a colon. */
-function asTag(text: string): string {
-  const folded = text.normalize("NFKC").toUpperCase().toLowerCase();
-  return folded.split(/\s+/).filter(Boolean).join(" ").replace(/ ?: ?/g, ":");
-}
-
 const OF_A_KIND: ReadonlySet<string> = new Set(Object.values(DEFAULT_TAGS).flat().map(asTag));
 
 /** What an entry of a list can match on an element: its plain tags, its values, and each value with its group. */
@@ -125,6 +120,27 @@ export function matchesNothing(ws: Workspace, cannotSee: readonly string[]): str
   const marks = new Set<string>();
   for (const { el } of elementsOf(ws)) for (const mark of marksOf(el)) marks.add(mark);
   return cannotSee.filter((entry) => !marks.has(asTag(entry)));
+}
+
+/**
+ * What an entry of a list can be about in this version (`RolesInfo.tags`). `offered`: each value of the tag groups, used or not, then the plain
+ * tags of the elements as they are written. `carried`: all that elements carry, as entries are compared.
+ */
+export function tagsIn(ws: Workspace, groups: readonly TagGroup[]): { offered: string[]; carried: string[] } {
+  const offered = new Map<string, string>();
+  const offer = (text: string): void => {
+    const mark = asTag(text);
+    if (mark && !offered.has(mark)) offered.set(mark, text.trim());
+  };
+  for (const g of groups) for (const v of g.values) offer(`${g.name}: ${v.name}`);
+  const carried = new Set<string>();
+  const plain = new Set<string>();
+  for (const { el } of elementsOf(ws)) {
+    for (const mark of marksOf(el)) carried.add(mark);
+    for (const tag of str(el.tags).split(",")) if (!OF_A_KIND.has(asTag(tag))) plain.add(tag);
+  }
+  [...plain].sort().forEach(offer);
+  return { offered: [...offered.values()], carried: [...carried].sort() };
 }
 
 // ------------------------------------------------------------------ what is hidden in a version

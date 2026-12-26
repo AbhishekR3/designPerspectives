@@ -15,6 +15,8 @@ export interface HelpHint {
   needs?: HintNeed;
   /** What the card says instead where nothing can be changed (a static export). */
   onlyLooking?: string;
+  /** One of the built-in lenses: the card draws these hints as one table, and `text` says the same as a sentence, for the search. */
+  lens?: { name: string; audience: string; shows: string };
   /** A link the card draws after the text: `people-roles` is People and permissions (the Roles tab), which a static export does not have. */
   link?: { text: string; to: "people-roles" };
 }
@@ -30,6 +32,13 @@ export interface ShortcutHint {
 export const hintsFor = <T extends { needs?: HintNeed }>(hints: T[], has: (need: HintNeed) => boolean): T[] => hints.filter((h) => !h.needs || has(h.needs));
 
 const OVERLAYS = "hint-colour-overlays";
+
+/** A built-in lens in the help: who it is for and what it shows (`BUILTIN_LENSES` in src/core/designPerspectivesFile.ts; a test compares the names). */
+const lensHint = (id: string, name: string, audience: string, shows: string): HelpHint => ({
+  id: `hint-lens-${id}`,
+  lens: { name, audience, shows },
+  text: `The ${name} lens is for ${audience}. It shows ${shows}.`,
+});
 
 /** What the card says of a hint on this page. */
 export const hintText = (h: HelpHint, has: (need: HintNeed) => boolean): string => (h.id === OVERLAYS ? overlayHintText(has) : (!has("edit") && h.onlyLooking) || h.text);
@@ -120,6 +129,23 @@ export const HELP_HINTS: HelpHint[] = [
     id: "hint-characteristics-page",
     needs: "characteristics",
     text: "Characteristics: the Characteristics tab at the bottom left opens a table of the needed and current stars of each system and container, the gap between them, why, and the decisions about it.",
+  },
+  {
+    id: "hint-lenses",
+    text: "Lenses: the list at the top picks a lens. A lens shows the same model for one audience: which levels, which details of an object, and which colours to start with. It hides nothing from anyone, and every diagram stays reachable. To change a built-in lens, make a copy of it.",
+    onlyLooking:
+      "Lenses: the list at the top picks a lens. A lens shows the same model for one audience: which levels, which details of an object, and which colours to start with. Every diagram stays reachable.",
+  },
+  lensHint("engineer", "Engineer", "the people who write the code", "containers, components and code, with every detail of an object"),
+  lensHint("architect", "Architect", "the people who decide the structure", "every level and every detail"),
+  lensHint("devops", "DevOps", "the people who build, ship and run it", "context, containers and components, coloured by technology: what runs, on what, and how the parts connect"),
+  lensHint("security", "Security", "the people who look for weak points", "who reaches what and what is sensitive, coloured by the Security stars if the project rates them"),
+  lensHint("business", "Business", "product owners and others who care about value, cost and why", "the landscape and context, coloured by cost, without technology"),
+  {
+    id: "hint-cannot-see",
+    needs: "edit",
+    text: "What a role cannot see: a role can have a list of tags (People and permissions, Roles). dp then leaves out the elements with such a tag, what is inside them, their lines and what is only about them, in diagrams, lists, figures, exports and what BMO is sent. It does not change words that people typed in other texts, comments or reference notes, and it does not lock the files: whoever has the repository can read all of it.",
+    link: { text: "People and permissions, Roles", to: "people-roles" },
   },
   { id: "hint-dashed-lines", text: "Dashed lines are derived from relationships between elements inside the boxes." },
   { id: OVERLAYS, text: overlayHintText(() => true) },

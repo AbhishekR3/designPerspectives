@@ -22,7 +22,7 @@ import * as flows from "../core/flows.js";
 import { cleanAttacher, isObj, type Fetch, type Obj } from "../core/util.js";
 import * as ops from "../core/modelEdits.js";
 import { buildIndex, elementSummary, relationshipSummary } from "../core/modelEdits.js";
-import { BUILTIN_LENSES, lensData, SECTIONS, styleData, type Sidecar } from "../core/designPerspectivesFile.js";
+import { lensData, lensesOf, SECTIONS, styleData, type Sidecar } from "../core/designPerspectivesFile.js";
 import { readRules } from "../core/rules/settings.js";
 import { NotFound, Project, type ModelSource, type StepWay } from "../core/project.js";
 import { NOTHING_HIDDEN, type HiddenSet, type HideRule } from "../core/visibility.js";
@@ -37,6 +37,7 @@ import type { AppState, Decision, DraftInfo, Lens, PartialView, Permission, Perm
 import { CANNOT_FILTER } from "../shared/hidingWords.js";
 import { PERMISSION_INFO } from "../shared/permissions.js";
 import { Auth, decide, defaultLensFor, heldPermissions, OPEN_PATHS, permissions, readableAsCode, ruleOf, signedOutWho, type AuthOptions, type Who } from "./auth.js";
+import { audienceOf } from "./audience.js";
 import { TestSession } from "./testSession.js";
 import { canOpenHere, type Opener } from "./openLocal.js";
 import { TraceStore } from "../core/traces.js";
@@ -200,9 +201,11 @@ export function state(
   const editable = real instanceof Project ? real : null;
   const steps = (way: StepWay, stack: readonly unknown[] | undefined): boolean => !!editable && !!stack?.length && (sight === null || canStep(sight, project, editable, disk, way));
   const idx = buildIndex(ws);
-  const lenses = [...BUILTIN_LENSES, ...sc.lenses];
+  const lenses = lensesOf(sc);
   // A role's default lens that the model does not have (removed, or a typing slip in roles.json) falls back to Architect.
   const roleLens = access?.defaultLens == null ? null : lenses.some((l) => l.id === access.defaultLens) ? access.defaultLens : "architect";
+  // Never for a person with a list: it would tell them that there is something, and who sees it.
+  const audience = access?.me && !sight ? audienceOf(project, drafts, { src, ref: sel?.ref ?? "main" }, idx) : undefined;
   return {
     workspace: { name: ws.name, description: ws.description || "" },
     root: project.root,
@@ -250,6 +253,7 @@ export function state(
     })(),
     compare: sel?.cmp && sel.cmpRef ? { against: sel.cmpRef, title: sel.cmpTitle ?? sel.cmpRef, summary: diffModels(sel.cmp, src, sel.cmpRef, codePair(sel)).summary } : null,
     ...(sight && isVisibleModel(src) ? { partial: { role: sight.rule.name, ...(sel?.marks ?? src.marks) } } : {}),
+    ...(audience ? { audience } : {}),
   };
 }
 

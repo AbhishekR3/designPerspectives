@@ -40,6 +40,10 @@ import { ConnectedLlm, ConnectLlm } from "./ConnectLlm";
 import { CopyButton } from "./CopyButton";
 import { plural } from "./plural";
 import { countsText } from "./bmoReviewText";
+import { blockRows } from "./bmoBlocksText";
+import { Icon } from "./icons";
+import { Visibility } from "./Visibility";
+import { builtFor } from "../../../src/shared/hidingWords";
 import { confirmScope } from "./unsavedRegistry";
 import { fromHash } from "../hooks/useNavigation";
 import { peopleLink } from "../pages/PeoplePage";
@@ -314,7 +318,8 @@ export function BmoSheet({
       {status && !blocked && phase.name === "preview" && seen.current.size > 0 && <PickThreads threads={[...seen.current.values()]} picked={picked} onToggle={togglePick} />}
       {status && !blocked && phase.name === "preview" && (seenLocal.current.size > 0 || phase.preview.localFile) && (
         <>
-          <BmoLocalFilePick files={[...seenLocal.current.values()]} picked={localPick} read={phase.preview.localFile} onPick={setLocalPick} />
+          {/* Not for a person whose role leaves something out: the server refuses it. */}
+          {!phase.preview.builtFor && <BmoLocalFilePick files={[...seenLocal.current.values()]} picked={localPick} read={phase.preview.localFile} onPick={setLocalPick} />}
           {localPick && request.into && (
             <p className="warn-note small" data-testid="bmo-local-shown">
               BMO's suggestions from this file are shown to everyone who can open this project.
@@ -514,6 +519,7 @@ function PreviewView({
   const where = destinationText(preview) || "a test backend";
   return (
     <div className="bmo-preview" data-testid="bmo-preview">
+      <BuiltFor preview={preview} />
       {cancelled && (
         <p className="muted small" role="status" data-testid="bmo-cancelled">
           Cancelled. Nothing was changed.
@@ -1016,9 +1022,19 @@ export function LeftOutList({ leftOut, askAgain, testId = "bmo-left-out" }: { le
   );
 }
 
+/** The first line of a preview for a person whose role has a "Cannot see" list: the prompt is made of what they can see. */
+export function BuiltFor({ preview }: { preview: BmoPreview }) {
+  return preview.builtFor ? (
+    <p className="small" data-testid="bmo-built-for">
+      <Icon name="eyeOff" size={13} /> {builtFor(preview.builtFor)}
+    </p>
+  ) : null;
+}
+
 /** What built the prompt: the template, the diagram and lens it was built from, and what the context pack left out. Small, and shared with the chat. */
 export function PreviewMeta({ preview, askAgain }: { preview: BmoPreview; askAgain?: AskAgainWith }) {
   const { diagram, lens } = preview.scope;
+  const holds = useId();
   return (
     <div className="small muted bmo-preview-meta" data-testid="bmo-preview-meta">
       <p data-testid="bmo-template">
@@ -1027,6 +1043,14 @@ export function PreviewMeta({ preview, askAgain }: { preview: BmoPreview; askAga
           {" · "}Diagram: {diagram ? `“${diagram.title}”` : "none"} · Lens: {lens ? lens.name : "none"}
         </span>
       </p>
+      <p id={holds}>What the prompt holds</p>
+      <ul className="bmo-holds" aria-labelledby={holds} data-testid="bmo-holds">
+        {blockRows(preview.pack).map((b) => (
+          <li key={b.name} data-testid={`bmo-holds-${b.name}`}>
+            {b.words} <span title={plural(b.items, "item")}>({b.items})</span> {b.seen && <Visibility seen={b.seen} />}
+          </li>
+        ))}
+      </ul>
       <LeftOutList leftOut={preview.pack.leftOut} askAgain={askAgain} />
     </div>
   );

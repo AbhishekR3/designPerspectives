@@ -7,7 +7,7 @@ import { Markdown, MarkdownInline } from "./Markdown";
 import { errorMessage } from "./notify";
 import { peopleLink } from "../pages/PeoplePage";
 import { helpBlocks } from "../../../src/shared/helpText";
-import { HELP_HINTS, SHORTCUT_HINTS, TESTING_SHORTCUT_HINTS, hintsFor, hintText, type HintNeed } from "../../../src/shared/helpHints";
+import { HELP_HINTS, SHORTCUT_HINTS, TESTING_SHORTCUT_HINTS, hintsFor, hintText, type HelpHint, type HintNeed } from "../../../src/shared/helpHints";
 
 const mac = typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent);
 const MOD = mac ? "Cmd" : "Ctrl";
@@ -101,13 +101,43 @@ function HelpResults({ hits }: { hits: HelpSearchHit[] }) {
   );
 }
 
+/** What each built-in lens is for and shows: the lens hints as a table, under the hint about lenses. */
+function LensTable({ hints }: { hints: readonly HelpHint[] }) {
+  return (
+    <table className="help-lenses" data-testid="help-lenses">
+      <thead>
+        <tr>
+          <th scope="col">Lens</th>
+          <th scope="col">For</th>
+          <th scope="col">Shows</th>
+        </tr>
+      </thead>
+      <tbody>
+        {hints.flatMap(({ id, lens }) =>
+          lens ? (
+            <tr key={id}>
+              <th scope="row">{lens.name}</th>
+              <td>{lens.audience}</td>
+              <td>{lens.shows}</td>
+            </tr>
+          ) : (
+            []
+          ),
+        )}
+      </tbody>
+    </table>
+  );
+}
+
 /** The help card: how to work on the canvas and the shortcut list. It scrolls when the window is short, and Escape closes it. */
 export function HelpCard({
   onClose,
   query: initial = "",
   project = null,
+  partial = false,
 }: {
   onClose(): void;
+  /** This person's role has a "Cannot see" list, so the People page is not for them and no hint links to it. */ partial?: boolean;
   /** The hub project shown (for the link to People and permissions). */ project?: string | null;
   /** Search this when the card opens (a BMO help chip opens the card on its section). */ query?: string;
 }) {
@@ -144,6 +174,7 @@ export function HelpCard({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
   const testingKeys = hintsFor(TESTING_SHORTCUT_HINTS, pageHas);
+  const hints = hintsFor(HELP_HINTS, pageHas);
   return (
     <div className="float help-card small" data-testid="help-card" role="region" aria-label="Help">
       <div className="help-search">
@@ -161,19 +192,22 @@ export function HelpCard({
         {found && found.hits.length > 0 && <HelpResults key={found.query} hits={found.hits} />}
       </div>
       <ul className="hints">
-        {hintsFor(HELP_HINTS, pageHas).map((h) => (
-          <li key={h.id}>
-            {withMod(hintText(h, pageHas))}
-            {h.link && !isExport() && (
-              <>
-                {" "}
-                <a href={peopleLink("roles", project)} data-testid={`help-link-${h.id}`}>
-                  {h.link.text}
-                </a>
-              </>
-            )}
-          </li>
-        ))}
+        {hints
+          .filter((h) => !h.lens)
+          .map((h) => (
+            <li key={h.id}>
+              {withMod(hintText(h, pageHas))}
+              {h.id === "hint-lenses" && <LensTable hints={hints} />}
+              {h.link && !partial && !isExport() && (
+                <>
+                  {" "}
+                  <a href={peopleLink("roles", project)} data-testid={`help-link-${h.id}`}>
+                    {h.link.text}
+                  </a>
+                </>
+              )}
+            </li>
+          ))}
       </ul>
       <h4>Keyboard</h4>
       <dl className="keys" data-testid="help-shortcuts">

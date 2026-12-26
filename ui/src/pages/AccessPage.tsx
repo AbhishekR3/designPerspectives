@@ -10,6 +10,7 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Icon } from "../common/icons";
+import { VisibleOnly } from "../common/Visibility";
 import { isExport } from "../exportMode";
 import {
   ACCESS_GROUP_TITLES,
@@ -276,6 +277,7 @@ export function AccessPage({ state, catalog, project = null, onClose, onReveal }
         </button>
         <h1>Data access</h1>
         <span className="muted small page-sub">{state.model.ref === "main" ? "Main model" : state.model.title}</span>
+        <VisibleOnly on={!!state.partial} />
         <span className="grow" />
         <button className="ghost" onClick={csv} disabled={shown.entries.length === 0} title="Save what the filters show as a CSV file" data-testid="access-csv">
           CSV
@@ -327,10 +329,14 @@ export function AccessPage({ state, catalog, project = null, onClose, onReveal }
           </p>
           {!exp && (
             <p className="small">
-              <a href={peopleLink("roles", project)} data-testid="access-link-people">
-                People and permissions
-              </a>{" "}
-              for dp's own roles ·{" "}
+              {!state.partial && (
+                <>
+                  <a href={peopleLink("roles", project)} data-testid="access-link-people">
+                    People and permissions
+                  </a>{" "}
+                  for dp's own roles ·{" "}
+                </>
+              )}
               <a href="#/catalog" data-testid="access-link-data">
                 The Data page
               </a>{" "}

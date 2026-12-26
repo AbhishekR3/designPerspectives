@@ -18,6 +18,9 @@ import { CouplingSection } from "./CouplingSection";
 import { KIND_LABEL, type ElementSummary } from "../types";
 import type { Common } from "./panelProps";
 import { rateOne } from "../common/rateOne";
+import { HiddenNote, Visibility } from "../common/Visibility";
+import { elementSeen } from "../common/visibilityText";
+import { HIDDEN_LINKS } from "../../../src/shared/hidingWords";
 import { NotesEditor, DetailsEditor, TradeoffsEditor, UsageEditor, SensitiveEditor, ConnectionList, CharacteristicsEditor, CostEditor } from "./listEditors";
 
 export function ObjectPanel({ element, ...p }: Common & { element: ElementSummary }) {
@@ -38,13 +41,14 @@ export function ObjectPanel({ element, ...p }: Common & { element: ElementSummar
   // Same rule as the rest of this panel: nothing is edited in a version the person cannot change, or on a removed (ghost) box.
   const editable = !state.readOnly && !diagram.nodes.find((n) => n.id === element.id)?.ghost;
   const hasTech = element.kind === "container" || element.kind === "component";
+  const seen = elementSeen(state, element.id);
 
   return (
     <div className="panel-body" data-testid="object-panel">
       <div className="panel-kind panel-kind-row">
         <span>
           {KIND_LABEL[element.kind]}
-          {parent && <span className="muted"> in {parent.name}</span>}
+          {parent && <span className="muted"> in {parent.name}</span>} {seen && <Visibility seen={seen} focusable testId="element-seen" />}
         </span>
         <span className="row">
           {p.onAsk && (
@@ -59,6 +63,7 @@ export function ObjectPanel({ element, ...p }: Common & { element: ElementSummar
           )}
         </span>
       </div>
+      {state.partial?.elements.includes(element.id) && <HiddenNote words={HIDDEN_LINKS} testId="element-hidden-links" />}
       <Fields loose>
         <TextField label="Name" value={element.name} onCommit={(v) => p.onRename(element.id, v)} testId="field-name" autoFocus={!state.readOnly && p.focusName} />
         <TextField label="Description" value={element.description} multiline onCommit={(v) => save({ description: v })} testId="field-description" />
@@ -173,7 +178,7 @@ export function ObjectPanel({ element, ...p }: Common & { element: ElementSummar
       )}
       {has("cost") && element.kind !== "person" && (
         <Section title={`Cost${element.costRollup ? ` · ${formatMoney(element.costRollup, state.costSettings.currency)}/mo` : ""}`} count={element.cost.length} testId="sec-cost">
-          <CostEditor element={element} currency={state.costSettings.currency} onSave={(r) => save({ cost: r })} />
+          <CostEditor element={element} currency={state.costSettings.currency} partial={!!state.partial} onSave={(r) => save({ cost: r })} />
         </Section>
       )}
       {has("details") && (

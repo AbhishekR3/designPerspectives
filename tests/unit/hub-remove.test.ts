@@ -123,7 +123,12 @@ describe("a project removed with its files kept", () => {
     // Its own accepted roles are shown and confirmed first (Wave 15a): a folder's .dp/ can come from anywhere.
     const brings = await arch.post("/api/hub/projects", { id: "demo", name: "Demo bank", path: "demo", adopt: true });
     expect(brings.status, brings.text).toBe(409);
-    expect(brings.json()).toMatchObject({ brought: true, folder: "demo", roles: ["New role Limited with `open`, `comment`.", "New role Reviewer with `open`, `comment`."], notSecret: [] });
+    expect(brings.json()).toMatchObject({
+      brought: true,
+      folder: "demo",
+      roles: ["New role Limited with `open`, `comment`.", "Limited cannot see secret.", "New role Reviewer with `open`, `comment`."],
+      notSecret: [],
+    });
     expect(listed(dir)).toEqual([]);
     await ok(arch.post("/api/hub/projects", { id: "demo", name: "Demo bank", path: "demo", adopt: true, brought: brings.json().hash }));
     expect(readHubFile(dir).projects).toEqual([{ id: "demo", path: "demo", name: "Demo bank" }]);

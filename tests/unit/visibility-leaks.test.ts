@@ -88,11 +88,6 @@ function wordsOf(dir: string): string[] {
   return [...out].sort();
 }
 
-/** Words that no route tells anybody, so the walk proves nothing about them; with the reason. */
-const TOLD_BY_NONE: Record<string, string> = {
-  zqxplaintag: "a plain tag of Structurizr is shown nowhere",
-};
-
 describe("a server of one project", () => {
   let whole: Said[];
 
@@ -110,11 +105,7 @@ describe("a server of one project", () => {
       .toLowerCase();
     const words = wordsOf(start);
     expect(words.length).toBeGreaterThan(80);
-    expect(words.filter((w) => !text.includes(w) && !(w in TOLD_BY_NONE))).toEqual([]);
-    expect(
-      Object.keys(TOLD_BY_NONE).filter((w) => text.includes(w) || !words.includes(w)),
-      "no reason is kept that is not needed",
-    ).toEqual([]);
+    expect(words.filter((w) => !text.includes(w))).toEqual([]);
   }, 60_000);
 
   it("in main: no word of a hidden part in any answer or header", async () => {

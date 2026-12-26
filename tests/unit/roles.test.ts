@@ -22,6 +22,7 @@ import {
   usedRoles,
   type RolesGuard,
 } from "../../src/core/roles.js";
+import { roleChangeText } from "../../src/shared/roleWords.js";
 import { changeUser, readUsers, removeUser, setHubPermissions, setRole, usersPath, type UserEntry } from "../../src/core/users.js";
 import { PROJECT_PERMISSIONS, type RoleDef } from "../../src/shared/permissions.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
@@ -391,6 +392,10 @@ describe("diffRoles", () => {
       cannotSee: { added: ["secret"], removed: [] },
     });
     expect(diffRoles([], [role("x", "X", [])]).lines).toEqual(["New role X with no permissions."]);
+    // Whoever accepts a new role is told what it hides.
+    const hides = diffRoles([], [{ ...role("p", "Partner", ["open"]), cannotSee: ["Lifecycle: Planned", "secret"] }]);
+    expect(hides.lines).toEqual(["New role Partner with `open`.", "Partner cannot see Lifecycle: Planned, secret."]);
+    expect(hides.roles.map(roleChangeText)).toEqual(["New role Partner with open; cannot see Lifecycle: Planned, secret"]);
   });
 
   it("says per person who gains and loses, with the role they hold; none and undefined roles give nothing", () => {

@@ -184,6 +184,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Changed (Wave 31): with `--with checklist` the design reviews are text on the card; reviews of drafts and rows that repeat what is left out are not exported. |
 | 2026-12-24 | Changed (Wave 9): the characteristics table is always in the export, compared with nothing, and the report lists the names of the people who set stars (MOD-14). |
 | 2026-12-24 | Changed (Wave 11): rows of design reviews about a decision are left out with `--without decisions`. Whether a decision is followed, and BMO's answers, are not in an export. |
+| 2026-12-26 | Built (Wave 19): `--as ROLE` makes the export for one role, without what it cannot see. It is required, for the owner too, when a role of the project or of the exported commit has a "Cannot see" list; such a project was refused before. The report says who it is for and how much was left out. |
 
 ## PRO-19 - Code import and BMO choices, and the 0.8.0 split (N1 to N15)
 
@@ -413,6 +414,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14 | Kept and rewritten: Overview is no longer a built-in lens (decided, not built); a lens may hide data by an admin rule (decided, not built); the default lens depends on the role when sign-in is on. |
 | 2026-12-15 | Changed: the Overview lens is removed; each role names its default lens (Architect for Architect and Viewer, Engineer for Engineer).                                                                 |
 | 2026-12-17 | Built in Wave 26a: Overview is removed; a request for it gets Architect unless the project defines a lens `overview`; the default lens is the role's `defaultLens`. |
+| 2026-12-26 | Built (Wave 19): the lenses DevOps, Security and Business. New: a project's own lens with the ID or the name of one of the three takes its place, and the Security lens starts on the characteristic Security where the project has one. |
 
 ## MOD-14 - Dark theme only, with overlays for characteristics and cost
 
@@ -550,6 +552,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Changed (Wave 9): the same stars set on both sides are no conflict, although who set them differs (MOD-14). |
 | 2026-12-25 | Built (Wave 18): a draft can be updated from main (main's, the draft's or keep both at each conflict), and undoing an apply brings back the draft, the code files that nobody changed since and the deleted comments; nothing of the entry is left as not built. The owner's answers of this day: keep both covers different fields, joined lists and two objects with the same ID; the words are "Update from main…"; the copy for undo is on disk, the last 5 applies and at most 30 days; undo brings the comment threads back and redo leaves them. |
 | 2026-12-25 | Changed (Wave 17a): an apply that writes code files, and undoing or redoing one, is refused while dp runs git in that repository (DRF-07). |
+| 2026-12-26 | Changed (Wave 19): for a person whose role has a "Cannot see" list, apply, update, undo and redo work on what they see and are refused when they would touch a hidden part; for everybody, a step that loses a tag which a role's list names is refused. |
 
 ## DRF-02 - Apply writes code first, then the model, with rollback
 
@@ -572,6 +575,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14 | Kept: the own-drafts rule (from PRO-15) folded in, in permission words.                                                |
 | 2026-12-21 | Changed (Wave 34): `draft.json` records the last change by someone other than the author (`changed: {by, at}`), written only with sign-in on. |
 | 2026-12-25 | Changed (Wave 18): updating a draft from main makes main its base, so "main +N" is gone (DRF-01). |
+| 2026-12-26 | Changed (Wave 19): a draft with parts a person's role cannot see is listed for them with a fixed text and a stand-in for its ID; they can look at its visible part and not change it. |
 
 ## DRF-04 - The model version is chosen per request
 
@@ -607,6 +611,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Changed: a conventional commit message template is the single default (`arch(<project>): <title>`, then why, a change list, the draft id and who applied it). |
 | 2026-12-25 | Changed (Wave 17a): the page offers **Commit…** (DRF-07) above the commits, so it no longer says that git is only read. |
 | 2026-12-26 | Changed (Wave 17c): each project in git has a line with what is not pushed, **Push…** and **Set remote…**. |
+| 2026-12-26 | Changed (Wave 19): a commit that touched a part a person's role cannot see shows "A change with parts you cannot see" in place of its title; author, date, hash and the visible changes stay. |
 
 ## DRF-07 - dp commits a project's architecture history, a project can have its own repository, and dp pushes on request
 
@@ -619,6 +624,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-25 | Built (Wave 17a): commit from History and `dp commit`, commit on apply, and the message, with an `Also:` line added to the template; dp writes the change list and the last lines, the title and the why are the person's. Owner's answers: a repository that names programs needs one OK on the computer that runs dp, asked again only when they change, given by a person with `hub.admin` in a browser on that computer or with `dp commit --accept-programs` there (`--also-elsewhere` for the others); catalog copies waiting in `workspace.json` go into a commit a person asked for and are listed under Changes. Also decided: an OK for this computer, and signing with the owner's key, count only for a person with `hub.admin` asking from it; commit on apply counts only where it was switched on; dp names the files it leaves to git and says what a commit holds that it did not ask for; it looks again right before git starts; an unreadable model in the last commit does not stop the repair; BMO's hand-off files are never committed; an apply, undo or redo that writes code waits while dp runs git; a person without `commit` is told no file names; git is kept out of submodules; a file dp keeps out of git but git has is left and named (its removal is committed); dp knows its own commit by the words it gives git for the reflog and says when it cannot tell; Commit… is offered only to holders of `commit`; commit on apply is forgotten when a project's files are deleted or a new project is made in the folder; in a commit rerere and replacement objects are not used; undo leaves the commit. Parts 17b and 17c are not built. |
 | 2026-12-25 | Built (Wave 17b): a repository of a project's own, from New project and `dp init --own-history`, with no first commit; the ID in `.git/dp-made` and `gitByDp`; a removal with files takes such a repository only when nothing in it is anyone else's; the OK for a repository's programs is forgotten when dp deletes or remakes it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | 2026-12-26 | Built (Wave 17c): push from History and `dp push`. Owner's answers: a repository that also holds code is pushed whole, after the number of other commits is shown and confirmed; a person with `push` proposes an address and a person with `credentials` or `hub.admin`, or `dp push` on the server, accepts it with the saved token, if any; a repository with several projects needs `push` in all of them. Changed: the token goes to git over a pipe from a credential helper of dp's own, not through the environment. Added in the build: the look at the remote before a push, one accepted address per repository on this computer, no token after a hook or with connection settings of the repository's own. |
+| 2026-12-26 | Changed (Wave 19): commit and push are closed to a role with a "Cannot see" list; of a commit on apply such a person learns only whether it was made, its hash and the branch. |
 
 ## SEC-01 - Request protection for the local server
 
@@ -681,6 +687,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-25 | Changed (Wave 18): updating a draft from main follows the draft right; undo and redo of an apply need `draft.apply` as well as `edit`. |
 | 2026-12-25 | Changed (Wave 17a): the permission `commit` (Architect in the presets; 21 project permissions); `push` stays reserved. Accepting a repository's programs needs `hub.admin` and a browser on the computer that runs dp. |
 | 2026-12-26 | Built (Wave 17c): the permission `push` is granted (Architect only in the presets), no permission name is reserved, and accepting a remote's address takes `credentials` or `hub.admin`. |
+| 2026-12-26 | Built (Wave 19): what a role cannot see is left out on the server, on every read, change, export and BMO prompt. The owner's answers: a line to a hidden element is gone and the box says "connects to parts you cannot see" (the entry said such lines show as "hidden"); what needs the whole project is closed to a role with a list; the person is told that parts are left out, and totals say "visible parts only". Settled in the wave: a role with a list does not get `import`, `import.final`, `testing`, `commit`, `push` and `people.manage`; a tag that a list names cannot be renamed or removed; what main hides now is hidden in older versions and drafts too; changing BMO's settings is closed to a person with a list in any project of the hub; `--as ROLE` on four commands; `GET /api/roles` gives a person with a list only their own. |
 
 ## SEC-05 - "No access" to a hub project
 
@@ -693,6 +700,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-17 | Built in Wave 26a: a role in the users file is a role ID (any a project defines; one it does not define is no access); hub permissions are held in the `hub` list; "only people I add" stays planned with the page (Wave 26b). |
 | 2026-12-17 | Built in Wave 26b: "Only people I add" is the flag `"onlyPeopleIAdd": true` on the project in hub.json (a person with no role of their own there has no access, people added later included) with an entry for the creator, not a `none` per person; refused with sign-in off. |
 | 2026-12-22 | Changed (Wave 33a): each new account gets a random `id` in the users file, so a later account of the same name does not get the earlier person's BMO conversations. |
+| 2026-12-26 | Changed (Wave 19): a role with a "Cannot see" list stands between a role that sees everything and no access; the hub's pages show each project as the person sees it there, and a route of the hub that needs whole projects is refused to a person with a list in any of them. |
 
 ## SEC-06 - Integration credentials: kept by the server, outside git, write-only, optionally encrypted
 
@@ -737,6 +745,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-23 | Changed (Wave 6): `dp check --json` has further keys after `comments`: `findings`, `acknowledged`, `stale` and `notChecked` (MOD-19). |
 | 2026-12-24 | Changed (Wave 31): a row of a design review can be turned into a comment (REC-05). |
 | 2026-12-25 | Changed (Wave 18): undoing an apply brings back the threads it deleted, and redo leaves them. |
+| 2026-12-26 | Built (Wave 19): a thread about something that is not in what a person sees comes without its target, as "something that is not in what you can see". The words were to be "a hidden element"; now hidden, deleted and only in a draft read alike. |
 
 ## REC-02 - Notes placed on a diagram
 
@@ -748,6 +757,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14 | Kept: stated as the positioned note it is.                                                                                     |
 | 2026-12-15 | Changed: a note on or near a box is anchored to its id with an offset; deleting the box frees the note instead of deleting it. |
 | 2026-12-15 | Changed: notes are comments, so no role rule hides them; a note on a hidden element shows "a hidden element".                  |
+| 2026-12-26 | Changed (Wave 19): a note anchored to a box that a person's role hides is a free note at its stored point for them, and names nothing. |
 
 ## REC-03 - Sticky notes are model data, and BMO always reads notes and comments [planned, not built]
 
@@ -757,6 +767,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-11-21 | Renumbered from DEC-092 to REC-03 (commit 3038bbe).                                                                                                       |
 | 2026-12-14 | Kept: writers stated as the edit permission; the Overview-lens remark removed.                                                                            |
 | 2026-12-15 | Changed: BMO reads comments whose author may edit the model; other threads only when a person picks them.                                                 |
+| 2026-12-26 | Built (Wave 19): what a role cannot see is kept out of its prompts with the version they are built from: a sticky note on a hidden object is gone, the words of the others stay. |
 
 ## REC-04 - Decision records: one Markdown file per decision, part of the model
 
@@ -770,6 +781,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Added (Wave 9, after its review): in a comparison an accepted decision counts as expected only when it is new or expects something else (status, parts or impacts), not when only its words or a characteristic's name changed. |
 | 2026-12-24 | Changed (Wave 11): the Compliance section can name a rule of dp's by its ID, and dp then says "Possibly violated" where that rule finds something (the owner's answer C7), for accepted decisions only and without an LLM; `GET /api/decisions/compliance` and "Is it followed?" on the Decisions page. BMO can be asked the same in words (`check-decisions`, COD-18). |
 | 2026-12-25 | Changed (Wave 18): updating a draft from main renumbers its decisions as an apply does (DRF-01). |
+| 2026-12-26 | Changed (Wave 19; the owner's answer): a decision is hidden from a role when any part it is about is hidden from it. |
 
 ## REC-05 - A checklist next to the model: starter lists, checks dp makes itself, and BMO's questions
 
@@ -785,6 +797,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Built (Wave 8a): the 16 rules are in the one table of rules (MOD-20) under the same IDs; three are findings through the preset "C4 basics", eleven can be switched on as findings, two are on the checklist only; `dp checklist` lists the items, read-only. Changed (the owner's answer): "Uses" with a number counts as no label here too. What an item shows does not depend on the presets. |
 | 2026-12-24 | Built (Wave 31): design review by hand. A review is checklist items with fields added, four verdicts, dp's own result beside each row, comments and follow-ups made from rows, and its own page. The owner's answers: the 12 rows are worded as the problem to look for, the number on the Checklist button leaves rows out, and there is no new top-bar button. Changed from the brief: the list is not a starter list; a "Can't tell" row can be turned into a comment or followed up too; a follow-up is a task of its own. |
 | 2026-12-24 | Changed (Wave 11): accepted decisions can be rows of a design review; "Ask BMO about these rows" stands beside them. The owner's answers of this day: "Use this answer" fills one row, which is the person's own once saved, and that BMO proposed it is not stored; BMO also answers dp's list of 12, while rows from findings and rules stay dp's; for the whole model a person picks each part, and the whole model at once is refused. New: a task with BMO's words (`source: "bmo"`), which is no question from BMO and no evidence. |
+| 2026-12-26 | Changed (Wave 19): items and rows about something a person's role cannot see, and what the code import asked, are not there for them and in no count. |
 
 ## HUB-01 - A new project starts empty; the sample model is opt-in
 
@@ -818,6 +831,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-21 | Changed (Wave 34): a project card shows an "N new" pill when the project has notices new to this browser. |
 | 2026-12-23 | Changed (Wave 6): the item "warnings from dp check" is now "findings to look at": the warnings nobody acknowledged, with a link to the Findings page. |
 | 2026-12-24 | Changed (Wave 8a): that item leaves out the empty fields and counts the findings of a rule the project made a problem, as the bell does (CAN-11); a card is worked out again when the files of the code import change too. |
+| 2026-12-26 | Changed (Wave 19): each card, number and list is made of what the person's role sees in that project; such a card says "visible parts only". |
 
 ## HUB-04 - A hub serves several projects: `dp serve --hub DIR`
 
@@ -890,6 +904,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-22 | Changed (Wave 33b): a C2 or C3 level and the label suggestions can be asked in parts; dp merges the answers by fixed rules into one draft (the first value wins, each difference is a warning), also from some of the parts. |
 | 2026-12-23 | Changed (Wave 15a): the guided interview is an entry of its own (COD-17). Built: the folders that are no components, the question when folders look like layers, the "no LLM" and "needs an LLM" badges, the readiness report without minutes and percent, and BMO's size with the cost of its input only with an LLM. A field a person answered in the interview is written over main, once; `keyCode` in an import file; a candidate rejected in the interview counts as decided; the version in `evidence.json` goes up. |
 | 2026-12-23 | Built (Wave 15b): BMO proposes at C3 which files belong to a component and which to open first, each checked against the code; its prompts print the whole import schema. Changed: suggested labels that come back through the person's own agent or chat app replace the current description too, as those of a direct run do; an answer can go beside the questions of the guided import instead of into a draft; a service and a job that run the same code are told apart by what BMO cites, and an image that a service builds counts as the same code; the guided import has the badge "works without an LLM". |
+| 2026-12-26 | Changed (Wave 19; the owner's answer): the code import is closed to a role with a "Cannot see" list. |
 
 ## COD-03 - What an import file cannot vouch for itself, and what the import and BMO code will not read or keep
 
@@ -969,6 +984,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-23 | Changed (Wave 15b): an answer for a level or for labels can go beside the questions of the guided import (`into: "cards"`; `bmo.run` and `import`, no `draft.create`), and `POST /api/bmo/conversations/:id/cards` puts the answers of an import in parts there. The Import page's hand-off writes a prompt for a chat app that opens no files (`chat: true`), and the prompt for a level has the block `person-context`. A reply sent with `for` is refused with 409 when the last written prompt was for another part, or when the answer itself belongs to another one. A direct run takes what the paste box takes, and says what is wrong with any other reply in its words. |
 | 2026-12-23 | Changed: the choice "my own agent or chat app" of one browser ends when a ready route is saved there, and no longer hides an LLM that somebody connected later: one line says so and leads there and back. The label over an answer names the provider with the model. A person whose role may not run BMO is led to the Roles tab. |
 | 2026-12-24 | Changed (Wave 11): the reviews of COD-18 are asked in one request each, are refused when too large, and need `bmo.run` only. |
+| 2026-12-26 | Changed (Wave 19): a prompt is built for the person's role. For a role with a "Cannot see" list the command backend, an answer read from the hand-off folder, a file of this computer and the facts of the code scan are closed. The preview says who can read each block (SEC-08). |
 
 ## COD-09 - BMO chat: questions about named objects, every message previewed
 
@@ -986,6 +1002,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-22 | Changed (Wave 33b): an import in parts is stored as a conversation of its own, counted in the 50; the chat lists questions only. |
 | 2026-12-23 | Changed (Wave 15b): the entry names the second place where an answer about an import is stored, `architecture/import/bmo-suggestions.json`, sealed with the same key under a purpose of its own. A conversation whose answers go there stays private; the suggestions do not. An answer that says nothing new leaves the last one in its place. |
 | 2026-12-24 | Changed (Wave 11): the reviews of COD-18 are neither split into turns nor stored as a conversation. |
+| 2026-12-26 | Changed (Wave 19): a stored turn keeps a hash of what the person's role saw; for a role with a "Cannot see" list, a turn made when they saw something else is neither shown nor sent on. |
 
 ## COD-10 - BMO works without an LLM [planned, not built]
 
@@ -1018,6 +1035,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-19 | Changed (Wave 16b): a file on the person's computer is still only listed by name in the pack; it is read when the person picks that one text file for one run (COD-03). |
 | 2026-12-24 | Changed (Wave 9): rating rows reach a prompt without who set them and when; the needed stars a container takes from its system, and a decision's expected impact, are a line each. |
 | 2026-12-24 | Changed (Wave 11): the packs of BMO's reviews carry the open findings, the coupling figures and what is asked, in blocks of their own; reference notes can reach BMO this way. The other packs still name the coupling figures as left out. |
+| 2026-12-26 | Built (Wave 19): a pack is made from the version as the person's role sees it; the visibility rule of the pack builder is a second look at the text. |
 
 ## RUN-01 - Sample data on relationships and connector stages
 
@@ -1053,6 +1071,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14    | Kept: the switch is not yet in the text (pending); the `traceparent` history line dropped.                                                                                                                                                                                                                    |
 | 2026-12-15    | Out of scope: moved to local/decisions.md; the code is kept until a later keep-or-delete choice and the trace picker leaves the Test screens.                                                                                                                                                                 |
 | 2026-12-15    | Back in decisions.md (from local/decisions.md): basic trace support stays in 1.0.0 (trace files from one folder, spans matched to elements, hops matched to relationships, differences shown, the trace view and the trace picker in System Testing's screens); detailed trace analysis is a planned feature. |
+| 2026-12-26 | Changed (Wave 19; the owner's answer): traces are closed to a role with a "Cannot see" list. |
 
 ## RUN-04 - Live UI inspector: the running app framed through a local proxy, calls matched to endpoints on relationships [superseded by 074]
 
@@ -1083,6 +1102,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15    | Changed: basic testing of calls between services is on by default and is never called debugging; a flow is the plan and System Testing the run; "Send this call to BMO"; about 1,000 calls in memory and an optional metadata-only log file; paused-call limit is a setting (default 50); one shared session per project that shows who paused or changed a call; main model only. |
 | 2026-12-15    | Changed: the trace view is part of System Testing's screens, with the trace picker in the testing strip.                                                                                                                                                                                                                                                                           |
 | 2026-12-23 | Changed: a target has 30 seconds to answer, and more while dp holds another call and for 30 seconds after that, because it may be waiting for that call (two open points in a row). |
+| 2026-12-26 | Changed (Wave 19; the owner's answer): System Testing is closed to a role with a "Cannot see" list. |
 
 ## RUN-07 - Where something runs: `dp.run.url`
 
@@ -1164,6 +1184,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Built (Wave 7). Settled by the owner: no cycle runs through a person; the scan's tab shows containers with their folders (recent change counts and files with no import line move to the planned features, and unmapped code stays on the Findings page); the static export holds the figures only with `--with metrics`. |
 | 2026-12-24 | Changed (Wave 8b): the preset Structure (MOD-20) has the limits on Ca, on Ce and on both. |
 | 2026-12-24 | Changed (Wave 11): the packs of BMO's reviews (COD-18) carry the coupling figures of the part they are about. |
+| 2026-12-26 | Changed (Wave 19): for a role with a "Cannot see" list the figures count visible lines only and say so, and the figures of the code scan are closed. |
 
 ## COD-13 - Large codebases are read in parts: rounds planned by dp, and stored digests
 
@@ -1197,6 +1218,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 2026-12-15 | Added as a new entry (not built, Wave 19 with the hiding rules; the Permissions page of Wave 26 uses it too): one small symbol with three states, Anyone, Only some and Only you, shown beside things whose visibility a person might wonder about. |
 | 2026-12-17 | The People and permissions page of Wave 26 shows the symbol from Wave 19 on; it is not built with the page. |
+| 2026-12-26 | Built (Wave 19): the symbol stands on the panel of an element or a line that some role does not see, on comment threads, on the blocks of BMO's preview and at the lists of the Roles tab, with sign-in on only. Changed: "Only you" is shown in BMO's preview, not beside preferences, the bell log or unsaved text; an element that everyone sees has no symbol; the tooltip names roles, never people; a person whose own role has a list is not told that a thing is hidden from others. |
 
 ## REC-07 - Images and files attached to the model live in a store beside it
 
@@ -1230,12 +1252,14 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Changed (Wave 8a): the rules come from the one table of MOD-20, and the project chooses which run and how serious each is. New: a rule switched off keeps its acknowledgements and calls none stale; a rule made a problem opens its acknowledged findings again; the number of findings leaves out the empty fields (the owner's answer) and takes in the findings of a rule made a problem; `GET /api/findings` gives the first 100 open findings of a rule whole; `dp check` has `--fail-on`, prints one line for all the empty fields of a kind, and exits 1 on a finding of a rule made a problem; the number of dependents of a bottleneck candidate is a limit of its rule. |
 | 2026-12-24 | Changed (Wave 31): a finding records all the elements it is about and a run lists what it could not tell, for design reviews of one part. A finding can be acknowledged from a row of a review. |
 | 2026-12-24 | Changed (Wave 11): BMO's reviews are told the open findings of the part they look at, by title, IDs and rule; never an acknowledged one, and never the names of sensitive data. |
+| 2026-12-26 | Built (Wave 19): the checks run on the whole model with what a role cannot see beside it, and a finding that is about a hidden part, names one or counts one is left out whole. |
 
 ## PRO-24 - The elements of a model can be taken as a CSV file
 
 | Date       | Change |
 | ---------- | ------ |
 | 2026-12-20 | Added as a new entry and built (Wave 27): `dp export csv` and "Elements as CSV" in the Download menu, one row per element, one column per tag group, through the shared writer; a byte order mark only in a file; a project with a hiding rule is refused until Wave 19 adds `--as`. PRO-19 to PRO-23 are taken in this file, so the number is 24. |
+| 2026-12-26 | Changed (Wave 19): a project in which a role has a "Cannot see" list is no longer refused; the CSV is made for the role named with `--as`, without what that role cannot see. |
 
 ## COD-14 - dp's own docs answer questions about dp, and dp context prints a pack
 
@@ -1245,6 +1269,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-21 | Changed (Wave 5a): `where` joins the commands, `dp find --code`, `GET /api/code/search` and `GET /api/code/key` are named, and the text output of `dp find`, `dp help`, `dp context`, `dp bmo run` and `dp check` shows control and direction characters as spaces (`--json` exact). The help task's version is corrected to the code, `help@4` (the entry said `help@2`). |
 | 2026-12-23 | Changed: the corpus also holds the user guide, which took the detailed parts of the README; a result in the help card opens and shows its whole section (at most 12,000 characters). |
 | 2026-12-24 | Changed (Wave 11): `dp bmo run` prints the reviews of COD-18 row by row, with dp's own word beside each. |
+| 2026-12-26 | Changed (Wave 19): `dp context` takes `--as ROLE`, and needs it when a role of the project has a "Cannot see" list. |
 
 ## COD-15 - A component keeps its key code: files and named things a person pins, checked against the code
 

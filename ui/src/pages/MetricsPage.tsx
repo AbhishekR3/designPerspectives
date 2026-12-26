@@ -26,6 +26,7 @@ import {
   type TableRow,
 } from "../common/metricsText";
 import { plural } from "../common/plural";
+import { VisibleOnly } from "../common/Visibility";
 import { isExport } from "../exportMode";
 import { useScanMetrics, type MetricsApi } from "../hooks/useMetrics";
 import { dialogOpen } from "../panels/formParts";
@@ -76,7 +77,8 @@ interface Props {
 
 export function MetricsPage({ state, metrics, page, onPage, onClose, onReveal, onOpenDiagram, onOpenFindings, onOpenImport, onOpenCharacteristics }: Props) {
   const sub = page.slice("metrics/".length);
-  const scanShown = !isExport();
+  // The scan's figures are of the whole code folder: not for a person whose role leaves something out (the server refuses it).
+  const scanShown = !isExport() && !state.partial;
   const tab = scanShown && sub === "scan" ? "scan" : "model";
   const figure = isMetricFigure(sub) ? sub : null;
   const root = useRef<HTMLDivElement>(null);
@@ -116,6 +118,7 @@ export function MetricsPage({ state, metrics, page, onPage, onClose, onReveal, o
         </button>
         <h1>Metrics</h1>
         <span className="muted small page-sub">{state.model.ref === "main" ? "Main model" : state.model.title}</span>
+        <VisibleOnly on={!!state.partial} />
       </header>
       <div className="notes-body-wrap metrics-wrap">
         <div className="tabbar" role="tablist" aria-label="Metrics" ref={tabs} onKeyDown={onTabKey}>

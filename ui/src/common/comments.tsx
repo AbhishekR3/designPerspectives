@@ -17,6 +17,8 @@ import { HIDDEN_TARGET } from "../../../src/shared/hidingWords";
 import { addEntry, AttachButton, attachmentMarkdown, localAsUploaded, AttachmentStrip, pastedImages, uploadedAsRef, useUploader, type Uploaded } from "./Attachments";
 import { Icon } from "./icons";
 import { ReferenceLocalButton } from "./LocalFiles";
+import { Visibility } from "./Visibility";
+import { SEEN_BY_ANYONE } from "./visibilityText";
 import { useStickyUi } from "../canvas/stickyState";
 import { notify, run } from "./notify";
 import { AUTHOR_KEY, storage } from "../preferences";
@@ -511,6 +513,7 @@ function ThreadView({
         <span className="muted" title={new Date(t.at).toLocaleString()}>
           {timeAgo(t.at)}
         </span>
+        {c.me && <Visibility seen={SEEN_BY_ANYONE} testId={`thread-seen-${t.id}`} />}
         {t.status === "resolved" && (
           <span className="resolved-tag" title={t.resolvedAt ? new Date(t.resolvedAt).toLocaleString() : undefined}>
             <Icon name="check" size={11} /> Resolved{t.resolvedBy ? ` by ${t.resolvedBy}` : ""}

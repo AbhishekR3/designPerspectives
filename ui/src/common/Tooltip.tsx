@@ -1,6 +1,7 @@
 /**
  * One styled tooltip for the whole app. It listens on the document for the pointer resting on an element with `data-tip`
  * (preferred) or `title`, so every existing title gets the same look without a change at the place that sets it.
+ * An element that has a `data-tip` of its own and takes the keyboard focus shows it then too.
  * Why not the native one: it appears late, cannot hold several lines, ignores the theme and is not shown over a canvas being dragged.
  *
  * While the bubble is shown the element's `title` is moved into `data-tip-saved` (the native tooltip would show on top of ours)
@@ -66,17 +67,20 @@ export function Tooltip() {
       timer.current = window.setTimeout(() => show(el), DELAY_MS);
     };
 
+    /** The keyboard is on the element with the tip: a pointer that lies still, with the page moving under it, does not take the tip away. */
+    const byKeyboard = () => owner.current !== null && owner.current === document.activeElement && owner.current.matches(":focus-visible");
+
     const over = (e: PointerEvent) => {
       if (e.pointerType === "touch") return;
       const el = tipOwner(e.target);
-      if (el === owner.current) return;
+      if (el === owner.current || (!el && byKeyboard())) return;
       hide();
       // Never while a button is down: that is a drag or a click in progress.
       if (el && e.buttons === 0) arm(el);
     };
     const out = (e: PointerEvent) => {
       const el = owner.current;
-      if (!el) return;
+      if (!el || byKeyboard()) return;
       if (e.relatedTarget instanceof Node && el.contains(e.relatedTarget)) return;
       hide();
     };
@@ -89,14 +93,29 @@ export function Tooltip() {
       }
     };
     const stop = () => hide();
+    const focus = (e: FocusEvent) => {
+      const el = e.target;
+      if (!(el instanceof HTMLElement) || !el.dataset.tip || !el.matches(":focus-visible")) return;
+      hide();
+      arm(el);
+    };
+    const blur = (e: FocusEvent) => e.target === owner.current && hide();
+    // The focus can scroll its element into view: the tip then waits until that is over.
+    const scroll = () => {
+      const el = byKeyboard() ? owner.current : null;
+      hide();
+      if (el) arm(el);
+    };
     const opts = { capture: true, passive: true } as const;
     document.addEventListener("pointerover", over, opts);
     document.addEventListener("pointerout", out, opts);
     document.addEventListener("pointermove", move, opts);
     document.addEventListener("pointerdown", stop, opts);
     document.addEventListener("wheel", stop, opts);
-    document.addEventListener("scroll", stop, opts);
+    document.addEventListener("scroll", scroll, opts);
     document.addEventListener("keydown", stop, opts);
+    document.addEventListener("focusin", focus);
+    document.addEventListener("focusout", blur);
     window.addEventListener("blur", stop);
     return () => {
       hide();
@@ -105,8 +124,10 @@ export function Tooltip() {
       document.removeEventListener("pointermove", move, opts);
       document.removeEventListener("pointerdown", stop, opts);
       document.removeEventListener("wheel", stop, opts);
-      document.removeEventListener("scroll", stop, opts);
+      document.removeEventListener("scroll", scroll, opts);
       document.removeEventListener("keydown", stop, opts);
+      document.removeEventListener("focusin", focus);
+      document.removeEventListener("focusout", blur);
       window.removeEventListener("blur", stop);
     };
   }, []);

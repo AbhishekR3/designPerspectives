@@ -18,7 +18,8 @@ import { syncViews } from "../src/core/diagrams.js";
 import * as flows from "../src/core/flows.js";
 import { atomicWrite, stableJson } from "../src/core/util.js";
 import * as ops from "../src/core/modelEdits.js";
-import { emptyLayout, emptySidecar, makeLens, NEW_PROJECT_CHARACTERISTICS, sidecarData, type Sidecar } from "../src/core/designPerspectivesFile.js";
+import { BUSINESS, emptyLayout, emptySidecar, makeLens, NEW_PROJECT_CHARACTERISTICS, sidecarData, type Sidecar } from "../src/core/designPerspectivesFile.js";
+import { presetRoles, serializeRoles } from "../src/core/roles.js";
 import { errors } from "../src/core/validate.js";
 import { ARCH_DIR, DEMO_DIR, initProject, Project, WORKSPACE_FILE } from "../src/core/project.js";
 import { DRAFT_FILE, Drafts } from "../src/core/drafts.js";
@@ -1710,6 +1711,14 @@ function demoReference(): Map<string, string> {
   }
 }
 
+/**
+ * The example role file (Wave 19): the presets as they are, and a role that cannot see what is planned. It is not in the demo's
+ * `architecture/`, so no rule is active in a new demo; the tour copies it there and accepts it (demo/README.md, stop 34).
+ */
+function exampleRoles(): string {
+  return serializeRoles([...presetRoles(), { id: "partner", name: "Partner", permissions: ["open", "comment", "bmo.run"], defaultLens: BUSINESS.id, cannotSee: ["Lifecycle: Planned"] }]);
+}
+
 async function main(): Promise<void> {
   const files = await demoFiles();
   const [ws, sc] = build(files);
@@ -1722,6 +1731,7 @@ async function main(): Promise<void> {
   writeTree(path.join(DEMO_DIR, ATTACHMENTS_DIR), files.stored);
   writeTree(path.join(DEMO_DIR, "checklist"), demoChecklist());
   writeTree(path.join(DEMO_DIR, "reference"), demoReference());
+  atomicWrite(path.join(DEMO_DIR, "roles-example.json"), exampleRoles());
   writeSampleDraft();
   writeTree(path.join(DEMO_DIR, "traces"), new Map([["sample.jsonl", demoTrace()]]));
   writeDemoHub(path.join(DEMO_DIR, "hub"));

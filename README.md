@@ -8,13 +8,13 @@ It is for everyone who works with the software, whether or not they write code.
 
 ![A diagram of a bank's internet banking: labelled boxes for the apps, services and databases, joined by lines that say what one part does with another. One box, "Payments Service", is chosen, and a panel at the right shows its description, technology, owner and tags. A note on the diagram asks a question.](docs/images/overview.png)
 
-_The demo that comes with the app: a made-up bank. The panel at the right says what the chosen part does and who owns it. Select a picture to see it larger._
+_The demo that comes with the app: a made-up bank. The panel at the right says what the chosen part does and who owns it._
 
 ## What it is
 
 Even one product is many pieces: internet banking is an app, a website, databases, and outside companies that send the text messages. Often only a few people know how it fits together.
 
-In a drawing tool, each diagram goes out of date on its own. Here your team keeps one description, the **model**. Change a part once, and every diagram that shows it changes too. Look at the big picture, or double-click a box to see inside.
+In a drawing tool, each diagram goes out of date on its own. Here your team keeps one description, the **model**. Change a part once, and all its diagrams change. Look at the big picture, or double-click a box to see inside.
 
 The diagrams follow the [C4 model](https://c4model.com), a common way to draw software from far away to close up.
 
@@ -35,13 +35,15 @@ Most pictures show one problem of the made-up bank: a payment that looks like fr
 
 ### Show each person what they need
 
-A **lens** shows the same boxes with the colours and details that matter to one group. A new project starts with two, and you add your own.
+A **lens** shows the same boxes with the colours and details that matter to one group. A new project starts with five, such as Security and Business, and you add your own.
 
 | Operations: how critical is each part? | Finance: what does each part cost? |
 | --- | --- |
 | ![Five boxes of the bank in the Operations lens. Each is red and marked Tier 1. At the edges are parts of two orange ones; the left one is marked Tier 2.](docs/images/lens-operations.png) | ![The same five boxes in the Finance lens, each marked with its cost a month. The API Application, 1,210 dollars, and the Database, 4,580 dollars, are orange. The cheaper ones are yellow.](docs/images/lens-finance.png) |
 
 _Tier 1 marks the parts that must never stop. Costs are for a month._
+
+If people sign in, you can also choose parts that a group, such as a partner, **cannot see**. The app leaves them out for that group, and says that it does.
 
 ### Follow what happens, step by step
 
@@ -57,7 +59,7 @@ A **draft** is a copy in which you change what you like. It shows what is new, d
 
 ### Remember why
 
-Each decision is kept with the model: the reason, what else was considered and which parts it is about. You can also put a question or an idea on any box, and others reply.
+Each decision is kept with the model: the reason, what else was considered and which parts it is about. You can also put a question on any box, and others reply.
 
 ![The Decisions page. The decision "Choose a fraud scoring provider" is open. It is marked Proposed, has a date to decide by, a short background, and two choices with the reason against each.](docs/images/decisions.png)
 
@@ -71,7 +73,7 @@ Press **Commit** to save a version of your model, with your reason and a list of
 
 ### See what needs a look
 
-The app lists what is wrong or risky, such as a web page that goes straight to a database, and says what it could not check. Your team chooses the checks. If something is fine, say why: your reason stays.
+The app lists what is wrong or risky, such as a web page that goes straight to a database. Your team chooses the checks. If something is fine, say why: your reason stays.
 
 You can review a design yourself, with a list of common problems. BMO, the optional AI assistant, can look for them too.
 
@@ -79,11 +81,9 @@ You can review a design yourself, with a list of common problems. BMO, the optio
 
 ### See which parts lean on each other
 
-The app counts how many others need each part and how many it needs, and finds parts that need each other in a circle.
+The app counts how many others need each part, how many it needs, and which need each other in a circle.
 
 ![A table of ten systems: how many others need each one, how many it needs, and which are in a cycle](docs/images/metrics.png)
-
-_Five others need the old mainframe._
 
 ### Say how good each part must be
 
@@ -128,7 +128,7 @@ mkdir bank-demo && cd bank-demo
 dp serve --demo
 ```
 
-Your browser opens the made-up bank. It is your own copy, so change what you like:
+Your browser opens your own copy of the made-up bank:
 
 1. Click the box **Payments Service** to read about it. Double-click it to look inside.
 2. At the top right, change the lens from **Engineer** to **Finance**.
@@ -147,7 +147,7 @@ Your browser opens the made-up bank. It is your own copy, so change what you lik
 
 - **Your information stays with you.** The model is text files in your project's folder. There is no online service behind it.
 - **Nothing goes to an AI** unless you connect one and say so. The app shows you the exact text first, with values that look like passwords hidden.
-- **A lens is not a lock.** Everyone who can open a project can read all of it, costs and notes included.
+- **A lens is not a lock.** It only chooses what is shown first. "Cannot see" leaves parts out, but whoever has the files can read everything.
 - **It is not live editing.** Share the files, or run the app on one computer for the team. If two people change the same thing at once, the last one counts.
 - **It is not finished.** This is Version **0.11.0**. What this page shows works today. The [plan for 1.0.0](docs/product-vision.md) says what comes next.
 

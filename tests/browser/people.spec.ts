@@ -9,7 +9,7 @@ import { test as base, expect, type Browser, type Page } from "@playwright/test"
 import { fixedKey } from "../../src/core/credentials.js";
 import { staticDir } from "../../src/core/project.js";
 import { saveRoles, serializeRoles } from "../../src/core/roles.js";
-import { hashPassword, usersPath, writeUsers } from "../../src/core/users.js";
+import { hashPassword, needUsers, usersPath, writeUsers } from "../../src/core/users.js";
 import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
 import { PRESETS } from "../../src/shared/permissions.js";
 import { ROLE_USERS, test as singleTest, testPassword } from "./fixtures.js";
@@ -372,6 +372,31 @@ test.describe("the Roles tab", () => {
     // The new role is now a choice on the People tab for Payments.
     await page.getByTestId("people-tab-people").click();
     await expect(page.getByTestId("cell-viewer-payments").locator("option", { hasText: "Reviewer" })).toHaveCount(1);
+  });
+
+  test("a person who does not see all of another project: a copied role says that its list may be missing, and no symbol names who sees what", async ({ page, hub }) => {
+    const roleOf = (id: string, name: string, cannotSee: string[]) => ({ id, name, permissions: ["open" as const], defaultLens: "architect", cannotSee });
+    saveRoles(path.join(hub.root, "onboarding"), [...PRESETS, roleOf("guest", "Guest", ["Access: Secret"]), roleOf("partner", "Partner", ["Access: Secret"])], null);
+    const users = needUsers(usersPath(hub.root));
+    writeUsers(
+      usersPath(hub.root),
+      users.map((u) => (u.name === "architect" ? { ...u, projects: { onboarding: "guest" } } : u)),
+    );
+    await signInHub(page, hub.url, "architect", undefined, "#/people?tab=roles&project=payments");
+    await page.getByTestId("role-new").click();
+    await page.getByTestId("role-new-name").fill("Outsider");
+    await page.getByTestId("role-new-copy").check();
+    await page.getByTestId("role-new-copy-project").selectOption("onboarding");
+    const warned = page.getByTestId("role-new-copy-partial");
+    await page.getByTestId("role-new-copy-role").selectOption("partner");
+    await expect(warned).toContainText('dp cannot say whether this role has a "Cannot see" list there, and copies none');
+    // Their own list is theirs to know.
+    await page.getByTestId("role-new-copy-role").selectOption("guest");
+    await expect(warned).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await page.getByTestId("roles-project").selectOption("onboarding");
+    await expect(page.getByTestId("cannot-see-guest")).toContainText("Access: Secret");
+    await expect(page.getByTestId("cannot-see-by-guest")).toHaveCount(0);
   });
 
   test("a new role whose long name starts with a digit gets an id that fits, twice (the page does not hang)", async ({ page, hub }) => {

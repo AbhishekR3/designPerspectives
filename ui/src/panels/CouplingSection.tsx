@@ -6,6 +6,7 @@
 import { useEffect, useRef } from "react";
 import { coverageNote, FIGURES, instabilityText } from "../../../src/shared/metricFigures";
 import { MetricMembers } from "../common/MetricMembers";
+import { VisibleOnly } from "../common/Visibility";
 import { cycleSizes, cycleText, metricMarks, wasText } from "../common/metricsText";
 import type { AppState, ElementSummary, MetricsResponse } from "../types";
 import { Section } from "./formParts";
@@ -83,7 +84,7 @@ export function CouplingSection({ element, state, coupling, onReveal }: { elemen
               {changed?.was && <p className="muted small">Compared with {data!.before!.title}.</p>}
               {cycle && <MetricMembers key={cycle.id} ids={cycle.members} label="Members of the cycle" name={name} testId={(id) => `coupling-member-${id}`} onOpen={reveal} />}
               <p className="muted small" data-testid="coupling-coverage">
-                {coverageNote(mark.row.lines)} {mark.where.charAt(0).toUpperCase() + mark.where.slice(1)}.
+                {coverageNote(mark.row.lines)} {mark.where.charAt(0).toUpperCase() + mark.where.slice(1)}. <VisibleOnly on={!!state.partial} />
               </p>
             </>
           )}

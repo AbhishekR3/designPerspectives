@@ -83,6 +83,24 @@
 .hints li {
   margin-bottom: 4px;
 }
+.help-lenses {
+  margin: var(--space-2) 0;
+  border-collapse: collapse;
+  width: 100%;
+}
+.help-lenses th,
+.help-lenses td {
+  padding: 3px var(--space-3) 3px 0;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+  /* A column is narrow here, and a lens's name stays in one piece. */
+  overflow-wrap: break-word;
+}
+.help-lenses thead th {
+  color: var(--muted);
+  font-weight: 500;
+}
 .help-card h4 {
   margin: var(--space-4) 0 var(--space-2) var(--space-4);
   font-size: 11px;
@@ -426,6 +444,11 @@ kbd {
   background: var(--float);
   border-top: 1px solid var(--line);
   z-index: 1;
+}
+/* A name that stays as it is. */
+.modal input[readonly] {
+  color: var(--muted);
+  background: transparent;
 }
 .modal input[type="color"] {
   padding: 0;

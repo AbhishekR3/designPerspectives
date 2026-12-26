@@ -73,6 +73,9 @@ export function BmoHandoffSteps({
   const [pasted, setPasted] = useState(earlier);
   const [busy, setBusy] = useState<"write" | "read" | null>(null);
   const [app, setApp] = useChatApp();
+  // A person whose role leaves something out pastes the answer: the server reads none from the project's folder for them.
+  const pasteOnly = !!preview.builtFor;
+  const pasteFirst = app === "chat" || pasteOnly;
   // A ref, not state: two pastes in one tick must not both start a read.
   const reading = useRef(false);
   const t = (s: string) => (idPrefix === "bmo" ? `bmo-${s}` : `${idPrefix}-${s}`);
@@ -112,7 +115,7 @@ export function BmoHandoffSteps({
     try {
       const result = await api.bmoHandoffResult({
         ...handoffBody(request),
-        ...(text.trim() || app === "chat" ? { reply: text } : {}),
+        ...(text.trim() || pasteFirst ? { reply: text } : {}),
       });
       kept?.current.delete(of); // answered: the same prompt asked again starts with an empty box
       onResult(result);
@@ -165,12 +168,16 @@ export function BmoHandoffSteps({
                 <CopyButton text={offer.instruction} label="Copy the one line" testId={t("copy-line")} />
                 <CopyButton text={offer.prompt} label="Copy the prompt" testId={t("copy-prompt")} />
               </div>
-              <div className="row wrap">
-                {/* Not `disabled`, as above: after an answer that does not pass, the keyboard is still here. */}
-                <button className="primary" onClick={() => busy === null && void read()} aria-disabled={busy !== null || undefined} aria-busy={busy === "read"} data-testid={t("handoff-read")}>
-                  Read the answer
-                </button>
-              </div>
+              {pasteOnly ? (
+                <p className="small">When your agent is done, paste its answer here. dp checks it at once.</p>
+              ) : (
+                <div className="row wrap">
+                  {/* Not `disabled`, as above: after an answer that does not pass, the keyboard is still here. */}
+                  <button className="primary" onClick={() => busy === null && void read()} aria-disabled={busy !== null || undefined} aria-busy={busy === "read"} data-testid={t("handoff-read")}>
+                    Read the answer
+                  </button>
+                </div>
+              )}
             </>
           ) : (
             <>
@@ -179,27 +186,27 @@ export function BmoHandoffSteps({
               <p className="small">2. Paste the reply here. dp checks it at once.</p>
             </>
           )}
-          <details open={app === "chat" || undefined}>
-            <summary>{app === "chat" ? "Paste the reply" : "or paste the answer here"}</summary>
+          <details open={pasteFirst || undefined}>
+            <summary>{pasteFirst ? "Paste the reply" : "or paste the answer here"}</summary>
             <label className="field">
               <span className="muted small">
                 Paste what your agent or chat app wrote
-                {app === "agent" ? ", then press Read the answer" : ""}.
+                {pasteFirst ? "" : ", then press Read the answer"}.
               </span>
               <textarea
                 rows={4}
                 value={pasted}
                 onChange={(e) => setPasted(e.target.value)}
                 onPaste={(e) => {
-                  // Chat mode checks what was pasted at once (after the box holds it); with an agent, Read the answer is pressed.
-                  if (app !== "chat") return;
+                  // What is pasted is checked at once (after the box holds it); with an agent, Read the answer is pressed.
+                  if (!pasteFirst) return;
                   const el = e.currentTarget;
                   window.setTimeout(() => void read(el.value), 0);
                 }}
                 data-testid={t("paste")}
               />
             </label>
-            <button onClick={() => busy === null && void read()} disabled={app === "agent" && !pasted.trim()} aria-disabled={busy !== null || undefined} data-testid={t("paste-check")}>
+            <button onClick={() => busy === null && void read()} disabled={!pasteFirst && !pasted.trim()} aria-disabled={busy !== null || undefined} data-testid={t("paste-check")}>
               Check
             </button>
           </details>

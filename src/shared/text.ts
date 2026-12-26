@@ -60,3 +60,12 @@ export const withoutLineBreaks = (text: string): string => text.replace(/\r\n?|[
 
 /** Text for one cell of a Markdown table, at most `max` characters of it. Every kind of line break is a space: one would end the row. */
 export const markdownCell = (text: string, max = 300): string => withoutLineBreaks(text.replace(/\\/g, "\\\\").replace(/\|/g, "\\|")).replace(/</g, "&lt;").slice(0, max);
+
+/**
+ * A text as the entries of a role's "Cannot see" list and the tags of an element are compared (SEC-04): one form for each character (NFKC),
+ * no case, one space for each run of white space, none at the ends or beside a colon.
+ */
+export function asTag(text: string): string {
+  const folded = text.normalize("NFKC").toUpperCase().toLowerCase();
+  return folded.split(/\s+/).filter(Boolean).join(" ").replace(/ ?: ?/g, ":");
+}

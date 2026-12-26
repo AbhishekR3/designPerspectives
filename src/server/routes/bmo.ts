@@ -154,12 +154,15 @@ import {
   writeSettings,
   type BmoSettings,
 } from "../../assistant/settings.js";
+import type { ContextPack } from "../../assistant/contextPack.js";
 import { MAX_ANSWER_BYTES, preview, sizeRefusal } from "../../assistant/tasks.js";
-import { entriesSeen } from "../../assistant/sight.js";
+import { entriesSeen, envSeenBy } from "../../assistant/sight.js";
 import { ModelError } from "../../core/modelEdits.js";
+import { NotFound } from "../../core/project.js";
 import { mergedList } from "../../core/reference.js";
-import type { Sight } from "../../core/visibleModel.js";
+import { sightOf, type Sight } from "../../core/visibleModel.js";
 import { NEEDS_WHOLE, ROLE_HIDES } from "../../shared/hidingWords.js";
+import { asTag } from "../../shared/text.js";
 import type {
   BmoDestination,
   BmoNotSecretList,
@@ -180,6 +183,7 @@ import type { Obj } from "../../core/util.js";
 import { authorLookupOf } from "../../assistant/packComments.js";
 import { PICK_NOT_HERE, PICK_SIGN_IN, readPickedFile } from "../../assistant/packAttachments.js";
 import { actingAs, decide, heldHub, READ_ONLY_SERVER, type Who } from "../auth.js";
+import { listsHere } from "../audience.js";
 import { canOpenHere } from "../openLocal.js";
 import { chatsOf, registerBmoConversations, turnRef, type Asked } from "./bmoConversations.js";
 import { ruleAnywhere, whoOf, type HubCtx } from "./hub.js";
@@ -602,7 +606,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
   };
 
   /** The plan of a request: its selectors, or those of the stored turn it names, then `ready`. `extra`: fields the route reads itself. */
-  const prepare = async (c: Context, body: Obj, extra: readonly string[], handoff?: { write: boolean }): Promise<{ asked: Asked; s: BmoSettings; plan: Planned }> => {
+  const prepare = async (c: Context, body: Obj, extra: readonly string[], handoff?: { write: boolean }): Promise<{ asked: Asked; s: BmoSettings; options: PlanOptions; plan: Planned }> => {
     const cards = intoCards(body);
     const asked = chats.asked(c, body, [...extra, "into"]);
     const { s, options } = await ready(c, asked.selectors, handoff, cards);
@@ -611,7 +615,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     const told = handoff && !handoff.write ? readTold(project.root) : null;
     const plan = planTask(env(c), asked.selectors, { ...options, ...(told ? { interview: told } : {}) });
     if (cards) plan.cards = true;
-    return { asked, s, plan };
+    return { asked, s, options, plan };
   };
 
   /** The run goes through the command backend: the settings say so, LLM use is on, and no backend is plugged in (tests). */
@@ -664,12 +668,41 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     }
   };
 
+  /**
+   * What the preview needs to say who can read what is in each block (SEC-08): what each role with a list gets for the same request, built as it
+   * is for a person with that role; nothing with sign-in off; null for a person with a list, who is told nothing of the others'. A role that is
+   * refused, or whose pack cannot be built, gets none, and so does every role while main cannot be read: what main hides now counts in every
+   * version. A file of this computer is the person's alone, and refused to such a role.
+   */
+  const others = (c: Context, { localFile: _own, ...selectors }: Selectors, options: PlanOptions): readonly (ContextPack | null)[] | null | undefined => {
+    if (!who(c).loginRequired) return undefined;
+    if (sel().sight) return null;
+    try {
+      project.reloadIfChanged();
+    } catch {
+      return [null];
+    }
+    const whole: BmoEnv = { ...env(c), person: null };
+    // Roles that hide the same get the same.
+    const lists = new Map(listsHere(project).map((rule) => [JSON.stringify(rule.cannotSee.map(asTag).sort()), rule]));
+    return [...lists.values()].map((rule) => {
+      try {
+        const p = planTask(envSeenBy(whole, sightOf(project, rule)), selectors, options);
+        return p.pack ?? preview(p.task, p.inputs, p.context).pack;
+      } catch (e) {
+        if (!(e instanceof ModelError || e instanceof NotFound || e instanceof BmoError || e instanceof HttpError))
+          logError("designPerspectives: who can read a BMO prompt could not be worked out:", e);
+        return null;
+      }
+    });
+  };
+
   app.post("/api/bmo/preview", async (c) => {
     const b = await objBody(c);
     const route = routeOf(b);
-    const { asked, s, plan } = await prepare(c, b, ["route"], route === "handoff" ? { write: true } : undefined);
+    const { asked, s, options, plan } = await prepare(c, b, ["route"], route === "handoff" ? { write: true } : undefined);
     try {
-      return c.json({ ...previewOf(plan, s, route === "handoff" ? handoffDest(s) : destinationOf(s, ctx.bmoBackend)), ...turnRef(asked) } satisfies BmoPreview);
+      return c.json({ ...previewOf(plan, s, route === "handoff" ? handoffDest(s) : destinationOf(s, ctx.bmoBackend), others(c, asked.selectors, options)), ...turnRef(asked) } satisfies BmoPreview);
     } catch (e) {
       return fail(c, asBmoError(e));
     }

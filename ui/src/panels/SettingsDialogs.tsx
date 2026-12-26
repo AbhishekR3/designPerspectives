@@ -6,6 +6,7 @@ import { api } from "../api";
 import { Modal, useBusy } from "./formParts";
 import { bandRange } from "../colourOverlays";
 import { LEVELS, LEVEL_LABEL, SECTIONS, SECTION_LABEL, TAG_DESCRIPTION_MAX, type CharacteristicDef, type CostSettings, type Lens, type Level, type Section, type TagGroup } from "../types";
+import { ROLE_HIDES } from "../../../src/shared/hidingWords";
 import { confirmDialog } from "../common/dialogs";
 import { useChanged, useUnsavedGuard } from "../common/useUnsavedGuard";
 
@@ -14,7 +15,21 @@ const PALETTE = ["#d62728", "#ff7f0e", "#2ca02c", "#1f77b4", "#9467bd", "#8c564b
 
 type Mutate = (fn: () => Promise<unknown>) => Promise<boolean>;
 
-export function TagGroupEditor({ group, onClose, mutate }: { group: TagGroup | null; onClose(): void; mutate: Mutate }) {
+/** The ID of the reason below, for the fields it is about. */
+const KEEPS_NAMES = "keeps-names";
+
+/** Why nothing that is there can be renamed or removed: what this person's role leaves out may use it, and dp does not say whether it does. */
+function KeepsNames({ what }: { what: string }) {
+  return (
+    <p className="muted small" id={KEEPS_NAMES} data-testid="keeps-names">
+      {ROLE_HIDES} So you can add {what} here, and not rename or remove one.
+    </p>
+  );
+}
+
+export function TagGroupEditor({ group, partial = false, onClose, mutate }: { group: TagGroup | null; partial?: boolean; onClose(): void; mutate: Mutate }) {
+  /** The person's role leaves something out: the names of a stored group stay as they are (the server refuses it). */
+  const keep = partial && !!group;
   const [name, setName] = useState(group?.name ?? "");
   const [description, setDescription] = useState(group?.description ?? "");
   const [tooLong, setTooLong] = useState(false);
@@ -45,7 +60,15 @@ export function TagGroupEditor({ group, onClose, mutate }: { group: TagGroup | n
     <Modal title={group ? `Edit tag group` : "New tag group"} onClose={onClose} guard={confirmLeave}>
       <label className="field">
         <span>Group name</span>
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Risk" data-testid="tg-name" autoFocus />
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="e.g. Risk"
+          readOnly={keep}
+          aria-describedby={keep ? KEEPS_NAMES : undefined}
+          data-testid="tg-name"
+          autoFocus={!keep}
+        />
       </label>
       <label className="field">
         <span>Description</span>
@@ -71,19 +94,29 @@ export function TagGroupEditor({ group, onClose, mutate }: { group: TagGroup | n
       )}
       <h4>Values</h4>
       <p className="muted small">Each value has a colour; diagrams also print the value as text, so colour is never the only signal.</p>
+      {keep && <KeepsNames what="values" />}
       {values.map((v, i) => (
         <div className="row" key={i}>
           <input type="color" value={v.color} onChange={(e) => set(i, { color: e.target.value })} aria-label="Colour" />
-          <input value={v.name} onChange={(e) => set(i, { name: e.target.value })} placeholder="Value" data-testid={`tg-value-${i}`} />
-          <button className="icon" onClick={() => setValues(values.filter((_, j) => j !== i))} aria-label="Remove value" title="Remove value">
-            ×
-          </button>
+          <input
+            value={v.name}
+            onChange={(e) => set(i, { name: e.target.value })}
+            placeholder="Value"
+            readOnly={keep && v.previousName !== null}
+            aria-describedby={keep && v.previousName !== null ? KEEPS_NAMES : undefined}
+            data-testid={`tg-value-${i}`}
+          />
+          {!(keep && v.previousName !== null) && (
+            <button className="icon" onClick={() => setValues(values.filter((_, j) => j !== i))} aria-label="Remove value" title="Remove value">
+              ×
+            </button>
+          )}
         </div>
       ))}
       <button data-testid="tg-add-value" onClick={() => setValues([...values, { name: "", color: PALETTE[values.length % PALETTE.length], previousName: null }])}>
         Add value
       </button>
-      {group && <p className="muted small">Removing a value clears it from every object that has it.</p>}
+      {group && !keep && <p className="muted small">Removing a value clears it from every object that has it.</p>}
       <div className="modal-actions">
         <button onClick={() => void cancel()}>Cancel</button>
         <button className="primary" onClick={save} disabled={!name.trim()} aria-busy={busy} data-testid="tg-save">
@@ -234,7 +267,9 @@ export function LensEditor({
         <input type="checkbox" checked={draft.showDescriptions} onChange={(e) => setDraft({ ...draft, showDescriptions: e.target.checked })} />
         Show descriptions
       </label>
-      <p className="muted small">A lens sets defaults for an audience. It does not restrict access: every diagram stays reachable.</p>
+      <p className="muted small">
+        A lens sets defaults for an audience. It does not restrict access: every diagram stays reachable. What a role cannot see is set under People and permissions, on the Roles tab.
+      </p>
       <div className="modal-actions">
         {lens && !readOnly && (
           <button
@@ -260,7 +295,9 @@ export function LensEditor({
 }
 
 /** The list of architecture characteristics objects can be rated on. */
-export function CharacteristicsEditor({ items, onClose, mutate }: { items: CharacteristicDef[]; onClose(): void; mutate: Mutate }) {
+export function CharacteristicsEditor({ items, partial = false, onClose, mutate }: { items: CharacteristicDef[]; partial?: boolean; onClose(): void; mutate: Mutate }) {
+  /** The person's role leaves something out: the names that are there stay (the server refuses it). */
+  const kept = (r: { previousName: string | null }) => partial && r.previousName !== null;
   const [rows, setRows] = useState(items.map((c) => ({ ...c, previousName: c.name as string | null })));
   const [tried, setTried] = useState(false);
   const set = (i: number, patch: object) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
@@ -285,6 +322,7 @@ export function CharacteristicsEditor({ items, onClose, mutate }: { items: Chara
         Objects are rated 1–5 on these (1: weak, 5: one of its strongest features), the scale Richards &amp; Ford use for architecture styles. When you rename one, its ratings, its lenses and the
         expected impacts of decisions follow. When you remove one, its ratings and needed stars are deleted, and decisions that name it get a finding.
       </p>
+      {partial && <KeepsNames what="characteristics" />}
       <p className="muted small" id="char-quality-hint">
         A quality is something that diagrams do not show, such as Extensibility. Qualities are grouped at the end of the table.
       </p>
@@ -297,6 +335,8 @@ export function CharacteristicsEditor({ items, onClose, mutate }: { items: Chara
                 value={r.name}
                 onChange={(e) => set(i, { name: e.target.value })}
                 placeholder="e.g. Observability"
+                readOnly={kept(r)}
+                aria-describedby={kept(r) ? KEEPS_NAMES : undefined}
                 aria-invalid={(tried && nameless(r)) || undefined}
                 data-testid={`char-name-${i}`}
               />
@@ -325,9 +365,11 @@ export function CharacteristicsEditor({ items, onClose, mutate }: { items: Chara
               Quality
             </label>
           </div>
-          <button className="icon" aria-label={`Remove ${r.name || "this entry"}`} title="Remove" onClick={() => setRows(rows.filter((_, j) => j !== i))}>
-            ×
-          </button>
+          {!kept(r) && (
+            <button className="icon" aria-label={`Remove ${r.name || "this entry"}`} title="Remove" onClick={() => setRows(rows.filter((_, j) => j !== i))}>
+              ×
+            </button>
+          )}
         </div>
       ))}
       {/* Everything is sent: an entry that takes the name of one just removed must not get back what that one said. */}

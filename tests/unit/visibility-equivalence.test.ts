@@ -131,8 +131,9 @@ it("the model as they see it is the model of a project from which the hidden par
     else other.push(`${what}: ${JSON.stringify(a)?.slice(0, 200)} / ${JSON.stringify(b)?.slice(0, 200)}`);
   };
   const [a, b] = [await ok(real.get("/api/state")), await ok(less.get("/api/state"))];
-  // Who asks, what they may do, where the folder is, the number of the last change, the marks; and the drafts and the undo steps, which are not of the model.
-  const beside = ["me", "permissions", "can", "root", "codeRoot", "version", "partial", "drafts", "canUndo", "canRedo"];
+  // Who asks, what they may do, where the folder is, the number of the last change, the marks, who else sees what (told to who sees all); and the drafts and the undo steps, which are not of the model.
+  const beside = ["me", "permissions", "can", "root", "codeRoot", "version", "partial", "audience", "drafts", "canUndo", "canRedo"];
+  expect([a.audience, b.audience]).toEqual([undefined, expect.objectContaining({ hidden: {} })]);
   for (const k of Object.keys({ ...a, ...b })) if (!beside.includes(k)) compare(`state.${k}`, a[k], b[k]);
   const read = async (url: string, version: [string, string?] = ["main"]): Promise<void> => {
     const get = async (c: Client): Promise<unknown> => {

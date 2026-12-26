@@ -29,7 +29,7 @@ import type { CodeSource } from "../core/codeFiles.js";
 import { trimEndSlashes, trimSlashes } from "../core/util.js";
 import { buildIndex, getProps, TAG_PREFIX } from "../core/modelEdits.js";
 import type { Workspace } from "../core/workspace.js";
-import { ATTACHMENT_HASH_RE, type BmoPackInfo, type Decision, type DecisionLink, type Section } from "../shared/types.js";
+import { ATTACHMENT_HASH_RE, type BmoPackInfo, type Decision, type DecisionLink, type Section, type SeenBy } from "../shared/types.js";
 import { BmoError, estimateTokens } from "./backend.js";
 import type { CiteAnswer, CiteFile, CiteIndex, Matchable } from "./citations.js";
 import type { ObjectExcerpt, Sent } from "./codeExcerpts.js";
@@ -218,6 +218,8 @@ export interface ContextPack {
   placed: string[];
   /** The items placed with what each takes and belongs to (Wave 33: what the splitter counts). */
   items: { key: string; block: BlockName; tokens: number; of: readonly string[] }[];
+  /** Every item the pack could hold, by block, with its text as sent; the block's head line is one more. `placed`: it is in the prompt (`seenByOf`). */
+  texts: ReadonlyMap<string, readonly { key: string; text: string; placed: boolean }[]>;
 }
 
 // ------------------------------------------------------------------ the fields an object's panels show (screen parity, COD-11)
@@ -895,6 +897,7 @@ export function buildPack(i: PackInput): ContextPack {
     budget: number | null;
   }[] = [];
   const itemsPlaced: ContextPack["items"] = [];
+  const texts = new Map<string, { key: string; text: string; placed: boolean }[]>();
   // Every block's visible items first, redacted and measured: what was asked for by key comes off the total before the shares are taken.
   const measured = new Map<BlockName, (Placed & { tokens: number })[]>();
   let asked = 0;
@@ -975,6 +978,10 @@ export function buildPack(i: PackInput): ContextPack {
       }
     }
     const placed = red.filter((_, n) => keep.has(n));
+    texts.set(
+      b.name,
+      red.map((x, n) => ({ key: x.item.key, text: x.red, placed: keep.has(n) })),
+    );
     if (!placed.length) continue;
     placedAll.push(...placed);
     itemsPlaced.push(...placed.map((p) => ({ key: p.item.key, block: b.name, tokens: p.tokens, of: p.item.of ?? p.item.ids ?? [] })));
@@ -993,7 +1000,10 @@ export function buildPack(i: PackInput): ContextPack {
       continue;
     }
     const head = b.head ? redacted(b.name, b.head, { key: `head:${b.name}`, kind: "plain" }) : null;
-    if (head) placedKeys.push(`head:${b.name}`);
+    if (head) {
+      placedKeys.push(`head:${b.name}`);
+      texts.get(b.name)!.push({ key: `head:${b.name}`, text: head.text, placed: true });
+    }
     const content = [head?.text, placed.map((p) => p.red).join(joiner)].filter((x): x is string => x !== undefined && x !== "").join("\n\n");
     built.push({
       name: b.name,
@@ -1034,5 +1044,36 @@ export function buildPack(i: PackInput): ContextPack {
     hash,
     placed: placedKeys,
     items: itemsPlaced,
+    texts,
   };
+}
+
+// ------------------------------------------------------------------ who can read what a block holds
+
+/** What only the person has: what they typed for this run, and what they and BMO said before in their own conversation. */
+const OWN_BLOCKS: ReadonlySet<string> = new Set<BlockName>(["question", "description", "earlier-conversation", "earlier answers from BMO, not verified", "open-questions", "other-parts"]);
+/** What dp wrote itself, which says nothing of the project. */
+const DP_BLOCKS: ReadonlySet<string> = new Set<BlockName>(["manifest", "lens", "help"]);
+/**
+ * The pack's blocks for the preview, each with who can read in dp what it holds (SEC-08). `others`: for each role with a "Cannot see" list the
+ * pack that a person with that role gets for the same request (null: they get none); null instead of the list for a person who has such a
+ * role, who learns only what is theirs alone. "anyone" is a promise, so it stands only where each of them gets the same text: whatever tells
+ * the packs apart, a name, a figure or a line that is left out, makes the block one for some. This is beside the prompt: nothing of it is in
+ * the prompt, or in its hash.
+ */
+export function seenByOf(pack: ContextPack, others: readonly (ContextPack | null)[] | null): BmoPackInfo["blocks"] {
+  const same = (block: string, other: ContextPack | null): boolean => {
+    const theirs = new Map(other?.texts.get(block)?.map((t) => [t.key, t.text]));
+    return (pack.texts.get(block) ?? []).every((t) => !t.placed || theirs.get(t.key) === t.text);
+  };
+  const seenBy = (block: string): SeenBy | null => {
+    if (DP_BLOCKS.has(block)) return null;
+    if (OWN_BLOCKS.has(block) || pack.texts.get(block)?.some((t) => t.placed && t.key.startsWith(LOCAL_FILE_KEY))) return "you";
+    if (!others) return null;
+    return others.every((o) => same(block, o)) ? "anyone" : "some";
+  };
+  return pack.info.blocks.map((b) => {
+    const state = seenBy(b.name);
+    return state ? { ...b, seenBy: state } : b;
+  });
 }

@@ -13,7 +13,7 @@
  */
 
 import { deepEqual, isObj, ordered, type Obj } from "./util.js";
-import { QUALITY } from "../shared/characteristics.js";
+import { CHAR_OVERLAY, QUALITY } from "../shared/characteristics.js";
 import { LEVELS, SECTIONS, type CharacteristicDef, type CostSettings, type EdgeLayout, type Lens, type Level, type Pt, type Section, type Style, type TagGroup } from "../shared/types.js";
 
 export { LEVELS, SECTIONS };
@@ -89,13 +89,64 @@ export const ENGINEER: Lens = makeLens({
 });
 /** Everything: all levels and sections, technology and descriptions shown. The default for a model with no containers yet. */
 export const ARCHITECT: Lens = makeLens({ id: "architect", name: "Architect", builtin: true });
+/** For the people who build, ship and run it: what runs, on what, and how the parts connect. */
+export const DEVOPS: Lens = makeLens({
+  id: "devops",
+  name: "DevOps",
+  visibleLevels: ["context", "container", "component"],
+  defaultOverlay: "@tech",
+  visibleSections: ["technology", "characteristics", "details", "notes", "usage", "sensitive", "code"],
+  builtin: true,
+});
+/** For the people who look for weak points: who reaches what, and what is sensitive. Its overlay depends on the project (`lensesOf`). */
+export const SECURITY: Lens = makeLens({
+  id: "security",
+  name: "Security",
+  visibleLevels: ["landscape", "context", "container", "component"],
+  visibleSections: ["technology", "characteristics", "details", "notes", "tradeoffs", "usage", "sensitive"],
+  builtin: true,
+});
+/** For product owners and others who care about value, cost and why. */
+export const BUSINESS: Lens = makeLens({
+  id: "business",
+  name: "Business",
+  visibleLevels: ["landscape", "context"],
+  defaultOverlay: "@cost",
+  visibleSections: ["characteristics", "cost", "details", "notes", "tradeoffs"],
+  showTechnology: false,
+  builtin: true,
+});
 /**
- * The built-in lenses. The Overview lens of 0.6 is gone (Wave 26, MOD-13): each role names the lens its holders start in.
+ * The built-in lenses, in the order the picker lists them. What a project has is `lensesOf`, never this list with the project's own behind
+ * it. The Overview lens of 0.6 is gone (Wave 26, MOD-13): each role names the lens its holders start in.
  * A role whose default lens does not exist starts in Architect (`state()` in src/server/routeContext.ts), and a BMO
  * request for "overview" gets Architect (src/assistant/runTask.ts), unless the project defines a lens with that ID
  * (allowed now; a sidecar that has one opens and is written back unchanged).
  */
-export const BUILTIN_LENSES: Lens[] = [ENGINEER, ARCHITECT];
+export const BUILTIN_LENSES: Lens[] = [ENGINEER, ARCHITECT, DEVOPS, SECURITY, BUSINESS];
+
+/** Built in since Wave 19: a project of before may have a lens of its own with that ID or name. The IDs of Engineer and Architect were never free. */
+const NEWER_LENSES: ReadonlySet<string> = new Set([DEVOPS.id, SECURITY.id, BUSINESS.id]);
+
+const sameName = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Whether a project's own lens takes the place of a listed one: a newer built-in one with its ID, or with its name in any case. */
+const takesPlaceOf = (own: Pick<Lens, "id" | "name">, listed: Lens): boolean => listed.builtin && NEWER_LENSES.has(listed.id) && (own.id === listed.id || sameName(own.name, listed.name));
+
+/**
+ * The lenses of a project, the one reading of them: the built-in ones, then its own. An own lens with the ID or the name of a newer built-in
+ * one is listed instead of it, so a project that had a "DevOps" lens keeps it as it is, and nothing is written. When it goes, the built-in
+ * one is back. The Security lens starts on the characteristic Security, as the project spells it, when the project has one.
+ */
+export function lensesOf(sidecar: Pick<Sidecar, "lenses" | "characteristics">): Lens[] {
+  const security = sidecar.characteristics.find((c) => sameName(c.name, SECURITY.name));
+  const builtin = BUILTIN_LENSES.map((l) => (l === SECURITY && security ? { ...l, defaultOverlay: CHAR_OVERLAY + security.name } : l));
+  return [...builtin.filter((l) => !sidecar.lenses.some((own) => takesPlaceOf(own, l))), ...sidecar.lenses];
+}
+
+/** Whether a lens of the project cannot have this name, because a listed one has it. The name of a newer built-in lens is taken in any case: that lens would go. `own`: the ID of the lens that is renamed. */
+export const lensNameTaken = (sidecar: Pick<Sidecar, "lenses" | "characteristics">, name: string, own?: string): boolean =>
+  lensesOf(sidecar).some((l) => l.id !== own && (l.name === name || takesPlaceOf({ id: "", name }, l)));
 
 /** The lens ID Overview had: asked for where it no longer exists, it means Architect. */
 export const REMOVED_LENS_IDS: readonly string[] = ["overview"];

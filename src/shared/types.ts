@@ -571,6 +571,15 @@ export interface RolesInfo {
    * no role in `roles` has a list. A person whose own role has one gets the other roles without theirs, and with the permissions they really give.
    */
   withheld?: Record<string, ProjectPermission[]>;
+  /** The caller's own role has a list, so whether another one has is left out. There whenever theirs has: it says nothing of the others. */
+  partial?: true;
+  /** For a holder of `people.manage` only: what an entry of a "Cannot see" list can be about, from main as it is now. */
+  tags?: {
+    /** What to offer: each `Group: Value` of the tag groups, then the plain tags in use, each once, without the tags every element of a kind has. */
+    offered: string[];
+    /** What the elements carry now, as entries are compared (`asTag` in shared/text.ts): an entry whose `asTag` is not in it matches nothing now. */
+    carried: string[];
+  };
 }
 
 /** GET /api/roles/pending (`people.manage`). */
@@ -1545,6 +1554,11 @@ export interface AppState {
   git: { branch: string | null; refs: string[] } | null;
   /** Set when the person's role has a "Cannot see" list (SEC-04), whether or not it hides anything now: this answer is the model without those parts. */
   partial?: PartialView;
+  /**
+   * With sign-in on, for a person who sees everything, while a role of the project has a "Cannot see" list: who does not see what (SEC-08). A
+   * person with a list of their own never gets it: it would tell them that others have one, and what it is about.
+   */
+  audience?: Audience;
 }
 
 /** What a person with a rule is told of what is left out: that it is, and where a mark stands. Never what, how much or which way. */
@@ -1555,6 +1569,17 @@ export interface PartialView {
   elements: string[];
   /** Flows (keys) with steps the person cannot see. */
   flows: string[];
+}
+
+/** Who sees a thing, for the one symbol that says it (SEC-08): everyone who can open the project, only some of the roles, or only the person who looks. */
+export type SeenBy = "anyone" | "some" | "you";
+
+/** Which roles do not see which parts of the version shown. */
+export interface Audience {
+  /** The roles that open the project (they hold `open`), in the order of their definitions. */
+  roles: { id: string; name: string }[];
+  /** By element ID: the roles (IDs) whose "Cannot see" list hides it, itself or what it is inside. An element that is not here is for everyone who can open the project. A line is here, by its ID, only where no end of it says so: one that a draft moved away from what main hides. */
+  hidden: Record<string, string[]>;
 }
 
 // ------------------------------------------------------------------ planned change (Stage C)
@@ -4643,7 +4668,12 @@ export interface BmoCitedAnswer {
 export interface BmoPackInfo {
   /** sha1 over the pack's blocks. */
   hash: string;
-  blocks: { name: string; items: number; tokens: number; budget: number | null }[];
+  /**
+   * `seenBy` (SEC-08): who can read in dp what the block holds. "some": it tells of an element that a role of the project does not see; "you":
+   * only the person has it (their question, the earlier turns of their chat, a file from their computer). Absent with sign-in off, for a person
+   * whose own role has a "Cannot see" list (but for "you"), and for what dp wrote itself.
+   */
+  blocks: { name: string; items: number; tokens: number; budget: number | null; seenBy?: SeenBy }[];
   leftOut: BmoLeftOut[];
 }
 

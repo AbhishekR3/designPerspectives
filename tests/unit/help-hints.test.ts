@@ -1,6 +1,7 @@
 /** The help card's hints in a static export: only those whose needs the page meets, and the overlay hint names only the overlays it has. */
 
 import { describe, expect, it } from "vitest";
+import { BUILTIN_LENSES } from "../../src/core/designPerspectivesFile.js";
 import { HELP_HINTS, SHORTCUT_HINTS, TESTING_SHORTCUT_HINTS, hintsFor, hintText, overlayHintText, type HintNeed } from "../../src/shared/helpHints.js";
 
 const ids = (hints: { id: string; needs?: HintNeed }[], has: (n: HintNeed) => boolean) => hintsFor(hints, has).map((h) => h.id);
@@ -37,6 +38,21 @@ describe("hints by what the page has", () => {
       ).toBe(HELP_HINTS.find((h) => h.id === id)!.text);
     }
     expect(text("hint-colour-overlays", () => false)).toBe(overlayHintText(() => false));
+  });
+
+  it("has a row for each built-in lens, in the order of the picker, and says the same in its sentence", () => {
+    const rows = HELP_HINTS.flatMap((h) => (h.lens ? [{ ...h.lens, text: h.text }] : []));
+    expect(rows.map((r) => r.name)).toEqual(BUILTIN_LENSES.map((l) => l.name));
+    for (const r of rows) {
+      expect(r.text).toContain(r.audience);
+      expect(r.text).toContain(r.shows);
+    }
+  });
+
+  it("speaks of what a role cannot see where roles can be changed, and does not promise that the files are closed", () => {
+    const hint = HELP_HINTS.find((h) => h.id === "hint-cannot-see")!;
+    expect(hint.text).toContain("whoever has the repository can read all of it");
+    expect(ids(HELP_HINTS, (n) => n !== "edit")).not.toContain("hint-cannot-see");
   });
 
   it("names findings and coupling on the overlay hint only when they are there", () => {

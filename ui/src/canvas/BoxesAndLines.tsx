@@ -41,6 +41,7 @@ import { pinKind, pinSummary, type CommentCount } from "../common/comments";
 import { KIND_HUE } from "../lineColours";
 import { EdgeTestingBadges, NodeTestingBadges } from "../testing/TestingBadges";
 import type { EdgeMark, NodeMark } from "../testing/testingDecor";
+import { HIDDEN_LINKS, VISIBLE_ONLY } from "../../../src/shared/hidingWords";
 
 // Accent colour per C4 kind (icon colour on the dark cards).
 export const KIND_COLOR: Record<string, string> = {
@@ -184,6 +185,10 @@ export type C4NodeData = {
   comments: CommentCount | null;
   /** System testing mode: the breakpoint, point and trace marks of this box. */
   testing?: NodeMark | null;
+  /** The box has a line to a part this person's role does not show them. */
+  hiddenLinks: boolean;
+  /** This person's role does not show everything: the figures of a box are of the visible parts only. */
+  partial: boolean;
   onComments(id: string): void;
   actions: NodeActions | null;
   archTypes: { id: string; label: string }[];
@@ -347,6 +352,7 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
   const has = (s: Section) => data.sections.includes(s);
   const freq = el.usage.length ? el.usage.map((u) => u.frequency).sort((a, b) => FREQ_ORDER.indexOf(b) - FREQ_ORDER.indexOf(a))[0] : null;
   const techs = data.showTechnology && el.technologies?.length ? el.technologies.join(", ") : "";
+  const ofVisible = data.partial ? ` (${VISIBLE_ONLY})` : "";
   const driving = (el.characteristics ?? []).filter((c) => c.driving).map((c) => c.name);
   // What hovering a box says: kind and symbol, technology and a short description, then what a double-click or a click does.
   const symbol = el.kind !== "person" && el.archType ? data.archTypes.find((a) => a.id === el.archType)?.label : undefined;
@@ -399,7 +405,7 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
         </div>
       )}
       {el.drillKey && el.childCount > 0 && (
-        <div className="drill-mark" title={`${el.childCount} inside; double-click to open`}>
+        <div className="drill-mark" title={`${el.childCount} inside${ofVisible}; double-click to open`}>
           <Icon name="search" size={11} /> {el.childCount}
         </div>
       )}
@@ -422,6 +428,11 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
         >
           <Icon name="comment" size={11} /> {data.comments.open}
         </button>
+      )}
+      {data.hiddenLinks && (
+        <span className="hidden-links" role="img" aria-label={HIDDEN_LINKS} data-tip={HIDDEN_LINKS} data-testid={`hidden-links-${el.id}`}>
+          <Icon name="eyeOff" size={12} />
+        </span>
       )}
       {data.testing && <NodeTestingBadges id={el.id} mark={data.testing} />}
       {overlay && (
@@ -499,7 +510,7 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
         </div>
         <div className="c4-badges">
           {has("cost") && data.costLabel && !overlay && (
-            <span className="badge cost" data-tip="Monthly cost, with everything inside it">
+            <span className="badge cost" data-tip={`Monthly cost, with everything inside it${ofVisible}`}>
               {data.costLabel}
             </span>
           )}

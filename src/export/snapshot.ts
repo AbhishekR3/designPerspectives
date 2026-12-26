@@ -162,6 +162,7 @@ const STATE: Clean<AppState> = {
   git: () => null,
   // `--as ROLE`: the marks on what connects to left-out parts, and the role's name, which the report gives too.
   partial: "keep",
+  audience: () => undefined, // an export has no sign-in
 };
 
 /** `/hub`: a hub of one, nobody signed in, nothing to manage; the project's folder is not shown. */

@@ -12,7 +12,7 @@ describe("API", () => {
   test("state", async () => {
     const s = await ok(client().get("/api/state"));
     expect(s.workspace.name).toBe("Big Bank plc");
-    expect(s.lenses.map((l: any) => l.id)).toEqual(["engineer", "architect", "security-review", "product-owner", "operations", "finance"]);
+    expect(s.lenses.map((l: any) => l.id)).toEqual(["engineer", "architect", "devops", "security", "business", "security-review", "product-owner", "operations", "finance"]);
     expect(s.defaultLens).toBe("engineer");
     expect(s.loadErrors).toEqual([]);
   });
@@ -116,11 +116,12 @@ describe("API", () => {
 
   test("step 8: lenses", async () => {
     const c = client();
-    const lid = (await ok(c.post("/api/lenses", { name: "Business", visibleLevels: ["landscape", "context"], showTechnology: false }))).id;
+    const lid = (await ok(c.post("/api/lenses", { name: "Big picture", visibleLevels: ["landscape", "context"], showTechnology: false }))).id;
     const lenses = (await ok(c.get("/api/state"))).lenses.map((l: any) => l.id);
     expect(lenses[0]).toBe("engineer");
     expect(lenses[lenses.length - 1]).toBe(lid);
     expect((await c.put("/api/lenses/engineer", { name: "E" })).status).toBe(403);
+    expect((await c.post("/api/lenses", { name: "Big picture" })).status).toBe(422);
     expect((await c.post("/api/lenses", { name: "Business" })).status).toBe(422);
   });
 

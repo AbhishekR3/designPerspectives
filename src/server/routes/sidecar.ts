@@ -8,7 +8,7 @@ import { buildIndex, ModelError, slugify, unique } from "../../core/modelEdits.j
 import { changeRules } from "../../core/rules/settings.js";
 import { hidingRoleNames } from "../../core/roles.js";
 import { HiddenPart } from "../../core/visibleEdit.js";
-import { BUILTIN_LENSES, edgeLayoutData, emptyLayout, isLineShape, knownSections, LINE_SHAPES, makeLens, SECTIONS } from "../../core/designPerspectivesFile.js";
+import { BUILTIN_LENSES, edgeLayoutData, emptyLayout, isLineShape, knownSections, lensesOf, lensNameTaken, LINE_SHAPES, makeLens, SECTIONS } from "../../core/designPerspectivesFile.js";
 import type { CostBand, CostSettings, EdgeLayout, Lens, Level, TagGroup } from "../../shared/types.js";
 import { body, HttpError, needStr, num, objBody, optStr, point, setSizes, strList, updateList, type Ctx } from "../routeContext.js";
 
@@ -198,7 +198,8 @@ export function registerSidecar(app: Hono, ctx: Ctx): void {
 
   // ------------------------------------------------------------ lenses
 
-  const builtinIds = new Set(BUILTIN_LENSES.map((l) => l.id));
+  /** Whether the ID is that of a built-in lens in the version shown: a project's own lens with the ID of a newer one is listed instead of it, and can be changed and deleted. */
+  const isBuiltin = (lensId: string): boolean => lensesOf(ctx.sel().src.sidecar).some((l) => l.builtin && l.id === lensId);
   const lensIn = (b: Obj, id: string): Lens => {
     const name = needStr(b, "name").trim();
     if (!name) throw new ModelError("A lens needs a name.");
@@ -220,8 +221,8 @@ export function registerSidecar(app: Hono, ctx: Ctx): void {
     const b = await objBody(c);
     const id = edit((_ws, sc) => {
       const name = needStr(b, "name");
-      const lensId = unique(slugify(name), new Set([...sc.lenses.map((l) => l.id), ...builtinIds]));
-      if ([...BUILTIN_LENSES, ...sc.lenses].some((l) => l.name === name.trim())) throw new ModelError(`A lens named "${name.trim()}" already exists.`);
+      const lensId = unique(slugify(name), new Set([...BUILTIN_LENSES, ...sc.lenses].map((l) => l.id)));
+      if (lensNameTaken(sc, name.trim())) throw new ModelError(`A lens named "${name.trim()}" already exists.`);
       sc.lenses.push(lensIn(b, lensId));
       return lensId;
     });
@@ -230,13 +231,13 @@ export function registerSidecar(app: Hono, ctx: Ctx): void {
 
   app.put("/api/lenses/:id", async (c) => {
     const lensId = c.req.param("id");
-    if (builtinIds.has(lensId)) throw new HttpError(403, "Built-in lenses cannot be changed. Duplicate it instead.");
+    if (isBuiltin(lensId)) throw new HttpError(403, "Built-in lenses cannot be changed. Duplicate it instead.");
     const b = await objBody(c);
     edit((_ws, sc) => {
       const i = sc.lenses.findIndex((l) => l.id === lensId);
       if (i < 0) throw new ModelError(`No lens with ID "${lensId}".`);
       const name = needStr(b, "name").trim();
-      if ([...BUILTIN_LENSES, ...sc.lenses].some((o) => o.name === name && o.id !== lensId)) throw new ModelError(`A lens named "${name}" already exists.`);
+      if (lensNameTaken(sc, name, lensId)) throw new ModelError(`A lens named "${name}" already exists.`);
       const old = sc.lenses[i]!;
       sc.lenses[i] = lensIn(b, lensId);
       if (old.rawSections) sc.lenses[i]!.rawSections = old.rawSections;
@@ -246,7 +247,7 @@ export function registerSidecar(app: Hono, ctx: Ctx): void {
 
   app.delete("/api/lenses/:id", (c) => {
     const lensId = c.req.param("id");
-    if (builtinIds.has(lensId)) throw new HttpError(403, "Built-in lenses cannot be deleted.");
+    if (isBuiltin(lensId)) throw new HttpError(403, "Built-in lenses cannot be deleted.");
     edit((_ws, sc) => {
       if (!sc.lenses.some((l) => l.id === lensId)) throw new ModelError(`No lens with ID "${lensId}".`);
       sc.lenses = sc.lenses.filter((l) => l.id !== lensId);
