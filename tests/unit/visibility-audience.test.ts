@@ -20,9 +20,12 @@ import { NEEDS_WHOLE } from "../../src/shared/hidingWords.js";
 import { PROJECT_PERMISSIONS, type RoleDef } from "../../src/shared/permissions.js";
 import { asTag } from "../../src/shared/text.js";
 import type { Audience, BmoPreview, RolesInfo } from "../../src/shared/types.js";
+import { git, initRepo, ownGitWorld } from "./commitFixture.js";
 import { Client, client, ok, tmpDir, type TestUser } from "./helpers.js";
 import { put, stubOpener } from "./openerFixture.js";
 import { SECRET, shop } from "./visibleFixture.js";
+
+ownGitWorld();
 
 /** A role with every permission: what it lacks comes from its list alone. */
 const role = (id: string, ...cannotSee: string[]): RoleDef => ({ id, name: id[0]!.toUpperCase() + id.slice(1), permissions: [...PROJECT_PERMISSIONS], defaultLens: "architect", cannotSee });
@@ -137,7 +140,6 @@ describe("the audience of the state", () => {
     expect(elements.length).toBeGreaterThan(5);
     expect(Object.keys(audience.hidden).sort()).toEqual(elements.map((e: { id: string }) => e.id).sort());
     expect(new Set(Object.values(audience.hidden).map(String))).toEqual(new Set(["guest,buyer"]));
-    if (what === "main") return;
     const { pack } = (await ok(ada.at(`draft:${id}`).post("/api/bmo/preview", { task: "explain", element: "customer", lens: "architect" }))) as BmoPreview;
     expect(new Set(pack.blocks.map((b) => b.seenBy))).toEqual(new Set([undefined, "some"]));
   });
@@ -314,6 +316,30 @@ describe("who can read what is in a block of a BMO preview", () => {
     saveRoles(dir, [...presetRoles(), role("guest", "Nothing has this")], null);
     const told = await at({ task: "describe-to-model", text: "A shop." });
     expect(told).toMatchObject({ description: "you", model: "some" });
+  });
+
+  it("counts what main hides now, also when the server has not read main since, and an old commit is shown", async () => {
+    const { as, dir } = withCode();
+    const ada = await as("ada");
+    const earlier = fs.readFileSync(path.join(dir, "architecture", "workspace.json"), "utf-8");
+    await ok(ada.patch("/api/elements/vault", { tags: { Access: "Open" } }));
+    initRepo(dir);
+    git(dir, "add", "-A", "--", "architecture");
+    git(dir, "commit", "-q", "-m", "All of it");
+    git(dir, "tag", "earlier");
+    const then = async () => byBlock(await ok(ada.at("ref:earlier").post("/api/bmo/preview", { task: "explain", element: "vault", lens: "architect" }))).subject;
+    expect(await then()).toBe("anyone");
+    fs.writeFileSync(path.join(dir, "architecture", "workspace.json"), earlier);
+    expect(await then()).toBe("some");
+  });
+
+  it("a decision and a summary made from a draft that touches nothing hidden are for anyone, whatever list a role has", async () => {
+    const { as } = withCode();
+    const ada = await as("ada");
+    const { id } = await ok(ada.post("/api/drafts", { title: "Rework the orders" }));
+    const draft = ada.at(`draft:${id}`);
+    await ok(draft.patch("/api/elements/orders", { description: "Takes orders." }));
+    for (const task of ["decision-from-draft", "draft-summary"]) expect(byBlock(await ok(draft.post("/api/bmo/preview", { task }))), task).toMatchObject({ draft: "anyone", changes: "anyone" });
   });
 
   it("a comment counts by what it is about", async () => {

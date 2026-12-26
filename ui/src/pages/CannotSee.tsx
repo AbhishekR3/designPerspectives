@@ -3,7 +3,7 @@
  * for each and a field to add one. It changes the same unsaved roles as the check boxes above it, so Save shows it in words with the rest.
  */
 
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { asTag } from "../../../src/shared/text";
 import { Visibility } from "../common/Visibility";
 import { listSeen } from "../common/visibilityText";
@@ -53,13 +53,16 @@ function CannotSeeCell({
   const list = role.cannotSee;
   const unmatched = (entry: string) => !!tags && !tags.carried.includes(asTag(entry));
   const seen = tellWho ? listSeen(roles, role) : null;
-  const type = (text: string) => {
-    setTyped(text);
-    onTyping(!!text.trim());
-  };
+  const typing = !!typed.trim();
+  // Said again when the field goes away with what was typed in it: the role was removed elsewhere, or the person may not change it any more.
+  useEffect(() => {
+    if (!typing) return;
+    onTyping(true);
+    return () => onTyping(false);
+  }, [typing, onTyping]);
   const add = (text: string) => {
     const entry = text.trim();
-    type("");
+    setTyped("");
     if (!entry) return;
     // As dp compares them: "team: payments" is "Team: Payments".
     if (list.some((x) => asTag(x) === asTag(entry))) return say(`${entry} is in the list already.`, true);
@@ -109,7 +112,7 @@ function CannotSeeCell({
       )}
       {editable && (
         // A half-typed entry: `data-typing` keeps the page from taking a key meant for it.
-        <div data-typing={!!typed.trim() || undefined}>
+        <div data-typing={typing || undefined}>
           <input
             ref={input}
             list={options}
@@ -120,7 +123,7 @@ function CannotSeeCell({
             aria-describedby="cannot-see-hint"
             onChange={(e) => {
               const v = e.target.value;
-              type(v);
+              setTyped(v);
               say("");
               if (isPickedFromList((e.nativeEvent as InputEvent).inputType) && tags?.offered.includes(v)) add(v);
             }}

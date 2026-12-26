@@ -158,9 +158,11 @@ import type { ContextPack } from "../../assistant/contextPack.js";
 import { MAX_ANSWER_BYTES, preview, sizeRefusal } from "../../assistant/tasks.js";
 import { entriesSeen, envSeenBy } from "../../assistant/sight.js";
 import { ModelError } from "../../core/modelEdits.js";
+import { NotFound } from "../../core/project.js";
 import { mergedList } from "../../core/reference.js";
 import { sightOf, type Sight } from "../../core/visibleModel.js";
 import { NEEDS_WHOLE, ROLE_HIDES } from "../../shared/hidingWords.js";
+import { asTag } from "../../shared/text.js";
 import type {
   BmoDestination,
   BmoNotSecretList,
@@ -669,16 +671,27 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
   /**
    * What the preview needs to say who can read what is in each block (SEC-08): what each role with a list gets for the same request, built as it
    * is for a person with that role; nothing with sign-in off; null for a person with a list, who is told nothing of the others'. A role that is
-   * refused, or whose pack cannot be built, gets none. A file of this computer is the person's alone, and refused to such a role.
+   * refused, or whose pack cannot be built, gets none, and so does every role while main cannot be read: what main hides now counts in every
+   * version. A file of this computer is the person's alone, and refused to such a role.
    */
   const others = (c: Context, { localFile: _own, ...selectors }: Selectors, options: PlanOptions): readonly (ContextPack | null)[] | null | undefined => {
     if (!who(c).loginRequired) return undefined;
     if (sel().sight) return null;
+    try {
+      project.reloadIfChanged();
+    } catch {
+      return [null];
+    }
     const whole: BmoEnv = { ...env(c), person: null };
-    return listsHere(project).map((rule) => {
+    // Roles that hide the same get the same.
+    const lists = new Map(listsHere(project).map((rule) => [JSON.stringify(rule.cannotSee.map(asTag).sort()), rule]));
+    return [...lists.values()].map((rule) => {
       try {
-        return planTask(envSeenBy(whole, sightOf(project, rule)), selectors, options).pack ?? null;
-      } catch {
+        const p = planTask(envSeenBy(whole, sightOf(project, rule)), selectors, options);
+        return p.pack ?? preview(p.task, p.inputs, p.context).pack;
+      } catch (e) {
+        if (!(e instanceof ModelError || e instanceof NotFound || e instanceof BmoError || e instanceof HttpError))
+          logError("designPerspectives: who can read a BMO prompt could not be worked out:", e);
         return null;
       }
     });
