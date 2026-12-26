@@ -378,6 +378,26 @@ describe("design reviews", () => {
     }
   });
 
+  it("what a row for them would be left out of is not offered, and is refused before anything is stored", async () => {
+    const { dir, project, ada, gina } = await place();
+    // Two files with one number, as after a merge in git: one about nothing that is hidden, one about the vault.
+    const folder = path.join(project.dir, "decisions");
+    const about = fs.readdirSync(folder).find((f) => f.startsWith("0004"))!;
+    fs.copyFileSync(path.join(folder, about), path.join(folder, "0002-another.md"));
+    const [whole, choices] = [await ok(ada.get("/api/reviews/choices")), await ok(gina.get("/api/reviews/choices"))];
+    expect(whole.decisions.map((d: any) => d.id)).toContain("0002");
+    expect((await ok(gina.get("/api/state"))).decisions.map((d: any) => d.id)).toContain("0002");
+    expect(choices.decisions.map((d: any) => d.id)).not.toContain("0002");
+    const was = files(dir);
+    const r = await gina.post("/api/reviews", { scope: { type: "project" }, decisions: ["0002"] });
+    expect(said(r)).toEqual([422, JSON.stringify({ detail: PARTS_HIDDEN })]);
+    expect(files(dir)).toEqual(was);
+    // Of everything that is offered they get a row.
+    const picks = { decisions: choices.decisions.map((d: any) => d.id), findings: choices.findings.map((f: any) => f.id).slice(0, 80) };
+    const { rows } = await start(gina, picks);
+    expect(rows).toHaveLength(picks.decisions.length + picks.findings.length);
+  });
+
   it("a finding of a row that is gone is not called gone", async () => {
     const { ada, gina } = await place((ws, sc) => updateElement(ws, sc, "bank", { codePaths: ["nowhere"] }));
     const { findings } = await ok(ada.get("/api/reviews/choices"));
@@ -522,6 +542,28 @@ describe("stored files", () => {
     expect(r.status).toBe(422);
     saysNothing(r.text);
     expect(await hashes(ada)).toEqual([open, closed, loose].sort());
+  });
+
+  it.each(["with DELETE", "with the unused ones"])("a file they upload and take away again %s reads the same whether something hidden has it or not", async (how) => {
+    const { dir, ada, gina, open, closed } = await stored();
+    const takeAway = async (bytes: Uint8Array, name: string) => {
+      const { hash, name: _name, ...answer } = await ok(gina.upload(bytes, name));
+      ageStoredFiles(dir);
+      const listed = await ok(gina.get("/api/attachments"));
+      const r = how === "with DELETE" ? await gina.delete(`/api/attachments/${hash}`) : await gina.post("/api/attachments/remove-unused");
+      const after = await ok(gina.get("/api/attachments"));
+      const text = JSON.stringify([answer, listed.unused, r.status, r.json(), (await gina.get(`/api/attachments/${hash}`)).status, after.files.length, after.unused]);
+      return text
+        .replaceAll(hash, "hash")
+        .replace(/"(size|projectBytes)":\d+/g, "")
+        .replace(/"type":"\w+"/, "");
+    };
+    const [held, own] = [await takeAway(PDF, "a.pdf"), await takeAway(JPEG, "a.jpg")];
+    expect(held).toBe(own);
+    expect(held).toContain("404");
+    // The store still has the one that the vault holds, and only that one.
+    expect(await hashes(ada)).toEqual([open, closed].sort());
+    expect((await ada.get(`/api/attachments/${closed}`)).status).toBe(200);
   });
 });
 

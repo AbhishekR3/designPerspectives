@@ -768,8 +768,6 @@ export class Drafts {
     }
     const rebased = hold?.rebased ?? null;
     if (hold && !rebased) throw new ApplyConflict([{ label: "Draft", reason: "The held items could not be kept in the draft." }]);
-    const shows = hidingRolesLose(main.root, main, merged);
-    if (shows) throw sight ? new HiddenPart() : new ModelError(shows);
     const { title, description, author } = this.describe(id, false);
     const before = { workspace: main.workspace, sidecar: main.sidecar, decisions: main.decisions };
     const job = this.applyJob(id, title, rebased);
@@ -1006,7 +1004,9 @@ export class Drafts {
     const real = this.versionsOf(id);
     if (!sight) {
       const plan = this.mergeOf(id, real);
-      return { ...plan, shown: { main: this.main, merged: plan.merged }, hidden: false };
+      const shows = plan.merged && hidingRolesLose(this.main.root, this.main, plan.merged);
+      const conflicts = shows ? [...plan.conflicts, { label: "Tag groups", reason: shows }] : plan.conflicts;
+      return { ...plan, conflicts, shown: { main: this.main, merged: plan.merged }, hidden: false };
     }
     const seen = seenVersions(sight, real);
     const plan = this.mergeOf(id, seen);
@@ -1018,6 +1018,7 @@ export class Drafts {
     let merged: Snapshot | null = null;
     try {
       if (!hidden && plan.merged && !plan.hold) merged = carriedInto(sight, this.main, [real.base, real.draft], { decisions: [], ...plan.merged });
+      if (merged && hidingRolesLose(this.main.root, this.main, merged)) hidden = true;
     } catch (e) {
       if (!(e instanceof HiddenPart)) throw e;
       hidden = true;

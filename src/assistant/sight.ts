@@ -119,6 +119,16 @@ function* textsIn(v: unknown): Generator<string> {
   }
 }
 
+const IN_WORD = /[\p{L}\p{N}_]/u;
+
+/** Whether a text has a name in it as it is, not as a part of a longer word ("Pay" in "Payments"). */
+function holdsName(text: string, name: string): boolean {
+  for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
+    if (!IN_WORD.test(text.charAt(at - 1)) && !IN_WORD.test(text.charAt(at + name.length))) return true;
+  }
+  return false;
+}
+
 /**
  * The rule for the packs of a version (`contextPack.ts`), from what is hidden in the whole one; NO_HIDDEN for a person who sees everything.
  * `also`: another version, as they see it, that the pack tells of (a draft's base). `read`: what else of the pack they typed or can read
@@ -144,7 +154,7 @@ export function visibilityOf(src: ModelSource, also?: ModelSource, read?: () => 
       names: [...hidden.names].filter((n) => n.trim() !== "").sort(),
       closes: closesPath(hidden),
       saysWord: (word) => said().words.has(word),
-      saysName: (name) => said().text.includes(name),
+      saysName: (name) => holdsName(said().text, name),
     },
   };
 }

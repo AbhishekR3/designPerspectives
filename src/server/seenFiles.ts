@@ -31,8 +31,17 @@ export function uploadedBy(ctx: Ctx, c: Context, hash: string): void {
   }
 }
 
+export interface SeenFiles {
+  /** Whether the person may know of the file: something they see refers to it, or they uploaded it. */
+  knows(hash: string): boolean;
+  /** Whether something they see refers to it. */
+  refers(hash: string): boolean;
+  /** Their upload is as if it had never been. For one they remove that something hidden refers to: the store keeps it, and to them it is gone. */
+  forget(hash: string): void;
+}
+
 /** Null: they see everything. */
-export function filesOf(ctx: Ctx, c: Context): ((hash: string) => boolean) | null {
+export function filesOf(ctx: Ctx, c: Context): SeenFiles | null {
   const places = placesOf(ctx);
   if (!places) return null;
   const { cmp } = ctx.sel();
@@ -43,12 +52,12 @@ export function filesOf(ctx: Ctx, c: Context): ((hash: string) => boolean) | nul
   const texts = () => itemsFor(ctx, places).flatMap((i) => [i.text, i.answer ?? ""]);
   const refers = filesSeen(versions(), ctx, texts);
   const own = uploads.get(ctx.attachments)?.get(nameOf(ctx, c));
-  return (hash) => own?.has(hash) === true || refers(hash);
+  return { knows: (hash) => own?.has(hash) === true || refers(hash), refers, forget: (hash) => void own?.delete(hash) };
 }
 
 /** `ctx.attachOptions`, for whom a file they may not know of is not in the store. */
 export function attachOptionsOf(ctx: Ctx, c: Context): AttachOptions {
   const opts = ctx.attachOptions(c);
   const seen = filesOf(ctx, c);
-  return seen ? { ...opts, lookup: (hash) => (seen(hash) ? opts.lookup(hash) : null) } : opts;
+  return seen ? { ...opts, lookup: (hash) => (seen.knows(hash) ? opts.lookup(hash) : null) } : opts;
 }

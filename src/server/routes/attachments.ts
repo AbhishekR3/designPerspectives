@@ -46,8 +46,8 @@
  * A route added later under /api/attachments/<word> (GET or DELETE) must be registered before `/:hash`.
  *
  * For a person whose role has a "Cannot see" list the store holds only the files of seenFiles.ts (Wave 19): any other is not there (404,
- * before the ETag is looked at), no answer says that a file was stored already or counts one, and they remove none. What something hidden
- * refers to is still never removed.
+ * before the ETag is looked at), no answer says that a file was stored already or counts one, and they remove none. What only something hidden
+ * refers to is still never removed: a file of their own that they take away is gone to them, and stays in the store.
  *
  * Opening a file on this computer (Wave 16b, SEC-03). POST /api/open-local opens, in its default app, a file a local
  * reference names: the path exactly as an attachment of an element, a relationship, a view, a decision, a comment or a
@@ -73,7 +73,7 @@ import { decide } from "../auth.js";
 import { canOpenHere, openRefusal, startOpener } from "../openLocal.js";
 import { ownCsp, SANDBOX_CSP, uploadRefusal } from "../requestProtection.js";
 import { HttpError, objBody, type Ctx } from "../routeContext.js";
-import { attachOptionsOf, filesOf, uploadedBy } from "../seenFiles.js";
+import { attachOptionsOf, filesOf, uploadedBy, type SeenFiles } from "../seenFiles.js";
 
 const NO_SUCH = "There is no such attachment in this project.";
 /** The refusal of a path no reference in the version shown holds. */
@@ -119,10 +119,10 @@ export function registerAttachments(app: Hono, ctx: Ctx): void {
   };
 
   /** The usage of the files the person may know of. */
-  const usageOf = (seen: ((hash: string) => boolean) | null): Omit<AttachmentUsage, "unused" | "missing"> => {
+  const usageOf = (seen: SeenFiles | null): Omit<AttachmentUsage, "unused" | "missing"> => {
     const usage = attachments.usage();
     if (!seen) return usage;
-    const files = usage.files.filter((f) => seen(f.hash));
+    const files = usage.files.filter((f) => seen.knows(f.hash));
     const totalBytes = files.reduce((n, f) => n + f.size, 0);
     return { ...usage, files, totalBytes, nearCap: nearCap(totalBytes), partial: true };
   };
@@ -147,8 +147,15 @@ export function registerAttachments(app: Hono, ctx: Ctx): void {
     return c.json({ ...stored, projectBytes, capBytes: MAX_PROJECT_BYTES, nearCap: nearCap(projectBytes) } satisfies UploadAnswer);
   });
 
-  /** The unused files, of those the person may know of. */
-  const unusedOf = (seen: ((hash: string) => boolean) | null): string[] => attachments.unused(ctx.referencedHashes()).filter((hash) => !seen || seen(hash));
+  /** The unused files; for a person with a rule, of those they may know of, the ones that nothing they see refers to. */
+  const unusedOf = (seen: SeenFiles | null): string[] => (seen ? attachments.unused(new Set()).filter((hash) => seen.knows(hash) && !seen.refers(hash)) : attachments.unused(ctx.referencedHashes()));
+
+  /** Remove a file that nothing they see refers to. To say that it is still in use would tell that something hidden has it, so the store keeps it and they are not told. */
+  const removeFor = (seen: SeenFiles, hash: string): boolean => {
+    const kept = ctx.referencedHashes().has(hash);
+    seen.forget(hash);
+    return kept || attachments.remove(hash);
+  };
 
   /** The store's usage, with the unused files (nothing refers to them and they are past their grace: what remove-unused
    *  removes) and the files the version shown, the comments or the reference notes refer to that the store does not hold. */
@@ -199,7 +206,7 @@ export function registerAttachments(app: Hono, ctx: Ctx): void {
   app.get("/api/attachments/:hash", (c) => {
     const hash = c.req.param("hash");
     const info = isAttachmentHash(hash) ? attachments.info(hash) : null;
-    if (!info || filesOf(ctx, c)?.(hash) === false) return c.json({ detail: NO_SUCH }, 404);
+    if (!info || filesOf(ctx, c)?.knows(hash) === false) return c.json({ detail: NO_SUCH }, 404);
     const t = ATTACHMENT_TYPE_INFO[info.type];
     const disposition = t.opens === "image" ? "inline" : t.opens === "pdf" ? `inline; filename="${hash}.${t.ext}"` : `attachment; filename="${hash}.${t.ext}"`;
     const etag = `"${hash}"`;
@@ -221,16 +228,18 @@ export function registerAttachments(app: Hono, ctx: Ctx): void {
   app.delete("/api/attachments/:hash", (c) => {
     needEditOnMain(c);
     const hash = c.req.param("hash");
-    if (!isAttachmentHash(hash) || !attachments.has(hash) || filesOf(ctx, c)?.(hash) === false) return c.json({ detail: NO_SUCH }, 404);
-    if (ctx.referencedHashes().has(hash)) throw new ModelError("This file is still attached to something, so it cannot be removed. Take it off there first.");
-    attachments.remove(hash);
+    const seen = filesOf(ctx, c);
+    if (!isAttachmentHash(hash) || !attachments.has(hash) || seen?.knows(hash) === false) return c.json({ detail: NO_SUCH }, 404);
+    if (seen ? seen.refers(hash) : ctx.referencedHashes().has(hash)) throw new ModelError("This file is still attached to something, so it cannot be removed. Take it off there first.");
+    if (seen) removeFor(seen, hash);
+    else attachments.remove(hash);
     return ctx.ok(c);
   });
 
   app.post("/api/attachments/remove-unused", (c) => {
     needEditOnMain(c);
     const seen = filesOf(ctx, c);
-    const removed = seen ? unusedOf(seen).filter((hash) => attachments.remove(hash)) : attachments.removeExcept(ctx.referencedHashes());
+    const removed = seen ? unusedOf(seen).filter((hash) => removeFor(seen, hash)) : attachments.removeExcept(ctx.referencedHashes());
     return c.json({ removed } satisfies RemoveUnusedAnswer);
   });
 

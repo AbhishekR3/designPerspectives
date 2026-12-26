@@ -356,6 +356,14 @@ describe("the environment of a run", () => {
     // Somebody writes the word into a part that the person sees: a line with it tells nothing then, and one that went missing would.
     project.edit((ws, sc) => updateElement(ws, sc, "orders", { description: "Ask the vault." }));
     expect(visibilityOf(view.src).role!.saysWord("vault")).toBe(true);
+    // A longer word that begins with the name is another name.
+    const says = (description: string): boolean => {
+      project.edit((ws, sc) => updateElement(ws, sc, "orders", { description }));
+      return visibilityOf(view.src).role!.saysName("The vault");
+    };
+    expect(says("The vaults of others, and NotThe vault.")).toBe(false);
+    expect(says('The vaults of others, and "The vault".')).toBe(true);
+    expect(says("The vault")).toBe(true);
   });
 
   it.each([

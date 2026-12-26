@@ -23,6 +23,7 @@
 import type { Context, Hono } from "hono";
 import { ruleOf } from "../../core/ackData.js";
 import { REVIEW_GONE, type NewReviewRow } from "../../core/checklist.js";
+import { seesRow } from "../../core/checklistView.js";
 import { cleanTarget, targetsIn } from "../../core/comments.js";
 import {
   decisionElements,
@@ -75,6 +76,7 @@ import {
 import { checklistRequests } from "../checklistRequest.js";
 import { findingsRunner } from "../findingsRun.js";
 import { HttpError, needStr, objBody, optStr, strList, type Ctx } from "../routeContext.js";
+import { placesOf } from "../seenPlaces.js";
 import { commentAuthor, NOT_IN_VERSION } from "./comments.js";
 
 const LANDSCAPE: CommentTarget = { type: "diagram", id: "landscape" };
@@ -139,6 +141,18 @@ export function registerReviews(app: Hono, ctx: Ctx): void {
     });
   };
 
+  /**
+   * For a person with a rule: whether they would see this row of a review of the version shown. One they would not (a hidden decision has the
+   * same number) is not offered, and is refused before anything is stored: a review without a row for them is not there. Null: they see all.
+   */
+  const seesNew = (scope: ObjectTarget): ((row: NewReviewRow) => boolean) | null => {
+    const places = placesOf(ctx);
+    const { ref } = sel();
+    if (!places || ref.startsWith("ref:")) return null;
+    const draft = ref.startsWith("draft:") ? { id: ctx.draftId(ref) } : undefined;
+    return ({ text, target, from, elements }) => seesRow({ text, target, review: { scope, draft, from, elements: elements && [...elements] } }, places);
+  };
+
   /** Whether dp cannot read the file of a comment thread, as the folder is now. */
   const unreadable = (): ((thread: string) => boolean) => {
     const names = new Set(comments.problems().map((p) => p.file.slice(p.file.lastIndexOf("/") + 1)));
@@ -198,7 +212,10 @@ export function registerReviews(app: Hono, ctx: Ctx): void {
     needScope(idx, scope);
     const settings = own();
     const found = findings(c);
-    const open = inPageOrder(found.run, found).filter((i) => !i.finding.acknowledged && reviewable(i.finding.rule) && inScope(ws, idx, scope, i.finding.target, involvedIn(i)));
+    const sees = seesNew(scope);
+    const open = inPageOrder(found.run, found).filter(
+      (i) => !i.finding.acknowledged && reviewable(i.finding.rule) && inScope(ws, idx, scope, i.finding.target, involvedIn(i)) && (!sees || sees(findingRow(ws, idx, i.finding))),
+    );
     return c.json({
       scope,
       name: scopeName(idx, scope).name,
@@ -208,7 +225,7 @@ export function registerReviews(app: Hono, ctx: Ctx): void {
       moreFindings: Math.max(0, open.length - REVIEW_ROWS_MAX),
       rules: RULE_IDS.filter(reviewable).map((rule) => ({ id: rule, title: ruleDef(rule).title, text: ruleRow(rule).text, state: reviewRuleState(settings, rule) })),
       decisions: [...decisionsById().values()]
-        .filter((d) => notInForce(d) === null && decisionInScope(ws, idx, scope, d))
+        .filter((d) => notInForce(d) === null && decisionInScope(ws, idx, scope, d) && (!sees || sees(decisionRow(d))))
         .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
         .map((d) => ({ id: d.id, title: d.title, text: decisionRow(d).text, rules: complianceRules(d.compliance) })),
     } satisfies DesignReviewChoices);
@@ -266,6 +283,8 @@ export function registerReviews(app: Hono, ctx: Ctx): void {
         return ruleRow(rule);
       }),
     ];
+    const sees = seesNew(scope);
+    if (sees && !rows.every(sees)) throw new HiddenPart();
     const draftId = ref.startsWith("draft:") ? ctx.draftId(ref) : null;
     const draft = draftId === null ? undefined : { id: draftId, title: ctx.drafts.info(draftId).title };
     const [made] = checklist.addReview(rows, { scope, draft, author: nameOf(c), inPart: sel().sight !== null });

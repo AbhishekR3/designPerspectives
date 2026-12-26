@@ -766,7 +766,11 @@ describe("tag groups and characteristics", () => {
     await rename(ada.at(`draft:${draft}`), "Access", "Reach");
     list("Access: Secret");
     expect(await shown()).toBe(false);
-    says(await ada.post(`/api/drafts/${draft}/apply`, {}), "Access: Secret");
+    // The preview says so already, in the same words.
+    const [preview, apply] = [await ok(ada.get(`/api/drafts/${draft}/apply-preview`)), await ada.post(`/api/drafts/${draft}/apply`, {})];
+    expect(apply.status, apply.text).toBe(409);
+    expect(apply.json().conflicts).toEqual(preview.conflicts);
+    expect(preview.conflicts).toEqual([{ label: "Tag groups", reason: expect.stringMatching(/Guest.*Access: Secret/) }]);
     expect(await shown()).toBe(false);
 
     list();
