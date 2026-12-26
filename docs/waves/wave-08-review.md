@@ -61,7 +61,7 @@ All of them read the model only, never code and never what runs.
 
 ### Decisions and planned features
 
-MOD-20 is new: the table, the presets, the settings, and what was left out. MOD-16 is built. MOD-17, MOD-19, REC-05, REC-06 and COD-12 say what changed. All of it is in `docs/decisions-history.md`. `docs/determinism.md` has a row for each group of rules. [Wave 19](wave-19-lenses-for-roles.md) has a note on the **Not checked** sentences, and [Wave 31](wave-31-review.md) links to this file. The manual test plan has the rows MT-DRAFT-551 to MT-DRAFT-579.
+MOD-20 is new: the table, the presets, the settings, and what was left out. MOD-16 is built. MOD-17, MOD-19, REC-05, REC-06 and COD-12 say what changed. All of it is in `docs/decisions-history.md`. `docs/determinism.md` has a row for each group of rules. [Wave 19](wave-19-review.md) leaves hidden objects out of the **Not checked** sentences, and [Wave 31](wave-31-review.md) links to this file. The manual test plan has the rows MT-DRAFT-551 to MT-DRAFT-579.
 
 ### Public surface
 
@@ -92,7 +92,7 @@ No `dp.*` key is new. The block `rules` in `designperspectives.json` is an addit
 1. **Before the build:** the `architect-reviewer` agent read the design.
 2. **Part a:** a code review found two bugs, a home page card that stayed old after an import review and a note's form that Back left open. Both are fixed. The security review found nothing.
 3. **Part b, code review of the detectors** (the `code-reviewer` agent). Ten findings, four of them wrong results. All of them are fixed: an answer drawn as a line of its own counted as one more waiting call; a database was silent about a whole system that writes when one of its containers only reads; a stored procedure counted as a second writer; a topic named at a part of a queue was "read by nobody". One nit is Limit 3.
-4. **Part b, security review** (the `security-auditor` agent). Nothing high. Two medium: a project with a very long technology or very many pieces of data could use up the memory or block the server of a hub. Both are fixed. Five low ones: fixed, except that the **Not checked** sentences are not filtered for hidden objects. Nothing is hidden before [Wave 19](wave-19-lenses-for-roles.md), and that wave's file says what to do.
+4. **Part b, security review** (the `security-auditor` agent). Nothing high. Two medium: a project with a very long technology or very many pieces of data could use up the memory or block the server of a hub. Both are fixed. Five low ones: fixed, except that the **Not checked** sentences are not filtered for hidden objects. Nothing was hidden before [Wave 19](wave-19-review.md), which filters them.
 5. **The testers of part b** found that an acknowledgement of one loop could cover another, that loops between systems with containers were not found, that lines out of a database counted as writes, and that "HTTP over TLS" was called unencrypted. All fixed.
 6. **Part b, accessibility check** (the `accessibility-tester` agent) of the Rules page, on the built app. One problem, fixed: the page had two regions named "Structure" and two named "Data", so somebody who moves by regions could not tell them apart.
 7. **Part b, last round, on the changes since the first reviews.**

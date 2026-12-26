@@ -60,7 +60,7 @@ BMO can now be asked three things about one part of a design: is a problem there
 
 ### Decisions and planned features
 
-COD-18 holds the decision. MOD-14, MOD-19, MOD-20, REC-04, REC-05, REC-06, COD-08, COD-09, COD-10, COD-11, COD-12, COD-14 and PRO-18 say what changed, and `docs/decisions-history.md` has a line for each. `docs/determinism.md` has the new rows, and the security model in `docs/CONTRIBUTING.md` says what a review sends. [Wave 19](wave-19-lenses-for-roles.md) says what it has to hide there. The manual test plan has section 15c, rows MT-DRAFT-611 to 629.
+COD-18 holds the decision. MOD-14, MOD-19, MOD-20, REC-04, REC-05, REC-06, COD-08, COD-09, COD-10, COD-11, COD-12, COD-14 and PRO-18 say what changed, and `docs/decisions-history.md` has a line for each. `docs/determinism.md` has the new rows, and the security model in `docs/CONTRIBUTING.md` says what a review sends. [Wave 19](wave-19-review.md) hides parts of it by role. The manual test plan has section 15c, rows MT-DRAFT-611 to 629.
 
 ### Public surface
 

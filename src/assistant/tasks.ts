@@ -105,7 +105,7 @@ export interface TaskContext {
   noRoomFor?: string;
   /** What to make smaller when the prompt is too large, a whole sentence, where the plan knows better than the task (Wave 33). */
   narrow?: string;
-  /** What the person may not see (Wave 19); empty until then. */
+  /** What the person may not see (Wave 19): the second look at a pack that is built without it. */
   hidden?: VisibilityRule;
   /**
    * The build's redaction (Wave 25a): the "send as it is" choice and the project's "not a secret" list, and what was masked.

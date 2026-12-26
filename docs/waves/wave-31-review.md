@@ -53,7 +53,7 @@ Nothing is written before the press. Deleting a review keeps its comments and fo
 
 ### Decisions and planned features
 
-REC-05 holds the decision. REC-01, REC-06, MOD-19, MOD-20, COD-03 and PRO-18 say what changed, and `docs/decisions-history.md` has a line for each. `docs/determinism.md` has three rows. [Wave 11](wave-11-review.md) builds on it, and [Wave 19](wave-19-lenses-for-roles.md) what it has to hide. The manual test plan has the rows MT-DRAFT-580 to MT-DRAFT-595.
+REC-05 holds the decision. REC-01, REC-06, MOD-19, MOD-20, COD-03 and PRO-18 say what changed, and `docs/decisions-history.md` has a line for each. `docs/determinism.md` has three rows. [Wave 11](wave-11-review.md) builds on it, and [Wave 19](wave-19-review.md) hides rows by role. The manual test plan has the rows MT-DRAFT-580 to MT-DRAFT-595.
 
 ### Public surface
 
@@ -118,7 +118,7 @@ An answer and a note go through `PATCH /api/checklist/:id`, which takes `verdict
 1. **dp 0.10.0 and the new fields.** It drops the review fields of a row that it saves, its "Clear done" deletes answered rows, and it takes the note of a row for an ordinary answer, for the import review and for BMO's next import turn.
 2. **The first rename of a new element changes its ID.** A row about it then says that it is not in this version. Checklist items and comments behave so already.
 3. **Comments made from a row leave with an export** also where the row does not. The report counts them, and `--without comments` leaves all comments out. Once a review is deleted, its follow-ups and comments are like any other, and the report does not count them.
-4. **BMO's context packs mark such a comment as typed by a person,** although it starts with the row's text, which dp wrote. The note for [Wave 19](wave-19-lenses-for-roles.md) says so.
+4. **BMO's context packs mark such a comment as typed by a person,** although it starts with the row's text, which dp wrote. [Wave 19](wave-19-review.md) names it as a limit: a hidden name can stay in such a comment.
 5. **Who can read sensitive data:** the check names one way for each of the first five people. For every other container dp says "not checked", also when no person's way leads through it.
 6. **A person with `comment` and without `checklist`** can read a review and cannot turn a row into a comment on the page. The route would allow it.
 7. **A single row cannot be deleted.** "Does not apply" sets it aside.
