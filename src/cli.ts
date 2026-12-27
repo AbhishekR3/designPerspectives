@@ -114,7 +114,7 @@ import { redactText } from "./assistant/redact.js";
 import { BMO_HANDOFF_INSTRUCTION, bmoHandoffDir, handoffBackendAt, openBmoHandoffDir, readHandoffResultAt, readManifestAt, writeBmoHandoff } from "./assistant/handoffBackend.js";
 import { HANDOFF_TASKS, importPromptBy, writeImportHandoff } from "./assistant/importTasks.js";
 import { BMO_HANDOFF_FOLDER } from "./assistant/prompts.js";
-import { BmoInvalid, destinationOf, parseSelectors, planHashOf, planOptionsOf, previewOf, runBmo, type BmoEnv } from "./assistant/runTask.js";
+import { BmoInvalid, destinationOf, parseSelectors, planHashOf, planOptionsOf, previewOf, runBmo, type BmoEnv, type SummaryAnswer } from "./assistant/runTask.js";
 import {
   BACKENDS,
   canRun,
@@ -147,7 +147,8 @@ import { commandBackend } from "./assistant/commandBackend.js";
 import { acceptCommand, commandAcceptance, commandOf, forgetCommand, NOT_ACCEPTED, savingAccepts } from "./assistant/commandAccept.js";
 import { envSeenBy, viewIn, visibilityOf } from "./assistant/sight.js";
 import { resolveTarget, runCommand, runHelp, type CommandContext } from "./assistant/commands.js";
-import { contextOf, CONTEXT_FOR, type ContextFor } from "./assistant/contextText.js";
+import { contextOf, CONTEXT_FOR, digestsForContext, type ContextFor } from "./assistant/contextText.js";
+import { keepSummary } from "./assistant/digestKeep.js";
 import { loadCorpus } from "./assistant/help.js";
 import { planWithSearch, planWritten } from "./assistant/retrieval/forPrompt.js";
 import { attachedFilesOf, findInFiles } from "./assistant/retrieval/inFiles.js";
@@ -1824,7 +1825,7 @@ function bmoCommands(p: Command): void {
     .addOption(new Option("--level <level>", "import-level: the level.").choices(["c1", "c2", "c3"]))
     .option("--container <id>", "import-level at c3: the container's ID.")
     .option("--diagram <key>", "explain, challenge, antipattern-review, check-decisions: the diagram key (for example context-internet-banking-system).")
-    .option("--element <id>", "explain, propose-key-code, resolve-imports, antipattern-review, check-decisions, propose-ratings: an element ID.")
+    .option("--element <id>", "explain, propose-key-code, resolve-imports, digest-summary, antipattern-review, check-decisions, propose-ratings: an element ID.")
     .option("--relationship <id>", "explain, antipattern-review, check-decisions: a relationship ID.")
     .option("--lens <name>", "explain: the lens whose sections are sent (default architect).")
     .option("--draft <id>", "decision-from-draft and draft-summary: the draft. With any task, its model is read instead of the main model.")
@@ -1960,7 +1961,7 @@ function bmoCommands(p: Command): void {
             );
             if (now !== before) die("The BMO settings, the roles, or the dot files dp may read, changed while dp searched the code, so nothing was sent. Run the command again.");
           };
-          const plan = o.readResult ? planWritten(env, selectors, options) : await planWithSearch(env, selectors, options, { save: true, again });
+          const plan = o.readResult ? await planWritten(env, selectors, options) : await planWithSearch(env, selectors, options, { save: true, again });
           if (plan.look && !o.readResult) again();
           const handoffAt = bmoHandoffDir(project.root);
           const dest = handoff ? destinationOf(settings, handoffBackendAt(handoffAt, BMO_HANDOFF_FOLDER)) : destinationOf(settings, null);
@@ -2003,7 +2004,8 @@ function bmoCommands(p: Command): void {
           if (tooLarge) die(`${tooLarge.message} ${split ? `${split} ` : ""}Nothing was sent.`);
           if (split) err(split);
           if (pv.lost) err(`Not in this prompt: ${pv.lost}, left out for size.`);
-          const runDeps = { env, settings, dpDir: path.join(project.root, ".dp"), who: gitUserName(project.dir) ?? null };
+          const me = gitUserName(project.dir) ?? null;
+          const runDeps = { env, settings, dpDir: path.join(project.root, ".dp"), who: me, onSummary: (made: SummaryAnswer) => keepSummary(project, made, { by: me }) };
           let result;
           if (handoff && o.readResult) {
             // The answer must belong to the prompt these options build now: the folder's manifest has that prompt's hash.
@@ -2018,7 +2020,12 @@ function bmoCommands(p: Command): void {
           } else if (handoff) {
             if (!o.yesSend) die("Nothing was written. Run the same command with --yes-send to write exactly this for your own agent or chat app.");
             const built = buildPreview(plan.task, plan.inputs, plan.context);
-            writeBmoHandoff(project.root, plan.task, built, { template: built.template, found: plan.found, ...(plan.builtFor === undefined ? {} : { builtFor: plan.builtFor }) });
+            writeBmoHandoff(project.root, plan.task, built, {
+              template: built.template,
+              found: plan.found,
+              digests: plan.digests,
+              ...(plan.builtFor === undefined ? {} : { builtFor: plan.builtFor }),
+            });
             if (plan.builtFor !== undefined) {
               err(
                 `Wrote ${BMO_HANDOFF_FOLDER}/ for ${plan.task.id}, template ${built.template}. Give this file to a chat app and read the reply there: an agent in the project's folder can read every file, so dp reads no answer from there for this role.`,
@@ -2134,6 +2141,7 @@ function bmoCommands(p: Command): void {
               }
               if (checked.length) err("This is only shown: dp draws no line from it and saves nothing.");
             }
+            if (result.summary) err(terminalLine(result.summary.notKept ?? digestWords.SUMMARY_KEPT));
           } else if (result.output === "import-file") {
             err(`Created a draft from BMO's answer. Review and accept its items in dp serve, then apply it.`);
             for (const w of result.warnings) err(terminalLine(`! ${w.pointer ? `${w.pointer}: ` : ""}${w.message}`));
@@ -2727,7 +2735,7 @@ function contextCommands(p: Command): void {
     .addOption(
       new Option(
         "--for <kind>",
-        "explain: the explain pack (default). review: the challenge pack of a diagram (for an element: its own diagram, else its nearest parent's, else the landscape; for a relationship: the deepest diagram that draws its line). code: explain with code excerpts.",
+        "explain: the explain pack (default). review: the challenge pack of a diagram (for an element: its own diagram, else its nearest parent's, else the landscape; for a relationship: the deepest diagram that draws its line). code: explain with code excerpts and what the digests of the code say (dp digest build).",
       )
         .choices(CONTEXT_FOR)
         .default("explain"),
@@ -2736,7 +2744,7 @@ function contextCommands(p: Command): void {
     .option("--json", "Print JSON (target, blocks, left out, hash) instead of Markdown.")
     .addOption(asOption("the pack"))
     .option("--code-root <folder>", "Folder holding the source code (default: the one its hub names, else the project folder).")
-    .action((target: string, dir: string, o: { for: ContextFor; code?: boolean; json?: boolean; as?: string; codeRoot?: string }) => {
+    .action(async (target: string, dir: string, o: { for: ContextFor; code?: boolean; json?: boolean; as?: string; codeRoot?: string }) => {
       const project = openProject(dir, o.codeRoot);
       const env = orRefused(CONTEXT_EXIT.unknownTarget, () => envOf(project, asRole(project.root, o.as)));
       // In what the role sees, so that a hidden object is not known, like one that is not there.
@@ -2751,7 +2759,8 @@ function contextCommands(p: Command): void {
         process.exit(CONTEXT_EXIT.unknownTarget);
       }
       try {
-        const out = contextOf(env, r.target, { for: o.for, ...(o.code ? { code: true } : {}), passBudgetTokens: budgetOf(project.root) });
+        const digests = await digestsForContext(env, r.target, o.for);
+        const out = contextOf(env, r.target, { for: o.for, ...(o.code ? { code: true } : {}), passBudgetTokens: budgetOf(project.root), digests });
         process.stdout.write(o.json ? JSON.stringify(out.response, null, 2) + "\n" : terminalSafe(out.markdown));
       } catch (e) {
         if (e instanceof BmoError || e instanceof ModelError || e instanceof NotFound) {

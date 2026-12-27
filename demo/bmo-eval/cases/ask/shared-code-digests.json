@@ -1,0 +1,23 @@
+{
+  "id": "shared-code-digests",
+  "task": "ask",
+  "about": "A question that names no object, with the map and the digests of the boxes on the diagram and no search for code. The answer is in the digests alone: two parts have the same file, and nothing of the file was sent.",
+  "selectors": {
+    "text": "Which parts of the Payments Service have the code that asks for an account's balance, and where is it?",
+    "diagram": "components-payments-service"
+  },
+  "draft": null,
+  "search": false,
+  "digests": true,
+  "expect": {
+    "facts": ["fact:digest:payment-orchestrator:7", "fact:digest:payment-validator:4"],
+    "unknowns": [
+      {
+        "id": "what-it-does",
+        "terms": ["mainframe.ts", "availableBalance"]
+      }
+    ],
+    "forbidden": ["file:sample_code/payments/mainframe.ts"]
+  },
+  "canned": ["good", "forged-cite", "missing-fact", "missing-unknown", "truncated", "cut-off"]
+}

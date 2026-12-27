@@ -17,7 +17,8 @@
  * `check` rebuilds the same prompt (a changed model or code makes the handoff refuse the result), then prints the
  * label, every statement with its status and where its cites lead, the held-back claims with the reasons, and
  * BMO's questions back; for propose-key-code and resolve-imports also the verified and not verified rows, and for the reviews the
- * row of each thing asked about, with dp's own word. It never calls a network and never changes the BMO settings; `check` writes one run record
+ * row of each thing asked about, with dp's own word. The answer to a digest-summary (Wave 22; the digest has to be built first) is kept as
+ * a proposal, as a run keeps it. It never calls a network and never changes the BMO settings; `check` writes one run record
  * to `<projectDir>/.dp/bmo/runs/` like any run.
  *
  * The import tasks (Wave 15b) go the way of the Import page's own prompt and its check (server/routes/import.ts):
@@ -39,6 +40,7 @@ import { readPickedFile } from "../src/assistant/packAttachments.js";
 import { BMO_HANDOFF_FOLDER, templateRef } from "../src/assistant/prompts.js";
 import { bmoHandoffDir, handoffBackendAt, readHandoffResult, readManifest, writeBmoHandoff } from "../src/assistant/handoffBackend.js";
 import { checkHandoffResult, parseHandoffRequest, pasteExpected, readRequest, writeImportHandoff } from "../src/assistant/importTasks.js";
+import { keepSummary } from "../src/assistant/digestKeep.js";
 import { keepForCards } from "../src/assistant/interviewKeep.js";
 import { checkPaste } from "../src/assistant/pasteCheck.js";
 import { BmoInvalid, destinationOf, parseSelectors, planOptionsOf, previewOf, runBmo, type BmoEnv } from "../src/assistant/runTask.js";
@@ -55,6 +57,7 @@ import { terminalLine } from "../src/core/util.js";
 import { loadInterview } from "../src/import/importStatus.js";
 import { bmoVerdictLabel, entryKey } from "../src/shared/bmoReview.js";
 import { searchText } from "../src/shared/foundWords.js";
+import { SUMMARY_KEPT } from "../src/shared/digestWords.js";
 import type { BmoCheckedCite, BmoStatement, ImportChoice, InterviewCard, InterviewSuggestion, KeyCodeProposal } from "../src/shared/types.js";
 
 const USAGE = `usage: npx tsx scripts/bmo-handoff-gate.ts write|check <projectDir> <task> [--element ID | --relationship ID | --diagram KEY] [--lens L] [--question TEXT] [--local-file PATH] [--entries KEY,...] [--decisions NUMBER,...]
@@ -212,7 +215,7 @@ async function main(): Promise<void> {
   const selectors = parseSelectors(body);
   const options = planOptionsOf(settings, { handoff: true });
   // As the routes plan it: a new prompt gets the code a search finds for it, and a reply is read against what was found then.
-  const plan = mode === "write" ? await planWithSearch(env, selectors, options, { save: true }) : planWritten(env, selectors, options);
+  const plan = mode === "write" ? await planWithSearch(env, selectors, options, { save: true }) : await planWritten(env, selectors, options);
   const template = templateRef(plan.template);
   if (plan.task.output !== "text") fail(`The gate is for text tasks; ${plan.task.id} answers with ${plan.task.output}.`);
 
@@ -220,7 +223,7 @@ async function main(): Promise<void> {
     const built = preview(plan.task, plan.inputs, plan.context);
     const tooLarge = sizeRefusal(plan.task, built.estTokens, plan.context);
     if (tooLarge) fail(tooLarge.message);
-    writeBmoHandoff(project.root, plan.task, built, { template, found: plan.found });
+    writeBmoHandoff(project.root, plan.task, built, { template, found: plan.found, digests: plan.digests });
     console.log(`Wrote ${bmoHandoffDir(project.root)} (${BMO_HANDOFF_FOLDER}/) for ${plan.task.id}, template ${template}.`);
     if (plan.search) console.log(terminalLine(searchText(plan.search)));
     const lf = plan.localFile;
@@ -232,7 +235,11 @@ async function main(): Promise<void> {
   const backend = handoffBackendAt(bmoHandoffDir(project.root), BMO_HANDOFF_FOLDER);
   const dest = destinationOf(settings, backend);
   const pv = previewOf(plan, settings, dest);
-  const result = await runBmo({ env, settings, backend, dest, dpDir: path.join(project.root, ".dp"), who: null }, plan, pv.hash);
+  const result = await runBmo(
+    { env, settings, backend, dest, dpDir: path.join(project.root, ".dp"), who: null, onSummary: (made) => keepSummary(project, made, { by: gitUserName(project.dir) ?? null }) },
+    plan,
+    pv.hash,
+  );
   if (result.output !== "text") fail(`Unexpected answer kind: ${result.output}.`);
   const a = result.answer;
   // DP_GATE_JSON=<file>: also write the whole run result, so the answer can be checked in the UI as it came back.
@@ -251,6 +258,7 @@ async function main(): Promise<void> {
     console.log("BMO asks:");
     for (const u of a.unknowns) console.log(`- ${u}`);
   }
+  if (result.summary) console.log(`\nThe summary: ${result.summary.text}\n${result.summary.notKept ?? SUMMARY_KEPT}`);
   // propose-key-code: the rows dp made from the verified file cites (a person pins them one by one; nothing is saved here).
   if (result.proposals) {
     const row = (p: KeyCodeProposal) =>

@@ -30,6 +30,9 @@
  * Code is searched for a prompt as in a run (Wave 14b, `retrieval/forPrompt.ts`). A case with `"search": false` is built without it, so the
  * same question can be asked with and without the search, and an expected fact can name a line (`file:PATH:LINE`) that only one of them holds.
  *
+ * A case has no digests of the code (Wave 22) unless it says `"digests": true`. Then those of the demo are built in the fixture, once, as
+ * `dp digest build` does; the demo itself ships none. They count as built here, so this writes dp's key file when there is none yet.
+ *
  * Nothing is sent without the combined hash: one sha1 over every case's key and confirm hash (`combinedHash`), shown
  * by the preview; a send rebuilds every prompt in a new fixture and refuses unless the hash is the same. The evaluation
  * never carries an answer out (no draft, no decision: it calls `runTask`, never `runBmo`); a direct send writes one run
@@ -53,6 +56,7 @@ import { DEMO_DIR, initProject, NotFound, Project } from "../core/project.js";
 import { atomicWrite, isObj, stableJson } from "../core/util.js";
 import { dumpWorkspace } from "../core/workspace.js";
 import { analyse, snapshotModel } from "../import/analysis.js";
+import { buildDigests, DigestsBusy, DigestsRefused } from "../import/digests.js";
 import { loadInterview, scanProject } from "../import/importStatus.js";
 import { outcomesOf, planInterview } from "../import/interview.js";
 import { interviewForPrompt, interviewSection } from "../import/interviewPrompt.js";
@@ -63,6 +67,8 @@ import { BmoError, type Backend, type BmoResult } from "./backend.js";
 import { citeKeys, type CombineInput } from "./citations.js";
 import { CANNED_KINDS, lineFact, makeReport, readsAsJson, reportJson, scoreCase, type AnswerKind, type CannedKind, type CaseScore, type EvalReport, type Reply } from "./evalScore.js";
 import { ownFolderTest } from "./fileGate.js";
+import { DIGEST_REF } from "./contextPack.js";
+import { loadDigests, type Digests } from "./digestPack.js";
 import type { HelpSection } from "./help.js";
 import { HANDOFF_FILES, MANIFEST_FILE, readManifestAt, writeHandoffAt } from "./handoffBackend.js";
 import { allStickies } from "./packNotes.js";
@@ -70,7 +76,7 @@ import { cutOffError, logRun, samplingFor } from "./providerBackend.js";
 import { importUnits, type EarlierPart } from "./importParts.js";
 import { levelSetup } from "./importTasks.js";
 import { planWithSearch } from "./retrieval/forPrompt.js";
-import { parseSelectors, planHashOf, planTask, searchRecord, type BmoEnv, type Destination, type PartSelector, type Planned, type PlanOptions, type Selectors } from "./runTask.js";
+import { digestLookOf, parseSelectors, planHashOf, planTask, searchRecord, type BmoEnv, type Destination, type PartSelector, type Planned, type PlanOptions, type Selectors } from "./runTask.js";
 import { DEFAULT_SETTINGS, windowOptionsOf, type BmoSettings } from "./settings.js";
 import { preview, runTask, sizeRefusal, TASK_IDS, type Preview, type TaskId } from "./tasks.js";
 
@@ -175,6 +181,8 @@ export interface EvalCase {
   filesOf?: string;
   /** False: the prompt is built without the search for code. Missing: as in a run. */
   search?: false;
+  /** True: the prompt gets the digests of the demo's code (Wave 22). Missing: none, whatever the task. */
+  digests?: true;
   /** Labels laid over the lines of the demo's model for this case only: relationship ID to text ("Uses"). Missing when there is none. */
   labels?: Record<string, string>;
   /** Missing when the case is one question in one turn. */
@@ -223,11 +231,14 @@ export function parseCase(text: string, rel: string): EvalCase {
     for (const k of Object.keys(o)) if (!keys.includes(k)) bad(`unknown field "${at}${k}" (allowed: ${keys.join(", ")})`);
     for (const k of keys) if (!(k in o)) bad(`"${at}${k}" is required`);
   };
-  const { files: laid, filesOf: same, search, labels: old, turn: fixed, interview: told, ...required } = v;
+  const { files: laid, filesOf: same, search, digests, labels: old, turn: fixed, interview: told, ...required } = v;
   only(required, CASE_KEYS, "");
   const files = laid === undefined ? undefined : caseFiles(laid, bad);
   if (same !== undefined && (files || typeof same !== "string" || !same)) return bad('"filesOf" must be the key of another case (task/id), and stands in place of "files"');
   if (search !== undefined && search !== false) bad('"search" can only be false: without it, code is searched for as in a run');
+  if (digests !== undefined && digests !== true) bad('"digests" can only be true: without it, the prompt has no digest of the code');
+  // They are of the demo's own code and model, and the parts of a turn are planned without them.
+  if (digests && (files || same !== undefined || fixed !== undefined)) bad('"digests" is not for a case with "files", "filesOf" or "turn"');
   const labels = old === undefined ? undefined : v.task === "suggest-labels" ? caseLabels(old, bad) : bad('"labels" is only for the task "suggest-labels"');
   const parts = rel.split("/");
   const folder = parts.length === 2 ? parts[0]! : "";
@@ -291,6 +302,7 @@ export function parseCase(text: string, rel: string): EvalCase {
     ...(files ? { files } : {}),
     ...(same === undefined ? {} : { filesOf: same }),
     ...(search === false ? { search } : {}),
+    ...(digests === true ? { digests } : {}),
     ...(labels ? { labels } : {}),
     ...(turn ? { turn } : {}),
     ...(interview ? { interview } : {}),
@@ -522,6 +534,8 @@ export interface EvalFixture {
   disk: DiskCode;
   /** The scan results of the sample code (what import-level reads and import evidence is checked against). */
   evidence: Evidence | null;
+  /** The digests of the sample code are built, for the cases that want them. */
+  digests?: Promise<void>;
   dispose(): void;
 }
 
@@ -580,6 +594,27 @@ function envOf(fx: EvalFixture, c: Pick<EvalCase, "key" | "draft" | "files" | "l
   };
 }
 
+/** The digests that a case's prompt wants, or null: it says it has none, or its task takes none. Throws EvalError. */
+async function digestsFor(fx: EvalFixture, env: BmoEnv, c: EvalCase, asked: Selectors): Promise<Digests | null> {
+  if (!c.digests) return null;
+  await (fx.digests ??= buildFixtureDigests(fx));
+  const look = digestLookOf(env, asked);
+  if (!look) throw new EvalError('"digests": this request takes no digests of the code');
+  // No time limit: a digest that dp had no time to look at makes another prompt.
+  return loadDigests(env, look, { budgetMs: null });
+}
+async function buildFixtureDigests(fx: EvalFixture): Promise<void> {
+  try {
+    const { refused, notes } = await buildDigests(fx.project, { today: ANSWERED_AT.slice(0, 10) });
+    // What is wrong here is the same for every case: also that they do not count as built on this computer, so that no line of them can be cited.
+    const why = refused[0]?.why ?? notes[0];
+    if (why !== undefined) throw new EvalError(`the digests of the sample code cannot be used: ${why}`);
+  } catch (e) {
+    if (e instanceof DigestsBusy || e instanceof DigestsRefused) throw new EvalError(`the digests of the sample code cannot be built: ${e.message}`);
+    throw e;
+  }
+}
+
 /** The ids a draft changes (the decision task's forbidden ids must not be among them). */
 const changedIds = (plan: Planned): Set<string> => {
   const cs = (plan.inputs as { changes?: ChangeSet }).changes;
@@ -617,7 +652,7 @@ function expectationProblems(fx: EvalFixture, b: Omit<BuiltCase, "confirmHash">)
     const at = lineFact(r);
     if (kind === "file" && !isFile(at?.path ?? id)) out.push(`expected ${r}: not a file under the code folder`);
     if (at && output !== "text") out.push(`expected ${r}: only the facts of a text task can name a line`);
-    if (kind === "fact" && !facts.has(id)) out.push(`expected ${r}: the scan has no fact "${id}"`);
+    if (kind === "fact" && !facts.has(id) && !id.startsWith(DIGEST_REF)) out.push(`expected ${r}: the scan has no fact "${id}"`);
     if (kind === "sticky" && !stickies.has(id)) out.push(`expected ${r}: no sticky note "${id}" in the model`);
     if (kind === "comment" && !threads.has(id)) out.push(`expected ${r}: no comment thread "${id}"`);
     if (kind === "attachment" && output !== "text") out.push(`expected ${r}: only the pack of a text task holds attached files`);
@@ -824,6 +859,7 @@ export async function buildCases(
         passBudgetTokens: EVAL_BUDGET_TOKENS,
         variant: "direct",
         fixedPrompt: true,
+        digests: await digestsFor(fx, env, c, asked),
         ...told,
         ...(model ? windowOptionsOf(model.settings, { reported: model.reported ?? null }) : {}),
         ...(c.task === "help" ? { helpCorpus: (helpCorpus ??= loadEvalHelpCorpus()) } : {}),

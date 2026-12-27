@@ -33,6 +33,7 @@ export const BLOCK_WORDS: Record<string, string> = {
   comments: "Comments",
   "attached-files": "Attached files",
   facts: "Facts from the code scan",
+  digests: "Digests of the code",
   code: "Code",
   docs: "Docs of the project",
   help: "dp's own help",

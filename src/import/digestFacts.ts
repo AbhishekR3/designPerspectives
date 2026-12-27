@@ -758,10 +758,15 @@ export function digestMarkdown(v: PartView): string {
   ].join("\n");
 }
 
+/** Where a line of the short form comes from: the code that dp read for the digest, what the last scan stored (a file that anybody can change), or the model as it is now. */
+export type DigestLineSource = "code" | "scan" | "model";
 /** One line of the short form. The ID is the same as long as the line is about the same thing, whatever else the digest says. */
 export interface DigestLine {
   id: string;
   text: string;
+  from: DigestLineSource;
+  /** Of a line from the code that also names a part of the model: the beginning of `text` that is from the code. */
+  code?: string;
 }
 export const SHORT_CHARS = 3_000;
 /** The most lines of one kind, so that one long list does not take the room of the others. */
@@ -771,6 +776,7 @@ const SHORT_NAMES = 6;
 /** The short form of a digest, for a prompt that is about something else: the most telling lines, at most `max` characters. */
 export function digestLines(v: PartView, max: number = SHORT_CHARS): DigestLine[] {
   const { record } = v;
+  const [code, scan, model] = [{ from: "code" }, { from: "scan" }, { from: "model" }] as const;
   const records = [...(record ? [record] : []), ...v.inside.map((x) => x.record)];
   /** By the part they lead to: which files those are is said in the full digest. */
   const uses = new Map<string, { name: string; n: number; m: DigestImport }>();
@@ -781,23 +787,27 @@ export function digestLines(v: PartView, max: number = SHORT_CHARS): DigestLine[
       if (had) had.n += m.n;
       else uses.set(o.id, { name: o.name, n: m.n, m });
     }
-    if (!owners.length) outside.push({ id: `import:${m.folder ? `${dirOf(m.to)}/` : m.to}`, text: `imports ${targetText(m)}, which belongs to no part of the model, in ${counted(m.n, "file")}` });
+    if (!owners.length)
+      outside.push({ id: `import:${m.folder ? `${dirOf(m.to)}/` : m.to}`, text: `imports ${targetText(m)}, which belongs to no part of the model, in ${counted(m.n, "file")}`, ...code });
   }
   const used = [...uses].sort((a, b) => b[1].n - a[1].n || cmp(a[0], b[0]));
   const lines: DigestLine[] = [
-    { id: "files", text: filesText(records) },
-    ...(record ? [{ id: "paths", text: `code paths: ${codePathsText(record.paths, 4)}` }] : []),
-    ...v.inside.slice(0, SHORT_LINES.inside).map((x) => ({ id: `part:${x.part.id}`, text: `has the part ${span(x.part.name, 80)}, ${counted(fileCount([x.record]), "code file")}` })),
-    ...(record?.entryPoints ?? []).slice(0, SHORT_LINES.entry).map((e) => ({ id: `entry:${e.path}`, text: `entry point ${span(e.path)}: ${span(e.why)}` })),
-    ...v.part.keyCode.slice(0, SHORT_LINES.key).map((k) => ({ id: `key:${k.path}${k.name ? `#${k.name}` : k.line ? `:${k.line}` : ""}`, text: `key code ${keyCodeText(k)}` })),
+    { id: "files", text: filesText(records), ...code },
+    ...(record ? [{ id: "paths", text: `code paths: ${codePathsText(record.paths, 4)}`, ...model }] : []),
+    ...v.inside.slice(0, SHORT_LINES.inside).map((x) => ({ id: `part:${x.part.id}`, text: `has the part ${span(x.part.name, 80)}, ${counted(fileCount([x.record]), "code file")}`, ...model })),
+    ...(record?.entryPoints ?? []).slice(0, SHORT_LINES.entry).map((e) => ({ id: `entry:${e.path}`, text: `entry point ${span(e.path)}: ${span(e.why)}`, ...code })),
+    ...v.part.keyCode.slice(0, SHORT_LINES.key).map((k) => ({ id: `key:${k.path}${k.name ? `#${k.name}` : k.line ? `:${k.line}` : ""}`, text: `key code ${keyCodeText(k)}`, ...model })),
     ...[
-      ...used.map(([id, u]) => ({ id: `uses:${id}`, text: `imports code of ${span(u.name, 80)} ${counted(u.n, "time")}, such as ${targetText(u.m)} in ${span(u.m.from)}, line ${u.m.line}` })),
+      ...used.map(([id, u]) => {
+        const read = `imports code ${counted(u.n, "time")}, such as ${targetText(u.m)} in ${span(u.m.from)}, line ${u.m.line}`;
+        return { id: `uses:${id}`, text: `${read}, of the part ${span(u.name, 80)}`, code: read, ...code };
+      }),
       ...outside,
     ].slice(0, SHORT_LINES.uses),
-    ...(record?.facts ?? []).slice(0, SHORT_LINES.fact).map((f) => ({ id: f.id, text: span(factText(f)) })),
+    ...(record?.facts ?? []).slice(0, SHORT_LINES.fact).map((f) => ({ id: f.id, text: span(factText(f)), ...scan })),
     ...(record?.definitions ?? []).slice(0, SHORT_LINES.defines).map((d) => {
       const more = d.names.length - SHORT_NAMES + (d.more ?? 0);
-      return { id: `defines:${d.path}`, text: `${span(d.path)} defines ${d.names.slice(0, SHORT_NAMES).map(nameText).join(", ")}${more > 0 ? ` ${andMore(more)}` : ""}` };
+      return { id: `defines:${d.path}`, text: `${span(d.path)} defines ${d.names.slice(0, SHORT_NAMES).map(nameText).join(", ")}${more > 0 ? ` ${andMore(more)}` : ""}`, ...code };
     }),
   ];
   const out: DigestLine[] = [];

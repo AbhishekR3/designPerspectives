@@ -276,7 +276,7 @@ describe("the hand-off", () => {
       for (const pieces of LISTS) {
         const what = JSON.stringify(pieces).slice(0, 90);
         plant(s.root, JSON.stringify({ pieces }));
-        const plan = planWritten(env, parseSelectors({ ...ask() }), planOptionsOf(defaultSettings(), { handoff: true }));
+        const plan = await planWritten(env, parseSelectors({ ...ask() }), planOptionsOf(defaultSettings(), { handoff: true }));
         expect(build(plan.task, plan.inputs, plan.context).user, what).not.toMatch(/ZQX/);
         const r = await result(s.c);
         expect([r.status, r.json().stale], what).toEqual([409, true]);

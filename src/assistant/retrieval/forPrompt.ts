@@ -14,6 +14,9 @@
  *   screen, but nobody asked for it to be sent.
  *
  * While the index is made, others are served, so rights can change meanwhile: a route asks for them again before it uses the plan.
+ *
+ * What waits before a plan is here, so the digests of the code (Wave 22, `digestPack.ts`) are read here too: once for a request, and every plan of
+ * it gets the same ones. The search takes no notice of them: they are no code that was sent.
  */
 
 import { cleanRel } from "../../core/codeFiles.js";
@@ -25,8 +28,9 @@ import { NOT_SEARCHED } from "../../shared/foundWords.js";
 import type { BmoPreview } from "../../shared/types.js";
 import { FOUND_PIECES_MAX, linesOf, type FoundPiece } from "../codeExcerpts.js";
 import { searchGate } from "../fileGate.js";
-import { readFound } from "../handoffBackend.js";
-import { planTask, type BmoEnv, type CodeLook, type Found, type Planned, type PlanOptions, type Selectors } from "../runTask.js";
+import { loadDigests, type LoadHow } from "../digestPack.js";
+import { readDigests, readFound } from "../handoffBackend.js";
+import { digestLookOf, planTask, type BmoEnv, type CodeLook, type Found, type Planned, type PlanOptions, type Selectors } from "../runTask.js";
 import { sizeRefusal } from "../tasks.js";
 import { cutText, readPieces } from "./inFiles.js";
 import { isMarkdown, type FileClass } from "./files.js";
@@ -46,7 +50,7 @@ const CODE_PER_DOC = 2;
 export interface SearchHow {
   /** Store the index: the caller may write in the project. It is stored only for the whole code folder, by someone who sees the whole project. */
   save?: boolean;
-  /** Throws when the one who asked may not have the answer any more: asked before the index is stored, so that a refused request stores none. */
+  /** Throws when the one who asked may not have the answer any more: asked after the digests were read, and before the index is stored, so that a refused request stores none. */
   again?: () => void;
   /** The one who asked is gone. */
   signal?: AbortSignal | undefined;
@@ -59,8 +63,18 @@ interface Search extends Found {
   failed?: true;
 }
 
-/** The plan of a request, with the code a search finds for it where it needs some. */
-export async function planWithSearch(env: BmoEnv, sel: Selectors, opts: PlanOptions, how: SearchHow = {}): Promise<Planned> {
+/** The options with the digests that a request wants in its prompt; without them when it wants none, or there is none. */
+async function withDigestsRead(env: BmoEnv, sel: Selectors, opts: PlanOptions, how: SearchHow, load: LoadHow = {}, split = false): Promise<PlanOptions> {
+  const look = opts.digests === undefined ? digestLookOf(env, sel, split) : null;
+  if (!look) return opts;
+  const digests = await loadDigests(env, look, { signal: how.signal, ...load });
+  how.again?.();
+  return { ...opts, digests };
+}
+
+/** The plan of a request, with the digests it wants and the code a search finds for it where it needs some. */
+export async function planWithSearch(env: BmoEnv, sel: Selectors, options: PlanOptions, how: SearchHow = {}): Promise<Planned> {
+  const opts = await withDigestsRead(env, sel, options, how);
   const first = planTask(env, sel, opts);
   const { look } = first;
   if (!look || refused(first) || (look.in && !lacksCode(first))) return first;
@@ -73,15 +87,22 @@ export async function planWithSearch(env: BmoEnv, sel: Selectors, opts: PlanOpti
   return look.in && !got.failed ? first : { ...first, search: shown(first, note) };
 }
 
+/** Parts beside the ones that a question is about, for all of its turns together: no more are read. */
+const SPLIT_NEAR_MAX = 150;
+
 /**
- * What a search finds for a question that is to be split into turns: only for one that names no object, whose pieces go with its first part. The
- * parts of any other question are searched for one by one, when they are previewed. That the whole question is too large says nothing of its parts.
+ * What is read for a question that is to be split into turns, for all of them. The digests: each turn takes its own. What a search finds: only for a
+ * question that names no object, whose pieces go with its first part. The parts of any other question are searched for one by one, when they are
+ * previewed. That the whole question is too large says nothing of its parts.
  */
-export async function foundForSplit(env: BmoEnv, sel: Selectors, opts: PlanOptions, how: SearchHow): Promise<Found | undefined> {
-  if (sel.task !== "ask" || sel.refs?.length) return undefined;
+export async function readForSplit(env: BmoEnv, sel: Selectors, options: PlanOptions, how: SearchHow): Promise<Pick<PlanOptions, "digests" | "found">> {
+  if (sel.task !== "ask") return {};
+  const opts = await withDigestsRead(env, sel, options, how, { nearMax: SPLIT_NEAR_MAX }, true);
+  const read = opts.digests ? { digests: opts.digests } : {};
+  if (sel.refs?.length) return read;
   const { look } = planTask(env, sel, opts);
   const got = look && (await search(env, look, how));
-  return got?.pieces.length ? { pieces: got.pieces } : undefined;
+  return got?.pieces.length ? { ...read, found: { pieces: got.pieces } } : read;
 }
 
 /** The plan with pieces that were found before, or null when the prompt has room for none of them: the plan without them is then the one. */
@@ -108,9 +129,11 @@ const piecesIn = (p: Planned, { pieces }: Found): number =>
 /**
  * The plan whose reply is read from the hand-off folder: the prompt that was written, built again with the pieces that were found for it, since
  * the files may have changed meanwhile so that a search would find others. The prompt's hash says whether it is the same one. What a request asks
- * for wrongly is refused without them, as when the prompt was written: the pieces can be those of another person's question.
+ * for wrongly is refused without them, as when the prompt was written: the pieces can be those of another person's question. The digests are read
+ * anew, as they stood when the prompt was written (`readDigests`): what is another one by now, or closed, is left out, and the hash is then another.
  */
-export function planWritten(env: BmoEnv, sel: Selectors, opts: PlanOptions): Planned {
+export async function planWritten(env: BmoEnv, sel: Selectors, options: PlanOptions, how: SearchHow = {}): Promise<Planned> {
+  const opts = await withDigestsRead(env, sel, options, how, { kept: readDigests(env.project.root) ?? undefined });
   const plain = planTask(env, sel, opts);
   const found = readFound(env.project.root);
   return (found && withFound(env, sel, opts, found)) ?? plain;

@@ -140,6 +140,7 @@ describe("prompts", () => {
       "check-decisions",
       "decision-from-draft",
       "describe-to-model",
+      "digest-summary",
       "draft-summary",
       "explain",
       "help",
@@ -537,6 +538,10 @@ const TEMPLATE_HASHES: Record<string, string> = {
   "antipattern-review@1": "bbc6b23244f046ae99531d1b978c15e1b985309c",
   "check-decisions@1": "9ea6e23a7dffe3a73b7c80909c2580e02dad827e",
   "propose-ratings@1": "cef62c7f1c38d59486cd520cbec09bf4a024ee96",
+  "explain-object-digests@1": "3236f2ce603185de9c8ca7ab66d9ddad30803fe0",
+  "ask-digests@1": "b62ada5d0b4f2b369c302b603722da33ed28b76b",
+  "ask-part-digests@1": "e492abedcdbf47c22a778f23d654a0f50e6fbb2f",
+  "digest-summary@1": "b8c7fb5c132abbd05df96555347e383109dc099f",
 };
 
 function systemHash(id: (typeof TEMPLATE_IDS)[number]): string {
@@ -547,19 +552,23 @@ function systemHash(id: (typeof TEMPLATE_IDS)[number]): string {
 }
 
 describe("the template registry", () => {
-  it("has the nineteen templates of the design, each with a numbered version, in the registry only", () => {
+  it("has the twenty-three templates of the design, each with a numbered version, in the registry only", () => {
     expect([...TEMPLATE_IDS].sort()).toEqual([
       "antipattern-review",
       "ask",
       "ask-combine",
+      "ask-digests",
       "ask-part",
+      "ask-part-digests",
       "challenge",
       "check-decisions",
       "decision-from-draft",
       "describe-to-model",
+      "digest-summary",
       "draft-summary",
       "explain-diagram",
       "explain-object",
+      "explain-object-digests",
       "explain-relationship",
       "help",
       "import-level",
@@ -608,6 +617,10 @@ describe("the template registry", () => {
       "antipattern-review",
       "check-decisions",
       "propose-ratings",
+      "explain-object-digests",
+      "ask-digests",
+      "ask-part-digests",
+      "digest-summary",
     ] as const) {
       const t = TEMPLATES[id];
       expect(t.output).toBe("text");

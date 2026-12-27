@@ -63,9 +63,10 @@ export const NO_HIDDEN: VisibilityRule = { ids: new Set<string>(), paths: [] };
 /**
  * What an item is (the cite index reads each kind its own way). `attachments`: the list of attached files, one numbered line
  * each (`listed` says which file each line is); `attachment`: the contents of one attached text file (Wave 16a). `answer`: one
- * statement of an earlier part's answer (the combine turn, Wave 33).
+ * statement of an earlier part's answer (the combine turn, Wave 33). `digest`: what dp noted of the code of one part, its summary, or a
+ * section of the map (Wave 22, digestPack.ts); only the lines in `cites` can be cited.
  */
-export type PackItemKind = "model" | "file" | "doc" | "decision" | "fact" | "note" | "sticky" | "comment" | "attachments" | "attachment" | "help" | "answer" | "plain";
+export type PackItemKind = "model" | "file" | "doc" | "decision" | "fact" | "note" | "sticky" | "comment" | "attachments" | "attachment" | "help" | "answer" | "digest" | "plain";
 
 /** One file of the attached-files list: line `n` of the list ("n. ...") is `listed[n - 1]`. */
 export interface ListedAttachment {
@@ -118,6 +119,10 @@ export interface PackItem {
   group?: { one: string; of: string };
   /** answer: which statement it is, how it was rated and what it cited. */
   answer?: Omit<CiteAnswer, "text">;
+  /** digest: its lines that can be cited, by the ref of a cite of the kind "fact". `line`: as it stands in `text`; `says`: what of it a quote must be in. A line that redaction changed cannot be cited. */
+  cites?: readonly { ref: string; line: string; says: string }[];
+  /** digest: what its text names, so that a statement about it needs a cite. */
+  names?: readonly Matchable[];
   /** file, doc: what the preview lists. */
   sent?: Sent;
   /** Typed by the person (the question, earlier turns): placed as written, never filtered line by line. */
@@ -649,6 +654,9 @@ function excerptLines(text: string): { first: number; lines: string[] } {
   return { first: first || 1, lines };
 }
 
+/** How the ref of a line of a digest starts. No scan fact has such an ID, unless somebody wrote one into the stored scan to pass for a digest. */
+export const DIGEST_REF = "digest:";
+
 interface Placed {
   item: PackItem;
   red: string;
@@ -719,8 +727,13 @@ function indexOf(placed: Placed[], ws: Workspace | undefined, i: Pick<PackInput,
       idx.decisions.set(item.id, { title: item.title ?? "", text: red });
       addNumbers(idx.numbers, red.split("\n").slice(1).join("\n"));
     } else if (item.kind === "fact" && item.id) {
-      idx.facts.set(item.id, red);
+      if (!item.id.startsWith(DIGEST_REF)) idx.facts.set(item.id, red);
       addNumbers(idx.numbers, red.replace(item.id, " "));
+    } else if (item.kind === "digest") {
+      const lines = new Set(red.split("\n"));
+      for (const c of item.cites ?? []) if (lines.has(c.line)) idx.facts.set(c.ref, c.says);
+      item.names?.forEach(addName);
+      addNumbers(idx.numbers, withoutIds(red, new Set(item.cites?.map((c) => c.ref))));
     } else if (item.kind === "note" && item.id) {
       // The note as sent; its object counts as sent too (a model cite may quote its note).
       idx.notes.set(item.id, red);

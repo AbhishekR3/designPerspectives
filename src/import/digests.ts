@@ -28,6 +28,7 @@ import { performance } from "node:perf_hooks";
 import { factLine } from "../assistant/codeExcerpts.js";
 import { codeGateOf, fileGate } from "../assistant/fileGate.js";
 import { codeOf } from "../assistant/localKey.js";
+import { namesClosed } from "../assistant/openNow.js";
 import { redactText, secretIn } from "../assistant/redact.js";
 import { classOf } from "../assistant/retrieval/files.js";
 import { cleanRel, codeFolderNow, diskCodeOf, FILES_MAX, MAX_BYTES, NO_CODE_FOLDER, realCodeRoot, type CodeGate, type CodeSource } from "../core/codeFiles.js";
@@ -45,7 +46,19 @@ import type { Project } from "../core/project.js";
 import { deepEqual, realLoose, withRealpathMemo } from "../core/util.js";
 import type { Workspace } from "../core/workspace.js";
 import * as words from "../shared/digestWords.js";
-import type { DigestBuildResult, DigestChange, DigestLevel, DigestMapState, DigestRow, DigestsResponse, DigestState, GoneDigest, KeyCodeEntry } from "../shared/types.js";
+import type {
+  DigestBuildResult,
+  DigestChange,
+  DigestLevel,
+  DigestMapState,
+  DigestResponse,
+  DigestRow,
+  DigestsResponse,
+  DigestState,
+  DigestSummaryText,
+  GoneDigest,
+  KeyCodeEntry,
+} from "../shared/types.js";
 import {
   canName,
   compareFiles,
@@ -81,6 +94,7 @@ import {
   type PartView,
 } from "./digestFacts.js";
 import { digestFile, leftoverOf, mapFile, openDigestFolder, readBuilt, readRecord, readText, removeFiles, strayNames, textInPlace, writeBuilt, writeIfNew, type Leftover } from "./digestStore.js";
+import { readAccepted, readProposal, summaryHash } from "./digestSummaries.js";
 import type { Intake } from "./intake.js";
 import { cmp, lastName, pathIndex, push, TOP } from "./interviewGround.js";
 import { openOnly, openPaths } from "./openOnly.js";
@@ -221,6 +235,8 @@ interface Rules {
   own: (rel: string) => boolean;
   /** What the project closes, to tell whether it changed meanwhile. */
   closes: string;
+  /** Whether a text that dp did not make itself names a closed path. */
+  inText: (text: string) => boolean;
 }
 
 function rulesOf(project: Project, source: CodeSource): Rules | { problem: string } {
@@ -234,6 +250,7 @@ function rulesOf(project: Project, source: CodeSource): Rules | { problem: strin
     places: openPaths(intake, ignore),
     own,
     closes: JSON.stringify([intake.mustNotOpen, intake.scope.exclude, intake.scope.include, ignored]),
+    inText: (text) => withRealpathMemo(() => namesClosed(source, files)(text)),
   };
 }
 
@@ -622,6 +639,11 @@ export class DigestShelf {
     return mine.length > 0 && mine.every(Boolean);
   }
 
+  /** Whether a text that an LLM or a person wrote names a path that dp may not open now. */
+  namesClosed(text: string): boolean {
+    return !this.rules || this.rules.inText(text);
+  }
+
   /** What is told of a part from the model. */
   live(part: Part): LivePart {
     const { rules } = this;
@@ -681,8 +703,11 @@ export function partLines(project: Project, id: string, max?: number, shelf = ne
   const part = shelf.digest(id).state === "ready" ? shelf.parts.all.get(id) : undefined;
   if (!part) return null;
   return digestLines(shelf.view(part), max).flatMap((l) => {
-    const [id2, text] = [masked(l.id), masked(l.text)];
-    return id2 === null || text === null || id2 !== l.id ? [] : [{ id: id2, text }];
+    const text = masked(l.text);
+    if (text === null || masked(l.id) !== l.id) return [];
+    // A value that was hidden in it can reach over the end of the piece: then nothing says where that ends.
+    const code = l.code === undefined || text.startsWith(l.code) ? {} : { from: "model" as const, code: undefined };
+    return [{ ...l, text, ...code }];
   });
 }
 
@@ -781,6 +806,8 @@ export interface LookOptions {
   signal?: AbortSignal | undefined;
   /** The digests that were read before for the same answer. */
   shelf?: DigestShelf;
+  /** Also the summaries that nobody accepted yet (default: yes): false for a person who may neither keep nor accept one. */
+  proposals?: boolean;
 }
 
 /** Where one record stands. */
@@ -827,7 +854,7 @@ export async function digestStates(project: Project, o: LookOptions = {}): Promi
     problem = e instanceof ModelError ? e.message : words.cannotRead(codeOf(e));
     if (!(e instanceof ModelError)) logError("dp could not look at the digests", e);
   }
-  const rows = asked.map((id) => rowOf(shelf, parts.all.get(id)!, standings.get(id) ?? { state: "not-checked", why: problem ?? words.NOT_REACHED }));
+  const rows = asked.map((id) => rowOf(shelf, parts.all.get(id)!, standings.get(id) ?? { state: "not-checked", why: problem ?? words.NOT_REACHED }, o.proposals ?? true));
   return {
     rows,
     map: map.why || map.state !== "not-checked" ? map : { ...map, why: problem ?? words.MAP_NOT_ASKED },
@@ -855,9 +882,11 @@ async function leftovers(dir: string, parts: Parts, slices: Slices): Promise<Lef
 
 const goneOf = (l: Leftover): GoneDigest => ({ id: l.id, files: [...l.own, ...l.kept].sort(cmp), summary: l.summary });
 
-function rowOf(shelf: DigestShelf, part: Part, { state, why, change }: Standing): DigestRow {
+function rowOf(shelf: DigestShelf, part: Part, { state, why, change }: Standing, proposals: boolean): DigestRow {
   // Nothing of a closed digest is told, not even its numbers.
   const records = state === "closed" || state === "unreadable" ? [] : shelf.records(part.id);
+  const { accepted, proposal } = records.length ? summariesOf(shelf, part.id, proposals) : NO_SUMMARIES;
+  const summary = proposal ?? accepted;
   return {
     id: part.id,
     name: part.name,
@@ -870,8 +899,31 @@ function rowOf(shelf: DigestShelf, part: Part, { state, why, change }: Standing)
     state,
     why,
     ...(change ? { changed: change } : {}),
-    summary: null,
+    summary: summary && {
+      state: summary === proposal ? "proposed" : "accepted",
+      ...(summary.by === null ? {} : { by: summary.by }),
+      at: summary.at,
+      ...(summary.outOfDate ? { outOfDate: true } : {}),
+    },
   };
+}
+
+const NO_SUMMARIES = { accepted: null, proposal: null } as const;
+
+/**
+ * The summaries of a digest that may be shown itself. Ask for its state first (`digestStates` with this shelf): that closes a digest of a file that git
+ * ignores by now, and with it what was written about it. A summary that names a path of its own that is closed by now is not there either.
+ */
+export function summariesOf(shelf: DigestShelf, id: string, proposals = true): Pick<DigestResponse, "accepted" | "proposal"> {
+  const { state, fingerprint } = shelf.digest(id);
+  if (state !== "ready" || shelf.dir === null) return NO_SUMMARIES;
+  const shown = <T extends { text: string; by: string | null; at: string; fingerprint: string }>(s: T | null): DigestSummaryText | null =>
+    s && !shelf.namesClosed(s.text) ? { text: s.text, by: s.by, at: s.at, outOfDate: s.fingerprint !== fingerprint, hash: summaryHash(s) } : null;
+  const accepted = shown(readAccepted(shelf.dir, id));
+  const kept = proposals ? readProposal(shelf.project.root, id) : null;
+  const proposal = shown(kept);
+  // One that was accepted and could not be removed is no proposal any more.
+  return { accepted, proposal: proposal && proposal.hash !== accepted?.hash ? { ...proposal, model: kept!.model } : null };
 }
 
 interface Look {

@@ -1,0 +1,47 @@
+{
+  "statements": [
+    {
+      "text": "The Channel Router sends each message of the bank to a customer by e-mail, text message or push notification.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "channel-router",
+          "quote": "Picks e-mail, SMS or push for each message"
+        }
+      ]
+    },
+    {
+      "text": "For each event it chooses a channel, fills in the message and hands it to the function of that channel.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/notifications/router.ts",
+          "lines": "14-20",
+          "quote": "const message = render(event.type, event);"
+        }
+      ]
+    },
+    {
+      "text": "The choice is a simple one today: an event with a customer goes out as a push notification, and any other as an e-mail.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/notifications/router.ts",
+          "lines": "22-24",
+          "quote": "return customerId ? \"push\" : \"email\";"
+        }
+      ]
+    },
+    {
+      "text": "Sending is one HTTP call to the address of the channel, and a failed call is an error for whoever asked for the delivery.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/notifications/channels.ts",
+          "lines": "15-19",
+          "quote": "Delivery failed with"
+        }
+      ]
+    },
+    {
+      "text": "It is 3 code files, and route

@@ -29,9 +29,11 @@
  * - Comments: change or delete one's own with `comment`, anyone's with `comment.moderate` (routes/comments.ts).
  * - Attachments (Wave 16a): uploading needs `attach`, on any version (the store is the project's, not a version's);
  *   attaching a stored file to something also needs the right to change that thing (`needAttach` in the route).
- *   Removing a stored file is decided on main whatever version the request shows (STORE_ROUTES): it needs `edit` there.
+ *   Removing a stored file is decided on main whatever version the request shows (STORE_ROUTES): it needs `edit` there. So are accepting
+ *   and discarding the summary of a digest (Wave 22, routes/digests.ts), which every version shares too.
  * - `bmo.run`: a task that makes or changes a draft also needs that right (routes/bmo.ts asks `decide()` again); one whose answer goes
- *   onto the cards of the guided import (`into: "cards"`, Wave 15b) needs `import` instead.
+ *   onto the cards of the guided import (`into: "cards"`, Wave 15b) needs `import` instead. Who asks for the summary of a digest without
+ *   `import` sees the answer, and dp does not keep it (Wave 22).
  * - `import`: a draft made from the interview's answers (Wave 15a) accepts what people answered, so its route also needs
  *   `draft.create` and `draft.edit`; an answer that loosens what may be opened needs `import.final` (routes/import.ts asks again).
  * - `commit` (DRF-07) commits main's model folder. Accepting the programs that the repository names is `hub.admin`, and only in a browser
@@ -301,6 +303,8 @@ export const ROUTE_RULES: Record<string, Action> = {
   "POST /api/import/interview/build": "import",
   // routes/digests.ts: building the digests of the main model from the code (the GETs change nothing)
   "POST /api/digests/build": "import",
+  // and accepting or discarding the summary that BMO wrote of one: it goes into the project's files (STORE_ROUTES: `edit` on main)
+  "POST /api/digests/:id/summary": "edit",
   // routes/bmo.ts: the settings are the hub permission `bmo.settings`; a run is `bmo.run` (a task that writes needs its draft right too)
   "PUT /api/bmo/settings": "bmo.settings",
   // Wave 25a: the project's "not a secret" list and the Test per route are BMO settings too
@@ -525,10 +529,10 @@ export function decide(action: Action | undefined, who: Who, ref: string, author
 export const PROPOSE_ROUTES: ReadonlySet<string> = new Set(["POST /api/decisions", "PUT /api/decisions/:id", "DELETE /api/decisions/:id"]);
 
 /**
- * Routes that change the project's attachment store, which every version shares: `authorize` decides them on main
- * whatever version the request shows (a draft, a git version), so their `edit` means `edit` on main, never a draft right.
+ * Routes that change what every version shares, the project's attachment store and the summaries of its digests: `authorize` decides them
+ * on main whatever version the request shows (a draft, a git version), so their `edit` means `edit` on main, never a draft right.
  */
-export const STORE_ROUTES: ReadonlySet<string> = new Set(["DELETE /api/attachments/:hash", "POST /api/attachments/remove-unused"]);
+export const STORE_ROUTES: ReadonlySet<string> = new Set(["DELETE /api/attachments/:hash", "POST /api/attachments/remove-unused", "POST /api/digests/:id/summary"]);
 
 /**
  * How `who` may use the decision route `route` ("METHOD path") on `ref`: "full" (the route's own rule allows it), "propose"

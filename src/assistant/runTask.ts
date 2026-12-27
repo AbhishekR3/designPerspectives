@@ -72,6 +72,7 @@ import { isFactOpen, openOnly, openPaths } from "../import/openOnly.js";
 import { readEvidence, type Fact } from "../import/scan.js";
 import { HIDDEN_NOT_CHECKED, NEEDS_WHOLE } from "../shared/hidingWords.js";
 import { contractListText } from "../shared/contractText.js";
+import { NO_DIGEST_TO_READ, NO_SUMMARY_AS_IS, SUMMARY_OF_MAIN, WHICH_PART } from "../shared/digestWords.js";
 import { CHOSEN_RULES, isGap, RULE_IDS } from "../shared/rules.js";
 import { saysNothing } from "../shared/text.js";
 import {
@@ -81,6 +82,7 @@ import {
   BMO_REVIEW_LIMITS,
   type AmbiguousImport,
   type BmoAskInfo,
+  type BmoCitedAnswer,
   type BmoCardsMade,
   type BmoLocalFileRead,
   type BmoPickableLocalFile,
@@ -93,6 +95,7 @@ import {
   type BmoRunResult,
   type BmoSendAsIs,
   type BmoSplitHint,
+  type BmoSummaryMade,
   type CommentThread,
   type Decision,
   type Diagram,
@@ -106,6 +109,7 @@ import {
 import { asBmoError, BmoError, estimateTokens, type Backend } from "./backend.js";
 import { answerNames, type CombineInput } from "./citations.js";
 import { limitsFor } from "./contextWindow.js";
+import { digestItems, type DigestLook, type DigestMark, type Digests } from "./digestPack.js";
 import { loadCorpus, searchHelp, type HelpSection } from "./help.js";
 import { importHintOf, importLossOf, importPart, importUnits, proposalOf, type EarlierPart, type ImportPartPlan, type ImportUnits } from "./importParts.js";
 import { digestCapOf, fitInputs, interviewFor, levelSetup, parseHandoffRequest, type InputPart, type Told } from "./importTasks.js";
@@ -136,8 +140,8 @@ import { diagramStickyItems, noteItems, objectStickyItems, objectWords } from ".
 import { accessPhrase, asLines, changesText, conditionPhrase, diagramText, modelText, objectText, overviewText, ownerWords, parentChain, unlabelledRelationships, withoutMarks } from "./modelText.js";
 import { fileGate, searchGate, withoutGlob } from "./fileGate.js";
 import { keyCodeBlockText } from "./keyCodeProposals.js";
-import { noteKey, templateFor, TEMPLATES, type BlockName, type Template, type Variant } from "./prompts.js";
-import { buildWithRedaction, canonicalSendAsIs, RedactionScope, withRedaction, type MaskReport } from "./redact.js";
+import { noteKey, templateFor, TEMPLATES, withDigests, type BlockName, type Template, type Variant } from "./prompts.js";
+import { buildWithRedaction, canonicalSendAsIs, RedactionScope, withRedaction, type MaskReport, type SentValues } from "./redact.js";
 import { readNotSecret } from "./notSecret.js";
 import {
   changesScope,
@@ -176,6 +180,7 @@ import {
   type AskTurn,
   type ChallengeInput,
   type Covered,
+  type DigestSummaryInput,
   type DraftChangesInput,
   type ExplainInput,
   type PackExtras,
@@ -532,6 +537,8 @@ export const EFFECT: Record<TaskId, Effect> = {
   "antipattern-review": "none",
   "check-decisions": "none",
   "propose-ratings": "none",
+  // Kept beside the digest as a proposal (`RunDeps.onSummary`), for a person who may keep one: the model stays as it is.
+  "digest-summary": "none",
 };
 
 /** The model version a task reads (explain, challenge, the draft tasks): `ref` is `main` or `draft:<id>`. */
@@ -622,6 +629,8 @@ export interface Planned {
   found?: Found;
   /** What the preview says of the search. */
   search?: NonNullable<BmoPreview["search"]>;
+  /** Which digests of the code the prompt was built with (Wave 22): what a written prompt keeps of them. */
+  digests?: readonly DigestMark[];
 }
 
 /** What a search for more code looks for, and where. */
@@ -711,6 +720,11 @@ export interface PlanOptions {
   interview?: InterviewForPrompt;
   /** Pieces that a search found for this very request (Wave 14b, `planWithSearch`). */
   found?: Found;
+  /**
+   * The digests of the code read for this very request (Wave 22, `planWithSearch`): looking at them waits, and planning does not. Never used for a
+   * role with a "Cannot see" list, whoever passes them.
+   */
+  digests?: Digests | null;
 }
 
 /**
@@ -1361,9 +1375,9 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
   const { passBudgetTokens } = opts;
   const variant: Variant = opts.variant ?? "direct";
   const task = getTask(sel.task) as Task<unknown>;
-  const template = templateFor(sel.task, sel);
   const effect = EFFECT[sel.task];
   const sizes = sizesOf(task, opts);
+  const { template, digests, digestExtras } = digestsIn(env, sel, opts.digests, variant, sizes);
   // Built on the first use and once: it reads the intake and the ignore list. With a problem there is none, and `importToDraft` leaves the key code out.
   let mainGate: CodeGate | null | undefined;
   const gateOfMain = (): CodeGate | null => {
@@ -1395,7 +1409,7 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
   const { found } = opts;
   const codeShare = found && codeShareOf(template, variant, sizes);
   const done = (p: Omit<Planned, "template" | "pack">): Planned => {
-    const plan: Planned = { ...p, template, ...(template.output === "text" ? fitPack(p.task, p.inputs, p.context, opts.fixedPrompt) : {}) };
+    const plan: Planned = { ...p, template, ...(template.output === "text" ? fitPack(p.task, p.inputs, p.context, opts.fixedPrompt) : {}), ...(digests ? { digests } : {}) };
     const about = ABOUT_CODE[sel.task];
     // No code was placed, and some was left out because of the window. Left out for the code budget of the intake, or closed or
     // missing: the manifest says so, as before.
@@ -1518,7 +1532,7 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
           subject: objectText(src.workspace, src.sidecar, sel.element, sections),
           lens: { name: lens.name, sections },
           ids: [sel.element],
-          extras: withAttached(env, { ...x, ...people.extras }, [sel.element], undefined, local),
+          extras: withAttached(env, { ...x, ...people.extras, ...digestExtras }, [sel.element], undefined, local),
         };
       } else {
         const id = sel.relationship!;
@@ -1595,6 +1609,21 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
         keyCodeBlock: keyCodeBlockText(s.keyCode, hints, cut),
         extras: x,
       };
+      return done({ task, inputs, context: { ...viewContext(), narrow: narrowElement(src, sel.element) }, effect, scope: noScope });
+    }
+    case "digest-summary": {
+      needWhole(env);
+      for (const k of ["diagram", "relationship", "refs", "text", "lens"] as const)
+        if (sel[k] !== undefined) throw new ModelError(`"${k}" is not used by "digest-summary": say which part with "element".`);
+      if (sel.element === undefined) throw new ModelError(WHICH_PART);
+      if (sel.sendAsIs !== undefined) throw new ModelError(NO_SUMMARY_AS_IS);
+      if (env.view.ref !== "main") throw new ModelError(SUMMARY_OF_MAIN);
+      if (digests?.[0]?.id !== sel.element) throw new ModelError(opts.digests?.why ?? NO_DIGEST_TO_READ);
+      const idx = buildIndex(src.workspace);
+      // The digest of a container is of the code of the parts inside too, which often is all the code it has.
+      const code = codeOf(idx, { elements: [sel.element, ...idx.descendants(sel.element)], lines: [] });
+      const x = extrasFor(env, { ids: [], ...code, codeRoom, terms: [], sections: SECTIONS, lensName: null, code: true, facts: false, docs: false });
+      const inputs: DigestSummaryInput = { subject: objectText(src.workspace, src.sidecar, sel.element, SECTIONS), ids: [sel.element], extras: { ...x, ...digestExtras } };
       return done({ task, inputs, context: { ...viewContext(), narrow: narrowElement(src, sel.element) }, effect, scope: noScope });
     }
     case "resolve-imports": {
@@ -1693,8 +1722,98 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
         redaction,
         measure: !!opts.measure,
         ...(found ? { found } : {}),
+        ...(opts.digests ? { digests: opts.digests } : {}),
       });
   }
+}
+
+// ------------------------------------------------------------------ the digests of the code (Wave 22)
+
+/** The parts beside some objects, best first: what they belong to, what a question split them from, and what their lines go to. */
+export function partsBeside(idx: Index, subjects: readonly string[], others: readonly string[] = []): string[] {
+  const own = new Set(subjects);
+  const out = new Set<string>();
+  const add = (id: string | null | undefined): void => {
+    if (id && !own.has(id)) out.add(id);
+  };
+  for (const id of subjects) {
+    const r = idx.relationships.get(id);
+    const kind = idx.elements.has(id) ? idx.kindOf(id) : null;
+    if (r) [r.sourceId, r.destinationId].forEach(add);
+    else if (kind === "component") add(idx.parentOf(id));
+    // A system has no digest itself: its containers say what it is made of.
+    else if (kind === "softwareSystem") idx.childrenOf(id).forEach(add);
+  }
+  others.forEach(add);
+  const lines = new Map<string, number>();
+  for (const id of subjects) {
+    if (!idx.elements.has(id)) continue;
+    const inside = new Set([id, ...idx.descendants(id)]);
+    const asItIs = idx.kindOf(id) === "component";
+    for (const r of idx.relationships.values()) {
+      if (inside.has(r.sourceId) === inside.has(r.destinationId)) continue;
+      const end = inside.has(r.sourceId) ? r.destinationId : r.sourceId;
+      const other = !asItIs && idx.elements.has(end) && idx.kindOf(end) === "component" ? idx.parentOf(end)! : end;
+      lines.set(other, (lines.get(other) ?? 0) + 1);
+    }
+  }
+  const order = new Map([...idx.elements.keys()].map((id, n) => [id, n]));
+  for (const [id] of [...lines].sort(([a, m], [b, n]) => n - m || (order.get(a) ?? 0) - (order.get(b) ?? 0))) add(id);
+  return [...out];
+}
+
+/**
+ * Which digests a request wants in its prompt (`loadDigests`), or null: none. `split`: what all parts of the question want together. What is wrong
+ * with the request is said by its plan, not here.
+ */
+export function digestLookOf(env: BmoEnv, sel: Selectors, split = false): DigestLook | null {
+  if (env.sight || env.view.ref.startsWith("ref:")) return null;
+  try {
+    return digestLookIn(env, sel, split);
+  } catch (e) {
+    if (e instanceof ModelError || e instanceof NotFound) return null;
+    throw e;
+  }
+}
+
+function digestLookIn(env: BmoEnv, sel: Selectors, split: boolean): DigestLook | null {
+  if (sel.task === "digest-summary") return sel.element === undefined ? null : { own: [sel.element], near: buildIndex(env.view.src.workspace).childrenOf(sel.element), map: false, whole: true };
+  if (sel.task === "explain" ? sel.element === undefined : sel.task !== "ask" || sel.combine) return null;
+  const { src } = env.view;
+  // They tell of the code, so they follow the lens as the code itself does.
+  const lens = sel.lens || sel.task === "explain" ? lensOf(src, sel.lens) : ARCHITECT;
+  if (!lens.visibleSections.includes("code")) return null;
+  const idx = buildIndex(src.workspace);
+  if (sel.task === "explain") return { own: [sel.element!], near: partsBeside(idx, [sel.element!]), map: false };
+  const { part } = sel;
+  const refs = sel.refs ?? [];
+  if (refs.length) {
+    const [one] = refs;
+    const all = split && refs.length === 1 && idx.elements.has(one!) ? [one!, ...idx.childrenOf(one!)] : refs;
+    const own = part ? [...(part.rest ? refs : []), ...part.ids] : all;
+    return { own, near: split ? [...new Set(own.flatMap((id) => partsBeside(idx, [id])))] : partsBeside(idx, own, part?.others), map: false };
+  }
+  const boxes = (sel.diagram ? diagramFor(env, sel.diagram).nodes : []).filter((n) => !n.ghost);
+  const near = part ? [...part.ids, ...part.others] : [...boxes.filter((n) => n.inScope), ...boxes.filter((n) => !n.inScope)].map((n) => n.id);
+  // Of a question that is split the map goes with its first part, as what a search found does.
+  return { own: [], near, map: !part || part.index === 1 };
+}
+
+/** The template of a request, and the digests its prompt gets. With none, the template is the one it would be with none on disk. */
+function digestsIn(
+  env: BmoEnv,
+  sel: Selectors,
+  read: Digests | null | undefined,
+  variant: Variant,
+  sizes: Sizes,
+): { template: Template<never>; digests?: readonly DigestMark[]; digestExtras: Pick<PackExtras, "digests" | "digestsHead"> } {
+  const plain = templateFor(sel.task, sel);
+  const look = read ? digestLookOf(env, sel) : null;
+  if (!read || !look) return { template: plain, digestExtras: {} };
+  const template = withDigests(plain);
+  const room = packBudget(template.system(variant), sizes);
+  const made = digestItems(read, look, room === null ? null : Math.floor(template.shares.digests! * room), env.view.ref !== "main");
+  return made ? { template, digests: made.marks, digestExtras: { digests: made.items, digestsHead: made.head } } : { template: plain, digestExtras: {} };
 }
 
 /**
@@ -1888,7 +2007,7 @@ function reviewPart(env: BmoEnv, sel: Selectors, sections: readonly string[]): R
 }
 
 /** The code behind a part of the design: the paths of its elements and lines, and the files a person pinned as key code, which go first. */
-function codeOf(idx: Index, scope: ReviewScope): { codePaths: string[]; firstFiles: string[]; files: Pick<ObjectExcerptOptions, "maxFiles"> } {
+function codeOf(idx: Index, scope: Pick<ReviewScope, "elements" | "lines">): { codePaths: string[]; firstFiles: string[]; files: Pick<ObjectExcerptOptions, "maxFiles"> } {
   const elements = scope.elements.map((id) => elementSummary(idx, id));
   const lines = scope.lines.map((id) => relationshipSummary(idx.rel(id)));
   return {
@@ -2307,13 +2426,13 @@ const narrowElement = (src: ModelSource, id: string): string => {
 export function splitHintOf(p: Planned, estTokens = p.estTokens): BmoSplitHint | null {
   if (p.importUnits) return estTokens === undefined ? null : importHintOf(p, estTokens);
   const u = p.units;
-  if (!u || !p.pack || p.template.id !== "ask") return null;
+  if (!u || !p.pack || (p.template.id !== "ask" && p.template.id !== "ask-digests")) return null;
   const hint = (level: BmoSplitHint["level"], reason: string): BmoSplitHint => ({ level, units: u.units.length, reason });
   const lost = p.pack.manifest.leftOut.filter((l) => l.by);
   const objects = lost.filter((l) => l.block === "objects").length;
   if (objects) return hint("needed", `${plural(objects, "object")} you named ${objects === 1 ? "does" : "do"} not fit in one turn`);
   if (p.estTokens !== undefined && sizeRefusal(p.task, p.estTokens, p.context)) return hint("needed", "it does not fit in one turn");
-  const { shares } = TEMPLATES["ask-part"];
+  const { shares } = partTemplate(!!p.digests);
   const fits = (l: LeftOut) => u.room === null || l.tokens === undefined || l.tokens <= (shares[l.block!] ?? 1) * u.room;
   const mine = lost.filter((l) => (l.of ?? []).some((id) => u.owners(id).length) && fits(l));
   if (!eachFits(p, u)) return null;
@@ -2326,11 +2445,14 @@ export function splitHintOf(p: Planned, estTokens = p.estTokens): BmoSplitHint |
   return small ? hint("offered", `${plural(small, "file")} cut short for size`) : null;
 }
 
+/** The template of the parts of a question. `digests`: the question itself was built with some. */
+export const partTemplate = (digests: boolean): Template => (digests ? withDigests(TEMPLATES["ask-part"]) : TEMPLATES["ask-part"]);
+
 /** Whether every unit's own text fits in a turn of its own, beside the fixed text and the question: a split that would be refused is not offered. */
 function eachFits(p: Planned, u: AskUnits): boolean {
   const limit = p.context.limits?.inputTokens;
   if (limit === undefined) return true;
-  const room = limit - estimateTokens(TEMPLATES["ask-part"].system(p.context.variant ?? "direct")) - estimateTokens((p.inputs as AskInput).question) - PART_LEAST;
+  const room = limit - estimateTokens(partTemplate(!!p.digests).system(p.context.variant ?? "direct")) - estimateTokens((p.inputs as AskInput).question) - PART_LEAST;
   const ids = u.units.map((x) => x.id);
   return u.coreTokens(ids) <= room || ids.every((id) => u.coreTokens([id]) <= room);
 }
@@ -2386,7 +2508,7 @@ function planCombine(env: BmoEnv, sel: Selectors, question: string, combine: Com
 export function planAsk(
   env: BmoEnv,
   sel: Selectors,
-  opts: Sizes & Pick<PlanOptions, "passBudgetTokens" | "fixedPrompt" | "variant" | "measure" | "found"> & { redaction?: RedactionScope } = {},
+  opts: Sizes & Pick<PlanOptions, "passBudgetTokens" | "fixedPrompt" | "variant" | "measure" | "found" | "digests"> & { redaction?: RedactionScope } = {},
 ): Planned {
   const L = BMO_ASK_LIMITS;
   const task = getTask("ask") as Task<unknown>;
@@ -2464,6 +2586,7 @@ export function planAsk(
     .filter((k) => k.startsWith("file:"))
     .map((k) => k.slice("file:".length))
     .filter((p) => cleanRel(p) === p && pathsCover(roots, p) && !skip.skip?.(p) && env.view.code.kind(p) === "file");
+  const { template, digests, digestExtras } = digestsIn(env, sel, opts.digests, full.variant!, full);
   const extras = extrasFor(env, {
     ids: about,
     fieldsOf: subjects,
@@ -2475,8 +2598,8 @@ export function planAsk(
     facts: true,
     docs: true,
     ...(passBudgetTokens === undefined ? {} : { codeCap: passBudgetTokens }),
-    codeRoom: codeRoomOf(templateFor("ask", sel), full.variant!, full, opts.fixedPrompt),
-    codeShare: codeShareOf(templateFor("ask", sel), full.variant!, full),
+    codeRoom: codeRoomOf(template, full.variant!, full, opts.fixedPrompt),
+    codeShare: codeShareOf(template, full.variant!, full),
     found: opts.found,
     ownerOf,
     files: { maxFiles: opts.measure ? Math.min(1000, 2 * OBJECT_FILES * subjects.length) : askFiles(subjects.length), ...(askedFiles.length ? { must: askedFiles } : {}), ...skip },
@@ -2499,6 +2622,7 @@ export function planAsk(
   // with the file on the person's computer they picked, when they did (Wave 16b).
   const local: LocalState = sel.localFile !== undefined ? { want: sel.localFile } : {};
   Object.assign(extras, withAttached(env, extras, refs.length ? subjects : peopleScope.noteIds, refs.length ? undefined : d?.key, local));
+  Object.assign(extras, digestExtras);
   extras.include = includeOf(sel.include ?? [], extras, subjects, !!part);
   const given = sel.history ?? [];
   const inputs: AskInput = {
@@ -2519,18 +2643,19 @@ export function planAsk(
   const ask: BmoAskInfo = { objects, context: kind, history: { sent: given.length - droppedTurns, given: given.length }, trimmed: askTrimmed(pack, extras.leftOut ?? [], env.view.code.label) };
   return {
     task,
-    template: templateFor("ask", sel),
+    template,
     inputs,
     context,
     effect: EFFECT.ask,
     ask,
     ...(pack ? { pack } : {}),
     ...(estTokens === undefined ? {} : { estTokens }),
+    ...(digests ? { digests } : {}),
     ...(split
       ? {
           units: {
             ...split,
-            room: packBudget(TEMPLATES["ask-part"].system(full.variant!), full),
+            room: packBudget(partTemplate(!!digests).system(full.variant!), full),
             codeCap: Math.min(passBudgetTokens ?? Infinity, readIntake(env.project.root).intake.settings.passBudgetTokens),
           },
         }
@@ -2546,13 +2671,13 @@ export function planAsk(
 
 /**
  * The keys of `include` that hold here (Wave 33). A key must name something this question offers to the pack anyway: an object it
- * is about, one of its notes, decisions, comments, facts or docs, or a code file of its objects that the gate opened. Anything
+ * is about, one of its notes, decisions, comments, facts, digests or docs, or a code file of its objects that the gate opened. Anything
  * else is refused in words, a file picked on this computer too (it is for one run, and a stored turn keeps the keys). In a part
  * (`quiet`) a key of another part is left alone.
  */
 function includeOf(keys: readonly string[], x: PackExtras, subjects: readonly string[], quiet: boolean): Set<string> {
   const known = new Set(subjects.map((id) => `object:${id}`));
-  for (const list of [x.decisions, x.notes, x.stickies, x.comments, x.attachedFiles, x.roles, x.facts, x.code, x.docs])
+  for (const list of [x.decisions, x.notes, x.stickies, x.comments, x.attachedFiles, x.roles, x.facts, x.digests, x.code, x.docs])
     for (const it of list ?? []) if (!it.key.startsWith(LOCAL_FILE_KEY)) known.add(it.key);
   if (!quiet)
     for (const k of keys) {
@@ -2798,7 +2923,20 @@ export interface RunDeps {
   onImportPart?: (file: ImportFile, warnings: FieldError[]) => void;
   /** Takes the checked file of a whole import task instead of making a draft (Wave 15b). */
   onImportFile?: (file: ImportFile, warnings: FieldError[]) => BmoCardsMade;
+  /** Takes the checked answer of a `digest-summary`, to keep it as a proposal (`keepSummary`, Wave 22): what became of it. Left out: the person sees it, and nothing is kept. */
+  onSummary?: (made: SummaryAnswer) => Promise<BmoSummaryMade>;
   signal?: AbortSignal;
+}
+
+/** The answer to a `digest-summary`, and what it was made from. */
+export interface SummaryAnswer {
+  /** The part, and the fingerprint of the digest that the prompt held. */
+  id: string;
+  fingerprint: string;
+  answer: BmoCitedAnswer;
+  backend: string | null;
+  model: string | null;
+  sent: SentValues | undefined;
 }
 
 const freeTitle = (drafts: Drafts, base: string): string => {
@@ -2942,6 +3080,11 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
     if (res.output === "text") {
       const { ok: _ok, ...text } = res;
       result = { ...text, ...info };
+      const [of] = plan.task.id === "digest-summary" ? (plan.digests ?? []) : [];
+      if (of && deps.onSummary) {
+        const { id, fingerprint } = of;
+        result.summary = await deps.onSummary({ id, fingerprint, answer: res.answer, backend: deps.dest.provider ?? deps.backend.id, model: info.model, sent: plan.context.redaction?.sentValues() });
+      }
     } else if (res.output === "import-file" && plan.importPart) {
       deps.onImportPart?.(res.file, res.warnings);
       result = { output: "import-part", proposal: proposalOf(res.file, res.warnings), ...info };

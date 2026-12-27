@@ -27,9 +27,9 @@ import { BMO_CONVERSATION_LIMITS, type BmoSplitHint } from "../shared/types.js";
 import { BmoError, estimateTokens } from "./backend.js";
 import { tooLargeText } from "./contextWindow.js";
 import type { ContextPack, LeftOut } from "./contextPack.js";
-import { TEMPLATES, type BlockName } from "./prompts.js";
+import type { BlockName, Template } from "./prompts.js";
 import { importHintOf, measureImport } from "./importParts.js";
-import { askFiles, PART_FILE_SHARE, planTask, refsLeft, splitHintOf, type AskUnits, type BmoEnv, type PartSelector, type Planned, type PlanOptions, type Selectors } from "./runTask.js";
+import { askFiles, PART_FILE_SHARE, partTemplate, planTask, refsLeft, splitHintOf, type AskUnits, type BmoEnv, type PartSelector, type Planned, type PlanOptions, type Selectors } from "./runTask.js";
 import { partText, preview, sizeRefusal, type ImportLevelInput } from "./tasks.js";
 
 /**
@@ -104,19 +104,21 @@ interface Measured {
   items: Partial<Record<BlockName, { of: readonly string[]; tokens: number }[]>>;
   /** The lines of the manifest that name what is left out of a unit whatever the size (fields, closed files). */
   lines: { of: readonly string[]; tokens: number }[];
+  /** What each block may take of the room. */
+  shares: Template["shares"];
 }
 
 /** The blocks whose material belongs to units, besides the text that always goes in. */
 const UNIT_BLOCKS: readonly BlockName[] = ["decisions", "notes", "stickies", "comments", "attached-files", "facts", "code"];
 
-const SHARES = TEMPLATES["ask-part"].shares;
-
-function measure(pack: ContextPack, u: AskUnits, one: Planned, system: string): Measured {
+function measure(pack: ContextPack, u: AskUnits, one: Planned): Measured {
+  const template = partTemplate(!!one.digests);
+  const { shares } = template;
   const limit = one.context.maxInputTokens ?? Infinity;
   const room = u.room ?? Infinity;
   const units = (of: readonly string[] | undefined) => [...new Set((of ?? []).flatMap((id) => u.owners(id)))];
   const items: Measured["items"] = {};
-  let fixed = estimateTokens(system);
+  let fixed = estimateTokens(template.system(one.context.variant ?? "direct"));
   let bare = fixed;
   const shared = new Map<BlockName, number>();
   for (const x of pack.items) {
@@ -126,9 +128,11 @@ function measure(pack: ContextPack, u: AskUnits, one: Planned, system: string): 
     else shared.set(x.block, (shared.get(x.block) ?? 0) + x.tokens);
   }
   for (const [block, tokens] of shared) {
-    fixed += Math.min(tokens, Math.floor((SHARES[block] ?? 1) * room));
-    if (SHARES[block] === undefined) bare += tokens;
+    fixed += Math.min(tokens, Math.floor((shares[block] ?? 1) * room));
+    if (shares[block] === undefined) bare += tokens;
   }
+  // Each part has the digests of its own units and of what is beside them, which are not in this build: the block is taken as full.
+  if (room !== Infinity) fixed += Math.floor((shares.digests ?? 0) * room);
   const line = (l: LeftOut) => estimateTokens(l.what + l.reason) + LINE_TOKENS;
   const lines: Measured["lines"] = [];
   for (const l of pack.manifest.leftOut) {
@@ -137,7 +141,7 @@ function measure(pack: ContextPack, u: AskUnits, one: Planned, system: string): 
     else fixed += line(l);
   }
   // The manifest's own lines about the blocks, the fences and the lead line.
-  return { fixed: fixed + 250, bare: bare + 250, room, code: Math.min(Math.floor(SHARES.code! * room), u.codeCap), limit, items, lines };
+  return { fixed: fixed + 250, bare: bare + 250, room, code: Math.min(Math.floor(shares.code! * room), u.codeCap), limit, items, lines, shares };
 }
 
 /** What a code file takes at most in a part with this much room for code: it is cut there, and its line numbers and title come on top. */
@@ -166,7 +170,7 @@ function sizeOf(ids: readonly string[], u: AskUnits, m: Measured): Size {
   tokens += lines;
   let fits = true;
   for (const block of UNIT_BLOCKS) {
-    const cap = block === "code" ? m.code : Math.floor((SHARES[block] ?? 1) * m.room);
+    const cap = block === "code" ? m.code : Math.floor((m.shares[block] ?? 1) * m.room);
     // An item over the block's whole share goes into no part, so it does not make a part smaller.
     const list = mine(m.items[block])
       .map((x) => (block === "code" ? Math.min(x.tokens, cutFile(m.code)) : x.tokens))
@@ -399,7 +403,7 @@ function* askSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOptio
   const all = plan(ids, 1, 1, { ...(opts.variant ? { variant: opts.variant } : {}), measure: true });
   yield;
   if (!all.pack) throw new BmoError("refused", "The question could not be measured for a split.");
-  const m = measure(all.pack, u, one, TEMPLATES["ask-part"].system(opts.variant ?? "direct"));
+  const m = measure(all.pack, u, one);
   const nameOf = new Map(u.units.map((x) => [x.id, x.name]));
   const most = BMO_CONVERSATION_LIMITS.parts;
   const parts = yield* packed({
@@ -434,7 +438,8 @@ function* askSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOptio
 /** Whether a part leaves out material of its units for its size that a smaller part has room for. (A file cut at its usual length is not a loss.) */
 const loses = (p: Planned, u: AskUnits, room: number): boolean =>
   !!p.pack?.manifest.leftOut.some(
-    (l) => l.by && (l.block === "code" || (l.of ?? []).some((id) => u.owners(id).length)) && (l.tokens === undefined || l.tokens <= Math.floor((SHARES[l.block!] ?? 1) * room)),
+    (l) =>
+      l.by && (l.block === "code" || (l.of ?? []).some((id) => u.owners(id).length)) && (l.tokens === undefined || l.tokens <= Math.floor(((p.template as Template).shares[l.block!] ?? 1) * room)),
   );
 
 // ------------------------------------------------------------------ an import

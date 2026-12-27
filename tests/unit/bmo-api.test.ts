@@ -131,6 +131,7 @@ describe("on by default (no LLM connected), and the settings", () => {
       "check-decisions",
       "decision-from-draft",
       "describe-to-model",
+      "digest-summary",
       "draft-summary",
       "explain",
       "help",

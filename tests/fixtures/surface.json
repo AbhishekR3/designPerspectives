@@ -85,7 +85,8 @@
             "resolve-imports",
             "antipattern-review",
             "check-decisions",
-            "propose-ratings"
+            "propose-ratings",
+            "digest-summary"
           ],
           "flags": "--task <task>",
           "value": "required"
@@ -2079,6 +2080,11 @@
       "method": "GET",
       "path": "/api/digests/:id",
       "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/digests/:id/summary",
+      "permission": "edit"
     },
     {
       "method": "POST",

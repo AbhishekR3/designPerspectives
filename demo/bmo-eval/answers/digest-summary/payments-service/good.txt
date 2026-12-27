@@ -1,0 +1,83 @@
+{
+  "statements": [
+    {
+      "text": "The Payments Service takes the payments of customers, checks each one, submits it and tells the rest of the system what became of it.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payments-service",
+          "quote": "Validates, fraud-checks and submits customer payments, then publishes the outcome"
+        }
+      ]
+    },
+    {
+      "text": "A request comes in at the Payments Controller, which refuses it when the session has ended.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/payments/controller.ts",
+          "lines": "10-15",
+          "quote": "Session expired. Sign in again."
+        }
+      ]
+    },
+    {
+      "text": "The Payment Orchestrator then takes the steps one after another: limits, payee and balance first, then a fraud score, then the submission to the mainframe.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/payments/orchestrator.ts",
+          "lines": "11-21",
+          "quote": "const problem = await validate(user, payment);"
+        }
+      ]
+    },
+    {
+      "text": "A payment with a score of 0.8 or more is held for review, and when no score comes within 300 ms it counts as 0.5.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/payments/orchestrator.ts",
+          "lines": "9-17",
+          "quote": "const HOLD_THRESHOLD = 0.8;"
+        },
+        {
+          "kind": "file",
+          "ref": "sample_code/payments/fraud-client.ts",
+          "lines": "5-6",
+          "quote": "const TIMEOUT_MS = 300;"
+        }
+      ]
+    },
+    {
+      "text": "Each outcome is written to the topic payments.outcomes.v1, where other parts pick it up.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/payments/publisher.ts",
+          "lines": "8-14",
+          "quote": "topic: \"payments.outcomes.v1\""
+        }
+      ]
+    },
+    {
+      "text": "All of it is 8 code files, and orchestrator.ts is the one to read first.",
+      "cites": [
+        {
+          "kind": "fact",
+          "ref": "digest:payments-service:1",
+          "quote": "8 code files (TypeScript)"
+        },
+        {
+          "kind": "file",
+          "ref": "sample_code/payments/orchestrator.ts",
+          "lines": "1-21",
+          "quote": "validate, fraud-check, submit, publish"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    "How is the MQ connection to the mainframe set up? The code only says that the platform team does it."
+  ]
+}

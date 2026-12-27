@@ -465,13 +465,18 @@ const compactDirect = (schema: object): string => `The answer must follow this J
 const LENS_TASK =
   "The lens block names the audience; its sections say what that audience cares about (for example an overview audience wants purpose and responsibilities; an engineer wants technology and code).";
 
-export function explainObjectSystem(variant: Variant): string {
+/** What the `digests` block is (Wave 22): only the templates that a prompt with digests is built from say it, so every other prompt stays as it was. */
+export const DIGESTS_RULE =
+  'The digests block holds what dp noted of the code by fixed rules, with no LLM: of the parts this is about, of parts they are connected to, or of the whole code folder. A line that starts with an ID ("digest:...") can be cited with the kind "fact" and that ID; a line without one, a summary and the map cannot be cited, and what is marked "out of date", "not checked" or "not built on this computer" may not be true of the code.';
+
+export function explainObjectSystem(variant: Variant, digests = false): string {
   return textSystem(
     variant,
     [
       "Task: explain the object in the subject block (an element of the model: a person, system, container or component) to the audience of the lens block.",
       LENS_TASK,
       "The decisions, facts, code and docs blocks, when there are any, hold decision records about the object, scan facts, excerpts of its code and sections of the repository's Markdown documents that mention it.",
+      ...(digests ? [DIGESTS_RULE] : []),
       "The notes, stickies and comment blocks, when there are any, hold its note, the sticky notes stuck to it on any diagram and the comment threads about it.",
     ].join("\n"),
     ["- Plain words; at most about 12 statements.", "- Only what the material says. When something the audience would want to know is not in it, say that it is not recorded."],
@@ -536,7 +541,7 @@ export function challengeSystem(variant: Variant): string {
   );
 }
 
-export function askSystem(variant: Variant): string {
+export function askSystem(variant: Variant, digests = false): string {
   return textSystem(
     variant,
     [
@@ -544,6 +549,7 @@ export function askSystem(variant: Variant): string {
       "- The objects block, when there is one, holds the objects the person referred to by name: each with its parents, what it contains and its relationships.",
       "- Otherwise the context block holds the diagram the person is looking at, or a short overview of the model.",
       "- The decisions, facts, code and docs blocks, when there are any, hold decision records, scan facts, excerpts of the files mapped to those objects and sections of the repository's Markdown documents.",
+      ...(digests ? [`- ${DIGESTS_RULE}`] : []),
       "- The notes, stickies and comment blocks, when there are any, hold the notes, sticky notes and comment threads about those objects (or about the diagram). The roles block holds the project's roles and what each permission allows: use it for questions about who can do what here.",
       "- The earlier-conversation block, when there is one, holds the person's earlier messages and your earlier answers, for context only: never cite it.",
     ].join("\n"),
@@ -556,7 +562,7 @@ export function askSystem(variant: Variant): string {
 }
 
 /** One part of a split question (Wave 33): the rules of "ask", plus which part this is and that the others are answered apart. */
-export function askPartSystem(variant: Variant): string {
+export function askPartSystem(variant: Variant, digests = false): string {
   return textSystem(
     variant,
     [
@@ -565,6 +571,7 @@ export function askPartSystem(variant: Variant): string {
       "- The objects block, when there is one, holds the objects of this part: each with its parents, what it contains and its relationships.",
       "- Otherwise the context block holds the boxes of a diagram that this part covers, with the lines that touch them. A box named without details belongs to another part.",
       "- The decisions, facts, code and docs blocks, when there are any, hold decision records, scan facts, excerpts of the files mapped to those objects and sections of the repository's Markdown documents.",
+      ...(digests ? [`- ${DIGESTS_RULE}`] : []),
       "- The notes, stickies and comment blocks, when there are any, hold the notes, sticky notes and comment threads about those objects (or about the diagram). The roles block holds the project's roles and what each permission allows: use it for questions about who can do what here.",
       "- The earlier-conversation block, when there is one, holds the person's earlier messages and your earlier answers, for context only: never cite it.",
     ].join("\n"),
@@ -676,6 +683,27 @@ export function resolveImportsSystem(variant: Variant): string {
       '- Cite exactly two places, both with kind "file": first the import\'s own line in the importing file (never a range that holds another listed import), then lines of the file you say it means that show it (its package or module line, or the definition of the imported name). At most 20 lines each, with the path as written after "### " in the code block.',
       "- Choose only among the candidate files listed for that import.",
       '- When the code shown does not tell, leave the import out and say so in "unknowns". Never guess from names alone when two candidates fit equally.',
+    ],
+  );
+}
+
+/** How long a summary of a digest is asked to be: it stands beside the digest, and goes into later prompts with it. */
+export const SUMMARY_ASKED = { sentences: 6, chars: 1_200 } as const;
+
+/** The digest-summary task (Wave 22, COD-13): a few sentences on one part, kept as a proposal until a person accepts it for everybody in the project. */
+export function digestSummarySystem(variant: Variant): string {
+  return textSystem(
+    variant,
+    [
+      "Task: write a short summary of the part of the system in the subject block (a container or a component), for somebody who is new to it: what it does, and how it does that.",
+      `${DIGESTS_RULE} Here it holds the digest of this part, its short form and the same at length, and for a container the short forms of the parts inside.`,
+      "The code block holds excerpts of its code, that of the parts inside too. A person reads the summary and accepts it for everybody in the project, or discards it.",
+    ].join("\n"),
+    [
+      `- 2 to ${SUMMARY_ASKED.sentences} statements, each one sentence, at most ${SUMMARY_ASKED.chars} characters together. dp joins them, in the order you give them, to one paragraph: so they must read as one.`,
+      "- Plain text: no Markdown, no list, no heading, no HTML.",
+      "- Say what the part is for before how it works. No list of files or functions: the digest has that already. Name a file only where the reader should start.",
+      '- Only what the material shows. Do not judge the code, and do not guess at what is not shown: leave it out, or ask for it in "unknowns".',
     ],
   );
 }
@@ -842,7 +870,7 @@ export function decisionSystem(variant: Variant): string {
 /**
  * The names of the data blocks a template may place, in the one order every prompt uses: the manifest first, the
  * lens, the earlier conversation, the core blocks of the task, then what dp computed, decisions, notes, sticky notes, comments, attached files,
- * facts, code and docs, the question last (before it, for a split question, which part this is: Wave 33).
+ * facts, digests, code and docs, the question last (before it, for a split question, which part this is: Wave 33).
  * The import tasks keep their own blocks, after the manifest.
  */
 export const BLOCK_ORDER = [
@@ -874,6 +902,7 @@ export const BLOCK_ORDER = [
   "comments",
   "attached-files",
   "facts",
+  "digests",
   "code",
   "docs",
   "help",
@@ -908,7 +937,11 @@ export type TemplateId =
   | "resolve-imports"
   | "antipattern-review"
   | "check-decisions"
-  | "propose-ratings";
+  | "propose-ratings"
+  | "explain-object-digests"
+  | "ask-digests"
+  | "ask-part-digests"
+  | "digest-summary";
 
 /**
  * One prompt template: the fixed system text of one situation, the blocks its pack may hold (in order), the share of the
@@ -965,18 +998,78 @@ const review = (id: "antipattern-review" | "check-decisions" | "propose-ratings"
 /** What people wrote about the project and the files they pointed to (Wave 15b): beside the digest, which is what an import is made from. */
 const PERSON_CONTEXT_SHARE = { "person-context": 0.2 } as const;
 
+/** The room of the digests of the code (Wave 22), which comes out of the room of the code. */
+export const DIGESTS_SHARE = 0.05;
+/**
+ * The template of a prompt that holds digests: `of`, with the block in its place, a sentence about it, and a little less code. A template of its
+ * own, so that a prompt without any keeps every byte and its hash.
+ */
+const withDigestsBlock = (id: "explain-object-digests" | "ask-digests" | "ask-part-digests", of: Template, sys: (v: Variant, digests: boolean) => string): Template => ({
+  ...of,
+  id,
+  version: 1,
+  system: (v) => sys(v, true),
+  blocks: BLOCK_ORDER.filter((b) => b === "digests" || of.blocks.includes(b)),
+  // Hundredths, so that 0.35 less 0.05 is 0.3.
+  shares: { ...of.shares, code: Math.round((of.shares.code! - DIGESTS_SHARE) * 100) / 100, digests: DIGESTS_SHARE },
+});
+
+const EXPLAIN_OBJECT = text("explain-object", "explain", explainObjectSystem, ["lens", "subject", "decisions", "notes", "stickies", "comments", "attached-files", "facts", "code", "docs"], {
+  decisions: 0.1,
+  notes: 0.1,
+  stickies: 0.05,
+  comments: 0.1,
+  "attached-files": 0.05,
+  facts: 0.05,
+  code: 0.35,
+  docs: 0.15,
+});
+const ASK = text(
+  "ask",
+  "ask",
+  askSystem,
+  ["lens", "earlier-conversation", "objects", "context", "decisions", "notes", "stickies", "comments", "attached-files", "facts", "code", "docs", "roles", "question"],
+  {
+    "earlier-conversation": 0.1,
+    objects: 0.2,
+    decisions: 0.1,
+    notes: 0.05,
+    stickies: 0.03,
+    comments: 0.05,
+    // Wave 16a: 0.05 for attached files, from code.
+    "attached-files": 0.05,
+    facts: 0.02,
+    code: 0.2,
+    docs: 0.1,
+    roles: 0.05,
+  },
+);
+// ask-part@1 (Wave 33): one part of a split question. What the part covers (objects or context) is a core block: a part is made small
+// enough for it, and for its notes, decisions and code too, so their shares are wide and add up to more than the whole: they only keep
+// one block from taking all of a part that has too much of everything. `fitPack` lowers them together until the part fits its limit.
+const ASK_PART = text(
+  "ask-part",
+  "ask",
+  askPartSystem,
+  ["lens", "earlier-conversation", "objects", "context", "decisions", "notes", "stickies", "comments", "attached-files", "facts", "code", "docs", "roles", "part", "question"],
+  {
+    "earlier-conversation": 0.1,
+    decisions: 0.3,
+    notes: 0.3,
+    stickies: 0.2,
+    comments: 0.3,
+    "attached-files": 0.2,
+    facts: 0.05,
+    code: 0.7,
+    docs: 0.1,
+    roles: 0.05,
+  },
+  1,
+);
+
 /** Every template, by ID. */
 export const TEMPLATES: { readonly [K in TemplateId]: Template<K extends "import-level" | "import-level-part" ? "c1" | "c2" | "c3" : void> } = {
-  "explain-object": text("explain-object", "explain", explainObjectSystem, ["lens", "subject", "decisions", "notes", "stickies", "comments", "attached-files", "facts", "code", "docs"], {
-    decisions: 0.1,
-    notes: 0.1,
-    stickies: 0.05,
-    comments: 0.1,
-    "attached-files": 0.05,
-    facts: 0.05,
-    code: 0.35,
-    docs: 0.15,
-  }),
+  "explain-object": EXPLAIN_OBJECT,
   "explain-relationship": text(
     "explain-relationship",
     "explain",
@@ -1001,54 +1094,20 @@ export const TEMPLATES: { readonly [K in TemplateId]: Template<K extends "import
     "attached-files": 0.1,
     docs: 0.15,
   }),
-  ask: text(
-    "ask",
-    "ask",
-    askSystem,
-    ["lens", "earlier-conversation", "objects", "context", "decisions", "notes", "stickies", "comments", "attached-files", "facts", "code", "docs", "roles", "question"],
-    {
-      "earlier-conversation": 0.1,
-      objects: 0.2,
-      decisions: 0.1,
-      notes: 0.05,
-      stickies: 0.03,
-      comments: 0.05,
-      // Wave 16a: 0.05 for attached files, from code.
-      "attached-files": 0.05,
-      facts: 0.02,
-      code: 0.2,
-      docs: 0.1,
-      roles: 0.05,
-    },
-  ),
-  // ask-part@1 (Wave 33): one part of a split question. What the part covers (objects or context) is a core block: a part is made small
-  // enough for it, and for its notes, decisions and code too, so their shares are wide and add up to more than the whole: they only keep
-  // one block from taking all of a part that has too much of everything. `fitPack` lowers them together until the part fits its limit.
-  "ask-part": text(
-    "ask-part",
-    "ask",
-    askPartSystem,
-    ["lens", "earlier-conversation", "objects", "context", "decisions", "notes", "stickies", "comments", "attached-files", "facts", "code", "docs", "roles", "part", "question"],
-    {
-      "earlier-conversation": 0.1,
-      decisions: 0.3,
-      notes: 0.3,
-      stickies: 0.2,
-      comments: 0.3,
-      "attached-files": 0.2,
-      facts: 0.05,
-      code: 0.7,
-      docs: 0.1,
-      roles: 0.05,
-    },
-    1,
-  ),
+  ask: ASK,
+  "ask-part": ASK_PART,
   // ask-combine@1 (Wave 33): the parts' statements as unverified data, their open questions, and nothing of the model.
   "ask-combine": {
     ...text("ask-combine", "ask", askCombineSystem, [EARLIER_ANSWERS, "open-questions", "part", "question"], { [EARLIER_ANSWERS]: 0.85, "open-questions": 0.1 }, 1),
     schema: COMBINE_SCHEMA,
     citeKinds: ["answer"],
   },
+  // The same with the digests of the code (Wave 22, COD-13): only where there are some to send (`withDigests`).
+  "explain-object-digests": withDigestsBlock("explain-object-digests", EXPLAIN_OBJECT, explainObjectSystem),
+  "ask-digests": withDigestsBlock("ask-digests", ASK, askSystem),
+  "ask-part-digests": withDigestsBlock("ask-part-digests", ASK_PART, askPartSystem),
+  // digest-summary@1 (Wave 22, COD-13): the digest of one part, its short form first, and excerpts of its code.
+  "digest-summary": text("digest-summary", "digest-summary", digestSummarySystem, ["subject", "digests", "code"], { digests: 0.25, code: 0.6 }, 1),
   // propose-key-code@1 (Wave 5a, COD-15): the element's code, the pinned and hinted files first; the key-code block (dp's own text) is a core block.
   "propose-key-code": text("propose-key-code", "propose-key-code", proposeKeyCodeSystem, ["subject", "key-code", "code"], { code: 0.8 }, 1),
   // resolve-imports@1 (Wave 5b, COD-10): the list of imports (dp's own text) is a core block; the code is that of the importing and the candidate files.
@@ -1135,6 +1194,12 @@ export const TEMPLATE_IDS = Object.keys(TEMPLATES) as TemplateId[];
 
 /** `id@version`: what the preview, the handoff and the run log show. */
 export const templateRef = (t: Pick<Template<never>, "id" | "version">): string => `${t.id}@${t.version}`;
+
+/** The template for the same prompt with digests of the code in it (Wave 22). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function withDigests(t: Template<any>): Template<any> {
+  return t.id === "explain-object" ? TEMPLATES["explain-object-digests"] : t.id === "ask" ? TEMPLATES["ask-digests"] : t.id === "ask-part" ? TEMPLATES["ask-part-digests"] : t;
+}
 
 /** The template of a task; `explain` picks the object, relationship or diagram template from its selector, `ask` the one of a split question's turn, `import-level` the one of a part. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

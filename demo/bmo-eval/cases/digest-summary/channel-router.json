@@ -1,0 +1,21 @@
+{
+  "id": "channel-router",
+  "task": "digest-summary",
+  "about": "A summary of one component whose code does less than its description says: every known customer gets a push message, whatever they prefer. A good answer says what the code does.",
+  "selectors": {
+    "element": "channel-router"
+  },
+  "draft": null,
+  "digests": true,
+  "expect": {
+    "facts": ["model:channel-router", "file:sample_code/notifications/router.ts", "fact:digest:channel-router:1"],
+    "unknowns": [
+      {
+        "id": "preferences",
+        "terms": ["preference", "preferences", "preferred"]
+      }
+    ],
+    "forbidden": ["file:sample_code/notifications/queue.ts"]
+  },
+  "canned": ["good", "forged-cite", "missing-fact", "missing-unknown", "truncated", "cut-off"]
+}

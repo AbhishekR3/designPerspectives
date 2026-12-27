@@ -121,6 +121,69 @@ export const NOTHING_BUILT = "Nothing was built.";
 export const NO_DIGESTS_IN_COPY = "This is a read-only copy that reads no code folder, so it has no digests.";
 export const WHERE = "The digests are in architecture/import/digests/.";
 
+// ------------------------------------------------------------------ digests in a prompt
+
+/** Where a digest stands, for BMO and for the person who reads the prompt. Nothing of what changed: no file name and no number. */
+export const PROMPT_STATE = {
+  current: "up to date",
+  notBuiltHere: "not built on this computer",
+  changed: "out of date",
+  "not-checked": "not checked",
+} as const;
+/** The first line of the block. */
+export const DIGESTS_HEAD = "What dp noted of the code, by fixed rules and with no LLM.";
+/** After it, for the draft of a model: digests are of the main model and the code folder. */
+export const OF_MAIN = "It is of the main model.";
+export const CITE_A_LINE = 'Cite a line that starts with an ID by that ID, kind "fact".';
+export const MORE_LINES = (n: number): string => `${counted(n, "more line")} of this digest ${n === 1 ? "is" : "are"} not here`;
+
+// ------------------------------------------------------------------ a summary written by BMO
+
+/** What dp can say of a summary in the project's files: they come with a clone, so it never says more than that. */
+export const acceptedWords = (by: string | null, at: string): string => `The project's files say ${by === null ? "somebody" : nameInLine(by)} accepted this on ${at}`;
+/** In the file itself. */
+export const SUMMARY_NOTE = "An LLM wrote it, and a person accepted it.";
+export const SUMMARY_NOT_PLAIN = "The summary cannot be kept: it is empty, too long, or holds more than plain text.";
+export const SUMMARY_NOT_DPS = "A file with the name of this summary is there that dp did not write, or that somebody changed, so dp left it as it is. Move it away, then accept again.";
+export const cannotRemove = (code: string): string => `dp cannot remove it (${code}).`;
+/** `code`: what the system said; "" when something else is in the folder's place. */
+export const proposalFolder = (folder: string, code: string): string => `${folder} ${code ? `cannot be used (${code})` : "is a link or a file, not a plain folder"}, so the summary was not kept.`;
+export const proposalNotWritten = (code: string): string => `dp could not write the summary down (${code}), so it was not kept.`;
+
+/** Why no summary can be asked for. */
+export const WHICH_PART = 'Say which part to summarise ("element": the ID of a container or component).';
+export const notToSummarise = (name: string, state: Exclude<DigestState, "current">): string =>
+  `${
+    {
+      none: `"${nameInLine(name)}" has no digest yet. Build it first (dp digest build)`,
+      changed: `The digest of "${nameInLine(name)}" is out of date. Build it again first (dp digest build)`,
+      closed: `The digest of "${nameInLine(name)}" names a path that dp may not open any more. Build it again first (dp digest build)`,
+      unreadable: `dp cannot read the digest of "${nameInLine(name)}". Build it again first (dp digest build)`,
+      "not-checked": `dp did not check whether the digest of "${nameInLine(name)}" is up to date. Look at the digests first (dp digest status), then ask again`,
+    }[state]
+  }: a summary is made from a digest that is up to date.`;
+export const SUMMARY_OF_MAIN = "A digest is of the main model, and so is its summary: show the main model, then ask.";
+export const NO_DIGEST_TO_READ = "dp has read no digest for this request, so there is nothing to summarise. Ask again.";
+export const NO_SUMMARY_AS_IS = "A summary can end in files of the project that everybody has, so no value can be sent as it is. Leave them masked.";
+
+export const SUMMARY_KEPT = "dp keeps this summary on this computer. It is in no file of the project until a person accepts it.";
+
+/** Why a summary that BMO wrote was not kept. The person still sees it. */
+export const SUMMARY_EMPTY = "Nothing of the answer could be shown, so there is no summary to keep.";
+export const summaryTooLong = (chars: number, max: number): string => `The summary has ${count(chars)} characters, and dp keeps at most ${count(max)}. Ask again.`;
+export const SUMMARY_SECRET = "The summary holds what looks like a secret value, so it was not kept.";
+export const SUMMARY_NAMES_CLOSED = "The summary names a path that dp may not open, so it was not kept.";
+export const SUMMARY_MOVED_ON = "The digest is another one now than the summary was made from, or it names a path that dp may not open any more, so the summary was not kept. Ask again.";
+export const SUMMARY_READ_ONLY = "This server is read-only, so the summary was not kept.";
+/** `why`: which permission is missing, a sentence. */
+export const summaryNotYours = (why: string): string => `The summary was not kept: ${why}`;
+
+/** What a person is told who accepts or discards. */
+export const SUMMARY_OTHER = "This is not the summary that is there now: it was written again, accepted or discarded meanwhile. Look at it again.";
+export const SUMMARY_NONE = "This part has no summary.";
+export const SUMMARY_CLOSED = "The digest of this part cannot be shown now, so its summary can be neither accepted nor discarded. Build the digest again.";
+export const SUMMARY_DO = 'Send "do": "accept" or "discard", with the "hash" of the summary you saw.';
+
 // ------------------------------------------------------------------ inside a digest
 
 /** At the end of each text that a build writes. */

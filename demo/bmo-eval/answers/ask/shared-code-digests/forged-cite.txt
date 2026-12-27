@@ -1,0 +1,56 @@
+{
+  "statements": [
+    {
+      "text": "The function availableBalance is in line 5 of mainframe.ts, and two parts of the Payments Service have that file as their code.",
+      "cites": [
+        {
+          "kind": "fact",
+          "ref": "digest:payment-orchestrator:7",
+          "quote": "`availableBalance` (function, line 5)"
+        }
+      ]
+    },
+    {
+      "text": "One is the Payment Orchestrator.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payment-orchestrator"
+        },
+        {
+          "kind": "fact",
+          "ref": "digest:payment-orchestrator:7",
+          "quote": "sample_code/payments/mainframe.ts"
+        }
+      ]
+    },
+    {
+      "text": "The other is the Payment Validator, which the model says checks the available balance.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payment-validator",
+          "quote": "available balance"
+        },
+        {
+          "kind": "fact",
+          "ref": "digest:payment-validator:4",
+          "quote": "`availableBalance` (function, line 5)"
+        }
+      ]
+    },
+    {
+      "text": "It sends a message to a queue and waits for the reply.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/payments/mainframe.ts",
+          "lines": "5-8"
+        }
+      ]
+    }
+  ],
+  "unknowns": [
+    "What does availableBalance ask for, and of whom? The code of mainframe.ts was not sent."
+  ]
+}

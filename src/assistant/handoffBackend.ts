@@ -15,6 +15,9 @@
  *   meanwhile, there or on the checklist, does not make the reply one to another prompt;
  * - `found.json` (Wave 14b): which pieces of files a search found for the prompt, by path and lines. `readFound` gives them back when the
  *   reply is read, so a change in some other file, which could change what the search finds, does not make the reply one to another prompt.
+ * - `digests.json` (Wave 22): which digests of the code the prompt has, how they stood and what they were made from, no text of them. The seal of this
+ *   computer (`localKey.ts`) covers it with the prompt's hash, so one that came with a copied folder says nothing. `readDigests` gives it back when
+ *   the reply is read: a digest that went out of date meanwhile does not make the reply one to another prompt.
  * Files of an earlier handoff that this one does not write are removed, `result.json` included: a result
  * belongs to the prompt it was written for.
  *
@@ -44,7 +47,8 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { cleanRel } from "../core/codeFiles.js";
-import { atomicWrite, isObj, stableJson } from "../core/util.js";
+import { keyDir } from "../core/credentials.js";
+import { atomicWrite, isObj, realLoose, stableJson } from "../core/util.js";
 import { builtFor } from "../shared/hidingWords.js";
 import { importDir } from "../import/intake.js";
 import { parseInterviewData, type InterviewForPrompt } from "../import/interviewPrompt.js";
@@ -52,7 +56,8 @@ import { openImportFolder } from "../import/plainFolder.js";
 import type { HandoffManifest } from "../shared/types.js";
 import { BmoError, promptHash, type Backend } from "./backend.js";
 import { FOUND_PIECES_MAX, type FoundPiece } from "./codeExcerpts.js";
-import { readPlain } from "./localKey.js";
+import type { DigestMark } from "./digestPack.js";
+import { isSealed, keyForWriting, readKey, readPlain, sealed, StoreProblem } from "./localKey.js";
 import { oneRow } from "./modelText.js";
 import { BMO_HANDOFF_FOLDER, HANDOFF_FOLDER, PROMPT_VERSION } from "./prompts.js";
 import type { Found } from "./runTask.js";
@@ -61,8 +66,9 @@ import { answerSchema, extractJson, MAX_ANSWER_BYTES, TASK_IDS, TOLD_FILE, type 
 export const RESULT_FILE = "result.json";
 export const MANIFEST_FILE = "handoff.json";
 const FOUND_FILE = "found.json";
+const DIGESTS_FILE = "digests.json";
 /** Every file name the handoff folder may hold; only these are ever written or removed. */
-export const HANDOFF_FILES = ["prompt.md", MANIFEST_FILE, "schema.json", "evidence-digest.md", "intake.json", "feedback.json", TOLD_FILE, FOUND_FILE, RESULT_FILE] as const;
+export const HANDOFF_FILES = ["prompt.md", MANIFEST_FILE, "schema.json", "evidence-digest.md", "intake.json", "feedback.json", TOLD_FILE, FOUND_FILE, DIGESTS_FILE, RESULT_FILE] as const;
 
 export type { HandoffManifest };
 
@@ -144,10 +150,40 @@ export function readFound(projectDir: string): Found | null {
   }
 }
 
+const DIGESTS_MAX_BYTES = 200_000;
+const DIGEST_KEY_WORDS = { not: "dp does not keep which digests a prompt had", gone: "the reply to a prompt that is written now may then have to be asked for again" };
+const digestsPurpose = (projectDir: string): string => ["dp-bmo-handoff-digests", "1", realLoose(projectDir)].join("\u0000");
+
+/** `DIGESTS_FILE` for a prompt, or null when this computer can seal nothing: the digests then count as they stand when the reply is read. */
+function digestsFile(projectDir: string, hash: string, digests: readonly DigestMark[]): string | null {
+  try {
+    return sealed(keyForWriting(keyDir(), DIGEST_KEY_WORDS), digestsPurpose(projectDir), JSON.stringify({ hash, digests })).toString("utf-8");
+  } catch (e) {
+    if (e instanceof StoreProblem) return null;
+    throw e;
+  }
+}
+
+/** Which digests the prompt in BMO's handoff folder has, as they stood when this computer wrote it; null: it says none, or nothing that counts here. */
+export function readDigests(projectDir: string): DigestMark[] | null {
+  try {
+    const dir = openBmoHandoffDir(projectDir, false);
+    const bytes = dir && readPlain(path.join(dir, DIGESTS_FILE), DIGESTS_MAX_BYTES);
+    if (!dir || !Buffer.isBuffer(bytes)) return null;
+    const key = readKey(keyDir(), DIGEST_KEY_WORDS);
+    if (!key || !isSealed(key, digestsPurpose(projectDir), bytes)) return null;
+    const v = JSON.parse(bytes.toString("utf-8")) as { hash: string; digests: DigestMark[] };
+    return v.hash === readManifestAt(dir)?.hash ? v.digests : null;
+  } catch {
+    return null;
+  }
+}
+
 /** What `POST /api/bmo/handoff` and `dp bmo run --yes-send` (backend handoff) write: BMO's handoff folder for one prompt. */
 export function writeBmoHandoff<I>(projectDir: string, task: Task<I>, built: BuiltPrompt, opts: Omit<HandoffOptions, "folder"> = {}): HandoffManifest {
   const dir = openBmoHandoffDir(projectDir, true)!;
-  return writeFolder(dir, task, built, { ...opts, folder: BMO_HANDOFF_FOLDER });
+  const digests = opts.digests?.length ? digestsFile(projectDir, promptHash(built.system, built.user), opts.digests) : null;
+  return writeFolder(dir, task, built, { ...opts, folder: BMO_HANDOFF_FOLDER }, digests === null ? {} : { [DIGESTS_FILE]: digests });
 }
 
 /**
@@ -223,6 +259,8 @@ export interface HandoffOptions {
   builtFor?: string;
   /** What a search found for this prompt (`Planned.found`): kept beside it (`readFound`). */
   found?: Found | undefined;
+  /** Which digests this prompt has (`Planned.digests`): BMO's own handoff keeps them beside it (`readDigests`). */
+  digests?: readonly DigestMark[] | undefined;
   /** Keep `result.json` when the folder was written for the same prompt before (same hash): the evaluation's preview, written again. */
   keepResult?: boolean;
 }
@@ -273,8 +311,8 @@ export function writeHandoffAt<I>(dir: string, task: Task<I>, built: BuiltPrompt
   return writeFolder(dir, task, built, opts);
 }
 
-function writeFolder<I>(dir: string, task: Task<I>, built: BuiltPrompt, opts: HandoffOptions): HandoffManifest {
-  const files = new Map<string, string>();
+function writeFolder<I>(dir: string, task: Task<I>, built: BuiltPrompt, opts: HandoffOptions, beside: Readonly<Record<string, string>> = {}): HandoffManifest {
+  const files = new Map<string, string>(Object.entries(beside));
   const hash = promptHash(built.system, built.user);
   files.set("prompt.md", handoffPrompt(task, built, opts));
   const schema = built.schema ?? answerSchema(task.output);

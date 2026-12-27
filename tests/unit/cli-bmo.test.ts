@@ -754,9 +754,9 @@ describe("dp bmo eval", () => {
     const r = await dp("bmo", "eval", dir, "--task", "explain", "--yes-send", previewHash(dir), "--json");
     expect(r.status).toBe(1);
     expect(stand.requests).toHaveLength(2);
-    expect((JSON.parse(r.stdout).rows as { reply: string }[]).map((x) => x.reply)).toEqual(["error", "error", ...Array(5).fill("not-run")]);
+    expect((JSON.parse(r.stdout).rows as { reply: string }[]).map((x) => x.reply)).toEqual(["error", "error", ...Array(6).fill("not-run")]);
     expect(r.stderr).toContain("The run stopped at explain/long-file: the backend failed twice in a row");
-    expect(r.stderr).toContain("5 cases were not run");
+    expect(r.stderr).toContain("6 cases were not run");
     expect(reports(dir)).toHaveLength(1);
   });
 
