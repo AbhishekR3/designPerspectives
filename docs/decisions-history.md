@@ -12,7 +12,7 @@ Each decision has a table with the date, and what changed. The first row is the 
 
 **Terms.** "Moved to" means the content is now in another file and no longer a decision entry. "Out of scope" means it is kept in the private `local/` notes (git-ignored). "Planned" means it is in planned_features.md. "Dissolved" means a batch entry whose items went to the entries named. "Not built" marks decided work that is not built yet. Dates in the form "by 2026-11-20" are changes recorded in the text of 2026-11-20 without a date of their own.
 
-The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, PRO-24, COD-14, COD-15, COD-16, COD-17, MOD-19, MOD-20, REC-06 and COD-18 are at the end of the decision list (COD-14, of Wave 2b, got its section here on 2026-12-21, and REC-06, of Wave 3, on 2026-12-24).
+The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, PRO-24, COD-14, COD-15, COD-16, COD-17, MOD-19, MOD-20, REC-06, COD-18 and COD-19 are at the end of the decision list (COD-14, of Wave 2b, got its section here on 2026-12-21, and REC-06, of Wave 3, on 2026-12-24).
 
 ## PRO-01 - Licence, user model and LLM default
 
@@ -1273,6 +1273,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-23 | Changed: the corpus also holds the user guide, which took the detailed parts of the README; a result in the help card opens and shows its whole section (at most 12,000 characters). |
 | 2026-12-24 | Changed (Wave 11): `dp bmo run` prints the reviews of COD-18 row by row, with dp's own word beside each. |
 | 2026-12-26 | Changed (Wave 19): `dp context` takes `--as ROLE`, and needs it when a role of the project has a "Cannot see" list. |
+| 2026-12-26 | Changed (Wave 14b): `find` also shows what is in the files of the code folder and in the attached files, after its other results (COD-19); `dp find --json` has them as `files`, and `dp find` stores its index in `.dp/index/`. |
 
 ## COD-15 - A component keeps its key code: files and named things a person pins, checked against the code
 
@@ -1328,6 +1329,12 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | Date | Change |
 | ---- | ------ |
 | 2026-12-24 | Added as a new entry and built (Wave 11), from the answers Q11.1 to Q11.3 and C7 and the owner's three answers of this day (word for word in the wave's review file): "Use this answer" fills one row of a review by hand, and what is saved is the person's own answer; BMO also answers dp's own list of 12, while rows made from findings and rules stay dp's; the whole model is asked part by part, never at once. |
+
+## COD-19 - A word index finds code and documents by the words of a question
+
+| Date | Change |
+| ---- | ------ |
+| 2026-12-26 | Added as a new entry and built in its first step (Wave 14b): the word index and its results in `find`. That dp uses a word index and no vector database was settled with the plan of the wave; the owner's answers of this day about the prompts are for the second step. |
 
 ## Answered questions and where they went
 

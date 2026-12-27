@@ -166,7 +166,7 @@ To try a live pause on a service of your own: set its **Address it runs at**, op
 
 Press **Ctrl/Cmd+K** and type `redis`, `fraud` or `kafka`. Search covers names, descriptions and technology; it opens as a dialog. Press **?** for every keyboard shortcut.
 
-To find a name in the code, type `/where convert` in the BMO chat, or run `dp find convert --code` in the demo folder. Both list the files that hold `convert`, with the lines, and no LLM is used. The search reads only the files BMO may read, and a value that looks secret shows as •••.
+To find a name in the code, type `/where convert` in the BMO chat, or run `dp find convert --code` in the demo folder. Both list the files that hold `convert`, with the lines, and no LLM is used. The search reads only the files BMO may read, and a value that looks secret shows as •••. To look for words instead of a name, type `/find fraud score`: after what the model says about it, **In files** lists the parts of the code that fit best.
 
 To select several boxes, Shift+click or Ctrl/Cmd+click them, or Shift+drag over empty canvas. Then drag them, use the arrow keys, or press Delete to remove them together.
 
