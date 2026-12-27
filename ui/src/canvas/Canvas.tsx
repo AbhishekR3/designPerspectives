@@ -389,6 +389,14 @@ export function Canvas({
     }
   }, [positions, diagram, rf]);
 
+  // Choosing a lens can open or close the dock with its colours: fit into what is free now, unless the person moved the view.
+  const fitLens = useRef(lens.id);
+  useEffect(() => {
+    if (fitLens.current === lens.id) return;
+    fitLens.current = lens.id;
+    if (!touched.current && fitFor.current === diagram.key) requestAnimationFrame(() => rf.fitView(fitOptions(wrapper.current, 200)));
+  }, [lens.id, diagram.key, rf]);
+
   // A box that a person just added is named on the canvas: bring it into view when it is not (a free spot can be beside the view).
   useEffect(() => {
     const at = renameId ? positions[renameId] : undefined;

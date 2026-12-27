@@ -128,6 +128,43 @@ for (const size of SIZES) {
   });
 }
 
+test("the tools stay in one place through the steps of a flow, beside its card", async ({ page }) => {
+  for (const width of [1280, 1440, 1700]) {
+    await sizeTo(page, width, 900);
+    await openDiagram(page, "landscape");
+    await openDiagram(page, "flow-make-a-payment");
+    await expect(byId(page, "step-counter")).toBeVisible();
+    const places = new Set<string>();
+    for (let i = 0; i < 6; i++) {
+      const [tools, card] = [await box(byId(page, "bar-tools")), await box(byId(page, "player"))];
+      places.add(`${Math.round(tools.x)},${Math.round(tools.y)}`);
+      expect(tools.y, `${width} px, step ${i}: beside the card, not below it`).toBeLessThan(card.y);
+      expect(card.width).toBe(360);
+      await byId(page, "step-next").click();
+    }
+    expect([...places], `${width} px`).toHaveLength(1);
+  }
+});
+
+test("a lens that opens the dock with its colours: the diagram is fitted above it, unless the person moved the view", async ({ page }) => {
+  await sizeTo(page, 1440, 900);
+  await openDiagram(page, KEY);
+  const lowest = () => page.evaluate(() => Math.max(...[...document.querySelectorAll('[data-testid^="node-"]')].map((e) => e.getBoundingClientRect().bottom)));
+  await page.getByTestId("lens-select").selectOption("security");
+  await expect(page.locator(".dock-panel")).toBeVisible();
+  await page.waitForTimeout(500); // the view has moved
+  expect(await lowest()).toBeLessThanOrEqual((await box(byId(page, "dock"))).y);
+  // The person's own view stays.
+  await page.mouse.move(1000, 200);
+  await page.mouse.wheel(0, -200);
+  await page.waitForTimeout(300);
+  const view = () => page.evaluate(() => document.querySelector<HTMLElement>(".react-flow__viewport")!.style.transform);
+  const mine = await view();
+  await page.getByTestId("lens-select").selectOption("engineer");
+  await page.waitForTimeout(500);
+  expect(await view()).toBe(mine);
+});
+
 test.describe("long names", () => {
   test.use({ viewport: { width: 1280, height: 760 } });
 
