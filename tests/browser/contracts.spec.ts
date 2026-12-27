@@ -142,6 +142,32 @@ test.describe("contracts", () => {
     await expect(panel.getByTestId(`contract-item-${WEB}`)).toContainText("Not checked yet");
   });
 
+  test("the focus goes to the head of the section when what was marked is gone, and the head is in sight", async ({ page, server }) => {
+    await markAllByApi(server);
+    fs.writeFileSync(path.join(server.root, "api", "payments.json"), JSON.stringify({ openapi: "3.0.0", paths: { "/api/refunds": { post: { responses: {} } } } }));
+    // A low window, so that the panel scrolls to its section.
+    await sizeTo(page, 1280, 560);
+    await page.reload();
+    await openDiagram(page, DIAGRAM);
+    await page.getByTestId(`contract-edge-${APP}`).click();
+    const panel = page.getByTestId("sec-rel-contracts");
+    const head = panel.locator(":scope > button.p-section-head");
+    await expect(head).toBeFocused();
+    // Not under the bar that stays at the top of the panel.
+    const isInSight = () =>
+      head.evaluate((el) => {
+        const { left, top, width, height } = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+      });
+    await expect.poll(isInSight).toBe(true);
+    await expect(panel.getByTestId(`contract-item-${APP}`)).toContainText("is gone");
+    await panel.getByTestId(`contract-mark-${APP}`).focus();
+    await page.keyboard.press("Enter");
+    await expect(panel.getByTestId("contract-said")).toHaveText("Marked as checked.");
+    await expect(panel.getByTestId(`contract-item-${APP}`)).toHaveCount(0);
+    await expect(head).toBeFocused();
+  });
+
   test("a mark that was made is not called refused when the findings after it cannot be read", async ({ page, server }) => {
     await openDiagram(page, DIAGRAM);
     const panel = await section(page);
