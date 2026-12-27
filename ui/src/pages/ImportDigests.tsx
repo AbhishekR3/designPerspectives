@@ -1,37 +1,63 @@
 /**
- * "Digests of the code" on the Import page (COD-13): where the digest of each container and component stands, building them again, and
- * reading one. Names, reasons and texts come from the model and the code: they are shown as text, and the Markdown of a digest opens nothing.
+ * "Digests of the code" on the Import page (COD-13): where the digest of each container and component stands, building them again, reading one
+ * (`ImportDigest.tsx`), and asking BMO for summaries, one part at a time. Names and reasons come from the model and the code: they are shown as text.
  */
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { api } from "../api";
+import { useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import * as words from "../../../src/shared/digestWords";
+import { BmoSheet } from "../common/BmoSheet";
 import * as text from "../common/digestsText";
 import { Icon } from "../common/icons";
-import { Markdown } from "../common/Markdown";
-import { errorMessage } from "../common/notify";
 import type { DigestsApi } from "../hooks/useDigests";
-import { Modal } from "../panels/formParts";
-import type { DigestBuildResult, DigestResponse, DigestRow, DigestsResponse, DigestState } from "../types";
+import type { AppState, BmoStatus, DigestBuildResult, DigestRow, DigestsResponse } from "../types";
+import { DigestDialog, NextButton, StateWord, SummaryAnswer } from "./ImportDigest";
+import { canDecideSummary } from "./importPermissions";
+import type { OpenFile } from "./InterviewFields";
 
 /** The buttons above the list, for `DigestsApi.building`; a row's is its ID. */
 const ALL = "all of them";
 const DUE = "what is out of date";
 
-/** `can`: this person may build. `otherVersion`: a draft or an older version is on screen, not the main model that the digests are about. */
-export function ImportDigests({ digests, can, otherVersion }: { digests: DigestsApi; can: boolean; otherVersion: boolean }) {
+const NOBODY: ReadonlySet<string> = new Set();
+
+export function ImportDigests({ digests, state, bmo, onOpenFile }: { digests: DigestsApi; state: AppState; bmo: BmoStatus | null; onOpenFile: OpenFile }) {
   const { data, error, looking, building } = digests;
+  const can = state.can.import;
+  const mine = canDecideSummary(state);
   const [opened, setOpened] = useState<DigestRow | null>(null);
+  /** The rows whose buttons were pressed: they stay in the short list, where the focus comes back to them. */
+  const [used, setUsed] = useState(NOBODY);
+  const use = (id: string) => setUsed((ids) => new Set([...ids, id]));
+  /** The part whose summary BMO is asked for, in the sheet; and those it was asked for since the sheet opened. */
+  const [asking, setAsking] = useState<DigestRow | null>(null);
+  const [asked, setAsked] = useState(NOBODY);
+  const [changes, setChanges] = useState(0);
   const [said, setSaid] = useState("");
   const look = async () => {
     setSaid("");
     const got = await digests.look();
     if (got) setSaid(got.problem ?? text.headText(got));
   };
+  /** The summary of the part in the sheet is another one: so is the list, and the dialog below the sheet. */
+  const changed = () => {
+    digests.changed();
+    setChanges((n) => n + 1);
+  };
+  // Only for who may keep a summary: for anybody else each part would be the next one for ever.
+  const next = asking && can ? text.nextToAsk(data?.rows ?? [], asking.id, asked) : undefined;
+  const goOn = (row: DigestRow) => {
+    // Closed first, so that the focus is back in the list for when the next sheet closes.
+    flushSync(() => {
+      setAsking(null);
+      setOpened(null);
+    });
+    setAsking(row);
+  };
   const nothing = data !== null && data.problem === undefined && data.rows.length === 0;
   return (
     <div className="import-digests" data-testid="digests">
-      {otherVersion && <p className="small">{text.OF_MAIN}</p>}
+      {state.model.ref !== "main" && <p className="small">{text.OF_MAIN}</p>}
       {error !== null && (
         <p className="error-text" role="alert" data-testid="digests-error">
           dp could not look at the digests: {error}
@@ -42,7 +68,7 @@ export function ImportDigests({ digests, can, otherVersion }: { digests: Digests
           {text.LOOKING}
         </p>
       )}
-      {data && data.problem === undefined && !nothing && <Head data={data} />}
+      {data && data.problem === undefined && !nothing && <Head data={data} mine={mine} />}
       <div className="row wrap">
         {can && data && data.problem === undefined && <BuildButtons data={data} digests={digests} />}
         {(data || error !== null) && (
@@ -65,7 +91,7 @@ export function ImportDigests({ digests, can, otherVersion }: { digests: Digests
       )}
       {data?.problem !== undefined && <p data-testid="digests-problem">{data.problem}</p>}
       {nothing && <p data-testid="digests-problem">{words.NO_PARTS}</p>}
-      {data && data.problem === undefined && data.rows.length > 0 && <List rows={data.rows} digests={digests} can={can} onOpen={setOpened} />}
+      {data && data.problem === undefined && data.rows.length > 0 && <List rows={data.rows} digests={digests} can={can} mine={mine} used={used} onUse={use} onOpen={setOpened} />}
       {data && data.noCode > 0 && (
         <p className="muted small" data-testid="digests-no-code">
           {text.withoutPathsText(data.noCode)}
@@ -84,13 +110,54 @@ export function ImportDigests({ digests, can, otherVersion }: { digests: Digests
           </ul>
         </details>
       )}
-      {opened && <DigestDialog row={opened} onClose={() => setOpened(null)} />}
+      {opened && (
+        <DigestDialog
+          key={`digest ${opened.id}`}
+          row={opened}
+          state={state}
+          bmo={bmo}
+          changes={changes}
+          onDecided={digests.changed}
+          onAsk={() => {
+            setAsked(NOBODY);
+            setAsking(opened);
+          }}
+          onClose={() => setOpened(null)}
+        />
+      )}
+      {asking && (
+        <BmoSheet
+          key={`summary ${asking.id}`}
+          title={`Summary of ${asking.name}`}
+          request={{ task: "digest-summary", element: asking.id }}
+          permissions={state.permissions}
+          onClose={() => setAsking(null)}
+          onDone={(r) => {
+            setAsked((ids) => new Set([...ids, asking.id]));
+            if (r.output === "text" && r.summary?.hash !== undefined) changed();
+          }}
+          summaryResult={(made) => <SummaryAnswer made={made} row={asking} state={state} onDecided={changed} next={next} onNext={goOn} />}
+          // One that cannot be asked about now does not end the round.
+          refusedActions={() =>
+            next && (
+              <div className="row wrap">
+                <NextButton next={next.row} onNext={goOn} />
+              </div>
+            )
+          }
+          onOpenFile={(path, lines) => {
+            setOpened(null);
+            onOpenFile(path, lines);
+          }}
+        />
+      )}
     </div>
   );
 }
 
-function Head({ data }: { data: DigestsResponse }) {
+function Head({ data, mine }: { data: DigestsResponse; mine: boolean }) {
   const map = text.mapText(data);
+  const waiting = text.waitingText(data.rows, mine);
   return (
     <div>
       <p data-testid="digests-head">
@@ -99,6 +166,11 @@ function Head({ data }: { data: DigestsResponse }) {
       {map !== null && (
         <p className="small" data-testid="digests-map">
           {map}
+        </p>
+      )}
+      {waiting !== null && (
+        <p className="small" data-testid="digests-waiting">
+          <Icon name={text.SUMMARY_ICON.proposed} size={12} /> {waiting}
         </p>
       )}
     </div>
@@ -185,10 +257,39 @@ function Built({ result, rows }: { result: DigestBuildResult; rows: readonly Dig
   );
 }
 
-function List({ rows, digests, can, onOpen }: { rows: readonly DigestRow[]; digests: DigestsApi; can: boolean; onOpen(row: DigestRow): void }) {
+/** `can`: this person may build. `mine`: they may accept a summary. */
+function List({
+  rows,
+  digests,
+  can,
+  mine,
+  used,
+  onUse,
+  onOpen,
+}: {
+  rows: readonly DigestRow[];
+  digests: DigestsApi;
+  can: boolean;
+  mine: boolean;
+  used: ReadonlySet<string>;
+  onUse(id: string): void;
+  onOpen(row: DigestRow): void;
+}) {
   const [all, setAll] = useState(false);
-  const { groups, shown, more } = text.listOf(rows, all);
-  const row = (r: DigestRow) => <Row row={r} digests={digests} can={can} onOpen={() => onOpen(r)} />;
+  const { groups, shown, more } = text.listOf(rows, all, used);
+  const row = (r: DigestRow) => (
+    <Row
+      row={r}
+      digests={digests}
+      can={can}
+      mine={mine}
+      onUse={() => onUse(r.id)}
+      onOpen={() => {
+        onUse(r.id);
+        onOpen(r);
+      }}
+    />
+  );
   return (
     <>
       {more > 0 && (
@@ -222,16 +323,9 @@ function List({ rows, digests, can, onOpen }: { rows: readonly DigestRow[]; dige
   );
 }
 
-function StateWord({ state }: { state: DigestState }) {
-  return (
-    <span className={`import-digest-state ${state}`} data-testid="digest-state">
-      <Icon name={text.STATE_ICON[state]} size={12} /> {words.STATE_LABEL[state]}
-    </span>
-  );
-}
-
-function Row({ row, digests, can, onOpen }: { row: DigestRow; digests: DigestsApi; can: boolean; onOpen(): void }) {
+function Row({ row, digests, can, mine, onUse, onOpen }: { row: DigestRow; digests: DigestsApi; can: boolean; mine: boolean; onUse(): void; onOpen(): void }) {
   const why = text.whyText(row);
+  const summary = text.summaryText(row, mine);
   const about = text.aboutText(row);
   const { building, build } = digests;
   return (
@@ -242,6 +336,11 @@ function Row({ row, digests, can, onOpen }: { row: DigestRow; digests: DigestsAp
         </p>
         {why && <p className="small">{why}</p>}
         {about && <p className="muted small">{about}</p>}
+        {row.summary && (
+          <p className={`import-digest-state summary ${row.summary.state}`} data-testid="digest-summary-state">
+            <Icon name={text.SUMMARY_ICON[row.summary.state]} size={12} /> {summary}
+          </p>
+        )}
       </div>
       <div className="row">
         {row.state !== "none" && (
@@ -252,7 +351,10 @@ function Row({ row, digests, can, onOpen }: { row: DigestRow; digests: DigestsAp
         {can && (
           <button
             className="small"
-            onClick={() => void build(row.id, { ids: [row.id] })}
+            onClick={() => {
+              onUse();
+              void build(row.id, { ids: [row.id] });
+            }}
             aria-label={text.buildName(row)}
             aria-busy={building === row.id}
             aria-disabled={(building !== null && building !== row.id) || undefined}
@@ -263,50 +365,5 @@ function Row({ row, digests, can, onOpen }: { row: DigestRow; digests: DigestsAp
         )}
       </div>
     </div>
-  );
-}
-
-/** One digest with its text. What stands above the text is of the same answer, which can be newer than the list. */
-function DigestDialog({ row, onClose }: { row: DigestRow; onClose(): void }) {
-  const [got, setGot] = useState<DigestResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    const asked = new AbortController();
-    api.digest(row.id, asked.signal).then(
-      (r) => !asked.signal.aborted && setGot(r),
-      (e: unknown) => !asked.signal.aborted && setError(errorMessage(e)),
-    );
-    return () => asked.abort();
-  }, [row.id]);
-  const about = got && text.aboutText(got);
-  return (
-    <Modal title={`Digest of ${row.name}`} onClose={onClose} wide testId="digest-dialog">
-      {/* The first stop of the keyboard, where the focus starts: from here the arrow keys scroll a long text. */}
-      <div className="import-digest-text" tabIndex={0} role="region" aria-label={`Digest of ${row.name}`} aria-busy={!got && error === null}>
-        {error !== null && (
-          <p className="error-text" role="alert">
-            {error}
-          </p>
-        )}
-        {!got && error === null && <p className="muted">{text.LOOKING}</p>}
-        {got && (
-          <>
-            <div className="import-digest-about" data-testid="digest-about">
-              <p>
-                <StateWord state={got.state} />
-              </p>
-              {got.why && <p>{got.why}</p>}
-              {about && <p className="muted small">{about}</p>}
-              {text.cameWithProject(got) && <p className="muted small">{text.NOT_HERE_ONE}</p>}
-              {got.markdown === null && !got.why && <p>{words.TEXT_NOT_MASKED}</p>}
-            </div>
-            {got.markdown !== null && <Markdown text={got.markdown} links={false} data-testid="digest-markdown" />}
-          </>
-        )}
-      </div>
-      <div className="modal-actions">
-        <button onClick={onClose}>Close</button>
-      </div>
-    </Modal>
   );
 }

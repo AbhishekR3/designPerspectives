@@ -118,6 +118,7 @@ import type {
   DigestBuildRequest,
   DigestBuildResult,
   DigestResponse,
+  DigestSummaryRequest,
   DigestsResponse,
   FindingsResponse,
   MetricsResponse,
@@ -624,6 +625,7 @@ export const api = {
   digests: (signal?: AbortSignal) => request<DigestsResponse>("GET", "/digests", undefined, { main: true, signal }),
   digest: (id: string, signal?: AbortSignal) => request<DigestResponse>("GET", `/digests/${enc(id)}`, undefined, { main: true, signal }),
   digestsBuild: (body: DigestBuildRequest) => request<DigestBuildResult>("POST", "/digests/build", body, { main: true }),
+  digestSummary: (id: string, body: DigestSummaryRequest) => request<DigestResponse>("POST", `/digests/${enc(id)}/summary`, body, { main: true }),
   importReview: () => request<ImportReviewResponse>("GET", "/import/review"),
   /** One review item: `key` is `object:<id>`, `relationship:<id>`, ... (the ":" stays as it is in the path). */
   reviewItem: (key: string, body: { action: "verify" | "accept" | "reject" | "pending" | "feedback"; text?: string }) =>

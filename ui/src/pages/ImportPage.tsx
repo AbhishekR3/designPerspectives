@@ -13,7 +13,7 @@ import { unansweredText } from "../../../src/shared/intakeWords";
 import { leftWords } from "../../../src/shared/interviewWords";
 import { BmoSheet } from "../common/BmoSheet";
 import { Icon } from "../common/icons";
-import { INTRO as DIGESTS_INTRO, outOfDateText } from "../common/digestsText";
+import { introText, outOfDateText } from "../common/digestsText";
 import { importByAgent } from "../common/importPartsText";
 import { errorMessage, notify } from "../common/notify";
 import { useBmoStatus } from "../hooks/useBmo";
@@ -92,7 +92,7 @@ export function ImportPage({ route, onClose, ...rest }: Props) {
   return route.view === "interview" ? <ImportInterview {...rest} route={route} /> : <ImportHome {...rest} route={route} onClose={onClose} />;
 }
 
-function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist, onOpenChecklist }: Omit<Props, "route"> & { route: Extract<ImportRoute, { view: "page" }> }) {
+function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist, onOpenChecklist, onOpenFile }: Omit<Props, "route"> & { route: Extract<ImportRoute, { view: "page" }> }) {
   const [overview, setOverview] = useState<ImportOverview | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -262,8 +262,8 @@ function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist
             <ChecklistBlock checklist={checklist} onOpen={onOpenChecklist} />
 
             {!state.partial && (
-              <Section id="digests" title="Digests of the code" badge={WITHOUT_LLM_BADGE} intro={DIGESTS_INTRO}>
-                <ImportDigests digests={digests} can={canImport} otherVersion={state.model.ref !== "main"} />
+              <Section id="digests" title="Digests of the code" badge={WITHOUT_LLM_BADGE} intro={introText(state.permissions.includes("bmo.run"))}>
+                <ImportDigests digests={digests} state={state} bmo={bmo} onOpenFile={onOpenFile} />
               </Section>
             )}
 

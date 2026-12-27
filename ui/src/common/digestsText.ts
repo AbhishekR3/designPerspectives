@@ -4,10 +4,12 @@
  */
 
 import * as words from "../../../src/shared/digestWords.js";
-import { DIGEST_IDS_MAX, type DigestBuildRequest, type DigestBuildResult, type DigestRow, type DigestsResponse, type DigestState } from "../../../src/shared/types.js";
+import { DIGEST_IDS_MAX, type DigestBuildRequest, type DigestBuildResult, type DigestRow, type DigestsResponse, type DigestState, type DigestSummary } from "../../../src/shared/types.js";
 
-export const INTRO =
-  "A digest is a short text on what the code of a container or component holds. dp reads it from the files by fixed rules. BMO gets it when you ask about that part, or about a part next to it. The digests are committed with the project.";
+const INTRO =
+  "A digest is a short text on what the code of a container or component holds. dp reads it from the files by fixed rules. BMO gets it when it explains that part or a part next to it, and when it answers a question about them. The digests are committed with the project.";
+/** `canAsk`: this person may run BMO. */
+export const introText = (canAsk: boolean): string => (canAsk ? `${INTRO} Open one to read it, or to have BMO write a summary of it.` : INTRO);
 export const OF_MAIN = "The digests are about the main model, not about the version you are looking at.";
 export const LOOKING = "Looking at the code…";
 export const BUILDING = "Reading the code and building the digests. You can go on working here.";
@@ -107,6 +109,65 @@ export function builtText(r: Pick<DigestBuildResult, "built" | "unchanged" | "re
   return `${said.length === 1 ? said[0] : `${said.slice(0, -1).join(", ")} and ${said.at(-1)}`}.`;
 }
 
+// ------------------------------------------------------------------ summaries, which BMO writes and a person accepts
+
+/** A summary that nobody accepted or discarded yet. */
+const waits = (r: Pick<DigestRow, "summary">): boolean => r.summary?.state === "proposed";
+/** BMO is told the same of an accepted one: with its digest it is out of date too. */
+export const isOldSummary = (s: { outOfDate?: boolean }, state: DigestState): boolean => !!s.outOfDate || state === "changed";
+
+export const SUMMARY_ICON: Readonly<Record<DigestSummary["state"], string>> = { proposed: "person", accepted: "book" };
+/** The summary of a row in words; null without one. `mine`: this person may accept it. */
+export function summaryText(r: Pick<DigestRow, "state" | "summary">, mine: boolean): string | null {
+  if (!r.summary) return null;
+  const is = r.summary.state === "accepted" ? "summary accepted" : mine ? "summary waits for you" : "summary not accepted yet";
+  return isOldSummary(r.summary, r.state) ? `${is}, out of date` : is;
+}
+/** How many wait, for the head; null when none does. */
+export function waitingText(rows: readonly Pick<DigestRow, "summary">[], mine: boolean): string | null {
+  const n = rows.filter(waits).length;
+  if (!n) return null;
+  return `${words.counted(n, "summary", "summaries")} ${mine ? `${n === 1 ? "waits" : "wait"} for you` : `${n === 1 ? "is" : "are"} not accepted yet`}.`;
+}
+
+export const REPLACES = "Accepting it puts it in place of the accepted summary.";
+export const DECIDED: Readonly<Record<"accept" | "discard" | "remove", string>> = {
+  accept: "Accepted. The summary is in the project's files now, and BMO gets it with the digest.",
+  discard: "Discarded. The summary that waited is gone.",
+  remove: "Removed. The accepted summary is not in the project's files any more.",
+};
+export const MAY_NOT_DECIDE = "You can read it. Accepting or discarding it changes the project's files.";
+
+/** Who asked for a summary that waits, when, and which model wrote it. `when`: the time in words. */
+export const askedText = (p: { by: string | null; model: string | null }, when: string): string =>
+  `Asked for${p.by === null ? "" : ` by ${p.by}`} on ${when}.${p.model === null ? "" : ` Written by ${p.model}.`}`;
+
+export const askLabel = (r: Pick<DigestRow, "summary">): string => (r.summary ? "Summarise with BMO again…" : "Summarise with BMO…");
+/** What asking BMO does. `notKept`: why dp does not keep the answer, in a sentence. */
+export const askHint = (notKept: string | null): string =>
+  `BMO writes a few sentences from this digest and its code. You see what is sent before it goes. ${notKept ?? "Only a summary that a person accepts goes into the project's files and into other prompts."}`;
+export const NOT_KEPT = "You can read BMO's answer, and dp does not keep it.";
+/** BMO summarises what this computer read from the code itself. */
+export const ASK_NOT_HERE = "BMO writes a summary only of a digest that was built on this computer. Build it again first.";
+/** Why no summary can be asked for now, or null. The state of the digest and its reason stand above it. */
+export function cannotAsk(r: Pick<DigestRow, "state" | "here">, otherVersion: boolean): string | null {
+  if (otherVersion) return words.SUMMARY_OF_MAIN;
+  if (r.state !== "current") return sentence(words.SUMMARY_FROM.replace(/^a/, "A"));
+  return r.here ? null : ASK_NOT_HERE;
+}
+
+/**
+ * The part to ask about after `from`: the next one in the order of the list, and after the last from the top, that BMO can be asked about and that has
+ * no summary, or one that is out of date. `asked`: those asked about in this sitting, which do not come again. `left`: how many there are with it.
+ */
+export function nextToAsk<T extends Pick<DigestRow, "id" | "state" | "here" | "summary">>(rows: readonly T[], from: string, asked: ReadonlySet<string>): { row: T; left: number } | null {
+  const at = rows.findIndex((r) => r.id === from) + 1;
+  const open = [...rows.slice(at), ...rows.slice(0, at)].filter((r) => r.id !== from && !asked.has(r.id) && cannotAsk(r, false) === null && (!r.summary || r.summary.outOfDate));
+  return open.length ? { row: open[0]!, left: open.length } : null;
+}
+export const leftText = (n: number): string => `${words.counted(n, "more part")} to ask about. You see the prompt of each before it goes.`;
+export const NONE_LEFT = "No part is left to ask about now. The others have a summary, or you asked for one just now, or their digest has to be built first.";
+
 // ------------------------------------------------------------------ the list
 
 /** A list this short shows whole. */
@@ -119,18 +180,18 @@ export interface DigestGroup {
   parts: DigestRow[];
 }
 
-/** The IDs to show first: what needs a look, each with its container, then the other containers, as far as there is room. */
-function first(rows: readonly DigestRow[]): ReadonlySet<string> {
+const needsLook = (r: DigestRow): boolean => r.state !== "current" || waits(r);
+/** Where all stand the same (nothing built, all made by another version of dp), the containers say it. */
+const allTheSame = (rows: readonly DigestRow[]): boolean => rows.every((r) => r.state === rows[0]!.state);
+
+/** The IDs to show first: those `used`, and what needs a look, each with its container, then the other containers, as far as there is room. */
+function first(rows: readonly DigestRow[], used: ReadonlySet<string>): ReadonlySet<string> {
   const keep = new Set<string>();
-  // Where all stand the same (nothing built, all made by another version of dp), the containers say it.
-  const same = rows.every((r) => r.state === rows[0]!.state);
-  if (!same)
-    for (const r of rows) {
-      if (keep.size >= FIRST) break;
-      if (r.state === "current") continue;
-      if (r.level === "c3" && r.parent !== null) keep.add(r.parent);
-      keep.add(r.id);
-    }
+  for (const r of [...rows.filter((x) => used.has(x.id)), ...rows.filter(allTheSame(rows) ? waits : needsLook)]) {
+    if (keep.size >= FIRST) break;
+    if (r.level === "c3" && r.parent !== null) keep.add(r.parent);
+    keep.add(r.id);
+  }
   for (const r of rows) if (r.level === "c2" && keep.size < FIRST) keep.add(r.id);
   return keep;
 }
@@ -140,14 +201,23 @@ export function shownText(shown: readonly DigestRow[], rows: readonly DigestRow[
   if (shown.length === rows.length) return `All ${words.count(rows.length)} parts are shown.`;
   const ids = new Set(shown.map((r) => r.id));
   const containers = rows.every((r) => r.level !== "c2" || ids.has(r.id)) ? "the containers" : "the first containers";
-  const look = rows.filter((r) => r.state !== "current");
-  const what = look.length && look.every((r) => ids.has(r.id)) ? `what needs a look, and ${containers}` : rows.every((r) => r.state === rows[0]!.state) ? containers : "the first of what needs a look";
-  return `${words.count(shown.length)} of ${words.count(rows.length)} parts are shown: ${what}.`;
+  const all = (of: readonly DigestRow[]): boolean => of.length > 0 && of.every((r) => ids.has(r.id));
+  const waiting = rows.filter(waits);
+  const what = all(rows.filter(needsLook))
+    ? `what needs a look, and ${containers}`
+    : !allTheSame(rows)
+      ? "the first of what needs a look"
+      : waiting.length
+        ? `${all(waiting) ? "" : "the first of "}those with a summary that waits, and ${containers}`
+        : containers;
+  // Nothing else brings a component that needs no look into the short list.
+  const stay = shown.some((r) => r.level === "c3" && !(allTheSame(rows) ? waits(r) : needsLook(r)));
+  return `${words.count(shown.length)} of ${words.count(rows.length)} parts are shown: ${what}.${stay ? " Those you opened or built stay in the list." : ""}`;
 }
 
-/** The rows to show, in the order of the model: containers, each with its components. `more`: how many are left out. */
-export function listOf(rows: readonly DigestRow[], all: boolean): { groups: DigestGroup[]; shown: DigestRow[]; more: number } {
-  const keep = rows.length <= SHORT ? null : first(rows);
+/** The rows to show, in the order of the model: containers, each with its components. `used`: IDs that stay in the list. `more`: how many are left out. */
+export function listOf(rows: readonly DigestRow[], all: boolean, used: ReadonlySet<string> = new Set()): { groups: DigestGroup[]; shown: DigestRow[]; more: number } {
+  const keep = rows.length <= SHORT ? null : first(rows, used);
   const shown = rows.filter((r) => all || !keep || keep.has(r.id));
   const groups: DigestGroup[] = [];
   for (const r of shown) {

@@ -21,6 +21,7 @@ import {
   type BmoRunResult,
   type BmoSendAsIs,
   type BmoStatus,
+  type BmoSummaryMade,
   BMO_CONVERSATION_LIMITS,
   type BmoLeftOut,
   type Permission,
@@ -45,6 +46,7 @@ import { Icon } from "./icons";
 import { Visibility } from "./Visibility";
 import { foundBy, lineRange, searchText } from "../../../src/shared/foundWords";
 import { builtFor } from "../../../src/shared/hidingWords";
+import { NO_SUMMARY_AS_IS, SUMMARY_FROM, SUMMARY_KEPT } from "../../../src/shared/digestWords";
 import { confirmDialog } from "./dialogs";
 import { objectName } from "./objectName";
 import { confirmScope, unsavedIn } from "./unsavedRegistry";
@@ -95,6 +97,8 @@ interface Props {
   onRerouted?(): void;
   /** For the tasks whose answer is rows (a review, proposed stars): what a row can be kept with. */
   reviewTools?: ReviewTools;
+  /** The summary of a digest (digest-summary): the text, whether dp keeps it, and what a person can do with it. The answer it is made of stands below. */
+  summaryResult?(made: BmoSummaryMade): ReactNode;
 }
 
 export function BmoSheet({
@@ -122,6 +126,7 @@ export function BmoSheet({
   onGoTo,
   onRerouted,
   reviewTools,
+  summaryResult,
 }: Props) {
   const { status, error: statusError } = useBmoStatus();
   // Wave 25a: how this sheet reaches an LLM. "connect": none is chosen on this machine yet (the Connect an LLM card first).
@@ -228,7 +233,14 @@ export function BmoSheet({
 
   // An answer that is rows says that it is there; the region is in the dialog before its text.
   const rows = phase.name === "done" && reviewTools && phase.result.output === "text" ? phase.result : null;
-  const answered = rows?.review ? `BMO answered: ${countsText(rows.review.rows)}.` : rows?.ratings ? `BMO answered: ${plural(rows.ratings.rows.length, "characteristic")}.` : "";
+  const summary = phase.name === "done" && phase.result.output === "text" ? phase.result.summary : undefined;
+  const answered = rows?.review
+    ? `BMO answered: ${countsText(rows.review.rows)}.`
+    : rows?.ratings
+      ? `BMO answered: ${plural(rows.ratings.rows.length, "characteristic")}.`
+      : summary
+        ? `BMO answered. ${summary.notKept ?? SUMMARY_KEPT}`
+        : "";
 
   return (
     <Modal title={title} onClose={onClose} guard={mayClose} wide testId="bmo-sheet">
@@ -263,6 +275,7 @@ export function BmoSheet({
             reason={importByAgent(phase.detail) ?? (request.turn !== undefined && request.task !== "ask" ? inParts(phase.detail) : phase.detail)}
             permissions={permissions}
             handoffNote={handoffNote}
+            noSettings={phase.detail.includes(SUMMARY_FROM)}
           />
           {refusedActions?.(phase.detail)}
           {/* Your own agent has no preview of a whole import that could offer the split. */}
@@ -317,6 +330,7 @@ export function BmoSheet({
                   ? "To store this answer, choose the hidden values one at a time."
                   : undefined
             }
+            noChoice={request.task === "digest-summary" ? NO_SUMMARY_AS_IS : undefined}
           />
           {hint?.level === "offered" && (
             <p className="small" data-testid="bmo-split-offered">
@@ -364,6 +378,7 @@ export function BmoSheet({
           into={request.into}
           reviewTools={reviewTools}
           at={at}
+          summaryResult={summaryResult}
           onPin={onPinKeyCode && request.element ? (entry) => onPinKeyCode(request.element!, entry) : undefined}
         />
       )}
@@ -443,7 +458,20 @@ export function BmoSheet({
 }
 
 /** Why BMO cannot run, and who can change it: the person's role (it lacks `bmo.run`, given on the Roles tab), or the BMO settings. */
-export function Explainer({ status, reason, permissions, handoffNote }: { status: BmoStatus; reason: string; permissions: readonly Permission[]; handoffNote?: ReactNode }) {
+export function Explainer({
+  status,
+  reason,
+  permissions,
+  handoffNote,
+  noSettings = false,
+}: {
+  status: BmoStatus;
+  reason: string;
+  permissions: readonly Permission[];
+  handoffNote?: ReactNode;
+  /** The reason says what to do, and no setting of BMO would change it. */
+  noSettings?: boolean;
+}) {
   const needsLlm = reason.startsWith(NEEDS_LLM);
   return (
     <div data-testid="bmo-explainer">
@@ -463,7 +491,7 @@ export function Explainer({ status, reason, permissions, handoffNote }: { status
         ) : (
           <p className="small muted">Someone with the people.manage permission can change this on the Roles tab of People and permissions.</p>
         )
-      ) : status.canAdmin ? (
+      ) : noSettings ? null : status.canAdmin ? (
         <p className="small">
           {needsLlm ? "" : "You can change this in the "}
           <a href="#/settings/credentials" data-testid="bmo-settings-link">
@@ -520,6 +548,7 @@ function PreviewView({
   handoff,
   onSendAsIs,
   noAll,
+  noChoice,
 }: {
   status: BmoStatus;
   preview: BmoPreview;
@@ -527,6 +556,7 @@ function PreviewView({
   handoff: boolean;
   onSendAsIs(choice: BmoSendAsIs | undefined): void;
   noAll?: string;
+  noChoice?: string;
 }) {
   const d = preview.destination;
   const where = destinationText(preview) || "a test backend";
@@ -594,7 +624,7 @@ function PreviewView({
           </table>
         </div>
       )}
-      <MaskedValues preview={preview} onChange={onSendAsIs} noAll={noAll} />
+      <MaskedValues preview={preview} onChange={onSendAsIs} noAll={noAll} noChoice={noChoice} />
       <RequestSize preview={preview} canAdmin={status.canAdmin} handoff={handoff} testId="bmo-size" overId="bmo-too-large">
         {" "}
         {preview.redactions} value{preview.redactions === 1 ? "" : "s"} hidden in the prompt.
@@ -741,8 +771,10 @@ function ResultView({
   into,
   reviewTools,
   at,
+  summaryResult,
 }: {
   result: BmoRunResult;
+  summaryResult?(made: BmoSummaryMade): ReactNode;
   reviewTools?: ReviewTools;
   at?: AskedAt;
   /** Where it was asked; the result names the model only. */
@@ -782,6 +814,12 @@ function ResultView({
       )}
       {result.output === "text" && !(reviewTools && (result.review || result.ratings)) && (
         <>
+          {result.summary && summaryResult && (
+            <>
+              {summaryResult(result.summary)}
+              <h4>BMO's answer, sentence by sentence</h4>
+            </>
+          )}
           <BmoAnswer
             answer={result.answer}
             model={result.model}
@@ -906,7 +944,19 @@ const itemKey = (i: BmoMaskedItem) => [i.file, i.line, i.key ?? "", i.kind].join
  * Wave 25a (COD-03): the values hidden in the prompt, each by where it is and its kind, never the value, with a choice to send
  * one or all as they are. A choice changes the prompt, so the preview is built again (its hash covers the choice).
  */
-export function MaskedValues({ preview, onChange, noAll }: { preview: BmoPreview; onChange(choice: BmoSendAsIs | undefined): void; /** Why "send all" is not offered here. */ noAll?: string }) {
+export function MaskedValues({
+  preview,
+  onChange,
+  noAll,
+  noChoice,
+}: {
+  preview: BmoPreview;
+  onChange(choice: BmoSendAsIs | undefined): void;
+  /** Why "send all" is not offered here. */
+  noAll?: string;
+  /** Why no value can be sent as it is: each is listed, with nothing to tick. */
+  noChoice?: string;
+}) {
   const masked = preview.masked ?? [];
   const sentAsIs = preview.sentAsIs ?? [];
   const notMasked = preview.notMasked ?? [];
@@ -915,7 +965,8 @@ export function MaskedValues({ preview, onChange, noAll }: { preview: BmoPreview
   const chosen = new Set(sentAsIs.map(itemKey));
   // With "all", what is still masked is what stays hidden. A row stays where it is when it is ticked.
   const rows = [...masked, ...sentAsIs].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || itemKey(a).localeCompare(itemKey(b)));
-  const choosable = rows.some((i) => !alwaysHidden(i.file));
+  const fixed = (i: BmoMaskedItem) => noChoice !== undefined || alwaysHidden(i.file);
+  const choosable = rows.some((i) => !fixed(i));
   const someNever = rows.some((i) => alwaysHidden(i.file));
   return (
     <div className="bmo-masked" data-testid="bmo-masked">
@@ -923,6 +974,11 @@ export function MaskedValues({ preview, onChange, noAll }: { preview: BmoPreview
       {rows.length > 0 && (
         <>
           <p className="muted small">Each is hidden in the prompt. The values are never listed here.{choosable ? " Tick one to send it as it is; the preview is then built again." : ""}</p>
+          {noChoice !== undefined && (
+            <p className="muted small" data-testid="bmo-no-choice">
+              {noChoice}
+            </p>
+          )}
           {choosable && noAll && (
             <p className="muted small" data-testid="bmo-turns-no-all">
               {noAll}
@@ -937,9 +993,9 @@ export function MaskedValues({ preview, onChange, noAll }: { preview: BmoPreview
           <ul>
             {rows.map((i) => (
               <li key={itemKey(i)} data-testid="bmo-masked-item">
-                {alwaysHidden(i.file) ? (
+                {fixed(i) ? (
                   <>
-                    <code>{itemText(i)}</code> <span className="muted small">{ALWAYS_HIDDEN_TEXT}</span>
+                    <code>{itemText(i)}</code> {alwaysHidden(i.file) && <span className="muted small">{ALWAYS_HIDDEN_TEXT}</span>}
                   </>
                 ) : (
                   <label className="check">

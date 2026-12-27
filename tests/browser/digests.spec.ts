@@ -6,35 +6,13 @@ import type { Page } from "@playwright/test";
 import { Project } from "../../src/core/project.js";
 import { buildDigests } from "../../src/import/digests.js";
 import * as words from "../../src/shared/digestWords.js";
+import { at, buildAll, codeFile, digestFile, folder, openDigests } from "./digestsHelpers.js";
 import { openSite, test as onSite } from "./exportSite.js";
-import { callAs, expect, openAdvanced, openDiagram, ROLE_USERS, signIn, sizeTo, test, waitUntil, type Server } from "./fixtures.js";
+import { callAs, expect, openAdvanced, ROLE_USERS, signIn, sizeTo, test, waitUntil } from "./fixtures.js";
 import { makePartner, openAs, PEOPLE } from "./hidingHelpers.js";
 
-const folder = (server: Server) => path.join(server.root, "architecture", "import", "digests");
-const digestFile = (server: Server, name: string) => path.join(folder(server), name);
-const codeFile = (server: Server, name: string) => path.join(server.root, "sample_code", name);
-const buildAll = (server: Server) => buildDigests(new Project(server.root), { today: "2026-12-01" });
 const isBuild = (r: { method(): string; url(): string }) => r.method() === "POST" && r.url().endsWith("/api/digests/build");
 const isLook = (r: { method(): string; url(): string }) => r.method() === "GET" && r.url().endsWith("/api/digests");
-
-const at = {
-  head: (page: Page) => page.getByTestId("digests-head"),
-  rows: (page: Page) => page.getByTestId("digests-list").locator("[data-state]"),
-  row: (page: Page, id: string) => page.getByTestId(`digest-${id}`),
-  all: (page: Page) => page.getByTestId("digests-build-all"),
-  due: (page: Page) => page.getByTestId("digests-build-due"),
-  look: (page: Page) => page.getByTestId("digests-look"),
-  built: (page: Page) => page.getByTestId("digests-built"),
-};
-
-/** The Import page, once dp has looked at the digests. The diagram behind it is laid out and saved before: that is a change of the model, and dp looks again after it. */
-async function openDigests(page: Page): Promise<void> {
-  await openDiagram(page, "landscape");
-  await page.evaluate(() => (window.location.hash = "#/d/landscape?p=import"));
-  await expect(page.getByTestId("digests")).toBeVisible();
-  await expect(page.getByTestId("digests-looking")).toHaveCount(0);
-  await expect(at.look(page)).toBeVisible();
-}
 
 /** A build is over when the list says what it did. */
 const idle = async (page: Page) => {
@@ -100,8 +78,14 @@ test("one row is built by itself; all parts show on request; the readiness repor
   await toggle.click();
   await expect(at.row(page, "channel-router")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Build the digest of Event Publisher again" }).click();
+  const again = page.getByRole("button", { name: "Build the digest of Event Publisher again" });
+  await again.focus();
+  await page.keyboard.press("Enter");
   await expect(at.built(page)).toHaveText("1 digest is new or changed.");
+  // It needs no look any more, and stays in the short list for who pressed its button.
+  await expect(at.row(page, "event-publisher")).toHaveAttribute("data-state", "current");
+  await expect(again).toBeFocused();
+  await expect(page.getByTestId("digests-shown")).toContainText("Those you opened or built stay in the list.");
   await expect(at.row(page, "payments-service")).toHaveAttribute("data-state", "current");
   await expect(at.row(page, "pipeline-worker")).toHaveAttribute("data-state", "changed");
 
@@ -326,6 +310,9 @@ test("by keyboard alone: build, look, build what is out of date, read a long tex
   await expect(dialog.getByRole("region", { name: "Digest of Payments Controller" })).toBeFocused();
   await page.keyboard.press("End");
   await expect.poll(() => dialog.evaluate((e) => e.scrollTop)).toBeGreaterThan(0);
+  // Past the way to ask BMO for a summary, to the end of the dialog.
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByTestId("digest-summarise")).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(dialog.getByRole("button", { name: "Close" }).last()).toBeFocused();
   await page.keyboard.press("Enter");

@@ -169,6 +169,7 @@ export const proposalFolder = (folder: string, code: string): string => `${folde
 export const proposalNotWritten = (code: string): string => `dp could not write the summary down (${code}), so it was not kept.`;
 
 /** Why no summary can be asked for. */
+export const SUMMARY_FROM = "a summary is made from a digest that is up to date";
 export const WHICH_PART = 'Say which part to summarise ("element": the ID of a container or component).';
 export const notToSummarise = (name: string, state: Exclude<DigestState, "current">): string =>
   `${
@@ -179,7 +180,7 @@ export const notToSummarise = (name: string, state: Exclude<DigestState, "curren
       unreadable: `dp cannot read the digest of "${nameInLine(name)}". Build it again first (dp digest build)`,
       "not-checked": `dp did not check whether the digest of "${nameInLine(name)}" is up to date. Look at the digests first (dp digest status), then ask again`,
     }[state]
-  }: a summary is made from a digest that is up to date.`;
+  }: ${SUMMARY_FROM}.`;
 export const SUMMARY_OF_MAIN = "A digest is of the main model, and so is its summary: show the main model, then ask.";
 export const NO_DIGEST_TO_READ = "dp has read no digest for this request, so there is nothing to summarise. Ask again.";
 export const NO_SUMMARY_AS_IS = "A summary can end in files of the project that everybody has, so no value can be sent as it is. Leave them masked.";

@@ -22,6 +22,8 @@ export interface DigestsApi {
   refused: string | null;
   /** Look again. While a look runs no second one starts. Null: no answer. */
   look(): Promise<DigestsResponse | null>;
+  /** Something of the digests is another one now (a summary): look again, also when a look runs, which began before. */
+  changed(): void;
   /** `what`: the button that asked. While a build runs nothing happens. */
   build(what: string, body: DigestBuildRequest): Promise<void>;
 }
@@ -73,6 +75,7 @@ export function useDigests(version: string, on: boolean): DigestsApi {
   }, [lookNow, on, version]);
 
   const look = useCallback(async () => (underWay.current || !alive.current ? null : lookNow()), [lookNow]);
+  const changed = useCallback(() => void (alive.current && lookNow()), [lookNow]);
   const build = useCallback(
     async (what: string, body: DigestBuildRequest) => {
       if (busy.current) return;
@@ -92,5 +95,5 @@ export function useDigests(version: string, on: boolean): DigestsApi {
     },
     [lookNow],
   );
-  return { data: on ? data : null, error: on ? error : null, looking, building, built, refused, look, build };
+  return { data: on ? data : null, error: on ? error : null, looking, building, built, refused, look, changed, build };
 }

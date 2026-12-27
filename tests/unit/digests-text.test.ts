@@ -1,11 +1,14 @@
-/** The page's own rules of digests (COD-13): how many stand where, what a build is asked for, what it did, which rows show first, and the words of a row. */
+/** The page's own rules of digests (COD-13): how many stand where, what a build is asked for, what it did, which rows show first, the words of a row, and of summaries who may decide, what is asked next and when none can be asked for. */
 
 import fs from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Project } from "../../src/core/project.js";
+import { decide, heldPermissions, permissions, type Who } from "../../src/server/auth.js";
 import * as words from "../../src/shared/digestWords.js";
-import { DIGEST_IDS_MAX, type DigestRow, type DigestState } from "../../src/shared/types.js";
+import { PRESETS } from "../../src/shared/permissions.js";
+import { DIGEST_IDS_MAX, type DigestRow, type DigestState, type DigestSummary } from "../../src/shared/types.js";
 import * as page from "../../ui/src/common/digestsText.js";
+import { canDecideSummary } from "../../ui/src/pages/importPermissions.js";
 import { build, built, look, recordFile, write } from "./digestFixture.js";
 
 const STATES = Object.keys(words.STATE_LABEL) as DigestState[];
@@ -19,6 +22,8 @@ const inside = (parent: string, id: string, state: DigestState, more: Partial<Di
 const many = (n: number, k: number, state: DigestState = "current"): DigestRow[] =>
   Array.from({ length: n }, (_, c) => [row(`c${c}`, state), ...Array.from({ length: k }, (_, i) => inside(`c${c}`, `c${c}-${i}`, state))]).flat();
 const set = (rows: DigestRow[], ids: string[], state: DigestState): DigestRow[] => rows.map((r) => (ids.includes(r.id) ? { ...r, state } : r));
+const withSummary = (rows: DigestRow[], ids: string[], state: DigestSummary["state"], more: Partial<DigestSummary> = {}): DigestRow[] =>
+  rows.map((r) => (ids.includes(r.id) ? { ...r, summary: { state, ...more } } : r));
 const said = (rows: DigestRow[], all = false): string => page.shownText(page.listOf(rows, all).shown, rows);
 const shownIds = (rows: DigestRow[], all = false): string[] => page.listOf(rows, all).groups.flatMap((g) => [g.container.id, ...g.parts.map((p) => p.id)]);
 
@@ -192,5 +197,154 @@ describe("which rows show first", () => {
     expect(shownIds(set(many(100, 2), ["c99-1"], "closed")).slice(-2)).toEqual(["c99", "c99-1"]);
     expect(said(rows)).toBe(`${shown.length} of 300 parts are shown: the first of what needs a look.`);
     expect(said(set(many(100, 2), ["c99-1"], "closed"))).toBe("40 of 300 parts are shown: what needs a look, and the first containers.");
+  });
+
+  it("keeps the parts whose buttons were pressed, each below its container, and says so", () => {
+    const rows = many(5, 4);
+    const kept = (of: DigestRow[], ...used: string[]) => page.listOf(of, false, new Set(used));
+    const { groups, shown, more } = kept(rows, "c3-1", "c1");
+    expect(shown.map((r) => r.id)).toEqual(["c0", "c1", "c2", "c3", "c3-1", "c4"]);
+    expect(groups.find((g) => g.container.id === "c3")?.parts.map((p) => p.id)).toEqual(["c3-1"]);
+    expect(more).toBe(19);
+    expect(page.shownText(shown, rows)).toBe("6 of 25 parts are shown: the containers. Those you opened or built stay in the list.");
+    const changed = set(rows, ["c0-0"], "changed");
+    expect(page.shownText(kept(changed, "c3-1").shown, changed)).toBe("7 of 25 parts are shown: what needs a look, and the containers. Those you opened or built stay in the list.");
+    // They come before the first of what needs a look, where there is not room for all.
+    const large = set(
+      many(100, 2),
+      many(100, 2)
+        .map((r) => r.id)
+        .filter((id) => id !== "c99-1"),
+      "changed",
+    );
+    expect(
+      kept(large, "c99-1")
+        .shown.slice(-2)
+        .map((r) => r.id),
+    ).toEqual(["c99", "c99-1"]);
+    // One that is gone from the model is none.
+    expect(kept(rows, "gone").shown).toHaveLength(5);
+  });
+
+  it("a summary that waits needs a look too, whatever its digest", () => {
+    const rows = withSummary(many(5, 4), ["c1-2"], "proposed");
+    expect(shownIds(rows)).toEqual(["c0", "c1", "c1-2", "c2", "c3", "c4"]);
+    expect(said(rows)).toBe("6 of 25 parts are shown: what needs a look, and the containers.");
+    expect(shownIds(set(rows, ["c3-0"], "changed"))).toEqual(["c0", "c1", "c1-2", "c2", "c3", "c3-0", "c4"]);
+    // An accepted one waits for nobody.
+    expect(shownIds(withSummary(many(5, 4), ["c1-2"], "accepted", { outOfDate: true }))).not.toContain("c1-2");
+    // Where all are out of date the rest is not shown, and the sentence says which are.
+    const old = withSummary(many(5, 4, "changed"), ["c1-2"], "proposed");
+    expect(shownIds(old)).toEqual(["c0", "c1", "c1-2", "c2", "c3", "c4"]);
+    expect(said(old)).toBe("6 of 25 parts are shown: those with a summary that waits, and the containers.");
+    const all = many(2, 100, "changed");
+    expect(
+      said(
+        withSummary(
+          all,
+          all.map((r) => r.id),
+          "proposed",
+        ),
+      ),
+    ).toBe("40 of 202 parts are shown: the first of those with a summary that waits, and the first containers.");
+  });
+});
+
+describe("summaries", () => {
+  const proposed: DigestSummary = { state: "proposed" };
+  const accepted: DigestSummary = { state: "accepted" };
+
+  it("a row says that one waits, or that one is accepted, and that it is out of date: also with its digest, as BMO is told", () => {
+    const say = (state: DigestState, summary: DigestSummary | null, mine = true) => page.summaryText({ state, summary }, mine);
+    expect(say("current", null)).toBeNull();
+    expect([say("current", proposed), say("current", proposed, false)]).toEqual(["summary waits for you", "summary not accepted yet"]);
+    expect([say("current", accepted), say("current", accepted, false)]).toEqual(["summary accepted", "summary accepted"]);
+    expect(say("current", { ...accepted, outOfDate: true })).toBe("summary accepted, out of date");
+    expect([say("changed", accepted), say("changed", proposed)]).toEqual(["summary accepted, out of date", "summary waits for you, out of date"]);
+    expect(say("not-checked", accepted)).toBe("summary accepted");
+  });
+
+  it("the head says how many wait, for you only when you may accept them", () => {
+    const rows = many(3, 1);
+    expect(page.waitingText(withSummary(rows, ["c0"], "accepted"), true)).toBeNull();
+    expect(page.waitingText(withSummary(rows, ["c0"], "proposed"), true)).toBe("1 summary waits for you.");
+    expect(page.waitingText(withSummary(rows, ["c0", "c1-0"], "proposed"), true)).toBe("2 summaries wait for you.");
+    expect(page.waitingText(withSummary(rows, ["c0"], "proposed"), false)).toBe("1 summary is not accepted yet.");
+    expect(page.waitingText(withSummary(rows, ["c0", "c1-0"], "proposed"), false)).toBe("2 summaries are not accepted yet.");
+  });
+
+  it("who may accept is who the server lets: edit on main, whatever version is on screen", () => {
+    const who = (id: string, readOnlyServer: boolean): Who => {
+      const { permissions: held, ...role } = PRESETS.find((r) => r.id === id)!;
+      return { user: { name: "Ada", role: id }, role: id, roleName: role.name, permissions: held, cannotSee: [], hub: [], loginRequired: true, readOnlyServer };
+    };
+    const may: string[] = [];
+    for (const { id } of PRESETS)
+      for (const readOnlyServer of [false, true]) {
+        const w = who(id, readOnlyServer);
+        const yes = canDecideSummary({ permissions: heldPermissions(w) });
+        expect(yes, `${id} ${readOnlyServer}`).toBe(decide("edit", w, "main") === null);
+        if (yes) may.push(id);
+      }
+    expect(may).toEqual(["architect"]);
+    // What this rule is there for: an engineer may edit their own draft on screen.
+    expect(permissions(who("engineer", false), "draft:x", "Ada").editThis).toBe(true);
+  });
+
+  it("the next part is the next in the list with a digest that is up to date and no summary, or an old one; after the last from the top", () => {
+    const rows = [
+      ...withSummary([row("a", "current"), inside("a", "a1", "current"), inside("a", "a2", "current")], ["a1"], "accepted", { outOfDate: true }),
+      row("b", "changed"),
+      ...withSummary([row("c", "current"), row("d", "current")], ["c"], "proposed"),
+      ...withSummary([row("e", "current")], ["e"], "accepted"),
+      row("f", "none"),
+      row("g", "not-checked"),
+    ];
+    const order: string[] = [];
+    const asked = new Set<string>(["a1"]);
+    for (let from = "a1"; ;) {
+      const next = page.nextToAsk(rows, from, asked);
+      if (!next) break;
+      expect(next.left).toBe(3 - order.length);
+      order.push((from = next.row.id));
+      asked.add(from);
+    }
+    expect(order).toEqual(["a2", "d", "a"]);
+    // An old summary is one to ask about; the part itself is not its own next one.
+    expect(page.nextToAsk(rows, "a", new Set())?.row.id).toBe("a1");
+    expect(page.nextToAsk([row("a", "current")], "a", new Set())).toBeNull();
+    // One that came with the project has to be built here first.
+    expect(page.nextToAsk([row("a", "current"), row("b", "current", { here: false }), row("c", "current")], "a", new Set())).toMatchObject({ row: { id: "c" }, left: 1 });
+    expect(page.leftText(1)).toMatch(/^1 more part to ask about\. /);
+    expect(page.leftText(3)).toMatch(/^3 more parts to ask about\. /);
+  });
+
+  it("says why none can be asked for: another version on screen, or a digest that is not up to date", () => {
+    expect(page.cannotAsk({ state: "current", here: true }, false)).toBeNull();
+    expect(page.cannotAsk({ state: "current", here: true }, true)).toBe(words.SUMMARY_OF_MAIN);
+    expect(page.cannotAsk({ state: "current", here: false }, false)).toBe(page.ASK_NOT_HERE);
+    for (const state of STATES.filter((s) => s !== "current")) {
+      const why = page.cannotAsk({ state, here: false }, false)!;
+      expect(why, state).toBe("A summary is made from a digest that is up to date.");
+      // The server refuses with the same words.
+      expect(words.notToSummarise("x", state as Exclude<DigestState, "current">).endsWith(why.slice(1))).toBe(true);
+    }
+  });
+
+  it("says who asked for one that waits, and which model wrote it, as far as dp knows", () => {
+    expect(page.askedText({ by: "Ada", model: "m1" }, "Dec 1")).toBe("Asked for by Ada on Dec 1. Written by m1.");
+    expect(page.askedText({ by: null, model: null }, "Dec 1")).toBe("Asked for on Dec 1.");
+    expect([null, "proposed", "accepted"].map((state) => page.askLabel({ summary: state === null ? null : { state: state as DigestSummary["state"] } }))).toEqual([
+      "Summarise with BMO…",
+      "Summarise with BMO again…",
+      "Summarise with BMO again…",
+    ]);
+  });
+
+  it("the way to one is told only to who may run BMO, and what becomes of the answer to who asks", () => {
+    expect(page.introText(true)).toBe(`${page.introText(false)} Open one to read it, or to have BMO write a summary of it.`);
+    expect(page.introText(false)).not.toMatch(/summar/);
+    expect(page.askHint(null)).toMatch(/Only a summary that a person accepts goes into the project's files/);
+    expect(page.askHint(page.NOT_KEPT)).toMatch(/dp does not keep it\.$/);
   });
 });
