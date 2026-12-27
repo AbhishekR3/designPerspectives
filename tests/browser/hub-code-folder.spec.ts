@@ -307,6 +307,29 @@ test("a folder that came with hub.json shows no code until someone confirms it h
   await expect(byId(page, "code-panel-off")).toHaveCount(0);
 });
 
+test("a code folder that goes away or comes back while a project is open: the home page says so when it is opened from there", async ({ page, hub }) => {
+  const shopCode = outside(hub, "shop-code", "till.js");
+  await addProject(hub, "shop", "Shop", { codeRoot: shopCode });
+  await home(page, hub);
+  await expect(byId(page, "project-settings-shop")).toBeVisible();
+  await expect(problem(page, "shop")).toHaveCount(0);
+  const visit = async () => {
+    await page.evaluate(() => (window.location.hash = "#/d/landscape?pr=shop"));
+    await byId(page, "breadcrumb").waitFor();
+  };
+  await visit();
+  fs.renameSync(shopCode, `${shopCode}-away`);
+  await byId(page, "go-home").click();
+  await expect(problem(page, "shop")).toContainText(/No code: .*not there any more/);
+
+  await visit();
+  fs.renameSync(`${shopCode}-away`, shopCode);
+  await page.waitForTimeout(2500); // the hub looks at a folder it could not use again after two seconds
+  await byId(page, "go-home").click();
+  await expect(byId(page, "project-settings-shop")).toBeVisible();
+  await expect(problem(page, "shop")).toHaveCount(0);
+});
+
 test("a code folder that goes away while the page is open: the pages say why, nothing is scanned or made, and it comes back", async ({ page, hub }) => {
   const shopCode = outside(hub, "shop-code", "till.js");
   await addProject(hub, "shop", "Shop", { codeRoot: shopCode });
