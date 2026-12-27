@@ -1066,8 +1066,8 @@ hub, and not against a draft.
   the main model since the draft was made are kept; if both changed the same object, Apply is refused and
   lists the conflicts. The apply dialog can also write the planned code edits ("Also write the planned
   code edits"); it starts unticked when the draft has a branch. **Undo** after an apply brings back the model,
-  the draft, the code files that nobody changed since and the deleted comments, as long as dp keeps running
-  ([more](planned-change.md#undo-an-apply)). Discard deletes the draft.
+  the draft, the code files that nobody changed since and the deleted comments, as long as dp keeps running, for
+  the last 5 applies ([more](planned-change.md#undo-an-apply)). Discard deletes the draft.
 - **Coding plan**: the draft strip → **Coding plan…** lists the work the draft implies (build, remove,
   change, connect, disconnect, flow, file). Paths and imports are checked automatically (where dp cannot tell
   whether an import exists, the step is listed to check by hand). Set the branch

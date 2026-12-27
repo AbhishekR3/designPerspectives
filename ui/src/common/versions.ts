@@ -7,6 +7,27 @@ export interface VersionOption {
   label: string;
 }
 
+/** A model version in words, for messages ("draft "x"", "git version "main~2""). */
+export function versionLabel(ref: string): string {
+  if (ref === "main") return "the main model";
+  if (ref === "base") return "the draft's base";
+  if (ref.startsWith("draft:")) return `draft "${ref.slice("draft:".length)}"`;
+  if (ref.startsWith("ref:")) return `git version "${ref.slice("ref:".length)}"`;
+  return `"${ref}"`;
+}
+
+/** What the server says of a draft that is not there (core/drafts.ts). It names the draft, but not to a person who does not see everything. */
+const NO_DRAFT = /^(?:No draft "(.+)"|This draft is not there any more)\.$/;
+
+/** That the version `ref` cannot be shown or compared with, as one whole sentence. `why`: the server's words. `drafts`: those the page knew, for the title of one that is gone. */
+export function notShown(what: "open" | "compare with", ref: string, why: string, drafts: readonly { id: string; title: string }[] = []): string {
+  const gone = NO_DRAFT.exec(why);
+  const id = gone && (gone[1] ?? (ref.startsWith("draft:") ? ref.slice("draft:".length) : null));
+  if (id === null) return `Could not ${what} ${versionLabel(ref)}: ${why}${/[.!?]$/.test(why) ? "" : "."}`;
+  const title = drafts.find((d) => d.id === id)?.title;
+  return title === undefined ? `There is no draft "${id}": it may have been applied or discarded.` : `The draft "${title}" is gone: it was applied or discarded.`;
+}
+
 /** The comparison that stays when `model` is shown: never a version against itself, and only a draft has a base. */
 export function keptCompare(model: string, compare: string | null): string | null {
   if (!compare || compare === model) return null;

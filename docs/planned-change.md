@@ -124,9 +124,12 @@ applied in part, the accepted items come back into the review too; when that dra
 same thing since, the draft stays as it is, and dp says so. Undo and redo of an apply need the right to apply
 a draft.
 
-Undo works as long as dp keeps running. dp keeps what an apply took away in `.dp/trash/apply-<n>/` (not in
-git; the last 5 applies). When dp starts, and after an apply, it deletes those older than 30 days. After a
-restart you can bring it back by hand:
+Undo works as long as dp keeps running and no file of the model is changed outside dp (an editor, a `git pull`):
+dp then reads the files again and starts a new undo history. dp keeps what an apply took away in
+`.dp/trash/apply-<n>/` (not in git; the last 5 applies). When dp starts, and after an apply, it deletes those
+older than 30 days. After a change outside dp the page says once, to who may apply drafts and sees the whole
+project, that the apply cannot be undone any more and which folder holds the copy. From there, and after a
+restart, you can bring it back by hand:
 
 1. Stop dp. Open `.dp/trash/`; the highest number is the newest. Its `apply.json` names the draft, says when it
    was applied, lists the code files and says where each folder goes.
@@ -184,9 +187,9 @@ nobody can apply a draft that renames or removes a tag that a role's list names:
 - A draft's planned code edits are compared with the code folder as it is now, not as it was when the
   draft started.
 - Undo of an apply works while dp keeps running, for the last 5 applies. It is also lost when main's files
-  change outside dp (a `git pull`, a hand edit). The draft that comes back has no undo history of its own.
-  When dp cannot make the copy, the apply still goes ahead and says that undo will not bring back the draft or
-  the code files.
+  change outside dp (a `git pull`, a hand edit); the page says so and names the copy. The draft that comes
+  back has no undo history of its own. When dp cannot make the copy, the apply still goes ahead and says that
+  undo will not bring back the draft or the code files.
 - A rule that two changes break together (two containers with one name) has no choice in **Update from
   main…**: change the draft.
 

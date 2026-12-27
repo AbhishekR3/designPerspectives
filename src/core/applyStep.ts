@@ -185,6 +185,11 @@ export class AppliedDraft implements StepEffect {
     return copy || (this.job.partial && !this.code.size) ? { undo: "all" } : { undo: "model", undoReason: noCopy };
   }
 
+  copyAt(): string | null {
+    const { copy } = this.state;
+    return copy?.there() ? copy.shown : null;
+  }
+
   /** What the apply wrote or removed in `architecture/`, relative to the project folder; a draft that went is its folder. */
   written(): string[] {
     const { main } = this.job;

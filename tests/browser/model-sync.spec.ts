@@ -57,15 +57,14 @@ test("a version in the URL that cannot be opened falls back to the main model wi
   // Edited in the open page: back to where it was.
   await openDiagram(page, "landscape");
   await page.evaluate(() => (window.location.hash = "#/d/components-api-application?m=draft%3Anope&c=base"));
-  await expect(page.getByTestId("error")).toContainText('Could not open draft "nope": No draft "nope"');
+  await expect(page.getByTestId("error")).toContainText('There is no draft "nope": it may have been applied or discarded.');
   await expect.poll(() => hash(page)).toBe("#/d/landscape");
   await expect(node(page, "atm")).toBeVisible();
 
   // On first load: the main model, with the diagram in the URL.
   await page.evaluate(() => window.history.replaceState(null, "", "#/d/landscape?m=draft%3Anope&c=base"));
   await page.reload();
-  await expect(page.getByTestId("error")).toContainText('Could not open draft "nope"');
-  await expect(page.getByTestId("error")).toContainText("Showing the main model.");
+  await expect(page.getByTestId("error")).toContainText('There is no draft "nope": it may have been applied or discarded. Showing the main model.');
   await expect(node(page, "atm")).toBeVisible();
   expect(await hash(page)).toBe("#/d/landscape");
   await expect(page.getByTestId("draft-main")).toHaveClass(/active/);
@@ -206,12 +205,12 @@ test("a draft discarded elsewhere does not take away a form with unsaved text; w
   await asked;
   await page.waitForTimeout(400);
   await expect(page.getByTestId("decision-context")).toHaveValue("Half a thought");
-  await expect(page.getByTestId("error")).toContainText("What you typed is still here, but it cannot be saved");
+  await expect(page.getByTestId("error")).toContainText('The draft "Plan" is gone: it was applied or discarded. What you typed is still here, but it cannot be saved');
 
   // Once the text is given up, the main model opens at once, and dp says why.
   await page.getByTestId("decision-cancel").click();
   await confirmDialog(page);
-  await expect(page.getByTestId("error")).toContainText("Showing the main model.");
+  await expect(page.getByTestId("error")).toContainText('The draft "Plan" is gone: it was applied or discarded. Showing the main model.');
   await expect(page.getByTestId("draft-main")).toHaveClass(/active/);
 });
 

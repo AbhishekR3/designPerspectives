@@ -271,10 +271,28 @@ describe("a code file that was changed since", () => {
     expect(fs.readFileSync(trash(s.dir, "apply-1", list.find((f) => f.path === "src/web.ts")!.before), "utf-8")).toBe("export const web = 1;\n");
 
     // Redo writes only the file that the undo changed. A file that a person puts back as the apply had it takes part again.
-    expect(redo(s)).toMatchObject({ draft: "removed", codeRestored: ["lib/new/search.ts"], codeLeft: [{ path: "src/old.bin" }, { path: "src/run.sh" }, { path: "src/web.ts" }] });
+    // They were changed before the undo, not after it: the words say no moment.
+    expect(redo(s)).toMatchObject({
+      draft: "removed",
+      codeRestored: ["lib/new/search.ts"],
+      codeLeft: [
+        { path: "src/old.bin", reason: "It does not hold what it held before the apply." },
+        { path: "src/run.sh", reason: "It is not there any more." },
+        { path: "src/web.ts", reason: "It does not hold what it held before the apply." },
+      ],
+    });
     fs.writeFileSync(code(s, "src/web.ts"), "export const web = 2;\n");
     expect(undo(s).codeRestored).toEqual(["lib/new/search.ts", "src/web.ts"]);
     expect(text(s, "src/web.ts")).toBe("export const web = 1;\n");
+  });
+
+  it("nor does a redo write over a file that somebody made where the apply had made one", () => {
+    const s = shop();
+    s.apply();
+    fs.writeFileSync(code(s, "lib/new/search.ts"), "mine\n");
+    undo(s);
+    expect(redo(s).codeLeft).toEqual([{ path: "lib/new/search.ts", reason: "There is a file with that name, and there was none before the apply." }]);
+    expect(text(s, "lib/new/search.ts")).toBe("mine\n");
   });
 
   it("nor is one written whose path leads somewhere else now", () => {

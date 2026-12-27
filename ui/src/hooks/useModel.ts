@@ -3,26 +3,18 @@ import { api, ApiError, madeIn, onComparedMissing, onForbidden, setContext } fro
 import { ratingsSent } from "../common/rateOne";
 import { dialogOpen, typingNow } from "../panels/formParts";
 import { inLens, lensOverlay, pickLens, savedLens } from "./useLens";
-import { addRecent, lensKey, readRecent, recentVersionsKey, storage, type RecentVersion } from "../preferences";
+import { addRecent, lensKey, lostApplyKey, readRecent, recentVersionsKey, storage, type RecentVersion } from "../preferences";
 import { isExport } from "../exportMode";
 import { errorMessage, errorsSoFar, notify, useErrorSlot, type ErrorAction } from "../common/notify";
-import { historyReport } from "../drafts/undoText";
+import { historyReport, lostApplyText } from "../drafts/undoText";
 import { fromHash, hashFor } from "./useNavigation";
 import { mayMove, versionKey, watchUnsaved } from "../common/unsavedRegistry";
+import { notShown, versionLabel } from "../common/versions";
 import type { Filter, OverlaySpec } from "../colourOverlays";
 import type { AppState, ChangeSet, Diagram, Selection, UndoneApply } from "../types";
 
 type Version = { model: string; compare: string | null };
 const versionKeyOf = (v: Version) => versionKey(v.model, v.compare);
-
-/** A model version in words, for messages ("draft "x"", "git version "main~2""). */
-export function versionLabel(ref: string): string {
-  if (ref === "main") return "the main model";
-  if (ref === "base") return "the draft's base";
-  if (ref.startsWith("draft:")) return `draft "${ref.slice("draft:".length)}"`;
-  if (ref.startsWith("ref:")) return `git version "${ref.slice("ref:".length)}"`;
-  return `"${ref}"`;
-}
 
 /** Whether a version is compared with a draft, which anyone may discard or apply meanwhile. */
 const comparesDraft = (v: Version): boolean => !!v.compare?.startsWith("draft:");
@@ -146,6 +138,16 @@ export function useModel(p: {
     }
   };
 
+  const toldLost = useRef(0);
+  /** Say once that an apply cannot be undone any more. The browser remembers it: the server names it in every state until it is stopped. */
+  const tellLost = (s: AppState) => {
+    const key = lostApplyKey(s.root, s.me?.name);
+    if (!s.lostApply || s.lostApply.at === toldLost.current || storage.get(key) === String(s.lostApply.at)) return;
+    toldLost.current = s.lostApply.at;
+    storage.set(key, String(s.lostApply.at));
+    notify.report(lostApplyText(s.lostApply));
+  };
+
   /** Load diagram `k` under ticket `ep`; shown only if nothing newer was asked for meanwhile. */
   const fetchDiagram = useCallback(async (k: string, ep: number) => {
     const my = ++diagSeq.current;
@@ -205,6 +207,7 @@ export function useModel(p: {
       setChanges(ch);
       committed.current = versionKeyOf(v);
       if (!started.current) start(s, v);
+      tellLost(s);
       if (keyRef.current) await fetchDiagram(keyRef.current, ep);
       return s;
     } catch (e) {
@@ -279,8 +282,8 @@ export function useModel(p: {
           keyRef.current = prev.key;
           setKey(prev.key);
         }
-        const what = model !== prev.v.model || !compare ? `open ${versionLabel(model)}` : `compare with ${versionLabel(compare)}`;
-        setError(`Could not ${what}: ${errorMessage(e)}`);
+        const [what, ref] = model !== prev.v.model || !compare ? (["open", model] as const) : (["compare with", compare] as const);
+        setError(notShown(what, ref, errorMessage(e), stateRef.current?.drafts));
         // Requests of the version shown before were dropped by this switch: load it again.
         void refresh().catch(() => undefined);
       }
@@ -364,7 +367,7 @@ export function useModel(p: {
       if (v.model !== "main" && v.compare) {
         try {
           await endComparison();
-          setError(`Could not open ${versionLabel(v.compare)}: ${errorMessage(e)}. Showing ${versionLabel(v.model)} without a comparison.`);
+          setError(`${notShown("open", v.compare, errorMessage(e))} Showing ${versionLabel(v.model)} without a comparison.`);
           return;
         } catch (again) {
           if (!unopenable(again)) {
@@ -375,7 +378,7 @@ export function useModel(p: {
       }
       applyVersion({ model: "main", compare: null });
       if (keyRef.current) replaceHash(hashFor(keyRef.current, "main", null));
-      setError(`Could not open ${versionLabel(v.model !== "main" ? v.model : v.compare!)}: ${errorMessage(e)}. Showing the main model.`);
+      setError(`${notShown("open", v.model !== "main" ? v.model : v.compare!, errorMessage(e))} Showing the main model.`);
     }
     try {
       await refresh();
@@ -439,7 +442,9 @@ export function useModel(p: {
         } catch (e) {
           setError(errorMessage(e));
         }
-        const now = await refresh().catch(() => null);
+        let now = await refresh().catch(() => null);
+        // A step taken right after this one took over the reload: the drafts are asked for apart, for the button of the notice.
+        if (applied && !now && !left.current) now = await api.state().catch(() => null);
         if (applied) tell(dir, applied, had, now);
       } finally {
         endFlight();
@@ -506,7 +511,7 @@ export function useModel(p: {
         // The version shown is gone (a draft discarded elsewhere): back to the main model.
         // Not over a form that this would close with unsaved text in it: that stays, until the text is given up.
         if (!busy() && v.model !== "main") {
-          const said = `Could not open ${versionLabel(v.model)}: ${why}.`;
+          const said = notShown("open", v.model, why, cur.drafts);
           if (mayMove({ version: versionKey("main", null) })) {
             heldBack = false;
             await switchVersion("main", null);

@@ -1,6 +1,7 @@
 /** The words about undoing the apply of a draft: before it, and after an undo or a redo. */
 import { describe, expect, it } from "vitest";
-import { historyReport, undoBefore, undoModelOnly } from "../../ui/src/drafts/undoText.js";
+import { historyReport, lostApplyText, undoBefore, undoModelOnly } from "../../ui/src/drafts/undoText.js";
+import { APPLIES_KEPT } from "../../src/core/recovery.js";
 import type { UndoneApply } from "../../src/shared/types.js";
 
 const applied = (over: Partial<UndoneApply> = {}): UndoneApply => ({ title: "Payments split", draft: "restored", codeRestored: [], codeLeft: [], threadsRestored: 0, ...over });
@@ -59,11 +60,26 @@ describe("after a redo", () => {
   });
 });
 
+describe("after a change outside dp", () => {
+  it("says that the apply cannot be undone any more, and where the copy is while there is one", () => {
+    const what = 'the apply of draft "Plan"';
+    const first = 'Files of the model were changed outside dp, so the apply of draft "Plan" cannot be undone here any more.';
+    expect(lostApplyText({ what, copy: null, at: 1 })).toBe(first);
+    expect(lostApplyText({ what, copy: ".dp/trash/apply-3", at: 1 })).toBe(
+      `${first}\nA copy of what it took away is in .dp/trash/apply-3. The file apply.json there says how to bring it back by hand.`,
+    );
+  });
+});
+
 describe("in the Apply dialog", () => {
   it("says what Undo brings back", () => {
-    expect(undoBefore(false, true)).toContain("Undo brings back the model, the draft, the code files that nobody changed since and the comments deleted with it, as long as dp keeps running.");
+    expect(undoBefore(false, true)).toContain("Undo brings back the model, the draft, the code files that nobody changed since and the comments deleted with it, as long as dp keeps running");
     expect(undoBefore(false, false)).toContain("Undo brings back the model, the draft and the comments deleted with it");
     expect(undoBefore(true, false)).toContain("The draft is not deleted.");
+  });
+  it("says that only the last applies can bring a draft back that goes", () => {
+    for (const code of [true, false]) expect(undoBefore(false, code)).toMatch(new RegExp(` and this is one of the last ${APPLIES_KEPT} applies\\.$`));
+    expect(undoBefore(true, false)).toMatch(/as long as dp keeps running\.$/); // it stays
   });
   it("says why only the model will come back", () => {
     expect(undoModelOnly(".dp/trash must be a plain folder")).toBe("Undo will bring back the model and the comments, not the draft or the code files: .dp/trash must be a plain folder.");

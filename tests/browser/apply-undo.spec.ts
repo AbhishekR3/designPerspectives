@@ -1,7 +1,9 @@
 /** After the apply of a draft is undone or done again in the UI: what the notice says, what comes back on screen, and its button. */
 
+import fs from "node:fs";
+import path from "node:path";
 import type { Page } from "@playwright/test";
-import { api, expect, openDiagram, test, waitUntil, type Server } from "./fixtures.js";
+import { api, expect, node, openDiagram, test, waitUntil, type Server } from "./fixtures.js";
 
 async function call(server: Server, method: string, p: string, body?: unknown, draft?: string): Promise<any> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -43,6 +45,52 @@ test("undo of an apply says that the draft and the comment are back and offers t
   await expect(page.getByTestId("draft-banner")).toContainText("Draft: Payments split");
   await expect(report(page)).toHaveCount(0);
   await expect(page.getByTestId("draft-plan")).toBeFocused();
+});
+
+test("a second undo right after it does not take the button of the notice away", async ({ page, server }) => {
+  await call(server, "PATCH", "/elements/atm", { description: "Main words" });
+  const id = (await call(server, "POST", "/drafts", { title: "Plan" })).id as string;
+  await call(server, "PATCH", "/elements/mainframe-banking-system", { description: "Draft words" }, id);
+  await call(server, "POST", `/drafts/${id}/apply`);
+  await openDiagram(page, "landscape");
+  await expect(page.getByTestId("undo")).toBeEnabled();
+  // The view is slow to come: the second step is taken before the first one's reload is there.
+  await page.route("**/api/state", async (r) => {
+    await new Promise((done) => setTimeout(done, 400));
+    await r.continue();
+  });
+  const undone = page.waitForResponse((r) => r.url().endsWith("/api/undo"));
+  await page.getByTestId("undo").click();
+  await undone;
+  await page.getByTestId("undo").click();
+  await expect(report(page)).toContainText('The apply of "Plan" is undone.');
+  await expect(page.getByTestId("undo")).toBeDisabled(); // both are taken
+  await report(page).getByRole("button", { name: "Open the draft" }).click();
+  await expect(page.getByTestId("draft-banner")).toContainText("Draft: Plan");
+});
+
+test("when a file of the model changed outside dp, Undo writes nothing and the page says once where the copy of the apply is", async ({ page, server }) => {
+  const id = (await call(server, "POST", "/drafts", { title: "Plan" })).id as string;
+  await call(server, "PATCH", "/elements/atm", { description: "Draft words" }, id);
+  await call(server, "POST", `/drafts/${id}/apply`);
+  await openDiagram(page, "landscape");
+  await expect(page.getByTestId("undo")).toBeEnabled();
+  const file = path.join(server.root, "architecture", "workspace.json");
+  const changed = fs.readFileSync(file, "utf-8").replace("Draft words", "Words of an editor");
+  fs.writeFileSync(file, changed);
+
+  await page.getByTestId("undo").click();
+  await expect(report(page)).toContainText('Files of the model were changed outside dp, so the apply of draft "Plan" cannot be undone here any more.');
+  await expect(report(page)).toContainText(".dp/trash/apply-1");
+  await expect(page.getByTestId("undo")).toBeDisabled();
+  expect(fs.readFileSync(file, "utf-8")).toBe(changed);
+  expect(fs.existsSync(path.join(server.root, ".dp", "trash", "apply-1", "draft", "draft.json"))).toBe(true);
+
+  await report(page).getByRole("button", { name: "Dismiss" }).click();
+  await page.reload();
+  await expect(page.getByTestId("undo")).toBeDisabled();
+  await expect(node(page, "atm")).toBeVisible();
+  await expect(report(page)).toHaveCount(0);
 });
 
 test("the notice is a live region that is there before it, and dismissing it gives the focus back", async ({ page, server }) => {

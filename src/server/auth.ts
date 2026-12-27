@@ -470,9 +470,9 @@ function draftRight(who: Who, has: (p: ProjectPermission) => boolean, base: "dra
 /**
  * Null if `who` may do `action` on the version `ref`; otherwise the reason, which names the missing permission. `author`:
  * the author of the draft concerned (the one `ref` names for edit and code, the one in the path for draft.edit and
- * draft.discard).
+ * draft.discard). `hint`: what the refusal of a permission adds, in place of its own hint (`HINTS`).
  */
-export function decide(action: Action | undefined, who: Who, ref: string, author?: string | null): string | null {
+export function decide(action: Action | undefined, who: Who, ref: string, author?: string | null, hint?: string): string | null {
   if (action === "open") return null;
   const project = heldProject(who);
   const has = (p: ProjectPermission) => project.includes(p);
@@ -509,7 +509,7 @@ export function decide(action: Action | undefined, who: Who, ref: string, author
     if (ref !== "main") return "Proposals without a draft are filed on main. Inside a draft you need the draft's rights.";
     return has("decision.propose") ? null : needPermission("decision.propose", who);
   }
-  return has(action) ? null : needPermission(action, who);
+  return has(action) ? null : needPermission(action, who, hint);
 }
 
 /**

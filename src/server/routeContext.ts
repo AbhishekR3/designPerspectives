@@ -236,6 +236,8 @@ export function state(
     styles: Object.fromEntries(Object.entries(sc.styles).map(([k, v]) => [k, styleData(v) as Style])),
     canUndo: steps("undo", editable?.undoStack),
     canRedo: steps("redo", editable?.redoStack),
+    // Not for a person with a rule: it can have been about a part they cannot see.
+    ...(!sight && src === project && can.applyDraft && project.lostApply ? { lostApply: project.lostApply } : {}),
     ...shownCodeRoot(project, access),
     sections: [...SECTIONS],
     readOnly: !can.editThis,
