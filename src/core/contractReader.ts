@@ -10,6 +10,9 @@
  * - **Remembered.** What a text says does not change, so the answers are kept between runs by the sha256 of the text (`ContractMemo`), at
  *   most MEMO_BYTES of them: the findings are asked for after every edit. The document is not kept, it takes about 33 times the room of
  *   its text. The files themselves are read again each time: only their text says that nothing changed.
+ * - **With an end.** A file made for it can take minutes to compare, and everybody waits for the one server. So each run has a time after
+ *   which nothing more is looked at (`isOver`): the caller's budget, and RUN_MS_MAX for a check on the command line. What was not reached
+ *   is `not-checked`, which is no "as it was".
  *
  * The fingerprint is of the text as it is, not of the masked one: a mask that changes would read as a contract that changed. No value of
  * a contract is ever given back, only names of fields, their types and paths.
@@ -89,6 +92,10 @@ interface Kept {
 }
 
 const MEMO_BYTES = 8 * 1024 * 1024;
+/** How long a run without a budget goes on (milliseconds). */
+const RUN_MS_MAX = 60_000;
+/** Why something was not looked at when the time was over. */
+export const STOPPED = "dp stopped before it got to this";
 
 /** What the contract texts said that were looked at last, by the sha256 of each. The ones that were not asked for the longest go first. */
 export class ContractMemo {
@@ -219,6 +226,10 @@ export class ContractReader implements ContractFiles {
   readonly closed: string | null;
   private readonly texts = new Map<string, ContractText | NoLook>();
   private readonly examples = new Map<string, ContractText>();
+  private readonly now: () => number;
+  private readonly ms: number;
+  /** When the time is over; it starts anew when the files are read, so a slow disk leaves time to compare what it gave. */
+  private end: number | null = null;
 
   /** `files`: the ones that will be asked for, which are read together. Another one is read when it is asked for. */
   constructor(
@@ -227,6 +238,16 @@ export class ContractReader implements ContractFiles {
     private readonly memo: ContractMemo = MEMO,
   ) {
     this.closed = "problem" in code ? code.problem : code.source.hasRoot ? null : (code.source.off ?? "There is no code folder.");
+    const budget = "problem" in code ? undefined : code.budget;
+    this.now = budget?.now ?? (() => performance.now());
+    this.ms = budget?.ms ?? RUN_MS_MAX;
+  }
+
+  /** Whether the time for this run is over: nothing more is to be looked at. */
+  isOver(): boolean {
+    const now = this.now();
+    this.end ??= now + this.ms;
+    return now >= this.end;
   }
 
   /** The text of a file, or why it is not there to look at. */
@@ -278,14 +299,14 @@ export class ContractReader implements ContractFiles {
         if (no) texts.set(file, no);
         else open.push(file);
       }
-      const now = budget?.now ?? (() => performance.now());
-      const end = budget ? now() + budget.ms : Infinity;
+      this.end = this.now() + this.ms;
       // The texts are kept until the run is over, so there is always a limit.
       for (const [file, text] of readFiles(source, open, budget?.bytes ?? READ_MANY_MAX_BYTES)) {
         texts.set(file, text === null ? whyNoText(source, file) : new ContractText(text, memo));
-        if (budget && now() >= end) break;
+        if (this.isOver()) break;
       }
-      for (const file of open) if (!texts.has(file)) texts.set(file, notChecked("dp stopped before it got to this file"));
+      this.end = null;
+      for (const file of open) if (!texts.has(file)) texts.set(file, notChecked(`${STOPPED} file`));
     });
   }
 }

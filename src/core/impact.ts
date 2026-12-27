@@ -32,8 +32,8 @@
  */
 
 import { byText } from "./contractCanon.js";
-import { CONTRACT_KEY, contractKey, isContractKind, storedContracts, storedMarks } from "./contractData.js";
-import type { ContractOperation } from "./contractShape.js";
+import { CONTRACT_KEY, contractKey, isContractKind, pointerKey, storedContracts, storedMarks, type ContractIdentity } from "./contractData.js";
+import { operationFinder, type ContractOperation } from "./contractShape.js";
 import type { Snapshot } from "./diff.js";
 import { endpointKey, operationsFor } from "./endpoints.js";
 import { ACCESS_KEY, accessOf, buildIndex, DATA_KEY, ENDPOINTS_KEY, EXAMPLE_KEY, FORMAT_KEY, getJson, type Index } from "./modelEdits.js";
@@ -41,7 +41,7 @@ import { accessFacts, containerOf, groupBy, isInside, isWholeSystem, namesQueue,
 import { inContainer, topicsOf, type TopicUse } from "./topics.js";
 import { isObj, str } from "./util.js";
 import type { Relationship } from "./workspace.js";
-import { operationWords } from "../shared/contractText.js";
+import { operationOfPointer } from "../shared/contractText.js";
 import { accessWords } from "../shared/dataAccess.js";
 import type { ConsumersToTell, ContractRef, Endpoint } from "../shared/types.js";
 
@@ -51,6 +51,8 @@ export interface ContractFiles {
   operations: (ref: ContractRef) => readonly ContractOperation[] | null;
   /** The fingerprint of one operation, schema or sample (for `openapi` the pointer is always there); null when there is none. */
   fingerprint: (ref: ContractRef) => string | null;
+  /** Whether the time to look at files is over: what is asked from then on is not told of. */
+  isOver?: () => boolean;
 }
 
 /** One line that uses what a contract describes. */
@@ -104,8 +106,7 @@ export const endpointWords = ({ method, path }: Endpoint): string => (method ===
 
 /** The operation that a contract points at, as its pointer says it. */
 function operationOf(pointer: string): ContractOperation {
-  const [method = "", ...path] = (operationWords(pointer) ?? "").split(" ");
-  return { method, path: path.join(" "), pointer, bases: [] };
+  return { ...(operationOfPointer(pointer) ?? { method: "", path: "" }), pointer, bases: [] };
 }
 
 /** A line that uses something with the end it starts from. */
@@ -305,7 +306,7 @@ export class ImpactIndex {
     let use = this.files.get(key);
     if (!use) {
       const all = this.operations(ref);
-      const only = ref.pointer ? (all?.find((op) => op.pointer === ref.pointer) ?? operationOf(ref.pointer)) : null;
+      const only = ref.pointer ? ((all && operationFinder(all)(ref.pointer)) ?? operationOf(ref.pointer)) : null;
       const known = all ?? NONE;
       let named = this.matchers.get(known);
       if (!named) this.matchers.set(known, (named = operationsFor(known)));
@@ -314,6 +315,12 @@ export class ImpactIndex {
       this.files.set(key, (use = { only, all, named }));
     }
     return use;
+  }
+
+  /** The operations of an OpenAPI contract's file that an endpoint is about, whatever the contract points at; null when it cannot be read. */
+  inFile(ref: ContractRef, endpoint: Endpoint): readonly ContractOperation[] | null {
+    const { all, named } = this.file({ ...ref, pointer: undefined });
+    return all && named(endpoint);
   }
 
   /** The operations of an OpenAPI contract that endpoints name, and the endpoints that name none of the file. */
@@ -486,6 +493,11 @@ export function consumersToTell(before: Pick<Snapshot, "workspace">, after: Pick
 
   /** Whether a line says something else about data than it did, or of something else. */
   let dataChanged = false;
+  /** The lines that have a contract of a file now, by the contract. */
+  const holding = groupBy(
+    [...b.relationships.values()].flatMap((r) => (r.properties?.[CONTRACT_KEY] ? storedContracts(r).flatMap((ref) => (ref.file === undefined ? [] : [{ r, key: contractKey(ref) }])) : [])),
+    (x) => x.key,
+  );
   for (const r of a.relationships.values()) {
     const now = b.relationships.get(r.id);
     if (valueOf(r, ACCESS_KEY) !== valueOf(now, ACCESS_KEY) || (valueOf(r, ACCESS_KEY) && (r.sourceId !== now?.sourceId || r.destinationId !== now.destinationId))) dataChanged = true;
@@ -500,6 +512,8 @@ export function consumersToTell(before: Pick<Snapshot, "workspace">, after: Pick
         if (keys.has(key)) continue;
         const why = has.some((x) => x.kind === ref.kind && !old.has(contractKey(x))) ? "the contract was changed" : "the contract was removed";
         const impact = was.of(r, ref);
+        // Another line says the same of the same service: the contract only went there.
+        if (holding.get(key)?.some((x) => is.of(x.r, ref).producers.some((p) => impact.producers.includes(p)))) continue;
         tellOf(impact, producerOf(was, r, impact), ref.file ?? "the example data", why, (u) => u.relationshipId !== r.id, true);
       }
     }
@@ -579,21 +593,37 @@ export function consumersToTell(before: Pick<Snapshot, "workspace">, after: Pick
   if (code) {
     /** The model as it is with the file as it was: who used an operation that is gone. */
     const wasInFile = new ImpactIndex(b, code.before.operations, heldFacts(b));
-    for (const r of b.relationships.values()) {
+    const marks = new Map<string, ReadonlySet<string>>();
+    /** Whether somebody checked something on a line as it is now. */
+    const isChecked = (line: string, ref: ContractRef, hash: string): boolean => {
+      let known = marks.get(line);
+      const keyOf = (x: ContractIdentity): string => contractKey({ ...x, pointer: pointerKey(x.kind, x.pointer) });
+      if (!known) marks.set(line, (known = new Set(storedMarks(b.relationships.get(line)).map((m) => `${keyOf(m)} ${m.hash}`))));
+      return known.has(`${keyOf(ref)} ${hash}`);
+    };
+    const isOver = (): boolean => !!(code.before.isOver?.() || code.after.isOver?.());
+    files: for (const r of b.relationships.values()) {
       if (!r.properties?.[CONTRACT_KEY]) continue;
       const old = new Set(storedContracts(a.relationships.get(r.id)).map(contractKey));
       for (const ref of storedContracts(r)) {
         if (ref.file === undefined || !isContractKind(ref.kind) || !old.has(contractKey(ref))) continue;
         const isApi = ref.kind === "openapi";
         const now = is.of(r, ref);
+        // An operation whose parameters are called something else is told of once, by the name it has now.
+        const told = new Set<string>();
+        const oncePerLine = (u: ContractUser, op: ContractOperation): boolean => {
+          const key = `${u.relationshipId} ${pointerKey(ref.kind, op.pointer)}`;
+          return !told.has(key) && !!told.add(key);
+        };
         const users: { u: ContractUser; op?: ContractOperation }[] = isApi
-          ? [now, wasInFile.of(r, ref)].flatMap((x) => x.users.flatMap((u) => u.operations.map((op) => ({ u, op }))))
+          ? [now, wasInFile.of(r, ref)].flatMap((x) => x.users.flatMap((u) => u.operations.filter((op) => oncePerLine(u, op)).map((op) => ({ u, op }))))
           : now.users.map((u) => ({ u }));
         for (const { u, op } of users) {
           const one: ContractRef = op ? { ...ref, pointer: op.pointer } : ref;
           const [x, y] = [code.before.fingerprint(one), code.after.fingerprint(one)];
+          if (isOver()) break files;
           if (x === null || x === y) continue;
-          if (y !== null && storedMarks(b.relationships.get(u.relationshipId)).some((m) => contractKey(m) === contractKey(one) && m.hash === y)) continue;
+          if (y !== null && isChecked(u.relationshipId, one, y)) continue;
           const why = y === null ? `it is not in ${ref.file} any more, or dp cannot read it there` : `${ref.file} says something else about it`;
           for (const what of op ? [endpointWords(op)] : usedBy(u, ref.file)) tell(producerOf(is, r, now), what, why, [u], now.cannotTell.length);
         }

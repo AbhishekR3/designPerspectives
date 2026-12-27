@@ -18,6 +18,14 @@ export function operationWords(pointer: string | undefined): string | null {
   return `${parts[3]!.toUpperCase()} ${pointerPart(parts[2]!)}`;
 }
 
+/** The operation that a pointer into an OpenAPI file leads to, as a method and a path; null for any other pointer. */
+export function operationOfPointer(pointer: string | undefined): { method: string; path: string } | null {
+  const words = operationWords(pointer);
+  if (words === null) return null;
+  const space = words.indexOf(" ");
+  return { method: words.slice(0, space), path: words.slice(space + 1) };
+}
+
 /** What a contract is of, in a few words: "POST /api/orders (response)", "schemas/order.json /definitions/Order (message)", "the example data". A text of the model, on one line. */
 export function contractWords(ref: Named): string {
   const operation = ref.kind === "openapi" ? operationWords(ref.pointer) : null;
@@ -50,8 +58,13 @@ export const firstOf = (list: readonly string[], most = SHOWN, between = "; "): 
 
 /** A part of a contract within a sentence: "response 200", "the request body". */
 const partWords = (part: string): string => (/^response \S/.test(part) ? part : `the ${part || "contract"}`);
+/** A parameter of the path goes by its place, "$1" (contractShape.ts): what it is called there is no part of a call. */
+const inPath = (part: string, path: string): string | null => {
+  const at = part === "request path" ? /^\$(\d+)$/.exec(path) : null;
+  return at && `parameter ${at[1]} of the path`;
+};
 /** A field where it is: `"items[].id" in response 200`. */
-const fieldWords = (part: string, path: string): string => (path === "" ? partWords(part) : `"${path}" in ${partWords(part)}`);
+const fieldWords = (part: string, path: string): string => inPath(part, path) ?? (path === "" ? partWords(part) : `"${path}" in ${partWords(part)}`);
 const typeWords = (type: string | undefined): string => (type ?? "?").replaceAll("|", " or ");
 
 /** One change that breaks a consumer: `"total" is gone from response 200`. */
@@ -68,7 +81,11 @@ export const contractChangesText = (changes: readonly ContractChange[]): string 
 /** Fields that are new, gone or of another type (`fieldsApart` in src/core/contractFields.ts), as sentences; "" when there are none. */
 export function fieldsApartText({ added, gone, changed }: { added: readonly string[]; gone: readonly string[]; changed: readonly string[] }): string {
   // A sample has one part, so its name says nothing.
-  const name = (field: string): string => field.replace(/^sample /, "").trim() || "the whole";
+  const name = (field: string): string =>
+    field
+      .replace(/^sample /, "")
+      .replace(/^request path \$(\d+)$/, "parameter $1 of the path")
+      .trim() || "the whole";
   const say = (what: string, list: readonly string[]): string[] => (list.length ? [`${what}: ${firstOf(list.map(name))}.`] : []);
   return [...say("New", added), ...say("Gone", gone), ...say("Of another type", changed)].join(" ");
 }

@@ -5,8 +5,9 @@ import { updateElement } from "../../src/core/modelEdits.js";
 import { Project } from "../../src/core/project.js";
 import { presetRoles, saveRoles } from "../../src/core/roles.js";
 import { PROJECT_PERMISSIONS, type RoleDef } from "../../src/shared/permissions.js";
-import type { HomeNotices, Notice, NoticeList } from "../../src/shared/types.js";
+import type { HomeNotices, HomeSummary, Notice, NoticeList } from "../../src/shared/types.js";
 import { checkedShop, mark, openApi, PAYMENTS, put, write } from "./contractFixture.js";
+import { writeIntake } from "./findingsFixture.js";
 import { client, ok, ROLE_USERS, writeTestUsers, type Client } from "./helpers.js";
 
 /** `POST /api/payments` answers without `total`: a break for Web and App. */
@@ -63,6 +64,17 @@ describe("a contract that changed, with sign-in off", () => {
     const other = client(brokenShop());
     await ok(other.patch("/api/rules-settings", { overrides: { "contract/breaking": { off: true } } }));
     expect(await contracts(other)).toEqual([]);
+  });
+
+  it("goes when the import form closes the file, which changes neither the model nor the file", async () => {
+    const dir = brokenShop();
+    const c = client(dir);
+    const onHome = async (): Promise<number> => ((await ok(c.get("/api/home"))) as HomeSummary).projects[0]!.problems.warnings;
+    expect(await contracts(c)).toHaveLength(2);
+    const before = await onHome();
+    writeIntake(dir, { mustNotOpen: ["api/**"] });
+    expect(await contracts(c)).toEqual([]);
+    expect(await onHome()).not.toBe(before);
   });
 
   it("is among the home page's keys", async () => {

@@ -21,6 +21,8 @@ const op = (text: string): ContractOperation => {
   return { method, path, pointer: pointer(text), bases: ["/v1"] };
 };
 const OPERATIONS = ["GET /orders", "GET /orders/{id}", "POST /orders"].map(op);
+/** A pointer without the names of the parameters. */
+const unnamed = (at: string): string => at.replace(/\{[^}]*\}/g, "{}");
 /** The files of the tests: only api.json can be read. */
 const readFile = (ref: ContractRef): readonly ContractOperation[] | null => (ref.file === "api.json" ? OPERATIONS : null);
 
@@ -349,10 +351,9 @@ describe("consumersToTell", () => {
       const list = Object.keys(prints).flatMap((k) => (k.startsWith(`${ref.file} `) ? [op(k.slice(k.indexOf(" ") + 1))] : []));
       return list.length ? list : null;
     },
+    // As the reader does it: what a parameter is called makes no other operation.
     fingerprint: (ref) =>
-      Object.entries(prints).find(
-        ([k]) => k === ref.file || (ref.pointer && k === `${ref.file} ${OPS([op(k.slice(k.indexOf(" ") + 1))])[0]}` && op(k.slice(k.indexOf(" ") + 1)).pointer === ref.pointer),
-      )?.[1] ?? null,
+      Object.entries(prints).find(([k]) => k === ref.file || (ref.pointer && k.startsWith(`${ref.file} `) && unnamed(pointer(k.slice(k.indexOf(" ") + 1))) === unnamed(ref.pointer)))?.[1] ?? null,
   });
   const tell = (a: Parts, b: Parts, code?: { before: ContractFiles; after: ContractFiles }): ConsumersToTell[] => consumersToTell({ workspace: model(a) }, { workspace: model(b) }, code);
   /** In short: "producer: what (why) -> the lines". */
@@ -401,6 +402,18 @@ describe("consumersToTell", () => {
     // Nobody is known to use it, and somebody may.
     expect(said(tell(shop(call("web", "api", ["GET /orders"], ref), app()), shop(web("GET /orders"), app())))).toEqual(["API: api.json (the contract was removed) -> ? +1"]);
     expect(tell(shop(call("web", "api", ["GET /orders"], ref)), shop(web("GET /orders")))).toEqual([]);
+  });
+
+  test("a contract that another relationship of the same service has now asks nothing of anybody", () => {
+    const ref = { ...API, pointer: pointer("GET /orders") };
+    const [on, off] = [(from: string) => call(from, "api", ["GET /orders"], ref), (from: string) => call(from, "api", ["GET /orders"])];
+    expect(tell(shop(on("web"), off("app")), shop(off("web"), on("app")))).toEqual([]);
+    // The relationship is drawn anew, and has another ID.
+    const again = { ...on("web"), id: "web--api-2" };
+    expect(tell(shop(on("web"), off("app")), shop(again, off("app")))).toEqual([]);
+    // Another service that has it is no help to those who call this one.
+    const parts = (...lines: Obj[]): Parts => ({ containers: boxes("web", "app", "api", "other"), lines });
+    expect(said(tell(parts(on("web"), off("app")), parts(off("web"), off("app"), call("web", "other", ["GET /orders"], ref))))).toEqual(["API: GET /orders (the contract was removed) -> app--api"]);
   });
 
   test("a line that is gone with its contract; a line that is new or gone is not told", () => {
@@ -457,6 +470,18 @@ describe("consumersToTell", () => {
     test("an operation that is gone from the file", () => {
       const after = files({ "api.json POST /orders": "1:p" });
       expect(said(tell(parts, parts, { before: was, after }))).toEqual(["API: GET /orders (it is not in api.json any more, or dp cannot read it there) -> app--api, web--api"]);
+    });
+
+    test("a parameter of the path that is called something else tells nobody, and a change made with it does", () => {
+      const at = shop(call("web", "api", ["GET /orders/{id}"], API), app("GET /orders/:id"));
+      const old = files({ "api.json GET /orders/{id}": "1:a" });
+      expect(tell(at, at, { before: old, after: files({ "api.json GET /orders/{orderId}": "1:a" }) })).toEqual([]);
+      expect(said(tell(at, at, { before: old, after: files({ "api.json GET /orders/{orderId}": "1:b" }) }))).toEqual([
+        "API: GET /orders/{orderId} (api.json says something else about it) -> app--api, web--api",
+      ]);
+      // The same with a contract about that one operation.
+      const one = shop(call("web", "api", ["GET /orders/{id}"], { ...API, pointer: pointer("GET /orders/{id}") }), app("GET /orders/:id"));
+      expect(tell(one, one, { before: old, after: files({ "api.json GET /orders/{orderId}": "1:a" }) })).toEqual([]);
     });
 
     test("nobody who marked it as it is now is told, nor of a contract or an operation that is new", () => {

@@ -39,7 +39,7 @@ export function consumersOfChange(before: Version, after: Version, code?: () => 
       return !(text instanceof ContractText) && text.state === "not-checked";
     };
     // The same holds for one file: what dp may not open now, or did not get to, is not told of.
-    const old: ContractFiles = { operations: was.operations, fingerprint: (ref) => (notLookedAt(ref) ? null : was.fingerprint(ref)) };
+    const old: ContractFiles = { operations: was.operations, fingerprint: (ref) => (notLookedAt(ref) ? null : was.fingerprint(ref)), isOver: () => was.isOver() };
     return consumersToTell(before, after, { before: old, after: is });
   });
 }

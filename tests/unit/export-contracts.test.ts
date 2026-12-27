@@ -51,7 +51,7 @@ describe("contracts in a static export", () => {
     const { files } = await runExport(shop());
     const answer = readAnswers(files).answers.get("/findings") as FindingsResponse;
     expect(answer.findings.filter((f) => f.rule.startsWith("contract/"))).toEqual([]);
-    expect(answer.notChecked.find((n) => n.rules.includes("contract/unchecked"))?.reason).toContain("contracts were not compared");
+    expect(answer.notChecked.find((n) => n.rules.includes("contract/unchecked"))?.reason).toBe("A static export does not hold who checked a contract, so contracts were not compared.");
   });
 
   it("leaves neither file name nor pointer with --without contracts, and says nothing of states", async () => {

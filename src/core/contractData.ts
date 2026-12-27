@@ -15,11 +15,13 @@
  * read with what it says of itself, and kept as it is. Fields dp does not know are kept too. Writing the same list gives the same
  * bytes: fixed fields first, the fields of a mark sorted, the marks in the order of their identity.
  *
- * This module imports only util.ts and shared types, so modelEdits.ts, modelUnits.ts, workspace.ts and validate.ts can all use
+ * This module imports only util.ts, endpoints.ts (pure) and shared types, so modelEdits.ts, modelUnits.ts, workspace.ts and validate.ts can all use
  * it without an import cycle.
  */
 
+import { endpointKey } from "./endpoints.js";
 import { inlineJson, isObj, ONE_LINE_BAD, sha1, type Obj } from "./util.js";
+import { operationOfPointer } from "../shared/contractText.js";
 import {
   CONTRACT_DIRECTIONS,
   CONTRACT_FIELD_PATH_MAX,
@@ -61,6 +63,12 @@ export const contractKey = (ref: ContractIdentity): string => JSON.stringify([re
 
 /** The identity as a short ID: 16 hex characters. */
 export const contractId = (ref: ContractIdentity): string => sha1(contractKey(ref)).slice(0, 16);
+
+/** What a pointer leads to, as one text to compare: an operation of an OpenAPI file is the same whatever the parameters of its path are called. Any other pointer is itself. */
+export function pointerKey(kind: string, pointer = ""): string {
+  const operation = kind === "openapi" ? operationOfPointer(pointer) : null;
+  return operation ? endpointKey(operation) : pointer;
+}
 
 /** The key of a mark as a unit of the model (modelUnits.ts). */
 export const markKey = (relationship: string, mark: ContractIdentity): string => `seen:${relationship}:${contractId(mark)}`;
@@ -186,7 +194,7 @@ export function contractFiles(r: Holder | null | undefined): string[] {
 export function coversMark(c: ContractRef, on: string, mark: ContractIdentity, marked: string): boolean {
   if (c.kind !== mark.kind || (c.file ?? "") !== (mark.file ?? "")) return false;
   if (c.direction !== undefined && c.direction !== mark.direction) return false;
-  if ((c.pointer ?? "") !== (mark.pointer ?? "") && (c.pointer || c.kind === "jsonschema")) return false;
+  if ((c.pointer || c.kind === "jsonschema") && pointerKey(c.kind, c.pointer) !== pointerKey(c.kind, mark.pointer)) return false;
   return mark.file !== undefined || c.kind !== "sample" || (mark.line ?? marked) === on;
 }
 
@@ -271,6 +279,18 @@ export function storedMarks(r: Holder | null | undefined): StoredMark[] {
     out.push(m);
   }
   return out;
+}
+
+/** The marks on a relationship to compare with, the first CONTRACT_MARKS_MAX of them: of one whose list of fields is longer than dp writes it, only the fingerprint counts. */
+export function marksToCompare(r: Holder | null | undefined): StoredMark[] {
+  return storedMarks(r)
+    .slice(0, CONTRACT_MARKS_MAX)
+    .map((m) => {
+      const paths = Object.values(m.fields ?? {}).flatMap((part) => Object.keys(part));
+      if (paths.length <= CONTRACT_FIELDS_MAX && paths.every((p) => p.length <= CONTRACT_FIELD_PATH_MAX)) return m;
+      const { fields: _, ...rest } = m;
+      return { ...rest, cut: true } as StoredMark;
+    });
 }
 
 /** The stored form of one mark: known fields first in a fixed order, its fields sorted, then unknown fields as they were. */

@@ -7,8 +7,6 @@
  * (Wave 19, SEC-04), cached for that rule.
  */
 
-import fs from "node:fs";
-import path from "node:path";
 import { versionRefs, type RefSources } from "./attachmentRefs.js";
 import { AttachmentStore, attachmentsPath } from "./attachments.js";
 import { checklistPath, ChecklistStore, wrongAssumptionIds } from "./checklist.js";
@@ -18,7 +16,8 @@ import { diagram as staticDiagram } from "./diagrams.js";
 import { diskCodeOf, NO_CODE } from "./codeFiles.js";
 import { ownFolderTest } from "./codeView.js";
 import type { Drafts } from "./drafts.js";
-import { contractsStamp } from "./contractNews.js";
+import { contractsStamp, importStamp } from "./contractNews.js";
+import { STOPPED } from "./contractReader.js";
 import { computeFindings, type FindingsInput } from "./findingChecks.js";
 import { logFor } from "./git.js";
 import { repositoryOf } from "./gitPlace.js";
@@ -32,7 +31,6 @@ import type { ModelSource, Project } from "./project.js";
 import { readRules } from "./rules/settings.js";
 import { SeenPlaces } from "./seenPlaces.js";
 import type { Sight } from "./visibleModel.js";
-import { importDir, REVIEWS_DIR } from "../import/lastImport.js";
 import { decisionFlags, isoDay } from "../shared/decisionAlerts.js";
 import { CANNOT_FILTER, HIDDEN_COMMIT } from "../shared/hidingWords.js";
 import { inTheNumber } from "../shared/rules.js";
@@ -154,7 +152,7 @@ const summaries = (root: string, main: ModelSource): DecisionSummary[] => {
 };
 
 /** What the card says of the checks: the problems of the model and its drafts, and the findings. */
-type Checks = Pick<CheckResult, "modelErrors" | "findings" | "notChecked">;
+type Checks = Pick<CheckResult, "modelErrors" | "findings" | "notChecked"> & { isCut?: boolean };
 
 /**
  * `checkProject` for a person with a rule: the problems of main and of each draft as they see them, and the findings of the whole main model
@@ -168,7 +166,11 @@ function checksSeen(project: Project, places: SeenPlaces, { sight, person, refSo
   }
   const { workspace, decisions, decisionsDir, sidecar, root } = project;
   const source = diskCodeOf(project);
-  const { items, notChecked } = computeFindings({
+  const {
+    items,
+    notChecked,
+    contracts: found,
+  } = computeFindings({
     workspace,
     decisions,
     decisionsDir,
@@ -183,25 +185,8 @@ function checksSeen(project: Project, places: SeenPlaces, { sight, person, refSo
     attachments: { store: new AttachmentStore(attachmentsPath(root), { readOnly: true }), sources: refSources(), refs: (src) => versionRefs(project, src) },
     checklist: { open: () => new ChecklistStore(checklistPath(root), { readOnly: true }) },
   });
-  return { modelErrors, findings: items.map((i) => i.finding), notChecked };
-}
-
-/** The state of the code import's own files, which some rules read: the form, the scan and the levels marked final, and the review of each import draft. */
-function importStamp(modelDir: string): string {
-  const stamp = (dir: string): string => {
-    try {
-      return fs
-        .readdirSync(dir, { withFileTypes: true })
-        .filter((e) => e.isFile())
-        .map(({ name }) => [name, fs.statSync(path.join(dir, name))] as const)
-        .map(([name, st]) => `${name}:${st.mtimeMs}:${st.size}`)
-        .join(",");
-    } catch {
-      return ""; // no import yet, or a folder that cannot be read: the checks say so
-    }
-  };
-  const dir = importDir(modelDir);
-  return `${stamp(dir)}/${stamp(path.join(dir, REVIEWS_DIR))}`;
+  // For this person the reasons do not say what stopped.
+  return { modelErrors, findings: items.map((i) => i.finding), notChecked, isCut: !!found?.isCut };
 }
 
 const NO_TEXTS: Texts = { errors: [], findings: { titles: [], breaking: 0, keyCodeUnchecked: false }, drafts: [] };
@@ -289,7 +274,8 @@ function readCard(p: HomeProject, hidden: readonly HiddenOf[]): CardResult {
     findings: { titles, breaking: new Set(breaking).size, keyCodeUnchecked: check.notChecked.some((n) => n.rules.includes(KEY_CODE_RULES.fileMissing)) },
     drafts: draftList.filter((d) => d.behind > 0).map((d) => ({ id: d.id, title: d.title, behind: d.behind })),
   };
-  cardCache.set(cached, { key, card, texts });
+  // What was not finished in time is worked out again the next time.
+  if (!check.isCut && !check.notChecked.some((n) => n.reason.includes(STOPPED))) cardCache.set(cached, { key, card, texts });
   return { card: { ...card, lastCommit: shownCommit(project.dir, hidden) }, decisions, texts, main };
 }
 

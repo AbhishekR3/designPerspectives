@@ -11,9 +11,10 @@
  * A field a caller may not send (`readOnly`) is not among those of a request, one that is never sent back (`writeOnly`) not among those
  * of an answer. The fields nearest to the top are listed first, so those are the ones kept when there are too many (`cut`).
  *
- * `compareShapes` names only what surely breaks somebody who used all of the old contract, by direction:
+ * `compareShapes` names what breaks somebody who used all of the old contract, by direction:
  * - an answer, a message, data: a field, a body, or a whole answer of the kind 2xx that is gone; a type that changed;
  * - a request: a type that changed; a field that must be sent now and did not have to, unless it is in something new that may be left out.
+ * Every other type is a type that changed, also one that allows more than before (MOD-21): dp rather names one too many here than too few.
  * Everything else is no change of its list, which means "impact unknown" and never "not breaking": a field of an answer that may be
  * missing now, a field a request does not take any more, a limit, a value of an `enum`, a sample. Nothing is said where fields were left
  * out (`cut`): of a field that is gone when that is the new side, of one that is new when it is the old side.

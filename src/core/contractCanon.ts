@@ -9,7 +9,8 @@
  *   matter where a loop of definitions is entered;
  * - the names of definitions, the definitions nobody uses, `$id`, `$anchor`, and the key order inside a definition;
  * - words for readers: `description`, `title`, `summary`, `example`, `examples`, `$comment`, `externalDocs`, `operationId` and `tags`. They
- *   are left out where the format has them, never by name alone: a property that is called `description` stays;
+ *   are left out where the format has them, never by name alone: a property that is called `description` stays, and so does the
+ *   `operationId` of a link, which says where the link leads;
  * - the order and repeats in `required`, `enum` and `type`; a `type` that is a list of one; a `required` that is empty.
  * Anything else changes the form: a keyword dp does not know, `x-…`, `deprecated`, `default`, `format`, a limit, the order in `allOf`,
  * `oneOf` and `anyOf`. So a form can differ where the meaning does not (`allOf` with one member and that member itself); then dp says
@@ -67,7 +68,7 @@ function decoded(text: string): string {
 }
 
 /** The parts of a JSON pointer ("/paths/~1orders/get"), or null when it is none. */
-export function pointerParts(pointer: string): string[] | null {
+function pointerParts(pointer: string): string[] | null {
   if (pointer === "") return [];
   return pointer.startsWith("/")
     ? pointer
@@ -194,6 +195,8 @@ interface Role {
   /** For an object whose keys are names. */
   every?: Reading;
   drop?: readonly string[];
+  /** Words for readers elsewhere that say something here. */
+  keep?: readonly string[];
 }
 
 const PLACES = {
@@ -225,7 +228,7 @@ const PLACES = {
   response: { keys: { schema: one("schema"), headers: named("header"), content: named("media"), links: named("link") } },
   media: { keys: { schema: one("schema"), encoding: named("encoding") } },
   encoding: { keys: { headers: named("header") } },
-  link: { keys: {} },
+  link: { keys: {}, keep: ["operationId"] },
   /** What the service calls: paths by an expression, each with operations as the file has them. */
   callback: { keys: {}, every: one("path") },
   path: { keys: { parameters: one("listed"), ...Object.fromEntries(METHODS.map((m) => [m, one("called")])) } },
@@ -237,7 +240,10 @@ const PLACES = {
 export { METHODS };
 
 const ROLES = new Map<string, { keys: ReadonlyMap<string, Reading>; every?: Reading; drop: ReadonlySet<string> }>(
-  Object.entries(PLACES as Record<string, Role>).map(([place, { keys, every, drop }]) => [place, { keys: new Map(Object.entries(keys)), every, drop: new Set([...OF_NO_USE, ...(drop ?? [])]) }]),
+  Object.entries(PLACES as Record<string, Role>).map(([place, { keys, every, drop, keep }]) => [
+    place,
+    { keys: new Map(Object.entries(keys)), every, drop: new Set([...[...OF_NO_USE].filter((k) => !keep?.includes(k)), ...(drop ?? [])]) },
+  ]),
 );
 
 /** Whether a schema says anything itself, beside its name, its dialect and its definitions. */

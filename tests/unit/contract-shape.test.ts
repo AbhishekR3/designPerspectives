@@ -7,6 +7,7 @@ import {
   fieldsApart,
   isProblem,
   OpenApiFile,
+  operationFinder,
   readContractText,
   sampleShape,
   schemaShape,
@@ -14,6 +15,7 @@ import {
   type ContractProblem,
   type ContractShape,
 } from "../../src/core/contractShape.js";
+import { contractChangesText, fieldsApartText } from "../../src/shared/contractText.js";
 import { CONTRACT_FIELD_PATH_MAX, CONTRACT_FIELDS_MAX, type ContractDirection, type ContractFields } from "../../src/shared/types.js";
 
 type Obj = Record<string, unknown>;
@@ -380,6 +382,40 @@ describe("an OpenAPI file", () => {
     expect(named("query", "Page")).not.toBe(named("query", "page"));
   });
 
+  test("what a parameter of the path is called is no part of it; its place and its type are", () => {
+    const at = (path: string, ...names: [string, Obj][]) => {
+      const file = api({ openapi: "3.0.3", paths: { [path]: { get: { parameters: names.map(([name, schema]) => ({ name, in: "path", required: true, schema })), ...answer(str) } } } });
+      return good(file.shape(file.operations[0]!.pointer));
+    };
+    const num = { type: "integer" };
+    const base = at("/shops/{shop}/orders/{id}", ["shop", str], ["id", num]);
+    expect(base.fields["request path"]).toEqual({ $1: "string!", $2: "integer!" });
+    expect(at("/shops/{shopId}/orders/{orderId}", ["orderId", num], ["shopId", str]).hash).toBe(base.hash);
+    expect(at("/shops/{shop}/orders/{id}", ["shop", num], ["id", str]).hash).not.toBe(base.hash);
+    // One that the path does not have keeps its name.
+    expect(at("/shops/{shop}", ["shop", str], ["old", str]).fields["request path"]).toEqual({ $1: "string!", old: "string!" });
+    expect(contractChangesText([{ kind: "type-changed", part: "request path", path: "$2", before: "integer", after: "string" }])).toBe("parameter 2 of the path was integer and is string now");
+    expect(fieldsApartText({ added: ["request path $1"], gone: [], changed: [] })).toBe("New: parameter 1 of the path.");
+  });
+
+  test("an operation is found under other names of its parameters, unless two could be meant", () => {
+    const file = (...paths: string[]): OpenApiFile => api({ openapi: "3.0.3", paths: Object.fromEntries(paths.map((p) => [p, { get: answer(str) }])) });
+    const asked = "/paths/~1orders~1{id}/get";
+    const found = (...paths: string[]): string | undefined => operationFinder(file(...paths).operations)(asked)?.path;
+    expect(found("/orders/{id}", "/orders/{orderId}")).toBe("/orders/{id}");
+    expect(found("/orders", "/orders/{orderId}")).toBe("/orders/{orderId}");
+    expect(found("/orders/{orderId}", "/orders/{key}")).toBeUndefined();
+    expect(found("/orders", "/orders/latest", "/orders/{id}/lines")).toBeUndefined();
+  });
+
+  test("the operation that a link of an answer leads to is part of it", () => {
+    const linked = (link: Obj): Obj => v3({ responses: { 200: { description: "ok", ...json(str), links: { next: link } } } });
+    expect(hashOf(linked({ operationId: "a" }))).not.toBe(hashOf(linked({ operationId: "b" })));
+    expect(hashOf(linked({ operationId: "a", description: "words" }))).toBe(hashOf(linked({ operationId: "a" })));
+    // The name of the operation itself is not.
+    expect(hashOf(v3({ operationId: "a", ...answer(str) }))).toBe(hashOf(v3(answer(str))));
+  });
+
   test("where the service runs is no part of it; signing in, x- words and deprecated are", () => {
     const base = v3(answer(str));
     expect(hashOf({ ...base, servers: [{ url: "https://x.example.com/v9" }], info: { title: "Other", version: "2" } })).toBe(hashOf(base));
@@ -416,7 +452,7 @@ describe("an OpenAPI file", () => {
       { components: { schemas: { Problem: object({ title: str }) } } },
     );
     expect(fieldsOf(doc)).toEqual({
-      "request path": { id: "string!" },
+      "request path": { $1: "string!" },
       "request query": { filter: "object!", "filter.state": "string", page: "integer" },
       "request header": { "x-trace": "string" },
       "request body": { "": "object!", note: "string", secret: "string!" },

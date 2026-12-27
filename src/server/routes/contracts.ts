@@ -20,6 +20,7 @@ import { consumersOfChange, type CodeOfBoth } from "../../core/consumersOfChange
 import { ContractMoved, contractsResponse, markChecked, markPlan, type MarkPlan } from "../../core/contracts.js";
 import type { Snapshot } from "../../core/diff.js";
 import { buildIndex } from "../../core/modelEdits.js";
+import type { Project } from "../../core/project.js";
 import { isObj } from "../../core/util.js";
 import { isoDay } from "../../shared/decisionAlerts.js";
 import { CONTRACT_MARKS_MAX, type ConsumersToTell, type ContractsResponse } from "../../shared/types.js";
@@ -31,6 +32,12 @@ const SENT_MAX = 100;
 /** The longest ID of a relationship that a request may send. */
 const ID_MAX = 1000;
 
+/** The code contract files are read from, and what dp may read of it, for an answer that a page waits for: with an end. */
+export function contractCode(project: Project, source?: CodeSource): CodeOfBoth["before"] {
+  const at = projectCodeGate(project, source);
+  return "problem" in at ? at : { ...at, budget: { ms: SEARCH_BUDGET_MS, bytes: READ_MANY_MAX_BYTES } };
+}
+
 /** Who should hear of the change from `before` to `after`, both as the person sees them, with the code of each. */
 export function consumersSeen(
   ctx: Pick<Ctx, "project">,
@@ -38,13 +45,9 @@ export function consumersSeen(
   after: Pick<Snapshot, "workspace">,
   code: () => { before: CodeSource; after: CodeSource },
 ): ConsumersToTell[] {
-  const gated = (source: CodeSource): CodeOfBoth["before"] => {
-    const at = projectCodeGate(ctx.project, source);
-    return "problem" in at ? at : { ...at, budget: { ms: SEARCH_BUDGET_MS, bytes: READ_MANY_MAX_BYTES } };
-  };
   return consumersOfChange(before, after, () => {
     const sources = code();
-    return { before: gated(sources.before), after: gated(sources.after) };
+    return { before: contractCode(ctx.project, sources.before), after: contractCode(ctx.project, sources.after) };
   });
 }
 

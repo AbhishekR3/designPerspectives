@@ -8,13 +8,17 @@
  *   the sign-in it needs. `response`: the answers, what it produces and what the service calls back. Both when no direction is given.
  *   `deprecated` and `x-…` of the operation are in each. Where the service runs (`servers`, `host`, `basePath`) is in none: the paths
  *   only help to find the operation of an endpoint.
+ * - A parameter of the path counts by its place there and not by its name, which no call sends: "/orders/{id}" and "/orders/{orderId}"
+ *   are the same operation, and a pointer to the one finds the other (`operationFinder`).
  * - A sample is its top level only: each key of a JSON object with its JSON type, of a list the keys of its first object.
  *
  * What the fields of a contract are, and which change to them breaks somebody, is in contractFields.ts.
  */
 
-import { byText, ContractDoc, dataText, Forms, METHODS, own, pointerParts, saysSomething, sha256, TOO_LARGE, type Place } from "./contractCanon.js";
+import { byText, ContractDoc, dataText, Forms, METHODS, own, saysSomething, sha256, TOO_LARGE, type Place } from "./contractCanon.js";
 import { asFields, escaped, FieldLister, fieldPath, SAMPLE_PART, SHAPE_FIELDS_MAX, typeOf, type FieldList, type FieldRow, type Listing } from "./contractFields.js";
+import { pointerKey } from "./contractData.js";
+import { endpointKey } from "./endpoints.js";
 import { isObj, ONE_LINE_BAD, type Obj } from "./util.js";
 import { CONTRACT_FIELD_PATH_MAX, CONTRACT_FIELDS_MAX, type ContractDirection, type ContractFields } from "../shared/types.js";
 
@@ -24,13 +28,15 @@ export { compareShapes, fieldsApart, SHAPE_FIELDS_MAX, type FieldList } from "./
 export const SHAPE_VERSION = 1;
 /** The most operations of one file. */
 const OPERATIONS_MAX = 10_000;
+/** The most parameters of all operations of one file, each counted where it is used: a list can be shared by every path. */
+const PARAMETERS_MAX = 500_000;
 
 export interface ContractShape {
   /** `<version>:<sha256>`. */
   hash: string;
   /** The fields a mark keeps: the first CONTRACT_FIELDS_MAX. */
   fields: ContractFields;
-  /** `fields` does not hold all of them. */
+  /** `fields` does not hold all of them. Both are listed when they are asked for. */
   cut: boolean;
   /** All fields, up to SHAPE_FIELDS_MAX: what a mark is compared with. Listed when asked for. */
   whole: () => FieldList;
@@ -75,7 +81,19 @@ function shapeOf(form: Form, list: (max: number) => { rows: readonly FieldRow[];
     const { rows, cut } = list(max);
     return { fields: asFields(rows), cut };
   };
-  return { hash: `${SHAPE_VERSION}:${sha256(form.text)}`, ...fieldsTo(CONTRACT_FIELDS_MAX), whole: () => fieldsTo(SHAPE_FIELDS_MAX), refsElsewhere: form.elsewhere };
+  let first: { fields: ContractFields; cut: boolean } | null = null;
+  const kept = (): { fields: ContractFields; cut: boolean } => (first ??= fieldsTo(CONTRACT_FIELDS_MAX));
+  return {
+    hash: `${SHAPE_VERSION}:${sha256(form.text)}`,
+    get fields() {
+      return kept().fields;
+    },
+    get cut() {
+      return kept().cut;
+    },
+    whole: () => fieldsTo(SHAPE_FIELDS_MAX),
+    refsElsewhere: form.elsewhere,
+  };
 }
 
 /** The form of a part of a document that was added to `forms`, or why there is none. */
@@ -139,6 +157,37 @@ export interface ContractOperation {
   bases: string[];
 }
 
+/** Finds the operation that a pointer leads to: the one there, else the one whose path has other names for the same parameters. Null when there is none, or two that differ in such names only. */
+export type OperationFinder = (pointer: string) => ContractOperation | null;
+
+const finders = new WeakMap<readonly ContractOperation[], OperationFinder>();
+
+/** The finder of a list of operations, made once. */
+export function operationFinder(operations: readonly ContractOperation[]): OperationFinder {
+  let find = finders.get(operations);
+  if (!find) {
+    const byPointer = new Map(operations.map((op) => [op.pointer, op]));
+    let alike: Map<string, ContractOperation | null> | null = null;
+    find = (pointer) => {
+      const there = byPointer.get(pointer);
+      if (there) return there;
+      if (!alike) {
+        alike = new Map();
+        for (const op of operations) {
+          const key = endpointKey(op);
+          alike.set(key, alike.has(key) ? null : op);
+        }
+      }
+      return alike.get(pointerKey("openapi", pointer)) ?? null;
+    };
+    finders.set(operations, find);
+  }
+  return find;
+}
+
+/** The parameters of a path by their names, each with its place: "id" is the first of "/orders/{id}". */
+const parametersOf = (path: string): Map<string, number> => new Map([...path.matchAll(/\{([^{}]*)\}/g)].map(([, name], i): [string, number] => [name!, i + 1]));
+
 /** An operation put together: its parameters each once, and what counts for each direction. */
 interface OperationParts {
   request: Obj;
@@ -196,7 +245,6 @@ export class OpenApiFile {
   /** The paths whose operations are in another file, which dp does not follow. */
   readonly pathsElsewhere: readonly string[];
   private readonly parts = new Map<ContractOperation, OperationParts>();
-  private readonly byPointer = new Map<string, ContractOperation>();
   private nodes: { forms: Forms; at: Map<Obj, ReturnType<Forms["add"]>> } | null = null;
   private readonly signIn = new Map<unknown, unknown[]>();
   private readonly lister: FieldLister;
@@ -220,6 +268,7 @@ export class OpenApiFile {
       if (!isObj(item)) continue;
       const made = known.get(item) ?? new Map<string, OperationParts>();
       known.set(item, made);
+      const parameters = parametersOf(path);
       for (const name of METHODS) {
         const op = own(item, name);
         if (!isObj(op)) continue;
@@ -230,11 +279,11 @@ export class OpenApiFile {
           pointer: `/paths/${path.replaceAll("~", "~0").replaceAll("/", "~1")}/${name}`,
           bases: servers === undefined ? rootBases : basesOf(servers),
         };
-        const parts = made.get(name) ?? this.partsOf(item, op);
-        made.set(name, parts);
+        const like = JSON.stringify([name, ...parameters.keys()]);
+        const parts = made.get(like) ?? this.partsOf(item, op, parameters);
+        made.set(like, parts);
         operations.push(operation);
         this.parts.set(operation, parts);
-        this.byPointer.set(operation.pointer, operation);
       }
     }
     this.lister = new FieldLister(doc);
@@ -250,18 +299,28 @@ export class OpenApiFile {
     if (!isObj(root) || !(isV3 || isV2)) return { problem: "it is not an OpenAPI file of version 3 or 2.0" };
     const paths = own(root, "paths");
     let count = 0;
+    let parameters = 0;
+    const lengthOf = (o: Obj): number => {
+      const list = own(o, "parameters");
+      return Array.isArray(list) ? list.length : 0;
+    };
     for (const item of isObj(paths) ? Object.values(paths) : []) {
       const to = doc.resolve(item);
-      if (!to.lost && isObj(to.at)) for (const m of METHODS) if (Object.hasOwn(to.at, m)) count++;
-      if (count > OPERATIONS_MAX) return { problem: TOO_LARGE };
+      if (to.lost || !isObj(to.at)) continue;
+      for (const m of METHODS) {
+        const op = own(to.at, m);
+        if (op === undefined) continue;
+        count++;
+        parameters += lengthOf(to.at) + (isObj(op) ? lengthOf(op) : 0);
+      }
+      if (count > OPERATIONS_MAX || parameters > PARAMETERS_MAX) return { problem: TOO_LARGE };
     }
     return new OpenApiFile(doc, root, isV2);
   }
 
-  /** The operation a pointer leads to, or null. */
+  /** The operation a pointer leads to, or null (`operationFinder`). */
   operationAt(pointer: string): ContractOperation | null {
-    const parts = pointerParts(pointer);
-    return (parts?.length === 3 && parts[0] === "paths" && this.byPointer.get(pointer)) || null;
+    return operationFinder(this.operations)(pointer);
   }
 
   /** The shape of the operation at a pointer, or of what it covers in one direction. */
@@ -287,7 +346,8 @@ export class OpenApiFile {
     });
   }
 
-  private partsOf(item: Obj, op: Obj): OperationParts {
+  /** `places`: of the parameters of its path (`parametersOf`). */
+  private partsOf(item: Obj, op: Obj, places: ReadonlyMap<string, number>): OperationParts {
     // One of the operation takes the place of one of the path that has the same name and goes to the same place.
     const all = new Map<string, { value: unknown; where: unknown; name: string; parameter: Obj | null }>();
     let missing = false;
@@ -299,7 +359,8 @@ export class OpenApiFile {
         const where = parameter && own(parameter, "in");
         const given = parameter && own(parameter, "name");
         // The name of a body is for readers, and letter case does not count in the name of a header.
-        const name = typeof given !== "string" || where === "body" ? "" : where === "header" ? given.toLowerCase() : given;
+        const called = typeof given !== "string" || where === "body" ? "" : where === "header" ? given.toLowerCase() : given;
+        const name = where === "path" && places.has(called) ? `$${places.get(called)}` : called;
         all.set(parameter && typeof where === "string" ? `${where} ${name}` : `? ${dataText(value)}`, { value, where, name, parameter });
       }
     }

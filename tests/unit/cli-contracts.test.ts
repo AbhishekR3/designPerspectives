@@ -52,6 +52,13 @@ describe("dp contracts", () => {
     expect([r.status, r.stdout]).toEqual([CONTRACTS_EXIT.ok, "No relationship has a contract.\n"]);
   });
 
+  it("says once that some of them refer to another file", () => {
+    const dir = checkedShop();
+    expect(dp(dir).stdout).not.toContain("refer to another file");
+    write(dir, "schemas/order.json", JSON.stringify({ type: "object", properties: { id: { $ref: "id.json" } } }));
+    expect(dp(dir).stdout.match(/Some of them refer to another file, which dp does not follow: a change there is not seen\./g)).toHaveLength(1);
+  });
+
   it("--fail-on: breaking, changed, unreadable after it was checked, and unreadable before", { timeout: 120_000 }, () => {
     const dir = checkedShop();
     expect(exits(dir)).toEqual([0, 0, 0]);
@@ -94,6 +101,10 @@ describe("dp contracts", () => {
     put(closed, "web--payments", CONTRACT_KEY, [{ ...API, file: ".hidden/payments.json" }]);
     const shut = dp(closed, "--fail-on", "breaking");
     expect([shut.status, shut.stderr]).toEqual([CONTRACTS_EXIT.failed, expect.stringContaining("Failed:")]);
+    // Of a newer dp: nobody can say that it did not change.
+    const newer = checkedShop();
+    put(newer, "app--payments", CONTRACT_KEY, [{ kind: "asyncapi", file: "events.json" }]);
+    for (const on of ["breaking", "any"]) expect(dp(newer, "--fail-on", on).status, on).toBe(CONTRACTS_EXIT.failed);
     const broken = checkedShop();
     put(broken, "app--payments", CONTRACT_KEY, "not a list");
     expect(dp(broken, "--fail-on", "breaking").stderr).toContain("dp cannot read");

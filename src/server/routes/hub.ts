@@ -6,7 +6,6 @@ import type { Context, Hono } from "hono";
 import { confirmationFor, readBackup, RestoreNeedsConfirm, restoreBackup, restorePlan, writeBackup } from "../../core/credentialBackup.js";
 import type { CredentialStore } from "../../core/credentials.js";
 import { testCredential } from "../../assistant/connectionTest.js";
-import { projectCodeGate } from "../../assistant/fileGate.js";
 import { directFetchOf } from "../../assistant/providerBackend.js";
 import { checkSettingsText, readSettingsText, writeSettingsText } from "../../assistant/settings.js";
 import { CODE_OFF_FOR_OTHERS, problemSaid, type CodeProblem } from "../../core/codeFolder.js";
@@ -41,6 +40,7 @@ import { actingAs, decide, heldHub, ROLES_BROKEN, ruleOf, signedOutWho, type Who
 import type { Auth } from "../auth.js";
 import type { Ctx } from "../routeContext.js";
 import { HttpError, objBody } from "../routeContext.js";
+import { contractCode } from "./contracts.js";
 import { noticeQuery, noticeStores, signedOutNames } from "./notices.js";
 
 /** One project of the hub; `ctx()` builds it on first use and throws when its model cannot be loaded. */
@@ -336,7 +336,7 @@ export function registerHub(app: Hono, hub: HubCtx): void {
           const x = e.ctx();
           const sight = x.sightFor(who);
           const seen = sight && { sight, person: who.user?.name ?? null, refSources: x.refSources };
-          return { project: x.project, drafts: x.drafts, seen, contracts: () => projectCodeGate(x.project) };
+          return { project: x.project, drafts: x.drafts, seen, contracts: () => contractCode(x.project) };
         },
       };
     });

@@ -76,7 +76,7 @@ export function findingsRunner(ctx: Ctx): FindingsRunner {
     if (ctx.noCode) {
       return {
         code: { problem: `${EXPORTED} nothing was checked against the code.` },
-        noContracts: `${EXPORTED} and not who checked a contract: contracts were not compared.`,
+        noContracts: "A static export does not hold who checked a contract, so contracts were not compared.",
         scan: { problem: `${EXPORTED} source files that no component maps were not looked for.` },
         attachments: { problem: `${EXPORTED} attached files were not checked.` },
         checklist: { problem: `${EXPORTED} the assumptions that decisions cite were not checked.` },

@@ -4,12 +4,12 @@
  * for a terminal.
  */
 
-import { contractProblems, CONTRACT_KEY, CONTRACT_SEEN_KEY, markProblems } from "./contractData.js";
+import { contractProblems, CONTRACT_KEY, CONTRACT_SEEN_KEY, isContractKind, markProblems } from "./contractData.js";
 import type { ContractsFound } from "./contracts.js";
 import { lineName } from "./findings.js";
 import type { Index } from "./modelEdits.js";
 import { terminalLine } from "./util.js";
-import { contractKindWords, contractWords } from "../shared/contractText.js";
+import { contractKindWords, contractWords, REFERS_ELSEWHERE } from "../shared/contractText.js";
 import type { ContractItem, ContractRow, ContractsResponse, ContractState } from "../shared/types.js";
 
 /** What `dp contracts --fail-on` takes. */
@@ -49,6 +49,7 @@ export function contractsText(index: Index, { contracts, notChecked }: Contracts
   add(`${count(contracts.length, "contract")}, ${count(items.length, "use")}${byState.length ? `: ${byState.join(", ")}` : ""}.`);
   const unknown = contracts.reduce((n, c) => n + c.cannotTell, 0);
   if (unknown) add(`dp cannot tell: ${count(unknown, "relationship")} may use a contract, counted under each.`);
+  if (items.some((i) => i.text.includes(REFERS_ELSEWHERE))) add("Some of them refer to another file, which dp does not follow: a change there is not seen.");
   if (notChecked) add(notChecked);
   return lines.join("\n") + "\n";
 }
@@ -85,8 +86,8 @@ export function contractFailures(level: ContractFailOn, index: Index, { contract
   };
   const out: string[] = [];
   const items = usesOf(contracts).filter(fails).length;
-  // A problem that no use of the contract shows, such as an endpoint that the file has no operation for.
-  const problems = level === "any" ? contracts.flatMap((c) => c.problems).filter(open).length : 0;
+  // A problem that no use of the contract shows, such as an endpoint that the file has no operation for. Of a kind that this dp does not know nothing was looked at.
+  const problems = contracts.flatMap((c) => (level === "any" || !isContractKind(c.ref.kind) ? c.problems : [])).filter(open).length;
   if (items || problems) out.push(`Failed: ${[...(items ? [count(items, "use")] : []), ...(problems ? [count(problems, "problem")] : [])].join(" and ")} to look at.`);
   const unseen = (found?.contracts ?? []).some(
     (c) => c.ref.file !== undefined && (notChecked !== null || c.items.some((i) => i.state === "not-checked") || c.problems.some((p) => p.state === "not-checked")),

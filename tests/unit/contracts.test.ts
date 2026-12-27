@@ -251,11 +251,12 @@ describe("a file that was moved", () => {
     expect(item(dir, "web--payments", GETS).checked!.mark.date).toBe(DAY);
     mark(dir, "web--payments", [POSTS]);
     expect(states(dir).slice(0, 2)).toEqual([`web--payments, ${POSTS}: same`, `web--payments, ${GETS}: breaking`]);
-    // The mark that took part goes with the one that takes its place, and so does what nothing is compared with.
+    // Now that a person said which file it is, what was checked of the other operation goes to that file too, as it was; what nothing is compared with goes.
     expect(marks(dir, "web--payments").map((m) => [m.file, m.pointer])).toEqual([
-      ["api/payments.json", GET],
       ["api/v2/pay.json", POST],
+      ["api/v2/pay.json", GET],
     ]);
+    expect(said(dir, "web--payments", GETS)).toMatch(/^Breaking: "state" is gone from response 200/);
   });
 });
 
@@ -368,7 +369,7 @@ describe("which files are read", () => {
     const dir = payShop();
     let t = 0;
     const slow = { ...gateOf(dir), budget: { ms: 5, bytes: 1e6, now: () => (t += 10) } };
-    expect(problems(dir, { code: slow })).toEqual(["not-checked: schemas/order.json: dp stopped before it got to this file"]);
+    expect(problems(dir, { code: slow })).toEqual(["not-checked: api/payments.json: dp stopped before it got to this", "not-checked: schemas/order.json: dp stopped before it got to this"]);
     expect(problems(dir, { code: { ...gateOf(dir), budget: { ms: 1e6, bytes: 10 } } })).toHaveLength(2);
   });
 });

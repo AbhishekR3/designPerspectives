@@ -183,14 +183,17 @@ describe('for a person with a "Cannot see" list', () => {
     expect(marksOn(dir, "app--payments")).toHaveLength(0);
   });
 
-  it("marks a contract whose file moved, where the mark that stands in is one they do not have", async () => {
+  it("is not told what a file that moved was called; marks it as it is now, and what they cannot see stays", async () => {
     const dir = checkedShop();
     const { gina, ada } = await place(dir, "app");
     fs.renameSync(path.join(dir, "api/payments.json"), path.join(dir, "api/pay.json"));
     write(dir, "api/pay.json", openApi({ ...PAYMENTS, "POST /api/payments": { id: "string" } }));
     await ok(ada.patch("/api/relationships/web--payments", { contract: [{ ...API, file: "api/pay.json" }] }));
     const seen = await list(gina);
-    expect(stateOf(seen, "web--payments")).toEqual(["breaking", "same"]);
+    // Those who see everything are told what changed since the old file; the guest only that nobody has checked this one.
+    expect(stateOf(await list(ada), "web--payments")).toEqual(["breaking", "same"]);
+    expect(stateOf(seen, "web--payments")).toEqual(["unchecked", "unchecked"]);
+    expect(JSON.stringify(seen)).not.toContain("api/payments.json");
     const answer: ContractsResponse = await ok(mark(gina, "web--payments", asked(on(seen, "web--payments"))));
     expect(stateOf(answer, "web--payments")).toEqual(["same", "same"]);
     expect(stateOf(await list(ada), "web--payments")).toEqual(["same", "same"]);
