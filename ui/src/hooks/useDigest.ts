@@ -78,11 +78,10 @@ export function useDigest({ id, name }: { id: string; name: string }, changes: n
       setRefused(null);
       try {
         const answer = await api.digestSummary(id, { do: what === "accept" ? "accept" : "discard", hash });
-        // Else dp looks again already, for something else that changed.
         if (!mine.signal.aborted) {
           setGot(answer);
           setError(null);
-        }
+        } else if (alive.current) await load(); // A look began meanwhile, for something else that changed. It can have read what was there before.
         setDone(what);
       } catch (e) {
         const why = errorMessage(e);

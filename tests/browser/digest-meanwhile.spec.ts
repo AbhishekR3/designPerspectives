@@ -304,6 +304,35 @@ test("an open digest is read again when a build ends", async ({ page, server }) 
   await expect(page.getByTestId("digest-summarise")).toBeEnabled();
 });
 
+test("a build that ends while a summary is accepted does not bring it back as one that waits", async ({ page, server }) => {
+  await buildAll(server);
+  propose(server, "payment-validator", "It checks a payment.");
+  change(server, "export function twice() {}");
+  await openDigests(page);
+  const build = await hold(page, "/api/digests/build", "POST");
+  await at.due(page).click();
+  await openDigest(page, "payment-validator");
+  // The decision reaches the server only after the look that the end of the build starts.
+  let go = () => undefined as void;
+  const gate = new Promise<void>((r) => (go = r));
+  await page.route(
+    (u) => u.pathname.endsWith("/summary"),
+    async (route) => {
+      await gate;
+      await route.continue();
+    },
+  );
+  await button(page, "accept").click();
+  await expect(button(page, "accept")).toHaveAttribute("aria-busy", "true");
+  const looked = page.waitForResponse((r) => r.request().method() === "GET" && r.url().endsWith("/api/digests/payment-validator"));
+  build.go();
+  expect(((await (await looked).json()) as { proposal: unknown }).proposal).not.toBeNull();
+  go();
+  await expect(page.getByTestId("digest-summary-said")).toHaveText(text.DECIDED.accept);
+  await expect(dialog(page).getByTestId("digest-accepted")).toContainText("It checks a payment.");
+  await expect(dialog(page).getByTestId("digest-proposal")).toHaveCount(0);
+});
+
 test("with a draft on screen, dp looks again when main changes", async ({ page, server }) => {
   await buildAll(server);
   const { json: draft } = await callAs(server, "architect", "POST", "/drafts", { body: { title: "Try" } });
