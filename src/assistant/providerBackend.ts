@@ -958,6 +958,8 @@ export interface RunLogEntry {
   error?: string;
   /** The file excerpts sent, by path and size. */
   attachments: { path: string; bytes: number }[];
+  /** Wave 14b: the excerpts that a search by the words of the question found, by its rank, and the two figures of its formula (BM25). */
+  search?: { k1: number; b: number; found: { path: string; first: number; lines: number; rank: number; words: readonly string[] }[] };
   /** The context pack of this turn: its hash, its blocks and what was left out (no names of hidden items ever reach it). */
   pack?: { hash: string; blocks: { name: string; items: number; tokens: number; budget: number | null }[]; leftOut: { what: string; reason: string }[] };
   /** The citation counts of a text answer (verifyAnswer). */

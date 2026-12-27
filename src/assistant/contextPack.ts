@@ -342,7 +342,18 @@ export const plainItem = (key: string, what: string, text: string): PackItem => 
 export const modelItem = (key: string, what: string, text: string, ids: readonly string[] = []): PackItem => ({ key, what, text, kind: "model", ids });
 
 /** A code excerpt of `objectExcerpts` (its `### path` title and numbered lines) as an item. */
-export const fileItem = (e: ObjectExcerpt): PackItem => ({ key: `file:${e.sent.path}`, what: `the file ${e.sent.path}`, text: e.block, kind: "file", path: e.sent.path, sent: e.sent });
+export function fileItem(e: ObjectExcerpt): PackItem {
+  const { path, first, lines, found } = e.sent;
+  // A further excerpt of a file is an item of its own; one that a search found is called by its lines.
+  return {
+    key: first === undefined ? `file:${path}` : `file:${path}:${first}`,
+    what: found && first !== undefined ? `${path}, lines ${first}-${first + lines - 1}` : `the file ${path}`,
+    text: e.block,
+    kind: "file",
+    path,
+    sent: e.sent,
+  };
+}
 
 /** A decision link's path text: a web link as origin and path only (see `webOriginPath`), the repository path with its lines, or the local path (path text goes to BMO as written). */
 const decisionLinkPath = (l: DecisionLink): string => {
@@ -911,7 +922,8 @@ export function buildPack(i: PackInput): ContextPack {
                 : "budget: left out to stay within the size limit",
           block: b.name,
           by,
-          ...(g ? {} : { key: x.item.key }),
+          // A found piece is there only while the search finds it, so nothing can ask for it by its key.
+          ...(g || (x.item.kind === "file" && x.item.sent?.found) ? {} : { key: x.item.key }),
           of: x.item.of ?? x.item.ids ?? [],
           tokens: x.tokens,
         };

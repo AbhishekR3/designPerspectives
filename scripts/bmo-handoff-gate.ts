@@ -41,7 +41,8 @@ import { bmoHandoffDir, handoffBackendAt, readHandoffResult, readManifest, write
 import { checkHandoffResult, parseHandoffRequest, pasteExpected, readRequest, writeImportHandoff } from "../src/assistant/importTasks.js";
 import { keepForCards } from "../src/assistant/interviewKeep.js";
 import { checkPaste } from "../src/assistant/pasteCheck.js";
-import { BmoInvalid, destinationOf, parseSelectors, planOptionsOf, planTask, previewOf, runBmo, type BmoEnv } from "../src/assistant/runTask.js";
+import { BmoInvalid, destinationOf, parseSelectors, planOptionsOf, previewOf, runBmo, type BmoEnv } from "../src/assistant/runTask.js";
+import { planWithSearch, planWritten } from "../src/assistant/retrieval/forPrompt.js";
 import { readSettings, requireLlmOn } from "../src/assistant/settings.js";
 import { preview, sizeRefusal } from "../src/assistant/tasks.js";
 import { diskCodeOf, type DiskCode } from "../src/core/codeFiles.js";
@@ -53,6 +54,7 @@ import { NotFound, Project } from "../src/core/project.js";
 import { terminalLine } from "../src/core/util.js";
 import { loadInterview } from "../src/import/importStatus.js";
 import { bmoVerdictLabel, entryKey } from "../src/shared/bmoReview.js";
+import { searchText } from "../src/shared/foundWords.js";
 import type { BmoCheckedCite, BmoStatement, ImportChoice, InterviewCard, InterviewSuggestion, KeyCodeProposal } from "../src/shared/types.js";
 
 const USAGE = `usage: npx tsx scripts/bmo-handoff-gate.ts write|check <projectDir> <task> [--element ID | --relationship ID | --diagram KEY] [--lens L] [--question TEXT] [--local-file PATH] [--entries KEY,...] [--decisions NUMBER,...]
@@ -208,7 +210,9 @@ async function main(): Promise<void> {
   };
   const settings = readSettings(project.root);
   const selectors = parseSelectors(body);
-  const plan = planTask(env, selectors, planOptionsOf(settings, { handoff: true }));
+  const options = planOptionsOf(settings, { handoff: true });
+  // As the routes plan it: a new prompt gets the code a search finds for it, and a reply is read against what was found then.
+  const plan = mode === "write" ? await planWithSearch(env, selectors, options, { save: true }) : planWritten(env, selectors, options);
   const template = templateRef(plan.template);
   if (plan.task.output !== "text") fail(`The gate is for text tasks; ${plan.task.id} answers with ${plan.task.output}.`);
 
@@ -216,8 +220,9 @@ async function main(): Promise<void> {
     const built = preview(plan.task, plan.inputs, plan.context);
     const tooLarge = sizeRefusal(plan.task, built.estTokens, plan.context);
     if (tooLarge) fail(tooLarge.message);
-    writeBmoHandoff(project.root, plan.task, built, { template });
+    writeBmoHandoff(project.root, plan.task, built, { template, found: plan.found });
     console.log(`Wrote ${bmoHandoffDir(project.root)} (${BMO_HANDOFF_FOLDER}/) for ${plan.task.id}, template ${template}.`);
+    if (plan.search) console.log(terminalLine(searchText(plan.search)));
     const lf = plan.localFile;
     if (lf) console.log(`Read ${lf.name} from this computer for this run: ${lf.bytes} bytes, ${lf.redactions} value${lf.redactions === 1 ? "" : "s"} masked.`);
     console.log(`Give ${BMO_HANDOFF_FOLDER}/prompt.md to the agent ("Read this file and follow it"), then run this script with "check".`);

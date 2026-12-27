@@ -4198,6 +4198,10 @@ export interface BmoStatus {
 /** One file excerpt in a prompt. */
 export interface BmoSentFile {
   path: string;
+  /** The line of the file it starts at, for a part of a file; not there: from its first line. */
+  first?: number;
+  /** Wave 14b: a search by the words of the question found it: its place in that ranking, from 1, and the words. */
+  found?: { rank: number; words: string[] };
   bytes: number;
   lines: number;
   redactions: number;
@@ -4244,6 +4248,11 @@ export interface BmoPreview {
   tooLarge: string | null;
   destination: BmoDestination;
   files: BmoSentFile[];
+  /**
+   * Wave 14b: dp searched the code by the words of the request, since the prompt had to leave code out or the question names no object: how many
+   * pieces of files it found are in the prompt, and their words. `note`: why nothing was searched, or how far the search came.
+   */
+  search?: { pieces: number; words: string[]; note?: string };
   /** Values hidden in the prompt's data blocks. */
   redactions: number;
   system: string;

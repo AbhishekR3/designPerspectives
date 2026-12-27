@@ -55,6 +55,7 @@ import { REVIEW_LIST } from "./core/designReview.js";
 import { acceptRoles, pendingRoles, projectScopes, RolesError, rolesFor, rolesOnDisk, usedRoles } from "./core/roles.js";
 import { matchesNothing } from "./core/visibility.js";
 import { UnreadableFile, type Workspace } from "./core/workspace.js";
+import { foundBy, partLines, searchText } from "./shared/foundWords.js";
 import { alsoSaid, committedText, ON_APPLY_IGNORED, unsureText } from "./shared/commitWords.js";
 import { lacksHost, NO_TOKEN_HOST } from "./shared/gitTokens.js";
 import { pushedText, terminalReason, waitingText } from "./shared/pushWords.js";
@@ -96,7 +97,7 @@ import { redactText } from "./assistant/redact.js";
 import { BMO_HANDOFF_INSTRUCTION, bmoHandoffDir, handoffBackendAt, openBmoHandoffDir, readHandoffResultAt, readManifestAt, writeBmoHandoff } from "./assistant/handoffBackend.js";
 import { HANDOFF_TASKS, importPromptBy, writeImportHandoff } from "./assistant/importTasks.js";
 import { BMO_HANDOFF_FOLDER } from "./assistant/prompts.js";
-import { BmoInvalid, destinationOf, parseSelectors, planHashOf, planOptionsOf, planTask, previewOf, runBmo, type BmoEnv } from "./assistant/runTask.js";
+import { BmoInvalid, destinationOf, parseSelectors, planHashOf, planOptionsOf, previewOf, runBmo, type BmoEnv } from "./assistant/runTask.js";
 import {
   BACKENDS,
   canRun,
@@ -131,6 +132,7 @@ import { envSeenBy, viewIn, visibilityOf } from "./assistant/sight.js";
 import { resolveTarget, runCommand, runHelp, type CommandContext } from "./assistant/commands.js";
 import { contextOf, CONTEXT_FOR, type ContextFor } from "./assistant/contextText.js";
 import { loadCorpus } from "./assistant/help.js";
+import { planWithSearch, planWritten } from "./assistant/retrieval/forPrompt.js";
 import { attachedFilesOf, findInFiles } from "./assistant/retrieval/inFiles.js";
 import { authorLookupFromFiles } from "./assistant/packComments.js";
 import { CommentStore, commentsPath } from "./core/comments.js";
@@ -1821,7 +1823,8 @@ function bmoCommands(p: Command): void {
           });
           // What Ollama reports counts when no window is typed (only the model's name is sent). One plan is shown and sent.
           const reported = handoff || command ? null : await reportedWindow(settings);
-          const plan = planTask(env, selectors, planOptionsOf(settings, { reported, handoff, command }));
+          const options = planOptionsOf(settings, { reported, handoff, command });
+          const plan = o.readResult ? planWritten(env, selectors, options) : await planWithSearch(env, selectors, options, { save: true });
           const handoffAt = bmoHandoffDir(project.root);
           const dest = handoff ? destinationOf(settings, handoffBackendAt(handoffAt, BMO_HANDOFF_FOLDER)) : destinationOf(settings, null);
           const pv = previewOf(plan, settings, dest);
@@ -1839,7 +1842,9 @@ function bmoCommands(p: Command): void {
           if (pv.pack.leftOut.length) err(`Left out of the prompt: ${pv.pack.leftOut.length} (--show-prompt shows the manifest).`);
           const bytes = pv.files.reduce((n, f) => n + f.bytes, 0);
           err(`Files in the prompt: ${pv.files.length}${pv.files.length ? ` (${bytes} bytes)` : ""}.`);
-          for (const f of pv.files) err(`  ${terminalLine(f.path)}  ${f.bytes} bytes, ${f.lines} lines${f.redactions ? `, ${f.redactions} value${f.redactions === 1 ? "" : "s"} hidden` : ""}`);
+          for (const f of pv.files)
+            err(`  ${terminalLine(f.path)}  ${f.bytes} bytes, ${partLines(f) ?? `${f.lines} lines`}${f.found ? `, ${terminalLine(foundBy(f)!)}` : ""}${f.redactions ? `, ${f.redactions} value${f.redactions === 1 ? "" : "s"} hidden` : ""}`);
+          if (pv.search) err(terminalLine(searchText(pv.search)));
           err(sizeLine(pv));
           if (dest.keepAliveSeconds !== undefined)
             err(dest.keepAliveSeconds === 0 ? "The model is unloaded at once after the run." : `The model stays loaded ${dest.keepAliveSeconds} s after the run (keep-alive).`);
@@ -1874,7 +1879,7 @@ function bmoCommands(p: Command): void {
           } else if (handoff) {
             if (!o.yesSend) die("Nothing was written. Run the same command with --yes-send to write exactly this for your own agent or chat app.");
             const built = buildPreview(plan.task, plan.inputs, plan.context);
-            writeBmoHandoff(project.root, plan.task, built, { template: built.template, ...(plan.builtFor === undefined ? {} : { builtFor: plan.builtFor }) });
+            writeBmoHandoff(project.root, plan.task, built, { template: built.template, found: plan.found, ...(plan.builtFor === undefined ? {} : { builtFor: plan.builtFor }) });
             if (plan.builtFor !== undefined) {
               err(
                 `Wrote ${BMO_HANDOFF_FOLDER}/ for ${plan.task.id}, template ${built.template}. Give this file to a chat app and read the reply there: an agent in the project's folder can read every file, so dp reads no answer from there for this role.`,

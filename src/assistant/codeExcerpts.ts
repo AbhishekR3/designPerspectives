@@ -42,6 +42,19 @@ export interface Sent {
   lines: number;
   /** Values replaced by the mask in this excerpt. */
   redactions: number;
+  /** Wave 14b: the words of the question found it (retrieval/forPrompt.ts): its place in that ranking, from 1, and the words, as the question says them. */
+  found?: { rank: number; words: readonly string[] };
+}
+
+/** A piece of a file that a search by words found for a prompt (Wave 14b), best first. Only where it is: what is sent is read from the file again, through the gate. */
+export interface FoundPiece {
+  path: string;
+  /** Its lines in the file, from 1. */
+  first: number;
+  last: number;
+  /** The line that fits best: what is kept when there is no room for all of it. */
+  line: number;
+  words: readonly string[];
 }
 
 export interface LeftOut {
@@ -288,9 +301,9 @@ export interface ObjectExcerpt {
   block: string;
   /**
    * On one excerpt of a file of which lines are not sent: those lines, as runs, and the line its first part ends at (0: the
-   * first part did not fit).
+   * first part did not fit). `found`: the file itself did not go in, for the budget or the number of files, only what a search found of it.
    */
-  unsent?: { after: number; ranges: [number, number][] };
+  unsent?: { after: number; ranges: [number, number][]; found?: "cap" | "files" };
 }
 
 export interface ObjectExcerpts {
@@ -323,6 +336,11 @@ export interface ObjectExcerptOptions {
   must?: readonly string[];
   /** Wave 33: files and folders under the code paths that are another part's (a split question): not looked into, not listed. */
   skip?: (rel: string) => boolean;
+  /**
+   * Wave 14b: pieces that a search found, best first, and the tokens they may take of the budget together. They go in before the other
+   * files, each as an excerpt of its own. Where a file is sent from its start as well, what that shows of a piece is not sent twice.
+   */
+  found?: { pieces: readonly FoundPiece[]; tokens: number };
 }
 
 /** Files read for one question at most, when the caller gives no other number. */
@@ -334,6 +352,8 @@ export const MUST_FILE_BYTES = 200_000;
 export const OBJECT_FILE_BYTES = 16_000;
 /** The lines sent before and after each line of `ObjectExcerptOptions.keep`. */
 const KEEP_AROUND = 3;
+/** A found piece that is cut for its size keeps this many lines at least, or it is left out. */
+const FOUND_LINES_LEAST = 5;
 
 /** The runs of lines around `lines` that lie after line `after` of a file of `total` lines, in order, overlapping ones joined. */
 function windowsOf(lines: readonly number[], after: number, total: number): [number, number][] {
@@ -361,12 +381,29 @@ function gapsOf(sent: readonly [number, number][], total: number): [number, numb
   return out;
 }
 
+/** The lines around `best` of a piece (lines `from` to `to`) that take at most `max` bytes with their numbers: as many after it as before it. Null: hardly any. */
+function around(all: readonly string[], from: number, to: number, best: number, max: number): [number, number] | null {
+  const size = (n: number): number => bytesOf(all[n - 1]!) + String(n).length + 3;
+  let [a, b] = [best, best];
+  let used = size(best);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const n of [b + 1, a - 1]) {
+      if (n < from || n > to || used + size(n) > max) continue;
+      used += size(n);
+      [a, b] = [Math.min(a, n), Math.max(b, n)];
+      grew = true;
+    }
+  }
+  return used <= max && b - a + 1 >= Math.min(FOUND_LINES_LEAST, to - from + 1) ? [a, b] : null;
+}
+
 /**
  * Excerpts of the files under some code paths (the code paths of the objects a person asked about), read through the
  * same gate as the evidence digest (`selectFiles`: must-not-open, scope, the ignore list, hidden paths, the deny-list,
  * binary files, links) and redacted. Ranked: the files the paths name themselves (in the order given), then a README of a named folder, then
- * entry points (shallow first), then the other files (shallow first, by path). Cut at the budget; what does not fit is
- * listed with the reason. Deterministic for the same code and paths.
+ * entry points (shallow first), then the other files (shallow first, by path). Pieces that a search found stand before all of
+ * them (`found`). Cut at the budget; what does not fit is listed with the reason. Deterministic for the same code and paths.
  */
 export function objectExcerpts(code: CodeSource, intake: Pick<Intake, "mustNotOpen" | "scope">, paths: string[], opts: ObjectExcerptOptions): ObjectExcerpts {
   const gate = selectFiles(code, intake, opts.ignore ?? [], opts.own);
@@ -421,14 +458,19 @@ export function objectExcerpts(code: CodeSource, intake: Pick<Intake, "mustNotOp
   let used = 0;
   const budgetNote = `did not fit in the budget of ${opts.budgetTokens} tokens`;
   let files = 0;
-  /** One excerpt into `entries` when it fits (or must go in): its lines, the first one's number (absent: 1) and the title's note. */
-  const add = (rel: string, lines: string[], note: string, redactions: number, first?: number, forced = false): boolean => {
+  /** One excerpt: its lines, the first one's number (absent: 1), the title's note and what a search says of it. `size`: what it takes, `around`: that without its lines. */
+  const excerpt = (rel: string, lines: readonly string[], note: string, redactions: number, first?: number, found?: Sent["found"]) => {
     const body = lines.map((l, i) => `${(first ?? 1) + i}: ${l}`).join("\n");
-    const title = `### ${rel} (${note}${redactions ? `; ${redactions} value${redactions === 1 ? "" : "s"} hidden` : ""})`;
+    const title = `### ${rel} (${note}${redactions ? `; ${redactions} value${redactions === 1 ? "" : "s"} hidden` : ""}${found ? "; found by search" : ""})`;
     const block = `${title}\n\`\`\`\n${body}\n\`\`\``;
-    const size = bytesOf(block) + 2;
+    const entry: ObjectExcerpt = { sent: { path: rel, ...(first === undefined ? {} : { first }), bytes: bytesOf(lines.join("\n")), lines: lines.length, redactions, ...(found ? { found } : {}) }, block };
+    return { entry, size: bytesOf(block) + 2, around: bytesOf(block) + 2 - bytesOf(body) };
+  };
+  /** One excerpt into `entries` when it fits (or must go in). */
+  const add = (rel: string, lines: string[], note: string, redactions: number, first?: number, forced = false): boolean => {
+    const { entry, size } = excerpt(rel, lines, note, redactions, first);
     if (!forced && used + size > budgetBytes) return false;
-    entries.push({ sent: { path: rel, ...(first === undefined ? {} : { first }), bytes: bytesOf(lines.join("\n")), lines: lines.length, redactions }, block });
+    entries.push(entry);
     if (!forced) used += size;
     return true;
   };
@@ -443,9 +485,52 @@ export function objectExcerpts(code: CodeSource, intake: Pick<Intake, "mustNotOp
     add(rel, lines, cut ? `first ${lines.length} of ${total} lines` : `${total} lines`, r.redactions, undefined, true);
     if (cut) entries[entries.length - 1]!.unsent = { after: lines.length, ranges: gapsOf([[1, lines.length]], total) };
   }
+
+  const asked = entries.length;
+
+  // What a search found, in its order.
+  const slots: { rel: string; from: number; to: number; total: number; entry: ObjectExcerpt; size: number }[] = [];
+  const piece = (rel: string, all: readonly string[], from: number, to: number, found: NonNullable<Sent["found"]>) => {
+    const lines = all.slice(from - 1, to);
+    return excerpt(rel, lines, `lines ${from}-${to} of ${all.length}`, lines.join("\n").split(MASK).length - 1, from, found);
+  };
+  let foundRoom = Math.max(0, Math.floor((opts.found?.tokens ?? 0) * 4));
+  for (const [n, p] of (opts.found?.pieces ?? []).entries()) {
+    if (must.includes(p.path) || skip(p.path)) continue;
+    const r = gate.read(p.path);
+    if ("refused" in r) continue; // closed since the search
+    const all = cutLines(r.text, Infinity).lines;
+    let [from, to] = [p.first, Math.min(p.last, all.length)];
+    if (from < 1 || from > to) continue;
+    const found = { rank: n + 1, words: p.words };
+    const room = Math.min(foundRoom, budgetBytes - used);
+    let made = piece(p.path, all, from, to, found);
+    if (made.size > room) {
+      // In a small context window the best piece is cut to what there is room for; the others are not worth a few lines each.
+      const lines = slots.length ? null : around(all, from, to, Math.min(Math.max(p.line, from), to), room - made.around);
+      if (!lines) continue;
+      [from, to] = lines;
+      made = piece(p.path, all, from, to, found);
+      if (made.size > room) continue;
+    }
+    slots.push({ rel: p.path, from, to, total: all.length, entry: made.entry, size: made.size });
+    foundRoom -= made.size;
+    used += made.size;
+  }
+  const foundIn = (rel: string) => slots.filter((x) => x.rel === rel);
+  /** Of a file that does not go in itself: what was found of it is sent, and the rest is named. */
+  const onlyFound = (rel: string, by: "cap" | "files"): boolean => {
+    const [best, ...more] = foundIn(rel);
+    if (!best) return false;
+    const runs = [best, ...more].map((x): [number, number] => [x.from, x.to]).sort((x, y) => x[0] - y[0]);
+    const ranges = gapsOf(runs, best.total);
+    if (ranges.length) best.entry.unsent = { after: 0, ranges, found: by };
+    return true;
+  };
+
   for (const rel of ranked) {
     if (files >= maxFiles) {
-      leftOut.push({ path: rel, reason: `only ${maxFiles} files are read for one question` });
+      if (!onlyFound(rel, "files")) leftOut.push({ path: rel, reason: `only ${maxFiles} files are read for one question` });
       continue;
     }
     const r = gate.read(rel);
@@ -457,6 +542,35 @@ export function objectExcerpts(code: CodeSource, intake: Pick<Intake, "mustNotOp
     const cut = lines.length < total;
     const windows = cut && opts.keep ? windowsOf(opts.keep(rel, r.text), lines.length, total) : [];
     const note = windows.length ? `lines 1-${lines.length} of ${total}` : cut ? `first ${lines.length} of ${total} lines` : `${total} lines`;
+    const mine = foundIn(rel);
+    if (mine.length) {
+      // From its start the file shows some of what was found of it: those lines are not sent twice, and their room is the file's.
+      const all = cutLines(r.text, Infinity).lines;
+      const whole = excerpt(rel, lines, note, r.redactions);
+      const left = mine.map((x) => {
+        if (x.to <= lines.length) return null;
+        if (x.from > lines.length) return x;
+        const rest = piece(rel, all, lines.length + 1, x.to, x.entry.sent.found!);
+        return { ...x, from: lines.length + 1, entry: rest.entry, size: rest.size };
+      });
+      const kept = left.filter((x) => x !== null);
+      const sum = (l: readonly { size: number }[]): number => l.reduce((n, x) => n + x.size, 0);
+      const now = used - sum(mine) + sum(kept) + whole.size;
+      if (now > budgetBytes) {
+        onlyFound(rel, "cap");
+        continue;
+      }
+      used = now;
+      files++;
+      const ranges = gapsOf([[1, lines.length], ...kept.map((x): [number, number] => [x.from, x.to]).sort((x, y) => x[0] - y[0])], total);
+      if (ranges.length) whole.entry.unsent = { after: lines.length, ranges };
+      // It stands where the best piece stood that it shows, so that it is as safe as that one was.
+      const head = { ...mine[0]!, from: 1, to: lines.length, entry: whole.entry, size: whole.size };
+      const shown = left.indexOf(null);
+      if (shown < 0) entries.push(whole.entry);
+      for (const [i, x] of mine.entries()) slots.splice(slots.indexOf(x), 1, ...(i === shown ? [head] : []), ...(left[i] ? [left[i]] : []));
+      continue;
+    }
     const before = entries.length;
     const after = add(rel, lines, note, r.redactions) ? lines.length : 0;
     /** The runs of lines sent, in order. */
@@ -478,6 +592,8 @@ export function objectExcerpts(code: CodeSource, intake: Pick<Intake, "mustNotOp
     if (ranges.length) first.unsent = { after, ranges };
   }
   if (walked > walkLimit) leftOut.push({ path: "(more files)", reason: `the folders hold more than ${walkLimit} entries; only the first were looked at` });
+  // What was asked for by name, then what a search found, then the others in the order of their rank.
+  entries.splice(asked, 0, ...slots.map((x) => x.entry));
   return { entries, leftOut };
 }
 

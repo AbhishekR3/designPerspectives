@@ -68,6 +68,7 @@ import { templateRef } from "../../assistant/prompts.js";
 import { BmoInvalid, makeImportDraft, parseSelectors, questionTooLong, StalePreview, type BmoEnv, type Planned, type PlanOptions, type RunDeps, type Selectors } from "../../assistant/runTask.js";
 import { shownKey } from "../../assistant/sight.js";
 import type { ImportLevelInput } from "../../assistant/tasks.js";
+import { foundForSplit } from "../../assistant/retrieval/forPrompt.js";
 import { planSplitInSteps, type SplitOptions, type SplitPlan } from "../../assistant/turns.js";
 import { withoutOwnFolders } from "../../core/codeView.js";
 import { logError } from "../../core/logContext.js";
@@ -604,7 +605,9 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
     if (planning) throw new BmoError("busy", "The turns of another question or import are being planned in this project. Try again in a few seconds.");
     planning = true;
     try {
-      const made = await planSplitInSteps(p.env(c), selectors, options, { ...o, deadline: Date.now() + (selectors.task === "ask" ? PLAN_MS : PLAN_IMPORT_MS) }, () => pause(0));
+      const env = p.env(c);
+      const found = await foundForSplit(env, selectors, options, { save: !ctx.readOnly, signal });
+      const made = await planSplitInSteps(env, selectors, { ...options, ...(found ? { found } : {}) }, { ...o, deadline: Date.now() + (selectors.task === "ask" ? PLAN_MS : PLAN_IMPORT_MS) }, () => pause(0));
       // A connection closed during the last prompt is only noticed a moment later.
       await pause(GIVEN_UP_MS);
       return made;

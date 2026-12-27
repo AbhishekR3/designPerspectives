@@ -12,7 +12,9 @@
  * - `evidence-digest.md`, `intake.json`, `feedback.json`: copies of the material (import turns), redacted;
  * - `answers.json` (one part of a level, Wave 15b): what the prompt was told of the guided import and the feedback, masked, and which
  *   candidates it left out because people had said no to them. `readTold` gives it back when the reply is read, so an answer saved
- *   meanwhile, there or on the checklist, does not make the reply one to another prompt.
+ *   meanwhile, there or on the checklist, does not make the reply one to another prompt;
+ * - `found.json` (Wave 14b): which pieces of files a search found for the prompt, by path and lines. `readFound` gives them back when the
+ *   reply is read, so a change in some other file, which could change what the search finds, does not make the reply one to another prompt.
  * Files of an earlier handoff that this one does not write are removed, `result.json` included: a result
  * belongs to the prompt it was written for.
  *
@@ -41,20 +43,25 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { cleanRel } from "../core/codeFiles.js";
 import { atomicWrite, isObj, stableJson } from "../core/util.js";
 import { builtFor } from "../shared/hidingWords.js";
 import { ensureImportGitignore, importDir } from "../import/intake.js";
 import { parseInterviewData, type InterviewForPrompt } from "../import/interviewPrompt.js";
 import type { HandoffManifest } from "../shared/types.js";
 import { BmoError, promptHash, type Backend } from "./backend.js";
+import type { FoundPiece } from "./codeExcerpts.js";
+import { readPlain } from "./localKey.js";
 import { oneRow } from "./modelText.js";
 import { BMO_HANDOFF_FOLDER, HANDOFF_FOLDER, PROMPT_VERSION } from "./prompts.js";
+import type { Found } from "./runTask.js";
 import { answerSchema, extractJson, MAX_ANSWER_BYTES, TASK_IDS, TOLD_FILE, type BuiltPrompt, type Task, type TaskId, type TaskOutput } from "./tasks.js";
 
 export const RESULT_FILE = "result.json";
 export const MANIFEST_FILE = "handoff.json";
+const FOUND_FILE = "found.json";
 /** Every file name the handoff folder may hold; only these are ever written or removed. */
-export const HANDOFF_FILES = ["prompt.md", MANIFEST_FILE, "schema.json", "evidence-digest.md", "intake.json", "feedback.json", TOLD_FILE, RESULT_FILE] as const;
+export const HANDOFF_FILES = ["prompt.md", MANIFEST_FILE, "schema.json", "evidence-digest.md", "intake.json", "feedback.json", TOLD_FILE, FOUND_FILE, RESULT_FILE] as const;
 
 export type { HandoffManifest };
 
@@ -138,6 +145,31 @@ export function readTold(projectDir: string): InterviewForPrompt | null {
   }
 }
 
+/** Far more than the pieces of one prompt take. */
+const FOUND_MAX_BYTES = 256 * 1024;
+
+/**
+ * The pieces that a search found for the prompt in BMO's handoff folder, or null: it has none, or this is not a file dp wrote. They say only
+ * where to read: whoever builds the prompt with them reads the files through the gate again, and the prompt's hash says whether it is the same.
+ */
+export function readFound(projectDir: string): Found | null {
+  try {
+    const dir = openBmoHandoffDir(projectDir, false);
+    const bytes = dir && readPlain(path.join(dir, FOUND_FILE), FOUND_MAX_BYTES);
+    const v: unknown = Buffer.isBuffer(bytes) ? JSON.parse(bytes.toString("utf-8")) : null;
+    if (!isObj(v) || !Array.isArray(v.pieces)) return null;
+    const line = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) > 0;
+    const pieces = v.pieces.map((p: unknown): FoundPiece | null => {
+      if (!isObj(p) || typeof p.path !== "string" || !line(p.first) || !line(p.last) || !line(p.line)) return null;
+      if (!Array.isArray(p.words) || !p.words.every((w) => typeof w === "string")) return null;
+      return { path: p.path, first: p.first, last: p.last, line: p.line, words: p.words };
+    });
+    return pieces.every((p) => p !== null && cleanRel(p.path) === p.path) ? { pieces: pieces as FoundPiece[] } : null;
+  } catch {
+    return null;
+  }
+}
+
 /** What `POST /api/bmo/handoff` and `dp bmo run --yes-send` (backend handoff) write: BMO's handoff folder for one prompt. */
 export function writeBmoHandoff<I>(projectDir: string, task: Task<I>, built: BuiltPrompt, opts: Omit<HandoffOptions, "folder"> = {}): HandoffManifest {
   const dir = openBmoHandoffDir(projectDir, true)!;
@@ -215,6 +247,8 @@ export interface HandoffOptions {
   chat?: true;
   /** The role this prompt was built for (Wave 19, `BmoPreview.builtFor`): one line above everything, for the person. It is no part of the prompt's hash. */
   builtFor?: string;
+  /** What a search found for this prompt (`Planned.found`): kept beside it (`readFound`). */
+  found?: Found | undefined;
   /** Keep `result.json` when the folder was written for the same prompt before (same hash): the evaluation's preview, written again. */
   keepResult?: boolean;
 }
@@ -277,6 +311,7 @@ function writeFolder<I>(dir: string, task: Task<I>, built: BuiltPrompt, opts: Ha
     }
     files.set(name, text);
   }
+  if (opts.found) files.set(FOUND_FILE, stableJson(opts.found));
   const manifest: HandoffManifest = {
     task: task.id,
     promptVersion: task.promptVersion,

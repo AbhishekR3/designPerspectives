@@ -57,6 +57,7 @@ import { isHidden, LOCAL_PATH_MAX, realLoose, trimSlashes, withRealpathMemo } fr
 import { NotFound, ownFolders, type EditFn, type ModelSource, type Project } from "../core/project.js";
 import { editSeen } from "../core/visibleEdit.js";
 import { isVisibleModel, type Sight } from "../core/visibleModel.js";
+import { K1 } from "../core/wordIndex.js";
 import { checkProject, diffMarkdown, type CheckResult } from "../core/cliReports.js";
 import { ARCHITECT, lensesOf, REMOVED_LENS_IDS, SECTIONS } from "../core/designPerspectivesFile.js";
 import { ImportRejected, importToDraft } from "../import/importer.js";
@@ -107,7 +108,8 @@ import { loadCorpus, searchHelp, type HelpSection } from "./help.js";
 import { importHintOf, importLossOf, importPart, importUnits, proposalOf, type EarlierPart, type ImportPartPlan, type ImportUnits } from "./importParts.js";
 import { digestCapOf, fitInputs, interviewFor, levelSetup, parseHandoffRequest, type InputPart, type Told } from "./importTasks.js";
 import { logRun, samplingFor } from "./providerBackend.js";
-import { factLine, OBJECT_FILE_BYTES, OBJECT_FILES, objectExcerpts, type ObjectExcerptOptions } from "./codeExcerpts.js";
+import { PIECE_B } from "./retrieval/search.js";
+import { factLine, OBJECT_FILE_BYTES, OBJECT_FILES, objectExcerpts, type FoundPiece, type ObjectExcerptOptions } from "./codeExcerpts.js";
 import { importExcerptOptions, importFiles } from "./importChoices.js";
 import {
   ATTACHMENT_KEY,
@@ -611,7 +613,32 @@ export interface Planned {
   review?: NonNullable<BmoPreview["review"]>;
   /** The role whose "Cannot see" list left parts out (Wave 19), by its name; not there for a person who sees everything. */
   builtFor?: string;
+  /** Where a search by words may look for more code for this prompt (Wave 14b, `planWithSearch`); not there: such a prompt gets none. */
+  look?: CodeLook;
+  /** What the search found, when the prompt holds some of it: the prompt is built again with the same pieces. */
+  found?: Found;
+  /** What the preview says of the search. */
+  search?: NonNullable<BmoPreview["search"]>;
 }
+
+/** What a search for more code looks for, and where. */
+export interface CodeLook {
+  /** The code paths of what the request is about, or null: the whole code folder, for a question that names no object. */
+  in: readonly string[] | null;
+  /** Paths that belong to another part of the question. */
+  skip?: (rel: string) => boolean;
+  /** The texts whose words are looked for; the pieces that fit each of them take turns. */
+  texts: readonly string[];
+  /** Without Markdown: a review reads none. */
+  noDocs?: true;
+}
+
+/** What a search found for a prompt, best first. */
+export interface Found {
+  pieces: readonly FoundPiece[];
+}
+/** The part of the code block's room that found pieces take beside the files of what the request is about. */
+export const FOUND_SHARE = 0.4;
 
 /** What a question can be split by (Wave 33): its objects, the children of its one object, or the boxes of its diagram. */
 export interface AskUnits {
@@ -677,6 +704,8 @@ export interface PlanOptions {
    * (all are told the same), for the reply to a written prompt (what that prompt was told, `readTold`), and for the evaluation.
    */
   interview?: InterviewForPrompt;
+  /** Pieces that a search found for this very request (Wave 14b, `planWithSearch`). */
+  found?: Found;
 }
 
 /**
@@ -903,6 +932,9 @@ function extrasFor(
     noCodeCap?: boolean;
     /** With a small context window: the part of the code's room one file may take (default half). */
     fileShare?: number;
+    /** What a search found (Wave 14b), and the tokens the code block has in this prompt, whatever else limits it (`codeShareOf`). */
+    found?: Found | undefined;
+    codeShare?: number | undefined;
   },
 ): PackExtras {
   const src = env.view.src;
@@ -923,8 +955,9 @@ function extrasFor(
   const ownerOf = o.ownerOf ?? (() => []);
   const paths = [...new Set(o.codePaths.map((p) => trimSlashes(p.replace(/\\/g, "/"))).filter((p) => p && p !== "."))];
   const showsCode = o.sections.includes("code");
-  const gate = (o.code && paths.length && showsCode) || (o.docs && (o.terms.length || o.selectedDocs?.length)) ? fileGate(env) : null;
-  if (o.code && paths.length) {
+  const found = o.code && showsCode && o.found?.pieces.length ? o.found.pieces : null;
+  const gate = (o.code && (paths.length || found) && showsCode) || (o.docs && (o.terms.length || o.selectedDocs?.length)) ? fileGate(env) : null;
+  if (o.code && (paths.length || found)) {
     if (!showsCode) leftOut.push({ what: "code excerpts", reason: `lens: the lens "${o.lensName ?? "of this task"}" does not show code`, block: "code" });
     else if (gate && "problem" in gate) leftOut.push({ what: "code excerpts", reason: `not opened: ${gate.problem}`, block: "code" });
     else if (!env.view.code.hasRoot) leftOut.push({ what: "code excerpts", reason: `not opened: ${whyNoCode(env.view.code) ?? `there is no code to read in ${env.view.code.label}`}`, block: "code" });
@@ -944,10 +977,12 @@ function extrasFor(
         own: gate.own,
         ...half,
         ...o.files,
+        // Beside the files of an object they take a part of the room; for a question that names nothing they are all the code there is.
+        ...(found ? { found: { pieces: found, tokens: Math.min(cap, o.codeShare ?? Infinity) * (paths.length ? FOUND_SHARE : 1) } } : {}),
         ...o.excerpts?.(cap),
       });
       // A file may have further excerpts from later lines: each is an item of its own.
-      out.code = ex.entries.map((e) => ({ ...fileItem(e), ...(e.sent.first === undefined ? {} : { key: `file:${e.sent.path}:${e.sent.first}` }), of: ownerOf(e.sent.path) }));
+      out.code = ex.entries.map((e) => ({ ...fileItem(e), of: ownerOf(e.sent.path) }));
       if (cap !== Infinity) out.codeCapTokens = cap;
       for (const l of ex.leftOut) {
         const more = l.path === "(more files)";
@@ -963,8 +998,13 @@ function extrasFor(
       for (const { sent, unsent } of ex.entries) {
         if (!unsent) continue;
         const lines = unsent.ranges.map(([from, to]) => `${from}-${to}`).join(", ");
-        const reason = unsent.after ? `budget: cut after line ${unsent.after}` : "budget: its first lines did not fit in the code budget";
-        leftOut.push({ what: `${sent.path}, lines ${lines}`, reason, block: "code", cut: true, ...(small ? { small } : {}), key: `file:${sent.path}`, of: ownerOf(sent.path) });
+        const reason = unsent.found
+          ? "budget: only what a search found of it is sent"
+          : unsent.after
+            ? `budget: cut after line ${unsent.after}`
+            : "budget: its first lines did not fit in the code budget";
+        const why = unsent.found ? { by: unsent.found } : small ? { small } : {};
+        leftOut.push({ what: `${sent.path}, lines ${lines}`, reason, block: "code", cut: true, ...why, key: `file:${sent.path}`, of: ownerOf(sent.path) });
       }
     }
   }
@@ -986,12 +1026,33 @@ function extrasFor(
         skip: codeRoot === null ? [] : ownFolders(realLoose(env.project.root), codeRoot),
         ...(o.selectedDocs ? { selected: o.selectedDocs } : {}),
       });
-      if (d.items.length) out.docs = d.items;
+      if (d.items.length) Object.assign(out, sentOnce(out.code ?? [], d.items));
       leftOut.push(...d.leftOut);
     }
   }
   for (const id of o.fieldsOf ?? []) leftOut.push(...fieldLeftOuts(src.workspace, id, o.sections, o.lensName).map((l) => ({ ...l, of: [id] })));
   return out;
+}
+
+/** The code and doc items without what a search found of a doc and a section shows too: the larger of the two is sent, a section then first of all. */
+function sentOnce(code: PackItem[], docs: PackItem[]): Pick<PackExtras, "code" | "docs"> {
+  const ends = (it: PackItem): [number, number] => [it.sent!.first ?? 1, (it.sent!.first ?? 1) + it.sent!.lines - 1];
+  const holds = (a: PackItem, b: PackItem): boolean => {
+    const [[a1, a2], [b1, b2]] = [ends(a), ends(b)];
+    return a.path === b.path && a1 <= b1 && a2 >= b2;
+  };
+  let sections = docs;
+  const pieces = code.filter((c) => {
+    const found = c.sent?.found;
+    if (!found) return true;
+    if (!sections.some((d) => holds(d, c))) {
+      sections = sections.filter((d) => !holds(c, d));
+      return true;
+    }
+    sections = sections.map((d) => (holds(d, c) && !d.sent!.found ? { ...d, rank: -1, sent: { ...d.sent!, found } } : d));
+    return false;
+  });
+  return { ...(pieces.length ? { code: pieces } : {}), ...(sections.length ? { docs: sections } : {}) };
 }
 
 /** Names and IDs to rank doc sections by: the objects' own names and IDs. */
@@ -1149,12 +1210,16 @@ const FIT_STEPS = 5;
 /** What the task reads code for, where the code is the whole of it: a prompt that holds none of it is not worth sending. */
 const ABOUT_CODE: Partial<Record<TaskId, string>> = { "propose-key-code": "any of the element's code", "resolve-imports": "any of the files the imports are in" };
 
-/** Tokens the code block of a template gets in a known context window: its share of what dp fills up to. Undefined: no window, or no such block. */
-function codeRoomOf(template: Template<never>, variant: Variant, sizes: Sizes, fixedPrompt = false): number | undefined {
+/** Tokens the code block of a template gets: its share of what dp fills up to. Undefined: there is no limit, or no such block. */
+function codeShareOf(template: Template<never>, variant: Variant, sizes: Sizes): number | undefined {
   const share = template.shares.code;
-  if (!sizes.limits || fixedPrompt || share === undefined) return undefined;
-  return Math.floor(share * packBudget((template as unknown as Template).system(variant), sizes)!);
+  const total = share === undefined ? null : packBudget((template as unknown as Template).system(variant), sizes);
+  return share === undefined || total === null ? undefined : Math.floor(share * total);
 }
+
+/** The same in a known context window, where the excerpts are cut to it. */
+const codeRoomOf = (template: Template<never>, variant: Variant, sizes: Sizes, fixedPrompt = false): number | undefined =>
+  sizes.limits && !fixedPrompt ? codeShareOf(template, variant, sizes) : undefined;
 
 /**
  * The pack a plan builds (undefined when the prompt cannot be built: the preview says why) and the context it is built with.
@@ -1272,6 +1337,8 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
   });
   const noScope: Planned["scope"] = { diagram: null, lens: null };
   const codeRoom = codeRoomOf(template, variant, sizes, opts.fixedPrompt);
+  const { found } = opts;
+  const codeShare = found && codeShareOf(template, variant, sizes);
   const done = (p: Omit<Planned, "template" | "pack">): Planned => {
     const plan: Planned = { ...p, template, ...(template.output === "text" ? fitPack(p.task, p.inputs, p.context, opts.fixedPrompt) : {}) };
     const about = ABOUT_CODE[sel.task];
@@ -1349,6 +1416,7 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
       let inputs: ExplainInput;
       let diagram: Planned["scope"]["diagram"] = null;
       let pickable: BmoPickableThread[];
+      let look: CodeLook | undefined;
       const local: LocalState = sel.localFile !== undefined ? { want: sel.localFile } : {};
       if (sel.diagram) {
         const d = diagramFor(env, sel.diagram);
@@ -1375,7 +1443,8 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
         const idx = buildIndex(src.workspace);
         if (!idx.elements.has(sel.element)) throw new NotFound(`No element ${sel.element}`);
         const s = elementSummary(idx, sel.element);
-        const x = extrasFor(env, { ...base, ids: [sel.element], fieldsOf: [sel.element], codePaths: s.codePaths, terms: termsOf(src, [sel.element]), code: true, facts: true, codeRoom });
+        const x = extrasFor(env, { ...base, ids: [sel.element], fieldsOf: [sel.element], codePaths: s.codePaths, terms: termsOf(src, [sel.element]), code: true, facts: true, codeRoom, codeShare, found });
+        look = { in: s.codePaths, texts: [[s.name, sel.element, s.description, ...s.technology].join(" ")] };
         const people = peopleExtras(env, { noteIds: [sel.element], stickyOn: [sel.element], threadIds: [sel.element] }, sel.threads);
         pickable = people.pickable;
         inputs = {
@@ -1390,16 +1459,20 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
         const subject = relationshipText(src, id, sections);
         const r = relationshipSummary(buildIndex(src.workspace).relationships.get(id)!);
         const ends = [r.sourceId, r.destinationId].filter((e) => buildIndex(src.workspace).elements.has(e));
+        const codePaths = [...r.codePaths, ...(r.codeFrom ? [r.codeFrom] : []), ...(r.codeTo ? [r.codeTo] : [])];
         const x = extrasFor(env, {
           ...base,
           ids: [id],
           fieldsOf: [id],
-          codePaths: [...r.codePaths, ...(r.codeFrom ? [r.codeFrom] : []), ...(r.codeTo ? [r.codeTo] : [])],
+          codePaths,
           terms: termsOf(src, [id]),
           code: true,
           codeRoom,
+          codeShare,
+          found,
           facts: false,
         });
+        look = { in: codePaths, texts: [[r.description, ...r.technology, ...ends.map((e) => nameOf(src, e))].join(" ")] };
         const people = peopleExtras(env, { noteIds: [id, ...ends], stickyOn: [id], threadIds: [id] }, sel.threads);
         pickable = people.pickable;
         inputs = {
@@ -1412,7 +1485,7 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
         };
       }
       const narrow = sel.diagram ? {} : { narrow: narrowExplain(src, (sel.element ?? sel.relationship)!) };
-      return done({ task, inputs, context: { ...viewContext(), ...narrow }, effect, scope: { diagram, lens: lensScope }, pickableThreads: pickable, ...localFields(env, local) });
+      return done({ task, inputs, context: { ...viewContext(), ...narrow }, effect, scope: { diagram, lens: lensScope }, pickableThreads: pickable, ...(look ? { look } : {}), ...localFields(env, local) });
     }
     case "propose-key-code": {
       for (const k of ["diagram", "relationship"] as const) if (sel[k] !== undefined) throw new ModelError(`"${k}" is not used by "propose-key-code": say which element with "element".`);
@@ -1532,12 +1605,12 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
     case "antipattern-review":
     case "check-decisions":
     case "propose-ratings": {
-      const { narrow, diagram, ...review } = planReview(env, sel, sel.task, { codeRoom, limits: sizes.limits });
+      const { narrow, diagram, ...review } = planReview(env, sel, sel.task, { codeRoom, codeShare, found, limits: sizes.limits });
       const base = sel.changes ? draftSides(env, draftOf(env)).base : undefined;
       return done({ task, context: { ...viewContext(base), narrow }, effect, scope: { diagram, lens: null }, ...review });
     }
     case "ask":
-      return planAsk(env, sel, { ...(passBudgetTokens === undefined ? {} : { passBudgetTokens }), ...sizes, fixedPrompt: !!opts.fixedPrompt, variant, redaction, measure: !!opts.measure });
+      return planAsk(env, sel, { ...(passBudgetTokens === undefined ? {} : { passBudgetTokens }), ...sizes, fixedPrompt: !!opts.fixedPrompt, variant, redaction, measure: !!opts.measure, ...(found ? { found } : {}) });
   }
 }
 
@@ -1819,8 +1892,8 @@ function planReview(
   env: BmoEnv,
   sel: Selectors,
   task: ReviewTaskId,
-  { codeRoom, limits }: { codeRoom: number | undefined; limits: BmoRunLimits | undefined },
-): Pick<Planned, "inputs" | "review"> & { narrow: string; diagram: Planned["scope"]["diagram"] } {
+  { limits, ...room }: { codeRoom: number | undefined; codeShare: number | undefined; found: Found | undefined; limits: BmoRunLimits | undefined },
+): Pick<Planned, "inputs" | "review" | "look"> & { narrow: string; diagram: Planned["scope"]["diagram"] } {
   for (const k of ["level", "container", "text", "relationship", "lens"] as const)
     if (sel[k] !== undefined) throw new ModelError(`"${k}" is not used by "${task}"${k === "relationship" ? ': give the line with "refs"' : ""}.`);
   const src = env.view.src;
@@ -1867,11 +1940,12 @@ function planReview(
   const list = ratings && sel.element !== undefined ? characteristicsItem(idx, sel.element, defs) : null;
 
   const objects = [...scope.elements, ...scope.lines];
+  const code = codeOf(idx, scope);
   const { decisions: near, ...extras } = extrasFor(env, {
     ids: [...new Set([...objects, ...scope.elements.flatMap((id) => idx.ancestors(id)), ...scope.removed, ...(scope.removedFrom ?? [])])],
     fieldsOf: sel.element !== undefined ? [sel.element] : (sel.refs ?? []),
-    ...codeOf(idx, scope),
-    codeRoom,
+    ...code,
+    ...room,
     terms: [],
     sections: SECTIONS,
     lensName: null,
@@ -1908,6 +1982,7 @@ function planReview(
   return {
     inputs,
     review: { name: scope.shown.name, asked: ratings ? defs.length : asked.length },
+    ...(task === "antipattern-review" ? { look: { in: code.codePaths, texts: asked.map((a) => a.text), noDocs: true } } : {}),
     narrow: narrowReview(src, sel, asked.length),
     diagram: part.diagram ?? null,
   };
@@ -2225,7 +2300,7 @@ function planCombine(env: BmoEnv, sel: Selectors, question: string, combine: Com
  * another part is left out quietly, a picked thread too; the docs a person picked go with every part (they belong to the
  * question), docs that dp finds follow the part's own objects.
  */
-export function planAsk(env: BmoEnv, sel: Selectors, opts: Sizes & Pick<PlanOptions, "passBudgetTokens" | "fixedPrompt" | "variant" | "measure"> & { redaction?: RedactionScope } = {}): Planned {
+export function planAsk(env: BmoEnv, sel: Selectors, opts: Sizes & Pick<PlanOptions, "passBudgetTokens" | "fixedPrompt" | "variant" | "measure" | "found"> & { redaction?: RedactionScope } = {}): Planned {
   const L = BMO_ASK_LIMITS;
   const task = getTask("ask") as Task<unknown>;
   const { passBudgetTokens } = opts;
@@ -2314,6 +2389,8 @@ export function planAsk(env: BmoEnv, sel: Selectors, opts: Sizes & Pick<PlanOpti
     docs: true,
     ...(passBudgetTokens === undefined ? {} : { codeCap: passBudgetTokens }),
     codeRoom: codeRoomOf(templateFor("ask", sel), full.variant!, full, opts.fixedPrompt),
+    codeShare: codeShareOf(templateFor("ask", sel), full.variant!, full),
+    found: opts.found,
     ownerOf,
     files: { maxFiles: opts.measure ? Math.min(1000, 2 * OBJECT_FILES * subjects.length) : askFiles(subjects.length), ...(askedFiles.length ? { must: askedFiles } : {}), ...skip },
     ...(opts.measure ? { noCodeCap: true } : {}),
@@ -2372,6 +2449,8 @@ export function planAsk(env: BmoEnv, sel: Selectors, opts: Sizes & Pick<PlanOpti
       : {}),
     scope: { diagram: d ? { key: d.key, title: d.title } : null, lens: { id: lens.id, name: lens.name } },
     ...(sel.conversation ? { conversation: sel.conversation } : {}),
+    // A lens that shows no code gets none. What is found for a question that names nothing goes with its first part.
+    ...(sections.includes("code") && (refs.length || !part || sel.part!.index === 1) ? { look: { in: refs.length ? codePaths : null, ...skip, texts: [question] } } : {}),
     pickableThreads: people.pickable,
     ...localFields(env, local),
   };
@@ -2541,7 +2620,15 @@ export function previewOf(plan: Planned, s: BmoSettings, dest: Destination, othe
     limits: plan.context.limits ?? null,
     tooLarge,
     destination: dest,
-    files: p.attachments.map((a) => ({ path: a.path, bytes: a.bytes, lines: a.lines, redactions: a.redactions })),
+    files: p.attachments.map(({ path, first, bytes, lines, redactions, found }) => ({
+      path,
+      ...(first === undefined ? {} : { first }),
+      bytes,
+      lines,
+      redactions,
+      ...(found ? { found: { rank: found.rank, words: [...found.words] } } : {}),
+    })),
+    ...(plan.search ? { search: plan.search } : {}),
     redactions: p.redactions,
     system: p.system,
     user: p.user,
@@ -2589,10 +2676,15 @@ export class StalePreview extends BmoError {
   }
 }
 
-/** While BMO answered, the person's role or what it hides changed: the answer is about parts that they may not see now, so it is neither shown nor stored. */
+/** While BMO answered (or dp searched the code for the prompt), the person's role or what it hides changed: the answer is about parts that they may not see now, so it is neither shown nor stored. */
 export class SightChanged extends BmoError {
-  constructor() {
-    super("refused", "What you can see in this project changed while BMO answered, so the answer is not shown. Ask again.");
+  constructor(what: "answer" | "search" = "answer") {
+    super(
+      "refused",
+      what === "answer"
+        ? "What you can see in this project changed while BMO answered, so the answer is not shown. Ask again."
+        : "What you can see in this project changed while dp searched the code, so nothing was sent. Ask again.",
+    );
     this.name = "SightChanged";
   }
 }
@@ -2699,6 +2791,7 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
           when,
           outcome,
           attachments: p.attachments.map((a) => ({ path: a.path, bytes: a.bytes })),
+          ...(plan.found ? { search: { k1: K1, b: PIECE_B, found: p.attachments.flatMap((a) => (a.found ? [{ path: a.path, first: a.first ?? 1, lines: a.lines, ...a.found }] : [])) } } : {}),
           // Where values went unmasked (file, line, key; never a value). The prompt, which holds them, is logged only with keepPrompts, as before.
           ...(masks.sentAsIs.length || masks.notMasked.length ? { unmasked: { sentAsIs: masks.sentAsIs, notMasked: masks.notMasked } } : {}),
           prompt: { system: p.system, user: p.user },

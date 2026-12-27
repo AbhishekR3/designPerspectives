@@ -105,7 +105,7 @@ const count = (n: number): string => n.toLocaleString("en-US");
 const MB = 1024 * 1024;
 
 /** What a cut search says; null when it went through everything. */
-function cutText(r: Pick<UpToDate, "searched" | "total" | "counted" | "cuts">, budgetMs: number | null): string | null {
+export function cutText(r: Pick<UpToDate, "searched" | "total" | "counted" | "cuts">, budgetMs: number | null): string | null {
   const { cuts } = r;
   if (!cuts.size) return null;
   const head = `Searched ${count(r.searched)} of ${r.counted ? "" : "at least "}${count(r.total)} files`;
