@@ -53,7 +53,7 @@ import { ReferenceStore, referencePath } from "./core/reference.js";
 import { REVIEW_LIST } from "./core/designReview.js";
 import { acceptRoles, pendingRoles, projectScopes, RolesError, rolesFor, rolesOnDisk, usedRoles } from "./core/roles.js";
 import { matchesNothing } from "./core/visibility.js";
-import type { Workspace } from "./core/workspace.js";
+import { UnreadableFile, type Workspace } from "./core/workspace.js";
 import { alsoSaid, committedText, ON_APPLY_IGNORED, unsureText } from "./shared/commitWords.js";
 import { lacksHost, NO_TOKEN_HOST } from "./shared/gitTokens.js";
 import { pushedText, terminalReason, waitingText } from "./shared/pushWords.js";
@@ -418,7 +418,7 @@ export function program(): Command {
             testing = built.ctx.testing;
           }
         } catch (e) {
-          if (e instanceof HubError || e instanceof ModelError) {
+          if (e instanceof HubError || e instanceof ModelError || e instanceof UnreadableFile) {
             console.error(`Cannot start: ${e.message}`);
             process.exit(1);
           }
@@ -654,7 +654,7 @@ export function program(): Command {
       const opts: CheckOptions = { localLinks: true, comments: true, saysNoCode: true, presets: o.preset };
       // One project: its counts; a hub: the counts of each project by its ID. Key code is checked through BMO's file gate (COD-15).
       const single = () => {
-        const project = openProject(dir, o.codeRoot);
+        const project = openProject(dir, o.codeRoot, false, !o.json);
         return checkProject(project, { ...opts, keyCode: projectCodeGate(project) });
       };
       const found = o.hub ? checkHubFolder(dir, opts) : single();
@@ -1030,6 +1030,7 @@ export function program(): Command {
       }
       const drafts = new Drafts(project);
       const code = diskCodeOf(project);
+      if (code.off !== undefined) process.exit(1); // openProject said why
       const written = `${path.join(ARCH_DIR, "import", "evidence.json")} and analysis.json`;
       let scanned = false;
       try {
@@ -2637,6 +2638,7 @@ function contextCommands(p: Command): void {
       if (o.code) {
         // The code folder only, through BMO's file gate and without the project's own folders; a long result drains before dp exits (exitCode).
         const folder = diskCodeOf(project, dotsHere(project));
+        if (folder.off !== undefined) return void (process.exitCode = FIND_EXIT.none); // openProject said why
         const code = hideFolders(folder, ownFolderTest(project, folder));
         let scope: { id: string; paths: string[] } | null = null;
         if (o.scope !== undefined) {
@@ -2753,9 +2755,9 @@ function sayNoFolder(code: CodePlace): void {
  * Open the model in `dir`, or exit: 2 if there is none, 1 if it cannot be read. Without `codeRoot` (`--code-root`), a project that a hub
  * above it lists has the code folder the hub gives it, which is said on standard error. So is one that cannot be used, or is not there, and
  * there is no code then.
- * `noCode`: the command reads no code, so nothing is looked up.
+ * `noCode`: the command reads no code, so nothing is looked up. `warns`: the command prints why the hub's folder cannot be used itself.
  */
-function openProject(dir: string, codeRoot?: string, noCode = false): Project {
+function openProject(dir: string, codeRoot?: string, noCode = false, warns = false): Project {
   try {
     if (codeRoot || noCode) {
       const project = new Project(dir, codeRoot ?? null);
@@ -2764,7 +2766,7 @@ function openProject(dir: string, codeRoot?: string, noCode = false): Project {
     }
     const { code, note } = codeFromHub(dir);
     const project = new Project(dir, codeGiven(code));
-    if (note) console.error(terminalLine(note));
+    if (note && !(warns && code.kind === "off")) console.error(terminalLine(note));
     return project;
   } catch (e) {
     if (e instanceof NotFound) {

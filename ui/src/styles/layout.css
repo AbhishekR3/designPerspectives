@@ -271,7 +271,7 @@ button.link.tree-link .tree-mark {
 .left-stack > .dock {
   margin-top: auto;
 }
-/* Toasts hang below the first row of the top area, in a layer of their own (a page over the diagram covers the top area). */
+/* Toasts hang below the first row of a page or a dialog, in a layer of their own (a page over the diagram covers the top area). */
 .toast-layer {
   position: absolute;
   top: var(--gutter);
@@ -280,6 +280,11 @@ button.link.tree-link .tree-mark {
   height: 38px;
   z-index: var(--z-toast);
   pointer-events: none;
+}
+/* With neither open the top area is in use, however many rows it has: one that stays must not lie over its buttons (Undo, Redo) or its open menus. */
+:root:not(:has(.page, .overlay-page, .modal-backdrop)) .toast-layer {
+  height: max(38px, calc(var(--inset-top, 0px) - var(--gutter) - var(--space-3)));
+  z-index: calc(var(--z-pop-menu) - 1);
 }
 .toasts {
   position: absolute;

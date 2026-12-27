@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
+import { hasCommitBox, MAY_WAIT, mayWaitUnseen, modelChanged } from "../common/commitText";
 import { errorMessage } from "../common/notify";
 import { listText, showsPushLine } from "../common/pushText";
 import { CHANGE_COLORS } from "../colourOverlays";
@@ -127,10 +128,9 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
             </p>
           )}
           {data.projects.map((p) => {
-            const changed = !!p.uncommitted && p.uncommitted.added + p.uncommitted.changed + p.uncommitted.removed > 0;
-            // A first commit is offered wherever it waits. With one project shown there is a box without model changes too: comments or drafts may be waiting.
+            const changed = modelChanged(p);
             const mayCommit = p.git && p.mayCommit;
-            const commitPart = changed || (!!mayCommit && (p.noCommitYet || data.projects.length === 1));
+            const commitPart = hasCommitBox(p, data.projects.length === 1);
             const load = p.git ? states.get(p.project) : undefined;
             const pushPart =
               !!load &&
@@ -193,6 +193,11 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
               </div>
             );
           })}
+          {mayWaitUnseen(data.projects) && (
+            <p className="muted small" data-testid="history-may-wait">
+              {MAY_WAIT}
+            </p>
+          )}
           {data.commits.length === 0 && data.projects.some((p) => p.git) && <p className="muted">No commits have changed the model yet.</p>}
           <ol className="hist" data-testid="history-list">
             {data.commits.map((c) => (

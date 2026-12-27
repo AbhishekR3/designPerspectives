@@ -13,11 +13,11 @@ import { plural } from "../common/plural";
 import { projectLink } from "../hooks/useNavigation";
 import { Modal } from "../panels/formParts";
 import {
-  CODE_FOLDER_HINT,
   CODE_FOLDER_LABEL,
   createProject,
   FOLDER_HINT,
   FOLDER_LABEL,
+  codeFolderHint,
   foldersFor,
   isAboutCodeFolder,
   folderText,
@@ -272,7 +272,7 @@ export function NewProjectDialog({ hub, bmo, onClose, onCreated, onFailed, onCon
               spellCheck={false}
               data-testid="project-new-code-folder"
             />
-            <span id={`${uid}-code-hint`}>{CODE_FOLDER_HINT}</span>
+            <span id={`${uid}-code-hint`}>{codeFolderHint(false)}</span>
           </label>
 
           {start === "demo" ? (

@@ -9,7 +9,9 @@ import {
   commitSays,
   committedText,
   doneText,
+  hasCommitBox,
   isTyped,
+  mayWaitUnseen,
   missingText,
   PROGRAMS_HOLDS,
   PROGRAMS_OTHERS,
@@ -19,7 +21,7 @@ import {
   titleHint,
   unsureText,
 } from "../../ui/src/common/commitText.js";
-import type { CommitDone } from "../../src/shared/types.js";
+import type { CommitDone, HistoryList } from "../../src/shared/types.js";
 
 const done = (over: Partial<CommitDone> = {}): CommitDone => ({ sha: "1a2b3c4d5e6f", subject: "arch(shop): add container Pay", branch: "main", files: 3, beside: [], besideTotal: 0, ...over });
 
@@ -129,5 +131,23 @@ describe("the fields", () => {
     // One OK for both, also where it is given for a commit.
     expect(PROGRAMS_HOLDS).toContain("One OK holds for commits and pushes.");
     expect(PROGRAMS_OTHERS).toMatch(/^commits and pushes asked for from another computer/);
+  });
+});
+
+describe("the projects on the History page", () => {
+  type P = HistoryList["projects"][number];
+  const project = (over: Partial<P> = {}): P => ({ project: "shop", git: true, uncommitted: { added: 0, changed: 0, removed: 0, layout: 0, code: 0 }, noCommitYet: false, mayCommit: true, ...over });
+  const changed = { added: 0, changed: 1, removed: 0, layout: 0, code: 0 };
+
+  it("a box to commit is there for a changed model, a first commit, and the one project shown", () => {
+    expect([project({ uncommitted: changed }), project({ noCommitYet: true, uncommitted: null }), project()].map((p) => hasCommitBox(p, false))).toEqual([true, true, false]);
+    expect([project(), project({ mayCommit: false }), project({ git: false })].map((p) => hasCommitBox(p, true))).toEqual([true, false, false]);
+  });
+
+  it("several projects shown: it is said that more may wait while a project the person may commit has no box", () => {
+    expect(mayWaitUnseen([project({ uncommitted: changed }), project()])).toBe(true);
+    expect(mayWaitUnseen([project({ uncommitted: changed }), project({ noCommitYet: true })])).toBe(false);
+    expect(mayWaitUnseen([project({ mayCommit: false }), project({ git: false })])).toBe(false);
+    expect(mayWaitUnseen([project()])).toBe(false);
   });
 });

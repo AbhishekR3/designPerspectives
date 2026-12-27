@@ -32,7 +32,7 @@ import type { CodePlace } from "./codeFiles.js";
 import { ModelError } from "./modelEdits.js";
 import { emptySidecar, NEW_PROJECT_CHARACTERISTICS, parseSidecar, sidecarData, type Sidecar } from "./designPerspectivesFile.js";
 import { addedErrors, errors } from "./validate.js";
-import { dumpWorkspace, emptyWorkspace, readWorkspace, type Workspace } from "./workspace.js";
+import { dumpWorkspace, emptyWorkspace, parseWorkspace, UnreadableFile, type Workspace } from "./workspace.js";
 import type { Decision, LostApply } from "../shared/types.js";
 
 export const ARCH_DIR = "architecture";
@@ -115,6 +115,16 @@ function stampOf(file: string): string {
   }
 }
 
+/** A file of the model. `shown`: what a message calls it, which is never where the project lies on this computer. */
+function readFrom<T>(file: string, shown: string, parse: (text: string) => T): T {
+  const text = fs.readFileSync(file, "utf-8");
+  try {
+    return parse(text);
+  } catch (e) {
+    throw new UnreadableFile(`dp cannot read ${shown}: ${(e as Error).message} Put this right in a text editor or with git first.`, { cause: e });
+  }
+}
+
 /** A new revision tag; unique within the server process, so a reloaded or replaced model never repeats one. */
 let revisions = 0;
 export const nextRevision = (): string => `r${++revisions}`;
@@ -188,8 +198,9 @@ export class FileSnapshot implements ModelSource {
     const now = `${stampOf(this.wsPath)}|${stampOf(this.scPath)}|${decisionsStamp(this.dir)}`;
     if (now === this.stamp) return false;
     if (!fs.existsSync(this.wsPath)) throw new NotFound("This draft has no copy of main as it was when the draft was started (its base folder).");
-    this.workspace = readWorkspace(this.wsPath);
-    this.sidecar = fs.existsSync(this.scPath) ? parseSidecar(fs.readFileSync(this.scPath, "utf-8")) : emptySidecar();
+    const from = "in this draft's copy of main (its base folder)";
+    this.workspace = readFrom(this.wsPath, `${WORKSPACE_FILE} ${from}`, parseWorkspace);
+    this.sidecar = fs.existsSync(this.scPath) ? readFrom(this.scPath, `${SIDECAR_FILE} ${from}`, parseSidecar) : emptySidecar();
     this.decisions = readDecisions(this.dir);
     this.loadErrors = errors(this.workspace, this.sidecar, this.decisions);
     this.stamp = now;
@@ -258,8 +269,8 @@ export class Project implements ModelSource {
       throw new NotFound(isMain ? `No ${path.relative(this.root, this.wsPath) || WORKSPACE_FILE} in ${this.root}` : `The model of this draft is gone (${WORKSPACE_FILE} in its folder).`);
     }
     const stamp = this.fileStamp(); // before the files are read: what another program writes meanwhile is then found by the next look
-    this.workspace = readWorkspace(this.wsPath);
-    this.sidecar = fs.existsSync(this.scPath) ? parseSidecar(fs.readFileSync(this.scPath, "utf-8")) : emptySidecar();
+    this.workspace = readFrom(this.wsPath, path.relative(this.root, this.wsPath), parseWorkspace);
+    this.sidecar = fs.existsSync(this.scPath) ? readFrom(this.scPath, path.relative(this.root, this.scPath), parseSidecar) : emptySidecar();
     this.decisions = readDecisions(this.dir);
     this.loadErrors = errors(this.workspace, this.sidecar, this.decisions);
     this.stamp = stamp;

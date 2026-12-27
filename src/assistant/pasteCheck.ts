@@ -9,6 +9,7 @@
  * is inside. The task's own validator (tasks.ts) still checks the shape; this checks only that there is one JSON answer.
  */
 
+import { errorAt, lineOf } from "../core/jsonText.js";
 import { MAX_ANSWER_BYTES } from "./tasks.js";
 
 export type PasteProblem = "empty" | "cut-off" | "prose-wrapped" | "not-json" | "several-blocks" | "too-large";
@@ -40,11 +41,6 @@ const LINE_CAP = 120;
 const shown = (line: string): string => {
   const t = line.trim();
   return t.length > LINE_CAP ? `${t.slice(0, LINE_CAP)}...` : t;
-};
-const lineOf = (text: string, pos: number): number => {
-  let n = 1;
-  for (let i = 0; i < pos && i < text.length; i++) if (text[i] === "\n") n++;
-  return n;
 };
 interface Scan {
   /** Index just after the matching close of the first value, when it closes. */
@@ -87,64 +83,6 @@ const cutOff = (text: string, s: Scan, expected: PasteExpected, why?: string): P
     message: `Your reply looks cut off: ${where}. ${expected.parts ? `${IN_PARTS[expected.parts]} Or say` : "Say"} to the chat app: "Your reply was cut off. ${AGAIN}"`,
   };
 };
-
-/** Where JSON text first goes wrong (an index), by a plain recursive-descent read; the engine's own message does not always say. */
-function errorAt(t: string): number {
-  let i = 0;
-  const ws = () => {
-    while (i < t.length && /[ \t\r\n]/.test(t[i]!)) i++;
-  };
-  const str = (): boolean => {
-    i++;
-    while (i < t.length) {
-      const ch = t[i]!;
-      if (ch === '"') return (i++, true);
-      if (ch === "\n" || ch < " ") return false;
-      if (ch === "\\") {
-        i++;
-        if (!/["\\/bfnrtu]/.test(t[i] ?? "")) return false;
-        if (t[i] === "u") {
-          if (!/^[0-9a-fA-F]{4}$/.test(t.slice(i + 1, i + 5))) return false;
-          i += 4;
-        }
-      }
-      i++;
-    }
-    return false;
-  };
-  const value = (): boolean => {
-    ws();
-    const ch = t[i];
-    if (ch === '"') return str();
-    if (ch === "{" || ch === "[") {
-      const close = ch === "{" ? "}" : "]";
-      i++;
-      ws();
-      if (t[i] === close) return (i++, true);
-      for (;;) {
-        ws();
-        if (ch === "{") {
-          if (t[i] !== '"' || !str()) return false;
-          ws();
-          if (t[i] !== ":") return false;
-          i++;
-        }
-        if (!value()) return false;
-        ws();
-        if (t[i] === ",") i++;
-        else if (t[i] === close) return (i++, true);
-        else return false;
-      }
-    }
-    const m = /^(?:-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)/.exec(t.slice(i));
-    if (!m) return false;
-    i += m[0].length;
-    return true;
-  };
-  if (!value()) return i;
-  ws();
-  return i;
-}
 
 /** `text` is the whole pasted reply and `offset` where the candidate starts in it, so line and column are the person's own. */
 const parseError = (text: string, offset: number, candidate: string): PasteCheck => {

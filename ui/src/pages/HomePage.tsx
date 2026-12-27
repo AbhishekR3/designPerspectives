@@ -477,8 +477,7 @@ function ProjectTile({ p, hub, role, newCount, onRemove, onSettings }: { p: Proj
             <VisibleOnly on={!!p.partial} testId={`project-visible-only-${p.id}`} />
             {p.lastCommit && (
               <span title={p.lastCommit.subject}>
-                {" "}
-                · changed {ago(p.lastCommit.date)} by {p.lastCommit.author}
+                {stats(p) || p.partial ? " · changed" : "Changed"} {ago(p.lastCommit.date)} by {p.lastCommit.author}
               </span>
             )}
           </p>

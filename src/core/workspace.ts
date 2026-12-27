@@ -11,6 +11,7 @@
 
 import { readFileSync } from "node:fs";
 import { ACKS_KEY } from "./ackData.js";
+import { parseJson } from "./jsonText.js";
 import { isObj, ordered, stableJson, type Obj } from "./util.js";
 
 export type Kind = "person" | "softwareSystem" | "container" | "component";
@@ -113,6 +114,9 @@ export function tagsFor(kind: string, extra: string[] = []): string {
 
 class FormatError extends Error {}
 
+/** A file of the model that dp cannot read. The message names the file as the project knows it and says where it goes wrong; what it says of an object can name that object. */
+export class UnreadableFile extends Error {}
+
 function need(cond: boolean, msg: string): void {
   if (!cond) throw new FormatError(msg);
 }
@@ -170,13 +174,7 @@ export function toWorkspace(data: unknown): Workspace {
 }
 
 export function parseWorkspace(text: string): Workspace {
-  let data: unknown;
-  try {
-    data = JSON.parse(text);
-  } catch (e) {
-    throw new FormatError(`Not valid JSON: ${(e as Error).message}`);
-  }
-  return toWorkspace(data);
+  return toWorkspace(parseJson(text));
 }
 
 export function readWorkspace(path: string): Workspace {

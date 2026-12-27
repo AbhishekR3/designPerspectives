@@ -8,7 +8,6 @@ export const OWN_FOLDER_BUTTON = "Use the project's own folder";
 export const CONFIRM_BUTTON = "Confirm this folder";
 export const CONFIRM_TEXT =
   "dp shows no code from this folder until it is confirmed here. Confirm it only if everyone who can open the project may read it, and everyone who applies drafts there may write to it.";
-export const ELSEWHERE_TEXT = "From this browser only a folder inside the hub can be chosen. A folder outside the hub can only be chosen, or confirmed, in a browser on the computer that runs dp.";
 export const NOT_CHOSEN = "Not saved. Choose another folder, or leave the field empty for the project's own.";
 
 /** What the field asks for, and whether that is another folder than hub.json names now. */

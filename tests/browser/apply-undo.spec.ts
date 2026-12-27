@@ -115,6 +115,48 @@ test("the notice is a live region that is there before it, and dismissing it giv
   await expect(before).toBeFocused();
 });
 
+test("the notice stays, takes the place of the message that the draft is applied, and lies over neither Undo nor Redo in any usual window", async ({ page, server }) => {
+  const id = (await call(server, "POST", "/drafts", { title: "Split the payments service into one part for cards and one for bank transfers, and move the ledger" })).id as string;
+  await call(server, "DELETE", "/elements/atm", undefined, id);
+  await openDiagram(page, "landscape");
+  await page.getByTestId(`draft-${id}`).click();
+  await page.getByTestId("draft-apply").click();
+  await page.getByTestId("apply-confirm").click();
+  await expect(page.getByTestId("toast-success")).toContainText("Applied ");
+  await page.getByTestId("undo").click();
+  await expect(report(page)).toBeVisible();
+  expect(await page.getByTestId("toast-success").count()).toBe(0);
+  await page.getByTestId("metrics-btn").click();
+  await expect(report(page)).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("metrics-page")).toHaveCount(0);
+
+  const box = async (testId: string) => (await page.getByTestId(testId).boundingBox())!;
+  for (const [width, height] of [
+    [1024, 768],
+    [1280, 800],
+    [1440, 900],
+    [1600, 900],
+    [1920, 1080],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    // Beside or below both buttons, once the top area has taken its new shape.
+    const free = async (button: string): Promise<boolean> => {
+      const [b, r] = [await box(button), await box("toast-report")];
+      return b.x + b.width <= r.x || r.x + r.width <= b.x || b.y + b.height <= r.y;
+    };
+    await waitUntil(async () => (await free("undo")) && (await free("redo")));
+    await expect(report(page)).toBeInViewport({ ratio: 1 });
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByTestId("redo").click({ timeout: 5000 });
+  await expect(report(page)).toHaveCount(0);
+  await expect(page.getByTestId("toast-info")).toHaveCount(1);
+  await page.getByTestId("undo").click();
+  await expect(report(page)).toBeVisible();
+  expect(await page.getByTestId("toast-info").count()).toBe(0);
+});
+
 test("a choice whose preview cannot be fetched does not let the draft be updated until it is asked again", async ({ page, server }) => {
   const id = (await call(server, "POST", "/drafts", { title: "Plan" })).id as string;
   await call(server, "PATCH", "/elements/atm", { description: "Draft words" }, id);

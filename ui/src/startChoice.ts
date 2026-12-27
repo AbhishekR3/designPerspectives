@@ -159,7 +159,9 @@ export const OWN_HISTORY_HINT = "A git repository of its own, apart from the cod
 /** In place of the tick, for the demo start. */
 export const OWN_HISTORY_DEMO = "The demo bank is a sample, so there is no choice of history for it.";
 export const CODE_FOLDER_LABEL = "Code folder (optional)";
-export const CODE_FOLDER_HINT = "Left empty: the project's own folder. Write it from the hub's folder (such as ../shop-code) or as a full path.";
+/** `outside`: a folder outside the hub can be chosen from here. A new project is not told whether it can: the example is one that is taken everywhere. */
+export const codeFolderHint = (outside: boolean): string =>
+  `Left empty: the project's own folder. Write it from the hub's folder (such as ${outside ? "../shop-code" : "code/shop"}) or as a full path.`;
 
 /**
  * Why the project cannot get a history of its own, or null when it can (or nothing is known yet: the server decides). The folder is
