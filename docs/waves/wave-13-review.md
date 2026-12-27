@@ -5,8 +5,8 @@
 | **Wave**      | 13, Contracts and consumer notices; MOD-21 is new, changes to MOD-13, MOD-19, MOD-20, PRO-18, CAN-11, DRF-01, SEC-02, SEC-04, HUB-03, HUB-06 and RUN-01 |
 | **Release**   | 0.13.0 (with Waves 14b, 22, 20)                                                                       |
 | **Branch**    | `feat/w13-contracts`, in a worktree of its own                                                        |
-| **Merge**     | not merged yet                                                                                        |
-| **Size**      | planned M to L; built as L: 6,810 lines added in `src/`, `ui/src/` and `scripts/`, 6,367 in `tests/`                                                                  |
+| **Merge**     | PR #107, merge commit `3cb5d5a0`, December 27, 2026 |
+| **Size**      | planned M to L; built as L: 6,809 lines added in `src/`, `ui/src/` and `scripts/`, 6,367 in `tests/`                                                                  |
 | **Real runs** | BMO was available: one hand-off answered by a fresh agent, and `gemma3:1b` on a local Ollama ("How it was checked") |
 
 ## What was built
