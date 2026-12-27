@@ -245,6 +245,10 @@ function Table({ state, table, opening, part, elements, onRate, onPart, onReveal
   if (data && (fresh || order?.of === of) && order?.list !== list) setOrder({ of, list, keys: (part ? rows : sortRows(byGap(rows), sort).filter(keep)).map((r) => r.key) });
   const arranged = order ? inOrder(order.keys, rows, elements, keep) : [];
   const defs = new Map(state.characteristics.map((d) => [d.name, d]));
+  // While the table is read again its rows can have the names of the list before.
+  const [listed, setListed] = useState(state.characteristics);
+  if (fresh && listed !== state.characteristics) setListed(state.characteristics);
+  const wasListed = fresh ? null : new Set(listed.map((d) => d.name));
   const quality = (r: PageRow) => isQuality(defs.get(r.name));
   const found = part ? [...arranged.filter((r) => !quality(r)), ...arranged.filter(quality)] : arranged;
   const shown = all ? found : found.slice(0, SHOWN);
@@ -407,8 +411,7 @@ function Table({ state, table, opening, part, elements, onRate, onPart, onReveal
                   row={r}
                   whole={!part}
                   def={defs.get(r.name)}
-                  // While the table is read again its rows can have the names of the list before.
-                  listed={defs.has(r.name) || !fresh}
+                  listed={defs.has(r.name) || !!wasListed?.has(r.name)}
                   decisions={decisions}
                   comparing={!!compared}
                   open={open.has(r.key)}

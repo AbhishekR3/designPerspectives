@@ -71,17 +71,20 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
 
   // The latest request wins: a reload after a commit must not be overtaken by an older one.
   const asked = useRef(0);
+  // A dialog that was closed can ask for a reload later, when another project is chosen: it is always of the one shown now.
+  const onlyNow = useRef(only);
   const load = useCallback(() => {
     const n = ++asked.current;
-    api.history(isHub ? only : null).then(
+    api.history(isHub ? onlyNow.current : null).then(
       (h) => n === asked.current && (setData(h), setError(null)),
       (e) => n === asked.current && setError(errorMessage(e)),
     );
-  }, [only, isHub]);
+  }, [isHub]);
   useEffect(() => {
+    onlyNow.current = only;
     setData(null);
     load();
-  }, [load]);
+  }, [load, only]);
 
   const states = usePushStates(data, isHub);
   const remoteState = remote && states.get(remote.project)?.state;
@@ -250,7 +253,7 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
         </>
       )}
       {committing !== null && <CommitPanel project={pr(committing)} name={isHub ? (name.get(committing) ?? committing) : null} onCommitted={load} onClose={() => setCommitting(null)} />}
-      {pushing !== null && <PushPanel project={pr(pushing)} name={isHub ? (name.get(pushing) ?? pushing) : null} onChanged={load} onClose={() => setPushing(null)} />}
+      {pushing !== null && <PushPanel project={pr(pushing)} name={isHub ? (name.get(pushing) ?? pushing) : null} line={states.get(pushing)?.state} onChanged={load} onClose={() => setPushing(null)} />}
       {remote && remoteState && (
         <RemoteDialog
           project={pr(remote.project)}

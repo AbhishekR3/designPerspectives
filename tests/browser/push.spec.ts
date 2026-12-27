@@ -447,6 +447,41 @@ async function open(browser: Browser, url: string, errors: string[], name?: stri
   return page;
 }
 
+hubTest("a look that ends after its dialog was closed leaves the project chosen meanwhile", async ({ browser, hub }) => {
+  const remote = await gitServer();
+  for (const id of ["shop", "bank"]) {
+    const dir = path.join(hub.dir, id);
+    initProject(dir, { name: id === "shop" ? "Shop" : "Bank" });
+    repository(dir);
+    commit(dir, "architecture/one.md", `First of ${id}`);
+    if (id === "bank") bareRepo(remote.root, "bank.git");
+    // The remote has the commits by a push that git here knows nothing of, so the look changes what the line says.
+    git(dir, "push", "-q", path.join(remote.root, `${id}.git`), "main");
+    expect(await acceptRemote(dir, { address: `${remote.url}/${id}.git`, credential: null, hostOf: () => null, terminal: true, who: "a test" })).toBeNull();
+  }
+  fs.writeFileSync(path.join(hub.dir, HUB_FILE), JSON.stringify({ version: 1, name: "Test hub", catalog: null, projects: ["shop", "bank"].map((id) => ({ id, path: id })) }));
+  const errors: string[] = [];
+  const page = await open(browser, `${hub.url}#/history`, errors);
+  await expect(byId(page, "push-known-shop")).toHaveText("Shop: Nothing was pushed from here yet.");
+  let go = (): void => undefined;
+  const held = new Promise<void>((r) => (go = r));
+  await page.route("**/api/push/look", async (r) => {
+    await held;
+    await r.continue();
+  });
+  await byId(page, "push-open-shop").click();
+  await expect(byId(page, "push-status")).toContainText("Asking");
+  await page.keyboard.press("Escape");
+  await expect(byId(page, "push-dialog")).toHaveCount(0);
+  await byId(page, "history-filter-bank").click();
+  await expect(page.locator(".hist-subject").first()).toHaveText("First of bank");
+  const [answer] = await Promise.all([page.waitForResponse((r) => new URL(r.url()).pathname === "/api/history"), Promise.resolve(go())]);
+  expect(new URL(answer.url()).searchParams.get("project")).toBe("bank");
+  await expect(byId(page, "push-known-shop")).toHaveCount(0);
+  await expect(page.locator(".hist-subject").first()).toHaveText("First of bank");
+  expect(errors).toEqual([]);
+});
+
 hubTest("one account proposes an address, another accepts it by keyboard with a saved token; a proposal can be taken back", async ({ browser, hub }) => {
   const shop = path.join(hub.dir, "shop");
   initProject(shop, { name: "Shop" });

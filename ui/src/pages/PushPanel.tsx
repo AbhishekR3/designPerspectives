@@ -39,7 +39,20 @@ interface Failure {
 
 const PROGRAM_WORDS = { intro: PUSH_PROGRAMS_INTRO, someoneElse: PUSH_PROGRAMS_SOMEONE_ELSE };
 
-export function PushPanel({ project, name, onChanged, onClose }: { project: string | null; name: string | null; onChanged(): void; onClose(): void }) {
+export function PushPanel({
+  project,
+  name,
+  line,
+  onChanged,
+  onClose,
+}: {
+  project: string | null;
+  name: string | null;
+  /** What the line on the page says now. */
+  line: PushState | undefined;
+  onChanged(): void;
+  onClose(): void;
+}) {
   const [state, setState] = useState<PushState | null>(null);
   const [look, setLook] = useState<PushLook | null>(null);
   // Not true at first: the status region has to be there, empty, before "Asking" comes into it.
@@ -59,6 +72,10 @@ export function PushPanel({ project, name, onChanged, onClose }: { project: stri
 
   // The latest request wins.
   const asked = useRef(0);
+  const shown = useRef(line);
+  useEffect(() => {
+    shown.current = line;
+  }, [line]);
   const run = useCallback(async () => {
     const n = ++asked.current;
     const current = () => open.current && n === asked.current;
@@ -70,7 +87,7 @@ export function PushPanel({ project, name, onChanged, onClose }: { project: stri
       setState(s);
       // Programs nobody accepted: looking would start them too.
       if (s.programs && !s.programs.accepted) return;
-      const l = await askRemote(project, s, onChanged);
+      const l = await askRemote(project, shown.current ?? s, onChanged);
       if (!current()) return;
       setLook(l);
       if (!l.ok && l.code === "programs") {

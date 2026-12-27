@@ -410,10 +410,59 @@ test.describe("stars", () => {
     await quiet(page);
     expect(sent).toBe(1);
     expect(storedRow(server, PAY, "Availability")).toEqual(before);
-    await field.focus();
+  });
+
+  test("Ctrl/Cmd+Shift+Z in the same field saves it again", async ({ page, server }) => {
+    await openTable(page, PAY);
+    const field = page.getByTestId("rating-value-Availability");
+    await field.press("ControlOrMeta+a");
+    await field.pressSequentially("2.5");
+    await field.press("Enter");
+    await field.press("ControlOrMeta+z");
+    await waitUntil(async () => storedRow(server, PAY, "Availability")?.rating === 4);
+    await expect(field).toHaveValue("4");
     await field.press("ControlOrMeta+Shift+z");
     await expect(field).toHaveValue("2.5");
     await waitUntil(async () => storedRow(server, PAY, "Availability")?.rating === 2.5);
+  });
+
+  test("Ctrl/Cmd+Z in a number field that saved nothing leaves the edit before it alone", async ({ page, server }) => {
+    await openTable(page, PAY);
+    const own = storedRow(server, PAY, "Availability");
+    // An edit of something else, on the same page.
+    await page.getByTestId("rate-Scalability-1").click();
+    await waitUntil(async () => storedRow(server, PAY, "Scalability")?.rating === 1);
+    await quiet(page);
+    let undone = 0;
+    page.on("request", (r) => void (r.url().endsWith("/api/undo") && undone++));
+    const field = page.getByTestId("rating-value-Availability");
+    const undo = async () => {
+      await field.press("ControlOrMeta+z");
+      await quiet(page);
+      expect(undone).toBe(0);
+      expect(storedRow(server, PAY, "Scalability")?.rating).toBe(1);
+      expect(storedRow(server, PAY, "Availability")).toEqual(own);
+    };
+    await field.click();
+    await undo();
+    await field.press("ControlOrMeta+a");
+    await field.pressSequentially("2");
+    await field.press("Escape");
+    await undo();
+    await field.press("ControlOrMeta+a");
+    await field.pressSequentially("4");
+    await field.press("Enter");
+    await undo();
+    // Saved, left and entered again: what was saved is no longer the last thing done here.
+    await field.press("ControlOrMeta+a");
+    await field.pressSequentially("2");
+    await field.press("Enter");
+    await waitUntil(async () => storedRow(server, PAY, "Availability")?.rating === 2);
+    await field.press("Tab");
+    await field.focus();
+    await field.press("ControlOrMeta+z");
+    await quiet(page);
+    expect(undone).toBe(0);
   });
 
   test("a click takes away only the star that is set: with 3.75 the fourth sets 4, and the arrows go to the next whole star", async ({ page, server }) => {

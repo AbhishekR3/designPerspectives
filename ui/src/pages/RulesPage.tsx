@@ -24,7 +24,7 @@ import { api, ApiError } from "../api";
 import { FindingsList } from "../common/Findings";
 import { SEVERITIES, SEVERITY_COLOR, SEVERITY_WORD } from "../common/findingsText";
 import { Icon } from "../common/icons";
-import { forgetTyped } from "../common/leaveField";
+import { forgetTyped, useSavedHere } from "../common/leaveField";
 import { notify } from "../common/notify";
 import {
   alsoInText,
@@ -730,6 +730,7 @@ function Limit({
   /** What was entered or left while another text was on its way: saved after it. */
   const next = useRef<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
+  const { savedHere, setSavedHere, left } = useSavedHere(field);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -764,6 +765,8 @@ function Limit({
         continue;
       }
       setProblem(null);
+      // Before it is sent: the browser drops what is selected with it, and the person can type on meanwhile.
+      if (field.current?.value === sent) forgetTyped(field.current);
       let refused: string | null = null;
       if (!sameLimit(got.value, stored)) {
         setSaving(sent);
@@ -773,19 +776,23 @@ function Limit({
         if (!live.current) return void (refused && notify.error(refused));
         setSaving(null);
         setProblem(refused);
+        if (refused !== null) setSavedHere(false);
       }
       // What was typed on while it was being saved stays, until the field is left.
-      if (refused === null) {
-        if (field.current?.value === sent) forgetTyped(field.current);
-        setText((t) => (t === sent ? null : t));
-      }
+      if (refused === null) setText((t) => (t === sent ? null : t));
     }
     busy.current = false;
+  };
+  /** Enter, or the field is left. */
+  const enter = (raw: string) => {
+    const got = readLimit(p, raw);
+    if (!("problem" in got) && !sameLimit(got.value, value)) setSavedHere(true);
+    void save(raw);
   };
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Enter" && text !== null && p.kind !== "tagGroup") {
       e.preventDefault();
-      void save(text);
+      enter(text);
     } else if (e.key === "Escape" && text !== null) {
       // The field's own: the page stays.
       e.preventDefault();
@@ -830,10 +837,13 @@ function Limit({
           value={text ?? shown}
           // Read by the Ctrl/Cmd+S listener (common/saveShortcut.ts), which saves such a field as leaving it does.
           data-unsaved={unsaved ? "true" : undefined}
-          // Then Ctrl/Cmd+Z takes the last save back; while something is typed the key is the field's own.
-          data-saved={text === null || text === saving ? "true" : undefined}
+          // Then Ctrl/Cmd+Z takes that save back.
+          data-saved={savedHere && (text === null || text === saving) ? "true" : undefined}
           onChange={(e) => setText(e.target.value)}
-          onBlur={() => text !== null && void save(text)}
+          onBlur={() => {
+            if (text !== null) enter(text);
+            left();
+          }}
           onKeyDown={onKey}
         />
       )}

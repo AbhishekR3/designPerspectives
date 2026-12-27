@@ -8,7 +8,7 @@ import { FROM_SYSTEM } from "../../../src/shared/characteristics";
 import { isRated, nearestRating, RATING_COLORS } from "../colourOverlays";
 import { arrowStar, clickedStars, noNumber } from "./characteristicsText";
 import { useChosen } from "./chosen";
-import { forgetTyped } from "./leaveField";
+import { forgetTyped, useSavedHere } from "./leaveField";
 
 const WHOLE = [1, 2, 3, 4, 5];
 const BAD_RATING = "Type a number from 1 to 5 in steps of 0.25.";
@@ -47,6 +47,7 @@ export function StarsField({
   const [bad, setBad] = useState(false);
   const group = useRef<HTMLSpanElement>(null);
   const field = useRef<HTMLInputElement>(null);
+  const { savedHere, setSavedHere, left } = useSavedHere(field);
   const badId = useId();
   const reset = () => {
     // Such text is not in the field's value, so showing the stored one would leave it standing.
@@ -82,11 +83,15 @@ export function StarsField({
       </span>
     );
 
-  const save = (v: number | null) => choose(v ?? undefined, onSave(v));
+  const save = (v: number | null) => {
+    const saved = onSave(v);
+    choose(v ?? undefined, saved);
+    return saved;
+  };
   /** A click on the star that is set takes it away; stars that are the system's become the part's own instead. By keyboard Delete does that: Space chooses, as in any radio group. */
   const click = (v: number, byKey: boolean) => {
-    if (!byKey) save(clickedStars(own, v));
-    else if (v !== own) save(v);
+    if (!byKey) void save(clickedStars(own, v));
+    else if (v !== own) void save(v);
   };
   const onKey = (e: KeyboardEvent) => {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
@@ -106,11 +111,11 @@ export function StarsField({
     e.preventDefault();
     e.stopPropagation();
     if (to === null) {
-      if (own !== undefined) save(null);
+      if (own !== undefined) void save(null);
       return;
     }
     group.current?.querySelectorAll("button")[to - 1]?.focus();
-    if (to !== own) save(to);
+    if (to !== own) void save(to);
   };
   const commit = () => {
     if (bad || typed === null) return; // text that is not a number: say so and send nothing
@@ -118,7 +123,9 @@ export function StarsField({
     if (!p) return;
     setTyped(null);
     if (field.current) forgetTyped(field.current);
-    if (p.value !== own) save(p.value ?? null);
+    if (p.value === own) return;
+    setSavedHere(true);
+    void save(p.value ?? null).then((ok) => ok || setSavedHere(false));
   };
 
   return (
@@ -156,8 +163,8 @@ export function StarsField({
         aria-label={`${label}, as a number`}
         data-testid={`${testId.field}-${ids}`}
         data-unsaved={typed !== null || bad ? "true" : undefined}
-        // Then Ctrl/Cmd+Z takes the last save back, as after a click on a star. While something is typed the key is the field's own.
-        data-saved={typed === null && !bad ? "true" : undefined}
+        // Then Ctrl/Cmd+Z takes that save back, as after a click on a star.
+        data-saved={savedHere && typed === null && !bad ? "true" : undefined}
         aria-invalid={bad || undefined}
         aria-describedby={bad ? badId : undefined}
         // Not onChange: text that is no number leaves the value of an empty field empty, which is no change to it.
@@ -166,7 +173,10 @@ export function StarsField({
           setTyped(text);
           setBad(noNumber({ value: text, badInput: validity.badInput }, (e.nativeEvent as InputEvent).inputType));
         }}
-        onBlur={commit}
+        onBlur={() => {
+          commit();
+          left();
+        }}
         onKeyDown={(e) => {
           // Saves and stays, so that the next Tab and Escape start from here.
           if (e.key === "Enter") commit();
