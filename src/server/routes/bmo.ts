@@ -733,7 +733,10 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     const route = routeOf(b);
     const { asked, s, options, plan } = await prepare(c, b, ["route"], route === "handoff" ? { write: true } : undefined);
     try {
-      return c.json({ ...previewOf(plan, s, route === "handoff" ? handoffDest(s) : destinationOf(s, ctx.bmoBackend), others(c, asked.selectors, options, plan.found)), ...turnRef(asked) } satisfies BmoPreview);
+      return c.json({
+        ...previewOf(plan, s, route === "handoff" ? handoffDest(s) : destinationOf(s, ctx.bmoBackend), others(c, asked.selectors, options, plan.found)),
+        ...turnRef(asked),
+      } satisfies BmoPreview);
     } catch (e) {
       return fail(c, asBmoError(e));
     }

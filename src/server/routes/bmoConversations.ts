@@ -607,7 +607,9 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
     try {
       const env = p.env(c);
       const found = await foundForSplit(env, selectors, options, { save: !ctx.readOnly, signal });
-      const made = await planSplitInSteps(env, selectors, { ...options, ...(found ? { found } : {}) }, { ...o, deadline: Date.now() + (selectors.task === "ask" ? PLAN_MS : PLAN_IMPORT_MS) }, () => pause(0));
+      const made = await planSplitInSteps(env, selectors, { ...options, ...(found ? { found } : {}) }, { ...o, deadline: Date.now() + (selectors.task === "ask" ? PLAN_MS : PLAN_IMPORT_MS) }, () =>
+        pause(0),
+      );
       // A connection closed during the last prompt is only noticed a moment later.
       await pause(GIVEN_UP_MS);
       return made;

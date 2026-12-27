@@ -386,7 +386,7 @@ function around(all: readonly string[], from: number, to: number, best: number, 
   const size = (n: number): number => bytesOf(all[n - 1]!) + String(n).length + 3;
   let [a, b] = [best, best];
   let used = size(best);
-  for (let grew = true; grew; ) {
+  for (let grew = true; grew;) {
     grew = false;
     for (const n of [b + 1, a - 1]) {
       if (n < from || n > to || used + size(n) > max) continue;
@@ -463,7 +463,10 @@ export function objectExcerpts(code: CodeSource, intake: Pick<Intake, "mustNotOp
     const body = lines.map((l, i) => `${(first ?? 1) + i}: ${l}`).join("\n");
     const title = `### ${rel} (${note}${redactions ? `; ${redactions} value${redactions === 1 ? "" : "s"} hidden` : ""}${found ? "; found by search" : ""})`;
     const block = `${title}\n\`\`\`\n${body}\n\`\`\``;
-    const entry: ObjectExcerpt = { sent: { path: rel, ...(first === undefined ? {} : { first }), bytes: bytesOf(lines.join("\n")), lines: lines.length, redactions, ...(found ? { found } : {}) }, block };
+    const entry: ObjectExcerpt = {
+      sent: { path: rel, ...(first === undefined ? {} : { first }), bytes: bytesOf(lines.join("\n")), lines: lines.length, redactions, ...(found ? { found } : {}) },
+      block,
+    };
     return { entry, size: bytesOf(block) + 2, around: bytesOf(block) + 2 - bytesOf(body) };
   };
   /** One excerpt into `entries` when it fits (or must go in). */

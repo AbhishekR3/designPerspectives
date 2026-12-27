@@ -1843,7 +1843,9 @@ function bmoCommands(p: Command): void {
           const bytes = pv.files.reduce((n, f) => n + f.bytes, 0);
           err(`Files in the prompt: ${pv.files.length}${pv.files.length ? ` (${bytes} bytes)` : ""}.`);
           for (const f of pv.files)
-            err(`  ${terminalLine(f.path)}  ${f.bytes} bytes, ${partLines(f) ?? `${f.lines} lines`}${f.found ? `, ${terminalLine(foundBy(f)!)}` : ""}${f.redactions ? `, ${f.redactions} value${f.redactions === 1 ? "" : "s"} hidden` : ""}`);
+            err(
+              `  ${terminalLine(f.path)}  ${f.bytes} bytes, ${partLines(f) ?? `${f.lines} lines`}${f.found ? `, ${terminalLine(foundBy(f)!)}` : ""}${f.redactions ? `, ${f.redactions} value${f.redactions === 1 ? "" : "s"} hidden` : ""}`,
+            );
           if (pv.search) err(terminalLine(searchText(pv.search)));
           err(sizeLine(pv));
           if (dest.keepAliveSeconds !== undefined)
@@ -2074,7 +2076,7 @@ function bmoCommands(p: Command): void {
         fx = makeFixture();
         try {
           const dest = { provider: "canned", model: null, host: null };
-          const { built, problems } = buildCases(fx, cases, dest);
+          const { built, problems } = await buildCases(fx, cases, dest);
           if (problems.length) die(`Some cases cannot be used:\n${problems.map((p) => `- ${p}`).join("\n")}`);
           const report = await runEval({ fx, built, dest, label: o.label ?? null, answers: (b) => b.c.canned, backendFor: (b, kind) => cannedBackend(CASES_DIR, b, kind === "model" ? "good" : kind) });
           print(report);
@@ -2112,7 +2114,7 @@ function bmoCommands(p: Command): void {
       const reported = await reportedWindow(settings);
       fx = makeFixture();
       try {
-        const { built, problems } = buildCases(fx, cases, dest, undefined, { settings, reported });
+        const { built, problems } = await buildCases(fx, cases, dest, undefined, { settings, reported });
         if (problems.length) die(`Some cases cannot be used:\n${problems.map((p) => `- ${p}`).join("\n")}`);
         const combined = combinedHash(built);
         const tokens = built.reduce((n, b) => n + b.prompt.estTokens, 0);

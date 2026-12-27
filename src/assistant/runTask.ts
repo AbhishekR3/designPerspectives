@@ -1443,7 +1443,18 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
         const idx = buildIndex(src.workspace);
         if (!idx.elements.has(sel.element)) throw new NotFound(`No element ${sel.element}`);
         const s = elementSummary(idx, sel.element);
-        const x = extrasFor(env, { ...base, ids: [sel.element], fieldsOf: [sel.element], codePaths: s.codePaths, terms: termsOf(src, [sel.element]), code: true, facts: true, codeRoom, codeShare, found });
+        const x = extrasFor(env, {
+          ...base,
+          ids: [sel.element],
+          fieldsOf: [sel.element],
+          codePaths: s.codePaths,
+          terms: termsOf(src, [sel.element]),
+          code: true,
+          facts: true,
+          codeRoom,
+          codeShare,
+          found,
+        });
         look = { in: s.codePaths, texts: [[s.name, sel.element, s.description, ...s.technology].join(" ")] };
         const people = peopleExtras(env, { noteIds: [sel.element], stickyOn: [sel.element], threadIds: [sel.element] }, sel.threads);
         pickable = people.pickable;
@@ -1485,7 +1496,16 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
         };
       }
       const narrow = sel.diagram ? {} : { narrow: narrowExplain(src, (sel.element ?? sel.relationship)!) };
-      return done({ task, inputs, context: { ...viewContext(), ...narrow }, effect, scope: { diagram, lens: lensScope }, pickableThreads: pickable, ...(look ? { look } : {}), ...localFields(env, local) });
+      return done({
+        task,
+        inputs,
+        context: { ...viewContext(), ...narrow },
+        effect,
+        scope: { diagram, lens: lensScope },
+        pickableThreads: pickable,
+        ...(look ? { look } : {}),
+        ...localFields(env, local),
+      });
     }
     case "propose-key-code": {
       for (const k of ["diagram", "relationship"] as const) if (sel[k] !== undefined) throw new ModelError(`"${k}" is not used by "propose-key-code": say which element with "element".`);
@@ -1610,7 +1630,15 @@ function planIn(env: BmoEnv, sel: Selectors, opts: PlanOptions, redaction: Redac
       return done({ task, context: { ...viewContext(base), narrow }, effect, scope: { diagram, lens: null }, ...review });
     }
     case "ask":
-      return planAsk(env, sel, { ...(passBudgetTokens === undefined ? {} : { passBudgetTokens }), ...sizes, fixedPrompt: !!opts.fixedPrompt, variant, redaction, measure: !!opts.measure, ...(found ? { found } : {}) });
+      return planAsk(env, sel, {
+        ...(passBudgetTokens === undefined ? {} : { passBudgetTokens }),
+        ...sizes,
+        fixedPrompt: !!opts.fixedPrompt,
+        variant,
+        redaction,
+        measure: !!opts.measure,
+        ...(found ? { found } : {}),
+      });
   }
 }
 
@@ -2300,7 +2328,11 @@ function planCombine(env: BmoEnv, sel: Selectors, question: string, combine: Com
  * another part is left out quietly, a picked thread too; the docs a person picked go with every part (they belong to the
  * question), docs that dp finds follow the part's own objects.
  */
-export function planAsk(env: BmoEnv, sel: Selectors, opts: Sizes & Pick<PlanOptions, "passBudgetTokens" | "fixedPrompt" | "variant" | "measure" | "found"> & { redaction?: RedactionScope } = {}): Planned {
+export function planAsk(
+  env: BmoEnv,
+  sel: Selectors,
+  opts: Sizes & Pick<PlanOptions, "passBudgetTokens" | "fixedPrompt" | "variant" | "measure" | "found"> & { redaction?: RedactionScope } = {},
+): Planned {
   const L = BMO_ASK_LIMITS;
   const task = getTask("ask") as Task<unknown>;
   const { passBudgetTokens } = opts;
