@@ -8,6 +8,7 @@ import { acceptedPath, diffRoles as coreDiffRoles, presetRoles, roleChangeText a
 import { hashPassword, onlyPeopleIAdd, readUsers, usersPath, UsersError, writeUsers, roleIn as coreRoleIn, type UserEntry } from "../../src/core/users.js";
 import { checkHub, copyDemoHub, createHubApp, HUB_FILE, ONLY_PEOPLE_I_ADD_OFF, readHubFile, writeHubFile } from "../../src/server/hub.js";
 import { HUB_PERMISSIONS, isRoleId, PRESETS, type RoleDef } from "../../src/shared/permissions.js";
+import { OPEN_PARTLY, ROLE_HIDES, roleCannotSee } from "../../src/shared/hidingWords.js";
 import { accessChange, diffRoles, heldGroups, holdersIn, hubChangeLines, NO_ACCESS, roleChangeText, roleIdFor, roleIn, whatCanDo } from "../../src/shared/roleWords.js";
 import { Client, client, demoDir, ok, TEST_HASH, testPassword, tmpDir, writeTestUsers } from "./helpers.js";
 
@@ -502,6 +503,20 @@ describe('"What can Sam do here?"', () => {
     expect(whatCanDo("viewer", PRESETS, null).hub).toBeNull();
     expect(whatCanDo("architect", PRESETS, ["credentials"]).hub!.map((p) => p.name)).toEqual(["credentials"]);
     expect(whatCanDo("architect", PRESETS, [...HUB_PERMISSIONS], { readOnlyServer: true }).groups.flatMap((g) => g.permissions.map((p) => p.name))).toEqual(["open", "bmo.run"]);
+  });
+
+  it('a role with a "Cannot see" list is not said to read everything, and a manager is told the tags', () => {
+    const list = [...PRESETS, { ...PRESETS[2]!, id: "partner", name: "Partner", cannotSee: ["Data: PII", "internal"] }];
+    const open = (w: { groups: { permissions: { name: string; text: string }[] }[] }) => w.groups[0]!.permissions.find((p) => p.name === "open")!.text;
+    const w = whatCanDo("partner", list, []);
+    expect(w.role).toEqual({ id: "partner", name: "Partner", defaultLens: "architect", cannotSee: ["Data: PII", "internal"] });
+    expect(open(w)).toBe(OPEN_PARTLY);
+    expect(open(heldGroups(["open"], true, true))).toBe(OPEN_PARTLY);
+    expect(OPEN_PARTLY).not.toContain("everything");
+    expect(roleCannotSee(w.role!.cannotSee!)).toBe("This role cannot see what has one of these tags: Data: PII, internal.");
+    // The person's own dialog names no tag.
+    expect(ROLE_HIDES).not.toMatch(/:/);
+    expect(whatCanDo("viewer", list, []).role).not.toHaveProperty("cannotSee");
   });
 
   it("no access: none, a role the project does not define, a role without open", () => {
