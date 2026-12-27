@@ -698,7 +698,7 @@ export function compareDiagram(shown: Snapshot, other: Snapshot, key: string, cs
     const ends = importOf(e);
     return ends !== null && lacks.nodes.some((n) => n.id === e.source && !n.ghost) && !isDifference(has, other, ...ends);
   };
-  // On a code diagram, files and imports are compared directly (by path and content); its boxes for elements are compared as on any diagram.
+  // On a code diagram, files and imports are compared directly (by path and content); its boxes for elements, and its lines to them, as on any diagram.
   if (d?.level === "code" || o?.level === "code") {
     const files = d?.nodes.filter((n) => n.id.startsWith("file:")) ?? [];
     if (d && o) {
@@ -711,12 +711,12 @@ export function compareDiagram(shown: Snapshot, other: Snapshot, key: string, cs
       const oldEnds = new Map(o.edges.map((e) => [e.id, `${e.source}\u0000${e.target}`]));
       for (const e of d.edges) {
         if (!oldEdges.has(e.id)) {
-          if (!unclear(e, o, readShown, readOther)) e.change = "added";
+          if (importOf(e) && !unclear(e, o, readShown, readOther)) e.change = "added";
         } else if (oldEnds.get(e.id) !== `${e.source}\u0000${e.target}`) e.change = "changed"; // a relationship line now ends at another file
       }
     } else if (d) {
       for (const n of files) n.change = "added";
-      for (const e of d.edges) e.change = "added";
+      for (const e of d.edges) if (importOf(e)) e.change = "added";
     }
   }
 
@@ -736,7 +736,8 @@ export function compareDiagram(shown: Snapshot, other: Snapshot, key: string, cs
   const otherEdges = new Map((o?.edges ?? []).map((e) => [e.id, e]));
   for (const e of d.edges) {
     if (e.change) continue;
-    const c = edgeChange(e, otherEdges.get(e.id), changes, o !== null);
+    // A line of the model that the other version's code diagram does not show is new only when the model says so: there it had no file, or no code to read.
+    const c = edgeChange(e, otherEdges.get(e.id), changes, o !== null && d.level !== "code");
     if (c) e.change = c;
   }
 

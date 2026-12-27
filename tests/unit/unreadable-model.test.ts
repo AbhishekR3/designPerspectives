@@ -79,7 +79,7 @@ describe("a model file with git conflicts while dp serves it", () => {
       spoil(fileOf(path.join(dir, "payments")));
       const refused = await Promise.all([c, on(c), viewer, on(viewer)].flatMap((who) => ["/api/health", "/api/state", "/api/hub", "/api/home"].map((url) => who.get(url))));
       for (const r of refused) expect(r.text).not.toMatch(/vault|architecture\/workspace\.json|git conflicts|cannot be loaded/);
-      expect((await on(viewer).get("/api/state")).status).toBe(before ? 403 : 422);
+      expect((await on(viewer).get("/api/state")).status).toBe(403);
       expect(await answer(on(architect), "/api/state")).toEqual([422, said]);
       fs.writeFileSync(fileOf(path.join(dir, "payments")), good);
       await ok(on(architect).get("/api/state"));
@@ -99,6 +99,15 @@ describe("a model file with git conflicts while dp serves it", () => {
     expect((await answer(c, "/api/state"))[1]).toMatch(/^dp cannot read architecture\/designperspectives\.json: it has git conflicts, the first at line 3 /);
   });
 
+  it.each([
+    ["a folder in its place", (file: string) => (fs.rmSync(file), fs.mkdirSync(file)), "it does not open (EISDIR)."],
+    ...(process.getuid?.() === 0 ? [] : [["one that dp may not open", (file: string) => fs.chmodSync(file, 0o000), "the person dp runs as may not open it."] as const]),
+  ] as const)("%s is named too", (_, spoil, said) => {
+    const dir = demoDir();
+    spoil(fileOf(dir));
+    expect(() => client(dir)).toThrow(new Error(`dp cannot read architecture/workspace.json: ${said}`));
+  });
+
   it("dp commit and dp serve say it before anything else", () => {
     const dir = demoDir();
     conflict(fileOf(dir));
@@ -116,8 +125,14 @@ describe("where a text stops being JSON", () => {
     ["", "it is not valid JSON (line 1, column 1)."],
     ['{\r\n"a": 1,\r\n=======\r\n', "it has git conflicts, the first at line 3 (a line that starts with =======)."],
     ['{"a": "<<<<<<< HEAD"', "it is not valid JSON (line 1, column 21)."],
+    ['{"a": "x\u2028=======",}', "it is not valid JSON (line 1, column 19)."],
+    ['\uFEFF{"a": 1,}', "it is not valid JSON (line 1, column 9)."],
   ])("%j", (text, said) => {
     expect(() => parseJson(text)).toThrow(new Error(said));
+  });
+
+  it("a byte order mark at the start is no part of it", () => {
+    expect(parseJson('\uFEFF{"a": 1}')).toEqual({ a: 1 });
   });
 
   it("a text nested deeper than dp can follow is not valid JSON, without a line", () => {

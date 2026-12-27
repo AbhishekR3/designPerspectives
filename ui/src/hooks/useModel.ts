@@ -412,6 +412,7 @@ export function useModel(p: {
   const tell = useCallback((dir: "undo" | "redo", applied: UndoneApply, had: AppState["drafts"], now: AppState | null) => {
     if (left.current) return;
     const report = historyReport(dir, applied);
+    notify.clearShort(); // what the apply said, or an undo or redo that ended before
     if (!report.stays) {
       notify.clearReport(); // an undo that ended meanwhile said the opposite
       return notify.info(report.text);

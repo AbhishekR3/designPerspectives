@@ -65,10 +65,12 @@ export function errorAt(t: string): number {
 }
 
 /** The lines that git writes into a file with conflicts. No line of JSON starts like this: a line break cannot stand inside a string. */
-const CONFLICT = /^(?:<{7}|={7}|>{7})/m;
+const CONFLICT = /(?<![^\n])(?:<{7}|={7}|>{7})/;
 
 /** `JSON.parse`, with an error for a person: the engine's own message quotes the text, which not everybody who gets the error may read. */
-export function parseJson(text: string): unknown {
+export function parseJson(raw: string): unknown {
+  // Some editors put a byte order mark at the start; it is no part of the text.
+  const text = raw.startsWith("\uFEFF") ? raw.slice(1) : raw;
   try {
     return JSON.parse(text);
   } catch {

@@ -17,7 +17,7 @@ type Waiting = HistoryList["projects"][number];
 export const modelChanged = ({ uncommitted: u }: Waiting): boolean => !!u && u.added + u.changed + u.removed > 0;
 /** Whether History has a box about committing this project. A first commit is offered wherever it waits. With one project shown (`alone`) there is a box without model changes too: comments or drafts may be waiting. */
 export const hasCommitBox = (p: Waiting, alone: boolean): boolean => modelChanged(p) || (p.git && p.mayCommit && (p.noCommitYet || alone));
-/** Said once below the boxes when a project that the person may commit has none: what is no change to a model is not in the numbers the server sends. */
+/** Said once below the boxes when a project that the person may commit has none: the boxes, shown for changes to a model, say nothing of the rest. */
 export const MAY_WAIT = "Only changes to the models show here. Choose one project to commit what else may wait there: comments, layout or drafts.";
 export const mayWaitUnseen = (projects: readonly Waiting[]): boolean => projects.some((p) => p.git && p.mayCommit && !hasCommitBox(p, projects.length === 1));
 

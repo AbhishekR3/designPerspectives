@@ -1263,7 +1263,11 @@ export function createHubApp(dir: string, opts: ServerOptions = {}): { app: Hono
     const target = await hub.open(id).catch((e: unknown) => {
       // No app of the project looked the person's role up, and what is wrong in its files is told by that role (`onError`).
       const at = hub.entries().find((x) => x.id === id);
-      if (e instanceof UnreadableFile && at) c.set("dpWho", whoIn(hubCtx, c, at));
+      if (e instanceof UnreadableFile && at) {
+        const refused = auth.refusedThere(c, id, at.root);
+        if (refused) throw new HttpError(403, refused);
+        c.set("dpWho", whoIn(hubCtx, c, at));
+      }
       throw e;
     });
     const req = c.req.raw;

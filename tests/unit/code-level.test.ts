@@ -165,6 +165,20 @@ describe("code diagram: compared with another version", () => {
     expect(Object.keys(more)[0]).toContain("--mainframe-banking-system");
   });
 
+  it("lines of the model are not new because the other version had no files here", async () => {
+    const c = client(demoDir());
+    const { id } = await ok(c.post("/api/drafts", { title: "Plan" }));
+    // Main has no code for the component, so its code diagram there has no files and fewer lines.
+    const own = (await ok(c.get("/api/state"))).elements.find((e: any) => e.id === "sign-in-controller").codePaths;
+    await ok(c.patch("/api/elements/sign-in-controller", { codePaths: [] }));
+    await ok(c.at(`draft:${id}`).patch("/api/elements/sign-in-controller", { codePaths: [...own, `${API}/security`] }));
+    const d = await ok(c.at(`draft:${id}`, "main").get("/api/diagrams/code-sign-in-controller"));
+    const marked = d.edges.filter((e: any) => e.change);
+    expect(d.edges.some((e: any) => e.id === SIGNIN_SECURITY)).toBe(true);
+    expect(files(d).length).toBeGreaterThan(0);
+    expect(marked.filter((e: any) => !(e.source.startsWith("file:") && e.target.startsWith("file:")))).toEqual([]);
+  });
+
   it("the element's own box, there for a line with no file, says that the element changed", async () => {
     const c = client(demoDir());
     const { id } = await ok(c.post("/api/drafts", { title: "Plan" }));
