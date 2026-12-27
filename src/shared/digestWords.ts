@@ -24,6 +24,7 @@ export const LEVEL_LABEL: Readonly<Record<DigestLevel, string>> = { c2: "Contain
 
 export const NOT_BUILT = "No digest was built yet.";
 export const NAMES_CLOSED = "It names a path that dp may not open any more, so nothing of it is shown or sent. Build it again.";
+export const NAMES_IGNORED = "It names a file that git ignores by now, so nothing of it is shown or sent. Build it again.";
 export const NOT_HERE = "None of its files is in the code folder here, so dp cannot tell whether it is up to date.";
 export const NOT_HERE_KEPT = "None of its files is in the code folder here, so dp kept the digest that is there. If the code moved, change the code paths first.";
 export const NO_CODE_OF_PARTS = "No code of any part of the model is in the code folder here, so dp built nothing and kept the digests that are there.";
@@ -56,7 +57,7 @@ export function changedText(c: DigestChange): string {
   const named = c.paths.length ? `: ${c.paths.map(nameInLine).join(", ")}${all > c.paths.length ? ` and ${count(all - c.paths.length)} more` : ""}` : "";
   return [
     ...(files.length ? [`${c.counted ? "" : "At least "}${joined(files)}${named}.`] : []),
-    ...(c.unnamed ? ["Something changed among the files that it counts and does not name."] : []),
+    ...(c.unnamed ? ["Files that it does not name are new, or changed."] : []),
     ...(c.others ? ["The number of docs, data files or tests beside the code changed."] : []),
     ...(c.codePaths ? ["Its code paths changed."] : []),
     ...(c.facts ? ["The last code scan says something else about it."] : []),
@@ -78,8 +79,10 @@ export const MAP_NOT_CHECKED = "dp did not check all of the digests it is made f
 // ------------------------------------------------------------------ why there is no look, or no build
 
 export const GIT_CANNOT_SAY = "Git could not say which files it ignores, so dp cannot tell which files belong into a digest.";
+export const ALL_IGNORED = "Git ignores all the code of the model here, so there is nothing to make a digest of. A git repository in a folder above the project can cause that.";
 export const tooManyFiles = (max: number): string =>
   `The code paths of the model hold more than ${count(max)} files, which is more than dp lists. Close folders that are not part of the system on the Import page.`;
+export const TOO_MUCH_SHARED = "Too many parts of the model have the same code paths, so there is too much to compare. Give each part the code that is its own.";
 export const folderRefused = (folder: string): string =>
   `${folder} is a link or a file, not a plain folder of this project, so dp reads no digests there and writes none. Make it a plain folder first.`;
 export const cannotRead = (code: string): string => `dp cannot read the folder of the digests (${code}).`;
@@ -93,6 +96,11 @@ export const NOBODY_WAITS = "The build was stopped, and nothing was written.";
 export const noSuchPart = (id: string): string => `The model has no container or component with the ID "${nameInLine(id)}".`;
 export const NO_CODE_PATHS = "It has no code paths, and no part inside it has any: map its code first.";
 export const TOO_LARGE = "Its digest would be too large to keep: it has too many code paths.";
+export const cannotMake = (code: string): string => `dp cannot write into the folder of the digests (${code}).`;
+export const NOT_DPS = "A file is there that dp did not write, so dp left it as it is. Move it away, then build again.";
+/** `files`: names in the folder of the digests. */
+export const writtenAnew = (files: readonly string[]): string => `Somebody had changed ${joined(files.map(nameInLine))} since the last build. dp wrote ${files.length === 1 ? "it" : "them"} anew.`;
+export const notRemoved = (id: string, why: string): string => `The files of ${nameInLine(id)}, a part that is gone, are still there: ${why}`;
 export const cannotWrite = (code: string): string => `dp cannot write it (${code}).`;
 /** `why`: a sentence that says what is wrong with the key or the folder of this computer's record. */
 export const notCounted = (why: string): string => `The digests do not count as built on this computer, so BMO cannot cite them: ${why}`;
@@ -114,6 +122,9 @@ export const NO_DIGESTS_IN_COPY = "This is a read-only copy that reads no code f
 export const WHERE = "The digests are in architecture/import/digests/.";
 
 // ------------------------------------------------------------------ inside a digest
+
+/** At the end of each text that a build writes. */
+export const DO_NOT_CHANGE = "Do not change this file: each build writes it anew.";
 
 /** Why dp did not read a file, or not all of it. */
 export type NotReadWhy = "large" | "binary" | "refused" | "unmasked" | "imports";

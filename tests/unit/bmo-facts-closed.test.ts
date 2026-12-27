@@ -2,6 +2,7 @@
 
 import fs from "node:fs";
 import { describe, expect, it } from "vitest";
+import { buildDigest } from "../../src/assistant/codeExcerpts.js";
 import { DiskCode } from "../../src/core/codeFiles.js";
 import { writeState } from "../../src/import/analysis.js";
 import { intakePath, readIntake, writeIntake } from "../../src/import/intake.js";
@@ -44,6 +45,36 @@ describe("the facts of a path that was closed after the scan", () => {
     const p = scanned();
     writeState(p.root, { ignore: ["src/orders/vault/**"], levels: { c1: false, c2: false, c3: false, c4: false } });
     without(p);
+  });
+
+  it("are not sent of a file whose name says that it holds secrets, nor of a link that leads to a closed file", () => {
+    const service = (name: string): string => `services:\n  ${name}:\n    image: redis\n`;
+    const p = place({
+      ...FILES,
+      "src/orders/open/docker-compose.yml": service("zzopen"),
+      "src/orders/open/docker-compose.secrets.yml": service("zzdenied"),
+      "src/orders/linked/compose.txt": service("zzlinked"),
+    });
+    fs.symlinkSync("compose.txt", `${p.root}/src/orders/linked/docker-compose.yml`);
+    const evidence = scanRepo(new DiskCode(p.root), readIntake(p.root).intake);
+    writeEvidence(p.root, evidence);
+    expect(JSON.stringify(evidence.facts)).toContain("zzdenied");
+    for (const sel of [EXPLAIN, ASK]) expect(factsOf(p, sel)).toMatch(/zzlinked[^]*zzopen/);
+    writeIntake(p.root, { mustNotOpen: ["src/orders/linked/compose.txt"] });
+    for (const sel of [EXPLAIN, ASK]) {
+      expect(factsOf(p, sel)).toContain("zzopen");
+      expect(factsOf(p, sel)).not.toMatch(/zzlinked|zzdenied/);
+    }
+  });
+
+  it("are not in the prompt of an import either, also when only the ignore list closes it", () => {
+    const p = place({ ...FILES, "src/orders/vault/docker-compose.yml": "services:\n  zzvault:\n    image: redis\n" });
+    const { intake } = readIntake(p.root);
+    const evidence = scanRepo(new DiskCode(p.root), intake);
+    const facts = (ignore: string[]): string =>
+      buildDigest(evidence, new DiskCode(p.root), intake, { level: "c3", budgetTokens: 20_000, ignore, container: { id: "orders", name: "Orders", codePaths: ["src/orders"] } }).text;
+    expect(facts([])).toContain("zzvault");
+    expect(facts(["src/orders/vault/**"])).not.toContain("zzvault");
   });
 
   it("no fact is sent when dp cannot read what is closed", () => {

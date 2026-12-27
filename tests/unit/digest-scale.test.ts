@@ -7,8 +7,9 @@ import { DiskCode } from "../../src/core/codeFiles.js";
 import * as ops from "../../src/core/modelEdits.js";
 import { initProject, Project } from "../../src/core/project.js";
 import { digestStates } from "../../src/import/digests.js";
+import * as words from "../../src/shared/digestWords.js";
 import type { DigestsResponse } from "../../src/shared/types.js";
-import { build } from "./digestFixture.js";
+import { build, built } from "./digestFixture.js";
 
 /** 6 containers of 9 components each, 60 parts, 50 files in each. */
 const CONTAINERS = 6;
@@ -134,5 +135,38 @@ describe("digests of 3,000 files in 60 parts", () => {
     expect(left).toBe(0);
     console.info(`SCALE looks of 60 ms of reading until all was checked: ${looks}`);
     expect(looks).toBeGreaterThan(1);
+  });
+});
+
+describe("what a repository can bring to make the work large", () => {
+  it("of large files that belong to no part only so many are read", async () => {
+    const project = await built();
+    const digests = path.join(project.root, "architecture", "import", "digests");
+    fs.writeFileSync(path.join(digests, "x.json"), JSON.stringify(Array.from({ length: 150_000 }, (_, n) => ({ n }))));
+    for (let n = 0; n < 250; n++) fs.linkSync(path.join(digests, "x.json"), path.join(digests, `x${n}.json`));
+    const opened = vi.spyOn(fs, "openSync");
+    expect((await longestHold("look at files dp does not know", () => digestStates(project))).gone).toEqual([]);
+    const read = opened.mock.calls.filter(([file]) => /\/x\d*\.json$/.test(String(file))).length;
+    opened.mockRestore();
+    expect(read).toBeGreaterThan(0);
+    expect(read).toBeLessThan(60); // 64 MB of files of 1.7 MB
+  });
+
+  it("a model whose parts all have the same code is refused, in a look and in a build", { timeout: 60_000 }, async () => {
+    const root = path.join(made, "shared");
+    initProject(root, { name: "Shared" });
+    const project = new Project(root);
+    project.edit((ws, sc) => {
+      ops.createElement(ws, { kind: "softwareSystem", id: "s", name: "s" });
+      ops.createElement(ws, { kind: "container", id: "c", name: "c", parentId: "s" });
+      ops.createElement(ws, { kind: "component", id: "k", name: "k", parentId: "c" });
+      ops.updateElement(ws, sc, "k", { codePaths: ["src"] });
+      const inside = ws.model.softwareSystems[0]!.containers![0]!.components!;
+      for (let n = 1; n < 1_100; n++) inside.push({ ...structuredClone(inside[0]!), id: `k${n}`, name: `k${n}` });
+    });
+    fs.mkdirSync(path.join(root, "src"));
+    for (let n = 0; n < 1_000; n++) fs.writeFileSync(path.join(root, "src", `f${n}.ts`), "");
+    expect(await digestStates(project)).toMatchObject({ problem: words.TOO_MUCH_SHARED, notChecked: 0 });
+    await expect(build(project)).rejects.toThrow(words.TOO_MUCH_SHARED);
   });
 });

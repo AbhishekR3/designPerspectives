@@ -7,12 +7,12 @@ import { keyDir } from "../../src/core/credentials.js";
 import * as ops from "../../src/core/modelEdits.js";
 import { Project } from "../../src/core/project.js";
 import { fingerprintOf, parseRecord, recordText, withMark, type DigestRecord } from "../../src/import/digestFacts.js";
-import { mapText, partLines, partMarkdown, readPartDigest } from "../../src/import/digests.js";
+import { DigestShelf, mapText, partLines, partMarkdown, readPartDigest } from "../../src/import/digests.js";
 import { writeIntake } from "../../src/import/intake.js";
 import { evidencePath } from "../../src/import/scan.js";
 import * as words from "../../src/shared/digestWords.js";
 import type { DigestChange } from "../../src/shared/types.js";
-import { build, built, CODE, digestsDir, holds, look, PARTS, recordFile, scan, shop, write } from "./digestFixture.js";
+import { build, built, CODE, digestsDir, gitInit, holds, look, PARTS, recordFile, scan, shop, write } from "./digestFixture.js";
 import { tmpDir } from "./helpers.js";
 
 afterEach(() => vi.unstubAllEnvs());
@@ -56,6 +56,15 @@ describe("what makes a digest out of date", () => {
       {},
     ],
   ];
+
+  it("a new file that sorts last, also where the part has a file whose name dp does not write down", async () => {
+    const project = await built({ files: { ...CODE, "src/web/app\u200f.ts": "export function odd() {}\n" } });
+    expect((await look(project)).states).toEqual(current);
+    write(project.root, { "src/web/zoom.ts": "export function zoom() {}\n" });
+    expect((await look(project)).rows.web).toMatchObject({ state: "changed", changed: { unnamed: true } });
+    await build(project);
+    expect((await look(project)).states).toEqual(current);
+  });
 
   it.each(changes)("%s", async (_what, change, expected) => {
     const project = shop();
@@ -141,6 +150,9 @@ describe("a digest that names a path which was closed later", () => {
       expect(rows[id]).toMatchObject({ files: null, built: null, here: false, why: words.NAMES_CLOSED });
       expect(rows[id]!.changed).toBeUndefined();
       expect([partMarkdown(project, id), partLines(project, id)]).toEqual([null, null]);
+      const shelf = new DigestShelf(project);
+      await shelf.ready([id]);
+      expect(partLines(project, id, undefined, shelf)).toBeNull();
       expect(readPartDigest(project, id)).toMatchObject({ state: "closed", record: null, inside: [], fingerprint: null });
     }
     expect(await mapText(project)).not.toContain("zzclosed");
@@ -197,6 +209,22 @@ describe("built on this computer, or not", () => {
     vi.stubEnv("XDG_CONFIG_HOME", tmpDir());
     await build(project);
     expect((await look(project)).res.rows.map((r) => r.here)).toEqual([true, true, true, true, true]);
+  });
+});
+
+describe("a digest that names a file which git ignores by now", () => {
+  it("is not shown until it is built again", async () => {
+    const project = await built();
+    gitInit(project.root, "");
+    expect((await look(project)).states).toEqual(current);
+    fs.writeFileSync(path.join(project.root, ".gitignore"), "charge.ts\n");
+    const shelf = new DigestShelf(project);
+    const { rows } = await look(project, { shelf });
+    for (const id of ["billing", "api"]) expect(rows[id]).toMatchObject({ state: "closed", why: words.NAMES_IGNORED, files: null, built: null });
+    expect([partMarkdown(project, "billing", shelf), partLines(project, "api", undefined, shelf)]).toEqual([null, null]);
+    await build(project);
+    expect((await look(project)).states).toEqual(current);
+    expect(partMarkdown(project, "billing")).not.toContain("charge.ts");
   });
 });
 
@@ -288,6 +316,24 @@ describe("code that is not on this computer", () => {
     expect(result).toMatchObject({ built: ["api"], refused: [{ id: "web", why: words.NOT_HERE_KEPT }], notes: [words.MAP_KEPT] });
     expect([map(), fs.readFileSync(recordFile(project.root, "web"), "utf-8")]).toEqual([was, web]);
     expect((await look(project)).res.map).toMatchObject({ state: "not-checked", why: words.MAP_NOT_HERE });
+  });
+
+  it.each([
+    ["moved into a part inside", (p: Project) => fs.renameSync(path.join(p.root, "src/api/server.ts"), path.join(p.root, "src/api/orders/server.ts")), "api"],
+    ["went, and a doc stays", (p: Project) => (write(p.root, { "src/web/README.md": "# Web\n" }), fs.rmSync(path.join(p.root, "src/web/app.ts"))), "web"],
+  ])("is not what dp says when the last code file of a part %s", async (_what, move, id) => {
+    const project = await built();
+    move(project);
+    expect((await look(project)).rows[id]).toMatchObject({ state: "changed", changed: { gone: 1 } });
+    expect(await build(project)).toMatchObject({ refused: [], notes: [] });
+    expect((await look(project)).res).toMatchObject({ changed: 0, notChecked: 0, map: { state: "current" } });
+  });
+
+  it("of one part: its digest still counts as built here", async () => {
+    const project = await apart();
+    fs.rmSync(path.join(project.codeRoot!, "src/web"), { recursive: true });
+    await build(project);
+    expect((await look(project)).rows.web!.here).toBe(true);
   });
 
   it("when the project has no code folder at all", async () => {

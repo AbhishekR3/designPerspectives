@@ -20,7 +20,7 @@ import { ModelError } from "../core/modelEdits.js";
 import { FolderProblem, privateFolder } from "../core/privateFolder.js";
 import { atomicWrite, isObj, realLoose } from "../core/util.js";
 import { cannotWrite, folderRefused, RECORD_NOT_WRITTEN, recordFolder, type RecordProblem } from "../shared/digestWords.js";
-import { MAP_FILE, markOf, parseRecord, RECORD_MAX_BYTES, recordHash, stemOf, type DigestRecord } from "./digestFacts.js";
+import { MAP_FILE, MAP_STEM, markOf, parseRecord, RECORD_MAX_BYTES, recordHash, stemOf, type DigestRecord } from "./digestFacts.js";
 import { openImportFolder } from "./plainFolder.js";
 
 const FOLDER = "digests";
@@ -28,6 +28,8 @@ const FOLDER = "digests";
 const TEXT_MAX_BYTES = 1_000_000;
 /** The most names of the folder that are looked at. */
 const NAMES_MAX = 50_000;
+/** The most parts that are gone, of one look or build: the next build goes on. */
+const LEFTOVERS_MAX = 5_000;
 
 /** A folder on the way is a link or a file. */
 export class DigestFolder extends ModelError {}
@@ -76,6 +78,17 @@ export function readText(file: string): string | null {
   return Buffer.isBuffer(got) ? got.toString("utf-8") : null;
 }
 
+/**
+ * What stands in the place of a text that a build is about to write. `free`: nothing, a link, or what dp wrote there. `changed`: a text of dp's
+ * that somebody changed, or that git put together from two (of the map nobody can tell). `other`: a file that dp did not write.
+ */
+export function textInPlace(file: string, what: string): "free" | "changed" | "other" {
+  const got = readHere(file, TEXT_MAX_BYTES);
+  if (got === null || got === "link") return "free";
+  const mark = Buffer.isBuffer(got) ? markOf(got.toString("utf-8")) : null;
+  return mark?.what !== what ? "other" : mark.holds || what === MAP_STEM ? "free" : "changed";
+}
+
 /** Writes a file when it does not hold just this, and says whether it did. A link in its place gives way to the file. */
 export function writeIfNew(file: string, text: string): boolean {
   const have = readHere(file, RECORD_MAX_BYTES);
@@ -94,6 +107,8 @@ export function writeIfNew(file: string, text: string): boolean {
 export interface Leftover {
   /** The ID its record has, else the name of its files. */
   id: string;
+  stem: string;
+  endings: ReadonlySet<string>;
   /** Names of files that dp wrote: they can go. */
   own: string[];
   /** Names of files that stay: an accepted summary, a text that somebody changed, a record that dp cannot read. */
@@ -103,38 +118,40 @@ export interface Leftover {
 
 const LEFTOVER = /^(_?[a-z0-9][a-z0-9-]{0,80})(\.summary\.md|\.md|\.json)$/;
 
-/**
- * What is left of parts that are gone. A record is dp's when dp can read it and its own ID gives the file's name, a text when its last line says so
- * and nobody changed it since. The two go together or stay together: a text that somebody changed holds a person's words, and one of them alone would
- * no longer say what the other is. A file that neither speaks for is not mentioned: dp does not know it.
- */
-export function leftovers(dir: string, ids: Iterable<string>): Leftover[] {
+/** The files here whose names are of no part in `ids`: for each name without its ending the endings there are. In the order of the names, at most `LEFTOVERS_MAX`. */
+export function strayNames(dir: string, ids: Iterable<string>): [stem: string, endings: ReadonlySet<string>][] {
   const stems = new Set([...ids].map(stemOf));
   const found = new Map<string, Set<string>>();
   for (const name of fs.readdirSync(dir).slice(0, NAMES_MAX)) {
     const [, stem, ending] = LEFTOVER.exec(name) ?? [];
     // On a disk that ignores letter case "map.md" is the map.
-    if (stem === undefined || stem === "map" || stems.has(stem)) continue;
+    if (stem === undefined || stem === MAP_STEM || stems.has(stem)) continue;
     found.set(stem, (found.get(stem) ?? new Set()).add(ending!));
   }
-  return [...found]
-    .sort(([a], [b]) => (a < b ? -1 : 1))
-    .flatMap(([stem, endings]): Leftover[] => {
-      const read = endings.has(".json") ? readStem(dir, stem) : "none";
-      const record = read !== "none" && "record" in read && stemOf(read.record.id) === stem ? read.record : null;
-      const text = endings.has(".md") ? readText(path.join(dir, `${stem}.md`)) : null;
-      const mark = text === null ? null : markOf(text);
-      const mine = mark?.what === stem;
-      const plain = (record || !endings.has(".json")) && (!endings.has(".md") || (mine && mark.holds));
-      const both = record || mine ? [".json", ".md"].filter((e) => endings.has(e)).map((e) => stem + e) : [];
-      const summary = endings.has(".summary.md");
-      const own = plain ? both : [];
-      const kept = [...(plain ? [] : both), ...(summary ? [`${stem}.summary.md`] : [])];
-      return own.length || kept.length ? [{ id: record?.id ?? stem, own, kept, summary }] : [];
-    });
+  return [...found].sort(([a], [b]) => (a < b ? -1 : 1)).slice(0, LEFTOVERS_MAX);
 }
 
-/** Removes files that `leftovers` called dp's. */
+/**
+ * What one of those names is, or null; `bytes`: how much was read for it. A record is dp's when dp can read it and its own ID gives the file's name, a
+ * text when its last line says so and nobody changed it since. The two go together or stay together: a text that somebody changed holds a person's
+ * words, and one of them alone would no longer say what the other is. A file that neither speaks for is not mentioned: dp does not know it.
+ */
+export function leftoverOf(dir: string, stem: string, endings: ReadonlySet<string>): { left: Leftover | null; bytes: number } {
+  const read = endings.has(".json") ? readStem(dir, stem) : "none";
+  const record = read !== "none" && "record" in read && stemOf(read.record.id) === stem ? read.record : null;
+  const text = endings.has(".md") ? readText(path.join(dir, `${stem}.md`)) : null;
+  const mark = text === null ? null : markOf(text);
+  const mine = mark?.what === stem;
+  const plain = (record || !endings.has(".json")) && (!endings.has(".md") || (mine && mark.holds));
+  const both = record || mine ? [".json", ".md"].filter((e) => endings.has(e)).map((e) => stem + e) : [];
+  const summary = endings.has(".summary.md");
+  const own = plain ? both : [];
+  const kept = [...(plain ? [] : both), ...(summary ? [`${stem}.summary.md`] : [])];
+  const bytes = (read === "none" ? 0 : read.bytes) + (text?.length ?? 0);
+  return { left: own.length || kept.length ? { id: record?.id ?? stem, stem, endings, own, kept, summary } : null, bytes };
+}
+
+/** Removes files that `leftoverOf` called dp's. */
 export function removeFiles(dir: string, names: readonly string[]): void {
   for (const name of names) if (LEFTOVER.test(name)) fs.rmSync(path.join(dir, name), { force: true });
 }

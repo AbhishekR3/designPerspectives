@@ -5,10 +5,11 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DiskCode } from "../../src/core/codeFiles.js";
 import { Project } from "../../src/core/project.js";
-import { buildDigests, DigestsBusy, mapText, partLines, partMarkdown } from "../../src/import/digests.js";
+import { buildDigests, DigestShelf, DigestsBusy, mapText, partLines, partMarkdown } from "../../src/import/digests.js";
 import { writeIntake } from "../../src/import/intake.js";
+import { readEvidence } from "../../src/import/scan.js";
 import * as words from "../../src/shared/digestWords.js";
-import { build, built, CODE, DAY, digestsDir, gitInit, holds, PARTS, SECRET, shop, write, type Files } from "./digestFixture.js";
+import { build, built, CODE, DAY, digestsDir, gitInit, holds, look, PARTS, scan, SECRET, shop, write, type Files } from "./digestFixture.js";
 import { tmpDir } from "./helpers.js";
 
 afterEach(() => vi.restoreAllMocks());
@@ -41,6 +42,15 @@ describe("the same code gives the same bytes", () => {
     const again = await build(project, { today: "2027-03-05" });
     expect(again).toMatchObject({ built: [], unchanged: [...PARTS], refused: [], notes: [] });
     expect([holds(digestsDir(project.root), true), holds(path.join(project.root, ".dp"), true)]).toEqual(before);
+  });
+
+  it("and from a shelf that was made ready as from one that was not", async () => {
+    const project = await built();
+    const lines = (shelf: DigestShelf) => PARTS.map((id) => partLines(project, id, 100_000, shelf));
+    const ready = new DigestShelf(project);
+    await ready.ready([...PARTS, "nobody"]);
+    expect(lines(ready)).toEqual(lines(new DigestShelf(project)));
+    await expect(new DigestShelf(project).ready(PARTS, AbortSignal.abort())).rejects.toThrow(words.NOBODY_WAITS);
   });
 });
 
@@ -87,6 +97,94 @@ describe("what never gets into a digest", () => {
   });
 });
 
+const scanned = (project: Project) => readEvidence(project.root)!.facts;
+
+describe("what the code scan found", () => {
+  const service = (name: string): string => `services:\n  ${name}:\n    image: redis\n`;
+  const file: Files = { "src/web/docker-compose.override.yml": service("zzhidden") };
+  const folder: Files = { "src/web/zzhidden/a.ts": "export const a = 1;\n", "src/web/zzhidden/b.ts": "export const b = 2;\n" };
+
+  it.each([
+    ["a file that git ignores", file, "docker-compose.override.yml\n", false],
+    ["the same file when nothing closes it", file, "", true],
+    ["a folder that git ignores", folder, "zzhidden/\n", false],
+    ["the same folder when nothing closes it", folder, "", true],
+  ])("in %s", async (_what, more, ignore, there) => {
+    const project = shop({ files: { ...CODE, "src/web/docker-compose.yml": service("zzopen"), "src/web/package.json": '{"name": "web"}\n', "src/web/Dockerfile": "FROM node\n", ...more } });
+    gitInit(project.root, ignore);
+    scan(project);
+    expect(JSON.stringify(scanned(project).filter((f) => f.level !== "c4"))).toContain("zzhidden");
+    await build(project);
+    const all = await told(project);
+    expect(all).toContain("zzopen");
+    expect(all.includes("zzhidden")).toBe(there);
+    expect((await look(project)).states.web).toBe("current");
+  });
+});
+
+describe("files that are in the way", () => {
+  const read = (project: Project, name: string): string => fs.readFileSync(path.join(digestsDir(project.root), name), "utf-8");
+
+  it("a text dp did not write is left alone, and named", async () => {
+    const project = shop();
+    write(digestsDir(project.root), { "web.md": "# My notes on the web\n", "MAP.md": "# My map\n" });
+    const r = await build(project);
+    expect(r.refused).toEqual([{ id: "web", why: words.NOT_DPS }]);
+    expect(r.notes).toEqual([`MAP.md: ${words.NOT_DPS}`]);
+    expect([read(project, "web.md"), read(project, "MAP.md")]).toEqual(["# My notes on the web\n", "# My map\n"]);
+  });
+
+  it("a text of dp's that was changed since is written anew, and dp says so", async () => {
+    const project = await built();
+    const was = read(project, "web.md");
+    write(digestsDir(project.root), { "web.md": was.replace("# ", "# My ") });
+    expect((await build(project)).notes).toEqual([words.writtenAnew(["web.md"])]);
+    expect(read(project, "web.md")).toBe(was);
+    expect(was).toContain(words.DO_NOT_CHANGE);
+  });
+
+  it("the text of a container whose own record a newer dp made is left as it is", async () => {
+    const project = await built();
+    const file = path.join(digestsDir(project.root), "api.json");
+    fs.writeFileSync(file, fs.readFileSync(file, "utf-8").replace('"schemaVersion": 1', '"schemaVersion": 2'));
+    write(project.root, { "src/api/billing/charge.ts": "export function other() {}\n" });
+    const was = read(project, "api.md");
+    for (const o of [{}, { ids: ["billing"] }]) {
+      await build(project, o);
+      expect(read(project, "api.md")).toBe(was);
+    }
+  });
+});
+
+describe("a record that a build would remove", () => {
+  it("stays when a newer dp's came in its place meanwhile", async () => {
+    const project = await built();
+    fs.rmSync(path.join(project.root, "src/api/server.ts")); // the last file of the container's own
+    const file = path.join(digestsDir(project.root), "api.json");
+    const newer = '{"schemaVersion": 2}\n';
+    expect((await build(project, { again: () => fs.writeFileSync(file, newer) })).refused).toEqual([{ id: "api", why: words.problemText("newer") }]);
+    expect(fs.readFileSync(file, "utf-8")).toBe(newer);
+    fs.rmSync(file);
+  });
+
+  it("goes when the container has no file of its own any more", async () => {
+    const project = await built();
+    fs.rmSync(path.join(project.root, "src/api/server.ts"));
+    expect((await build(project)).refused).toEqual([]);
+    expect(Object.keys(holds(digestsDir(project.root))).filter((n) => n.startsWith("api"))).toEqual(["api.md"]);
+  });
+});
+
+describe("the day of a digest", () => {
+  it("is the day of the build that made it say something else, also when only an import leads elsewhere now", async () => {
+    const project = await built();
+    const before = (await look(project)).rows.web!;
+    fs.renameSync(path.join(project.root, "src/api/orders/place.ts"), path.join(project.root, "src/api/orders/place.js"));
+    await build(project, { today: "2027-03-05" });
+    expect([before.built, (await look(project)).rows.web!.built]).toEqual([DAY, "2027-03-05"]);
+  });
+});
+
 describe("a build that is stopped writes nothing", () => {
   type Stop = { why: string; words: string; options: (project: Awaited<ReturnType<typeof built>>) => Parameters<typeof build>[1] };
   const stops: Stop[] = [
@@ -114,16 +212,26 @@ describe("a build that is stopped writes nothing", () => {
     expect(state()).toEqual(before);
   });
 
+  it("when git ignores all the code, as a repository around the project can", async () => {
+    const project = await built();
+    const before = holds(digestsDir(project.root), true);
+    gitInit(project.root, "*\n");
+    await expect(build(project)).rejects.toThrow(words.ALL_IGNORED);
+    expect(holds(digestsDir(project.root), true)).toEqual(before);
+    expect((await look(project)).res).toMatchObject({ problem: words.ALL_IGNORED, changed: 0 });
+  });
+
   it("and no folder is made for one that never had a digest", async () => {
     const project = shop();
     await expect(build(project, { signal: AbortSignal.abort() })).rejects.toThrow(words.NOBODY_WAITS);
     expect(fs.existsSync(path.join(project.root, "architecture", "import"))).toBe(false);
   });
 
-  it("refuses a second build while one runs, and is free again after a build that failed", async () => {
+  it("refuses a second build of the project while one runs, not one of another project, and is free again after a build that failed", async () => {
     const project = shop();
     const first = buildDigests(project, { today: DAY });
-    await expect(buildDigests(shop(), { today: DAY })).rejects.toBeInstanceOf(DigestsBusy);
+    await expect(buildDigests(new Project(project.root), { today: DAY })).rejects.toBeInstanceOf(DigestsBusy);
+    expect((await build(shop())).built).toEqual([...PARTS]);
     expect((await first).built).toEqual([...PARTS]);
     await expect(build(project, { signal: AbortSignal.abort() })).rejects.toThrow(words.NOBODY_WAITS);
     expect((await build(project)).unchanged).toEqual([...PARTS]);

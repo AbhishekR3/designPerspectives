@@ -134,9 +134,11 @@ export const textHash = (masked: string): string => sha256(masked).slice(0, 16);
 
 /** `MAP.md` is not the digest of a part; on many disks a part called "map" would write over it. */
 export const MAP_FILE = "MAP.md";
+/** The name of the map in its mark. */
+export const MAP_STEM = "map";
 
 /** The name of the files of a part, without the ending: its ID, or a hash of one that is no plain name. Never made from what a file says. */
-export const stemOf = (id: string): string => (EXPLICIT_ID.test(id) && id !== "map" ? id : `_${sha256(id).slice(0, 16)}`);
+export const stemOf = (id: string): string => (EXPLICIT_ID.test(id) && id !== MAP_STEM ? id : `_${sha256(id).slice(0, 16)}`);
 
 // ------------------------------------------------------------------ what may stand in a record
 
@@ -216,8 +218,10 @@ export function compareFiles(
     } else if (canName(path) && (!r.rest || path < last)) added.push(path);
   }
   if (counted) {
-    const { rest } = splitRows(known);
-    unnamed = rest?.hash !== r.rest?.hash;
+    const split = splitRows(known);
+    const told = new Set(added);
+    // One that the record does not name, behind the last that it does: it can be new, or one of those that were only counted.
+    unnamed = split.rest?.hash !== r.rest?.hash || split.files.some(([path]) => !had.has(path) && !told.has(path));
   }
   return { changed, added, gone: r.files.flatMap(([path]) => (now.has(path) ? [] : [path])), unnamed, counted };
 }
@@ -543,6 +547,7 @@ export function filesNamed(r: DigestRecord): Set<string> {
   for (const m of r.imports) out.add(m.to).add(m.from);
   for (const d of r.definitions) out.add(d.path);
   for (const n of r.notRead) out.add(n.path);
+  for (const f of r.facts) if (!f.folder && f.path !== TOP) out.add(f.path);
   return out;
 }
 
@@ -651,7 +656,8 @@ function importsOf(v: PartView): { m: DigestImport; owners: readonly Pick<LivePa
       const key = `${m.to}${m.folder ? "/" : ""}`;
       const had = all.get(key);
       if (!had) all.set(key, m);
-      else all.set(key, { ...(had.from <= m.from ? had : m), n: had.n + m.n });
+      // The same first file in two records: parts that share it, and it counts once.
+      else all.set(key, { ...(had.from <= m.from ? had : m), n: had.n + m.n - Number(had.from === m.from) });
     }
   return [...all.values()]
     .map((m) => ({ m, owners: v.ownersOf(m.to) }))
