@@ -196,7 +196,11 @@ export class AppliedCode {
     const held = now.data && hashOf(now.data);
     if (held === to) return null;
     if (held !== from) {
-      const since = way === "undo" ? "the draft was applied" : this.fresh ? "the apply began" : "the apply was undone";
+      // At a redo dp cannot know when: a file that was changed before the undo was left by it, and holds the same now.
+      if (way === "redo" && !this.fresh) {
+        return held === null ? "It is not there any more." : from === null ? "There is a file with that name, and there was none before the apply." : "It does not hold what it held before the apply.";
+      }
+      const since = way === "undo" ? "the draft was applied" : "the apply began";
       return held === null ? `It was removed after ${since}.` : from === null ? `A file with that name was made after ${since}.` : `It was changed after ${since}.`;
     }
     const data = to === null ? null : content();
