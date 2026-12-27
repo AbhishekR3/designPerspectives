@@ -162,6 +162,17 @@ describe("the texts", () => {
     expect(text).toContain("`src/shared/money.ts` of no part of the model: 2 files, such as `src/orders/a.ts` in line 1");
   });
 
+  it("say of what is imported that it belongs to no part, in the short form behind what was read in the code", () => {
+    const read = "imports `src/shared/money.ts` in 2 files";
+    const record = makeRecord(input());
+    expect(digestLines(view(record)).filter((l) => l.text.startsWith("imports"))).toEqual([
+      { id: "import:src/shared/money.ts", text: `${read}, which belongs to no part of the model`, code: read, from: "code" },
+    ]);
+    // When it belongs to one, that part is named in its place.
+    const owned = digestLines(view(record, { ownersOf: () => [{ id: "money", name: "Money" }] })).filter((l) => l.text.startsWith("imports"));
+    expect(owned.map((l) => [l.id, l.text.endsWith("of the part `Money`"), l.text.startsWith(l.code!)])).toEqual([["uses:money", true, true]]);
+  });
+
   it("count a file that parts inside share once, in whatever order the parts come", () => {
     const inside = ["a", "b", "b"].map((name, i) => {
       const from = `src/orders/${name}.ts`;

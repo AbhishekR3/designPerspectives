@@ -195,7 +195,8 @@ async function load({ project }: BmoEnv, look: DigestLook, { signal, nearMax = N
     const mark = marks?.get(id);
     if (mark && mark.fingerprint !== fingerprint) continue;
     const whole = look.whole ? partMarkdown(project, id, shelf) : null;
-    const accepted = mark ? mark.summary : summariesOf(shelf, id, false).accepted;
+    // A summary that a written prompt kept can name what was closed since.
+    const accepted = !mark ? summariesOf(shelf, id, false).accepted : mark.summary && !shelf.namesClosed(mark.summary.text) ? mark.summary : null;
     parts.set(id, {
       id,
       fingerprint,

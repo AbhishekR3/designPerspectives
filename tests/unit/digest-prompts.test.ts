@@ -34,7 +34,6 @@ import { bmoHandoffDir, readDigests } from "../../src/assistant/handoffBackend.j
 import { DIGESTS_RULE } from "../../src/assistant/prompts.js";
 import { planWithSearch, readForSplit } from "../../src/assistant/retrieval/forPrompt.js";
 import { digestLookOf, parseSelectors, partsBeside, planOptionsOf, planTask, previewOf, type BmoEnv, type PartSelector } from "../../src/assistant/runTask.js";
-import { defaultSettings } from "../../src/assistant/settings.js";
 import { envSeenBy } from "../../src/assistant/sight.js";
 import { preview as make, TASK_IDS } from "../../src/assistant/tasks.js";
 import * as ops from "../../src/core/modelEdits.js";
@@ -50,7 +49,8 @@ import type { RoleDef } from "../../src/shared/permissions.js";
 import type { BmoPreview } from "../../src/shared/types.js";
 import { blocks } from "./bmoReviewFixture.js";
 import { DEST, envOf, windowOf } from "./bmoSearchFixture.js";
-import { build, CODE, DAY, digestsDir, gitInit, recordFile, scan, SECRET, shop, write, type Setup } from "./digestFixture.js";
+import { build, CODE, DAY, digestsDir, gitInit, recordFile, scan, SECRET, shop, write } from "./digestFixture.js";
+import { ASK, block, checked, citable, digestOf, EXPLAIN, partsIn, place, placed, preview, S } from "./digestPromptFixture.js";
 import { client, ok, type Client } from "./helpers.js";
 import { ruleOf } from "./visibleFixture.js";
 
@@ -60,46 +60,8 @@ beforeEach(() => {
   looks.during = null;
 });
 
-const LINES: [string, string][] = [
-  ["web", "orders"],
-  ["orders", "kit"],
-  ["orders", "billing"],
-  ["orders", "billing"],
-];
-/** The shop with lines between its parts, which one of them, and a tag that a role may not see. */
-function place(o: Setup = {}): Project {
-  const project = shop(o);
-  project.edit((ws, sc) => {
-    LINES.forEach(([sourceId, destinationId], n) => ops.createRelationship(ws, { sourceId, destinationId, description: `Line ${n}` }));
-    sc.tagGroups.push({ name: "Access", values: [{ name: "Secret", color: "#aabbcc" }] });
-    ops.updateElement(ws, sc, "kit", { tags: { Access: "Secret" } });
-  });
-  return project;
-}
-async function placed(o: Setup = {}): Promise<Project> {
-  const project = place(o);
-  await build(project);
-  return project;
-}
-
-const EXPLAIN = { task: "explain", element: "orders", lens: "architect" };
-const ASK = { task: "ask", text: "What does an order need?", lens: "architect" };
-const S = defaultSettings();
-/** What the preview of a request says, planned as the routes plan it. */
-async function preview(env: BmoEnv, body: object, settings = S): Promise<BmoPreview> {
-  return previewOf(await planWithSearch(env, parseSelectors({ ...body }), planOptionsOf(settings)), settings, DEST);
-}
-const block = (pv: BmoPreview): string => blocks(pv.user).digests ?? "";
-/** The IDs of the parts whose digests a prompt has, in order. */
-const partsIn = (pv: BmoPreview): string[] => [...block(pv).matchAll(/^### The digest of the .*\(`([^`]+)`\), /gm)].map((m) => m[1]!);
-/** One digest of a prompt: its title and its lines. */
-const digestOf = (pv: BmoPreview, id: string): string =>
-  block(pv)
-    .split(/^(?=### )/m)
-    .find((s) => s.startsWith("### The digest") && s.includes(`(\`${id}\`), `)) ?? "";
 /** The digests a prompt left out, as it names them. */
 const leftOf = (pv: BmoPreview): BmoPreview["pack"]["leftOut"] => pv.pack.leftOut.filter((l) => /digest|map of the code/.test(l.what));
-const citable = (text: string): string[] => text.split("\n").flatMap((l) => /^- (digest:\S+) \| /.exec(l)?.[1] ?? []);
 
 describe("which prompts have digests", () => {
   const NONE: object[] = [
@@ -277,13 +239,6 @@ describe("which digests", () => {
 describe("which lines can be cited", () => {
   const ref = (n: number): string => `${DIGEST_REF}orders:${n}`;
   const says = (r: string, quote?: string): string => citedAnswer([{ text: "The orders define `placeOrder`.", cites: [{ kind: "fact", ref: r, ...(quote === undefined ? {} : { quote }) }] }]);
-  /** The answer to a prompt, checked as a run checks it. */
-  async function checked(env: BmoEnv, body: object, raw: string) {
-    const plan = await planWithSearch(env, parseSelectors({ ...body }), planOptionsOf(S));
-    const out = plan.task.validate(raw, plan.context, plan.inputs, make(plan.task, plan.inputs, plan.context));
-    if (!out.ok || out.output !== "text") throw new Error("not a text answer");
-    return out.answer;
-  }
 
   it("those of what dp read in the code: not a line of the scan or of the model, nor the title, the summary or the map", async () => {
     const project = place();

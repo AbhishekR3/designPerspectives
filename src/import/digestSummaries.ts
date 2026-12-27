@@ -73,7 +73,9 @@ const HALF_A_CHARACTER = /^[\ud800-\udfff]$/;
  * A bare web address stays: it is shown as it is. What came out of it once stays as it is (a file is read back by the same rules).
  */
 export function plainSummary(text: string): string {
-  const line = [...text.replace(UNSEEN, "")].map((c) => (ONE_LINE_BAD.test(c) ? " " : c === "<" ? "‹" : c === ">" ? "›" : HALF_A_CHARACTER.test(c) ? "\ufffd" : c)).join("");
+  // Halves first: with what is unseen gone from between them, two could become one character.
+  const whole = [...text].map((c) => (HALF_A_CHARACTER.test(c) ? "\ufffd" : c)).join("");
+  const line = [...whole.replace(UNSEEN, "")].map((c) => (ONE_LINE_BAD.test(c) ? " " : c === "<" ? "‹" : c === ">" ? "›" : c)).join("");
   return (
     line
       .replace(MARKS, "")

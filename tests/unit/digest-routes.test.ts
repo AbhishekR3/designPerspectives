@@ -5,22 +5,29 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { presetRoles, saveRoles } from "../../src/core/roles.js";
+import { changeUser } from "../../src/core/users.js";
+import { DigestShelf } from "../../src/import/digests.js";
+import { NO_ACCESS_HERE } from "../../src/server/auth.js";
+import { createHubApp } from "../../src/server/hub.js";
+import { readAccepted, readProposal, summaryHash, writeProposal } from "../../src/import/digestSummaries.js";
 import * as words from "../../src/shared/digestWords.js";
 import { NEEDS_WHOLE } from "../../src/shared/hidingWords.js";
+import { NO_ACCESS } from "../../src/shared/roleWords.js";
 import type { DigestBuildResult, DigestResponse, DigestsResponse } from "../../src/shared/types.js";
 import type { RoleDef } from "../../src/shared/permissions.js";
-import { initProject } from "../../src/core/project.js";
-import { client, demoDir, ok, tmpDir, writeTestUsers, type Client, type TestUser } from "./helpers.js";
+import { initProject, Project } from "../../src/core/project.js";
+import { Client, client, demoDir, ok, tmpDir, writeTestUsers, type Res, type TestUser } from "./helpers.js";
 
-/** Runs while a build reads the code: dp asks git which files it ignores then. */
+/** Runs once, while a build or a look reads the code: dp asks git which files it ignores then. */
 const during = vi.hoisted(() => ({ run: null as null | (() => void) }));
 vi.mock("../../src/core/gitIgnored.js", async (original) => {
   const real = await original<typeof import("../../src/core/gitIgnored.js")>();
   return {
     ...real,
     gitIgnored: (...args: Parameters<typeof real.gitIgnored>) => {
-      during.run?.();
+      const { run } = during;
       during.run = null;
+      run?.();
       return real.gitIgnored(...args);
     },
   };
@@ -247,6 +254,97 @@ describe("who may", () => {
     expect(r.json().detail).toContain(said);
     expect(fs.existsSync(digestsOf(dir))).toBe(false);
     expect(fs.existsSync(path.join(dir, ".dp", "digests"))).toBe(false);
+  });
+
+  describe("a person who may not see them any more once dp has looked at the digests", () => {
+    const ID = "payments-service";
+    const TEXT = "It takes a payment and tells the bank.";
+    const listed = (dir: string) => saveRoles(dir, [...presetRoles(), ...ROLES.map((r) => (r.id === "reader" ? { ...r, cannotSee: ["Database"] } : r))], null);
+    /** The digests are built, a summary waits, and the reader may accept it. */
+    async function waiting(): Promise<{ dir: string; reader: Client; hash: string }> {
+      const { dir, c } = signedIn();
+      await build(await c.as("builder"));
+      const fingerprint = new DigestShelf(new Project(dir)).digest(ID).fingerprint!;
+      const hash = summaryHash("proposed", writeProposal(dir, ID, { text: TEXT, by: "builder", at: "2026-12-01T00:00:00.000Z", fingerprint, backend: null, model: null }));
+      return { dir, reader: await c.as("reader"), hash };
+    }
+    const ASKED: [string, (c: Client, hash: string) => Promise<Res>][] = [
+      ["the list of them", (c) => c.get("/api/digests")],
+      ["one of them", (c) => c.get(`/api/digests/${ID}`)],
+      ["accepting a summary", (c, hash) => c.post(`/api/digests/${ID}/summary`, { do: "accept", hash })],
+      ["discarding one", (c, hash) => c.post(`/api/digests/${ID}/summary`, { do: "discard", hash })],
+    ];
+
+    const LOOKS = new Set(ASKED.slice(0, 2).map(([what]) => what));
+
+    it.each(ASKED)('%s, when the role got a "Cannot see" list: 403, with nothing of them, and nothing is changed', async (_what, ask) => {
+      const { dir, reader, hash } = await waiting();
+      const looked = vi.fn(() => listed(dir));
+      during.run = looked;
+      const r = await ask(reader, hash);
+      expect(looked).toHaveBeenCalledTimes(1);
+      expect([r.status, r.json()]).toEqual([403, { detail: NEEDS_WHOLE }]);
+      expect([readAccepted(digestsOf(dir), ID), readProposal(dir, ID)?.text]).toEqual([null, TEXT]);
+    });
+
+    it.each<[string, (dir: string) => unknown]>([
+      [
+        "the account is removed",
+        (dir) =>
+          writeTestUsers(
+            dir,
+            USERS.filter((u) => u.name !== "reader"),
+          ),
+      ],
+      ["the project has their role no more", (dir) => saveRoles(dir, [...presetRoles(), ...ROLES.filter((r) => r.id !== "reader")], null)],
+    ])("when %s: the list and one of them say that they have no access, and a summary is neither accepted nor discarded", async (_what, change) => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      for (const [what, ask] of ASKED) {
+        const { dir, reader, hash } = await waiting();
+        const looked = vi.fn(() => change(dir));
+        during.run = looked;
+        const r = await ask(reader, hash);
+        expect(looked, what).toHaveBeenCalledTimes(1);
+        expect(r.status, what).toBe(403);
+        if (LOOKS.has(what)) expect(r.json(), what).toEqual({ detail: NO_ACCESS_HERE });
+        expect([readAccepted(digestsOf(dir), ID), readProposal(dir, ID)?.text], what).toEqual([null, TEXT]);
+      }
+      expect(logged).not.toHaveBeenCalled();
+    });
+
+    it("when their role in one project of a hub is taken away: both say that they have no access", async () => {
+      const hub = tmpDir();
+      const dir = path.join(hub, "shop");
+      fs.cpSync(demoDir(), dir, { recursive: true });
+      fs.writeFileSync(path.join(hub, "hub.json"), JSON.stringify({ projects: [{ id: "shop", name: "Shop", path: "shop" }] }));
+      const users = writeTestUsers(hub, [{ name: "reader", role: "engineer" }]);
+      const reader = (await new Client("", {}, createHubApp(hub).app).as("reader")).header("X-DP-Project", "shop");
+      await build(reader);
+      for (const url of ["/api/digests", `/api/digests/${ID}`]) {
+        changeUser(users, "reader", { projects: { shop: "default" } });
+        expect((await reader.get(url)).status, url).toBe(200);
+        const looked = vi.fn(() => void changeUser(users, "reader", { projects: { shop: NO_ACCESS } }));
+        during.run = looked;
+        const r = await reader.get(url);
+        expect(looked, url).toHaveBeenCalledTimes(1);
+        expect([r.status, r.json()], url).toEqual([403, { detail: NO_ACCESS_HERE }]);
+      }
+    });
+
+    it("also when that is while dp looks again, for the answer to a summary that was accepted", async () => {
+      const { dir, reader, hash } = await waiting();
+      during.run = () => (during.run = () => listed(dir));
+      const r = await reader.post(`/api/digests/${ID}/summary`, { do: "accept", hash });
+      expect([r.status, r.json()]).toEqual([403, { detail: NEEDS_WHOLE }]);
+      expect(readAccepted(digestsOf(dir), ID)?.text).toBe(TEXT);
+    });
+
+    it("a role without one gets all four", async () => {
+      for (const [what, ask] of ASKED) {
+        const { reader, hash } = await waiting();
+        expect((await ask(reader, hash)).status, what).toBe(200);
+      }
+    });
   });
 });
 

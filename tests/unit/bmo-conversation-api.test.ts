@@ -715,7 +715,11 @@ describe("while an answer is on its way", () => {
       const r = await run;
       expect([r.status, r.json().detail]).toEqual([422, expect.stringContaining("changed while BMO answered")]);
       expect(r.text).not.toContain("This object takes requests.");
-    } else expect((await ok(run)).conversation).toEqual({ stored: false, reason: expect.stringContaining("Your account changed") });
+    } else {
+      const { answer, conversation } = await ok(run);
+      expect(answer.shown.map((s: { text: string }) => s.text)).toEqual(["This object takes requests."]);
+      expect(conversation).toEqual({ stored: false, reason: expect.stringContaining("Your account changed") });
+    }
     expect(textUnder(dir, ".dp", "bmo", "conversations")).not.toContain("This object takes requests.");
   });
 });
