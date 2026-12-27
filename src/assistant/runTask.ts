@@ -2823,7 +2823,7 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
           when,
           outcome,
           attachments: p.attachments.map((a) => ({ path: a.path, bytes: a.bytes })),
-          ...(plan.found ? { search: { k1: K1, b: PIECE_B, found: p.attachments.flatMap((a) => (a.found ? [{ path: a.path, first: a.first ?? 1, lines: a.lines, ...a.found }] : [])) } } : {}),
+          ...(plan.found ? { search: { k1: K1, b: PIECE_B, found: p.attachments.flatMap((a) => (a.found ? [{ path: a.path, first: a.first ?? 1, lines: a.lines, rank: a.found.rank }] : [])) } } : {}),
           // Where values went unmasked (file, line, key; never a value). The prompt, which holds them, is logged only with keepPrompts, as before.
           ...(masks.sentAsIs.length || masks.notMasked.length ? { unmasked: { sentAsIs: masks.sentAsIs, notMasked: masks.notMasked } } : {}),
           prompt: { system: p.system, user: p.user },

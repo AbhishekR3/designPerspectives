@@ -958,8 +958,8 @@ export interface RunLogEntry {
   error?: string;
   /** The file excerpts sent, by path and size. */
   attachments: { path: string; bytes: number }[];
-  /** Wave 14b: the excerpts that a search by the words of the question found, by its rank, and the two figures of its formula (BM25). */
-  search?: { k1: number; b: number; found: { path: string; first: number; lines: number; rank: number; words: readonly string[] }[] };
+  /** Wave 14b: the excerpts that a search by the words of the question found, by its rank, and the two figures of its formula (BM25). Not the words: a record holds nothing of the question. */
+  search?: { k1: number; b: number; found: { path: string; first: number; lines: number; rank: number }[] };
   /** The context pack of this turn: its hash, its blocks and what was left out (no names of hidden items ever reach it). */
   pack?: { hash: string; blocks: { name: string; items: number; tokens: number; budget: number | null }[]; leftOut: { what: string; reason: string }[] };
   /** The citation counts of a text answer (verifyAnswer). */
@@ -1014,6 +1014,10 @@ export function logRun(dpDir: string, entry: RunLogEntry, keepPrompts = false): 
   record.outcome = entry.outcome;
   if (entry.error) record.error = cut(entry.error);
   record.attachments = entry.attachments.map((a) => ({ path: a.path, bytes: a.bytes }));
+  if (entry.search) {
+    const { k1, b, found } = entry.search;
+    record.search = { k1, b, found: found.map((f) => ({ path: f.path, first: f.first, lines: f.lines, rank: f.rank })) };
+  }
   if (entry.pack) {
     record.pack = {
       hash: entry.pack.hash,
