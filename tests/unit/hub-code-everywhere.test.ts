@@ -85,12 +85,13 @@ async function acknowledged(c: Client): Promise<string[]> {
 }
 
 describe("a code folder outside the project is the one that is read", () => {
-  it("the tree, a file, the search and a code diagram", async () => {
+  it("the tree, a file, the searches and a code diagram", async () => {
     const { c } = inHub();
     const listed = (await ok(c.get("/api/code/tree", { path: "sample_code/statements" }))).entries.map((e: { path: string }) => e.path);
     expect(listed).toContain(OUTSIDE);
     expect((await ok(c.get("/api/code/file", { path: OUTSIDE }))).content).toContain("zebraOutside");
     expect((await ok(c.get("/api/code/search", { q: "zebraOutside" }))).files.map((f: { path: string }) => f.path)).toEqual([OUTSIDE]);
+    expect((await ok(c.get("/api/find", { q: "zebraOutside" }))).files.files[0]).toMatchObject({ path: OUTSIDE, line: 1 });
     await ok(c.patch("/api/elements/batch-fetcher", { codePaths: [OUTSIDE] }));
     const diagram = await ok(c.get("/api/diagrams/code-batch-fetcher"));
     expect(diagram.code.missing).toEqual([]);
@@ -212,6 +213,7 @@ describe("a code folder that disappeared", () => {
     await notice();
     for (const r of [await c.get("/api/code/tree", { path: "" }), await c.get("/api/code/file", { path: FETCH }), await c.get("/api/code/search", { q: "main" }), await c.post("/api/import/scan", {})])
       expect([r.status, r.json().detail]).toEqual([422, FOR_OTHERS]);
+    expect((await ok(c.get("/api/find", { q: "zebraOutside" }))).files).toEqual({ files: [], cut: null, problem: `The code was not searched: ${FOR_OTHERS}` });
     expect((await ok(c.get(`/api/drafts/${id}/apply-preview`))).conflicts).toEqual([{ label: `File ${NEW.path}`, reason: FOR_OTHERS }]);
     expect((await ok(c.get("/api/code/key", { owner: "batch-fetcher" }))).entries.every((e: { status: string }) => e.status === "not-checked")).toBe(true);
     expect((await ok(c.get("/api/diagrams/code-batch-fetcher"))).code).toMatchObject({ hasRoot: false, off: FOR_OTHERS, missing: [] });
@@ -240,9 +242,12 @@ describe("a code folder that disappeared", () => {
   it("before dp has noticed, a search and a BMO preview say that the folder is not there", async () => {
     const { c, repo } = inHub();
     await ok(c.get("/api/code/search", { q: "zebraOutside" }));
+    expect((await ok(c.get("/api/find", { q: "zebraOutside" }))).files.files.length).toBeGreaterThan(0);
     away(repo);
     const search = await c.get("/api/code/search", { q: "zebraOutside" });
     expect.soft(search.text).toMatch(/not there|does not exist|cannot be used/);
+    // The words of its files are still in memory.
+    expect.soft((await ok(c.get("/api/find", { q: "zebraOutside" }))).files).toMatchObject({ files: [], problem: expect.stringMatching(/not there|cannot be used/) });
     const preview = await c.post("/api/bmo/preview", EXPLAIN);
     expect.soft(preview.text).toMatch(/not opened:|not there any more|cannot be used/);
   });

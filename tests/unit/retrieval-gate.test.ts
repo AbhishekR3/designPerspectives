@@ -10,7 +10,7 @@ import { intakePath, writeIntake } from "../../src/import/intake.js";
 import { MASK } from "../../src/shared/secretFields.js";
 import type { FindFiles } from "../../src/shared/types.js";
 import { tmpDir } from "./helpers.js";
-import { diskSearch, findOnDisk, goThrough, memoryCode, newStore, openGate, pathsIn, write, type Files } from "./retrievalFixture.js";
+import { diskSearch, findOnDisk, goThrough, memoryCode, newStore, openGate, pathsIn, projectDir, write, type Files } from "./retrievalFixture.js";
 
 const PASSWORD = "Sup3rS3cretPw!";
 const TOKEN = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
@@ -48,7 +48,7 @@ const LINKS: Record<string, string> = {
 
 let root: string;
 beforeEach(() => {
-  root = tmpDir();
+  root = projectDir();
 });
 afterEach(() => dropIndexOf(root));
 

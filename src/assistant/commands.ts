@@ -334,7 +334,7 @@ function fileLines(f: FindFiles | undefined): BmoCommandLine[] {
   if (!f) return [];
   const notes = [f.problem, f.cut].filter((t): t is string => !!t);
   if (!f.files.length && !notes.length) return [];
-  return [{ text: "In files", head: true }, ...f.files.map(fileLine), ...lines(notes)];
+  return [{ text: "In files", head: true }, ...f.files.map(fileLine), ...notes.map((text) => ({ text, note: true as const }))];
 }
 
 function runFind(c: CommandContext, query: string, searchedInstead: boolean): BmoCommandResult {

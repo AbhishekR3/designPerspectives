@@ -8,8 +8,8 @@ const digit = (c: string | undefined): boolean => c !== undefined && /\p{N}/u.te
 const letterOrDigit = (c: string | undefined): boolean => c !== undefined && /[\p{L}\p{N}]/u.test(c);
 
 /**
- * Whether the character at `i`, behind two or more capitals, is the `s` that makes them a plural: no lower-case letter follows it. Before
- * another word `As` and `Is` are words of their own (`URL|As|String`, `HTML|Is|Valid`).
+ * Whether the character at `i`, behind two or more capitals, can be the `s` that makes them a plural: no lower-case letter follows it.
+ * Before another word `As` and `Is` are words of their own (`URL|As|String`, `HTML|Is|Valid`).
  */
 const pluralAt = (chars: readonly string[], i: number): boolean => {
   const next = chars[i + 1];
@@ -20,11 +20,13 @@ const pluralAt = (chars: readonly string[], i: number): boolean => {
 /**
  * The words of a name, in lower case. A name is split at every character that is not a letter or a digit, and where the
  * letter case turns: before an upper-case letter that follows a lower-case letter or a digit (`parse|Order`, `v2|Api`), and
- * before the last upper-case letter of a run that a lower-case letter follows (`HTTP|Server`). The `s` of a plural stays with the
- * capitals before it (`user|IDs`, `URLs|For`). Digits stay with the word before them (`sha256`). A path is split the same way, at `/`
- * and `.` too.
+ * before the last upper-case letter of a run that a lower-case letter follows (`HTTP|Server`). Digits stay with the word before them
+ * (`sha256`). A path is split the same way, at `/` and `.` too.
  */
-export function nameWords(name: string): string[] {
+export const nameWords = (name: string): string[] => split(name, false);
+
+/** The words of a name; with `plurals` the `s` of a plural stays with the capitals before it (`user|IDs`, `URLs|For`). */
+function split(name: string, plurals: boolean): string[] {
   const words: string[] = [];
   let word = "";
   const chars = [...name];
@@ -38,7 +40,7 @@ export function nameWords(name: string): string[] {
     const next = chars[i + 1];
     const afterLowerOrDigit = letterOrDigit(prev) && !upper(prev);
     const beforeLower = letterOrDigit(next) && !upper(next) && !digit(next);
-    if (word && upper(c) && (afterLowerOrDigit || (upper(prev) && beforeLower && !pluralAt(chars, i + 1)))) {
+    if (word && upper(c) && (afterLowerOrDigit || (upper(prev) && beforeLower && !(plurals && pluralAt(chars, i + 1))))) {
       words.push(word);
       word = "";
     }
@@ -89,14 +91,20 @@ export interface IdentifierWords {
   /** The words joined, so `parseOrder`, `parse_order` and `PARSE_ORDER` are the same whole. Null for a name of one word. */
   whole: string | null;
   parts: readonly string[];
+  /** What else it can mean, for the index: no rule tells the plural in `localLLMs` from the milliseconds in `cacheTTLMs`. */
+  also: readonly string[];
 }
+
+/** Two capitals or more and an `s`, where the last capital and the `s` are often a word of their own: as, is, ms, ns, us. */
+const TWO_WAYS = /\p{Lu}[AIMNU]s(?![\p{Ll}\p{M}])/u;
 
 const wordsKept = (w: string): boolean => w.length > 1 && !STOP.has(w);
 
 export function identifierWords(identifier: string): IdentifierWords {
-  if (PLAIN.test(identifier)) return { whole: null, parts: wordsKept(identifier) ? [identifier] : [] };
-  const all = nameWords(identifier);
-  return { whole: all.length > 1 ? all.join("") : null, parts: all.filter(wordsKept) };
+  if (PLAIN.test(identifier)) return { whole: null, parts: wordsKept(identifier) ? [identifier] : [], also: [] };
+  const all = split(identifier, true);
+  const also = TWO_WAYS.test(identifier) ? nameWords(identifier).filter((w) => wordsKept(w) && !all.includes(w)) : [];
+  return { whole: all.length > 1 ? all.join("") : null, parts: all.filter(wordsKept), also };
 }
 
 /**
@@ -120,8 +128,8 @@ export class CodeWords {
   #split(identifier: string): readonly string[] {
     const known = this.#memo.get(identifier);
     if (known) return known;
-    const { whole, parts } = identifierWords(identifier);
-    const words = whole === null ? parts : [whole, ...parts];
+    const { whole, parts, also } = identifierWords(identifier);
+    const words = [...(whole === null ? [] : [whole]), ...parts, ...also];
     if (this.#memo.size >= this.remembers) this.#memo.clear();
     this.#memo.set(identifier, words);
     return words;

@@ -1,4 +1,4 @@
-/** Scale: a generated large model (5 systems, 100 containers, 1,000 components, 5,000 lines) and a large code tree open, compute, check, edit, scan, search and check key code within time budgets. */
+/** Scale: a generated large model (5 systems, 100 containers, 1,000 components, 5,000 lines) and a large code tree open, compute, check, edit, scan, search, index and check key code within time budgets. */
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -21,6 +21,9 @@ import { DiskCode, GitCode } from "../../src/core/codeFiles.js";
 import { searchCode } from "../../src/core/codeSearch.js";
 import { keyCodeResponse } from "../../src/core/keyCode.js";
 import { searchGate } from "../../src/assistant/fileGate.js";
+import { queryWords } from "../../src/assistant/retrieval/query.js";
+import { bringUpToDate, INDEX_BYTES_MAX, rank, type UpToDate } from "../../src/assistant/retrieval/search.js";
+import { WordStore } from "../../src/assistant/retrieval/store.js";
 import { diagram, diagramList } from "../../src/core/diagrams.js";
 import { ACCESS_KEY, buildIndex, CHARS_KEY, createElement, DATA_KEY, deleteElement, elementSummary, relationshipSummary, setProp, updateElement } from "../../src/core/modelEdits.js";
 import { initProject, Project } from "../../src/core/project.js";
@@ -59,7 +62,7 @@ import { Client, client, writeTestUsers, type Res } from "./helpers.js";
 import { envOf, importFile, scanShop, serviceObject, shopDir } from "./importPartsFixture.js";
 import { between, BmoWalk, item, thing } from "./interviewBmoFixture.js";
 import { Walk, type Repo } from "./interviewWalkFixture.js";
-import { CODE_SIZE, hashFolder, largeCodeTree, largeWorkspace, scaleFactor, SIZE_L, SIZE_M, writeLargeProject } from "./largeModel.js";
+import { CODE_SIZE, hashFolder, largeCodeTree, largeWorkspace, scaleFactor, SIZE_L, SIZE_M, wordyCodeTree, writeLargeProject } from "./largeModel.js";
 
 /**
  * Time budgets in milliseconds: three times the time measured on the first run on the reference machine, so a slow
@@ -152,6 +155,13 @@ const BASE_BUDGET = {
   seenDrafts: 20_000, // measured 6,639 to 6,709 ms: the first GET /api/state with two open drafts, each of which is looked through for hidden parts, once (about 3 s each; a person without a list waits about 0.3 s for each)
   seenEdit: 8_800, // measured 2,811 to 3,009 ms: an edit of one description through the route (about 0.8 s for a person without a list)
   seenAfterEdit: 7_800, // measured 2,540 to 2,677 ms: such an edit and GET /api/state after it, with the two drafts looked through already
+  // Wave 14b, arm64, Apple M6, 2026-12-26, four runs, load average 5: the word index of the first 4,618 of 10,000 files (64 MB, the most
+  // that one search reads; 36,000 pieces, 55,000 different words, 30 MB in memory). 2.5x the best. About 165 ms for each MB when it is made,
+  // three fifths of that for masking; this repository takes about 190.
+  wordsFirst: 26_500, // measured 10,508 to 11,717 ms: every text read, masked, cut into pieces and split into words
+  wordsAgain: 1_300, // measured 501 to 664 ms: the same when no file changed (each is read, and its key worked out)
+  wordsLoad: 350, // measured 139 to 167 ms: the stored index read by another process
+  wordsRank: 250, // measured 52 to 63 ms: one ranking for a question of three words and a pair; floor
   commitSecond: 1_400, // measured 231 to 264 ms, at least 5x like the first: the same again, with the IDs kept
 };
 const BUDGET = Object.fromEntries(Object.entries(BASE_BUDGET).map(([k, v]) => [k, v * scaleFactor])) as typeof BASE_BUDGET;
@@ -211,6 +221,10 @@ describe("generators", () => {
     largeCodeTree(x, { folders: 12, files: 90 });
     largeCodeTree(y, { folders: 12, files: 90 });
     expect(hashFolder(x)).toBe(hashFolder(y));
+    const [v, w] = [tmp(), tmp()];
+    wordyCodeTree(v, { files: 90, size: 2_000 });
+    wordyCodeTree(w, { files: 90, size: 2_000 });
+    expect(hashFolder(v)).toBe(hashFolder(w));
   });
 
   it("make the sizes that were asked for", () => {
@@ -719,6 +733,69 @@ describe("code search and key code: the code tree of 200 folders and 5,000 files
     const part = [...idx.elements.keys()].find((id) => idx.kind.get(id) === "component")!;
     const key = await timedBest("route key code", BUDGET.routeKeyCode, () => get(`/api/code/key?owner=${part}`));
     expect(key.entries.map((e: { status: string }) => e.status)).toEqual(["ok", "ok", "ok"]);
+  });
+});
+
+describe("the word index of a code folder of 10,000 files and 139 MB (Wave 14b)", () => {
+  const QUESTION = "where is the payment of an invoice rejected";
+  let root: string;
+  let keys: string;
+  let files: string[];
+  let store: WordStore;
+  let now: UpToDate;
+  const newStore = (): WordStore => new WordStore({ root, codeRoot: root }, () => keys);
+  /** One pass over the folder as `dp find` makes it: the listing, BMO's gate, every file read and its key worked out. */
+  const pass = (s: WordStore): Promise<UpToDate> => {
+    const source = new DiskCode(root);
+    const gate = searchGate({ project: { root, codeRoot: root }, view: { code: source } });
+    if ("problem" in gate) throw new Error(gate.problem);
+    return bringUpToDate(s, source, gate, source.files(), { budgetMs: null });
+  };
+  const top = (s: WordStore, u: UpToDate) => rank(s, u.docs, queryWords(QUESTION), { limit: 10, perFile: 2 }).map((r) => [r.doc.id, r.chunk, r.score]);
+
+  beforeAll(() => {
+    root = tmp();
+    keys = path.join(tmp(), "dp");
+    fs.mkdirSync(path.join(root, "architecture"));
+    files = wordyCodeTree(root, { files: 10_000, size: 12_000 });
+  });
+
+  it("is made the first time, up to the 64 MB of text that a search reads", { timeout: TIMEOUT }, async () => {
+    // Kept here, so that the cases below have their files even when this one is too slow.
+    await timedBest("words, first pass", BUDGET.wordsFirst, async () => {
+      store = newStore();
+      store.prepareToSave();
+      now = await pass(store);
+    });
+    // The most work that one search does: the text of thousands of files, and not all of them.
+    const read = now.docs.reduce((n, d) => n + fs.statSync(path.join(root, d.id)).size, 0);
+    expect([[...now.cuts], now.total, now.counted]).toEqual([["bytes"], files.length, true]);
+    expect(read).toBeLessThanOrEqual(INDEX_BYTES_MAX);
+    expect(read).toBeGreaterThan(INDEX_BYTES_MAX * 0.99);
+    console.info(
+      `SCALE words: ${now.searched} files, ${now.docs.reduce((n, d) => n + d.entry.first.length, 0)} pieces, ${store.words.length} words, ${Math.round(store.bytes / 1024 / 1024)} MB in memory`,
+    );
+  });
+
+  it("is gone through again when no file changed", { timeout: TIMEOUT }, async () => {
+    const add = vi.spyOn(store, "add");
+    const again = await timedBest("words, unchanged pass", BUDGET.wordsAgain, () => pass(store));
+    expect([again.searched, add.mock.calls.length]).toEqual([now.searched, 0]);
+  });
+
+  it("is read from its file by the next command", { timeout: TIMEOUT }, async () => {
+    store.save(new Set(now.docs.map((d) => d.key)));
+    const next = await timedBest("words, stored index read", BUDGET.wordsLoad, () => {
+      const s = newStore();
+      s.load();
+      return s;
+    });
+    expect(now.docs.filter((d) => !next.get(d.key, d.id, ""))).toEqual([]);
+  });
+
+  it("ranks its pieces for a question", { timeout: TIMEOUT }, async () => {
+    const found = await timedBest("words, one ranking", BUDGET.wordsRank, () => top(store, now));
+    expect(found).toHaveLength(10);
   });
 });
 

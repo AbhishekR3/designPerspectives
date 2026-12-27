@@ -139,6 +139,8 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
   const [picks, setPicks] = useState<MentionPick[]>([]);
   const [caret, setCaret] = useState(0);
   const [phase, setPhase] = useState<Phase>({ name: "idle" });
+  const now = useRef(phase);
+  now.current = phase;
   const [active, setActive] = useState(0);
   // Every preview, settle and open takes the next number: the result of an older one changes nothing.
   const latest = useRef(0);
@@ -479,6 +481,8 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
   const runCommand = async (line: string) => {
     const l = line.trim();
     if (!l || searching) return;
+    // The box is emptied, which switches off the button that was pressed: the focus goes where the next line is typed.
+    input.current?.focus();
     const mine = { era: log.era() };
     setCommand(mine);
     log.add({ role: "you", text: l, computed: true });
@@ -492,7 +496,9 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
       if (mine.era === log.era()) {
         // The line comes back, unless something else was typed meanwhile.
         setText((t) => (t.trim() ? t : l));
-        setPhase({ name: "error", key: "", detail: errorMessage(e) });
+        // A preview or a run that was started meanwhile stays: the failure is then said beside it.
+        if (now.current.name === "idle" || now.current.name === "error") setPhase({ name: "error", key: "", detail: errorMessage(e) });
+        else notify.error(errorMessage(e));
       }
     } finally {
       setCommand((c) => (c === mine ? null : c));
@@ -1012,7 +1018,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
               className={boxPreview && !needed ? "primary" : undefined}
               disabled={!text.trim() || waiting}
               aria-disabled={submitOff || undefined}
-              aria-describedby={tooLarge ? overId : refused ? refsOverId : boxPreview && (handoff || needed) ? keysId : undefined}
+              aria-describedby={searching ? keysId : tooLarge ? overId : refused ? refsOverId : boxPreview && (handoff || needed) ? keysId : undefined}
               onKeyDown={noRepeat}
               onClick={() => {
                 if (submitOff) return;
@@ -1030,6 +1036,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
             <button
               disabled={!text.trim() || waiting}
               aria-disabled={searching || undefined}
+              aria-describedby={searching ? keysId : undefined}
               onClick={askDp}
               title={blocked ? "Search dp's own help (no LLM is on)" : "Ask an LLM about dp itself; you see the preview first"}
               data-testid="bmo-ask-dp"
@@ -1038,17 +1045,19 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
             </button>
           </div>
           <p id={keysId} className="muted small bmo-chat-keys">
-            {asCommand
-              ? "Enter runs the command here; nothing is sent anywhere · Shift+Enter: new line"
-              : tooLarge
-                ? "Too large to send · editing the message discards this preview · Esc discards it"
-                : needed
-                  ? "Plan the turns in the card above · editing the message discards this preview"
-                  : boxPreview && handoff
-                    ? "Write the files in the card above · editing the message discards this preview · Esc discards it"
-                    : boxPreview
-                      ? "Enter sends · editing the message discards this preview · Esc discards it"
-                      : "Enter previews what will be sent · Shift+Enter: new line"}
+            {searching && text.trim()
+              ? "Waiting for the search to finish · Shift+Enter: new line"
+              : asCommand
+                ? "Enter runs the command here; nothing is sent anywhere · Shift+Enter: new line"
+                : tooLarge
+                  ? "Too large to send · editing the message discards this preview · Esc discards it"
+                  : needed
+                    ? "Plan the turns in the card above · editing the message discards this preview"
+                    : boxPreview && handoff
+                      ? "Write the files in the card above · editing the message discards this preview · Esc discards it"
+                      : boxPreview
+                        ? "Enter sends · editing the message discards this preview · Esc discards it"
+                        : "Enter previews what will be sent · Shift+Enter: new line"}
           </p>
         </div>
       )}

@@ -1,11 +1,12 @@
-/** The words of the word index and of a question (Wave 14b): a name is found whole and by its parts in every naming style, words that JavaScript objects have too are plain words, endings, asking words, weak words and pairs, the limit of a question, and `tokenize` gives what it gave before its trim was made linear. */
+/** The words of the word index and of a question (Wave 14b): a name is found whole and by its parts in every naming style, words that JavaScript objects have too are plain words, endings, asking words, weak words and pairs, the limit of a question; accents fold as Unicode takes letters apart; and `tokenize` gives what it gave before its trim was made linear. */
 
 import { describe, expect, it } from "vitest";
 import { formsOf, QUERY_WORDS_MAX, queryWords } from "../../src/assistant/retrieval/query.js";
 import { nameWords as fromSearch, styleVariants as stylesFromSearch } from "../../src/core/codeSearch.js";
 import { CodeWords, foldAccents, IDENTIFIER_MAX, identifierWords, nameWords, styleVariants } from "../../src/core/nameWords.js";
 import { STOPWORDS, tokenize } from "../../src/core/wordIndex.js";
-import { randomTexts, rankedIn } from "./retrievalFixture.js";
+import { tmpDir } from "./helpers.js";
+import { findOnDisk, memoryCode, openGate, randomTexts, rankedIn } from "./retrievalFixture.js";
 
 const wordsOf = (text: string, words = new CodeWords()): string[] => {
   const out: string[] = [];
@@ -58,6 +59,25 @@ describe("the words of code", () => {
     expect(wordsOf("prüfeZahlung")).toEqual(["prufezahlung", "prufe", "zahlung"]);
     expect(wordsOf("注文 Заказ")).toEqual(["注文", "заказ"]);
     expect(foldAccents("ParseCafé")).toBe("ParseCafe"); // the letter case says where a name is split
+  });
+
+  it("accents fold as when a text is taken apart and its marks are dropped, for every character there is, also with marks behind it", () => {
+    const want = (text: string): string => text.normalize("NFKD").replace(/\p{M}+/gu, "");
+    const other: string[] = [];
+    /** Many at a time, and one by one where they differ. */
+    const same = (texts: string[]): void => {
+      const all = texts.join("\n");
+      if (foldAccents(all) !== want(all)) other.push(...texts.filter((t) => foldAccents(t) !== want(t)));
+    };
+    const behind = ["\u0301\u0316", "\u3099", "\uff9e", "\u0345\u0301", "\u093c", "\u1ab0"];
+    for (let from = 0; from <= 0x10ffff; from += 0x400) {
+      const chars = Array.from({ length: 0x400 }, (_, i) => from + i).flatMap((c) => (c >= 0xd800 && c <= 0xdfff ? [] : [String.fromCodePoint(c)]));
+      same(chars);
+      if (from < 0x20000) for (const b of behind) same(chars.map((c) => c + b));
+    }
+    expect(other).toEqual([]);
+    const parts = ["a", "é", "e\u0301", "\u1e69", "\u0316", "\u0301", "ﬁ", "が", "\uff76\uff9e", "\uff9f", "한", "\u1112", "\u1161", "\u0e33", "ǆ", "\u0344", "\ud800", "\udc00", " ", "Σ"];
+    for (const text of randomTexts(parts, 20_000, 20)) expect(foldAccents(text), JSON.stringify(text)).toBe(want(text));
   });
 
   it("identifierWords tells a name of one word from one of several", () => {
@@ -122,9 +142,12 @@ describe("the words of a question", () => {
   });
 
   it("two words side by side are looked for as one name too, but not across a comma, an asking word or a line", () => {
-    const pairs = (q: string): string[] => queryWords(q).flatMap((w) => (w.kind === "pair" ? [`${w.said}=${w.forms.join()}`] : []));
+    const pairs = (q: string): string[] => queryWords(q).flatMap((w) => (w.kind === "pair" ? [`${w.said}=${w.forms[0]}`] : []));
     expect(pairs("parse order")).toEqual(["parse order=parseorder"]);
     expect(pairs("parse-order lines")).toEqual(["parse order=parseorder", "order lines=orderlines"]);
+    // The second word in its endings too; the first as it was typed.
+    for (const q of ["parse orders", "parse order"]) expect(queryWords(q).at(-1)!.forms, q).toEqual(expect.arrayContaining(["parseorder", "parseorders"]));
+    expect(queryWords("parses order").at(-1)!.forms).not.toContain("parseorder");
     for (const q of ["parse, order", "parse the order", "parse\norder", "parse parseOrder"]) expect(pairs(q), q).toEqual([]);
   });
 
@@ -208,6 +231,16 @@ describe("found in a file", () => {
   it("the files with the whole name come before those with its parts", async () => {
     const all = (await rankedIn(FILES, "parseOrder")).map((r) => r.at.split(":")[0]);
     expect(new Set(all.slice(0, 3))).toEqual(new Set(["camel.ts", "snake.py", "upper.go"]));
+  });
+
+  it("two words find the name that is written as one word, and are told when nothing else was found", async () => {
+    const files = { "a.ts": "const webhook = 1;\n", "b.ts": "const web = 1;\n", "c.ts": "const other = 1;\n" };
+    const said = async (q: string): Promise<unknown> => {
+      const r = await findOnDisk(tmpDir(), q, { source: memoryCode(files), gate: () => openGate() });
+      return Object.fromEntries(r.files.map((f) => [f.path, f.words]));
+    };
+    expect(await said("web hook")).toEqual({ "a.ts": ["web hook"], "b.ts": ["web"] });
+    expect(await said("web hooks")).toEqual({ "a.ts": ["web hooks"], "b.ts": ["web"] });
   });
 
   it("constructor, __proto__ and toString find the files that hold them, and no others", async () => {

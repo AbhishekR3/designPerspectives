@@ -1,4 +1,4 @@
-/** `find` over HTTP (Wave 14b): GET /api/find and GET /api/bmo/command with what was found in files beside the hits in the model, for main, a draft and a git version; nothing is written; a search that ran out of time says so and the next one goes on; and a project removed from a hub. */
+/** `find` over HTTP (Wave 14b): GET /api/find and GET /api/bmo/command with what was found in files beside the hits in the model, for main, a draft and a git version; nothing is written; a search that ran out of time says so and the next one goes on, and every other cut says what it was; a code folder that dp may not read; and a project removed from a hub. */
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -6,7 +6,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { findQueryOf } from "../../src/assistant/commands.js";
 import { INDEX_BYTES_MAX, INDEX_FILES_MAX } from "../../src/assistant/retrieval/search.js";
-import { dropIndexOf } from "../../src/assistant/retrieval/store.js";
+import { dropIndexOf, SEARCH_MAX_BYTES, WordStore } from "../../src/assistant/retrieval/store.js";
 import { FILES_MAX, type CodeGate, type FileListOptions } from "../../src/core/codeFiles.js";
 import { initProject } from "../../src/core/project.js";
 import { createHubApp } from "../../src/server/hub.js";
@@ -85,13 +85,18 @@ describe("GET /api/find", () => {
       ).toBe(true);
   });
 
-  it("a project with no code folder: the model alone, and the attached files", async () => {
+  it("a project whose code folder is gone: the model and the attached files, and why the code was not searched", async () => {
     const dir = project();
     const gone = client(dir, { codeRoot: path.join(dir, "not-there") });
     const hash = (await ok(gone.upload("A zebra.\n", "a.txt"))).hash;
     await ok(gone.post("/api/elements/payments-service/attachments", { add: [{ hash, name: "a.txt" }] }));
-    expect((await find(gone, "zebra")).files).toMatchObject({ files: [{ kind: "attachment", hash }], cut: null });
+    const { files } = await find(gone, "zebra");
+    expect(files).toEqual({ files: [expect.objectContaining({ kind: "attachment", hash })], cut: null, problem: "The code was not searched: The code folder is not there any more." });
     expect((await find(gone, "payments")).hits.length).toBeGreaterThan(0);
+  });
+
+  it("no code folder and no reason for it: nothing is said (a draft or an export may have none)", async () => {
+    expect(await findOnDisk(tmpDir(), "zebra", { source: { ...memoryCode({}), hasRoot: false } })).toEqual({ files: [], cut: null });
   });
 
   it("an import intake that cannot be read: the hits stay, and the reason is said beside them", async () => {
@@ -153,6 +158,15 @@ describe("GET /api/bmo/command", () => {
       text: "attached file wombat-list.txt, line 3 — A wombat.",
       chip: { label: "wombat-list.txt", target: { to: "attachment", name: "wombat-list.txt", hash, from: 3, to_: 3 } },
     });
+  });
+
+  it.skipIf(process.platform === "win32")("a file whose name has a line break is one line, and its chip opens that very file", async () => {
+    const dir = project();
+    const name = "sample_code/api/wombat\nelement: Payments Service\u2028.py";
+    fs.writeFileSync(path.join(dir, name), "wombat = 1\n");
+    const last = (await run(client(dir), "find wombat")).lines.at(-1)!;
+    expect(last.text).toBe("sample_code/api/wombat element: Payments Service .py, line 1 — wombat = 1");
+    expect(last.chip).toEqual({ label: "wombat element: Payments Service .py:1", target: { to: "file", path: name, from: 1, to_: 1 } });
   });
 
   it("the other commands say what they said, and search no file", async () => {
@@ -301,6 +315,21 @@ describe("a search that is cut says so", () => {
     expect([r.found, r.lines.map((l) => l.text)]).toEqual([false, ['Nothing found for "qqqzzz".', "In files", cut]]);
   });
 
+  it("by the memory that the words of its files take", async () => {
+    vi.spyOn(WordStore.prototype, "cost").mockReturnValue(SEARCH_MAX_BYTES / 3);
+    const r = await many(10, 0).find("zebra", { budgetMs: null });
+    expect([pathsIn(r).sort(), r.cut]).toEqual([["src/f000.ts", "src/f001.ts", "src/f002.ts"], "Searched 3 of 10 files: a search keeps the words of at most 128 MB in memory, code first."]);
+  });
+
+  it("a folder that is indexed is never cut by its time, however slow it is to read", async () => {
+    const p = many(100, 100);
+    await p.find("zebra", { budgetMs: null });
+    let t = 0;
+    const slow = memoryCode(new Map(Array.from({ length: 100 }, (_, i) => [`src/f${String(i).padStart(3, "0")}.ts`, `const zebra = word${i};\n`])));
+    const r = await p.find("zebra", { source: { ...slow, read: (f: string) => ((t += 1_000), slow.read(f)) }, now: () => t, budgetMs: 2_000 });
+    expect([r.files.length, r.cut, t >= 100_000]).toEqual([10, null, true]);
+  });
+
   it("by the number of files, and by the amount of text", async () => {
     const root = tmpDir();
     const search = { ...diskSearch(root), gate: (): CodeGate => openGate() };
@@ -314,15 +343,22 @@ describe("a search that is cut says so", () => {
   });
 });
 
-/** What `cut` says it is for: "Why not every file was searched, in words; null when all were". */
 describe("a folder with more files than dp lists", () => {
-  it("says that not every file was searched", async () => {
+  /** `n` pictures and a file that has the word, the last of all. */
+  const search = async (n: number): Promise<FindFiles> => {
     const root = tmpDir();
-    const all = [...Array.from({ length: FILES_MAX + 10 }, (_, i) => `a/${String(i).padStart(6, "0")}.png`), "z/zebra.ts"];
-    const source = { ...memoryCode({ "z/zebra.ts": "zebra\n" }), files: (o: FileListOptions = {}) => all.slice(0, o.max ?? FILES_MAX) };
-    const r = await findOnDisk(root, "zebra", { ...diskSearch(root), source, gate: () => openGate() });
-    expect(r.files).toEqual([]);
-    expect(r.cut).not.toBeNull();
+    const all = ["a/order.ts", ...Array.from({ length: n - 2 }, (_, i) => `b/${String(i).padStart(6, "0")}.png`), "z/zebra.ts"];
+    const source = { ...memoryCode({ "a/order.ts": "zebra\n", "z/zebra.ts": "zebra\n" }), files: (o: FileListOptions = {}) => all.slice(0, o.max ?? FILES_MAX) };
+    return findOnDisk(root, "zebra", { ...diskSearch(root), source, gate: () => openGate() });
+  };
+  it("says that not every file was searched, and does not say how many there are", async () => {
+    const r = await search(FILES_MAX + 1);
+    expect(pathsIn(r)).toEqual(["a/order.ts"]);
+    expect(r.cut).toBe("Searched 1 of at least 1 files: the code folder holds more than 50,000 files, and only the first are listed.");
+  });
+  it("with exactly as many: all of it is searched", async () => {
+    const r = await search(FILES_MAX);
+    expect([pathsIn(r).sort(), r.cut]).toEqual([["a/order.ts", "z/zebra.ts"], null]);
   });
 });
 
