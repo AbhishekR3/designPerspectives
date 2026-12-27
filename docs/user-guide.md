@@ -40,7 +40,7 @@ Everything designPerspectives (dp) does today, feature by feature. For a short i
 dp runs on macOS and Linux only; Windows is not supported. You need Node.js 20.11 or later. The browser UI ships inside the package, so nothing else is needed.
 
 ```bash
-npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.11.0/designperspectives-0.11.0.tgz
+npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.12.0/designperspectives-0.12.0.tgz
 dp --version
 ```
 
