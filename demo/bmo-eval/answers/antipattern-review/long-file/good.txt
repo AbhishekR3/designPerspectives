@@ -1,0 +1,33 @@
+{
+  "results": [
+    {
+      "entry": "list:no-failure-behaviour",
+      "verdict": "not-found",
+      "statements": [
+        {
+          "text": "It asks at most three times: it waits 300 ms, then 200 ms, then 100 ms for an answer, with a pause of 50 ms after the first try and 150 ms after the second.",
+          "cites": [
+            {
+              "kind": "file",
+              "ref": "sample_code/payments/fraud-client.ts",
+              "lines": "284-288",
+              "quote": "{ timeoutMs: 200, waitMs: 150 },"
+            }
+          ]
+        },
+        {
+          "text": "When no try gives an answer, the score is the fallback of 0.5 and the payment goes on.",
+          "cites": [
+            {
+              "kind": "file",
+              "ref": "sample_code/payments/fraud-client.ts",
+              "lines": "289-301",
+              "quote": "return FALLBACK_SCORE;"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "unknowns": []
+}

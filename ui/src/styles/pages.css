@@ -1521,6 +1521,10 @@ ul.warn-note.stack {
 .bmo-chat-trimmed {
   padding-left: 18px;
 }
+/* A long path breaks inside the card instead of making it scroll sideways. */
+.bmo-chat-files {
+  overflow-wrap: anywhere;
+}
 /* What a prompt holds: its blocks in one wrapped line, each with its number of items and who sees it. */
 .bmo-holds {
   list-style: none;

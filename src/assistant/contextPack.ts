@@ -342,7 +342,18 @@ export const plainItem = (key: string, what: string, text: string): PackItem => 
 export const modelItem = (key: string, what: string, text: string, ids: readonly string[] = []): PackItem => ({ key, what, text, kind: "model", ids });
 
 /** A code excerpt of `objectExcerpts` (its `### path` title and numbered lines) as an item. */
-export const fileItem = (e: ObjectExcerpt): PackItem => ({ key: `file:${e.sent.path}`, what: `the file ${e.sent.path}`, text: e.block, kind: "file", path: e.sent.path, sent: e.sent });
+export function fileItem(e: ObjectExcerpt): PackItem {
+  const { path, first, lines, found } = e.sent;
+  // A further excerpt of a file is an item of its own; one that a search found is called by its lines.
+  return {
+    key: first === undefined ? `file:${path}` : `file:${path}:${first}`,
+    what: found && first !== undefined ? `${path}, lines ${first}-${first + lines - 1}` : `the file ${path}`,
+    text: e.block,
+    kind: "file",
+    path,
+    sent: e.sent,
+  };
+}
 
 /** A decision link's path text: a web link as origin and path only (see `webOriginPath`), the repository path with its lines, or the local path (path text goes to BMO as written). */
 const decisionLinkPath = (l: DecisionLink): string => {
@@ -442,6 +453,13 @@ const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 const isMd = (p: string): boolean => /\.md$/i.test(p);
 
+export interface DocItems {
+  items: PackItem[];
+  leftOut: LeftOut[];
+  /** The notes in `leftOut` on sections that were cut: the lines behind the cut, first and last. */
+  cuts: { note: LeftOut; path: string; label: string; lines: [number, number] }[];
+}
+
 /**
  * Sections of the Markdown files (`*.md`) under the code root, read through the file gate (the deny-list,
  * must-not-open, the ignore list, hidden paths) and redacted by it: ranked by how many of `terms` they mention,
@@ -451,9 +469,10 @@ const isMd = (p: string): boolean => /\.md$/i.test(p);
  * holding `workspace.json` and `designperspectives.json`), nor the folders in `skip` (the project's own model folder and
  * its handoff folder): the project's decisions come as decisions, and a handoff prompt is not documentation.
  */
-export function docItems(code: CodeSource, gate: FileSelector, opts: DocOptions): { items: PackItem[]; leftOut: LeftOut[] } {
+export function docItems(code: CodeSource, gate: FileSelector, opts: DocOptions): DocItems {
   const leftOut: LeftOut[] = [];
-  if (!code.hasRoot) return { items: [], leftOut };
+  const cuts: DocItems["cuts"] = [];
+  if (!code.hasRoot) return { items: [], leftOut, cuts };
   const maxEntries = opts.maxEntries ?? 200;
   const maxBytes = opts.maxSectionBytes ?? 6000;
   const maxSections = opts.maxSections ?? 30;
@@ -526,7 +545,11 @@ export function docItems(code: CodeSource, gate: FileSelector, opts: DocOptions)
     const label = `${c.path} § ${heading}`;
     const body = kept.map((l, i) => `${first + i}: ${l}`).join("\n");
     const text = `### ${label} (lines ${first}-${sentLast})\n\`\`\`\n${body}\n\`\`\``;
-    if (sentLast < last) leftOut.push({ what: `${label}, lines ${sentLast + 1}-${last}`, reason: `budget: cut after line ${sentLast}`, block: "docs", cut: true });
+    if (sentLast < last) {
+      const note: LeftOut = { what: `${label}, lines ${sentLast + 1}-${last}`, reason: `budget: cut after line ${sentLast}`, block: "docs", cut: true };
+      leftOut.push(note);
+      cuts.push({ note, path: c.path, label, lines: [sentLast + 1, last] });
+    }
     const content = kept.join("\n");
     items.push({
       key: `doc:${c.path}:${first}`,
@@ -535,12 +558,14 @@ export function docItems(code: CodeSource, gate: FileSelector, opts: DocOptions)
       kind: "doc",
       path: c.path,
       heading,
+      // What a person picked comes first, also before a section that a search found something in (`sentOnce` in runTask.ts).
+      ...(c.pick >= 0 ? { rank: -2 } : {}),
       sent: { path: c.path, first, bytes: bytesOf(content), lines: kept.length, redactions: content.split(MASK).length - 1 },
     });
   }
   if (cands.length > maxSections)
     leftOut.push({ what: `${cands.length - maxSections} more doc sections that mention the subject`, reason: `budget: only the best ${maxSections} are considered`, block: "docs" });
-  return { items, leftOut };
+  return { items, leftOut, cuts };
 }
 
 // ------------------------------------------------------------------ building a pack
@@ -911,7 +936,8 @@ export function buildPack(i: PackInput): ContextPack {
                 : "budget: left out to stay within the size limit",
           block: b.name,
           by,
-          ...(g ? {} : { key: x.item.key }),
+          // A found piece is there only while the search finds it, so nothing can ask for it by its key.
+          ...(g || (x.item.kind === "file" && x.item.sent?.found) ? {} : { key: x.item.key }),
           of: x.item.of ?? x.item.ids ?? [],
           tokens: x.tokens,
         };

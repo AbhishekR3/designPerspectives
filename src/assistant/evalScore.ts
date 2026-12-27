@@ -6,7 +6,7 @@
  * Per output:
  * - text: the citation check that ran in the task's `validate` (`citations.ts`): cites accepted, forged (pointing at
  *   something not sent), misquoted, malformed; statements held back; an expected fact counts as cited when an accepted
- *   cite points at it (`citeKeys`); a forbidden ref is hit by any cite that names it, accepted or not; an accepted cite of a
+ *   cite points at it (`citeKeys`), and one that names a line when the cited lines hold it; a forbidden ref is hit by any cite that names it, accepted or not; an accepted cite of a
  *   part's statement (the combine turn, Wave 33) also points at what that statement cites;
  * - import file: the file is applied in memory as `importToDraft` applies it (`Project.dryEdit`, nothing written), and each
  *   object and relationship it creates or changes gets the level its import draft's review would give (`subjectIn`,
@@ -162,7 +162,23 @@ interface Parts {
 
 const noCites = (): CaseScore["cites"] => ({ accepted: 0, forged: 0, misquoted: 0, malformed: 0, unrelated: 0 });
 
-function textParts(reply: Reply): Parts {
+/** The path and the line of a fact `file:PATH:LINE`; null for any other ref. */
+export function lineFact(ref: string): { path: string; line: number } | null {
+  const m = /^file:(.+):([1-9]\d{0,6})$/.exec(ref);
+  return m ? { path: m[1]!, line: Number(m[2]) } : null;
+}
+
+/** The facts that name a line of a file, of those in `facts`, that an accepted cite points at. */
+function linesHit(facts: string[], c: BmoCheckedCite): string[] {
+  const t = c.ok ? c.target : undefined;
+  if (t?.to !== "file") return [];
+  return facts.filter((f) => {
+    const at = lineFact(f);
+    return at?.path === t.path && t.from <= at.line && at.line <= t.to_;
+  });
+}
+
+function textParts(b: BuiltCase, reply: Reply): Parts {
   const out: Parts = { items: { total: 0, shown: 0, heldBack: 0 }, cites: noCites(), hits: new Set(), touched: new Set(), entries: [], detail: null };
   const r = reply.result;
   if (r?.ok && r.output === "text") {
@@ -178,7 +194,7 @@ function textParts(reply: Reply): Parts {
         const why = citeFailure(c);
         if (why === null) {
           out.cites.accepted++;
-          for (const k of keys) out.hits.add(k);
+          for (const k of [...keys, ...linesHit(b.c.expect.facts, c)]) out.hits.add(k);
         } else out.cites[why]++;
       }
     out.entries = a.unknowns;
@@ -407,7 +423,7 @@ export function scoreCase(b: BuiltCase, fx: EvalFixture, reply: Reply, answer: A
   const output = b.plan.task.output;
   const complete = reply.status === "complete";
   const valid = reply.result?.ok === true;
-  const parts = !complete ? null : output === "text" ? textParts(reply) : output === "import-file" ? importParts(b, fx, reply) : decisionParts(b, reply);
+  const parts = !complete ? null : output === "text" ? textParts(b, reply) : output === "import-file" ? importParts(b, fx, reply) : decisionParts(b, reply);
   const hits = parts?.hits ?? new Set<string>();
   const touched = parts?.touched ?? new Set<string>();
   const facts = { cited: b.c.expect.facts.filter((f) => hits.has(f)), missed: b.c.expect.facts.filter((f) => !hits.has(f)) };

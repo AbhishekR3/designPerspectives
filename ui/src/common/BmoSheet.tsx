@@ -43,6 +43,7 @@ import { ANSWER_GOES, countsText, leaveQuestion } from "./bmoReviewText";
 import { blockRows } from "./bmoBlocksText";
 import { Icon } from "./icons";
 import { Visibility } from "./Visibility";
+import { foundBy, lineRange, searchText } from "../../../src/shared/foundWords";
 import { builtFor } from "../../../src/shared/hidingWords";
 import { confirmDialog } from "./dialogs";
 import { objectName } from "./objectName";
@@ -557,6 +558,11 @@ function PreviewView({
       <h4>
         Files that will be sent <span className="muted">{preview.files.length}</span>
       </h4>
+      {preview.search && (
+        <p className="small" data-testid="bmo-search">
+          {searchText(preview.search)}
+        </p>
+      )}
       {preview.files.length === 0 ? (
         <p className="empty-note" data-testid="bmo-no-files">
           No file excerpts: only the model text and the question.
@@ -574,12 +580,13 @@ function PreviewView({
             </thead>
             <tbody>
               {preview.files.map((f) => (
-                <tr key={f.path} data-testid={`bmo-file-${f.path}`}>
+                <tr key={`${f.path}:${f.first ?? 1}`} data-testid={`bmo-file-${f.path}${f.first === undefined ? "" : `:${f.first}`}`}>
                   <td>
                     <code>{f.path}</code>
+                    {(lineRange(f) || f.found) && <div className="muted small">{[lineRange(f) && `lines ${lineRange(f)}`, foundBy(f)].filter(Boolean).join(", ")}</div>}
                   </td>
                   <td className="nowrap">{kb(f.bytes)}</td>
-                  <td>{f.lines}</td>
+                  <td className="nowrap">{f.lines}</td>
                   <td>{f.redactions}</td>
                 </tr>
               ))}

@@ -361,6 +361,9 @@ function* askSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOptio
   // The earlier turns take room in every part: they are measured and built with, and given again with each preview.
   const history = sel.history ? { history: sel.history } : {};
   const first = o.first ?? 1;
+  // What a search found for a question that names no object goes with its first part, as it will when that part is previewed.
+  const { found, ...bare } = opts;
+  const withPieces = (g: readonly string[]): PlanOptions => (found && first === 1 && g[0] === ids[0] ? opts : bare);
   inTime();
   const one = planTask(env, { ...question, ...history }, opts);
   yield;
@@ -407,7 +410,7 @@ function* askSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOptio
     },
     build: (g) => {
       // Built with the widest numbers a part can have, so the real ones never make it larger.
-      const p = plan(g, most, most, opts);
+      const p = plan(g, most, most, withPieces(g));
       const est = p.estTokens;
       return { est, tooLarge: est === undefined ? null : sizeRefusal(p.task, est, p.context), loses: loses(p, u, m.room) };
     },

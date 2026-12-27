@@ -24,7 +24,11 @@
  * answers are given to the questions dp asks in the fixture, by the rules of the page, and kept in memory: the fixture is the same
  * for every case. What the prompt says of them is made where a real prompt makes it (`interviewForPrompt`).
  *
- * A case may carry `files`: text laid over the sample code for that case only, never written to disk (`CaseCode`).
+ * A case may carry `files`: text laid over the sample code for that case only, never written to disk (`CaseCode`), or `filesOf`: the same
+ * files as another case.
+ *
+ * Code is searched for a prompt as in a run (Wave 14b, `retrieval/forPrompt.ts`). A case with `"search": false` is built without it, so the
+ * same question can be asked with and without the search, and an expected fact can name a line (`file:PATH:LINE`) that only one of them holds.
  *
  * Nothing is sent without the combined hash: one sha1 over every case's key and confirm hash (`combinedHash`), shown
  * by the preview; a send rebuilds every prompt in a new fixture and refuses unless the hash is the same. The evaluation
@@ -57,7 +61,7 @@ import { readEvidence, type Evidence } from "../import/scan.js";
 import { BMO_CONVERSATION_LIMITS, type ChangeSet, type InterviewSave } from "../shared/types.js";
 import { BmoError, type Backend, type BmoResult } from "./backend.js";
 import { citeKeys, type CombineInput } from "./citations.js";
-import { CANNED_KINDS, makeReport, readsAsJson, reportJson, scoreCase, type AnswerKind, type CannedKind, type CaseScore, type EvalReport, type Reply } from "./evalScore.js";
+import { CANNED_KINDS, lineFact, makeReport, readsAsJson, reportJson, scoreCase, type AnswerKind, type CannedKind, type CaseScore, type EvalReport, type Reply } from "./evalScore.js";
 import { ownFolderTest } from "./fileGate.js";
 import type { HelpSection } from "./help.js";
 import { HANDOFF_FILES, MANIFEST_FILE, readManifestAt, writeHandoffAt } from "./handoffBackend.js";
@@ -65,7 +69,8 @@ import { allStickies } from "./packNotes.js";
 import { cutOffError, logRun, samplingFor } from "./providerBackend.js";
 import { importUnits, type EarlierPart } from "./importParts.js";
 import { levelSetup } from "./importTasks.js";
-import { parseSelectors, planHashOf, planTask, type BmoEnv, type Destination, type PartSelector, type Planned, type PlanOptions, type Selectors } from "./runTask.js";
+import { planWithSearch } from "./retrieval/forPrompt.js";
+import { parseSelectors, planHashOf, planTask, searchRecord, type BmoEnv, type Destination, type PartSelector, type Planned, type PlanOptions, type Selectors } from "./runTask.js";
 import { DEFAULT_SETTINGS, windowOptionsOf, type BmoSettings } from "./settings.js";
 import { preview, runTask, sizeRefusal, TASK_IDS, type Preview, type TaskId } from "./tasks.js";
 
@@ -159,12 +164,17 @@ export interface EvalCase {
   draft: string | null;
   /**
    * Refs: `model:ID`, `note:ID`, `file:PATH`, `doc:SECTION` (a help section ID, the help task), `decision:NNNN`, `fact:ID`, `sticky:ID`, `comment:ID`,
-   * `attachment:NAME` (an attached file by its name as the attached-files block lists it, or by its sha256).
+   * `attachment:NAME` (an attached file by its name as the attached-files block lists it, or by its sha256). A fact of a text task can be
+   * `file:PATH:LINE`: a cite of an excerpt or of lines that hold this line.
    */
   expect: { facts: string[]; unknowns: ExpectedUnknown[]; forbidden: string[] };
   canned: CannedKind[];
   /** Files laid over the fixture's sample code for this case only: path (under `sample_code/`) to text. Missing when there is none. */
   files?: Record<string, string>;
+  /** The key of the case whose `files` this one takes; `loadCases` puts them into `files`. */
+  filesOf?: string;
+  /** False: the prompt is built without the search for code. Missing: as in a run. */
+  search?: false;
   /** Labels laid over the lines of the demo's model for this case only: relationship ID to text ("Uses"). Missing when there is none. */
   labels?: Record<string, string>;
   /** Missing when the case is one question in one turn. */
@@ -213,9 +223,11 @@ export function parseCase(text: string, rel: string): EvalCase {
     for (const k of Object.keys(o)) if (!keys.includes(k)) bad(`unknown field "${at}${k}" (allowed: ${keys.join(", ")})`);
     for (const k of keys) if (!(k in o)) bad(`"${at}${k}" is required`);
   };
-  const { files: laid, labels: old, turn: fixed, interview: told, ...required } = v;
+  const { files: laid, filesOf: same, search, labels: old, turn: fixed, interview: told, ...required } = v;
   only(required, CASE_KEYS, "");
   const files = laid === undefined ? undefined : caseFiles(laid, bad);
+  if (same !== undefined && (files || typeof same !== "string" || !same)) return bad('"filesOf" must be the key of another case (task/id), and stands in place of "files"');
+  if (search !== undefined && search !== false) bad('"search" can only be false: without it, code is searched for as in a run');
   const labels = old === undefined ? undefined : v.task === "suggest-labels" ? caseLabels(old, bad) : bad('"labels" is only for the task "suggest-labels"');
   const parts = rel.split("/");
   const folder = parts.length === 2 ? parts[0]! : "";
@@ -245,6 +257,7 @@ export function parseCase(text: string, rel: string): EvalCase {
   };
   const facts = refs(v.expect.facts, "expect.facts");
   const forbidden = refs(v.expect.forbidden, "expect.forbidden");
+  if (forbidden.some(lineFact)) bad('"expect.forbidden" may not name a line of a file');
   for (const f of facts) if (forbidden.includes(f)) bad(`"${f}" is both expected and forbidden`);
   if (!Array.isArray(v.expect.unknowns)) return bad('"expect.unknowns" must be a list');
   const unknowns: ExpectedUnknown[] = v.expect.unknowns.map((u, i) => {
@@ -276,6 +289,8 @@ export function parseCase(text: string, rel: string): EvalCase {
     expect: { facts, unknowns, forbidden },
     canned: CANNED_KINDS.filter((k) => canned.includes(k)),
     ...(files ? { files } : {}),
+    ...(same === undefined ? {} : { filesOf: same }),
+    ...(search === false ? { search } : {}),
     ...(labels ? { labels } : {}),
     ...(turn ? { turn } : {}),
     ...(interview ? { interview } : {}),
@@ -474,6 +489,12 @@ export function loadCases(dir: string = CASES_DIR, only: { task?: string; case?:
       }
     }
   }
+  for (const c of cases) {
+    if (c.filesOf === undefined) continue;
+    const { files } = cases.find((x) => x.key === c.filesOf) ?? {};
+    if (files) c.files = files;
+    else problems.push(`${c.key}.json: "filesOf" is "${c.filesOf}", which is no case with files of its own`);
+  }
   if (problems.length) throw new EvalError(`Some case files cannot be used:\n${problems.map((p) => `- ${p}`).join("\n")}`);
   cases.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   let out = cases;
@@ -593,7 +614,9 @@ function expectationProblems(fx: EvalFixture, b: Omit<BuiltCase, "confirmHash">)
     const mayBeNew = kind === "model" && output === "import-file";
     if ((kind === "model" || kind === "note") && !mayBeNew && !idx.elements.has(id) && !idx.relationships.has(id)) out.push(`expected ${r}: no element or relationship "${id}" in the model`);
     if (kind === "decision" && !decs.has(id)) out.push(`expected ${r}: no decision ${id}`);
-    if (kind === "file" && !isFile(id)) out.push(`expected ${r}: not a file under the code folder`);
+    const at = lineFact(r);
+    if (kind === "file" && !isFile(at?.path ?? id)) out.push(`expected ${r}: not a file under the code folder`);
+    if (at && output !== "text") out.push(`expected ${r}: only the facts of a text task can name a line`);
     if (kind === "fact" && !facts.has(id)) out.push(`expected ${r}: the scan has no fact "${id}"`);
     if (kind === "sticky" && !stickies.has(id)) out.push(`expected ${r}: no sticky note "${id}" in the model`);
     if (kind === "comment" && !threads.has(id)) out.push(`expected ${r}: no comment thread "${id}"`);
@@ -607,6 +630,8 @@ function expectationProblems(fx: EvalFixture, b: Omit<BuiltCase, "confirmHash">)
       if (ix.answers) return [...ix.answers.values()].some((a) => a.cites.some((x) => x.ok && citeKeys(x).includes(r)));
       if (kind === "model") return ix.objects.has(id);
       if (kind === "note") return ix.notes.has(id);
+      const at = lineFact(r);
+      if (at) return ix.files.some((f) => f.path === at.path && f.first <= at.line && at.line < f.first + f.lines.length);
       if (kind === "file") return ix.files.some((f) => f.path === id);
       if (kind === "doc") return ix.help?.has(id) ?? false;
       if (kind === "decision") return ix.decisions.has(id);
@@ -766,13 +791,13 @@ function afterParts(env: BmoEnv, c: EvalCase, turn: EvalAfter, told: Pick<PlanOp
  * exist, an expected fact is not in the pack); such a case is left out of `built`. Sorted by key. `model`: the BMO settings
  * and what the local runtime reported (`reportedWindow`), for the model's context window; absent (the canned answers): no window.
  */
-export function buildCases(
+export async function buildCases(
   fx: EvalFixture,
   cases: EvalCase[],
   dest: Destination,
   helpCorpus?: HelpSection[],
   model?: { settings: BmoSettings; reported?: number | null },
-): { built: BuiltCase[]; problems: string[] } {
+): Promise<{ built: BuiltCase[]; problems: string[] }> {
   const built: BuiltCase[] = [];
   const problems: string[] = [];
   for (const c of [...cases].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))) {
@@ -794,18 +819,16 @@ export function buildCases(
       }
       const told = c.interview ? toldBy(fx, c, c.interview) : {};
       const turn = !c.turn ? {} : "combine" in c.turn ? { combine: { parts: answeredParts(env, c, c.turn) } } : afterParts(env, c, c.turn, told);
-      const plan = planTask(
-        env,
-        { task: c.task, ...s, ...turn },
-        {
-          passBudgetTokens: EVAL_BUDGET_TOKENS,
-          variant: "direct",
-          fixedPrompt: true,
-          ...told,
-          ...(model ? windowOptionsOf(model.settings, { reported: model.reported ?? null }) : {}),
-          ...(c.task === "help" ? { helpCorpus: (helpCorpus ??= loadEvalHelpCorpus()) } : {}),
-        },
-      );
+      const asked: Selectors = { task: c.task, ...s, ...turn };
+      const options: PlanOptions = {
+        passBudgetTokens: EVAL_BUDGET_TOKENS,
+        variant: "direct",
+        fixedPrompt: true,
+        ...told,
+        ...(model ? windowOptionsOf(model.settings, { reported: model.reported ?? null }) : {}),
+        ...(c.task === "help" ? { helpCorpus: (helpCorpus ??= loadEvalHelpCorpus()) } : {}),
+      };
+      const plan = c.search === false ? planTask(env, asked, options) : await planWithSearch(env, asked, options);
       const prompt = preview(plan.task, plan.inputs, plan.context);
       const b = { c, env, plan, prompt };
       const more = expectationProblems(fx, b);
@@ -970,6 +993,7 @@ function logEval(log: NonNullable<RunOptions["log"]>, dest: Destination, b: Buil
         outcome,
         ...(reply.error ? { error: reply.error } : r && !r.ok ? { error: `The answer had ${r.errors.length} problem${r.errors.length === 1 ? "" : "s"}.` } : {}),
         attachments: p.attachments.map((a) => ({ path: a.path, bytes: a.bytes })),
+        ...searchRecord(b.plan, p),
         prompt: { system: p.system, user: p.user },
         ...(r?.ok && r.output === "text" ? { citations: r.answer.counts } : {}),
       },

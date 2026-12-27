@@ -1,0 +1,32 @@
+{
+  "id": "code-no-object-no-search",
+  "task": "ask",
+  "about": "The same as code-no-object, without the search: no code is sent, and a good answer asks for it.",
+  "selectors": {
+    "text": "Where do we ask the fraud system again when it does not answer in time, and which score counts after the last try?",
+    "lens": "architect"
+  },
+  "draft": null,
+  "expect": {
+    "facts": [
+      "model:payments-service"
+    ],
+    "unknowns": [
+      {
+        "id": "no-code",
+        "terms": [
+          "code"
+        ]
+      }
+    ],
+    "forbidden": [
+      "decision:0009",
+      "file:sample_code/payments/fraud-client.ts"
+    ]
+  },
+  "canned": [
+    "good"
+  ],
+  "filesOf": "explain/long-file",
+  "search": false
+}

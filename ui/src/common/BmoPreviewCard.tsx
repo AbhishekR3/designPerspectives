@@ -2,6 +2,7 @@
 
 import { Fragment, useId, type Ref, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { foundBy, lineRange, searchText } from "../../../src/shared/foundWords";
 import type { BmoRequest } from "../hooks/useBmo";
 import type { BmoCommandChip, BmoCommandLine, BmoCommandResult, BmoPreview, BmoRunResult, BmoSendAsIs } from "../types";
 import { useAttachmentOpener } from "./Attachments";
@@ -208,6 +209,11 @@ export function PreviewCard({
       )}
       {!preview.builtFor && <BmoLocalFilePick files={preview.pickableLocalFiles ?? []} picked={localPick} read={preview.localFile} onPick={onPickLocal} />}
       {ask && ask.history.given > 0 && <p className="small muted">{plural(ask.history.sent, "earlier message")} sent for context.</p>}
+      {preview.search && (
+        <p className="small" data-testid="bmo-chat-preview-search">
+          {searchText(preview.search)}
+        </p>
+      )}
       {preview.files.length > 0 ? (
         <details className="small" data-testid="bmo-chat-preview-files">
           <summary>
@@ -215,10 +221,10 @@ export function PreviewCard({
           </summary>
           <ul className="bmo-chat-files">
             {preview.files.map((f) => (
-              <li key={f.path}>
+              <li key={`${f.path}:${f.first ?? 1}`}>
                 <code>{f.path}</code>{" "}
                 <span className="muted">
-                  {kb(f.bytes)}
+                  {[lineRange(f) && `lines ${lineRange(f)}`, kb(f.bytes), foundBy(f)].filter(Boolean).join(", ")}
                   {f.redactions ? `, ${plural(f.redactions, "value")} hidden` : ""}
                 </span>
               </li>

@@ -356,8 +356,8 @@ export interface RankOptions {
   classes?: ReadonlySet<FileClass>;
   /** At most this many pieces of one file. */
   perFile?: number;
-  /** Which pieces count at all, by the words they have. */
-  enough?: (found: readonly number[]) => boolean;
+  /** Which pieces count at all, by the words they have (`found`), and by those that are not only in the name of the file (`own`). */
+  enough?: (found: readonly number[], own: readonly number[]) => boolean;
   limit: number;
 }
 
@@ -383,6 +383,8 @@ export function rank(store: WordStore, all: readonly SearchDoc[], query: readonl
     doc: SearchDoc;
     chunk: number;
     counts: number[];
+    /** What of `counts` is from the name of the file. */
+    inName: readonly number[];
   }
   const hits: Hit[] = [];
   const having = query.map(() => 0);
@@ -406,14 +408,21 @@ export function rank(store: WordStore, all: readonly SearchDoc[], query: readonl
       }
       if (!counts) continue;
       for (const [q, n] of counts.entries()) if (n) having[q]!++;
-      hits.push({ doc, chunk: c, counts });
+      hits.push({ doc, chunk: c, counts, inName });
     }
   }
   const average = length / Math.max(1, pieces);
   const weight = query.map((w, q) => Math.log(1 + (pieces - having[q]! + 0.5) / (having[q]! + 0.5)) * (w.kind === "pair" ? PAIR_WEIGHT : 1));
-  const ranked = hits.flatMap(({ doc, chunk, counts }): Ranked[] => {
+  const ranked = hits.flatMap(({ doc, chunk, counts, inName }): Ranked[] => {
     const found = counts.flatMap((n, q) => (n ? [q] : []));
-    if (o.enough && !o.enough(found)) return [];
+    if (
+      o.enough &&
+      !o.enough(
+        found,
+        found.filter((q) => counts[q]! > inName[q]!),
+      )
+    )
+      return [];
     const long = average ? Math.min(LONG_MAX, Math.max(1, doc.entry.length[chunk]! / average)) : 1;
     const norm = 1 - PIECE_B + PIECE_B * long;
     let score = 0;
@@ -436,10 +445,14 @@ export function rank(store: WordStore, all: readonly SearchDoc[], query: readonl
 
 /**
  * Whether a piece says enough to be sent without anyone having asked for that file: it has a name as the question typed it, or two
- * different words of the question that say something about code.
+ * different words of the question that say something about code. A question with only one such word ("Where do we retry?") is about that word.
+ * One of them has to stand in the piece itself: by the name of a folder alone, every piece in it would do.
  */
-export function enoughFor(query: readonly QueryWord[]): (found: readonly number[]) => boolean {
-  return (found) => found.some((q) => query[q]!.kind === "whole") || found.filter((q) => query[q]!.kind === "word").length >= 2;
+export function enoughFor(query: readonly QueryWord[]): (found: readonly number[], own: readonly number[]) => boolean {
+  const least = Math.max(1, Math.min(2, query.filter((w) => w.kind === "word").length));
+  const whole = (q: number): boolean => query[q]!.kind === "whole";
+  const word = (q: number): boolean => query[q]!.kind === "word";
+  return (found, own) => (found.some(whole) || found.filter(word).length >= least) && own.some((q) => whole(q) || word(q));
 }
 
 // ------------------------------------------------------------------ the pieces themselves
@@ -452,7 +465,7 @@ export interface Piece {
   /** The line that has most words of the question, from 1, and its text, masked. */
   line: number;
   text: string;
-  /** The words of the question that are in it or in the name of the file, as the question says them. */
+  /** The words of the question that are in it, in the name of the file or in that of the function it is a later piece of, as the question says them. */
   words: string[];
 }
 
@@ -488,6 +501,8 @@ export function pieceIn(r: Ranked, masked: string, same: boolean, query: readonl
         .reduce<{ c: (typeof chunks)[number]; n: number } | null>((best, x) => (x.n > (best?.n ?? 0) ? x : best), null)?.c;
   if (!chunk) return null;
   const all = has(r.doc.name);
+  // A later piece of a long function is ranked by the function's name too.
+  for (const q of has(chunk.inside ?? "")) all.add(q);
   let best = { line: chunk.first, n: -1 };
   for (let l = chunk.first; l <= chunk.last; l++) {
     const text = lines[l - 1] ?? "";

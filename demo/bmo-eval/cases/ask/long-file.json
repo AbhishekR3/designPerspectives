@@ -1,0 +1,27 @@
+{
+  "id": "long-file",
+  "task": "ask",
+  "about": "A question about one component whose answer is near the end of its long file. The search finds the lines by the words of the question.",
+  "selectors": {
+    "refs": [
+      "fraud-check-client"
+    ],
+    "text": "How often does it ask the fraud system again when there is no answer, and how long does it wait between the tries?",
+    "lens": "architect"
+  },
+  "draft": null,
+  "expect": {
+    "facts": [
+      "file:sample_code/payments/fraud-client.ts:292"
+    ],
+    "unknowns": [],
+    "forbidden": [
+      "file:sample_code/payments/orchestrator.ts"
+    ]
+  },
+  "canned": [
+    "good",
+    "forged-cite"
+  ],
+  "filesOf": "explain/long-file"
+}

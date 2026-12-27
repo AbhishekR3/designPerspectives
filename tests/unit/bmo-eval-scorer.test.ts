@@ -162,7 +162,7 @@ describe("the scorer and the runner", () => {
   let smoke: BuiltCase;
   let extra: Record<string, BuiltCase>;
 
-  beforeAll(() => {
+  beforeAll(async () => {
     fx = makeFixture();
     const cases = [
       ...loadCases(CASES_DIR, { case: SMOKE }),
@@ -179,7 +179,7 @@ describe("the scorer and the runner", () => {
       // A second relationship between two components that are already related gets the id the importer writes.
       mk("import-level", "c3", { selectors: { level: "c3", container: "payments-service" }, facts: ["model:payment-orchestrator--fraud-check-client-2"] }),
     ];
-    const { built, problems } = buildCases(fx, cases, DEST);
+    const { built, problems } = await buildCases(fx, cases, DEST);
     expect(problems).toEqual([]);
     extra = Object.fromEntries(built.map((b) => [b.c.key, b]));
     smoke = extra[SMOKE]!;
@@ -188,7 +188,7 @@ describe("the scorer and the runner", () => {
 
   describe("the turn that combines a split question's parts", () => {
     const score = async (statements: object[]) => {
-      const { built, problems } = buildCases(fx, loadCases(CASES_DIR, { case: "ask/held-payment-email" }), DEST);
+      const { built, problems } = await buildCases(fx, loadCases(CASES_DIR, { case: "ask/held-payment-email" }), DEST);
       expect(problems).toEqual([]);
       return (await runOne(fx, built[0]!, answer(statements))).rows[0]!;
     };
@@ -209,10 +209,10 @@ describe("the scorer and the runner", () => {
       expect(r.items.heldBack).toBe(1);
     });
 
-    it("a trap that a part's statement cites is found in the material, so the case is refused", () => {
+    it("a trap that a part's statement cites is found in the material, so the case is refused", async () => {
       const [c] = loadCases(CASES_DIR, { case: "ask/held-payment-email" });
       const trap = { ...c!, expect: { ...c!.expect, forbidden: ["comment:c-0de0000002"] } };
-      expect(buildCases(fx, [trap], DEST).problems.join()).toContain("forbidden comment:c-0de0000002 is in the pack");
+      expect((await buildCases(fx, [trap], DEST)).problems.join()).toContain("forbidden comment:c-0de0000002 is in the pack");
     });
   });
 
@@ -581,7 +581,7 @@ describe("the scorer and the runner", () => {
           relationships: [],
         });
       const score = async (raw: string, over: { facts?: string[]; forbidden?: string[] } = {}): Promise<CaseScore> => {
-        const { built, problems } = buildCases(
+        const { built, problems } = await buildCases(
           fx,
           [mk("import-level", "key-code", { selectors: { level: "c3", container: "payments-service" }, facts: [`file:${FRAUD}`], forbidden: [`file:${GONE}`], ...over })],
           DEST,
@@ -621,7 +621,7 @@ describe("the scorer and the runner", () => {
 
     it("a quote of what a person typed in the case's answers is accepted; one of the text they wrote in general, or of an ID they picked, is forged", async () => {
       const [c] = loadCases(CASES_DIR, { case: "import-level/c2-told" });
-      const { built } = buildCases(fx, [c!], DEST);
+      const { built } = await buildCases(fx, [c!], DEST);
       const score = async (note: string): Promise<CaseScore["cites"]> => {
         const cache = { id: "session-cache", type: "container", name: "Session Cache", parent: "internet-banking-system", evidence: [{ kind: "user", note }] };
         return (await runOne(fx, built[0]!, JSON.stringify({ schemaVersion: 1, level: "c2", source: { kind: "hand" }, objects: [cache], relationships: [] }))).rows[0]!.cites;
@@ -797,7 +797,7 @@ describe("the scorer and the runner", () => {
       const fx2 = makeFixture();
       try {
         const run = async (f: EvalFixture): Promise<EvalReport> => {
-          const { built, problems } = buildCases(f, [...loadCases(CASES_DIR, { case: SMOKE }), mk("explain", "other", { selectors: { element: "api-application", lens: "architect" } })], DEST);
+          const { built, problems } = await buildCases(f, [...loadCases(CASES_DIR, { case: SMOKE }), mk("explain", "other", { selectors: { element: "api-application", lens: "architect" } })], DEST);
           expect(problems).toEqual([]);
           const backend = fakeBackend({ explain: (req) => (req.user.includes("API Application") && !req.user.includes("Payments Service") ? "not json" : JSON.stringify(goodText())) });
           return runEval({ fx: f, built, dest: DEST, backendFor: () => backend, combined: combinedHash(built) });
@@ -825,11 +825,11 @@ describe("the scorer and the runner", () => {
       mk("explain", "third", { selectors: { element: "payments-service", lens: "engineer" } }),
     ];
 
-    it("is the same across fixtures and case order, and changes with the set and the destination", () => {
+    it("is the same across fixtures and case order, and changes with the set and the destination", async () => {
       const fx2 = makeFixture();
       try {
-        const a = buildCases(fx, all(), DEST);
-        const b = buildCases(fx2, all().reverse(), DEST);
+        const a = await buildCases(fx, all(), DEST);
+        const b = await buildCases(fx2, all().reverse(), DEST);
         expect(a.problems).toEqual([]);
         expect(b.problems).toEqual([]);
         const h = combinedHash(a.built);
@@ -837,13 +837,13 @@ describe("the scorer and the runner", () => {
         expect(combinedHash(b.built)).toBe(h);
         expect(combinedHash([...a.built].reverse())).toBe(h);
         expect(combinedHash(a.built.slice(1))).not.toBe(h);
-        expect(combinedHash(buildCases(fx, [...all(), mk("explain", "fourth", { selectors: { element: "web-application", lens: "architect" } })], DEST).built)).not.toBe(h);
-        expect(combinedHash(buildCases(fx, all(), { provider: "ollama", model: "gemma3:1b", host: "127.0.0.1:11434" }).built)).not.toBe(h);
-        expect(combinedHash(buildCases(fx, all(), { provider: "ollama", model: "other", host: "127.0.0.1:11434" }).built)).not.toBe(
-          combinedHash(buildCases(fx, all(), { provider: "ollama", model: "gemma3:1b", host: "127.0.0.1:11434" }).built),
+        expect(combinedHash((await buildCases(fx, [...all(), mk("explain", "fourth", { selectors: { element: "web-application", lens: "architect" } })], DEST)).built)).not.toBe(h);
+        expect(combinedHash((await buildCases(fx, all(), { provider: "ollama", model: "gemma3:1b", host: "127.0.0.1:11434" })).built)).not.toBe(h);
+        expect(combinedHash((await buildCases(fx, all(), { provider: "ollama", model: "other", host: "127.0.0.1:11434" })).built)).not.toBe(
+          combinedHash((await buildCases(fx, all(), { provider: "ollama", model: "gemma3:1b", host: "127.0.0.1:11434" })).built),
         );
         // the prompts themselves do not depend on the destination
-        expect(buildCases(fx, all(), { provider: "ollama", model: "x", host: null }).built.map((c) => c.prompt.hash)).toEqual(a.built.map((c) => c.prompt.hash));
+        expect((await buildCases(fx, all(), { provider: "ollama", model: "x", host: null })).built.map((c) => c.prompt.hash)).toEqual(a.built.map((c) => c.prompt.hash));
       } finally {
         fx2.dispose();
       }

@@ -180,11 +180,16 @@ describe("enoughFor: what may be sent without anyone having asked for the file",
     expect(await enough("parse the order\n", "parse and order")).toBe(true);
     expect(await enough("payment for an order\n", "orders of a payment")).toBe(true);
   });
-  it("not one word, twice either, nor words of dp or of any code, nor two words that are one pair", async () => {
-    expect(await enough("order order orders\n", "which orders are there")).toBe(false);
+  it("not one word of several, twice either, nor words of dp or of any code, nor two words that are one pair", async () => {
+    expect(await enough("order order orders\n", "which orders are paid")).toBe(false);
     expect(await enough("the container file and the component\n", "which container file has the component")).toBe(false);
-    expect(await enough("order container\n", "order container")).toBe(false);
+    expect(await enough("container component\n", "order container component")).toBe(false);
     expect(await enough("const parseorder = 1;\n", "parse order")).toBe(false);
+  });
+  it("a question with one word that says something is about that word", async () => {
+    expect(await enough("retry(3);\n", "where do we retry?")).toBe(true);
+    expect(await enough("order\n", "which container has the orders")).toBe(true);
+    expect(await enough("the container\n", "which container has the orders")).toBe(false);
   });
 });
 

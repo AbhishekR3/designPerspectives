@@ -1,0 +1,33 @@
+{
+  "id": "long-file-no-search",
+  "task": "explain",
+  "about": "The same as long-file, without the search: the file is cut before the lines that ask for the score, and a good answer says that they are missing.",
+  "selectors": {
+    "element": "fraud-check-client",
+    "lens": "architect"
+  },
+  "draft": null,
+  "expect": {
+    "facts": [
+      "model:fraud-check-client",
+      "file:sample_code/payments/fraud-client.ts"
+    ],
+    "unknowns": [
+      {
+        "id": "rest-of-file",
+        "terms": [
+          "fraud-client.ts",
+          "fraudScore"
+        ]
+      }
+    ],
+    "forbidden": [
+      "file:sample_code/payments/orchestrator.ts"
+    ]
+  },
+  "canned": [
+    "good"
+  ],
+  "filesOf": "explain/long-file",
+  "search": false
+}

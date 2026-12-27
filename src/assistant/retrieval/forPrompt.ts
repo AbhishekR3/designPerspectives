@@ -1,0 +1,213 @@
+/**
+ * Code for a prompt, found by the words of the question (Wave 14b, COD-19; no LLM, no outbound call).
+ *
+ * `planWithSearch` plans a request as before. Only when the prompt had to leave code out or cut it for its size, or when a question names no
+ * object and so has no code at all, dp searches: the code paths of what the request is about, or the whole code folder. Then it plans once more
+ * with what it found (at most `PIECES`), each piece as an ordinary excerpt: read again through BMO's file gate, masked, listed in the preview,
+ * and covered by the hash. A prompt that holds everything keeps its exact bytes, and so does one the search adds nothing to.
+ *
+ * - **Preview is what is sent.** The index is brought up to date first, with no time limit, so the pieces never depend on how far it was. The
+ *   same model, code and question give the same pieces, for the preview and for the run.
+ * - **What is searched for** is the request's own text (`Planned.look`): the question, the object to explain, the problems asked about. Never the
+ *   earlier turns, and never a file picked on this computer.
+ * - **What is never found**: a file the gate closes, one the person's role cannot see, and one that git ignores. `find` shows the last kind on the
+ *   screen, but nobody asked for it to be sent.
+ *
+ * While the index is made, others are served, so rights can change meanwhile: a route asks for them again before it uses the plan.
+ */
+
+import { cleanRel } from "../../core/codeFiles.js";
+import { pathsOf } from "../../core/codeSearch.js";
+import { gitIgnored } from "../../core/gitIgnored.js";
+import { logError } from "../../core/logContext.js";
+import { ONE_LINE_BAD, withRealpathMemo } from "../../core/util.js";
+import { NOT_SEARCHED } from "../../shared/foundWords.js";
+import type { BmoPreview } from "../../shared/types.js";
+import { FOUND_PIECES_MAX, linesOf, type FoundPiece } from "../codeExcerpts.js";
+import { searchGate } from "../fileGate.js";
+import { readFound } from "../handoffBackend.js";
+import { planTask, type BmoEnv, type CodeLook, type Found, type Planned, type PlanOptions, type Selectors } from "../runTask.js";
+import { sizeRefusal } from "../tasks.js";
+import { cutText, readPieces } from "./inFiles.js";
+import { isMarkdown, type FileClass } from "./files.js";
+import { queryWords, type QueryWord } from "./query.js";
+import { bringUpToDate, enoughFor, rank, using, type Ranked } from "./search.js";
+import { storeOf } from "./store.js";
+
+/** How many pieces one prompt gets at most, and how many of one file. */
+export const PIECES = FOUND_PIECES_MAX;
+const PER_FILE = 3;
+/**
+ * Of three pieces two are code and one is from the docs, as long as there are both. The words of a question stand in the docs more often than in
+ * the code they are about, so docs alone would fill a prompt whose reader asked where something is done.
+ */
+const CODE_PER_DOC = 2;
+
+export interface SearchHow {
+  /** Store the index: the caller may write in the project. It is stored only for the whole code folder, by someone who sees the whole project. */
+  save?: boolean;
+  /** Throws when the one who asked may not have the answer any more: asked before the index is stored, so that a refused request stores none. */
+  again?: () => void;
+  /** The one who asked is gone. */
+  signal?: AbortSignal | undefined;
+}
+
+interface Search extends Found {
+  /** Why nothing was searched, or how far the search came. */
+  note?: string;
+  /** dp could not search, whatever the request says. */
+  failed?: true;
+}
+
+/** The plan of a request, with the code a search finds for it where it needs some. */
+export async function planWithSearch(env: BmoEnv, sel: Selectors, opts: PlanOptions, how: SearchHow = {}): Promise<Planned> {
+  const first = planTask(env, sel, opts);
+  const { look } = first;
+  if (!look || refused(first) || (look.in && !lacksCode(first))) return first;
+  const got = await search(env, look, how);
+  if (!got) return first;
+  const { note, failed: _, ...found } = got;
+  const made = found.pieces.length ? withFound(env, sel, opts, found) : null;
+  if (made && !(refused(made) && !refused(first))) return { ...made, search: shown(made, note) };
+  // A question that names nothing has no other way to get code, so the person is told that this one found none. That dp could not search is always said.
+  return look.in && !got.failed ? first : { ...first, search: shown(first, note) };
+}
+
+/**
+ * What a search finds for a question that is to be split into turns: only for one that names no object, whose pieces go with its first part. The
+ * parts of any other question are searched for one by one, when they are previewed. That the whole question is too large says nothing of its parts.
+ */
+export async function foundForSplit(env: BmoEnv, sel: Selectors, opts: PlanOptions, how: SearchHow): Promise<Found | undefined> {
+  if (sel.task !== "ask" || sel.refs?.length) return undefined;
+  const { look } = planTask(env, sel, opts);
+  const got = look && (await search(env, look, how));
+  return got?.pieces.length ? { pieces: got.pieces } : undefined;
+}
+
+/** The plan with pieces that were found before, or null when the prompt has room for none of them: the plan without them is then the one. */
+export function withFound(env: BmoEnv, sel: Selectors, opts: PlanOptions, found: Found): Planned | null {
+  let made = planTask(env, sel, { ...opts, found });
+  // A doc section can stand for a piece of it, and then have no room itself: the pieces go in without such sections if more of them do so.
+  const noRoom = new Set(made.pack?.manifest.leftOut.flatMap((l) => (l.block === "docs" && l.by && l.key ? [l.key] : [])));
+  if (noRoom.size) {
+    const alone = planTask(env, sel, { ...opts, found: { ...found, noRoom } });
+    if (piecesIn(alone, found) > piecesIn(made, found)) made = alone;
+  }
+  return made.pack?.attachments.some((a) => a.found) ? { ...made, found } : null;
+}
+
+/** How many of the pieces a prompt shows the line of that says most of the words. */
+const piecesIn = (p: Planned, { pieces }: Found): number =>
+  pieces.filter((x) =>
+    p.pack?.attachments.some((a) => {
+      const [first, last] = linesOf(a);
+      return a.path === x.path && first <= x.line && x.line <= last;
+    }),
+  ).length;
+
+/**
+ * The plan whose reply is read from the hand-off folder: the prompt that was written, built again with the pieces that were found for it, since
+ * the files may have changed meanwhile so that a search would find others. The prompt's hash says whether it is the same one. What a request asks
+ * for wrongly is refused without them, as when the prompt was written: the pieces can be those of another person's question.
+ */
+export function planWritten(env: BmoEnv, sel: Selectors, opts: PlanOptions): Planned {
+  const plain = planTask(env, sel, opts);
+  const found = readFound(env.project.root);
+  return (found && withFound(env, sel, opts, found)) ?? plain;
+}
+
+const refused = (p: Planned): boolean => p.estTokens === undefined || !!sizeRefusal(p.task, p.estTokens, p.context);
+
+/** Whether some of the code was left out, or cut, for the size of the prompt. */
+const lacksCode = (p: Planned): boolean => !!p.pack?.manifest.leftOut.some((l) => l.block === "code" && (l.by || l.cut));
+
+function shown(p: Planned, note: string | undefined): NonNullable<BmoPreview["search"]> {
+  const pieces = (p.pack?.attachments ?? []).flatMap((a) => (a.found ? [a.found] : []));
+  return { pieces: pieces.length, words: [...new Set([...pieces].sort((a, b) => a.rank - b.rank).flatMap((x) => x.words))], ...(note === undefined ? {} : { note }) };
+}
+
+const notSearched = (why: string): Search => ({ pieces: [], note: `${NOT_SEARCHED} ${why}` });
+const failed = (why: string): Search => ({ ...notSearched(why), failed: true });
+
+/** Null: there is no code to search, or nobody waits for the answer any more. */
+async function search(env: BmoEnv, look: CodeLook, how: SearchHow): Promise<Search | null> {
+  const { code, ref } = env.view;
+  if (!code.hasRoot) return null;
+  // Words that could never be enough for a piece (`enoughFor`) are not worth making the index for.
+  const queries = look.texts.map(queryWords).filter((q) => q.some((w) => w.kind === "word" || w.kind === "whole"));
+  if (!queries.length) return notSearched("the request has no word to search for.");
+  // A code path "." gives an object no code of its own (`extrasFor`), so nothing is searched for it either.
+  const under = look.in?.filter((p) => cleanRel(p) !== "");
+  const gate = searchGate(env);
+  if ("problem" in gate) return failed(gate.problem);
+  const store = storeOf(env.project);
+  const save = !!how.save && !under && ref === "main" && !env.sight;
+  const o = { budgetMs: null, signal: how.signal };
+  const found = await using(store, o, async (work): Promise<Search> => {
+    if (save) store.prepareToSave();
+    const listed = withRealpathMemo(() => pathsOf(code, under ? { id: "", paths: under } : null));
+    const paths = look.skip ? listed.paths.filter((p) => !look.skip!(p)) : listed.paths;
+    const now = await bringUpToDate(store, code, gate, paths, { ...o, more: listed.cut }, work);
+    // Half an index would find other pieces the next time.
+    if (now.cuts.has("room")) return failed("other searches are using the memory for it. Try again in a moment.");
+    if (save) {
+      how.again?.();
+      store.save(new Set(now.docs.map((d) => d.key)));
+    }
+    // A name of several lines would write lines of its own around the excerpt.
+    let docs = now.docs.filter((d) => !ONE_LINE_BAD.test(d.id) && !(look.noDocs && (d.cls === "docs" || isMarkdown(d.id))));
+    // What a version in git holds, git does not ignore.
+    const { codeRoot } = env.project;
+    if (codeRoot !== null && !ref.startsWith("ref:")) {
+      try {
+        const ignored = gitIgnored(
+          codeRoot,
+          docs.map((d) => d.id),
+        );
+        const left = docs.filter((d) => !ignored.has(d.id));
+        if (docs.length && !left.length) return notSearched("git ignores all of its files.");
+        docs = left;
+      } catch (e) {
+        logError("Git could not say which files it ignores, so no code was searched for a BMO prompt", e);
+        return failed("git could not say which files it ignores.");
+      }
+    }
+    const best = (q: QueryWord[], classes: readonly FileClass[]) => rank(store, docs, q, { limit: PIECES, perFile: PER_FILE, enough: enoughFor(q), classes: new Set(classes) });
+    const lists: { r: Ranked; q: QueryWord[] }[][] = [];
+    for (const q of queries) {
+      lists.push(mixed(best(q, ["code", "late", "data"]), best(q, ["docs"])).map((r) => ({ r, q })));
+      await work.breathe();
+    }
+    // From here on nothing waits: what is closed is asked in one breath with the reading.
+    const again = searchGate(env);
+    if ("problem" in again) return failed(again.problem);
+    const pieces = takeTurns(lists).flatMap(({ r, q }) =>
+      readPieces(store, code, again, [r], q).map(({ piece }): FoundPiece => ({ path: r.doc.id, first: piece.first, last: piece.last, line: piece.line, words: piece.words })),
+    );
+    const note = under ? null : cutText(now, null);
+    return { pieces: distinct(pieces), ...(note === null ? {} : { note }) };
+  });
+  return typeof found === "symbol" ? null : found;
+}
+
+/** `CODE_PER_DOC` of the code, one of the docs, and so on. */
+function mixed(code: readonly Ranked[], docs: readonly Ranked[]): Ranked[] {
+  const turns = Math.max(Math.ceil(code.length / CODE_PER_DOC), docs.length);
+  return Array.from({ length: turns }, (_, n) => [...code.slice(n * CODE_PER_DOC, (n + 1) * CODE_PER_DOC), ...docs.slice(n, n + 1)]).flat();
+}
+
+/** The best of each list, then the second best of each, and so on, each piece once and at most `PER_FILE` of one file. */
+function takeTurns(lists: { r: Ranked; q: QueryWord[] }[][]): { r: Ranked; q: QueryWord[] }[] {
+  const out: { r: Ranked; q: QueryWord[] }[] = [];
+  for (let n = 0; n < PIECES && out.length < PIECES; n++)
+    for (const list of lists) {
+      const x = list[n];
+      if (!x || out.length >= PIECES) continue;
+      const ofFile = out.filter((o) => o.r.doc.id === x.r.doc.id);
+      if (ofFile.length < PER_FILE && !ofFile.some((o) => o.r.chunk === x.r.chunk)) out.push(x);
+    }
+  return out;
+}
+
+/** Two pieces of the index can be one piece of a file that changed since. */
+const distinct = (pieces: FoundPiece[]): FoundPiece[] => pieces.filter((p, n) => pieces.findIndex((x) => x.path === p.path && x.first === p.first) === n);

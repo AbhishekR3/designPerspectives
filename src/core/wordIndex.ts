@@ -1,5 +1,5 @@
 /**
- * A small reusable word index with BM25 ranking (Wave 2b; Wave 5 and Wave 14 reuse it). Pure: no file, network or clock access, and the same
+ * A small reusable word index with BM25 ranking (Wave 2b; `assistant/retrieval/` ranks files, and shares only K1 and the small words). Pure: no file, network or clock access, and the same
  * input always gives the same output (everything is sorted; no Map iteration order reaches a result).
  *
  *   tokenize(text)                      -> string[]   lowercase, accents folded (NFKD, combining marks removed), split on anything that is not

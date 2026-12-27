@@ -201,6 +201,17 @@ export function parseFileRef(ref: string): { path: string; heading?: string; lin
 const lastLine = (f: CiteFile): number => f.first + Math.max(f.lines.length, 1) - 1;
 const fileTarget = (path: string, from: number, to: number): BmoCiteTarget => ({ to: "file", path, from, to_: to });
 
+/** Excerpts of one file without a gap between them, as one text: parts of a file are sent one by one, and lines are cited across them. */
+function joined(excerpts: readonly CiteFile[]): CiteFile[] {
+  const out: CiteFile[] = [];
+  for (const f of [...excerpts].sort((a, b) => a.first - b.first)) {
+    const before = out.at(-1);
+    if (before && f.first <= lastLine(before) + 1) out[out.length - 1] = { ...before, lines: [...before.lines, ...f.lines.slice(lastLine(before) + 1 - f.first)] };
+    else out.push(f);
+  }
+  return out;
+}
+
 function checkFile(c: BmoCite, idx: CiteIndex): BmoCheckedCite {
   const ref = parseFileRef(c.ref);
   let excerpts = idx.files.filter((f) => f.path === ref.path);
@@ -218,7 +229,9 @@ function checkFile(c: BmoCite, idx: CiteIndex): BmoCheckedCite {
     range = parseLines(linesText);
     if (!range) return bad(c, `"${linesText}" is not a line or a range of lines`);
   }
-  const within = range ? excerpts.filter((f) => f.lines.length > 0 && f.first <= range[0] && range[1] <= lastLine(f)) : excerpts;
+  const holds = (all: readonly CiteFile[], [from, to]: readonly [number, number]) => all.filter((f) => f.lines.length > 0 && f.first <= from && to <= lastLine(f));
+  let within = range ? holds(excerpts, range) : excerpts;
+  if (range && within.length === 0) within = holds(joined(excerpts), range);
   if (within.length === 0) return bad(c, range![0] === range![1] ? `line ${range![0]} was not sent` : `lines ${range![0]}-${range![1]} were not sent`);
   const quote = quoteOf(c);
   if (quote === undefined) {

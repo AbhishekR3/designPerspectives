@@ -68,6 +68,7 @@ import { templateRef } from "../../assistant/prompts.js";
 import { BmoInvalid, makeImportDraft, parseSelectors, questionTooLong, StalePreview, type BmoEnv, type Planned, type PlanOptions, type RunDeps, type Selectors } from "../../assistant/runTask.js";
 import { shownKey } from "../../assistant/sight.js";
 import type { ImportLevelInput } from "../../assistant/tasks.js";
+import { foundForSplit } from "../../assistant/retrieval/forPrompt.js";
 import { planSplitInSteps, type SplitOptions, type SplitPlan } from "../../assistant/turns.js";
 import { withoutOwnFolders } from "../../core/codeView.js";
 import { logError } from "../../core/logContext.js";
@@ -561,6 +562,8 @@ export interface Planning {
   /** 403 unless the person may run BMO here and do this with the answers that are there; no LLM is called, so "Use an LLM" does not count. */
   mayUse(c: Context, right: "draft.create" | "import"): void;
   env(c: Context): BmoEnv;
+  /** For what is made with `from` and takes a while: call it before, and what it gives after. That refuses when the person's rights, or what they see, changed. */
+  rightsAgain(c: Context, from: BmoEnv): () => void;
   routeOf(b: Obj): "handoff" | undefined;
   /** An error as the answer of a BMO route; one that is none of BMO's is thrown again. */
   fail(c: Context, e: unknown): Response;
@@ -601,12 +604,23 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
       await new Promise((r) => setTimeout(r, ms));
       if (signal.aborted) throw new BmoError("refused", "The planning was cancelled, so nothing was stored.");
     };
-    if (planning) throw new BmoError("busy", "The turns of another question or import are being planned in this project. Try again in a few seconds.");
+    const notBusy = (): void => {
+      if (planning) throw new BmoError("busy", "The turns of another question or import are being planned in this project. Try again in a few seconds.");
+    };
+    notBusy();
+    const env = p.env(c);
+    const again = p.rightsAgain(c, env);
+    // The search has its own limit of how many go on at a time: nobody waits for its index to plan something else.
+    const found = await foundForSplit(env, selectors, options, { save: !ctx.readOnly, again, signal });
+    notBusy();
     planning = true;
     try {
-      const made = await planSplitInSteps(p.env(c), selectors, options, { ...o, deadline: Date.now() + (selectors.task === "ask" ? PLAN_MS : PLAN_IMPORT_MS) }, () => pause(0));
+      const made = await planSplitInSteps(env, selectors, { ...options, ...(found ? { found } : {}) }, { ...o, deadline: Date.now() + (selectors.task === "ask" ? PLAN_MS : PLAN_IMPORT_MS) }, () =>
+        pause(0),
+      );
       // A connection closed during the last prompt is only noticed a moment later.
       await pause(GIVEN_UP_MS);
+      again();
       return made;
     } finally {
       planning = false;

@@ -129,9 +129,11 @@ import {
   planTask,
   previewOf,
   runBmo,
+  SightChanged,
   StalePreview,
   taskList,
   type BmoEnv,
+  type Found,
   type Planned,
   type PlanOptions,
   type RunDeps,
@@ -156,7 +158,8 @@ import {
 } from "../../assistant/settings.js";
 import type { ContextPack } from "../../assistant/contextPack.js";
 import { MAX_ANSWER_BYTES, preview, sizeRefusal } from "../../assistant/tasks.js";
-import { entriesSeen, envSeenBy } from "../../assistant/sight.js";
+import { planWithSearch, planWritten, withFound } from "../../assistant/retrieval/forPrompt.js";
+import { entriesSeen, envSeenBy, shownKey } from "../../assistant/sight.js";
 import { ModelError } from "../../core/modelEdits.js";
 import { NotFound } from "../../core/project.js";
 import { mergedList } from "../../core/reference.js";
@@ -615,6 +618,35 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     return { s, options: planOptionsOf(s, { reported, handoff: !!handoff, command }) };
   };
 
+  /** What was made with `from` took a while: 403 when the person may not run BMO any more, 409 when they see something else now, or the settings or the dot paths changed. Call it before the wait; what it gives, after. */
+  const rightsAgain = (c: Context, from: BmoEnv): (() => void) => {
+    const saw = shownKey(from.sight ?? null, from);
+    const asked = JSON.stringify(settings().s);
+    const dotKey = (): string => ctx.dotPaths.rule().key;
+    const dots = from.view.code.dots?.key ?? dotKey();
+    return () => {
+      const w = who(c);
+      const role = ctx.auth.roleAndRule(w.user?.name, ctx.projectId ?? null, project.root)?.role ?? null;
+      const why = decide("bmo.run", w.user ? actingAs(w, role) : w, "main");
+      if (why) throw new HttpError(403, why);
+      const now = sightNow(c)();
+      if (now === undefined || shownKey(now, from) !== saw) throw new HttpError(409, new SightChanged("search").message);
+      const { s, problem } = settings();
+      if (!s.enabled) throw new HttpError(409, problem ?? LLM_OFF);
+      if (JSON.stringify(s) !== asked || dotKey() !== dots)
+        throw new HttpError(409, "The BMO settings, or the dot files dp may read, changed while dp searched the code, so nothing was sent. Ask again.");
+    };
+  };
+
+  /** The plan of a new prompt, with the code a search finds for it (Wave 14b). Making the index can take seconds. */
+  const planSearched = async (c: Context, selectors: Selectors, options: PlanOptions): Promise<Planned> => {
+    const from = env(c);
+    const again = rightsAgain(c, from);
+    const plan = await planWithSearch(from, selectors, options, { save: !ctx.readOnly, again, signal: c.req.raw.signal });
+    if (plan.look) again();
+    return plan;
+  };
+
   /** The plan of a request: its selectors, or those of the stored turn it names, then `ready`. `extra`: fields the route reads itself. */
   const prepare = async (c: Context, body: Obj, extra: readonly string[], handoff?: { write: boolean }): Promise<{ asked: Asked; s: BmoSettings; options: PlanOptions; plan: Planned }> => {
     const cards = intoCards(body);
@@ -622,8 +654,9 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     const { s, options } = await ready(c, asked.selectors, handoff, cards);
     // The reply to a written prompt is read against what that prompt was told: the person may have answered more questions of the
     // guided import since. The prompt's hash says whether it is the same one.
-    const told = handoff && !handoff.write ? readTold(project.root) : null;
-    const plan = planTask(env(c), asked.selectors, { ...options, ...(told ? { interview: told } : {}) });
+    const written = !!handoff && !handoff.write;
+    const told = written ? readTold(project.root) : null;
+    const plan = written ? planWritten(env(c), asked.selectors, { ...options, ...(told ? { interview: told } : {}) }) : await planSearched(c, asked.selectors, options);
     if (cards) plan.cards = true;
     return { asked, s, options, plan };
   };
@@ -684,7 +717,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
    * refused, or whose pack cannot be built, gets none, and so does every role while main cannot be read: what main hides now counts in every
    * version. A file of this computer is the person's alone, and refused to such a role.
    */
-  const others = (c: Context, { localFile: _own, ...selectors }: Selectors, options: PlanOptions): readonly (ContextPack | null)[] | null | undefined => {
+  const others = (c: Context, { localFile: _own, ...selectors }: Selectors, options: PlanOptions, found: Found | undefined): readonly (ContextPack | null)[] | null | undefined => {
     if (!who(c).loginRequired) return undefined;
     if (sel().sight) return null;
     try {
@@ -697,7 +730,9 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     const lists = new Map(listsHere(project).map((rule) => [JSON.stringify(rule.cannotSee.map(asTag).sort()), rule]));
     return [...lists.values()].map((rule) => {
       try {
-        const p = planTask(envSeenBy(whole, sightOf(project, rule)), selectors, options);
+        // The same pieces, read through this role's own gate: one that it closes is not there.
+        const theirs = envSeenBy(whole, sightOf(project, rule));
+        const p = (found && withFound(theirs, selectors, options, found)) ?? planTask(theirs, selectors, options);
         return p.pack ?? preview(p.task, p.inputs, p.context).pack;
       } catch (e) {
         if (!(e instanceof ModelError || e instanceof NotFound || e instanceof BmoError || e instanceof HttpError))
@@ -712,7 +747,10 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     const route = routeOf(b);
     const { asked, s, options, plan } = await prepare(c, b, ["route"], route === "handoff" ? { write: true } : undefined);
     try {
-      return c.json({ ...previewOf(plan, s, route === "handoff" ? handoffDest(s) : destinationOf(s, ctx.bmoBackend), others(c, asked.selectors, options)), ...turnRef(asked) } satisfies BmoPreview);
+      return c.json({
+        ...previewOf(plan, s, route === "handoff" ? handoffDest(s) : destinationOf(s, ctx.bmoBackend), others(c, asked.selectors, options, plan.found)),
+        ...turnRef(asked),
+      } satisfies BmoPreview);
     } catch (e) {
       return fail(c, asBmoError(e));
     }
@@ -731,7 +769,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       // The answer to a prompt over the run size would be refused when it comes back, so it is not written.
       const tooLarge = sizeRefusal(plan.task, built.estTokens, plan.context);
       if (tooLarge) throw tooLarge;
-      const how = { template: built.template, builtFor: plan.builtFor, ...(asked.chat ? { tag: tagOf(built.hash, asked.chat.owner) } : {}) };
+      const how = { template: built.template, builtFor: plan.builtFor, found: plan.found, ...(asked.chat ? { tag: tagOf(built.hash, asked.chat.owner) } : {}) };
       // A command that runs now works in the same folder: its prompt and its answer are not written over.
       const manifest = await withCommandLock(project.root, () => Promise.resolve(writeBmoHandoff(project.root, plan.task, built, how)));
       const offer: HandoffOffer = {
@@ -889,5 +927,5 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     if (why) throw new HttpError(403, why);
   };
 
-  registerBmoConversations(app, ctx, chats, { ready, mayUse, env, routeOf, fail });
+  registerBmoConversations(app, ctx, chats, { ready, mayUse, env, rightsAgain, routeOf, fail });
 }
