@@ -69,7 +69,7 @@ The demo ships no digests: stop 36 of the tour builds them, changes a file and a
 
 ## How it was checked
 
-- **CI.** @@CI@@
+- **CI.** The full CI steps, run on this computer, passed on the last commit of 22b that changes code (`1c74861c`): 11,056 unit, API and command-line tests and 1,241 browser tests, with no failure. Only this file changed after it.
 - **Tests.** `tests/TESTS.csv` went from 9,484 tests to 9,848. New: 15 unit test files (`tests/unit/digest-*.test.ts`, `digests-text.test.ts`, `cli-digest.test.ts`, `cli-digest-summary.test.ts`, `context-file.test.ts`, `cli-context-write.test.ts` and `bmo-facts-closed.test.ts`) and four in the browser (`tests/browser/digests.spec.ts`, `digest-summaries.spec.ts`, `digest-meanwhile.spec.ts` and `bmo-preview-wait.spec.ts`). Which file covers what is in [tests/README.md](../../tests/README.md). Agents that had not written the code wrote part of them. They took the rules out one at a time, and nearly every time a test failed.
   - Older projects open and save as before, byte for byte (`tests/unit/compat.test.ts`).
   - The hashes of the prompts of `explain`, `ask` and `challenge` (`tests/unit/bmo-review-other-tasks.test.ts`) are the same as before the wave. A reviewer also compared 480 requests before 22a with the first state of 22b, before the review fixes. Without digests on disk all gave the same bytes (25 of them the same refusal). So did 472 for a role with a "Cannot see" list with digests on disk (87 of them the same refusal).
@@ -107,6 +107,7 @@ The demo ships no digests: stop 36 of the tour builds them, changes a file and a
 12. **Last code review** (`/code-review`, high): two findings in the server code, both fixed, with tests. A question that did not fit with a digest that somebody had put back from the list of what was left out was refused with a wrong reason, and `GET /api/context` asked for the rights again only when a digest had come back. On the page it found one, also fixed with a test: a build that ended while a summary was being accepted could show it as waiting again.
 13. **Last security review** (on the server code of 22b): nothing to fix.
 14. **The claims of this file** were checked against the code by an agent that had written none of it: 16 sentences were corrected. It also found that a context file written below an object's code path went into prompts as code. It no longer does, with a test.
+15. **A look at the fixes of the last reviews** (`code-reviewer`): two important findings, both fixed with tests that failed before, and a third that could not be brought about. A split question whose only item put back was a digest could not be stored, and a part of one could be refused as too large because of that digest.
 
 ## Differences from the wave file
 
