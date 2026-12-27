@@ -73,11 +73,25 @@ export function buildPlanItems(base: Snapshot, draft: Snapshot, cs: ChangeSet, p
       const ps = paths(ib, c.id);
       const tech = splitTech(el.technology).join(", ");
       const conns = connections(ib, c.id);
+      const kind = ib.kindOf(c.id);
+      // A person, and a system of someone else, is connected to and not built: the work is in the lines, which have their own items.
+      if (!ps.length && (kind === "person" || ib.isExternal(c.id))) {
+        const what = `${ib.isExternal(c.id) ? "external " : ""}${KIND[kind]}`;
+        items.push({
+          id: `el:${c.id}:add`,
+          section: sectionOf(ib, c.id),
+          kind: "model",
+          title: `New ${what} "${el.name}": connected to, not built here`,
+          details: el.description ? [el.description] : [],
+          check: { type: "none" },
+        });
+        continue;
+      }
       items.push({
         id: `el:${c.id}:add`,
         section: sectionOf(ib, c.id),
         kind: "build",
-        title: `Build the ${KIND[ib.kindOf(c.id)]} "${el.name}"${tech ? ` (${tech})` : ""}`,
+        title: `Build the ${KIND[kind]} "${el.name}"${tech ? ` (${tech})` : ""}`,
         details: [
           ...(el.description ? [el.description] : []),
           ps.length ? `Code: ${code(ps)}` : "Code: not mapped yet. Add code paths to it in the draft so progress can be checked.",

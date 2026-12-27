@@ -197,6 +197,20 @@ describe.skipIf(!hasGit)("dp diff", () => {
     expect(dp("diff", dir, "--base", "main", "--no-code").stdout).toContain("No architecture changes.");
   });
 
+  it("says of a file that only left the model that it stays, and counts one layout change as one", async () => {
+    const dir = demoDir();
+    git(dir, "init", "-q", "-b", "main");
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", "first");
+    const c = client(dir);
+    await ok(c.patch("/api/elements/e-mail-component", { codePaths: [] }));
+    await ok(c.put("/api/diagrams/containers-internet-banking-system/layout", { lineTechnology: false }));
+    const r = dp("diff", dir, "--base", "main");
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain("(and 1 layout change)");
+    expect(r.stdout).toContain("| E-mail Component | `sample_code/api/email_sender.py` | Not mapped any more (the file stays) |");
+  });
+
   it("compares two refs, writes JSON to a file, and refuses bad refs", async () => {
     const dir = await repoWithChange();
     git(dir, "commit", "-q", "-am", "second");

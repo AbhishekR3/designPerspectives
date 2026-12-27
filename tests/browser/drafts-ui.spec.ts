@@ -27,6 +27,8 @@ test("a box that only left this diagram is not called removed: its element is st
   await openDiagram(page, "components-api-application");
   await page.getByTestId(`draft-${id}`).click();
   await expect(page.getByTestId("draft-banner")).toBeVisible();
+  // Its code file stays on disk: only the model does not lead to it any more.
+  await expect(page.getByTestId("code-change-e-mail-component")).toContainText("email_sender.py not mapped any more (the file stays)");
   // Removed from the model, and only without a line to this diagram.
   await expect(node(page, "e-mail-component")).toContainText("Removed");
   await expect(node(page, "e-mail-system")).toHaveClass(/ghost/);

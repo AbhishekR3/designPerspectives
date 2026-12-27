@@ -17,6 +17,9 @@ const TYPE_LABEL: Record<string, string> = {
   settings: "Settings",
 };
 
+/** A file that is in both versions, when only its place in the model came or went. */
+const FILE_MAPPING: Record<string, string> = { added: "mapped now (the file was there)", removed: "not mapped any more (the file stays)" };
+
 /**
  * Every change, grouped by type. Clicking one opens the diagram that shows it (a decision: the decision).
  * `partial`: this person's role has a "Cannot see" list, so an empty list is not the same as no change.
@@ -81,7 +84,7 @@ export function ChangeList({ changes, onPick, partial = false }: { changes: Chan
                   <span className="dot" style={{ background: CHANGE_COLORS.inner }} />
                   <span className="change-name">{c.ownerName}</span>
                   <span className="muted small">
-                    {c.files.map((f) => `${f.path.split("/").pop()} ${CHANGE_LABEL[f.change].toLowerCase()}`).join(", ")}
+                    {c.files.map((f) => `${f.path.split("/").pop()} ${f.mapping ? FILE_MAPPING[f.change] : CHANGE_LABEL[f.change].toLowerCase()}`).join(", ")}
                     {c.imports.length > 0 && ` · ${c.imports.length} import${c.imports.length === 1 ? "" : "s"} ${[...new Set(c.imports.map((i) => i.change))].join("/")}`}
                   </span>
                 </button>
