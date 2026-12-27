@@ -10,6 +10,7 @@ import { useChanged, useUnsavedGuard } from "../common/useUnsavedGuard";
 import { Icon } from "../common/icons";
 import { CHANGE_COLORS, CHANGE_LABEL } from "../colourOverlays";
 import { recentLabel, type RecentVersion } from "../preferences";
+import { needsText } from "../pages/importPermissions";
 import type { AppState, DraftInfo } from "../types";
 import { PARTS_HIDDEN } from "../../../src/shared/hidingWords";
 
@@ -442,7 +443,7 @@ export function VersionStrip({
         )}
         {isDraft && !state.can.applyDraft && state.can.createDraft && (
           <span className="muted small" data-testid="draft-apply-note">
-            Someone with the draft.apply permission applies drafts.
+            Your role cannot apply a draft.{needsText(state, "draft.apply")}
           </span>
         )}
         {isDraft && !inPart && state.can.discardDraft && (
