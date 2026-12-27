@@ -12,12 +12,14 @@
  * of an answer. The fields nearest to the top are listed first, so those are the ones kept when there are too many (`cut`).
  *
  * `compareShapes` names what breaks somebody who used all of the old contract, by direction:
- * - an answer, a message, data: a field, a body, or a whole answer of the kind 2xx that is gone; a type that changed;
- * - a request: a type that changed; a field that must be sent now and did not have to, unless it is in something new that may be left out.
- * Every other type is a type that changed, also one that allows more than before (MOD-21): dp rather names one too many here than too few.
- * Everything else is no change of its list, which means "impact unknown" and never "not breaking": a field of an answer that may be
- * missing now, a field a request does not take any more, a limit, a value of an `enum`, a sample. Nothing is said where fields were left
- * out (`cut`): of a field that is gone when that is the new side, of one that is new when it is the old side.
+ * - an answer, a message, data: a field, a body, or a whole answer of the kind 2xx that is gone; a type that can come now and could not before;
+ * - a request: a type that is not taken any more; a field that must be sent now and did not have to, unless it is in something new that may be left out.
+ * A whole number is a number too. A contract that does not say its direction (the part "schema") can be either, so there every other type
+ * breaks (MOD-21). Everything else is no change of its list, which means "impact unknown" and never "not breaking": a type that changed
+ * the other way, a field of an answer that may be missing now, a field a request does not take any more, a limit, a value of an `enum`, a
+ * sample. Nothing is said where fields were left out (`cut`): of a field that is gone when that is the new side, of one that is new when
+ * it is the old side. What is inside a place is looked at when that place did not break itself and could be an object (or a list) before
+ * and still can: what is in an object that cannot come any more is missed by nobody.
  */
 
 import { byText, own, type ContractDoc } from "./contractCanon.js";
@@ -87,9 +89,10 @@ interface PlaceView {
 const listOf = (v: unknown): unknown[] => (Array.isArray(v) ? v : [v]);
 /** A schema that only `null` fits. */
 const isNothing = (v: unknown): boolean => isObj(v) && listOf(own(v, "type")).every((t) => t === "null");
-/** The types that fit both lists; an integer is a number too. */
+/** Whether a list of types has room for one; an integer is a number too. */
+const fits = (list: readonly string[], t: string): boolean => list.includes(t) || (t === "integer" && list.includes("number"));
+/** The types that fit both lists. */
 function bothTypes(a: readonly string[], b: readonly string[]): string[] {
-  const fits = (list: readonly string[], t: string): boolean => list.includes(t) || (t === "integer" && list.includes("number"));
   return [...new Set([...a.filter((t) => fits(b, t)), ...b.filter((t) => fits(a, t))])];
 }
 
@@ -251,6 +254,17 @@ export function asFields(rows: readonly FieldRow[]): ContractFields {
 
 const isRequest = (part: string): boolean => part.startsWith("request ");
 const bare = (type: string): string => type.replace(/!$/, "");
+/** The part of a schema that does not say which way it goes (contractShape.ts). */
+export const EITHER_WAY_PART = "schema";
+
+/** Whether going from the type `a` to `b` breaks somebody: they send what is not taken any more, or get what could not come before. */
+function isBreakingType(part: string, a: string, b: string): boolean {
+  const [was, is] = [a.split("|"), b.split("|")];
+  const isNotTaken = (): boolean => was.some((t) => !fits(is, t));
+  const isNewToCome = (): boolean => is.some((t) => !fits(was, t));
+  if (part === EITHER_WAY_PART) return isNotTaken() || isNewToCome();
+  return isRequest(part) ? isNotTaken() : isNewToCome();
+}
 /** An answer that says the call went well. */
 const WENT_WELL = /^response(?: 2\w\w)?(?: \(|$)/;
 
@@ -266,21 +280,24 @@ export function compareShapes(before: FieldList, after: FieldList): ContractChan
     const has = (Object.hasOwn(after.fields, part) ? after.fields[part] : undefined) ?? {};
     const was = (path: string): string | undefined => (Object.hasOwn(had, path) ? had[path] : undefined);
     const is = (path: string): string | undefined => (Object.hasOwn(has, path) ? has[path] : undefined);
-    /** Whether what a field is in can be compared, and is the same type as before. Of those above it that the lists do not hold nothing is known, and nothing stands against it. */
-    const isAsBefore = (path: string): boolean =>
+    /** Whether what a field is in can be compared, did not break itself, and could hold the field before and can now. Of those above it that the lists do not hold nothing is known, and nothing stands against it. */
+    const isComparable = (path: string): boolean =>
       pathsAbove(path).every((up) => {
         const [a, b] = [was(up), is(up)];
         if (a === undefined && b === undefined) return true;
-        return a !== undefined && b !== undefined && bare(a) !== UNKNOWN && bare(b) !== UNKNOWN && bare(a) === bare(b);
+        if (a === undefined || b === undefined || bare(a) === UNKNOWN || bare(b) === UNKNOWN) return false;
+        if (bare(a) === bare(b)) return true;
+        const holder = path.startsWith("[]", up.length) ? "array" : "object";
+        return !isBreakingType(part, bare(a), bare(b)) && [a, b].every((t) => bare(t).split("|").includes(holder));
       });
     for (const path of [...new Set([...Object.keys(had), ...Object.keys(has)])].sort(byText)) {
       const [a, b] = [was(path), is(path)];
-      if (!isAsBefore(path)) continue;
+      if (!isComparable(path)) continue;
       if (b === undefined) {
         if (a !== undefined && !after.cut && !isRequest(part) && (path !== "" || WENT_WELL.test(part))) out.push({ kind: "removed-field", part, path, before: bare(a) });
         continue;
       }
-      if (a !== undefined && bare(a) !== bare(b) && bare(a) !== UNKNOWN && bare(b) !== UNKNOWN) out.push({ kind: "type-changed", part, path, before: bare(a), after: bare(b) });
+      if (a !== undefined && bare(a) !== UNKNOWN && bare(b) !== UNKNOWN && isBreakingType(part, bare(a), bare(b))) out.push({ kind: "type-changed", part, path, before: bare(a), after: bare(b) });
       if (!isRequest(part) || !b.endsWith("!") || a?.endsWith("!")) continue;
       // Another way to send the body, beside one there was, asks nothing new of anybody.
       if (a === undefined && (before.cut || (path === "" && keptBody))) continue;

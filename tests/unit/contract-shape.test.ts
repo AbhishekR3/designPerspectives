@@ -700,6 +700,66 @@ describe("what breaks", () => {
     expect(inApi(body(object({ a: str })), body(object({ a: str, id: { ...str, readOnly: true } }, ["id"])))).toEqual([]);
   });
 
+  /** Types that take or give more from one to the next: "null" beside text, a fraction beside whole numbers, another type beside one. */
+  const WIDER: [name: string, narrow: unknown, wide: unknown][] = [
+    ["null", str, { type: ["string", "null"] }],
+    ["null, as OpenAPI 3.0 says it", str, { ...str, nullable: true }],
+    ["a fraction", { type: "integer" }, { type: "number" }],
+    ["one type more", str, { type: ["string", "integer"] }],
+    ["a fraction beside null", { type: ["integer", "null"] }, { type: ["number", "null"] }],
+  ];
+
+  test.each(WIDER)("a type that allows more breaks who receives it, and one that allows less who sends it: %s", (_name, narrow, wide) => {
+    const [less, more] = [object({ a: narrow }), object({ a: wide })];
+    for (const direction of ["message", "data", "response"] as const) {
+      expect(between(less, more, direction)).toEqual([`type-changed ${direction} a`]);
+      expect(between(more, less, direction)).toEqual([]);
+    }
+    expect(inApi(body(less), body(more))).toEqual([]);
+    expect(inApi(body(more), body(less))).toEqual(["type-changed request body a"]);
+    // The change is named all the same, for "impact unknown".
+    const [a, b] = [less, more].map((s) => schema(s, "", "request").whole());
+    expect(compareShapes(a!, b!)).toEqual([]);
+    expect(fieldsApart(a!, b!).changed).toEqual(["request body a"]);
+  });
+
+  test("a type that lost one and got another breaks both, and so does any other type where the direction is not said", () => {
+    const [a, b] = [object({ a: { type: ["string", "null"] } }), object({ a: { type: ["string", "integer"] } })];
+    expect(between(a, b)).toEqual(["type-changed message a"]);
+    expect(inApi(body(a), body(b))).toEqual(["type-changed request body a"]);
+    const either = (x: unknown, y: unknown): string[] => said(compareShapes(schema(x).whole(), schema(y).whole()));
+    for (const [, narrow, wide] of WIDER) {
+      expect(either(object({ a: narrow }), object({ a: wide }))).toEqual(["type-changed schema a"]);
+      expect(either(object({ a: wide }), object({ a: narrow }))).toEqual(["type-changed schema a"]);
+    }
+  });
+
+  test("what is inside a place whose type changed without harm is still compared", () => {
+    const maybe = (s: Obj): Obj => ({ ...s, type: [s.type, "null"] });
+    const [full, less] = [object({ x: str, y: str }), object({ x: str })];
+    // An object that could be null and never is now, and lost a field on the way.
+    expect(between(object({ a: maybe(full) }), object({ a: less }))).toEqual(["removed-field message a.y"]);
+    expect(between(maybe(full), less)).toEqual(["removed-field message y"]);
+    expect(between(object({ a: maybe({ type: "array", items: full }) }), object({ a: { type: "array", items: less } }))).toEqual(["removed-field message a[].y"]);
+    // A request that takes null now, and asks for something new in the object.
+    expect(inApi(body(object({ a: less })), body(object({ a: maybe(object({ x: str, y: str }, ["y"])) })))).toEqual(["now-required request body a.y"]);
+    // Where the place itself breaks, only that is said.
+    expect(between(object({ a: full }), object({ a: maybe(less) }))).toEqual(["type-changed message a"]);
+  });
+
+  test("what is in an object that only one side can be breaks nobody", () => {
+    const [text, both] = [str, { ...object({ x: str }, ["x"]), type: ["object", "string"] }];
+    // A request that took text takes an object too, with a field that it needs: who sends text goes on.
+    expect(inApi(body(object({ a: text })), body(object({ a: both })))).toEqual([]);
+    // An answer that was text or an object is always text now: nobody gets an object without its field.
+    expect(between(object({ a: both }), object({ a: text }))).toEqual([]);
+    expect(between(object({ a: { type: ["array", "string"], items: object({ x: str }) } }), object({ a: text }))).toEqual([]);
+  });
+
+  test("a field that must be sent now and takes more than before is only required now", () => {
+    expect(inApi(body(object({ a: str })), body(object({ a: { type: ["string", "null"] } }, ["a"])))).toEqual(["now-required request body a"]);
+  });
+
   test("a whole answer: one of the kind 2xx, and not an error", () => {
     const two = { responses: { 200: json(str), 404: json(object({ title: str })), default: json(str) } };
     expect(inApi(two, { responses: { 200: json(str) } })).toEqual([]);
