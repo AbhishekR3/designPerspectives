@@ -125,6 +125,30 @@ test.describe("entry: who sees the page", () => {
     await eng.close();
   });
 
+  test("the user menu is whole beside an open panel in a narrow window, and on the hub's own pages", async ({ page, hub }) => {
+    await signInHub(page, hub.url, "architect");
+    /** The places of the menu, from corner to corner, where something else is drawn or nothing is. */
+    const cut = async () => {
+      await page.getByTestId("user-chip").click();
+      const out = await page.getByTestId("user-menu").evaluate((menu) => {
+        const r = menu.getBoundingClientRect();
+        const xs = [r.left + 5, (r.left + r.right) / 2, r.right - 5];
+        return xs.flatMap((x) => [r.top + 12, r.bottom - 12].map((y) => [Math.round(x), Math.round(y)] as const)).filter(([x, y]) => !menu.contains(document.elementFromPoint(x, y)));
+      });
+      await page.keyboard.press("Escape");
+      return out;
+    };
+    for (const width of [760, 860, 1300]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(`${hub.url}#/home`);
+      await expect(page.getByTestId("home-page")).toBeVisible();
+      expect(await cut(), `home, ${width}`).toEqual([]);
+      await page.goto(`${hub.url}#/d/landscape?pr=payments`);
+      await page.locator(".react-flow__node").first().click();
+      expect(await cut(), `a diagram, ${width}`).toEqual([]);
+    }
+  });
+
   test("the name of a diagram leaves the browser tab with the diagram: on the home page and after signing out", async ({ page, hub }) => {
     await signInHub(page, hub.url, "architect", undefined, "#/d/containers-payments?pr=payments");
     await expect(page).toHaveTitle(/Payments/);
