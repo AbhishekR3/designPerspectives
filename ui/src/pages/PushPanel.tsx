@@ -17,7 +17,6 @@ import {
   nameInLine,
   otherText,
   OUTSIDE_MARK,
-  PUSH_PROGRAMS_ELSEWHERE,
   PUSH_PROGRAMS_INTRO,
   PUSH_PROGRAMS_SOMEONE_ELSE,
   PUSH_PROGRAMS_WAIT,
@@ -38,7 +37,7 @@ interface Failure {
   output?: string;
 }
 
-const PROGRAM_WORDS = { intro: PUSH_PROGRAMS_INTRO, elsewhere: PUSH_PROGRAMS_ELSEWHERE, someoneElse: PUSH_PROGRAMS_SOMEONE_ELSE };
+const PROGRAM_WORDS = { intro: PUSH_PROGRAMS_INTRO, someoneElse: PUSH_PROGRAMS_SOMEONE_ELSE };
 
 export function PushPanel({ project, name, onChanged, onClose }: { project: string | null; name: string | null; onChanged(): void; onClose(): void }) {
   const [state, setState] = useState<PushState | null>(null);

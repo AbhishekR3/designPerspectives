@@ -11,6 +11,8 @@ import {
   doneText,
   isTyped,
   missingText,
+  PROGRAMS_HOLDS,
+  PROGRAMS_OTHERS,
   programText,
   repositoryText,
   shownText,
@@ -124,5 +126,8 @@ describe("the fields", () => {
     expect(repositoryText({ name: "shop", own: false })).toBe("The repository shop, which also holds other files");
     expect(programText({ kind: "hook", name: "pre-commit", from: ".git/hooks/pre-commit" })).toBe("Hook pre-commit, from .git/hooks/pre-commit");
     expect(programText({ kind: "setting", name: "core.sshCommand", from: ".git/config", value: "ssh -v" })).toBe("Setting core.sshCommand, from .git/config: ssh -v");
+    // One OK for both, also where it is given for a commit.
+    expect(PROGRAMS_HOLDS).toContain("One OK holds for commits and pushes.");
+    expect(PROGRAMS_OTHERS).toMatch(/^commits and pushes asked for from another computer/);
   });
 });

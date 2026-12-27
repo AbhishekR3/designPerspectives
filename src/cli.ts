@@ -21,7 +21,7 @@ import { WHY_MAX } from "./core/commitMessage.js";
 import { setCommitsOnApply } from "./core/commitSetting.js";
 import { commitModel, commitState, type CommitAsk } from "./core/gitCommit.js";
 import { gitPlace, isRefused } from "./core/gitPlace.js";
-import { acceptPrograms, NOT_ACCEPTED_FOR_PUSH, NOT_ACCEPTED_YET } from "./core/gitPrograms.js";
+import { acceptedText, acceptPrograms, NOT_ACCEPTED_FOR_PUSH, NOT_ACCEPTED_YET } from "./core/gitPrograms.js";
 import { lookAtRemote, pushCommits, pushState, type PushAsk } from "./core/gitPush.js";
 import { acceptRemote } from "./core/gitRemote.js";
 import { checkProject, commentDiffCounts, diffMarkdown, type CheckOptions } from "./core/cliReports.js";
@@ -788,10 +788,10 @@ export function program(): Command {
     .argument("[path]", "Project folder containing architecture/.", ".")
     .option("-m, --message <text>", "The first line is the title, the rest says why (default: a title made from what changed).")
     .addOption(new Option("--on-apply <on|off>", "Set whether dp serve commits each time a draft is applied (on this computer only), and stop.").choices(["on", "off"]))
-    .option("--accept-programs", "Accept the programs this repository names (its hooks and settings) as they are listed now, for commits made on this computer, and go on.")
+    .option("--accept-programs", "Accept the programs this repository names (its hooks and settings) as they are listed now, for commits and pushes made on this computer, and go on.")
     .option(
       "--also-elsewhere",
-      "With --accept-programs: also for commits that people ask for in a browser on another computer, or without the permission hub.admin. A hook runs files of the project, which people can change through drafts.",
+      "With --accept-programs: also for commits and pushes that people ask for in a browser on another computer, or without the permission hub.admin. A hook runs files of the project, which people can change through drafts.",
     )
     .action(async (dir: string, o: { message?: string; onApply?: "on" | "off"; acceptPrograms?: boolean; alsoElsewhere?: boolean }) => {
       const project = openProject(dir, undefined, true);
@@ -824,7 +824,7 @@ export function program(): Command {
         const state = commitState(ask);
         if (o.alsoElsewhere && !o.acceptPrograms) return refuse("--also-elsewhere goes with --accept-programs.");
         if (state.onApplyIgnored) console.error(`${ON_APPLY_IGNORED} Run dp commit --on-apply on to switch it on.`);
-        // Accepted before, for commits made here only: --also-elsewhere widens that.
+        // Accepted before, for commits and pushes made here only: --also-elsewhere widens that.
         const programs = state.programs && (!state.programs.accepted || (o.alsoElsewhere && !state.programs.elsewhere)) ? state.programs : null;
         if (programs && (o.acceptPrograms || !state.refused)) {
           const list = programs.list.map((g) => `  ${g.kind} ${g.name}, from ${g.from}${g.value === undefined ? "" : `: ${g.value}`}`);
@@ -832,11 +832,7 @@ export function program(): Command {
           const place = gitPlace(project.root);
           if (isRefused(place)) return refuse(place.reason);
           acceptPrograms(place, programs.hash, o.alsoElsewhere ?? false);
-          console.log(
-            [o.alsoElsewhere ? "Accepted for every commit from dp, whoever asks for it and on whichever computer:" : "Accepted for commits made on this computer:", ...list]
-              .map(terminalLine)
-              .join("\n"),
-          );
+          console.log([acceptedText(o.alsoElsewhere ?? false), ...list].map(terminalLine).join("\n"));
         }
         if (state.refused) return refuse(state.refused.reason);
         // Ctrl+C stops git. dp stays until git's index is as it was; a second Ctrl+C ends dp at once.
@@ -930,7 +926,7 @@ export function program(): Command {
           const place = gitPlace(project.root);
           if (isRefused(place)) return refuse(place.reason);
           acceptPrograms(place, programs.hash, o.alsoElsewhere ?? false);
-          say(o.alsoElsewhere ? "Accepted for every commit and push from dp, whoever asks for it and on whichever computer:" : "Accepted for commits and pushes made on this computer:", ...list);
+          say(acceptedText(o.alsoElsewhere ?? false), ...list);
         } else if (state.refused) return refuse(`${state.refused.reason}${state.refused.code === "no-remote" ? " Set one with dp push --set-remote ADDRESS." : ""}`);
         const look = await lookAtRemote(ask);
         if (!look.ok) {

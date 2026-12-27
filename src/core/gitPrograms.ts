@@ -12,7 +12,7 @@
  * The hash covers the settings with their whole names and values and every file in the hooks folder, helpers included, so an OK holds
  * for exactly what was shown and what it calls there. What is shown can be less than that, and says so: a name or a value that can hold
  * a sign-in. Not covered: files of the work tree that a hook runs. People who plan code edits in drafts can change those, so an OK counts
- * only for commits that a person with `hub.admin` asks for on this computer, unless that person says otherwise (`elsewhere`).
+ * only for commits and pushes that a person with `hub.admin` asks for on this computer, unless that person says otherwise (`elsewhere`).
  *
  * The OK is kept in `git-programs-accepted.json` next to dp's key file (acceptRecord.ts), under the repository's real folder.
  * Everything here is synchronous: who starts git asks just before, with nothing in between. Nothing here starts a program.
@@ -326,11 +326,15 @@ export function forgetPrograms(common: string): void {
   }
 }
 
+/** What a terminal says of an OK it was just given, before the list. One OK holds for commits and pushes: it is for what the repository names, whatever starts it. */
+export const acceptedText = (elsewhere: boolean): string =>
+  elsewhere ? "Accepted for every commit and push from dp, whoever asks for it and on whichever computer:" : "Accepted for commits and pushes made on this computer:";
+
 export const NOT_ACCEPTED_YET = "This repository starts programs of its own when dp commits, and nobody has accepted them on the computer that runs dp yet.";
 export const NOT_FROM_ELSEWHERE =
-  "This repository starts programs of its own. They are accepted only for commits made on the computer that runs dp by someone with the permission `hub.admin`. Such a person can allow the others too: there, under Commit… on the History page, or with `dp commit --accept-programs --also-elsewhere`.";
+  "This repository starts programs of its own. They are accepted only for commits and pushes made on the computer that runs dp by someone with the permission `hub.admin`. Such a person can allow the others too: there, under Commit… on the History page, or with `dp commit --accept-programs --also-elsewhere`.";
 
-/** The same two for a push. One OK holds for commits and pushes: it is for what the repository names, whatever starts it. */
+/** The same two for a push. */
 export const NOT_ACCEPTED_FOR_PUSH = "This repository starts programs of its own when dp asks its remote or pushes, and nobody has accepted them on the computer that runs dp yet.";
 const NOT_FROM_ELSEWHERE_FOR_PUSH =
   "This repository starts programs of its own. They are accepted only for commits and pushes made on the computer that runs dp by someone with the permission `hub.admin`. Such a person can allow the others too: there, under Push… on the History page, or with `dp push --accept-programs --also-elsewhere`.";

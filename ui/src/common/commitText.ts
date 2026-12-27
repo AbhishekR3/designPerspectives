@@ -64,8 +64,9 @@ export const programText = (p: GitProgram): string => `${p.kind === "hook" ? "Ho
 
 export const PROGRAMS_INTRO =
   "This repository names programs that git would start on the computer that runs dp. dp commits only after somebody there has accepted them, and asks again when they change.";
-export const PROGRAMS_SCRIPTS = "Scripts inside the project that a hook calls are not covered by this.";
-/** The people an OK for commits made here only leaves out. */
-export const PROGRAMS_OTHERS = "asked for from another computer, or by someone without the permission to run the hub";
+/** One OK holds for both, in whichever dialog it is given. */
+export const PROGRAMS_HOLDS = "One OK holds for commits and pushes. Scripts inside the project that a hook calls are not covered by it.";
+/** What an OK for what is asked for here only leaves out. */
+export const PROGRAMS_OTHERS = "commits and pushes asked for from another computer, or by someone without the permission to run the hub";
 export const PROGRAMS_ELSEWHERE_RISK = "Hooks run files of the project, and people who plan code changes in drafts can change those files.";
 export const PROGRAMS_SOMEONE_ELSE = "Someone with the permission to run the hub must accept them on the computer that runs dp, or with `dp commit --accept-programs` there.";

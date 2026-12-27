@@ -7,7 +7,6 @@ import { nameInLine } from "../../../src/shared/commitWords.js";
 import { readGitAddress } from "../../../src/shared/gitAddress.js";
 import { LOOPBACK_REMOTE, waitingText } from "../../../src/shared/pushWords.js";
 import type { PushLook, PushRefusal, PushState, PushToken } from "../../../src/shared/types.js";
-import { PROGRAMS_OTHERS } from "./commitText.js";
 import { plural } from "./plural.js";
 
 export { knownText, LOOPBACK_REMOTE as LOOPBACK, otherText, pushedText, waitingText } from "../../../src/shared/pushWords.js";
@@ -92,7 +91,6 @@ export const PUSH_PROGRAMS_INTRO =
   "This repository names programs that git would start on the computer that runs dp. dp asks the remote and pushes only after somebody there has accepted them, and asks again when they change.";
 /** For a screen reader: the list of programs comes in with nothing else said. */
 export const PUSH_PROGRAMS_WAIT = "This repository names programs that have to be accepted before dp asks the remote.";
-export const PUSH_PROGRAMS_ELSEWHERE = `Also for commits and pushes ${PROGRAMS_OTHERS}`;
 export const PUSH_PROGRAMS_SOMEONE_ELSE = "Someone with the permission to run the hub must accept them on the computer that runs dp, or with `dp push --accept-programs` there.";
 
 // ------------------------------------------------------------------ the remote dialog
