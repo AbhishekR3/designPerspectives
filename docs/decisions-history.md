@@ -657,6 +657,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-25 | Changed (Wave 17a): git writes `.git` for a commit dp asks for, the one exception to "nothing under a dot folder" beside `.dp/`; the hooks and settings a repository names start only after the OK of DRF-07. |
 | 2026-12-25 | Added (Wave 17b): which folders a hub refuses as a code folder, and that the folder is held to the real path that was checked. Limit recorded: a code folder that holds dp's own program is allowed.          |
 | 2026-12-26 | Changed (Wave 17c): git also writes `.git` for a push and the remote's address. |
+| 2026-12-26 | Changed (Wave 14b): files that git ignores are left out of the search that adds code to BMO's prompts by itself (COD-19). A person's own search and the code of a named object still read them. |
 
 ## SEC-03 - A referenced local file opens in the system's default app, with limits
 
@@ -1006,6 +1007,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-23 | Changed (Wave 15b): the entry names the second place where an answer about an import is stored, `architecture/import/bmo-suggestions.json`, sealed with the same key under a purpose of its own. A conversation whose answers go there stays private; the suggestions do not. An answer that says nothing new leaves the last one in its place. |
 | 2026-12-24 | Changed (Wave 11): the reviews of COD-18 are neither split into turns nor stored as a conversation. |
 | 2026-12-26 | Changed (Wave 19): a stored turn keeps a hash of what the person's role saw; for a role with a "Cannot see" list, a turn made when they saw something else is neither shown nor sent on. |
+| 2026-12-26 | Changed (Wave 14b): a question that names no object also gets code, found by its words; where the code of the named objects does not all go in, the pieces that fit the question are added (COD-19). |
 
 ## COD-10 - BMO works without an LLM [planned, not built]
 
@@ -1025,6 +1027,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-23 | Changed (Wave 15a): the questions of the guided import and the draft from their answers call no LLM; BMO's import tasks leave out the candidates a person rejected there. The prompts are unchanged. |
 | 2026-12-23 | Changed (Wave 15b): the import templates are `import-level@4`, `describe-to-model@4`, `suggest-labels@4` and `import-level-part@2`, and `PROMPT_VERSION` is 2.3.0: the schema they print has `keyCode`, the guide for C3 asks for it, and what BMO is not sure of is marked. The entry says how the page names what BMO says, which badges it has and what it shows with no LLM. |
 | 2026-12-24 | Changed (Wave 11): the templates `antipattern-review@1`, `check-decisions@1` and `propose-ratings@1` are new; the other templates and `PROMPT_VERSION` are as they were. The evaluation has seven cases for them and does not score verdicts or stars. |
+| 2026-12-26 | Changed (Wave 14b): an evaluation case is built with the search for code, or without it (`"search": false`), can take the files of another case (`filesOf`), and can expect a line of a file. A cite may span excerpts of one file that follow each other without a gap. |
 
 ## COD-11 - BMO can reach everything the UI shows [planned, not built]
 
@@ -1039,6 +1042,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Changed (Wave 9): rating rows reach a prompt without who set them and when; the needed stars a container takes from its system, and a decision's expected impact, are a line each. |
 | 2026-12-24 | Changed (Wave 11): the packs of BMO's reviews carry the open findings, the coupling figures and what is asked, in blocks of their own; reference notes can reach BMO this way. The other packs still name the coupling figures as left out. |
 | 2026-12-26 | Built (Wave 19): a pack is made from the version as the person's role sees it; the visibility rule of the pack builder is a second look at the text. |
+| 2026-12-26 | Changed (Wave 14b): the pack of `antipattern-review` can hold pieces of code found by the words of the problems, never of a document (COD-19). |
 
 ## RUN-01 - Sample data on relationships and connector stages
 
@@ -1222,6 +1226,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Added as a new entry (not built, Wave 19 with the hiding rules; the Permissions page of Wave 26 uses it too): one small symbol with three states, Anyone, Only some and Only you, shown beside things whose visibility a person might wonder about. |
 | 2026-12-17 | The People and permissions page of Wave 26 shows the symbol from Wave 19 on; it is not built with the page. |
 | 2026-12-26 | Built (Wave 19): the symbol stands on the panel of an element or a line that some role does not see, on comment threads, on the blocks of BMO's preview and at the lists of the Roles tab, with sign-in on only. Changed: "Only you" is shown in BMO's preview, not beside preferences, the bell log or unsaved text; an element that everyone sees has no symbol; the tooltip names roles, never people; a person whose own role has a list is not told that a thing is hidden from others. |
+| 2026-12-26 | Changed (Wave 14b): a block of BMO's preview says "Anyone" when a person with any role may read the same text. Code that a search found (COD-19) is compared with the same pieces for each role, read through that role's own gate, and not with what a search of that role would find. |
 
 ## REC-07 - Images and files attached to the model live in a store beside it
 
@@ -1274,6 +1279,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Changed (Wave 11): `dp bmo run` prints the reviews of COD-18 row by row, with dp's own word beside each. |
 | 2026-12-26 | Changed (Wave 19): `dp context` takes `--as ROLE`, and needs it when a role of the project has a "Cannot see" list. |
 | 2026-12-26 | Changed (Wave 14b): `find` also shows what is in the files of the code folder and in the attached files, after its other results (COD-19); `dp find --json` has them as `files`, and `dp find` stores its index in `.dp/index/`. |
+| 2026-12-26 | Changed (Wave 14b): the entry says that `dp context` does not search the code, so a run can hold pieces that its text does not show (COD-19). |
 
 ## COD-15 - A component keeps its key code: files and named things a person pins, checked against the code
 
@@ -1329,12 +1335,14 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | Date | Change |
 | ---- | ------ |
 | 2026-12-24 | Added as a new entry and built (Wave 11), from the answers Q11.1 to Q11.3 and C7 and the owner's three answers of this day (word for word in the wave's review file): "Use this answer" fills one row of a review by hand, and what is saved is the person's own answer; BMO also answers dp's own list of 12, while rows made from findings and rules stay dp's; the whole model is asked part by part, never at once. |
+| 2026-12-26 | Changed (Wave 14b): where code of the part was left out or cut, `antipattern-review` gets pieces of it found by the words of each problem asked about (COD-19). `check-decisions` and `propose-ratings` do not search. |
 
 ## COD-19 - A word index finds code and documents by the words of a question
 
 | Date | Change |
 | ---- | ------ |
 | 2026-12-26 | Added as a new entry and built in its first step (Wave 14b): the word index and its results in `find`. That dp uses a word index and no vector database was settled with the plan of the wave; the owner's answers of this day about the prompts are for the second step. |
+| 2026-12-26 | Changed and built in its second step (Wave 14b), from the owner's answers of this day: BMO's prompts get pieces of code found by the words of the question. A question that names objects searches their code, one that names none the whole code folder, and files that git ignores are left out. |
 
 ## Answered questions and where they went
 

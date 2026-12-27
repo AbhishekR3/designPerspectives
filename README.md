@@ -103,7 +103,7 @@ _A made-up shop's code names a payment company, so the app asks. "dp" is short f
 
 ### Ask a question
 
-You can search for any name. If your team connects an AI, you can ask **BMO**, the optional assistant. BMO shows where each statement about your system comes from. It can be wrong, so its answers are marked as not checked by a person.
+Search for any name. If your team connects an AI, ask **BMO**, the optional assistant. BMO gets code that fits your question, and shows where each statement about your system comes from. It can be wrong: its answers say "not checked by a person".
 
 ![A chat beside the diagram. The question is "What happens when a payment looks suspicious?" BMO answers that the Fraud Detection System scores every payment and suspicious ones are held for review, and that a Fraud Analyst releases or blocks them. Each statement ends with a link to the part it comes from.](docs/images/ask.png)
 
