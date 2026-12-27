@@ -1385,6 +1385,8 @@ dp bmo run propose-ratings --element payments-service
   code scan are never in it.
 - **Newer versions picked up**: when the window regains focus, the UI reloads if the model changed, for
   example after a git checkout, in another tab or from the CLI.
+- **A model file dp cannot read** (for example with git's conflict lines in it): dp names the file, what is wrong and the line, and changes
+  nothing. Put the file right in a text editor or with git, and reload.
 - **Safer version switching**: a draft or git ref that cannot load keeps the previous version on screen,
   with the error shown.
 - **Read-only**: `dp serve --read-only` allows reading and BMO text tasks only: the model cannot be changed. Your own BMO conversations are still stored under `.dp/` and can be deleted.
