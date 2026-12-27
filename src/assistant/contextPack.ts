@@ -33,6 +33,7 @@ import { ATTACHMENT_HASH_RE, type BmoPackInfo, type Decision, type DecisionLink,
 import { BmoError, estimateTokens } from "./backend.js";
 import type { CiteAnswer, CiteFile, CiteIndex, Matchable } from "./citations.js";
 import type { ObjectExcerpt, Sent } from "./codeExcerpts.js";
+import { isContextFile } from "./contextFile.js";
 import { sectionsOf, type MarkdownSection } from "./markdownSections.js";
 import { asLines, oneRow } from "./modelText.js";
 import { dataBlock, type Block, type BlockName, type Template } from "./prompts.js";
@@ -474,7 +475,8 @@ export interface DocItems {
  * `### path § Heading (lines a-b)` with the file's own line numbers. Deterministic for the same files and terms.
  * dp's model folders are not walked, at any depth (an `architecture/` folder holding `workspace.json`, or any folder
  * holding `workspace.json` and `designperspectives.json`), nor the folders in `skip` (the project's own model folder and
- * its handoff folder): the project's decisions come as decisions, and a handoff prompt is not documentation.
+ * its handoff folder): the project's decisions come as decisions, and a handoff prompt is not documentation. Nor is a file that
+ * `dp context --write` made.
  */
 export function docItems(code: CodeSource, gate: FileSelector, opts: DocOptions): DocItems {
   const leftOut: LeftOut[] = [];
@@ -512,6 +514,11 @@ export function docItems(code: CodeSource, gate: FileSelector, opts: DocOptions)
     if ("refused" in r) {
       if (pick >= 0) leftOut.push({ what: `the doc ${rel}`, reason: `not opened: ${r.refused}`, block: "docs" });
       else closed++;
+      return;
+    }
+    // Written by dp from the model, which the prompt has already: as a document it would look like a second source that agrees with it.
+    if (isContextFile(r.text)) {
+      if (pick >= 0) leftOut.push({ what: `the doc ${rel}`, reason: "left out on purpose: dp made it from the model, which is here already", block: "docs" });
       return;
     }
     for (const sec of sectionsOf(r.text)) {

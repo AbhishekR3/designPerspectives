@@ -111,13 +111,7 @@ export function modelText(ws: Workspace, sc: Sidecar | null, scope: ModelScope =
   for (const r of idx.relationships.values()) {
     if (!shown(r.sourceId) || !shown(r.destinationId)) continue;
     m++;
-    const tech = splitTech(r.technology);
-    const paths = getJson<string>(r, CODE_KEY);
-    const cond = conditionPhrase(conditionOf(r));
-    const data = scope.access ? dataPhrase(r) + contractPhrase(r) : "";
-    out.push(
-      `- ${r.id} ${r.sourceId} -> ${r.destinationId} ${q(r.description || "")}${tech.length ? ` [${tech.join(", ")}]` : ""}${paths.length ? ` code: ${paths.join(", ")}` : ""}${cond ? ` when ${cond}` : ""}${data}`,
-    );
+    out.push(`- ${relationshipLine(r, scope.access)}`);
   }
   if (!m) out.push("- (none)");
 
@@ -128,7 +122,17 @@ export function modelText(ws: Workspace, sc: Sidecar | null, scope: ModelScope =
   return asLines(out);
 }
 
-function elementLine(idx: Index, id: string): string {
+/** One relationship on one line, as `modelText` lists it. `access`: the data it accesses and its contracts, too. */
+export function relationshipLine(r: Relationship, access = false): string {
+  const tech = splitTech(r.technology);
+  const paths = getJson<string>(r, CODE_KEY);
+  const cond = conditionPhrase(conditionOf(r));
+  const data = access ? dataPhrase(r) + contractPhrase(r) : "";
+  return `${r.id} ${r.sourceId} -> ${r.destinationId} ${q(r.description || "")}${tech.length ? ` [${tech.join(", ")}]` : ""}${paths.length ? ` code: ${paths.join(", ")}` : ""}${cond ? ` when ${cond}` : ""}${data}`;
+}
+
+/** One element on one line, as `modelText` lists it. */
+export function elementLine(idx: Index, id: string): string {
   const el = idx.el(id);
   const kind = idx.kindOf(id);
   const props = getProps(el);

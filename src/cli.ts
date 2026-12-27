@@ -148,6 +148,7 @@ import { acceptCommand, commandAcceptance, commandOf, forgetCommand, NOT_ACCEPTE
 import { envSeenBy, viewIn, visibilityOf } from "./assistant/sight.js";
 import { resolveTarget, runCommand, runHelp, type CommandContext } from "./assistant/commands.js";
 import { contextOf, CONTEXT_FOR, digestsForContext, type ContextFor } from "./assistant/contextText.js";
+import { CONTEXT_FILE, writeContextFile } from "./assistant/contextFile.js";
 import { keepSummary } from "./assistant/digestKeep.js";
 import { loadCorpus } from "./assistant/help.js";
 import { planWithSearch, planWritten } from "./assistant/retrieval/forPrompt.js";
@@ -260,8 +261,8 @@ export const COMMIT_EXIT = { done: 0, refused: 1, noModel: 2 } as const;
 export const PUSH_EXIT = { done: 0, refused: 1, noModel: 2 } as const;
 /** Exit codes of `dp roles accept`: accepted, or nothing to accept; refused (the guard) or a file that is not valid. */
 export const ROLES_EXIT = { done: 0, refused: 1 } as const;
-/** Exit codes of `dp context`: printed, or the target is not in the model (or is ambiguous). A folder with no model exits 2 (openProject), as in every command. */
-export const CONTEXT_EXIT = { ok: 0, unknownTarget: 1 } as const;
+/** Exit codes of `dp context`: printed, or the target is not in the model (or is ambiguous). With `--write`: written, or nothing to change; or refused. No model (openProject). */
+export const CONTEXT_EXIT = { ok: 0, unknownTarget: 1, refused: 1, noModel: 2 } as const;
 /** Exit codes of `dp find` and `dp help`: something found, or nothing found. */
 export const FIND_EXIT = { found: 0, none: 1 } as const;
 /** What `dp check --fail-on` takes: the least serious line that fails the check. */
@@ -2693,7 +2694,7 @@ function rolesCommands(p: Command): void {
 }
 
 /**
- * `dp context`, `dp find` and `dp help` (Wave 2b, COD-10): read-only, computed, no LLM and no BMO settings needed. `dp help` replaces
+ * `dp context`, `dp find` and `dp help` (Wave 2b, COD-10): read-only but for `dp context --write`, computed, no LLM and no BMO settings needed. `dp help` replaces
  * commander's built-in `help [command]` (`dp --help` and `dp <command> --help` are unchanged; `dp help` alone prints the program help).
  */
 function contextCommands(p: Command): void {
@@ -2713,14 +2714,25 @@ function contextCommands(p: Command): void {
       return defaultSettings().passBudgetTokens;
     }
   };
-  const envOf = (project: Project, role: AsRole | null): BmoEnv => {
-    const code = diskCodeOf(project, dotsHere(project));
-    return envFor(role, {
+  const envOf = (project: Project, role: AsRole | null, code = diskCodeOf(project, dotsHere(project))): BmoEnv =>
+    envFor(role, {
       project,
       drafts: new Drafts(project, gitUserName(project.dir)),
       disk: diskCodeOf(project),
       view: { src: project, ref: "main", code },
       authors: authorLookupFromFiles(project.root),
+    });
+  // `dp context --write`. The built-in dot paths alone: the file can be committed, and the ones a project added count on this computer only (SEC-02).
+  const writeContext = (dir: string, given: string | true, o: { as?: string; codeRoot?: string }): void => {
+    if (!fs.existsSync(dir)) console.error(terminalLine(`There is no folder ${dir}. With --write no part of the model is named: the first word is the project folder.`));
+    const project = openProject(dir, o.codeRoot);
+    const file = given === true ? path.join(dir, ARCH_DIR, CONTEXT_FILE) : given;
+    orRefused(CONTEXT_EXIT.refused, () => {
+      const role = asRole(project.root, o.as);
+      const { bytes, written } = writeContextFile(envOf(project, role, diskCodeOf(project)), role, file);
+      const size = `${(bytes / 1024).toFixed(1)} KB`;
+      const seen = role ? `, as the role ${role.name} sees it` : "";
+      console.log(terminalLine(written ? `Wrote ${file} (${size})${seen}.` : `${file} already holds exactly this (${size})${seen}: nothing was written.`));
     });
   };
   // The lines hold the model's text, notes and comments, which anyone who may write them chose: a terminal acts on none of it.
@@ -2728,9 +2740,9 @@ function contextCommands(p: Command): void {
 
   p.command("context")
     .description(
-      "Print the context pack BMO would get for an object or a diagram (the model text, notes, sticky notes, decisions, comments, roles, code excerpts), without the system text. Read-only; no LLM or BMO settings needed. Same redaction and file gate as a BMO run, and like it for a role with --as.",
+      "Print the context pack BMO would get for an object or a diagram (the model text, notes, sticky notes, decisions, comments, roles, code excerpts), without the system text. Read-only; no LLM or BMO settings needed. Same redaction and file gate as a BMO run, and like it for a role with --as. With --write it prints no pack and writes a file: the whole model as Markdown, for coding agents (dp context [path] --write [file]).",
     )
-    .argument("<target>", "An element or relationship ID or exact name, or a diagram key.")
+    .argument("[target]", "An element or relationship ID or exact name, or a diagram key. With --write: the project folder (default: this one).")
     .argument("[path]", "Project folder containing architecture/.", ".")
     .addOption(
       new Option(
@@ -2742,9 +2754,24 @@ function contextCommands(p: Command): void {
     )
     .option("--code", "Include the code excerpts of the object's code paths (implied by --for code).")
     .option("--json", "Print JSON (target, blocks, left out, hash) instead of Markdown.")
-    .addOption(asOption("the pack"))
+    .option(
+      "--write [file]",
+      `Write the systems, their parts and where the code of each is, who uses what and the accepted decisions to one Markdown file (default: ${ARCH_DIR}/${CONTEXT_FILE} in the project). There is no target then, and the project folder goes first: dp context ./my-project --write. A file that dp did not write, or that somebody changed since, stays as it is. Exit code: ${CONTEXT_EXIT.ok} written, or nothing to change, ${CONTEXT_EXIT.refused} refused, ${CONTEXT_EXIT.noModel} no model.`,
+    )
+    .addOption(asOption("the pack or the file"))
     .option("--code-root <folder>", "Folder holding the source code (default: the one its hub names, else the project folder).")
-    .action(async (target: string, dir: string, o: { for: ContextFor; code?: boolean; json?: boolean; as?: string; codeRoot?: string }) => {
+    .action(async (target: string | undefined, dir: string, o: { for: ContextFor; code?: boolean; json?: boolean; write?: string | true; as?: string; codeRoot?: string }, cmd: Command) => {
+      if (o.write !== undefined) {
+        const aboutPack = cmd.getOptionValueSource("for") === "cli" || o.code || o.json;
+        if (aboutPack || cmd.args.length > 1) {
+          const why = aboutPack ? "--for, --code and --json are about the pack of one target, and --write writes the whole model." : "--write takes no target, only the project folder.";
+          console.error(`${why} Write it as: dp context [path] --write [file]. Nothing was written.`);
+          process.exit(CONTEXT_EXIT.refused);
+        }
+        return writeContext(target ?? ".", o.write, o);
+      }
+      // What commander says of an argument that is missing: with --write there is none.
+      if (target === undefined) return cmd.error("error: missing required argument 'target'", { code: "commander.missingArgument" });
       const project = openProject(dir, o.codeRoot);
       const env = orRefused(CONTEXT_EXIT.unknownTarget, () => envOf(project, asRole(project.root, o.as)));
       // In what the role sees, so that a hidden object is not known, like one that is not there.

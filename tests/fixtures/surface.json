@@ -373,8 +373,7 @@
     {
       "arguments": [
         {
-          "name": "target",
-          "required": true
+          "name": "target"
         },
         {
           "default": ".",
@@ -404,6 +403,10 @@
         {
           "flags": "--json",
           "value": "none"
+        },
+        {
+          "flags": "--write [file]",
+          "value": "optional"
         }
       ]
     },
@@ -1407,7 +1410,9 @@
       "refused": 1
     },
     "context": {
+      "noModel": 2,
       "ok": 0,
+      "refused": 1,
       "unknownTarget": 1
     },
     "contracts": {
