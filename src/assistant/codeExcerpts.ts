@@ -24,7 +24,7 @@ import type { CodeSource } from "../core/codeFiles.js";
 import { trimSlashes } from "../core/util.js";
 import { MASK } from "../shared/secretFields.js";
 import type { Intake } from "../import/intake.js";
-import { openOnly } from "../import/openOnly.js";
+import { isFactOpen, openOnly, openPaths } from "../import/openOnly.js";
 import type { Evidence, Fact } from "../import/scan.js";
 import { estimateTokens } from "./backend.js";
 import { oneRow } from "./modelText.js";
@@ -146,7 +146,7 @@ function cutLines(text: string, max: number): { lines: string[]; total: number }
   return { lines, total: all.length };
 }
 
-/** Build the digest for one level. A path the intake closed since the scan is in none of it (`openOnly`). */
+/** Build the digest for one level. A path that the intake or the ignore list closed since the scan is in none of it. */
 export function buildDigest(scanned: Evidence, code: CodeSource, intake: Pick<Intake, "mustNotOpen" | "scope">, opts: DigestOptions): Digest {
   const evidence = openOnly(scanned, intake);
   const level = opts.level;
@@ -158,7 +158,9 @@ export function buildDigest(scanned: Evidence, code: CodeSource, intake: Pick<In
 
   // ---- facts
   const { scope } = opts;
+  const open = openPaths(intake, opts.ignore);
   const all = evidence.facts.filter((f) => {
+    if (!isFactOpen(open, f)) return false;
     if (level === "c3") return (f.level === "c3" || f.level === "c2") && inScope(f.path);
     return f.level === level;
   });

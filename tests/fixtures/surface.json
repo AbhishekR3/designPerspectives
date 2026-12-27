@@ -597,6 +597,56 @@
       ]
     },
     {
+      "name": "dp digest"
+    },
+    {
+      "arguments": [
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp digest build",
+      "options": [
+        {
+          "flags": "--code-root <folder>",
+          "value": "required"
+        },
+        {
+          "flags": "--component <id>",
+          "value": "required"
+        },
+        {
+          "flags": "--container <id>",
+          "value": "required"
+        },
+        {
+          "choices": ["c2", "c3"],
+          "flags": "--level <level>",
+          "value": "required"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp digest status",
+      "options": [
+        {
+          "flags": "--code-root <folder>",
+          "value": "required"
+        },
+        {
+          "flags": "--json",
+          "value": "none"
+        }
+      ]
+    },
+    {
       "name": "dp export"
     },
     {
@@ -1364,6 +1414,11 @@
       "noModel": 2,
       "ok": 0
     },
+    "digest": {
+      "done": 0,
+      "noModel": 2,
+      "refused": 1
+    },
     "export csv": {
       "noModel": 2,
       "ok": 0,
@@ -2014,6 +2069,21 @@
       "method": "PATCH",
       "path": "/api/diagrams/:key/stickies/:id",
       "permission": "edit"
+    },
+    {
+      "method": "GET",
+      "path": "/api/digests",
+      "permission": "open"
+    },
+    {
+      "method": "GET",
+      "path": "/api/digests/:id",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/digests/build",
+      "permission": "import"
     },
     {
       "method": "POST",

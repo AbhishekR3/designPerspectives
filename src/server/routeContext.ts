@@ -36,7 +36,7 @@ import type { Workspace } from "../core/workspace.js";
 import type { AppState, Decision, DraftInfo, Lens, PartialView, Permission, Permissions, SessionUser, Style } from "../shared/types.js";
 import { CANNOT_FILTER } from "../shared/hidingWords.js";
 import { PERMISSION_INFO } from "../shared/permissions.js";
-import { Auth, decide, defaultLensFor, heldPermissions, OPEN_PATHS, permissions, readableAsCode, ruleOf, signedOutWho, type AuthOptions, type Who } from "./auth.js";
+import { actingAs, Auth, decide, defaultLensFor, heldPermissions, OPEN_PATHS, permissions, readableAsCode, ruleOf, signedOutWho, type AuthOptions, type Who } from "./auth.js";
 import { audienceOf } from "./audience.js";
 import { TestSession } from "./testSession.js";
 import { canOpenHere, type Opener } from "./openLocal.js";
@@ -257,6 +257,13 @@ export function state(
     ...(sight && isVisibleModel(src) ? { partial: { role: sight.rule.name, ...(sel?.marks ?? src.marks) } } : {}),
     ...(audience ? { audience } : {}),
   };
+}
+
+/** Who asks, with the role they have in this project now and not when the request began: for asking again after a wait. */
+export function actingNow(ctx: Ctx, c: Context): Who {
+  const w = ctx.who(c);
+  if (!w.user) return w;
+  return actingAs(w, ctx.auth.roleAndRule(w.user.name, ctx.projectId ?? null, ctx.project.root)?.role ?? null);
 }
 
 // ---------------------------------------------------------------- request body helpers

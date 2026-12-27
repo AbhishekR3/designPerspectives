@@ -299,6 +299,8 @@ export const ROUTE_RULES: Record<string, Action> = {
   // and accepts what people answered, so its handler also asks for `draft.create` and `draft.edit` (routes/import.ts)
   "PUT /api/import/interview/answers": "import",
   "POST /api/import/interview/build": "import",
+  // routes/digests.ts: building the digests of the main model from the code (the GETs change nothing)
+  "POST /api/digests/build": "import",
   // routes/bmo.ts: the settings are the hub permission `bmo.settings`; a run is `bmo.run` (a task that writes needs its draft right too)
   "PUT /api/bmo/settings": "bmo.settings",
   // Wave 25a: the project's "not a secret" list and the Test per route are BMO settings too

@@ -46,8 +46,9 @@ import path from "node:path";
 import { cleanRel } from "../core/codeFiles.js";
 import { atomicWrite, isObj, stableJson } from "../core/util.js";
 import { builtFor } from "../shared/hidingWords.js";
-import { ensureImportGitignore, importDir } from "../import/intake.js";
+import { importDir } from "../import/intake.js";
 import { parseInterviewData, type InterviewForPrompt } from "../import/interviewPrompt.js";
+import { openImportFolder } from "../import/plainFolder.js";
 import type { HandoffManifest } from "../shared/types.js";
 import { BmoError, promptHash, type Backend } from "./backend.js";
 import { FOUND_PIECES_MAX, type FoundPiece } from "./codeExcerpts.js";
@@ -73,57 +74,30 @@ export const handoffDir = (projectDir: string): string => path.join(importDir(pr
 /** BMO's own handoff folder of a project (BMO_HANDOFF_FOLDER). */
 export const bmoHandoffDir = (projectDir: string): string => path.join(handoffDir(projectDir), "bmo");
 
-/**
- * Check each of `dirs` (from the top down): one that exists must be a real folder (not a link, not a file), else
- * `BmoError("refused")` with what `refused` says of it. `make`: create the missing ones (one level at a time, never through a
- * link) and make sure `architecture/import/.gitignore` lists the handoff folder, before anything is written in it. Returns the
- * last one, or null when one does not exist (and `make` is false).
- */
-function openPlainDir(root: string, dirs: readonly string[], make: boolean, refused: (folder: string) => string): string | null {
-  for (const d of dirs) {
-    let st: fs.Stats | null = null;
-    try {
-      st = fs.lstatSync(d);
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-    }
-    if (st && (st.isSymbolicLink() || !st.isDirectory())) throw new BmoError("refused", refused(path.relative(root, d).split(path.sep).join("/")));
-    if (!st) {
-      if (!make) return null;
-      fs.mkdirSync(d);
-    }
-    if (make && d === importDir(root)) ensureImportGitignore(d);
-  }
-  return dirs.at(-1)!;
-}
+const refusedAs =
+  (say: (folder: string) => string) =>
+  (folder: string): BmoError =>
+    new BmoError("refused", say(folder));
 
-/**
- * `architecture/`, above every folder dp writes a prompt to. One that is itself a link is the project's own choice, and dp follows it;
- * what it leads to must be a folder. Returns false when there is none (and `make` is false).
- */
-function openArchitecture(root: string, make: boolean, refused: (folder: string) => string): boolean {
-  const dir = path.join(root, "architecture");
-  if (fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) return true;
-  // A file, or a link to nothing: `mkdir` would only say that something is there.
-  if (fs.lstatSync(dir, { throwIfNoEntry: false })) throw new BmoError("refused", refused("architecture"));
-  if (make) fs.mkdirSync(dir, { recursive: true });
-  return make;
-}
+/** The Import page's handoff folder, for writing (`make`) and for reading: `import/` and `handoff/` must be plain folders (`plainFolder.ts`). */
+export const openHandoffDir = (projectDir: string, make: boolean): string | null =>
+  openImportFolder(
+    projectDir,
+    ["handoff"],
+    make,
+    refusedAs(
+      (folder) => `${folder} is a link or a file, not a plain folder of this project, so dp writes no prompt there and reads no answer from it. Make it a plain folder, then create the prompt again.`,
+    ),
+  );
 
-/** The Import page's handoff folder, for writing (`make`) and for reading: `openPlainDir` of `import/` and `handoff/`. */
-export function openHandoffDir(projectDir: string, make: boolean): string | null {
-  const root = path.resolve(projectDir);
-  const refused = (folder: string): string =>
-    `${folder} is a link or a file, not a plain folder of this project, so dp writes no prompt there and reads no answer from it. Make it a plain folder, then create the prompt again.`;
-  return openArchitecture(root, make, refused) ? openPlainDir(root, [importDir(root), handoffDir(root)], make, refused) : null;
-}
-
-/** BMO's handoff folder: `openPlainDir` of every folder below `architecture/`. */
-export function openBmoHandoffDir(projectDir: string, make: boolean): string | null {
-  const root = path.resolve(projectDir);
-  const refused = (folder: string): string => `${folder} must be a plain folder (not a link or a file), so BMO writes no handoff there.`;
-  return openArchitecture(root, make, refused) ? openPlainDir(root, [importDir(root), handoffDir(root), bmoHandoffDir(root)], make, refused) : null;
-}
+/** BMO's handoff folder: every folder below `architecture/` must be a plain one. */
+export const openBmoHandoffDir = (projectDir: string, make: boolean): string | null =>
+  openImportFolder(
+    projectDir,
+    ["handoff", "bmo"],
+    make,
+    refusedAs((folder) => `${folder} must be a plain folder (not a link or a file), so BMO writes no handoff there.`),
+  );
 
 /** Far more than what one prompt is told can take (`ANSWERS_MAX`, five texts of the general context, some file names). */
 const TOLD_MAX_BYTES = 1024 * 1024;

@@ -259,6 +259,10 @@ export const READ_FILTERS: Readonly<Record<string, ReadFilter>> = {
   "POST /api/import/review/items/:key{.+}": "whole",
   "POST /api/import/review/verify": "whole",
   "POST /api/import/scan": "whole",
+  // Digests tell what the code of each part holds (routes/digests.ts).
+  "GET /api/digests": "whole",
+  "GET /api/digests/:id": "whole",
+  "POST /api/digests/build": "whole",
   "GET /api/testing": "whole",
   "PUT /api/testing/breakpoints": "whole",
   "DELETE /api/testing/calls": "whole",

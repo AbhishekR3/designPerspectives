@@ -3695,6 +3695,126 @@ export interface ImportOverview {
   bmoSize: { cost: number | null } | null;
 }
 
+// ------------------------------------------------------------------ digests (COD-13, Wave 22)
+
+/** The parts that have a digest: containers (C2) and components (C3) of the main model. */
+export type DigestLevel = Extract<ScanLevel, "c2" | "c3">;
+
+/**
+ * Where a digest stands. `none`: never built. `current`: the code, the code paths and the scan facts are as they were. `closed`: it names a
+ * path that dp may not open any more, so nothing of it is shown or sent. `unreadable`: a file is there that is no digest dp can read.
+ * `not-checked`: dp cannot say, or did not get to it in time; never `current` then.
+ */
+export type DigestState = "none" | "current" | "changed" | "closed" | "unreadable" | "not-checked";
+
+/** What is different since a digest was built. */
+export interface DigestChange {
+  /** Files whose text changed, that are new, and that are gone. */
+  changed: number;
+  added: number;
+  gone: number;
+  /** The first of them, in path order. */
+  paths: string[];
+  /** False: dp did not compare every file, so there can be more. */
+  counted: boolean;
+  /** Something changed among the files that a digest of very many files counts and does not name. */
+  unnamed: boolean;
+  /** The number of docs, data files, or tests and samples there changed. */
+  others: boolean;
+  /** The part has other code paths now. */
+  codePaths: boolean;
+  /** The last code scan says something else about the part. */
+  facts: boolean;
+  /** Another version of dp made it, which finds other things in the same files. */
+  reader: boolean;
+  /** Of a container: how many parts inside are out of date, and how many have no digest. */
+  inside: number;
+  missing: number;
+}
+
+/** A summary that BMO wrote for a digest. */
+export interface DigestSummary {
+  state: "proposed" | "accepted";
+  by?: string;
+  at?: string;
+  /** It was written for an earlier state of the digest. */
+  outOfDate?: boolean;
+}
+
+/** One part of the model and its digest. A container's is put together from its own and those of the parts inside. */
+export interface DigestRow {
+  id: string;
+  name: string;
+  level: DigestLevel;
+  /** The container of a component, the system of a container. */
+  parent: string | null;
+  /** Its code paths in the model. */
+  paths: string[];
+  /** How many code files the digest was made from; null without one. */
+  files: number | null;
+  /** The day it was built (YYYY-MM-DD; of a container: the oldest of those it is put together from); null without one. */
+  built: string | null;
+  /** It was built on this computer: only then can an answer of BMO cite it as a fact. */
+  here: boolean;
+  state: DigestState;
+  /** Why, in words; "" when there is nothing to say. */
+  why: string;
+  /** With the state `changed`. */
+  changed?: DigestChange;
+  summary: DigestSummary | null;
+}
+
+/** Where `MAP.md` stands. */
+export interface DigestMapState {
+  state: Extract<DigestState, "none" | "current" | "changed" | "not-checked">;
+  why: string;
+}
+
+/** Files of a part that is no longer in the model. */
+export interface GoneDigest {
+  /** Its ID; the name of its files when no record says it. */
+  id: string;
+  /** Names of files in `architecture/import/digests/`. */
+  files: string[];
+  /** One of them is an accepted summary, which dp never removes. */
+  summary: boolean;
+}
+
+/** `GET /api/digests` */
+export interface DigestsResponse {
+  rows: DigestRow[];
+  map: DigestMapState;
+  gone: GoneDigest[];
+  /** Containers and components without code paths, which can have no digest. */
+  noCode: number;
+  /** How many of `rows` are out of date, and how many dp did not check. */
+  changed: number;
+  notChecked: number;
+  /** Why dp cannot look at the digests, or at the code, at all. */
+  problem?: string;
+}
+
+/** `GET /api/digests/:id`: the row, and the digest as Markdown, or null where nothing may be shown. */
+export interface DigestResponse extends DigestRow {
+  markdown: string | null;
+}
+
+/** What a build did. */
+export interface DigestBuildResult {
+  /** The IDs whose digest is new or has other contents now, and those that were built again with the same. */
+  built: string[];
+  unchanged: string[];
+  /** The IDs of the digests that were removed, because the part is gone from the model. */
+  removed: string[];
+  refused: { id: string; why: string }[];
+  /** Files of parts that are gone which dp leaves: accepted summaries, and files that somebody changed. */
+  gone: GoneDigest[];
+  /** Code files that dp could not read. */
+  notRead: number;
+  /** What else there is to say, such as why the digests do not count as built on this computer. */
+  notes: string[];
+}
+
 // ------------------------------------------------------------------ the guided import interview (COD-17, Wave 15a)
 
 export const INTERVIEW_LEVELS = ["c1", "c2", "c3"] as const;

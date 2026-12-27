@@ -190,7 +190,7 @@ import { listsHere } from "../audience.js";
 import { canOpenHere } from "../openLocal.js";
 import { chatsOf, registerBmoConversations, turnRef, type Asked } from "./bmoConversations.js";
 import { knownRuleAnywhere, ruleAnywhere, whoOf, type HubCtx } from "./hub.js";
-import { HttpError, objBody, type Ctx } from "../routeContext.js";
+import { actingNow, HttpError, objBody, type Ctx } from "../routeContext.js";
 import { intoCards, needCards, needCardsTask, putOnCards } from "./bmoCards.js";
 
 /** A read-only server and the command backend: the run writes the prompt's files in the project before the program starts. */
@@ -625,9 +625,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     const dotKey = (): string => ctx.dotPaths.rule().key;
     const dots = from.view.code.dots?.key ?? dotKey();
     return () => {
-      const w = who(c);
-      const role = ctx.auth.roleAndRule(w.user?.name, ctx.projectId ?? null, project.root)?.role ?? null;
-      const why = decide("bmo.run", w.user ? actingAs(w, role) : w, "main");
+      const why = decide("bmo.run", actingNow(ctx, c), "main");
       if (why) throw new HttpError(403, why);
       const now = sightNow(c)();
       if (now === undefined || shownKey(now, from) !== saw) throw new HttpError(409, new SightChanged("search").message);

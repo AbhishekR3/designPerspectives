@@ -26,6 +26,7 @@ import { registerReference } from "./routes/reference.js";
 import { registerReviews } from "./routes/reviews.js";
 import { registerComments } from "./routes/comments.js";
 import { registerDecisions } from "./routes/decisions.js";
+import { registerDigests } from "./routes/digests.js";
 import { registerDrafts } from "./routes/drafts.js";
 import { registerCredentials, registerHub, type HubCtx } from "./routes/hub.js";
 import { registerBmo } from "./routes/bmo.js";
@@ -153,6 +154,7 @@ export function buildApp(root: string, opts: ServerOptions & { hub?: boolean } =
   registerFindings(app, ctx); // the findings of the version shown, and their acknowledgements (Wave 6)
   registerContracts(app, ctx); // the contracts of the version shown, and what was marked as checked (Wave 13)
   registerMetrics(app, ctx); // GET only: coupling and cycles of the version shown (Wave 7)
+  registerDigests(app, ctx); // what the code of each container and component of main holds (Wave 22)
   registerCharacteristics(app, ctx); // GET only: the needed and current stars of the version shown (Wave 9)
   registerNotices(app, ctx); // GET only: the person's notices (Wave 34), read from main whatever version is shown
   registerReference(app, ctx);

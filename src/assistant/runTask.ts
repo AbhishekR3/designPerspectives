@@ -68,7 +68,8 @@ import { rolesFor } from "../core/roles.js";
 import { readRules } from "../core/rules/settings.js";
 import { readIntake } from "../import/intake.js";
 import type { InterviewForPrompt } from "../import/interviewPrompt.js";
-import { readEvidence } from "../import/scan.js";
+import { isFactOpen, openOnly, openPaths } from "../import/openOnly.js";
+import { readEvidence, type Fact } from "../import/scan.js";
 import { HIDDEN_NOT_CHECKED, NEEDS_WHOLE } from "../shared/hidingWords.js";
 import { contractListText } from "../shared/contractText.js";
 import { CHOSEN_RULES, isGap, RULE_IDS } from "../shared/rules.js";
@@ -1038,10 +1039,15 @@ function extrasFor(
     }
   }
   // Scan facts about the code paths (dp's own scan; only when the lens shows code). The scan read the whole code folder, so a person with a rule gets none.
-  if (o.facts && paths.length && showsCode && !env.sight) {
+  // A path that was closed after the scan is closed here too (COD-03), and when dp cannot read what is closed, no fact goes in.
+  const rules = o.facts && paths.length && showsCode && !env.sight ? (gate ?? fileGate(env)) : null;
+  if (rules && !("problem" in rules)) {
     const ev = readEvidence(env.project.root);
+    const open = openPaths(rules.intake, rules.ignore);
     const under = (p: string) => paths.some((r) => p === r || p.startsWith(`${r}/`));
-    const facts = (ev?.facts ?? []).filter((f) => under(f.path)).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    // A file by the file gate too: its name, and where a link leads.
+    const mayName = (f: Fact) => isFactOpen(open, f) && (f.kind === "component-dir" || rules.gate.closedBy(f.path) === null);
+    const facts = (ev ? openOnly(ev, rules.intake).facts : []).filter((f) => under(f.path) && mayName(f)).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     if (facts.length) out.facts = facts.filter((f) => !o.files?.skip?.(f.path)).map((f) => ({ ...factItem(f.id, factLine(f), f.path), of: ownerOf(f.path) }));
     if (!out.facts?.length) delete out.facts;
   }
