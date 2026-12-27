@@ -5019,6 +5019,8 @@ export interface BmoSummaryMade {
   text: string;
   /** It is kept: what accepting or discarding it takes (`POST /api/digests/:id/summary`). */
   hash?: string;
+  /** The summary in the project's files that accepting this one would take the place of; null: there is none, or this one is not kept. */
+  accepted: DigestSummaryText | null;
   /** It is not kept, and why, in a sentence. */
   notKept?: string;
 }

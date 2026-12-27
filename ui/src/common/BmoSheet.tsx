@@ -34,6 +34,8 @@ import { BmoHandoffSteps, type KeptReplies } from "./BmoHandoff";
 import { BmoProposal } from "./BmoProposal";
 import { noRepeat } from "./bmoTurnsText";
 import { importByAgent, inParts, lostText, splitReason } from "./importPartsText";
+import { onPage } from "./digestsText";
+import { PreviewWait } from "./PreviewWait";
 import { isTooLarge, RequestSize } from "./RequestSize";
 import { ALWAYS_HIDDEN_TEXT, alwaysHidden, choiceAfter, itemText } from "./maskedText";
 import { llmMode } from "./bmoConnect";
@@ -92,6 +94,8 @@ interface Props {
   endName?(id: string): string;
   /** More to offer under a refusal. */
   refusedActions?(detail: string): ReactNode;
+  /** No preview: dp refused to build it. Called once for each refusal. */
+  onRefused?(): void;
   /** An answer for the questions of the guided import: to the first of them. The sheet closes first. */
   onGoTo?(section: string, page: string): void;
   /** The person took the other way to an LLM, and the page has steps of its own for it (the guided import): the page draws again. */
@@ -124,6 +128,7 @@ export function BmoSheet({
   heading,
   endName,
   refusedActions,
+  onRefused,
   onGoTo,
   onRerouted,
   reviewTools,
@@ -194,6 +199,11 @@ export function BmoSheet({
   if (phase.name === "preview" || phase.name === "running") for (const t of phase.preview.pickableThreads ?? []) seen.current.set(t.id, t);
   if (phase.name === "preview" || phase.name === "running") for (const f of phase.preview.pickableLocalFiles ?? []) seenLocal.current.set(f.path, f);
   const togglePick = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const refusedRef = useRef(onRefused);
+  refusedRef.current = onRefused;
+  useEffect(() => {
+    if (phase.name === "refused") refusedRef.current?.();
+  }, [phase]);
   const doneRef = useRef(onDone);
   doneRef.current = onDone;
   const reported = useRef<BmoRunResult | null>(null);
@@ -228,6 +238,7 @@ export function BmoSheet({
   // The guided import says what is wrong once, in plain words where it has them, and asks again: there is no agent here to paste errors to.
   const plain = !!request.into;
   const problem = phase.name === "failed" && plain ? phase.problem : null;
+  const noDigest = phase.name === "refused" && phase.detail.includes(SUMMARY_FROM);
   const errors = phase.name !== "failed" || problem ? [] : phase.errors.slice(plain ? 1 : 0);
   // What the person's own agent wrote and dp did not keep is still theirs: the steps stay, with the reply in its box.
   const notKept = phase.name === "done" && phase.result.output === "import-part" && phase.result.conversation?.stored === false;
@@ -265,9 +276,9 @@ export function BmoSheet({
         </div>
       )}
       {status && !blocked && mode !== "connect" && phase.name === "loading" && (
-        <p className="muted" data-testid="bmo-preview-loading">
+        <PreviewWait className="muted" testId="bmo-preview-loading">
           Building the prompt…
-        </p>
+        </PreviewWait>
       )}
       {status && !blocked && mode !== "connect" && phase.name === "refused" && (
         <>
@@ -275,10 +286,10 @@ export function BmoSheet({
           <div role="alert">
             <Explainer
               status={status}
-              reason={importByAgent(phase.detail) ?? (request.turn !== undefined && request.task !== "ask" ? inParts(phase.detail) : phase.detail)}
+              reason={importByAgent(phase.detail) ?? (noDigest ? onPage(phase.detail) : request.turn !== undefined && request.task !== "ask" ? inParts(phase.detail) : phase.detail)}
               permissions={permissions}
               handoffNote={handoffNote}
-              noSettings={phase.detail.includes(SUMMARY_FROM)}
+              noSettings={noDigest}
             />
           </div>
           {refusedActions?.(phase.detail)}

@@ -4,7 +4,7 @@
  * wrote, so it is no Markdown and no link, and the Markdown of a digest opens nothing.
  */
 
-import { useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import * as words from "../../../src/shared/digestWords";
 import { noRepeat } from "../common/bmoTurnsText";
 import { confirmDialog } from "../common/dialogs";
@@ -12,7 +12,7 @@ import * as text from "../common/digestsText";
 import { Icon } from "../common/icons";
 import { Markdown } from "../common/Markdown";
 import { plainPermissions } from "../common/permissionText";
-import { useDigest, type DigestApi } from "../hooks/useDigest";
+import { useDigest, type DigestApi, type SummaryDecision } from "../hooks/useDigest";
 import { Modal } from "../panels/formParts";
 import { LLM_OFF, type AppState, type BmoStatus, type BmoSummaryMade, type DigestResponse, type DigestRow, type DigestState, type DigestSummaryText } from "../types";
 import { NEEDS_LLM_BADGE } from "./importBadges";
@@ -41,14 +41,14 @@ export function DigestDialog({
   row: DigestRow;
   state: AppState;
   bmo: BmoStatus | null;
-  /** Another one when the sheet over this dialog changed the summary. */
+  /** Another one when the sheet over this dialog changed the summary, or a build ended. */
   changes: number;
   onDecided(): void;
   /** Ask BMO for a summary. */
   onAsk(): void;
   onClose(): void;
 }) {
-  const digest = useDigest(row.id, changes, onDecided);
+  const digest = useDigest(row, changes, onDecided);
   const { got, error } = digest;
   const about = got && text.aboutText(got);
   return (
@@ -132,28 +132,17 @@ function Summaries({
   const may = canDecideSummary(state);
   const box = useRef<HTMLDivElement>(null);
   const pressed = useRef(false);
-  // Its buttons go with a summary. They never pass to another one: a second press must not decide about a text that nobody has read.
+  // Its buttons go with a summary, and the focus never passes to those of another one.
   useLayoutEffect(() => {
     if (!pressed.current || busy !== null) return;
     pressed.current = false;
     if (!document.activeElement || document.activeElement === document.body) ((refused === null && after?.current) || box.current)?.focus();
   }, [busy, refused, after]);
-  const button = (what: "accept" | "discard" | "remove", label: string, hash: string, className?: string) => (
-    <button
-      className={className}
-      onClick={() => {
-        if (busy !== null) return;
-        pressed.current = true;
-        void decide(what, hash);
-      }}
-      onKeyDown={noRepeat}
-      aria-busy={busy === what}
-      aria-disabled={(busy !== null && busy !== what) || undefined}
-      data-testid={`digest-summary-${what}`}
-    >
-      {label}
-    </button>
-  );
+  const choose = (what: SummaryDecision, hash: string) => {
+    if (busy !== null) return;
+    pressed.current = true;
+    void decide(what, hash);
+  };
   const remove = async (hash: string) => {
     if (busy !== null) return;
     const yes = await confirmDialog({
@@ -162,11 +151,9 @@ function Summaries({
       confirmLabel: "Remove",
       danger: true,
     });
-    if (!yes) return;
-    pressed.current = true;
-    void decide("remove", hash);
+    if (yes) choose("remove", hash);
   };
-  // Keys with their kind: an accepted summary would else be drawn into the place of the proposal it was, and get its button and the focus with it.
+  // Keys with their kind: an accepted summary would else be drawn into the place of the proposal it was, and get its buttons and the focus with it.
   return (
     <div className="import-summaries" ref={box} tabIndex={-1} role="group" aria-label={`Summary of ${name}`} data-testid="digest-summaries">
       <p className={digest.done ? "small" : "visually-hidden"} role="status" data-testid="digest-summary-said">
@@ -185,14 +172,7 @@ function Summaries({
           digestState={digestState}
           testId="digest-accepted"
           // While another one waits, that one is decided first.
-          actions={
-            may &&
-            !proposal && (
-              <button onClick={() => void remove(accepted.hash)} aria-busy={busy === "remove"} aria-disabled={(busy !== null && busy !== "remove") || undefined} data-testid="digest-summary-remove">
-                Remove…
-              </button>
-            )
-          }
+          actions={may && !proposal && <DecideButtons busy={busy} buttons={[{ what: "remove", label: "Remove…" }]} onPress={() => void remove(accepted.hash)} />}
         >
           <p className="muted small">{words.acceptedWords(accepted.by, accepted.at)}.</p>
         </OneSummary>
@@ -206,10 +186,14 @@ function Summaries({
           testId="digest-proposal"
           actions={
             may && (
-              <>
-                {button("accept", "Accept", proposal.hash, "primary")}
-                {button("discard", "Discard", proposal.hash)}
-              </>
+              <DecideButtons
+                busy={busy}
+                buttons={[
+                  { what: "accept", label: "Accept", primary: true },
+                  { what: "discard", label: "Discard" },
+                ]}
+                onPress={(what) => choose(what, proposal.hash)}
+              />
             )
           }
         >
@@ -228,6 +212,40 @@ function Summaries({
       )}
     </div>
   );
+}
+
+/**
+ * The buttons of one summary. They take no press while they are new: they can come into the place of the buttons of another summary between the two
+ * presses of a double click, and nobody has read the new one by then. They keep their names and the focus meanwhile.
+ */
+function DecideButtons({
+  busy,
+  buttons,
+  onPress,
+}: {
+  busy: SummaryDecision | null;
+  buttons: readonly { what: SummaryDecision; label: string; primary?: true }[];
+  onPress(what: SummaryDecision): void;
+}) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const wait = setTimeout(() => setReady(true), text.BUTTONS_WAIT_MS);
+    return () => clearTimeout(wait);
+  }, []);
+  return buttons.map(({ what, label, primary }) => (
+    <button
+      key={what}
+      className={primary && "primary"}
+      // `detail`: which press of a row of quick ones it is; 0 by keyboard.
+      onClick={(e) => ready && e.detail <= 1 && onPress(what)}
+      onKeyDown={noRepeat}
+      aria-busy={busy === what}
+      aria-disabled={!ready || (busy !== null && busy !== what) || undefined}
+      data-testid={`digest-summary-${what}`}
+    >
+      {label}
+    </button>
+  ));
 }
 
 function OneSummary({
@@ -270,16 +288,14 @@ export function SummaryAnswer({
   row,
   state,
   onDecided,
-  next,
-  onNext,
+  round,
 }: {
   made: BmoSummaryMade;
   row: DigestRow;
   state: AppState;
   onDecided(): void;
-  /** The next part; null: none is left. Left out where dp keeps no answer of this person: there is nothing to go through then. */
-  next?: { row: DigestRow; left: number } | null;
-  onNext(row: DigestRow): void;
+  /** Left out where dp keeps no answer of this person: there is nothing to go through then. */
+  round?: Round;
 }) {
   const nextButton = useRef<HTMLButtonElement>(null);
   return (
@@ -296,36 +312,60 @@ export function SummaryAnswer({
           </p>
         </>
       ) : (
-        <KeptAnswer made={{ text: made.text, hash: made.hash }} row={row} state={state} onDecided={onDecided} after={nextButton} />
+        <KeptAnswer made={{ ...made, hash: made.hash }} row={row} state={state} onDecided={onDecided} after={nextButton} />
       )}
-      {next && (
-        <div className="row wrap">
-          <NextButton next={next.row} onNext={onNext} ref={nextButton} />
-          <span className="muted small">{text.leftText(next.left)}</span>
-        </div>
-      )}
-      {next === null && (
-        <p className="muted small" data-testid="digest-none-left">
-          {text.NONE_LEFT}
-        </p>
-      )}
+      {round && <NextPart {...round} ref={nextButton} />}
     </div>
   );
 }
 
-export function NextButton({ next, onNext, ref }: { next: DigestRow; onNext(row: DigestRow): void; ref?: RefObject<HTMLButtonElement | null> }) {
+/** Going from part to part: what comes after the one in the sheet. */
+export interface Round {
+  /** Null: none is left. */
+  next: { row: DigestRow; left: number } | null;
+  /** Why none is. */
+  none: string;
+  onNext(row: DigestRow): void;
+}
+
+export function NextPart({ next, none, onNext, ref }: Round & { ref?: RefObject<HTMLButtonElement | null> }) {
+  if (!next)
+    return (
+      <p className="muted small" data-testid="digest-none-left">
+        {none}
+      </p>
+    );
   return (
-    <button ref={ref} onClick={() => onNext(next)} onKeyDown={noRepeat} data-testid="digest-next">
-      Next: {next.name}
-    </button>
+    <div className="row wrap">
+      <button ref={ref} onClick={() => onNext(next.row)} onKeyDown={noRepeat} data-testid="digest-next">
+        Next: {next.row.name}
+      </button>
+      <span className="muted small">{text.leftText(next.left)}</span>
+    </div>
   );
 }
 
-function KeptAnswer({ made, row, state, onDecided, after }: { made: { text: string; hash: string }; row: DigestRow; state: AppState; onDecided(): void; after: RefObject<HTMLElement | null> }) {
-  const digest = useDigest(row.id, 0, onDecided);
-  const { got, busy, done, refused } = digest;
-  // The person decides about the answer above. What is there now shows once that is done, or was refused because it is another one.
+function KeptAnswer({ made, row, state, onDecided, after }: { made: BmoSummaryMade & { hash: string }; row: DigestRow; state: AppState; onDecided(): void; after: RefObject<HTMLElement | null> }) {
+  const digest = useDigest(row, 0, onDecided);
+  const { got, error, busy, done, refused } = digest;
+  // The person decides about the answer, and is told with it what it would replace. What is there now shows once that is done, or was refused because
+  // it is another one.
   const settled = busy === null && (done !== null || refused !== null) ? got : null;
-  const of = settled ?? { accepted: got?.accepted ?? null, proposal: { text: made.text, hash: made.hash, by: null, at: "", outOfDate: false, model: null, fresh: true as const } };
-  return <Summaries name={row.name} of={of} digestState={got?.state ?? row.state} digest={digest} state={state} after={after} />;
+  const of = settled ?? { accepted: made.accepted, proposal: { text: made.text, hash: made.hash, by: null, at: "", outOfDate: false, model: null, fresh: true as const } };
+  const now = settled && (settled.proposal ?? settled.accepted);
+  return (
+    <>
+      {error !== null && (
+        <p className="error-text" role="alert" data-testid="digest-look-failed">
+          {text.notReadAgainText(error)}
+        </p>
+      )}
+      <Summaries name={row.name} of={of} digestState={got?.state ?? row.state} digest={digest} state={state} after={after} />
+      {now && now.text !== made.text && (
+        <p className="small" data-testid="digest-other-answer">
+          {text.OTHER_THAN_ANSWER}
+        </p>
+      )}
+    </>
+  );
 }

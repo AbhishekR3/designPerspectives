@@ -131,11 +131,19 @@ export function waitingText(rows: readonly Pick<DigestRow, "summary">[], mine: b
 }
 
 export const REPLACES = "Accepting it puts it in place of the accepted summary.";
+/** How long the buttons of a summary wait once they are there, in milliseconds. The second press of a double click lands on a text that nobody has read. */
+export const BUTTONS_WAIT_MS = 1_000;
 export const DECIDED: Readonly<Record<"accept" | "discard" | "remove", string>> = {
   accept: "Accepted. The summary is in the project's files now, and BMO gets it with the digest.",
   discard: "Discarded. The summary that waited is gone.",
   remove: "Removed. The accepted summary is not in the project's files any more.",
 };
+/** Nothing of a decision shows any more, and it was refused. `why`: a sentence. */
+export const notDecidedText = (name: string, what: "accept" | "discard" | "remove", why: string): string =>
+  `The summary of ${name} was not ${{ accept: "accepted", discard: "discarded", remove: "removed" }[what]}. ${why}`;
+export const notReadAgainText = (why: string): string => `dp could not look at what is there now: ${why}`;
+/** In BMO's sheet, once the summary above its answer is another one than the answer. */
+export const OTHER_THAN_ANSWER = "Below is still what BMO answered you just now. It is not the summary that dp has now.";
 export const MAY_NOT_DECIDE = "You can read it. Accepting or discarding it changes the project's files.";
 
 /** Who asked for a summary that waits, when, and which model wrote it. `when`: the time in words. */
@@ -156,17 +164,28 @@ export function cannotAsk(r: Pick<DigestRow, "state" | "here">, otherVersion: bo
   return r.here ? null : ASK_NOT_HERE;
 }
 
+type RoundRow = Pick<DigestRow, "id" | "state" | "here" | "summary">;
+/** Not asked about yet in this sitting, and without a summary, or with one that is out of date. */
+const isOpen = (r: RoundRow, from: string, asked: ReadonlySet<string>): boolean => r.id !== from && !asked.has(r.id) && (!r.summary || !!r.summary.outOfDate);
+
 /**
  * The part to ask about after `from`: the next one in the order of the list, and after the last from the top, that BMO can be asked about and that has
  * no summary, or one that is out of date. `asked`: those asked about in this sitting, which do not come again. `left`: how many there are with it.
  */
-export function nextToAsk<T extends Pick<DigestRow, "id" | "state" | "here" | "summary">>(rows: readonly T[], from: string, asked: ReadonlySet<string>): { row: T; left: number } | null {
+export function nextToAsk<T extends RoundRow>(rows: readonly T[], from: string, asked: ReadonlySet<string>): { row: T; left: number } | null {
   const at = rows.findIndex((r) => r.id === from) + 1;
-  const open = [...rows.slice(at), ...rows.slice(0, at)].filter((r) => r.id !== from && !asked.has(r.id) && cannotAsk(r, false) === null && (!r.summary || r.summary.outOfDate));
+  const open = [...rows.slice(at), ...rows.slice(0, at)].filter((r) => isOpen(r, from, asked) && cannotAsk(r, false) === null);
   return open.length ? { row: open[0]!, left: open.length } : null;
 }
 export const leftText = (n: number): string => `${words.counted(n, "more part")} to ask about. You see the prompt of each before it goes.`;
 export const NONE_LEFT = "No part is left to ask about now. The others have a summary, or you asked for one just now, or their digest has to be built first.";
+/** Why there is no next part. One that dp has not checked yet can be one to ask about. */
+export function noneLeftText(rows: readonly RoundRow[], from: string, asked: ReadonlySet<string>): string {
+  const n = rows.filter((r) => r.state === "not-checked" && isOpen(r, from, asked)).length;
+  return n ? `dp has not checked ${words.counted(n, "part")} yet, so there may be more to ask about. Close this and press “Look again”.` : NONE_LEFT;
+}
+/** A refusal of the server as this page says it: without the command for a terminal, since the button is right here. */
+export const onPage = (refusal: string): string => refusal.replace(/ \(dp digest [a-z]+\)/g, "");
 
 // ------------------------------------------------------------------ the list
 

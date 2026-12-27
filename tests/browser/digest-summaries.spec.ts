@@ -2,55 +2,35 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import type { Page } from "@playwright/test";
-import type { BmoRequest } from "../../src/assistant/backend.js";
 import { citedAnswer } from "../../src/assistant/fakeBackend.js";
 import { readProposal } from "../../src/import/digestSummaries.js";
 import * as words from "../../src/shared/digestWords.js";
-import { LLM_OFF, type DigestsResponse } from "../../src/shared/types.js";
+import { LLM_OFF } from "../../src/shared/types.js";
 import * as text from "../../ui/src/common/digestsText.js";
-import { accept, at, buildAll, codeFile, digestFile, openDigest, openDigests, propose } from "./digestsHelpers.js";
-import { callAs, confirmDialog, expect, ROLE_USERS, signIn, sizeTo, test, type Server } from "./fixtures.js";
-
-/** What the fake BMO says of each part: drawn as Markdown it would have slanted words and a piece of code. */
-const said = (id: string) => `It is what the digest of ${id} says, *no more*, as \`text\`; see https://example.org/${id}.`;
-const answer = (req: BmoRequest): string => {
-  const [ref, id] = /digest:([a-z0-9-]+):1\b/.exec(req.user)!;
-  return citedAnswer([{ text: said(id!), cites: [{ kind: "fact", ref }] }]);
-};
-const isRun = (r: { method(): string; url(): string }) => r.method() === "POST" && /\/api\/bmo\/run$/.test(r.url());
-const isDecision = (r: { method(): string; url(): string }) => r.method() === "POST" && r.url().endsWith("/summary");
-const isLook = (r: { method(): string; url(): string }) => r.method() === "GET" && r.url().endsWith("/api/digests");
-
-const summaryFile = (server: Server, id: string) => digestFile(server, `${id}.summary.md`);
-const sheet = (page: Page) => page.getByTestId("bmo-sheet");
-const dialog = (page: Page) => page.getByTestId("digest-dialog");
-const made = (page: Page) => page.getByTestId("digest-answer");
-const mark = (page: Page, id: string) => at.row(page, id).getByTestId("digest-summary-state");
-/** In the sheet while it is open, else in the digest below it, which has the same summary. */
-const button = (page: Page, what: "accept" | "discard" | "remove" | "next") =>
-  page
-    .getByRole("dialog")
-    .last()
-    .getByTestId(what === "next" ? "digest-next" : `digest-summary-${what}`);
-
-/** The parts of the demo that have a digest, in the order of the list. */
-const rowsOf = async (server: Server) => ((await (await fetch(`${server.url}api/digests`)).json()) as DigestsResponse).rows;
-/** An accepted summary for every part but these. */
-async function acceptAllBut(server: Server, ...ids: string[]): Promise<void> {
-  for (const { id } of await rowsOf(server)) if (!ids.includes(id)) accept(server, id, "A short text.");
-}
-
-/** From the list to the preview of one part. */
-async function askFor(page: Page, id: string): Promise<void> {
-  await openDigest(page, id);
-  await page.getByTestId("digest-summarise").click();
-  await expect(page.getByTestId("bmo-preview")).toBeVisible();
-}
-async function send(page: Page): Promise<void> {
-  await page.getByTestId("bmo-send").click();
-  await expect(made(page)).toBeVisible();
-}
+import {
+  accept,
+  acceptAllBut,
+  answer,
+  askFor,
+  at,
+  buildAll,
+  button,
+  codeFile,
+  dialog,
+  isDecision,
+  isLook,
+  isRun,
+  made,
+  mark,
+  openDigest,
+  openDigests,
+  propose,
+  said,
+  send,
+  sheet,
+  summaryFile,
+} from "./digestsHelpers.js";
+import { callAs, confirmDialog, expect, ROLE_USERS, signIn, sizeTo, test } from "./fixtures.js";
 
 test.use({ bmoFake: { answers: { "digest-summary": answer } } });
 
@@ -154,6 +134,7 @@ test("in the digest: a summary that waits is accepted in place of the accepted o
   await expect(page.getByTestId("digest-accepted")).toContainText("The old text.");
   await expect(page.getByTestId("digest-accepted")).toContainText(words.acceptedWords("Grace", "2026-12-02"));
 
+  await expect(button(page, "accept")).toBeEnabled();
   await button(page, "accept").focus();
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("digest-summary-said")).toHaveText(text.DECIDED.accept);
@@ -184,7 +165,7 @@ test("a summary that was written again meanwhile is not decided about: dp says s
   propose(server, "payments-service", "The text that the person read.");
   await openDigests(page);
   await openDigest(page, "payments-service");
-  await expect(button(page, "accept")).toBeVisible();
+  await expect(button(page, "accept")).toBeEnabled();
   propose(server, "payments-service", "Another text.");
   await button(page, "accept").focus();
   await page.keyboard.press("Enter");
@@ -210,10 +191,17 @@ test("a summary that was written again meanwhile is not decided about: dp says s
   await button(page, "discard").click();
   await expect(made(page).getByTestId("digest-summary-refused")).toHaveText(words.SUMMARY_OTHER);
   await expect(made(page).getByTestId("digest-proposal")).toContainText("One more text.");
+  // Below it is still what BMO answered this person.
+  await expect(page.getByTestId("digest-other-answer")).toHaveText(text.OTHER_THAN_ANSWER);
+  await expect(sheet(page).getByTestId("bmo-cited-answer")).toContainText("It is what the digest of statement-job says");
   // It is to be looked at: the focus is on it, not on the way to the next part.
   await expect(made(page).getByTestId("digest-summaries")).toBeFocused();
   await expect(made(page).getByTestId("digest-proposal")).toContainText("Asked for by Ada");
   expect(readProposal(server.root, "statement-job")?.text).toBe("One more text.");
+  // Accepted, it is still another one than the answer.
+  await button(page, "accept").click();
+  await expect(made(page).getByTestId("digest-accepted")).toContainText("One more text.");
+  await expect(page.getByTestId("digest-other-answer")).toHaveText(text.OTHER_THAN_ANSWER);
 });
 
 test("a summary is out of date once its digest was built again, and with its digest; Next comes to it", async ({ page, server }) => {
@@ -261,7 +249,9 @@ test("one that BMO cannot be asked about any more does not end the round: Next i
   await openDigest(page, "payments-service");
   fs.appendFileSync(codeFile(server, "payments/publisher.ts"), "\nexport const a = 1;\n");
   await page.getByTestId("digest-summarise").click();
-  await expect(sheet(page).getByRole("alert")).toContainText(words.notToSummarise("Payments Service", "changed"));
+  // The button is right here, so the page names no command for a terminal.
+  await expect(sheet(page).getByRole("alert")).toContainText('The digest of "Payments Service" is out of date. Build it again first: a summary is made from');
+  await expect(sheet(page)).not.toContainText("dp digest");
   await expect(page.getByTestId("bmo-send")).toHaveCount(0);
   // No setting of BMO would change that.
   await expect(page.getByTestId("bmo-settings-link")).toHaveCount(0);
@@ -300,17 +290,24 @@ test("a digest that came with the project is built here before BMO is asked abou
 
 test("what was decided in the digest is not said any more once BMO wrote another summary", async ({ page, server }) => {
   await buildAll(server);
-  propose(server, "payments-service", "A poor text.");
   await openDigests(page);
-  await openDigest(page, "payments-service");
-  await button(page, "discard").click();
-  const line = dialog(page).getByTestId("digest-summary-said");
-  await expect(line).toHaveText(text.DECIDED.discard);
-  await page.getByTestId("digest-summarise").click();
-  await send(page);
-  await page.getByTestId("bmo-close").click();
-  await expect(dialog(page).getByTestId("digest-proposal")).toContainText(said("payments-service"));
-  await expect(line).toBeEmpty();
+  for (const [id, what] of [
+    ["payments-service", "discard"],
+    ["statement-job", "accept"],
+  ] as const) {
+    propose(server, id, "A poor text.");
+    await openDigest(page, id);
+    await button(page, what).click();
+    const line = dialog(page).getByTestId("digest-summary-said");
+    await expect(line).toHaveText(text.DECIDED[what]);
+    await page.getByTestId("digest-summarise").click();
+    await send(page);
+    await expect(page.getByTestId("digest-other-answer")).toHaveCount(0);
+    await page.getByTestId("bmo-close").click();
+    await expect(dialog(page).getByTestId("digest-proposal")).toContainText(said(id));
+    await expect(line).toBeEmpty();
+    await page.keyboard.press("Escape");
+  }
 });
 
 test("a value that dp hid is listed and cannot be sent as it is", async ({ page, server }) => {
@@ -343,6 +340,7 @@ test("by keyboard alone: ask, send, accept, Next, and back to the row", async ({
   await expect(sheet(page)).toBeFocused();
   for (let i = 0; i < 6 && !(await button(page, "accept").evaluate((e) => e === document.activeElement)); i++) await page.keyboard.press("Tab");
   await expect(button(page, "accept")).toBeFocused();
+  await expect(button(page, "accept")).toBeEnabled();
   expect(await button(page, "accept").evaluate((e) => getComputedStyle(e).outlineStyle)).not.toBe("none");
   await page.keyboard.press("Enter");
   // Its button went away: the focus is on what comes next.

@@ -199,7 +199,7 @@ describe("an answer is kept as a proposal", () => {
     const r = await ok(run(architect));
     expect(r.answer.shown).toHaveLength(1);
     const { hash } = r.summary;
-    expect(r.summary).toEqual({ id: "orders", text: TEXT, hash: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(r.summary).toEqual({ id: "orders", text: TEXT, hash: expect.stringMatching(/^[0-9a-f]{64}$/), accepted: null });
     const kept = readProposal(project.root, "orders")!;
     expect(kept).toEqual({ text: TEXT, by: "architect", at: expect.stringMatching(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/), fingerprint: printOf(project), backend: "fake", model: null });
     expect(hash).toBe(summaryHash("proposed", kept));
@@ -251,6 +251,21 @@ describe("an answer is kept as a proposal", () => {
     expect([m.notKept, m.hash, readProposal(project.root, "orders")]).toEqual([words.SUMMARY_SAME, undefined, null]);
     fake.answer = says("Another one.");
     expect((await made(run(c))).hash).toBeTruthy();
+  });
+
+  it("with the answer comes the accepted summary that it would replace, as it is when the answer is written down", async () => {
+    const project = await built();
+    accept(project, { text: "The first." });
+    const { fake, c } = start(project);
+    // Accepted by somebody else while dp looks at the digest again.
+    fake.before = () => void (during.look = () => void accept(project, { text: "The second.", by: "Grace", fingerprint: "0".repeat(64) }));
+    const m = await made(run(c));
+    expect(m.accepted).toMatchObject({ text: "The second.", by: "Grace", at: DAY, outOfDate: true });
+    const one = (await ok(c.get("/api/digests/orders"))) as DigestResponse;
+    expect([m.accepted, m.hash]).toEqual([one.accepted, one.proposal!.hash]);
+    // Nothing would be replaced by one that is not kept.
+    fake.answer = says("***");
+    expect((await made(run(c))).accepted).toBeNull();
   });
 
   it("the newest answer stands in place of the one before", async () => {
@@ -401,7 +416,7 @@ describe("who may keep one, and the ways an answer comes in", () => {
     expect([m.notKept, m.text]).toEqual([words.SUMMARY_READ_ONLY, TEXT]);
     expect(holds(project.root, true)).toEqual(before);
     const { c } = start(project, { readOnly: true });
-    expect(await made(run(c))).toEqual({ id: "orders", text: TEXT, notKept: words.SUMMARY_READ_ONLY });
+    expect(await made(run(c))).toEqual({ id: "orders", text: TEXT, accepted: null, notKept: words.SUMMARY_READ_ONLY });
     const r = await c.post("/api/digests/orders/summary", { do: "accept", hash: "x" });
     expect(r.status).toBe(403);
     expect(fs.existsSync(proposalFile(project.root))).toBe(false);

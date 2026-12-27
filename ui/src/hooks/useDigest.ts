@@ -5,7 +5,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { errorMessage } from "../common/notify";
+import { notDecidedText } from "../common/digestsText";
+import { errorMessage, notify } from "../common/notify";
 import type { DigestResponse } from "../types";
 
 /** `remove`: the accepted summary, which is a file of the project; `discard`: the one that waits. */
@@ -26,7 +27,7 @@ export interface DigestApi {
 }
 
 /** `changes`: another one when something else changed this digest. `onDecided`: after each decision, also one that was refused. */
-export function useDigest(id: string, changes: number, onDecided: () => void): DigestApi {
+export function useDigest({ id, name }: { id: string; name: string }, changes: number, onDecided: () => void): DigestApi {
   const [got, setGot] = useState<DigestResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<SummaryDecision | null>(null);
@@ -34,9 +35,15 @@ export function useDigest(id: string, changes: number, onDecided: () => void): D
   const [refused, setRefused] = useState<string | null>(null);
   const underWay = useRef<AbortController | null>(null);
   const deciding = useRef(false);
+  /** What shows this digest is still there. */
+  const alive = useRef(false);
   const decided = useRef(onDecided);
   decided.current = onDecided;
 
+  useEffect(() => {
+    alive.current = true;
+    return () => void (alive.current = false);
+  }, []);
   const load = useCallback(async () => {
     underWay.current?.abort();
     const mine = new AbortController();
@@ -71,21 +78,24 @@ export function useDigest(id: string, changes: number, onDecided: () => void): D
       setRefused(null);
       try {
         const answer = await api.digestSummary(id, { do: what === "accept" ? "accept" : "discard", hash });
+        // Else dp looks again already, for something else that changed.
         if (!mine.signal.aborted) {
           setGot(answer);
-          setDone(what);
+          setError(null);
         }
+        setDone(what);
       } catch (e) {
-        if (!mine.signal.aborted) {
-          setRefused(errorMessage(e));
+        const why = errorMessage(e);
+        if (alive.current) {
+          setRefused(why);
           await load();
-        }
+        } else notify.error(notDecidedText(name, what, why));
       }
       deciding.current = false;
       setBusy(null);
       decided.current();
     },
-    [id, load],
+    [id, name, load],
   );
   return { got, error, busy, done, refused, decide };
 }

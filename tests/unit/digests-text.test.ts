@@ -319,6 +319,34 @@ describe("summaries", () => {
     expect(page.leftText(3)).toMatch(/^3 more parts to ask about\. /);
   });
 
+  it("where no part is left, says that some are not checked, as far as they would be ones to ask about", () => {
+    const rows = [row("a", "current"), row("b", "not-checked"), row("c", "not-checked"), ...withSummary([row("d", "not-checked")], ["d"], "accepted")];
+    const none = (from: string, ...asked: string[]) => page.noneLeftText(rows, from, new Set(asked));
+    expect(none("a")).toMatch(/^dp has not checked 2 parts yet, so there may be more/);
+    expect(none("a", "b")).toMatch(/^dp has not checked 1 part yet, /);
+    expect(none("c")).toMatch(/^dp has not checked 1 part yet, /);
+    expect([none("b", "c"), page.noneLeftText([row("a", "current"), row("b", "none")], "a", new Set())]).toEqual([page.NONE_LEFT, page.NONE_LEFT]);
+  });
+
+  it("a refusal names no command for a terminal on the page, and the rest of it stays", () => {
+    for (const state of [...STATES.filter((s) => s !== "current"), "not-here"] as const) {
+      const said = words.notToSummarise("x (y)", state as Exclude<DigestState, "current">);
+      expect(said, state).toContain("dp digest ");
+      const shown = page.onPage(said);
+      expect(shown, state).not.toContain("dp digest");
+      expect(shown, state).toMatch(/^[^ ].*x \(y\).* first(, then ask again)?: a summary is made from .*\.$/);
+      expect(shown).not.toMatch(/ {2}| [:,.]/);
+    }
+  });
+
+  it("a decision that nobody sees any more names the part, and what was not done", () => {
+    expect(["accept", "discard", "remove"].map((what) => page.notDecidedText("Orders", what as "accept", "Why."))).toEqual([
+      "The summary of Orders was not accepted. Why.",
+      "The summary of Orders was not discarded. Why.",
+      "The summary of Orders was not removed. Why.",
+    ]);
+  });
+
   it("says why none can be asked for: another version on screen, or a digest that is not up to date", () => {
     expect(page.cannotAsk({ state: "current", here: true }, false)).toBeNull();
     expect(page.cannotAsk({ state: "current", here: true }, true)).toBe(words.SUMMARY_OF_MAIN);

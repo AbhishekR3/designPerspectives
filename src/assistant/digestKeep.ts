@@ -58,7 +58,7 @@ export async function keepSummary(project: Project, made: SummaryAnswer, how: Ke
   const raw = summaryOf(made.answer);
   const stored = answerToStore(made.answer, made.sent ?? { values: [], complete: true });
   const text = plainSummary(stored ? summaryOf(stored) : raw);
-  const not = (notKept: string): BmoSummaryMade => ({ id, text, notKept });
+  const not = (notKept: string): BmoSummaryMade => ({ id, text, accepted: null, notKept });
   const mayNot = (): string | null => {
     const why = how.refused?.() ?? null;
     return why === null ? null : words.summaryNotYours(why);
@@ -77,7 +77,8 @@ export async function keepSummary(project: Project, made: SummaryAnswer, how: Ke
     const had = shelf.dir === null ? null : readAccepted(shelf.dir, id);
     if (had && sameSummary(had, { text, fingerprint })) return not(words.SUMMARY_SAME);
     const at = new Date(how.now ?? Date.now()).toISOString();
-    return { id, text, hash: summaryHash("proposed", writeProposal(project.root, id, { text, by: how.by, at, fingerprint, backend: made.backend, model: made.model }), had) };
+    const kept = writeProposal(project.root, id, { text, by: how.by, at, fingerprint, backend: made.backend, model: made.model });
+    return { id, text, hash: summaryHash("proposed", kept, had), accepted: summariesOf(shelf, id).accepted };
   } catch (e) {
     if (!(e instanceof ModelError)) logError("designPerspectives: the summary that BMO wrote could not be kept:", e);
     return not(e instanceof ModelError ? e.message : words.proposalNotWritten(""));

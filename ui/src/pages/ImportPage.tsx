@@ -105,7 +105,9 @@ function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist
   // A scan, a closed path and an ignored one change where the digests stand, and no version of the model.
   const [rules, setRules] = useState(0);
   const rulesChanged = () => setRules((n) => n + 1);
-  const digests = useDigests(`${state.version} ${rules}`, !state.partial);
+  // They are about main, and `version` is of what is shown: with a draft on screen, how far main moved on from each draft tells of a change of main.
+  const main = state.model.ref === "main" ? "" : state.drafts.map((d) => d.behind).join(" ");
+  const digests = useDigests(`${state.version} ${main} ${rules}`, !state.partial);
 
   const load = useCallback(async () => {
     try {

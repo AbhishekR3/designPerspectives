@@ -11,7 +11,7 @@ import * as text from "../common/digestsText";
 import { Icon } from "../common/icons";
 import type { DigestsApi } from "../hooks/useDigests";
 import type { AppState, BmoStatus, DigestBuildResult, DigestRow, DigestsResponse } from "../types";
-import { DigestDialog, NextButton, StateWord, SummaryAnswer } from "./ImportDigest";
+import { DigestDialog, NextPart, StateWord, SummaryAnswer, type Round } from "./ImportDigest";
 import { canDecideSummary } from "./importPermissions";
 import type { OpenFile } from "./InterviewFields";
 
@@ -53,8 +53,11 @@ export function ImportDigests({ digests, state, bmo, onOpenFile }: { digests: Di
     digests.changed();
     setChanges((n) => n + 1);
   };
-  // Only for who may keep a summary: for anybody else each part would be the next one for ever.
-  const next = asking && can ? text.nextToAsk(data?.rows ?? [], asking.id, asked) : undefined;
+  // A build changes what the open digest says.
+  const { built } = digests;
+  useEffect(() => {
+    if (built) setChanges((n) => n + 1);
+  }, [built]);
   const goOn = (row: DigestRow) => {
     // Closed first, so that the focus is back in the list for when the next sheet closes.
     flushSync(() => {
@@ -62,6 +65,14 @@ export function ImportDigests({ digests, state, bmo, onOpenFile }: { digests: Di
       setOpened(null);
     });
     setAsking(row);
+  };
+  // Only for who may keep a summary: for anybody else each part would be the next one for ever.
+  const rows = data?.rows ?? [];
+  const round: Round | undefined = asking && can ? { next: text.nextToAsk(rows, asking.id, asked), none: text.noneLeftText(rows, asking.id, asked), onNext: goOn } : undefined;
+  /** BMO was asked, or dp refused to: in this round the part does not come again. The list can be another one by now: with a summary that waits, or a digest that is out of date. */
+  const wasAsked = (id: string) => {
+    setAsked((ids) => new Set([...ids, id]));
+    if (can) changed();
   };
   const box = useRef<HTMLDivElement>(null);
   /** Where the focus is in this section: the place of its row in the list, or -1 above the list; null when it is elsewhere, as in a dialog. */
@@ -164,19 +175,11 @@ export function ImportDigests({ digests, state, bmo, onOpenFile }: { digests: Di
           request={{ task: "digest-summary", element: asking.id }}
           permissions={state.permissions}
           onClose={() => setAsking(null)}
-          onDone={(r) => {
-            setAsked((ids) => new Set([...ids, asking.id]));
-            if (r.output === "text" && r.summary?.hash !== undefined) changed();
-          }}
-          summaryResult={(made) => <SummaryAnswer made={made} row={asking} state={state} onDecided={changed} next={next} onNext={goOn} />}
+          onDone={() => wasAsked(asking.id)}
+          onRefused={() => wasAsked(asking.id)}
+          summaryResult={(made) => <SummaryAnswer made={made} row={asking} state={state} onDecided={changed} round={round} />}
           // One that cannot be asked about now does not end the round.
-          refusedActions={() =>
-            next && (
-              <div className="row wrap">
-                <NextButton next={next.row} onNext={goOn} />
-              </div>
-            )
-          }
+          refusedActions={() => round && <NextPart {...round} />}
           onOpenFile={(path, lines) => {
             setOpened(null);
             onOpenFile(path, lines);
