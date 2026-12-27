@@ -125,6 +125,20 @@ test.describe("entry: who sees the page", () => {
     await eng.close();
   });
 
+  test("the name of a diagram leaves the browser tab with the diagram: on the home page and after signing out", async ({ page, hub }) => {
+    await signInHub(page, hub.url, "architect", undefined, "#/d/containers-payments?pr=payments");
+    await expect(page).toHaveTitle(/Payments/);
+    await page.evaluate(() => (window.location.hash = "#/home"));
+    await expect(page.getByTestId("home-page")).toBeVisible();
+    await expect(page).toHaveTitle("designPerspectives");
+    await page.evaluate(() => (window.location.hash = "#/d/containers-payments?pr=payments"));
+    await expect(page).toHaveTitle(/Payments/);
+    await page.getByTestId("user-chip").click();
+    await page.getByTestId("sign-out").click();
+    await expect(page.getByTestId("sign-in")).toBeVisible();
+    await expect(page).toHaveTitle("designPerspectives");
+  });
+
   singleTest("with sign-in off the rail link shows, the People tab explains `dp users init`, the Roles tab works", async ({ page, server }) => {
     await page.goto(`${server.url}#/home`);
     await expect(page.getByTestId("rail-people")).toBeVisible();
