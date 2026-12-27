@@ -10,6 +10,7 @@ import { digestStates } from "../../src/import/digests.js";
 import * as words from "../../src/shared/digestWords.js";
 import type { DigestsResponse } from "../../src/shared/types.js";
 import { build, built } from "./digestFixture.js";
+import { scaleFactor } from "./largeModel.js";
 
 /** 6 containers of 9 components each, 60 parts, 50 files in each. */
 const CONTAINERS = 6;
@@ -17,12 +18,12 @@ const COMPONENTS = 9;
 const FILES = 50;
 const PARTS = CONTAINERS * (COMPONENTS + 1);
 
-/** Three times what was measured alone on the reference machine (milliseconds). */
+/** Three times what was measured alone on the reference machine (milliseconds), for a slower one times `DP_SCALE_FACTOR`. */
 const BUDGET = {
-  coldBuild: 3_000, // measured 886 to 965 ms
-  warmLook: 700, // measured 182 to 210 ms
-  firstLook: 600, // measured 175 to 189 ms: the listing and the gate, no file read
-  held: 250, // measured 21 to 48 ms
+  coldBuild: 3_000 * scaleFactor, // measured 886 to 965 ms
+  warmLook: 700 * scaleFactor, // measured 182 to 210 ms
+  firstLook: 600 * scaleFactor, // measured 175 to 189 ms: the listing and the gate, no file read
+  held: 250 * scaleFactor, // measured 21 to 48 ms
 };
 
 /** The fastest of up to three runs is within the budget (as `timedBest` in scale.test.ts). */

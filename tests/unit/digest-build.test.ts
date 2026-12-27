@@ -7,7 +7,7 @@ import { DiskCode } from "../../src/core/codeFiles.js";
 import { Project } from "../../src/core/project.js";
 import { buildDigests, DigestShelf, DigestsBusy, mapText, partLines, partMarkdown } from "../../src/import/digests.js";
 import { writeIntake } from "../../src/import/intake.js";
-import { readEvidence } from "../../src/import/scan.js";
+import { readEvidence, writeEvidence } from "../../src/import/scan.js";
 import * as words from "../../src/shared/digestWords.js";
 import { build, built, CODE, DAY, digestsDir, gitInit, holds, look, PARTS, scan, SECRET, shop, write, type Files } from "./digestFixture.js";
 import { tmpDir } from "./helpers.js";
@@ -109,6 +109,8 @@ describe("what the code scan found", () => {
     ["the same file when nothing closes it", file, "", true],
     ["a folder that git ignores", folder, "zzhidden/\n", false],
     ["the same folder when nothing closes it", folder, "", true],
+    ["a folder whose files alone git ignores", folder, "src/web/zzhidden/*\n", false],
+    ["a folder of whose files git ignores one", folder, "src/web/zzhidden/a.ts\n", true],
   ])("in %s", async (_what, more, ignore, there) => {
     const project = shop({ files: { ...CODE, "src/web/docker-compose.yml": service("zzopen"), "src/web/package.json": '{"name": "web"}\n', "src/web/Dockerfile": "FROM node\n", ...more } });
     gitInit(project.root, ignore);
@@ -118,6 +120,45 @@ describe("what the code scan found", () => {
     const all = await told(project);
     expect(all).toContain("zzopen");
     expect(all.includes("zzhidden")).toBe(there);
+    expect((await look(project)).states.web).toBe("current");
+    expect((await look(project, { ids: ["web"] })).states.web).toBe("current");
+  });
+
+  it("of a folder whose only open file belongs to a part inside it: one part and all of them say the same", async () => {
+    // The scan looks for components of a container it found, and counts those with some files.
+    const files = {
+      "src/web/package.json": '{"name": "web"}\n',
+      "src/web/Dockerfile": "FROM node\n",
+      "src/web/zzhidden/a.ts": "export const a = 1;\n",
+      "src/web/zzhidden/b.ts": "export const b = 1;\n",
+      "src/web/zzhidden/in/c.ts": "export const c = 2;\n",
+    };
+    const project = shop({ files: { ...CODE, ...files }, paths: { kit: ["src/web/zzhidden/in"] } });
+    gitInit(project.root, "/src/web/zzhidden/*.ts\n");
+    scan(project);
+    expect(
+      scanned(project)
+        .filter((f) => f.kind === "component-dir")
+        .map((f) => f.path),
+    ).toContain("src/web/zzhidden");
+    await build(project);
+    expect(partMarkdown(project, "web")).toContain("src/web/zzhidden");
+    expect([(await look(project)).states.web, (await look(project, { ids: ["web"] })).states.web]).toEqual(["current", "current"]);
+  });
+
+  it("in a file or folder whose name looks like a secret, or that dp could not write down, is left out", async () => {
+    const [key, odd] = ["AKIA" + "Z7QX3M9K2LPT4WVB", "x\u0000/etc"];
+    const project = shop({ files: { ...CODE, [`src/web/${key}/docker-compose.yml`]: service("zzkey"), "src/web/docker-compose.yml": service("zzopen") } });
+    gitInit(project.root, "");
+    scan(project);
+    expect(JSON.stringify(scanned(project))).toContain(key);
+    const evidence = readEvidence(project.root)!;
+    evidence.facts.push({ ...evidence.facts.find((f) => f.kind === "component-dir")!, id: "component-dir:zzodd", path: `src/web/${odd}` });
+    writeEvidence(project.root, evidence);
+    expect((await build(project)).refused).toEqual([]);
+    const all = await told(project);
+    expect(all).toContain("zzopen");
+    for (const name of [key, "zzkey", "zzodd"]) expect(all).not.toContain(name);
     expect((await look(project)).states.web).toBe("current");
   });
 });
@@ -141,6 +182,18 @@ describe("files that are in the way", () => {
     expect((await build(project)).notes).toEqual([words.writtenAnew(["web.md"])]);
     expect(read(project, "web.md")).toBe(was);
     expect(was).toContain(words.DO_NOT_CHANGE);
+  });
+
+  it.each([
+    ["that git put together from two, with the marks of a conflict in it", (was: string) => was.replace(/(<!-- dp .*-->\n)$/, "<<<<<<< HEAD\n$1=======\n$1>>>>>>> other\n")],
+    ["with a line below dp's own", (was: string) => `${was}A note.\n`],
+  ])("a text of dp's %s is written anew too, and dp says so", async (_what, change) => {
+    const project = await built();
+    const was = [read(project, "web.md"), read(project, "MAP.md")];
+    write(digestsDir(project.root), { "web.md": change(was[0]!), "MAP.md": change(was[1]!) });
+    expect((await look(project)).res.map).toMatchObject({ state: "changed" });
+    expect(await build(project)).toMatchObject({ refused: [], notes: [words.writtenAnew(["web.md", "MAP.md"])] });
+    expect([read(project, "web.md"), read(project, "MAP.md")]).toEqual(was);
   });
 
   it("the text of a container whose own record a newer dp made is left as it is", async () => {
@@ -172,6 +225,15 @@ describe("a record that a build would remove", () => {
     fs.rmSync(path.join(project.root, "src/api/server.ts"));
     expect((await build(project)).refused).toEqual([]);
     expect(Object.keys(holds(digestsDir(project.root))).filter((n) => n.startsWith("api"))).toEqual(["api.md"]);
+  });
+
+  it("goes too when dp cannot read it, as after a conflict", async () => {
+    const project = await built();
+    fs.rmSync(path.join(project.root, "src/api/server.ts"));
+    fs.appendFileSync(path.join(digestsDir(project.root), "api.json"), "<<<<<<< HEAD\n");
+    expect(await build(project)).toMatchObject({ refused: [], notes: [] });
+    expect(Object.keys(holds(digestsDir(project.root))).filter((n) => n.startsWith("api"))).toEqual(["api.md"]);
+    expect((await look(project)).states).toMatchObject({ api: "current" });
   });
 });
 
@@ -219,6 +281,8 @@ describe("a build that is stopped writes nothing", () => {
     await expect(build(project)).rejects.toThrow(words.ALL_IGNORED);
     expect(holds(digestsDir(project.root), true)).toEqual(before);
     expect((await look(project)).res).toMatchObject({ problem: words.ALL_IGNORED, changed: 0 });
+    // One part alone says the same, not that a build would help.
+    expect((await look(project, { ids: ["web"] })).res).toMatchObject({ problem: words.ALL_IGNORED, rows: [{ id: "web", state: "not-checked" }] });
   });
 
   it("and no folder is made for one that never had a digest", async () => {

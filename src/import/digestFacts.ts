@@ -650,17 +650,20 @@ function filesText(records: readonly DigestRecord[]): string {
 
 /** The imports out of a part, with the parts they lead to: for a container, those of all its records that leave it. */
 function importsOf(v: PartView): { m: DigestImport; owners: readonly Pick<LivePart, "id" | "name">[] }[] {
-  const all = new Map<string, DigestImport>();
+  const all = new Map<string, { m: DigestImport; first: Set<string> }>();
   for (const r of [...(v.record ? [v.record] : []), ...v.inside.map((x) => x.record)])
     for (const m of r.imports) {
       const key = `${m.to}${m.folder ? "/" : ""}`;
       const had = all.get(key);
-      if (!had) all.set(key, m);
-      // The same first file in two records: parts that share it, and it counts once.
-      else all.set(key, { ...(had.from <= m.from ? had : m), n: had.n + m.n - Number(had.from === m.from) });
+      if (!had) all.set(key, { m, first: new Set([m.from]) });
+      else {
+        // The same first file in two records: parts that share it, and it counts once.
+        had.m = { ...(had.m.from <= m.from ? had.m : m), n: had.m.n + m.n - Number(had.first.has(m.from)) };
+        had.first.add(m.from);
+      }
     }
   return [...all.values()]
-    .map((m) => ({ m, owners: v.ownersOf(m.to) }))
+    .map(({ m }) => ({ m, owners: v.ownersOf(m.to) }))
     .filter(({ owners }) => !owners.some((o) => v.contains.has(o.id)))
     .sort((a, b) => b.m.n - a.m.n || cmp(a.m.to, b.m.to));
 }
@@ -955,6 +958,9 @@ export function withMark(what: string, text: string, hash?: string): string | nu
   if (r.failed) return null;
   return `${r.text}\n${markLine(what, hash ?? sha256(r.text).slice(0, 16))}`;
 }
+
+/** Whether the mark of this file stands on some line of a text: dp wrote it once, and somebody wrote below it, or git put two together. */
+export const markWithin = (text: string, what: string): boolean => new RegExp(`^<!-- dp ${what} [0-9a-f]{16} -->$`, "m").test(text);
 
 /** The mark of a text, and what stands above it. */
 export function markOf(text: string): { what: string; hash: string; holds: boolean } | null {

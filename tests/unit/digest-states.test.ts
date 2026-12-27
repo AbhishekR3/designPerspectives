@@ -226,6 +226,24 @@ describe("a digest that names a file which git ignores by now", () => {
     expect((await look(project)).states).toEqual(current);
     expect(partMarkdown(project, "billing")).not.toContain("charge.ts");
   });
+
+  const compose = "services:\n  cache:\n    image: redis\n";
+  it.each([
+    ["that it only imports", "src/gen/client.ts", "export const client = 1;\n"],
+    ["that the code scan found something in", "src/web/docker-compose.yml", compose],
+  ])("also a file %s", async (_what, file, text) => {
+    const project = shop({ files: { ...CODE, "src/web/client.ts": 'import { client } from "../gen/client.js";\nexport const c = client;\n', [file]: text } });
+    gitInit(project.root, "");
+    scan(project);
+    await build(project);
+    expect(partMarkdown(project, "web")).toContain(file);
+    expect((await look(project)).states).toEqual(current);
+    fs.writeFileSync(path.join(project.root, ".gitignore"), `/${file}\n`);
+    for (const o of [{}, { ids: ["web"] }]) expect((await look(project, o)).rows.web).toMatchObject({ state: "closed", why: words.NAMES_IGNORED });
+    await build(project);
+    expect((await look(project)).states).toEqual(current);
+    expect(partMarkdown(project, "web")).not.toContain(file);
+  });
 });
 
 describe("parts that are gone from the model", () => {
@@ -268,9 +286,13 @@ describe("parts that are gone from the model", () => {
     expect((await build(project)).removed).toEqual(["api", "orders"]);
   });
 
-  it("of such a text that somebody changed: it stays and is named", async () => {
+  it.each([
+    ["changed", (was: string) => was.replace("# ", "# My ")],
+    ["wrote below", (was: string) => `${was}A note.\n`],
+  ])("of such a text that somebody %s: it stays and is named", async (_what, change) => {
     const project = await textOnly();
-    fs.writeFileSync(path.join(digestsDir(project.root), "api.md"), fs.readFileSync(path.join(digestsDir(project.root), "api.md"), "utf-8").replace("# ", "# My "));
+    const file = path.join(digestsDir(project.root), "api.md");
+    fs.writeFileSync(file, change(fs.readFileSync(file, "utf-8")));
     expect((await build(project)).gone).toEqual([{ id: "api", files: ["api.md"], summary: false }]);
     expect(fs.existsSync(path.join(digestsDir(project.root), "api.md"))).toBe(true);
   });
@@ -304,6 +326,40 @@ describe("code that is not on this computer", () => {
     expect(rows.orders!.why).toBe(words.NOT_HERE);
     await expect(build(project)).rejects.toThrow(words.NO_CODE_OF_PARTS);
     expect(holds(digestsDir(project.root), true)).toEqual(before);
+  });
+
+  it.each([
+    ["an empty folder, as git leaves one for a submodule that was not fetched", (dir: string) => fs.mkdirSync(dir, { recursive: true })],
+    ["a folder with nothing but installed packages", (dir: string) => write(dir, { "node_modules/left/index.js": "exports.left = 1;\n" })],
+  ])("when what is left of a part is %s", async (_what, leave) => {
+    const project = await apart();
+    const [all, web] = [holds(digestsDir(project.root)), recordFile(project.root, "web")];
+    fs.rmSync(path.join(project.codeRoot!, "src/web"), { recursive: true });
+    leave(path.join(project.codeRoot!, "src/web"));
+    expect((await look(project)).rows.web).toMatchObject({ state: "not-checked", why: words.NOT_HERE });
+    expect((await build(project)).refused).toEqual([{ id: "web", why: words.NOT_HERE_KEPT }]);
+    expect(fs.readFileSync(web, "utf-8")).toBe(all["web.json"]);
+    fs.rmSync(path.join(project.codeRoot!, "src/api"), { recursive: true });
+    for (const dir of ["src/api/orders", "src/api/billing", "src/api/examples/kit"]) leave(path.join(project.codeRoot!, dir));
+    await expect(build(project)).rejects.toThrow(words.NO_CODE_OF_PARTS);
+  });
+
+  it("when the code path is the whole code folder, and all that is there is the project's own folder with a draft's planned code", async () => {
+    const project = await built({ paths: { web: ["."], api: [], orders: [], billing: [], kit: [] } });
+    for (const dir of ["src", "tools"]) fs.rmSync(path.join(project.root, dir), { recursive: true });
+    write(project.root, { "architecture/drafts/d1/code/src/new.ts": "export const planned = 1;\n" });
+    expect((await look(project)).rows.web).toMatchObject({ state: "not-checked", why: words.NOT_HERE });
+    await expect(build(project)).rejects.toThrow(words.NO_CODE_OF_PARTS);
+  });
+
+  it("of a part that was not asked for: a build of another one keeps the map", async () => {
+    const project = await apart();
+    const map = (): string => fs.readFileSync(path.join(digestsDir(project.root), "MAP.md"), "utf-8");
+    const was = map();
+    fs.rmSync(path.join(project.codeRoot!, "src/web"), { recursive: true });
+    write(project.codeRoot!, { "src/api/billing/more.ts": "export const more = 1;\n" });
+    expect(await build(project, { ids: ["billing"] })).toMatchObject({ built: ["billing"], refused: [], notes: [words.MAP_KEPT] });
+    expect(map()).toBe(was);
   });
 
   it("of one part only: that digest and the map are kept, the others are built", async () => {

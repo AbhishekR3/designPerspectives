@@ -162,6 +162,20 @@ describe("the texts", () => {
     expect(text).toContain("`src/shared/money.ts` of no part of the model: 2 files, such as `src/orders/a.ts` in line 1");
   });
 
+  it("count a file that parts inside share once, in whatever order the parts come", () => {
+    const inside = ["a", "b", "b"].map((name, i) => {
+      const from = `src/orders/${name}.ts`;
+      return {
+        part: { id: `p${i}`, name: `P${i}`, level: "c3" as const, parentName: "Orders", keyCode: [] },
+        record: makeRecord(input({ id: `p${i}`, outside: [{ from, to: "lib/x.ts", line: 1 }] })),
+      };
+    });
+    for (const order of [inside, [...inside].reverse(), [inside[1]!, inside[0]!, inside[2]!]]) {
+      const text = digestMarkdown({ ...view(makeRecord(input({ outside: [] }))), record: null, inside: order });
+      expect(text).toContain("`lib/x.ts` of no part of the model: 2 files, such as `src/orders/a.ts` in line 1");
+    }
+  });
+
   it("stay small for a large part", () => {
     const long = (n: number): string => `src/${"folder-with-a-long-name/".repeat(6)}file${n}.ts`;
     const rows = Array.from({ length: 400 }, (_, i) => file(long(i))).sort(([a], [b]) => (a < b ? -1 : 1));

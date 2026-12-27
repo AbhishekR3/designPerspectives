@@ -20,7 +20,7 @@ import { ModelError } from "../core/modelEdits.js";
 import { FolderProblem, privateFolder } from "../core/privateFolder.js";
 import { atomicWrite, isObj, realLoose } from "../core/util.js";
 import { cannotWrite, folderRefused, RECORD_NOT_WRITTEN, recordFolder, type RecordProblem } from "../shared/digestWords.js";
-import { MAP_FILE, MAP_STEM, markOf, parseRecord, RECORD_MAX_BYTES, recordHash, stemOf, type DigestRecord } from "./digestFacts.js";
+import { MAP_FILE, MAP_STEM, markOf, markWithin, parseRecord, RECORD_MAX_BYTES, recordHash, stemOf, type DigestRecord } from "./digestFacts.js";
 import { openImportFolder } from "./plainFolder.js";
 
 const FOLDER = "digests";
@@ -28,7 +28,7 @@ const FOLDER = "digests";
 const TEXT_MAX_BYTES = 1_000_000;
 /** The most names of the folder that are looked at. */
 const NAMES_MAX = 50_000;
-/** The most parts that are gone, of one look or build: the next build goes on. */
+/** The most parts that are gone, of one look or build: the first by name. */
 const LEFTOVERS_MAX = 5_000;
 
 /** A folder on the way is a link or a file. */
@@ -80,13 +80,16 @@ export function readText(file: string): string | null {
 
 /**
  * What stands in the place of a text that a build is about to write. `free`: nothing, a link, or what dp wrote there. `changed`: a text of dp's
- * that somebody changed, or that git put together from two (of the map nobody can tell). `other`: a file that dp did not write.
+ * that somebody changed (above its last line, of the map nobody can tell), or that git put together from two, with the marks of a conflict in it.
+ * `other`: a file that dp did not write.
  */
 export function textInPlace(file: string, what: string): "free" | "changed" | "other" {
   const got = readHere(file, TEXT_MAX_BYTES);
   if (got === null || got === "link") return "free";
-  const mark = Buffer.isBuffer(got) ? markOf(got.toString("utf-8")) : null;
-  return mark?.what !== what ? "other" : mark.holds || what === MAP_STEM ? "free" : "changed";
+  const text = Buffer.isBuffer(got) ? got.toString("utf-8") : "";
+  const mark = markOf(text);
+  if (mark?.what !== what) return markWithin(text, what) ? "changed" : "other";
+  return mark.holds || what === MAP_STEM ? "free" : "changed";
 }
 
 /** Writes a file when it does not hold just this, and says whether it did. A link in its place gives way to the file. */
@@ -141,8 +144,8 @@ export function leftoverOf(dir: string, stem: string, endings: ReadonlySet<strin
   const record = read !== "none" && "record" in read && stemOf(read.record.id) === stem ? read.record : null;
   const text = endings.has(".md") ? readText(path.join(dir, `${stem}.md`)) : null;
   const mark = text === null ? null : markOf(text);
-  const mine = mark?.what === stem;
-  const plain = (record || !endings.has(".json")) && (!endings.has(".md") || (mine && mark.holds));
+  const mine = mark?.what === stem || (text !== null && markWithin(text, stem));
+  const plain = (record || !endings.has(".json")) && (!endings.has(".md") || (mark?.what === stem && mark.holds));
   const both = record || mine ? [".json", ".md"].filter((e) => endings.has(e)).map((e) => stem + e) : [];
   const summary = endings.has(".summary.md");
   const own = plain ? both : [];
