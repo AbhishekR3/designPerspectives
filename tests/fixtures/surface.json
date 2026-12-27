@@ -407,6 +407,30 @@
       ]
     },
     {
+      "arguments": [
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp contracts",
+      "options": [
+        {
+          "flags": "--code-root <folder>",
+          "value": "required"
+        },
+        {
+          "choices": ["breaking", "any"],
+          "flags": "--fail-on <what>",
+          "value": "required"
+        },
+        {
+          "flags": "--json",
+          "value": "none"
+        }
+      ]
+    },
+    {
       "name": "dp credentials"
     },
     {
@@ -1284,6 +1308,8 @@
     "dp.code.paths",
     "dp.code.to",
     "dp.condition",
+    "dp.contract",
+    "dp.contract.seen",
     "dp.cost",
     "dp.data",
     "dp.data.access",
@@ -1332,6 +1358,11 @@
     "context": {
       "ok": 0,
       "unknownTarget": 1
+    },
+    "contracts": {
+      "failed": 1,
+      "noModel": 2,
+      "ok": 0
     },
     "export csv": {
       "noModel": 2,
@@ -1853,6 +1884,16 @@
       "method": "GET",
       "path": "/api/context",
       "permission": "open"
+    },
+    {
+      "method": "GET",
+      "path": "/api/contracts",
+      "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/contracts/checked",
+      "permission": "edit"
     },
     {
       "method": "PUT",

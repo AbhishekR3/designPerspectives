@@ -18,7 +18,7 @@ import { diagram as staticDiagram } from "./diagrams.js";
 import { diskCodeOf, NO_CODE } from "./codeFiles.js";
 import { ownFolderTest } from "./codeView.js";
 import type { Drafts } from "./drafts.js";
-import { contractFilesIn, contractStamp } from "./contracts.js";
+import { contractsStamp } from "./contractNews.js";
 import { computeFindings, type FindingsInput } from "./findingChecks.js";
 import { logFor } from "./git.js";
 import { repositoryOf } from "./gitPlace.js";
@@ -68,8 +68,11 @@ const WATCH_DAYS = 120;
 interface Texts {
   /** The problems of the model and its drafts; a finding a team made a "Problem" is among the findings. */
   errors: string[];
-  /** The titles of the open findings that are in the number (`inTheNumber`), and whether key code was left out of the count. */
-  findings: { titles: string[]; keyCodeUnchecked: boolean };
+  /**
+   * The titles of the open findings that are in the number (`inTheNumber`), and whether key code was left out of the count.
+   * `breaking`: how many contract files, or relationships with example data, the open `contract/breaking` findings are of.
+   */
+  findings: { titles: string[]; breaking: number; keyCodeUnchecked: boolean };
   drafts: { id: string; title: string; behind: number }[];
 }
 interface CardResult {
@@ -201,20 +204,7 @@ function importStamp(modelDir: string): string {
   return `${stamp(dir)}/${stamp(path.join(dir, REVIEWS_DIR))}`;
 }
 
-/** The contract files that a project's model names, looked up again only when the model changed. */
-const contractFiles = new WeakMap<Project, { revision: Project["revision"]; files: readonly string[] }>();
-
-/** The state of a project's contract files: a change there makes findings, and changes nothing of the model. */
-function contractsStamp(project: Project): string {
-  let known = contractFiles.get(project);
-  if (known?.revision !== project.revision) {
-    const index = indexOrNull(project.workspace);
-    contractFiles.set(project, (known = { revision: project.revision, files: (index && contractFilesIn(index)) ?? [] }));
-  }
-  return contractStamp(known.files, project);
-}
-
-const NO_TEXTS: Texts = { errors: [], findings: { titles: [], keyCodeUnchecked: false }, drafts: [] };
+const NO_TEXTS: Texts = { errors: [], findings: { titles: [], breaking: 0, keyCodeUnchecked: false }, drafts: [] };
 
 /** A project's card and its decision summaries. One that cannot be made is a card that says so: the other projects of the hub stay readable. */
 export function projectCard(p: HomeProject, hidden: readonly HiddenOf[] = []): CardResult {
@@ -275,6 +265,7 @@ function readCard(p: HomeProject, hidden: readonly HiddenOf[]): CardResult {
   const open = check.findings.filter((f) => !f.acknowledged && inTheNumber(f));
   // The item names one: a problem before a warning.
   const titles = [...open.filter((f) => f.severity === "error"), ...open.filter((f) => f.severity !== "error")].map((f) => f.title);
+  const breaking = open.filter((f) => f.rule === "contract/breaking").map((f) => f.evidence.find((e) => "path" in e)?.path ?? JSON.stringify(f.target));
   const card: ProjectCard = {
     id: p.id,
     name: p.name || ws.name,
@@ -295,7 +286,7 @@ function readCard(p: HomeProject, hidden: readonly HiddenOf[]): CardResult {
   const texts: Texts = {
     errors: check.modelErrors,
     // No code file is opened here (COD-15), so the key code of a project is not in this count.
-    findings: { titles, keyCodeUnchecked: check.notChecked.some((n) => n.rules.includes(KEY_CODE_RULES.fileMissing)) },
+    findings: { titles, breaking: new Set(breaking).size, keyCodeUnchecked: check.notChecked.some((n) => n.rules.includes(KEY_CODE_RULES.fileMissing)) },
     drafts: draftList.filter((d) => d.behind > 0).map((d) => ({ id: d.id, title: d.title, behind: d.behind })),
   };
   cardCache.set(cached, { key, card, texts });
@@ -356,13 +347,15 @@ export function homeSummary(
         target: { type: "diagram", id: "landscape" },
       });
     }
-    const { titles, keyCodeUnchecked } = texts.findings;
+    const { titles, breaking, keyCodeUnchecked } = texts.findings;
+    // Contracts that can break a consumer come first, in words; else the first title.
+    const first = breaking ? `${breaking} contract${breaking === 1 ? "" : "s"} changed in a way that can break a consumer` : titles[0];
     if (titles.length) {
       attention.push({
         kind: "finding",
         severity: "info",
         project: p.id,
-        text: `${titles.length} finding${titles.length === 1 ? "" : "s"} to look at: ${titles[0]}${keyCodeUnchecked ? " (key code is checked on the Findings page)" : ""}`,
+        text: `${titles.length} finding${titles.length === 1 ? "" : "s"} to look at: ${first}${keyCodeUnchecked ? " (key code is checked on the Findings page)" : ""}`,
         target: { type: "page", id: "findings" },
       });
     }

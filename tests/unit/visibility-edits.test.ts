@@ -39,7 +39,7 @@ function random(seed: number): () => number {
 }
 
 /** What a request can name, of each kind: a name that everybody sees, a hidden one, or one that nothing has. */
-type Kind = "element" | "line" | "diagram" | "flow" | "decision" | "draft" | "file" | "hash" | "thread" | "item" | "review" | "sticky" | "finding" | "conversation" | "group" | "lens";
+type Kind = "element" | "line" | "diagram" | "flow" | "decision" | "draft" | "file" | "hash" | "thread" | "item" | "review" | "sticky" | "finding" | "contract" | "conversation" | "group" | "lens";
 interface Pool {
   seen: Record<Kind, string[]>;
   hidden: Record<Kind, string[]>;
@@ -70,6 +70,7 @@ function pool(p: Project): Pool {
       review: [ids.reviews.mixed],
       sticky: [ids.stickies.open],
       finding: ids.findings.open,
+      contract: ids.contracts.filter((c) => !c.isHidden).map((c) => c.id),
       conversation: [ids.conversations.nina],
       group: ["Data class"],
       lens: ["architect"],
@@ -88,6 +89,7 @@ function pool(p: Project): Pool {
       review: names.review,
       sticky: [ids.stickies.closed],
       finding: ids.findings.closed,
+      contract: ids.contracts.filter((c) => c.isHidden).map((c) => c.id),
       conversation: names.conversation,
       group: [],
       lens: [],
@@ -150,6 +152,13 @@ const target = (g: Give): unknown =>
     () => ({ type: "diagram", id: g.one("diagram") }),
     () => ({ type: "decision", id: g.one("decision") }),
   ])();
+/** A thing of a contract to mark as checked, mostly on the relationship that uses it: a hidden one is used by a visible relationship too. */
+const checked = (g: Give): unknown => {
+  const id = g.one("contract");
+  const known = ids.contracts.find((c) => c.id === id || inventName(c.id) === id);
+  const line = g.one("line");
+  return { relationshipId: known && g.n(4) ? known.line : line, items: [{ id, hash: known?.hash ?? null }] };
+};
 const files = (g: Give): unknown => g.some([{ add: [{ hash: g.one("hash"), name: "a.txt" }] }, { remove: [g.one("hash")] }]);
 
 /** A random request of each route that changes something in the project: what a person with every permission of a role can send. */
@@ -185,6 +194,7 @@ const WRITES: Record<string, (g: Give) => Ask> = {
   "DELETE /api/comments/:id": (g) => ask("DELETE", `/api/comments/${g.one("thread")}`),
   "POST /api/comments/:id/replies": (g) => ask("POST", `/api/comments/${g.one("thread")}/replies`, { text: g.word }),
   "DELETE /api/comments/:id/replies/:rid": (g) => ask("DELETE", `/api/comments/${g.one("thread")}/replies/${ids.threads.reply}`),
+  "POST /api/contracts/checked": (g) => ask("POST", "/api/contracts/checked", checked(g)),
   "PUT /api/cost-settings": () => ask("PUT", "/api/cost-settings", { currency: "EUR", bands: [{ name: "All", max: null, color: "#aabbcc" }] }),
   "POST /api/decisions": (g) =>
     ask("POST", "/api/decisions", {

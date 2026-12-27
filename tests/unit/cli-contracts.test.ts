@@ -1,0 +1,122 @@
+/** `dp contracts` (Wave 13): the text and JSON it prints, `--fail-on` and its exit codes, and a project of a hub. */
+
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { CONTRACTS_EXIT } from "../../src/cli.js";
+import { CONTRACT_KEY } from "../../src/core/contractData.js";
+import { acknowledgeFinding } from "../../src/core/acknowledgements.js";
+import { buildIndex, createElement, createRelationship } from "../../src/core/modelEdits.js";
+import { initProject, Project } from "../../src/core/project.js";
+import { changeRules } from "../../src/core/rules/settings.js";
+import { HUB_FILE } from "../../src/server/hub.js";
+import type { ContractsResponse } from "../../src/shared/types.js";
+import { API, checkedShop, openApi, PAID, PAYMENTS, payShop, put, write } from "./contractFixture.js";
+import { tmpDir } from "./helpers.js";
+
+const tsx = path.resolve("node_modules", ".bin", "tsx");
+const dp = (...args: string[]) => spawnSync(tsx, ["src/cli.ts", "contracts", ...args], { encoding: "utf-8" });
+const change = (dir: string, post: Record<string, unknown>): void => write(dir, "api/payments.json", openApi({ ...PAYMENTS, "POST /api/payments": post }));
+const exits = (dir: string): (number | null)[] => [dp(dir).status, dp(dir, "--fail-on", "breaking").status, dp(dir, "--fail-on", "any").status];
+
+describe("dp contracts", () => {
+  it("prints who makes and uses each contract, the changes, who checked, and the counts", () => {
+    const dir = checkedShop();
+    change(dir, { id: "string" });
+    const r = dp(dir);
+    expect(r.status, r.stderr).toBe(CONTRACTS_EXIT.ok);
+    expect(r.stdout).toContain('Payments: OpenAPI api/payments.json (response)\n  On the relationship Web → Payments "Pays with"\n  Web, POST /api/payments: breaking\n');
+    expect(r.stdout).toContain('    Breaking: "total" is gone from response 200.\n    Checked by Ann on 2026-12-24.\n');
+    expect(r.stdout).toContain("2 contracts, 4 uses: 2 breaking, 2 as checked.\ndp cannot tell: 1 relationship may use a contract, counted under each.\n");
+    const json = JSON.parse(dp(dir, "--json").stdout) as ContractsResponse;
+    expect(json.contracts.map((c) => c.ref)).toEqual([API, { kind: "jsonschema", file: "schemas/order.json", direction: "message" }]);
+  });
+
+  it("says so in one sentence when there is no contract", () => {
+    const dir = tmpDir();
+    initProject(dir);
+    const r = dp(dir, "--fail-on", "any");
+    expect([r.status, r.stdout]).toEqual([CONTRACTS_EXIT.ok, "No relationship has a contract.\n"]);
+  });
+
+  it("--fail-on: breaking, changed, unreadable after it was checked, and unreadable before", () => {
+    const dir = checkedShop();
+    expect(exits(dir)).toEqual([0, 0, 0]);
+    change(dir, { ...PAID, extra: "string" });
+    expect(exits(dir)).toEqual([0, 0, 1]);
+    change(dir, { id: "string" });
+    expect(exits(dir)).toEqual([0, 1, 1]);
+    write(dir, "api/payments.json", "nope");
+    expect(exits(dir)).toEqual([0, 1, 1]);
+    const never = payShop();
+    expect(exits(never)).toEqual([0, 0, 0]);
+    write(never, "api/payments.json", "nope");
+    expect(exits(never)).toEqual([0, 0, 1]);
+  });
+
+  it("an acknowledged finding and a rule that is off do not fail", () => {
+    const dir = checkedShop();
+    change(dir, { id: "string" });
+    const json = JSON.parse(dp(dir, "--json").stdout) as ContractsResponse;
+    new Project(dir).edit((ws) => {
+      for (const i of json.contracts.flatMap((c) => c.items)) {
+        if (i.finding) acknowledgeFinding(ws, buildIndex(ws), { type: "relationship", id: i.consumer.relationshipId }, { finding: i.finding, reason: "Known.", date: "2026-12-27" });
+      }
+    });
+    expect(exits(dir)).toEqual([0, 0, 0]);
+    expect(dp(dir).stdout).toContain("breaking (acknowledged)");
+    const off = checkedShop();
+    change(off, { id: "string" });
+    new Project(off).edit((_ws, sc) => changeRules(sc, { overrides: { "contract/breaking": { off: true } } }));
+    expect(exits(off)).toEqual([0, 0, 0]);
+  });
+
+  it("does not pass when a contract file could not be looked at, or an entry cannot be read", () => {
+    const dir = checkedShop();
+    const r = dp(dir, "--code-root", path.join(dir, "nowhere"), "--fail-on", "breaking");
+    expect(r.status).toBe(CONTRACTS_EXIT.failed);
+    expect(r.stderr).toContain("Failed: Contract files were not checked");
+    expect(dp(dir, "--code-root", path.join(dir, "nowhere")).status).toBe(CONTRACTS_EXIT.ok);
+    const closed = checkedShop();
+    put(closed, "web--payments", CONTRACT_KEY, [{ ...API, file: ".hidden/payments.json" }]);
+    const shut = dp(closed, "--fail-on", "breaking");
+    expect([shut.status, shut.stderr]).toEqual([CONTRACTS_EXIT.failed, expect.stringContaining("Failed:")]);
+    const broken = checkedShop();
+    put(broken, "app--payments", CONTRACT_KEY, "not a list");
+    expect(dp(broken, "--fail-on", "breaking").stderr).toContain("dp cannot read");
+  });
+
+  it("exit 2 for no model, and for one that cannot be read", () => {
+    expect(dp(tmpDir()).status).toBe(CONTRACTS_EXIT.noModel);
+    const dir = payShop();
+    fs.writeFileSync(path.join(dir, "architecture", "workspace.json"), "{");
+    expect(dp(dir).status).toBe(CONTRACTS_EXIT.noModel);
+  });
+
+  it("prints a name of the model so that a terminal acts on none of it", () => {
+    const dir = tmpDir();
+    initProject(dir);
+    new Project(dir).edit((ws) => {
+      createElement(ws, { kind: "softwareSystem", name: "Bad\u001b[31mred", id: "bad" });
+      createElement(ws, { kind: "softwareSystem", name: "Other", id: "other" });
+      createRelationship(ws, { sourceId: "other", destinationId: "bad", description: "Calls" });
+    });
+    write(dir, "a.json", openApi(PAYMENTS));
+    put(dir, "other--bad", CONTRACT_KEY, [{ kind: "openapi", file: "a.json", direction: "response" }]);
+    expect(dp(dir).stdout).not.toContain("\u001b");
+  });
+
+  it("reads the code folder that a hub gives the project", () => {
+    const hub = tmpDir();
+    const dir = path.join(hub, "shop");
+    fs.cpSync(checkedShop(), dir, { recursive: true });
+    const code = path.join(hub, "code");
+    fs.mkdirSync(code);
+    for (const sub of ["api", "schemas"]) fs.renameSync(path.join(dir, sub), path.join(code, sub));
+    fs.writeFileSync(path.join(hub, HUB_FILE), JSON.stringify({ name: "Hub", projects: [{ id: "shop", name: "Shop", path: "shop", codeRoot: "code" }] }));
+    const r = dp(dir, "--fail-on", "any");
+    expect(r.status, r.stderr + r.stdout).toBe(CONTRACTS_EXIT.ok);
+    expect(r.stdout).toContain("4 uses: 4 as checked.");
+  });
+});

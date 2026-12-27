@@ -31,7 +31,7 @@ import { missingPaths } from "./codeMap.js";
 import { CONTRACT_KEY, CONTRACT_SEEN_KEY } from "./contractData.js";
 import { CONTRACT_RULES, contractFindings, liveShapes, MARK_RULES, type LiveShape } from "./contractFindings.js";
 import type { ContractCode } from "./contractReader.js";
-import { contractsOf, type ContractsFound } from "./contracts.js";
+import { contractFilesIn, contractsOf, type ContractsFound } from "./contracts.js";
 import { decisionsUnlisted, goneSubjects } from "./decisions.js";
 import { closedInModel } from "./dotPaths.js";
 import {
@@ -63,6 +63,7 @@ import {
   type ProducerResult,
   type RealPath,
 } from "./findings.js";
+import { heldFacts } from "./impact.js";
 import { STEP_DATA_PROPERTY, stepSamples } from "./flows.js";
 import { checkKeyCodes, keyCodeEntriesOf, type KeyCodeBudget, type KeyCodeCheckInput } from "./keyCode.js";
 import { ACCESS_KEY, CHARS_KEY, CODE_KEY, DATA_KEY, EXAMPLE_KEY, getJson, KEY_CODE_KEY, SENSITIVE_KEY, STAGES_KEY, storedCodePaths, type Index } from "./modelEdits.js";
@@ -128,6 +129,8 @@ export interface FindingsInput {
    * the other. `problem`: why no file is opened, as a sentence. Left out: none is, and a model with contracts says so.
    */
   contracts?: OrProblem<ContractCode>;
+  /** Why no contract is compared here at all, not even with a relationship's own example data (a static export keeps no mark), as a sentence. */
+  noContracts?: string;
   /** The shapes of the last call that System Testing saw on each relationship; left out: nothing is compared with the example data. */
   live?: readonly LiveShape[];
   /** The project folder with the scan of the code (`architecture/import/`). */
@@ -196,8 +199,23 @@ export function computeFindings(input: FindingsInput): ComputedFindings {
 /** The contracts of the version, held against its files and its marks. */
 function contractsIn(input: FindingsInput, { held }: Pick<RuleContext, "held">): ContractsFound | null {
   const { workspace, index, hidden, contracts: code = { problem: "They are not looked at here." } } = input;
-  if (!index) return null;
+  if (!index || input.noContracts !== undefined) return null;
   return contractsOf({ index, code, facts: held, hides: hasRule(hidden) ? hidesIn(workspace, index, hidden, realPathIn(input)) : null });
+}
+
+/**
+ * The findings about contracts alone, as `computeFindings` makes them: the same rules settings, acknowledgements and hiding. For
+ * what is asked often (contractNews.ts), where the other checks would read the code folder, the stores and the scan for nothing.
+ */
+export function computeContractFindings(
+  input: Pick<FindingsInput, "workspace" | "index" | "rules" | "hidden"> & { contracts: NonNullable<FindingsInput["contracts"]> },
+): Pick<ComputedFindings, "items" | "contracts"> {
+  const { workspace, index, rules, hidden, contracts: code } = input;
+  const state = statesOf(rules);
+  if (!index || !CONTRACT_RULES.some((r) => state(r).on)) return { items: [], contracts: null };
+  const realPath: RealPath | undefined = "problem" in code ? undefined : (rel) => code.source.resolved?.(rel);
+  const contracts = contractsOf({ index, code, facts: heldFacts(index), hides: hasRule(hidden) ? hidesIn(workspace, index, hidden, realPath) : null });
+  return { items: finish([contractFindings(index, contracts)], { workspace, index, hidden, realPath, settings: rules }).items, contracts };
 }
 
 /** Where a path of the version's code leads (`CodeSource.resolved`); undefined without code. */
@@ -224,6 +242,8 @@ export function ownChecks(input: FindingsInput, ctx: RuleContext, notes: string[
     withIndex(index, CONNECTION_RULES, (idx) => brokenConnections(workspace, idx)),
     withIndex(index, ["structure/bottleneck"], (idx) => bottlenecks(idx, typeof dependents === "number" ? { dependents } : {})),
     withIndex(index, CONTRACT_RULES, (idx) => {
+      // Said only of a model that has contracts: one without any gets no line about them.
+      if (input.noContracts !== undefined && contractFilesIn(idx)) return nothing(CONTRACT_RULES, input.noContracts);
       const result = contractFindings(idx, contracts);
       if (input.contracts) for (const { rules, reason } of result.notRun ?? []) if (rules === CONTRACT_RULES) notes.push(reason);
       return result;

@@ -11,15 +11,16 @@ import type { CodeSource } from "../../core/codeFiles.js";
 import { closedCode, hideFolders } from "../../core/codeView.js";
 import { ownFolderTest } from "../../assistant/fileGate.js";
 import { MAX_THREADS, targetNamesIn, threadsAboutRemoved } from "../../core/comments.js";
-import { ApplyConflict, DraftLinked, RebaseConflict, type ApplyRecord } from "../../core/drafts.js";
+import { ApplyConflict, DraftLinked, RebaseConflict, type ApplyRecord, type BetweenTwo } from "../../core/drafts.js";
 import { ModelError } from "../../core/modelEdits.js";
 import type { Workspace } from "../../core/workspace.js";
 import { NEEDS_WHOLE } from "../../shared/hidingWords.js";
-import type { ApplyPreviewResponse, ApplyResponse, ApplyThread, CommentThread, RebaseChoice, RebaseSide } from "../../shared/types.js";
+import type { ApplyPreviewResponse, ApplyResponse, ApplyThread, CommentThread, ConsumersToTell, RebaseChoice, RebasePreview, RebaseSide } from "../../shared/types.js";
 import { decide } from "../auth.js";
 import { body, HttpError, markSeen, needStr, objBody, optStr, strList, type Ctx } from "../routeContext.js";
 import { mayChangeComment } from "./comments.js";
 import { commitAhead, commitApplied, noCodeDuringGit } from "./commit.js";
+import { consumersSeen } from "./contracts.js";
 
 /** How much of a thread's text the apply offer shows. */
 const OFFER_TEXT = 120;
@@ -68,6 +69,12 @@ export function registerDrafts(app: Hono, ctx: Ctx): void {
 
   /** What the request's person sees of the project; null: everything. */
   const sight = () => ctx.sel().sight;
+
+  /** Who should hear of what a preview shows, as the field of its answer; nothing when nobody should. */
+  const told = (shown: BetweenTwo | null): { consumersToTell?: ConsumersToTell[] } => {
+    const consumers = shown ? consumersSeen(ctx, shown.before, shown.after, () => shown.code) : [];
+    return consumers.length ? { consumersToTell: consumers } : {};
+  };
 
   /**
    * Run a change of a draft for the request's person. The conflicts of one with a rule were worked out on what they see, so they may go to
@@ -143,7 +150,10 @@ export function registerDrafts(app: Hono, ctx: Ctx): void {
   });
 
   // Update the draft from main. The preview only computes; an update with something still open is a 409 with the rows (app.ts).
-  app.post("/api/drafts/:id/rebase-preview", async (c) => c.json(drafts.rebasePreview(draftIn(c.req.param("id")), await rebaseChoices(c), sight())));
+  app.post("/api/drafts/:id/rebase-preview", async (c) => {
+    const { preview, shown } = drafts.rebasePreviewWithResult(draftIn(c.req.param("id")), await rebaseChoices(c), sight());
+    return c.json({ ...preview, ...told(shown) } satisfies RebasePreview);
+  });
   app.post("/api/drafts/:id/rebase", async (c) => {
     const choices = await rebaseChoices(c);
     return c.json(forPerson(() => drafts.rebase(draftIn(c.req.param("id")), choices, sight())));
@@ -153,7 +163,7 @@ export function registerDrafts(app: Hono, ctx: Ctx): void {
   const codeFlag = (v: unknown) => !(v === false || v === "0" || v === "false");
   app.get("/api/drafts/:id/apply-preview", (c) => {
     const code = codeFlag(c.req.query("code"));
-    const { preview, before, after } = drafts.previewWithResult(draftIn(c.req.param("id")), { code, sight: sight() });
+    const { preview, before, after, shown } = drafts.previewWithResult(draftIn(c.req.param("id")), { code, sight: sight() });
     // A merge with conflicts is not applied, so it removes nothing yet.
     const offered = after ? offerFor(before.workspace, after.workspace) : [];
     const nameOf = targetNamesIn(before.workspace);
@@ -167,7 +177,7 @@ export function registerDrafts(app: Hono, ctx: Ctx): void {
       mayDelete: whyNotDelete(c, t) === null,
     }));
     const commit = commitAhead(ctx, c, code && preview.code.length > 0);
-    return c.json({ ...preview, threads, ...(commit ? { commit } : {}) } satisfies ApplyPreviewResponse);
+    return c.json({ ...preview, ...told(shown), threads, ...(commit ? { commit } : {}) } satisfies ApplyPreviewResponse);
   });
 
   /**

@@ -9,10 +9,11 @@ import os from "node:os";
 import path from "node:path";
 import { checklistPath, ChecklistStore } from "./checklist.js";
 import { diskCodeOf } from "./codeFiles.js";
+import { contractsResponse, type ContractsFound } from "./contracts.js";
 import { ownFolderTest } from "./codeView.js";
 import { keyCodeListText } from "./keyCode.js";
 import { computeFindings, dataAccess, longSamples, type ComputedFindings, type FindingsInput } from "./findingChecks.js";
-import { checkLines, linesOf, targetText, unknownSettings } from "./findings.js";
+import { checkLines, lineName, linesOf, targetText, unknownSettings } from "./findings.js";
 import { Drafts } from "./drafts.js";
 import type { Snapshot } from "./diff.js";
 import { buildIndex, type Index } from "./modelEdits.js";
@@ -39,7 +40,9 @@ import type {
   CommentDiffCounts,
   CommentThread,
   Condition,
+  ConsumersToTell,
   ContractRef,
+  ContractsResponse,
   DataAccess,
   FieldChange,
   Finding,
@@ -216,6 +219,29 @@ export function checkProject(main: Project, opts: CheckOptions = {}): CheckResul
   return { ...result, comments: counts };
 }
 
+/**
+ * The contracts of the main model as `dp contracts` shows them, from the same run of the checks as the server's list: the findings about
+ * them with the project's rules and acknowledgements. Nothing else is checked. `code`: where the contract files are read, or why not.
+ */
+export function contractsReport(main: Project, index: Index, code: FindingsInput["contracts"]): { response: ContractsResponse; found: ContractsFound | null } {
+  const notHere = { problem: "Not looked at here." };
+  const run = computeFindings({
+    workspace: main.workspace,
+    decisions: main.decisions,
+    index,
+    rules: readRules(main.sidecar),
+    tagGroups: main.sidecar.tagGroups,
+    characteristics: main.sidecar.characteristics,
+    code: notHere,
+    contracts: code,
+    scan: notHere,
+    attachments: notHere,
+    checklist: notHere,
+    review: notHere,
+  });
+  return { response: contractsResponse({ index, run }), found: run.contracts };
+}
+
 /** What may refer to a stored file, read from the disk (a running server has its own stores), or why it cannot be read. */
 export function refSourcesOf(main: Project, drafts: Drafts, comments: CommentStore | null): RefSources | { problem: string } {
   try {
@@ -380,6 +406,26 @@ function fieldValue(f: FieldChange, v: unknown): unknown {
   return v.length ? (v as AttachmentRef[]).map((a) => a.name).join(", ") : "none";
 }
 
+/** The section "Consumers to tell": who (the element and its relationship), of what and why, and how many dp cannot tell of. */
+function consumerLines(rows: readonly ConsumersToTell[], before: Index, after: Index): string[] {
+  const line = (id: string): string => {
+    const [idx, r] = after.relationships.has(id) ? [after, after.relationships.get(id)] : [before, before.relationships.get(id)];
+    return r ? lineName(idx, r) : id;
+  };
+  const who = (row: ConsumersToTell): string => row.consumers.map((c) => `${c.name} (${line(c.relationshipId)})`).join(", ") || "not known";
+  return [
+    "### Consumers to tell",
+    "",
+    "| Producer | What changed | Why | Consumers (relationship) | dp cannot tell |",
+    "|---|---|---|---|---|",
+    ...rows.map(
+      (r) =>
+        `| ${cell(r.producer)} | ${cell(r.what)} | ${cell(r.why, Infinity)} | ${cell(who(r), Infinity)} | ${r.cannotTell ? plural(r.cannotTell, "more relationship", "more relationships") : ""} |`,
+    ),
+    "",
+  ];
+}
+
 /** A sticky note's changed fields; "Stuck to" with its before and after (a note freed from a deleted box: "Stuck to: Payments → the diagram"). */
 function fieldText(c: ObjectChange): string {
   return c.fields.map((f) => (f.field === "on" ? `${f.label}: ${String(f.before)} → ${String(f.after)}` : f.label)).join(", ");
@@ -406,8 +452,18 @@ function markText(c: ObjectChange): string {
 /**
  * The change set as Markdown, for a pull request comment. `comments`: what `dp diff` counted of the comment threads (a line
  * after the summary when something is new), null when git could not read them (a line that says so); left out: no line.
+ * `consumers`: who should hear of the changes (consumersOfChange.ts), which can be somebody also when the model is the same and only a
+ * contract file differs.
  */
-export function diffMarkdown(cs: ChangeSet, before: Snapshot, after: Snapshot, baseLabel: string, headLabel: string, comments?: CommentDiffCounts | null): string {
+export function diffMarkdown(
+  cs: ChangeSet,
+  before: Snapshot,
+  after: Snapshot,
+  baseLabel: string,
+  headLabel: string,
+  comments?: CommentDiffCounts | null,
+  consumers: readonly ConsumersToTell[] = [],
+): string {
   const ia = buildIndex(before.workspace);
   const ib = buildIndex(after.workspace);
   const s = cs.summary;
@@ -416,7 +472,8 @@ export function diffMarkdown(cs: ChangeSet, before: Snapshot, after: Snapshot, b
   if (s.added + s.changed + s.removed === 0 && !cs.code.length) {
     out.push(s.layout ? `No model changes (${s.layout} layout change${s.layout === 1 ? "" : "s"} only).` : "No architecture changes.");
     if (commentLine) out.push("", commentLine);
-    return out.join("\n") + "\n";
+    if (consumers.length) out.push("", ...consumerLines(consumers, ia, ib));
+    return out.join("\n").trimEnd() + "\n";
   }
   out.push(
     `**${s.added} added · ${s.changed} changed · ${s.removed} removed**${s.code ? ` · ${s.code} code file${s.code === 1 ? "" : "s"}` : ""}${s.layout ? ` (and ${s.layout} layout change${s.layout === 1 ? "" : "s"})` : ""}`,
@@ -509,5 +566,6 @@ export function diffMarkdown(cs: ChangeSet, before: Snapshot, after: Snapshot, b
     }
     out.push("", "</details>", "");
   }
+  if (consumers.length) out.push(...consumerLines(consumers, ia, ib));
   return out.join("\n");
 }

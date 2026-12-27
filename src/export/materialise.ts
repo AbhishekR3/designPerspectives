@@ -33,6 +33,7 @@ import { COMMENTS_DIR } from "../core/comments.js";
 import { DECISION_FILE_RE, DECISIONS_DIR } from "../core/decisions.js";
 import { isReferenceFile, REFERENCE_DIR } from "../core/reference.js";
 import { commitDay, findRepo, GitError, GitSnapshot, recordFilesAt, resolveRef, type Repo } from "../core/git.js";
+import { CONTRACT_SEEN_KEY } from "../core/contractData.js";
 import { withoutProperties } from "../core/modelEdits.js";
 import { isObj, stableJson, type Obj } from "../core/util.js";
 import { modelFilesFor } from "../core/draftFiles.js";
@@ -287,7 +288,8 @@ export function materialise(projectRoot: string, opts: MaterialiseOptions): Mate
   let seen: SeenVersion | null = null;
   try {
     dir = folder(files);
-    const keys = removedProperties(opts.choices);
+    // A mark says who checked a contract and when, which is about people: it is never exported, whatever is chosen.
+    const keys = [...new Set([...removedProperties(opts.choices), CONTRACT_SEEN_KEY])];
     const urls = opts.choices.without.has("links");
     if (keys.length || urls) {
       const project = new Project(dir);

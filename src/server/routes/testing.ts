@@ -13,18 +13,26 @@ import { decide } from "../auth.js";
 import { HttpError, needStr, objBody, optStr, type Ctx } from "../routeContext.js";
 import { TestingError } from "../testSession.js";
 
+const NOT_HERE = "System testing works only in a browser on the machine that runs dp serve.";
+
+/** Whether the browser is on the machine that runs dp. */
+function isLocal(c: Context): boolean {
+  const host = c.req.header("host") ?? new URL(c.req.url).host;
+  try {
+    return isLoopback(new URL(`http://${host}`).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** Whether this request may be told of the live calls: what a GET route of the testing mode asks, for what other routes make of them. */
+export const maySeeCalls = (c: Context, ctx: Pick<Ctx, "who">): boolean => isLocal(c) && decide("testing", ctx.who(c), "main") === null;
+
 export function registerTesting(app: Hono, ctx: Ctx): void {
   const { testing, who, ok } = ctx;
 
   const local = (c: Context): void => {
-    const host = c.req.header("host") ?? new URL(c.req.url).host;
-    let hostname = "";
-    try {
-      hostname = new URL(`http://${host}`).hostname;
-    } catch {
-      /* refused below */
-    }
-    if (!isLoopback(hostname)) throw new HttpError(403, "System testing works only in a browser on the machine that runs dp serve.");
+    if (!isLocal(c)) throw new HttpError(403, NOT_HERE);
   };
   /** The session's own errors as HTTP answers. */
   const run = async <T>(c: Context, fn: () => T | Promise<T>): Promise<T> => {

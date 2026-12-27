@@ -1,0 +1,95 @@
+/**
+ * The contracts of a model as `dp contracts` prints them, and what of them fails `--fail-on` (Wave 13). Pure: the list of
+ * `contractsResponse` (and what the engine found) in, text and reasons out. Every text that comes from the model or a file is cleaned
+ * for a terminal.
+ */
+
+import { contractProblems, CONTRACT_KEY, CONTRACT_SEEN_KEY, markProblems } from "./contractData.js";
+import type { ContractsFound } from "./contracts.js";
+import { lineName } from "./findings.js";
+import type { Index } from "./modelEdits.js";
+import { terminalLine } from "./util.js";
+import { contractKindWords, contractWords } from "../shared/contractText.js";
+import type { ContractItem, ContractRow, ContractsResponse, ContractState } from "../shared/types.js";
+
+/** What `dp contracts --fail-on` takes. */
+export const CONTRACT_FAIL_ON = ["breaking", "any"] as const;
+export type ContractFailOn = (typeof CONTRACT_FAIL_ON)[number];
+
+const STATE_WORDS: Record<ContractState, string> = {
+  breaking: "breaking",
+  changed: "changed",
+  unreadable: "cannot be read",
+  "not-checked": "not looked at",
+  unchecked: "not checked yet",
+  same: "as checked",
+};
+/** The states in the order of the count at the end. */
+const STATES = Object.keys(STATE_WORDS) as ContractState[]; // the keys of a Record over the union are its members
+
+const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
+/** One block for each contract, then the counts. `dp cannot tell`: relationships that may use a contract, where the model does not say. */
+export function contractsText(index: Index, { contracts, notChecked }: ContractsResponse): string {
+  if (!contracts.length) return "No relationship has a contract.\n";
+  const lines: string[] = [];
+  const add = (text: string): void => void lines.push(terminalLine(text));
+  for (const c of contracts) {
+    block(index, c, add);
+    lines.push("");
+  }
+  const items = contracts.flatMap((c) => c.items);
+  const byState = STATES.flatMap((s) => {
+    const n = items.filter((i) => i.state === s).length;
+    return n ? [`${n} ${STATE_WORDS[s]}`] : [];
+  });
+  add(`${count(contracts.length, "contract")}, ${count(items.length, "use")}${byState.length ? `: ${byState.join(", ")}` : ""}.`);
+  const unknown = contracts.reduce((n, c) => n + c.cannotTell, 0);
+  if (unknown) add(`dp cannot tell: ${count(unknown, "relationship")} may use a contract, counted under each.`);
+  if (notChecked) add(notChecked);
+  return lines.join("\n") + "\n";
+}
+
+function block(index: Index, c: ContractRow, add: (text: string) => void): void {
+  const r = index.relationships.get(c.relationshipId);
+  const { kind, file, pointer, direction } = c.ref;
+  const what = file === undefined ? contractWords(c.ref) : [contractKindWords(kind), file, pointer, direction && `(${direction})`].filter(Boolean).join(" ");
+  add(`${c.producers.map((p) => p.name).join(", ") || "dp cannot tell who"}: ${what}`);
+  add(`  On the relationship ${r ? lineName(index, r) : c.relationshipId}${r?.description ? ` "${r.description}"` : ""}`);
+  for (const i of c.items) item(i, add);
+  if (!c.items.length) add("  Nobody is known to use it.");
+  for (const p of c.problems) add(`  Problem: ${p.text}${p.acknowledged ? " (acknowledged)" : ""}`);
+  if (c.cannotTell) add(`  dp cannot tell whether ${count(c.cannotTell, "more relationship")} ${c.cannotTell === 1 ? "uses" : "use"} it.`);
+}
+
+function item(i: ContractItem, add: (text: string) => void): void {
+  add(`  ${i.consumer.name}, ${i.what}: ${STATE_WORDS[i.state]}${i.acknowledged ? " (acknowledged)" : ""}`);
+  add(`    ${i.text}`);
+  if (i.checked) add(`    Checked${i.checked.by === undefined ? "" : ` by ${i.checked.by}`} on ${i.checked.date}.`);
+}
+
+/**
+ * Why `dp contracts --fail-on` fails, a sentence each on standard error; none when it passes. What a rule that is off, or an
+ * acknowledgement, keeps quiet does not fail. What dp could not look at does: a run that looked at nothing must not read as passed.
+ */
+export function contractFailures(level: ContractFailOn, index: Index, { contracts, notChecked }: ContractsResponse, found: ContractsFound | null): string[] {
+  const open = (x: { finding: string | null; acknowledged: boolean }): boolean => x.finding !== null && !x.acknowledged;
+  const fails = (i: ContractItem): boolean => {
+    if (!open(i)) return false;
+    if (i.state === "breaking") return true;
+    if (i.state === "unreadable") return level === "any" || i.checked !== null;
+    return level === "any" && i.state === "changed";
+  };
+  const out: string[] = [];
+  const items = contracts.flatMap((c) => c.items).filter(fails).length;
+  // A problem that no use of the contract shows, such as an endpoint that the file has no operation for.
+  const problems = level === "any" ? contracts.flatMap((c) => c.problems).filter(open).length : 0;
+  if (items || problems) out.push(`Failed: ${[...(items ? [count(items, "use")] : []), ...(problems ? [count(problems, "problem")] : [])].join(" and ")} to look at.`);
+  const unseen = (found?.contracts ?? []).some(
+    (c) => c.ref.file !== undefined && (notChecked !== null || c.items.some((i) => i.state === "not-checked") || c.problems.some((p) => p.state === "not-checked")),
+  );
+  if (unseen) out.push(notChecked ? `Failed: ${notChecked}` : "Failed: dp could not look at a contract file.");
+  const broken = [...index.relationships.values()].some((r) => contractProblems(r.properties?.[CONTRACT_KEY]).length || markProblems(r.properties?.[CONTRACT_SEEN_KEY]).length);
+  if (broken) out.push("Failed: the model holds a contract, or a mark of one, that dp cannot read. dp check says which.");
+  return out;
+}

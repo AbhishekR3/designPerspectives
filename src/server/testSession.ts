@@ -20,6 +20,9 @@ import fs from "node:fs";
 import type http from "node:http";
 import path from "node:path";
 import type { Duplex } from "node:stream";
+import { SAMPLE_PART } from "../core/contractFields.js";
+import type { LiveShape } from "../core/contractFindings.js";
+import { isProblem, sampleShape } from "../core/contractShape.js";
 import { ModelError } from "../core/modelEdits.js";
 import {
   breakpointHits,
@@ -37,6 +40,7 @@ import {
 } from "../core/testing.js";
 import { ensureGitignored } from "../core/users.js";
 import { atomicWrite, isObj } from "../core/util.js";
+import { MASK } from "../shared/secretFields.js";
 import type { Workspace } from "../core/workspace.js";
 import type { Breakpoint, CallMessage, InterceptPoint, ReleaseAction, TestCall, TestCallDetail, TestingOptions, TestingState, Watch } from "../shared/types.js";
 import {
@@ -128,6 +132,30 @@ interface Saved {
   breakpoints: Breakpoint[];
   watches: Watch[];
   options: TestingOptions;
+}
+
+/** By the masked message, which is one object for as long as its call does not change. */
+const shapes = new WeakMap<CallMessage, LiveShape["fields"] | null>();
+
+/**
+ * The names and types at the top level of a JSON body, from the message as the browser may see it: never a value. A hidden value has
+ * no type to compare. Null for a body that is no JSON, or too large to compare.
+ */
+function fieldsOf(message: CallMessage): LiveShape["fields"] | null {
+  let fields = shapes.get(message);
+  if (fields !== undefined) return fields;
+  fields = null;
+  if (message.bodyKind === "json" && message.body !== null) {
+    try {
+      const shape = sampleShape(JSON.stringify(JSON.parse(message.body, (_key, v: unknown) => (v === MASK ? null : v))));
+      const whole = isProblem(shape) ? null : shape.whole();
+      if (whole && !whole.cut) fields = whole.fields?.[SAMPLE_PART] ?? null;
+    } catch {
+      /* nested too deeply to read again */
+    }
+  }
+  shapes.set(message, fields);
+  return fields;
 }
 
 export class TestSession {
@@ -300,6 +328,30 @@ export class TestSession {
   private shown(r: Rec): { request: CallMessage; response: CallMessage | null } {
     r.shown ??= { request: maskMessage(r.request), response: r.response ? maskMessage(r.response) : null };
     return r.shown;
+  }
+
+  /**
+   * The shapes of the last call on each relationship, for the rule that holds them against its example data. A call that a person
+   * changed or answered is left out (it holds what they typed), as is a reply that is no success. Kept in memory only. Asking does
+   * not count as a testing page being open.
+   */
+  lastShapes(): LiveShape[] {
+    const seen = new Set<string>();
+    const out: LiveShape[] = [];
+    for (let i = this.recs.length - 1; i >= 0; i--) {
+      const r = this.recs[i]!; // i is a position in recs
+      const { relationshipId, edited, status } = r.call;
+      if (edited || seen.has(relationshipId)) continue;
+      seen.add(relationshipId);
+      if (r.dropped) continue;
+      const { request, response } = this.shown(r);
+      const sides = [
+        ["request", fieldsOf(request)],
+        ["response", response && status !== null && status < 300 ? fieldsOf(response) : null],
+      ] as const;
+      for (const [side, fields] of sides) if (fields) out.push({ relationshipId, side, fields });
+    }
+    return out;
   }
 
   private rec(id: string): Rec {

@@ -135,6 +135,13 @@ export interface ApplyOptions {
   sight?: Sight | null;
 }
 
+/** What the changes of a preview are between, as the person sees both, with the code of each: for who should hear of them (consumersOfChange.ts). */
+export interface BetweenTwo {
+  before: Snapshot;
+  after: Snapshot;
+  code: { before: CodeSource; after: CodeSource };
+}
+
 /** What an apply did, for who wants to know of it (`Drafts.afterApply`). */
 export interface ApplyRecord {
   draft: { id: string; title: string; description: string; author: string | null };
@@ -642,8 +649,11 @@ export class Drafts {
     return this.previewWithResult(id, opts).preview;
   }
 
-  /** The preview, and main before the apply and as it would become, as the person sees both (`after`: null when it would not be applied), from one merge. */
-  previewWithResult(id: string, opts: { code?: boolean; sight?: Sight | null } = {}): { preview: ApplyPreview; before: Snapshot; after: Snapshot | null } {
+  /**
+   * The preview, and main before the apply and as it would become, as the person sees both (`after`: null when it would not be applied),
+   * from one merge. `shown`: what the preview's changes are between (null when there is no merge), with the code of each.
+   */
+  previewWithResult(id: string, opts: { code?: boolean; sight?: Sight | null } = {}): { preview: ApplyPreview; before: Snapshot; after: Snapshot | null; shown: BetweenTwo | null } {
     const withCode = opts.code ?? true;
     const sight = opts.sight ?? null;
     const { conflicts, hold, renumbered, shown, hidden } = this.planApply(id, sight);
@@ -652,7 +662,8 @@ export class Drafts {
     const changes = diffModels(main, merged ?? main, "main", withCode ? { ...seen, planned: [...files.keys()] } : undefined);
     const code = [...files].map(([path, p]) => ({ path, change: p.change }));
     const preview = { changes, conflicts: [...conflicts, ...(withCode ? this.codeConflicts(id, files) : [])], code, ...(hold ? { held: hold.held } : {}), renumbered };
-    return { preview, before: main, after: hidden ? null : merged };
+    const between = merged ? { before: main, after: merged, code: { before: seen.before, after: withCode ? seen.after : seen.before } } : null;
+    return { preview, before: main, after: hidden ? null : merged, shown: between };
   }
 
   /** The draft's planned files, and the code folder without and with them, for a person with a rule without what is closed to them. */
@@ -862,6 +873,12 @@ export class Drafts {
     return this.planRebase(id, choices, sight).preview;
   }
 
+  /** The preview of an update, and what its changes are between: the new main and the draft as it would be, with the code of each. Null while something is open. */
+  rebasePreviewWithResult(id: string, choices: readonly RebaseChoice[] = [], sight: Sight | null = null): { preview: RebasePreview; shown: BetweenTwo | null } {
+    const { preview, shown } = this.planRebase(id, choices, sight);
+    return { preview, shown: shown && { ...shown, code: this.filesOf(id, sight).code } };
+  }
+
   /**
    * Update the draft from main: the rules and the choices are those of rebase.ts. All or nothing: refused with a `RebaseConflict`
    * while something is open and with a ModelError when main has not moved, and a failure while writing leaves the draft's folder
@@ -895,7 +912,11 @@ export class Drafts {
    * The plan of an update, with the three versions it was made from: each project and copy reads its files again when they change, and has another model then.
    * `hidden`: for a person with a rule, the update would touch something they cannot see; an open row of the preview says so.
    */
-  private planRebase(id: string, choices: readonly RebaseChoice[], sight: Sight | null): RebaseResult & Record<"main" | "base" | "draft", Version> & { hidden: boolean } {
+  private planRebase(
+    id: string,
+    choices: readonly RebaseChoice[],
+    sight: Sight | null,
+  ): RebaseResult & Record<"main" | "base" | "draft", Version> & { hidden: boolean; shown: Omit<BetweenTwo, "code"> | null } {
     const project = this.get(id);
     this.main.reloadIfChanged();
     project.reloadIfChanged();
@@ -905,7 +926,10 @@ export class Drafts {
     const as = ({ workspace, sidecar, decisions }: Version): Version => ({ workspace, sidecar, decisions });
     const versions = { main: as(this.main), base: as(this.base(id)), draft: as(project) };
     const about = { numbers: this.decisionNumbers(id), imported: isImportDraft(this.main.dir, id) || fs.existsSync(reviewPath(this.main.dir, id)) };
-    if (!sight) return { ...planRebase({ ...versions, ...about, problems: { main: this.main.loadErrors, draft: project.loadErrors } }, choices), ...versions, hidden: false };
+    if (!sight) {
+      const planned = planRebase({ ...versions, ...about, problems: { main: this.main.loadErrors, draft: project.loadErrors } }, choices);
+      return { ...planned, ...versions, hidden: false, shown: planned.merged && { before: versions.main, after: planned.merged } };
+    }
 
     // Read once more, with main first: what is hidden is worked out from the very versions that the plan is made of.
     const real = this.versionsOf(id);
@@ -933,7 +957,7 @@ export class Drafts {
       preview.changes = null;
       preview.notes = [];
     }
-    return { preview, merged: carried, ...read, hidden };
+    return { preview, merged: carried, ...read, hidden, shown: !hidden && merged ? { before: seen.main, after: merged } : null };
   }
 
   /** Refuse when the folder that holds the drafts is a link: the drafts are outside the project then, and a step would write or move something there. */

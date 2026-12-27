@@ -24,6 +24,7 @@ import { readRules } from "../core/rules/settings.js";
 import type { Workspace } from "../core/workspace.js";
 import type { RulesSettings } from "../shared/rules.js";
 import type { Ctx } from "./routeContext.js";
+import { maySeeCalls } from "./routes/testing.js";
 
 const EXPORTED = "A static export holds the model only, so";
 const AT_REF = "A git version has only the model and the code, so";
@@ -71,11 +72,11 @@ export function findingsRunner(ctx: Ctx): FindingsRunner {
   };
 
   /** What the version the request shows may be checked against. `first`: the finding the request is about. */
-  const inputs = (first: string | undefined): Pick<FindingsInput, "code" | "keyCode" | "contracts" | "scan" | "attachments" | "checklist" | "review" | "noDecisions"> => {
+  const inputs = (first: string | undefined): Pick<FindingsInput, "code" | "keyCode" | "contracts" | "noContracts" | "scan" | "attachments" | "checklist" | "review" | "noDecisions"> => {
     if (ctx.noCode) {
       return {
         code: { problem: `${EXPORTED} nothing was checked against the code.` },
-        contracts: { problem: "A static export holds the model only." },
+        noContracts: `${EXPORTED} and not who checked a contract: contracts were not compared.`,
         scan: { problem: `${EXPORTED} source files that no component maps were not looked for.` },
         attachments: { problem: `${EXPORTED} attached files were not checked.` },
         checklist: { problem: `${EXPORTED} the assumptions that decisions cite were not checked.` },
@@ -125,7 +126,18 @@ export function findingsRunner(ctx: Ctx): FindingsRunner {
     };
   };
 
-  return (_c, { first, rules } = {}) => {
+  /**
+   * What System Testing last saw, for the rule about example data: only on main, where its points resolve, and only for a person who
+   * may look at the calls. A person with a rule may not (the testing routes refuse them whole). Left out, the rule does not run.
+   */
+  const live = (c: Context): Pick<FindingsInput, "live"> => {
+    const { ref, sight } = ctx.sel();
+    if (ref !== "main" || sight || ctx.noCode || !maySeeCalls(c, ctx)) return {};
+    const shapes = ctx.testing.lastShapes();
+    return shapes.length ? { live: shapes } : {};
+  };
+
+  return (c, { first, rules } = {}) => {
     const { real, hidden } = ctx.sel();
     const { workspace, decisions, sidecar } = real;
     const index = indexOrNull(workspace);
@@ -143,6 +155,7 @@ export function findingsRunner(ctx: Ctx): FindingsRunner {
         characteristics: sidecar.characteristics,
         hidden,
         ...inputs(first),
+        ...live(c),
       }),
     };
   };

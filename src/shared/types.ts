@@ -917,17 +917,17 @@ export interface CommentDiffCounts {
 // ------------------------------------------------------------------ notices (Wave 34, REC-01)
 
 /** What a notice is about. Later waves add kinds through the source list in src/core/notices.ts. */
-export type NoticeKind = "comment" | "draft-changed" | "draft-behind" | "decision" | "bmo";
+export type NoticeKind = "comment" | "draft-changed" | "draft-behind" | "decision" | "bmo" | "contract";
 
 /** How a notice's `sig` shows that there is something new: a higher count, a later ISO time, or a different text. */
 export type NoticeChange = "count" | "time" | "text";
 
-/** What a notice opens. Never an element ID: a thread is named by its own ID. */
-export type NoticeTarget = { type: "thread"; id: string } | { type: "draft"; id: string } | { type: "decision"; id: string } | { type: "checklist" };
+/** What a notice opens. Never an element ID: a thread is named by its own ID. `finding`: the Findings page, at the finding with that ID. */
+export type NoticeTarget = { type: "thread"; id: string } | { type: "draft"; id: string } | { type: "decision"; id: string } | { type: "checklist" } | { type: "finding"; id: string };
 
 /** The newest news about one subject, for one person. Computed per request: the server stores nothing about who read what. */
 export interface Notice {
-  /** One notice per subject: `comment:<threadId>`, `draft-changed:<id>`, `draft-behind:<id>@<base>` (`<base>`: a hash of the draft's base copy, so a new subject after each rebase), `decision:<id>` or `bmo`. */
+  /** One notice per subject: `comment:<threadId>`, `draft-changed:<id>`, `draft-behind:<id>@<base>` (`<base>`: a hash of the draft's base copy, so a new subject after each rebase), `decision:<id>`, `bmo` or `contract:<findingId>`. */
   subject: string;
   kind: NoticeKind;
   /** An event: when the newest thing it reports happened or reached this server (ISO 8601, UTC). A state (something that holds now): null. */
@@ -1712,6 +1712,11 @@ export interface ConsumersToTell {
   cannotTell?: number;
 }
 
+/** `GET /api/changes`: the changes, and who should hear of them; `consumersToTell` is left out when nobody should. */
+export interface ChangesResponse extends ChangeSet {
+  consumersToTell?: ConsumersToTell[];
+}
+
 // ---- findings and acknowledgements (Wave 6): one shape for everything a check says "needs a look"
 
 /** error: also a problem of `dp check`, and it cannot be acknowledged. warning: fails `dp check --strict` until acknowledged. info: never fails. */
@@ -2088,6 +2093,8 @@ export interface ApplyPreview {
   held?: ApplyHeld;
   /** Decisions the draft added whose number main or another draft has taken meanwhile: the numbers they would get. */
   renumbered: DecisionRenumber[];
+  /** Who should hear of what the apply would change; left out when nobody should. */
+  consumersToTell?: ConsumersToTell[];
 }
 
 /** A decision a draft added that gets a new number on apply ("0007 became 0009"). */
@@ -2167,6 +2174,8 @@ export interface RebasePreview {
   unused: string[];
   /** What the draft would change against the new main; null while something is open. */
   changes: ChangeSet | null;
+  /** Who should hear of `changes`; left out when nobody should, or while something is open. */
+  consumersToTell?: ConsumersToTell[];
   /** What nobody is asked about and no option names, a sentence each: a connector stage that loses its link to an element main removed,
    *  a sticky note of main on something the draft removed, a decision that still names something main removed. Empty while something is open. */
   notes: string[];

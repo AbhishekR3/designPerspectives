@@ -93,6 +93,8 @@ export const READ_FILTERS: Readonly<Record<string, ReadFilter>> = {
   "GET /api/findings": { own: "findingsRun.ts: the real model with the hidden set beside it" },
   "POST /api/findings/acknowledge": { own: "findingsRun.ts, and ctx.edit" },
   "POST /api/findings/clear": { own: "findingsRun.ts, and ctx.edit" },
+  "GET /api/contracts": { own: "findingsRun.ts, and core/contracts.ts contractsResponse, which leaves out what is hidden" },
+  "POST /api/contracts/checked": { own: "core/contracts.ts markPlan, which knows only what the person is shown, and ctx.edit" },
   "GET /api/decisions": "model",
   "GET /api/decisions/compliance": { own: "findingsRun.ts for what dp says; the decisions as the person sees them" },
   "GET /api/decisions/:id": "model",

@@ -1,6 +1,7 @@
-/** The home page lists one line per decision that needs a look, so its count equals the top-bar badge's, and the notices' decision count (CAN-10, HUB-03, Wave 34). */
+/** The home page lists one line per decision that needs a look, so its count equals the top-bar badge's and the notices' decision count, and names broken contracts first in the line of the findings (CAN-10, HUB-03, Wave 34, Wave 13). */
 import { describe, expect, it } from "vitest";
 import { decisionFlags, decisionNeedsLook, isoDay } from "../../src/shared/decisionAlerts.js";
+import { checkedShop, openApi, PAYMENTS, write } from "./contractFixture.js";
 import { client, ok } from "./helpers.js";
 
 describe("home page needs a look", () => {
@@ -65,5 +66,19 @@ describe("home page needs a look", () => {
     // A decision with no flag is in none of them.
     const plain = state.decisions.filter((d: any) => !decisionNeedsLook(d, now));
     for (const d of plain) expect(notices.some((n: any) => n.target.id === d.id)).toBe(false);
+  });
+});
+
+describe("home page, the line of the findings", () => {
+  it("names the contracts that can break a consumer first, each contract once, and counts each finding once", async () => {
+    const dir = checkedShop();
+    const c = client(dir);
+    const line = async () => (await ok(c.get("/api/home"))).attention.find((a: any) => a.kind === "finding");
+    expect((await line())?.text ?? "").not.toContain("contract");
+    // Web and App use the answer that lost its total: two findings, one contract.
+    write(dir, "api/payments.json", openApi({ ...PAYMENTS, "POST /api/payments": { id: "string" } }));
+    const open = (await ok(c.get("/api/findings"))).findings.filter((f: any) => !f.acknowledged && f.severity !== "info");
+    expect(open.filter((f: any) => f.rule === "contract/breaking")).toHaveLength(2);
+    expect((await line()).text).toBe(`${open.length} findings to look at: 1 contract changed in a way that can break a consumer`);
   });
 });

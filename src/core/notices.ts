@@ -19,6 +19,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { askedByBmo, wrongIds } from "./checklist.js";
 import { targetNamesIn, targetsIn, type CommentStore } from "./comments.js";
+import type { ContractNews } from "./contractNews.js";
 import { decisionSummary } from "./decisions.js";
 import { parseKey } from "./diagrams.js";
 import type { Drafts } from "./drafts.js";
@@ -58,6 +59,8 @@ export interface NoticeInput {
   /** YYYY-MM-DD, for the decisions' dates. */
   today: string;
   checklist: ChecklistItem[];
+  /** The open findings about contracts of main that changed, as the person sees them; left out: none. */
+  contracts?: ContractNews[];
   /** The names this person writes under (the signed-in name; with sign-in off, the typed name and the git name). */
   me: string[];
   signedIn: boolean;
@@ -310,8 +313,30 @@ const bmoSource: NoticeSource = {
   },
 };
 
+// ----------------------------------------------------------------------------------------------- contracts
+
+/**
+ * A contract that changed for somebody who uses it (Wave 13): a state, held until it is marked as checked or acknowledged. For the
+ * shown owner of the element that uses it, and for everybody where that part has no owner. The finding's ID names what the contract
+ * says now, so another change is news again, also after a dismiss.
+ */
+const contractSource: NoticeSource = {
+  kind: "contract",
+  collect(input) {
+    const me = nameSet(input.me);
+    const { idx } = lookupsOf(input.workspace);
+    const isMine = (elementId: string): boolean => {
+      const owner = norm(idx ? ownerOfElement(idx, elementId) : "");
+      return !owner || me.has(owner);
+    };
+    return (input.contracts ?? [])
+      .filter((c) => !input.signedIn || c.consumers.some(isMine))
+      .map((c) => ({ subject: `contract:${c.id}`, kind: "contract", at: null, sig: c.id, change: "text", text: `${lineBreaksAsSpaces(c.title)}.`, target: { type: "finding", id: c.id } }));
+  },
+};
+
 /** The kinds of notice, in the order state notices are listed. Later waves add their sources at the end. */
-export const NOTICE_SOURCES: readonly NoticeSource[] = [commentSource, draftChangedSource, draftBehindSource, decisionSource, bmoSource];
+export const NOTICE_SOURCES: readonly NoticeSource[] = [commentSource, draftChangedSource, draftBehindSource, decisionSource, bmoSource, contractSource];
 
 // ----------------------------------------------------------------------------------------------- assembly
 
@@ -352,6 +377,8 @@ export interface ProjectNoticeOptions {
   now: number;
   /** What a person with a rule sees of the project; left out: everything. `checklist` is of what they see then too. */
   places?: SeenPlaces;
+  /** What gives the contracts that changed (contractNews.ts): the caller has the gate their files are read through. Left out: none are told of. */
+  contracts?: () => ContractNews[];
   /** The IDs of the assumptions marked wrong; left out: those of `checklist`. A decision needs a look for one the person does not see too, as `GET /api/state` says. */
   wrong?: ReadonlySet<string>;
 }
@@ -394,6 +421,7 @@ export function projectNotices(o: ProjectNoticeOptions): { notices: Notice[]; to
     decisions: main.decisions.map((d) => decisionSummary(d, wrong)),
     today: isoDay(new Date(o.now)),
     checklist: o.checklist,
+    contracts: o.contracts?.() ?? [],
     me: o.me,
     signedIn: o.signedIn,
     since: o.since,
