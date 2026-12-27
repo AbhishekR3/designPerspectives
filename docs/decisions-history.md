@@ -961,6 +961,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Changed: the regex reader is kept as one pattern table with line-start anchoring and a generic comment and string masking pass; BMO only for unresolved cases, checked against the file; data-only language packs for Python, JS/TS and Java; a small `pom.xml` and Gradle reader. |
 | 2026-12-21 | Changed (Wave 5a): search is built (`where`, `dp find --code`, `GET /api/code/search`): it reads only what BMO may read, shows masked lines and works out every number from the masked text; the code viewer stays unmasked (owner's answer). Title and decision no longer hold key code, which is COD-15. "Hits that look like a definition first" is not built (Wave 5b). The pattern table, the packs and the manifests stay not built, now named Wave 5b. |
 | 2026-12-22 | Changed (Wave 5b): the pattern table is built, with data-only packs for 13 languages (imports and definitions) and Swift (definitions only); it replaced the readers for Python and JavaScript/TypeScript, and each difference has a reason in `tests/fixtures/code-reader/accepted.json`; search puts a file that defines the name first. |
+| 2026-12-26 | Changed (Wave 14b): the entry points to COD-19 for a search by the words of a question; the search for a name is as it was. |
 
 ## COD-07 - Architecture drift is parked; Wave 6 builds findings and acknowledgements only [planned, not built]
 

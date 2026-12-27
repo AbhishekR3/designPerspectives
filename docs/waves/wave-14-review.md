@@ -2,7 +2,7 @@
 
 |               |                                                                                                       |
 | ------------- | ----------------------------------------------------------------------------------------------------- |
-| **Wave**      | 14, Local runtimes and the word index: 14a (local runtimes, the context window) and 14b (the word index); COD-16 and COD-19 are new, changes to COD-03, COD-06, COD-08, COD-09, COD-10, COD-11, COD-14, COD-18, SEC-02 and SEC-08 |
+| **Wave**      | 14, Local runtimes and the word index: 14a (local runtimes, the context window) and 14b (the word index); COD-16 and COD-19 are new, changes to COD-06, COD-08, COD-09, COD-10, COD-11, COD-14, COD-18, SEC-02, SEC-06 and SEC-08 |
 | **Release**   | 14a: 0.10.0. 14b: 0.13.0 (with Waves 13, 20, 22)                                                      |
 | **Branches**  | `feat/w14a-local-runtimes`; for 14b `feat/w14b-word-index` (the index and `find`) and `feat/w14b-prompts` (BMO's prompts), in worktrees of their own |
 | **Merges**    | 14a: PR #64, merge commit `8ea764b`, December 22, 2026. 14b, the index: PR #104, merge commit `15842156`, December 26, 2026. 14b, the prompts: not merged yet |
@@ -11,11 +11,11 @@
 
 ## What was built
 
-dp works well with an LLM on the person's own computer, and says how much of its context window a request takes (14a). dp finds pieces of the code, the docs and the attached files by the words of a question, without an LLM (14b): `find` shows them, and BMO's prompts get them where code would be missing.
+dp works well with an LLM on the person's own computer, and says how much of its context window a request takes (14a). dp finds pieces of files by the words of a question, without an LLM (14b): `find` shows pieces of the code, the docs and the attached files, and BMO's prompts get pieces of the code and the docs where code would be missing.
 
 ### 14a: Local runtimes and the context window
 
-1. **The window.** `src/assistant/contextWindow.ts` (pure): the order of sources (typed, reported, table, "limit not set"), `KNOWN_WINDOWS`, the limits (`limitsFor`), the one refusal text and the suggested lower window. `tasks.ts` has `sizeRefusal`, the one size check for a run, a handoff written, the import handoff and the CLI. `importTasks.ts` (`fitInputs`) builds an import digest again, at most three passes, until the prompt fits.
+1. **The window.** `src/assistant/contextWindow.ts` (pure): the order of sources (typed, reported, table, "limit not set"), `KNOWN_WINDOWS`, the limits (`limitsFor`), the one refusal text and the suggested lower window. `tasks.ts` has `sizeRefusal`, the one size check for a run, a handoff written, the import handoff and the CLI. `importTasks.ts` (`fitInputs`) builds an import digest again, at most three passes (four since 0.10.0), until the prompt fits.
 2. **The runtime.** `src/assistant/localRuntime.ts`: `reportedWindow` (`/api/show`, asked again for each preview and run) and `readRuntime` (window, loaded, GPU share from `/api/ps`).
 3. **The direct backend** (`providerBackend.ts`): the provider `openai-compatible`; for Ollama `truncate: false`, `shift: false`, `num_ctx` from the estimate, one retry with twice the `num_ctx`, `keep_alive`; the refusal of an answer whose server read less than half of the prompt; "too long" replies told apart. `connectionTest.ts` tests the new provider.
 4. **Settings** (`.dp/bmo.json`): `contextWindows`, `keepAliveSeconds`, and `openai-compatible` as a `provider`. The credential providers gain `openai-compatible`.
@@ -25,12 +25,12 @@ dp works well with an LLM on the person's own computer, and says how much of its
 
 ### 14b: The word index and `find`
 
-`src/assistant/retrieval/` (`files.ts`, `chunks.ts`, `query.ts`, `store.ts`, `search.ts`, `inFiles.ts`), `src/core/nameWords.ts` and `src/core/privateFolder.ts`.
+`src/assistant/retrieval/` (`files.ts`, `chunks.ts`, `query.ts`, `store.ts`, `search.ts`, `inFiles.ts`), `src/assistant/markdownSections.ts`, `src/core/nameWords.ts` and `src/core/privateFolder.ts`.
 
 1. **An index of words.** A file is cut into pieces of at most 40 lines, at the definitions that the pattern reader finds, at the headings of a Markdown file, else at blank lines. The pieces are ranked by the words of a question (BM25). A name counts as a whole and by its parts, so `parseOrder` is found by "parse order" too, and words are found in their usual English endings. No LLM, no new dependency, no outbound call; the same files and words give the same order.
 2. **`find` shows files.** After what it finds in the model, `find` lists up to 10 pieces of files under **In files**, each with its best line, and up to 5 attached files. A press opens the file at the line. It works with no LLM, in the BMO chat, in `GET /api/find` and in `dp find`.
 3. **Only what this person may see.** Each search asks the file gate about each file again, and every number of the ranking is counted over what passed. A file that is closed or hidden changes neither the list nor its order. What is shown is read again and masked.
-4. **The index on disk.** `dp find` stores it in `.dp/index/` (mode 0600, git-ignored), sealed with this computer's key, so an index that came with a folder is not used. A search in the app writes nothing: it reads new files for at most 2 seconds, keeps what it learned in memory, says "Searched N of M files", and goes on from there the next time.
+4. **The index on disk.** `dp find` stores it in `.dp/index/` (mode 0600, git-ignored), sealed with this computer's key, so an index that came with a folder is not used. `find` in the app writes nothing: it reads new files for at most 2 seconds, keeps what it learned in memory, says "Searched N of M files", and goes on from there the next time.
 
 ### 14b: Found code in BMO's prompts
 
@@ -39,14 +39,15 @@ dp works well with an LLM on the person's own computer, and says how much of its
 1. **When dp searches.** dp plans a prompt as before. Only when code had to be left out or cut, or when a question names no object, it searches and plans once more. A prompt that holds all its code keeps its exact bytes.
 2. **Where.** A question that names objects gets pieces of the code of those objects. One that names none, also on an open diagram, gets pieces of the whole code folder. At most 12 pieces, 3 of one file, and two of code for each one of the docs.
 3. **For which tasks.** `ask` (the question), `explain` (what the object is called and says about itself) and `antipattern-review` (the text of the problems asked about; no docs).
-4. **What git ignores never goes in**, also below the code of a named object. When git cannot say which files it ignores, nothing is searched.
-5. **The preview says it.** Each piece is listed with its lines and the words that found it, and the page says that dp searched, or why it did not. The prompt's hash covers the pieces, so what was shown is what is sent. The run log keeps path, lines and rank.
+4. **The search never adds a file that git ignores**, also below the code of a named object. Files that dp sends for a named object without a search are read as before, ignored or not. When git cannot say which files it ignores, nothing is searched.
+5. **The preview says it.** Each piece is listed with its lines and the words that found it, and the page says that dp searched, or why it did not. When a search about an object found nothing, that is not mentioned. The prompt's hash covers the pieces, so what was shown is what is sent. The run log keeps path, lines and rank.
 6. **A hand-off** keeps which pieces were found, so a change in another file does not make its reply unreadable.
-7. **The evaluation** has eight new cases: a long file whose answer stands near its end for `explain`, `ask` and `antipattern-review`, and a question that names nothing, each with and without the search.
+7. **The index is stored** in `.dp/index/` by a preview, a run or a hand-off too, when the whole code folder of the main model was searched by a person who sees the whole project, and the server is not read-only.
+8. **The evaluation** has eight new cases: a long file whose answer stands near its end for `explain`, `ask` and `antipattern-review`, and a question that names nothing, each with and without the search.
 
 ### Decisions and docs
 
-COD-19 is new and says what holds for the word index. COD-06, COD-09, COD-10, COD-11, COD-14, COD-18, SEC-02 and SEC-08 are changed where the index touches them, and `docs/decisions-history.md` has a line for each. The security model in `docs/CONTRIBUTING.md` has two new parts, "The word index" and "Found code in a prompt". `docs/determinism.md`, `docs/architecture.md`, `docs/import-design.md`, `docs/product-vision.md` and the user guide are up to date. The manual test plan has rows MT-DRAFT-710 to 718. Stops 11 and 15 of the demo tour have a line each.
+COD-19 is new and says what holds for the word index. COD-06, COD-09, COD-10, COD-11, COD-14, COD-18, SEC-02 and SEC-08 are changed where the index touches them, and `docs/decisions-history.md` has a line for each. The security model in `docs/CONTRIBUTING.md` has two new parts, "The word index" and "Found code in a prompt". `docs/determinism.md`, `docs/architecture.md`, `docs/import-design.md`, `docs/product-vision.md` and the user guide are up to date. The manual test plan has rows MT-DRAFT-710 to 718. Stops 10 and 15 of the demo tour have a line each.
 
 `docs/planned_features.md` does not get "embeddings on top of the word index": the measurement below shows questions that share no word with the code, but not that embeddings would help here.
 
@@ -54,7 +55,7 @@ COD-19 is new and says what holds for the word index. COD-06, COD-09, COD-10, CO
 
 **14a.** The route `POST /api/bmo/runtime` is new so the settings page can ask the runtime under `bmo.settings`. The `--provider` choice `openai-compatible` is the new provider. The flags `--context-window`, `--clear-context-window`, `--handoff-window`, `--clear-handoff-window`, `--keep-alive`, `--clear-keep-alive` and `--runtime` let a person do on the command line what the settings page does.
 
-**14b.** No new route, command, flag, permission, exit code or `dp.*` key; `tests/fixtures/surface.json` is as it was. `GET /api/find` and `dp find --json` have one more field, `files`. `dp find` exits 0 when only files match, and writes `.dp/index/`. A preview has one more field, `search`, and its files have `first` and `found`.
+**14b.** No new route, command, flag, permission, exit code or `dp.*` key; `tests/fixtures/surface.json` is as it was. `GET /api/find`, `dp find --json` and the answer of `find` in `GET /api/bmo/command` have one more field, `files`; a line of that answer can have `head` or `note`. `dp find` exits 0 when only files match. `dp find`, and a preview, a run or a hand-off that searched the whole code folder, write `.dp/index/`. A preview has one more field, `search`, and its files have `first` and `found`. A case file of the evaluation can have `filesOf` and `search`.
 
 **README:** one sentence in "Ask a question" says that BMO gets code that fits the question. Sentences around it are shorter, so that the page stays within its limit of 1,500 words. The pictures are as before.
 
@@ -68,8 +69,8 @@ COD-19 is new and says what holds for the word index. COD-06, COD-09, COD-10, CO
 
 ### 14b
 
-- **Unit, API and CLI tests:** ten files `tests/unit/retrieval-*.test.ts` for the index and `find`, eight files `tests/unit/bmo-search-*.test.ts` for the prompts (which file covers what is in [tests/README.md](../../tests/README.md)), and new cases in `code-search`, `cli-find-code`, `hub-code-everywhere`, `bmo-heading-title` and the evaluation's files. **Browser tests:** `tests/browser/find-in-files.spec.ts` and `bmo-found.spec.ts`.
-- **At size:** `tests/unit/scale.test.ts` has four time budgets for a generated code folder of 10,000 files (139 MB). Measured here: about 11 seconds for the first build (budget 26.5), 0.5 to 0.7 for a later look (1.3), 0.14 to 0.18 to read the stored index (0.35), about 0.06 for one ranking (0.25).
+- **Unit, API and CLI tests:** ten files `tests/unit/retrieval-*.test.ts` for the index and `find`, eight files `tests/unit/bmo-search-*.test.ts` for the prompts (which file covers what is in [tests/README.md](../../tests/README.md)), and new or extended cases in `code-search`, `cli-find-code`, `hub-code-everywhere` and the evaluation's files. **Browser tests:** `tests/browser/find-in-files.spec.ts` and `bmo-found.spec.ts`.
+- **At size:** `tests/unit/scale.test.ts` has four time budgets for a generated code folder of 10,000 files (139 MB), of which a search reads the first 64 MB (4,618 files). Measured here: about 11 seconds for the first build (budget 26.5), 0.5 to 0.7 for a later look (1.3), 0.14 to 0.17 to read the stored index (0.35), about 0.06 for one ranking (0.25).
 - **The full CI steps** passed on the final code of both pull requests. First: 10,678 unit, API, CLI and timed tests and 1,162 browser tests. Second: §§CI2§§.
 - **`dp bmo eval --canned`:** every canned answer scored as its kind says (234 answers, 47 cases). The eight new cases are among them: four, each with and without the search. They were not run against a cloud model.
 - **BMO for real, on scratch copies of the demo.** BMO was available.
@@ -110,7 +111,7 @@ The index of this repository takes about 4.5 seconds to make and 0.13 seconds to
 - **Tests by an agent of their own** found five faults, all fixed: the technology of an object was never searched for, a hidden value was counted twice, a found part was given up for a section that had no room itself, and two smaller ones.
 - **`/code-review` at high:** three findings, reproduced and fixed. **Include** on a section that the preview offers was refused, a document that a person had picked could be replaced by a short piece of it, and rules of an outer repository did not reach into a repository inside it.
 - **The last security pass** over the whole pull request: six low findings, all fixed. The clearest: with the kept list of a hand-off, somebody else in the project could guess which files another person's question had found.
-- **A last look at those fixes:** §§LAST§§
+- **A last look at those fixes:** seven findings, all fixed. A document that a person had picked could still be pushed out by a section in which something was found, and the test for it passed without the fix. A part of a file could go in without the line that was found in it, and then still counted as found. The preview said "Only some" where everyone may read. `dp bmo run --as` did not ask the project's roles again after the search. The rest were a helper that nothing used and rules without a test. Each new test was seen to fail without its fix.
 
 ## Differences from the wave file
 
@@ -124,6 +125,7 @@ The index of this repository takes about 4.5 seconds to make and 0.13 seconds to
 - The paste box shows the smaller of the chat app limit and the window's input limit; they are not one number.
 - With no window the sheet says "limit not set" and where to type one; there is no other warning.
 - `src/core/hosts.ts` did not change.
+- The setup notes for each platform are in the [user guide](../user-guide.md#local-models), not in the README.
 - Added: the check for a silently cut prompt, `truncate` and `shift`, the retry, `too-large` in the evaluation, and the connection test of the new provider.
 - Added after the security review: another provider keeps neither the typed address nor the named credential (page and CLI), a test that sent a key to a typed address names it, and a server's texts are cleaned before `dp bmo run` and `dp bmo eval` print them.
 - Added after the code review: with a small window a prompt never goes out without what it is about (code is cut to the room the window leaves, where a long file was left out whole; the first object a question names always goes in; a code task with no room for code is refused); the preview shows the refusal's own words (`tooLarge`); an answer cut off at the window's share for the reply says so; the evaluation tells a prompt it did not send from one the model's server refused or read only in part.
@@ -136,11 +138,12 @@ The index of this repository takes about 4.5 seconds to make and 0.13 seconds to
 2. **A question that names no object** searches the whole code folder (owner's answer 1 below). The wave file did not say what happens then.
 3. **Files that git ignores** are left out of prompts (owner's answer 2 below). The wave file does not name them.
 4. **dp searches only where code is missing.** The wave file adds pieces to every `ask`, `explain` and `antipattern-review`.
-5. **Notes, decisions, roles, comments and library entries are not in this index.** `find` searches them as before (Wave 2), with an index of its own that is made at each search.
+5. **Notes, decisions, roles, comments and library entries are not in this index.** `find` searches them as before (Wave 2), with an index of its own that is made at each search. Attached files are searched by `find` only, not for a prompt.
 6. **No permission rule for making the index.** The wave file asks for `bmo.run`. Preview, run and hand-off need it already, and only they and `dp find` store the index.
 7. **The figures k1 and b** are in the run log, not in the manifest of the prompt.
-8. **A piece is found by the words, not "found by search for …"**: the prompt says "found by search", and the preview adds the words.
-9. **Stop and ask if:** none fired. No embeddings, no cloud call, no dependency, and every source has a path that can be filtered at each search.
+8. **The words are listed, not "found by search for …"**: the prompt says "found by search", and the preview adds the words ("found by search: retry, payment"). The rank is in the preview's data and in the run log, not on the page.
+9. **A ranking of its own.** The wave file wanted Wave 2's BM25 module used again. That module is built in one go from a fixed list of texts, and its numbers count all of them. This index is brought up to date file by file, and its numbers count only what the person may see. The two share the list of small words and the figure k1.
+10. **Stop and ask if:** none fired. No embeddings, no cloud call, no dependency, and every source has a path that can be filtered at each search.
 
 ## Limits and not verified
 
@@ -163,14 +166,15 @@ The index of this repository takes about 4.5 seconds to make and 0.13 seconds to
 2. **Pieces are approximate** and can split a function.
 3. **The seal hides nothing.** The masked words of the code lie in `.dp/index/` in plain form, also for a code folder outside the project, and those of a file that was deleted or closed since stay there until the index is stored again.
 4. **The first question about a very large code folder waits** while the index is made. With no LLM connected, `find` in the browser makes its index in memory again after a restart, unless `dp find` or a preview stored one.
-5. **Found pieces can push out a file** that dp chose by itself before, but only in a prompt where something was already left out for its size.
+5. **Found pieces can push out a file** that dp chose by itself before, but only in a prompt where something was already left out, for its size or for the number of files.
 6. **`check-decisions`, `propose-ratings`, `challenge`, `propose-key-code`, `explain` of a diagram and the imports** do not use the index.
 7. **An object with the code path `.`** has no code of its own (COD-15), so nothing is searched for it.
 8. **An attached file opens at its top,** not at the line that `find` names.
-9. **Git's rules:** a file in a repository inside the code folder is left out when that repository or the one around it ignores it. A code folder that is no repository itself gives no pieces when the one around it ignores all of it, and neither does one whose files are in more than 100 repositories.
+9. **Git's rules:** a file in a repository inside the code folder is left out when that repository or the one around it ignores it; a submodule has only its own rules. A code folder that is no repository itself gives no pieces when the one around it ignores all of it, and neither does one whose files are in more than 100 repositories.
 10. **Acronyms:** `APIsList` is still split into "ap", "is" and "list", because `Is` and `As` before another word are words of their own (`URLAsString`).
 11. **The measurement** was made on one repository, dp's own, and with questions written by agents.
-12. **Not tried:** a cloud model, a real screen reader, Linux by hand, a code folder larger than the generated one of the time budgets (10,000 files, 139 MB).
+12. **Not everything is searched.** One search looks at the first 50,000 files of the folder and reads at most 10,000 of them and 64 MB: code first, then documents, then tests and samples, then data. It says when such a limit cut it. Files over 256 KB (documents: 1 MB), lock files, minified files and binary files are left out, and no message says so.
+13. **Not tried:** a cloud model, a real screen reader, Linux by hand.
 
 ## Notes for the release entry
 
@@ -183,7 +187,7 @@ The index of this repository takes about 4.5 seconds to make and 0.13 seconds to
 ### 14b
 
 - **Added:** `find` also searches the files of the code folder and the attached files by the words in them, in the BMO chat and with `dp find`, with no LLM. Each line opens the file where it fits best.
-- **Added:** when a question to BMO names no object, or an object's code does not fit into the prompt, dp finds the parts of the code that share words with the question and adds them. The preview lists each part and why it is there. Files that git ignores are never added.
+- **Added:** when a question to BMO names no object, or an object's code does not fit into the prompt, dp finds the parts of the code that share words with the question and adds them. The preview lists each part and why it is there. This search never adds a file that git ignores.
 - **Changed:** `dp find` exits 0 when only files match, and keeps an index in `.dp/index/`.
 - **Changed:** a question that names no object now sends code, at most 12 parts, so its prompt is larger.
 
