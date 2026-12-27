@@ -280,7 +280,8 @@ describe("what each request is searched by", () => {
   ])("explain an element: %s", async (_what, patch) => {
     const env = envOf(place(tail("zebra lion"), (ws, sc) => updateElement(ws, sc, "orders", patch)));
     expect(lastBy((await searched(env, ELEMENT)).pv).sort()).toEqual(["lion", "orders", "zebra"]);
-    expect(lastBy((await searched(envOf(place(tail("zebra lion"))), ELEMENT)).pv)).toEqual(["orders"]);
+    // The name of its folder has the word "orders", but the piece itself says none of the words.
+    expect(lastBy((await searched(envOf(place(tail("zebra lion"))), ELEMENT)).pv)).toEqual([]);
   });
 
   it("explain an element: its ID, which a new name leaves as it is", async () => {

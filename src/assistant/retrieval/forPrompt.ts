@@ -53,6 +53,8 @@ export interface SearchHow {
 interface Search extends Found {
   /** Why nothing was searched, or how far the search came. */
   note?: string;
+  /** dp could not search, whatever the request says. */
+  failed?: true;
 }
 
 /** The plan of a request, with the code a search finds for it where it needs some. */
@@ -62,11 +64,11 @@ export async function planWithSearch(env: BmoEnv, sel: Selectors, opts: PlanOpti
   if (!look || refused(first) || (look.in && !lacksCode(first))) return first;
   const got = await search(env, look, how);
   if (!got) return first;
-  const { note, ...found } = got;
+  const { note, failed: _, ...found } = got;
   const made = found.pieces.length ? withFound(env, sel, opts, found) : null;
   if (made && !(refused(made) && !refused(first))) return { ...made, search: shown(made, note) };
   // A question that names nothing has no other way to get code, so the person is told that this one found none. That dp could not search is always said.
-  return look.in && !note?.startsWith(NOT_SEARCHED) ? first : { ...first, search: shown(first, note) };
+  return look.in && !got.failed ? first : { ...first, search: shown(first, note) };
 }
 
 /**
@@ -103,6 +105,7 @@ function shown(p: Planned, note: string | undefined): NonNullable<BmoPreview["se
 }
 
 const notSearched = (why: string): Search => ({ pieces: [], note: `${NOT_SEARCHED} ${why}` });
+const failed = (why: string): Search => ({ ...notSearched(why), failed: true });
 
 /** Null: there is no code to search, or nobody waits for the answer any more. */
 async function search(env: BmoEnv, look: CodeLook, how: SearchHow): Promise<Search | null> {
@@ -113,7 +116,7 @@ async function search(env: BmoEnv, look: CodeLook, how: SearchHow): Promise<Sear
   // A code path "." gives an object no code of its own (`extrasFor`), so nothing is searched for it either.
   const under = look.in?.filter((p) => cleanRel(p) !== "");
   const gate = searchGate(env);
-  if ("problem" in gate) return notSearched(gate.problem);
+  if ("problem" in gate) return failed(gate.problem);
   const store = storeOf(env.project);
   const save = !!how.save && !under && ref === "main" && !env.sight;
   const o = { budgetMs: null, signal: how.signal };
@@ -125,7 +128,7 @@ async function search(env: BmoEnv, look: CodeLook, how: SearchHow): Promise<Sear
     if (save) store.save(new Set(now.docs.map((d) => d.key)));
     // From here on nothing waits: what git ignores and what is closed are asked in one breath with the reading.
     const again = searchGate(env);
-    if ("problem" in again) return notSearched(again.problem);
+    if ("problem" in again) return failed(again.problem);
     let docs = look.noDocs ? now.docs.filter((d) => d.cls !== "docs" && !isMarkdown(d.id)) : now.docs;
     // What a version in git holds, git does not ignore.
     const { codeRoot } = env.project;
@@ -140,7 +143,7 @@ async function search(env: BmoEnv, look: CodeLook, how: SearchHow): Promise<Sear
         docs = left;
       } catch (e) {
         logError("Git could not say which files it ignores, so no code was searched for a BMO prompt", e);
-        return notSearched("git could not say which files it ignores.");
+        return failed("git could not say which files it ignores.");
       }
     }
     const best = (q: QueryWord[], classes: readonly FileClass[]) => rank(store, docs, q, { limit: PIECES, perFile: PER_FILE, enough: enoughFor(q), classes: new Set(classes) });

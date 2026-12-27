@@ -168,10 +168,22 @@ describe("git that cannot say which files it ignores", () => {
     expect((await searched(envOf(good), ask())).pv.search).toEqual({ pieces: 0, words: [], note: NOT_SAID });
   });
 
-  it("the prompt of a question about an object is then the one without a search", async () => {
+  it("the prompt of a question about an object is then the one without a search, and the preview says why", async () => {
     const env = envOf(broken());
     const body = ask(QUESTION, { refs: ["orders"] });
-    expect((await searched(env, body)).pv).toEqual(unsearched(env, body).pv);
+    const { search, ...pv } = (await searched(env, body)).pv;
+    expect(pv).toEqual(unsearched(env, body).pv);
+    expect(search).toEqual({ pieces: 0, words: [], note: NOT_SAID });
+  });
+
+  it("a repository in a folder that the one around it ignores is ignored with it; one that is the code folder itself is not", async () => {
+    const outer = repository(CODE);
+    write(outer.root, { ".gitignore": "/vendor/\n", ...says("vendor/lib/in.ts", "beside/in.ts") });
+    for (const inner of ["vendor/lib", "beside"]) git(path.join(outer.root, inner), "init", "-q");
+    const { pv } = await searched(envOf(outer), ask());
+    expect(foundPaths(pv)).toContain("beside/in.ts");
+    expect(foundPaths(pv)).not.toContain("vendor/lib/in.ts");
+    expect([...gitIgnored(path.join(outer.root, "vendor/lib"), ["in.ts"])]).toEqual([]);
   });
 
   it("for a version in git nothing is asked: what git holds it does not ignore", async () => {
