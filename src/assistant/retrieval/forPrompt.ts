@@ -31,7 +31,7 @@ import { sizeRefusal } from "../tasks.js";
 import { cutText, readPieces } from "./inFiles.js";
 import { isMarkdown, type FileClass } from "./files.js";
 import { queryWords, type QueryWord } from "./query.js";
-import { bringUpToDate, enoughFor, rank, tidy, using, type Ranked } from "./search.js";
+import { bringUpToDate, enoughFor, rank, using, type Ranked } from "./search.js";
 import { storeOf } from "./store.js";
 
 /** How many pieces one prompt gets at most, and how many of one file. */
@@ -65,8 +65,8 @@ export async function planWithSearch(env: BmoEnv, sel: Selectors, opts: PlanOpti
   const { note, ...found } = got;
   const made = found.pieces.length ? withFound(env, sel, opts, found) : null;
   if (made && !(refused(made) && !refused(first))) return { ...made, search: shown(made, note) };
-  // A question that names nothing has no other way to get code, so the person is told that this one found none.
-  return look.in ? first : { ...first, search: shown(first, note) };
+  // A question that names nothing has no other way to get code, so the person is told that this one found none. That dp could not search is always said.
+  return look.in && !note?.startsWith(NOT_SEARCHED) ? first : { ...first, search: shown(first, note) };
 }
 
 /**
@@ -123,7 +123,6 @@ async function search(env: BmoEnv, look: CodeLook, how: SearchHow): Promise<Sear
     const paths = look.skip ? listed.paths.filter((p) => !look.skip!(p)) : listed.paths;
     const now = await bringUpToDate(store, code, gate, paths, { ...o, more: listed.cut }, work);
     if (save) store.save(new Set(now.docs.map((d) => d.key)));
-    tidy(store, now.docs);
     // From here on nothing waits: what git ignores and what is closed are asked in one breath with the reading.
     const again = searchGate(env);
     if ("problem" in again) return notSearched(again.problem);

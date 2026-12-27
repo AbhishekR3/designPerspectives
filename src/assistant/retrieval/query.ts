@@ -14,17 +14,22 @@ export interface QueryWord {
   kind: "word" | "whole" | "pair" | "weak";
 }
 
-/** Words of a question that say nothing of what it is about. */
+/** Words of a question that say nothing of what it is about, whatever else it says. */
 const ASKING: ReadonlySet<string> = new Set(
   (
     "what where when who whom whose which why how do does did done doing can could should would will shall may might must " +
     "i me my mine we us our you your they them their he she his her its this these those there here some any all each every both either neither " +
     "not no yes if then than so but about into onto over under out off up down again more most much many few less least very just only also too " +
-    "am been being were have had having get gets got give gives given show shows tell tells explain find finds please want wants need needs use uses used using " +
-    "happen happens happened work works worked working make makes made thing things way ways kind kinds " +
-    "somebody someone nobody anybody anyone everybody everyone something anything nothing everything somewhere else yet ones really actually maybe perhaps anyway " +
+    "am been being were have had having please somebody someone nobody anybody anyone everybody everyone something anything nothing everything somewhere else yet ones really actually maybe perhaps anyway " +
     "don doesn didn isn aren won ll ve re " +
-    "after before while during through between because per via like same other another new one two"
+    "after before while during through between because per via"
+  ).split(" "),
+);
+/** Words that say nothing beside others, but are names in code too: they are what is meant when a search has no others (`show`, `make new`). */
+const ASKING_BESIDE: ReadonlySet<string> = new Set(
+  (
+    "get gets got give gives given show shows tell tells explain find finds want wants need needs use uses used using " +
+    "happen happens happened work works worked working make makes made thing things way ways kind kinds like same other another new one two"
   ).split(" "),
 );
 /** Words of dp itself and of any code: they count for the order, but two of them alone find nothing worth sending. */
@@ -44,7 +49,7 @@ export function formsOf(word: string): string[] {
   const cut = (n: number): string => word.slice(0, -n);
   if (word.endsWith("ies") && word.length > 4) stems.add(`${cut(3)}y`);
   else if (/(?:s|x|ch|sh)es$/.test(word)) stems.add(cut(2)).add(cut(1));
-  else if (/[^siu]s$/.test(word) && word.length > 3) stems.add(cut(1));
+  else if (/[^s]s$/.test(word) && word.length > 3) stems.add(cut(1));
   for (const end of ["ed", "ing"]) {
     if (!word.endsWith(end) || word.length < end.length + 3) continue;
     const stem = cut(end.length);
@@ -65,7 +70,16 @@ export function formsOf(word: string): string[] {
   return [...out];
 }
 
+/** The forms of a word as it was typed: `IDs` and `APIs` are looked up as their singular too, which no rule tells from the lower-case letters. */
+const formsAsTyped = (typed: string, word: string): string[] => (/^\p{Lu}{2,}s$/u.test(typed) ? [...new Set([word, word.slice(0, -1), ...formsOf(word.slice(0, -1))])] : formsOf(word));
+
 export function queryWords(question: string): QueryWord[] {
+  const words = wordsOf(question, (w) => !ASKING.has(w) && !ASKING_BESIDE.has(w));
+  // Good enough to look for, not to send code for that nobody asked for.
+  return words.length ? words : wordsOf(question, (w) => !ASKING.has(w)).map((w) => (w.kind === "word" ? { ...w, kind: "weak" } : w));
+}
+
+function wordsOf(question: string, says: (word: string) => boolean): QueryWord[] {
   const out = new Map<string, QueryWord>();
   const add = (w: QueryWord): void => {
     const had = out.get(w.forms[0]!);
@@ -82,8 +96,8 @@ export function queryWords(question: string): QueryWord[] {
     const { whole, parts } = identifierWords(typed);
     if (whole !== null) add({ said: typed, forms: [whole], kind: "whole" });
     const single = whole === null ? parts[0] : undefined;
-    for (const p of parts) if (whole !== null || !ASKING.has(p)) add({ said: p, forms: formsOf(p), kind: WEAK.has(p) ? "weak" : "word" });
-    if (single !== undefined && !ASKING.has(single)) {
+    for (const p of parts) if (whole !== null || says(p)) add({ said: p, forms: single === undefined ? formsOf(p) : formsAsTyped(typed, p), kind: WEAK.has(p) ? "weak" : "word" });
+    if (single !== undefined && says(single)) {
       if (before && /^[ -]$/.test(text.slice(before.end, m.index)) && before.word.length + single.length <= IDENTIFIER_MAX) {
         const first = before.word;
         add({ said: `${first} ${single}`, forms: formsOf(single).map((f) => first + f), kind: "pair" });

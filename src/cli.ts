@@ -2687,7 +2687,10 @@ function contextCommands(p: Command): void {
         save: true,
         budgetMs: null,
       });
-      const result = runCommand({ cmd: "find", args: query }, { ...readCtx(project), files });
+      // openProject said why there is no code; JSON says it again, since that is all a program reads.
+      const { problem: _said, ...rest } = files;
+      const shown = folder.off === undefined ? files : { ...rest, ...("problem" in sources ? { problem: sources.problem } : {}) };
+      const result = runCommand({ cmd: "find", args: query }, { ...readCtx(project), files: shown });
       if (o.json) process.stdout.write(JSON.stringify({ query, hits: result.hits, files }, null, 2) + "\n");
       else print(result);
       if (!result.found) process.exitCode = FIND_EXIT.none;

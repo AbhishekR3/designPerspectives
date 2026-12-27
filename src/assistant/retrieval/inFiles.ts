@@ -26,12 +26,13 @@ import {
   FIND_BUDGET_MS,
   INDEX_BYTES_MAX,
   INDEX_FILES_MAX,
+  PIECES_MAX,
   pieceIn,
   rank,
   saidOf,
-  tidy,
   using,
   type Piece,
+  type IndexCut,
   type Ranked,
   type SearchDoc,
   type UpToDate,
@@ -113,23 +114,29 @@ export function cutText(r: Pick<UpToDate, "searched" | "total" | "counted" | "cu
   if (cuts.has("files")) return `${head}: a search reads at most ${count(INDEX_FILES_MAX)} files, code first.`;
   if (cuts.has("bytes")) return `${head}: a search reads at most ${INDEX_BYTES_MAX / MB} MB of text, code first.`;
   if (cuts.has("words")) return `${head}: a search keeps the words of at most ${SEARCH_MAX_BYTES / MB} MB in memory, code first.`;
+  if (cuts.has("pieces")) return `${head}: a search compares at most ${count(PIECES_MAX)} pieces of files, code first.`;
   return `${head}: the code folder holds more than ${count(FILES_MAX)} files, and only the first are listed.`;
+}
+
+/** What is said of the attached files that are too many for a search; null when none are. */
+function leftText(left: number): string | null {
+  if (!left) return null;
+  const which = left === 1 ? "1 attached file was" : `${count(left)} attached files were`;
+  return `${which} left out: a search looks at ${count(ATTACHED_MAX)} attached files and ${ATTACHED_BYTES / MB} MB of their text at most.`;
 }
 
 export async function findInFiles(query: string, s: FileSearch): Promise<FindFiles> {
   const words = queryWords(query);
-  if (!words.length) return NO_FILES;
+  if (!words.length) return { files: [], cut: null, problem: "The files were not searched: no word of this search tells one file from another." };
   const store = storeOf(s.place);
   const budgetMs = s.budgetMs === undefined ? FIND_BUDGET_MS : s.budgetMs;
   const o: WorkOptions = { budgetMs, ...(s.now ? { now: s.now } : {}), signal: s.signal };
   const found = await using(store, o, async (work): Promise<FindFiles> => {
     // The attached files are few and small, so they come first: behind a large code folder they would wait for several searches.
-    const attached = "problem" in s.attached ? { files: [], docs: [], searched: 0, total: 0 } : await attachedPieces(work, words, s.attached);
-    const code = await codePieces(work, words, s, o);
-    tidy(store, [...attached.docs, ...code.now.docs]);
-    const { now } = code;
-    const cuts = attached.searched < attached.total ? new Set([...now.cuts, "time" as const]) : now.cuts;
-    const cut = cutText({ searched: now.searched + attached.searched, total: now.total + attached.total, counted: now.counted, cuts }, budgetMs);
+    const attached = "problem" in s.attached ? NONE_ATTACHED : await attachedPieces(work, words, s.attached);
+    const { now, ...code } = await codePieces(work, words, s, o);
+    const all = { searched: now.searched + attached.searched, total: now.total + attached.total, counted: now.counted, cuts: new Set([...attached.cuts, ...now.cuts]) };
+    const cut = [cutText(all, budgetMs), leftText(attached.left)].filter((t) => t).join(" ") || null;
     const problem = [code.problem, "problem" in s.attached ? s.attached.problem : ""].filter((t) => t).join(" ");
     return { files: [...code.files, ...attached.files], cut, ...(problem ? { problem } : {}) };
   });
@@ -205,40 +212,50 @@ const maskAttached = (text: string): string | null => {
   return r.failed ? null : r.text;
 };
 
-interface Attached {
+interface Attached extends Pick<UpToDate, "searched" | "total" | "cuts"> {
   files: FindFile[];
-  docs: SearchDoc[];
-  /** Files whose text was looked at, or that are known by their name alone, and how many there are to look at. */
-  searched: number;
-  total: number;
+  /** Behind the limits for attached files. They are not in `total`. */
+  left: number;
 }
+const NONE_ATTACHED: Attached = { files: [], searched: 0, total: 0, cuts: new Set(), left: 0 };
 
 async function attachedPieces(work: Work, words: readonly QueryWord[], files: readonly AttachedFile[]): Promise<Attached> {
   const { store } = work;
   const docs: SearchDoc[] = [];
   const byId = new Map<string, { file: AttachedFile; text: string | null }>();
+  const cuts = new Set<IndexCut>();
   let bytes = 0;
   let searched = 0;
   const looked = [...files].sort((a, b) => (a.hash < b.hash ? -1 : a.hash > b.hash ? 1 : 0)).slice(0, ATTACHED_MAX);
+  let left = files.length - looked.length;
   for (const file of looked) {
     const id = `attached:${file.hash}`;
-    const readable = file.type === "text" && !deniedName(file.name) && file.size <= ATTACHED_FILE_BYTES && bytes + file.size <= ATTACHED_BYTES;
-    const raw = readable ? file.read() : null;
-    const text = raw === null ? null : plainText(raw.toString("utf-8"));
-    let entry: Entry | null = NAME_ONLY;
-    let key = "";
-    if (text !== null) {
-      bytes += file.size;
-      // Its text is cut and masked by its own type, whatever it is called.
-      key = store.keyOf(TEXT_NAME, text);
-      entry = await work.entry(key, TEXT_NAME, text, maskAttached);
-      await work.breathe();
-    }
-    if (entry) searched++;
     // Until its text is read it is found by its name.
-    const whole = entry && entry.first.length > 0 && work.fits(entry) ? entry : NAME_ONLY;
-    byId.set(id, { file, text: whole === NAME_ONLY ? null : text });
-    docs.push({ id, name: file.name, cls: "docs", entry: whole, key });
+    let entry = NAME_ONLY;
+    let text: string | null = null;
+    let key = "";
+    let missed = false;
+    if (file.type === "text" && !deniedName(file.name) && file.size <= ATTACHED_FILE_BYTES) {
+      const raw = bytes + file.size <= ATTACHED_BYTES ? file.read() : undefined;
+      if (raw === undefined) {
+        left++;
+        missed = true;
+      } else if (raw !== null) {
+        bytes += file.size;
+        const read = plainText(raw.toString("utf-8"));
+        // Its text is cut and masked by its own type, whatever it is called.
+        key = store.keyOf(TEXT_NAME, read);
+        const made = await work.entry(key, TEXT_NAME, read, maskAttached);
+        const cut = typeof made === "string" ? made : work.fits(made);
+        if (cut) cuts.add(cut);
+        else if (typeof made !== "string" && made.first.length) [entry, text] = [made, read];
+        await work.breathe();
+        missed = !!cut;
+      }
+    }
+    if (!missed) searched++;
+    byId.set(id, { file, text });
+    docs.push({ id, name: file.name, cls: "docs", entry, key });
   }
   const found = rank(store, docs, words, { limit: ATTACHED_SHOWN, perFile: 1 }).map((r): FindFile => {
     const { file, text } = byId.get(r.doc.id)!;
@@ -248,5 +265,5 @@ async function attachedPieces(work: Work, words: readonly QueryWord[], files: re
     const said = saidOf(r.found, words);
     return p ? { ...base, from: p.first, to: p.last, title: "", line: p.line, text: shownLine(p.text), words: said } : { ...base, title: ATTACHMENT_TYPE_INFO[file.type].label, text: "", words: said };
   });
-  return { files: found, docs, searched, total: looked.length };
+  return { files: found, searched, total: files.length - left, cuts, left };
 }

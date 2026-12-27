@@ -15,10 +15,10 @@
  * **Order**: the score, then the path, then the place in the file. The same files and the same question give the same bytes.
  *
  * **Work.** Making the index of a large folder takes seconds, so it is done in slices that let the server answer others, by one search at a
- * time for the whole process, and only a few searches run at once. With a budget (a GET) a search makes no more entries when that time is
- * used up and says how far it came, and the next one goes on from there: going through what is there already takes nothing from the
- * budget, or a slow disk would never get past it. Without a budget it goes to the end, so that a prompt never depends on how fast the
- * computer was.
+ * time for the whole process, which gives its turn to the next after each batch, and only a few searches run at once. With a budget (a GET)
+ * a search makes no more entries when that time is used up, goes on through those that are there already, and says how far it came; the next
+ * one goes on from there. Going through what is there takes nothing from the budget, or a slow disk would never get past it. Without a budget
+ * it goes to the end, so that a prompt never depends on how fast the computer was.
  */
 
 import { cleanRel, readFiles, type CodeGate, type CodeSource } from "../../core/codeFiles.js";
@@ -28,11 +28,13 @@ import { K1 } from "../../core/wordIndex.js";
 import { chunksOf, cutLine } from "./chunks.js";
 import { inReadingOrder, type FileClass } from "./files.js";
 import type { QueryWord } from "./query.js";
-import { SEARCH_MAX_BYTES, SearchStopped, trimMemory, type Entry, type WordStore } from "./store.js";
+import { memoryIsFull, SEARCH_MAX_BYTES, SearchStopped, trimMemory, type Entry, type WordStore } from "./store.js";
 
 /** At most this much of a folder is searched, in reading order (files.ts), and with what its words take in memory at most `SEARCH_MAX_BYTES`. */
 export const INDEX_FILES_MAX = 10_000;
 export const INDEX_BYTES_MAX = 64 * 1024 * 1024;
+/** Pieces one search compares: they are ranked in one go, so this is how long that may hold the server. Code of the size above has about half as many. */
+export const PIECES_MAX = 150_000;
 /** How long a search that a page asked for may make entries, and how long it may count what is left after that. */
 export const FIND_BUDGET_MS = 2_000;
 const COUNT_MS = 200;
@@ -56,8 +58,8 @@ export interface SearchDoc {
   key: string;
 }
 
-/** `list`: the folder has more files than dp lists. `words`: their words take too much memory. */
-export type IndexCut = "list" | "files" | "bytes" | "words" | "time";
+/** `list`: the folder has more files than dp lists. `words`: their words take too much memory. `pieces`: they are too many pieces. */
+export type IndexCut = "list" | "files" | "bytes" | "words" | "pieces" | "time";
 
 export interface UpToDate {
   docs: SearchDoc[];
@@ -121,20 +123,24 @@ const makers = new Places(1);
 /** One search at work on a store: its turn to make entries, its time for that, and the memory its files take. */
 export class Work {
   readonly #now: () => number;
-  /** Milliseconds left for making entries. */
+  /** Milliseconds left for making entries, and for waiting for the turn to make some. */
   #left: number;
+  #patience: number;
   #turn: (() => void) | null = null;
   #sliceEnd: number;
   #bytes = 0;
+  #pieces = 0;
   /** The words of the files it went through, marked by their numbers. */
   #seen = new Uint8Array(0);
+  /** The entries it used, by their keys. */
+  readonly #used = new Set<string>();
 
   constructor(
     readonly store: WordStore,
     private readonly o: WorkOptions,
   ) {
     this.#now = o.now ?? (() => performance.now());
-    this.#left = o.budgetMs ?? Infinity;
+    this.#left = this.#patience = o.budgetMs ?? Infinity;
     this.#sliceEnd = this.#now() + SLICE_MS;
   }
 
@@ -144,29 +150,58 @@ export class Work {
     if (this.o.signal?.aborted) throw new SearchStopped("The one who asked is gone.");
   }
 
-  /** The entry of a text, made when the store has none, or null when the time for making some is used up. */
-  async entry(key: string, file: string, text: string, mask: (text: string) => string | null): Promise<Entry | null> {
+  get used(): ReadonlySet<string> {
+    return this.#used;
+  }
+
+  /** Nothing more is made by it: only what the store has already can still be found. */
+  get spent(): boolean {
+    return this.#left <= 0;
+  }
+
+  /** The entry of a text, made when the store has none. Or why it has none: the time for making some is used up, or memory is full. */
+  async entry(key: string, file: string, text: string, mask: (text: string) => string | null): Promise<Entry | "time" | "words"> {
     this.check();
-    const had = this.store.get(key, file, text);
-    if (had || this.#left <= 0) return had;
-    const start = this.#now();
-    this.#turn ??= await makers.take(this.#left);
-    this.check();
-    // Someone else may have made it while this one waited.
-    const entry = this.store.get(key, file, text) ?? (this.#turn ? this.store.add(key, file, text, mask) : null);
-    this.#left = this.#turn ? this.#left - (this.#now() - start) : 0;
+    const entry = this.store.get(key, file, text) ?? (await this.#make(key, file, text, mask));
+    if (typeof entry !== "string") this.#used.add(key);
     return entry;
   }
 
-  /** Counts an entry in. False: with it the search would take too much memory. */
-  fits(entry: Entry): boolean {
+  async #make(key: string, file: string, text: string, mask: (text: string) => string | null): Promise<Entry | "time" | "words"> {
+    if (!this.spent && !this.#turn) {
+      const asked = this.#now();
+      this.#turn = await makers.take(this.#patience);
+      this.check();
+      this.#patience -= this.#now() - asked;
+      if (!this.#turn) this.#left = 0;
+      // Someone else may have made it while this one waited.
+      const made = this.store.get(key, file, text);
+      if (made) return made;
+    }
+    if (this.spent) return "time";
+    if (memoryIsFull()) return "words";
+    const start = this.#now();
+    const entry = this.store.add(key, file, text, mask);
+    this.#left -= this.#now() - start;
+    return entry;
+  }
+
+  /** Lets others make entries. */
+  giveTurn(): void {
+    this.#turn?.();
+    this.#turn = null;
+  }
+
+  /** Counts an entry in. Or what there would be too much of with it. */
+  fits(entry: Entry): "words" | "pieces" | null {
     if (this.#seen.length < this.store.words.length) {
       const more = new Uint8Array(2 * this.store.words.length);
       more.set(this.#seen);
       this.#seen = more;
     }
     this.#bytes += this.store.cost(entry, this.#seen);
-    return this.#bytes <= SEARCH_MAX_BYTES;
+    this.#pieces += entry.first.length;
+    return this.#bytes > SEARCH_MAX_BYTES ? "words" : this.#pieces > PIECES_MAX ? "pieces" : null;
   }
 
   /** Lets the server answer others when this slice was long enough. */
@@ -177,8 +212,7 @@ export class Work {
   }
 
   end(): void {
-    this.#turn?.();
-    this.#turn = null;
+    this.giveTurn();
     this.store.rest();
   }
 }
@@ -208,7 +242,9 @@ async function goThrough(work: Work, source: CodeSource, gate: CodeGate, files: 
   /** Gated, not read yet: a batch ends early when its texts are many bytes. */
   let queue: { path: string; cls: FileClass }[] = [];
   store.load();
-  while ((queue.length || at < files.length) && !cuts.size) {
+  // Without time to make entries it goes on for as long as the store may have some of the files that come.
+  const goesOn = (): boolean => (cuts.has("time") ? cuts.size === 1 && work.used.size < store.size : !cuts.size);
+  while ((queue.length || at < files.length) && goesOn()) {
     const texts = withRealpathMemo(() => {
       // The gate again for what waits: it is asked in the same breath as the file is read.
       queue = queue.filter((f) => allowed(f.path));
@@ -236,12 +272,17 @@ async function goThrough(work: Work, source: CodeSource, gate: CodeGate, files: 
       if (f.text !== null) {
         const key = store.keyOf(f.path, f.text);
         const entry = await work.entry(key, f.path, f.text, (t) => gate.mask(f.path, t));
-        if (!entry) {
-          cuts.add("time");
+        if (entry === "time") {
+          cuts.add(entry);
           continue;
         }
-        if (!work.fits(entry)) {
-          cuts.add("words");
+        if (entry === "words") {
+          cuts.add(entry);
+          break;
+        }
+        const tooMuch = work.fits(entry);
+        if (tooMuch) {
+          cuts.add(tooMuch);
           break;
         }
         docs.push({ id: f.path, name: f.path, cls: f.cls, entry, key });
@@ -250,6 +291,7 @@ async function goThrough(work: Work, source: CodeSource, gate: CodeGate, files: 
       await work.breathe();
     }
     work.check();
+    work.giveTurn();
     await work.breathe();
   }
   // What a cut left out is counted, as far as that is quick: "of at least" says that it was not.
@@ -269,7 +311,10 @@ async function goThrough(work: Work, source: CodeSource, gate: CodeGate, files: 
 /** What a search is told when there was no place for it. */
 export const BUSY = Symbol("busy");
 
-/** Holds the store while `work` uses entries of it, once there is a place for it. `BUSY`: there was none in time. Null: the search was stopped. */
+/**
+ * Holds the store while `work` uses entries of it, once there is a place for it, and keeps memory within its limit after it, however it ended.
+ * `BUSY`: there was no place in time. Null: the search was stopped.
+ */
 export async function using<T>(store: WordStore, o: WorkOptions, work: (w: Work) => Promise<T>): Promise<T | typeof BUSY | null> {
   const place = await searches.take(o.budgetMs ?? Infinity);
   if (!place) return BUSY;
@@ -284,12 +329,10 @@ export async function using<T>(store: WordStore, o: WorkOptions, work: (w: Work)
   } finally {
     w.end();
     store.users--;
+    trimMemory(store, w.used);
     place();
   }
 }
-
-/** After a search: memory is kept within its limit. */
-export const tidy = (store: WordStore, docs: readonly SearchDoc[]): void => trimMemory(store, new Set(docs.map((d) => d.key)));
 
 // ------------------------------------------------------------------ ranking
 
@@ -297,6 +340,11 @@ export const tidy = (store: WordStore, docs: readonly SearchDoc[]): void => trim
 const NAME_COUNT = 2;
 /** BM25's b, how much a long piece is held back: less than for whole texts (wordIndex.ts), since a piece is never long (chunks.ts). */
 export const PIECE_B = 0.4;
+/**
+ * Length counts from the average piece up to this many times it. A short piece is not better for being short, or the last lines of a long
+ * function would come before its first.
+ */
+const LONG_MAX = 2;
 /** Tests and samples say the words of the code they are about, so they count less, unless the question asks for tests. */
 const LATE_WEIGHT = 0.5;
 const ASKS_FOR_LATE: ReadonlySet<string> = new Set(["test", "spec", "fixture", "example", "sample", "demo", "mock"]);
@@ -323,7 +371,7 @@ export interface RankOptions {
 }
 
 /** The words of paths and names, which are asked for at every search. A text of a file is split by another one: what is remembered would keep it in memory. */
-const names = new CodeWords();
+const names = new CodeWords(20_000);
 
 /** The pieces that have a word of the question, best first. */
 export function rank(store: WordStore, all: readonly SearchDoc[], query: readonly QueryWord[], o: RankOptions): Ranked[] {
@@ -344,6 +392,8 @@ export function rank(store: WordStore, all: readonly SearchDoc[], query: readonl
     doc: SearchDoc;
     chunk: number;
     counts: number[];
+    /** What of `counts` is from the name of the file. */
+    inName: readonly number[];
   }
   const hits: Hit[] = [];
   const having = query.map(() => 0);
@@ -367,15 +417,23 @@ export function rank(store: WordStore, all: readonly SearchDoc[], query: readonl
       }
       if (!counts) continue;
       for (const [q, n] of counts.entries()) if (n) having[q]!++;
-      hits.push({ doc, chunk: c, counts });
+      hits.push({ doc, chunk: c, counts, inName });
     }
   }
   const average = length / Math.max(1, pieces);
   const weight = query.map((w, q) => Math.log(1 + (pieces - having[q]! + 0.5) / (having[q]! + 0.5)) * (w.kind === "pair" ? PAIR_WEIGHT : 1));
-  const ranked = hits.flatMap(({ doc, chunk, counts }): Ranked[] => {
+  const ranked = hits.flatMap(({ doc, chunk, counts, inName }): Ranked[] => {
     const found = counts.flatMap((n, q) => (n ? [q] : []));
-    if (o.enough && !o.enough(found)) return [];
-    const norm = average ? 1 - PIECE_B + (PIECE_B * doc.entry.length[chunk]!) / average : 1;
+    if (
+      o.enough &&
+      !o.enough(
+        found,
+        found.filter((q) => counts[q]! > inName[q]!),
+      )
+    )
+      return [];
+    const long = average ? Math.min(LONG_MAX, Math.max(1, doc.entry.length[chunk]! / average)) : 1;
+    const norm = 1 - PIECE_B + PIECE_B * long;
     let score = 0;
     for (const q of found) score += (weight[q]! * counts[q]! * (K1 + 1)) / (counts[q]! + K1 * norm);
     return [{ doc, chunk, found, score: Math.round(score * (doc.cls === "late" ? lateWeight : 1) * 1e6) / 1e6 }];
@@ -397,10 +455,13 @@ export function rank(store: WordStore, all: readonly SearchDoc[], query: readonl
 /**
  * Whether a piece says enough to be sent without anyone having asked for that file: it has a name as the question typed it, or two
  * different words of the question that say something about code. A question with only one such word ("Where do we retry?") is about that word.
+ * One of them has to stand in the piece itself: by the name of a folder alone, every piece in it would do.
  */
-export function enoughFor(query: readonly QueryWord[]): (found: readonly number[]) => boolean {
+export function enoughFor(query: readonly QueryWord[]): (found: readonly number[], own: readonly number[]) => boolean {
   const least = Math.max(1, Math.min(2, query.filter((w) => w.kind === "word").length));
-  return (found) => found.some((q) => query[q]!.kind === "whole") || found.filter((q) => query[q]!.kind === "word").length >= least;
+  const whole = (q: number): boolean => query[q]!.kind === "whole";
+  const word = (q: number): boolean => query[q]!.kind === "word";
+  return (found, own) => (found.some(whole) || found.filter(word).length >= least) && own.some((q) => whole(q) || word(q));
 }
 
 // ------------------------------------------------------------------ the pieces themselves
