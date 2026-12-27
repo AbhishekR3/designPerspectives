@@ -80,6 +80,9 @@ const COMMAND_LINE = /^\s*\/(?:(?:find|help|show|notes|where)\b|decisions\s+abou
 const COMMAND_HINT = "find WORDS · help WORDS · show NAME · where NAME · notes · decisions about NAME";
 const SLASH_HINT = "/find WORDS · /help WORDS · /show NAME · /where NAME · /notes · /decisions about NAME";
 
+/** A command that takes longer than this says that it is at work. */
+const SAY_SEARCHING_MS = 300;
+
 type Phase =
   | { name: "idle" }
   | { name: "previewing"; key: string }
@@ -139,6 +142,16 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
   const [active, setActive] = useState(0);
   // Every preview, settle and open takes the next number: the result of an older one changes nothing.
   const latest = useRef(0);
+  /** The command being worked out: `find` can take seconds in a large code folder. One of a conversation that was left holds nothing up. */
+  const [command, setCommand] = useState<{ era: number } | null>(null);
+  const searching = command !== null && command.era === log.era();
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    if (!searching) return;
+    const t = setTimeout(() => setSlow(true), SAY_SEARCHING_MS);
+    return () => clearTimeout(t);
+  }, [searching]);
   // A conversation is being read to be opened: nothing is previewed or sent meanwhile.
   const [opening, setOpening] = useState(false);
   // The split whose last turn preview failed or was too large.
@@ -236,7 +249,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
   // In braces: scrollIntoView returns a promise in newer browsers, and an effect may return only a cleanup function.
   useEffect(() => {
     listEnd.current?.scrollIntoView?.({ block: "nearest" });
-  }, [log.messages.length, conversation?.updated, phase.name]);
+  }, [log.messages.length, conversation?.updated, phase.name, slow]);
   useEffect(() => {
     if (status) input.current?.focus();
   }, [status]);
@@ -463,27 +476,31 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
 
   // Without an LLM (or for a line that starts with "/" and a command word) the chat is a deterministic assistant: the line goes to /api/bmo/command.
   const asCommand = !!blocked || COMMAND_LINE.test(text);
-  const runCommand = useCallback(
-    async (line: string) => {
-      const l = line.trim();
-      if (!l) return;
-      log.add({ role: "you", text: l, computed: true });
-      setText("");
-      setPicks([]);
-      settle();
-      try {
-        const r = await api.bmoCommand(l);
-        log.add({ role: "bmo", text: r.lines.map((x) => x.text).join("\n"), command: r, computed: true });
-      } catch (e) {
-        setText(l);
+  const runCommand = async (line: string) => {
+    const l = line.trim();
+    if (!l || searching) return;
+    const mine = { era: log.era() };
+    setCommand(mine);
+    log.add({ role: "you", text: l, computed: true });
+    setText("");
+    setPicks([]);
+    settle();
+    try {
+      const r = await api.bmoCommand(l);
+      if (mine.era === log.era()) log.add({ role: "bmo", text: r.lines.map((x) => x.text).join("\n"), command: r, computed: true });
+    } catch (e) {
+      if (mine.era === log.era()) {
+        // The line comes back, unless something else was typed meanwhile.
+        setText((t) => (t.trim() ? t : l));
         setPhase({ name: "error", key: "", detail: errorMessage(e) });
       }
-    },
-    [log.add], // eslint-disable-line react-hooks/exhaustive-deps
-  );
+    } finally {
+      setCommand((c) => (c === mine ? null : c));
+    }
+  };
   const askDp = () => {
     const q = text.trim();
-    if (!q) return;
+    if (!q || searching) return;
     if (blocked) void runCommand(/^\s*\/?help\b/i.test(q) ? q : `help ${q}`);
     else if (onAskHelp) {
       onAskHelp(q);
@@ -631,7 +648,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       // A held Enter would send the preview it has only just asked for.
-      if (e.repeat || waiting || opening || phase.name === "previewing") return;
+      if (e.repeat || waiting || opening || searching || phase.name === "previewing") return;
       if (asCommand) void runCommand(text);
       else if (target) {
         // What is previewed is not the text in the box: Enter asks for the text's own preview.
@@ -650,7 +667,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
   const tooLarge = boxPreview && isTooLarge(previewShown!.preview);
   const refused = !asCommand && !!tooMany;
   // Kept focusable (`aria-disabled`): while the preview is built, and when there is one that nothing sends.
-  const submitOff = opening || phase.name === "previewing" || tooLarge || refused || (boxPreview && (handoff || needed));
+  const submitOff = opening || searching || phase.name === "previewing" || tooLarge || refused || (boxPreview && (handoff || needed));
   const handlers = { onReveal, onOpenFile, onOpenDecision, onOpenComment, onOpenSticky, onOpenDoc };
   const empty = log.messages.length === 0 && !conversation;
   const last = conversations.list?.conversations[0];
@@ -810,6 +827,11 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
             <button ref={cancel} className="ghost tiny" onClick={() => abort.current?.abort()} onKeyDown={noRepeat} data-testid="bmo-turns-cancel">
               Cancel
             </button>
+          </p>
+        )}
+        {searching && slow && (
+          <p role="status" className="bmo-running" data-testid="bmo-chat-searching">
+            <span className="spinner" aria-hidden="true" /> Searching…
           </p>
         )}
         <div ref={listEnd} />
@@ -1007,6 +1029,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
             </button>
             <button
               disabled={!text.trim() || waiting}
+              aria-disabled={searching || undefined}
               onClick={askDp}
               title={blocked ? "Search dp's own help (no LLM is on)" : "Ask an LLM about dp itself; you see the preview first"}
               data-testid="bmo-ask-dp"

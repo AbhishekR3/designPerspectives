@@ -8,10 +8,21 @@ const digit = (c: string | undefined): boolean => c !== undefined && /\p{N}/u.te
 const letterOrDigit = (c: string | undefined): boolean => c !== undefined && /[\p{L}\p{N}]/u.test(c);
 
 /**
+ * Whether the character at `i`, behind two or more capitals, is the `s` that makes them a plural: no lower-case letter follows it. Before
+ * another word `As` and `Is` are words of their own (`URL|As|String`, `HTML|Is|Valid`).
+ */
+const pluralAt = (chars: readonly string[], i: number): boolean => {
+  const next = chars[i + 1];
+  if (chars[i] !== "s" || (letterOrDigit(next) && !upper(next) && !digit(next))) return false;
+  return !upper(next) || (chars[i - 1] !== "A" && chars[i - 1] !== "I");
+};
+
+/**
  * The words of a name, in lower case. A name is split at every character that is not a letter or a digit, and where the
  * letter case turns: before an upper-case letter that follows a lower-case letter or a digit (`parse|Order`, `v2|Api`), and
- * before the last upper-case letter of a run that a lower-case letter follows (`HTTP|Server`). Digits stay with the word
- * before them (`sha256`). A path is split the same way, at `/` and `.` too.
+ * before the last upper-case letter of a run that a lower-case letter follows (`HTTP|Server`). The `s` of a plural stays with the
+ * capitals before it (`user|IDs`, `URLs|For`). Digits stay with the word before them (`sha256`). A path is split the same way, at `/`
+ * and `.` too.
  */
 export function nameWords(name: string): string[] {
   const words: string[] = [];
@@ -27,7 +38,7 @@ export function nameWords(name: string): string[] {
     const next = chars[i + 1];
     const afterLowerOrDigit = letterOrDigit(prev) && !upper(prev);
     const beforeLower = letterOrDigit(next) && !upper(next) && !digit(next);
-    if (word && upper(c) && (afterLowerOrDigit || (upper(prev) && beforeLower))) {
+    if (word && upper(c) && (afterLowerOrDigit || (upper(prev) && beforeLower && !pluralAt(chars, i + 1)))) {
       words.push(word);
       word = "";
     }
@@ -57,7 +68,7 @@ const STOP = new Set(STOPWORDS);
 
 /** An identifier longer than this is not kept: it is generated, or encoded data. */
 export const IDENTIFIER_MAX = 80;
-/** At most this many identifiers are remembered at a time. */
+/** At most this many identifiers are remembered at a time, unless said otherwise. */
 const MEMO_MAX = 200_000;
 
 /** An identifier as code spells it, `_` and `$` included. */
@@ -96,6 +107,8 @@ export function identifierWords(identifier: string): IdentifierWords {
 export class CodeWords {
   readonly #memo = new Map<string, readonly string[]>();
 
+  constructor(private readonly remembers = MEMO_MAX) {}
+
   /** Calls `add` with each word of the text, in order, repeats included. */
   each(text: string, add: (word: string) => void): void {
     for (const [identifier] of foldAccents(text).matchAll(IDENTIFIER)) {
@@ -109,7 +122,7 @@ export class CodeWords {
     if (known) return known;
     const { whole, parts } = identifierWords(identifier);
     const words = whole === null ? parts : [whole, ...parts];
-    if (this.#memo.size >= MEMO_MAX) this.#memo.clear();
+    if (this.#memo.size >= this.remembers) this.#memo.clear();
     this.#memo.set(identifier, words);
     return words;
   }
