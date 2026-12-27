@@ -198,7 +198,7 @@ Built in Wave 1 (items 1 to 7) and [Wave 30](wave-30-review.md) (item 8). See Q1
 
 - **Not in Wave 1:** the fixtures with known right answers, the scorer, the runner.
 - **Kept in Wave 1:** ordinary unit tests of dp's own code (context packs, the citation checker with canned answers from the fake backend, the providers' answer handling). They test our code, not how good a model is.
-- **Knock-on:** [Wave 14](wave-14-retrieval-local-models.md) part B's word index is measured with Wave 30's cases.
+- **Knock-on:** [Wave 14](wave-14-review.md) part B's word index is measured with Wave 30's cases.
 
 ### Q1.4 Temperature and seed
 
