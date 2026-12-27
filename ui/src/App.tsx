@@ -5,7 +5,7 @@ import { elementsCsv } from "../../src/shared/elementsCsv";
 import { appearsInIndex } from "../../src/shared/appearsIn";
 import { METRIC_OVERLAY } from "../../src/shared/metricFigures";
 import { conditionText, lineFilterFlags, type LineFilter } from "../../src/shared/conditions";
-import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import { useDismiss } from "./common/useDismiss";
 import { confirmMove, leaves, mayMove, move, placeOf, setPlaceSource, versionKey, type Place } from "./common/unsavedRegistry";
 import { useElementSize, useInsetVars } from "./canvas/coveredEdges";
@@ -514,6 +514,19 @@ export default function App({
   useEffect(() => {
     if (testingParam && !canTestHere) setTesting(false, { replace: true });
   }, [testingParam, canTestHere, setTesting]);
+  // Another object, diagram or flow step in the details panel: start at its top, where its name is. A layout effect, so what
+  // asks for a place in the panel (a comment thread, the name field) comes after it. Not while testing: a call that gets paused moves the step.
+  const panelRef = useRef<HTMLElement>(null);
+  const panelElement = useRef<string | null>(null);
+  const panelSubject = selection ? (selection.type === "nodes" ? "nodes" : `${selection.type} ${selection.id}`) : `${key} ${testingOn ? "" : flowStep}`;
+  useLayoutEffect(() => {
+    const isElement = (id: string) => !!state?.elements.some((e) => e.id === id);
+    const was = panelElement.current;
+    panelElement.current = selection?.type === "node" && isElement(selection.id) ? selection.id : null;
+    if (was && panelElement.current && !isElement(was)) return; // the first rename gave the same box another ID
+    panelRef.current?.scrollTo(0, 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the panel is about something else, not at each change of the model
+  }, [panelSubject]);
   const tx = useTesting(testingOn, !!state?.can.test);
   const [traceId, setTraceId] = useState<string | null>(null);
   const traceData = useObservedTrace(testingOn ? traceId : null);
@@ -2127,7 +2140,7 @@ export default function App({
               {selection && <span className="rail-dot" title="Something is selected: open the details panel to see it" data-testid="panel-selected" />}
             </aside>
           )}
-          <aside className="panel" hidden={!rightOpen} data-testid="panel">
+          <aside className="panel" hidden={!rightOpen} ref={panelRef} data-testid="panel">
             <div className="panel-head">
               <span className="muted small">Details</span>
               <button className="ghost icon" onClick={toggleRight} aria-label="Hide the details panel" title="Hide the details panel" aria-expanded={true} data-testid="panel-close">
