@@ -25,7 +25,7 @@ import { ARCH_DIR, SIDECAR_FILE, WORKSPACE_FILE, type Project } from "../core/pr
 import { insideFolder } from "../core/projectRemoval.js";
 import { REFERENCE_DIR } from "../core/reference.js";
 import { rolesFor } from "../core/roles.js";
-import { atomicWrite, createExclusive, ONE_LINE_BAD, present, realLoose, terminalSafe, withRealpathMemo } from "../core/util.js";
+import { atomicWrite, createExclusive, ONE_LINE_BAD, present, realLoose, terminalSafe, UNSEEN, withRealpathMemo } from "../core/util.js";
 import type { Workspace } from "../core/workspace.js";
 import { ExportRefused, type AsRole } from "../export/asRole.js";
 import { DigestFolder, openDigestFolder } from "../import/digestStore.js";
@@ -82,9 +82,6 @@ const ENDPOINTS_MAX = 20;
 /** The most of each block, in bytes: about 50,000 tokens in all. */
 const MOST = { systems: 20_000, parts: 100_000, lines: 60_000, decisions: 20_000 } as const;
 
-/** Characters that no editor shows and a program reads all the same: with them a text could say something to an agent alone. */
-const UNSEEN = /[\u{E0000}-\u{E0FFF}]/gu;
-
 function masked(text: string): string {
   const r = redactText(text);
   if (r.failed) throw new ExportRefused("The texts of the model could not be checked for secrets. Nothing was written.");
@@ -126,9 +123,10 @@ function block(rows: readonly string[]): string {
   return `${fence}text\n${text}\n${fence}\n`;
 }
 
+const SYSTEM_OR_PERSON = "system or person";
 /** What there was no room for, or "": how many of what, and where the rest is. */
 function leftOut(counts: readonly (readonly [number, string])[], how: string): string {
-  const said = counts.filter(([n]) => n > 0).map(([n, one]) => `${n} more ${one}${n === 1 ? "" : "s"}`);
+  const said = counts.filter(([n]) => n > 0).map(([n, one]) => `${n} more ${n === 1 ? one : one === SYSTEM_OR_PERSON ? "systems or people" : `${one}s`}`);
   return said.length ? `\nThere is no room here for ${said.join(" and ")}: ${how}\n` : "";
 }
 
@@ -262,7 +260,7 @@ function bodyOf(env: BmoEnv, role: AsRole | null): string {
     "The systems and the people",
     'Each row: what it is, its ID and its name, its technology in brackets, what it does, its owner and its tags. One that is "(external)" is not built here.',
     systems.rows,
-    leftOut([[systems.left.length, "system or person"]], "`dp find NAME` finds one."),
+    leftOut([[systems.left.length, SYSTEM_OR_PERSON]], "`dp find NAME` finds one."),
   );
 
   const { all, containers } = partEntries(ws, idx);

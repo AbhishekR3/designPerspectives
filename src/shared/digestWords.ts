@@ -193,6 +193,7 @@ export const summaryTooLong = (chars: number, max: number): string => `The summa
 export const SUMMARY_SECRET = "The summary holds what looks like a secret value, so it was not kept.";
 export const SUMMARY_NAMES_CLOSED = "The summary names a path that dp may not open, so it was not kept.";
 export const SUMMARY_MOVED_ON = "The digest is another one now than the summary was made from, or it names a path that dp may not open any more, so the summary was not kept. Ask again.";
+export const SUMMARY_SAME = "The project has this very summary already, so there is nothing to accept.";
 export const SUMMARY_READ_ONLY = "This server is read-only, so the summary was not kept.";
 /** `why`: which permission is missing, a sentence. */
 export const summaryNotYours = (why: string): string => `The summary was not kept: ${why}`;

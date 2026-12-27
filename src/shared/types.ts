@@ -3814,11 +3814,11 @@ export interface DigestSummaryText {
   at: string;
   /** It was written for an earlier state of the digest. */
   outOfDate: boolean;
-  /** What `POST /api/digests/:id/summary` takes, so that a person decides about the text they saw. */
+  /** What `POST /api/digests/:id/summary` takes, so that a person decides about the text they saw. The same text has another one when it was accepted. */
   hash: string;
 }
 
-/** `POST /api/digests/:id/summary`: put BMO's summary into the project's files, or remove it (an accepted one, when there is no other). The answer is a `DigestResponse`. */
+/** `POST /api/digests/:id/summary`: put BMO's summary into the project's files, or remove a summary: the proposal or the accepted one, whichever has this `hash`. The answer is a `DigestResponse`. */
 export interface DigestSummaryRequest {
   do: "accept" | "discard";
   hash: string;

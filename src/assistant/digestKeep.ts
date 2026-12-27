@@ -6,14 +6,27 @@
  *   it into the project's files, with who and when, which the caller gives and no request does.
  * - The answer took a while, and so does looking at the digest. So **everything is asked again right before something is written**, with nothing
  *   waiting in between: the rights, that the part is there, that its digest is still the one, and that neither names a path that is closed by now.
- * - A person decides about the text they saw: the hash covers it and the digest it was made from, and another one is refused (`SummaryStale`).
+ * - A person decides about the text they saw: the hash covers it, the digest it was made from and whether it was a proposal, and another one is refused
+ *   (`SummaryStale`).
  */
 
 import { logError } from "../core/logContext.js";
 import { ModelError } from "../core/modelEdits.js";
 import { NotFound, type Project } from "../core/project.js";
 import { DigestShelf, digestStates, summariesOf } from "../import/digests.js";
-import { plainSummary, readProposal, removeAccepted, removeProposal, SUMMARY_MAX_CHARS, summaryHash, writeAccepted, writeProposal, type ProposedSummary } from "../import/digestSummaries.js";
+import {
+  plainSummary,
+  readAccepted,
+  readProposal,
+  removeAccepted,
+  removeProposal,
+  sameSummary,
+  SUMMARY_MAX_CHARS,
+  summaryHash,
+  writeAccepted,
+  writeProposal,
+  type ProposedSummary,
+} from "../import/digestSummaries.js";
 import * as words from "../shared/digestWords.js";
 import type { BmoSummaryMade } from "../shared/types.js";
 import { answerToStore, NOT_STORED_AS_IS } from "./conversations.js";
@@ -61,8 +74,10 @@ export async function keepSummary(project: Project, made: SummaryAnswer, how: Ke
     const gone = mayNot();
     if (gone !== null) return not(gone);
     if (shelf.namesClosed(raw) || shelf.namesClosed(text)) return not(words.SUMMARY_NAMES_CLOSED);
+    const had = shelf.dir === null ? null : readAccepted(shelf.dir, id);
+    if (had && sameSummary(had, { text, fingerprint })) return not(words.SUMMARY_SAME);
     const at = new Date(how.now ?? Date.now()).toISOString();
-    return { id, text, hash: summaryHash(writeProposal(project.root, id, { text, by: how.by, at, fingerprint, backend: made.backend, model: made.model })) };
+    return { id, text, hash: summaryHash("proposed", writeProposal(project.root, id, { text, by: how.by, at, fingerprint, backend: made.backend, model: made.model })) };
   } catch (e) {
     if (!(e instanceof ModelError)) logError("designPerspectives: the summary that BMO wrote could not be kept:", e);
     return not(e instanceof ModelError ? e.message : words.proposalNotWritten(""));
@@ -92,27 +107,29 @@ export async function acceptSummary(project: Project, id: string, hash: string, 
   }
 }
 
-/** Removes the proposal of a part or, when there is none, its accepted summary. It throws as `acceptSummary` does. */
+/** Removes the proposal of a part or its accepted summary, whichever of the two `hash` is. It throws as `acceptSummary` does. */
 export async function discardSummary(project: Project, id: string, hash: string, how: DecideHow = {}): Promise<"proposed" | "accepted"> {
-  const { proposal, dir } = await asked(project, id, hash, how);
-  if (proposal) removeProposal(project.root, id);
-  else removeAccepted(dir, id);
+  const { proposal, dir, same } = await asked(project, id, hash, how);
+  if (!proposal) removeAccepted(dir, id);
+  // With the accepted one goes what is left of its proposal, which would show again without it.
+  if (proposal || same) removeProposal(project.root, id);
   return proposal ? "proposed" : "accepted";
 }
 
-/** The summary that a person decides about, when it is still the one they saw: the proposal, or `null` for the accepted one. */
-async function asked(project: Project, id: string, hash: string, { again, signal }: DecideHow): Promise<{ proposal: ProposedSummary | null; dir: string }> {
+/** The summary that a person decides about, when it is still the one they saw: the proposal, or `null` for the accepted one. `same`: a proposal with the words of the accepted one is still there. */
+async function asked(project: Project, id: string, hash: string, { again, signal }: DecideHow): Promise<{ proposal: ProposedSummary | null; dir: string; same: boolean }> {
   const { shelf, known } = await lookedAt(project, id, signal);
   again?.();
   if (!known) throw new NotFound(words.noSuchPart(id));
   if (!shelf || shelf.dir === null) throw new ModelError(words.SUMMARY_CLOSED);
-  const shown = summariesOf(shelf, id);
-  const one = shown.proposal ?? shown.accepted;
-  if (!one) throw new ModelError(words.SUMMARY_NONE);
+  const { proposal: waits, accepted } = summariesOf(shelf, id);
+  if (!waits && !accepted) throw new ModelError(words.SUMMARY_NONE);
+  if (hash !== waits?.hash && hash !== accepted?.hash) throw new SummaryStale();
+  const [kept, had] = [readProposal(project.root, id), readAccepted(shelf.dir, id)];
+  if (hash === accepted?.hash) return { proposal: null, dir: shelf.dir, same: !!kept && !!had && sameSummary(kept, had) };
   // Read again for the digest it was made from, which the hash covers too.
-  const proposal = shown.proposal && readProposal(project.root, id);
-  if (one.hash !== hash || (proposal && summaryHash(proposal) !== hash)) throw new SummaryStale();
-  return { proposal, dir: shelf.dir };
+  if (!kept || summaryHash("proposed", kept) !== hash) throw new SummaryStale();
+  return { proposal: kept, dir: shelf.dir, same: false };
 }
 
 /**

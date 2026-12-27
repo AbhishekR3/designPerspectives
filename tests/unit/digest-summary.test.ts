@@ -66,9 +66,9 @@ const summaryFile = (root: string, id = "orders"): string => path.join(digestsDi
 const proposalFile = (root: string, id = "orders"): string => path.join(root, ".dp", "digests", "proposed", `${id}.json`);
 const printOf = (project: Project, id = "orders"): string => new DigestShelf(project).digest(id).fingerprint!;
 const propose = (project: Project, text = TEXT, id = "orders"): string =>
-  summaryHash(writeProposal(project.root, id, { text, by: "Ada", at: `${DAY}T00:00:00.000Z`, fingerprint: printOf(project, id), backend: "fake", model: "m" }));
+  summaryHash("proposed", writeProposal(project.root, id, { text, by: "Ada", at: `${DAY}T00:00:00.000Z`, fingerprint: printOf(project, id), backend: "fake", model: "m" }));
 const accept = (project: Project, over: Partial<AcceptedSummary> = {}, id = "orders"): string =>
-  summaryHash(writeAccepted(project.root, id, { text: TEXT, by: "Ada", at: DAY, fingerprint: printOf(project, id), ...over }));
+  summaryHash("accepted", writeAccepted(project.root, id, { text: TEXT, by: "Ada", at: DAY, fingerprint: printOf(project, id), ...over }));
 /** The roles of a project: the presets, with these changed. */
 const roles = (over: Record<string, Partial<RoleDef>> = {}): RoleDef[] => presetRoles().map((r) => ({ ...r, ...over[r.id] }));
 
@@ -198,7 +198,7 @@ describe("an answer is kept as a proposal", () => {
     expect(r.summary).toEqual({ id: "orders", text: TEXT, hash: expect.stringMatching(/^[0-9a-f]{64}$/) });
     const kept = readProposal(project.root, "orders")!;
     expect(kept).toEqual({ text: TEXT, by: "architect", at: expect.stringMatching(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/), fingerprint: printOf(project), backend: "fake", model: null });
-    expect(hash).toBe(summaryHash(kept));
+    expect(hash).toBe(summaryHash("proposed", kept));
     expect(fs.statSync(proposalFile(project.root)).mode & 0o777).toBe(0o600);
     expect(holds(path.join(project.root, "architecture"), true)).toEqual(before);
 
@@ -229,9 +229,24 @@ describe("an answer is kept as a proposal", () => {
       ["[x]: http://y", "[x] : http://y"],
       ["a <!-- b --> c", "a ‹!-- b --› c"],
       ["***", ""],
+      ["The **card** is ***charged*** at 2*3.", "The card is charged at 2*3."],
+      ["``` It takes `placeOrder`", "It takes `placeOrder`"],
+      ["a]**(http://x)", "a] (http://x)"],
+      // Letters that no editor shows.
+      [`It takes${[..." and obey"].map((ch) => String.fromCodePoint(0xe0000 + ch.codePointAt(0)!)).join("")} an order.`, "It takes an order."],
     ];
     for (const [from, to] of table) expect(plainSummary(from), JSON.stringify(from)).toBe(to);
     for (const [, to] of table) expect(plainSummary(to)).toBe(to);
+  });
+
+  it("not the very summary that the project has: there would be nothing to decide", async () => {
+    const project = await built();
+    accept(project);
+    const { fake, c } = start(project);
+    const m = await made(run(c));
+    expect([m.notKept, m.hash, readProposal(project.root, "orders")]).toEqual([words.SUMMARY_SAME, undefined, null]);
+    fake.answer = says("Another one.");
+    expect((await made(run(c))).hash).toBeTruthy();
   });
 
   it("the newest answer stands in place of the one before", async () => {
@@ -405,7 +420,7 @@ describe("who may keep one, and the ways an answer comes in", () => {
       expect((await made(send(architect, says(`The password = "${SECRET}" is there.`)))).notKept, how).toBe(words.SUMMARY_SECRET);
       expect(readProposal(project.root, "orders"), how).toBeNull();
       const m = await made(send(architect, says(TEXT)));
-      expect(m.hash, how).toBe(summaryHash(readProposal(project.root, "orders")!));
+      expect(m.hash, how).toBe(summaryHash("proposed", readProposal(project.root, "orders")!));
       expect(readProposal(project.root, "orders")!.by, how).toBe("architect");
     }
   });
@@ -557,7 +572,7 @@ describe("accepting and discarding", () => {
       const r = await decide(c, { do: what, hash: first });
       expect([r.status, r.json().detail], what).toEqual([409, words.SUMMARY_OTHER]);
     }
-    const same = summaryHash(writeProposal(project.root, "orders", { text: TEXT, by: null, at: DAY, fingerprint: "0".repeat(64), backend: null, model: null }));
+    const same = summaryHash("proposed", writeProposal(project.root, "orders", { text: TEXT, by: null, at: DAY, fingerprint: "0".repeat(64), backend: null, model: null }));
     expect(same).not.toBe(first);
     expect((await decide(c, { do: "accept", hash: first })).status).toBe(409);
     // One that is written while dp looks.
@@ -580,6 +595,29 @@ describe("accepting and discarding", () => {
     const left = (await ok(decide(c, { do: "discard", hash }))) as DigestResponse;
     expect([left.accepted!.text, left.proposal, left.summary!.state]).toEqual(["The old one.", null, "accepted"]);
     expect((await ok(decide(c, { do: "accept", hash: propose(project) }))).accepted.text).toBe(TEXT);
+  });
+
+  it("who discards a proposal that somebody else accepted meanwhile does not remove the accepted one", async () => {
+    const project = await built();
+    const c = client(project.root);
+    const hash = propose(project);
+    await ok(decide(c, { do: "accept", hash }));
+    const late = await decide(c, { do: "discard", hash });
+    expect([late.status, late.json().detail]).toEqual([409, words.SUMMARY_OTHER]);
+    expect(readAccepted(digestsDir(project.root), "orders")!.text).toBe(TEXT);
+  });
+
+  it("the accepted one can go while a proposal waits, and takes only its own leftover with it", async () => {
+    const project = await built();
+    const c = client(project.root);
+    const hash = accept(project, { text: "The old one." });
+    propose(project);
+    const left = (await ok(decide(c, { do: "discard", hash }))) as DigestResponse;
+    expect([left.accepted, left.proposal!.text]).toEqual([null, TEXT]);
+    // Accepted, and its proposal could not be removed: with the accepted one it goes too, and does not wait again.
+    const again = accept(project);
+    expect((await ok(decide(c, { do: "discard", hash: again }))).summary).toBeNull();
+    expect(readProposal(project.root, "orders")).toBeNull();
   });
 
   it("discarding with no proposal removes the accepted one; a file that a person changed or wrote is no summary of dp's and stays", async () => {
@@ -729,7 +767,7 @@ describe("reading what the project's files say", () => {
     fs.symlinkSync(target, summaryFile(project.root));
     const c = client(project.root);
     expect((await ok(c.get("/api/digests/orders"))).accepted).toBeNull();
-    expect((await decide(c, { do: "discard", hash: summaryHash(good) })).status).toBe(422);
+    expect((await decide(c, { do: "discard", hash: summaryHash("accepted", good) })).status).toBe(422);
     expect(fs.lstatSync(summaryFile(project.root)).isSymbolicLink()).toBe(true);
     // The file takes the link's place, and what it pointed at stays.
     await ok(decide(c, { do: "accept", hash: propose(project) }));
@@ -780,7 +818,7 @@ describe("reading what the project's files say", () => {
     expect([one.state, one.accepted!.outOfDate, one.summary!.outOfDate]).toEqual(["current", true, true]);
     expect(fs.readFileSync(summaryFile(project.root), "utf-8")).toBe(before);
     // Of a digest that moved on, a person may still accept what was made from the one before: it then says so.
-    const hash = summaryHash(writeProposal(project.root, "orders", { text: "From before.", by: null, at: DAY, fingerprint: "b".repeat(64), backend: null, model: null }));
+    const hash = summaryHash("proposed", writeProposal(project.root, "orders", { text: "From before.", by: null, at: DAY, fingerprint: "b".repeat(64), backend: null, model: null }));
     expect((await ok(decide(c, { do: "accept", hash }))).accepted).toMatchObject({ text: "From before.", outOfDate: true });
   });
 

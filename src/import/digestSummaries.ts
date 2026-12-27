@@ -20,7 +20,7 @@ import { secretIn } from "../assistant/redact.js";
 import { keyDir } from "../core/credentials.js";
 import { ModelError } from "../core/modelEdits.js";
 import { FolderProblem, privateFolder } from "../core/privateFolder.js";
-import { atomicWrite, isObj, ONE_LINE_BAD, realLoose } from "../core/util.js";
+import { atomicWrite, isObj, ONE_LINE_BAD, realLoose, UNSEEN } from "../core/util.js";
 import * as words from "../shared/digestWords.js";
 import { span, stemOf, withMark } from "./digestFacts.js";
 import { openDigestFolder, textInPlace, writeIfNew } from "./digestStore.js";
@@ -50,19 +50,26 @@ export interface ProposedSummary extends Summary {
   model: string | null;
 }
 
-/** What a person decides about: the text that was shown, and what it was made from. */
-export const summaryHash = (s: Pick<Summary, "text" | "fingerprint">): string =>
+/** The same words about the same digest. */
+export const sameSummary = (a: Pick<Summary, "text" | "fingerprint">, b: Pick<Summary, "text" | "fingerprint">): boolean => a.text === b.text && a.fingerprint === b.fingerprint;
+
+/**
+ * What a person decides about: the text that was shown, what it was made from, and whether it was a proposal or the accepted one. So who discards a
+ * proposal never removes the same text that somebody accepted meanwhile.
+ */
+export const summaryHash = (state: "proposed" | "accepted", s: Summary & { at: string }): string =>
   createHash("sha256")
-    .update(JSON.stringify([s.text, s.fingerprint]), "utf-8")
+    .update(JSON.stringify([state, s.text, s.fingerprint, s.by, s.at]), "utf-8")
     .digest("hex");
 
 /**
- * A text of BMO's as one paragraph that is nothing but text, wherever it is shown: no line of its own, no tag, no picture and no link, and nothing at
- * its start that Markdown takes for a heading, a list or a quote.
+ * A text of BMO's as one paragraph that is nothing but text, wherever it is shown: no line of its own, no tag, no picture and no link, nothing in bold,
+ * nothing at its start that Markdown takes for a heading, a list, a quote or a block of code, and nothing that the person who accepts it cannot see.
  */
 export function plainSummary(text: string): string {
-  const line = [...text].map((c) => (ONE_LINE_BAD.test(c) ? " " : c === "<" ? "‹" : c === ">" ? "›" : c)).join("");
+  const line = [...text.replace(UNSEEN, "")].map((c) => (ONE_LINE_BAD.test(c) ? " " : c === "<" ? "‹" : c === ">" ? "›" : c)).join("");
   return line
+    .replace(/\*{2,}|`{3,}/g, "")
     .replace(/\](?=[([:])/g, "] ")
     .replace(/ {2,}/g, " ")
     .replace(/^(?:[\s#*+=|~-]|\d+[.)](?= ))+/, "")

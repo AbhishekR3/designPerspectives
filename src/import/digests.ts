@@ -94,7 +94,7 @@ import {
   type PartView,
 } from "./digestFacts.js";
 import { digestFile, leftoverOf, mapFile, openDigestFolder, readBuilt, readRecord, readText, removeFiles, strayNames, textInPlace, writeBuilt, writeIfNew, type Leftover } from "./digestStore.js";
-import { readAccepted, readProposal, summaryHash } from "./digestSummaries.js";
+import { readAccepted, readProposal, sameSummary, summaryHash } from "./digestSummaries.js";
 import type { Intake } from "./intake.js";
 import { cmp, lastName, pathIndex, push, TOP } from "./interviewGround.js";
 import { openOnly, openPaths } from "./openOnly.js";
@@ -917,13 +917,13 @@ const NO_SUMMARIES = { accepted: null, proposal: null } as const;
 export function summariesOf(shelf: DigestShelf, id: string, proposals = true): Pick<DigestResponse, "accepted" | "proposal"> {
   const { state, fingerprint } = shelf.digest(id);
   if (state !== "ready" || shelf.dir === null) return NO_SUMMARIES;
-  const shown = <T extends { text: string; by: string | null; at: string; fingerprint: string }>(s: T | null): DigestSummaryText | null =>
-    s && !shelf.namesClosed(s.text) ? { text: s.text, by: s.by, at: s.at, outOfDate: s.fingerprint !== fingerprint, hash: summaryHash(s) } : null;
-  const accepted = shown(readAccepted(shelf.dir, id));
+  const shown = (which: "proposed" | "accepted", s: { text: string; by: string | null; at: string; fingerprint: string }): DigestSummaryText | null =>
+    shelf.namesClosed(s.text) ? null : { text: s.text, by: s.by, at: s.at, outOfDate: s.fingerprint !== fingerprint, hash: summaryHash(which, s) };
+  const had = readAccepted(shelf.dir, id);
   const kept = proposals ? readProposal(shelf.project.root, id) : null;
-  const proposal = shown(kept);
   // One that was accepted and could not be removed is no proposal any more.
-  return { accepted, proposal: proposal && proposal.hash !== accepted?.hash ? { ...proposal, model: kept!.model } : null };
+  const proposal = kept && !(had && sameSummary(kept, had)) ? shown("proposed", kept) : null;
+  return { accepted: had && shown("accepted", had), proposal: proposal && { ...proposal, model: kept!.model } };
 }
 
 interface Look {

@@ -448,6 +448,9 @@ export const terminalLine = (text: string): string => terminalSafe(joinLines(tex
 // eslint-disable-next-line no-control-regex
 export const ONE_LINE_BAD = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
 
+/** Characters that no editor shows and a program reads all the same: with them a text could say something to an LLM or an agent alone. */
+export const UNSEEN = /[\u{E0000}-\u{E0FFF}]/gu;
+
 /** Longest "who attached it" the server writes (`cleanAttacher`); an entry read back may hold more (modelEdits.ts). */
 export const ATTACHER_MAX = 80;
 // eslint-disable-next-line no-control-regex

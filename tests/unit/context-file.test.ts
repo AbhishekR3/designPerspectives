@@ -208,6 +208,16 @@ describe("what the file holds", () => {
     expect(lines).toBeGreaterThan(300);
     expect(outside).toContain(`There is no room here for ${all - lines} more relationships: `);
   });
+
+  it("says in words how many systems and people there is no room for", () => {
+    const root = tmpDir();
+    initProject(root);
+    const file = path.join(root, "architecture", "workspace.json");
+    const ws = JSON.parse(fs.readFileSync(file, "utf-8"));
+    ws.model.softwareSystems = Array.from({ length: 100 }, (_, n) => ({ id: `s${n}`, name: `System ${n}`, description: "word ".repeat(100).trim() }));
+    fs.writeFileSync(file, JSON.stringify(ws));
+    expect(parted(textOf(new Project(root))).outside).toMatch(/There is no room here for \d\d more systems or people: /);
+  });
 });
 
 describe("a text of the model stays a text", () => {
