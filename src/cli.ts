@@ -1824,7 +1824,14 @@ function bmoCommands(p: Command): void {
           // What Ollama reports counts when no window is typed (only the model's name is sent). One plan is shown and sent.
           const reported = handoff || command ? null : await reportedWindow(settings);
           const options = planOptionsOf(settings, { reported, handoff, command });
-          const plan = o.readResult ? planWritten(env, selectors, options) : await planWithSearch(env, selectors, options, { save: true });
+          // Making the index can take a while, and the app or another command can change what counts meanwhile.
+          const rules = (): string => JSON.stringify([settingsOf(project.root), dotsHere(project).key]);
+          const before = JSON.stringify([settings, dots.key]);
+          const again = (): void => {
+            if (rules() !== before) die("The BMO settings, or the dot files dp may read, changed while dp searched the code, so nothing was sent. Run the command again.");
+          };
+          const plan = o.readResult ? planWritten(env, selectors, options) : await planWithSearch(env, selectors, options, { save: true, again });
+          if (plan.look && !o.readResult) again();
           const handoffAt = bmoHandoffDir(project.root);
           const dest = handoff ? destinationOf(settings, handoffBackendAt(handoffAt, BMO_HANDOFF_FOLDER)) : destinationOf(settings, null);
           const pv = previewOf(plan, settings, dest);

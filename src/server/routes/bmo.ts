@@ -642,7 +642,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
   const planSearched = async (c: Context, selectors: Selectors, options: PlanOptions): Promise<Planned> => {
     const from = env(c);
     const again = rightsAgain(c, from);
-    const plan = await planWithSearch(from, selectors, options, { save: !ctx.readOnly, signal: c.req.raw.signal });
+    const plan = await planWithSearch(from, selectors, options, { save: !ctx.readOnly, again, signal: c.req.raw.signal });
     if (plan.look) again();
     return plan;
   };

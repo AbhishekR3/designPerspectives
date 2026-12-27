@@ -611,7 +611,7 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
     const env = p.env(c);
     const again = p.rightsAgain(c, env);
     // The search has its own limit of how many go on at a time: nobody waits for its index to plan something else.
-    const found = await foundForSplit(env, selectors, options, { save: !ctx.readOnly, signal });
+    const found = await foundForSplit(env, selectors, options, { save: !ctx.readOnly, again, signal });
     notBusy();
     planning = true;
     try {

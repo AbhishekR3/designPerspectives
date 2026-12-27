@@ -46,6 +46,8 @@ const CODE_PER_DOC = 2;
 export interface SearchHow {
   /** Store the index: the caller may write in the project. It is stored only for the whole code folder, by someone who sees the whole project. */
   save?: boolean;
+  /** Throws when the one who asked may not have the answer any more: asked before the index is stored, so that a refused request stores none. */
+  again?: () => void;
   /** The one who asked is gone. */
   signal?: AbortSignal | undefined;
 }
@@ -105,11 +107,13 @@ const piecesIn = (p: Planned, { pieces }: Found): number =>
 
 /**
  * The plan whose reply is read from the hand-off folder: the prompt that was written, built again with the pieces that were found for it, since
- * the files may have changed meanwhile so that a search would find others. The prompt's hash says whether it is the same one.
+ * the files may have changed meanwhile so that a search would find others. The prompt's hash says whether it is the same one. What a request asks
+ * for wrongly is refused without them, as when the prompt was written: the pieces can be those of another person's question.
  */
 export function planWritten(env: BmoEnv, sel: Selectors, opts: PlanOptions): Planned {
+  const plain = planTask(env, sel, opts);
   const found = readFound(env.project.root);
-  return (found && withFound(env, sel, opts, found)) ?? planTask(env, sel, opts);
+  return (found && withFound(env, sel, opts, found)) ?? plain;
 }
 
 const refused = (p: Planned): boolean => p.estTokens === undefined || !!sizeRefusal(p.task, p.estTokens, p.context);
@@ -146,7 +150,10 @@ async function search(env: BmoEnv, look: CodeLook, how: SearchHow): Promise<Sear
     const now = await bringUpToDate(store, code, gate, paths, { ...o, more: listed.cut }, work);
     // Half an index would find other pieces the next time.
     if (now.cuts.has("room")) return failed("other searches are using the memory for it. Try again in a moment.");
-    if (save) store.save(new Set(now.docs.map((d) => d.key)));
+    if (save) {
+      how.again?.();
+      store.save(new Set(now.docs.map((d) => d.key)));
+    }
     // A name of several lines would write lines of its own around the excerpt.
     let docs = now.docs.filter((d) => !ONE_LINE_BAD.test(d.id) && !(look.noDocs && (d.cls === "docs" || isMarkdown(d.id))));
     // What a version in git holds, git does not ignore.

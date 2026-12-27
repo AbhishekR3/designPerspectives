@@ -4,15 +4,19 @@
  *
  * Each file is asked of the repository it lies in, by its real path: a submodule and a repository inside the folder have rules of their own, and
  * a link can lead into an ignored folder. For a repository inside the folder the one around it is asked too, unless it is a submodule of that one:
- * its folder is tracked then. A file in no repository is ignored by none.
+ * that one keeps it as a commit then, not as files. A file in no repository is ignored by none. No variable that dp was started with names another
+ * repository or index for git here.
  */
 
 import fs from "node:fs";
 import path from "node:path";
-import { gitBytes } from "./gitRun.js";
+import { gitBytes, thisRepositoryAlone } from "./gitRun.js";
 import { realLoose, withRealpathMemo } from "./util.js";
 
-/** The files of `paths` (relative to `root`) that git ignores. Throws when a repository cannot say: then nobody knows which. */
+/** The most repositories that are asked at once: each is one or two commands, and others wait meanwhile. */
+export const REPOSITORIES_MAX = 100;
+
+/** The files of `paths` (relative to `root`) that git ignores. Throws when a repository cannot say, or when there are too many: then nobody knows which. */
 export function gitIgnored(root: string, paths: readonly string[]): ReadonlySet<string> {
   /** The repository of a folder: the nearest folder upward with a `.git`, or null. */
   const repos = new Map<string, string | null>();
@@ -49,8 +53,11 @@ export function gitIgnored(root: string, paths: readonly string[]): ReadonlySet<
       }
     }
   });
+  if (asked.size > REPOSITORIES_MAX) throw new Error(`The files are in more than ${REPOSITORIES_MAX} git repositories.`);
   const out = new Set<string>();
-  for (const [repo, files] of asked) for (const name of ignoredIn(repo, files)) for (const p of files.get(name)?.paths ?? []) out.add(p);
+  thisRepositoryAlone(() => {
+    for (const [repo, files] of asked) for (const name of ignoredIn(repo, files)) for (const p of files.get(name)?.paths ?? []) out.add(p);
+  });
   return out;
 }
 
@@ -70,10 +77,17 @@ const HERE = "./";
 function ignoredIn(repo: string, files: ReadonlyMap<string, Asked>): string[] {
   // Which files are in the index is compared here: `check-ignore` would take a name for a pattern there, so that `[id].ts` is not ignored
   // because of an `i.ts`, and would go through the whole index for each file.
-  const tracked = new Set(namesIn(gitBytes(repo, ["ls-files", "-z"])));
+  const tracked = new Set<string>();
+  const submodules = new Set<string>();
+  // Each entry is "<mode> <object> <stage>", a tab and the name.
+  for (const entry of namesIn(gitBytes(repo, ["ls-files", "-s", "-z"]))) {
+    const name = entry.slice(entry.indexOf("\t") + 1);
+    tracked.add(name);
+    if (entry.startsWith("160000 ")) submodules.add(name);
+  }
   // A name can have its accents apart on the disk, and joined in the pattern that is meant for it. On macOS git joins them in the index too.
-  const known = (f: string): boolean => tracked.has(f) || (process.platform === "darwin" && tracked.has(f.normalize("NFC")));
-  const rest = [...files].flatMap(([f, { inner }]) => (known(f) || (inner !== null && known(inner)) ? [] : [f]));
+  const has = (names: ReadonlySet<string>, f: string): boolean => names.has(f) || (process.platform === "darwin" && names.has(f.normalize("NFC")));
+  const rest = [...files].flatMap(([f, { inner }]) => (has(tracked, f) || (inner !== null && has(submodules, inner)) ? [] : [f]));
   if (!rest.length) return [];
   const asked = new Set(rest.flatMap((f) => [f, f.normalize("NFC")]));
   let said: Buffer;

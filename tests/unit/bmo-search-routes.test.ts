@@ -5,7 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 /** Each search for a prompt asks what git ignores, once the index is there: what a test does then happens in the middle of a search. */
-const search = vi.hoisted(() => ({ count: 0, during: null as (() => void) | null, noRoom: false }));
+const search = vi.hoisted(() => ({ count: 0, during: null as (() => void) | null, building: null as (() => void) | null, noRoom: false }));
 vi.mock("../../src/core/gitIgnored.js", async (orig) => {
   const real = await orig<typeof import("../../src/core/gitIgnored.js")>();
   return {
@@ -19,10 +19,18 @@ vi.mock("../../src/core/gitIgnored.js", async (orig) => {
   };
 });
 
-/** The searches of other projects can take all the memory there is for indexes. */
+/** The searches of other projects can take all the memory there is for indexes. It is asked for while the index is made: `building` happens then. */
 vi.mock("../../src/assistant/retrieval/store.js", async (orig) => {
   const real = await orig<typeof import("../../src/assistant/retrieval/store.js")>();
-  return { ...real, makeRoom: (...a: Parameters<typeof real.makeRoom>) => !search.noRoom && real.makeRoom(...a) };
+  return {
+    ...real,
+    makeRoom: (...a: Parameters<typeof real.makeRoom>) => {
+      const { building } = search;
+      search.building = null;
+      building?.();
+      return !search.noRoom && real.makeRoom(...a);
+    },
+  };
 });
 
 import { citedAnswer, fakeBackend, type FakeBackend } from "../../src/assistant/fakeBackend.js";
@@ -30,7 +38,7 @@ import { bmoHandoffDir, readFound, writeBmoHandoff } from "../../src/assistant/h
 import { runsDir } from "../../src/assistant/providerBackend.js";
 import { planWithSearch, planWritten } from "../../src/assistant/retrieval/forPrompt.js";
 import { PIECE_B, using } from "../../src/assistant/retrieval/search.js";
-import { parseSelectors, planOptionsOf } from "../../src/assistant/runTask.js";
+import { parseSelectors, planOptionsOf, planTask } from "../../src/assistant/runTask.js";
 import { defaultSettings, writeSettings } from "../../src/assistant/settings.js";
 import { preview as build } from "../../src/assistant/tasks.js";
 import { filesOf } from "../../src/core/codeFiles.js";
@@ -49,6 +57,7 @@ import { newStore, write } from "./retrievalFixture.js";
 beforeEach(() => {
   search.count = 0;
   search.during = null;
+  search.building = null;
   search.noRoom = false;
 });
 afterEach(() => vi.restoreAllMocks());
@@ -283,6 +292,24 @@ describe("the hand-off", () => {
     });
   });
 
+  it("somebody else cannot learn from it what was found for the question: a part of the code that only the search knows is refused as one that nobody knows", async () => {
+    const { root } = place();
+    saveRoles(root, [...presetRoles(), roleOf(PROJECT_PERMISSIONS)], null);
+    const c = client(root, { bmoBackend: fakeBackend({}), users: SIGNED });
+    const [ada, bob] = [await c.as("ada"), await c.as("bob")];
+    const pv = await preview(ada, { ...ask(), ...HANDOFF });
+    await ok(ada.post("/api/bmo/handoff", { ...ask(), hash: pv.hash }));
+    const found = readFound(root)!;
+    const keys = found.pieces.map((p) => `file:${p.path}:${p.first}`);
+    // They are the keys of the found pieces: with the pieces such a request is taken.
+    const taken = () => planTask(envOf(new Project(root)), parseSelectors({ ...ask("What is this?"), include: keys }), { ...planOptionsOf(defaultSettings(), { handoff: true }), found });
+    expect(taken).not.toThrow();
+    for (const key of [...keys, `file:${OTHER}:77`]) {
+      const r = await bob.post("/api/bmo/handoff/result", { ...ask("What is this?"), include: [key], reply: ANSWER });
+      expect([r.status, (r.json() as { detail: string }).detail], key).toEqual([422, expect.stringContaining("is not something this question reads")]);
+    }
+  });
+
   it("a found piece is no reason to keep a prompt that is written by hand: writeBmoHandoff without a list leaves none", async () => {
     const s = start();
     await written(s);
@@ -462,6 +489,18 @@ describe("who stores the index", () => {
       expect(foundIn(await preview(other.c.at(version), ask())), version).toHaveLength(2);
       expect(hasIndex(other.root), version).toBe(false);
     }
+  });
+
+  it("not somebody who lost the permission while it was made", async () => {
+    const { root } = place();
+    const all = PROJECT_PERMISSIONS;
+    const change = (to: RoleDef): void => void saveRoles(root, [...presetRoles(), to], null);
+    change(roleOf(all));
+    const bob = await client(root, { bmoBackend: fakeBackend({}), users: SIGNED }).as("bob");
+    search.building = () => change(roleOf(all.filter((p) => p !== "bmo.run")));
+    expect((await bob.post("/api/bmo/preview", ask())).status).toBe(403);
+    expect(search.building).toBeNull();
+    expect(hasIndex(root)).toBe(false);
   });
 
   it('not a person whose role has a "Cannot see" list, and what somebody else stored stays as it is', async () => {

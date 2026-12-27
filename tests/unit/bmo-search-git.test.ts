@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { gitIgnored } from "../../src/core/gitIgnored.js";
+import { gitIgnored, REPOSITORIES_MAX } from "../../src/core/gitIgnored.js";
 import { withoutOwnFolders } from "../../src/core/codeView.js";
 import { diskCodeOf } from "../../src/core/codeFiles.js";
 import type { Project } from "../../src/core/project.js";
@@ -59,12 +59,12 @@ describe("a prompt gets no file that git ignores", () => {
     expect(await found(project)).toEqual(["src/open.ts"]);
   });
 
-  it("a repository inside the folder has rules of its own", async () => {
-    const project = repository({ ".gitignore": "outer.ts\n", ...says("src/open.ts", "src/outer.ts") });
+  it("a repository inside the folder has rules of its own, and those of the outer one count for its files too", async () => {
+    const project = repository({ ".gitignore": "outer.ts\n/top.ts\n", ...says("src/open.ts", "src/outer.ts") });
     const inner = path.join(project.root, "inner");
-    write(inner, { ".gitignore": "mine.ts\n", ...says("open.ts", "mine.ts", "outer.ts") });
+    write(inner, { ".gitignore": "mine.ts\n", ...says("open.ts", "mine.ts", "outer.ts", "top.ts") });
     git(inner, "init", "-q");
-    expect(await found(project)).toEqual(["inner/open.ts", "inner/outer.ts", "src/open.ts"]);
+    expect(await found(project)).toEqual(["inner/open.ts", "inner/top.ts", "src/open.ts"]);
   });
 
   it("a link into an ignored folder, to a file or to a folder", async () => {
@@ -289,6 +289,36 @@ describe("git that cannot say which files it ignores", () => {
     expect([...gitIgnored(outer.root, paths)].sort()).toEqual([...paths].sort());
     git(outer.root, "add", "-f", "vendor/lib");
     expect([...gitIgnored(outer.root, paths)]).toEqual(["vendor/lib/own.ts"]);
+  });
+
+  it("a repository in the place of a file that the outer one tracks is no submodule: the outer rules count", () => {
+    const outer = repository({ ...CODE, tools: "A file once.\n" });
+    fs.rmSync(path.join(outer.root, "tools"));
+    write(outer.root, { ".gitignore": "/tools/\n", ...says("tools/in.ts") });
+    git(path.join(outer.root, "tools"), "init", "-q");
+    expect([...gitIgnored(outer.root, ["tools/in.ts", LONG])]).toEqual(["tools/in.ts"]);
+  });
+
+  it("variables that dp was started with name no other repository for it", () => {
+    const [mine, other] = [tmpDir(), tmpDir()];
+    write(mine, says("a.ts", "b.ts"));
+    write(other, says("a.ts"));
+    for (const root of [mine, other]) git(root, "init", "-q");
+    git(other, "add", "a.ts");
+    fs.mkdirSync(path.join(mine, ".git", "info"), { recursive: true });
+    fs.writeFileSync(path.join(mine, ".git", "info", "exclude"), "a.ts\n");
+    vi.stubEnv("GIT_DIR", path.join(other, ".git"));
+    vi.stubEnv("GIT_WORK_TREE", other);
+    expect([...gitIgnored(mine, ["a.ts", "b.ts"])]).toEqual(["a.ts"]);
+  });
+
+  it("more repositories than are asked at once: nobody knows, and no git is started", () => {
+    const root = tmpDir();
+    const names = Array.from({ length: REPOSITORIES_MAX + 1 }, (_, i) => `r${i}/a.ts`);
+    write(root, says(...names));
+    for (const n of names) fs.mkdirSync(path.join(root, path.dirname(n), ".git"));
+    vi.stubEnv("PATH", tmpDir());
+    expect(() => gitIgnored(root, names)).toThrow(`The files are in more than ${REPOSITORIES_MAX} git repositories.`);
   });
 
   it("for a version in git nothing is asked: what git holds it does not ignore", async () => {
