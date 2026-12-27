@@ -12,7 +12,7 @@ import { FindingsList } from "../common/Findings";
 import type { Listed } from "../common/findingsText";
 import { Icon } from "../common/icons";
 import { Markdown } from "../common/Markdown";
-import { commentPlaces, commentStart, dpText, FOLLOW_UP_MAX, followUpStart, rowState, ruleNote, sourceText } from "../common/reviewText";
+import { commentPlaces, commentStart, decisionWord, dpText, FOLLOW_UP_MAX, followUpStart, rowState, ruleNote, sourceText } from "../common/reviewText";
 import { ruleTitle } from "../common/rulesText";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import type { FindingTargets } from "../hooks/useFindingTargets";
@@ -139,7 +139,7 @@ export function ReviewRow({ row, level, ctx }: { row: DesignReviewRow; level: 3 
         <span className="muted small" data-testid={`review-source-${id}`}>
           {row.decision ? (
             <>
-              Accepted decision “
+              {decisionWord(row)} “
               <button className="link" onClick={() => ctx.onOpenDecision(row.decision!.id)} data-testid={`review-decision-${id}`}>
                 {row.decision.title}
               </button>

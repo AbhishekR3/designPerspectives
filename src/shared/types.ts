@@ -1395,6 +1395,8 @@ export interface DesignReviewCheck {
   state: DesignReviewCheckState;
   /** What dp found in the scope, open ones first, at most REVIEW_FINDINGS_MAX. */
   findings: Finding[];
+  /** The IDs of those that are about something outside the scope and only name what is in it: after the others, and no word on the scope itself. */
+  outside?: string[];
   more: number;
   /** What could not be checked, in sentences; also when something was found. */
   reasons: string[];
@@ -1411,8 +1413,8 @@ export interface DesignReviewRow {
   look: string;
   /** The reference note to open: of a note row, or the note a rule names, when it is in the library. */
   note?: { slug: string; scope: ReferenceScope };
-  /** The decision to open, of a row about one that the version shown has (Wave 11). */
-  decision?: { id: string; title: string };
+  /** The decision to open, of a row about one that the version shown has (Wave 11). `accepted`: still so, in that version. */
+  decision?: { id: string; title: string; accepted: boolean };
   dp: DesignReviewCheck;
   /** The tasks made from it with "Follow up" that are still on the checklist. */
   followUps: ChecklistItem[];

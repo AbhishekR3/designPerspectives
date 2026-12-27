@@ -14,7 +14,7 @@
 import { decisionId } from "./citations.js";
 import type { RatingsAnswer, ReviewAnswer, ReviewResult } from "./reviewAnswer.js";
 import { joinLines, terminalLine } from "../core/util.js";
-import { bmoVerdictLabel, disagreement, entryKey, namesProblem, reviewRowTitle } from "../shared/bmoReview.js";
+import { bmoVerdictLabel, disagreement, dpTitle, entryKey, namesProblem, reviewRowTitle, stateOfPart } from "../shared/bmoReview.js";
 import { nameFinder, STARS_MAX, STARS_MIN, STARS_STEP } from "../shared/characteristics.js";
 import type { BmoCitedAnswer, BmoRatingRow, BmoRatings, BmoReview, BmoReviewRow, BmoReviewScope, DesignReviewCheck } from "../shared/types.js";
 
@@ -103,7 +103,7 @@ export function reviewRows(a: Pick<ReviewAnswer, "results">, checked: BmoCitedAn
     const ofDesign = from.type === "decision" && scope.type !== "changes";
     const problem = !namesProblem(r.verdict) || provenBy(checked, r.reasons, ofDesign) ? null : provenBy(checked, r.reasons) ? ONLY_DECISIONS : NO_CITATION;
     const remedy = r.remedy ?? r.suggestion?.reason;
-    const apart = disagreement(dp.state, r.verdict);
+    const apart = disagreement(stateOfPart(dp), r.verdict);
     return {
       from,
       text,
@@ -158,8 +158,9 @@ const why = (problem: string | undefined): string => (problem === undefined ? ""
 const DP_FINDINGS_NAMED = 3;
 
 /** dp's own word about a row, so that a copied answer never carries BMO's alone. It never says "nothing" where dp did not look. */
-function dpLine({ state, findings, more, reasons }: DesignReviewCheck): string {
-  const titles = findings.slice(0, DP_FINDINGS_NAMED).map((f) => `${joinLines(f.title)}${f.acknowledged && state === "found" ? " (acknowledged)" : ""}`);
+function dpLine(dp: DesignReviewCheck): string {
+  const { state, findings, more, reasons } = dp;
+  const titles = findings.slice(0, DP_FINDINGS_NAMED).map((f) => `${joinLines(dpTitle(dp, f))}${f.acknowledged && state === "found" ? " (acknowledged)" : ""}`);
   const rest = findings.length + more - titles.length;
   const named = `${titles.join("; ")}${rest > 0 ? ` (and ${rest} more)` : ""}`;
   const word: Record<DesignReviewCheck["state"], string> = {

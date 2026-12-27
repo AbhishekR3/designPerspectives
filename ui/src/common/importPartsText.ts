@@ -91,5 +91,12 @@ export const lostText = (p: Pick<BmoPreview, "lost" | "split">): string | null =
 /** The server speaks of turns where this page says parts. */
 export const inParts = (detail: string): string => detail.replace(/plan the turns again/gi, "plan the parts again");
 
+/**
+ * The server does not write the prompt of a whole import for the person's own agent or program from the sheet, and says so with the
+ * name of the task. The Import page writes it. That in words for the sheet, or null for any other refusal.
+ */
+export const importByAgent = (detail: string): string | null =>
+  /^The task "[a-z-]+" makes an import file: /.test(detail) ? "This makes an import file. Your own coding agent or chat app gets the prompt for one from the Import page, not from this window." : null;
+
 /** The server's refusal asks for a new plan. */
 export const asksToPlanAgain = (detail: string): boolean => /plan the (turns|parts) again/i.test(detail);

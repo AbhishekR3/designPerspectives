@@ -12,6 +12,7 @@ import { unansweredText } from "../../../src/shared/intakeWords";
 import { leftWords } from "../../../src/shared/interviewWords";
 import { BmoSheet } from "../common/BmoSheet";
 import { Icon } from "../common/icons";
+import { importByAgent } from "../common/importPartsText";
 import { errorMessage, notify } from "../common/notify";
 import { useBmoStatus } from "../hooks/useBmo";
 import { storage } from "../preferences";
@@ -830,6 +831,7 @@ function BringIn({
           permissions={state.permissions}
           onClose={() => setSheet(false)}
           handoffNote="Use the “Use your own coding agent” tab instead: BMO writes the prompt and you run it yourself."
+          refusedActions={(d) => ownAgentButton(d, () => (setSheet(false), setTab("handoff")))}
           onOpenDraft={onOpenDraft}
           onDone={(r) => r.output === "import-file" && drafted(r)}
           onSplit={
@@ -850,9 +852,18 @@ function BringIn({
 
 // ---------------------------------------------------------------- 5. from a description, 6. labels
 
+/** Under the refusal of an import for the person's own agent: the way that works, which is on this page behind the window. */
+const ownAgentButton = (detail: string, onOpen: () => void): ReactNode =>
+  importByAgent(detail) && (
+    <button type="button" className="primary" onClick={onOpen} data-testid="bmo-own-agent">
+      Use your own coding agent instead
+    </button>
+  );
+
 function Describe({ state, disabled, onDraft, onOpenDraft }: { state: AppState; disabled: boolean; onDraft(r: ImportDraftResult): void; onOpenDraft(id: string): void }) {
   const [text, setText] = useState("");
   const [sheet, setSheet] = useState(false);
+  const [own, setOwn] = useState(false);
   const size = bytesOf(text);
   const tooBig = size > MAX_DESCRIPTION;
   return (
@@ -876,7 +887,7 @@ function Describe({ state, disabled, onDraft, onOpenDraft }: { state: AppState; 
           Ask BMO
         </button>
       </div>
-      <details className="import-details">
+      <details className="import-details" open={own} onToggle={(e) => setOwn(e.currentTarget.open)}>
         <summary>Use your own coding agent instead</summary>
         <HandoffPanel request={{ task: "describe-to-model", text }} label="Write the prompt" disabled={disabled || !text.trim() || tooBig} onDraft={onDraft} idPrefix="describe" />
       </details>
@@ -887,6 +898,7 @@ function Describe({ state, disabled, onDraft, onOpenDraft }: { state: AppState; 
           permissions={state.permissions}
           onClose={() => setSheet(false)}
           handoffNote="You can still use your own coding agent: open “Use your own coding agent instead” below the box."
+          refusedActions={(d) => ownAgentButton(d, () => (setSheet(false), setOwn(true)))}
           onOpenDraft={onOpenDraft}
           onDone={(r) => r.output === "import-file" && onDraft(r)}
         />
@@ -897,6 +909,7 @@ function Describe({ state, disabled, onDraft, onOpenDraft }: { state: AppState; 
 
 function Labels({ parts, disabled, onDraft, onOpenDraft }: { parts: PartsProps; disabled: boolean; onDraft(r: ImportDraftResult): void; onOpenDraft(id: string): void }) {
   const [sheet, setSheet] = useState(false);
+  const [own, setOwn] = useState(false);
   const partsRef = useRef<ImportPartsHandle>(null);
   const split = (route: "direct" | "handoff") => {
     setSheet(false);
@@ -913,7 +926,7 @@ function Labels({ parts, disabled, onDraft, onOpenDraft }: { parts: PartsProps; 
           Suggest labels
         </button>
       </div>
-      <details className="import-details">
+      <details className="import-details" open={own} onToggle={(e) => setOwn(e.currentTarget.open)}>
         <summary>Use your own coding agent instead</summary>
         <HandoffPanel request={{ task: "suggest-labels" }} label="Write the prompt" disabled={disabled} onDraft={drafted} idPrefix="labels" />
         <SplitByAgent disabled={disabled} onSplit={() => split("handoff")} />
@@ -925,6 +938,7 @@ function Labels({ parts, disabled, onDraft, onOpenDraft }: { parts: PartsProps; 
           permissions={parts.state.permissions}
           onClose={() => setSheet(false)}
           handoffNote="You can still use your own coding agent: open “Use your own coding agent instead” on this page."
+          refusedActions={(d) => ownAgentButton(d, () => (setSheet(false), setOwn(true)))}
           onOpenDraft={onOpenDraft}
           onDone={(r) => r.output === "import-file" && drafted(r)}
           onSplit={split}

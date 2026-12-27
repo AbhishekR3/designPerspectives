@@ -570,6 +570,10 @@ test.describe("the own agent chosen in this browser, and an LLM connected for th
     await connect(server, { enabled: true, backend: "command", command: { argv: ["cat"] } });
     await describeIt();
     await expect(connected(page)).toHaveCount(0);
+    // The page behind it has a way that works, and the window leads there.
+    await page.getByTestId("bmo-own-agent").click();
+    await expect(page.getByTestId("bmo-sheet")).toHaveCount(0);
+    await expect(page.getByTestId("describe").getByRole("button", { name: "Write the prompt" })).toBeVisible();
     await connect(server);
     await describeIt();
     await swap(page).click();
@@ -617,7 +621,7 @@ test.describe("a role without bmo.run", () => {
     for (const chosen of [null, "handoff"]) {
       await page.evaluate(([k, v]) => (v ? window.localStorage.setItem(k!, v) : window.localStorage.removeItem(k!)), [CHOICE, chosen]);
       await openExplain(page);
-      await expect(page.getByTestId("bmo-explainer-reason")).toContainText("You need `bmo.run` here");
+      await expect(page.getByTestId("bmo-explainer-reason")).toContainText("You need the permission bmo.run here");
       await expect(why(page)).toContainText("Someone with the people.manage permission can change this on the Roles tab of People and permissions.");
       await expect(why(page)).not.toContainText("BMO settings");
       await expect(page.getByTestId("bmo-connect")).toHaveCount(0);

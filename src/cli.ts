@@ -1787,6 +1787,14 @@ function bmoCommands(p: Command): void {
             : { project, drafts, disk, view: { src: project, ref: "main", code: diskCodeOf(project, dots) } };
           const env = orRefused(1, () => envFor(role, whole));
           if (o.question !== undefined) text = o.question;
+          const ofPart = task === "antipattern-review" || task === "check-decisions";
+          const parts = [o.element, o.diagram, o.relationship].filter((x) => x !== undefined).length;
+          if (ofPart && parts !== 1)
+            die(
+              `${parts ? "Choose one part of the design" : "Say which part of the design to look at"}: exactly one of --element ID (a software system, a container or a component), --diagram KEY or --relationship ID. What a draft changes is looked at in the app; --draft ID only says which model is read.`,
+            );
+          if (task === "propose-ratings" && (parts !== 1 || o.element === undefined))
+            die("Stars are proposed for one element at a time: say which with --element ID (a software system, a container or a component).");
           const listed = (v: string): string[] =>
             v
               .split(",")
@@ -1795,8 +1803,7 @@ function bmoCommands(p: Command): void {
           const entries = o.entries !== undefined ? listed(o.entries) : task === "antipattern-review" ? defaultEntries(project.root) : undefined;
           if (task === "antipattern-review" && entries) checkEntries(project.root, entries, o.entries !== undefined);
           // ask refers to objects through "refs" (it takes no "element" or "relationship"), and a review to a line.
-          const lineOnly = task === "antipattern-review" || task === "check-decisions";
-          const refs = [...(task === "ask" ? [o.element] : []), ...(task === "ask" || lineOnly ? [o.relationship] : [])].filter((x): x is string => !!x);
+          const refs = [...(task === "ask" ? [o.element] : []), ...(task === "ask" || ofPart ? [o.relationship] : [])].filter((x): x is string => !!x);
           const selectors = parseSelectors({
             task,
             ...(o.level ? { level: o.level } : {}),
@@ -1804,7 +1811,7 @@ function bmoCommands(p: Command): void {
             ...(text !== undefined ? { text } : {}),
             ...(o.diagram ? { diagram: o.diagram } : {}),
             ...(task !== "ask" && o.element ? { element: o.element } : {}),
-            ...(task !== "ask" && !lineOnly && o.relationship ? { relationship: o.relationship } : {}),
+            ...(task !== "ask" && !ofPart && o.relationship ? { relationship: o.relationship } : {}),
             ...(refs.length ? { refs } : {}),
             ...(entries ? { entries } : {}),
             ...(o.decisions !== undefined ? { decisions: listed(o.decisions) } : {}),

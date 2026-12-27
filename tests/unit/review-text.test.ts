@@ -476,8 +476,11 @@ describe("the form that starts one", () => {
 
 describe("the rows of accepted decisions", () => {
   it("says which decision; gone from the version shown it says so, and in another version it gives the number", () => {
-    const of = (source: string | null, here?: boolean) => sourceText(row("k-1", "decision", source), here);
-    expect(of("One database each")).toBe("Accepted decision “One database each”");
+    const of = (source: string | null, here?: boolean, accepted?: boolean) =>
+      sourceText({ ...row("k-1", "decision", source), ...(accepted === undefined ? {} : { decision: { id: "0001", title: source ?? "", accepted } }) }, here);
+    expect(of("One database each", true, true)).toBe("Accepted decision “One database each”");
+    // It was superseded after the review was started.
+    expect(of("One database each", true, false)).toBe("Decision “One database each”");
     expect(of(null)).toBe("A decision that is not in this version any more");
     expect(of(null, false)).toBe("Decision x");
   });

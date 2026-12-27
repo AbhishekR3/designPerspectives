@@ -245,7 +245,7 @@ describe("a decision as a row of a design review", () => {
     expect(await choices()).toEqual([{ id, title: "No loops", text: "Not followed: No loops", rules: [CYCLE] }]);
     const made = await startWith(PROJECT, id);
     expect(made.rows).toHaveLength(1);
-    expect(made.rows[0]).toMatchObject({ source: "No loops", decision: { id, title: "No loops" }, dp: { state: "found" }, item: { text: "Not followed: No loops" } });
+    expect(made.rows[0]).toMatchObject({ source: "No loops", decision: { id, title: "No loops", accepted: true }, dp: { state: "found" }, item: { text: "Not followed: No loops" } });
   });
 
   it("has a fixed sentence without a Compliance section, and no check of dp's", async () => {
@@ -258,7 +258,7 @@ describe("a decision as a row of a design review", () => {
     const made = await startWith(PROJECT, id);
     await ok(c.patch(`/api/decisions/${id}/status`, { status: "superseded" }));
     const [old] = (await review(c, made.review.id)).rows;
-    expect(old).toMatchObject({ source: "No loops", decision: { id }, dp: { state: "not-checked", findings: [], rules: [] } });
+    expect(old).toMatchObject({ source: "No loops", decision: { id, accepted: false }, dp: { state: "not-checked", findings: [], rules: [] } });
     expect(old!.look).toContain('"superseded"');
     expect(old!.dp.reasons).toEqual(['This decision is not accepted (its status is "superseded"), so it is not in force and dp does not check the design against it.']);
     await ok(c.delete(`/api/decisions/${id}`));

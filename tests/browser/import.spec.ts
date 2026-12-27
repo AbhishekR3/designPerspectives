@@ -166,6 +166,7 @@ test.describe("the import page", () => {
     const item = page.getByTestId("review-item");
     await expect(item).toContainText("Audit Log");
     await expect(page.getByTestId("review-check-no-evidence")).toContainText("No evidence was given");
+    await expect(page.getByTestId("review-item-feedback-kept")).toHaveText(/^Kept with this draft: .* before you apply or discard the draft\.$/);
     await page.getByTestId("review-item-feedback").fill("Is this the same as the audit service?");
     await page.getByTestId("review-item-feedback-save").click();
     await expect(page.getByTestId("review-item-feedback-save")).toBeDisabled();

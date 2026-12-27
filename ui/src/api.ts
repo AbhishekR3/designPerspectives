@@ -1,4 +1,5 @@
 import { notify } from "./common/notify";
+import { plainPermissions } from "./common/permissionText";
 import { isExport, snapshotAnswer } from "./exportMode";
 import type { RulesChange } from "../../src/shared/rules";
 import type { CodeFolderBody } from "./common/projectSettingsText";
@@ -180,7 +181,7 @@ export class ApiError extends Error {
     readonly conflicts: Conflict[] = [],
     readonly data: Record<string, unknown> | null = null,
   ) {
-    super(message);
+    super(plainPermissions(message));
   }
   /** Why dp refused, where the server names it (`CommitRefusal` for the commit routes). */
   get code(): string | null {
@@ -620,7 +621,8 @@ export const api = {
   reviewDraftFeedback: (text: string) => request<{ review: ImportReviewResponse["review"] }>("POST", "/import/review/feedback", { text }),
   // BMO (COD-02): the status, the settings, a preview of what would be sent, a run.
   /** `project`: the project whose role list applies (the run button); the settings page uses `bmoHub`. */
-  bmo: (project?: string | null) => request<BmoStatus>("GET", "/bmo", undefined, project ? { project } : {}),
+  bmo: (project?: string | null) =>
+    request<BmoStatus>("GET", "/bmo", undefined, project ? { project } : {}).then((s) => (s.canRun.reason ? { ...s, canRun: { ...s.canRun, reason: plainPermissions(s.canRun.reason) } } : s)),
   /** The settings page: the hub's own settings (no project header; a hub answers them itself, a single project is its own hub). */
   bmoHub: () => request<BmoStatus>("GET", "/bmo", undefined, { project: null, hubLevel: true }),
   bmoHubSettings: (settings: BmoSettingsData) => request<BmoStatus>("PUT", "/bmo/settings", settings, { project: null, hubLevel: true }),

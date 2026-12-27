@@ -1,10 +1,13 @@
-/** BMO's reviews, what dp computed: the findings the prompt tells of (open ones of the part only, rules the project has off, switched off and acknowledged ones) and dp's word beside BMO's, which is that of a review by hand. */
+/** BMO's reviews, what dp computed: the findings the prompt tells of (open ones of the part only, rules the project has off, switched off and acknowledged ones) and dp's word beside BMO's, which is that of a review by hand and tells what is about something outside the part. */
 
 import { describe, expect, it } from "vitest";
-import { REVIEW_LIST } from "../../src/core/designReview.js";
+import { outsideTest, REVIEW_LIST, type CheckScope } from "../../src/core/designReview.js";
+import { buildIndex } from "../../src/core/modelEdits.js";
+import { reviewMarkdown } from "../../src/assistant/reviewRows.js";
 import type { ReviewInput } from "../../src/assistant/tasks.js";
 import type { DesignReviewCheck, DesignReviewResponse } from "../../src/shared/types.js";
-import { API, SYSTEM, accepted, addNote, blocks, demo, env, run, shown, because } from "./bmoReviewFixture.js";
+import { model } from "./detectorFixture.js";
+import { API, CONTAINERS, SYSTEM, accepted, addNote, blocks, demo, env, run, shown, because } from "./bmoReviewFixture.js";
 import { reviewAnswer } from "../../src/assistant/fakeBackend.js";
 import { client, ok } from "./helpers.js";
 import { LOOP, projectOf } from "./reviewFixture.js";
@@ -121,5 +124,56 @@ describe("dp's word beside BMO's", () => {
     expect(said(dir, { task: "antipattern-review", element: "shop", entries: ["note:loops"] })[0]?.state).toBe("found");
     expect(said(dir, { task: "check-decisions", element: "shop", decisions: [id] })[0]?.state).toBe("found");
     expect(said(dir, { task: "check-decisions", element: "bank", decisions: [id] })[0]?.state).not.toBe("found");
+  });
+});
+
+describe("a finding about something outside the part, which only names what is in it", () => {
+  const reach = { task: "antipattern-review", diagram: CONTAINERS, entries: ["list:outside-reach"] };
+  const ELSEWHERE = "(about something outside this part)";
+
+  it("stands after those about the part, and its words say so, in the prompt too", async () => {
+    const [dp] = said(demo(), reach);
+    const about = dp!.findings.map((f) => f.target.type === "element" && f.target.id);
+    // The ATM is not on the diagram. The person who uses it is.
+    expect(about.at(-1)).toBe("atm");
+    expect(about.length).toBeGreaterThan(3);
+    expect(dp!.outside).toEqual([dp!.findings.at(-1)!.id]);
+    expect(findings(demo(), reach)).toMatch(/"\\"ATM\\" faces the outside".* \(about something outside this part\)/);
+    expect(findings(demo(), reach).split(ELSEWHERE)).toHaveLength(2);
+    // What dp found on the diagram itself still counts against BMO's word.
+    const { result } = await run(env(), reach, reviewAnswer([{ entry: "list:outside-reach", verdict: "not-found" }]));
+    expect(result.review?.rows[0]?.disagreement).toBe('dp\'s own check found something here; BMO says "Not found".');
+  });
+
+  it("is no word on what a draft changes, so the two do not disagree", async () => {
+    const dir = demo();
+    const c = client(dir);
+    const { id } = await ok(c.post("/api/drafts", { title: "Words only" }));
+    await ok(c.at(`draft:${id}`).patch(`/api/elements/${API}`, { description: "The banking functions." }));
+    const { result } = await run(env(dir, id), { task: "antipattern-review", changes: true, entries: ["list:single-point"] }, reviewAnswer([{ entry: "list:single-point", verdict: "not-found" }]));
+    const [row] = result.review!.rows;
+    // Four boxes have a line to the mainframe, and the API is one of them. The finding is acknowledged in the demo.
+    expect(row!.dp).toMatchObject({ state: "acknowledged", findings: [{ title: expect.stringContaining("Mainframe Banking System") }], outside: [row!.dp.findings[0]!.id] });
+    expect(row!.disagreement).toBeUndefined();
+    expect(reviewMarkdown(result.review!, result.answer)).toContain(`found, and it is acknowledged: Many parts depend on "Mainframe Banking System" ${ELSEWHERE}`);
+  });
+
+  it("is not a loop that goes through the part and starts elsewhere", async () => {
+    const dir = projectOf(LOOP);
+    const { result } = await run(env(dir), { task: "antipattern-review", element: "b", entries: ["list:loop"] }, reviewAnswer([{ entry: "list:loop", verdict: "not-found" }]));
+    expect(result.review?.rows[0]).toMatchObject({ dp: { state: "found", findings: [{ target: { id: "a" } }] }, disagreement: 'dp\'s own check found something here; BMO says "Not found".' });
+    expect(result.review?.rows[0]?.dp.outside).toBeUndefined();
+  });
+
+  it("is not one about what the part is in, what is in the part, an end of its line, a line or a diagram", () => {
+    const idx = buildIndex(model(LOOP));
+    const outside = (scope: CheckScope, id: string, type: "element" | "relationship" | "diagram" = "element") => outsideTest(idx, scope)({ rule: "structure/bottleneck", target: { type, id } });
+    const parts = { type: "parts" as const, within: [], elements: [], relationships: [] };
+    expect(["a", "a1", "shop", "b", "bank"].map((id) => outside({ type: "element", id: "a" }, id))).toEqual([false, false, false, true, true]);
+    expect(["a", "a1", "shop", "b"].map((id) => outside({ ...parts, elements: ["a"] }, id))).toEqual([false, false, false, true]);
+    expect(["a", "b", "c"].map((id) => outside({ ...parts, relationships: ["a--b"] }, id))).toEqual([false, false, true]);
+    expect(outside({ type: "element", id: "a" }, "b--c", "relationship")).toBe(false);
+    expect(outside({ type: "element", id: "a" }, "landscape", "diagram")).toBe(false);
+    expect(outside({ type: "project" }, "b")).toBe(false);
   });
 });

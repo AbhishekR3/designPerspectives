@@ -186,8 +186,39 @@ test("Escape in a row's small form cancels it, and a chip asks before it takes t
   await page.getByTestId("dialog").getByRole("button", { name: "Cancel" }).click();
   await expect(row.getByTestId("bmo-review-add-text")).toHaveValue("My own task");
   await row.getByTestId("bmo-cite").first().click();
+  await expect(page.getByTestId("dialog")).toContainText("What you typed here is not added yet. BMO's answer is not saved anywhere, and it is gone too.");
   await confirmDialog(page);
   await expect(page.getByTestId("bmo-sheet")).toHaveCount(0);
+});
+
+test("a chip asks before it closes an answer that nothing keeps, and closing the window or a started review does not", async ({ page, server }) => {
+  await askFromForm(page);
+  const chip = sheetRow(page, "chatty-pair").getByTestId("bmo-cite").first();
+  await chip.click();
+  const dialog = page.getByTestId("dialog");
+  await expect(dialog).toContainText("BMO's answer is not saved anywhere: it is gone when you go to API Application.");
+  await dialog.getByRole("button", { name: "Stay" }).click();
+  await expect(chip).toBeFocused();
+  await expect(page.getByTestId("bmo-review")).toBeVisible();
+  await chip.click();
+  await dialog.getByRole("button", { name: "Go" }).click();
+  await expect(page.getByTestId("bmo-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("object-panel")).toBeVisible();
+
+  await askFromForm(page);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("bmo-sheet")).toHaveCount(0);
+  await expect(dialog).toHaveCount(0);
+
+  // The answer stays beside the rows of a started review.
+  const review = await start(server, { type: "element", id: APP });
+  await open(page, `review/${review.review.id}`);
+  await page.getByTestId("review-ask-bmo").click();
+  await page.getByTestId("review-bmo-send").click();
+  await send(page);
+  await chip.click();
+  await expect(page.getByTestId("bmo-sheet")).toHaveCount(0);
+  await expect(dialog).toHaveCount(0);
 });
 
 test("typed text is not lost: the other action waits, Cancel and Escape ask, and Ctrl/Cmd+S says what to press", async ({ page }) => {
