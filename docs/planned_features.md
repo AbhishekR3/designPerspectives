@@ -90,7 +90,7 @@ Entries and ideas share topics, the topic codes of [decisions.md](decisions.md).
   - Size: M to L.
   - Links: PRO-01, COD-02, COD-03, COD-08, COD-09, COD-10, COD-11.
   - Trade-offs: a subscription user with no API credits gets a working BMO. A "ready" label for a route that needs a copy-and-paste step may mislead. Text answers through a file are slower than a direct call.
-- Non-Technical Notes: See A4 for the second half of the subscription work. An MCP server is not planned for 1.0.0.
+- Non-Technical Notes: See A4 for the second half of the subscription work. An MCP server is planned for 1.0.0 (PRO-12, [Wave 36](waves/wave-36-mcp.md)).
 
 ---
 

@@ -15,6 +15,7 @@ designPerspectives is for the **software architect**, and for the people who wor
 - **The static HTML export is in 1.0.0** [Owner] (PRO-18). It is not a thirteenth feature: it is how a model reaches people who cannot run Node. Planned as [Wave 21](waves/wave-21-static-export.md): the folder, snapshot and report early (21a), the single file late (21b).
 - **Many people can use each project** (feature E). They share changes through git commits, with optional sign-in and per-project roles (SEC-04). Working together online through a hosted service comes after 1.0.0 ([planned_features.md](planned_features.md) A6).
 - **The LLM assistant (BMO) is a core feature** [Owner] (PRO-01, COD-08). It is on by default: dp asks for an LLM only when a feature that needs one is used, shows a quiet line on the home page, and keeps working without one. Every BMO task can also run through the person's own agent or chat app (Wave 25).
+- **An MCP server is in 1.0.0** [Owner] (PRO-12). A person's coding agent reads the model and proposes changes as drafts. Planned as [Wave 36](waves/wave-36-mcp.md).
 - **Connected services in 1.0.0 are LLM providers (BMO) and git hosting.** Everything else dp could connect to comes after 1.0.0. Linked work with external tools (issues, tickets, scanner findings) is not part of 1.0.0.
 - **System Testing is in 1.0.0 as basic testing of calls between services**, on by default.
 - **The demo shows all the major features** [Owner].
