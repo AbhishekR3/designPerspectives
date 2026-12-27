@@ -52,12 +52,15 @@ export function historyReport(way: "undo" | "redo", a: UndoneApply): HistoryRepo
   return { text: lines.join("\n"), stays: offersDraft || a.codeLeft.length > 0 || a.draft === "missing" || !!a.note || !!committed, offersDraft };
 }
 
+/** How long a draft that goes can come back: `APPLIES_KEPT` of core/recovery.ts. */
+const WHILE = "as long as dp keeps running and this is one of the last 5 applies.";
+
 /** Said before an apply: what Undo will bring back. `held`: the draft stays, with what is not accepted. */
 export function undoBefore(held: boolean, writesCode: boolean): string {
   if (held) return "The draft is not deleted. Undo brings back the model, the draft as it was and the comments deleted with it, as long as dp keeps running.";
   if (writesCode)
-    return "The code edits are written to the code folder and the draft is deleted. Undo brings back the model, the draft, the code files that nobody changed since and the comments deleted with it, as long as dp keeps running.";
-  return "The draft is then deleted. Undo brings back the model, the draft and the comments deleted with it, as long as dp keeps running.";
+    return `The code edits are written to the code folder and the draft is deleted. Undo brings back the model, the draft, the code files that nobody changed since and the comments deleted with it, ${WHILE}`;
+  return `The draft is then deleted. Undo brings back the model, the draft and the comments deleted with it, ${WHILE}`;
 }
 
 /** Said after an apply that keeps no copy of what it took away. `reason` ends a sentence, without its full stop. */
