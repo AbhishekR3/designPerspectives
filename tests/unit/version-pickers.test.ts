@@ -90,6 +90,8 @@ describe("the comparisons always offered", () => {
 
   it("offers a draft where it started and main as it is now", () => {
     expect(values("draft:a")).toEqual(["", "base", "main"]);
+    // The words of the comparison itself (`src/server/routeContext.ts`): one name for one thing.
+    expect(fixedComparisons("draft:a")[1]!.label).toBe("The main model when the draft was made");
     expect(fixedComparisons("draft:a")[2]!.label).toBe("Main model as it is now");
   });
 

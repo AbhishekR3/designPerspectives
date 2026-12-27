@@ -23,7 +23,7 @@ export function gitRefs(state: Pick<AppState, "git">, recent: readonly { m: stri
 export function fixedComparisons(model: string): VersionOption[] {
   return [
     { value: "", label: "Nothing" },
-    ...(model.startsWith("draft:") ? [{ value: "base", label: "The main model when the draft was started" }] : []),
+    ...(model.startsWith("draft:") ? [{ value: "base", label: "The main model when the draft was made" }] : []),
     ...(model === "main" ? [] : [{ value: "main", label: model.startsWith("draft:") ? "Main model as it is now" : "Main model" }]),
   ];
 }

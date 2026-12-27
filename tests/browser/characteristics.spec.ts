@@ -681,6 +681,18 @@ test.describe("an empty table", () => {
   });
 });
 
+test("a table wider than its box shows that there is more beyond a side, and the keyboard reaches it", async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 900 });
+  await openTable(page, PAY);
+  const box = page.getByRole("region", { name: "Table of characteristics" });
+  expect(await box.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeGreaterThan(100);
+  // Two lights that stay at the sides, under two covers that move with the table and hide them where it ends.
+  await expect(box).toHaveCSS("background-attachment", "local, local, scroll, scroll");
+  await box.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => box.evaluate((e) => e.scrollLeft)).toBeGreaterThan(0);
+});
+
 test.describe("the list of characteristics", () => {
   const openDialog = async (page: Page) => {
     await openDiagram(page, "landscape");
