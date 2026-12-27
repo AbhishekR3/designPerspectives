@@ -664,7 +664,8 @@ function withIt(w: World, has: Side, inside: readonly string[], self: string | n
   }
   for (const k of sorted([...flows.keys(), ...decisions.keys()], order)) {
     const n = flows.get(k);
-    if (n !== undefined && w.changedBy(has, k)) list([k], () => stepWords(w, H.get(k)!, n));
+    // Of a flow that the other side removed whole, only the work of this side is told.
+    if (n !== undefined && (L.has(k) || w.changedBy(has, k))) list([k], () => stepWords(w, H.get(k)!, n));
     const names = (decisions.get(k) ?? []).filter((id) => noLongerNamed(w, k, id, all));
     if (names.length) list([k], () => `${w.label(H.get(k)!)} no longer names ${names.map((id) => nameIn(w, H, id)).join(", ")}`);
   }
