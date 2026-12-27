@@ -267,6 +267,30 @@ describe("git that cannot say which files it ignores", () => {
     expect([...gitIgnored(path.join(outer.root, "vendor/lib"), ["in.ts"])]).toEqual([]);
   });
 
+  it.each(["vendor/lib/*", "vendor/lib/**", "**/in.ts", "/vendor/*/*.ts"])("a pattern of the outer repository about what is inside the inner one: %s", async (pattern) => {
+    const outer = repository(CODE);
+    write(outer.root, { ".gitignore": `${pattern}\n`, ...says("vendor/lib/in.ts", "beside/open.ts") });
+    for (const inner of ["vendor/lib", "beside"]) git(path.join(outer.root, inner), "init", "-q");
+    const { pv } = await searched(envOf(outer), ask());
+    expect(foundPaths(pv)).toContain("beside/open.ts");
+    expect(foundPaths(pv)).not.toContain("vendor/lib/in.ts");
+  });
+
+  it("a submodule has the rules of its own repository only: its folder is tracked by the outer one", () => {
+    const outer = repository(CODE);
+    write(outer.root, { ".gitignore": "vendor/lib/*\n*.tmp.ts\n", ...says("vendor/lib/in.ts", "vendor/lib/x.tmp.ts", "vendor/lib/own.ts") });
+    const inner = path.join(outer.root, "vendor/lib");
+    write(inner, { ".gitignore": "own.ts\n" });
+    git(inner, "init", "-q");
+    git(inner, "add", ".gitignore", "in.ts");
+    git(inner, "commit", "-q", "-m", "one");
+    const paths = ["vendor/lib/in.ts", "vendor/lib/x.tmp.ts", "vendor/lib/own.ts"];
+    // Not a submodule yet.
+    expect([...gitIgnored(outer.root, paths)].sort()).toEqual([...paths].sort());
+    git(outer.root, "add", "-f", "vendor/lib");
+    expect([...gitIgnored(outer.root, paths)]).toEqual(["vendor/lib/own.ts"]);
+  });
+
   it("for a version in git nothing is asked: what git holds it does not ignore", async () => {
     const project = broken();
     const { pv } = await searched(envOf(project, { ref: "ref:HEAD", code: memoryCode(CODE) }), ask());

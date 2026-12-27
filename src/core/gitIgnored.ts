@@ -3,8 +3,8 @@
  * pattern says, as git has it.
  *
  * Each file is asked of the repository it lies in, by its real path: a submodule and a repository inside the folder have rules of their own, and
- * a link can lead into an ignored folder. For a repository inside the folder the one around it is asked too, whether it ignores all of that one. A
- * file in no repository is ignored by none.
+ * a link can lead into an ignored folder. For a repository inside the folder the one around it is asked too, unless it is a submodule of that one:
+ * its folder is tracked then. A file in no repository is ignored by none.
  */
 
 import fs from "node:fs";
@@ -26,29 +26,40 @@ export function gitIgnored(root: string, paths: readonly string[]): ReadonlySet<
     return repo;
   };
   const top = realLoose(root);
-  /** For each repository what is asked of it, by the name it has there, and the files that go with the answer. */
-  const asked = new Map<string, Map<string, Set<string>>>();
-  const ask = (repo: string, at: string, p: string): void => {
-    const name = path.relative(repo, at).split(path.sep).join("/");
-    const mine = asked.get(repo) ?? new Map<string, Set<string>>();
-    asked.set(repo, mine.set(name, (mine.get(name) ?? new Set()).add(p)));
+  /** For each repository the files that are asked of it. */
+  const asked = new Map<string, Map<string, Asked>>();
+  const ask = (repo: string, at: string, inner: string | null, p: string): void => {
+    const nameOf = (full: string): string => path.relative(repo, full).split(path.sep).join("/");
+    const mine = asked.get(repo) ?? new Map<string, Asked>();
+    asked.set(repo, mine);
+    const name = nameOf(at);
+    const had = mine.get(name);
+    if (had) had.paths.push(p);
+    else mine.set(name, { inner: inner === null ? null : nameOf(inner), paths: [p] });
   };
   withRealpathMemo(() => {
     for (const p of paths) {
-      let at = realLoose(path.join(root, p));
-      let repo = repoOf(path.dirname(at));
-      while (repo !== null) {
-        ask(repo, at, p);
+      const at = realLoose(path.join(root, p));
+      let inner: string | null = null;
+      for (let repo = repoOf(path.dirname(at)); repo !== null; repo = repoOf(path.dirname(repo))) {
+        ask(repo, at, inner, p);
         // A repository inside the folder can lie in what the one around it ignores.
         if (!repo.startsWith(top + path.sep)) break;
-        at = repo;
-        repo = repoOf(path.dirname(at));
+        inner = repo;
       }
     }
   });
   const out = new Set<string>();
-  for (const [repo, files] of asked) for (const name of ignoredIn(repo, [...files.keys()])) for (const p of files.get(name) ?? []) out.add(p);
+  for (const [repo, files] of asked) for (const name of ignoredIn(repo, files)) for (const p of files.get(name)?.paths ?? []) out.add(p);
   return out;
+}
+
+/** A file by its name in a repository. */
+interface Asked {
+  /** The folder of the repository inside this one that it lies in. */
+  inner: string | null;
+  /** The names it was given to dp by. */
+  paths: string[];
 }
 
 const namesIn = (said: Buffer): string[] => said.toString("utf-8").split("\0").filter(Boolean);
@@ -56,13 +67,13 @@ const namesIn = (said: Buffer): string[] => said.toString("utf-8").split("\0").f
 /** This command refuses literal paths. One that starts with "./" is not read as an option or as a special kind of path. */
 const HERE = "./";
 
-function ignoredIn(repo: string, files: readonly string[]): string[] {
+function ignoredIn(repo: string, files: ReadonlyMap<string, Asked>): string[] {
   // Which files are in the index is compared here: `check-ignore` would take a name for a pattern there, so that `[id].ts` is not ignored
   // because of an `i.ts`, and would go through the whole index for each file.
   const tracked = new Set(namesIn(gitBytes(repo, ["ls-files", "-z"])));
   // A name can have its accents apart on the disk, and joined in the pattern that is meant for it. On macOS git joins them in the index too.
   const known = (f: string): boolean => tracked.has(f) || (process.platform === "darwin" && tracked.has(f.normalize("NFC")));
-  const rest = files.filter((f) => !known(f));
+  const rest = [...files].flatMap(([f, { inner }]) => (known(f) || (inner !== null && known(inner)) ? [] : [f]));
   if (!rest.length) return [];
   const asked = new Set(rest.flatMap((f) => [f, f.normalize("NFC")]));
   let said: Buffer;

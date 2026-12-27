@@ -86,8 +86,9 @@ export async function foundForSplit(env: BmoEnv, sel: Selectors, opts: PlanOptio
 export function withFound(env: BmoEnv, sel: Selectors, opts: PlanOptions, found: Found): Planned | null {
   let made = planTask(env, sel, { ...opts, found });
   // A doc section can stand for a piece of it, and then have no room itself: the pieces go in without such sections if more of them do so.
-  if (made.pack?.manifest.leftOut.some((l) => l.block === "docs" && l.by)) {
-    const alone = planTask(env, sel, { ...opts, found: { ...found, alone: true } });
+  const noRoom = new Set(made.pack?.manifest.leftOut.flatMap((l) => (l.block === "docs" && l.by && l.key ? [l.key] : [])));
+  if (noRoom.size) {
+    const alone = planTask(env, sel, { ...opts, found: { ...found, noRoom } });
     if (piecesIn(alone, found) > piecesIn(made, found)) made = alone;
   }
   return made.pack?.attachments.some((a) => a.found) ? { ...made, found } : null;

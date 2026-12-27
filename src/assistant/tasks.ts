@@ -252,6 +252,8 @@ export interface PackExtras {
   code?: PackItem[];
   docs?: PackItem[];
   leftOut?: LeftOut[];
+  /** The keys of excerpts and doc sections whose lines another item sends (a search found them): asking for one of them is no mistake. */
+  sentElsewhere?: readonly string[];
   /** The code block's cap (tokens), besides its share. */
   codeCapTokens?: number;
   /** ask (Wave 33): the keys of the items that always go in (`PackInput.include`). */

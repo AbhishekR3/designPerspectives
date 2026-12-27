@@ -637,8 +637,8 @@ export interface CodeLook {
 /** What a search found for a prompt, best first. */
 export interface Found {
   pieces: readonly FoundPiece[];
-  /** They go in as they are, in place of the doc sections that show some of the same lines. */
-  alone?: true;
+  /** The keys of the doc sections that had no room beside them: where a piece shows lines of one, the piece goes in and the section does not. */
+  noRoom?: ReadonlySet<string>;
 }
 /** The part of the code block's room that found pieces take beside the files of what the request is about. */
 export const FOUND_SHARE = 0.4;
@@ -920,6 +920,8 @@ function extrasFor(
     facts: boolean;
     docs: boolean;
     selectedDocs?: string[];
+    /** ask: the keys of what a person asked to have in whole (`include`). */
+    include?: readonly string[];
     codeCap?: number;
     /** Tokens the context window leaves for the code block, when it is known (`codeRoomOf`). */
     codeRoom?: number;
@@ -998,9 +1000,10 @@ function extrasFor(
       /** The lines of a file that a section of the docs shows: they are not missing from the code. */
       let inDocs = (_path: string): [number, number][] => [];
       if (found && docs) {
-        const once = sentOnce(entries, docs, !!o.found?.alone);
+        const once = sentOnce(entries, docs, o.found?.noRoom ?? new Set(), new Set(o.include));
         ({ entries } = once);
         docs = { ...docs, items: once.sections, leftOut: once.leftOut };
+        out.sentElsewhere = once.changed;
         inDocs = (path) => once.sections.filter((d) => d.path === path).map((d) => linesOf(d.sent!));
       }
       // A file may have further excerpts from later lines: each is an item of its own.
@@ -1055,9 +1058,15 @@ function extrasFor(
 /**
  * The excerpts and the doc sections without the lines that a search found of a doc and a section shows too: a section that holds all of a piece,
  * or the other way round, goes in alone, and of two that overlap the piece goes in without the lines of the section. A section that something was
- * found in comes first of all sections. A note on a cut section names only lines that no piece shows. `alone`: the pieces go in, and no such section.
+ * found in comes first of all sections. A note on a cut section names only lines that no piece shows. `asked`: the keys of the items that a
+ * person asked for by name, whose sections stay whole. `changed`: the keys of the items that are not there any more, or with fewer lines.
  */
-function sentOnce(entries: readonly ObjectExcerpt[], docs: DocItems, alone: boolean): { entries: ObjectExcerpt[]; sections: PackItem[]; leftOut: LeftOut[] } {
+function sentOnce(
+  entries: readonly ObjectExcerpt[],
+  docs: DocItems,
+  noRoom: ReadonlySet<string>,
+  asked: ReadonlySet<string>,
+): { entries: ObjectExcerpt[]; sections: PackItem[]; leftOut: LeftOut[]; changed: string[] } {
   const holds = (a: Sent, b: Sent): boolean => {
     const [[a1, a2], [b1, b2]] = [linesOf(a), linesOf(b)];
     return a.path === b.path && a1 <= b1 && a2 >= b2;
@@ -1071,16 +1080,14 @@ function sentOnce(entries: readonly ObjectExcerpt[], docs: DocItems, alone: bool
   const kept = entries.flatMap((e) => {
     const { found } = e.sent;
     if (!found) return [e];
-    if (alone) {
-      gone.push(...sections.filter((d) => overlap(d.sent!, e.sent)));
-      sections = sections.filter((d) => !gone.includes(d));
-      return [e];
-    }
+    const making = sections.filter((d) => noRoom.has(d.key) && !asked.has(d.key) && overlap(d.sent!, e.sent));
+    gone.push(...making);
+    sections = sections.filter((d) => !making.includes(d));
     if (sections.some((d) => holds(d.sent!, e.sent))) {
       sections = sections.map((d) => (holds(d.sent!, e.sent) && !d.sent!.found ? { ...d, rank: -1, sent: { ...d.sent!, found } } : d));
       return [];
     }
-    sections = sections.filter((d) => !holds(e.sent, d.sent!));
+    sections = sections.filter((d) => asked.has(d.key) || !holds(e.sent, d.sent!));
     const beside = sections.filter((d) => overlap(d.sent!, e.sent));
     sections = sections.map((d) => (beside.includes(d) ? { ...d, rank: -1 } : d));
     return pieceWithout(
@@ -1097,7 +1104,8 @@ function sentOnce(entries: readonly ObjectExcerpt[], docs: DocItems, alone: bool
     return ranges.length ? [{ ...l, what: `${cut.label}, lines ${ranges.map(([a, b]) => `${a}-${b}`).join(", ")}` }] : [];
   });
   leftOut.push(...gone.map((d): LeftOut => ({ what: d.what, reason: "budget: only what a search found of it is sent", block: "docs", by: "share", key: d.key })));
-  return { entries: kept, sections, leftOut };
+  const still = new Set([...kept.map((e) => fileItem(e).key), ...sections.map((d) => d.key)]);
+  return { entries: kept, sections, leftOut, changed: [...entries.map((e) => fileItem(e).key), ...docs.items.map((d) => d.key)].filter((k) => !still.has(k)) };
 }
 
 /** Names and IDs to rank doc sections by: the objects' own names and IDs. */
@@ -2473,6 +2481,7 @@ export function planAsk(
     ...(opts.measure ? { noCodeCap: true } : {}),
     ...(part ? { fileShare: PART_FILE_SHARE } : {}),
     ...(sel.docs ? { selectedDocs: sel.docs } : {}),
+    ...(sel.include ? { include: sel.include } : {}),
   });
   if (!refs.length && dia) extras.leftOut = [...(extras.leftOut ?? []), ...flowLeftOut(dia)];
   // Notes, sticky notes and threads of the objects referred to; with none, of the diagram; and the roles (who can do what here).
@@ -2545,7 +2554,7 @@ function includeOf(keys: readonly string[], x: PackExtras, subjects: readonly st
     for (const it of list ?? []) if (!it.key.startsWith(LOCAL_FILE_KEY)) known.add(it.key);
   if (!quiet)
     for (const k of keys) {
-      if (known.has(k)) continue;
+      if (known.has(k) || x.sentElsewhere?.includes(k)) continue;
       const closed = x.leftOut?.find((l) => l.key === k && l.reason.startsWith("not opened"));
       throw new ModelError(
         `"include": ${closed ? `${closed.what} is ${closed.reason}` : `"${k.slice(0, 120)}" is not something this question reads. Use what the preview lists as left out for size`}.`,

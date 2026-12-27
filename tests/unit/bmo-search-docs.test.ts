@@ -125,6 +125,45 @@ describe("a small context window", () => {
   });
 });
 
+describe("what a person asked for by name", () => {
+  const API = ["# Guide", "", "## The api", ""];
+  /** The preview offers a section that had no room: asking for it is no mistake, whatever the search does with its lines then. */
+  it("a section that the preview offers can be asked for, in a window of any size", async () => {
+    const files = { "docs/a.md": doc(...API, ...some(60, "Before"), FOUND, ...some(30, "After")), "docs/b.md": doc("## The api", "", ...some(80, "Other"), FOUND) };
+    const env = envOf(place(files));
+    let offered = 0;
+    for (const tokens of [8192, 12_000, 20_000]) {
+      const settings = windowOf(tokens);
+      const { pv } = await searched(env, ON_DIAGRAM, { settings });
+      for (const key of pv.pack.leftOut.flatMap((l) => (l.block === "docs" && l.by && l.key ? [l.key] : []))) {
+        offered++;
+        const again = await searched(env, ask(QUESTION, { diagram: "containers-shop", include: [key] }), { settings });
+        if (again.pv.user) linesAreRight(again.pv, files);
+      }
+    }
+    expect(offered).toBeGreaterThan(0);
+  });
+
+  it("a key that nothing reads is still refused", async () => {
+    const env = envOf(place({ [DOC]: doc(...API, FOUND) }));
+    await expect(searched(env, ask(QUESTION, { diagram: "containers-shop", include: ["doc:docs/none.md:1"] }))).rejects.toThrow(/is not something this question reads/);
+  });
+
+  it("a doc that was picked stays whole beside another one that has no room", async () => {
+    const files = { "docs/a.md": doc("## The api", "", ...some(30, "Before"), FOUND, ...some(30, "After")), "docs/b.md": doc("## The api", "", ...some(300, "Other"), FOUND, ...some(300, "Last")) };
+    const env = envOf(place(files));
+    for (const tokens of [8192, 12_000, 20_000]) {
+      const body = ask(QUESTION, { diagram: "containers-shop", docs: ["docs/a.md"] });
+      const settings = windowOf(tokens);
+      const before = linesSent(unsearched(env, body, settings).pv.user).sent;
+      const { pv } = await searched(env, body, { settings });
+      linesAreRight(pv, files);
+      const { sent } = linesSent(pv.user);
+      for (const l of before) if (l.startsWith("docs/a.md:")) expect(sent, `${tokens}`).toContain(l);
+    }
+  });
+});
+
 it("files of many sections, of every size and in any order: each line once, and only what is missing is named", async () => {
   for (let seed = 1; seed <= 25; seed++) {
     const next = random(seed);
