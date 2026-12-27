@@ -1198,7 +1198,8 @@ hub, and not against a draft.
     or tick **Only gaps** for the rows that are short, or needed and not rated. It shows 200 rows at first, with **Show all**.
   - **Needed** and **Current** are stars from 1 to 5. Click a star, or type a number in the field under it for quarter steps. The arrow keys,
     Home and End move the stars, and Delete or a second click on the chosen star clears them. A number that is not a step of 0.25 from 1 to 5
-    is refused, never rounded.
+    is refused, never rounded. Ctrl/Cmd+Z after Enter takes the save back.
+  - A characteristic that is no longer in the list says so. Its row can only be cleared.
   - A container with no needed stars of its own shows its system's, marked **from the system**. Current stars are never inherited.
   - **Gap** says it in words: "2 short", "met", "1 over", or why there is none: "Nothing needed" or "Not rated". The gap is the needed stars
     minus the current stars.
