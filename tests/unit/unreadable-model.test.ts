@@ -5,7 +5,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseJson } from "../../src/core/jsonText.js";
-import { client, Client, demoDir, ok } from "./helpers.js";
+import { setRole, usersPath } from "../../src/core/users.js";
+import { copyDemoHub, createHubApp } from "../../src/server/hub.js";
+import { CANNOT_FILTER } from "../../src/shared/hidingWords.js";
+import { client, Client, demoDir, ok, tmpDir, writeTestUsers } from "./helpers.js";
 
 const fileOf = (dir: string, name = "workspace.json"): string => path.join(dir, "architecture", name);
 /** The file as a merge leaves it: the third line has two versions. Returns what it held. */
@@ -37,16 +40,51 @@ describe("a model file with git conflicts while dp serves it", () => {
     await ok(c.get("/api/state"));
   });
 
-  it("someone who is not signed in may sign in, and is told nothing of the file", async () => {
+  /** The file is JSON, and what dp says of it names an object. */
+  const wrongShape = (file: string): void => fs.writeFileSync(file, JSON.stringify({ name: "x", model: { softwareSystems: [{ id: "vault", name: "V", containers: [{ id: "keys" }] }] }, views: {} }));
+  const NAMED = `dp cannot read architecture/workspace.json: Software system "vault": "name" must be text. ${RIGHT}`;
+
+  it.each([
+    ["git conflicts", conflict, CONFLICTS],
+    ["a wrong shape", wrongShape, NAMED],
+  ] as const)("sign-in on, %s: who is not signed in may sign in and is told nothing of the file; who sees all of it is", async (_, spoil, said) => {
     const dir = demoDir();
     const c = client(dir, { users: true });
-    conflict(fileOf(dir));
-    expect(await ok(c.get("/api/me"))).toMatchObject({ loginRequired: true, user: null });
-    expect((await answer(c, "/api/state"))[0]).toBe(401);
-    const health = await c.get("/api/health");
-    expect(health.status).toBe(422);
-    expect(health.text).not.toContain("line");
-    expect(await answer(await c.as("viewer"), "/api/state")).toEqual([422, CONFLICTS]);
+    spoil(fileOf(dir));
+    const wrong = await c.post("/api/login", { name: "viewer", password: "no" });
+    const out = await Promise.all(["/api/me", "/api/health", "/api/state", "/api/hub", "/api/home"].map((url) => c.get(url)));
+    expect([wrong, ...out].map((r) => r.status)).toEqual([401, 200, 422, 401, 401, 401]);
+    expect(out[0]!.json()).toMatchObject({ loginRequired: true, user: null });
+    expect(out[1]!.json()).toEqual({ detail: CANNOT_FILTER });
+    for (const r of [wrong, ...out]) expect(r.text).not.toMatch(/vault|workspace\.json|line/);
+    const viewer = await c.as("viewer");
+    expect(await answer(viewer, "/api/state")).toEqual([422, said]);
+    expect((await answer(viewer, "/api/health"))[1]).toBe(CANNOT_FILTER); // the route looks up nobody's role
+  });
+
+  it.each([
+    ["git conflicts", conflict, CONFLICTS],
+    ["a wrong shape", wrongShape, NAMED],
+  ] as const)("in a hub, %s: a person with no role in the project is told nothing of the file, whether the hub has read it before or not", async (_, spoil, said) => {
+    const dir = tmpDir();
+    copyDemoHub(dir);
+    writeTestUsers(dir);
+    setRole(usersPath(dir), "viewer", "none", "payments");
+    for (const before of [true, false]) {
+      const c = new Client("", {}, createHubApp(dir).app);
+      const on = (who: Client) => who.header("X-DP-Project", "payments");
+      const [architect, viewer] = [await c.as("architect"), await c.as("viewer")];
+      const good = fs.readFileSync(path.join(dir, "payments", "architecture", "workspace.json"), "utf-8");
+      if (before) await ok(on(architect).get("/api/state"));
+      spoil(fileOf(path.join(dir, "payments")));
+      const refused = await Promise.all([c, on(c), viewer, on(viewer)].flatMap((who) => ["/api/health", "/api/state", "/api/hub", "/api/home"].map((url) => who.get(url))));
+      for (const r of refused) expect(r.text).not.toMatch(/vault|architecture\/workspace\.json|git conflicts|cannot be loaded/);
+      expect((await on(viewer).get("/api/state")).status).toBe(before ? 403 : 422);
+      expect(await answer(on(architect), "/api/state")).toEqual([422, said]);
+      fs.writeFileSync(fileOf(path.join(dir, "payments")), good);
+      await ok(on(architect).get("/api/state"));
+      expect((await on(viewer).get("/api/state")).status).toBe(403);
+    }
   });
 
   it("the settings beside the model, and a draft, are named too", async () => {
@@ -80,5 +118,9 @@ describe("where a text stops being JSON", () => {
     ['{"a": "<<<<<<< HEAD"', "it is not valid JSON (line 1, column 21)."],
   ])("%j", (text, said) => {
     expect(() => parseJson(text)).toThrow(new Error(said));
+  });
+
+  it("a text nested deeper than dp can follow is not valid JSON, without a line", () => {
+    expect(() => parseJson("[".repeat(1_000_000))).toThrow(new Error("it is not valid JSON."));
   });
 });

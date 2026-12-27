@@ -74,7 +74,12 @@ export function parseJson(text: string): unknown {
   } catch {
     const conflict = CONFLICT.exec(text);
     if (conflict) throw new Error(`it has git conflicts, the first at line ${lineOf(text, conflict.index)} (a line that starts with ${conflict[0]}).`);
-    const at = errorAt(text);
+    let at: number;
+    try {
+      at = errorAt(text);
+    } catch {
+      throw new Error("it is not valid JSON."); // nested deeper than the stack is
+    }
     throw new Error(`it is not valid JSON (line ${lineOf(text, at)}, column ${at - text.lastIndexOf("\n", at - 1)}).`);
   }
 }
