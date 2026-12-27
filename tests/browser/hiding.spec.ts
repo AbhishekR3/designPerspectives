@@ -260,10 +260,17 @@ test.describe("one diagram, two people", () => {
     await openDiagram(p.page, KEY);
     const list = p.page.getByTestId("draft-list");
     await expect(list).toContainText("A draft with parts you cannot see");
-    await list.getByRole("button", { name: "A draft with parts you cannot see" }).click();
+    const row = list.getByRole("button", { name: "A draft with parts you cannot see", exact: true });
+    // Its ID here is a stand-in: no folder and no command has it.
+    await expect(row).toHaveAttribute("title", "A draft with parts you cannot see");
+    await row.click();
     await expect(p.page.getByTestId("draft-in-part")).toHaveText("This contains parts you cannot see; ask someone who can.");
     for (const act of ["draft-apply", "draft-update", "draft-rename", "draft-discard"]) await expect(p.page.getByTestId(act)).toHaveCount(0);
     await expect(p.page.getByText("No changes in the parts you can see.")).toBeVisible();
+    await p.page.getByTestId("draft-plan").click();
+    const plan = p.page.getByRole("dialog");
+    await expect(plan).toContainText("Write the code on a branch, check progress here, then apply the draft.");
+    await expect(plan).not.toContainText("dp plan");
     await nowhere(p.page);
     await p.context.close();
   });
