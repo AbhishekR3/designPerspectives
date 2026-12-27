@@ -1,6 +1,6 @@
 /**
- * Which files git ignores (Wave 14b, COD-19): what a search for a prompt leaves out of a question that names no object. A file in the index is
- * not ignored, whatever a pattern says, as git has it.
+ * Which files git ignores (Wave 14b, COD-19): a search for a prompt never sends a piece of one. A file in the index is not ignored, whatever a
+ * pattern says, as git has it.
  *
  * Each file is asked of the repository it lies in, by its real path: a submodule and a repository inside the folder have rules of their own, and
  * a link can lead into an ignored folder. A file in no repository is ignored by none.

@@ -618,19 +618,25 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     return { s, options: planOptionsOf(s, { reported, handoff: !!handoff, command }) };
   };
 
-  /** The plan of a new prompt, with the code a search finds for it (Wave 14b). Making the index can take seconds, so the person's rights are asked again after it. */
-  const planSearched = async (c: Context, selectors: Selectors, options: PlanOptions): Promise<Planned> => {
-    const from = env(c);
+  /** What was made with `from` took a while: 403 when the person may not run BMO any more, 409 when they see something else now. Call it before the wait; what it gives, after. */
+  const rightsAgain = (c: Context, from: BmoEnv): (() => void) => {
     const saw = shownKey(from.sight ?? null, from);
-    const plan = await planWithSearch(from, selectors, options, { save: !ctx.readOnly, signal: c.req.raw.signal });
-    if (plan.look) {
+    return () => {
       const w = who(c);
       const role = ctx.auth.roleAndRule(w.user?.name, ctx.projectId ?? null, project.root)?.role ?? null;
       const why = decide("bmo.run", w.user ? actingAs(w, role) : w, "main");
       if (why) throw new HttpError(403, why);
       const now = sightNow(c)();
       if (now === undefined || shownKey(now, from) !== saw) throw new HttpError(409, new SightChanged("search").message);
-    }
+    };
+  };
+
+  /** The plan of a new prompt, with the code a search finds for it (Wave 14b). Making the index can take seconds. */
+  const planSearched = async (c: Context, selectors: Selectors, options: PlanOptions): Promise<Planned> => {
+    const from = env(c);
+    const again = rightsAgain(c, from);
+    const plan = await planWithSearch(from, selectors, options, { save: !ctx.readOnly, signal: c.req.raw.signal });
+    if (plan.look) again();
     return plan;
   };
 
@@ -913,5 +919,5 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     if (why) throw new HttpError(403, why);
   };
 
-  registerBmoConversations(app, ctx, chats, { ready, mayUse, env, routeOf, fail });
+  registerBmoConversations(app, ctx, chats, { ready, mayUse, env, rightsAgain, routeOf, fail });
 }

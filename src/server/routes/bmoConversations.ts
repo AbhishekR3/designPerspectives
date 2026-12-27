@@ -562,6 +562,8 @@ export interface Planning {
   /** 403 unless the person may run BMO here and do this with the answers that are there; no LLM is called, so "Use an LLM" does not count. */
   mayUse(c: Context, right: "draft.create" | "import"): void;
   env(c: Context): BmoEnv;
+  /** For what is made with `from` and takes a while: call it before, and what it gives after. That refuses when the person's rights, or what they see, changed. */
+  rightsAgain(c: Context, from: BmoEnv): () => void;
   routeOf(b: Obj): "handoff" | undefined;
   /** An error as the answer of a BMO route; one that is none of BMO's is thrown again. */
   fail(c: Context, e: unknown): Response;
@@ -606,12 +608,14 @@ export function registerBmoConversations(app: Hono, ctx: Ctx, chats: Chats, p: P
     planning = true;
     try {
       const env = p.env(c);
+      const again = p.rightsAgain(c, env);
       const found = await foundForSplit(env, selectors, options, { save: !ctx.readOnly, signal });
       const made = await planSplitInSteps(env, selectors, { ...options, ...(found ? { found } : {}) }, { ...o, deadline: Date.now() + (selectors.task === "ask" ? PLAN_MS : PLAN_IMPORT_MS) }, () =>
         pause(0),
       );
       // A connection closed during the last prompt is only noticed a moment later.
       await pause(GIVEN_UP_MS);
+      again();
       return made;
     } finally {
       planning = false;
