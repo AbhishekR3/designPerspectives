@@ -322,7 +322,7 @@ describe("a hub whose projects share a repository", () => {
     initHub(hub, { name: "Hub" });
     const c = appOf(hub);
     const at = withHub ? "" : "both/";
-    for (const id of ["till", "bank"]) await ok(c.post("/api/hub/projects", { id, name: id, path: `${at}${id}` }));
+    for (const id of ["till", "bank"]) await ok(c.post("/api/hub/projects", { id, name: `The ${id}`, path: `${at}${id}` }));
     const repo = path.join(hub, at);
     initRepo(repo);
     put(repo, ".gitignore", ".dp/\n");
@@ -351,7 +351,7 @@ describe("a hub whose projects share a repository", () => {
     const till = await stateOf(tina("till"));
     expect(till).toMatchObject({ can: true, repository: { name: "both", own: false, projects: ["till", "bank"] }, refused: { code: "several" } });
     expect(till.refused?.reason).toBe(
-      "A push sends everything in this repository, and it holds more than this project: you also need the permission `push` in bank. Someone who has that can push, or anybody with `dp push` on the computer that runs dp.",
+      "A push sends everything in this repository, and it holds more than this project: you also need the permission `push` in The bank. Someone who has that can push, or anybody with `dp push` on the computer that runs dp.",
     );
     expect(await look(tina("till"))).toMatchObject({ ok: false, code: "several" });
     expect(code(await tina("till").post("/api/push", { of: "x" }))).toEqual([403, "several"]);
@@ -368,7 +368,7 @@ describe("a hub whose projects share a repository", () => {
     const { boss, tina } = await signedIn(hub, "viewer");
     setRole(usersPath(hub), "tina", "viewer", "till");
     setHubPermissions(usersPath(hub), "tina", ["credentials"]);
-    expect((await stateOf(tina("till"))).refused?.reason).toContain("you also need the permission `push` in bank.");
+    expect((await stateOf(tina("till"))).refused?.reason).toContain("you also need the permission `push` in The bank.");
     setRole(usersPath(hub), "tina", "architect", "bank");
     expect(await stateOf(tina("till"))).toMatchObject({ can: false, canAccept: true, refused: null });
     expect((await stateOf(boss("till"))).refused).toBeNull();
@@ -411,7 +411,9 @@ describe("a hub whose projects share a repository", () => {
     await ok(push(boss("till")));
     expect(head(there)).toBe(head(repo));
     setRole(usersPath(hub), "tina", "viewer", "catalog");
-    expect((await stateOf(tina("till"))).refused?.reason).toContain("the permission `push` in catalog and `hub.admin` for the hub itself.");
+    expect((await stateOf(tina("till"))).refused?.reason).toContain("the permission `push` in Shared catalog, and `hub.admin` for the hub itself.");
+    setRole(usersPath(hub), "tina", "viewer", "bank");
+    expect((await stateOf(tina("till"))).refused?.reason).toContain("the permission `push` in The bank and Shared catalog, and `hub.admin` for the hub itself.");
   });
 
   it("the other projects' models are no other work, also those of a project that this person may not open", async () => {

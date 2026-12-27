@@ -568,7 +568,7 @@ export class Hub {
   /** What of this hub lies in the git repository at the shared folder `common` (routes/push.ts). Starts no program. */
   private inRepository(common: string): InRepository {
     const holds = (dir: string): boolean => repositoryOf(dir) === common;
-    return { projects: this.entries().flatMap(({ id, root }) => (holds(root) ? [{ id, root }] : [])), hub: holds(this.dir) };
+    return { projects: this.entries().flatMap(({ id, name, root }) => (holds(root) ? [{ id, name: name || id, root }] : [])), hub: holds(this.dir) };
   }
 
   /** The project's app (built on first use; again if its folder in hub.json changed, or what `codeOf` says of its code folder). */

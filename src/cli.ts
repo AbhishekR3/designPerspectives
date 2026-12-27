@@ -4,7 +4,6 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { Command, InvalidArgumentError, Option } from "commander";
@@ -57,7 +56,7 @@ import { matchesNothing } from "./core/visibility.js";
 import type { Workspace } from "./core/workspace.js";
 import { alsoSaid, committedText, ON_APPLY_IGNORED, unsureText } from "./shared/commitWords.js";
 import { lacksHost, NO_TOKEN_HOST } from "./shared/gitTokens.js";
-import { pushedText, waitingText } from "./shared/pushWords.js";
+import { pushedText, terminalReason, waitingText } from "./shared/pushWords.js";
 import { builtFor, NEEDS_WHOLE } from "./shared/hidingWords.js";
 import { effectivePermissions, HUB_PERMISSIONS, withheld, type RoleDef } from "./shared/permissions.js";
 import { isPresetId, PRESET_IDS, type PresetId } from "./shared/rules.js";
@@ -67,7 +66,7 @@ import { systemOpener } from "./server/openLocal.js";
 import { CredentialStore, KeyProblem } from "./core/credentials.js";
 import { confirmationFor, readBackup, restoreBackup, restorePlan, writeBackup } from "./core/credentialBackup.js";
 import { testCredential } from "./assistant/connectionTest.js";
-import { confirmYes, readSecret } from "./cliPrompt.js";
+import { askLine, confirmYes, readSecret } from "./cliPrompt.js";
 import { buildIndex, ModelError, storedCodePaths } from "./core/modelEdits.js";
 import { reviewRowTitle } from "./shared/bmoReview.js";
 import { BMO_REVIEW_LIMITS, CODE_SEARCH_LIMIT_MAX, CREDENTIAL_PROVIDERS, METRIC_LEVELS, type CodeSearchResult, type ImportChoice, type KeyCodeEntry, type MetricLevel } from "./shared/types.js";
@@ -877,16 +876,10 @@ export function program(): Command {
         process.exitCode = PUSH_EXIT.refused;
       };
       /** On a terminal the person is asked; elsewhere only --yes says so. */
-      const agreed = (question: string): Promise<boolean> =>
-        new Promise((resolve) => {
-          if (o.yes || !process.stdin.isTTY) return resolve(o.yes === true);
-          const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
-          rl.on("close", () => resolve(false)); // Ctrl+C or Ctrl+D; after an answer it changes nothing
-          rl.question(`${question} [y/N] `, (answer) => {
-            resolve(/^y(?:es)?$/i.test(answer.trim()));
-            rl.close();
-          });
-        });
+      const agreed = async (question: string): Promise<boolean> => {
+        if (o.yes || !process.stdin.isTTY) return o.yes === true;
+        return /^y(?:es)?$/i.test((await askLine(`${question} [y/N] `))?.trim() ?? "");
+      };
       try {
         if (o.token !== undefined && o.setRemote === undefined) return refuse("--token goes with --set-remote.");
         if (o.alsoElsewhere && !o.acceptPrograms) return refuse("--also-elsewhere goes with --accept-programs.");
@@ -930,7 +923,7 @@ export function program(): Command {
         } else if (state.refused) return refuse(`${state.refused.reason}${state.refused.code === "no-remote" ? " Set one with dp push --set-remote ADDRESS." : ""}`);
         const look = await lookAtRemote(ask);
         if (!look.ok) {
-          if (look.code !== "up-to-date") return refuse(look.reason, look.output);
+          if (look.code !== "up-to-date") return refuse(terminalReason(look), look.output);
           return say(look.reason);
         }
         say(
@@ -950,7 +943,7 @@ export function program(): Command {
         for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, onSignal);
         const answer = await pushCommits({ ...ask, signal: stop.signal }, look.of);
         quiet();
-        if (!answer.ok) return refuse(answer.reason, answer.output);
+        if (!answer.ok) return refuse(terminalReason(answer), answer.output);
         say(pushedText(answer.push));
         if (answer.output) console.log(terminalSafe(answer.output));
       } catch (e) {

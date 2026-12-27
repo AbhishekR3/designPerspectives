@@ -153,6 +153,21 @@ describe("dp push", () => {
     });
   });
 
+  it("a commit that comes between what it lists and the push: nothing goes, and it says to run it again", async () => {
+    const dir = shopRepo();
+    const beside = path.dirname(dir);
+    const bare = bareRepo(beside);
+    // The server's end of the first look: somebody commits right after it.
+    const ssh = standInSsh(`for last; do :; done\n(cd "${beside}" && eval "$last")\n[ -f "${beside}/once" ] || { : > "${beside}/once"; git -C "${dir}" commit -q --allow-empty -m between; }`);
+    await dp([dir, "--set-remote", ADDRESS]);
+    const r = await dp([dir, "--yes"]);
+    expect([r.status, r.stderr]).toEqual([PUSH_EXIT.refused, "Something changed since you were shown this. Run dp push again.\n"]);
+    expect(ssh.calls()).toHaveLength(2);
+    expect(there(bare)).toBe("");
+    expect((await dp([dir, "--yes"])).status).toBe(PUSH_EXIT.done);
+    expect(there(bare)).toBe(head(dir));
+  });
+
   it("a saved token of the hub that lists the project signs in, on an address of this computer; the token is printed nowhere", async () => {
     const server = await gitServer({ user: "x-access-token", password: TOKEN });
     const bare = bareRepo(server.root);

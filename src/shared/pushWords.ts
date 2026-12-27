@@ -1,7 +1,7 @@
 /** What dp says of a push (DRF-07), for the page, for `dp push` and for the server's own reasons, so that all three say the same. Pure. */
 
 import { nameInLine } from "./commitWords.js";
-import type { PushDone, PushState } from "./types.js";
+import type { PushDone, PushRefusal, PushState } from "./types.js";
 
 const commits = (n: number): string => `${n} commit${n === 1 ? "" : "s"}`;
 
@@ -37,6 +37,9 @@ export function pushedText(p: PushDone): string {
     ...(p.token === null ? [] : [`The remote took the saved token "${nameInLine(p.token)}".`]),
   ].join(" ");
 }
+
+/** Why there was no push, as a terminal says it: nothing is left on screen there to look at again. */
+export const terminalReason = (no: { code: PushRefusal; reason: string }): string => (no.code === "changed" ? "Something changed since you were shown this. Run dp push again." : no.reason);
 
 /** The remote has commits that are not here. dp never pulls. A command that people copy names no branch that means more than a name to a shell. */
 export const pullFirst = (branch: string): string =>
