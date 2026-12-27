@@ -5,7 +5,7 @@
 | **Wave**      | 14, Local runtimes and the word index: 14a (local runtimes, the context window) and 14b (the word index); COD-16 and COD-19 are new, changes to COD-06, COD-08, COD-09, COD-10, COD-11, COD-14, COD-18, SEC-02, SEC-06 and SEC-08 |
 | **Release**   | 14a: 0.10.0. 14b: 0.13.0 (with Waves 13, 20, 22)                                                      |
 | **Branches**  | `feat/w14a-local-runtimes`; for 14b `feat/w14b-word-index` (the index and `find`) and `feat/w14b-prompts` (BMO's prompts), in worktrees of their own |
-| **Merges**    | 14a: PR #64, merge commit `8ea764b`, December 22, 2026. 14b, the index: PR #104, merge commit `15842156`, December 26, 2026. 14b, the prompts: not merged yet |
+| **Merges**    | 14a: PR #64, merge commit `8ea764b`, December 22, 2026. 14b, the index: PR #104, merge commit `15842156`, December 26, 2026. 14b, the prompts: PR #105, merge commit `0eacef06`, December 26, 2026 |
 | **Size**      | planned M in two parts; built in two parts, the second in two pull requests                           |
 | **Real runs** | BMO was available for both parts. 14b: one hand-off answered by a fresh agent, and `gemma3:1b` on a local Ollama ("How it was checked") |
 
