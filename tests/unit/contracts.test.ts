@@ -152,6 +152,22 @@ describe("what each one who uses a contract is told", () => {
     expect(look(dir).contracts[1]).toMatchObject({ items: [], problems: [{ state: "unreadable", text: 'order.x: this version of dp cannot read a contract of the kind "other"' }] });
   });
 
+  it("an API file on a relationship that names no endpoints says that nothing is known of what it uses, also when others use the file", () => {
+    const dir = payShop();
+    put(dir, "orders--payments", CONTRACT_KEY, [API]);
+    const [other] = look(dir).contracts.filter((c) => c.relationshipId === "orders--payments");
+    expect(other!.problems.map((p) => p.text)).toEqual([
+      "api/payments.json: the relationship names no endpoints, so dp does not know which operations it uses. Add its endpoints, or name one operation in the contract",
+    ]);
+    expect(other!.problems[0]!.finding).toMatchObject({ rule: "contract/unreadable", target: { type: "relationship", id: "orders--payments" } });
+    // With an operation in the contract, or an endpoint on the relationship, there is something to watch.
+    put(dir, "orders--payments", CONTRACT_KEY, [{ ...API, pointer: POST }]);
+    expect(problems(dir)).toEqual([]);
+    put(dir, "orders--payments", CONTRACT_KEY, [API]);
+    put(dir, "orders--payments", ENDPOINTS_KEY, [{ method: "POST", path: "/api/payments" }]);
+    expect(problems(dir)).toEqual([]);
+  });
+
   it("a reader whose letters go is not told any more, but counted as one dp cannot tell of", () => {
     const dir = checkedShop();
     write(dir, "schemas/order.json", schema({ id: "string" }));

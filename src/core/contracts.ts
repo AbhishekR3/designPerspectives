@@ -215,6 +215,8 @@ const ITEMS_MAX = 5_000;
 const BASES_MAX = 50;
 /** The most changes that one list of contracts holds, over all its items: a mark held against a file can differ in thousands of fields, for thousands of items. The sentence about an item counts them all. */
 const CHANGES_MAX = 100_000;
+/** The part of a contract that cannot be used when its relationship does not say which operations it uses (a key fact of `contract/unreadable`). */
+const NO_ENDPOINTS = "endpoints";
 const NOT_REACHED: NoLook = { state: "not-checked", why: STOPPED };
 
 /** A contract file of one kind, as one text. */
@@ -546,6 +548,13 @@ class Engine {
       }
     }
     if (ref.pointer) return;
+    // Else it looks like a contract that is watched, while no change of the file would be told for this relationship.
+    if (!endpointsOf(this.idx.relationships.get(impact.relationshipId)!).length) {
+      this.problem(out, NO_ENDPOINTS, {
+        state: "unreadable",
+        why: "the relationship names no endpoints, so dp does not know which operations it uses. Add its endpoints, or name one operation in the contract",
+      });
+    }
 
     // What somebody checked, what the endpoints still name, and what is not in the file any more.
     const bases = [...new Set(api.operations.flatMap((op) => op.bases))].slice(0, BASES_MAX);

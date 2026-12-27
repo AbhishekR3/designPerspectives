@@ -101,6 +101,14 @@ test.describe("contracts", () => {
     expect((await contracts(server)).contracts.map((c) => c.relationshipId)).toEqual([WEB]);
   });
 
+  test("a contract of a kind that a newer dp wrote is shown, with nothing to press that would not work", async ({ page, server }) => {
+    new Project(server.root).edit((ws) => setProp(buildIndex(ws).rel(APP), CONTRACT_KEY, JSON.stringify([{ kind: "newer", file: "api/other.json" }])));
+    await openDiagram(page, DIAGRAM);
+    const card = (await section(page, APP)).getByTestId("contract-card");
+    await expect(card).toContainText("This version of dp cannot read it, and keeps it as it is.");
+    await expect(card.getByRole("button")).toHaveCount(0);
+  });
+
   test("a changed file puts a badge on the line and the box; marked as checked by keyboard, badge and finding go", async ({ page, server }) => {
     await openDiagram(page, DIAGRAM);
     const panel = await section(page);

@@ -962,10 +962,10 @@ A **contract** is a file that says what travels along a line. dp finds who uses 
    - **Kind**: one of the three kinds.
    - **File, from the code folder**: the path of a JSON file, typed or picked with **Choose…** (which lists only `.json` files in the code folder). A sample may have no file.
    - **Direction**: for OpenAPI, requests and responses (the default), or only one of them. For a JSON Schema, which way the data goes, which is required (the form starts it at "What it answers (response)"). For a sample, not said, or one of: "What it answers (response)", "What it takes (request)", "A message it publishes" or "Data it writes".
-   - **Advanced: place in the file**: a JSON pointer. For OpenAPI, one operation, such as `/paths/~1orders/get` (inside a path, write `/` as `~1`); empty means every operation that the line's endpoints name. For a schema, such as `/definitions/Order`; empty means the whole document.
+   - **Advanced: place in the file**: a JSON pointer. For OpenAPI, one operation, such as `/paths/~1orders/get` (inside a path, write `/` as `~1`); empty means every operation that the line's endpoints name. A line without endpoints needs one or the other: until then dp says that it does not know which operations the line uses. For a schema, such as `/definitions/Order`; empty means the whole document.
 3. Press **Save**. It stays off until you name a file (a sample needs none).
 
-A line holds at most 12 contracts. **Change** and **Remove** are on each one.
+A line holds at most 12 contracts. **Change** and **Remove** are on each one, except on a kind that a newer dp wrote, which is kept as it is.
 
 **Who uses a contract**
 

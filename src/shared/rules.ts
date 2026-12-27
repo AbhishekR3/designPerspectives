@@ -326,7 +326,7 @@ export const RULES = {
     explain: 'A new field, a limit, a list of allowed values: some of it is harmless and some is not, and dp does not guess. Look at the change, then press "Mark as checked".',
   },
   // Target: the relationship that has the contract. Key facts: the kind, file, pointer and direction as the contract has them, then the part
-  // that cannot be used: "" for all of it, a pointer, or the endpoint that names nothing in the file.
+  // that cannot be used: "" for all of it, a pointer, the endpoint that names nothing in the file, or "endpoints" when the relationship names none.
   "contract/unreadable": {
     title: "Contracts dp can read",
     category: "contracts",
@@ -334,7 +334,7 @@ export const RULES = {
     class: "computed",
     means: "A contract names a file, or something in a file, that dp cannot use.",
     explain:
-      "The file is not there, is no JSON or is too large, or it does not have what the contract or an endpoint names. dp reads JSON only, so export a contract in YAML to JSON. Until then dp cannot say when it changes.",
+      "The file is not there, is no JSON or is too large, or it does not have what the contract or an endpoint names. Or it is an OpenAPI file, and the relationship names no endpoints. dp reads JSON only, so export a contract in YAML to JSON. Until then dp cannot say when it changes.",
   },
   // As contract/breaking, without the fingerprint.
   "contract/unchecked": {

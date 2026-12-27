@@ -415,8 +415,9 @@ export function ContractSection({
                   <div key={key} className="contract-card" data-testid="contract-card">
                     <div className="contract-title">{contractText(ref)}</div>
                     {ref.kind === "sample" && !ref.file && <p className="muted small">Uses the example data of this relationship.</p>}
-                    {!isKind(ref.kind) && <p className="muted small">This version of dp cannot read it.</p>}
+                    {!isKind(ref.kind) && <p className="muted small">This version of dp cannot read it, and keeps it as it is.</p>}
                     {editable &&
+                      isKind(ref.kind) &&
                       (editing === key ? (
                         <ContractForm
                           initial={ref}
@@ -436,11 +437,9 @@ export function ContractSection({
                         />
                       ) : (
                         <div className="row">
-                          {isKind(ref.kind) && (
-                            <button type="button" className="small" onClick={() => setEditing(key)} aria-label={`Change the contract: ${contractText(ref)}`} data-testid="contract-edit">
-                              Change
-                            </button>
-                          )}
+                          <button type="button" className="small" onClick={() => setEditing(key)} aria-label={`Change the contract: ${contractText(ref)}`} data-testid="contract-edit">
+                            Change
+                          </button>
                           <button
                             type="button"
                             className="small"
