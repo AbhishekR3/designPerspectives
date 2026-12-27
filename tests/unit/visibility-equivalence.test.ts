@@ -148,5 +148,6 @@ it("the model as they see it is the model of a project from which the hidden par
   for (const url of ["/api/metrics", "/api/characteristics", "/api/notes", "/api/decisions", "/api/decisions/compliance", "/api/catalog/usage", "/api/bmo/command?line=notes"]) await read(url);
   for (const id of ["0001", "0004", "0005"]) await read(`/api/decisions/${id}/markdown`);
   compare("the CSV", elementsCsv(a.elements, a.tagGroups), elementsCsv(b.elements, b.tagGroups));
-  expect(other).toEqual([]);
+  // Only the mark that it is of what they see, which is there whether or not anything is left out.
+  expect(other).toEqual(["/api/catalog/usage [main].body.partial: true / undefined"]);
 });

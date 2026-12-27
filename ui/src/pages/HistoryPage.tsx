@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { hasCommitBox, MAY_WAIT, mayWaitUnseen, modelChanged } from "../common/commitText";
+import { pageDoes, seenInPart } from "../common/historyText";
 import { errorMessage } from "../common/notify";
 import { listText, showsPushLine } from "../common/pushText";
 import { CHANGE_COLORS } from "../colourOverlays";
@@ -87,6 +88,7 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
   }, [load, only]);
 
   const states = usePushStates(data, isHub);
+  const mayPush = useMemo(() => new Set([...states].filter(([, x]) => x.state?.can).map(([id]) => id)), [states]);
   const remoteState = remote && states.get(remote.project)?.state;
   // The button that opened a dialog can go away with what the dialog did, also a while after it closed: then the heading takes the focus.
   useEffect(() => {
@@ -102,7 +104,9 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
           <h1 ref={heading} tabIndex={-1}>
             History
           </h1>
-          <p className="muted">Commits that changed the model{isHub ? "s" : ""}, and what each one changed. This page reads git, and commits and pushes when you ask it to.</p>
+          <p className="muted">
+            Commits that changed the model{isHub ? "s" : ""}, and what each one changed. {pageDoes(data?.projects ?? [], mayPush)}
+          </p>
         </div>
       </header>
       {isHub && (
@@ -214,7 +218,7 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
                     {c.changes.map((ch) => (
                       <span key={ch.project} className="hist-proj">
                         {isHub && <span className="muted small">{name.get(ch.project) ?? ch.project} </span>}
-                        <Summary s={ch.summary} partial={c.partial} />
+                        <Summary s={ch.summary} partial={seenInPart(c, ch.project, data.projects)} />
                       </span>
                     ))}
                   </span>
@@ -238,7 +242,9 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
                             )}
                           </ul>
                         ) : (
-                          <p className="muted small">{c.partial ? "No change in the parts you can see." : "No change to the main model (drafts, layout or other files)."}</p>
+                          <p className="muted small">
+                            {seenInPart(c, ch.project, data.projects) ? "No change in the parts you can see." : "No change to the main model (drafts, layout or other files)."}
+                          </p>
                         )}
                         <a href={projectLink(pr(ch.project), { model: `ref:${c.sha}`, compare: ch.parent ? `ref:${ch.parent}` : undefined })} data-testid={`open-commit-${c.sha.slice(0, 7)}`}>
                           Open this version{ch.parent ? ", compared with the one before" : ""} →

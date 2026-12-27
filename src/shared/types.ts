@@ -2497,7 +2497,7 @@ export interface HomeSummary {
   /** The most recent decisions of every project, newest date first. */
   decisions: (DecisionSummary & { project: string })[];
   /** Shared elements and data assets (hub with a catalog); null otherwise. */
-  shared: { elements: number; linkedCopies: number; assets: number; sharedAssets: number; multiWriter: number } | null;
+  shared: { elements: number; linkedCopies: number; assets: number; sharedAssets: number; multiWriter: number; /** As in `SharedUsage`. */ partial?: true } | null;
   /** Catalog changes copied into the projects since the server started, newest first (HUB-07). */
   catalogUpdates: CatalogUpdate[];
 }
@@ -2555,6 +2555,8 @@ export interface SharedUsage {
   missing: { project: string; elementId: string; name: string; catalogId: string }[];
   /** Access to data the element at the other end does not have. */
   unknown: { project: string; relationshipId: string; asset: string; holder: string }[];
+  /** For a person with a rule in any project they may open, the catalog included, whether or not it leaves anything out here: all of this is of what they see. */
+  partial?: true;
 }
 
 /** A catalog element, for the "link to the catalog" pickers. */
@@ -4176,8 +4178,10 @@ export interface BmoStatus {
   route: "direct" | "handoff" | "command" | "none";
   /** Whether that route is ready, and if not, why (the settings only; `canRun` also says whether `bmo.run` is held). */
   routeReady: { ok: boolean; reason?: string };
-  /** May the caller change the settings (the hub permission `bmo.settings`, not on a read-only server). */
+  /** May the caller change the settings (the hub permission `bmo.settings`, not on a read-only server, and not with `partial`). */
   canAdmin: boolean;
+  /** For a person with a rule in this project or in another one of the hub: the settings, which every project shares, are closed to them whatever they hold. */
+  partial?: true;
   /** The settings' command (Wave 25b): its hash (sha256 of the canonical argv and timeout) and whether it was accepted on
    *  this machine for this settings folder; a command that was not is no route. `POST /api/bmo/command/accept` takes the
    *  hash. Null: no command (or a settings file that cannot be read). */

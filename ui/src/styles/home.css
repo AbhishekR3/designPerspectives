@@ -66,8 +66,16 @@
   gap: 1px;
 }
 .rail-user {
+  position: relative;
   padding: var(--space-3) var(--space-2) 0;
   border-top: 1px solid var(--line);
+}
+/* The rail cuts off what is outside it: at its foot the menu opens upwards, no wider than the rail. */
+.rail-user .user-menu {
+  top: auto;
+  bottom: calc(100% + 6px);
+  left: 0;
+  width: 200px;
 }
 .warn-icon,
 .sev-warn,
@@ -479,6 +487,18 @@ a.home-link:hover {
   flex-wrap: wrap;
   border-right: none;
   border-bottom: 1px solid var(--line);
+  position: relative;
+  overflow: visible;
+}
+/* A bar over the page: the chip can stand anywhere in it, so the menu opens under the bar, at its right end. */
+:where(:root[data-narrow]) .rail-user {
+  position: static;
+}
+:where(:root[data-narrow]) .rail-user .user-menu {
+  top: 100%;
+  bottom: auto;
+  left: auto;
+  right: var(--space-3);
 }
 :where(:root[data-narrow]) .rail-heading,
 :where(:root[data-narrow]) .rail-projects,

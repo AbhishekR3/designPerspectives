@@ -297,6 +297,11 @@ export function HomePage({ hub, onChanged }: { hub: HubInfo; onChanged(): Promis
                 <dt>Written by several</dt>
                 <dd className={home.shared.multiWriter ? "sev-warn" : ""}>{home.shared.multiWriter}</dd>
               </dl>
+              {home.shared.partial && (
+                <div>
+                  <VisibleOnly on testId="home-shared-visible-only" />
+                </div>
+              )}
               <a href="#/catalog">Who uses what →</a>
             </section>
           )}

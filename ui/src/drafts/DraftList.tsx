@@ -1,6 +1,6 @@
 /** The drafts list in the sidebar, the strip above the canvas, and the new / rename draft form. */
 import { plural } from "../common/plural";
-import { applyNote, gitRefs } from "../common/versions";
+import { applyNote, draftTip, gitRefs } from "../common/versions";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { promptDialog } from "../common/dialogs";
@@ -82,12 +82,7 @@ function DraftRow({
   const by = [d.author, d.created].filter(Boolean).join(" · ");
   return (
     <li className="draft-row" title={hint ?? undefined} onContextMenu={!hasMenu ? undefined : (e) => (e.preventDefault(), setOpen(true))}>
-      <button
-        className={`link draft-title ${active ? "active" : ""}`}
-        onClick={onOpen}
-        data-testid={`draft-${d.id}`}
-        title={`${d.title}${d.description ? `\n${d.description}` : ""}\nDraft in architecture/drafts/${d.id}/`}
-      >
+      <button className={`link draft-title ${active ? "active" : ""}`} onClick={onOpen} data-testid={`draft-${d.id}`} title={draftTip(d)}>
         {d.title}
       </button>
       {hasMenu && (

@@ -373,6 +373,7 @@ button.link.tree-link .tree-mark {
   margin: 4px 4px;
 }
 .bar.tools {
+  position: relative;
   flex-wrap: wrap;
   justify-content: flex-end;
   max-width: 100%;
@@ -779,7 +780,6 @@ button.link.tree-link .tree-mark {
   color: #fbbf24;
 }
 .user-chip-wrap {
-  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -821,12 +821,14 @@ button.link.tree-link .tree-mark {
   white-space: nowrap;
 }
 .user-menu {
-  width: 260px;
+  --menu-w: 260px;
+  width: var(--menu-w);
   padding: 10px 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  right: 0;
+  /* From the left end of the tools bar, where the chip is, or back from its right end when the menu is wider: the bar ends at the right side of the canvas, which cuts off the rest. */
+  left: min(0px, 100% - var(--menu-w));
   top: calc(100% + 6px);
   position: absolute;
   z-index: var(--z-pop-menu);

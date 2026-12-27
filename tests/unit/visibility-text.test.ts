@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { BLOCK_ORDER } from "../../src/assistant/prompts.js";
 import { PRESETS } from "../../src/shared/permissions.js";
 import { BLOCK_WORDS, blockRows } from "../../ui/src/common/bmoBlocksText.js";
-import { elementSeen, lineSeen, listSeen, SEEN_BY_ANYONE, SEEN_BY_YOU, seenAs, seenBySome, shownByDelete } from "../../ui/src/common/visibilityText.js";
+import { NEEDS_WHOLE } from "../../src/shared/hidingWords.js";
+import { catalogNone, elementSeen, lineSeen, listSeen, SEEN_BY_ANYONE, SEEN_BY_YOU, seenAs, seenBySome, settingsNeed, shownByDelete } from "../../ui/src/common/visibilityText.js";
 
 const audience = {
   roles: [
@@ -54,6 +55,20 @@ describe("the question before a delete", () => {
   it("says nothing of a part that everyone sees, or without the server's word", () => {
     expect(shownByDelete({ audience, elements }, ["web"])).toBe("");
     expect(shownByDelete({ elements }, ["payments"])).toBe("");
+  });
+});
+
+describe("a page for a person who sees a part only", () => {
+  it("names the permission that is missing, and never one that would not help them", () => {
+    expect(settingsNeed("the BMO settings", false)).toBe("Changing the BMO settings needs the bmo.settings permission.");
+    expect(settingsNeed("this list", false)).toBe("Changing this list needs the bmo.settings permission.");
+    for (const what of ["the BMO settings", "this list"]) expect(settingsNeed(what, true)).toBe(NEEDS_WHOLE);
+  });
+
+  it("the shared catalog never says that there is none of something", () => {
+    expect(catalogNone(false).projects).toBe("No project yet");
+    expect(catalogNone(false).elements).toMatch(/^The catalog is empty\./);
+    expect(Object.values(catalogNone(true))).toEqual(["No project that you can see", "No shared element that you can see.", "No data that you can see."]);
   });
 });
 

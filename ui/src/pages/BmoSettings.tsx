@@ -11,6 +11,7 @@ import { routeSaved } from "../common/bmoConnect";
 import { errorMessage, notify } from "../common/notify";
 import { BmoRoute } from "./BmoRoute";
 import { chosenWindow, ContextWindowField, HandoffWindowField, OllamaStatus } from "./BmoRuntimeFields";
+import { settingsNeed } from "../common/visibilityText";
 import type { BmoProvider, BmoRuntime, BmoSettingsData, BmoStatus, CredentialInfo, FieldError } from "../types";
 
 const PROVIDER_LABEL: Record<BmoProvider, string> = {
@@ -96,7 +97,7 @@ export function BmoSettings({ credentials, projects = [] }: { credentials: Crede
     return (
       <>
         <p className="muted" data-testid="bmo-settings-readonly">
-          Changing the BMO settings needs the bmo.settings permission. LLM use is {status.enabled ? "on" : "off"} here.
+          {settingsNeed("the BMO settings", !!status.partial)} LLM use is {status.enabled ? "on" : "off"} here.
         </p>
         <BmoRoute status={status} projects={projects} />
       </>

@@ -860,6 +860,8 @@ export default function App({
                           : (state.diagrams.find((d) => d.key === key)?.title ?? null);
     document.title = [name, state.workspace.name, "designPerspectives"].filter(Boolean).join(" · ");
   }, [state, key, page, metricsOpen, characteristicsOpen, referenceOpen, rulesOpen, reviewOpen]);
+  // The title can name what the next person may not see: it goes with the page (a sign-out, the home page, another project).
+  useEffect(() => () => void (document.title = "designPerspectives"), []);
 
   // After a move: show the moved box, selected, where it now is (its new parent's diagram).
   useEffect(() => {

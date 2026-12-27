@@ -21,6 +21,7 @@ let gitRefs: (state: { git?: { refs: string[] } | null }, recent: { m: string; c
 let fixedComparisons: (model: string) => { value: string; label: string }[];
 let applyNote: (state: State) => string | null;
 let notShown: (what: "open" | "compare with", ref: string, why: string, drafts?: { id: string; title: string }[]) => string;
+let draftTip: (d: { id: string; title: string; description: string; partial?: true }) => string;
 let versionKey: (model: string, compare: string | null) => string;
 let placeOf: (href: string, selection?: string | null) => Place;
 let leaves: (from: Place, to: Place) => string[];
@@ -33,7 +34,7 @@ beforeAll(async () => {
   const versions = "../../ui/src/common/versions.js";
   const registry = "../../ui/src/common/unsavedRegistry.js";
   const navigation = "../../ui/src/hooks/useNavigation.js";
-  ({ keptCompare, gitRefs, fixedComparisons, applyNote, notShown } = await import(versions));
+  ({ keptCompare, gitRefs, fixedComparisons, applyNote, notShown, draftTip } = await import(versions));
   ({ versionKey, placeOf, leaves } = await import(registry));
   ({ fromHash } = await import(navigation));
 });
@@ -126,6 +127,17 @@ describe("the comparisons always offered", () => {
   it("offers a git version the main model, and no base", () => {
     expect(values("ref:v1")).toEqual(["", "main"]);
     expect(fixedComparisons("ref:v1")[1]!.label).toBe("Main model");
+  });
+});
+
+describe("the tooltip of a draft in the list", () => {
+  it("has the title, the description and the folder", () => {
+    expect(draftTip({ id: "sepa", title: "SEPA", description: "Faster" })).toBe("SEPA\nFaster\nDraft in architecture/drafts/sepa/");
+    expect(draftTip({ id: "sepa", title: "SEPA", description: "" })).toBe("SEPA\nDraft in architecture/drafts/sepa/");
+  });
+
+  it("names no folder for a draft with parts that the person cannot see: its ID is a stand-in", () => {
+    expect(draftTip({ id: "hidden-1a2b", title: "A draft with parts you cannot see", description: "", partial: true })).toBe("A draft with parts you cannot see");
   });
 });
 

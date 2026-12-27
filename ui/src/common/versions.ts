@@ -1,6 +1,6 @@
 /** The pure rules of choosing the version shown and the version it is compared with: what is offered, what is kept, and the words. */
 
-import type { AppState } from "../types";
+import type { AppState, DraftInfo } from "../types";
 
 export interface VersionOption {
   value: string;
@@ -56,3 +56,7 @@ export function applyNote(state: Pick<AppState, "model" | "compare" | "drafts">)
   if (!state.model.ref.startsWith("draft:") || !other?.startsWith("draft:")) return null;
   return `Applies "${title(state.model.ref)}" to the main model. "${title(other)}" does not change.`;
 }
+
+/** The tooltip of a draft in the list. One that touches parts the person cannot see (`partial`) has a stand-in for its ID, which is no folder. */
+export const draftTip = (d: Pick<DraftInfo, "id" | "title" | "description" | "partial">): string =>
+  [d.title, ...(d.description ? [d.description] : []), ...(d.partial ? [] : [`Draft in architecture/drafts/${d.id}/`])].join("\n");
