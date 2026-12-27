@@ -697,11 +697,12 @@ export function compareDiagram(shown: Snapshot, other: Snapshot, key: string, cs
     const ends = importOf(e);
     return ends !== null && lacks.nodes.some((n) => n.id === e.source && !n.ghost) && !isDifference(has, other, ...ends);
   };
-  // On a code diagram, files and imports are compared directly (by path and content).
+  // On a code diagram, files and imports are compared directly (by path and content); its boxes for elements are compared as on any diagram.
   if (d?.level === "code" || o?.level === "code") {
+    const files = d?.nodes.filter((n) => n.id.startsWith("file:")) ?? [];
     if (d && o) {
       const before = new Map(o.nodes.map((n) => [n.id, n.contentHash]));
-      for (const n of d.nodes) {
+      for (const n of files) {
         if (!before.has(n.id)) n.change = "added";
         else if (before.get(n.id) !== n.contentHash) n.change = "changed";
       }
@@ -713,10 +714,9 @@ export function compareDiagram(shown: Snapshot, other: Snapshot, key: string, cs
         } else if (oldEnds.get(e.id) !== `${e.source}\u0000${e.target}`) e.change = "changed"; // a relationship line now ends at another file
       }
     } else if (d) {
-      for (const n of d.nodes) n.change = "added";
+      for (const n of files) n.change = "added";
       for (const e of d.edges) e.change = "added";
     }
-    for (const id of [...changes.keys()]) changes.delete(id);
   }
 
   if (!d) {
