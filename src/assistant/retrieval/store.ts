@@ -43,6 +43,8 @@ const FILE_MAX_BYTES = 256 * 1024 * 1024;
 /** What the indexes of all projects may take in memory together between searches, about, and what one search may go through. */
 export const MEMORY_MAX_BYTES = 256 * 1024 * 1024;
 export const SEARCH_MAX_BYTES = 128 * 1024 * 1024;
+/** While searches overlap nothing can be dropped, so no more entries are made when all indexes together take this much. */
+const MEMORY_FULL_BYTES = 2 * MEMORY_MAX_BYTES;
 /** How much more the words of a definition's name or of a heading count: they are added this many times. */
 const NAME_WEIGHT = 2;
 const COUNT_MAX = 0xffff;
@@ -100,6 +102,10 @@ export class WordStore {
 
   get bytes(): number {
     return this.#bytes;
+  }
+  /** How many texts it has entries of. */
+  get size(): number {
+    return this.#entries.size;
   }
 
   /** Throws when the project was removed meanwhile, so that nothing is made or written for it any more. */
@@ -306,12 +312,14 @@ export class WordStore {
     const saved = this.#saved ?? new Set<string>();
     const keys = [...used].filter((k) => this.#entries.has(k)).sort();
     if (keys.length === saved.size && keys.every((k) => saved.has(k))) return;
+    // A project whose model is gone was removed, maybe by another process: its folder gets nothing from dp any more.
+    const removed = (): boolean => !fs.existsSync(path.join(this.place.root, ARCH_DIR));
     try {
       const key = readKey(this.keys(), KEY_WORDS);
-      // A project whose model is gone was removed, maybe by another process: its folder gets nothing from dp any more.
-      if (!key || !fs.existsSync(path.join(this.place.root, ARCH_DIR))) return;
+      if (!key || removed()) return;
       const bytes = sealed(key, this.#purpose(), this.#text(keys));
-      const dir = bytes.length <= FILE_MAX_BYTES ? privateFolder(this.place.root, LEVELS, LEVELS.length - 1, true) : null;
+      // Asked again: writing down a large index takes a while.
+      const dir = bytes.length <= FILE_MAX_BYTES && !removed() ? privateFolder(this.place.root, LEVELS, LEVELS.length - 1, true) : null;
       if (!dir) return;
       atomicWrite(path.join(dir, INDEX_FILE), bytes, 0o600);
       this.#saved = new Set(keys);
@@ -387,16 +395,21 @@ export function storeOf(place: IndexPlace): WordStore {
   return store;
 }
 
-/** Keeps memory within `MEMORY_MAX_BYTES`: the stores of other projects go first, then what `store` did not use for its last search. */
+const allBytes = (): number => [...stores.values()].reduce((n, s) => n + s.bytes, 0);
+
+/** Whether the indexes take so much memory that nothing more may be put into them. */
+export const memoryIsFull = (max = MEMORY_FULL_BYTES): boolean => allBytes() > max;
+
+/** Keeps memory within `MEMORY_MAX_BYTES`: the stores of other projects go first, then what `store` did not use for its last search. One that a search still uses keeps everything. */
 export function trimMemory(store: WordStore, used: ReadonlySet<string>, max = MEMORY_MAX_BYTES): void {
-  let all = [...stores.values()].reduce((n, s) => n + s.bytes, 0);
+  let all = allBytes();
   for (const [id, s] of stores) {
     if (all <= max) return;
     if (s === store || s.users) continue;
     all -= s.bytes;
     stores.delete(id);
   }
-  if (all > max && store.users <= 1) store.keep(used);
+  if (all > max && !store.users) store.keep(used);
 }
 
 /** The project's files are being deleted: what is being made for it stops, and nothing is written for it any more. */
