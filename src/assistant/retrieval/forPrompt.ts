@@ -29,7 +29,7 @@ import { readFound } from "../handoffBackend.js";
 import { planTask, type BmoEnv, type CodeLook, type Found, type Planned, type PlanOptions, type Selectors } from "../runTask.js";
 import { sizeRefusal } from "../tasks.js";
 import { cutText, readPieces } from "./inFiles.js";
-import { isMarkdown } from "./files.js";
+import { isMarkdown, type FileClass } from "./files.js";
 import { queryWords, type QueryWord } from "./query.js";
 import { bringUpToDate, enoughFor, rank, tidy, using, type Ranked } from "./search.js";
 import { storeOf } from "./store.js";
@@ -37,6 +37,11 @@ import { storeOf } from "./store.js";
 /** How many pieces one prompt gets at most, and how many of one file. */
 export const PIECES = 12;
 const PER_FILE = 3;
+/**
+ * Of three pieces two are code and one is from the docs, as long as there are both. The words of a question stand in the docs more often than in
+ * the code they are about, so docs alone would fill a prompt whose reader asked where something is done.
+ */
+const CODE_PER_DOC = 2;
 
 export interface SearchHow {
   /** Store the index: the caller may write in the project. It is stored only for the whole code folder, by someone who sees the whole project. */
@@ -139,13 +144,21 @@ async function search(env: BmoEnv, look: CodeLook, how: SearchHow): Promise<Sear
         return notSearched("git could not say which files it ignores.");
       }
     }
-    const pieces = takeTurns(queries.map((q) => rank(store, docs, q, { limit: PIECES, perFile: PER_FILE, enough: enoughFor(q) }).map((r) => ({ r, q })))).flatMap(({ r, q }) =>
+    const best = (q: QueryWord[], classes: readonly FileClass[]) => rank(store, docs, q, { limit: PIECES, perFile: PER_FILE, enough: enoughFor(q), classes: new Set(classes) });
+    const lists = queries.map((q) => mixed(best(q, ["code", "late", "data"]), best(q, ["docs"])).map((r) => ({ r, q })));
+    const pieces = takeTurns(lists).flatMap(({ r, q }) =>
       readPieces(store, code, again, [r], q).map(({ piece }): FoundPiece => ({ path: r.doc.id, first: piece.first, last: piece.last, line: piece.line, words: piece.words })),
     );
     const note = under ? null : cutText(now, null);
     return { pieces: distinct(pieces), ...(note === null ? {} : { note }) };
   });
   return typeof found === "symbol" ? null : found;
+}
+
+/** `CODE_PER_DOC` of the code, one of the docs, and so on. */
+function mixed(code: readonly Ranked[], docs: readonly Ranked[]): Ranked[] {
+  const turns = Math.max(Math.ceil(code.length / CODE_PER_DOC), docs.length);
+  return Array.from({ length: turns }, (_, n) => [...code.slice(n * CODE_PER_DOC, (n + 1) * CODE_PER_DOC), ...docs.slice(n, n + 1)]).flat();
 }
 
 /** The best of each list, then the second best of each, and so on, each piece once. */

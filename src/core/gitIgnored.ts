@@ -40,14 +40,21 @@ export function gitIgnored(root: string, paths: readonly string[]): ReadonlySet<
   return out;
 }
 
+/** This command refuses literal paths. It takes one that starts with "./" as it is written: no other sign in it means anything. */
+const HERE = "./";
+
 function ignoredIn(repo: string, files: readonly string[]): string[] {
   let said: Buffer;
   try {
-    said = gitBytes(repo, ["check-ignore", "-z", "--stdin"], { input: files.map((f) => `${f}\0`).join("") });
+    said = gitBytes(repo, ["--no-literal-pathspecs", "check-ignore", "-z", "--stdin"], { input: files.map((f) => `${HERE}${f}\0`).join("") });
   } catch (e) {
     // 1: it ignores none of them.
     if (e instanceof Error && "status" in e && e.status === 1) return [];
     throw e;
   }
-  return said.toString("utf-8").split("\0").filter(Boolean);
+  return said
+    .toString("utf-8")
+    .split("\0")
+    .filter(Boolean)
+    .map((f) => f.slice(HERE.length));
 }

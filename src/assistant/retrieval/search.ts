@@ -396,10 +396,11 @@ export function rank(store: WordStore, all: readonly SearchDoc[], query: readonl
 
 /**
  * Whether a piece says enough to be sent without anyone having asked for that file: it has a name as the question typed it, or two
- * different words of the question that say something about code.
+ * different words of the question that say something about code. A question with only one such word ("Where do we retry?") is about that word.
  */
 export function enoughFor(query: readonly QueryWord[]): (found: readonly number[]) => boolean {
-  return (found) => found.some((q) => query[q]!.kind === "whole") || found.filter((q) => query[q]!.kind === "word").length >= 2;
+  const least = Math.max(1, Math.min(2, query.filter((w) => w.kind === "word").length));
+  return (found) => found.some((q) => query[q]!.kind === "whole") || found.filter((q) => query[q]!.kind === "word").length >= least;
 }
 
 // ------------------------------------------------------------------ the pieces themselves
