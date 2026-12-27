@@ -89,7 +89,7 @@ The app counts how many others need each part, how many it needs, and which need
 
 How fast must a part be, how safe, how easy to change? Your team gives stars for what it needs and what it has today. A table shows what is missing, and what a draft would change.
 
-![The Characteristics page of the "API Application", a table. Scalability needs 4 stars and has 3, so the column Gap says "1 short". Performance is 0.75 short, and Availability and Security are 0.5 short. Beside each are the reason and the decision that should change it.](docs/images/characteristics.png)
+![The Characteristics page of the "API Application", a table. Scalability needs 4 stars and has 3, so the column Gap says "1 short". Performance is 0.75 short, and Availability and Security are 0.5 short. Beside them are columns for the reason and for the decision that should change it.](docs/images/characteristics.png)
 
 _The stars are your team's judgement._
 

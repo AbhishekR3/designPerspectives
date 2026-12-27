@@ -446,7 +446,8 @@ and never pulls.
 
 **What a commit holds:** every file under `architecture/` that differs from the last commit (the model, layout,
 decisions, drafts, comments, checklist, reference notes and attached files), and nothing else. What you have
-staged elsewhere stays staged. Code is never committed, planned code edits included. New files that git ignores
+staged elsewhere stays staged. The files of your code folder are never committed, also not those that an apply writes.
+While a draft exists, its planned code edits are in `architecture/drafts/<id>/`, so a commit holds them. New files that git ignores
 are left out, and so are BMO's hand-off prompts and suggestions under `architecture/import/`. Some files dp leaves
 to git, and names with the reason: one that git already has and keeps in another form (Git LFS, a filter), which
 dp cannot compare (commit it with git); a changed one that git was told to leave as it is (skip-worktree); and a
@@ -518,7 +519,7 @@ that the running server made.)
 **Hooks and settings of the repository.** A commit runs the repository's hooks, as a commit by hand does, and a
 folder that came as an archive or a copy can bring hooks and settings that start programs. So when the repository
 has hooks, or settings of its own that are not plainly harmless, dp lists them under **Programs of this
-repository** and commits only after one OK on the computer that runs dp: a person who may run the hub
+repository** and commits and pushes only after one OK, which counts for both, on the computer that runs dp: a person who may run the hub
 (`hub.admin`) presses **Accept these programs** in a browser on that computer (while `dp serve` answers that
 computer alone, without `--allow-host`), or someone runs `dp commit --accept-programs` there. dp asks again only
 when they change. Scripts inside the project that a hook calls are not covered. So the OK counts only for a
@@ -599,7 +600,7 @@ terminal on the computer that runs dp always works.
 
 | dp says | What to do |
 | ------- | ---------- |
-| The remote has commits this project does not have. | `git pull origin BRANCH` in the project folder, then push again. |
+| The remote has commits this project does not have. | `git pull origin BRANCH` in the project folder, then push again. Git signs in there with its own sign-in, not with dp's saved token. |
 | The remote has every commit of this branch already. | Nothing. |
 | No remote yet, or nobody has accepted the address | Set it, or ask someone with `credentials` or `hub.admin` to accept it. |
 | The remote has several addresses, a separate push address, is a mirror or is not a git server | Push with git. |
@@ -608,6 +609,7 @@ terminal on the computer that runs dp always works.
 | The repository has settings of its own for how git connects | dp hands it no token: any `http.*`, `credential.*`, `url.*`, `protocol.*`, ssh, proxy or push-address setting in it. Use git's own sign-in, or push with git. |
 | The remote asks for a sign-in only after a hook has started | dp hands out a token only before that. Push with git. |
 | The saved token is locked, gone or for another host | Type it again on the Credentials page (with its host). |
+| The remote refused the ssh keys | Load the key in your ssh agent on the computer that runs dp (a key with a passphrase that is not loaded is not offered), or add it at the service. |
 | The remote refused, hides the address or cannot be reached | Check the address, the sign-in, the certificate or ssh's known hosts on the computer that runs dp. |
 | No branch, or no commit yet | Switch to a branch, or commit first. |
 
@@ -963,7 +965,7 @@ the diagram starts with. Pick it at the top. Five are built in:
 | **Business** | Product owners and others who care about value, cost and why | Landscape, context | Characteristics, cost, details, notes, tradeoffs. No technology | Cost |
 
 - The default is the lens named by the person's role (with sign-in on), else Architect until the model has a container, then
-  Engineer. A role can name any lens. A remembered Overview (the lens of 0.6.0, now removed) opens Architect. Your pick is remembered per project folder.
+  Engineer. A role can name any lens. A remembered Overview (the lens of 0.6.0, now removed) counts as no choice. Your pick is remembered per project folder.
 - You can add your own (visible levels, default overlay, hidden tag groups, what each box
   shows). The default overlay can be a characteristic's current stars or, under **Gap to what is needed**, its gap (`@gap:<name>` in the file).
 - A built-in lens cannot be changed; **Duplicate lens**, beside its name in the side bar, makes a copy that you can change. A project that already has a lens of its own called DevOps, Security

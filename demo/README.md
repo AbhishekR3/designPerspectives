@@ -29,7 +29,7 @@ Everything in this folder is sample material for learning designPerspectives: a 
 
 The demo is a made-up bank, Big Bank plc, modelled the way a team would model a system it runs in production. It starts from the C4 model's Internet Banking System example and adds what surrounds that system in real life: payments with fraud checks, notifications, sessions, statements, monitoring and the people who run it all. Every name, number, cost, rating and link is invented.
 
-The first eight stops take about half an hour. The other stops take a few minutes each, and you can do them another day. Each stop says what to click and what to notice. You can stop at any point; nothing you do here touches anything outside the demo folder.
+The first eight stops take about half an hour. The other stops take a few minutes each, and you can do them another day. Each stop says what to click and what to notice. You can stop at any point; nothing you do here touches anything outside the demo folder, except a few small records that dp keeps for this computer in `~/.config/dp/` (stop 33).
 
 ### Start the demo
 
@@ -67,7 +67,7 @@ A new demo opens in the **Engineer** lens, on the containers of Internet Banking
 C4 diagrams nest. Double-click to go inside; use the breadcrumb (top left) or **Back** (Alt+Left) to come out.
 
 1. Double-click **Internet Banking System**. These are its containers: the things you deploy. The production parts are here: Payments Service, Notification Service, Payment Events (a Kafka topic), Session Cache (Redis) and Statement Store (S3), next to the web, mobile and API applications.
-2. Open the diagram list (**Diagrams**, top left). It lists every diagram by C4 level. The **C1** context diagram for Internet Banking System shows the system on its own with everything it talks to; open it, then come back to the containers.
+2. Look at the diagram list at the left (**Diagrams**, top left, shows and hides it). It lists every diagram by C4 level. The **C1** context diagram for Internet Banking System shows the system on its own with everything it talks to; open it, then come back to the containers.
 3. Double-click **Payments Service** to see its five components and how a payment moves between them.
 4. Double-click **Payments Controller**. This is the **code** level: the files mapped to the component and the imports between them. Double-click `controller.ts` to read it in the browser. On the right, tick **Only files on a line to another element**: one of the three files is left, the one that hands payments to the Payment Orchestrator. **Show all** at the bottom brings the others back.
 
@@ -87,7 +87,7 @@ Go back to the containers diagram and click **Payments Service**. Scroll the pan
 
 Click a line too, for example **Fraud Check Client → Fraud Detection System** on the Payments Service diagram. Lines carry notes and sensitivity labels as well.
 
-Then double-click **Payments Service** to see its components, and click **Payments Controller**. Its **Key code** section holds what is pinned as the place to start reading: `controller.ts` and its `payments` router, with a note. dp checks each pin against the code, and the chip opens the file at the line; a pin whose file or name is gone shows a warning here and in `dp check`. Type `sessionUser` under **Find a name in this element's code** and press **Search**: the lines that hold it are listed, and **Pin** keeps one. Press **Suggest files**: dp lists files it thinks may matter, such as the longest one, and **Pin file** keeps one.
+Then double-click **Payments Service** to see its components, and click **Payments Controller**. Its **Key code** section holds what is pinned as the place to start reading: `controller.ts` and its `payments` router, with a note. dp checks each pin against the code, and the chip opens the file at the line; a pin whose name is gone shows a warning here and in `dp check`, and when its file is gone the panel says that it could not check. Type `sessionUser` under **Find a name in this element's code** and press **Search**: the lines that hold it are listed, and **Pin** keeps one. Press **Suggest files**: dp lists files it thinks may matter, such as the longest one, and **Pin file** keeps one.
 
 ### 4. Play a flow
 
@@ -121,13 +121,13 @@ A lens is a set of defaults for one audience: which levels it starts on, which o
 
 - **Architect**: everything.
 - **Engineer**: containers, components and code.
-- **DevOps**: containers and components, coloured by technology.
+- **DevOps**: context, containers and components, coloured by technology.
 - **Security**: the stars of the characteristic Security, and what is sensitive.
 - **Business**: the landscape and the systems, coloured by cost, no technology.
 - **Security review**: Risk overlay; the panel shows sensitive data and tradeoffs, and leaves out cost, usage and code.
-- **Product owner**: landscape to containers, Lifecycle overlay, no technology.
+- **Product owner**: landscape to containers, Lifecycle overlay, no technology on the boxes.
 - **Operations**: Tier overlay; details (SLOs, alerts, runbooks) and usage.
-- **Finance**: cost overlay; cost, usage and notes in the panel, no technology.
+- **Finance**: cost overlay; cost, usage and notes in the panel, no technology on the boxes.
 
 The first five come with dp; the other four belong to this demo. A lens is not access control: it only chooses what shows, and anyone can switch to another lens to see the rest. What a role cannot see is set elsewhere (stop 34).
 
@@ -194,7 +194,7 @@ git init && git add -A && git commit -m "Demo as installed"
 
 If git says there is nothing to commit, that is fine: go on.
 
-Make a few edits in the app, then under **Drafts → Git** pick your branch (or **Other…** to type any branch, tag or commit) and press **Compare**. The same colours show what changed since the commit. **Open** shows that version read-only.
+Make a few edits in the app, then under **Drafts → Git** pick your branch and press **Compare** (with **Other…** a field then asks for any branch, tag or commit). The same colours show what changed since the commit. **Open** shows that version read-only.
 
 On the command line:
 
@@ -205,7 +205,7 @@ dp diff --base HEAD      # what changed since the commit, as Markdown for a pull
 
 ### 13. Try the roles
 
-Sign-in is off by default. Turn it on to see what each role can do:
+Sign-in is off by default. Turn it on to see what each role can do. Stop dp with Ctrl+C first:
 
 ```bash
 dp users init            # creates architect, engineer and viewer, and prints their passwords once
