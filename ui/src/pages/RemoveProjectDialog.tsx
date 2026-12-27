@@ -160,11 +160,23 @@ export function RemoveProjectDialog({ project, onClose, onRemoved }: { project: 
           <p id={`${uid}-what`}>
             {preview.whole ? (
               <>
-                dp created this folder, so all of it goes: <code>{preview.folder}</code>.
+                dp created this folder, so all of it goes, also code and other files that you put in it: <code>{preview.folder}</code>.
               </>
             ) : preview.codeInside ? (
               <>
-                The project's code folder <code>{preview.codeInside}</code> is in this folder, so only these go; the folder and everything else in it stay: <code>{preview.folder}</code>.
+                {preview.codeInside === preview.folder ? (
+                  "This folder is also the project's code folder"
+                ) : (
+                  <>
+                    The project's code folder <code>{preview.codeInside}</code> is in this folder
+                  </>
+                )}
+                , so only these go; the folder and everything else in it stay: <code>{preview.folder}</code>.
+              </>
+            ) : preview.repositoryInside ? (
+              <>
+                {preview.repositoryInside.found ? "Another git repository is in this folder" : "This folder holds more than dp looked through"} (<code>{preview.repositoryInside.folder}</code>), so
+                only these go; the folder and everything else in it stay: <code>{preview.folder}</code>.
               </>
             ) : preview.madeByDp ? (
               <>

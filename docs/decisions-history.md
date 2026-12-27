@@ -855,6 +855,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Changed: deleting a project removes the whole folder only when dp created it inside the hub; otherwise only `architecture/`, `.dp/` and a `.git` dp made; the dialog lists every path. |
 | 2026-12-25 | Built (Wave 17b): the removal lists and deletes a `.git` that dp made, under stated conditions, with the number of commits shown first; a removal that would take another project's code folder is refused, and no code folder is deleted. Changed: `.gitignore` stays. |
 | 2026-12-26 | Built (Wave 17c): the removal says how many commits were never pushed, and the accepted address is forgotten with a repository that goes. |
+| 2026-12-26 | Changed (release walk of 0.12.0): a folder that dp made stays when another git repository is in it, when `hub.json` names the folder itself as the code folder, or when dp could not look through it. Before, a repository that a person put in it went with it, and the dialog did not say so. A code folder in `architecture/` stops the removal of the files. |
 
 ## HUB-06 - Shared elements live once in a catalog; projects keep linked copies; data is listed with who reads and writes it
 

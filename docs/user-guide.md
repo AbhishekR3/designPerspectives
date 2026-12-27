@@ -337,9 +337,10 @@ makes a new folder. The dialog also offers a history and a code folder of the pr
 change and asks before it uses them. An architect (the hub permission `hub.admin`) can remove a project from the home
 page: first it is unlisted from the hub and its files stay; then, in a separate confirmed step, its
 files can be deleted too. What somebody adds or changes inside a listed path between the list and your
-confirmation is deleted with it. Only a folder dp made inside the hub goes whole, and not when the project's **Code folder** is inside it. For any
-other project `architecture/` and `.dp/` are deleted, and the git history dp made for it (see below). A folder that
-you named as **Code folder** is never deleted, and links are never followed. A `hub.json` you write by
+confirmation is deleted with it. Only a folder dp made inside the hub goes whole, with code and other files that you put in it, and not when the
+project's **Code folder** or another git repository is inside it. For any other project `architecture/` and `.dp/` are
+deleted, and the git history dp made for it (see below). A **Code folder** that `hub.json` names is never deleted, and
+links are never followed. A `hub.json` you write by
 hand is trusted: its paths are checked when the hub loads, but only write entries for folders you
 trust (see the [security model](CONTRIBUTING.md#security-model)).
 

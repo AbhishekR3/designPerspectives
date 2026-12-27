@@ -8,6 +8,7 @@ import { confirmedFolder } from "../../src/core/codeFolderRecord.js";
 import { keyDir } from "../../src/core/credentials.js";
 import { gitJob } from "../../src/core/gitWriteRun.js";
 import { initProject } from "../../src/core/project.js";
+import { removalPlan } from "../../src/core/projectRemoval.js";
 import { acceptHubCode, codeFromHub, createHubApp, HUB_FILE, HubError, readHubFile, writeHubFile } from "../../src/server/hub.js";
 import type { ServerOptions } from "../../src/server/app.js";
 import type { HubInfo, HubProjectSettings, ProjectRemovalPreview } from "../../src/shared/types.js";
@@ -738,7 +739,56 @@ describe("removing a project that has its code folder in its own folder", () => 
     expect(fs.readFileSync(path.join(folder, "code", "main.ts"), "utf-8")).toBe("export const a = 1;\n");
   });
 
-  it("goes whole as before when the code folder is the folder itself, or is in another place", async () => {
+  it("keeps the folder when hub.json names it as the code folder itself", async () => {
+    // Written by hand: the page stores nothing for the project's own folder.
+    const { dir, c, folder } = await withCode("mine");
+    const f = readHubFile(dir);
+    writeHubFile(dir, { ...f, projects: f.projects.map((p) => (p.id === "mine" ? { ...p, codeRoot: "mine" } : p)) });
+    const shown = (await ok(c.get("/api/hub/projects/mine/removal"))) as ProjectRemovalPreview;
+    expect(shown).toMatchObject({ madeByDp: true, whole: false, codeInside: "mine", paths: ["mine/architecture"], refused: null });
+    expect(await ok(c.req("DELETE", "/api/hub/projects/mine", { deleteFiles: true, paths: shown.paths }))).toMatchObject({ deleted: ["mine/architecture"], failed: [] });
+    expect(fs.existsSync(path.join(folder, "code", "main.ts"))).toBe(true);
+  });
+
+  it.each([
+    ["a repository", "code/deep/.git/HEAD", "mine/code/deep"],
+    ["a work tree or a submodule, whose .git is a file", "code/.git", "mine/code"],
+  ])("keeps the folder when %s is in it, and says where", async (_what, file, where) => {
+    const { dir, c, folder } = await withCode("");
+    put(dir, `mine/${file}`, "ref: refs/heads/main\n");
+    const shown = (await ok(c.get("/api/hub/projects/mine/removal"))) as ProjectRemovalPreview;
+    expect(shown).toMatchObject({ madeByDp: true, whole: false, codeInside: null, repositoryInside: { folder: where, found: true }, paths: ["mine/architecture"], refused: null });
+    // The list of a page that was opened before the repository was there does not count any more.
+    expect((await c.req("DELETE", "/api/hub/projects/mine", { deleteFiles: true, paths: ["mine"] })).status).toBe(409);
+    expect(await ok(c.req("DELETE", "/api/hub/projects/mine", { deleteFiles: true, paths: shown.paths }))).toMatchObject({ deleted: ["mine/architecture"], failed: [] });
+    expect(fs.readFileSync(path.join(folder, file), "utf-8")).toBe("ref: refs/heads/main\n");
+    expect(fs.existsSync(path.join(folder, "code", "main.ts"))).toBe(true);
+  });
+
+  it("keeps a bare repository, does not follow a link to one, and keeps a folder it cannot look through", async () => {
+    const { dir, c, folder } = await withCode("");
+    const plan = (most?: number) => removalPlan(dir, { path: "mine", madeByDp: true }, [], null, most);
+    const outside = tmpDir();
+    fs.mkdirSync(path.join(outside, ".git"));
+    fs.symlinkSync(outside, path.join(folder, "link"));
+    expect(plan()).toMatchObject({ whole: true, repositoryInside: null });
+    expect(plan(3)).toMatchObject({ whole: false, repositoryInside: { found: false }, paths: [path.join(folder, "architecture")] });
+    for (const name of ["HEAD", "objects/x", "refs/x"]) put(dir, `mine/shared.git/${name}`, "x\n");
+    expect((await ok(c.get("/api/hub/projects/mine/removal"))) as ProjectRemovalPreview).toMatchObject({ whole: false, repositoryInside: { folder: "mine/shared.git", found: true } });
+  });
+
+  it("deletes nothing when hub.json names a code folder inside architecture/", async () => {
+    const { dir, c, folder } = await withCode("");
+    put(dir, "mine/architecture/code/main.ts", "export const b = 2;\n");
+    const f = readHubFile(dir);
+    writeHubFile(dir, { ...f, projects: f.projects.map((p) => (p.id === "mine" ? { ...p, codeRoot: "mine/architecture/code" } : p)) });
+    const shown = (await ok(c.get("/api/hub/projects/mine/removal"))) as ProjectRemovalPreview;
+    expect(shown).toMatchObject({ whole: false, paths: [], refused: expect.stringMatching(/The project's code folder .*code is in .*architecture, and dp does not delete code\./) });
+    expect((await c.req("DELETE", "/api/hub/projects/mine", { deleteFiles: true, paths: ["mine/architecture"] })).status).not.toBe(200);
+    expect(fs.existsSync(path.join(folder, "architecture", "code", "main.ts"))).toBe(true);
+  });
+
+  it("goes whole as before when nobody named a code folder, or it is in another place", async () => {
     const own = await withCode("");
     expect(own.shown).toMatchObject({ madeByDp: true, whole: true, codeInside: null, paths: ["mine"] });
     const beside = hubDir();

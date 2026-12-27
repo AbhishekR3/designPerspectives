@@ -52,7 +52,7 @@ This file follows [Semantic Versioning](https://semver.org). Every version is `#
 - An accepted decision whose Compliance section already holds the ID of a rule can now read "Possibly violated" (REC-04).
 - The list of characteristics takes at most 200 entries. A new name is one line of at most 80 characters, and differs from the others by more than capital letters (MOD-14).
 - A command on one project of a hub, such as `dp check`, reads the code folder that `hub.json` names, and says so. `--code-root` overrides it (HUB-04).
-- Removing a project together with its files also deletes a git history that dp made and that holds nothing but the model. A folder that dp made inside the hub goes whole, as before, with any git history in it. The dialog says how many commits go, and how many of them were never pushed (HUB-05).
+- Removing a project together with its files also deletes a git history that dp made and that holds nothing but the model. A folder that dp made inside the hub goes whole, as before, but it stays when its code folder or another git repository is in it. The dialog says how many commits go, and how many of them were never pushed (HUB-05).
 
 ## [0.11.0] - December - 24 - 2026
 

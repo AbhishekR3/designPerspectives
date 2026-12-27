@@ -1221,6 +1221,7 @@ export function createHubApp(dir: string, opts: ServerOptions = {}): { app: Hono
       madeByDp: plan.madeByDp,
       whole: plan.whole,
       codeInside: plan.codeInside === null ? null : shownFolder(hubDir, plan.codeInside),
+      repositoryInside: plan.repositoryInside && { folder: shown(plan.repositoryInside.folder), found: plan.repositoryInside.found },
       onlyPeopleIAdd: e.onlyPeopleIAdd === true,
       paths: plan.paths.map(shown),
       refused: plan.refused,

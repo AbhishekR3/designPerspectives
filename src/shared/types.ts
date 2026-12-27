@@ -2298,8 +2298,11 @@ export interface ProjectRemovalPreview {
   madeByDp: boolean;
   /** The whole folder would go; otherwise only `architecture/` and `.dp/`. */
   whole: boolean;
-  /** The project's code folder, when it is in a folder that dp created, which stays for that reason (HUB-05); null otherwise. */
+  /** The project's code folder, when it is a folder that dp created or one in it, which stays for that reason (HUB-05); null otherwise. */
   codeInside: string | null;
+  /** A git repository in a folder that dp created, which stays for that reason (HUB-05): where it is, or (`found: false`) where dp
+   *  stopped looking for one; null otherwise. */
+  repositoryInside: { folder: string; found: boolean } | null;
   /** hub.json says the project was made with "Only people I add" (SEC-05): adding it back the same way needs that box again. */
   onlyPeopleIAdd: boolean;
   /** Every path the delete would remove, relative to the hub folder when inside it, otherwise absolute; empty when refused. */
