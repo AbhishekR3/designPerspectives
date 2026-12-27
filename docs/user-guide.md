@@ -957,22 +957,22 @@ A **contract** is a file that says what travels along a line. dp finds who uses 
 
 **Add a contract**
 
-1. Select the line. Its panel has a **Contract** section. It shows in the lenses that list contracts: the built-in ones, all but Business.
+1. Select the line. Its panel has a **Contract** section. It shows in the lenses that list contracts: the built-in ones, all but Business. A lens that your project saved before contracts came has the section off until you tick it.
 2. Press **Add a contract** and fill in the form:
    - **Kind**: one of the three kinds.
    - **File, from the code folder**: the path of a JSON file, typed or picked with **Choose…** (which lists only `.json` files in the code folder). A sample may have no file.
-   - **Direction**: for OpenAPI, requests and responses (the default), or only one of them. For a JSON Schema, which way the data goes, and this is required. For a sample, not said, or one of: "What it answers (response)", "What it takes (request)", "A message it publishes" or "Data it writes".
+   - **Direction**: for OpenAPI, requests and responses (the default), or only one of them. For a JSON Schema, which way the data goes, which is required (the form starts it at "What it answers (response)"). For a sample, not said, or one of: "What it answers (response)", "What it takes (request)", "A message it publishes" or "Data it writes".
    - **Advanced: place in the file**: a JSON pointer. For OpenAPI, one operation, such as `/paths/~1orders/get` (inside a path, write `/` as `~1`); empty means every operation that the line's endpoints name. For a schema, such as `/definitions/Order`; empty means the whole document.
-3. Press **Save**. It stays off until the form is complete (a file name, and a direction for a JSON Schema).
+3. Press **Save**. It stays off until you name a file (a sample needs none).
 
 A line holds at most 12 contracts. **Change** and **Remove** are on each one.
 
 **Who uses a contract**
 
-dp works this out from the model: from the endpoints of the lines and from their data letters, never from the way a line points.
+dp works this out from the model: from the endpoints of the lines and from their data letters. The way a line points only says which end offers an API (the one it points to), and who sends and gets a message on a line that has no data letters.
 
 - **An API** (an OpenAPI file, or a contract whose direction is a request or a response, or one with no direction on a line that has no data letters). Its users are the line that has the contract, and every other line to the same container whose endpoints ("HTTP calls this carries", in the line's **API endpoints** section) name an operation of it.
-- **Messages and data** (a contract whose direction is a message or data, or a sample with no direction on a line that has data letters). The line that creates or updates the data (**C** or **U**) is a producer. The lines that read it (**R**) are its users. A line that only deletes (**D**) sends nothing, so it does not count as writing. Set the letters in a line's **Data** section ([Data access letters](#model-and-diagrams)).
+- **Messages and data** (a contract whose direction is a message or data, or a sample with no direction on a line that has data letters). The line that creates or updates the data (**C** or **U**) is a producer. The lines that read it (**R**) are its users. A line that only deletes (**D**) sends nothing, so it does not count as writing. Set the letters in a line's **Data** section ([Data access letters](#model-and-diagrams)). A message on a line with no data letters goes straight to the end the line points to, which is its user; when that end is a queue or holds data, dp counts it under "cannot tell".
 - **What the model does not say** is counted, not guessed. The page says "dp cannot tell whether 2 more relationships use it": lines with no endpoints and no data letters, and lines that end at a whole software system. A line from a person that has no API or data is left out of that count, and so is a line to a whole system when another line says which part of that system it is about.
 
 **The states**
@@ -1004,24 +1004,24 @@ Once you have looked at the file and at the code that uses it, press **Mark as c
 
 Marking also clears an acknowledgement of the same finding, so one or the other settles a change. A mark is a change of the model. It goes through drafts and undo, and a copy of the model or a static export has none. It needs `edit` on the main model; in a draft it needs the draft rights (`draft.edit` for one's own draft). So the Architect preset can mark on main, and the Engineer preset only in a draft it started. If the file changed since the page loaded, the mark is refused, and the page shows the file as it is now.
 
-**When a contract file moves** or gets another name, change the file of the contract. dp holds the new file against what was checked in the old one, so a break that came with the move is found. It chooses the file with the same content, then the one with the same name. Where two fit equally well it does not choose, and says "Not checked yet".
+**When a contract file moves** or gets another name, change the file of the contract. dp holds the new file against what was checked in the old one, so a break that came with the move is found. Where the line's checks name more than one old file, dp takes the one with the same content, then the same file name, then the one that has most of what was checked, then the newest check. Where two fit equally well it does not choose, and says "Not checked yet".
 
 **Where a change shows**
 
-- **The diagram**: a badge on the line, and on the box that uses it. The badge says "Contract changed in a way that can break the one who uses it", or "Contract changed, impact unknown". Press it to open the line's **Contract** section.
+- **The diagram**: a badge on the line ("Contract changed") and on the box that uses it ("Contract"). Point at a badge to read "Contract changed in a way that can break the one who uses it", or "Contract changed, impact unknown". Press the line's badge to open its **Contract** section. A lens without contracts and System Testing mode show no badges.
 - **Findings**: one finding per change, such as "What "Payments Service" sends (payment.outcomes) changed in a way that can break "Event Listener"". It has **Mark as checked** and, for a warning or a suggestion, **Acknowledge**; a role with a "Cannot see" list cannot acknowledge these findings. The rules are `contract/breaking`, `contract/changed` and `contract/unreadable` (warnings), and `contract/unchecked` and `contract/live-shape` (suggestions). They are dp's own rules: on in every project until someone switches one off on the [Rules page](#drafts-and-review).
-- **The home page**: the project's card says how many contracts changed in a way that can break a consumer.
-- **The bell**: a change is in **Since you looked** for the owner of the part that uses it (the owner shown in its panel), or for everybody who may open the project when that part has no owner. It stays until the change is marked as checked, acknowledged, or its rule is switched off.
+- **The home page**: the line about the project's findings, under **Needs a look**, says how many contracts changed in a way that can break a consumer.
+- **The bell**: with sign-in on, a change is in **Since you looked** for the owner of the part that uses it (the owner shown in its panel), or for everybody who may open the project when that part has no owner. With sign-in off it is there for everybody. It is no longer listed once the change is marked as checked, acknowledged, or its rule is switched off.
 - **`dp contracts`** and **`dp check`**: see below. `dp check` prints one warning line for each breaking or changed use, and fails on it only with `--fail-on warn`.
-- **Consumers to tell**: a draft's change list, the apply dialog, **Update from main…** and `dp diff` name who should hear of a change to a contract. That is the lines that use what changed and did not change themselves. The line that changed is never told, nor a line that is new. Lines that dp cannot tell about are counted in the same list.
+- **Consumers to tell**: a draft's change list, the apply dialog, **Update from main…** and `dp diff` name who should hear of a change to something they use: a contract that was changed or removed, or a contract file that now says something else (the planned code of a draft included); an endpoint that was changed or removed; a line's example data or data format; and data that is written in another way, is not written any more, or is no longer listed by what holds it. Most of these need no contract on the line. A consumer is a line that uses what changed and did not change with it; a new line is never told. Lines that dp cannot tell about are counted in the same list. `dp diff --no-code` reads no contract file.
 
 **`dp contracts`**
 
 `dp contracts [PATH]` prints each contract with its file, who makes it, the lines that use it and their states. It changes nothing.
 
-- `--fail-on breaking` fails on an open breaking change (one that nobody acknowledged), and on a contract that was checked and cannot be read now.
-- `--fail-on any` also fails on a changed contract of any kind, and on every contract dp cannot read.
-- Both fail when a contract file could not be looked at, or when dp stopped before it had looked at every contract, so deleting the file does not turn the check green.
+- `--fail-on breaking` fails on an open breaking change (one that nobody acknowledged, under a rule that is on), on a contract that was checked and cannot be read now, and on a contract of a kind this dp does not know.
+- `--fail-on any` also fails on a changed contract of any kind, and on every contract dp cannot read. A contract that nobody checked yet fails neither.
+- Both fail when a contract file could not be looked at, when dp stopped before it had looked at every contract, or when the model holds a contract or a mark that dp cannot read, so deleting the file does not turn the check green.
 - `--json` prints the same answer as JSON. `--code-root DIR` names the folder with the contract files (by default, the one a hub names for the project, else the project folder).
 - Exit codes: 0 OK, 1 when `--fail-on` fails, 2 when there is no model or the model cannot be read.
 
@@ -1040,7 +1040,7 @@ The example jobs in `demo/ci-examples/` run `dp contracts --fail-on breaking` on
 
 **Live calls**
 
-While System Testing runs ([System Testing mode](#system-testing-mode)), dp compares the names and types of the top-level fields of the last call on a line with that line's example data. A different shape gives a suggestion, "The last call of … does not look like its example data", under the rule `contract/live-shape` (its title on the Rules page is "Live calls look like the example data"). dp keeps no value. The comparison is shown on this computer only, to a person with the `testing` permission who sees the whole model.
+While System Testing runs ([System Testing mode](#system-testing-mode)), dp compares the names and types of the top-level fields of the last call on a line with that line's example data. When neither the request nor the answer has that shape, dp gives a suggestion, "The last call of … does not look like its example data", under the rule `contract/live-shape` (its title on the Rules page is "Live calls look like the example data"). A call that somebody changed or answered by hand is not compared. dp keeps no value. The comparison is made for the main model, and shown on this computer only, to a person with the `testing` permission who sees the whole model.
 
 **What a role cannot see**
 
@@ -1173,7 +1173,7 @@ hub, and not against a draft.
 - **Changes overlay**: boxes and lines are coloured added / changed / changed inside / removed against
   the main model. Removed objects stay on the diagram as faded, read-only ghosts. The panel lists every
   change; a changed object shows its fields before and after.
-- **Consumers to tell**: when a change of the draft (or the comparison) touches a contract that somebody uses, the change list, the apply dialog, **Update from main…** and `dp diff` name who should hear of it: the lines that use what changed and did not change themselves, with the lines that dp cannot tell about counted. Nothing is shown when nobody should hear. The details are in [Contracts](#contracts).
+- **Consumers to tell**: when a change of the draft (or the comparison) touches something that somebody uses (a contract, an endpoint, example data or data), the change list, the apply dialog, **Update from main…** and `dp diff` name who should hear of it: the lines that use what changed and did not change with it, with the lines that dp cannot tell about counted. Nothing is shown when nobody should hear. The details are in [Contracts](#contracts).
 - **Compare**: the draft strip compares the draft in one of two ways. **Since it started** shows only what
   the draft changed. **Against main now** also shows what main has changed since the draft started
   (the draft row shows "main +N").

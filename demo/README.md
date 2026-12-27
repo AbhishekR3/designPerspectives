@@ -516,7 +516,7 @@ A contract is what one part sends and another reads: an OpenAPI file for calls, 
 4. Now change a contract in the code, without the model. Go back to the **Main model**. In the demo folder, open `sample_code/payments/events.schema.json` in your editor, change `"mainframeReference":` to `"reference":`, save the file and reload the page.
 5. The line of the **Event Listener** has the badge **contract changed**. The bell lists it as new, the Findings button shows 1, and the finding says that `mainframeReference` is gone from the message.
 6. In a terminal, in the demo folder, run `dp contracts`: each contract, who reads it and how it stands. Then run `dp contracts --fail-on breaking; echo $?`. The last line is `1`, so a CI job fails here (see `ci-examples/`).
-7. Click the badge on the listener's line and press **Mark as checked** in the section **Contract**: you have looked, and the badge and the finding go. The mark is stored in the model, so others see in the changes who checked and when.
+7. Click the badge on the listener's line and press **Mark as checked** in the section **Contract**: you have looked, and the badge and the finding go. The mark is stored in the model, so others see who checked and when in the section **Contract**, and the date in the list of changes.
 8. Press Ctrl+Z (Cmd+Z on a Mac) to take your mark back, change `"reference":` to `"mainframeReference":` in the file again, and reload the page. The demo is as it was.
 
 ### Start your own
