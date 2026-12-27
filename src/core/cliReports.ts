@@ -407,8 +407,7 @@ function fieldValue(f: FieldChange, v: unknown): unknown {
   return v.length ? (v as AttachmentRef[]).map((a) => a.name).join(", ") : "none";
 }
 
-/** The section "Consumers to tell": who (the element and its relationship), of what and why, and how many dp cannot tell of. */
-/** The section "Consumers to tell"; none when there is nothing to say. */
+/** The section "Consumers to tell": who (the element and its relationship), of what and why, and how many dp cannot tell of; none when there is nothing to say. */
 function consumerLines({ consumersToTell: rows = [], consumersCut }: WhoToTell, before: Index, after: Index): string[] {
   if (!rows.length && !consumersCut) return [];
   const line = (id: string): string => {
