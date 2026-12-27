@@ -139,6 +139,8 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
   const [picks, setPicks] = useState<MentionPick[]>([]);
   const [caret, setCaret] = useState(0);
   const [phase, setPhase] = useState<Phase>({ name: "idle" });
+  const now = useRef(phase);
+  now.current = phase;
   const [active, setActive] = useState(0);
   // Every preview, settle and open takes the next number: the result of an older one changes nothing.
   const latest = useRef(0);
@@ -494,7 +496,9 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
       if (mine.era === log.era()) {
         // The line comes back, unless something else was typed meanwhile.
         setText((t) => (t.trim() ? t : l));
-        setPhase({ name: "error", key: "", detail: errorMessage(e) });
+        // A preview or a run that was started meanwhile stays: the failure is then said beside it.
+        if (now.current.name === "idle" || now.current.name === "error") setPhase({ name: "error", key: "", detail: errorMessage(e) });
+        else notify.error(errorMessage(e));
       }
     } finally {
       setCommand((c) => (c === mine ? null : c));

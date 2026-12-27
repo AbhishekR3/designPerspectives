@@ -111,6 +111,7 @@ function cutText(r: Pick<UpToDate, "searched" | "total" | "counted" | "cuts">, b
   if (!cuts.size) return null;
   const head = `Searched ${count(r.searched)} of ${r.counted ? "" : "at least "}${count(r.total)} files`;
   if (cuts.has("time")) return `${head} in ${(budgetMs ?? 0) / 1000} seconds. Search again to go on from there.`;
+  if (cuts.has("room")) return `${head}: other searches are using the memory for it. Search again in a moment.`;
   if (cuts.has("files")) return `${head}: a search reads at most ${count(INDEX_FILES_MAX)} files, code first.`;
   if (cuts.has("bytes")) return `${head}: a search reads at most ${INDEX_BYTES_MAX / MB} MB of text, code first.`;
   if (cuts.has("words")) return `${head}: a search keeps the words of at most ${SEARCH_MAX_BYTES / MB} MB in memory, code first.`;
@@ -118,11 +119,13 @@ function cutText(r: Pick<UpToDate, "searched" | "total" | "counted" | "cuts">, b
   return `${head}: the code folder holds more than ${count(FILES_MAX)} files, and only the first are listed.`;
 }
 
-/** What is said of the attached files that are too many for a search; null when none are. */
-function leftText(left: number): string | null {
-  if (!left) return null;
-  const which = left === 1 ? "1 attached file was" : `${count(left)} attached files were`;
-  return `${which} left out: a search looks at ${count(ATTACHED_MAX)} attached files and ${ATTACHED_BYTES / MB} MB of their text at most.`;
+/** What is said of the attached files that are too many, or too long together, for a search. */
+function leftText({ left, byName }: Pick<Attached, "left" | "byName">): string[] {
+  const which = (n: number): string => (n === 1 ? "1 attached file was" : `${count(n)} attached files were`);
+  return [
+    ...(left ? [`${which(left)} left out: a search looks at ${count(ATTACHED_MAX)} attached files at most.`] : []),
+    ...(byName ? [`${which(byName)} searched by name only: a search reads ${ATTACHED_BYTES / MB} MB of their text at most.`] : []),
+  ];
 }
 
 export async function findInFiles(query: string, s: FileSearch): Promise<FindFiles> {
@@ -139,7 +142,7 @@ export async function findInFiles(query: string, s: FileSearch): Promise<FindFil
     const attached = "problem" in s.attached ? NONE_ATTACHED : await attachedPieces(work, words, s.attached);
     const { now, ...code } = await codePieces(work, words, s, o);
     const all = { searched: now.searched + attached.searched, total: now.total + attached.total, counted: now.counted, cuts: new Set([...attached.cuts, ...now.cuts]) };
-    const cut = [cutText(all, budgetMs), leftText(attached.left)].filter((t) => t).join(" ") || null;
+    const cut = [cutText(all, budgetMs), ...leftText(attached)].filter((t) => t).join(" ") || null;
     const problem = [code.problem, "problem" in s.attached ? s.attached.problem : ""].filter((t) => t).join(" ");
     return { files: [...code.files, ...attached.files], cut, ...(problem ? { problem } : {}) };
   });
@@ -157,7 +160,7 @@ async function codePieces(work: Work, words: readonly QueryWord[], s: FileSearch
   if (s.save) store.prepareToSave();
   const listed = withRealpathMemo(() => pathsOf(s.source, null));
   const now = await bringUpToDate(store, s.source, gate, listed.paths, { ...o, more: listed.cut }, work);
-  if (s.save && !now.cuts.has("time")) store.save(new Set(now.docs.map((d) => d.key)));
+  if (s.save && !now.cuts.has("time") && !now.cuts.has("room")) store.save(new Set(now.docs.map((d) => d.key)));
   const ranked = rank(store, now.docs, words, { limit: PIECES_SHOWN, perFile: PER_FILE });
   // From here on nothing waits: what is shown is judged and read in one breath.
   const again = s.gate();
@@ -217,10 +220,11 @@ const maskAttached = (text: string): string | null => {
 
 interface Attached extends Pick<UpToDate, "searched" | "total" | "cuts"> {
   files: FindFile[];
-  /** Behind the limits for attached files. They are not in `total`. */
+  /** Behind the limit for how many are looked at, and behind the one for their text. Neither are in `total`. */
   left: number;
+  byName: number;
 }
-const NONE_ATTACHED: Attached = { files: [], searched: 0, total: 0, cuts: new Set(), left: 0 };
+const NONE_ATTACHED: Attached = { files: [], searched: 0, total: 0, cuts: new Set(), left: 0, byName: 0 };
 
 async function attachedPieces(work: Work, words: readonly QueryWord[], files: readonly AttachedFile[]): Promise<Attached> {
   const { store } = work;
@@ -230,7 +234,8 @@ async function attachedPieces(work: Work, words: readonly QueryWord[], files: re
   let bytes = 0;
   let searched = 0;
   const looked = [...files].sort((a, b) => (a.hash < b.hash ? -1 : a.hash > b.hash ? 1 : 0)).slice(0, ATTACHED_MAX);
-  let left = files.length - looked.length;
+  const left = files.length - looked.length;
+  let byName = 0;
   for (const file of looked) {
     const id = `attached:${file.hash}`;
     // Until its text is read it is found by its name.
@@ -241,7 +246,7 @@ async function attachedPieces(work: Work, words: readonly QueryWord[], files: re
     if (file.type === "text" && !deniedName(file.name) && file.size <= ATTACHED_FILE_BYTES) {
       const raw = bytes + file.size <= ATTACHED_BYTES ? file.read() : undefined;
       if (raw === undefined) {
-        left++;
+        byName++;
         missed = true;
       } else if (raw !== null) {
         bytes += file.size;
@@ -268,5 +273,5 @@ async function attachedPieces(work: Work, words: readonly QueryWord[], files: re
     const said = saidOf(r.found, words);
     return p ? { ...base, from: p.first, to: p.last, title: "", line: p.line, text: shownLine(p.text), words: said } : { ...base, title: ATTACHMENT_TYPE_INFO[file.type].label, text: "", words: said };
   });
-  return { files: found, searched, total: files.length - left, cuts, left };
+  return { files: found, searched, total: looked.length - byName, cuts, left, byName };
 }

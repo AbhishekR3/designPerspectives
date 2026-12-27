@@ -43,7 +43,7 @@ const FILE_MAX_BYTES = 256 * 1024 * 1024;
 /** What the indexes of all projects may take in memory together between searches, about, and what one search may go through. */
 export const MEMORY_MAX_BYTES = 256 * 1024 * 1024;
 export const SEARCH_MAX_BYTES = 128 * 1024 * 1024;
-/** While searches overlap nothing can be dropped, so no more entries are made when all indexes together take this much. */
+/** Of an index that a search is using nothing can be dropped, so no more entries are made when those take this much together. */
 const MEMORY_FULL_BYTES = 2 * MEMORY_MAX_BYTES;
 /** How much more the words of a definition's name or of a heading count: they are added this many times. */
 const NAME_WEIGHT = 2;
@@ -102,10 +102,6 @@ export class WordStore {
 
   get bytes(): number {
     return this.#bytes;
-  }
-  /** How many texts it has entries of. */
-  get size(): number {
-    return this.#entries.size;
   }
 
   /** Throws when the project was removed meanwhile, so that nothing is made or written for it any more. */
@@ -228,13 +224,16 @@ export class WordStore {
     this.#bytes = 0;
   }
 
-  /** Keeps only these entries, and only the words they have. */
-  keep(keys: ReadonlySet<string>): void {
-    const kept = [...this.#entries].filter(([k]) => keys.has(k));
-    if (kept.length === this.#entries.size) return;
+  /** Keeps the entries used last, as many as take at most `max` bytes with their words, and only the words they have. */
+  shrink(max: number): void {
+    if (this.#bytes <= max) return;
+    const seen = new Uint8Array(this.words.length);
+    const all = [...this.#entries];
+    let from = all.length;
+    for (let left = max; from > 0 && (left -= this.cost(all[from - 1]![1], seen)) >= 0; from--);
     const words = this.words.slice();
     this.#clear();
-    this.#take(words, kept);
+    this.#take(words, all.slice(from));
   }
 
   /** Takes entries whose word numbers belong to `words`. */
@@ -397,19 +396,28 @@ export function storeOf(place: IndexPlace): WordStore {
 
 const allBytes = (): number => [...stores.values()].reduce((n, s) => n + s.bytes, 0);
 
-/** Whether the indexes take so much memory that nothing more may be put into them. */
-export const memoryIsFull = (max = MEMORY_FULL_BYTES): boolean => allBytes() > max;
-
-/** Keeps memory within `MEMORY_MAX_BYTES`: the stores of other projects go first, then what `store` did not use for its last search. One that a search still uses keeps everything. */
-export function trimMemory(store: WordStore, used: ReadonlySet<string>, max = MEMORY_MAX_BYTES): void {
+/** Drops the stores of other projects that no search uses, the ones used longest ago first, until all take at most `max`. How much they take then. */
+function dropIdle(store: WordStore, max: number): number {
   let all = allBytes();
   for (const [id, s] of stores) {
-    if (all <= max) return;
+    if (all <= max) break;
     if (s === store || s.users) continue;
     all -= s.bytes;
     stores.delete(id);
   }
-  if (all > max && !store.users) store.keep(used);
+  return all;
+}
+
+/** Whether more may be put into `store`; what no search uses makes room for it. */
+export const makeRoom = (store: WordStore, max = MEMORY_FULL_BYTES): boolean => dropIdle(store, max) <= max;
+
+/**
+ * Keeps memory within `MEMORY_MAX_BYTES` after a search: the stores of other projects go first, then what `store` used longest ago. Half of it
+ * is its own in any case, so that a search never loses what it just made. A store that a search still uses keeps everything.
+ */
+export function trimMemory(store: WordStore, max = MEMORY_MAX_BYTES): void {
+  const all = dropIdle(store, max);
+  if (all > max && !store.users) store.shrink(Math.max(max / 2, max - (all - store.bytes)));
 }
 
 /** The project's files are being deleted: what is being made for it stops, and nothing is written for it any more. */

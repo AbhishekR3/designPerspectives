@@ -16,9 +16,9 @@
  *
  * **Work.** Making the index of a large folder takes seconds, so it is done in slices that let the server answer others, by one search at a
  * time for the whole process, which gives its turn to the next after each batch, and only a few searches run at once. With a budget (a GET)
- * a search makes no more entries when that time is used up, goes on through those that are there already, and says how far it came; the next
- * one goes on from there. Going through what is there takes nothing from the budget, or a slow disk would never get past it. Without a budget
- * it goes to the end, so that a prompt never depends on how fast the computer was.
+ * a search makes no more entries when that time is used up, looks for a moment longer at those that are there already, and says how far it
+ * came; the next one goes on from there. Going through what is there takes nothing from the budget, or a slow disk would never get past it.
+ * Without a budget it goes to the end, so that a prompt never depends on how fast the computer was.
  */
 
 import { cleanRel, readFiles, type CodeGate, type CodeSource } from "../../core/codeFiles.js";
@@ -28,15 +28,16 @@ import { K1 } from "../../core/wordIndex.js";
 import { chunksOf, cutLine } from "./chunks.js";
 import { inReadingOrder, type FileClass } from "./files.js";
 import type { QueryWord } from "./query.js";
-import { memoryIsFull, SEARCH_MAX_BYTES, SearchStopped, trimMemory, type Entry, type WordStore } from "./store.js";
+import { makeRoom, SEARCH_MAX_BYTES, SearchStopped, trimMemory, type Entry, type WordStore } from "./store.js";
 
 /** At most this much of a folder is searched, in reading order (files.ts), and with what its words take in memory at most `SEARCH_MAX_BYTES`. */
 export const INDEX_FILES_MAX = 10_000;
 export const INDEX_BYTES_MAX = 64 * 1024 * 1024;
 /** Pieces one search compares: they are ranked in one go, so this is how long that may hold the server. Code of the size above has about half as many. */
 export const PIECES_MAX = 150_000;
-/** How long a search that a page asked for may make entries, and how long it may count what is left after that. */
+/** How long a search that a page asked for may make entries, how long any search that can make no more goes on, and then counts what is left. */
 export const FIND_BUDGET_MS = 2_000;
+export const GO_ON_MS = 1_000;
 const COUNT_MS = 200;
 /** Paths judged, and files read, in one go, and how long the server may be held by one slice of work. */
 const BATCH_PATHS = 2_000;
@@ -58,8 +59,13 @@ export interface SearchDoc {
   key: string;
 }
 
-/** `list`: the folder has more files than dp lists. `words`: their words take too much memory. `pieces`: they are too many pieces. */
-export type IndexCut = "list" | "files" | "bytes" | "words" | "pieces" | "time";
+/**
+ * `list`: the folder has more files than dp lists. `words`: their words take too much memory. `pieces`: they are too many pieces. `time`, `room`:
+ * no more entries could be made, for time or because the searches of all projects together took the memory; another search may get further.
+ */
+export type IndexCut = "list" | "files" | "bytes" | "words" | "pieces" | "time" | "room";
+/** The cuts that only say what was not made: what is there already is still searched. */
+const UNMADE: ReadonlySet<IndexCut> = new Set(["time", "room"]);
 
 export interface UpToDate {
   docs: SearchDoc[];
@@ -132,9 +138,6 @@ export class Work {
   #pieces = 0;
   /** The words of the files it went through, marked by their numbers. */
   #seen = new Uint8Array(0);
-  /** The entries it used, by their keys. */
-  readonly #used = new Set<string>();
-
   constructor(
     readonly store: WordStore,
     private readonly o: WorkOptions,
@@ -150,25 +153,14 @@ export class Work {
     if (this.o.signal?.aborted) throw new SearchStopped("The one who asked is gone.");
   }
 
-  get used(): ReadonlySet<string> {
-    return this.#used;
-  }
-
-  /** Nothing more is made by it: only what the store has already can still be found. */
-  get spent(): boolean {
-    return this.#left <= 0;
-  }
-
   /** The entry of a text, made when the store has none. Or why it has none: the time for making some is used up, or memory is full. */
-  async entry(key: string, file: string, text: string, mask: (text: string) => string | null): Promise<Entry | "time" | "words"> {
+  async entry(key: string, file: string, text: string, mask: (text: string) => string | null): Promise<Entry | "time" | "room"> {
     this.check();
-    const entry = this.store.get(key, file, text) ?? (await this.#make(key, file, text, mask));
-    if (typeof entry !== "string") this.#used.add(key);
-    return entry;
+    return this.store.get(key, file, text) ?? (await this.#make(key, file, text, mask));
   }
 
-  async #make(key: string, file: string, text: string, mask: (text: string) => string | null): Promise<Entry | "time" | "words"> {
-    if (!this.spent && !this.#turn) {
+  async #make(key: string, file: string, text: string, mask: (text: string) => string | null): Promise<Entry | "time" | "room"> {
+    if (this.#left > 0 && !this.#turn) {
       const asked = this.#now();
       this.#turn = await makers.take(this.#patience);
       this.check();
@@ -178,8 +170,8 @@ export class Work {
       const made = this.store.get(key, file, text);
       if (made) return made;
     }
-    if (this.spent) return "time";
-    if (memoryIsFull()) return "words";
+    if (this.#left <= 0) return "time";
+    if (!makeRoom(this.store)) return "room";
     const start = this.#now();
     const entry = this.store.add(key, file, text, mask);
     this.#left -= this.#now() - start;
@@ -242,8 +234,9 @@ async function goThrough(work: Work, source: CodeSource, gate: CodeGate, files: 
   /** Gated, not read yet: a batch ends early when its texts are many bytes. */
   let queue: { path: string; cls: FileClass }[] = [];
   store.load();
-  // Without time to make entries it goes on for as long as the store may have some of the files that come.
-  const goesOn = (): boolean => (cuts.has("time") ? cuts.size === 1 && work.used.size < store.size : !cuts.size);
+  // When no more entries can be made it goes on for a moment, whatever the store holds: what it has of others is not told by how far this comes.
+  let until = Infinity;
+  const goesOn = (): boolean => now() < until && [...cuts].every((c) => UNMADE.has(c));
   while ((queue.length || at < files.length) && goesOn()) {
     const texts = withRealpathMemo(() => {
       // The gate again for what waits: it is asked in the same breath as the file is read.
@@ -272,13 +265,10 @@ async function goThrough(work: Work, source: CodeSource, gate: CodeGate, files: 
       if (f.text !== null) {
         const key = store.keyOf(f.path, f.text);
         const entry = await work.entry(key, f.path, f.text, (t) => gate.mask(f.path, t));
-        if (entry === "time") {
+        if (typeof entry === "string") {
           cuts.add(entry);
+          if (until === Infinity) until = now() + GO_ON_MS;
           continue;
-        }
-        if (entry === "words") {
-          cuts.add(entry);
-          break;
         }
         const tooMuch = work.fits(entry);
         if (tooMuch) {
@@ -329,7 +319,7 @@ export async function using<T>(store: WordStore, o: WorkOptions, work: (w: Work)
   } finally {
     w.end();
     store.users--;
-    trimMemory(store, w.used);
+    trimMemory(store);
     place();
   }
 }
