@@ -13,7 +13,7 @@
  * The model is put together again as after an edit (`modelOf`), so its diagrams, flows and layouts fit what is left.
  */
 
-import { findingId, isAbout, ruleOf } from "./ackData.js";
+import { findingId, isAbout, onContract, ruleOf } from "./ackData.js";
 import { emptySidecar, type Sidecar } from "./designPerspectivesFile.js";
 import { boxOn, diagramsOfLine, inScope } from "./diagrams.js";
 import { STEP_DATA_PROPERTY } from "./flows.js";
@@ -22,6 +22,7 @@ import { ATTACHMENTS_KEY, attachmentsOf, buildIndex, CODE_FROM_KEY, CODE_KEY, CO
 import { flatten, PROJECT_HOLDER, sameUnit, type Unit, type Units } from "./modelUnits.js";
 import { isSynced, nextRevision, type ModelParts, type ModelSource } from "./project.js";
 import { STICKIES_KEY } from "./stickyData.js";
+import { CONTRACT_KEY, CONTRACT_SEEN_KEY, isContractKind, markKey } from "./contractData.js";
 import { deepEqual, inlineJson, isObj, type Obj } from "./util.js";
 import { errors } from "./validate.js";
 import { closesPath, hiddenBeside, hidesDiagram, hidesKey, hidesObject, type HiddenSet, type HideRule } from "./visibility.js";
@@ -117,6 +118,17 @@ const listOf =
     return !changed ? value : left.length ? inlineJson(left) : undefined;
   };
 
+/**
+ * Whether something of a contract, or of a mark, names what is hidden outside the fields dp reads (`known`), which hold text. Those are
+ * words, a file and a place in it: an element can be called "data" too, and says nothing there.
+ */
+const namesBeside = (v: Obj, known: ReadonlySet<string>, cut: Cut): boolean =>
+  Object.entries(v).some(([k, x]) => !(known.has(k) && typeof x === "string") && (hidesKey(cut.hidden, k) || namesHidden(x, cut)));
+const CONTRACT_FIELDS: ReadonlySet<string> = new Set(["kind", "file", "pointer", "direction"]);
+const OF_NEWER_KIND: ReadonlySet<string> = new Set(["kind", "file"]);
+/** `line` is the relationship whose sample it is, which `HiddenSet.marks` looks at; `fields` holds the names of fields of a file. */
+const MARK_FIELDS: ReadonlySet<string> = new Set([...CONTRACT_FIELDS, "line", "hash", "by", "date"]);
+
 const openPath: Part<string>["clean"] = (path, cut) => (cut.closed(path) ? undefined : path);
 
 /** A key that a newer dp wrote: it stays unless it holds the ID of something hidden. */
@@ -152,6 +164,11 @@ export const CLEANED: {
     [CODE_KEY]: { names: "files and folders", clean: listOf((x, cut) => (typeof x === "string" && !cut.closed(x) ? x : undefined)) },
     [CODE_TO_KEY]: { names: "a file", clean: openPath },
     "dp.condition": NOTHING,
+    [CONTRACT_KEY]: {
+      names: "files",
+      clean: listOf((x, cut) => (isObj(x) && !(typeof x.file === "string" && cut.closed(x.file)) && !namesBeside(x, isContractKind(x.kind) ? CONTRACT_FIELDS : OF_NEWER_KIND, cut) ? x : undefined)),
+    },
+    [CONTRACT_SEEN_KEY]: { names: "files, and lines. Stored as dp writes them they are units (`seen`); any other value is not read", clean: gone },
     "dp.cost": NOTHING,
     "dp.data": NOTHING,
     "dp.data.access": { names: "data of an end of the line, which is as visible as the line" },
@@ -251,6 +268,13 @@ export const CLEANED: {
     // Before the views are put in step: a note whose object is not shown would come free there, with its text.
     stk: { names: "what the note is stuck to", clean: (u, cut) => (cut.hidden.notes.has(u.v.id) ? undefined : u) },
     ack: { names: "a finding, through its ID", clean: (u, cut) => (cut.ack(u) ? undefined : u) },
+    seen: {
+      names: "a file, and through its contract the line that has it",
+      clean: (u, cut) => {
+        const { fields: _fields, ...rest } = u.v;
+        return cut.hidden.marks.has(markKey(u.rel, u.v)) || namesBeside(rest, MARK_FIELDS, cut) ? undefined : u;
+      },
+    },
     views: { names: "anything: views and settings of views that are not dp's own", clean: gone },
     sc: { names: "anything, in a part dp does not know", clean: (u, cut) => cleanValue(CLEANED.sidecar, u, cut) },
     preset: NOTHING,
@@ -379,7 +403,9 @@ const halfOf = (facts: readonly string[]): string => factsHalf(findingId("-", { 
 /**
  * Whether an acknowledgement is about something hidden. Its holder says what the finding is about; what else it names is only in the
  * ID, as a hash of its key facts, so those of the hidden parts are made and compared. A finding about a decision is about the project:
- * its acknowledgement stays when it fits a decision that is shown, since one that fits none may be of a hidden or an earlier one.
+ * its acknowledgement stays when it fits a decision that is shown, since one that fits none may be of a hidden or an earlier one. A finding
+ * about a contract rests on lines that need not be shown, and its ID does not say which: a person with a rule is told of no acknowledgement
+ * of one (`finish` in findings.ts does the same).
  */
 function ackTest(units: Units, hidden: HiddenSet, closed: (path: string) => boolean): Cut["ack"] {
   const once = <T>(make: () => T): (() => T) => {
@@ -421,6 +447,7 @@ function ackTest(units: Units, hidden: HiddenSet, closed: (path: string) => bool
   };
   return (u) => {
     const { finding } = u.v;
+    if (onContract(finding)) return true;
     const facts = factsHalf(finding);
     const id = u.holder.slice(u.holder.indexOf(":") + 1);
     if (u.holder === PROJECT_HOLDER) {

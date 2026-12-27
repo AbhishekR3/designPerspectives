@@ -70,6 +70,7 @@ function wordsOf(c: ObjectChange): string {
       return name.replace(/^Sticky note/, "note");
     case "setting":
     case "acknowledgement":
+    case "mark":
       // Their names say the kind already: `Tag group "Teams"`.
       return name.slice(0, 1).toLowerCase() + name.slice(1);
     default: {
@@ -83,7 +84,7 @@ const SIGNS = { added: "+", changed: "~", removed: "-" } as const satisfies Reco
 const ORDER = "+~-";
 const byUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-const allOf = (cs: ChangeSet): ObjectChange[] => [...cs.elements, ...cs.relationships, ...cs.flows, ...cs.decisions, ...cs.settings, ...cs.stickies, ...cs.acks];
+const allOf = (cs: ChangeSet): ObjectChange[] => [...cs.elements, ...cs.relationships, ...cs.flows, ...cs.decisions, ...cs.settings, ...cs.stickies, ...cs.acks, ...cs.marks];
 
 function changeLines(cs: ChangeSet): string[] {
   const rows = allOf(cs).map((c) => ({ words: wordsOf(c), sign: SIGNS[c.change] }));

@@ -70,6 +70,7 @@ import { readIntake } from "../import/intake.js";
 import type { InterviewForPrompt } from "../import/interviewPrompt.js";
 import { readEvidence } from "../import/scan.js";
 import { HIDDEN_NOT_CHECKED, NEEDS_WHOLE } from "../shared/hidingWords.js";
+import { contractListText } from "../shared/contractText.js";
 import { CHOSEN_RULES, isGap, RULE_IDS } from "../shared/rules.js";
 import { saysNothing } from "../shared/text.js";
 import {
@@ -131,7 +132,7 @@ import { authorLookupFromFiles, commentItems, MAX_PICKED_THREADS, rolesItem, typ
 import { attachedFiles, localFileName, PICK_DIRECT_ONLY, PICK_NOT_ATTACHED, PICK_NOT_HERE, type AttachmentReader, type PickedFile } from "./packAttachments.js";
 import { checkPaste, pasteExpectedOf, replyProblemText, type PasteCheck } from "./pasteCheck.js";
 import { diagramStickyItems, noteItems, objectStickyItems, objectWords } from "./packNotes.js";
-import { accessPhrase, asLines, changesText, conditionPhrase, diagramText, modelText, objectText, overviewText, ownerWords, parentChain, unlabelledRelationships } from "./modelText.js";
+import { accessPhrase, asLines, changesText, conditionPhrase, diagramText, modelText, objectText, overviewText, ownerWords, parentChain, unlabelledRelationships, withoutMarks } from "./modelText.js";
 import { fileGate, searchGate, withoutGlob } from "./fileGate.js";
 import { keyCodeBlockText } from "./keyCodeProposals.js";
 import { noteKey, templateFor, TEMPLATES, type BlockName, type Template, type Variant } from "./prompts.js";
@@ -776,6 +777,7 @@ export function relationshipText(src: ModelSource, id: string, sections: readonl
   if (s.format) out.push(`Data format: ${s.format.replace(/\s+/g, " ").trim().slice(0, 300)}`);
   if (s.dataAccess.length) out.push(`Data it accesses: ${s.dataAccess.map(accessPhrase).join("; ")}`);
   if (s.condition) out.push(`Condition: ${conditionPhrase(s.condition)}`);
+  if (s.contracts.length) out.push(`Contract: ${contractListText(s.contracts)}`);
   if (s.stages.length)
     out.push(
       "Stages:",
@@ -880,7 +882,7 @@ function draftSides(env: BmoEnv, id: string): { base: ModelSource; draft: ModelS
 /** The changes of a draft against the main model it was made from: what the changes panel shows, and the same as Markdown. */
 function draftChanges(env: BmoEnv, id: string): DraftChangesInput {
   const { base, draft, code } = draftSides(env, id);
-  const cs = diffModels(base, draft, "base", code);
+  const cs = withoutMarks(diffModels(base, draft, "base", code));
   const info = draftWords(env, id);
   return {
     draft: { title: info.title, ...(info.description ? { description: info.description } : {}) },

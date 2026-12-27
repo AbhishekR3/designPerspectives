@@ -8,15 +8,17 @@
 
 import { fileChangeWords } from "../shared/codeChangeWords.js";
 import { accessWords } from "../shared/dataAccess.js";
+import { contractListText } from "../shared/contractText.js";
 import { CONDITION_FLAG_MAX, CONDITION_TEXT_MAX, CONDITION_VALUE_MAX, conditionText } from "../shared/conditions.js";
 import { accessOf, buildIndex, CODE_FROM_KEY, CODE_KEY, CODE_TO_KEY, conditionOf, elementSummary, elementTags, getJson, OWNER_KEY, getProps, splitTech, type Index } from "../core/modelEdits.js";
+import { storedContracts } from "../core/contractData.js";
 import type { Sidecar } from "../core/designPerspectivesFile.js";
 import type { Kind, Relationship, Workspace } from "../core/workspace.js";
 import { shownOwner } from "../shared/owner.js";
 import { saysNothing } from "../shared/text.js";
 import { isStars, withoutPerson } from "../shared/characteristics.js";
 import { isObj } from "../core/util.js";
-import type { ChangeSet, Condition, Diagram, KeyCodeEntry, ObjectChange, Rating } from "../shared/types.js";
+import type { ChangeSet, Condition, ContractRef, Diagram, KeyCodeEntry, ObjectChange, Rating } from "../shared/types.js";
 
 const KIND_LABEL: Record<Kind, string> = { person: "person", softwareSystem: "system", container: "container", component: "component" };
 const DEPTH_KINDS: Record<string, Kind[]> = {
@@ -32,7 +34,7 @@ export interface ModelScope {
   root?: string;
   /** The deepest level written: c1 (people and systems), c2 (and containers), c3/c4 (and components). Default c3. */
   depth?: "c1" | "c2" | "c3" | "c4";
-  /** The data each relationship accesses, too (the reviews, Wave 11). */
+  /** The data each relationship accesses, too, and its contracts (the reviews, Wave 11). */
   access?: boolean;
 }
 
@@ -112,7 +114,7 @@ export function modelText(ws: Workspace, sc: Sidecar | null, scope: ModelScope =
     const tech = splitTech(r.technology);
     const paths = getJson<string>(r, CODE_KEY);
     const cond = conditionPhrase(conditionOf(r));
-    const data = scope.access ? dataPhrase(r) : "";
+    const data = scope.access ? dataPhrase(r) + contractPhrase(r) : "";
     out.push(
       `- ${r.id} ${r.sourceId} -> ${r.destinationId} ${q(r.description || "")}${tech.length ? ` [${tech.join(", ")}]` : ""}${paths.length ? ` code: ${paths.join(", ")}` : ""}${cond ? ` when ${cond}` : ""}${data}`,
     );
@@ -158,6 +160,12 @@ const neededOfSystem = (system: readonly Rating[], own: readonly Rating[] = []):
 const dataPhrase = (r: Relationship): string => {
   const acc = accessOf(r);
   return acc.length ? ` (data: ${acc.map(accessPhrase).join("; ")})` : "";
+};
+
+/** The contracts of a line, behind its text: ` (contract: OpenAPI file api/openapi.json, POST /api/orders, response)`, or "" for a line with none. What the files say is not in it. */
+const contractPhrase = (r: Relationship): string => {
+  const list = storedContracts(r);
+  return list.length ? ` (contract: ${contractListText(list)})` : "";
 };
 
 /**
@@ -216,7 +224,7 @@ export function objectText(ws: Workspace, sc: Sidecar | null, id: string, sectio
       const other = r.sourceId === id ? r.destinationId : r.sourceId;
       const dir = r.sourceId === id ? "->" : "<-";
       const cond = conditionPhrase(conditionOf(r));
-      out.push(`- ${r.id} ${dir} ${other} ${q(idx.elements.get(other)?.name ?? other)} ${q(r.description || "")}${cond ? ` when ${cond}` : ""}${dataPhrase(r)}`);
+      out.push(`- ${r.id} ${dir} ${other} ${q(idx.elements.get(other)?.name ?? other)} ${q(r.description || "")}${cond ? ` when ${cond}` : ""}${dataPhrase(r)}${contractPhrase(r)}`);
     }
   }
   if (sc?.tagGroups.length && tags.length) out.push(`Tag groups: ${sc.tagGroups.map((g) => g.name).join(", ")}`);
@@ -298,6 +306,8 @@ export function diagramText(d: Diagram, lens: { sections?: readonly string[]; sh
       if (cond) out.push(`  condition: ${cond}`);
       const acc = accessOf(r);
       if (acc.length) out.push(`  data it accesses: ${acc.map(accessPhrase).join("; ")}`);
+      const contracts = storedContracts(r);
+      if (contracts.length) out.push(`  contract: ${contractListText(contracts)}`);
       if (show.has("code") && (paths.length || p[CODE_FROM_KEY] || p[CODE_TO_KEY]))
         out.push(`  code: ${[...paths, ...(p[CODE_FROM_KEY] ? [`from ${p[CODE_FROM_KEY]}`] : []), ...(p[CODE_TO_KEY] ? [`to ${p[CODE_TO_KEY]}`] : [])].join(", ")}`);
     }
@@ -322,9 +332,19 @@ export function accessPhrase(a: { asset: string; mode: string; ops?: string; leg
 
 const value = (v: unknown): string => (v === null || v === undefined || v === "" ? "(empty)" : typeof v === "string" ? q(oneLine(v, 300)) : oneLine(JSON.stringify(v), 300));
 
-/** A changed field's value as a prompt may hold it: rows of ratings without who set them and when (MOD-14). */
+/** A changed field's value as a prompt may hold it: rows of ratings without who set them and when (MOD-14), contracts in words. */
 const fieldValue = (field: string, v: unknown): string =>
-  value(field === "characteristics" && Array.isArray(v) ? withoutPerson(v.filter((x): x is Rating => isObj(x) && typeof x.name === "string")) : v);
+  field === "contracts" && Array.isArray(v)
+    ? value(v.length ? contractListText(v as ContractRef[]) : null)
+    : value(field === "characteristics" && Array.isArray(v) ? withoutPerson(v.filter((x): x is Rating => isObj(x) && typeof x.name === "string")) : v);
+
+/** A change set without the marks that a contract was checked, which BMO is never told of (Wave 13): each names who checked what. */
+export function withoutMarks(cs: ChangeSet): ChangeSet {
+  if (!cs.marks.length) return cs;
+  const { added, changed, removed } = cs.summary;
+  const count = (kind: ObjectChange["change"]): number => cs.marks.filter((c) => c.change === kind).length;
+  return { ...cs, marks: [], summary: { ...cs.summary, added: added - count("added"), changed: changed - count("changed"), removed: removed - count("removed") } };
+}
 
 /** A change set (a draft against its base or main) as text: added, changed and removed objects with their field changes. */
 export function changesText(cs: ChangeSet): string {

@@ -46,6 +46,9 @@ export const findingId = (rule: string, target: ObjectTarget, facts: readonly st
 /** The rule of a finding's ID ("" when it has none). */
 export const ruleOf = (id: string): string => id.slice(0, Math.max(0, id.lastIndexOf(":")));
 
+/** Whether a finding is one about a contract (Wave 13), by its ID. A person whose role has a "Cannot see" list sees no acknowledgement of one: it can rest on a line that is hidden from them, and its ID does not say so. */
+export const onContract = (id: string): boolean => ruleOf(id).startsWith("contract/");
+
 /** Whether a finding's ID was made for this target. */
 export const isAbout = (id: string, target: ObjectTarget): boolean => id.slice(id.lastIndexOf(":") + 1).startsWith(`${targetHalf(target)}-`);
 

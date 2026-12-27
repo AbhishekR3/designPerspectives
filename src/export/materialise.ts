@@ -140,6 +140,7 @@ const FINDINGS_ABOUT: Partial<Record<WithoutName, readonly string[]>> = {
   decisions: ["decision/", "attachment/"],
   comments: ["attachment/"],
   library: ["attachment/"],
+  contracts: ["contract/"],
 };
 
 /** The file of an item as the checklist names it (recordFiles.ts); any other name in the folder is no item. */

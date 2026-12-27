@@ -16,6 +16,10 @@
  * conflict: both say the finding is fine. One removed on one side and changed on the other conflicts as usual. One whose
  * holder (the element, relationship or diagram it is about) is gone after the merge goes with it, without a word.
  *
+ * A mark that something of a contract was checked never conflicts: changed on both sides, the draft's is kept, since an apply writes
+ * the draft's contract files too; changed on one side and gone on the other, it is kept. That is safe either way, because a mark counts
+ * only while it says what the contract says now. It goes with its relationship.
+ *
  * The same stars set by two people, on main and in the draft, are no conflict (MOD-14): who set a rating and when is not what the
  * rating says, and neither is the order the rows were saved in. When an element differs from the base in that alone on one side,
  * the other side's element is taken; where the draft's is, its rows with main's stars name who set them in main, since main has
@@ -100,6 +104,7 @@ function merged(baseUnits: Units, ourUnits: Units, theirUnits: Units, names: Mer
     else if (b?.t === "stk" && (!o || !t) && onlyPlaced(b, (o ?? t)!)) pick = undefined;
     else if (b?.t === "stk" && o?.t === "stk" && t?.t === "stk" && (b.v.text === o.v.text || b.v.text === t.v.text || o.v.text === t.v.text)) pick = mergeSticky(b, o, t);
     else if (o?.t === "ack" && t?.t === "ack") pick = o;
+    else if ((o ?? t)!.t === "seen") pick = t ?? o;
     else {
       const u = (t ?? o)!;
       const conflict: KeyedConflict = { label: unitLabel(u), reason: bothReason(b, o, t, names), key, missing: [] };
@@ -110,9 +115,9 @@ function merged(baseUnits: Units, ourUnits: Units, theirUnits: Units, names: Mer
     if (pick) chosen.set(key, pick);
   }
 
-  // An acknowledgement stays only where its holder does.
+  // An acknowledgement stays only where its holder does, and so does a mark.
   const held = (holder: string) => holder === PROJECT_HOLDER || chosen.has(holder);
-  for (const [key, u] of chosen) if (u.t === "ack" && !held(u.holder)) chosen.delete(key);
+  for (const [key, u] of chosen) if ((u.t === "ack" && !held(u.holder)) || (u.t === "seen" && !held(`rel:${u.rel}`))) chosen.delete(key);
   conflicts.push(...ackConflicts.filter((c) => held(c.holder)).map((c) => c.conflict));
 
   // References between units.
@@ -260,12 +265,12 @@ const scopeOf = (diagramKey: string): string | null => parseKey(diagramKey)?.sco
 /**
  * The units of `theirs` (a draft) to reset to `base` so that resetting `seeds` leaves a consistent model.
  * Downward, for a unit the draft added (it goes away): an element's children and the relationships that
- * touch it; positions, styles, layout entries, acknowledgements and diagram views about an element or
+ * touch it; positions, styles, layout entries, acknowledgements, marks and diagram views about an element or
  * relationship; the stored data of a view that goes, its sticky notes and acknowledgements included; with
  * `flows`, flows that step over a relationship that goes; with `decisions`, decisions that name something
  * that goes. Upward, for a unit that comes back as in the base: its parent, the ends of a relationship, the
- * relationships of a flow's steps, the view of a position and the holder of an acknowledgement, when the
- * draft does not have them. An object the draft removed also brings back the acknowledgements it had: they went
+ * relationships of a flow's steps, the view of a position and the holder of an acknowledgement or a mark, when the
+ * draft does not have them. An object the draft removed also brings back the acknowledgements and marks it had: they went
  * with it, nobody took them back. Keys in neither version are ignored.
  */
 export function revertClosure(base: Units, theirs: Units, seeds: Iterable<string>, opts: ClosureOptions = {}): RevertSet {
@@ -285,7 +290,7 @@ export function revertClosure(base: Units, theirs: Units, seeds: Iterable<string
   const viewKids = new Map<string, string[]>();
   const flowsOver = new Map<string, string[]>();
   const decsAbout = new Map<string, string[]>();
-  const baseAcks = new Map<string, string[]>();
+  const baseSaid = new Map<string, string[]>();
   const push = (m: Map<string, string[]>, id: string | null, k: string) => {
     if (id === null) return;
     const l = m.get(id);
@@ -316,6 +321,9 @@ export function revertClosure(base: Units, theirs: Units, seeds: Iterable<string
         if (u.holder.startsWith("view:")) push(viewKids, u.holder.slice("view:".length), k);
         else if (u.holder !== PROJECT_HOLDER) push(about, u.holder.slice(u.holder.indexOf(":") + 1), k);
         break;
+      case "seen":
+        push(about, u.rel, k);
+        break;
       case "lay":
         push(about, u.id, k);
         push(about, scopeOf(u.diagram), k);
@@ -332,7 +340,10 @@ export function revertClosure(base: Units, theirs: Units, seeds: Iterable<string
     }
   }
 
-  for (const [k, u] of base) if (u.t === "ack") push(baseAcks, u.holder, k);
+  for (const [k, u] of base) {
+    if (u.t === "ack") push(baseSaid, u.holder, k);
+    else if (u.t === "seen") push(baseSaid, `rel:${u.rel}`, k);
+  }
 
   for (const s of seeds) add(s, null);
   while (queue.length) {
@@ -365,7 +376,8 @@ export function revertClosure(base: Units, theirs: Units, seeds: Iterable<string
       else if (b.t === "view" && b.mode === "flow") for (const s of (b.v.relationships as { id: string }[] | undefined) ?? []) need(`rel:${String(s.id)}`);
       else if (b.t === "vel" || b.t === "vrel" || b.t === "stk") need(`view:${b.view}`);
       else if (b.t === "ack" && b.holder !== PROJECT_HOLDER) need(b.holder);
-      if (!t) baseAcks.get(k)?.forEach((x) => add(x, k));
+      else if (b.t === "seen") need(`rel:${b.rel}`);
+      if (!t) baseSaid.get(k)?.forEach((x) => add(x, k));
     }
   }
   return { keys, because };

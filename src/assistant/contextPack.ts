@@ -260,6 +260,8 @@ export const PACK_FIELDS: Record<string, { scopes: FieldScope[]; pack: FieldPack
   "dp.code.paths": { scopes: ["element", "relationship"], pack: { section: "code" } },
   "dp.code.to": { scopes: ["relationship"], pack: { section: "code" } },
   "dp.condition": { scopes: ["relationship"], pack: "always" },
+  "dp.contract": { scopes: ["relationship"], pack: "always" },
+  "dp.contract.seen": { scopes: ["relationship"], pack: { leftOut: "left out on purpose: a mark that a contract was checked names who checked it" } },
   "dp.cost": { scopes: ["element"], pack: { section: "cost" } },
   "dp.data": { scopes: ["element"], pack: "always" },
   "dp.data.access": { scopes: ["relationship"], pack: "always" },

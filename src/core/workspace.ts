@@ -11,6 +11,7 @@
 
 import { readFileSync } from "node:fs";
 import { ACKS_KEY } from "./ackData.js";
+import { CONTRACT_SEEN_KEY } from "./contractData.js";
 import { parseJson } from "./jsonText.js";
 import { isObj, ordered, stableJson, type Obj } from "./util.js";
 
@@ -215,8 +216,17 @@ function acksLast(props: Record<string, string>): Record<string, string> {
 }
 const hasAcks = (o: { properties?: Record<string, string> | null }): o is { properties: Record<string, string> } => isObj(o.properties) && ACKS_KEY in o.properties;
 
+/** The same for the marks of a relationship (`dp.contract.seen`), which stand before the acknowledgements. */
+function marksLast(props: Record<string, string>): Record<string, string> {
+  const { [CONTRACT_SEEN_KEY]: marks, ...rest } = props;
+  return { ...rest, [CONTRACT_SEEN_KEY]: marks! };
+}
+
 function dumpRel(r: Relationship): Obj {
-  return ordered(hasAcks(r) ? { ...r, properties: acksLast(r.properties) } : r, REL_KEYS);
+  let o = r;
+  if (isObj(r.properties) && CONTRACT_SEEN_KEY in r.properties) o = { ...o, properties: marksLast(r.properties) };
+  if (hasAcks(o)) o = { ...o, properties: acksLast(o.properties) };
+  return ordered(o, REL_KEYS);
 }
 
 function dumpEl(e: Element, kind: Kind): Obj {

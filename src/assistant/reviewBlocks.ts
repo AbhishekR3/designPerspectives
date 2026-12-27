@@ -144,7 +144,7 @@ export function toldChanges(cs: ChangeSet): { changes: ChangeSet; untold: number
   const all = [...elements, ...relationships, ...flows, ...decisions];
   const count = (kind: ObjectChange["change"]) => all.filter((c) => c.change === kind).length;
   const summary = { added: count("added"), changed: count("changed"), removed: count("removed"), layout: 0, code: 0 };
-  return { changes: { against: cs.against, elements, relationships, flows, decisions, settings: [], stickies: [], acks: [], inner: [], code: [], summary }, untold };
+  return { changes: { against: cs.against, elements, relationships, flows, decisions, settings: [], stickies: [], acks: [], marks: [], inner: [], code: [], summary }, untold };
 }
 
 // ------------------------------------------------------------------ what is asked

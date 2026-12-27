@@ -28,6 +28,7 @@ import type { Project } from "./project.js";
 import { ratingsChangeText } from "../shared/characteristics.js";
 import { fileChangeWords } from "../shared/codeChangeWords.js";
 import { conditionText } from "../shared/conditions.js";
+import { contractListText } from "../shared/contractText.js";
 import { accessListText } from "../shared/dataAccess.js";
 import { markdownCell } from "../shared/text.js";
 import { CHOSEN_RULES, DEFAULT_PRESETS, isRuleId, presetDef, RULE_IDS, ruleDef, ruleState, ruleTitle, type PresetId, type RuleId, type RulesSettings } from "../shared/rules.js";
@@ -38,6 +39,7 @@ import type {
   CommentDiffCounts,
   CommentThread,
   Condition,
+  ContractRef,
   DataAccess,
   FieldChange,
   Finding,
@@ -370,6 +372,7 @@ function fieldValue(f: FieldChange, v: unknown): unknown {
   if (f.field === "condition") return v ? conditionText(v as Condition) : "none";
   if (f.field === "keyCode") return Array.isArray(v) && v.length ? keyCodeListText(v) : "none";
   if (f.field === "dataAccess") return Array.isArray(v) && v.length ? accessListText(v as DataAccess[]) : "none";
+  if (f.field === "contracts") return contractListText(Array.isArray(v) ? (v as ContractRef[]) : []);
   if (f.field !== "attachments" || !Array.isArray(v)) return v;
   return v.length ? (v as AttachmentRef[]).map((a) => a.name).join(", ") : "none";
 }
@@ -390,6 +393,11 @@ function ackReason(c: ObjectChange): string {
   const f = c.fields.find((x) => x.field === "reason");
   if (!f) return `(the same reason; changed: ${fields(c)})`;
   return c.change === "changed" ? `${String(f.before)} → ${String(f.after)}` : String(f.after ?? f.before);
+}
+
+/** When something of a contract was checked, for a table cell; of a mark made again also what else differs. Who checked it is not in the text. */
+function markText(c: ObjectChange): string {
+  return c.fields.map((f) => (f.field !== "date" ? f.label : c.change === "changed" ? `${f.label}: ${String(f.before)} → ${String(f.after)}` : String(f.after ?? f.before))).join(", ");
 }
 
 /**
@@ -462,6 +470,11 @@ export function diffMarkdown(cs: ChangeSet, before: Snapshot, after: Snapshot, b
     // The whole reason, so nothing a reviewer should read is cut. Who acknowledged is not in the text: it also goes to BMO (the task that sums up a draft).
     out.push("### Acknowledgements", "", "| Change | Finding and object | Reason |", "|---|---|---|");
     for (const c of cs.acks) out.push(`| ${SIGN[c.change]} | ${cell(c.name.replace(/^Acknowledgement of /, ""))} | ${cell(ackReason(c), Infinity)} |`);
+    out.push("");
+  }
+  if (cs.marks.length) {
+    out.push("### Contracts marked as checked", "", "| Change | Contract and relationship | Checked on |", "|---|---|---|");
+    for (const c of cs.marks) out.push(`| ${SIGN[c.change]} | ${cell(c.name.replace(/^Contract check of /, ""))} | ${cell(markText(c))} |`);
     out.push("");
   }
   if (settings.length) {

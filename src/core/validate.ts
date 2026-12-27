@@ -7,6 +7,7 @@
  */
 
 import { ackProblems, ACKS_KEY } from "./ackData.js";
+import { CONTRACT_KEY, CONTRACT_SEEN_KEY, contractProblems, markProblems } from "./contractData.js";
 import { decisionErrors } from "./decisions.js";
 import {
   ACCESS_KEY,
@@ -158,6 +159,11 @@ function modelErrors(ws: Workspace, sidecar: Sidecar): string[] {
   // Data access (dp.data.access on relationships): a list of rows with an asset, letters from C, R, U, D and a mode that agrees
   // with them, since an older dp reads only the mode (an edit refuses anything else, a hand-edited file may hold it).
   for (const r of idx.relationships.values()) for (const p of accessProblems(r.properties?.[ACCESS_KEY])) out.push(`Relationship "${relName(r)}": ${p}`);
+  // Contracts (dp.contract on relationships) and the marks that something of one was checked (dp.contract.seen): readable, within the
+  // limits, each once. A kind that this dp does not know is no problem: a newer dp wrote it.
+  for (const r of idx.relationships.values()) {
+    for (const p of [...contractProblems(r.properties?.[CONTRACT_KEY]), ...markProblems(r.properties?.[CONTRACT_SEEN_KEY])]) out.push(`Relationship "${relName(r)}": ${p}`);
+  }
   // Conditions (dp.condition on relationships) and variant flows (dp.variant, dp.variantOf on flows): the same shapes and
   // limits an edit keeps to, each label once per group; a hand-edited file or a merge may bring something else.
   for (const r of idx.relationships.values()) for (const p of conditionProblems(r.properties?.[CONDITION_KEY])) out.push(`Relationship "${relName(r)}": ${p}`);

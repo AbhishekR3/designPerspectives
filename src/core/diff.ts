@@ -4,7 +4,8 @@
  * not change on rename or move). An element moved to another parent is "changed", with a "parent"
  * field (old and new parent by name). The files attached to a diagram (`dp.attachments` on its view, Wave 16a) are a
  * setting of kind "diagram" with the field Attachments; other changes to a diagram's view are not reported. An
- * acknowledgement of a finding (`dp.acks`, ackData.ts) is a change of its own: the object that holds it is not changed by it.
+ * acknowledgement of a finding (`dp.acks`, ackData.ts) is a change of its own: the object that holds it is not changed by it. So is a
+ * mark that something of a contract was checked (`dp.contract.seen`, contractData.ts).
  * The rules settings (rulesData.ts) are settings of kind "rules", one per preset and per rule, with before and after in words.
  * Who set a rating, and when, is in no change set and on no ghost (MOD-14): a change set goes to the change list, to History, to
  * `dp diff` and to BMO. An element that differs in that alone says so (`ratingsSetAgain`).
@@ -15,6 +16,7 @@
  */
 
 import { ruleOf, type StoredAck } from "./ackData.js";
+import type { StoredMark } from "./contractData.js";
 import { asSource, expandPaths, importsAmong, type CodeInput } from "./codeMap.js";
 import { readFiles, sha1, type CodeSource } from "./codeFiles.js";
 import { diagram as staticDiagram, drawnInMap, findView, homeKey, keyFor, parseKey, titleOf, validRef } from "./diagrams.js";
@@ -30,6 +32,7 @@ import type { RoleDef } from "../shared/permissions.js";
 import { isObj, type Obj } from "./util.js";
 import type { Workspace } from "./workspace.js";
 import { SAME_STARS, withoutPerson } from "../shared/characteristics.js";
+import { contractWords } from "../shared/contractText.js";
 import { canChangeSeverity, canSwitch, fittingParam, isRuleId, PRESET_IDS, RULE_IDS, ruleDef, ruleState, ruleTitle, type RuleOverride, type RuleParam, type RulesSettings } from "../shared/rules.js";
 import type { ChangeSet, CodeChange, Decision, Diagram, DiagramEdge, FieldChange, FindingSeverity, Flow, ObjectChange } from "../shared/types.js";
 
@@ -96,6 +99,7 @@ const RELATIONSHIP_FIELDS: [string, string][] = [
   ["example", "Example data"],
   ["format", "Data format"],
   ["endpoints", "Endpoints"],
+  ["contracts", "Contracts"],
   ["codePaths", "Code"],
   ["codeFrom", "Leaves from file"],
   ["codeTo", "Arrives at file"],
@@ -180,6 +184,7 @@ export function diffModels(before: Snapshot, after: Snapshot, against: string, c
   const settings: ObjectChange[] = [];
   const stickies: ObjectChange[] = [];
   const acks: ObjectChange[] = [];
+  const marks: ObjectChange[] = [];
   let layout = 0;
 
   // Elements, in the order of the newer version, then removed ones.
@@ -300,6 +305,12 @@ export function diffModels(before: Snapshot, after: Snapshot, against: string, c
       acks.push(ackChange(u.holder, aa, ab, ab ? { idx: ib, ws: after.workspace, drawn: drawnB } : { idx: ia, ws: before.workspace, drawn: drawnA }));
       continue;
     }
+    if (u.t === "seen") {
+      const ma = a?.t === "seen" ? a.v : null;
+      const mb = b?.t === "seen" ? b.v : null;
+      marks.push(markChange(key, u.rel, ma, mb, mb ? { idx: ib, drawn: drawnB } : { idx: ia, drawn: drawnA }));
+      continue;
+    }
     if (u.t === "view" && u.mode !== "flow") {
       // A diagram's view: only the files attached to the diagram are reported (a side without the view has none).
       const fa = attachmentsOf(a?.t === "view" ? (a.v as { properties?: Record<string, string> }) : null);
@@ -355,7 +366,7 @@ export function diffModels(before: Snapshot, after: Snapshot, against: string, c
     }
   }
 
-  const all = [...elements, ...relationships, ...flows, ...decisions, ...settings, ...stickies, ...acks];
+  const all = [...elements, ...relationships, ...flows, ...decisions, ...settings, ...stickies, ...acks, ...marks];
   const count = (c: string) => all.filter((x) => x.change === c).length;
   const codeFiles = new Set(codeChanges.flatMap((c) => c.files.filter((f) => !f.mapping || f.edited).map((f) => f.path)));
   return {
@@ -367,6 +378,7 @@ export function diffModels(before: Snapshot, after: Snapshot, against: string, c
     settings,
     stickies,
     acks,
+    marks,
     inner: [...inner].filter((id) => ib.elements.has(id)),
     code: codeChanges,
     summary: { added: count("added"), changed: count("changed"), removed: count("removed"), layout, code: codeFiles.size },
@@ -420,6 +432,23 @@ function ackChange(holder: string, a: StoredAck | null, b: StoredAck | null, at:
     home = id;
   }
   return objChange("acknowledgement", "acknowledgement", ack.finding, `Acknowledgement of "${ruleTitle(ruleOf(ack.finding))}" on ${on}`, !a ? "added" : !b ? "removed" : "changed", fields, home);
+}
+
+/**
+ * A mark that something of a contract was checked, added, changed or removed, named by what was checked and the relationship (in the
+ * version where it is). Its ID is the unit key. A changed one was made again: the fields that differ are Content (what the contract said
+ * then, which only its fingerprint tells), By and Date. An added or removed one has its Date, on the side where it is.
+ */
+function markChange(key: string, rel: string, a: StoredMark | null, b: StoredMark | null, at: { idx: Index; drawn: () => Map<string, string> }): ObjectChange {
+  const fields: FieldChange[] = [];
+  if (a && b) {
+    if (a.hash !== b.hash) fields.push({ field: "content", label: "Content", before: null, after: null });
+    if (a.by !== b.by) fields.push({ field: "by", label: "By", before: a.by ?? null, after: b.by ?? null });
+  }
+  if (a?.date !== b?.date) fields.push({ field: "date", label: "Date", before: a?.date ?? null, after: b?.date ?? null });
+  if (a && b && !fields.length) fields.push(OTHER);
+  const on = at.idx.relationships.has(rel) ? relName(at.idx, rel) : rel;
+  return objChange("mark", "mark", key, `Contract check of ${contractWords((b ?? a)!)} on "${on}"`, !a ? "added" : !b ? "removed" : "changed", fields, at.drawn().get(rel) ?? null);
 }
 
 const SERIOUS: Readonly<Record<FindingSeverity, string>> = { error: "Problem", warning: "Warning", info: "Suggestion" };

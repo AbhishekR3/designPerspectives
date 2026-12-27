@@ -16,6 +16,9 @@
  *   ack:<holder>:<finding>        an acknowledgement of a finding (ackData.ts), taken out of its holder's dp.acks (left there
  *                                 when that value is not exactly as dp writes it). The holder is `project`, `el:<id>`,
  *                                 `rel:<id>` or `view:<key>` (a diagram or flow view); one whose holder is gone goes with it
+ *   seen:<relId>:<contract>       a mark that something of a contract was checked (contractData.ts), taken out of the
+ *                                 relationship's dp.contract.seen (left there when that value is not exactly as dp writes it).
+ *                                 It goes with its relationship, and is no change of it
  *   views:<key>                   other view lists and view configuration, kept whole
  *   sc:<key>                      sidecar fields (characteristics list, cost settings, unknown)
  *   preset:<id>                   a preset of rules that is not as by default, on or off (rulesData.ts)
@@ -35,6 +38,7 @@
 
 import { inlineJson, isObj, type Obj } from "./util.js";
 import { ackProblems, ACKS_KEY, acksStoredCanonically, readAcks, ruleOf, writeAcks, type StoredAck } from "./ackData.js";
+import { contractKey, CONTRACT_SEEN_KEY, markKey, markProblems, marksStoredCanonically, storedMarks, withinMarkLimit, writeMarks, type StoredMark } from "./contractData.js";
 import { readStickies, STICKIES_KEY, storedCanonically, writeStickies, type StoredSticky } from "./stickyData.js";
 import { parseKey, VIEW_LIST_OF_LEVEL } from "./diagrams.js";
 import { sidecarData, toSidecar, type Sidecar } from "./designPerspectivesFile.js";
@@ -42,6 +46,7 @@ import { CHARS_KEY, firstRows, isRatingRow, ratingBy, sameStars } from "./modelE
 import { rulesFromPieces, rulesPieces, type RulesPieces } from "./rulesData.js";
 import { toWorkspace, VIEW_LISTS, workspaceData, type Kind, type Workspace } from "./workspace.js";
 import { withoutPerson } from "../shared/characteristics.js";
+import { contractWords } from "../shared/contractText.js";
 import { inlineMarkdown, inlineText, markdownBlocks } from "../shared/markdown.js";
 import type { Decision } from "../shared/types.js";
 import type { RoleDef } from "../shared/permissions.js";
@@ -57,6 +62,7 @@ export type Unit =
   | { t: "vrel"; view: string; v: Obj }
   | { t: "stk"; view: string; v: StoredSticky }
   | { t: "ack"; holder: string; v: StoredAck }
+  | { t: "seen"; rel: string; v: StoredMark }
   | { t: "views"; k: string; v: unknown }
   | { t: "sc"; k: string; v: unknown }
   | { t: "preset"; id: string; v: boolean }
@@ -178,19 +184,37 @@ function putAcks(o: Props, list: readonly StoredAck[]): void {
   writeAcks(o, [...had.filter((a) => !named.has(a.finding)), ...list]);
 }
 
+/** The same for the marks of a relationship. */
+function takeMarks(r: Obj, readable = false): StoredMark[] {
+  if (!(readable ? markProblems((r as Props).properties?.[CONTRACT_SEEN_KEY]).length === 0 : marksStoredCanonically(r as Props))) return [];
+  const list = storedMarks(r as Props);
+  if (!list.length) return [];
+  const { [CONTRACT_SEEN_KEY]: _marks, ...others } = r.properties as Record<string, string>;
+  if (Object.keys(others).length) r.properties = others;
+  else delete r.properties;
+  return list;
+}
+
+/** Put marks back on their relationship, as `putAcks` does. Two sides that checked different things can come to more than the limit together: the newest stay, since a mark must never stop a merge. */
+function putMarks(r: Props, list: readonly StoredMark[]): void {
+  if (markProblems(r.properties?.[CONTRACT_SEEN_KEY]).length) return;
+  const named = new Set(list.map(contractKey));
+  writeMarks(r, withinMarkLimit([...storedMarks(r).filter((m) => !named.has(contractKey(m))), ...list]));
+}
+
 const onlyId = (o: Obj) => Object.keys(o).every((k) => k === "id");
 
 /**
  * The units of a model. `opts.toCompare` is for a comparison that is only shown (diff.ts), never put back: acknowledgements
- * typed into the file by hand are units too, so a review names them as acknowledgements and not as "Other data".
+ * typed into the file by hand are units too, so a review names them as acknowledgements and not as "Other data". So are marks.
  */
 export function flatten(ws: Workspace, sc: Sidecar, decisions: Decision[] = [], roles?: readonly RoleDef[], opts: { toCompare?: boolean } = {}): Units {
   const out: Units = new Map();
   const w = workspaceData(ws);
-  // Acknowledgements come after the views, in the order of their holders, so they never stand between two elements.
-  const acks: [string, Unit][] = [];
+  // Acknowledgements and marks come after the views, in the order of their holders, so they never stand between two elements.
+  const onHolders: [string, Unit][] = [];
   const addAcks = (holder: string, list: readonly StoredAck[]) => {
-    for (const a of list) acks.push([`ack:${holder}:${a.finding}`, { t: "ack", holder, v: a }]);
+    for (const a of list) onHolders.push([`ack:${holder}:${a.finding}`, { t: "ack", holder, v: a }]);
   };
   addAcks(PROJECT_HOLDER, takeAcks(w, opts.toCompare));
   for (const [k, v] of Object.entries(w)) if (k !== "model" && k !== "views") out.set(`ws:${k}`, { t: "ws", k, v });
@@ -203,6 +227,7 @@ export function flatten(ws: Workspace, sc: Sidecar, decisions: Decision[] = [], 
     addAcks(`el:${String(e.id)}`, takeAcks(rest, opts.toCompare));
     out.set(`el:${String(e.id)}`, { t: "el", kind, parent, v: rest });
     for (const r of (relationships as Obj[] | undefined) ?? []) {
+      for (const m of takeMarks(r, opts.toCompare)) onHolders.push([markKey(String(r.id), m), { t: "seen", rel: String(r.id), v: m }]);
       addAcks(`rel:${String(r.id)}`, takeAcks(r, opts.toCompare));
       rels.push([`rel:${String(r.id)}`, { t: "rel", owner: String(e.id), v: r }]);
     }
@@ -249,7 +274,7 @@ export function flatten(ws: Workspace, sc: Sidecar, decisions: Decision[] = [], 
       }
     }
   }
-  for (const [k, u] of acks) out.set(k, u);
+  for (const [k, u] of onHolders) out.set(k, u);
 
   const s = sidecarData(sc);
   for (const [k, v] of Object.entries(s)) {
@@ -320,6 +345,7 @@ export function unflatten(units: Units): { ws: Workspace; sc: Sidecar; decisions
   const viewObjs = new Map<string, { o: Obj; mode: string }>();
   const stickies = new Map<Obj, StoredSticky[]>();
   const acks = new Map<string, StoredAck[]>();
+  const marks = new Map<string, StoredMark[]>();
   const rels = new Map<string, Obj>();
   const sc: Obj = {};
   const tagGroups: Obj[] = [];
@@ -383,6 +409,9 @@ export function unflatten(units: Units): { ws: Workspace; sc: Sidecar; decisions
         else acks.set(u.holder, [structuredClone(u.v)]);
         break;
       }
+      case "seen":
+        marks.set(u.rel, [...(marks.get(u.rel) ?? []), structuredClone(u.v)]);
+        break;
       case "views":
         views[u.k] = u.v;
         break;
@@ -433,6 +462,10 @@ export function unflatten(units: Units): { ws: Workspace; sc: Sidecar; decisions
     rels.set(String(r.id), r);
     (owner.relationships as Obj[]).push(r);
   }
+  for (const [id, list] of marks) {
+    const r = rels.get(id);
+    if (r) putMarks(r, list); // the relationship is gone: what was checked for it goes with it
+  }
   for (const [holder, list] of acks) {
     const id = holder.slice(holder.indexOf(":") + 1);
     const o = holder === PROJECT_HOLDER ? top : holder.startsWith("el:") ? els.get(id) : holder.startsWith("rel:") ? rels.get(id) : viewObjs.get(id)?.o;
@@ -471,6 +504,8 @@ export function unitLabel(u: Unit): string {
       const id = u.holder.slice(u.holder.indexOf(":") + 1);
       return `Acknowledgement of "${ruleTitle(ruleOf(u.v.finding))}" on ${u.holder === PROJECT_HOLDER ? "the project" : u.holder.startsWith("view:") ? id : `"${id}"`}`;
     }
+    case "seen":
+      return `Contract check of ${contractWords(u.v)} on "${u.rel}"`;
     case "views":
       return `View settings "${u.k}"`;
     case "sc":

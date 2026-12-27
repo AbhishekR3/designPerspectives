@@ -334,7 +334,7 @@ const WITHOUT_WORDS: Record<WithoutName, string> = {
   library: "the library (the reference notes)",
   keycode: "key code",
   findings: "findings and acknowledgements",
-  contracts: "contract references",
+  contracts: "contracts, and what was checked of them",
 };
 
 const WITH_WORDS: Record<WithName, string> = {

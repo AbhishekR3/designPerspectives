@@ -96,6 +96,8 @@ function needs(u: Unit): string[] {
       return [`view:${u.view}`];
     case "ack":
       return u.holder === PROJECT_HOLDER ? [] : [u.holder];
+    case "seen":
+      return [`rel:${u.rel}`];
     default:
       return [];
   }
@@ -470,7 +472,7 @@ function settle(w: World, chosen: Chosen): Settled {
   }
   for (const [key, u] of placed) sides.set(key, u);
   for (const key of each("view")) follow(key);
-  for (const key of each("vel", "vrel", "stk", "ack", "style", "lay", "laymeta")) follow(key);
+  for (const key of each("vel", "vrel", "stk", "ack", "seen", "style", "lay", "laymeta")) follow(key);
 
   // Decisions stop naming what goes, unless the version without it names it all the same (removing an object leaves its decisions alone).
   for (const key of each("dec")) {
@@ -500,7 +502,8 @@ interface Lost {
 
 /**
  * The work of the draft that is lost, and of main the work on a diagram itself (a title, attached files). A sticky note or an
- * acknowledgement that main put on what the draft removed is told and not asked about: an apply takes it away as well.
+ * acknowledgement that main put on what the draft removed is told and not asked about: an apply takes it away as well. That a contract
+ * was checked for a line that is gone is no loss: nobody reads the contract there any more.
  */
 function lostWork(w: World, units: Units, gone: ReadonlySet<string>): Lost[] {
   const memo = new Map<string, string | null>();
@@ -1201,7 +1204,7 @@ function byUnit(cs: ChangeSet, before: Units, after: Units): Map<string, ObjectC
   for (const c of cs.elements) out.set(`el:${c.id}`, c);
   for (const c of cs.relationships) out.set(`rel:${c.id}`, c);
   for (const c of cs.flows) out.set(`view:${c.id}`, c);
-  for (const c of cs.settings) out.set(c.id, c); // its ID is the unit key
+  for (const c of [...cs.settings, ...cs.marks]) out.set(c.id, c); // its ID is the unit key
   for (const c of cs.stickies) out.set(`stk:${c.homeKey ?? ""}:${c.id}`, c);
   // A decision is reported by its number and an acknowledgement by its finding; their units are kept by file and by holder.
   const [decisions, acks] = [cs.decisions, cs.acks].map((list) => new Map(list.map((c) => [c.type === "decision" ? c.name : c.id, c])));

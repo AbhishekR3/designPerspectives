@@ -18,6 +18,7 @@
  * value of a tag group may have such a name and does match. Tags of lines hide nothing: a line is hidden through its ends.
  */
 
+import { contractFiles, coversMark, markKey, storedContracts, storedMarks } from "./contractData.js";
 import { elementTags, normpath, storedCodePaths } from "./modelEdits.js";
 import { parseKey } from "./diagrams.js";
 import { readStickies } from "./stickyData.js";
@@ -56,7 +57,12 @@ export interface HiddenSet {
   flows: ReadonlySet<string>;
   /** Sticky notes on something hidden, by ID. */
   notes: ReadonlySet<string>;
-  /** Code paths (`dp.code.paths` of elements and lines): those hidden parts hold, and those that visible parts hold in main as it is now. */
+  /**
+   * Marks that something of a contract was checked, by the key of their unit (`markKey`): those of a contract that no visible line has. So
+   * also one whose contract is gone, since nothing says whether a hidden line had it; `visibleEdit.ts` says what that means for an edit.
+   */
+  marks: ReadonlySet<string>;
+  /** Code paths (`dp.code.paths` of elements and lines, and the files of a line's contracts): those hidden parts hold, and those that visible parts hold in main as it is now. */
   code: { hidden: readonly string[]; open: readonly string[] };
 }
 
@@ -70,6 +76,7 @@ export const NOTHING_HIDDEN: HiddenSet = {
   decisions: new Set(),
   flows: new Set(),
   notes: new Set(),
+  marks: new Set(),
   code: { hidden: [], open: [] },
 };
 
@@ -215,16 +222,48 @@ export function hiddenBeside(version: VersionParts, rule: HideRule, main: Hidden
   const holds = (into: Set<string>, o: Element | Relationship): void => storedCodePaths(o).forEach((p) => into.add(p));
   for (const { el } of hidden) holds(closed, el);
   for (const { el } of seen) holds(open, el);
-  for (const { r } of lines) holds(relationships.has(r.id) ? closed : open, r);
+  for (const { r } of lines) {
+    const isHidden = relationships.has(r.id);
+    holds(isHidden ? closed : open, r);
+    // A name that no contract can have closes what it was meant to name, and opens nothing.
+    if (isHidden) for (const p of contractFiles(r)) closed.add(p);
+    else for (const { file } of storedContracts(r)) if (file) open.add(file);
+  }
   const code = everything ? { hidden: ["."], open: [] } : { hidden: [...closed].sort(), open: main ? main.code.open : [...open].sort() };
 
-  const made: HiddenSet = { key: "", everything, elements, relationships, ids, names, decisions, flows, notes, code };
+  const marks = fromOthers((h) => h.marks);
+  const made: HiddenSet = { key: "", everything, elements, relationships, ids, names, decisions, flows, notes, marks, code };
   for (const v of allViews(version.workspace)) {
     const all = hidesDiagram(made, v.key);
     for (const note of readStickies(v)) if (all || (note.on !== undefined && hidesObject(made, note.on))) notes.add(note.id);
   }
-  const said = [[...new Set(rule.cannotSee.map(asTag))], elements, relationships, names, decisions, flows, notes].map((x) => [...x].sort());
+  for (const key of marksNotSeen(lines, made)) marks.add(key);
+  const said = [[...new Set(rule.cannotSee.map(asTag))], elements, relationships, names, decisions, flows, notes, marks].map((x) => [...x].sort());
   return { ...made, key: sha1(JSON.stringify([everything, said, code])) };
+}
+
+/** The marks of these lines whose contract is on no line that is shown, or in a file that is closed. */
+function* marksNotSeen(lines: readonly { r: Relationship }[], hidden: HiddenSet): Generator<string> {
+  const marked = lines.map(({ r }) => ({ r, marks: storedMarks(r) })).filter((x) => x.marks.length);
+  if (!marked.length) return;
+  const closed = closesPath(hidden);
+  const shown = lines.flatMap(({ r }) =>
+    hidden.relationships.has(r.id)
+      ? []
+      : storedContracts(r)
+          .filter((c) => c.file === undefined || !closed(c.file))
+          .map((c) => ({ c, on: r.id })),
+  );
+  const byFile = new Map<string, typeof shown>();
+  for (const x of shown) {
+    const file = x.c.file ?? "";
+    const had = byFile.get(file);
+    if (had) had.push(x);
+    else byFile.set(file, [x]);
+  }
+  for (const { r, marks } of marked) {
+    for (const m of marks) if (hidden.relationships.has(r.id) || !byFile.get(m.file ?? "")?.some(({ c, on }) => coversMark(c, on, m, r.id))) yield markKey(r.id, m);
+  }
 }
 
 // ------------------------------------------------------------------ asking

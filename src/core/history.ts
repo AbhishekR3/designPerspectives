@@ -49,7 +49,7 @@ export function commitChange(project: string, models: GitModels, sha: string, si
   const was = parent ? models.at(parent) : null;
   const [before, after]: Snapshot[] = [was ?? empty(), at.present ? at : empty()];
   const cs = diffModels(sight ? seenSnapshot(sight, before!, at) : before!, sight ? seenSnapshot(sight, after!, was) : after!, parent ?? "empty");
-  const items: HistoryItem[] = [...cs.elements, ...cs.relationships, ...cs.flows, ...cs.decisions, ...cs.settings, ...cs.stickies, ...cs.acks]
+  const items: HistoryItem[] = [...cs.elements, ...cs.relationships, ...cs.flows, ...cs.decisions, ...cs.settings, ...cs.stickies, ...cs.acks, ...cs.marks]
     .slice(0, MAX_ITEMS)
     .map((c) => ({ type: c.type, name: c.name, change: c.change }));
   const out: HistoryChange = { project, parent, summary: cs.summary, items };

@@ -6,6 +6,7 @@ import { lineOffDiagram, onlyOffDiagram } from "./ghostText";
 import { CHANGE_COLORS, CHANGE_LABEL } from "../colourOverlays";
 import { fileChangeWords } from "../../../src/shared/codeChangeWords";
 import { conditionText } from "../../../src/shared/conditions";
+import { contractListText } from "../../../src/shared/contractText";
 import { accessListText } from "../../../src/shared/dataAccess";
 import {
   KIND_LABEL,
@@ -14,6 +15,7 @@ import {
   type AppState,
   type ChangeSet,
   type Condition,
+  type ContractRef,
   type DataAccess,
   type DiagramEdge,
   type DiagramNode,
@@ -28,6 +30,7 @@ const TYPE_LABEL: Record<string, string> = {
   decisions: "Decisions",
   stickies: "Sticky notes",
   acks: "Acknowledgements",
+  marks: "Contracts marked as checked",
   settings: "Settings",
 };
 
@@ -38,7 +41,7 @@ const TYPE_LABEL: Record<string, string> = {
  * `partial`: this person's role has a "Cannot see" list, so an empty list is not the same as no change.
  */
 export function ChangeList({ changes, onPick, partial = false }: { changes: ChangeSet; onPick?(c: ObjectChange): void; partial?: boolean }) {
-  const groups = (["elements", "relationships", "flows", "decisions", "stickies", "acks", "settings"] as const).filter((g) => changes[g]?.length);
+  const groups = (["elements", "relationships", "flows", "decisions", "stickies", "acks", "marks", "settings"] as const).filter((g) => changes[g]?.length);
   if (!groups.length && !changes.code.length)
     return (
       <p className="empty-note">
@@ -70,8 +73,9 @@ export function ChangeList({ changes, onPick, partial = false }: { changes: Chan
                     {c.fields.length > 0 && `: ${c.fields.map((f) => f.label.toLowerCase()).join(", ")}`}
                   </span>
                 </button>
-                {/* An acknowledgement, a preset and a rule have no panel of their own: the reason, or before and after, is shown here. */}
-                {(c.type === "acknowledgement" || (c.type === "setting" && c.kind === "rules")) && c.fields.map((f) => <FieldDiff key={f.field} f={f} />)}
+                {/* An acknowledgement, a mark, a preset and a rule have no panel of their own: the reason, the date, or before and after, is shown here. */}
+                {(c.type === "acknowledgement" || c.type === "mark" || (c.type === "setting" && c.kind === "rules")) &&
+                  c.fields.filter((f) => f.field !== "content").map((f) => <FieldDiff key={f.field} f={f} />)}
               </li>
             ))}
           </ul>
@@ -119,6 +123,7 @@ function kindLabel(c: ObjectChange): string {
   if (c.type === "decision") return `${DECISION_KIND_INFO[c.kind as DecisionKind]?.label ?? c.kind} decision`;
   if (c.type === "sticky") return "Sticky note";
   if (c.type === "acknowledgement") return "Acknowledgement";
+  if (c.type === "mark") return "Contract check";
   return "Setting";
 }
 
@@ -174,6 +179,7 @@ function fieldShown(f: FieldChange, v: unknown): string {
   if (f.field === "condition") return v ? conditionText(v as Condition) || "none" : "none";
   if (f.field === "impacts") return Array.isArray(v) ? impactWords(v as string[]) || "none" : show(v);
   if (f.field === "dataAccess") return Array.isArray(v) && v.length ? accessListText(v as DataAccess[]) : "none";
+  if (f.field === "contracts") return contractListText(Array.isArray(v) ? (v as ContractRef[]) : []);
   return show(v);
 }
 
