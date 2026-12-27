@@ -595,8 +595,10 @@ export function objectExcerpts(code: CodeSource, intake: Pick<Intake, "mustNotOp
     if (ranges.length) first.unsent = { after, ranges };
   }
   if (walked > walkLimit) leftOut.push({ path: "(more files)", reason: `the folders hold more than ${walkLimit} entries; only the first were looked at` });
-  // What was asked for by name, then what a search found, then the others in the order of their rank.
-  entries.splice(asked, 0, ...slots.map((x) => x.entry));
+  // What was asked for by name, then what a search found (file by file, by the best piece of each, and in a file from top to bottom), then the
+  // others in the order of their rank.
+  const byFile = [...new Set(slots.map((x) => x.rel))].flatMap((rel) => foundIn(rel).sort((x, y) => x.from - y.from));
+  entries.splice(asked, 0, ...byFile.map((x) => x.entry));
   return { entries, leftOut };
 }
 
