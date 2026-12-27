@@ -10,6 +10,7 @@ import { initProject } from "../../src/core/project.js";
 import { hashPassword, usersPath, writeUsers } from "../../src/core/users.js";
 import { createHubApp, HUB_FILE, readHubFile } from "../../src/server/hub.js";
 import type { ServerOptions } from "../../src/server/app.js";
+import { ONLY_INSIDE_HUB } from "../../src/shared/codeFolderWords.js";
 import type { HubProjectSettings } from "../../src/shared/types.js";
 import { initRepo, ownGitWorld, put } from "./commitFixture.js";
 import { Client, ok, TEST_HASH, testPassword, tmpDir } from "./helpers.js";
@@ -24,7 +25,7 @@ afterEach(async () => {
 const real = (p: string): string => fs.realpathSync.native(p);
 const SHOP = "/api/hub/projects/shop";
 const SETTINGS = `${SHOP}/settings`;
-const ONLY_INSIDE = "From another computer only a folder inside the hub can be chosen.";
+const ONLY_INSIDE = ONLY_INSIDE_HUB;
 
 /** A hub with "shop", "bank" and a catalog, and code folders in it. */
 function hubDir(shop: Record<string, unknown> = {}): string {

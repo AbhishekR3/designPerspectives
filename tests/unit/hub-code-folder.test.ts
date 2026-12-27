@@ -11,6 +11,7 @@ import { initProject } from "../../src/core/project.js";
 import { removalPlan } from "../../src/core/projectRemoval.js";
 import { acceptHubCode, codeFromHub, createHubApp, HUB_FILE, HubError, readHubFile, writeHubFile } from "../../src/server/hub.js";
 import type { ServerOptions } from "../../src/server/app.js";
+import { ONLY_INSIDE_HUB } from "../../src/shared/codeFolderWords.js";
 import type { HubInfo, HubProjectSettings, ProjectRemovalPreview } from "../../src/shared/types.js";
 import { accept, git, hook, initRepo, ownGitWorld, put } from "./commitFixture.js";
 import { Client, ok, ROLE_USERS, tmpDir, writeTestUsers } from "./helpers.js";
@@ -65,7 +66,7 @@ const SHOP = "/api/hub/projects/shop";
 const settings = async (c: Client): Promise<HubProjectSettings> => ok(c.get(SETTINGS));
 const files = async (c: Client, at = ""): Promise<string[]> => (await ok(on(c, "shop").get("/api/code/tree", { path: at }))).entries.map((e: { path: string }) => e.path);
 const problemOf = async (c: Client): Promise<string | undefined> => ((await ok(c.get("/api/hub"))) as HubInfo).projects.find((p) => p.id === "shop")?.codeProblem;
-const ONLY_INSIDE = "From another computer only a folder inside the hub can be chosen.";
+const ONLY_INSIDE = ONLY_INSIDE_HUB;
 const FOR_OTHERS = "The code folder of this project cannot be used. Someone who runs the hub can fix it in the project's settings.";
 
 describe("hub.json", () => {
@@ -501,8 +502,8 @@ describe("a new project", () => {
       [here, { path: "code/inner" }, 422, /is in, or holds, the code folder of the project "shop"/],
       [here, { codeRoot: "bank" }, 422, /project "bank"/],
       [here, { codeRoot: "code/web" }, 409, /uses this code folder too/],
-      [far, { codeRoot: repo }, 403, /^From another computer/],
-      [c, { codeRoot: repo }, 403, /^From another computer/],
+      [far, { codeRoot: repo }, 403, /^Only a folder inside the hub can be chosen here\./],
+      [c, { codeRoot: repo }, 403, /^Only a folder inside the hub can be chosen here\./],
     ] as const) {
       const r = await add(x, body);
       expect(r.status, `${JSON.stringify(body)} ${r.text}`).toBe(status);

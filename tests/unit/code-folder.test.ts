@@ -21,6 +21,7 @@ import {
   type CodeProject,
   type HubPlaces,
 } from "../../src/core/codeFolder.js";
+import { ONLY_INSIDE_HUB } from "../../src/shared/codeFolderWords.js";
 import { confirmedFolder, confirmFolder, forgetFolder, namedFolder } from "../../src/core/codeFolderRecord.js";
 import { keyDir } from "../../src/core/credentials.js";
 import { ModelError } from "../../src/core/modelEdits.js";
@@ -369,7 +370,7 @@ describe("choosing a folder", () => {
         p,
       ).toEqual([]);
     }
-    expect([...said]).toEqual(["From another computer only a folder inside the hub can be chosen."]);
+    expect([...said]).toEqual([ONLY_INSIDE_HUB]);
     // A link in the hub that leads out is outside too.
     fs.symlinkSync(repo, path.join(hub.dir, "way-out"));
     expect(() => chooseCodeFolder(hub, "shop", "way-out", false)).toThrow(OnlyInsideHub);

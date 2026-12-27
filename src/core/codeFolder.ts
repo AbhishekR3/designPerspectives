@@ -26,6 +26,7 @@ import { ModelError } from "./modelEdits.js";
 import { ARCH_DIR, PACKAGE_ROOT } from "./project.js";
 import { insideFolder, nameInside } from "./projectRemoval.js";
 import { hubReferencePath } from "./reference.js";
+import { ONLY_INSIDE_HUB } from "../shared/codeFolderWords.js";
 import { caseInsensitiveDisk, isHidden, ONE_LINE_BAD, realLoose } from "./util.js";
 
 /** What this module knows of a hub: its folder, its users file, and the projects and the catalog as `hub.json` lists them. */
@@ -66,10 +67,10 @@ export const NOT_CONFIRMED = "Nobody has confirmed this folder on the computer t
 /** What a person without `hub.admin` gets for every problem on the home page. */
 export const CODE_OFF_FOR_OTHERS = "The code folder of this project cannot be used. Someone who runs the hub can fix it in the project's settings.";
 
-/** A request from another computer asked for a folder outside the hub. The message says nothing about the folder. */
+/** A request that dp cannot tell from one of another computer asked for a folder outside the hub. The message says nothing about the folder. */
 export class OnlyInsideHub extends Error {
   constructor() {
-    super("From another computer only a folder inside the hub can be chosen.");
+    super(ONLY_INSIDE_HUB);
   }
 }
 
