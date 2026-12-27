@@ -8,9 +8,10 @@
 
 import { accessWords } from "../shared/dataAccess.js";
 import { CONDITION_FLAG_MAX, CONDITION_TEXT_MAX, CONDITION_VALUE_MAX, conditionText } from "../shared/conditions.js";
-import { accessOf, buildIndex, CODE_FROM_KEY, CODE_KEY, CODE_TO_KEY, conditionOf, elementSummary, getJson, OWNER_KEY, getProps, splitTech, type Index } from "../core/modelEdits.js";
+import { accessOf, buildIndex, CODE_FROM_KEY, CODE_KEY, CODE_TO_KEY, conditionOf, elementSummary, elementTags, getJson, OWNER_KEY, getProps, splitTech, type Index } from "../core/modelEdits.js";
 import type { Sidecar } from "../core/designPerspectivesFile.js";
 import type { Kind, Relationship, Workspace } from "../core/workspace.js";
+import { shownOwner } from "../shared/owner.js";
 import { saysNothing } from "../shared/text.js";
 import { isStars, withoutPerson } from "../shared/characteristics.js";
 import { isObj } from "../core/util.js";
@@ -221,8 +222,22 @@ export function objectText(ws: Workspace, sc: Sidecar | null, id: string, sectio
   return asLines(out);
 }
 
-/** A computed diagram as text: what it shows, its boxes and its lines (as the lens shows them). Notes go in the notes block (`packNotes.ts`). */
-export function diagramText(d: Diagram, lens: { sections?: readonly string[]; showTechnology?: boolean; showDescriptions?: boolean } = {}, ws?: Workspace): string {
+/**
+ * Whose an element is, for a review: its own owner, else the one its panel shows and whose that is (MOD-18), else that nobody is named.
+ * "" for a person without one: a person belongs to no team.
+ */
+export function ownerWords(idx: Index, id: string): string {
+  const way = idx.ancestors(id).map((a) => ({ id: a, name: idx.el(a).name, owner: getProps(idx.el(a))[OWNER_KEY] ?? "", parentId: idx.parentOf(a) }));
+  const { owner, from } = shownOwner(new Map(way.map((e) => [e.id, e])), id);
+  if (!owner) return idx.kindOf(id) === "person" ? "" : "none";
+  return from ? `none of its own; ${KIND_LABEL[idx.kindOf(from.id)]} ${from.id} ${q(from.name)}, which it is in, has ${q(oneLine(owner, 200))}` : q(oneLine(owner, 200));
+}
+
+/**
+ * A computed diagram as text: what it shows, its boxes and its lines (as the lens shows them). Notes go in the notes block (`packNotes.ts`).
+ * `owners`: the owner and the tags of each box too (the reviews, Wave 11).
+ */
+export function diagramText(d: Diagram, lens: { sections?: readonly string[]; showTechnology?: boolean; showDescriptions?: boolean; owners?: boolean } = {}, ws?: Workspace): string {
   const tech = lens.showTechnology !== false;
   const desc = lens.showDescriptions !== false;
   const show = new Set(lens.sections ?? []);
@@ -233,6 +248,7 @@ export function diagramText(d: Diagram, lens: { sections?: readonly string[]; sh
     const needed = neededOfSystem(elementSummary(buildIndex(ws), d.boundary.id).characteristics);
     if (needed) out.push(`Needed stars of ${d.boundary.id} (a container inside it takes those it has no "target" of its own for): ${needed}`);
   }
+  const owned = lens.owners && ws ? buildIndex(ws) : null;
   out.push("", "Boxes:");
   for (const n of d.nodes) {
     const parts = [`- ${n.kind} ${n.id} ${q(n.name)}`];
@@ -242,6 +258,12 @@ export function diagramText(d: Diagram, lens: { sections?: readonly string[]; sh
     if (desc && n.description) parts.push(`: ${oneLine(n.description)}`);
     if (n.filePath) parts.push(`file ${n.filePath}`);
     out.push(parts.join(" "));
+    if (owned?.elements.has(n.id)) {
+      const owner = ownerWords(owned, n.id);
+      const tags = Object.entries(elementTags(owned.el(n.id)));
+      if (owner) out.push(`  owner: ${owner}`);
+      if (tags.length) out.push(`  tags: ${tags.map(([g, v]) => `${g}=${v}`).join(", ")}`);
+    }
     if (show.has("characteristics") && n.characteristics?.length)
       out.push(
         `  characteristics: ${withoutPerson(n.characteristics)

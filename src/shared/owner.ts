@@ -14,7 +14,7 @@
  *
  * Shown only, never stored. The stored owner stays as it is wherever dp reads it (the diff, backtracking, BMO packs, the
  * export report, multi-select, `--without owners`), so changing a parent's owner changes what its children show and writes
- * nothing for them.
+ * nothing for them. A review of BMO's also tells the owner shown, marked as taken from the parent (`ownerWords`, modelText.ts).
  */
 
 import type { ElementSummary } from "./types.js";
