@@ -176,3 +176,34 @@ test.describe("the chat, with a value hidden in an attached file", () => {
     expect(await card(page).evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
   });
 });
+
+test("another object or flow step in the details panel: its name is in view; a change of the same object leaves the panel where it is", async ({ page }) => {
+  const panel = page.getByTestId("panel");
+  const top = () => panel.evaluate((e) => e.scrollTop);
+  const scrollDown = async () => {
+    await panel.evaluate((e) => e.scrollTo(0, 500));
+    expect(await top()).toBe(500);
+  };
+  await openDiagram(page, KEY);
+  await node(page, "payments-service").click();
+  await expect(page.getByTestId("field-name")).toHaveValue("Payments Service");
+  await scrollDown();
+  // A change of the same object: the panel stays.
+  await page.getByTestId("palette").hover();
+  await page.evaluate(() => fetch("/api/elements/payments-service", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ owner: "Payments team" }) }));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByTestId("field-owner")).toHaveValue("Payments team");
+  expect(await top()).toBe(500);
+  // Another object: its name is in view.
+  await node(page, "session-cache").click();
+  await expect(page.getByTestId("field-name")).toHaveValue("Session Cache");
+  await expect(page.getByTestId("field-name")).toBeInViewport();
+  expect(await top()).toBe(0);
+  // The next step of a flow: what it says stands at the top.
+  await openDiagram(page, "flow-make-a-payment");
+  await page.getByTestId("step-next").click();
+  await expect(page.getByTestId("step-counter")).toHaveValue("0");
+  await scrollDown();
+  await page.getByTestId("step-next").click();
+  await expect.poll(top).toBe(0);
+});

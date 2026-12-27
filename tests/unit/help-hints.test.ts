@@ -1,5 +1,6 @@
 /** The help card's hints in a static export: only those whose needs the page meets, and the overlay hint names only the overlays it has. */
 
+import fs from "node:fs";
 import { describe, expect, it } from "vitest";
 import { BUILTIN_LENSES } from "../../src/core/designPerspectivesFile.js";
 import { HELP_HINTS, SHORTCUT_HINTS, TESTING_SHORTCUT_HINTS, hintsFor, hintText, overlayHintText, type HintNeed } from "../../src/shared/helpHints.js";
@@ -21,6 +22,12 @@ describe("hints by what the page has", () => {
     expect(keys).toContain("hint-key-search");
     for (const id of ["hint-key-checklist", "hint-key-rename", "hint-key-delete", "hint-key-copy-paste", "hint-key-undo-redo"]) expect(keys, id).not.toContain(id);
     expect(ids(TESTING_SHORTCUT_HINTS, has)).toEqual([]);
+  });
+
+  it("the hint about your own agent names the fold the reply goes into as the page does", () => {
+    const label = "or paste the answer here";
+    expect(fs.readFileSync("ui/src/common/BmoHandoff.tsx", "utf-8")).toContain(`"${label}"`);
+    expect(HELP_HINTS.find((h) => h.id === "hint-own-agent")!.text).toContain(`A chat app: copy the prompt, then open “${label}” and paste the reply.`);
   });
 
   it("speaks of editing only where something can be edited", () => {

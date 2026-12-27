@@ -68,6 +68,22 @@ describe("code edits in a draft", () => {
     expect(read(dir, "sample_code/api/email_sender.py")).not.toBeNull();
   });
 
+  it("a file that only left or joined the model is not removed or added: the change says that it is the mapping", async () => {
+    const dir = demoDir();
+    const c = client(dir);
+    const { id } = await ok(c.post("/api/drafts", { title: "No mails" }));
+    const d = c.at(`draft:${id}`);
+    await ok(d.delete("/api/elements/e-mail-component"));
+    await ok(d.patch("/api/elements/security-component", { codePaths: ["sample_code/api/email_sender.py"] }));
+    const byOwner = async () => Object.fromEntries((await ok(c.at(`draft:${id}`, "base").get("/api/changes"))).code.map((x: any) => [x.ownerId, x.files]));
+    const files = await byOwner();
+    expect(files["e-mail-component"]).toEqual([{ path: "sample_code/api/email_sender.py", change: "removed", mapping: true }]);
+    expect(files["security-component"]).toContainEqual({ path: "sample_code/api/email_sender.py", change: "added", mapping: true });
+    // The draft plans to delete the file: now it is removed.
+    await ok(d.delete("/api/code/file?path=sample_code/api/email_sender.py"));
+    expect((await byOwner())["e-mail-component"]).toEqual([{ path: "sample_code/api/email_sender.py", change: "removed" }]);
+  });
+
   it("a new planned file can be mapped to an element in one call, both or neither", async () => {
     const dir = demoDir();
     const c = client(dir);
@@ -169,6 +185,24 @@ describe("coding plan", () => {
       expect(noRepo.status, noRepo.stdout).toBe(2);
       expect(noRepo.stderr).toContain("Cannot check");
     }
+  });
+
+  it("a new external system, or a person, is connected to and not built", async () => {
+    const c = client(demoDir());
+    const { id } = await ok(c.post("/api/drafts", { title: "Provider" }));
+    const d = c.at(`draft:${id}`);
+    const { id: provider } = await ok(d.post("/api/elements", { kind: "softwareSystem", name: "Third-party Provider", external: true }));
+    const { id: auditor } = await ok(d.post("/api/elements", { kind: "person", name: "Auditor" }));
+    const { id: own } = await ok(d.post("/api/elements", { kind: "softwareSystem", name: "Archive" }));
+    await ok(d.post("/api/relationships", { sourceId: "payments-service", destinationId: provider, description: "Looks up banks with" }));
+    const plan = await ok(c.get(`/api/drafts/${id}/plan`));
+    const item = (pid: string) => plan.items.find((i: any) => i.id === `el:${pid}:add`);
+    expect(item(provider)).toMatchObject({ kind: "model", status: "info", title: 'New external software system "Third-party Provider": connected to, not built here' });
+    expect(item(auditor)).toMatchObject({ kind: "model", status: "info", title: 'New person "Auditor": connected to, not built here' });
+    expect(item(own)).toMatchObject({ kind: "build", title: 'Build the software system "Archive"' });
+    // The work is the line to it.
+    expect(plan.items.find((i: any) => i.kind === "connect").title).toBe("Connect Payments Service → Third-party Provider: Looks up banks with");
+    expect(plan.markdown).not.toContain('Build the software system "Third-party Provider"');
   });
 
   it("checks against the code without the project's own folders: a code path into them reads as missing, whatever is there", async () => {

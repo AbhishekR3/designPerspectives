@@ -626,11 +626,12 @@ export function diffCode(ia: Index, ib: Index, code: CodePair): CodeChange[] {
     const sb = new Set(fb);
     for (const f of [...fa, ...fb]) covered.add(f);
     const files: CodeChange["files"] = [];
+    const mapping = (other: CodeSource, f: string) => (other.kind(f) === "file" ? { mapping: true as const } : {});
     for (const f of fb) {
-      if (!sa.has(f)) files.push({ path: f, change: "added" });
+      if (!sa.has(f)) files.push({ path: f, change: "added", ...mapping(code.before, f) });
       else if (hash(code.before, hashA, f) !== hash(code.after, hashB, f)) files.push({ path: f, change: "changed" });
     }
-    for (const f of fa) if (!sb.has(f)) files.push({ path: f, change: "removed" });
+    for (const f of fa) if (!sb.has(f)) files.push({ path: f, change: "removed", ...mapping(code.after, f) });
     const key = (e: [string, string]) => `${e[0]}\u0000${e[1]}`;
     const ea = new Map(importsAmong(readA, fa).map((e) => [key(e), e]));
     const eb = new Map(importsAmong(readB, fb).map((e) => [key(e), e]));

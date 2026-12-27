@@ -1885,7 +1885,8 @@ export interface CodeChange {
   ownerType: "element" | "relationship" | "none";
   ownerName: string;
   homeKey: string | null;
-  files: { path: string; change: "added" | "changed" | "removed" }[];
+  /** `mapping`: the file is in both versions; only the code path that leads to it came (`added`) or went (`removed`). */
+  files: { path: string; change: "added" | "changed" | "removed"; mapping?: true }[];
   imports: { from: string; to: string; change: "added" | "removed" }[];
 }
 

@@ -90,7 +90,7 @@ export const HELP_HINTS: HelpHint[] = [
   {
     id: "hint-own-agent",
     needs: "bmo",
-    text: "Your own agent: when BMO needs an LLM, choose Use my own agent or chat app, press Write the files, then give your agent the one line from Copy the one line. A coding agent in this folder: paste the line. A chat app: copy the prompt, paste the reply into or paste the answer. dp checks the answer before showing it.",
+    text: "Your own agent: when BMO needs an LLM, choose Use my own agent or chat app, press Write the files, then give your agent the one line from Copy the one line. A coding agent in this folder: paste the line. A chat app: copy the prompt, then open “or paste the answer here” and paste the reply. dp checks the answer before showing it.",
   },
   { id: "hint-decisions-adr", text: "Decisions (architecture decision records, ADRs) are on the Decisions page." },
   {

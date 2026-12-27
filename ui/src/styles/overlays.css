@@ -20,8 +20,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A fixed width, not a share in it: the row of bars then counts 360 px for the card whatever its text, and the tools stay in one place through a flow. */
 .flow-card {
-  width: min(360px, 100%);
+  width: 360px;
+  max-width: 100%;
   padding: 10px;
   display: flex;
   flex-direction: column;

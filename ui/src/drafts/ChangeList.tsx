@@ -17,6 +17,9 @@ const TYPE_LABEL: Record<string, string> = {
   settings: "Settings",
 };
 
+/** A file that is in both versions, when only its place in the model came or went. */
+const FILE_MAPPING: Record<string, string> = { added: "mapped now (the file was there)", removed: "not mapped any more (the file stays)" };
+
 /**
  * Every change, grouped by type. Clicking one opens the diagram that shows it (a decision: the decision).
  * `partial`: this person's role has a "Cannot see" list, so an empty list is not the same as no change.
@@ -81,7 +84,7 @@ export function ChangeList({ changes, onPick, partial = false }: { changes: Chan
                   <span className="dot" style={{ background: CHANGE_COLORS.inner }} />
                   <span className="change-name">{c.ownerName}</span>
                   <span className="muted small">
-                    {c.files.map((f) => `${f.path.split("/").pop()} ${CHANGE_LABEL[f.change].toLowerCase()}`).join(", ")}
+                    {c.files.map((f) => `${f.path.split("/").pop()} ${f.mapping ? FILE_MAPPING[f.change] : CHANGE_LABEL[f.change].toLowerCase()}`).join(", ")}
                     {c.imports.length > 0 && ` · ${c.imports.length} import${c.imports.length === 1 ? "" : "s"} ${[...new Set(c.imports.map((i) => i.change))].join("/")}`}
                   </span>
                 </button>
@@ -187,14 +190,14 @@ function show(v: unknown): string {
 export function GhostPanel({ node, edge, change, against }: { node?: DiagramNode; edge?: DiagramEdge; change?: ObjectChange; against: string }) {
   return (
     <div className="panel-body" data-testid="ghost-panel">
-      <div className="panel-kind">{node ? KIND_LABEL[node.kind] : "Relationship"} · not in this version</div>
+      <div className="panel-kind">
+        {node ? KIND_LABEL[node.kind] : "Relationship"} · {change?.change === "removed" ? "not in this version" : "not on this diagram any more"}
+      </div>
       <h2 className="panel-title">{node ? node.name : edge?.description || "Relationship"}</h2>
       {node?.description && <p>{node.description}</p>}
       {(node?.technologies.length ?? 0) > 0 && <p className="muted small">{node!.technologies.join(", ")}</p>}
       <p className="muted small">
-        {change?.change === "removed"
-          ? `Removed: it exists in ${against} but not in the version you are looking at.`
-          : `Not on this diagram any more (it is still in the model, shown on another diagram).`}
+        {change?.change === "removed" ? `Removed: it exists in ${against} but not in the version you are looking at.` : `It is still in the model, and shown on another diagram.`}
       </p>
     </div>
   );

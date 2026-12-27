@@ -344,6 +344,8 @@ function localLinkInfos(main: Project): string[] {
 // ------------------------------------------------------------------ dp diff
 
 const SIGN: Record<string, string> = { added: "Added", changed: "Changed", removed: "Removed" };
+/** A file that is in both versions, when only its place in the model came or went. */
+const FILE_MAPPING: Record<string, string> = { added: "Mapped now (the file was there)", removed: "Not mapped any more (the file stays)" };
 const KIND: Record<string, string> = { person: "Person", softwareSystem: "Software system", container: "Container", component: "Component" };
 
 /** Text for one Markdown table cell, at most `max` characters of it. Every kind of line break is a space: one would end the row. */
@@ -406,7 +408,7 @@ export function diffMarkdown(cs: ChangeSet, before: Snapshot, after: Snapshot, b
     return out.join("\n") + "\n";
   }
   out.push(
-    `**${s.added} added · ${s.changed} changed · ${s.removed} removed**${s.code ? ` · ${s.code} code file${s.code === 1 ? "" : "s"}` : ""}${s.layout ? ` (and ${s.layout} layout changes)` : ""}`,
+    `**${s.added} added · ${s.changed} changed · ${s.removed} removed**${s.code ? ` · ${s.code} code file${s.code === 1 ? "" : "s"}` : ""}${s.layout ? ` (and ${s.layout} layout change${s.layout === 1 ? "" : "s"})` : ""}`,
     "",
   );
   if (commentLine) out.push(commentLine, "");
@@ -470,7 +472,7 @@ export function diffMarkdown(cs: ChangeSet, before: Snapshot, after: Snapshot, b
   }
   if (cs.code.length) {
     out.push("### Code", "", "Files behind objects mapped to code (`dp.code.paths`).", "", "| Object | File | Change |", "|---|---|---|");
-    for (const c of cs.code) for (const f of c.files) out.push(`| ${cell(c.ownerName)} | \`${cell(f.path)}\` | ${SIGN[f.change]} |`);
+    for (const c of cs.code) for (const f of c.files) out.push(`| ${cell(c.ownerName)} | \`${cell(f.path)}\` | ${f.mapping ? FILE_MAPPING[f.change] : SIGN[f.change]} |`);
     const imports = cs.code.flatMap((c) => c.imports.map((i) => ({ ...i, owner: c.ownerName })));
     if (imports.length) {
       out.push("", "| Object | Import | Change |", "|---|---|---|");
