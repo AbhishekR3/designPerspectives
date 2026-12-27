@@ -32,6 +32,7 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 |      |                                   | Research                | PRO-09                                 |
 |      |                                   | Releases                | PRO-11                                 |
 |      |                                   | Sharing                 | PRO-18, PRO-24                         |
+|      |                                   | Coding agents           | PRO-12                                 |
 | STK  | Stack, files and repo layout      | Stack and delivery      | STK-01                                 |
 |      |                                   | Model file format       | STK-04                                 |
 | MOD  | Model and diagrams                | Model structure         | MOD-02, MOD-05, MOD-16, MOD-17, MOD-18, MOD-19, MOD-20 |
@@ -67,6 +68,7 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 | Entry          | What is not built                                                                                                                                                                                                                                                                                                                                                                                               |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | PRO-18         | The static export as a single file (Wave 21b); `--with` for attachments, code, import review and BMO runs (refused until their waves)                                                                                                                                                                                                                                                                            |
+| PRO-12         | The MCP server (Wave 36)                                        |
 | CAN-04         | Box colours in the multi-selection panel, as one undo step (before the waves)                                                                                                                                                                                                                                                                                                                                   |
 | CAN-11         | One shared guard that warns before unsaved work is lost (before the waves)                                                                                                                                                                                                                                                                                                                                      |
 | REC-07         | The files themselves in the static export, `--with attachments` (Wave 21b) |
@@ -141,6 +143,14 @@ A trade-off is written only when it is worth knowing for developing or using dp,
 - Non-Technical Notes:
   - A spreadsheet shows a cell that starts with `=` as text. There is no way to read a CSV back into the model.
 
+## Coding agents
+
+### PRO - 12 - A person's coding agent reads the model over MCP and proposes changes as drafts
+
+- Decision: from 1.0.0, dp is an MCP server. A coding agent reads the model and proposes changes only into a draft, which a person applies. It works for one project and for a hub, on the person's own computer.
+- Why: the agent that writes the code can use the architecture and its decisions while it works.
+- Technical Notes:
+  - Not built ([Wave 36](waves/wave-36-mcp.md)). What it offers, how it is guarded and whether dp is also an MCP client are open (OQ-PRO-3).
 
 # STK - Stack, files and repo layout
 
