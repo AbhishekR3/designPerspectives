@@ -523,8 +523,8 @@ repository** and commits and pushes only after one OK, which counts for both, on
 (`hub.admin`) presses **Accept these programs** in a browser on that computer (while `dp serve` answers that
 computer alone, without `--allow-host`), or someone runs `dp commit --accept-programs` there. dp asks again only
 when they change. Scripts inside the project that a hook calls are not covered. So the OK counts only for a
-person with `hub.admin` who asks from that computer (with sign-in off, you); tick **Also for commits asked for from
-another computer, or by someone without the permission to run the hub** (or add `--also-elsewhere`) to allow the
+person with `hub.admin` who asks from that computer (with sign-in off, you); tick **Also for commits and pushes asked for
+from another computer, or by someone without the permission to run the hub** (or add `--also-elsewhere`) to allow the
 others too. git signs with your key only for that same person there
 (and for `dp commit`). While `dp serve` can be reached from other computers, nobody counts as asking from that one.
 
@@ -554,9 +554,10 @@ when you ask, never with force, and it never pulls, fetches, merges or rebases. 
 **Where things stand.** On **History**, each project in git has a line: "No remote is set, so dp does
 not push this history.", or what is not pushed yet "as of the last push or pull", with the last push. dp asks the remote only when
 you press **Push…** or **Test connection**, so the line says what git last knew. After a change of the address it
-says "Nothing was pushed from here yet." until dp or git hears from the new address: a push, **Push…**, **Test connection** or a fetch. Everyone who may open the project
+says "Nothing was pushed from here yet." until dp or git hears from the new address: a push, **Push…**, **Test connection** or a fetch. (An address that was changed with git itself has to be accepted first.) Everyone who may open the project
 sees these counts, unless their role [cannot see everything](#what-a-role-cannot-see); the address is shown to people who may push or accept it. A repository that holds several projects
-has one line. With all projects shown, a repository with nothing to push and nothing waiting has no line.
+has one line. With all projects shown, a repository with nothing to push and nothing waiting has no line: choose its
+project to set a remote there.
 
 **Set the remote.** Press **Set remote…** (or **Change remote…**) and type the **Address**: `https://host/path`,
 `ssh://user@host/path` or `user@host:path`. An address must not hold a password or a token. A local folder is not
@@ -575,8 +576,9 @@ address per repository, in `git-remotes-accepted.json` next to its key file, so 
 **Push.** **Push…** first asks the remote what a push would send. It shows the address and the branch, the number of
 commits, the newest 20, and how many change something outside `architecture/`. A push sends all of them: in a
 repository that also holds code, the code commits go too. Press **Push N commits** (**Push the branch** when the remote has the commits already, on another branch). If something changed after the
-dialog looked, dp says so and looks again. The repository's `pre-push` hook runs. **Test connection** in the remote
-dialog (with `push`, for the accepted address) makes the same look. An answer does not show that a push will be
+dialog looked, dp says so and looks again. The repository's `pre-push` hook runs. You can close the dialog while
+dp pushes: the push goes on, and a notice says how it ended. **Test connection** in the remote
+dialog (with `push`, for the accepted address and the token that is set) makes the same look. An answer does not show that a push will be
 taken: a remote that anyone may read answers without a sign-in.
 
 **From the terminal.** `dp push [PATH]` prints the address, the branch and the commits, then pushes. It asks `[y/N]`
