@@ -64,10 +64,12 @@ describe("after a change outside dp", () => {
   it("says that the apply cannot be undone any more, and where the copy is while there is one", () => {
     const what = 'the apply of draft "Plan"';
     const first = 'Files of the model were changed outside dp, so the apply of draft "Plan" cannot be undone here any more.';
-    expect(lostApplyText({ what, copy: null, at: 1 })).toBe(first);
-    expect(lostApplyText({ what, copy: ".dp/trash/apply-3", at: 1 })).toBe(
+    expect(lostApplyText({ what, before: 0, copy: null, at: 1 })).toBe(first);
+    expect(lostApplyText({ what, before: 0, copy: ".dp/trash/apply-3", at: 1 })).toBe(
       `${first}\nA copy of what it took away is in .dp/trash/apply-3. The file apply.json there says how to bring it back by hand.`,
     );
+    expect(lostApplyText({ what, before: 1, copy: null, at: 1 })).toContain('so the apply of draft "Plan" and 1 apply before it cannot be undone');
+    expect(lostApplyText({ what, before: 2, copy: null, at: 1 })).toContain("and 2 applies before it cannot");
   });
 });
 
@@ -78,8 +80,8 @@ describe("in the Apply dialog", () => {
     expect(undoBefore(true, false)).toContain("The draft is not deleted.");
   });
   it("says that only the last applies can bring a draft back that goes", () => {
-    for (const code of [true, false]) expect(undoBefore(false, code)).toMatch(new RegExp(` and this is one of the last ${APPLIES_KEPT} applies\\.$`));
-    expect(undoBefore(true, false)).toMatch(/as long as dp keeps running\.$/); // it stays
+    for (const code of [true, false]) expect(undoBefore(false, code)).toMatch(new RegExp(`no file of the model is changed outside dp, and this is one of the last ${APPLIES_KEPT} applies\\.$`));
+    expect(undoBefore(true, false)).toMatch(/as long as dp keeps running and no file of the model is changed outside dp\.$/); // it stays
   });
   it("says why only the model will come back", () => {
     expect(undoModelOnly(".dp/trash must be a plain folder")).toBe("Undo will bring back the model and the comments, not the draft or the code files: .dp/trash must be a plain folder.");

@@ -412,7 +412,10 @@ export function useModel(p: {
   const tell = useCallback((dir: "undo" | "redo", applied: UndoneApply, had: AppState["drafts"], now: AppState | null) => {
     if (left.current) return;
     const report = historyReport(dir, applied);
-    if (!report.stays) return notify.info(report.text);
+    if (!report.stays) {
+      notify.clearReport(); // an undo that ended meanwhile said the opposite
+      return notify.info(report.text);
+    }
     // The draft that came back is the one that was not there before.
     const back = report.offersDraft ? now?.drafts.find((d) => d.title === applied.title && !had.some((h) => h.id === d.id)) : undefined;
     notify.report(report.text, back && { label: "Open the draft", run: () => p.openDraft.current(back.id) });
@@ -420,8 +423,10 @@ export function useModel(p: {
   }, []);
 
   /** Undo or redo the last edit of this model version. */
+  const steps = useRef({ asked: 0, applied: 0 });
   const doHistory = useCallback(
     async (dir: "undo" | "redo") => {
+      const step = ++steps.current.asked;
       ++epoch.current;
       inFlight.current++;
       setEdits((n) => n + 1);
@@ -438,6 +443,7 @@ export function useModel(p: {
           // A star that was refused changed nothing: what the person saw is gone already, and an undo would take back the edit before it.
           if (dir === "undo" && !stored) return;
           applied = (await (dir === "undo" ? api.undo(at) : api.redo(at))).applied;
+          if (applied) steps.current.applied = step;
           if (!left.current && errorsSoFar() === before) setError(null);
         } catch (e) {
           setError(errorMessage(e));
@@ -445,7 +451,8 @@ export function useModel(p: {
         let now = await refresh().catch(() => null);
         // A step taken right after this one took over the reload: the drafts are asked for apart, for the button of the notice.
         if (applied && !now && !left.current) now = await api.state().catch(() => null);
-        if (applied) tell(dir, applied, had, now);
+        // A later step about an apply says how it stands now.
+        if (applied && steps.current.applied === step) tell(dir, applied, had, now);
       } finally {
         endFlight();
       }
@@ -497,7 +504,7 @@ export function useModel(p: {
           try {
             await endComparison();
             if (left.current) return;
-            setError(`The ${title ? `draft "${title}"` : versionLabel(v.compare!)} is gone: it was discarded or applied. The comparison has ended.`);
+            setError(`The ${title ? `draft "${title}"` : versionLabel(v.compare!)} is gone: it may have been applied or discarded. The comparison has ended.`);
             return;
           } catch (again) {
             if (!missing(again)) {

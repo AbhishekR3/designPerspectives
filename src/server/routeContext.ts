@@ -237,7 +237,7 @@ export function state(
     canUndo: steps("undo", editable?.undoStack),
     canRedo: steps("redo", editable?.redoStack),
     // Not for a person with a rule: it can have been about a part they cannot see.
-    ...(!sight && src === project && can.applyDraft && project.lostApply ? { lostApply: project.lostApply } : {}),
+    ...(!sight && src === project && can.applyDraft && project.lostApply ? { lostApply: { ...project.lostApply, copy: project.lostApply.copy() } } : {}),
     ...shownCodeRoot(project, access),
     sections: [...SECTIONS],
     readOnly: !can.editThis,

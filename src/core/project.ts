@@ -90,8 +90,8 @@ export interface StepEffect {
   done?(way: StepWay): void;
   /** What the step did beside the model, for the answer of undo and redo; asked for last. */
   report?(way: StepWay): unknown;
-  /** The folder where a person finds what the step took away (".dp/trash/apply-3"); null: there is none. */
-  copyAt?(): string | null;
+  /** Asks for the folder where a person finds what the step took away (".dp/trash/apply-3"; null: gone by now), without holding the step. Undefined: there never was one. */
+  copyPlace?(): (() => string | null) | undefined;
   /** The stored attachments that the versions and records it holds refer to: no removal may touch them (attachmentRefs.ts). */
   hashes?(): Iterable<string>;
 }
@@ -229,7 +229,7 @@ export class Project implements ModelSource {
   undoStack: Step[] = [];
   redoStack: Step[] = [];
   /** The last apply that could be undone until files changed outside dp ended the history. Null: there was none since this project was opened. */
-  lostApply: LostApply | null = null;
+  lostApply: (Omit<LostApply, "copy"> & { copy(): string | null }) | null = null;
   /** Called at the end of every write a person makes (an edit that is an undo step, an undo, a redo, an update from main, a partial apply). Only `Drafts.get` sets it, to note who changed a draft (DRF-03). It must not throw. */
   onWrite?: () => void;
   revision = "";
@@ -275,8 +275,9 @@ export class Project implements ModelSource {
     this.loadErrors = errors(this.workspace, this.sidecar, this.decisions);
     this.stamp = stamp;
     this.revision = nextRevision();
-    const apply = this.undoStack.findLast((s) => s[3]?.kind === "apply")?.[3];
-    if (apply) this.lostApply = { what: apply.what ?? "the apply of a draft", copy: apply.copyAt?.() ?? null, at: Date.now() };
+    const applies = this.undoStack.flatMap((s) => (s[3]?.kind === "apply" ? [s[3]] : []));
+    const last = applies.at(-1);
+    if (last) this.lostApply = { what: last.what ?? "the apply of a draft", before: applies.length - 1, copy: last.copyPlace?.() ?? (() => null), at: Date.now() };
     this.undoStack = [];
     this.redoStack = [];
   }

@@ -4072,7 +4072,9 @@ export interface UndoneApply {
 export interface LostApply {
   /** `the apply of draft "Plan"`. */
   what: string;
-  /** The folder with what the apply took away (".dp/trash/apply-3"); null: there is none. */
+  /** How many applies before it went the same way. */
+  before: number;
+  /** The folder with what the apply took away (".dp/trash/apply-3"); null: there is none, or none any more. */
   copy: string | null;
   /** When dp found the change (ms): tells one from another. */
   at: number;

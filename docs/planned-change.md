@@ -135,7 +135,8 @@ restart, you can bring it back by hand:
    was applied, lists the code files and says where each folder goes.
 2. The draft: copy `draft/` to `architecture/drafts/<id>/`. The main model: copy the files of `main/` over
    those in `architecture/`, and delete the files in `architecture/decisions/` that are not in
-   `main/decisions/`.
+   `main/decisions/`. This also takes away everything that changed in the model since the apply, by other people
+   too: to have only the draft back, copy `draft/` alone.
 3. Code files are in `code/` under numbers; `apply.json` says which file each one is, and which to delete.
    Deleted comments are in `threads/` (copy them to `architecture/comments/`).
 

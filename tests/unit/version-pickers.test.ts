@@ -74,10 +74,10 @@ describe("a version that cannot be shown", () => {
   ];
 
   it("is named by its title when it is a draft that is gone, also where the server does not repeat the ID", () => {
-    expect(notShown("open", "draft:plan", 'No draft "plan".', drafts)).toBe('The draft "Plan B" is gone: it was applied or discarded.');
-    expect(notShown("open", "draft:plan", "This draft is not there any more.", drafts)).toBe('The draft "Plan B" is gone: it was applied or discarded.');
+    expect(notShown("open", "draft:plan", 'No draft "plan".', drafts)).toBe('The draft "Plan B" is gone: it may have been applied or discarded.');
+    expect(notShown("open", "draft:plan", "This draft is not there any more.", drafts)).toBe('The draft "Plan B" is gone: it may have been applied or discarded.');
     // The one that is missing is the one compared with.
-    expect(notShown("open", "draft:other", 'No draft "plan".', drafts)).toBe('The draft "Plan B" is gone: it was applied or discarded.');
+    expect(notShown("open", "draft:other", 'No draft "plan".', drafts)).toBe('The draft "Plan B" is gone: it may have been applied or discarded.');
   });
 
   it("has the ID, once, when the page never knew the draft, and then it may never have been there", () => {

@@ -25,7 +25,7 @@ export function notShown(what: "open" | "compare with", ref: string, why: string
   const id = gone && (gone[1] ?? (ref.startsWith("draft:") ? ref.slice("draft:".length) : null));
   if (id === null) return `Could not ${what} ${versionLabel(ref)}: ${why}${/[.!?]$/.test(why) ? "" : "."}`;
   const title = drafts.find((d) => d.id === id)?.title;
-  return title === undefined ? `There is no draft "${id}": it may have been applied or discarded.` : `The draft "${title}" is gone: it was applied or discarded.`;
+  return title === undefined ? `There is no draft "${id}": it may have been applied or discarded.` : `The draft "${title}" is gone: it may have been applied or discarded.`;
 }
 
 /** The comparison that stays when `model` is shown: never a version against itself, and only a draft has a base. */

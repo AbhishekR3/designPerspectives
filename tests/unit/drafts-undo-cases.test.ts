@@ -135,12 +135,19 @@ describe("a file of the model changed outside dp after an apply", () => {
     expect(project(s.dir)).toEqual(changed);
 
     const told = await state(may);
-    expect(told).toMatchObject({ canUndo: false, lostApply: { what: 'the apply of draft "Plan"', copy: ".dp/trash/apply-1" } });
+    expect(told).toMatchObject({ canUndo: false, lostApply: { what: 'the apply of draft "Plan"', before: 0, copy: ".dp/trash/apply-1" } });
     expect(fs.existsSync(path.join(s.dir, told.lostApply.copy, "draft", "draft.json"))).toBe(true);
     // Who does not see everything learns nothing of it, nor does who may apply no draft. A draft has a history of its own.
     for (const other of [partly, viewer]) expect(await state(other)).not.toHaveProperty("lostApply");
     const { id } = await ok(may.post("/api/drafts", { title: "Next" }));
     expect(await state(may.at(`draft:${id}`))).not.toHaveProperty("lostApply");
+    // Gone, or a later copy under the same number: the folder is not named any more.
+    const copy = path.join(s.dir, told.lostApply.copy);
+    fs.renameSync(copy, `${copy}-by-hand`);
+    expect((await state(may)).lostApply).toEqual({ ...told.lostApply, copy: null });
+    await ok(may.post(`/api/drafts/${id}/apply`));
+    expect(fs.existsSync(copy)).toBe(true);
+    expect((await state(may)).lostApply).toEqual({ ...told.lostApply, copy: null });
   });
 
   it("is about an apply only: an edit that can be undone no more is not told, nor an apply that was undone", async () => {
