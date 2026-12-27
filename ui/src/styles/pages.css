@@ -701,6 +701,7 @@ ul.warn-note.stack {
 }
 .import-digest-about .import-digest-state.summary {
   margin-top: 2px;
+  white-space: normal;
 }
 .import-digest-state.proposed {
   color: var(--text);
@@ -725,8 +726,13 @@ ul.warn-note.stack {
 .import-summaries .row {
   margin-top: var(--space-2);
 }
-.import-summaries + h4 {
-  margin-top: var(--space-5);
+/* The answer below a summary: a heading of the same level as the summary's, with the look of the small ones in BMO's sheet. */
+.import-summaries + h3 {
+  margin: var(--space-5) 0 2px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
 }
 /* The words of an LLM, set apart from what dp says of them. */
 .import-digest-about .import-summary-text,

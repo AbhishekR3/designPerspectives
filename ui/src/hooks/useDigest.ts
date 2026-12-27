@@ -51,6 +51,9 @@ export function useDigest(id: string, changes: number, onDecided: () => void): D
     }
   }, [id]);
   useEffect(() => {
+    // What was decided here before is not about what is there now.
+    setDone(null);
+    setRefused(null);
     void load();
     return () => underWay.current?.abort();
   }, [load, changes]);

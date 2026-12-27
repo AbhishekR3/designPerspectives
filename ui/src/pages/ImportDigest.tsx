@@ -111,7 +111,7 @@ type Waiting = DigestSummaryText & {
   fresh?: true;
 };
 
-/** The summaries of a digest, and what a person who may can do with them. `after`: where the focus goes when a decision takes its button away. */
+/** The summaries of a digest, and what a person who may can do with them. `after`: where the focus goes when a decision takes its button away; to what is there now when it was refused. */
 function Summaries({
   name,
   of,
@@ -128,17 +128,16 @@ function Summaries({
   after?: RefObject<HTMLElement | null>;
 }) {
   const { accepted, proposal } = of;
-  const { busy, decide } = digest;
+  const { busy, decide, refused } = digest;
   const may = canDecideSummary(state);
   const box = useRef<HTMLDivElement>(null);
   const pressed = useRef(false);
-  const there = `${accepted?.hash ?? ""} ${proposal?.hash ?? ""}`;
   // Its buttons go with a summary. They never pass to another one: a second press must not decide about a text that nobody has read.
   useLayoutEffect(() => {
-    if (!pressed.current) return;
+    if (!pressed.current || busy !== null) return;
     pressed.current = false;
-    if (!document.activeElement || document.activeElement === document.body) (after?.current ?? box.current)?.focus();
-  }, [there, after]);
+    if (!document.activeElement || document.activeElement === document.body) ((refused === null && after?.current) || box.current)?.focus();
+  }, [busy, refused, after]);
   const button = (what: "accept" | "discard" | "remove", label: string, hash: string, className?: string) => (
     <button
       className={className}
@@ -173,9 +172,9 @@ function Summaries({
       <p className={digest.done ? "small" : "visually-hidden"} role="status" data-testid="digest-summary-said">
         {digest.done && text.DECIDED[digest.done]}
       </p>
-      {digest.refused !== null && (
+      {refused !== null && (
         <p className="error-text" role="alert" data-testid="digest-summary-refused">
-          {digest.refused}
+          {refused}
         </p>
       )}
       {accepted && (

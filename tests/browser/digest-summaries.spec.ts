@@ -210,6 +210,8 @@ test("a summary that was written again meanwhile is not decided about: dp says s
   await button(page, "discard").click();
   await expect(made(page).getByTestId("digest-summary-refused")).toHaveText(words.SUMMARY_OTHER);
   await expect(made(page).getByTestId("digest-proposal")).toContainText("One more text.");
+  // It is to be looked at: the focus is on it, not on the way to the next part.
+  await expect(made(page).getByTestId("digest-summaries")).toBeFocused();
   await expect(made(page).getByTestId("digest-proposal")).toContainText("Asked for by Ada");
   expect(readProposal(server.root, "statement-job")?.text).toBe("One more text.");
 });
@@ -259,7 +261,7 @@ test("one that BMO cannot be asked about any more does not end the round: Next i
   await openDigest(page, "payments-service");
   fs.appendFileSync(codeFile(server, "payments/publisher.ts"), "\nexport const a = 1;\n");
   await page.getByTestId("digest-summarise").click();
-  await expect(sheet(page)).toContainText(words.notToSummarise("Payments Service", "changed"));
+  await expect(sheet(page).getByRole("alert")).toContainText(words.notToSummarise("Payments Service", "changed"));
   await expect(page.getByTestId("bmo-send")).toHaveCount(0);
   // No setting of BMO would change that.
   await expect(page.getByTestId("bmo-settings-link")).toHaveCount(0);
@@ -294,6 +296,21 @@ test("a digest that came with the project is built here before BMO is asked abou
   await send(page);
   await expect(button(page, "next")).toHaveText("Next: Store Uploader");
   await expect(made(page)).toContainText("1 more part to ask about.");
+});
+
+test("what was decided in the digest is not said any more once BMO wrote another summary", async ({ page, server }) => {
+  await buildAll(server);
+  propose(server, "payments-service", "A poor text.");
+  await openDigests(page);
+  await openDigest(page, "payments-service");
+  await button(page, "discard").click();
+  const line = dialog(page).getByTestId("digest-summary-said");
+  await expect(line).toHaveText(text.DECIDED.discard);
+  await page.getByTestId("digest-summarise").click();
+  await send(page);
+  await page.getByTestId("bmo-close").click();
+  await expect(dialog(page).getByTestId("digest-proposal")).toContainText(said("payments-service"));
+  await expect(line).toBeEmpty();
 });
 
 test("a value that dp hid is listed and cannot be sent as it is", async ({ page, server }) => {
@@ -394,6 +411,16 @@ test("in a narrow window nothing of a summary is cut off", async ({ page, server
     const box = (await button(page, what).boundingBox())!;
     expect(box.x + box.width).toBeLessThanOrEqual(390);
   }
+  await page.keyboard.press("Escape");
+
+  // Zoomed in to 400%, and with the spacing that some people need to read: the longest words of a summary go on to another line.
+  propose(server, "event-publisher", "It publishes.");
+  fs.appendFileSync(codeFile(server, "payments/publisher.ts"), "\nexport const a = 1;\n");
+  await sizeTo(page, 320, 640);
+  await page.addStyleTag({ content: "* { letter-spacing: 0.12em !important; word-spacing: 0.16em !important; }" });
+  await at.look(page).click();
+  await expect(mark(page, "event-publisher")).toHaveText("summary waits for you, out of date");
+  expect(await cut("import-section-digests")).toBeLessThanOrEqual(0);
 });
 
 test.describe("roles", () => {
@@ -453,6 +480,9 @@ test.describe("roles", () => {
     page.on("request", (r) => void (isDecision(r) && asked++));
     await send(page);
     await expect(made(page).getByTestId("digest-summary-text")).toHaveText(said("payments-service"));
+    // Nothing stands above the answer that has a heading: its own is right below the title of the sheet.
+    await expect(sheet(page).getByRole("heading").nth(1)).toHaveText("BMO's answer, sentence by sentence");
+    await expect(sheet(page).getByRole("heading", { level: 3 })).toHaveCount(1);
     await expect(page.getByTestId("digest-not-kept")).toHaveText("The summary was not kept: You need the permission import here: the Viewer role does not hold it.");
     await expect(made(page)).not.toContainText(words.SUMMARY_KEPT);
     for (const what of ["accept", "discard", "next"] as const) await expect(button(page, what)).toHaveCount(0);

@@ -6,6 +6,7 @@ import type { Page } from "@playwright/test";
 import { Project } from "../../src/core/project.js";
 import { buildDigests } from "../../src/import/digests.js";
 import * as words from "../../src/shared/digestWords.js";
+import * as text from "../../ui/src/common/digestsText.js";
 import { at, buildAll, codeFile, digestFile, folder, openDigests } from "./digestsHelpers.js";
 import { openSite, test as onSite } from "./exportSite.js";
 import { callAs, expect, openAdvanced, ROLE_USERS, signIn, sizeTo, test, waitUntil } from "./fixtures.js";
@@ -78,7 +79,7 @@ test("one row is built by itself; all parts show on request; the readiness repor
   await toggle.click();
   await expect(at.row(page, "channel-router")).toHaveCount(0);
 
-  const again = page.getByRole("button", { name: "Build the digest of Event Publisher again" });
+  const again = page.getByRole("button", { name: "Build again the digest of Event Publisher" });
   await again.focus();
   await page.keyboard.press("Enter");
   await expect(at.built(page)).toHaveText("1 digest is new or changed.");
@@ -217,6 +218,7 @@ test("a build is asked for once, and the page stays usable meanwhile", async ({ 
   await page.keyboard.press("Enter");
   const one = page.getByTestId("digest-build-api-application");
   await expect(one).toHaveAttribute("aria-disabled", "true");
+  await expect(one).toHaveAccessibleDescription(text.BUILDING);
   await one.focus();
   await page.keyboard.press("Enter");
   // Reading one works.
@@ -277,6 +279,88 @@ test("why dp cannot look at the digests stands where the list would be, and Look
   await expect(at.rows(page)).toHaveCount(5);
   await expect(page.getByTestId("digests-problem")).toHaveCount(0);
   await expect(page.getByTestId("digests-said")).toHaveText("5 containers and 27 components: 32 not built.");
+});
+
+test("Look again says what it found while the page shows it: a build takes that away, and each look that fails says why", async ({ page }) => {
+  await openDigests(page);
+  const said = page.getByTestId("digests-said");
+  await expect(said).toHaveRole("status");
+  await at.look(page).click();
+  await expect(said).toHaveText("5 containers and 27 components: 32 not built.");
+  await at.all(page).click();
+  await expect(at.head(page)).toHaveText("5 containers and 27 components: 32 up to date.");
+  await expect(said).toBeEmpty();
+  await idle(page);
+  await at.look(page).click();
+  await expect(said).toHaveText("5 containers and 27 components: 32 up to date.");
+
+  await page.route(
+    (url) => url.pathname === "/api/digests",
+    (route) => route.fulfill({ status: 500, json: { detail: "The disk is full." } }),
+  );
+  const error = page.getByTestId("digests-error");
+  await at.look(page).click();
+  await expect(error).toContainText("The disk is full.");
+  await expect(error).toHaveRole("alert");
+  await expect(said).toBeEmpty();
+  // An alert is read out when it comes: the same words have to come again.
+  await error.evaluate((e) => e.setAttribute("data-first", ""));
+  await at.look(page).click();
+  await expect(page.locator('[data-testid="digests-error"]:not([data-first])')).toContainText("The disk is full.");
+});
+
+test("what dp refused to build is read out once: opening the rest of it is no news", async ({ page, server }) => {
+  await buildAll(server);
+  const written = fs.readdirSync(folder(server)).filter((f) => /^[a-z].*\.md$/.test(f));
+  for (const f of written) fs.writeFileSync(digestFile(server, f), "My own notes.\n");
+  await openDigests(page);
+  await at.all(page).click();
+  const rest = page.getByTestId("digests-result").locator("details");
+  await expect(rest).toHaveAttribute("aria-live", "off");
+  await rest.locator("summary").click();
+  await expect(rest.getByRole("listitem").first()).toBeVisible();
+});
+
+test("a button or a row that goes by itself leaves the focus in the section", async ({ page, server }) => {
+  await buildAll(server);
+  const file = codeFile(server, "payments/publisher.ts");
+  const before = fs.readFileSync(file);
+  fs.appendFileSync(file, "\nexport const a = 1;\n");
+  await openDigests(page);
+  let go = (): void => {};
+  const hold = async (pathname: string) => {
+    const held = new Promise<void>((r) => (go = r));
+    await page.route(
+      (url) => url.pathname === pathname,
+      async (route) => {
+        await held;
+        await route.continue();
+      },
+    );
+  };
+  // The person looks at a row while dp looks again. The row needs no look any more: the focus is on the one in its place.
+  await hold("/api/digests");
+  fs.writeFileSync(file, before);
+  await at.look(page).focus();
+  await page.keyboard.press("Enter");
+  await page.getByTestId("digest-build-event-publisher").focus();
+  go();
+  await expect(at.row(page, "event-publisher")).toHaveCount(0);
+  await expect(page.getByTestId("digest-open-notification-service")).toBeFocused();
+
+  // The button for what is out of date, which another one made needless.
+  fs.appendFileSync(file, "\nexport const b = 1;\n");
+  await at.look(page).click();
+  await expect(at.due(page)).toBeVisible();
+  await hold("/api/digests/build");
+  await at.all(page).focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Shift+Tab");
+  await expect(at.due(page)).toBeFocused();
+  await expect(at.due(page)).toHaveAccessibleDescription(text.BUILDING);
+  go();
+  await expect(at.due(page)).toHaveCount(0);
+  await expect(at.all(page)).toBeFocused();
 });
 
 test("by keyboard alone: build, look, build what is out of date, read a long text and come back", async ({ page, server }) => {

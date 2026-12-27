@@ -52,8 +52,8 @@ export function aboutText(r: Pick<DigestRow, "files" | "built" | "here">): strin
 export const cameWithProject = (r: Pick<DigestRow, "built" | "here">): boolean => r.built !== null && !r.here;
 
 export const buildLabel = (r: Pick<DigestRow, "state">): string => (r.state === "none" ? "Build" : "Build again");
-/** The same for a screen reader, which meets the button without its row. */
-export const buildName = (r: Pick<DigestRow, "state" | "name">): string => `Build the digest of ${r.name}${r.state === "none" ? "" : " again"}`;
+/** The same for a screen reader, which meets the button without its row. It starts with the words on the button, for who says them to press it. */
+export const buildName = (r: Pick<DigestRow, "state" | "name">): string => `${buildLabel(r)} the digest of ${r.name}`;
 
 export const withoutPathsText = (n: number): string =>
   `${words.count(n)} more ${n === 1 ? "container or component has" : "containers and components have"} no code path, so there is no digest of ${n === 1 ? "it" : "them"}. You can add one in the Code section of the element.`;

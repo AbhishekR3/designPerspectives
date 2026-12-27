@@ -271,13 +271,16 @@ export function BmoSheet({
       )}
       {status && !blocked && mode !== "connect" && phase.name === "refused" && (
         <>
-          <Explainer
-            status={status}
-            reason={importByAgent(phase.detail) ?? (request.turn !== undefined && request.task !== "ask" ? inParts(phase.detail) : phase.detail)}
-            permissions={permissions}
-            handoffNote={handoffNote}
-            noSettings={phase.detail.includes(SUMMARY_FROM)}
-          />
+          {/* It comes while the focus is on Close, in the place of the preview that was asked for. */}
+          <div role="alert">
+            <Explainer
+              status={status}
+              reason={importByAgent(phase.detail) ?? (request.turn !== undefined && request.task !== "ask" ? inParts(phase.detail) : phase.detail)}
+              permissions={permissions}
+              handoffNote={handoffNote}
+              noSettings={phase.detail.includes(SUMMARY_FROM)}
+            />
+          </div>
           {refusedActions?.(phase.detail)}
           {/* Your own agent has no preview of a whole import that could offer the split. */}
           {onSplit && handoff && (
@@ -818,7 +821,7 @@ function ResultView({
           {result.summary && summaryResult && (
             <>
               {summaryResult(result.summary)}
-              <h4>BMO's answer, sentence by sentence</h4>
+              <h3>BMO's answer, sentence by sentence</h3>
             </>
           )}
           <BmoAnswer

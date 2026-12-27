@@ -74,7 +74,7 @@ describe("a row", () => {
 
   it("names its part in the button's name", () => {
     expect([page.buildLabel(row("a", "none")), page.buildName(row("a", "none"))]).toEqual(["Build", "Build the digest of The a"]);
-    expect([page.buildLabel(row("a", "closed")), page.buildName(row("a", "closed"))]).toEqual(["Build again", "Build the digest of The a again"]);
+    expect([page.buildLabel(row("a", "closed")), page.buildName(row("a", "closed"))]).toEqual(["Build again", "Build again the digest of The a"]);
   });
 
   it("names the files of a part that is gone, with nothing that turns the line around", () => {
