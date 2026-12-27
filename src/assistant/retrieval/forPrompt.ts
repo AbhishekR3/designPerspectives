@@ -78,8 +78,8 @@ export async function planWithSearch(env: BmoEnv, sel: Selectors, options: PlanO
   let opts = await withDigestsRead(env, sel, options, how);
   let first = planTask(env, sel, opts);
   // In a small window a question can fit without digests only: their template has more fixed text. One that was asked for by its key stays: the
-  // person is told that the prompt is too large, as for anything else they put in.
-  if (first.digests && refused(first) && sel.task !== "digest-summary" && !sel.include?.some(isDigestKey)) {
+  // person is told that the prompt is too large, as for anything else they put in. Not in a part of a split question, which was to fit.
+  if (first.digests && refused(first) && sel.task !== "digest-summary" && (sel.part || !sel.include?.some(isDigestKey))) {
     const without = { ...opts, digests: null };
     const plain = planTask(env, sel, without);
     if (!refused(plain)) [opts, first] = [without, plain];

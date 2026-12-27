@@ -346,9 +346,10 @@ function* askSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOptio
     return yield* askStepsWith(env, sel, opts, o);
   } catch (e) {
     if (!opts.digests || !(e instanceof BmoError)) throw e;
-    // Nor is one asked for by its key then: it would be refused as something the question does not read.
-    const without = sel.include ? { ...sel, include: sel.include.filter((k) => !isDigestKey(k)) } : sel;
-    return yield* askStepsWith(env, without, { ...opts, digests: null }, o);
+    // Nor is one asked for by its key then: it would be refused as something the question does not read. A conversation keeps no empty list.
+    const { include, ...rest } = sel;
+    const others = include?.filter((k) => !isDigestKey(k)) ?? [];
+    return yield* askStepsWith(env, others.length ? { ...rest, include: others } : rest, { ...opts, digests: null }, o);
   }
 }
 

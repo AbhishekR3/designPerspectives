@@ -340,15 +340,22 @@ describe("in a small context window", () => {
         return (e as Error).message;
       }
     };
-    let splits = 0;
+    const splits: number[] = [];
     for (let at = 3_000; at <= 8_000; at += 250) {
       const got = said(sel, at, digests);
       expect(String(got), `${at}`).not.toMatch(/is not something this question reads/);
       if (typeof said(bare, at, null) === "string") continue;
       expect(typeof got, `${at}`).toBe("object");
-      splits++;
+      splits.push(at);
     }
-    expect(splits).toBeGreaterThan(0);
+    expect(splits.length).toBeGreaterThan(0);
+    // dp keeps such a split, and each of its parts fits.
+    const { c } = start(project);
+    fs.writeFileSync(path.join(project.root, ".dp", "bmo.json"), JSON.stringify({ enabled: true, backend: "direct", provider: "ollama", model: "m", contextWindows: { "ollama/m": splits[0] } }));
+    const r = await c.post("/api/bmo/conversations", { ...body, refs: ["orders", "billing"] });
+    expect(r.status, r.text).toBe(201);
+    const { id, turns } = r.json() as BmoConversation;
+    for (const t of turns.filter((x) => x.kind === "part")) expect(((await ok(c.post("/api/bmo/preview", { conversation: id, turn: t.n }))) as BmoPreview).tooLarge, `part ${t.n}`).toBeNull();
   });
 
   it("a summary is of its digest, so it is refused in words where that does not fit", async () => {
@@ -392,7 +399,8 @@ describe("in a small context window", () => {
     expect(parts.some((p) => tooLarge(env, p, tokens, read.digests!))).toBe(true);
     expect(split(tokens, read.digests)).toEqual(without);
     const s = windowOf(tokens);
-    for (const p of parts) expect(previewOf(await planWithSearch(env, p, planOptionsOf(s)), s, DEST).tooLarge).toBeNull();
+    // Nor does a digest that was asked for with the whole question keep a part from being sent.
+    for (const p of [...parts, ...parts.map((x) => ({ ...x, include: ["digest:web"] }))]) expect(previewOf(await planWithSearch(env, p, planOptionsOf(s)), s, DEST).tooLarge).toBeNull();
     // With room for them the parts are planned with them.
     expect(split(8_192, read.digests)).not.toEqual(split(8_192, null));
   });
