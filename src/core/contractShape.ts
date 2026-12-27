@@ -30,6 +30,14 @@ export const SHAPE_VERSION = 1;
 const OPERATIONS_MAX = 10_000;
 /** The most parameters of all operations of one file, each counted where it is used: a list can be shared by every path. */
 const PARAMETERS_MAX = 500_000;
+/**
+ * The most that is written anew for each operation, in characters (`repeatedOf`), over all operations of one file. A file of 1 MB comes
+ * near it only when paths or operations share a long text or a long list through a `$ref`, which `shape` would then write thousands of
+ * times in one step, past any budget and the memory of the process.
+ */
+const REPEATED_MAX = 5_000_000;
+/** What one entry of an operation or of its answers weighs beside its texts. */
+const ENTRY = 10;
 
 export interface ContractShape {
   /** `<version>:<sha256>`. */
@@ -244,6 +252,36 @@ const withoutWords = (v: unknown, depth = 0): unknown =>
       )
     : v;
 
+/**
+ * About how many characters an operation has that are its own each time it is used: the names and texts in it, its parameters' names (a
+ * whole parameter that cannot be read) and, in 2.0, the content types. Objects are not counted: one that is shared is looked at once.
+ */
+function repeatedOf(doc: ContractDoc, root: Obj, isV2: boolean, item: Obj, op: unknown, sizes: Map<unknown, number>): number {
+  const size = (v: unknown): number => {
+    let n = sizes.get(v);
+    if (n === undefined) sizes.set(v, (n = v === undefined ? 0 : JSON.stringify(v).length));
+    return n;
+  };
+  const textOf = (v: unknown): number => (typeof v === "string" ? v.length : 0);
+  let n = 0;
+  for (const list of [own(item, "parameters"), isObj(op) ? own(op, "parameters") : undefined]) {
+    for (const value of Array.isArray(list) ? list : []) {
+      const to = doc.resolve(value);
+      const parameter = !to.lost && isObj(to.at) ? to.at : null;
+      const where = parameter && own(parameter, "in");
+      // One that does not say where it goes is told apart by all it says (`partsOf`).
+      n += parameter && typeof where === "string" ? ENTRY + where.length + textOf(own(parameter, "name")) : size(value);
+    }
+  }
+  if (!isObj(op)) return n;
+  for (const [key, v] of Object.entries(op)) {
+    n += ENTRY + key.length + textOf(v);
+    if ((key === "responses" || key === "callbacks") && isObj(v)) for (const [name, x] of Object.entries(v)) n += ENTRY + name.length + textOf(x);
+  }
+  if (isV2) for (const key of ["consumes", "produces"]) n += size(own(op, key) ?? own(root, key));
+  return n;
+}
+
 /** An OpenAPI file, 3.x or 2.0: its operations, and the shape of each. */
 export class OpenApiFile {
   /** Sorted by path, then method. */
@@ -253,6 +291,9 @@ export class OpenApiFile {
   private readonly parts = new Map<ContractOperation, OperationParts>();
   private nodes: { forms: Forms; at: Map<Obj, ReturnType<Forms["add"]>> } | null = null;
   private readonly signIn = new Map<unknown, unknown[]>();
+  /** A way to sign in without its words, and its text: each made once, however many operations name it. */
+  private readonly schemes = new Map<unknown, unknown>();
+  private readonly schemeTexts = new Map<unknown, string>();
   private readonly lister: FieldLister;
 
   private constructor(
@@ -309,6 +350,8 @@ export class OpenApiFile {
     const paths = own(root, "paths");
     let count = 0;
     let parameters = 0;
+    let repeated = 0;
+    const sizes = new Map<unknown, number>();
     const lengthOf = (o: Obj): number => {
       const list = own(o, "parameters");
       return Array.isArray(list) ? list.length : 0;
@@ -321,8 +364,10 @@ export class OpenApiFile {
         if (op === undefined) continue;
         count++;
         parameters += lengthOf(to.at) + (isObj(op) ? lengthOf(op) : 0);
+        // Not when there are too many parameters already: going through them is work of its own.
+        if (parameters <= PARAMETERS_MAX && repeated <= REPEATED_MAX) repeated += repeatedOf(doc, root, isV2, to.at, op, sizes);
       }
-      if (count > OPERATIONS_MAX || parameters > PARAMETERS_MAX) return { problem: TOO_LARGE };
+      if (count > OPERATIONS_MAX || parameters > PARAMETERS_MAX || repeated > REPEATED_MAX) return { problem: TOO_LARGE };
     }
     return new OpenApiFile(doc, root, isV2);
   }
@@ -404,7 +449,7 @@ export class OpenApiFile {
     const schemes = this.isV2 ? own(this.root, "securityDefinitions") : isObj(components) ? own(components, "securitySchemes") : undefined;
     const sorted = (list: unknown[]): unknown[] =>
       list
-        .map((v): [string, unknown] => [dataText(v), v])
+        .map((v): [string, unknown] => [dataText(v, this.schemeTexts), v])
         .sort(([a], [b]) => byText(a, b))
         .map(([, v]) => v);
     const ways = sorted(
@@ -413,7 +458,8 @@ export class OpenApiFile {
           ? sorted(
               Object.entries(way).map(([name, scopes]) => {
                 const to = this.doc.resolve(isObj(schemes) ? own(schemes, name) : undefined);
-                return [to.lost || to.at === undefined ? name : withoutWords(to.at), Array.isArray(scopes) ? sorted(scopes) : scopes];
+                if (!to.lost && to.at !== undefined && !this.schemes.has(to.at)) this.schemes.set(to.at, withoutWords(to.at));
+                return [to.lost || to.at === undefined ? name : this.schemes.get(to.at), Array.isArray(scopes) ? sorted(scopes) : scopes];
               }),
             )
           : way,

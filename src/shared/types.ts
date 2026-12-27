@@ -1671,6 +1671,7 @@ export interface ContractItem {
   state: ContractState;
   /** The fingerprint now, to send back with a mark; "gone" for an operation that is not in the file any more, null when it cannot be told. */
   hash: string | null;
+  /** One answer holds at most 100,000 of them, over all its items; `text` counts them all. */
   changes: ContractChange[];
   /** The changes, or why dp cannot tell, in words. */
   text: string;

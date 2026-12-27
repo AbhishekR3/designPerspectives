@@ -554,6 +554,37 @@ describe("the end of a run", () => {
     expect(found.contracts.every((c) => c.problems.some((p) => p.state === "not-checked"))).toBe(true);
   });
 
+  it("a list holds so many changes at most, and the sentence about an item counts them all", () => {
+    const dir = checkedShop();
+    const found = look(dir);
+    const [first] = itemsOf(found);
+    const changes = Array.from({ length: 5000 }, (_, i) => ({ kind: "now-required" as const, part: "request body", path: `f${i}` }));
+    const many = Array.from({ length: 30 }, (_, i) => ({ ...first!, id: `i${i}`, state: "breaking" as const, changes }));
+    const one = { ...found.contracts[0]!, items: many, problems: [] };
+    const response = contractsResponse({ index: buildIndex(new Project(dir).workspace), run: { items: [], contracts: { ...found, contracts: [one] } } });
+    const listed = response.contracts[0]!.items;
+    expect(listed.reduce((n, i) => n + i.changes.length, 0)).toBe(100_000);
+    expect(listed.at(-1)!.text).toContain("and 4990 more");
+  });
+
+  it("thousands of endpoints on two lines are held against each other once", { timeout: 60_000 }, () => {
+    const lines = (path: string) => {
+      const dir = payShop();
+      put(
+        dir,
+        "web--payments",
+        ENDPOINTS_KEY,
+        Array.from({ length: 4000 }, (_, i) => ({ method: "GET", path: `/${path}${i}` })),
+      );
+      return new Project(dir).workspace;
+    };
+    const [before, after] = [lines("a"), lines("b")];
+    const start = performance.now();
+    consumersOfChange({ workspace: before }, { workspace: after });
+    // Each of the old ones held against each of the new ones takes over ten seconds.
+    expect(performance.now() - start).toBeLessThan(6000);
+  });
+
   it("a mark that a hand edit made far too long is compared by its fingerprint alone", () => {
     const dir = checkedShop();
     byHand(dir, (_, idx) => {

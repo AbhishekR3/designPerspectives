@@ -269,6 +269,33 @@ describe("a file made to do harm", () => {
     expect(quick(() => hash(other))).not.toBe(wide.hash);
   });
 
+  test("a long text that thousands of paths share, which every operation would write again", () => {
+    // Each path names its parameter differently, so nothing that is made for one path serves another.
+    const shared = (item: Obj): unknown => ({ openapi: "3.0.3", x: item, paths: Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`/p/{n${i}}`, { $ref: "#/x" }])) });
+    const long = "x".repeat(100_000);
+    for (const item of [
+      { get: {}, parameters: [long] },
+      { get: { parameters: [{ q: long }] } },
+      { get: { parameters: [{ in: "header", name: long }] } },
+      { get: { [`x-${long}`]: 1 } },
+      { get: { "x-a": long } },
+      { get: { responses: { 200: long } } },
+    ])
+      expect(quick(() => problem(tryApi(shared(item))))).toBe(LARGE);
+    expect(problem(tryApi({ swagger: "2.0", consumes: [long], paths: (shared({ get: {} }) as Obj).paths, x: { get: {} } }))).toBe(LARGE);
+    // What is shared as an object is looked at once: a long description in a parameter of every operation is no reason.
+    const header = { name: "trace", in: "header", description: long, schema: str };
+    expect(isProblem(tryApi(shared({ get: { parameters: [header], ...answer(str) } })))).toBe(false);
+  });
+
+  test("a way to sign in that is long, and that thousands of operations name", () => {
+    const paths = Object.fromEntries(Array.from({ length: 3000 }, (_, i) => [`/p${i}`, { get: { security: [{ a: [] }] } }]));
+    const doc = { openapi: "3.0.3", components: { securitySchemes: { a: { type: "x".repeat(400_000) } } }, paths };
+    // Written again for each operation, this takes many seconds in one step.
+    const file = quick(() => api(doc));
+    expect(isProblem(quick(() => file.shape("/paths/~1p0/get")))).toBe(false);
+  });
+
   test("100,000 lists or objects in each other", () => {
     expect(quick(() => problem(readContractText("[".repeat(100_000) + "]".repeat(100_000))))).toBe(LARGE);
     expect(quick(() => problem(readContractText('{"not":'.repeat(100_000) + "{}" + "}".repeat(100_000))))).toBe(LARGE);

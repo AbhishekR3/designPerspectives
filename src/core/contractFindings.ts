@@ -90,14 +90,7 @@ function useFinding(idx: Index, key: FindingKey, uses: readonly Use[]): Found {
     line:
       item.state === "unchecked"
         ? inGroup(NOBODY_CHECKED, `${subject} for ${consumer}`)
-        : `${title}${
-            item.state === "breaking" && item.hash !== GONE
-              ? `: ${firstOf(
-                  item.changes.map((c) => contractChangesText([c])),
-                  3,
-                )}`
-              : ""
-          }.`,
+        : `${title}${item.state === "breaking" && item.hash !== GONE ? `: ${contractChangesText(item.changes, 3)}` : ""}.`,
   };
 }
 

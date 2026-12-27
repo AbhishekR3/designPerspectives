@@ -215,7 +215,8 @@ export class ImpactIndex {
     return this.data().items;
   }
 
-  private endpointsOf(r: Relationship): Endpoint[] {
+  /** The endpoints of a line of this model, read once: they are asked for once for each contract, or endpoint that went, of its service. */
+  endpointsOf(r: Relationship): Endpoint[] {
     let list = this.endpoints.get(r.id);
     if (!list) this.endpoints.set(r.id, (list = endpointsOf(r)));
     return list;
@@ -305,7 +306,13 @@ export class ImpactIndex {
     const look = (line: Relationship, isSure: boolean): void => {
       if (this.isOver() || this.hasToo(line.id, ref)) return;
       const theirs = this.endpointsOf(line);
-      const endpoints = own.filter((e) => theirs.some((x) => named(x).includes(e)));
+      // One look for each of theirs, with a look at the clock: a file edited by hand can have thousands on both lines.
+      const hit = new Set<Endpoint>();
+      for (const x of theirs) {
+        if (this.isOver()) return;
+        for (const e of named(x)) hit.add(e);
+      }
+      const endpoints = own.filter((e) => hit.has(e));
       if (endpoints.length && isSure) out.users.push(userOf(line, { endpoints }));
       else if (endpoints.length || !own.length || !theirs.length) out.cannotTell.push(line.id);
     };
@@ -579,14 +586,17 @@ export function consumersToTell(before: Pick<Snapshot, "workspace">, after: Pick
     const service = is.boxAt(now.destinationId);
     if (valueOf(r, ENDPOINTS_KEY) !== valueOf(now, ENDPOINTS_KEY) && was.boxAt(r.destinationId) === service) {
       const [had, has] = [endpointsOf(r), endpointsOf(now)];
-      const missing = (from: Endpoint[], x: Endpoint[]): Endpoint[] => x.filter((e) => !from.some((y) => endpointKey(y) === endpointKey(e)));
+      const missing = (from: Endpoint[], x: Endpoint[]): Endpoint[] => {
+        const keys = new Set(from.map(endpointKey));
+        return x.filter((e) => !keys.has(endpointKey(e)));
+      };
       const [gone, added] = [missing(has, had), missing(had, has)];
       const { sure, maybe } = gone.length ? is.linesTo(service, r.id) : { sure: [], maybe: [] };
       const [only] = gone.length === 1 && added.length === 1 ? added : [];
       for (const e of gone) {
         const named = operationsFor([e]);
-        const isUser = (line: Relationship): boolean => endpointsOf(line).some((x) => named(x).length);
-        const isSilent = (line: Relationship): boolean => !endpointsOf(line).length;
+        const isUser = (line: Relationship): boolean => is.endpointsOf(line).some((x) => named(x).length);
+        const isSilent = (line: Relationship): boolean => !is.endpointsOf(line).length;
         tell(
           service,
           endpointWords(e),

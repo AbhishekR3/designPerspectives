@@ -75,8 +75,9 @@ export function contractChangeWords({ kind, part, path, before, after }: Contrac
   return before === undefined && path !== "" ? `${fieldWords(part, path)} is new and required` : `${fieldWords(part, path)} is required now`;
 }
 
-/** The changes in one sentence without its full stop, the first ten of them. */
-export const contractChangesText = (changes: readonly ContractChange[]): string => firstOf(changes.map(contractChangeWords));
+/** The changes in one sentence without its full stop, the first ten of them. Only those are put into words: there can be thousands, for thousands of consumers. */
+export const contractChangesText = (changes: readonly ContractChange[], most = SHOWN): string =>
+  [...changes.slice(0, most).map(contractChangeWords), ...(changes.length > most ? [`and ${changes.length - most} more`] : [])].join("; ");
 
 /** Fields that are new, gone or of another type (`fieldsApart` in src/core/contractFields.ts), as sentences; "" when there are none. */
 export function fieldsApartText({ added, gone, changed }: { added: readonly string[]; gone: readonly string[]; changed: readonly string[] }): string {

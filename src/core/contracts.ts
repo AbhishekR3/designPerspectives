@@ -213,6 +213,8 @@ const ELSEWHERE = "in another file, which dp does not follow";
 const ITEMS_MAX = 5_000;
 /** The most bases of a whole file that an operation without a place in it is looked for behind. */
 const BASES_MAX = 50;
+/** The most changes that one list of contracts holds, over all its items: a mark held against a file can differ in thousands of fields, for thousands of items. The sentence about an item counts them all. */
+const CHANGES_MAX = 100_000;
 const NOT_REACHED: NoLook = { state: "not-checked", why: STOPPED };
 
 /** A contract file of one kind, as one text. */
@@ -703,6 +705,12 @@ export function contractsResponse({ index, run }: { index: Index | null; run: Pi
     const finding = key ? findings.get(idOf(key)) : undefined;
     return { finding: finding?.id ?? null, acknowledged: !!finding?.acknowledged };
   };
+  let left = CHANGES_MAX;
+  const listed = (changes: ContractChange[]): ContractChange[] => {
+    const some = changes.length > left ? changes.slice(0, left) : changes;
+    left -= some.length;
+    return some;
+  };
   const contracts = seenOf(run.contracts).map((c): ContractRow => ({
     relationshipId: c.relationshipId,
     ref: c.ref,
@@ -715,7 +723,7 @@ export function contractsResponse({ index, run }: { index: Index | null; run: Pi
         consumer: { elementId: i.elementId, name: nameIn(index, i.elementId), relationshipId: i.relationshipId },
         state: i.state,
         hash: i.hash,
-        changes: i.changes,
+        changes: listed(i.changes),
         text: itemText(i),
         checked: mark ? { ...(mark.by === undefined ? {} : { by: mark.by }), date: mark.date } : null,
         ...about(i.finding),

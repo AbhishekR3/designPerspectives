@@ -1049,7 +1049,7 @@ For a role with a "Cannot see" list ([What a role cannot see](#what-a-role-canno
 **Limits**
 
 - JSON only. A contract in YAML has to be exported to JSON first. YAML, AsyncAPI and protobuf are not read.
-- A contract file is read from the code folder, and must be 1 MB or less. A `$ref` to another file is not followed, and dp says so.
+- A contract file is read from the code folder, and must be 1 MB or less. One whose operations share a very long text or list through a `$ref`, thousands of times, is "too large to compare" as well. A `$ref` to another file is not followed, and dp says so.
 - Consumers in other projects of a hub are not counted. Email, chat and webhooks are not sent.
 - At most 12 contracts and 60 checks on one line. In one run dp looks at at most 5,000 uses, for 2 seconds on a page and 60 seconds for `dp contracts` and `dp check`. What the run did not reach is "not looked at", never checked, and "Consumers to tell" says when there can be more.
 - An operation that moves from one contract file to another, while contracts name both files, reads "Not checked yet", also when it changed on the way.
