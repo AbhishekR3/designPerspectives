@@ -1,7 +1,7 @@
 /** What dp says of digests (COD-13), for the page, for `dp digest` and inside the digests themselves, so that all say the same. Pure. */
 
 import { nameInLine } from "./commitWords.js";
-import type { DigestChange, DigestLevel, DigestState } from "./types.js";
+import type { DigestChange, DigestLevel, DigestRow, DigestState, GoneDigest } from "./types.js";
 
 export const count = (n: number): string => n.toLocaleString("en-US");
 /** "1 file", "1,200 files". */
@@ -20,6 +20,18 @@ export const STATE_LABEL: Readonly<Record<DigestState, string>> = {
 
 export const LEVEL_LABEL: Readonly<Record<DigestLevel, string>> = { c2: "Container", c3: "Component" };
 
+const STATES: readonly DigestState[] = ["current", "changed", "none", "closed", "unreadable", "not-checked"];
+
+/** "2 containers and 5 components: 5 up to date, 2 out of date". What dp did not check is always counted for itself. */
+export function partsText(rows: readonly Pick<DigestRow, "level" | "state">[]): string {
+  const of = (level: DigestLevel): number => rows.filter((r) => r.level === level).length;
+  const states = STATES.flatMap((state) => {
+    const n = rows.filter((r) => r.state === state).length;
+    return n ? [`${count(n)} ${state === "closed" && n > 1 ? "name a closed path" : STATE_LABEL[state]}`] : [];
+  });
+  return `${counted(of("c2"), "container")} and ${counted(of("c3"), "component")}${states.length ? `: ${states.join(", ")}` : ""}`;
+}
+
 // ------------------------------------------------------------------ where a digest stands
 
 export const NOT_BUILT = "No digest was built yet.";
@@ -31,6 +43,11 @@ export const NO_CODE_OF_PARTS = "No code of any part of the model is in the code
 export const NOT_REACHED = "dp did not get to all of its files in time. Look again, and it goes on from there.";
 /** Of a container, about the parts inside. */
 export const INSIDE_NOT_CHECKED = "dp did not check all of the parts inside.";
+export const TEXT_NOT_MASKED = "dp could not mask the secrets in it, so its text is not shown.";
+
+export const FILES_OF_GONE = "Files of parts that are gone";
+/** The files of one part that is gone. */
+export const goneText = (g: GoneDigest): string => `${nameInLine(g.id)}: ${g.files.map(nameInLine).join(", ")}${g.summary ? " (with an accepted summary)" : ""}`;
 
 /** Why a file of the name of a digest is not one, or not one dp may write over. */
 export type RecordProblem = "newer" | "broken" | "other" | "large" | "link" | "shut" | "room";
@@ -118,6 +135,7 @@ export const ONE_CHOICE = "Give only one of --level, --container and --component
 export const notThatKind = (id: string, is: string, wanted: DigestLevel): string =>
   `"${nameInLine(id)}" is a ${is === "softwareSystem" ? "software system" : is}, not a ${LEVEL_LABEL[wanted].toLowerCase()}.${is === "container" || is === "component" ? ` Name it with --${is}.` : ""}`;
 export const NOTHING_BUILT = "Nothing was built.";
+export const filesNotRead = (n: number): string => `${counted(n, "code file")} could not be read.`;
 export const NO_DIGESTS_IN_COPY = "This is a read-only copy that reads no code folder, so it has no digests.";
 export const WHERE = "The digests are in architecture/import/digests/.";
 

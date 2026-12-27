@@ -16,11 +16,9 @@ import { NotFound } from "../../core/project.js";
 import { buildDigests, DigestsBusy, DigestShelf, digestStates, partMarkdown, summariesOf, type BuildOptions } from "../../import/digests.js";
 import { isoDay } from "../../shared/decisionAlerts.js";
 import * as words from "../../shared/digestWords.js";
-import type { DigestBuildResult, DigestResponse, DigestsResponse } from "../../shared/types.js";
+import { DIGEST_IDS_MAX, type DigestBuildResult, type DigestResponse, type DigestsResponse } from "../../shared/types.js";
 import { decide } from "../auth.js";
 import { actingNow, HttpError, objBody, type Ctx } from "../routeContext.js";
-
-const IDS_MAX = 1000;
 
 const NONE: DigestsResponse = { rows: [], map: { state: "not-checked", why: words.NO_DIGESTS_IN_COPY }, gone: [], noCode: 0, changed: 0, notChecked: 0, problem: words.NO_DIGESTS_IN_COPY };
 
@@ -36,7 +34,7 @@ function asked(body: Record<string, unknown>): Pick<BuildOptions, "ids" | "level
   if (level !== undefined) return level === "c2" || level === "c3" ? { level } : refuse(words.BAD_LEVEL);
   if (ids === undefined) return {};
   const isId = (x: unknown): x is string => typeof x === "string" && x !== "";
-  return Array.isArray(ids) && ids.length > 0 && ids.length <= IDS_MAX && ids.every(isId) ? { ids: [...new Set(ids)] } : refuse(words.BAD_IDS(IDS_MAX));
+  return Array.isArray(ids) && ids.length > 0 && ids.length <= DIGEST_IDS_MAX && ids.every(isId) ? { ids: [...new Set(ids)] } : refuse(words.BAD_IDS(DIGEST_IDS_MAX));
 }
 
 export function registerDigests(app: Hono, ctx: Ctx): void {

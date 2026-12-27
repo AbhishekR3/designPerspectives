@@ -1,0 +1,196 @@
+/** The page's own rules of digests (COD-13): how many stand where, what a build is asked for, what it did, which rows show first, and the words of a row. */
+
+import fs from "node:fs";
+import { describe, expect, it } from "vitest";
+import type { Project } from "../../src/core/project.js";
+import * as words from "../../src/shared/digestWords.js";
+import { DIGEST_IDS_MAX, type DigestRow, type DigestState } from "../../src/shared/types.js";
+import * as page from "../../ui/src/common/digestsText.js";
+import { build, built, look, recordFile, write } from "./digestFixture.js";
+
+const STATES = Object.keys(words.STATE_LABEL) as DigestState[];
+
+const row = (id: string, state: DigestState, more: Partial<DigestRow> = {}): DigestRow => {
+  const there = state !== "none" && state !== "closed" && state !== "unreadable";
+  return { id, name: `The ${id}`, level: "c2", parent: "shop", paths: ["src"], files: there ? 3 : null, built: there ? "2026-12-01" : null, here: there, state, why: "", summary: null, ...more };
+};
+const inside = (parent: string, id: string, state: DigestState, more: Partial<DigestRow> = {}): DigestRow => row(id, state, { level: "c3", parent, ...more });
+/** `n` containers, each with `k` components, all with a digest that is up to date. */
+const many = (n: number, k: number, state: DigestState = "current"): DigestRow[] =>
+  Array.from({ length: n }, (_, c) => [row(`c${c}`, state), ...Array.from({ length: k }, (_, i) => inside(`c${c}`, `c${c}-${i}`, state))]).flat();
+const set = (rows: DigestRow[], ids: string[], state: DigestState): DigestRow[] => rows.map((r) => (ids.includes(r.id) ? { ...r, state } : r));
+const said = (rows: DigestRow[], all = false): string => page.shownText(page.listOf(rows, all).shown, rows);
+const shownIds = (rows: DigestRow[], all = false): string[] => page.listOf(rows, all).groups.flatMap((g) => [g.container.id, ...g.parts.map((p) => p.id)]);
+
+describe("the head line", () => {
+  it("counts each state for itself, and says up to date only of what is", () => {
+    const rows = [row("a", "current"), row("b", "changed"), inside("b", "c", "none"), inside("b", "d", "not-checked"), row("e", "closed"), row("f", "closed"), row("g", "unreadable")];
+    expect(page.headText({ rows })).toBe("5 containers and 2 components: 1 up to date, 1 out of date, 1 not built, 2 name a closed path, 1 cannot be read, 1 not checked.");
+    expect(page.headText({ rows: [row("e", "closed"), inside("e", "x", "not-checked")] })).toBe("1 container and 1 component: 1 names a closed path, 1 not checked.");
+    expect(page.headText({ rows: [row("a", "not-checked")] })).not.toContain("up to date");
+  });
+
+  it("says where the map stands and why, once a build made one", () => {
+    const rows = [row("a", "current")];
+    expect(page.mapText({ rows, map: { state: "current", why: "" } })).toBe("Map of the code: up to date.");
+    expect(page.mapText({ rows, map: { state: "changed", why: words.MAP_CHANGED } })).toBe(`Map of the code: out of date. ${words.MAP_CHANGED}`);
+    expect(page.mapText({ rows, map: { state: "none", why: words.MAP_NOT_BUILT } })).toContain("not built");
+    expect(page.mapText({ rows: [row("a", "none")], map: { state: "none", why: words.MAP_NOT_BUILT } })).toBeNull();
+  });
+
+  it("tells the readiness report how many are out of date, and nothing when none is", () => {
+    expect(page.outOfDateText({ changed: 2 })).toBe("2 digests of the code are out of date, and BMO is told so.");
+    expect(page.outOfDateText({ changed: 1 })).toBe("1 digest of the code is out of date, and BMO is told so.");
+    expect(page.outOfDateText({ changed: 0 })).toBeNull();
+    expect(page.outOfDateText(null)).toBeNull();
+  });
+});
+
+describe("a row", () => {
+  it("shows each state with an icon and a word of its own", () => {
+    for (const of of [page.STATE_ICON, words.STATE_LABEL]) expect(new Set(STATES.map((s) => of[s])).size).toBe(STATES.length);
+  });
+
+  it("says how many code files, the day, and that it was not built here", () => {
+    expect(page.aboutText(row("a", "current"))).toBe("3 code files · built 2026-12-01");
+    expect(page.aboutText(row("a", "changed", { files: 1, here: false }))).toBe("1 code file · built 2026-12-01 · not built on this computer");
+    // One that is not there was not built anywhere.
+    for (const state of ["none", "closed", "unreadable"] as const) {
+      expect(page.aboutText(row("a", state)), state).toBe("");
+      expect(page.cameWithProject(row("a", state)), state).toBe(false);
+    }
+    expect([page.cameWithProject(row("a", "current")), page.cameWithProject(row("a", "current", { here: false }))]).toEqual([false, true]);
+  });
+
+  it("gives the reason, unless the state says it already", () => {
+    expect(page.whyText(row("a", "changed", { why: "1 file changed: a.ts." }))).toBe("1 file changed: a.ts.");
+    expect(page.whyText(row("a", "none", { why: words.NOT_BUILT }))).toBe("");
+  });
+
+  it("names its part in the button's name", () => {
+    expect([page.buildLabel(row("a", "none")), page.buildName(row("a", "none"))]).toEqual(["Build", "Build the digest of The a"]);
+    expect([page.buildLabel(row("a", "closed")), page.buildName(row("a", "closed"))]).toEqual(["Build again", "Build the digest of The a again"]);
+  });
+
+  it("names the files of a part that is gone, with nothing that turns the line around", () => {
+    expect(words.goneText({ id: "kit", files: ["kit.json", "kit\u202e.md"], summary: true })).toBe("kit: kit.json, kit .md (with an accepted summary)");
+  });
+
+  it("says that parts without a code path have no digest", () => {
+    expect(page.withoutPathsText(1)).toMatch(/^1 more container or component has no code path, so there is no digest of it\. /);
+    expect(page.withoutPathsText(1200)).toMatch(/^1,200 more containers and components have no code path, so there is no digest of them\. /);
+  });
+});
+
+describe("what a build is asked for", () => {
+  it("is what is out of date, missing or closed, and not what dp cannot check or read", () => {
+    const rows = STATES.map((s) => row(s, s));
+    expect(page.dueOf(rows)).toEqual({ label: "Build the 3 out of date or not built", body: { ids: ["none", "changed", "closed"] } });
+    expect(page.dueOf([row("a", "current"), row("b", "not-checked"), row("c", "unreadable")])).toBeNull();
+    expect(page.dueOf([])).toBeNull();
+  });
+
+  it("is called by what is wrong with them", () => {
+    expect(page.dueOf([row("a", "changed")])?.label).toBe("Build the one out of date again");
+    expect(page.dueOf([row("a", "changed"), row("b", "closed")])?.label).toBe("Build the 2 out of date again");
+    expect(page.dueOf([row("a", "current"), row("b", "none")])?.label).toBe("Build the one not built yet");
+  });
+
+  it("is all of them when there are more than one request can name", () => {
+    const rows = many(1, DIGEST_IDS_MAX - 1, "changed");
+    expect(page.dueOf(rows)?.body).toEqual({ ids: rows.map((r) => r.id) });
+    expect(page.dueOf([...rows, row("one-more", "changed")])).toEqual({ label: `Build the ${words.count(DIGEST_IDS_MAX + 1)} out of date again`, body: {} });
+  });
+
+  /** What the page asks the server for, and what is out of date after that. */
+  const buildDue = async (project: Project) => {
+    const due = page.dueOf((await look(project)).res.rows)!;
+    const result = await build(project, due.body);
+    const after = (await look(project)).res;
+    expect([page.dueOf(after.rows), page.headText(after), after.map.state]).toEqual([null, "2 containers and 3 components: 5 up to date.", "current"]);
+    return { due, said: page.builtText(result) };
+  };
+
+  it("names the parts that changed, not the container around them, whose other parts would be read again", async () => {
+    const project = await built();
+    write(project.root, { "src/api/billing/charge.ts": "export function chargeTwice() {}\n" });
+    expect(await buildDue(project)).toEqual({ due: { label: "Build the 2 out of date again", body: { ids: ["billing"] } }, said: "1 digest is new or changed." });
+    fs.rmSync(recordFile(project.root, "orders"));
+    expect((await buildDue(project)).due).toEqual({ label: "Build the 2 out of date or not built", body: { ids: ["orders"] } });
+  });
+
+  it("names the container when code of its own changed, its own digest is missing, or a part inside cannot be read", async () => {
+    const project = await built();
+    write(project.root, { "src/api/server.ts": "export function other() {}\n" });
+    expect((await buildDue(project)).due.body).toEqual({ ids: ["api"] });
+    fs.rmSync(recordFile(project.root, "api"));
+    expect((await buildDue(project)).due.body).toEqual({ ids: ["api"] });
+    fs.writeFileSync(recordFile(project.root, "orders"), "<<<<<<< a merge conflict");
+    expect((await buildDue(project)).due.body).toEqual({ ids: ["api"] });
+  });
+});
+
+describe("what a build did", () => {
+  const ids = (n: number): string[] => Array.from({ length: n }, (_, i) => `p${i}`);
+  it.each([
+    [3, 5, 1, "3 digests are new or changed, 5 are unchanged and 1 was removed, because the part is gone from the model."],
+    [1, 0, 0, "1 digest is new or changed."],
+    [0, 1, 0, "1 digest is unchanged."],
+    [0, 0, 2, "2 digests were removed, because the part is gone from the model."],
+    [0, 0, 0, words.NOTHING_BUILT],
+  ])("%i new, %i the same, %i removed", (a, b, c, said) => {
+    expect(page.builtText({ built: ids(a), unchanged: ids(b), removed: ids(c) })).toBe(said);
+  });
+
+  it("no digest is there yet only while each one is missing", () => {
+    expect(page.noneBuilt(many(2, 1, "none"))).toBe(true);
+    expect(page.noneBuilt(set(many(2, 1, "none"), ["c0-0"], "unreadable"))).toBe(false);
+  });
+});
+
+describe("which rows show first", () => {
+  it("all of a short list", () => {
+    const rows = many(3, 3); // 12
+    expect(shownIds(rows)).toEqual(rows.map((r) => r.id));
+    expect(page.listOf(rows, false).more).toBe(0);
+  });
+
+  it("of a longer one the containers and what needs a look, in the order of the model, each component below its container", () => {
+    const rows = set(many(5, 4), ["c1", "c1-2", "c3", "c3-0"], "changed");
+    expect(shownIds(rows)).toEqual(["c0", "c1", "c1-2", "c2", "c3", "c3-0", "c4"]);
+    const { groups, shown, more } = page.listOf(rows, false);
+    expect([shown.length, more]).toEqual([7, 18]);
+    expect(said(rows)).toBe("7 of 25 parts are shown: what needs a look, and the containers.");
+    expect(said(rows, true)).toBe("All 25 parts are shown.");
+    expect(groups.find((g) => g.container.id === "c1")?.parts.map((p) => p.id)).toEqual(["c1-2"]);
+    expect(shownIds(rows, true)).toEqual(rows.map((r) => r.id));
+    // The way back is still there.
+    expect(page.listOf(rows, true).more).toBe(18);
+    for (const state of ["none", "closed", "unreadable", "not-checked"] as const) expect(shownIds(set(many(5, 4), ["c2-1"], state)), state).toContain("c2-1");
+  });
+
+  it("only the containers when all stand the same: nothing built, or all out of date", () => {
+    for (const state of ["none", "changed"] as const) expect(shownIds(many(5, 60, state))).toEqual(["c0", "c1", "c2", "c3", "c4"]);
+    // The components need a look too and are not shown, so the sentence does not say that what needs one is.
+    for (const state of ["none", "changed", "current"] as const) expect(said(many(5, 60, state))).toBe("5 of 305 parts are shown: the containers.");
+    expect(said(many(60, 2, "none"))).toBe("40 of 180 parts are shown: the first containers.");
+  });
+
+  it("never hundreds: what needs a look comes before the other containers", () => {
+    const rows = set(
+      many(100, 2),
+      many(100, 2)
+        .slice(150)
+        .map((r) => r.id),
+      "changed",
+    );
+    const { shown, more } = page.listOf(rows, false);
+    expect(shown.length).toBeLessThanOrEqual(41);
+    expect(shown.length + more).toBe(300);
+    expect(shownIds(rows)[0]).toBe("c50");
+    // A part never shows below another container, also where its own would not be among the first.
+    expect(shownIds(set(many(100, 2), ["c99-1"], "closed")).slice(-2)).toEqual(["c99", "c99-1"]);
+    expect(said(rows)).toBe(`${shown.length} of 300 parts are shown: the first of what needs a look.`);
+    expect(said(set(many(100, 2), ["c99-1"], "closed"))).toBe("40 of 300 parts are shown: what needs a look, and the first containers.");
+  });
+});

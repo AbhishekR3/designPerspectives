@@ -3824,6 +3824,11 @@ export interface DigestSummaryRequest {
   hash: string;
 }
 
+/** The most parts that one build can be asked for by their IDs. */
+export const DIGEST_IDS_MAX = 1000;
+/** `POST /api/digests/build`: these parts (a container with what is inside), those of a level, or with neither all of them. */
+export type DigestBuildRequest = { ids: string[] } | { level: DigestLevel } | Record<string, never>;
+
 /** What a build did. */
 export interface DigestBuildResult {
   /** The IDs whose digest is new or has other contents now, and those that were built again with the same. */
