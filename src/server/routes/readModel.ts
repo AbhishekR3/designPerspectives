@@ -32,6 +32,7 @@ export function registerRead(app: Hono, ctx: Ctx): void {
    * says only that there are problems (1), not how many: a person who counts theirs would know how many are about hidden parts.
    */
   app.get("/api/health", (c) => {
+    project.reloadIfChanged();
     const n = project.loadErrors.length;
     const some = ctx.auth.loginRequired && usedRoles(project.root).roles.some((r) => r.cannotSee.length > 0);
     return c.json({ ok: true, version: version(), loadErrors: some ? Math.min(n, 1) : n });

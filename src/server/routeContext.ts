@@ -662,7 +662,8 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     if (sight) read(() => project.reloadIfChanged());
     const ref = onDisk(header("x-dp-model") ?? "main");
     const [s, title, code] = read(() => resolve(ref, dots, sight, person));
-    read(() => s.reloadIfChanged());
+    // Signing in needs no model, and a file that dp cannot read is explained to whoever may read it, by the first request after that.
+    if (!open) read(() => s.reloadIfChanged());
     const compared = header("x-dp-compare");
     const against = compared === null ? null : onDisk(compared);
     const [cmp, cmpTitle, cmpCode] = against ? read(() => resolveCompare(ref, against, dots, sight, person)) : [null, null, null];

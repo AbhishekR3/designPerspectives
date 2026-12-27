@@ -75,7 +75,7 @@ import { isMadeId, makeOwnRepository, ownRepositoryProblem } from "../core/ownRe
 import { deletePaths, insideFolder, nameInside, removalPlan, type RemovalPlan } from "../core/projectRemoval.js";
 import { logError, logLine } from "../core/logContext.js";
 import type { Sidecar } from "../core/designPerspectivesFile.js";
-import type { Workspace } from "../core/workspace.js";
+import { UnreadableFile, type Workspace } from "../core/workspace.js";
 import type {
   BroughtSettingsAnswer,
   CatalogUpdate,
@@ -105,7 +105,7 @@ import { projectCodeGate } from "../assistant/fileGate.js";
 import { readNotSecret } from "../assistant/notSecret.js";
 import { fill } from "../import/interviewFamilies.js";
 import { TEXTS } from "../import/interviewTexts.js";
-import { catalogSeen, hasRuleIn, needAdmin, registerCredentials, registerHub, ruleAnywhere, whoOf, type HubCtx, type HubEntry } from "./routes/hub.js";
+import { catalogSeen, hasRuleIn, needAdmin, registerCredentials, registerHub, ruleAnywhere, whoIn, whoOf, type HubCtx, type HubEntry } from "./routes/hub.js";
 import { registerHelpSearch } from "./routes/help.js";
 import { registerPeople } from "./routes/people.js";
 import { atThisComputer, codeFolderAsked, codeFolderRefused, registerHubSettings } from "./routes/hubSettings.js";
@@ -1260,7 +1260,12 @@ export function createHubApp(dir: string, opts: ServerOptions = {}): { app: Hono
   app.all("/api/*", async (c) => {
     const id = c.req.header("x-dp-project")?.trim();
     if (!id) throw new HttpError(422, "This server serves several projects: say which one with the X-DP-Project header.");
-    const target = await hub.open(id);
+    const target = await hub.open(id).catch((e: unknown) => {
+      // No app of the project looked the person's role up, and what is wrong in its files is told by that role (`onError`).
+      const at = hub.entries().find((x) => x.id === id);
+      if (e instanceof UnreadableFile && at) c.set("dpWho", whoIn(hubCtx, c, at));
+      throw e;
+    });
     const req = c.req.raw;
     // The body goes on as bytes, never decoded: an upload is a file (passed on as a stream, so the project's store cuts
     // it off at its limit and nothing here holds it in memory); any other body was read once as JSON text above (the

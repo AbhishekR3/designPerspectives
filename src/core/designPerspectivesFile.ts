@@ -12,6 +12,7 @@
  * properties named `dp.*` (see modelEdits.ts).
  */
 
+import { parseJson } from "./jsonText.js";
 import { deepEqual, isObj, ordered, type Obj } from "./util.js";
 import { CHAR_OVERLAY, QUALITY } from "../shared/characteristics.js";
 import { LEVELS, SECTIONS, type CharacteristicDef, type CostSettings, type EdgeLayout, type Lens, type Level, type Pt, type Section, type Style, type TagGroup } from "../shared/types.js";
@@ -287,7 +288,7 @@ export function toSidecar(data: unknown): Sidecar {
 }
 
 export function parseSidecar(text: string): Sidecar {
-  return toSidecar(JSON.parse(text));
+  return toSidecar(parseJson(text));
 }
 
 // ------------------------------------------------------------------ writing

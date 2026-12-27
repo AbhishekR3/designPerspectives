@@ -54,7 +54,7 @@ import { ReferenceStore, referencePath } from "./core/reference.js";
 import { REVIEW_LIST } from "./core/designReview.js";
 import { acceptRoles, pendingRoles, projectScopes, RolesError, rolesFor, rolesOnDisk, usedRoles } from "./core/roles.js";
 import { matchesNothing } from "./core/visibility.js";
-import type { Workspace } from "./core/workspace.js";
+import { UnreadableFile, type Workspace } from "./core/workspace.js";
 import { alsoSaid, committedText, ON_APPLY_IGNORED, unsureText } from "./shared/commitWords.js";
 import { lacksHost, NO_TOKEN_HOST } from "./shared/gitTokens.js";
 import { pushedText, waitingText } from "./shared/pushWords.js";
@@ -419,7 +419,7 @@ export function program(): Command {
             testing = built.ctx.testing;
           }
         } catch (e) {
-          if (e instanceof HubError || e instanceof ModelError) {
+          if (e instanceof HubError || e instanceof ModelError || e instanceof UnreadableFile) {
             console.error(`Cannot start: ${e.message}`);
             process.exit(1);
           }

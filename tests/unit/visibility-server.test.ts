@@ -227,7 +227,7 @@ describe("the model a person sees", () => {
       return detail(r);
     };
     for (const url of ["/api/state", "/api/diagrams/landscape", "/api/findings"]) {
-      expect(await says(ada.at("ref:broken"), url)).toMatch(/^The model in commit \w+ cannot be read: .*vau/);
+      expect(await says(ada.at("ref:broken"), url)).toMatch(/^The model in commit \w+ cannot be read: it is not valid JSON \(line 1, column 11\)\.$/);
       expect(await says(gina.at("ref:broken"), url)).toBe(CANNOT_FILTER);
       expect(await says(gina.at("main", "ref:broken"), url)).toBe(CANNOT_FILTER);
     }
@@ -895,10 +895,14 @@ describe("in a hub", () => {
   });
 
   it("a project that cannot be loaded is not explained to a person with a rule there", async () => {
-    const { dir, ada, gina } = await hub();
-    fs.writeFileSync(path.join(dir, "shop", "architecture", "workspace.json"), '{"model": "the vault');
+    const { dir, ada, gina, on } = await hub();
+    fs.writeFileSync(path.join(dir, "shop", "architecture", "workspace.json"), '{"model": the vault');
     const error = async (who: Client) => (await ok(who.get("/api/hub"))).projects[0].error as string;
     expect(await error(ada)).not.toBe(CANNOT_FILTER);
     expect(await error(gina)).toBe(CANNOT_FILTER);
+    // Nor to one who opens it, though no app of the project has looked their role up.
+    const opened = async (who: Client) => detail(await on(who, "shop").get("/api/state"));
+    expect(await opened(ada)).toMatch(/^dp cannot read architecture\/workspace\.json: it is not valid JSON \(line 1, column 11\)\./);
+    expect(await opened(gina)).toBe(CANNOT_FILTER);
   });
 });
