@@ -59,6 +59,8 @@ const SHOWN = 200;
 interface Props {
   state: AppState;
   table: CharacteristicsApi;
+  /** Another version is on its way: the pickers name it already, and the table would still be of the one before. */
+  opening: boolean;
   /** The part the address names; null: the whole model. */
   partId: string | null;
   /** Save one row. Absent: this person cannot change ratings here. */
@@ -78,7 +80,7 @@ interface Props {
   onAskBmo?(element: string): void;
 }
 
-export function CharacteristicsPage({ state, table, partId, onRate, onPart, onClose, onReveal, onOpenDecision, versions, mark, onMetric, findings, onAskBmo }: Props) {
+export function CharacteristicsPage({ state, table, opening, partId, onRate, onPart, onClose, onReveal, onOpenDecision, versions, mark, onMetric, findings, onAskBmo }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const elements = useMemo(() => new Map(state.elements.map((e) => [e.id, e])), [state.elements]);
@@ -178,6 +180,7 @@ export function CharacteristicsPage({ state, table, partId, onRate, onPart, onCl
               key={partId ?? ""}
               state={state}
               table={table}
+              opening={opening}
               part={part}
               elements={elements}
               onRate={onRate}
@@ -199,6 +202,7 @@ export function CharacteristicsPage({ state, table, partId, onRate, onPart, onCl
 interface TableProps {
   state: AppState;
   table: CharacteristicsApi;
+  opening: boolean;
   part: ElementSummary | null;
   elements: ReadonlyMap<string, ElementSummary>;
   onRate: Props["onRate"];
@@ -219,7 +223,7 @@ const COLUMNS: { id: SortColumn; label: string }[] = [
   { id: "gap", label: "Gap" },
 ];
 
-function Table({ state, table, part, elements, onRate, onPart, onReveal, onOpenDecision, hintsOf, onMetric, asksBmo }: TableProps) {
+function Table({ state, table, opening, part, elements, onRate, onPart, onReveal, onOpenDecision, hintsOf, onMetric, asksBmo }: TableProps) {
   const { data, fresh, error, reload } = table;
   const [sort, setSort] = useState<Sort>(null);
   const [query, setQuery] = useState("");
@@ -252,6 +256,13 @@ function Table({ state, table, part, elements, onRate, onPart, onReveal, onOpenD
   // The table is asked for once the model is reloaded, so a choice shows until both are there.
   const settled = useContext(SettledContext) && fresh;
 
+  // No star can be clicked meanwhile: it would go to the version that is left.
+  if (opening)
+    return (
+      <p className="muted" role="status" data-testid="characteristics-opening">
+        Opening the other version…
+      </p>
+    );
   const failed = error && (
     <p className="error" role="alert">
       Could not load the table: {error}{" "}
