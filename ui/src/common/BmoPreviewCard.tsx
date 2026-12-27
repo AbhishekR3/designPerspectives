@@ -1,8 +1,10 @@
 /** The chat's preview card (what will be sent, before it is sent) and the result of a fixed command. */
 
-import type { Ref, RefObject } from "react";
+import { Fragment, useId, type Ref, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import type { BmoRequest } from "../hooks/useBmo";
-import type { BmoCommandResult, BmoPreview, BmoRunResult, BmoSendAsIs } from "../types";
+import type { BmoCommandChip, BmoCommandLine, BmoCommandResult, BmoPreview, BmoRunResult, BmoSendAsIs } from "../types";
+import { useAttachmentOpener } from "./Attachments";
 import { chipAction, chipTitle, type ChipHandlers } from "./BmoAnswer";
 import { BmoHandoffSteps, type KeptReplies } from "./BmoHandoff";
 import { BmoLocalFilePick } from "./BmoLocalFile";
@@ -12,8 +14,37 @@ import { noRepeat } from "./bmoTurnsText";
 import { splitReason } from "./importPartsText";
 import { isTooLarge, RequestSize } from "./RequestSize";
 
+interface LineGroup {
+  head: string | null;
+  lines: { line: BmoCommandLine; at: number }[];
+  /** What is said of the lines, such as what a search left out. */
+  notes: { line: BmoCommandLine; at: number }[];
+}
+
+/** The lines of a result under their headings; those before the first heading come first, without one. Each keeps its place in the whole. */
+function underHeads(all: readonly BmoCommandLine[]): LineGroup[] {
+  const out: LineGroup[] = [{ head: null, lines: [], notes: [] }];
+  for (const [at, line] of all.entries()) {
+    if (line.head) out.push({ head: line.text, lines: [], notes: [] });
+    else if (line.note) out[out.length - 1]!.notes.push({ line, at });
+    else out[out.length - 1]!.lines.push({ line, at });
+  }
+  return out.filter((g) => g.head !== null || g.lines.length);
+}
+
+/** What a chip is called where its label alone does not say what it opens: `orders.ts:12` is one of several files of that name. */
+function chipName({ label, target }: BmoCommandChip): string | undefined {
+  const at = target.to === "file" && target.from ? ` at line ${target.from}` : "";
+  if (target.to === "file") return label === target.path ? `Open ${label}${at}` : `${label}, open ${target.path}${at}`;
+  if (target.to === "attachment") return `${label}, open the attached file`;
+  return undefined;
+}
+
 /** A fixed command's result: its lines with chips that lead to the objects. It is computed, so it carries no BMO label. */
 export function CommandResult({ result, handlers }: { result: BmoCommandResult; handlers: ChipHandlers }) {
+  const id = useId();
+  const opener = useAttachmentOpener();
+  const all: ChipHandlers = { onOpenAttachment: (a) => void opener.open(a), ...handlers };
   return (
     <div className="bmo-command" data-testid="bmo-command-result" data-command={result.command} data-found={result.found}>
       {result.searchedInstead && (
@@ -21,30 +52,56 @@ export function CommandResult({ result, handlers }: { result: BmoCommandResult; 
           Searched; no LLM is on.
         </p>
       )}
-      <ul className="bmo-command-lines">
-        {result.lines.map((l, i) => {
-          const go = l.chip ? chipAction(l.chip.target, handlers) : null;
-          return (
-            <li key={i} data-testid={`bmo-command-line-${i}`}>
-              <span>{l.text}</span>
-              {l.chip &&
-                (go ? (
-                  <>
-                    {" "}
-                    <button type="button" className="chip bmo-cite" onClick={go} title={chipTitle(l.chip.target)} data-testid="bmo-command-chip" data-cite-to={l.chip.target.to}>
-                      {l.chip.label}
-                    </button>
-                  </>
-                ) : (
-                  <span className="bmo-cite plain"> {l.chip.label}</span>
-                ))}
-            </li>
-          );
-        })}
-      </ul>
+      {underHeads(result.lines).map((group, g) => (
+        <Fragment key={g}>
+          {group.head !== null && (
+            <h3 className="bmo-command-head" id={`${id}-${g}`} data-testid="bmo-command-head">
+              {group.head}
+            </h3>
+          )}
+          {group.lines.length > 0 && (
+            <ul className="bmo-command-lines" aria-labelledby={group.head === null ? undefined : `${id}-${g}`}>
+              {group.lines.map(({ line: l, at }) => {
+                const go = l.chip ? chipAction(l.chip.target, all) : null;
+                return (
+                  <li key={at} data-testid={`bmo-command-line-${at}`}>
+                    <span>{l.text}</span>
+                    {l.chip &&
+                      (go ? (
+                        <>
+                          {" "}
+                          <button
+                            type="button"
+                            className="chip bmo-cite"
+                            onClick={go}
+                            title={chipTitle(l.chip.target)}
+                            aria-label={chipName(l.chip)}
+                            data-testid="bmo-command-chip"
+                            data-cite-to={l.chip.target.to}
+                          >
+                            {l.chip.label}
+                          </button>
+                        </>
+                      ) : (
+                        <span className="bmo-cite plain"> {l.chip.label}</span>
+                      ))}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {group.notes.map(({ line: l, at }) => (
+            <p key={at} className="small" data-testid={`bmo-command-line-${at}`}>
+              {l.text}
+            </p>
+          ))}
+        </Fragment>
+      ))}
       <p className="muted small" data-testid="bmo-computed-note">
         computed by dp, no LLM
       </p>
+      {/* Outside the chat's log, which reads out everything that is put into it. */}
+      {opener.dialog && createPortal(opener.dialog, document.body)}
     </div>
   );
 }

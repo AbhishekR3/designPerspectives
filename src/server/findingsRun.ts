@@ -12,7 +12,7 @@
 
 import type { Context } from "hono";
 import { projectCodeGate } from "../assistant/fileGate.js";
-import { projectRefs, versionRefs, type RefSources } from "../core/attachmentRefs.js";
+import { projectRefs, REFS_UNREADABLE, versionRefs, type RefSources } from "../core/attachmentRefs.js";
 import { READ_MANY_MAX_BYTES, type CodeSource } from "../core/codeFiles.js";
 import { SEARCH_BUDGET_MS } from "../core/codeSearch.js";
 import { ownFolderTest } from "../core/codeView.js";
@@ -54,7 +54,7 @@ export function findingsRunner(ctx: Ctx): FindingsRunner {
     try {
       return ctx.refSources();
     } catch {
-      return { problem: "The comments or the reference notes cannot be read, so dp does not know which stored files they use." };
+      return { problem: REFS_UNREADABLE };
     }
   };
 

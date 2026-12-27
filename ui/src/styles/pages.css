@@ -2284,6 +2284,11 @@ span.bmo-cite {
 }
 .bmo-command-lines li {
   margin-bottom: 4px;
+  overflow-wrap: anywhere;
+}
+.bmo-command-head {
+  margin: 10px 0 4px;
+  font-size: inherit;
 }
 .bmo-pick-threads ul {
   list-style: none;

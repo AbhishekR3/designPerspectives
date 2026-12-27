@@ -24,7 +24,8 @@ import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { logError } from "./logContext.js";
-import { atomicWrite, ignoreAll, present, readPlainFile, realFolder } from "./util.js";
+import { FolderProblem, privateFolder } from "./privateFolder.js";
+import { atomicWrite, present, readPlainFile, realFolder } from "./util.js";
 
 const LEVELS = [".dp", "trash"] as const;
 export const TRASH_FOLDER = LEVELS.join("/");
@@ -43,10 +44,6 @@ const MARK_FILE = ".mark";
 export class NoCopy extends Error {}
 
 const codeOf = (e: unknown): string => (e as NodeJS.ErrnoException).code ?? "error";
-
-function lstat(file: string): fs.Stats | null {
-  return fs.lstatSync(file, { throwIfNoEntry: false }) ?? null;
-}
 
 /**
  * A key of everything a folder holds, but what is named in `skip` at its top: the names, the bytes of the files and where links point (a link is never followed). Two folders
@@ -77,24 +74,12 @@ export class Recovery {
 
   /** `.dp/trash`, or null when it is not there. `make`: make what is missing, closed to other accounts. Throws `NoCopy` for a link or a file in its place, and when it cannot be made. */
   folder(make: boolean): string | null {
-    let dir = path.resolve(this.root);
-    let rel = "";
-    for (const name of LEVELS) {
-      dir = path.join(dir, name);
-      rel = rel ? `${rel}/${name}` : name;
-      try {
-        const st = lstat(dir);
-        if (st && !st.isDirectory()) throw new NoCopy(`${rel} must be a plain folder, not a link or a file`);
-        if (!st && !make) return null;
-        if (!st) fs.mkdirSync(dir, { mode: 0o700 });
-        else if (make && rel === TRASH_FOLDER && st.mode & 0o077) fs.chmodSync(dir, 0o700);
-        if (make && rel === TRASH_FOLDER) ignoreAll(dir);
-      } catch (e) {
-        if (e instanceof NoCopy) throw e;
-        throw new NoCopy(`dp cannot write ${rel} (${codeOf(e)})`);
-      }
+    try {
+      return privateFolder(this.root, LEVELS, LEVELS.length - 1, make);
+    } catch (e) {
+      if (!(e instanceof FolderProblem)) throw e;
+      throw new NoCopy(e.kind === "plain" ? `${e.rel} must be a plain folder, not a link or a file` : `dp cannot write ${e.rel} (${e.code})`);
     }
-    return dir;
   }
 
   /** The next number: above whatever has one, or the lowest free one when the top number is taken (a repository can bring such a folder). */

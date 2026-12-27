@@ -41,6 +41,7 @@
 import { definitionsIn } from "./codeReader.js";
 import { cleanRel, filesOf, FILES_MAX, READ_MANY_MAX_BYTES, readFiles, type CodeGate, type CodeSource } from "./codeFiles.js";
 import { ModelError } from "./modelEdits.js";
+import { nameWords, styleVariants } from "./nameWords.js";
 import { withRealpathMemo } from "./util.js";
 import {
   CODE_SEARCH_LIMIT,
@@ -54,6 +55,8 @@ import {
   type CodeSearchMatch,
   type CodeSearchResult,
 } from "../shared/types.js";
+
+export { nameWords, styleVariants };
 
 /** At most this many files are read in one search. */
 export const SEARCH_FILES_MAX = 10_000;
@@ -98,52 +101,6 @@ export function searchQuery(query: string): string {
 function limitOf(n: number | undefined): number {
   if (n === undefined || !Number.isFinite(n)) return CODE_SEARCH_LIMIT;
   return Math.min(CODE_SEARCH_LIMIT_MAX, Math.max(1, Math.floor(n)));
-}
-
-const upper = (c: string | undefined): boolean => c !== undefined && /\p{Lu}/u.test(c);
-const digit = (c: string | undefined): boolean => c !== undefined && /\p{N}/u.test(c);
-const letterOrDigit = (c: string | undefined): boolean => c !== undefined && /[\p{L}\p{N}]/u.test(c);
-
-/**
- * The words of a name, in lower case. A name is split at every character that is not a letter or a digit, and where the
- * letter case turns: before an upper-case letter that follows a lower-case letter or a digit (`parse|Order`, `v2|Api`), and
- * before the last upper-case letter of a run that a lower-case letter follows (`HTTP|Server`). Digits stay with the word
- * before them (`sha256`). A path is split the same way, at `/` and `.` too.
- */
-export function nameWords(name: string): string[] {
-  const words: string[] = [];
-  let word = "";
-  const chars = [...name];
-  for (const [i, c] of chars.entries()) {
-    if (!letterOrDigit(c)) {
-      if (word) words.push(word);
-      word = "";
-      continue;
-    }
-    const prev = chars[i - 1];
-    const next = chars[i + 1];
-    const afterLowerOrDigit = letterOrDigit(prev) && !upper(prev);
-    const beforeLower = letterOrDigit(next) && !upper(next) && !digit(next);
-    if (word && upper(c) && (afterLowerOrDigit || (upper(prev) && beforeLower))) {
-      words.push(word);
-      word = "";
-    }
-    word += c;
-  }
-  if (word) words.push(word);
-  return words.map((w) => w.toLowerCase());
-}
-
-const capital = (w: string): string => {
-  const [first = "", ...rest] = [...w];
-  return first.toUpperCase() + rest.join("");
-};
-
-/** The same words in the four naming styles: camelCase, snake_case, PascalCase and kebab-case (none for no words). */
-export function styleVariants(words: readonly string[]): string[] {
-  const [first, ...rest] = words;
-  if (first === undefined) return [];
-  return [first + rest.map(capital).join(""), words.join("_"), words.map(capital).join(""), words.join("-")];
 }
 
 // ------------------------------------------------------------------ matching

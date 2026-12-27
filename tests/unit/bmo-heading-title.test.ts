@@ -1,6 +1,6 @@
 /** The Markdown heading reader of BMO's docs block (security review of Wave 4): the same title as the old pattern on every short line over a small alphabet and on random longer lines, in linear time on long runs of spaces. */
 import { describe, expect, it } from "vitest";
-import { headingTitle } from "../../src/assistant/contextPack.js";
+import { headingTitle } from "../../src/assistant/markdownSections.js";
 import { scaleFactor } from "./largeModel.js";
 
 /** The pattern the reader replaces (cubic on a long run of spaces), used here only on short lines. */

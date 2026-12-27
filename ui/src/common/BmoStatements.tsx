@@ -5,6 +5,7 @@
  */
 
 import { Fragment, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { BmoCheckedCite, BmoCiteTarget, BmoCitedAnswer, BmoStatement } from "../types";
 import { chipLabel } from "./bmoChatText";
 import { useAttachmentOpener } from "./Attachments";
@@ -158,5 +159,6 @@ export function useBmoStatements(answer: BmoCitedAnswer, handlers: ChipHandlers,
     </li>
   );
 
-  return { statement, chip, dialog: opener.dialog };
+  // In the page itself: an answer can stand in the chat's log, which reads out everything that is put into it.
+  return { statement, chip, dialog: opener.dialog && createPortal(opener.dialog, document.body) };
 }

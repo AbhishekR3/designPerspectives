@@ -1,4 +1,4 @@
-/** Deterministic generators for the scale tests: a large Structurizr model, a project folder that holds it, and a large code tree. */
+/** Deterministic generators for the scale tests: a large Structurizr model, a project folder that holds it, and large code trees, one of them with the words of real code. */
 
 import fs from "node:fs";
 import path from "node:path";
@@ -137,6 +137,77 @@ export function largeCodeTree(root: string, opts: LargeCodeOptions): string[] {
     files.push(rel);
   }
   return files;
+}
+
+/** The words that the names of `wordyCodeTree` are made of. */
+const VERBS = "load save parse prepare check read write send fetch merge split count apply reject close open index render update delete create resolve collect schedule retry".split(" ");
+const THINGS =
+  "order invoice payment customer account ledger parcel stock price refund session token report message queue batch policy region address currency discount shipment supplier contract warehouse receipt voucher balance statement calendar".split(
+    " ",
+  );
+const ROLES = "Id List Total Date State Rate Index Limit Name Key Count Result Error Request Handler Service Store Cache Filter Reader".split(" ");
+
+export interface WordyCodeOptions {
+  files: number;
+  /** About how many characters a file has: from a third of it to one and a half times as many, and one file in nine three times as many. */
+  size: number;
+}
+
+/**
+ * A code folder with the words of a real one, for the word index (Wave 14b): TypeScript, Python and Java files of functions whose names are
+ * put together from a common stock, with comments in plain words and some names that no other file has. The same options give the same bytes.
+ * 23 MB of it (`size` 12,000) next to this repository's 23.5 MB of code and docs: 14.2 KB a file (16.1), 7.8 pieces a file (10.7), 1,528
+ * different words for each MB (1,227), and 165 ms to index a MB (193). Returns the file list.
+ */
+export function wordyCodeTree(root: string, opts: WordyCodeOptions): string[] {
+  let seed = 20261226;
+  const below = (n: number): number => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return Math.floor((seed / 2 ** 32) * n);
+  };
+  const pick = (list: readonly string[]): string => at(list, below(list.length));
+  const cap = (w: string): string => w.charAt(0).toUpperCase() + w.slice(1);
+  const kinds = ["ts", "py", "java"] as const;
+  const dirs = Array.from({ length: Math.ceil(opts.files / 40) }, (_, d) => `src/${THINGS[d % THINGS.length]}${pad(d, 3)}/${VERBS[d % VERBS.length]}`);
+  for (const d of dirs) fs.mkdirSync(path.join(root, d), { recursive: true });
+  return Array.from({ length: opts.files }, (_, i) => {
+    const kind = at(kinds, i % 3);
+    const mark = kind === "py" ? "#" : "//";
+    const end = kind === "py" ? "" : ";";
+    // The names this file speaks of: most of them of two or three common words, a few of its own.
+    const own = Array.from({ length: 5 }, (_, k) => `${pick(THINGS)}${(i * 5 + k).toString(36)}q`);
+    const names = [...own, ...Array.from({ length: 70 }, () => `${pick(THINGS)}${cap(pick(THINGS))}${pick(ROLES)}`), ...Array.from({ length: 25 }, () => `${pick(VERBS)}${cap(pick(THINGS))}`)];
+    const most = Math.round(opts.size * at([0.3, 0.5, 0.7, 0.8, 1, 1, 1.2, 1.5, 3], i % 9));
+    const out: string[] = [];
+    let length = 0;
+    const say = (line: string): void => {
+      out.push(line);
+      length += line.length + 1;
+    };
+    while (length < most) {
+      const name = `${pick(VERBS)}${cap(pick(THINGS))}${pick(ROLES)}`;
+      say(`${mark} ${cap(pick(VERBS))} the ${pick(THINGS)} of a ${pick(THINGS)} before its ${pick(THINGS)} is ${pick(VERBS)}ed, or the ${pick(THINGS)} stays as it was.`);
+      if (kind === "py") say(`def ${name}(${pick(names)}, ${pick(names)}):`);
+      else
+        say(
+          kind === "ts"
+            ? `export function ${name}(${pick(names)}: ${cap(pick(THINGS))}, ${pick(names)}: string): ${cap(pick(THINGS))} {`
+            : `  public ${cap(pick(THINGS))} ${name}(${cap(pick(THINGS))} ${pick(names)}) {`,
+        );
+      for (let l = below(40) + 6; l > 0; l--) {
+        const what = below(4);
+        if (what === 0) say(`    ${pick(names)} = ${pick(names)}.${pick(names)}(${pick(names)}, ${below(100)})${end}`);
+        else if (what === 1) say(`    ${kind === "py" ? `if ${pick(names)} > ${pick(names)}: ` : `if (${pick(names)} > ${pick(names)}) `}return ${pick(names)}${end}`);
+        else if (what === 2) say(`    ${pick(names)}.${pick(VERBS)}("${pick(THINGS)} ${pick(THINGS)}", ${pick(names)})${end}`);
+        else say(`    ${pick(names)}[${pick(names)}] = ${pick(names)} + ${pick(names)}${end}`);
+      }
+      say(kind === "py" ? "" : "}");
+      say("");
+    }
+    const rel = `${dirs[Math.floor(i / 40)]}/${pick(VERBS)}${cap(pick(THINGS))}${i}.${kind}`;
+    fs.writeFileSync(path.join(root, rel), out.join("\n"));
+    return rel;
+  });
 }
 
 /** A hash of every file under `root` (names and bytes), for "the same arguments give the same bytes". */

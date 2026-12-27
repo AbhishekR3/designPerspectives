@@ -23,7 +23,8 @@ import { gitPlace, isRefused } from "./core/gitPlace.js";
 import { acceptedText, acceptPrograms, NOT_ACCEPTED_FOR_PUSH, NOT_ACCEPTED_YET } from "./core/gitPrograms.js";
 import { lookAtRemote, pushCommits, pushState, type PushAsk } from "./core/gitPush.js";
 import { acceptRemote } from "./core/gitRemote.js";
-import { checkProject, commentDiffCounts, diffMarkdown, type CheckOptions } from "./core/cliReports.js";
+import { checkProject, commentDiffCounts, diffMarkdown, refSourcesOf, type CheckOptions } from "./core/cliReports.js";
+import { AttachmentStore, attachmentsPath } from "./core/attachments.js";
 import { ChecklistStore, checklistPath } from "./core/checklist.js";
 import { checklistLines, checklistResponse } from "./core/checklistView.js";
 import { terminalLine, terminalSafe } from "./core/util.js";
@@ -130,6 +131,7 @@ import { envSeenBy, viewIn, visibilityOf } from "./assistant/sight.js";
 import { resolveTarget, runCommand, runHelp, type CommandContext } from "./assistant/commands.js";
 import { contextOf, CONTEXT_FOR, type ContextFor } from "./assistant/contextText.js";
 import { loadCorpus } from "./assistant/help.js";
+import { attachedFilesOf, findInFiles } from "./assistant/retrieval/inFiles.js";
 import { authorLookupFromFiles } from "./assistant/packComments.js";
 import { CommentStore, commentsPath } from "./core/comments.js";
 import { citeMark, citedCountText } from "./assistant/citations.js";
@@ -2618,16 +2620,16 @@ function contextCommands(p: Command): void {
 
   p.command("find")
     .description(
-      "Search the model: names, descriptions, technologies, notes, sticky notes, decisions, comment threads, roles, the project's reference notes and dp's own docs. Ranked, the same every time. It reads the files as they are, so it also finds what a role with a \"Cannot see\" list does not see. Exit code 1 when nothing is found. Unlike most commands, the project folder is --path (the words are positional): dp find payments api --path ./my-project.",
+      "Search the model: names, descriptions, technologies, notes, sticky notes, decisions, comment threads, roles, the project's reference notes and dp's own docs, then the files of the code folder and the attached files, by the words in them. Ranked, the same every time. The first search reads the whole code folder, through BMO's file gate; what it learns is kept in .dp/index/ so that the next one is quick. It reads the files as they are, so it also finds what a role with a \"Cannot see\" list does not see. Exit code 1 when nothing is found. Unlike most commands, the project folder is --path (the words are positional): dp find payments api --path ./my-project.",
     )
     .argument("<words...>", "What to search for (every word after find; the project folder is --path).")
     .option("--path <folder>", "Project folder containing architecture/ (a flag here, since the words are positional).", ".")
-    .option("--json", "Print JSON ({query, hits}) instead of lines.")
+    .option("--json", "Print JSON ({query, hits, files}) instead of lines.")
     .option("--code-root <folder>", "Folder holding the source code (default: the one its hub names, else the project folder).")
     .option("--code", "Search the code folder only (no model, notes or docs): the files that hold the name, with their lines. With --json: the code search result. Exit code 1 when no file holds it.")
     .option("--scope <id>", "With --code: only the code paths of this element.")
     .option("--limit <n>", `With --code: at most this many files (1 to ${CODE_SEARCH_LIMIT_MAX}; default 20).`)
-    .action((words: string[], o: { path: string; json?: boolean; codeRoot?: string; code?: boolean; scope?: string; limit?: string }) => {
+    .action(async (words: string[], o: { path: string; json?: boolean; codeRoot?: string; code?: boolean; scope?: string; limit?: string }) => {
       const refuse = (message: string): void => {
         console.error(message);
         process.exitCode = FIND_EXIT.none;
@@ -2642,11 +2644,11 @@ function contextCommands(p: Command): void {
       }
       const project = openProject(o.path, o.codeRoot);
       const query = words.join(" ");
+      // Through BMO's file gate and without the project's own folders; a long result drains before dp exits (exitCode).
+      const folder = diskCodeOf(project, dotsHere(project));
+      const code = hideFolders(folder, ownFolderTest(project, folder));
       if (o.code) {
-        // The code folder only, through BMO's file gate and without the project's own folders; a long result drains before dp exits (exitCode).
-        const folder = diskCodeOf(project, dotsHere(project));
         if (folder.off !== undefined) return void (process.exitCode = FIND_EXIT.none); // openProject said why
-        const code = hideFolders(folder, ownFolderTest(project, folder));
         let scope: { id: string; paths: string[] } | null = null;
         if (o.scope !== undefined) {
           const el = buildIndex(project.workspace).elements.get(o.scope);
@@ -2668,10 +2670,23 @@ function contextCommands(p: Command): void {
         if (!r.files.length) process.exitCode = FIND_EXIT.none;
         return;
       }
-      const result = runCommand({ cmd: "find", args: query }, readCtx(project));
-      if (o.json) process.stdout.write(JSON.stringify({ query, hits: result.hits }, null, 2) + "\n");
+      const store = new CommentStore(commentsPath(project.root), { readOnly: true });
+      const sources = refSourcesOf(project, new Drafts(project, gitUserName(project.dir)), store);
+      const files = await findInFiles(query, {
+        place: project,
+        source: code,
+        gate: () => searchGate({ project, view: { code } }),
+        attached: "problem" in sources ? sources : attachedFilesOf(project, sources, new AttachmentStore(attachmentsPath(project.root), { readOnly: true })),
+        save: true,
+        budgetMs: null,
+      });
+      // openProject said why there is no code; JSON says it again, since that is all a program reads.
+      const { problem: _said, ...rest } = files;
+      const shown = folder.off === undefined ? files : { ...rest, ...("problem" in sources ? { problem: sources.problem } : {}) };
+      const result = runCommand({ cmd: "find", args: query }, { ...readCtx(project), files: shown });
+      if (o.json) process.stdout.write(JSON.stringify({ query, hits: result.hits, files }, null, 2) + "\n");
       else print(result);
-      if (!result.found) process.exit(FIND_EXIT.none);
+      if (!result.found) process.exitCode = FIND_EXIT.none;
     });
 
   p.command("help")

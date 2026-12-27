@@ -29,8 +29,9 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { keyDir as defaultKeyDir } from "../core/credentials.js";
+import { FolderProblem, privateFolder } from "../core/privateFolder.js";
 import { ensureGitignored, type UserEntry } from "../core/users.js";
-import { atomicWrite, ignoreAll, isObj, realLoose, terminalLine, type Obj } from "../core/util.js";
+import { atomicWrite, isObj, realLoose, terminalLine, type Obj } from "../core/util.js";
 import { historyText, historyToSend } from "../shared/bmoHistory.js";
 import { MASK } from "../shared/secretFields.js";
 import {
@@ -150,31 +151,15 @@ export function ownerOf(o: { loginRequired: boolean; user: UserEntry | null; use
  * is not there (and `make` is false).
  */
 function openFolder(projectRoot: string, owner: string, make: boolean): string | null {
-  let dir = path.resolve(projectRoot);
-  let rel = "";
-  for (const name of [...FOLDERS, owner]) {
-    dir = path.join(dir, name);
-    rel = rel ? `${rel}/${name}` : name;
+  try {
+    return privateFolder(projectRoot, [...FOLDERS, owner], FOLDERS.length - 1, make);
+  } catch (e) {
+    if (!(e instanceof FolderProblem)) throw e;
     // The owner's own folder is named by a hash, which says nothing to a person.
-    const shown = name === owner ? `a folder in ${REL}` : rel;
-    let st: fs.Stats | null = null;
-    try {
-      st = fs.lstatSync(dir);
-    } catch (e) {
-      if (!isMissing(e)) throw new StoreProblem(`dp cannot read ${shown} (${codeOf(e)}), so BMO conversations are not stored.`);
-    }
-    if (st && (st.isSymbolicLink() || !st.isDirectory())) throw new StoreProblem(`${shown} must be a plain folder (not a link or a file), so BMO conversations are not stored.`);
-    if (!st && !make) return null;
-    if (!make) continue;
-    try {
-      if (!st) fs.mkdirSync(dir, { mode: 0o700 });
-      else if (rel.startsWith(REL) && st.mode & 0o077) fs.chmodSync(dir, 0o700);
-      if (rel === REL) ignoreAll(dir);
-    } catch (e) {
-      throw new StoreProblem(`dp cannot write ${shown} (${codeOf(e)}), so BMO conversations are not stored.`);
-    }
+    const shown = e.rel.endsWith(`/${owner}`) ? `a folder in ${REL}` : e.rel;
+    if (e.kind === "plain") throw new StoreProblem(`${shown} must be a plain folder (not a link or a file), so BMO conversations are not stored.`);
+    throw new StoreProblem(`dp cannot ${e.kind} ${shown} (${e.code}), so BMO conversations are not stored.`);
   }
-  return dir;
 }
 
 /** How the messages about the key end here. */

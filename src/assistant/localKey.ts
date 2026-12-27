@@ -1,10 +1,11 @@
 /**
- * The random key of this computer that seals what BMO's answers leave on disk (COD-08, COD-17): `bmo-conversations.key`, next to dp's
- * key file (`keyDir()`), outside every project, mode 0600. The stored conversations (`conversations.ts`) and the answers kept for the
- * cards of the guided import (`interviewBmo.ts`) use it, each with a purpose text of its own, so a seal of the one never fits the other.
+ * The random key of this computer that seals what BMO's answers and dp's searches leave on disk (COD-08, COD-17, COD-19):
+ * `bmo-conversations.key`, next to dp's key file (`keyDir()`), outside every project, mode 0600. The stored conversations
+ * (`conversations.ts`), the answers kept for the cards of the guided import (`interviewBmo.ts`) and the word index
+ * (`retrieval/store.ts`) use it, each with a purpose text of its own, so a seal of the one never fits the other.
  *
  * A sealed file starts with `{"seal":"<64 hex>",`: an HMAC over the purpose and the exact bytes behind it. A file that came with a
- * cloned or copied folder fails it, so a planted answer never reaches the page or a prompt.
+ * cloned or copied folder fails it, so neither a planted answer nor a planted index reaches the page or a prompt.
  */
 
 import crypto from "node:crypto";
