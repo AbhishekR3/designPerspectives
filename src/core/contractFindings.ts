@@ -13,7 +13,7 @@ import { SAMPLE_PART } from "./contractFields.js";
 import { differenceText, GONE, hidesContract, idOf, problemText, type ContractsFound, type FoundContract, type FoundItem, type FoundProblem } from "./contracts.js";
 import { STOPPED } from "./contractReader.js";
 import { isProblem, sampleShape } from "./contractShape.js";
-import { endsAsEvidence, inGroup, lineName, restingOnAll, type FindingKey, type Found, type NotRun, type ProducerResult } from "./findings.js";
+import { endsAsEvidence, inGroup, lineName, resting, restingOnAll, type FindingKey, type Found, type NotRun, type ProducerResult } from "./findings.js";
 import { EXAMPLE_KEY, type Index } from "./modelEdits.js";
 import { firstNames, listed, nameIn, oneLine, plural } from "./rules/context.js";
 import { str } from "./util.js";
@@ -159,7 +159,8 @@ function notLooked(idx: Index, { contracts, notChecked }: ContractsFound): NotRu
     out.push({
       rules: CONTRACT_RULES,
       reason: `The example data of ${plural(cut.length, "relationship was", "relationships were")} not checked: ${STOPPED}.`,
-      restsOn: restingOnAll(cut.map((c) => c.relationshipId)),
+      // It counts them, so one that is hidden is enough.
+      restsOn: resting(cut.map((c) => c.relationshipId)),
     });
   }
   for (const [why, list] of closed) {

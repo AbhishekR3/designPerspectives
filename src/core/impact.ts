@@ -2,8 +2,9 @@
  * Who uses what a contract describes, and who should hear of a change to it (Wave 13). Pure: a model and what is known of its data in,
  * no file; what stands in a contract file is asked of the caller (`ContractFiles`).
  *
- * The output of a service is what it answers, the messages it publishes and the data it writes, so nobody is found by the way a line
- * points. A contract describes one of two things:
+ * The output of a service is what it answers, the messages it publishes and the data it writes, so its users are found by endpoints and
+ * data letters. The way a line points says only which end offers an API, and who gets a message on a line without letters. A contract
+ * describes one of two things:
  *
  * - **An API** (`openapi`; any other kind with the direction `request` or `response`, or with none on a line that says nothing of data).
  *   The service is the end the line points to, as the container it is or is in. Its users are the line that has the contract, and every
@@ -57,8 +58,8 @@ export interface ContractFiles {
 
 /** What an `ImpactIndex` may leave out. */
 export interface ImpactLimits {
-  /** Whether a line is hidden from the person this is for: no other line is left out of `cannotTell` because of it, which would tell of it. */
-  isHidden?: (line: string) => boolean;
+  /** Whether a line or an element is hidden from the person this is for: it changes nothing in who uses something or may use it, which would tell of it. */
+  isHidden?: (id: string) => boolean;
   /** Whether the time is over: nobody is looked for any more, and the caller says that it was cut short. */
   isOver?: () => boolean;
 }
@@ -144,7 +145,7 @@ export class ImpactIndex {
   private readonly matchers = new Map<readonly ContractOperation[], OpenApiUse["named"]>();
   /** Of an OpenAPI contract, by service: who uses it beside the lines that have it. */
   private readonly others = new Map<string, Pick<ContractImpact, "users" | "unmatched" | "cannotTell">>();
-  private readonly isHidden: (line: string) => boolean;
+  private readonly isHidden: (id: string) => boolean;
   private readonly isOver: () => boolean;
 
   constructor(
@@ -207,7 +208,7 @@ export class ImpactIndex {
         else if (!list.includes(item)) list.push(item);
       }
     }
-    return { items, byLine, holders: new Set(facts.columns.map((c) => this.boxAt(c.holderId))) };
+    return { items, byLine, holders: new Set(facts.columns.filter((c) => !this.isHidden(c.holderId)).map((c) => this.boxAt(c.holderId))) };
   });
 
   /** The data of the model, by container and name (`inContainer`). */

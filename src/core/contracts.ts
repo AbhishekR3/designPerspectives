@@ -257,7 +257,7 @@ class Engine {
     facts: () => AccessFacts,
     private readonly hides: Hides | null,
   ) {
-    this.impact = new ImpactIndex(idx, reader.operations, facts, { isHidden: hides ? (line) => hides.any([line]) : undefined, isOver: () => reader.isOver() });
+    this.impact = new ImpactIndex(idx, reader.operations, facts, { isHidden: hides ? (id) => hides.any([id]) : undefined, isOver: () => reader.isOver() });
   }
 
   run(): FoundContract[] {

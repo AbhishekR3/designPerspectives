@@ -1,4 +1,4 @@
-/** Who uses what a contract describes (by endpoints for an API, by the data letters for messages and data, never by the way a line points), what the model does not say, and who should hear of a change between two versions. */
+/** Who uses what a contract describes (by endpoints for an API, by the data letters for messages and data), what the model does not say, and who should hear of a change between two versions. */
 
 import { describe, expect, test } from "vitest";
 import { contractKey } from "../../src/core/contractData.js";
@@ -318,6 +318,15 @@ test("a line that somebody may not see changes nothing in what they are told dp 
   const topic = [data("api", "bus", { orders: "C" }, MESSAGE), line("job", "bus"), data("hidden", "bus", { orders: "R" })];
   const containers = [...boxes("api"), box("job", {}, { components: boxes("hidden") }), queue("bus", "orders")];
   expect(seenWithout("hidden--bus", { containers, lines: topic })).toEqual([[], ["job--bus"]]);
+});
+
+test("a hidden part that holds data does not make its container one of which dp cannot tell", () => {
+  const idx = buildIndex(
+    model({ containers: [...boxes("api"), box("store", {}, { components: [box("vault", { data: [{ name: "keys", kind: "table" }] })] })], lines: [line("api", "store", {}, {}, contract(MESSAGE))] }),
+  );
+  const [all, some] = [undefined, (id: string) => id === "vault"].map((isHidden) => new ImpactIndex(idx, readFile, heldFacts(idx), { isHidden }).contracts()[0]!);
+  expect([all!.users.length, all!.cannotTell]).toEqual([0, ["api--store"]]);
+  expect([some!.users.map((u) => u.elementId), some!.cannotTell]).toEqual([["store"], []]);
 });
 
 test("no contract: nothing is asked of the model, and nothing is worked out", () => {

@@ -554,6 +554,21 @@ describe("the end of a run", () => {
     expect(found.contracts.every((c) => c.problems.some((p) => p.state === "not-checked"))).toBe(true);
   });
 
+  it("how many example data were not reached is not said to who may not see all of them", () => {
+    const dir = payShop();
+    for (const id of ["app--payments", "orders--payments"]) {
+      put(dir, id, CONTRACT_KEY, [{ kind: "sample" }]);
+      put(dir, id, EXAMPLE_KEY, '{"id": "a"}');
+    }
+    const found = look(dir);
+    const index = buildIndex(new Project(dir).workspace);
+    const cut = { ...found, isCut: true, contracts: found.contracts.map((c) => ({ ...c, items: [], problems: [{ state: "not-checked" as const, text: "x", finding: null, lines: [] }] })) };
+    const said = contractFindings(index, cut).notRun!.find((n) => n.reason.startsWith("The example data of 2 relationships were not checked"))!;
+    const hides = (hidden: string) => ({ any: (ids: Iterable<string>) => [...ids].includes(hidden), path: () => false });
+    expect(said.restsOn!(hides("app--payments") as never)).toBe(true);
+    expect(said.restsOn!(hides("web--payments") as never)).toBe(false);
+  });
+
   it("a list holds so many changes at most, and the sentence about an item counts them all", () => {
     const dir = checkedShop();
     const found = look(dir);
