@@ -77,8 +77,11 @@ export const notify = {
       set({ report: null });
     }
   },
-  /** A notice of several lines that stays until it is dismissed or the next report takes its place; with a button when `action` is given. */
-  report: (message: string, action?: ErrorAction) => set({ report: { message, action: action ?? null }, ...logged("info", message.replaceAll("\n", " ")) }),
+  /**
+   * A notice of several lines that stays until it is dismissed or the next report takes its place; with a button when `action` is given.
+   * The short messages still on screen are about what came before it ("Applied …", of an apply that is undone now): they go.
+   */
+  report: (message: string, action?: ErrorAction) => set({ report: { message, action: action ?? null }, successes: [], ...logged("info", message.replaceAll("\n", " ")) }),
   clearReport: () => snap.report && set({ report: null }),
   clearError: () => setError(null),
   success: (message: string) => toast(message, "success"),

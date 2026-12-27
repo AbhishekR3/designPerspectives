@@ -67,16 +67,17 @@ test("the notice is a live region that is there before it, and dismissing it giv
   await expect(before).toBeFocused();
 });
 
-test("the notice stays, and lies over neither Undo nor Redo in any usual window, also not after a page was open", async ({ page, server }) => {
-  const id = (await call(server, "POST", "/drafts", { title: "Plan" })).id as string;
+test("the notice stays, takes the place of the message that the draft is applied, and lies over neither Undo nor Redo in any usual window", async ({ page, server }) => {
+  const id = (await call(server, "POST", "/drafts", { title: "Split the payments service into one part for cards and one for bank transfers, and move the ledger" })).id as string;
   await call(server, "DELETE", "/elements/atm", undefined, id);
   await openDiagram(page, "landscape");
   await page.getByTestId(`draft-${id}`).click();
   await page.getByTestId("draft-apply").click();
   await page.getByTestId("apply-confirm").click();
-  await expect(page.getByTestId(`draft-${id}`)).toHaveCount(0);
+  await expect(page.getByTestId("toast-success")).toContainText("Applied ");
   await page.getByTestId("undo").click();
   await expect(report(page)).toBeVisible();
+  expect(await page.getByTestId("toast-success").count()).toBe(0);
   await page.getByTestId("metrics-btn").click();
   await expect(report(page)).toBeInViewport({ ratio: 1 });
   await page.keyboard.press("Escape");
@@ -102,6 +103,10 @@ test("the notice stays, and lies over neither Undo nor Redo in any usual window,
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByTestId("redo").click({ timeout: 5000 });
   await expect(report(page)).toHaveCount(0);
+  await expect(page.getByTestId("toast-info")).toHaveCount(1);
+  await page.getByTestId("undo").click();
+  await expect(report(page)).toBeVisible();
+  expect(await page.getByTestId("toast-info").count()).toBe(0);
 });
 
 test("a choice whose preview cannot be fetched does not let the draft be updated until it is asked again", async ({ page, server }) => {
