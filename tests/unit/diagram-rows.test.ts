@@ -2,10 +2,10 @@
 
 import { describe, expect, test } from "vitest";
 import { diagramRows } from "../../ui/src/common/diagramRows.js";
-import type { AppState, DiagramInfo } from "../../ui/src/types.js";
+import type { AppState, DiagramInfo } from "../../src/shared/types.js";
 import { client, demoDir, ok } from "./helpers.js";
 
-const state = async () => ok(await client(demoDir()).get("/api/state")) as Promise<AppState>;
+const state = async (): Promise<AppState> => ok(client(demoDir()).get("/api/state"));
 
 describe("diagramRows", () => {
   test("a lens with containers: a system with nothing inside is one entry, its containers diagram, marked empty", async () => {

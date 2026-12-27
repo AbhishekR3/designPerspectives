@@ -1,4 +1,4 @@
-import type { AppState, DiagramInfo } from "../types";
+import type { AppState, DiagramInfo } from "../../../src/shared/types.js";
 
 /** One entry of the diagram list. `empty`: it opens a containers diagram with nothing inside. */
 export interface DiagramRow {
