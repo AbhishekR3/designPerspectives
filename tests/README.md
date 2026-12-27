@@ -150,5 +150,14 @@ Four kinds of check guard the work that later waves must not break. The unit che
   - the page's pure rules: `interview-bmo-ui.test.ts`.
 
   Fixture: `interviewBmoFixture.ts`. `unit/scale.test.ts` has a budget for a large repository with an answer of BMO for every section. Browser tests: `browser/interview-bmo.spec.ts`, and one case in `import-parts.spec.ts` (the parts added to the questions). BMO's answers in them are written by hand: no test calls a model.
+- **Digests of the code, and `dp context --write` (Wave 22).** Unit tests, in `unit/`:
+  - building and reading them: `digest-build.test.ts` (the same code gives the same bytes, what dp may not open never gets in, a build that is stopped writes nothing), `digest-facts.test.ts` (the record, its strict parser, its fingerprint and its texts: pure), `digest-hostile.test.ts` (planted files and links, IDs that are no file names, names that try to break the texts) and `digest-scale.test.ts` (3,000 files in 60 parts, within time budgets);
+  - where they stand: `digest-states.test.ts` (what makes one out of date, that a look writes nothing, what is closed later, what was built here, parts that are gone, code that is not here) and `digests-text.test.ts` (the page's rules: counts, what a build is asked for, the order of the rows, the words);
+  - in BMO's prompts: `digest-prompts.test.ts` (which prompts have them, of which parts and in which order, which lines can be cited, and that every other prompt and every person with a "Cannot see" list gets the prompt there is without digests);
+  - the summaries BMO writes: `digest-summary.test.ts` (when one can be asked for, what its prompt holds, that each way an answer comes in is kept as a proposal or says why not, and what accepting, discarding and reading one does) and `cli-digest-summary.test.ts` (`dp digest accept`, `discard` and `build --summary`: nothing is sent or written before a person says so);
+  - the command line and the routes: `cli-digest.test.ts` (`dp digest build` and `dp digest status`: what they print, the parts chosen, their exit codes) and `digest-routes.test.ts` (who may build and read, that the routes are about main, that a GET writes nothing);
+  - the file for coding agents: `context-file.test.ts` (`dp context --write`: what the file holds and never holds, a text of the model stays a text, what a role sees, whose file dp writes over).
+
+  Browser tests: `browser/digests.spec.ts` (building, what is out of date, reading a text, who may build, by keyboard and in a narrow window) and `browser/digest-summaries.spec.ts` (asking for, keeping, accepting and discarding a summary on the Import page, one part after another with Next).
 
 Fixtures are excluded from Prettier (`config/prettierignore`) and from line-ending conversion (`.gitattributes`), so their bytes stay as written.

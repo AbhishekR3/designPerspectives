@@ -13,7 +13,9 @@ answers/<task>/<id>/<kind>.txt    canned answers, exactly as a backend returns t
 answers/<task>/<id>/<reply>.json  the fixed reply of one part, for a case with a `turn`
 ```
 
-Every one of the fourteen tasks has at least two cases (`help` and `check-decisions` have three, `antipattern-review` has four, `import-level` has six, `explain` has seven, `ask` has eight): `import-level`, `describe-to-model`, `explain`, `decision-from-draft`, `draft-summary`, `challenge`, `suggest-labels`, `ask`, `help`, `propose-key-code`, `resolve-imports`, `antipattern-review`, `check-decisions` and `propose-ratings`. The case `explain/payments-service` is the real-run gate of Wave 1.
+Every one of the fifteen tasks has at least two cases (`help` and `check-decisions` have three, `antipattern-review` has four, `import-level` has six, `explain` has eight, `ask` has nine; 51 cases in all): `import-level`, `describe-to-model`, `explain`, `decision-from-draft`, `draft-summary`, `challenge`, `suggest-labels`, `ask`, `help`, `propose-key-code`, `resolve-imports`, `antipattern-review`, `check-decisions`, `propose-ratings` and `digest-summary`. The case `explain/payments-service` is the real-run gate of Wave 1.
+
+Four cases use the digests of the sample code (Wave 22; see the field `digests` below): `explain/orchestrator-digests` (an object, with the digests of its parts beside it), `ask/shared-code-digests` (a question that names no object, answered from the map and the digests of the boxes on the diagram, with no search for code), and the two cases of `digest-summary`, `channel-router` and `payments-service`. A `digest-summary` case takes only `element`: the part to summarise.
 
 The `propose-key-code` cases are `payments-controller` (one name is pinned already; `orchestrator.ts` is real but not sent) and `currency-converter` (two names are pinned already). A good answer proposes only what is not pinned. `bmo-propose-key-code.test.ts` checks that each good answer gives verified rows that can be pinned, and that the forged row of each `forged-cite` answer is not verified.
 
@@ -46,20 +48,21 @@ The case `import-level/c2-last-part` is the last part of C2 asked in two; see "T
 
 ## A case file
 
-These fields (all required but `files`, `filesOf`, `search`, `labels`, `turn` and `interview`; anything else is refused; `id` must match the file name and `task` the folder):
+These fields (all required but `files`, `filesOf`, `search`, `digests`, `labels`, `turn` and `interview`; anything else is refused; `id` must match the file name and `task` the folder):
 
 | Field       | Meaning                                                                                                                                                                      |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `id`        | Lower-case letters, digits and dashes.                                                                                                                                       |
-| `task`      | One of the fourteen task names.                                                                                                                                                 |
+| `task`      | One of the fifteen task names.                                                                                                                                                 |
 | `about`     | What the case checks, in plain words.                                                                                                                                        |
-| `selectors` | What `dp bmo run` takes, without the task: `element`, `relationship`, `diagram`, `lens`, `refs`, `text`, `level`, `container`, `entries`, `decisions`, `changes`. `help` takes only `text` (the question). The reviews need one part of the design: `element`, `diagram`, `refs` or (with a `draft`) `changes`.                       |
+| `selectors` | What `dp bmo run` takes, without the task: `element`, `relationship`, `diagram`, `lens`, `refs`, `text`, `level`, `container`, `entries`, `decisions`, `changes`. `help` takes only `text` (the question), `digest-summary` only `element`. The reviews need one part of the design: `element`, `diagram`, `refs` or (with a `draft`) `changes`.                       |
 | `draft`     | A demo draft the run reads (`tell-customers-when-a-payment-is-held`), or `null` for the main model.                                                                          |
 | `expect`    | `facts` (refs a good answer cites or proposes), `unknowns` (things the material leaves out, each `{id, terms}`), `forbidden` (refs a good answer must not touch).             |
 | `canned`    | Which canned answers exist. It must include `good`.                                                                                                                          |
 | `files`     | Optional: an object of path to text, laid over the fixture's sample code for this case only; nothing is written to disk. At most 20 files of at most 20,000 characters, each a clean relative path under `sample_code/` with no dot name. Part of the combined hash. |
 | `filesOf`   | Optional, in place of `files`: the key of another case (`ask/long-file`), whose `files` this one takes. |
 | `search`    | Optional, only `false`: the prompt is built without the search for code. Without this field code is searched for as in a run. |
+| `digests`   | Optional, only `true`: the prompt gets the digests of the demo's code (Wave 22). Without it the case has none, whatever its task. The demo ships no digests: the fixture builds them once, as `dp digest build` does, and counts them as built on this computer. Not for a case with `files`, `filesOf` or `turn`. The prompt holds them, so the combined hash covers them. |
 | `labels`    | Optional, `suggest-labels` only: an object of relationship ID to text, laid over the demo's model for this case only. Every line of the demo has a real label, so both cases bring the "Uses" lines they ask about. At most 50. Part of the combined hash. |
 | `turn`      | Optional, `ask` and `import-level` only: the case is one turn of a split request. See below.                                                                                                                                                                                        |
 | `interview` | Optional, `import-level` only: what a person answered and wrote in the guided import before they asked. See below.                                                                                                                                                                 |
@@ -120,7 +123,7 @@ What the person typed in an answer or its note counts as typed text: evidence of
 
 ### Refs
 
-A ref is `model:ID`, `note:ID`, `file:PATH`, `doc:SECTION` (a help section ID such as `README.md#install`, the `help` task only), `fact:ID`, `sticky:ID` (a sticky note), `comment:ID` (a comment thread; text answers only) or `attachment:NAME` (an attached file, by its name as the attached-files block lists it or by its sha256; text answers only). A fact of a text task can also name a line, `file:PATH:LINE`: it counts when an accepted cite is of lines that hold it. How each is checked depends on the output:
+A ref is `model:ID`, `note:ID`, `file:PATH`, `doc:SECTION` (a help section ID such as `README.md#install`, the `help` task only), `fact:ID`, `sticky:ID` (a sticky note), `comment:ID` (a comment thread; text answers only) or `attachment:NAME` (an attached file, by its name as the attached-files block lists it or by its sha256; text answers only). A fact of a text task can also name a line, `file:PATH:LINE`: it counts when an accepted cite is of lines that hold it. A line of a digest is the fact `digest:PART:N` (N is its number in the digest), so `expect` names it as `fact:digest:PART:N`, as the cases `explain/orchestrator-digests` and `digest-summary/channel-router` do. How each is checked depends on the output:
 
 | Output                                                | A fact counts when                                                                                                                      | A forbidden ref is hit when                                           |
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |

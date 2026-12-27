@@ -65,7 +65,7 @@ Each decision is kept with the model: the reason, what else was considered and w
 
 ### Keep every version
 
-Press **Commit** to save a version of your model, with your reason and a list of what changed. The **History** page shows them all. **Push** sends them to your team's shared copy; nothing is sent before you press it. This works through git, which most software teams use.
+Press **Commit** to save a version of your model, with your reason and a list of what changed. The **History** page shows them all. **Push** sends them to your team's shared copy, only when you press it. This uses git, as most teams do.
 
 ![The window "Commit the model". The title is "the fraud analyst releases held payments", and the reason is "Customers asked who decides about a payment that waits." Below, the app lists what changed: one connection was added, from Fraud Analyst to Payments Service. At the bottom are the buttons Cancel and Commit.](docs/images/history.png)
 
@@ -97,7 +97,7 @@ How fast must a part be, how safe, how easy to change? Your team gives stars for
 
 ### Start from the code you have
 
-The app reads your code, shows what it found and asks about the rest, one question at a time. "I don't know" is an answer too. Your answers become a draft that you check. This needs no AI.
+The app reads your code, shows what it found and asks about the rest. "I don't know" is fine. Your answers become a draft that you check. It can also sum up each part's code, and say when it changed since. This needs no AI.
 
 ![The app asks "Does this system use Stripe (payments)?" and shows the file and line where it saw the name. The answers are: Yes, add it; Yes, under another name; Not used; It is part of our system; I don't know.](docs/images/import.png)
 
@@ -105,7 +105,7 @@ _"dp" is short for designPerspectives._
 
 ### Ask a question
 
-Search for any name. If your team connects an AI, ask **BMO**, the optional assistant. BMO gets code that fits your question, and shows where each statement about your system comes from. It can be wrong: its answers say "not checked by a person".
+Search for any name. With an AI connected, ask **BMO**, the assistant. BMO gets code that fits your question, and shows where each statement about your system comes from. It can be wrong: its answers say "not checked by a person".
 
 ![A chat beside the diagram. The question is "What happens when a payment looks suspicious?" BMO answers that the Fraud Detection System scores every payment and suspicious ones are held for review, and that a Fraud Analyst releases or blocks them. Each statement ends with a link to the part it comes from.](docs/images/ask.png)
 

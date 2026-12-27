@@ -36,7 +36,8 @@ const whyText = (why: string, said: string | undefined): string => (why && why !
 
 /** `said`: the reason that stands above the list, which no line repeats. */
 function rowLine(r: DigestRow, said: string | undefined): string {
-  const about = r.files === null ? "" : ` (${words.counted(r.files, "file")}, built ${r.built})`;
+  // One that came with a clone fits its files and can still say what its author liked.
+  const about = r.files === null ? "" : `${r.here ? "" : `, ${words.PROMPT_STATE.notBuiltHere}`} (${words.counted(r.files, "file")}, built ${r.built})`;
   const more = [...(r.why && r.why !== said ? [r.why] : []), ...(r.summary ? [words.summaryStands(r.summary)] : [])];
   return `${r.level === "c3" ? "  " : ""}${r.name} (${r.id}): ${words.STATE_LABEL[r.state]}${about}${more.length ? `. ${more.join(" ")}` : ""}`;
 }

@@ -519,6 +519,21 @@ A contract is what one part sends and another reads: an OpenAPI file for calls, 
 7. Click the badge on the listener's line and press **Mark as checked** in the section **Contract**: you have looked, and the badge and the finding go. The mark is stored in the model, so others see who checked and when in the section **Contract**, and the date in the list of changes.
 8. Press Ctrl+Z (Cmd+Z on a Mac) to take your mark back, change `"reference":` to `"mainframeReference":` in the file again, and reload the page. The demo is as it was.
 
+### 36. Digests: what BMO knows of the code around a part
+
+A digest is a short text on what the code of one part holds: its files, the names in them and what it imports from other parts. dp makes it from the files by fixed rules, with no LLM. BMO gets the digests with your question, so it also knows something of the parts next to the one you ask about. The demo comes without them, so you build them here.
+
+1. In the main model, open **Import code** and scroll to **Digests of the code**. It counts 5 containers and 27 components with code, 32 of them not built. Press **Build digests**. After a moment all 32 are **up to date**, and so is the map of the code.
+2. Press **Show all 32 parts**, then **Open** beside **Payment Orchestrator**. You see its three files, the names defined in them, and which files of the Event Publisher, the Fraud Check Client and the Payment Validator it imports. Close it.
+3. Now change the code. In the demo folder, open `sample_code/payments/orchestrator.ts` in your editor, add the line `// A note of mine.` at the end and save. Back on the page, press **Look again**. Two digests are **out of date**: Payment Orchestrator, with the name of the file that changed, and Payments Service, because a part inside it is. Do not build them yet.
+4. Press **Diagram** to leave the page, then **BMO** and **Ask BMO…**, and type `What does [Payment Orchestrator] do before it sends a payment?`. With no LLM connected, dp answers with a search and sends nothing. To see what BMO would get, press **Connect an LLM**, choose **Use my own agent or chat app**, and ask once more.
+5. The preview lists under **What the prompt holds** six **Digests of the code**. Open **Show the full prompt** and look for `The digest of the component`: Payment Orchestrator says "out of date", and the four other components beside it say "up to date". So BMO knows how each one stands, and it can cite only those that are up to date. Press **Discard**, or press **Write the files** and give the prompt to your own agent.
+6. Go back to **Import code** and press **Build the 2 out of date again**. Then take your line out of the file, press **Look again** and build the two once more. The demo is as it was.
+
+In a terminal, `dp digest status` says the same as the page, and `dp digest build` builds. The digests are text files in `architecture/import/digests/`. In a project of your own, commit them with the model.
+
+`dp context --write` makes another file from the model, `architecture/CONTEXT.md`: what the system is made of, where the code of each part is, and which decisions hold. Give it to a coding agent or to a new colleague before they open the code.
+
 ### Start your own
 
 When you are done, run `dp serve` in your own project folder. It starts from an empty model and asks "How do you want to start?": from the code in that folder (stop 14), or by hand. Copying the demo's patterns is a good start: an owner and a runbook link on every container, a Tier tag, SLOs in a details table, and one flow for each of your most important user journeys.

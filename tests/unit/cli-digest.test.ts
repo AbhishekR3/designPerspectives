@@ -115,6 +115,17 @@ describe("dp digest", { timeout: 90_000 }, () => {
     expect(r.stdout).not.toContain(`: ${words.STATE_LABEL.current}`);
   });
 
+  it("status says of a digest that came with the project that it was not built on this computer", () => {
+    const dir = demoDir();
+    expect(dp("build", dir).status).toBe(DIGEST_EXIT.done);
+    expect(dp("status", dir).stdout).not.toContain(words.PROMPT_STATE.notBuiltHere);
+    // What a clone has: the files of architecture/, and nothing of .dp/.
+    fs.rmSync(path.join(dir, ".dp"), { recursive: true });
+    const { status, stdout } = dp("status", dir);
+    expect(status).toBe(DIGEST_EXIT.done);
+    expect(stdout).toContain("Payments Service (payments-service): up to date, not built on this computer (");
+  });
+
   it("prints no control or direction character of a name", () => {
     const dir = demoDir();
     const file = path.join(dir, "architecture", "workspace.json");
