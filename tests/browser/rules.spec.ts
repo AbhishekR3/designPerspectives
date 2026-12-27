@@ -554,6 +554,28 @@ test.describe("saving a limit", () => {
     await expect(page.getByTestId("toast-info")).toHaveText("The limit “Others with a line to it, from” is not saved. Correct it, or press Escape in its field.");
   });
 
+  test("Ctrl/Cmd+Z after Enter takes the limit back, and leaving the field saves nothing", async ({ page, server }) => {
+    await openRules(page, BOTTLENECK);
+    const limit = page.getByTestId(LIMIT);
+    const own = await limit.inputValue();
+    let sent = 0;
+    page.on("request", (r) => void (r.url().endsWith("/api/rules-settings") && sent++));
+    await limit.press("ControlOrMeta+a");
+    await limit.pressSequentially("7");
+    await limit.press("ControlOrMeta+z");
+    await expect(limit).toHaveValue(own);
+    await limit.press("ControlOrMeta+a");
+    await limit.pressSequentially("7");
+    await limit.press("Enter");
+    await expect(said(page)).toHaveText("Saved: Others with a line to it, from 7.");
+    await limit.press("ControlOrMeta+z");
+    await expect(limit).toHaveValue(own);
+    await limit.press("Tab");
+    await expect(limit).not.toHaveAttribute("data-unsaved", "true");
+    expect(sent).toBe(1);
+    expect(stored(server).overrides?.[BOTTLENECK]).toBeUndefined();
+  });
+
   test("what is typed while a limit is being saved is saved after it once the field is left", async ({ page, server }) => {
     await openRules(page, BOTTLENECK);
     const sent: string[] = [];

@@ -360,6 +360,80 @@ test.describe("stars", () => {
     await expect(page.getByTestId("rating-bad-Scalability")).toContainText("Type a number from 1 to 5");
     expect(fs.readFileSync(path.join(server.root, "architecture", "workspace.json"), "utf-8")).toBe(before);
   });
+
+  test("letters typed over the marked number say why and clear nothing; an emptied field still clears", async ({ page, server }) => {
+    await openTable(page, APP);
+    const field = page.getByTestId("rating-value-Scalability");
+    await field.press("ControlOrMeta+a");
+    await field.pressSequentially("abc");
+    await field.press("Enter");
+    await expect(page.getByTestId("rating-bad-Scalability")).toHaveText("Type a number from 1 to 5 in steps of 0.25.");
+    await field.press("Tab");
+    await quiet(page);
+    expect(storedRow(server, APP, "Scalability")?.rating).toBe(3);
+    await field.press("Escape");
+    await expect(field).toHaveValue("3");
+    await field.press("ControlOrMeta+a");
+    await field.press("Delete");
+    await field.press("Enter");
+    await waitUntil(async () => storedRow(server, APP, "Scalability")?.rating === undefined);
+  });
+
+  test("Ctrl/Cmd+Z after Enter in a number field takes the save back, and leaving the field writes nothing", async ({ page, server }) => {
+    await openTable(page, PAY);
+    const before = storedRow(server, PAY, "Availability");
+    expect(before).toMatchObject({ rating: 4, by: "Ana Lima" });
+    let sent = 0;
+    page.on("request", (r) => void (r.method() === "PATCH" && sent++));
+    const field = page.getByTestId("rating-value-Availability");
+    const type = async (text: string) => {
+      await field.press("ControlOrMeta+a");
+      await field.pressSequentially(text);
+    };
+    // Not saved yet: the key is the field's own.
+    await type("2");
+    await field.press("ControlOrMeta+z");
+    await expect(field).toHaveValue("4");
+    await type("2.5");
+    await field.press("Enter");
+    await waitUntil(async () => storedRow(server, PAY, "Availability")?.rating === 2.5);
+    // Typed on: the key goes back to what was saved, and no further.
+    await type("3");
+    await field.press("ControlOrMeta+z");
+    await field.press("ControlOrMeta+z");
+    await expect(field).toHaveValue("2.5");
+    await field.press("Enter");
+    await field.press("ControlOrMeta+z");
+    await expect(field).toHaveValue("4");
+    await waitUntil(async () => storedRow(server, PAY, "Availability")?.rating === 4);
+    await field.press("Tab");
+    await quiet(page);
+    expect(sent).toBe(1);
+    expect(storedRow(server, PAY, "Availability")).toEqual(before);
+    await field.focus();
+    await field.press("ControlOrMeta+Shift+z");
+    await expect(field).toHaveValue("2.5");
+    await waitUntil(async () => storedRow(server, PAY, "Availability")?.rating === 2.5);
+  });
+
+  test("a click takes away only the star that is set: with 3.75 the fourth sets 4, and the arrows go to the next whole star", async ({ page, server }) => {
+    await rate(server, APP, { name: "Elasticity", rating: 3.75 });
+    await page.reload();
+    await openTable(page, APP);
+    const rating = (n: number | undefined) => waitUntil(async () => storedRow(server, APP, "Elasticity")?.rating === n);
+    await page.getByTestId("rate-Elasticity-4").focus();
+    await page.keyboard.press("ArrowRight");
+    await rating(4);
+    await expect(page.getByTestId("rate-Elasticity-4")).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+z");
+    await rating(3.75);
+    await expect(page.getByTestId("rating-value-Elasticity")).toHaveValue("3.75");
+    await page.getByTestId("rate-Elasticity-4").click();
+    await rating(4);
+    await expect(page.getByTestId("rate-Elasticity-4")).toHaveAttribute("aria-checked", "true");
+    await page.getByTestId("rate-Elasticity-4").click();
+    await rating(undefined);
+  });
 });
 
 test.describe("needed stars and the gap", () => {
