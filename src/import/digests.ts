@@ -779,11 +779,12 @@ function mapInput(shelf: DigestShelf, listed: Listed, recordOf: (id: string) => 
 }
 
 /** The map as Markdown, from the stored digests, the model and the code folder as they are now. Null when dp cannot look at them. */
-export async function mapText(project: Project, shelf = new DigestShelf(project), signal?: AbortSignal): Promise<string | null> {
+export async function mapText(project: Project, shelf = new DigestShelf(project), signal?: AbortSignal, had?: DigestListing): Promise<string | null> {
   if (shelf.problem !== null || !shelf.rules || !shelf.source.hasRoot) return null;
   const slices = new Slices(signal);
   try {
-    const listed = await listCode(project, shelf.source, shelf.rules, shelf.parts, null, slices);
+    // Listing and judging the whole code folder takes about a second for a large one, so the listing of a look that was just made is used.
+    const listed = had?.listed ?? (await listCode(project, shelf.source, shelf.rules, shelf.parts, null, slices));
     shelf.knowOpen(listed.files);
     for (const id of shelf.parts.all.keys()) {
       shelf.own(id);
@@ -804,7 +805,13 @@ const ownRecordDue = (part: Part, listed: Pick<Listed, "owned">): boolean => par
 
 // ------------------------------------------------------------------ which are up to date
 
+/** The listing of the whole code folder that a look made (a look without `ids`), for the map that is made right after it. */
+export interface DigestListing {
+  listed?: Listed;
+}
+
 export interface LookOptions {
+  listing?: DigestListing;
   /** Only these parts (a container with what is inside); default: all, with the map and the files of parts that are gone. */
   ids?: readonly string[];
   /** Milliseconds for reading files; null: as long as it takes. Default `LOOK_BUDGET_MS`. What was not reached is `not-checked`, and the next look goes on from there. */
@@ -845,6 +852,7 @@ export async function digestStates(project: Project, o: LookOptions = {}): Promi
       await shelf.ready(involved, o.signal, slices);
       if (!o.ids && shelf.dir !== null) gone = (await leftovers(shelf.dir, parts, slices)).map(goneOf);
       const look = shelf.source.hasRoot ? await lookAtCode(shelf, involved, o.ids ? involved : null, slices) : null;
+      if (o.listing && !o.ids && look && !("problem" in look)) o.listing.listed = look.listed;
       problem = !look ? words.NO_CODE_HERE : "problem" in look ? look.problem : null;
       const files = look && !("problem" in look) ? look : null;
       const rows = new RowsNow(shelf, o.budgetMs === undefined ? LOOK_BUDGET_MS : o.budgetMs, slices);

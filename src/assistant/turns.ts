@@ -27,6 +27,7 @@ import { BMO_CONVERSATION_LIMITS, type BmoSplitHint } from "../shared/types.js";
 import { BmoError, estimateTokens } from "./backend.js";
 import { tooLargeText } from "./contextWindow.js";
 import type { ContextPack, LeftOut } from "./contextPack.js";
+import { isDigestKey } from "./digestPack.js";
 import type { BlockName, Template } from "./prompts.js";
 import { importHintOf, measureImport } from "./importParts.js";
 import { askFiles, PART_FILE_SHARE, partTemplate, planTask, refsLeft, splitHintOf, type AskUnits, type BmoEnv, type PartSelector, type Planned, type PlanOptions, type Selectors } from "./runTask.js";
@@ -345,7 +346,9 @@ function* askSteps(env: BmoEnv, sel: Selectors, opts: PlanOptions, o: SplitOptio
     return yield* askStepsWith(env, sel, opts, o);
   } catch (e) {
     if (!opts.digests || !(e instanceof BmoError)) throw e;
-    return yield* askStepsWith(env, sel, { ...opts, digests: null }, o);
+    // Nor is one asked for by its key then: it would be refused as something the question does not read.
+    const without = sel.include ? { ...sel, include: sel.include.filter((k) => !isDigestKey(k)) } : sel;
+    return yield* askStepsWith(env, without, { ...opts, digests: null }, o);
   }
 }
 

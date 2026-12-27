@@ -644,6 +644,15 @@ describe("over the API", () => {
     looks.during = () => saveRoles(project.root, roles(["Access: Secret"]), null);
     const other = await context(viewer);
     expect([other.status, /kit/.test(other.text)]).toEqual([409, false]);
+    // Also when the look ends with no digest.
+    saveRoles(project.root, roles([]), null);
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    looks.during = () => {
+      saveRoles(project.root, roles(["Access: Secret"]), null);
+      throw new Error("the disk is gone");
+    };
+    const none = await context(viewer);
+    expect([none.status, /kit/.test(none.text), logged.mock.calls.length]).toEqual([409, false, 1]);
   });
 
   describe("a prompt for a person's own agent", () => {

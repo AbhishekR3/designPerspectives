@@ -61,9 +61,15 @@ export function registerDigests(app: Hono, ctx: Ctx): void {
     seesWhole(c);
   };
 
+  /** One look after the other: looks that run side by side each take their slice in the same turn of the event loop, and hold everybody else up for all of them. */
+  let looks: Promise<unknown> = Promise.resolve();
+
   app.get("/api/digests", async (c) => {
     if (ctx.noCode) return c.json(NONE);
-    const states = await digestStates(main(), { signal: c.req.raw.signal, proposals: mayDecide(c) });
+    const { signal } = c.req.raw; // read before the wait: the server watches the connection from then on
+    const look = looks.then(() => digestStates(main(), { signal, proposals: mayDecide(c) }));
+    looks = look.catch(() => undefined);
+    const states = await look;
     seesWhole(c);
     return c.json(states satisfies DigestsResponse);
   });

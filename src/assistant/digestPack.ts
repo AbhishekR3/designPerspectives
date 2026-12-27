@@ -19,7 +19,7 @@ import { logError } from "../core/logContext.js";
 import { buildIndex } from "../core/modelEdits.js";
 import type { Workspace } from "../core/workspace.js";
 import { span, stemOf, type DigestLine } from "../import/digestFacts.js";
-import { closesNow, DigestShelf, digestStates, mapText, partLines, partMarkdown, summariesOf } from "../import/digests.js";
+import { closesNow, DigestShelf, digestStates, mapText, partLines, partMarkdown, summariesOf, type DigestListing } from "../import/digests.js";
 import * as words from "../shared/digestWords.js";
 import type { DigestLevel, DigestState, DigestSummaryText } from "../shared/types.js";
 import { namesOf, type Matchable } from "./citations.js";
@@ -179,11 +179,13 @@ async function load({ project }: BmoEnv, look: DigestLook, { signal, nearMax = N
   const keptMap = as && look.map && as.closes === closes ? as.map : [];
   if (!ids.length && !wantsMap && !keptMap.length) return null;
   // No time limit: how far dp came is no part of a prompt, or the run would have another one than its preview. The caller's signal ends it.
-  const { rows, problem } = await digestStates(project, { ids: wantsMap ? [...new Set([...ids, ...shelf.parts.all.keys()])] : ids, shelf, signal, budgetMs: null });
+  // For the map every part is looked at, and its listing is the one the map is made of.
+  const listing: DigestListing = {};
+  const { rows, problem } = await digestStates(project, { ...(wantsMap ? { listing } : { ids }), shelf, signal, budgetMs: null });
   // Without a look dp cannot tell what git ignores by now, so nothing is sent.
   if (problem !== undefined) return none(problem);
   const known = wordsOfModel(project.workspace);
-  const made = wantsMap ? await mapText(project, shelf, signal) : null;
+  const made = wantsMap ? await mapText(project, shelf, signal, listing) : null;
   const map = made === null ? keptMap : sectionsOfMap(made);
   const parts = new Map<string, LoadedDigest>();
   for (const row of rows) {
@@ -233,6 +235,9 @@ function sectionsOfMap(map: string): { title: string; text: string }[] {
 }
 
 // ------------------------------------------------------------------ the block of one prompt
+
+/** Whether a key of `include` names something of the digests: the items below carry these keys. */
+export const isDigestKey = (key: string): boolean => /^digest(?:-summary|-map)?:/.test(key);
 
 /** Bytes of one digest: of a part the prompt is about, and of one beside it. The room of the block is shared out between them. */
 const OWN_BYTES = { least: 400, most: 3_000 } as const;

@@ -185,7 +185,8 @@ export function registerHelp(app: Hono, ctx: Ctx, opts: { hub?: boolean } = {}):
     const from = env();
     const again = seesTheSame(c, from);
     const digests = await digestsForContext(from, r.target, f as ContextFor, c.req.raw.signal);
-    if (digests) again();
+    // Also when there is none: dp may have looked for a while.
+    again();
     const out = asHttp(() => contextOf(env(), r.target, { for: f as ContextFor, code, passBudgetTokens: budget(), digests }));
     if (format === "json") return c.json(out.response satisfies ContextResponse);
     return c.body(out.markdown, 200, { "Content-Type": "text/markdown; charset=utf-8" });

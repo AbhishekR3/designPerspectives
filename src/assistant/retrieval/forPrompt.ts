@@ -29,7 +29,7 @@ import { NOT_SEARCHED } from "../../shared/foundWords.js";
 import type { BmoPreview } from "../../shared/types.js";
 import { FOUND_PIECES_MAX, linesOf, type FoundPiece } from "../codeExcerpts.js";
 import { searchGate } from "../fileGate.js";
-import { loadDigests, type LoadHow } from "../digestPack.js";
+import { isDigestKey, loadDigests, type LoadHow } from "../digestPack.js";
 import { readBmoManifest, readDigests, readFound } from "../handoffBackend.js";
 import { digestLookOf, planTask, type BmoEnv, type CodeLook, type Found, type Planned, type PlanOptions, type Selectors } from "../runTask.js";
 import { sizeRefusal } from "../tasks.js";
@@ -77,8 +77,9 @@ async function withDigestsRead(env: BmoEnv, sel: Selectors, opts: PlanOptions, h
 export async function planWithSearch(env: BmoEnv, sel: Selectors, options: PlanOptions, how: SearchHow = {}): Promise<Planned> {
   let opts = await withDigestsRead(env, sel, options, how);
   let first = planTask(env, sel, opts);
-  // In a small window a question can fit without digests only: their template has more fixed text.
-  if (first.digests && refused(first) && sel.task !== "digest-summary") {
+  // In a small window a question can fit without digests only: their template has more fixed text. One that was asked for by its key stays: the
+  // person is told that the prompt is too large, as for anything else they put in.
+  if (first.digests && refused(first) && sel.task !== "digest-summary" && !sel.include?.some(isDigestKey)) {
     const without = { ...opts, digests: null };
     const plain = planTask(env, sel, without);
     if (!refused(plain)) [opts, first] = [without, plain];

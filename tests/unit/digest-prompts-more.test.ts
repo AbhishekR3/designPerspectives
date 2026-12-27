@@ -320,6 +320,37 @@ describe("in a small context window", () => {
     expect(block(await preview(env, body, windowOf(16_000)))).not.toBe("");
   });
 
+  it("one that a person asked for by its key stays: they are told that the prompt is too large, and a split goes on without it", async () => {
+    const project = place();
+    const body = { ...ASK, refs: ["orders"], include: ["digest:web"] };
+    const tokens = smallest(envOf(project), parseSelectors({ ...ASK, refs: ["orders"] }));
+    await build(project);
+    const pv = await preview(envOf(project), body, windowOf(tokens));
+    expect(pv.tooLarge).toMatch(/^The prompt is about /);
+    expect(partsIn(pv)).toContain("web");
+    // Of two objects, in the smallest window that a split without digests fits into.
+    const env = envOf(project);
+    const sel = parseSelectors({ ...body, refs: ["orders", "billing"] });
+    const bare = parseSelectors({ ...ASK, refs: ["orders", "billing"] });
+    const { digests } = await readForSplit(env, sel, planOptionsOf(S), {});
+    const said = (s: Selectors, at: number, d: typeof digests | null): SplitPlan | string => {
+      try {
+        return planSplit(env, s, { ...planOptionsOf(windowOf(at)), digests: d });
+      } catch (e) {
+        return (e as Error).message;
+      }
+    };
+    let splits = 0;
+    for (let at = 3_000; at <= 8_000; at += 250) {
+      const got = said(sel, at, digests);
+      expect(String(got), `${at}`).not.toMatch(/is not something this question reads/);
+      if (typeof said(bare, at, null) === "string") continue;
+      expect(typeof got, `${at}`).toBe("object");
+      splits++;
+    }
+    expect(splits).toBeGreaterThan(0);
+  });
+
   it("a summary is of its digest, so it is refused in words where that does not fit", async () => {
     const project = await placed();
     const { c, backend } = start(project);
