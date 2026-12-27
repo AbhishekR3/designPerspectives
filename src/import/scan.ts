@@ -165,7 +165,8 @@ export interface ScanOptions {
 
 // ---------------------------------------------------------------- languages
 
-const BINARY_EXT = new Set([
+/** Types whose bytes are no text. */
+export const BINARY_EXTENSIONS: ReadonlySet<string> = new Set([
   ".png",
   ".jpg",
   ".jpeg",
@@ -1131,7 +1132,7 @@ export function scanRepo(code: CodeSource, intake: Intake, options: ScanOptions 
     const ext = posix.extname(name).toLowerCase();
     const lang = langOf(name);
     byLanguage[lang] = (byLanguage[lang] ?? 0) + 1;
-    if (BINARY_EXT.has(ext)) {
+    if (BINARY_EXTENSIONS.has(ext)) {
       binary++;
       continue;
     }

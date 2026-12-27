@@ -4976,6 +4976,36 @@ export interface BmoFindHit {
   target?: BmoCiteTarget;
 }
 
+/** What `find` found in a file by its words (Wave 14b): a piece of the code or of a document in the code folder, or an attached file. Masked. */
+export interface FindFile {
+  kind: "code" | "doc" | "attachment";
+  /** Relative to the code folder; none for an attached file. */
+  path?: string;
+  /** An attached file: its sha256. */
+  hash?: string;
+  /** The path, or the attached file's name. */
+  name: string;
+  /** First and last line of the piece, from 1; none for an attached file found by its name alone. */
+  from?: number;
+  to?: number;
+  /** The definitions that start in the piece, the one it is inside, or its heading; for an attached file found by its name, what kind of file it is. */
+  title: string;
+  /** The line with most of the words, and its text (at most 200 characters). */
+  line?: number;
+  text: string;
+  /** The words of the search that are in the piece or in the file's name, as they were typed. */
+  words: string[];
+}
+
+/** The files behind a `find`, best first: pieces of the code folder, then attached files. */
+export interface FindFiles {
+  files: FindFile[];
+  /** Why not every file was searched, in words; null when all were. */
+  cut: string | null;
+  /** Why the code folder, or the attached files, could not be searched, in words. */
+  problem?: string;
+}
+
 /** A chip in a command's result: it reveals something inside dp, as a cite chip does. */
 export interface BmoCommandChip {
   label: string;
@@ -4986,6 +5016,8 @@ export interface BmoCommandChip {
 export interface BmoCommandLine {
   text: string;
   chip?: BmoCommandChip;
+  /** The line is the heading of those below it. */
+  head?: true;
 }
 
 /**
@@ -5006,6 +5038,8 @@ export interface BmoCommandResult {
   hits: BmoFindHit[];
   /** where (Wave 5a): the files that hold the name, as `GET /api/code/search` gives them; the lines carry file chips. */
   code?: CodeSearchResult;
+  /** find (Wave 14b): what was found in files, behind the lines under "In files". */
+  files?: FindFiles;
 }
 
 /** `GET /api/help/search`: the best sections of dp's own docs for a query. */
@@ -5030,6 +5064,8 @@ export interface HelpSearchHit {
 export interface FindResponse {
   query: string;
   hits: BmoFindHit[];
+  /** Wave 14b: pieces of the code and the docs in the code folder, and attached files. */
+  files: FindFiles;
 }
 
 /** `GET /api/context?format=json` (and `dp context --json`): the context pack of an object or diagram, without the system text. */

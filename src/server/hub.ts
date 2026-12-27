@@ -103,6 +103,7 @@ import { registerHubBmo } from "./routes/bmo.js";
 import { migrateAllowedRoles } from "../assistant/settings.js";
 import { projectCodeGate } from "../assistant/fileGate.js";
 import { readNotSecret } from "../assistant/notSecret.js";
+import { dropIndexOf } from "../assistant/retrieval/store.js";
 import { fill } from "../import/interviewFamilies.js";
 import { TEXTS } from "../import/interviewTexts.js";
 import { catalogSeen, hasRuleIn, needAdmin, registerCredentials, registerHub, ruleAnywhere, whoIn, whoOf, type HubCtx, type HubEntry } from "./routes/hub.js";
@@ -760,6 +761,7 @@ export class Hub {
     }
     // From here to the delete nothing else runs.
     if (takes) forgetOnApply(plan.folder);
+    if (takes) dropIndexOf(plan.folder); // what is being read for it now must not make its .dp/ again
     // Before it goes: its place on the disk is what was accepted, and another repository can come there.
     if (takes && plan.history?.goes) for (const forget of [forgetPrograms, forgetRemote]) forget(realLoose(path.join(plan.folder, ".git")));
     const result = takes ? deletePaths(plan.paths) : { deleted: [], failed: opts.deleteFiles ? plan.paths.map((at) => ({ path: at, error: CHANGED_MEANWHILE })) : [] };

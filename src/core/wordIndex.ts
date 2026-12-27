@@ -12,6 +12,8 @@
  *                                                     ties broken by id ascending. An empty or stopword-only query gives [].
  */
 
+import { STOPWORDS } from "./nameWords.js";
+
 export interface IndexField {
   name: string;
   text: string;
@@ -39,8 +41,18 @@ export interface WordIndex {
 export const K1 = 1.2;
 export const B = 0.75;
 
-export const STOPWORDS: readonly string[] = ["a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "has", "in", "is", "it", "of", "on", "or", "that", "the", "to", "was", "with"];
+export { STOPWORDS };
 const STOP = new Set(STOPWORDS);
+
+const isJoin = (ch: string | undefined): boolean => ch === "-" || ch === "_";
+/** A word without the `-` and `_` at its ends, in linear time: a pattern that ends in `[-_]+$` starts again at each character of a long run. */
+function trimJoins(word: string): string {
+  let from = 0;
+  let to = word.length;
+  while (from < to && isJoin(word[from])) from++;
+  while (to > from && isJoin(word[to - 1])) to--;
+  return word.slice(from, to);
+}
 
 export function tokenize(text: string): string[] {
   const folded = text
@@ -49,7 +61,7 @@ export function tokenize(text: string): string[] {
     .toLowerCase();
   const out: string[] = [];
   for (const raw of folded.split(/[^\p{L}\p{N}_-]+/u)) {
-    const word = raw.replace(/^[-_]+|[-_]+$/g, "");
+    const word = trimJoins(raw);
     if (!word) continue;
     const parts = word.split(/[-_]+/).filter(Boolean);
     if (parts.length > 1 && !STOP.has(word)) out.push(word);

@@ -52,6 +52,9 @@ export function attachTo(ws: Workspace, target: AttachTarget, change: Attachment
   return setAttachments(holder, change, opts);
 }
 
+/** Said where a reference file or a comment that cannot be read leaves that open. */
+export const REFS_UNREADABLE = "The comments or the reference notes cannot be read, so dp does not know which stored files they use.";
+
 /** One reference to a stored file: its hash, where it is (in words), and what it is attached under (none for Markdown). */
 export interface RefUse {
   hash: string;

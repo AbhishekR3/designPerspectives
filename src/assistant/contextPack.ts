@@ -33,6 +33,7 @@ import { ATTACHMENT_HASH_RE, type BmoPackInfo, type Decision, type DecisionLink,
 import { BmoError, estimateTokens } from "./backend.js";
 import type { CiteAnswer, CiteFile, CiteIndex, Matchable } from "./citations.js";
 import type { ObjectExcerpt, Sent } from "./codeExcerpts.js";
+import { sectionsOf, type MarkdownSection } from "./markdownSections.js";
 import { asLines, oneRow } from "./modelText.js";
 import { dataBlock, type Block, type BlockName, type Template } from "./prompts.js";
 import { MASK } from "../shared/secretFields.js";
@@ -441,65 +442,6 @@ const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 const isMd = (p: string): boolean => /\.md$/i.test(p);
 
-interface Section0 {
-  heading: string;
-  start: number;
-  lines: string[];
-}
-
-const isSpace = (ch: string): boolean => /\s/.test(ch);
-const isLineEnd = (ch: string): boolean => ch === "\n" || ch === "\r" || ch === "\u2028" || ch === "\u2029";
-
-/**
- * The title of a Markdown heading line, exactly what `/^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/` captures (untrimmed), or null
- * when the line is not a heading; in linear time. That pattern backtracks in cubic time on a long run of spaces, so a
- * Markdown file in the code folder could hold the server for minutes (found by the Wave 4 security review).
- */
-export function headingTitle(line: string): string | null {
-  const n = line.length;
-  let i = 0;
-  while (i < n && isSpace(line[i]!)) i++;
-  if (i > 3) return null;
-  let h = i;
-  while (h < n && line[h] === "#") h++;
-  if (h - i < 1 || h - i > 6) return null;
-  let p = h;
-  while (p < n && isSpace(line[p]!)) p++;
-  if (p === h) return null;
-  if (p === n) {
-    // Only spaces after the hashes: the pattern gives back spaces until its title (one character) is not a line end.
-    for (let q = n - 1; q > h; q--) if (!isLineEnd(line[q]!)) return line[q]!;
-    return null;
-  }
-  // The title runs to where the longest closing part (spaces, hashes, spaces) starts, and is at least one character.
-  let e = n;
-  while (e > p && isSpace(line[e - 1]!)) e--;
-  while (e > p && line[e - 1] === "#") e--;
-  while (e > p && isSpace(line[e - 1]!)) e--;
-  const title = line.slice(p, Math.max(e, p + 1));
-  for (const ch of title) if (isLineEnd(ch)) return null;
-  return title;
-}
-
-/** The sections of a Markdown text: a heading and the lines up to the next heading (headings inside code fences do not count). */
-function sectionsOf(text: string): Section0[] {
-  const all = text.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n");
-  const out: Section0[] = [];
-  let cur: Section0 = { heading: "(top of the file)", start: 1, lines: [] };
-  let fence: string | null = null;
-  all.forEach((l, i) => {
-    const f = /^\s{0,3}(```|~~~)/.exec(l);
-    if (f) fence = fence === null ? f[1]! : fence === f[1] ? null : fence;
-    const title = fence === null && !f ? headingTitle(l) : null;
-    if (title !== null) {
-      if (cur.lines.some((x) => x.trim())) out.push(cur);
-      cur = { heading: title.trim(), start: i + 1, lines: [l] };
-    } else cur.lines.push(l);
-  });
-  if (cur.lines.some((x) => x.trim())) out.push(cur);
-  return out;
-}
-
 /**
  * Sections of the Markdown files (`*.md`) under the code root, read through the file gate (the deny-list,
  * must-not-open, the ignore list, hidden paths) and redacted by it: ranked by how many of `terms` they mention,
@@ -536,7 +478,7 @@ export function docItems(code: CodeSource, gate: FileSelector, opts: DocOptions)
   }
   const terms = [...new Set(opts.terms.map((t) => t.trim()).filter((t) => t.length >= 3))].sort(cmp);
   const res = terms.map((t) => new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRe(t).replace(/\s+/g, "\\s+")}(?![\\p{L}\\p{N}_])`, "iu"));
-  type Cand = { path: string; sec: Section0; score: number; pick: number };
+  type Cand = { path: string; sec: MarkdownSection; score: number; pick: number };
   const cands: Cand[] = [];
   let closed = 0;
   const read = (rel: string, pick: number) => {

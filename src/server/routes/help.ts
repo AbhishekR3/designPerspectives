@@ -5,7 +5,8 @@
  *   GET /api/help/search?q=[&limit=]       the best sections of dp's own docs, each with a plain-text excerpt and its text, cut at
  *                                          HELP_TEXT_MAX characters (corpus only; needs no project, so a hub answers it too)
  *   GET /api/find?q=                       ranked results over the version shown (X-DP-Model): names, descriptions, notes, sticky notes,
- *                                          decisions, comments, the project's roles, the reference notes (the project's and the hub's) and the docs
+ *                                          decisions, comments, the project's roles, the reference notes (the project's and the hub's) and the docs;
+ *                                          `files`: pieces of the code folder and attached files that have the words (Wave 14b, retrieval/)
  *   GET /api/context?target=[&for=explain|review|code][&code=1][&format=json]
  *                                          the context pack of an object or diagram without the system text: Markdown, or JSON
  *   GET /api/bmo/command?line=             a chat line run as a fixed command (find, help, show, notes, decisions about; a leading
@@ -19,21 +20,24 @@
 
 import type { Context, Hono } from "hono";
 import { BmoError } from "../../assistant/backend.js";
-import { findAll, resolveTarget, runLine, type CommandContext } from "../../assistant/commands.js";
+import { findAll, findQueryOf, resolveTarget, runLine, type CommandContext } from "../../assistant/commands.js";
 import { contextOf, CONTEXT_FOR, type ContextFor } from "../../assistant/contextText.js";
 import { searchGate } from "../../assistant/fileGate.js";
 import { loadCorpus, searchHelp, type HelpSection } from "../../assistant/help.js";
 import { authorLookupOf } from "../../assistant/packComments.js";
+import { attachedFilesOf, findInFiles, type FileSearch } from "../../assistant/retrieval/inFiles.js";
 import { defaultSettings, readSettings } from "../../assistant/settings.js";
 import type { BmoEnv } from "../../assistant/runTask.js";
 import { visibilityOf } from "../../assistant/sight.js";
+import { REFS_UNREADABLE } from "../../core/attachmentRefs.js";
 import { searchCode } from "../../core/codeSearch.js";
 import { mergedList } from "../../core/reference.js";
 import { rolesFor } from "../../core/roles.js";
 import { tokenize } from "../../core/wordIndex.js";
 import { boundedText, helpExcerpt } from "../../shared/helpText.js";
-import { BMO_ASK_LIMITS, type BmoCommandResult, type ContextResponse, type FindResponse, type HelpSearchResponse } from "../../shared/types.js";
+import { BMO_ASK_LIMITS, type BmoCommandResult, type ContextResponse, type FindFiles, type FindResponse, type HelpSearchResponse } from "../../shared/types.js";
 import { HttpError, type Ctx } from "../routeContext.js";
+import { filesOf } from "../seenFiles.js";
 
 let corpus: HelpSection[] | null = null;
 /** The help corpus, read once per process (the docs do not change while a server runs). */
@@ -127,9 +131,33 @@ export function registerHelp(app: Hono, ctx: Ctx, opts: { hub?: boolean } = {}):
     };
   };
 
-  app.get("/api/find", (c) => {
+  /**
+   * What `find` finds in files (Wave 14b): the code of the version shown as the person sees it, through the gate of code search, and the
+   * stored files that something they see refers to. A GET writes nothing: the index it makes stays in memory.
+   */
+  const inFiles = (c: Context, query: string): Promise<FindFiles> => {
+    const s = sel();
+    const seen = filesOf(ctx, c);
+    const attached = (): FileSearch["attached"] => {
+      try {
+        return attachedFilesOf(s.src, ctx.refSources(), ctx.attachments, (hash) => !seen || seen.refers(hash));
+      } catch {
+        return { problem: REFS_UNREADABLE };
+      }
+    };
+    return findInFiles(query, {
+      place: project,
+      source: s.code,
+      gate: () => searchGate({ project, view: { code: s.code, src: s.src } }),
+      attached: attached(),
+      signal: c.req.raw.signal,
+    });
+  };
+
+  app.get("/api/find", async (c) => {
     const q = queryOf(c);
-    return c.json({ query: q, hits: findAll(commandContext(), q) } satisfies FindResponse);
+    const files = await inFiles(c, q);
+    return c.json({ query: q, hits: findAll(commandContext(), q), files } satisfies FindResponse);
   });
 
   app.get("/api/context", (c) => {
@@ -148,5 +176,10 @@ export function registerHelp(app: Hono, ctx: Ctx, opts: { hub?: boolean } = {}):
     return c.body(out.markdown, 200, { "Content-Type": "text/markdown; charset=utf-8" });
   });
 
-  app.get("/api/bmo/command", (c) => c.json(runLine(queryOf(c, "line", BMO_ASK_LIMITS.questionChars), commandContext()) satisfies BmoCommandResult));
+  app.get("/api/bmo/command", async (c) => {
+    const line = queryOf(c, "line", BMO_ASK_LIMITS.questionChars);
+    const query = findQueryOf(line);
+    const files = query === null ? null : await inFiles(c, query);
+    return c.json(runLine(line, { ...commandContext(), ...(files ? { files } : {}) }) satisfies BmoCommandResult);
+  });
 }

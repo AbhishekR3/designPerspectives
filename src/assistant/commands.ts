@@ -6,6 +6,8 @@
  *
  * - `parseCommand(line)` tells a command from free text. Free text is run as `find` with `searchedInstead` set, so the chat can say
  *   "Searched; no LLM is on."
+ * - `find` also shows what is in files (Wave 14b). That search reads the code folder and takes a while, so the caller makes it first
+ *   (`findQueryOf`, retrieval/inFiles.ts) and gives it as `files`; the hits in the model stay as they are, and the files come after them.
  * - An object or diagram argument is resolved by ID, then by exact name (case ignored), then as a diagram key; an argument that
  *   several objects match lists the candidates and does nothing else.
  * - The visibility rule takes hidden objects out of every result. For a role with a "Cannot see" list (Wave 19) the model given is without
@@ -13,6 +15,7 @@
  *   can open the project): hidden, deleted and only in a draft read alike.
  */
 
+import path from "node:path";
 import { diagramList, relLabel } from "../core/diagrams.js";
 import { decisionsAbout } from "../core/decisions.js";
 import { buildIndex, NOTES_KEY, type Index } from "../core/modelEdits.js";
@@ -31,6 +34,8 @@ import {
   type CodeSearchResult,
   type CommentThread,
   type Decision,
+  type FindFile,
+  type FindFiles,
   type FindKind,
   type ReferenceEntry,
 } from "../shared/types.js";
@@ -89,6 +94,8 @@ export interface CommandContext {
   show?: (target: ResolvedTarget) => string;
   /** `where`: the code search of the version shown (no LLM, no prompt); `problem` says in words why no file may be searched. Without it `where` says it is not available here. */
   search?: (name: string) => CodeSearchResult | { problem: string };
+  /** `find`: what was found in files for this very line (`findQueryOf`), searched before the command runs, since that takes a while (retrieval/inFiles.ts). */
+  files?: FindFiles;
 }
 
 export interface ResolvedTarget {
@@ -161,7 +168,7 @@ const result = (command: BmoCommandResult["command"], query: string, found: bool
 
 const USAGE = [
   "Commands that need no LLM:",
-  "find <words>: search names, descriptions, notes, sticky notes, decisions, comments, roles, reference notes and dp's docs",
+  "find <words>: search names, descriptions, notes, sticky notes, decisions, comments, roles, reference notes and dp's docs, then the files of the code folder and the attached files",
   "help <words>: search dp's own docs",
   "show <object>: what dp context prints for it",
   "notes [object or diagram]: its notes, sticky notes and comment threads",
@@ -309,11 +316,42 @@ function hitLine(h: BmoFindHit): BmoCommandLine {
   return h.target ? { text, chip: { label: h.title, target: h.target } } : { text };
 }
 
+/** A file by its best line, which is where its chip opens it; one found by its name alone by what kind of file it is. */
+function fileLine(f: FindFile): BmoCommandLine {
+  const title = f.title ? ` (${cut(oneLine(f.title), SNIPPET)})` : "";
+  const at = f.line === undefined ? title : `, line ${f.line}${title} — ${f.text}`;
+  if (f.hash === undefined) {
+    const line = f.line ?? 1;
+    return { text: `${f.name}${at}`, chip: { label: `${path.posix.basename(f.name)}:${line}`, target: { to: "file", path: f.name, from: line, to_: line } } };
+  }
+  const lineIn = f.line === undefined ? {} : { from: f.line, to_: f.line };
+  return { text: `attached file ${f.name}${at}`, chip: { label: f.name, target: { to: "attachment", name: f.name, hash: f.hash, ...lineIn } } };
+}
+
+/** What was found in files, under a heading of its own; what cut the search or stopped it is said whether or not anything was found. */
+function fileLines(f: FindFiles | undefined): BmoCommandLine[] {
+  if (!f) return [];
+  const notes = [f.problem, f.cut].filter((t): t is string => !!t);
+  if (!f.files.length && !notes.length) return [];
+  return [{ text: "In files", head: true }, ...f.files.map(fileLine), ...lines(notes)];
+}
+
 function runFind(c: CommandContext, query: string, searchedInstead: boolean): BmoCommandResult {
   if (!tokenize(query).length) return result("find", query, false, lines(["Say what to find: find <words>."]), [], searchedInstead);
   const hits = findAll(c, query);
-  if (!hits.length) return result("find", query, false, lines([`Nothing found for "${query}".`]), [], searchedInstead);
-  return result("find", query, true, hits.map(hitLine), hits, searchedInstead);
+  const inFiles = fileLines(c.files);
+  const found = hits.length > 0 || !!c.files?.files.length;
+  const none = found ? "Nothing in the model, its records and dp's docs has these words." : `Nothing found for "${query}".`;
+  const all = [...(hits.length ? hits.map(hitLine) : lines([none])), ...inFiles];
+  return { ...result("find", query, found, all, hits, searchedInstead), ...(c.files ? { files: c.files } : {}) };
+}
+
+/** What a chat line searches files for: the words of a `find`, or a line that is no command. Null for any other command. */
+export function findQueryOf(line: string): string | null {
+  if (!line.trim()) return null;
+  const p = parseCommand(line);
+  if ("freeText" in p) return p.freeText;
+  return p.cmd === "find" ? p.args : null;
 }
 
 // ------------------------------------------------------------------ help

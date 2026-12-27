@@ -219,7 +219,7 @@ export const READ_FILTERS: Readonly<Record<string, ReadFilter>> = {
   "GET /api/bmo/not-secret": { own: "assistant/sight.ts entriesSeen: without the entries that name a hidden part or a closed file" },
   // It replaces the whole list, and with it what others would not get back.
   "PUT /api/bmo/not-secret": "whole",
-  "GET /api/bmo/command": { own: "routes/help.ts: the version as the person sees it; comments without what they do not see" },
+  "GET /api/bmo/command": { own: "routes/help.ts: the version as the person sees it; comments without what they do not see; files as code search, attached ones by seenFiles.ts" },
   // The program of the command backend runs in the project's folder, where it can read everything.
   "POST /api/bmo/command/accept": "whole",
   "GET /api/bmo/conversations": { own: "routes/bmoConversations.ts mayRead: the person's own; no title of one with a turn from when their role saw something else" },
@@ -231,7 +231,9 @@ export const READ_FILTERS: Readonly<Record<string, ReadFilter>> = {
   "POST /api/bmo/conversations/:id/cards": "whole",
   "POST /api/bmo/conversations/:id/draft": "whole",
   "GET /api/help/search": "none",
-  "GET /api/find": { own: "routes/help.ts: the version as the person sees it; comments without what they do not see; docs and reference notes are words" },
+  "GET /api/find": {
+    own: "routes/help.ts: the version as the person sees it; comments without what they do not see; docs and reference notes are words; files as code search, attached ones by seenFiles.ts",
+  },
   "GET /api/context": { own: "assistant/sight.ts, as a preview" },
 
   // ---- the whole project, for good: the code import, System Testing, traces, git

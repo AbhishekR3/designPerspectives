@@ -18,7 +18,7 @@ import type { Snapshot } from "./diff.js";
 import { buildIndex, type Index } from "./modelEdits.js";
 import type { Workspace } from "./workspace.js";
 import { AttachmentStore, attachmentsPath } from "./attachments.js";
-import { projectRefs, type RefSources } from "./attachmentRefs.js";
+import { projectRefs, REFS_UNREADABLE, type RefSources } from "./attachmentRefs.js";
 import { CommentStore, commentsPath, targetNamesIn, targetsIn } from "./comments.js";
 import { ReferenceStore, referencePath } from "./reference.js";
 import { usedRoles } from "./roles.js";
@@ -212,13 +212,13 @@ export function checkProject(main: Project, opts: CheckOptions = {}): CheckResul
 }
 
 /** What may refer to a stored file, read from the disk (a running server has its own stores), or why it cannot be read. */
-function refSourcesOf(main: Project, drafts: Drafts, comments: CommentStore | null): RefSources | { problem: string } {
+export function refSourcesOf(main: Project, drafts: Drafts, comments: CommentStore | null): RefSources | { problem: string } {
   try {
     if (comments) return { project: main, drafts, comments, reference: new ReferenceStore(referencePath(main.root), "project", { readOnly: true }), nameOf: targetNamesIn(main.workspace) };
   } catch {
     /* reference notes that cannot be read, or duplicate IDs: their own checks report them */
   }
-  return { problem: "The comments or the reference notes cannot be read, so dp does not know which stored files they use." };
+  return { problem: REFS_UNREADABLE };
 }
 
 /**
