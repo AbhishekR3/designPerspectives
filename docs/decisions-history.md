@@ -12,7 +12,7 @@ Each decision has a table with the date, and what changed. The first row is the 
 
 **Terms.** "Moved to" means the content is now in another file and no longer a decision entry. "Out of scope" means it is kept in the private `local/` notes (git-ignored). "Planned" means it is in planned_features.md. "Dissolved" means a batch entry whose items went to the entries named. "Not built" marks decided work that is not built yet. Dates in the form "by 2026-11-20" are changes recorded in the text of 2026-11-20 without a date of their own.
 
-The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, PRO-24, COD-14, COD-15, COD-16, COD-17, MOD-19, MOD-20, REC-06, COD-18 and COD-19 are at the end of the decision list (COD-14, of Wave 2b, got its section here on 2026-12-21, and REC-06, of Wave 3, on 2026-12-24).
+The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, PRO-24, COD-14, COD-15, COD-16, COD-17, MOD-19, MOD-20, REC-06, COD-18, COD-19 and MOD-21 are at the end of the decision list (COD-14, of Wave 2b, got its section here on 2026-12-21, and REC-06, of Wave 3, on 2026-12-24).
 
 ## PRO-01 - Licence, user model and LLM default
 
@@ -186,6 +186,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Changed (Wave 9): the characteristics table is always in the export, compared with nothing, and the report lists the names of the people who set stars (MOD-14). |
 | 2026-12-24 | Changed (Wave 11): rows of design reviews about a decision are left out with `--without decisions`. Whether a decision is followed, and BMO's answers, are not in an export. |
 | 2026-12-26 | Built (Wave 19): `--as ROLE` makes the export for one role, without what it cannot see. It is required, for the owner too, when a role of the project or of the exported commit has a "Cannot see" list; such a project was refused before. The report says who it is for and how much was left out. |
+| 2026-12-27 | Built (Wave 13): `--without contracts` leaves the contracts out; before, the name changed nothing. The marks of who checked what are never in an export. |
 
 ## PRO-19 - Code import and BMO choices, and the 0.8.0 split (N1 to N15)
 
@@ -416,6 +417,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Changed: the Overview lens is removed; each role names its default lens (Architect for Architect and Viewer, Engineer for Engineer).                                                                 |
 | 2026-12-17 | Built in Wave 26a: Overview is removed; a request for it gets Architect unless the project defines a lens `overview`; the default lens is the role's `defaultLens`. |
 | 2026-12-26 | Built (Wave 19): the lenses DevOps, Security and Business. New: a project's own lens with the ID or the name of one of the three takes its place, and the Security lens starts on the characteristic Security where the project has one. |
+| 2026-12-27 | Changed (Wave 13): the section `contracts` in Engineer, Architect, DevOps and Security (MOD-21). Lenses that a project saved are not changed. |
 
 ## MOD-14 - Dark theme only, with overlays for characteristics and cost
 
@@ -541,6 +543,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-21 | Changed (Wave 34): a "Since you looked" part above "Now"; opening the bell clears its count and rows stay until dismissed or cleared; the browser keeps the "seen" record, the server nothing; "nothing is stored" no longer holds. |
 | 2026-12-23 | Changed (Wave 6): "Now" also counts the warnings nobody acknowledged and opens the Findings page. A notice kind for new findings in "Since you looked" is not built. |
 | 2026-12-24 | Changed (Wave 8a): the number of findings leaves out the empty fields (the owner's answer, MOD-16) and takes in the findings of a rule the project made a problem (MOD-20). |
+| 2026-12-27 | Changed (Wave 13): a notice kind for contracts that changed (MOD-21), for the owner of the part that uses the contract, or for everybody where it has none. |
 
 ## DRF-01 - Drafts are folders with a base copy; applying is a three-way merge
 
@@ -555,6 +558,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-25 | Built (Wave 18): a draft can be updated from main (main's, the draft's or keep both at each conflict), and undoing an apply brings back the draft, the code files that nobody changed since and the deleted comments; nothing of the entry is left as not built. The owner's answers of this day: keep both covers different fields, joined lists and two objects with the same ID; the words are "Update from main…"; the copy for undo is on disk, the last 5 applies and at most 30 days; undo brings the comment threads back and redo leaves them. |
 | 2026-12-25 | Changed (Wave 17a): an apply that writes code files, and undoing or redoing one, is refused while dp runs git in that repository (DRF-07). |
 | 2026-12-26 | Changed (Wave 19): for a person whose role has a "Cannot see" list, apply, update, undo and redo work on what they see and are refused when they would touch a hidden part; for everybody, a step that loses a tag which a role's list names is refused. |
+| 2026-12-27 | Changed (Wave 13): what was checked of a contract is a merge unit of its own (MOD-21); when both sides checked, the draft's stays. |
 
 ## DRF-02 - Apply writes code first, then the model, with rollback
 
@@ -658,6 +662,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-25 | Added (Wave 17b): which folders a hub refuses as a code folder, and that the folder is held to the real path that was checked. Limit recorded: a code folder that holds dp's own program is allowed.          |
 | 2026-12-26 | Changed (Wave 17c): git also writes `.git` for a push and the remote's address. |
 | 2026-12-26 | Changed (Wave 14b): files that git ignores are left out of the search that adds code to BMO's prompts by itself (COD-19). A person's own search and the code of a named object still read them. |
+| 2026-12-27 | Added (Wave 13): contract files are never read from a path with a dot name, whatever the lists say (MOD-21). |
 
 ## SEC-03 - A referenced local file opens in the system's default app, with limits
 
@@ -691,6 +696,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-25 | Changed (Wave 17a): the permission `commit` (Architect in the presets; 21 project permissions); `push` stays reserved. Accepting a repository's programs needs `hub.admin` and a browser on the computer that runs dp. |
 | 2026-12-26 | Built (Wave 17c): the permission `push` is granted (Architect only in the presets), no permission name is reserved, and accepting a remote's address takes `credentials` or `hub.admin`. |
 | 2026-12-26 | Built (Wave 19): what a role cannot see is left out on the server, on every read, change, export and BMO prompt. The owner's answers: a line to a hidden element is gone and the box says "connects to parts you cannot see" (the entry said such lines show as "hidden"); what needs the whole project is closed to a role with a list; the person is told that parts are left out, and totals say "visible parts only". Settled in the wave: a role with a list does not get `import`, `import.final`, `testing`, `commit`, `push` and `people.manage`; a tag that a list names cannot be renamed or removed; what main hides now is hidden in older versions and drafts too; changing BMO's settings is closed to a person with a list in any project of the hub; `--as ROLE` on four commands; `GET /api/roles` gives a person with a list only their own. |
+| 2026-12-27 | Changed (Wave 13): a contract is left out whole when its line, its file or its producer is hidden (MOD-21), and a person with a "Cannot see" list cannot acknowledge a finding about a contract. |
 
 ## SEC-05 - "No access" to a hub project
 
@@ -835,6 +841,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-23 | Changed (Wave 6): the item "warnings from dp check" is now "findings to look at": the warnings nobody acknowledged, with a link to the Findings page. |
 | 2026-12-24 | Changed (Wave 8a): that item leaves out the empty fields and counts the findings of a rule the project made a problem, as the bell does (CAN-11); a card is worked out again when the files of the code import change too. |
 | 2026-12-26 | Changed (Wave 19): each card, number and list is made of what the person's role sees in that project; such a card says "visible parts only". |
+| 2026-12-27 | Changed (Wave 13): the home page reads the contract files of each project (MOD-21) and is worked out again when one of them changes; before, it opened no code file. |
 
 ## HUB-04 - A hub serves several projects: `dp serve --hub DIR`
 
@@ -870,6 +877,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-15 | Kept: an "Open in catalog" link; copies take only name, description and technology.                                                                                           |
 | 2026-12-20 | Changed (Wave 4): readers are shown by R and writers by C, U or D, each with its letters; "several writers" counts every project with C, U or D, legacy writes included (MOD-17). |
 | 2026-12-20 | Built (Wave 27): a copy's panel has "Open in catalog" (`#/catalog?e=<id>`; not in the export), the Catalog page focuses that entry, its usage chips name the copy, and the panel says a copy takes the name and description, plus technology for a container or component. |
+| 2026-12-27 | Added (Wave 13): for contracts, a line that only deletes is no writer (MOD-21); the catalog counts it as one, as before. |
 
 ## HUB-07 - In a hub, roles are per project, and catalog copies follow the catalog automatically
 
@@ -1055,6 +1063,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-14 | Kept: flow-step samples added; "save an observed body" and backtracking (Wave 13) folded in; the cap is to be lowered, number to be confirmed.                                          |
 | 2026-12-15 | Changed: the sample cap is 1,000 characters for relationship, stage and flow-step samples; System Testing says "too long" instead of cutting; `dp check` warns on older longer samples. |
 | 2026-12-20 | Built (Wave 27): the 1,000-character cap for relationship, stage and flow-step samples (`SAMPLE_MAX`, `src/shared/samples.ts`). Only a new or changed sample is refused, so an older long sample never blocks an edit and cannot be copied; the field keeps a refused text; "Save as example" refuses instead of cutting (it cut at 8,000 characters before); `dp check` warns and changes nothing. |
+| 2026-12-27 | Built (Wave 13): the example data of a relationship can be its contract, and live calls are compared with it (MOD-21). |
 
 ## RUN-02 - Observed data stays masked, including personal financial data
 
@@ -1262,6 +1271,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Changed (Wave 31): a finding records all the elements it is about and a run lists what it could not tell, for design reviews of one part. A finding can be acknowledged from a row of a review. |
 | 2026-12-24 | Changed (Wave 11): BMO's reviews are told the open findings of the part they look at, by title, IDs and rule; never an acknowledged one, and never the names of sensitive data. |
 | 2026-12-26 | Built (Wave 19): the checks run on the whole model with what a role cannot see beside it, and a finding that is about a hidden part, names one or counts one is left out whole. |
+| 2026-12-27 | Changed (Wave 13): contracts are found by the same run; "Mark as checked" answers such a finding and takes its acknowledgement away (MOD-21). |
 
 ## PRO-24 - The elements of a model can be taken as a CSV file
 
@@ -1320,6 +1330,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Answer to OQ-MOD-4, the recommendation: the rule about waiting lines between containers that scale differently is planned feature A42, and not part of Wave 9. |
 | 2026-12-24 | Changed (Wave 9): two more rules of dp's own, `structure/many-driving` and `decision/impact-unknown`. The table has 61 rules, 30 of them on in a new project. |
 | 2026-12-24 | Changed (Wave 11): a decision can name a rule by its ID in its Compliance section. BMO's reviews and the question whether a decision is followed run the rules they need also where they are not on, never one a person switched off. |
+| 2026-12-27 | Changed (Wave 13): five rules of dp's own about contracts (MOD-21), so 66 rules, 35 of them on in a new project. |
 
 ## REC-06 - Reference notes beside the model: a library of patterns and anti-patterns, with a project's entry over the hub's
 
@@ -1344,6 +1355,13 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | ---- | ------ |
 | 2026-12-26 | Added as a new entry and built in its first step (Wave 14b): the word index and its results in `find`. That dp uses a word index and no vector database was settled with the plan of the wave; the owner's answers of this day about the prompts are for the second step. |
 | 2026-12-26 | Changed and built in its second step (Wave 14b), from the owner's answers of this day: BMO's prompts get pieces of code found by the words of the question. A question that names objects searches their code, one that names none the whole code folder, and files that git ignores are left out. |
+
+## MOD-21 - Contracts: what a line carries, who uses it, and who hears when it changes
+
+| Date       | Change |
+| ---------- | ------ |
+| 2026-11-20 | Decided with the plan of Wave 13, not built. The owner's answers to Q13.1 to Q13.5 (word for word in the [review of Wave 13](waves/wave-13-review.md)): JSON only; the output of a service is its answers, its messages and the data it writes; the line of the one who uses it keeps what was checked; no e-mail or webhooks; four kinds of breaking change, and anything else is "impact unknown". |
+| 2026-12-27 | Built (Wave 13), as a new entry. The owner's answer of this day: a mark keeps a fingerprint and a list of field names and types, so that dp can say what changed without reading git, and never a value. Different from the wave's plan: `dp.contract` is a list, because one relationship often carries several operations or messages; a mark is a merge unit of its own; marking also takes an acknowledgement away; `--fail-on breaking` also fails when a contract that was checked cannot be read. |
 
 ## Answered questions and where they went
 

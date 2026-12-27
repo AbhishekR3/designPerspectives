@@ -8,7 +8,7 @@ It is for everyone who works with the software, whether or not they write code.
 
 ![A diagram of a bank's internet banking: labelled boxes for the apps, services and databases, joined by lines that say what one part does with another. One box, "Payments Service", is chosen, and a panel at the right shows its description, technology, owner and tags. A note on the diagram asks a question.](docs/images/overview.png)
 
-_The demo that comes with the app: a made-up bank. The panel at the right says what the chosen part does and who owns it._
+_The demo that comes with the app: a made-up bank._
 
 ## What it is
 
@@ -43,7 +43,7 @@ A **lens** shows the same boxes with the colours and details that matter to one 
 
 _Tier 1 marks the parts that must never stop. Costs are for a month._
 
-If people sign in, you can also choose parts that a group, such as a partner, **cannot see**. The app leaves them out for that group, and says that it does.
+If people sign in, you can choose parts that a group, such as a partner, **cannot see**. The app says when something is left out.
 
 ### Follow what happens, step by step
 
@@ -63,8 +63,6 @@ Each decision is kept with the model: the reason, what else was considered and w
 
 ![The Decisions page. The decision "Choose a fraud scoring provider" is open. It is marked Proposed, has a date to decide by, a short background, and two choices with the reason against each.](docs/images/decisions.png)
 
-_Still open: which company should check payments for fraud._
-
 ### Keep every version
 
 Press **Commit** to save a version of your model, with your reason and a list of what changed. The **History** page shows them all. **Push** sends them to your team's shared copy; nothing is sent before you press it. This works through git, which most software teams use.
@@ -79,6 +77,12 @@ You can review a design yourself, with a list of common problems. BMO, the optio
 
 ![The Findings page. A warning says that a line goes from the web page "Single-Page Application" straight to the "Database". It explains why that is risky, what to do instead, and has the buttons Acknowledge and a link to the rule. Below are suggestions, such as "No decision is about Event Stream".](docs/images/findings.png)
 
+### Hear when something you rely on changes
+
+One part sends a message, and others read it. When the file that describes the message changes, the app marks each part that reads it, and says if the change can break it. The mark stays until someone has looked.
+
+![Inside the bank's "Notification Service". The line of the "Event Listener" has a red mark, "Contract changed". The panel at the right says: Breaking change. "mainframeReference" is gone from the message. Checked by Tom Becker on 2026-11-13. Below is the button "Mark as checked".](docs/images/contract.png)
+
 ### See which parts lean on each other
 
 The app counts how many others need each part, how many it needs, and which need each other in a circle.
@@ -91,15 +95,13 @@ How fast must a part be, how safe, how easy to change? Your team gives stars for
 
 ![The Characteristics page of the "API Application", a table. Scalability needs 4 stars and has 3, so the column Gap says "1 short". Performance is 0.75 short, and Availability and Security are 0.5 short. Beside them are columns for the reason and for the decision that should change it.](docs/images/characteristics.png)
 
-_The stars are your team's judgement._
-
 ### Start from the code you have
 
 The app reads your code, shows what it found and asks about the rest, one question at a time. "I don't know" is an answer too. Your answers become a draft that you check. This needs no AI.
 
 ![The app asks "Does this system use Stripe (payments)?" and shows the file and line where it saw the name. The answers are: Yes, add it; Yes, under another name; Not used; It is part of our system; I don't know.](docs/images/import.png)
 
-_A made-up shop's code names a payment company, so the app asks. "dp" is short for designPerspectives._
+_"dp" is short for designPerspectives._
 
 ### Ask a question
 
