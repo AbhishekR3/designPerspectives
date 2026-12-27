@@ -189,3 +189,60 @@ describe("the texts", () => {
     expect(markOf("# a\n")).toBeNull();
   });
 });
+
+describe("the parser and the writer", () => {
+  /** A fixed sequence of numbers, the same in every run. */
+  const random = (seed: number) => (max: number) => (seed = (seed * 48_271) % 2_147_483_647) % max;
+
+  const shaped = (seed: number): DigestRecord => {
+    const n = random(seed);
+    const many = <T>(max: number, one: (i: number) => T): T[] => Array.from({ length: [0, 1, 3, max, max + 3][n(5)]! }, (_, i) => one(i));
+    const at = (i: number): string => `src/${["a", "é", "a b", "零", "x`|y", '"q"'][n(6)]}/f${String(i).padStart(5, "0")}.ts`;
+    const rows = Array.from({ length: [0, 1, 7, 60][n(4)]! }, (_, i): FileRow => (n(4) ? file(at(i)) : [at(i), null, n(3_000_000), (["large", "binary", "refused", "unmasked"] as const)[n(4)]!])).sort(
+      ([a], [b]) => (a < b ? -1 : 1),
+    );
+    const names = many(DIGEST_LIMITS.names, (i) => [`name${i}`, (["function", "method", "class", "type"] as const)[n(4)]!, n(999)] as const).slice(0, DIGEST_LIMITS.names);
+    return makeRecord({
+      id: ["orders", "../x", "x".repeat(1_000)][n(3)]!,
+      level: n(2) ? "c2" : "c3",
+      built: "2027-01-31",
+      paths: many(DIGEST_LIMITS.codePaths, (i) => (i ? at(i) : ".")).slice(0, DIGEST_LIMITS.codePaths),
+      rows,
+      others: { docs: n(9), data: n(9), late: n(9) },
+      facts: many(DIGEST_LIMITS.facts, (i) => ({ id: `fact ${i}`, path: n(3) ? at(i) : ".", ...(n(2) ? { folder: true as const } : {}), line: `fact ${i} | words` })),
+      finds: new Map(rows.map(([path]) => [path, { language: ["typescript", "no-such", null][n(3)]!, entry: n(3) ? null : "runs", names, more: n(3) }])),
+      outside: many(DIGEST_LIMITS.imports, (i) => ({ from: at(i), to: `lib/${i}.ts`, line: n(99), ...(n(2) ? { folder: true as const } : {}) })),
+      within: new Map(),
+      partly: rows.slice(0, n(3)).map(([path]) => path),
+    });
+  };
+
+  it("agree about records of many shapes", () => {
+    for (let seed = 1; seed <= 150; seed++) {
+      const record = shaped(seed);
+      expect(parseRecord(recordText(record)), `seed ${seed}`).toEqual(record);
+    }
+  });
+
+  it("agree about a record at its limits", () => {
+    const rows = Array.from({ length: DIGEST_LIMITS.files + 1 }, (_, i) => file(`f${String(i).padStart(5, "0")}.ts`));
+    const record = makeRecord(input({ paths: Array.from({ length: DIGEST_LIMITS.codePaths }, (_, i) => `p/${String(i).padStart(4, "0")}`), rows }));
+    expect(record.rest?.files).toBe(1);
+    expect(parseRecord(recordText(record))).toEqual(record);
+  });
+
+  it("refuse, for any one changed byte, another file list, code path, count or scan-fact hash", () => {
+    const record = makeRecord(input({ rows: [...input().rows, file(`src/orders/${"sk_live_" + "51HGqkdJf83jfkjfkjs8fj3kfj"}.ts`)] }));
+    expect(record.rest?.files).toBe(1);
+    const covered = (r: DigestRecord): string => JSON.stringify([r.reader, r.paths, r.files, r.rest, r.others, r.factsHash, r.fingerprint]);
+    const text = recordText(record);
+    const taken: string[] = [];
+    for (let at = 0; at < text.length; at++)
+      for (const by of ["", "0", "1", "a", "z", " "]) {
+        if (by === text[at]) continue;
+        const got = parseRecord(text.slice(0, at) + by + text.slice(at + 1));
+        if (!("problem" in got) && covered(got) !== covered(record)) taken.push(`${at}: ${text.slice(at - 30, at)}[${by}]`);
+      }
+    expect(taken).toEqual([]);
+  });
+});

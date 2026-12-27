@@ -96,7 +96,7 @@ export interface Leftover {
   id: string;
   /** Names of files that dp wrote: they can go. */
   own: string[];
-  /** Names of files that stay: an accepted summary, a text that somebody changed. */
+  /** Names of files that stay: an accepted summary, a text that somebody changed, a record that dp cannot read. */
   kept: string[];
   summary: boolean;
 }
@@ -104,8 +104,9 @@ export interface Leftover {
 const LEFTOVER = /^(_?[a-z0-9][a-z0-9-]{0,80})(\.summary\.md|\.md|\.json)$/;
 
 /**
- * What is left of parts that are gone. A file is dp's when its record says so (a digest whose own ID gives the file's name), or, for the text of a
- * container that had no record of its own, when its last line does and nobody changed it. Any other file is not mentioned: dp does not know it.
+ * What is left of parts that are gone. A record is dp's when dp can read it and its own ID gives the file's name, a text when its last line says so
+ * and nobody changed it since. The two go together or stay together: a text that somebody changed holds a person's words, and one of them alone would
+ * no longer say what the other is. A file that neither speaks for is not mentioned: dp does not know it.
  */
 export function leftovers(dir: string, ids: Iterable<string>): Leftover[] {
   const stems = new Set([...ids].map(stemOf));
@@ -124,9 +125,11 @@ export function leftovers(dir: string, ids: Iterable<string>): Leftover[] {
       const text = endings.has(".md") ? readText(path.join(dir, `${stem}.md`)) : null;
       const mark = text === null ? null : markOf(text);
       const mine = mark?.what === stem;
-      const own = [...(record ? [`${stem}.json`] : []), ...(text !== null && (record || (mine && mark.holds)) ? [`${stem}.md`] : [])];
+      const plain = (record || !endings.has(".json")) && (!endings.has(".md") || (mine && mark.holds));
+      const both = record || mine ? [".json", ".md"].filter((e) => endings.has(e)).map((e) => stem + e) : [];
       const summary = endings.has(".summary.md");
-      const kept = [...(mine && !record && endings.has(".json") ? [`${stem}.json`] : []), ...(mine && !own.includes(`${stem}.md`) ? [`${stem}.md`] : []), ...(summary ? [`${stem}.summary.md`] : [])];
+      const own = plain ? both : [];
+      const kept = [...(plain ? [] : both), ...(summary ? [`${stem}.summary.md`] : [])];
       return own.length || kept.length ? [{ id: record?.id ?? stem, own, kept, summary }] : [];
     });
 }
