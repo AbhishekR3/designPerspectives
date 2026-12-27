@@ -1,8 +1,9 @@
-/** Fixtures of the tests of the code a search finds for a BMO prompt (Wave 14b): the shop of visibleFixture.ts with code of its own, files too long for one excerpt, a request planned with and without the search, and the excerpts of a prompt read back by path and line. */
+/** Fixtures of the tests of the code a search finds for a BMO prompt (Wave 14b): the shop of visibleFixture.ts with code of its own, files too long for one excerpt, a request planned with and without the search, and the excerpts and doc sections of a prompt read back by path and line, with what makes them right. */
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { expect } from "vitest";
 import { planWithSearch, type SearchHow } from "../../src/assistant/retrieval/forPrompt.js";
 import { INDEX_FILE, INDEX_FOLDER } from "../../src/assistant/retrieval/store.js";
 import { parseSelectors, planOptionsOf, planTask, previewOf, type BmoEnv, type Planned } from "../../src/assistant/runTask.js";
@@ -11,6 +12,7 @@ import { diskCodeOf } from "../../src/core/codeFiles.js";
 import { withoutOwnFolders } from "../../src/core/codeView.js";
 import { Drafts } from "../../src/core/drafts.js";
 import { Project } from "../../src/core/project.js";
+import { MASK } from "../../src/shared/secretFields.js";
 import type { BmoPreview } from "../../src/shared/types.js";
 import { blocks } from "./bmoReviewFixture.js";
 import { write, type Files } from "./retrievalFixture.js";
@@ -89,9 +91,12 @@ export interface Excerpt {
   lines: { n: number; text: string }[];
 }
 /** The excerpts in the code block of a prompt. */
-export function excerptsOf(user: string): Excerpt[] {
-  const text = blocks(user).code ?? "";
-  return [...text.matchAll(/^### (.+?) \(((?:first|lines|\d).*)\)\n```\n([\s\S]*?)\n```$/gm)].map((m) => ({
+export const excerptsOf = (user: string): Excerpt[] => excerptsIn(blocks(user).code);
+/** The sections of Markdown files in the docs block of a prompt. */
+export const docsOf = (user: string): Excerpt[] => excerptsIn(blocks(user).docs).map((e) => ({ ...e, path: e.path.replace(/ § .*$/, "") }));
+
+function excerptsIn(block = ""): Excerpt[] {
+  return [...block.matchAll(/^### (.+?) \(((?:first|lines|\d).*)\)\n```\n([\s\S]*?)\n```$/gm)].map((m) => ({
     path: m[1]!,
     note: m[2]!,
     lines: m[3]!.split("\n").map((l) => {
@@ -99,6 +104,47 @@ export function excerptsOf(user: string): Excerpt[] {
       return { n: Number(l.slice(0, at)), text: l.slice(at + 2) };
     }),
   }));
+}
+
+/** `path:line` of every line of a file that a prompt holds, as an excerpt of the code or in a section of the docs, and those it holds twice. */
+export function linesSent(user: string): { sent: Set<string>; twice: string[] } {
+  const all = [...excerptsOf(user), ...docsOf(user)].flatMap((e) => e.lines.map((l) => `${e.path}:${l.n}`));
+  return { sent: new Set(all), twice: all.filter((x, i) => all.indexOf(x) !== i) };
+}
+
+/** `path:line` of every line that the manifest of a prompt names as left out. */
+export const linesNamed = (pv: Pick<BmoPreview, "pack">): string[] =>
+  pv.pack.leftOut.flatMap(({ what }) => {
+    const m = /^(.+?)(?: § .*)?, lines ([\d, -]+)$/.exec(what);
+    return (m?.[2]!.split(", ") ?? []).flatMap((run) => {
+      const [from, to = from] = run.split("-").map(Number) as [number, number?];
+      return Array.from({ length: to - from + 1 }, (_, i) => `${m![1]}:${from + i}`);
+    });
+  });
+
+/** Every line of a prompt's files is that line of its file (a masked one but for its value), its title says which lines they are, none is there twice, and none that is there is named as left out. */
+export function linesAreRight(pv: BmoPreview, files: Files): void {
+  const all = [...excerptsOf(pv.user), ...docsOf(pv.user)];
+  for (const e of all) {
+    for (const [i, { n, text }] of e.lines.entries()) {
+      expect(n, e.path).toBe(e.lines[0]!.n + i);
+      const real = files[e.path]!.split("\n")[n - 1];
+      if (text.includes(MASK) && !real?.includes(MASK)) expect(real, `${e.path}:${n}`).toContain(text.slice(0, text.indexOf(MASK)));
+      else expect(text, `${e.path}:${n}`).toBe(real);
+    }
+    const said = /^lines (\d+)-(\d+)/.exec(e.note);
+    if (said) expect([Number(said[1]), Number(said[2])], e.path).toEqual([e.lines[0]!.n, e.lines.at(-1)!.n]);
+  }
+  const { sent, twice } = linesSent(pv.user);
+  expect(twice, "sent twice").toEqual([]);
+  expect(sent.size).toBeGreaterThan(0);
+  expect(
+    linesNamed(pv).filter((l) => sent.has(l)),
+    "sent, and named as left out",
+  ).toEqual([]);
+  // The rows of the preview are the excerpts of the prompt, one for one.
+  const rows = (l: { path: string; first: number; lines: number }[]): string[] => l.map((f) => `${f.path}:${f.first}+${f.lines}`).sort();
+  expect(rows(pv.files.map((f) => ({ ...f, first: f.first ?? 1 })))).toEqual(rows(all.map((e) => ({ path: e.path, first: e.lines[0]!.n, lines: e.lines.length }))));
 }
 
 export const indexFile = (root: string): string => path.join(root, INDEX_FOLDER, INDEX_FILE);

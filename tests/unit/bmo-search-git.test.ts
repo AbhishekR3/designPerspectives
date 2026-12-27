@@ -1,4 +1,4 @@
-/** Files that git ignores never go into a BMO prompt through its search for code (Wave 14b), in real repositories: by folder and by pattern, a tracked file that a pattern matches, a repository inside the folder, links, names that mean something to git, a code folder that is no repository, a git that cannot say, and a version that git holds itself. */
+/** Files that git ignores never go into a BMO prompt through its search for code (Wave 14b), in real repositories: by folder and by pattern, a tracked file that a pattern matches, a repository inside the folder, links, names that mean something to git or are a pattern for a tracked file, names with accents, a code folder that is no repository, a git that cannot say, and a version that git holds itself. */
 
 import fs from "node:fs";
 import path from "node:path";
@@ -123,6 +123,87 @@ describe("names that mean something to git, or to a shell", () => {
         .map((n) => `src/${n}`)
         .sort(),
     );
+  });
+});
+
+describe("a name that is a pattern for a tracked file", () => {
+  /** A repository that ignores `*.local.ts` and `/closed/`, where `tracked` was added all the same. */
+  function ignoring(files: string[], tracked: string[]): string {
+    const root = tmpDir();
+    write(root, { ".gitignore": "*.local.ts\n/closed/\n", ...says(...files, ...tracked) });
+    git(root, "init", "-q");
+    for (const p of tracked) git(root, "add", "-f", "--", `:(literal)${p}`);
+    return root;
+  }
+
+  it.each([
+    ["[x].local.ts", "x.local.ts"],
+    ["*.local.ts", "any.local.ts"],
+    ["?.local.ts", "x.local.ts"],
+    ["\\x.local.ts", "x.local.ts"],
+    ["[!a].local.ts", "x.local.ts"],
+  ])("%s is ignored beside a tracked %s, which is not", (name, tracked) => {
+    const [mine, theirs] = [`src/${name}`, `src/${tracked}`];
+    const root = ignoring([mine], [theirs]);
+    expect([...gitIgnored(root, [mine, theirs])]).toEqual([mine]);
+    expect([...gitIgnored(root, [mine])]).toEqual([mine]);
+    // And the other way round: a pattern that is tracked itself is not ignored, and says nothing of the file it would match.
+    const other = ignoring([theirs], [mine]);
+    expect([...gitIgnored(other, [mine, theirs])]).toEqual([theirs]);
+  });
+
+  it("in an ignored folder: closed/[id].ts is ignored beside a tracked closed/i.ts, and a tracked file of the folder is not", () => {
+    const root = ignoring(["closed/[id].ts", "closed/deep/[id].ts", "closed/other.ts"], ["closed/i.ts", "closed/deep/d.ts"]);
+    const all = ["closed/[id].ts", "closed/deep/[id].ts", "closed/other.ts", "closed/i.ts", "closed/deep/d.ts"];
+    expect([...gitIgnored(root, all)].sort()).toEqual(["closed/[id].ts", "closed/deep/[id].ts", "closed/other.ts"]);
+  });
+
+  it("a repository in such a folder is ignored with it, beside a tracked file that the folder's name would match", () => {
+    const root = ignoring(["closed/other.ts"], ["closed/i"]);
+    const inner = path.join(root, "closed", "[id]");
+    write(inner, says("in.ts"));
+    git(inner, "init", "-q");
+    expect([...gitIgnored(root, ["closed/[id]/in.ts", "closed/i"])]).toEqual(["closed/[id]/in.ts"]);
+  });
+
+  it("all the way: such a file is in no prompt, no list and no count", async () => {
+    const project = repository({ ".gitignore": "*.local.ts\n/closed/\n", ...says("src/open.ts", "src/x.local.ts", "src/[x].local.ts", "closed/i.ts", "closed/[id].ts") }, [
+      "src/x.local.ts",
+      "closed/i.ts",
+    ]);
+    const { pv } = await searched(envOf(project), ask());
+    expect(foundPaths(pv)).toEqual(["closed/i.ts", "src/open.ts", "src/x.local.ts"]);
+    expect(JSON.stringify(pv)).not.toMatch(/\[x\]|\[id\]/);
+    expect(pv.search!.pieces).toBe(3);
+  });
+});
+
+describe("a name whose accents stand apart", () => {
+  const [APART, JOINED] = ["cafe\u0301", "caf\u00e9"];
+
+  it("is ignored by a pattern that has them joined, and by one that has them apart; so is a file of such a folder", async () => {
+    for (const pattern of [JOINED, APART]) {
+      const files = [`src/${APART}.ts`, `${APART}/in.ts`];
+      const project = place({ ".gitignore": `${pattern}.ts\n/${pattern}/\n`, ...says("src/open.ts", ...files) });
+      git(project.root, "init", "-q");
+      expect([...gitIgnored(project.root, ["src/open.ts", ...files])].sort(), JSON.stringify(pattern)).toEqual([...files].sort());
+      expect(await found(project), JSON.stringify(pattern)).toEqual(["src/open.ts"]);
+    }
+  });
+
+  it("is not ignored when no pattern is meant for it", () => {
+    const root = tmpDir();
+    write(root, { ".gitignore": "*.local.ts\ncafe.ts\n", ...says(`src/${APART}.ts`) });
+    git(root, "init", "-q");
+    expect([...gitIgnored(root, [`src/${APART}.ts`])]).toEqual([]);
+  });
+
+  it("is not ignored when git tracks it, though git can keep the name joined", () => {
+    const root = tmpDir();
+    write(root, { ".gitignore": "*.local.ts\n", ...says(`src/${APART}.local.ts`, "src/other.local.ts") });
+    git(root, "init", "-q");
+    git(root, "add", "-f", `src/${APART}.local.ts`);
+    expect([...gitIgnored(root, [`src/${APART}.local.ts`, "src/other.local.ts"])]).toEqual(["src/other.local.ts"]);
   });
 });
 

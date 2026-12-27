@@ -9,24 +9,31 @@ import { ARCHITECT, lensesOf } from "../../src/core/designPerspectivesFile.js";
 import type { CodeSource } from "../../src/core/codeFiles.js";
 import { MASK } from "../../src/shared/secretFields.js";
 import type { BmoPreview } from "../../src/shared/types.js";
-import { ask, CODE, envOf, excerptsOf, filler, fn, foundIn, foundPaths, LONG, LONG_LINES, PASSWORD, place, QUESTION, searched, TAIL, TAIL_AT, unsearched, windowOf } from "./bmoSearchFixture.js";
-import type { Files } from "./retrievalFixture.js";
+import {
+  ask,
+  CODE,
+  envOf,
+  excerptsOf,
+  filler,
+  fn,
+  foundIn,
+  foundPaths,
+  hasIndex,
+  linesAreRight,
+  LONG,
+  LONG_LINES,
+  PASSWORD,
+  place,
+  QUESTION,
+  searched,
+  TAIL,
+  TAIL_AT,
+  unsearched,
+  windowOf,
+} from "./bmoSearchFixture.js";
+import { memoryCode, type Files } from "./retrievalFixture.js";
 
 const ORDERS = { refs: ["orders"] };
-
-/** Every line of a prompt's excerpts is that line of its file (a masked one but for its value), and none is there twice. */
-function linesAreRight(pv: BmoPreview, files: Files): void {
-  const seen = new Set<string>();
-  for (const e of excerptsOf(pv.user))
-    for (const { n, text } of e.lines) {
-      const real = files[e.path]!.split("\n")[n - 1];
-      if (text.includes(MASK)) expect(real, `${e.path}:${n}`).toContain(text.slice(0, text.indexOf(MASK)));
-      else expect(text, `${e.path}:${n}`).toBe(real);
-      expect(seen, "sent twice").not.toContain(`${e.path}:${n}`);
-      seen.add(`${e.path}:${n}`);
-    }
-  expect(seen.size).toBeGreaterThan(0);
-}
 
 describe("a prompt that a search adds nothing to keeps its bytes", () => {
   const SMALL: Files = { "src/orders/a.ts": "export const wombat = quokka;\n", "lib/other.ts": CODE["lib/other.ts"]! };
@@ -114,6 +121,25 @@ describe("where it looks", () => {
     expect((await searched(env, ask("What is this?"))).pv.search).toEqual({ pieces: 0, words: [], note: "The code was not searched: the request has no word to search for." });
     expect((await searched(env, ask("Where is the platypus?"))).pv.search).toEqual({ pieces: 0, words: [] });
   });
+});
+
+describe("a question that only asks", () => {
+  it.each(["How does it work?", "Show me how this works", "What does it do with the data?", "Which component is it, and why?", "Can you explain that?"])(
+    "%s has no word to search for: the preview says so, and nothing is read",
+    async (text) => {
+      const read: string[] = [];
+      const files = memoryCode({ "src/web/work.ts": "export function work(data) {\n  return show(component, data);\n}\n" });
+      const code: CodeSource = { ...files, read: (rel) => (read.push(rel), files.read(rel)), files: () => (read.push("(the list)"), files.files()) };
+      const project = place({});
+      const env = envOf(project, { code });
+      const { pv } = await searched(env, ask(text), { how: { save: true } });
+      expect(pv.search).toEqual({ pieces: 0, words: [], note: "The code was not searched: the request has no word to search for." });
+      expect([pv.files, read, hasIndex(project.root)]).toEqual([[], [], false]);
+      // One word that says something, and the same code is read.
+      await searched(env, ask(`${text} wombat`));
+      expect(read).toContain("src/web/work.ts");
+    },
+  );
 });
 
 describe("which pieces", () => {
@@ -241,6 +267,46 @@ describe("masked values", () => {
   });
 });
 
+describe("how many values are hidden", () => {
+  const KEY = `-----BEGIN RSA PRIVATE KEY-----\n${Array.from({ length: 6 }, (_, i) => `MIIabcdefghijk${i}lmnop`).join("\n")}\n-----END RSA PRIVATE KEY-----`;
+
+  it("a private key of many lines in a found piece is one: in its title, in its row and in the total", async () => {
+    const files = { "src/web/key.ts": `// The wombat has a quokka.\nconst pem = \`${KEY}\`;\n` };
+    const { pv } = await searched(envOf(place(files)), ask());
+    expect(pv.user).not.toContain("MIIabc");
+    expect(pv.user.split(MASK).length).toBeGreaterThan(4);
+    const [e] = excerptsOf(pv.user);
+    expect(e!.note).toMatch(/^lines \d+-\d+ of \d+; 1 value hidden; found by search$/);
+    expect([pv.files.map((f) => f.redactions), pv.masked.length]).toEqual([[1], 1]);
+  });
+
+  it("and one in a piece behind the cut of its file, whose start shows none", async () => {
+    // The key is behind the cut, in the piece that is sent from there on.
+    const files = { [LONG]: `${filler("fill", 200)}\n// The wombat has a quokka.\nconst pem = \`${KEY}\`;\n` };
+    const { pv } = await searched(envOf(place(files)), ask(QUESTION, ORDERS));
+    expect(pv.files.filter((f) => f.path === LONG).map((f) => [!!f.found, f.redactions])).toEqual([
+      [true, 1],
+      [false, 0],
+    ]);
+  });
+
+  it("it is still one when the file hides another value that the piece does not show", async () => {
+    const files = { "src/web/key.ts": `const password = "${PASSWORD}";\n${filler("fill", 60)}\n// The wombat has a quokka.\nconst pem = \`${KEY}\`;\n` };
+    const { pv } = await searched(envOf(place(files)), ask());
+    const [f] = pv.files;
+    expect([pv.files.length, f!.first! > 1]).toEqual([1, true]);
+    expect(f!.redactions).toBe(1);
+  });
+
+  it("the mask itself, written in a source file, is no hidden value", async () => {
+    const files = { "src/web/mask.ts": `// The wombat has a quokka.\nexport const MASK = "${MASK}";\nexport const two = "${MASK}${MASK}";\n` };
+    const { pv } = await searched(envOf(place(files)), ask());
+    expect(excerptsOf(pv.user)[0]!.note).toBe("lines 1-3 of 3; found by search");
+    expect([pv.files[0]!.redactions, pv.masked]).toEqual([0, []]);
+    linesAreRight(pv, files);
+  });
+});
+
 describe("a small context window", () => {
   const LONG_FN = `export function some() {\n${Array.from({ length: 55 }, (_, i) => `  use(step${i}, value${i}, more${i}, rest${i}, some${i}, other${i}, left${i});${i === 40 ? " // the wombat has a quokka" : ""}\n`).join("")}}\n`;
 
@@ -323,6 +389,43 @@ describe("what each request is searched by", () => {
     const words = pv.files.filter((f) => f.found && f.found.rank <= 2).map((f) => f.found!.words.join(" "));
     expect(words.join(" | ")).toMatch(/sensitive|encryption/);
     expect(words.join(" | ")).toMatch(/slow|external/);
+  });
+});
+
+describe("a review of many problems", () => {
+  it("that all fit one long file sends at most 3 pieces of it", async () => {
+    // For each of the problems other functions fit best, all of one file.
+    const OF = {
+      "no-failure-behaviour": "external system slow down wait answer call again",
+      unencrypted: "sensitive data encryption sent kept",
+      "single-point": "much stops working part down",
+      "outside-reach": "people systems outside reach something",
+    };
+    const entries = Object.keys(OF).map((k) => `list:${k}`);
+    const files: Files = {
+      [LONG]: `${filler("fill", 200)}\n${Object.values(OF)
+        .flatMap((words, i) => [0, 1, 2].map((n) => fn(`about${i}x${n}`, words)))
+        .join("\n")}`,
+    };
+    const { pv, plan } = await searched(envOf(place(files)), { task: "antipattern-review", element: "orders", entries });
+    expect(foundIn(pv)).toHaveLength(3);
+    expect(plan.found!.pieces).toHaveLength(3);
+    // The best one of each of the first three problems, in turn.
+    expect(new Set(pv.files.filter((f) => f.found).map((f) => f.found!.words.join(" "))).size).toBe(3);
+    linesAreRight(pv, files);
+  });
+});
+
+describe("a name that is no name of one line", () => {
+  it.each(["\n", "\r", "\t", "\u2028", "\u202e", "\u0085"])("with %j in it: the file is never found for a prompt", async (sign) => {
+    const [odd, plain] = [`src/web/a${sign}b.ts`, "src/web/ab.ts"];
+    const SAYS = "export const wombat = quokka;\n";
+    // As a draft can plan it, and where the disk takes such a name.
+    const code = memoryCode({ [odd]: SAYS, [plain]: SAYS });
+    const env = envOf(place({}), { ref: "draft:d", code });
+    const { pv } = await searched(env, ask());
+    expect(foundPaths(pv)).toEqual([plain]);
+    expect((await searched(envOf(place({}), { ref: "draft:d", code: memoryCode({ [odd]: SAYS }) }), ask())).pv.search).toEqual({ pieces: 0, words: [] });
   });
 });
 

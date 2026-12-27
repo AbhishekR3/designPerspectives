@@ -90,9 +90,9 @@ Four kinds of check guard the work that later waves must not break. The unit che
 
   Fixture: `retrievalFixture.ts`. Extended: `cli-find-code.test.ts`, and `hub-code-everywhere.test.ts` (`find` reads the code folder that a hub's project has now, or says why not). Browser tests: `browser/find-in-files.spec.ts` (the list "In files" in the BMO chat, its chips, the keyboard).
 - **The code a search finds for a BMO prompt (Wave 14b).** Unit tests, in `unit/`:
-  - the prompt: `bmo-search-prompt.test.ts` (which requests are searched for and by which words, the limits, line numbers, hidden values, the same bytes for the same files);
+  - the prompt: `bmo-search-prompt.test.ts` (which requests are searched for and by which words, the limits, line numbers, hidden values, the same bytes for the same files) and `bmo-search-docs.test.ts` (found parts of Markdown files beside the sections that go in anyway: no line twice, and none named as left out that is there);
   - what is never in it: `bmo-search-git.test.ts` (files that git ignores, in real repositories) and `bmo-search-closed.test.ts` (closed files, and files hidden from a role);
-  - the server: `bmo-search-routes.test.ts` (preview and run, the hand-off and its `found.json`, also a damaged or planted one, rights that change during a search, who stores the index, split questions, and what searches for nothing);
+  - the server: `bmo-search-routes.test.ts` (preview and run, the hand-off and its `found.json`, also a damaged or planted one, rights and settings that change during a search, a search without room in memory, who stores the index, split questions, and what searches for nothing);
   - the rest: `bmo-search-words.test.ts` (the sentences, and cites across excerpts), `bmo-search-eval.test.ts` (the evaluation's cases with and without the search) and `bmo-search-cli.test.ts` (`dp bmo run`).
 
   Fixture: `bmoSearchFixture.ts`. Browser test: `browser/bmo-found.spec.ts` (the search and what it found in the chat's preview, by keyboard).

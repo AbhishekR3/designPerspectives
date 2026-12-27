@@ -1,11 +1,11 @@
-/** The search for code over the API (Wave 14b): the run sends the prompt that was previewed or is refused, the run record, the hand-off and the pieces it keeps (also damaged and planted ones), rights that change while dp searches, who stores the index, a question split into turns, and the requests that search for nothing. */
+/** The search for code over the API (Wave 14b): the run sends the prompt that was previewed or is refused, the run record, the hand-off and the pieces it keeps (also damaged and planted ones), rights and settings that change while dp searches, a search without room, who stores the index, a question split into turns, and the requests that search for nothing. */
 
 import fs from "node:fs";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 /** Each search for a prompt asks what git ignores, once the index is there: what a test does then happens in the middle of a search. */
-const search = vi.hoisted(() => ({ count: 0, during: null as (() => void) | null }));
+const search = vi.hoisted(() => ({ count: 0, during: null as (() => void) | null, noRoom: false }));
 vi.mock("../../src/core/gitIgnored.js", async (orig) => {
   const real = await orig<typeof import("../../src/core/gitIgnored.js")>();
   return {
@@ -19,29 +19,37 @@ vi.mock("../../src/core/gitIgnored.js", async (orig) => {
   };
 });
 
+/** The searches of other projects can take all the memory there is for indexes. */
+vi.mock("../../src/assistant/retrieval/store.js", async (orig) => {
+  const real = await orig<typeof import("../../src/assistant/retrieval/store.js")>();
+  return { ...real, makeRoom: (...a: Parameters<typeof real.makeRoom>) => !search.noRoom && real.makeRoom(...a) };
+});
+
 import { citedAnswer, fakeBackend, type FakeBackend } from "../../src/assistant/fakeBackend.js";
 import { bmoHandoffDir, readFound, writeBmoHandoff } from "../../src/assistant/handoffBackend.js";
 import { runsDir } from "../../src/assistant/providerBackend.js";
 import { planWithSearch, planWritten } from "../../src/assistant/retrieval/forPrompt.js";
-import { PIECE_B } from "../../src/assistant/retrieval/search.js";
+import { PIECE_B, using } from "../../src/assistant/retrieval/search.js";
 import { parseSelectors, planOptionsOf } from "../../src/assistant/runTask.js";
 import { defaultSettings, writeSettings } from "../../src/assistant/settings.js";
 import { preview as build } from "../../src/assistant/tasks.js";
 import { filesOf } from "../../src/core/codeFiles.js";
+import { DotPathList } from "../../src/core/dotPathList.js";
 import { updateElement } from "../../src/core/modelEdits.js";
 import { Project } from "../../src/core/project.js";
 import { presetRoles, saveRoles } from "../../src/core/roles.js";
 import { K1 } from "../../src/core/wordIndex.js";
 import type { AppOptions } from "../../src/server/app.js";
 import { PROJECT_PERMISSIONS, type ProjectPermission, type RoleDef } from "../../src/shared/permissions.js";
-import type { BmoConversation, BmoPreview } from "../../src/shared/types.js";
+import { LLM_OFF, type BmoConversation, type BmoPreview } from "../../src/shared/types.js";
 import { ask, CODE, envOf, foundIn, foundPaths, git, hasIndex, indexFile, LONG, place, QUESTION, TAIL_AT } from "./bmoSearchFixture.js";
 import { client, demoDir, ok, tmpDir, type Client } from "./helpers.js";
-import { write } from "./retrievalFixture.js";
+import { newStore, write } from "./retrievalFixture.js";
 
 beforeEach(() => {
   search.count = 0;
   search.during = null;
+  search.noRoom = false;
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -201,6 +209,15 @@ describe("the hand-off", () => {
       expect(readFound(root)).toBeNull();
     });
 
+    it("more pieces than one prompt gets: it is not read, and as many are", async () => {
+      const s = start();
+      const pieces = (n: number): object[] => Array.from({ length: n }, (_, i) => ({ ...good, path: OTHER, first: 1, last: 1, line: 1, words: [`w${i}`] }));
+      plant(s.root, JSON.stringify({ pieces: pieces(12) }));
+      expect(readFound(s.root)!.pieces).toHaveLength(12);
+      plant(s.root, JSON.stringify({ pieces: pieces(13) }));
+      expect(readFound(s.root)).toBeNull();
+    });
+
     it("too large, a folder, or a link: it is not read", () => {
       const { root } = place({});
       const list = JSON.stringify({ pieces: [good] });
@@ -341,6 +358,83 @@ describe("rights that change while dp searches", () => {
   });
 });
 
+describe("settings that change while dp searches", () => {
+  const CHANGED = "The BMO settings, or the dot files dp may read, changed while dp searched the code, so nothing was sent. Ask again.";
+  const SETTINGS = { enabled: true, backend: "handoff", contextWindows: { handoff: 100_000 } };
+  const dotsOf = (root: string): DotPathList => new DotPathList({ projectRoot: root, codeRoot: root, usersFiles: [] });
+  /** What happens in the middle of the search, and what is said then. */
+  const CHANGES: [string, (root: string) => void, string][] = [
+    ["LLM use is switched off", (root) => writeSettings(root, { ...SETTINGS, enabled: false }), LLM_OFF],
+    ["another setting changes", (root) => writeSettings(root, { ...SETTINGS, contextWindows: { handoff: 90_000 } }), CHANGED],
+    ["the provider changes", (root) => writeSettings(root, { ...SETTINGS, backend: "direct", provider: "ollama", model: "m" }), CHANGED],
+    ["a dot path is taken off the list", (root) => dotsOf(root).save([]), CHANGED],
+    ["a dot path is added to it", (root) => dotsOf(root).save([".more/", ".tools/"]), CHANGED],
+  ];
+  function withDots(): Started {
+    const s = start({ files: { ...CODE, ".tools/zoo.md": "The wombat gets a quokka.\n", ".more/zoo.md": "The wombat gets a quokka.\n" } });
+    writeSettings(s.root, SETTINGS);
+    dotsOf(s.root).save([".tools/"]);
+    return s;
+  }
+  const refusedWith = async (r: Promise<{ status: number; text: string; json: () => unknown }>, detail: string): Promise<void> => {
+    const { status, text, json } = await r;
+    expect([status, (json() as { detail: string }).detail]).toEqual([409, detail]);
+    expect(text).not.toMatch(/wombat/);
+  };
+
+  describe.each(CHANGES)("%s: 409", (_what, change, detail) => {
+    it.each(["/api/bmo/preview", "/api/bmo/run", "/api/bmo/handoff"])("%s, and nothing is sent or written", async (url) => {
+      const { root, c, backend } = withDots();
+      const route = url === "/api/bmo/handoff" ? { route: "handoff" } : {};
+      const pv = await preview(c, { ...ask(), ...route });
+      expect(foundPaths(pv)).toEqual([".tools/zoo.md", OTHER, LONG]);
+      search.during = () => change(root);
+      await refusedWith(c.post(url, { ...ask(), ...(url === "/api/bmo/preview" ? {} : { hash: pv.hash }) }), detail);
+      expect(search.during).toBeNull();
+      expect(backend.calls).toEqual([]);
+      expect(fs.existsSync(bmoHandoffDir(root))).toBe(false);
+      expect(fs.existsSync(runsDir(path.join(root, ".dp")))).toBe(false);
+    });
+  });
+
+  it("settings that are saved again as they were, and the same list, stop nothing", async () => {
+    const { root, c } = withDots();
+    search.during = () => {
+      writeSettings(root, SETTINGS);
+      dotsOf(root).save([".tools/"]);
+    };
+    expect((await c.post("/api/bmo/preview", ask())).status).toBe(200);
+    expect(search.during).toBeNull();
+  });
+});
+
+describe("a search that finds no room in memory", () => {
+  it("the preview says why nothing was searched, for a question about an object too, and nothing is stored; once there is room the same question finds what it finds", async () => {
+    const NOTE = "The code was not searched: other searches are using the memory for it. Try again in a moment.";
+    const { root, c } = start();
+    search.noRoom = true;
+    for (const body of [ask(), ask(QUESTION, { refs: ["orders"] })]) {
+      const pv = await preview(c, body);
+      expect(pv.search).toEqual({ pieces: 0, words: [], note: NOTE });
+      expect(foundIn(pv)).toEqual([]);
+    }
+    expect(hasIndex(root)).toBe(false);
+    search.noRoom = false;
+    const pv = await preview(c, ask());
+    expect([foundIn(pv).length, pv.search!.note, hasIndex(root)]).toEqual([2, undefined, true]);
+  });
+
+  it("half an index is not searched either: what is there already is not all there is", async () => {
+    const { root, c } = start();
+    await preview(c, ask());
+    const was = fs.readFileSync(indexFile(root), "utf-8");
+    write(root, { "src/better.ts": "wombat(quokka);\n" });
+    search.noRoom = true;
+    expect((await preview(c, ask())).files).toEqual([]);
+    expect(fs.readFileSync(indexFile(root), "utf-8")).toBe(was);
+  });
+});
+
 describe("who stores the index", () => {
   it("a preview on main of somebody who sees everything, for a question that names no object: closed to other accounts", async () => {
     const { root, c } = start();
@@ -416,7 +510,33 @@ describe("a question split into turns", () => {
       expect(pv.tooLarge, `${t.n}`).toBeNull();
       expect(foundPaths(pv), `${t.n}`).toEqual(t === parts[0] ? Object.keys(FILES).sort() : []);
       if (t !== parts[0]) expect(pv, `${t.n}`).not.toHaveProperty("search");
+      // The plan was made with what the search finds, also when the whole question is too large to be sent. It is a few characters more, never less.
+      const over = t.estTokens! - pv.estTokens!;
+      expect(over >= 0 && over < 5, `part ${t.n}: planned ${t.estTokens}, sent ${pv.estTokens}`).toBe(true);
     }
+  });
+
+  it("a plan whose search waits for others holds up no other plan of the project", async () => {
+    const { c, conv: first } = await split(OFFERED);
+    let end = (): void => {};
+    const others = new Promise<void>((r) => (end = r));
+    onTestFinished(() => end()); // or every later search would wait for them too
+    // As many searches as there may be at a time are at work elsewhere.
+    const busy = Array.from({ length: 4 }, () => using(newStore(), { budgetMs: null }, () => others));
+    let done = false;
+    const waits = c.post(LIST, BODY).finally(() => (done = true));
+    // It is on its way before the other one starts.
+    await new Promise((r) => setTimeout(r, 50));
+    // The object that is named makes this one no question for a search.
+    const refs = ["single-page-application", "mobile-app", "web-application", "api-application", "database", "payments-service", "notification-service"];
+    const other = await c.post(LIST, { task: "ask", text: "How do these work together?", refs });
+    expect(other.status, other.text).toBe(201);
+    expect(done).toBe(false);
+    end();
+    await Promise.all(busy);
+    const late = await waits;
+    expect(late.status, late.text).toBe(201);
+    expect((late.json() as BmoConversation).turns.map((t) => t.estTokens)).toEqual(first.turns.map((t) => t.estTokens));
   });
 
   it("the turn that puts the answers together has no code and searches for none", async () => {

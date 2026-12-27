@@ -1,4 +1,4 @@
-/** What is said of the search for code (Wave 14b): the lines and words of an excerpt, the sentence of the preview, one and several, what a search that was cut says; and cites of the pieces a search found, across pieces that touch and across a gap. */
+/** What is said of the search for code (Wave 14b): the lines and words of an excerpt, the sentence of the preview, one and several, what a search that was cut says; and cites of the pieces a search found, across pieces that touch or overlap and across a gap. */
 
 import { describe, expect, it } from "vitest";
 import { checkCite, type CiteFile, type CiteIndex } from "../../src/assistant/citations.js";
@@ -93,6 +93,19 @@ describe("cites of what a search found", () => {
     expect(cite(idx, "2-3", { quote: "one" })).toMatchObject({ ok: false });
     // What another file holds fills no gap.
     expect(cite(idx, "5-7")).toMatchObject({ ok: false, problem: "lines 5-7 were not sent" });
+  });
+
+  it("over pieces that overlap, one inside another: lines across the end of the longest hold, with their quote, and a gap still fails", () => {
+    const lines = (from: number, to: number): string[] => Array.from({ length: to - from + 1 }, (_, i) => `line ${from + i}`);
+    const run = (from: number, to: number): CiteFile => part(from, ...lines(from, to));
+    const idx = { files: [run(1, 300), run(10, 30), run(301, 340), run(320, 360), run(362, 370)] };
+    expect(cite(idx, "299-302", { quote: "line 300\nline 301" })).toMatchObject({ ok: true, target: { from: 299, to_: 302 } });
+    expect(cite(idx, "25-345").ok).toBe(true);
+    expect(cite(idx, "338-350", { quote: "line 340\nline 341" }).ok).toBe(true);
+    expect(cite(idx, "299-302", { quote: "line 298" }).ok).toBe(false);
+    expect(cite(idx, "360-362")).toMatchObject({ ok: false, problem: "lines 360-362 were not sent" });
+    // The lines keep their numbers behind an overlap.
+    for (const n of [31, 301, 319, 341, 360]) expect(cite(idx, `${n - 1}-${n}`, { quote: `line ${n}` }).ok, `${n}`).toBe(true);
   });
 
   it("one line that is missing is a gap, and each side of it still holds", () => {
