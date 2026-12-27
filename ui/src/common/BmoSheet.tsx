@@ -583,10 +583,10 @@ function PreviewView({
                 <tr key={`${f.path}:${f.first ?? 1}`} data-testid={`bmo-file-${f.path}${f.first === undefined ? "" : `:${f.first}`}`}>
                   <td>
                     <code>{f.path}</code>
-                    {f.found && <div className="muted small">{foundBy(f)}</div>}
+                    {(lineRange(f) || f.found) && <div className="muted small">{[lineRange(f) && `lines ${lineRange(f)}`, foundBy(f)].filter(Boolean).join(", ")}</div>}
                   </td>
                   <td className="nowrap">{kb(f.bytes)}</td>
-                  <td className="nowrap">{lineRange(f) ?? f.lines}</td>
+                  <td className="nowrap">{f.lines}</td>
                   <td>{f.redactions}</td>
                 </tr>
               ))}
