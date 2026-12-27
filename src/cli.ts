@@ -4,7 +4,6 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { Command, InvalidArgumentError, Option } from "commander";
@@ -21,7 +20,7 @@ import { WHY_MAX } from "./core/commitMessage.js";
 import { setCommitsOnApply } from "./core/commitSetting.js";
 import { commitModel, commitState, type CommitAsk } from "./core/gitCommit.js";
 import { gitPlace, isRefused } from "./core/gitPlace.js";
-import { acceptPrograms, NOT_ACCEPTED_FOR_PUSH, NOT_ACCEPTED_YET } from "./core/gitPrograms.js";
+import { acceptedText, acceptPrograms, NOT_ACCEPTED_FOR_PUSH, NOT_ACCEPTED_YET } from "./core/gitPrograms.js";
 import { lookAtRemote, pushCommits, pushState, type PushAsk } from "./core/gitPush.js";
 import { acceptRemote } from "./core/gitRemote.js";
 import { checkProject, commentDiffCounts, diffMarkdown, type CheckOptions } from "./core/cliReports.js";
@@ -54,10 +53,10 @@ import { ReferenceStore, referencePath } from "./core/reference.js";
 import { REVIEW_LIST } from "./core/designReview.js";
 import { acceptRoles, pendingRoles, projectScopes, RolesError, rolesFor, rolesOnDisk, usedRoles } from "./core/roles.js";
 import { matchesNothing } from "./core/visibility.js";
-import type { Workspace } from "./core/workspace.js";
+import { UnreadableFile, type Workspace } from "./core/workspace.js";
 import { alsoSaid, committedText, ON_APPLY_IGNORED, unsureText } from "./shared/commitWords.js";
 import { lacksHost, NO_TOKEN_HOST } from "./shared/gitTokens.js";
-import { pushedText, waitingText } from "./shared/pushWords.js";
+import { pushedText, terminalReason, waitingText } from "./shared/pushWords.js";
 import { builtFor, NEEDS_WHOLE } from "./shared/hidingWords.js";
 import { effectivePermissions, HUB_PERMISSIONS, withheld, type RoleDef } from "./shared/permissions.js";
 import { isPresetId, PRESET_IDS, type PresetId } from "./shared/rules.js";
@@ -67,7 +66,7 @@ import { systemOpener } from "./server/openLocal.js";
 import { CredentialStore, KeyProblem } from "./core/credentials.js";
 import { confirmationFor, readBackup, restoreBackup, restorePlan, writeBackup } from "./core/credentialBackup.js";
 import { testCredential } from "./assistant/connectionTest.js";
-import { confirmYes, readSecret } from "./cliPrompt.js";
+import { askLine, confirmYes, readSecret } from "./cliPrompt.js";
 import { buildIndex, ModelError, storedCodePaths } from "./core/modelEdits.js";
 import { reviewRowTitle } from "./shared/bmoReview.js";
 import { BMO_REVIEW_LIMITS, CODE_SEARCH_LIMIT_MAX, CREDENTIAL_PROVIDERS, METRIC_LEVELS, type CodeSearchResult, type ImportChoice, type KeyCodeEntry, type MetricLevel } from "./shared/types.js";
@@ -419,7 +418,7 @@ export function program(): Command {
             testing = built.ctx.testing;
           }
         } catch (e) {
-          if (e instanceof HubError || e instanceof ModelError) {
+          if (e instanceof HubError || e instanceof ModelError || e instanceof UnreadableFile) {
             console.error(`Cannot start: ${e.message}`);
             process.exit(1);
           }
@@ -655,7 +654,7 @@ export function program(): Command {
       const opts: CheckOptions = { localLinks: true, comments: true, saysNoCode: true, presets: o.preset };
       // One project: its counts; a hub: the counts of each project by its ID. Key code is checked through BMO's file gate (COD-15).
       const single = () => {
-        const project = openProject(dir, o.codeRoot);
+        const project = openProject(dir, o.codeRoot, false, !o.json);
         return checkProject(project, { ...opts, keyCode: projectCodeGate(project) });
       };
       const found = o.hub ? checkHubFolder(dir, opts) : single();
@@ -788,10 +787,10 @@ export function program(): Command {
     .argument("[path]", "Project folder containing architecture/.", ".")
     .option("-m, --message <text>", "The first line is the title, the rest says why (default: a title made from what changed).")
     .addOption(new Option("--on-apply <on|off>", "Set whether dp serve commits each time a draft is applied (on this computer only), and stop.").choices(["on", "off"]))
-    .option("--accept-programs", "Accept the programs this repository names (its hooks and settings) as they are listed now, for commits made on this computer, and go on.")
+    .option("--accept-programs", "Accept the programs this repository names (its hooks and settings) as they are listed now, for commits and pushes made on this computer, and go on.")
     .option(
       "--also-elsewhere",
-      "With --accept-programs: also for commits that people ask for in a browser on another computer, or without the permission hub.admin. A hook runs files of the project, which people can change through drafts.",
+      "With --accept-programs: also for commits and pushes that people ask for in a browser on another computer, or without the permission hub.admin. A hook runs files of the project, which people can change through drafts.",
     )
     .action(async (dir: string, o: { message?: string; onApply?: "on" | "off"; acceptPrograms?: boolean; alsoElsewhere?: boolean }) => {
       const project = openProject(dir, undefined, true);
@@ -824,7 +823,7 @@ export function program(): Command {
         const state = commitState(ask);
         if (o.alsoElsewhere && !o.acceptPrograms) return refuse("--also-elsewhere goes with --accept-programs.");
         if (state.onApplyIgnored) console.error(`${ON_APPLY_IGNORED} Run dp commit --on-apply on to switch it on.`);
-        // Accepted before, for commits made here only: --also-elsewhere widens that.
+        // Accepted before, for commits and pushes made here only: --also-elsewhere widens that.
         const programs = state.programs && (!state.programs.accepted || (o.alsoElsewhere && !state.programs.elsewhere)) ? state.programs : null;
         if (programs && (o.acceptPrograms || !state.refused)) {
           const list = programs.list.map((g) => `  ${g.kind} ${g.name}, from ${g.from}${g.value === undefined ? "" : `: ${g.value}`}`);
@@ -832,11 +831,7 @@ export function program(): Command {
           const place = gitPlace(project.root);
           if (isRefused(place)) return refuse(place.reason);
           acceptPrograms(place, programs.hash, o.alsoElsewhere ?? false);
-          console.log(
-            [o.alsoElsewhere ? "Accepted for every commit from dp, whoever asks for it and on whichever computer:" : "Accepted for commits made on this computer:", ...list]
-              .map(terminalLine)
-              .join("\n"),
-          );
+          console.log([acceptedText(o.alsoElsewhere ?? false), ...list].map(terminalLine).join("\n"));
         }
         if (state.refused) return refuse(state.refused.reason);
         // Ctrl+C stops git. dp stays until git's index is as it was; a second Ctrl+C ends dp at once.
@@ -881,16 +876,10 @@ export function program(): Command {
         process.exitCode = PUSH_EXIT.refused;
       };
       /** On a terminal the person is asked; elsewhere only --yes says so. */
-      const agreed = (question: string): Promise<boolean> =>
-        new Promise((resolve) => {
-          if (o.yes || !process.stdin.isTTY) return resolve(o.yes === true);
-          const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
-          rl.on("close", () => resolve(false)); // Ctrl+C or Ctrl+D; after an answer it changes nothing
-          rl.question(`${question} [y/N] `, (answer) => {
-            resolve(/^y(?:es)?$/i.test(answer.trim()));
-            rl.close();
-          });
-        });
+      const agreed = async (question: string): Promise<boolean> => {
+        if (o.yes || !process.stdin.isTTY) return o.yes === true;
+        return /^y(?:es)?$/i.test((await askLine(`${question} [y/N] `))?.trim() ?? "");
+      };
       try {
         if (o.token !== undefined && o.setRemote === undefined) return refuse("--token goes with --set-remote.");
         if (o.alsoElsewhere && !o.acceptPrograms) return refuse("--also-elsewhere goes with --accept-programs.");
@@ -930,11 +919,11 @@ export function program(): Command {
           const place = gitPlace(project.root);
           if (isRefused(place)) return refuse(place.reason);
           acceptPrograms(place, programs.hash, o.alsoElsewhere ?? false);
-          say(o.alsoElsewhere ? "Accepted for every commit and push from dp, whoever asks for it and on whichever computer:" : "Accepted for commits and pushes made on this computer:", ...list);
+          say(acceptedText(o.alsoElsewhere ?? false), ...list);
         } else if (state.refused) return refuse(`${state.refused.reason}${state.refused.code === "no-remote" ? " Set one with dp push --set-remote ADDRESS." : ""}`);
         const look = await lookAtRemote(ask);
         if (!look.ok) {
-          if (look.code !== "up-to-date") return refuse(look.reason, look.output);
+          if (look.code !== "up-to-date") return refuse(terminalReason(look), look.output);
           return say(look.reason);
         }
         say(
@@ -954,7 +943,7 @@ export function program(): Command {
         for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, onSignal);
         const answer = await pushCommits({ ...ask, signal: stop.signal }, look.of);
         quiet();
-        if (!answer.ok) return refuse(answer.reason, answer.output);
+        if (!answer.ok) return refuse(terminalReason(answer), answer.output);
         say(pushedText(answer.push));
         if (answer.output) console.log(terminalSafe(answer.output));
       } catch (e) {
@@ -1041,6 +1030,7 @@ export function program(): Command {
       }
       const drafts = new Drafts(project);
       const code = diskCodeOf(project);
+      if (code.off !== undefined) process.exit(1); // openProject said why
       const written = `${path.join(ARCH_DIR, "import", "evidence.json")} and analysis.json`;
       let scanned = false;
       try {
@@ -1797,6 +1787,14 @@ function bmoCommands(p: Command): void {
             : { project, drafts, disk, view: { src: project, ref: "main", code: diskCodeOf(project, dots) } };
           const env = orRefused(1, () => envFor(role, whole));
           if (o.question !== undefined) text = o.question;
+          const ofPart = task === "antipattern-review" || task === "check-decisions";
+          const parts = [o.element, o.diagram, o.relationship].filter((x) => x !== undefined).length;
+          if (ofPart && parts !== 1)
+            die(
+              `${parts ? "Choose one part of the design" : "Say which part of the design to look at"}: exactly one of --element ID (a software system, a container or a component), --diagram KEY or --relationship ID. What a draft changes is looked at in the app; --draft ID only says which model is read.`,
+            );
+          if (task === "propose-ratings" && (parts !== 1 || o.element === undefined))
+            die("Stars are proposed for one element at a time: say which with --element ID (a software system, a container or a component).");
           const listed = (v: string): string[] =>
             v
               .split(",")
@@ -1805,8 +1803,7 @@ function bmoCommands(p: Command): void {
           const entries = o.entries !== undefined ? listed(o.entries) : task === "antipattern-review" ? defaultEntries(project.root) : undefined;
           if (task === "antipattern-review" && entries) checkEntries(project.root, entries, o.entries !== undefined);
           // ask refers to objects through "refs" (it takes no "element" or "relationship"), and a review to a line.
-          const lineOnly = task === "antipattern-review" || task === "check-decisions";
-          const refs = [...(task === "ask" ? [o.element] : []), ...(task === "ask" || lineOnly ? [o.relationship] : [])].filter((x): x is string => !!x);
+          const refs = [...(task === "ask" ? [o.element] : []), ...(task === "ask" || ofPart ? [o.relationship] : [])].filter((x): x is string => !!x);
           const selectors = parseSelectors({
             task,
             ...(o.level ? { level: o.level } : {}),
@@ -1814,7 +1811,7 @@ function bmoCommands(p: Command): void {
             ...(text !== undefined ? { text } : {}),
             ...(o.diagram ? { diagram: o.diagram } : {}),
             ...(task !== "ask" && o.element ? { element: o.element } : {}),
-            ...(task !== "ask" && !lineOnly && o.relationship ? { relationship: o.relationship } : {}),
+            ...(task !== "ask" && !ofPart && o.relationship ? { relationship: o.relationship } : {}),
             ...(refs.length ? { refs } : {}),
             ...(entries ? { entries } : {}),
             ...(o.decisions !== undefined ? { decisions: listed(o.decisions) } : {}),
@@ -2648,6 +2645,7 @@ function contextCommands(p: Command): void {
       if (o.code) {
         // The code folder only, through BMO's file gate and without the project's own folders; a long result drains before dp exits (exitCode).
         const folder = diskCodeOf(project, dotsHere(project));
+        if (folder.off !== undefined) return void (process.exitCode = FIND_EXIT.none); // openProject said why
         const code = hideFolders(folder, ownFolderTest(project, folder));
         let scope: { id: string; paths: string[] } | null = null;
         if (o.scope !== undefined) {
@@ -2764,9 +2762,9 @@ function sayNoFolder(code: CodePlace): void {
  * Open the model in `dir`, or exit: 2 if there is none, 1 if it cannot be read. Without `codeRoot` (`--code-root`), a project that a hub
  * above it lists has the code folder the hub gives it, which is said on standard error. So is one that cannot be used, or is not there, and
  * there is no code then.
- * `noCode`: the command reads no code, so nothing is looked up.
+ * `noCode`: the command reads no code, so nothing is looked up. `warns`: the command prints why the hub's folder cannot be used itself.
  */
-function openProject(dir: string, codeRoot?: string, noCode = false): Project {
+function openProject(dir: string, codeRoot?: string, noCode = false, warns = false): Project {
   try {
     if (codeRoot || noCode) {
       const project = new Project(dir, codeRoot ?? null);
@@ -2775,7 +2773,7 @@ function openProject(dir: string, codeRoot?: string, noCode = false): Project {
     }
     const { code, note } = codeFromHub(dir);
     const project = new Project(dir, codeGiven(code));
-    if (note) console.error(terminalLine(note));
+    if (note && !(warns && code.kind === "off")) console.error(terminalLine(note));
     return project;
   } catch (e) {
     if (e instanceof NotFound) {

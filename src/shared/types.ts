@@ -1395,6 +1395,8 @@ export interface DesignReviewCheck {
   state: DesignReviewCheckState;
   /** What dp found in the scope, open ones first, at most REVIEW_FINDINGS_MAX. */
   findings: Finding[];
+  /** The IDs of those that are about something outside the scope and only name what is in it: after the others, and no word on the scope itself. */
+  outside?: string[];
   more: number;
   /** What could not be checked, in sentences; also when something was found. */
   reasons: string[];
@@ -1411,8 +1413,8 @@ export interface DesignReviewRow {
   look: string;
   /** The reference note to open: of a note row, or the note a rule names, when it is in the library. */
   note?: { slug: string; scope: ReferenceScope };
-  /** The decision to open, of a row about one that the version shown has (Wave 11). */
-  decision?: { id: string; title: string };
+  /** The decision to open, of a row about one that the version shown has (Wave 11). `accepted`: still so, in that version. */
+  decision?: { id: string; title: string; accepted: boolean };
   dp: DesignReviewCheck;
   /** The tasks made from it with "Follow up" that are still on the checklist. */
   followUps: ChecklistItem[];
@@ -1531,6 +1533,8 @@ export interface AppState {
   sections: Section[];
   canUndo: boolean;
   canRedo: boolean;
+  /** On main, for a person who may apply drafts and sees the whole project: an apply that cannot be undone any more. It stays until dp is stopped, so the page says it once. */
+  lostApply?: LostApply;
   /** `!can.editThis`: true for git versions, a --read-only server, and versions the user's role cannot change. */
   readOnly: boolean;
   /** The server was started with --read-only: nobody can change anything, signed in or not. */
@@ -1883,7 +1887,8 @@ export interface CodeChange {
   ownerType: "element" | "relationship" | "none";
   ownerName: string;
   homeKey: string | null;
-  files: { path: string; change: "added" | "changed" | "removed" }[];
+  /** `mapping`: the file is in both versions; only the code path that leads to it came (`added`) or went (`removed`). `edited`: its text is not the same either. */
+  files: { path: string; change: "added" | "changed" | "removed"; mapping?: true; edited?: true }[];
   imports: { from: string; to: string; change: "added" | "removed" }[];
 }
 
@@ -2298,8 +2303,11 @@ export interface ProjectRemovalPreview {
   madeByDp: boolean;
   /** The whole folder would go; otherwise only `architecture/` and `.dp/`. */
   whole: boolean;
-  /** The project's code folder, when it is in a folder that dp created, which stays for that reason (HUB-05); null otherwise. */
+  /** The project's code folder, when it is a folder that dp created or one in it, which stays for that reason (HUB-05); null otherwise. */
   codeInside: string | null;
+  /** A git repository in a folder that dp created, which stays for that reason (HUB-05): where it is, or (`found: false`) where dp
+   *  stopped looking for one; null otherwise. */
+  repositoryInside: { folder: string; found: boolean } | null;
   /** hub.json says the project was made with "Only people I add" (SEC-05): adding it back the same way needs that box again. */
   onlyPeopleIAdd: boolean;
   /** Every path the delete would remove, relative to the hub folder when inside it, otherwise absolute; empty when refused. */
@@ -2489,7 +2497,7 @@ export interface HomeSummary {
   /** The most recent decisions of every project, newest date first. */
   decisions: (DecisionSummary & { project: string })[];
   /** Shared elements and data assets (hub with a catalog); null otherwise. */
-  shared: { elements: number; linkedCopies: number; assets: number; sharedAssets: number; multiWriter: number } | null;
+  shared: { elements: number; linkedCopies: number; assets: number; sharedAssets: number; multiWriter: number; /** As in `SharedUsage`. */ partial?: true } | null;
   /** Catalog changes copied into the projects since the server started, newest first (HUB-07). */
   catalogUpdates: CatalogUpdate[];
 }
@@ -2547,6 +2555,8 @@ export interface SharedUsage {
   missing: { project: string; elementId: string; name: string; catalogId: string }[];
   /** Access to data the element at the other end does not have. */
   unknown: { project: string; relationshipId: string; asset: string; holder: string }[];
+  /** For a person with a rule in any project they may open, the catalog included, whether or not it leaves anything out here: all of this is of what they see. */
+  partial?: true;
 }
 
 /** A catalog element, for the "link to the catalog" pickers. */
@@ -4063,6 +4073,18 @@ export interface UndoneApply {
   commit?: string;
 }
 
+/** An apply that was in the undo history when files of the model were changed outside dp (an editor, a git pull), which ends that history (DRF-01). */
+export interface LostApply {
+  /** `the apply of draft "Plan"`. */
+  what: string;
+  /** How many applies before it went the same way. */
+  before: number;
+  /** The folder with what the apply took away (".dp/trash/apply-3"); null: there is none, or none any more. */
+  copy: string | null;
+  /** When dp found the change (ms): tells one from another. */
+  at: number;
+}
+
 /** `ok` is false when there was nothing to undo or redo. `applied`: the step was the apply of a draft. */
 export interface UndoResponse {
   ok: boolean;
@@ -4156,8 +4178,10 @@ export interface BmoStatus {
   route: "direct" | "handoff" | "command" | "none";
   /** Whether that route is ready, and if not, why (the settings only; `canRun` also says whether `bmo.run` is held). */
   routeReady: { ok: boolean; reason?: string };
-  /** May the caller change the settings (the hub permission `bmo.settings`, not on a read-only server). */
+  /** May the caller change the settings (the hub permission `bmo.settings`, not on a read-only server, and not with `partial`). */
   canAdmin: boolean;
+  /** For a person with a rule in this project or in another one of the hub: the settings, which every project shares, are closed to them whatever they hold. */
+  partial?: true;
   /** The settings' command (Wave 25b): its hash (sha256 of the canonical argv and timeout) and whether it was accepted on
    *  this machine for this settings folder; a command that was not is no route. `POST /api/bmo/command/accept` takes the
    *  hash. Null: no command (or a settings file that cannot be read). */

@@ -204,6 +204,9 @@ export const isTyping = (target: EventTarget | null): boolean => target instance
 /** A checkbox, a radio button or an input that is a button: it can have the focus, but nothing is typed into it (`isTyping` counts every input). */
 export const plainInput = (target: EventTarget | null): boolean => target instanceof HTMLInputElement && ["checkbox", "radio", "button"].includes(target.type);
 
+/** A field that saves what is typed by itself and holds nothing unsaved (it says so with `data-saved`): it has nothing of its own to undo. */
+export const savedField = (target: EventTarget | null): boolean => target instanceof Element && target.matches('[data-saved="true"]');
+
 /** True while the focus is in something the user types into: what is shown is then not loaded again when the window gets the focus. */
 export const typingNow = (): boolean => isTyping(document.activeElement) && !plainInput(document.activeElement);
 

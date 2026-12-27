@@ -125,15 +125,26 @@ export async function readSecret(prompt: string, opts: { twice?: boolean } = {})
   return first;
 }
 
-/** Asks and returns true only for "yes" (one line; echoed normally). */
-export async function confirmYes(prompt: string): Promise<boolean> {
-  if (!process.stdin.isTTY) return (pipedLine() ?? "").trim().toLowerCase() === "yes";
+/** Asks on a terminal, and returns the line that was typed. Null: none was (Ctrl+C or Ctrl+D); what is printed next has a line of its own then. */
+export function askLine(prompt: string): Promise<string | null> {
   const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
   return new Promise((resolve) => {
+    let answered = false;
     rl.question(prompt, (a) => {
-      resolve(a.trim().toLowerCase() === "yes"); // before the close: its listener answers no
+      answered = true; // before the close: its listener answers for nobody
+      resolve(a);
       rl.close();
     });
-    rl.on("close", () => resolve(false));
+    rl.on("close", () => {
+      if (answered) return;
+      process.stderr.write("\n");
+      resolve(null);
+    });
   });
+}
+
+/** Asks and returns true only for "yes" (one line; echoed normally). */
+export async function confirmYes(prompt: string): Promise<boolean> {
+  const said = process.stdin.isTTY ? await askLine(prompt) : pipedLine();
+  return (said ?? "").trim().toLowerCase() === "yes";
 }

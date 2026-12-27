@@ -9,6 +9,7 @@ import { errorMessage, notify } from "../common/notify";
 import {
   ASKING,
   CHANGED,
+  closeLabel,
   failedText,
   FIRST_PUSH,
   maybeText,
@@ -16,7 +17,6 @@ import {
   nameInLine,
   otherText,
   OUTSIDE_MARK,
-  PUSH_PROGRAMS_ELSEWHERE,
   PUSH_PROGRAMS_INTRO,
   PUSH_PROGRAMS_SOMEONE_ELSE,
   PUSH_PROGRAMS_WAIT,
@@ -25,6 +25,7 @@ import {
   PUSHING,
   summaryText,
 } from "../common/pushText";
+import { askRemote } from "../hooks/usePushStates";
 import { Modal } from "../panels/formParts";
 import type { PushAnswer, PushLook, PushState } from "../types";
 import { Words } from "./PeopleTab";
@@ -36,9 +37,22 @@ interface Failure {
   output?: string;
 }
 
-const PROGRAM_WORDS = { intro: PUSH_PROGRAMS_INTRO, elsewhere: PUSH_PROGRAMS_ELSEWHERE, someoneElse: PUSH_PROGRAMS_SOMEONE_ELSE };
+const PROGRAM_WORDS = { intro: PUSH_PROGRAMS_INTRO, someoneElse: PUSH_PROGRAMS_SOMEONE_ELSE };
 
-export function PushPanel({ project, name, onChanged, onClose }: { project: string | null; name: string | null; onChanged(): void; onClose(): void }) {
+export function PushPanel({
+  project,
+  name,
+  line,
+  onChanged,
+  onClose,
+}: {
+  project: string | null;
+  name: string | null;
+  /** What the line on the page says now. */
+  line: PushState | undefined;
+  onChanged(): void;
+  onClose(): void;
+}) {
   const [state, setState] = useState<PushState | null>(null);
   const [look, setLook] = useState<PushLook | null>(null);
   // Not true at first: the status region has to be there, empty, before "Asking" comes into it.
@@ -58,6 +72,10 @@ export function PushPanel({ project, name, onChanged, onClose }: { project: stri
 
   // The latest request wins.
   const asked = useRef(0);
+  const shown = useRef(line);
+  useEffect(() => {
+    shown.current = line;
+  }, [line]);
   const run = useCallback(async () => {
     const n = ++asked.current;
     const current = () => open.current && n === asked.current;
@@ -69,7 +87,7 @@ export function PushPanel({ project, name, onChanged, onClose }: { project: stri
       setState(s);
       // Programs nobody accepted: looking would start them too.
       if (s.programs && !s.programs.accepted) return;
-      const l = await api.pushLook(project);
+      const l = await askRemote(project, shown.current ?? s, onChanged);
       if (!current()) return;
       setLook(l);
       if (!l.ok && l.code === "programs") {
@@ -81,7 +99,7 @@ export function PushPanel({ project, name, onChanged, onClose }: { project: stri
     } finally {
       if (current()) setAsking(false);
     }
-  }, [project]);
+  }, [project, onChanged]);
   useEffect(() => {
     open.current = true;
     void run();
@@ -93,6 +111,8 @@ export function PushPanel({ project, name, onChanged, onClose }: { project: stri
     void run();
   };
 
+  // Not while it looks again after something changed: nothing is being pushed then.
+  const pushing = busy && !asking;
   const programs = state?.programs && !state.programs.accepted ? state.programs : null;
   const ready = look?.ok && !programs ? look : null;
   const plain = look && !look.ok && isPlain(look.code) ? look : null;
@@ -131,7 +151,7 @@ export function PushPanel({ project, name, onChanged, onClose }: { project: stri
       const r = await api.push(project, ready.of);
       // Closed meanwhile: how it ended is still said.
       if (!open.current) notify.report(r.ok ? pushedText(r.push) : failedText(r.code, r.reason));
-      if (r.ok || r.code === "unclear") onChanged();
+      onChanged(); // also after a no: the line may have been asked for while git ran, and then it says that
       if (!open.current) return;
       if (r.ok) setDone(r);
       else if (isPlain(r.code)) setLook(r);
@@ -163,7 +183,7 @@ export function PushPanel({ project, name, onChanged, onClose }: { project: stri
       <div role="status" aria-atomic="false" className="push-said" data-testid="push-status">
         {asking && !programs && <p className="muted">{ASKING}</p>}
         {!asking && programs && !done && <p className="sr-only">{PUSH_PROGRAMS_WAIT}</p>}
-        {busy && <p className="muted">{PUSHING}</p>}
+        {pushing && <p className="muted">{PUSHING}</p>}
         {accepted && !done && <p data-testid="push-accepted">The programs are accepted.</p>}
         {plain && !done && (
           <p ref={plainRef} tabIndex={-1} data-testid="push-plain">
@@ -245,7 +265,7 @@ export function PushPanel({ project, name, onChanged, onClose }: { project: stri
         ) : (
           <>
             <button ref={cancelRef} type="button" onClick={onClose} data-testid="push-cancel">
-              {plain ? "Close" : "Cancel"}
+              {closeLabel({ pushing, plain: !!plain })}
             </button>
             {reason && !ready && !asking && !busy && (
               <button type="button" onClick={again} data-testid="push-again">

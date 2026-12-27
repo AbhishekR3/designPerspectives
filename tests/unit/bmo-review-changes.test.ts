@@ -1,4 +1,4 @@
-/** BMO's review of what a draft changes, and the scope of a diagram: exactly the changed or drawn boxes and lines, and nothing of the fields that no prompt has (addresses, links, details tables, sample payloads). */
+/** BMO's review of what a draft changes, and the scope of a diagram: exactly the changed or drawn boxes and lines, whose each box is and its tags, and nothing of the fields that no prompt has (addresses, links, details tables, sample payloads). */
 
 import { describe, expect, it } from "vitest";
 import type { ReviewInput } from "../../src/assistant/tasks.js";
@@ -93,5 +93,46 @@ describe("a diagram", () => {
     expect(code.objects.map((x) => x.key)).toEqual(element.objects.map((x) => x.key));
     expect(code.asked.map((a) => a.dp)).toEqual(element.asked.map((a) => a.dp));
     expect(code.scope).toMatchObject({ type: "diagram", id: `code-${API}` });
+  });
+});
+
+describe("whose a box is, and its tags", () => {
+  const THEIRS = `none of its own; system ${SYSTEM} "Internet Banking System", which it is in, has "Digital Channels team"`;
+  const block = (body: Record<string, unknown>, name = "subject") => blocks(shown(env(), { task: "antipattern-review", entries: ["list:no-owner"], ...body }).pv.user)[name] ?? "";
+  /** The lines under a box of a diagram. */
+  const under = (text: string, id: string) => {
+    const lines = text.split("\n");
+    const from = lines.findIndex((l) => l.startsWith("- ") && l.split(" ")[2] === id);
+    return lines.slice(from + 1, from + 3);
+  };
+
+  it("are told for each box of a diagram: its own owner, the one it takes from its system, and none", () => {
+    const text = block({ diagram: CONTAINERS });
+    expect(under(text, API)).toEqual(['  owner: "Digital Channels team"', "  tags: Risk=High, Lifecycle=Live, Tier=Tier 1, Hosting=Cloud"]);
+    expect(under(text, "statement-job")[0]).toBe("  owner: none of its own");
+    // Whose those are stands once, above the boxes.
+    const above = `A box whose owner is "none of its own" counts as that of the box it is in: system ${SYSTEM} "Internet Banking System" has "Digital Channels team"\n`;
+    expect(text.split(above)).toHaveLength(2);
+    expect(under(text, "sms-gateway")[0]).toBe("  owner: none");
+    expect(under(block({ diagram: "landscape" }), "personal-banking-customer").join()).not.toContain("owner");
+  });
+
+  it("are told for selected boxes, for the ends of a selected line and for an element with nothing in it", () => {
+    expect(block({ refs: ["statement-job"] })).toContain(`\nOwner: ${THEIRS}\n`);
+    expect(block({ refs: [API] })).toContain("\nOwner: Digital Channels team\n");
+    // Something inside it changes nothing of that.
+    expect(block({ element: "statement-job" })).toContain(`\nOwner: ${THEIRS}\n`);
+    expect(block({ element: API }).split("\nOwner: Digital Channels team\n")).toHaveLength(2);
+    expect(block({ refs: [API] })).toContain("\nTags: Risk=High, Lifecycle=Live, Tier=Tier 1, Hosting=Cloud\n");
+    const ends = block({ refs: ["channel-router--sms-gateway"] }, "objects");
+    expect(ends).toContain('\nOwner: none of its own; container notification-service "Notification Service", which it is in, has "Customer Communications team"\n');
+    expect(ends).toContain("\nOwner: none\n");
+    expect(block({ element: "fraud-check-client" })).toContain(`\nOwner: none of its own; container payments-service "Payments Service", which it is in, has "Payments team"\n`);
+  });
+
+  it("are in no text of the other tasks", () => {
+    const { user } = shown(env(), { task: "challenge", diagram: CONTAINERS }).pv;
+    expect(user).not.toContain("  owner: ");
+    expect(user).not.toContain("  tags: ");
   });
 });

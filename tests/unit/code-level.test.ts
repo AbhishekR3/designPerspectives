@@ -141,3 +141,52 @@ describe("in a draft", () => {
     expect(item.details.join(" ")).toContain("Arrives at file");
   });
 });
+
+describe("code diagram: compared with another version", () => {
+  it("its boxes for elements and its lines to them are marked as on any diagram, its files by their content", async () => {
+    const c = client(demoDir());
+    const { id } = await ok(c.post("/api/drafts", { title: "Plan" }));
+    const draft = c.at(`draft:${id}`, "base");
+    const changesOn = async (key: string) => {
+      const d = await ok(draft.get(`/api/diagrams/${key}`));
+      return Object.fromEntries([...d.nodes, ...d.edges].flatMap((x: any) => (x.change ? [[x.id, x.change]] : [])));
+    };
+    expect(await changesOn("code-sign-in-controller")).toEqual({});
+    await ok(draft.patch("/api/elements/security-component", { description: "Other words" }));
+    await ok(draft.patch(`/api/relationships/${SIGNIN_SECURITY}`, { description: "Asks" }));
+    const changed = { "security-component": "changed", [SIGNIN_SECURITY]: "changed" };
+    expect(await changesOn("code-sign-in-controller")).toEqual(changed);
+    expect(await changesOn("components-api-application")).toMatchObject(changed);
+
+    // A box that a new line brings into the diagram is only new when the element is.
+    await ok(draft.post("/api/relationships", { sourceId: "sign-in-controller", destinationId: "mainframe-banking-system", description: "Logs sign-ins in" }));
+    const { "security-component": _, [SIGNIN_SECURITY]: __, ...more } = await changesOn("code-sign-in-controller");
+    expect(Object.values(more)).toEqual(["added"]);
+    expect(Object.keys(more)[0]).toContain("--mainframe-banking-system");
+  });
+
+  it("lines of the model are not new because the other version had no files here", async () => {
+    const c = client(demoDir());
+    const { id } = await ok(c.post("/api/drafts", { title: "Plan" }));
+    // Main has no code for the component, so its code diagram there has no files and fewer lines.
+    const own = (await ok(c.get("/api/state"))).elements.find((e: any) => e.id === "sign-in-controller").codePaths;
+    await ok(c.patch("/api/elements/sign-in-controller", { codePaths: [] }));
+    await ok(c.at(`draft:${id}`).patch("/api/elements/sign-in-controller", { codePaths: [...own, `${API}/security`] }));
+    const d = await ok(c.at(`draft:${id}`, "main").get("/api/diagrams/code-sign-in-controller"));
+    const marked = d.edges.filter((e: any) => e.change);
+    expect(d.edges.some((e: any) => e.id === SIGNIN_SECURITY)).toBe(true);
+    expect(files(d).length).toBeGreaterThan(0);
+    expect(marked.filter((e: any) => !(e.source.startsWith("file:") && e.target.startsWith("file:")))).toEqual([]);
+  });
+
+  it("the element's own box, there for a line with no file, says that the element changed", async () => {
+    const c = client(demoDir());
+    const { id } = await ok(c.post("/api/drafts", { title: "Plan" }));
+    const draft = c.at(`draft:${id}`, "base");
+    await ok(draft.patch("/api/elements/payment-validator", { description: "Other words" }));
+    const d = await ok(draft.get("/api/diagrams/code-payment-validator"));
+    expect(d.nodes.find((n: any) => n.id === "payment-validator")).toMatchObject({ change: "changed" });
+    expect(files(d).length).toBeGreaterThan(0);
+    expect(d.nodes.filter((n: any) => n.kind === "file" && n.change)).toEqual([]);
+  });
+});

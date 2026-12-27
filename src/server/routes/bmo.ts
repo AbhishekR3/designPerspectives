@@ -186,7 +186,7 @@ import { actingAs, decide, heldHub, READ_ONLY_SERVER, type Who } from "../auth.j
 import { listsHere } from "../audience.js";
 import { canOpenHere } from "../openLocal.js";
 import { chatsOf, registerBmoConversations, turnRef, type Asked } from "./bmoConversations.js";
-import { ruleAnywhere, whoOf, type HubCtx } from "./hub.js";
+import { knownRuleAnywhere, ruleAnywhere, whoOf, type HubCtx } from "./hub.js";
 import { HttpError, objBody, type Ctx } from "../routeContext.js";
 import { intoCards, needCards, needCardsTask, putOnCards } from "./bmoCards.js";
 
@@ -210,8 +210,17 @@ function settingsOf(root: string): { s: BmoSettings; problem: string | null } {
 }
 
 /** The status the settings page and the run button read. The route (Wave 25a) comes from the settings (`routeFor`): a file
- *  that cannot be read is no route, and a plugged-in backend (tests) stands in for a direct route that is not ready. */
-function statusFor(root: string, s: BmoSettings, problem: string | null, creds: CredentialStore, g: { ok: true } | { ok: false; reason: string }, admin: boolean, fake: boolean): BmoStatus {
+ *  that cannot be read is no route, and a plugged-in backend (tests) stands in for a direct route that is not ready. `ruled`: BmoStatus.partial. */
+function statusFor(
+  root: string,
+  s: BmoSettings,
+  problem: string | null,
+  creds: CredentialStore,
+  g: { ok: true } | { ok: false; reason: string },
+  admin: boolean,
+  ruled: boolean,
+  fake: boolean,
+): BmoStatus {
   let r = problem ? { route: "none" as const, ready: { ok: false as const, reason: problem } } : routeFor(s, creds, root);
   if (fake && s.enabled && r.route === "none") r = { route: "direct", ready: { ok: true } };
   return {
@@ -220,6 +229,7 @@ function statusFor(root: string, s: BmoSettings, problem: string | null, creds: 
     route: r.route,
     routeReady: r.ready.ok ? { ok: true } : { ok: false, reason: r.ready.reason },
     canAdmin: admin,
+    ...(ruled ? { partial: true as const } : {}),
     commandAcceptance: problem ? null : commandAcceptance(root, s),
     tasks: taskList(),
     fake,
@@ -308,7 +318,7 @@ export function registerHubBmo(app: Hono, hub: HubCtx, credentials: CredentialSt
     const { s, problem } = settingsOf(root);
     // With a plugged-in backend (tests) the provider checks are skipped, as in a project; "Use an LLM" off is never skipped.
     const g = !s.enabled ? { ok: false as const, reason: problem ?? LLM_OFF } : fake ? { ok: true as const } : problem ? { ok: false as const, reason: problem } : canRun(s, credentials);
-    return statusFor(root, s, problem, credentials, g, admin(c), fake);
+    return statusFor(root, s, problem, credentials, g, admin(c), knownRuleAnywhere(hub, c), fake);
   };
   // With `X-DP-Project` the request is one project's (`bmo.run` there applies): the project answers it.
   const forProject = (c: Context): boolean => !!c.req.header("x-dp-project")?.trim();
@@ -414,7 +424,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
   const statusOf = (c: Context): BmoStatus => {
     const { s, problem } = settings();
     const g = gate(c, s, problem);
-    const status = statusFor(root, s, problem, ctx.credentials, g, canAdmin(c), !!ctx.bmoBackend);
+    const status = statusFor(root, s, problem, ctx.credentials, g, canAdmin(c), ruled(c), !!ctx.bmoBackend);
     return commandRoute(s) && ruled(c) ? { ...status, route: "none", routeReady: { ok: false, reason: NEEDS_WHOLE } } : status;
   };
 

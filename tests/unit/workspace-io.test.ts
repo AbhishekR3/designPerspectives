@@ -106,7 +106,7 @@ describe("workspace I/O", () => {
   });
 
   test("malformed files are refused with a readable message", () => {
-    expect(() => parseWorkspace("{")).toThrow(/Not valid JSON/);
+    expect(() => parseWorkspace("{")).toThrow(/not valid JSON \(line 1, column 2\)/);
     expect(() => parseWorkspace('{"name": "x"}')).toThrow(/model/);
     expect(() => parseWorkspace('{"name": "x", "model": {"people": [{"id": "a"}]}, "views": {}}')).toThrow(/name/);
   });

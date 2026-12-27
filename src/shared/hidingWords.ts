@@ -11,6 +11,8 @@ export const NEEDS_WHOLE = "This needs someone who can see the whole project.";
 
 /** The one line in the user menu of a person whose role has a rule. */
 export const ROLE_HIDES = "Your role does not show you everything in this project.";
+/** What `open` lets a person do whose role has a "Cannot see" list ("What can I do here?"), in place of the permission's own sentence. */
+export const OPEN_PARTLY = "Open the project and read what is in it, except what the role cannot see.";
 
 /** Beside a total or a count. */
 export const VISIBLE_ONLY = "visible parts only";
@@ -31,6 +33,9 @@ export const HIDDEN_NOT_CHECKED = "Some of this could not be checked in the part
 
 /** A version that dp cannot take apart (two objects share an ID) is not shown at all to a person with a rule: nothing says what would be hidden. */
 export const CANNOT_FILTER = "This version of the model has problems that must be fixed before your role can see it. Ask someone who can see the whole project.";
+
+/** For a person who manages roles: what a role's "Cannot see" list leaves out ("What can Sam do here?"). */
+export const roleCannotSee = (tags: readonly string[]): string => `This role cannot see what has one of these tags: ${tags.join(", ")}.`;
 
 /** The line of the BMO preview, of `dp context` and of the export's report. */
 export const builtFor = (role: string): string => `Built for ${role}: parts you cannot see are left out.`;

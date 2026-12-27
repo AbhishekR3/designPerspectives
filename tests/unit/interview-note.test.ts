@@ -10,6 +10,7 @@ import { importToDraft } from "../../src/import/importer.js";
 import { interviewPath } from "../../src/import/interviewState.js";
 import { readReview, setFeedback, typedTextsAt, verifyAgain } from "../../src/import/review.js";
 import type { ImportFile } from "../../src/shared/types.js";
+import { NOTE_KEPT } from "../../ui/src/drafts/importReviewText.js";
 import { applyAll, build, NOW, shop, type Asked, type Shop } from "./interviewDraftFixture.js";
 import { tmpDir } from "./helpers.js";
 
@@ -63,6 +64,22 @@ describe("a note on a card", () => {
     expect(JSON.stringify(importFeedback(s.drafts))).toContain("Look at the queue again");
     expect(JSON.stringify(importFeedback(s.drafts))).not.toContain(NOTE);
     expect(items(s, r.draftId)["object:bank"]!.typed).toEqual([NOTE]);
+  });
+
+  it("feedback is gone with the draft, applied or discarded, as the review says beside the field", () => {
+    expect(NOTE_KEPT).toBe("Kept with this draft: BMO gets it with the next import prompt, so write that prompt before you apply or discard the draft.");
+    const s = shop();
+    const feedback = () => importFeedback(s.drafts).map((f) => f.text);
+    const applied = build(s, "c1", [system("Bank", { note: NOTE })]);
+    setFeedback(s.drafts, applied.draftId, null, "Keep the names short");
+    expect(feedback()).toEqual(["Keep the names short"]);
+    applyAll(s, applied);
+    expect(feedback()).toEqual([]);
+    const discarded = build(s, "c1", [system("Mail")]);
+    setFeedback(s.drafts, discarded.draftId, "object:mail", "Look at the queue again");
+    expect(feedback()).toEqual(["Look at the queue again"]);
+    s.drafts.remove(discarded.draftId);
+    expect(feedback()).toEqual([]);
   });
 
   it("is told from a short one, which can verify nothing and is left out", () => {

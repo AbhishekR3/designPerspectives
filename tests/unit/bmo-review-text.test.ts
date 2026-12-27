@@ -27,6 +27,7 @@ import {
   countsText,
   askedText,
   dpOwn,
+  leaveQuestion,
   fromOf,
   keepAnswers,
   NO_WHOLE_MODEL,
@@ -81,6 +82,11 @@ describe("what a row says", () => {
     expect(five.text).toBe("dp's own check: dp found something: 5 findings.");
     expect(five.titles).toEqual(["F1", "F2", "F3", "and 2 more"]);
     expect(dpOwn({ state: "found", findings: found(3), more: 0, reasons: [], rules: [] }).titles).toEqual(["F1", "F2", "F3"]);
+  });
+
+  it("says which finding is about something outside the part", () => {
+    const findings = ["here", "there"].map((id) => ({ id, title: `F ${id}` }) as Finding);
+    expect(dpOwn({ state: "found", findings, outside: ["there"], more: 0, reasons: [], rules: [] }).titles).toEqual(["F here", "F there (about something outside this part)"]);
   });
 
   it("says why dp could not look at everything", () => {
@@ -290,12 +296,23 @@ describe("what the form says before BMO is asked", () => {
   });
 });
 
+describe("leaving an answer that nothing keeps", () => {
+  it("says that it is gone and where the chip goes, and offers to stay", () => {
+    expect(leaveQuestion("API Application")).toEqual({
+      title: "Leave BMO's answer?",
+      message: "BMO's answer is not saved anywhere: it is gone when you go to API Application. Copy it first to keep it.",
+      confirmLabel: "Go",
+      cancelLabel: "Stay",
+    });
+  });
+});
+
 describe("the rows a started review asks about", () => {
   const row = (type: string, id: string, more: { source?: string | null; status?: ChecklistItem["status"]; decision?: string } = {}): DesignReviewRow =>
     ({
       item: { id: `k-${id}`, status: more.status ?? "open", review: { id: "r-0123456789", scope: { type: "project" }, from: { type, id } } },
       source: more.source === undefined ? "S" : more.source,
-      ...(more.decision ? { decision: { id: more.decision, title: "D" } } : {}),
+      ...(more.decision ? { decision: { id: more.decision, title: "D", accepted: true } } : {}),
     }) as unknown as DesignReviewRow;
   const statusOf = (id: string): DecisionStatus | undefined => (({ "0001": "accepted", "0002": "superseded" }) as Record<string, DecisionStatus>)[id];
   const list = (n: number) => Array.from({ length: n }, (_, i) => row("list", `p${i + 1}`));

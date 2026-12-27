@@ -106,6 +106,33 @@ test("ids are readable after the first rename; an empty system is one sidebar en
   await expect(page.getByTestId("diagram-context-loan-book")).toBeVisible();
 });
 
+test("the first box is shown at a normal size, and each box added after it is in view while it is named", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByTestId("empty-add-person").click();
+  await page.getByTestId("inline-name").fill("Reader");
+  await page.getByTestId("inline-name").press("Enter");
+  await page.waitForTimeout(500);
+  expect((await node(page, "reader").boundingBox())!.width).toBeLessThan(300);
+  // The part of the canvas that the bars, the palette, the dock and the zoom buttons leave free.
+  const edge = async (id: string) => (await page.getByTestId(id).boundingBox())!;
+  const names = ["Book shop", "Payments", "Post office", "Warehouse"];
+  for (const [i, name] of names.entries()) {
+    await page.getByTestId(i % 2 ? "add-softwareSystem-external" : "add-softwareSystem").click();
+    const field = page.getByTestId("inline-name");
+    await expect(field).toBeVisible();
+    await page.waitForTimeout(400); // the view has moved, if it had to
+    const box = (await page.locator(".react-flow__node", { has: field }).boundingBox())!;
+    const [palette, bar, dock, zoom] = [await edge("palette"), await edge("topbar"), await edge("dock"), (await page.locator(".react-flow__controls").boundingBox())!];
+    expect(box.x, name).toBeGreaterThanOrEqual(palette.x + palette.width);
+    expect(box.y, name).toBeGreaterThanOrEqual(bar.y + bar.height);
+    expect(box.x + box.width, name).toBeLessThanOrEqual(zoom.x);
+    expect(box.y + box.height, name).toBeLessThanOrEqual(dock.y);
+    await field.fill(name);
+    await field.press("Enter");
+    await expect(node(page, name.toLowerCase().replace(" ", "-"))).toBeVisible();
+  }
+});
+
 test("a person added on a container diagram is connected to the selected box, in one undo step", async ({ page, server }) => {
   const sys = (await (await post(server, "/elements", { kind: "softwareSystem", name: "Shop" })).json()).id;
   await page.reload();

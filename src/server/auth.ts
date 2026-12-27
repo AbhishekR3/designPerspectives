@@ -470,9 +470,9 @@ function draftRight(who: Who, has: (p: ProjectPermission) => boolean, base: "dra
 /**
  * Null if `who` may do `action` on the version `ref`; otherwise the reason, which names the missing permission. `author`:
  * the author of the draft concerned (the one `ref` names for edit and code, the one in the path for draft.edit and
- * draft.discard).
+ * draft.discard). `hint`: what the refusal of a permission adds, in place of its own hint (`HINTS`).
  */
-export function decide(action: Action | undefined, who: Who, ref: string, author?: string | null): string | null {
+export function decide(action: Action | undefined, who: Who, ref: string, author?: string | null, hint?: string): string | null {
   if (action === "open") return null;
   const project = heldProject(who);
   const has = (p: ProjectPermission) => project.includes(p);
@@ -509,7 +509,7 @@ export function decide(action: Action | undefined, who: Who, ref: string, author
     if (ref !== "main") return "Proposals without a draft are filed on main. Inside a draft you need the draft's rights.";
     return has("decision.propose") ? null : needPermission("decision.propose", who);
   }
-  return has(action) ? null : needPermission(action, who);
+  return has(action) ? null : needPermission(action, who, hint);
 }
 
 /**
@@ -626,6 +626,9 @@ export interface AuthOptions {
   limits?: Partial<typeof AUTH_LIMITS>;
 }
 
+/** Why a person with no role in a project is refused there (SEC-05). */
+const noAccessText = (root: string): string => (usedRoles(root).problem ? ROLES_BROKEN : NO_ACCESS_HERE);
+
 export class Auth {
   readonly file: string;
   readonly readOnly: boolean;
@@ -718,11 +721,16 @@ export class Auth {
       const w = c.get("dpWho");
       if (w?.user && !OPEN_PATHS.has(c.req.path)) {
         const role = this.access(w.user.name, project, root);
-        if (!role) return c.json({ detail: usedRoles(root).problem ? ROLES_BROKEN : NO_ACCESS_HERE }, 403);
+        if (!role) return c.json({ detail: noAccessText(root) }, 403);
         c.set("dpWho", { ...actingAs(w, role), defaultLens: role.defaultLens, user: { ...w.user, role: role.id, roleName: role.name } });
       }
       await next();
     };
+  }
+
+  /** What `projectAccess` says to a person who may not open the project, for a request that never gets to it; null for everybody else. */
+  refusedThere(c: Context, project: string | null, root: string): string | null {
+    return OPEN_PATHS.has(c.req.path) || this.canSee(c.get("dpWho")?.user?.name, project, root) ? null : noAccessText(root);
   }
 
   /** Whether a signed-in user may open a project at all (always true when sign-in is off). */

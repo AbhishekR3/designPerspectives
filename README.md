@@ -89,7 +89,7 @@ The app counts how many others need each part, how many it needs, and which need
 
 How fast must a part be, how safe, how easy to change? Your team gives stars for what it needs and what it has today. A table shows what is missing, and what a draft would change.
 
-![The Characteristics page of the "API Application", a table. Scalability needs 4 stars and has 3, so the column Gap says "1 short". Performance is 0.75 short, and Availability and Security are 0.5 short. Beside each are the reason and the decision that should change it.](docs/images/characteristics.png)
+![The Characteristics page of the "API Application", a table. Scalability needs 4 stars and has 3, so the column Gap says "1 short". Performance is 0.75 short, and Availability and Security are 0.5 short. Beside them are columns for the reason and for the decision that should change it.](docs/images/characteristics.png)
 
 _The stars are your team's judgement._
 
@@ -123,7 +123,7 @@ Nobody has it? Send this page to a developer and ask: _"Please install this, run
 **This part is technical.** You type these commands in a terminal, on macOS or Linux (Windows is not supported). You need [Node.js](https://nodejs.org) 20.11 or later, the free program that runs the app. The app's command is `dp`.
 
 ```bash
-npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.11.0/designperspectives-0.11.0.tgz
+npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.12.0/designperspectives-0.12.0.tgz
 mkdir bank-demo && cd bank-demo
 dp serve --demo
 ```
@@ -149,7 +149,7 @@ Your browser opens your own copy of the made-up bank:
 - **Nothing goes to an AI** unless you connect one and say so. The app shows you the exact text first, with values that look like passwords hidden.
 - **A lens is not a lock.** It only chooses what is shown first. "Cannot see" leaves parts out, but whoever has the files can read everything.
 - **It is not live editing.** Share the files, or run the app on one computer for the team. If two people change the same thing at once, the last one counts.
-- **It is not finished.** This is Version **0.11.0**. What this page shows works today. The [plan for 1.0.0](docs/product-vision.md) says what comes next.
+- **It is not finished.** This is Version **0.12.0**. What this page shows works today. The [plan for 1.0.0](docs/product-vision.md) says what comes next.
 
 ## Words you will see in the app
 

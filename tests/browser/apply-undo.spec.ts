@@ -1,7 +1,9 @@
 /** After the apply of a draft is undone or done again in the UI: what the notice says, what comes back on screen, and its button. */
 
+import fs from "node:fs";
+import path from "node:path";
 import type { Page } from "@playwright/test";
-import { api, expect, openDiagram, test, waitUntil, type Server } from "./fixtures.js";
+import { api, expect, node, openDiagram, test, waitUntil, type Server } from "./fixtures.js";
 
 async function call(server: Server, method: string, p: string, body?: unknown, draft?: string): Promise<any> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -45,6 +47,52 @@ test("undo of an apply says that the draft and the comment are back and offers t
   await expect(page.getByTestId("draft-plan")).toBeFocused();
 });
 
+test("a second undo right after it does not take the button of the notice away", async ({ page, server }) => {
+  await call(server, "PATCH", "/elements/atm", { description: "Main words" });
+  const id = (await call(server, "POST", "/drafts", { title: "Plan" })).id as string;
+  await call(server, "PATCH", "/elements/mainframe-banking-system", { description: "Draft words" }, id);
+  await call(server, "POST", `/drafts/${id}/apply`);
+  await openDiagram(page, "landscape");
+  await expect(page.getByTestId("undo")).toBeEnabled();
+  // The view is slow to come: the second step is taken before the first one's reload is there.
+  await page.route("**/api/state", async (r) => {
+    await new Promise((done) => setTimeout(done, 400));
+    await r.continue();
+  });
+  const undone = page.waitForResponse((r) => r.url().endsWith("/api/undo"));
+  await page.getByTestId("undo").click();
+  await undone;
+  await page.getByTestId("undo").click();
+  await expect(report(page)).toContainText('The apply of "Plan" is undone.');
+  await expect(page.getByTestId("undo")).toBeDisabled(); // both are taken
+  await report(page).getByRole("button", { name: "Open the draft" }).click();
+  await expect(page.getByTestId("draft-banner")).toContainText("Draft: Plan");
+});
+
+test("when a file of the model changed outside dp, Undo writes nothing and the page says once where the copy of the apply is", async ({ page, server }) => {
+  const id = (await call(server, "POST", "/drafts", { title: "Plan" })).id as string;
+  await call(server, "PATCH", "/elements/atm", { description: "Draft words" }, id);
+  await call(server, "POST", `/drafts/${id}/apply`);
+  await openDiagram(page, "landscape");
+  await expect(page.getByTestId("undo")).toBeEnabled();
+  const file = path.join(server.root, "architecture", "workspace.json");
+  const changed = fs.readFileSync(file, "utf-8").replace("Draft words", "Words of an editor");
+  fs.writeFileSync(file, changed);
+
+  await page.getByTestId("undo").click();
+  await expect(report(page)).toContainText('Files of the model were changed outside dp, so the apply of draft "Plan" cannot be undone here any more.');
+  await expect(report(page)).toContainText(".dp/trash/apply-1");
+  await expect(page.getByTestId("undo")).toBeDisabled();
+  expect(fs.readFileSync(file, "utf-8")).toBe(changed);
+  expect(fs.existsSync(path.join(server.root, ".dp", "trash", "apply-1", "draft", "draft.json"))).toBe(true);
+
+  await report(page).getByRole("button", { name: "Dismiss" }).click();
+  await page.reload();
+  await expect(page.getByTestId("undo")).toBeDisabled();
+  await expect(node(page, "atm")).toBeVisible();
+  await expect(report(page)).toHaveCount(0);
+});
+
 test("the notice is a live region that is there before it, and dismissing it gives the focus back", async ({ page, server }) => {
   const id = (await call(server, "POST", "/drafts", { title: "Plan" })).id as string;
   await call(server, "DELETE", "/elements/atm", undefined, id);
@@ -65,6 +113,48 @@ test("the notice is a live region that is there before it, and dismissing it giv
   await page.keyboard.press("Enter");
   await expect(report(page)).toHaveCount(0);
   await expect(before).toBeFocused();
+});
+
+test("the notice stays, takes the place of the message that the draft is applied, and lies over neither Undo nor Redo in any usual window", async ({ page, server }) => {
+  const id = (await call(server, "POST", "/drafts", { title: "Split the payments service into one part for cards and one for bank transfers, and move the ledger" })).id as string;
+  await call(server, "DELETE", "/elements/atm", undefined, id);
+  await openDiagram(page, "landscape");
+  await page.getByTestId(`draft-${id}`).click();
+  await page.getByTestId("draft-apply").click();
+  await page.getByTestId("apply-confirm").click();
+  await expect(page.getByTestId("toast-success")).toContainText("Applied ");
+  await page.getByTestId("undo").click();
+  await expect(report(page)).toBeVisible();
+  expect(await page.getByTestId("toast-success").count()).toBe(0);
+  await page.getByTestId("metrics-btn").click();
+  await expect(report(page)).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("metrics-page")).toHaveCount(0);
+
+  const box = async (testId: string) => (await page.getByTestId(testId).boundingBox())!;
+  for (const [width, height] of [
+    [1024, 768],
+    [1280, 800],
+    [1440, 900],
+    [1600, 900],
+    [1920, 1080],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    // Beside or below both buttons, once the top area has taken its new shape.
+    const free = async (button: string): Promise<boolean> => {
+      const [b, r] = [await box(button), await box("toast-report")];
+      return b.x + b.width <= r.x || r.x + r.width <= b.x || b.y + b.height <= r.y;
+    };
+    await waitUntil(async () => (await free("undo")) && (await free("redo")));
+    await expect(report(page)).toBeInViewport({ ratio: 1 });
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByTestId("redo").click({ timeout: 5000 });
+  await expect(report(page)).toHaveCount(0);
+  await expect(page.getByTestId("toast-info")).toHaveCount(1);
+  await page.getByTestId("undo").click();
+  await expect(report(page)).toBeVisible();
+  expect(await page.getByTestId("toast-info").count()).toBe(0);
 });
 
 test("a choice whose preview cannot be fetched does not let the draft be updated until it is asked again", async ({ page, server }) => {

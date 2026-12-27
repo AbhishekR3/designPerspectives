@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import type { NodeDecor } from "../canvas/Canvas";
 import { decodeSpec, filterKnown, formatMoney, matchesFilter, overlayOf, specExists, specLabel, techColors, type Filter, type FindingMarks, type OverlaySpec } from "../colourOverlays";
 import type { MetricMarks } from "../common/metricsText";
+import { OFF_DIAGRAM, onlyOffDiagram } from "../drafts/ghostText";
 import type { LineFilter } from "../../../src/shared/conditions";
 import { run } from "../common/notify";
 import { lensKey, LENS_KEY, storage } from "../preferences";
@@ -82,13 +83,14 @@ export function useLens(p: {
       let ov: NodeDecor["overlay"] = null;
       if (activeOverlay) {
         const o = overlayOf(activeOverlay, n, state, techs, findingMarks, metricMarks);
+        const off = activeOverlay.kind === "changes" && onlyOffDiagram(n, state);
         ov = {
           group: specLabel(activeOverlay),
           value: o.key,
-          chip: o.chip,
+          chip: off ? OFF_DIAGRAM : o.chip,
           color: o.color,
           spoken: o.spoken,
-          ...(activeOverlay.kind === "findings" ? { title: o.chip } : o.title ? { title: o.title } : {}),
+          ...(off ? { title: OFF_DIAGRAM } : activeOverlay.kind === "findings" ? { title: o.chip } : o.title ? { title: o.title } : {}),
         };
       }
       const focusFs = filters.filter((f) => f.mode === "focus" && filterKnown(f, findingMarks, metricMarks)); // else every box would be out of focus

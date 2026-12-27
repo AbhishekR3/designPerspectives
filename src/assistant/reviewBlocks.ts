@@ -11,7 +11,7 @@
  *   element lists (`dp.data`) goes in with the element, marked sensitive, as in every pack.
  */
 
-import { REVIEW_LIST, involvedIn, inScope, noteRow, reviewRuleState, rulesOfRow, type CheckScope, type ReviewRun } from "../core/designReview.js";
+import { REVIEW_LIST, involvedIn, inScope, noteRow, outsideTest, reviewRuleState, rulesOfRow, type CheckScope, type ReviewRun } from "../core/designReview.js";
 import { titleOf, parseKey } from "../core/diagrams.js";
 import { inPageOrder, type FindingItem } from "../core/findings.js";
 import type { MeasuredModel } from "../core/metrics.js";
@@ -283,6 +283,7 @@ export function findingItems(run: ReviewRun, scope: ReviewScope): PackItem[] {
     const named = involvedIn({ finding: f, line: null, ...(involved ? { involved } : {}) });
     return !f.acknowledged && (inScope(ws, idx, scope.check, f.target, named) || (f.target.type === "project" && !named.length));
   };
+  const isOutside = outsideTest(idx, scope.check);
   const items = inPageOrder(run.run, run)
     .filter(here)
     .flatMap((i) => {
@@ -295,8 +296,9 @@ export function findingItems(run: ReviewRun, scope: ReviewScope): PackItem[] {
       const about = ids.length ? `, about ${ids.slice(0, NAMED_MAX).join(", ")}${more > 0 ? ` and ${more} more` : ""}` : "";
       const title = NAMELESS.has(f.rule) ? "" : `${q(oneLine(f.title, 400))}, `;
       const off = reviewRuleState(own, f.rule) === "on" ? "" : " (this check is off in the project and ran only for this review)";
+      const outside = isOutside(f) ? " (about something outside this part)" : "";
       return {
-        ...modelItem(`finding:${f.id}`, `a finding of ${q(rule.title)}`, oneRow(`- ${title}found by the check ${q(rule.title)}${about}${off}`)),
+        ...modelItem(`finding:${f.id}`, `a finding of ${q(rule.title)}`, oneRow(`- ${title}found by the check ${q(rule.title)}${about}${outside}${off}`)),
         group: { one: "finding", of: "of dp's checks" },
         rank: rule.gap ? 1 : 0,
       };

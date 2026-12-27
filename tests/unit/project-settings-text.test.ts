@@ -2,10 +2,12 @@
 
 import { describe, expect, it } from "vitest";
 import type { HubProjectSettings } from "../../src/shared/types.js";
+import { ONLY_INSIDE_HUB } from "../../src/shared/codeFolderWords.js";
 import { codePanelNote, NO_CODE, notFoundPaths } from "../../ui/src/common/codeOff.js";
 import { changeEffects, codeChange, codeProblemText, historyLine, saveCodeFolder } from "../../ui/src/common/projectSettingsText.js";
 import {
   CODE_FOLDER_REFUSED,
+  codeFolderHint,
   createProject,
   emptyCard,
   isAboutCodeFolder,
@@ -90,9 +92,19 @@ describe("own history and code folder of a new project", () => {
 describe("which refusal belongs to the code folder field", () => {
   it("one that speaks of the code folder, or names the folder that was typed; never without a typed folder", () => {
     expect(isAboutCodeFolder("/data/shop does not exist.", "../shop/")).toBe(true);
-    expect(isAboutCodeFolder("From another computer only a folder inside the hub can be chosen.", "/data/shop")).toBe(true);
+    expect(isAboutCodeFolder(ONLY_INSIDE_HUB, "/data/shop")).toBe(true);
     expect(isAboutCodeFolder('There is already a project "cards".', "../shop")).toBe(false);
     expect(isAboutCodeFolder("The code folder cannot be the whole disk.", " ")).toBe(false);
+  });
+});
+
+describe("a folder outside the hub", () => {
+  it("the words do not claim that the person is at another computer, and name both ways; no example is one that is refused", () => {
+    expect(ONLY_INSIDE_HUB).not.toMatch(/another computer|this browser/i);
+    expect(ONLY_INSIDE_HUB).toContain("while dp serve answers that computer alone");
+    expect(ONLY_INSIDE_HUB).toContain("`dp serve HUB --hub --accept-code-folders`");
+    expect(codeFolderHint(true)).toContain("(such as ../shop-code)");
+    expect(codeFolderHint(false)).not.toContain("../");
   });
 });
 

@@ -144,9 +144,9 @@ describe("accepting the programs of a repository", () => {
     const [c, away] = [local(dir), client(dir, { localAdmin: true }).from("192.168.1.5")];
     await ok(accept(c));
     expect((await stateOf(c)).refused).toBeNull();
-    expect((await stateOf(away)).refused).toMatchObject({ code: "programs", reason: expect.stringContaining("only for commits made on the computer that runs dp") });
+    expect((await stateOf(away)).refused).toMatchObject({ code: "programs", reason: expect.stringContaining("only for commits and pushes made on the computer that runs dp") });
     const r = await commit(away);
-    expect([r.status, r.json()]).toEqual([409, { code: "programs", detail: expect.stringContaining("only for commits made on the computer that runs dp") }]);
+    expect([r.status, r.json()]).toEqual([409, { code: "programs", detail: expect.stringContaining("only for commits and pushes made on the computer that runs dp") }]);
     expect(await ok(accept(c, true))).toMatchObject({ elsewhere: true });
     await ok(commit(away));
   });

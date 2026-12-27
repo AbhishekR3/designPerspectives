@@ -1,3 +1,4 @@
+import { diagramRows } from "./diagramRows";
 import { plural } from "./plural";
 import { Icon } from "./icons";
 import { LEVEL_LABEL, type AppState, type DiagramInfo, type Lens, type Level, type TagGroup } from "../types";
@@ -47,22 +48,7 @@ export function Sidebar({
   // Editing the model (names, lenses, tag groups, ratings): not on a git version, and not for a role that cannot change this version.
   const canEdit = !state.readOnly;
   const visible = (d: DiagramInfo) => showAllLevels || d.level === "connector" || lens.visibleLevels.includes(d.level as Level);
-  // A software system with nothing inside is one entry (not a context and an empty containers diagram), marked "(empty)".
-  const emptySystems = new Set(state.elements.filter((e) => e.kind === "softwareSystem" && e.childCount === 0).map((e) => e.id));
-  const rows: { d: DiagramInfo; empty: boolean }[] = [];
-  let hidden = 0;
-  for (const d of state.diagrams) {
-    const isEmptyScope = !!d.scope && emptySystems.has(d.scope) && (d.level === "context" || d.level === "container");
-    if (!isEmptyScope) {
-      if (visible(d)) rows.push({ d, empty: false });
-      else hidden++;
-    } else if (d.level === "context") {
-      const containers = state.diagrams.find((x) => x.key === `containers-${d.scope}`);
-      const shown = containers && visible(containers) ? containers : visible(d) ? d : null;
-      if (shown) rows.push({ d: { ...shown, depth: d.depth }, empty: true });
-      else hidden++;
-    }
-  }
+  const { rows, hidden } = diagramRows(state, visible);
   return (
     <aside className="sidebar">
       <div className="brand row between">

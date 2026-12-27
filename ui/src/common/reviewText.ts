@@ -105,8 +105,11 @@ export function reviewLock(s: { ref: string; readOnlyServer: boolean; can: boole
 
 // ------------------------------------------------------------------ the rows
 
+/** What a decision is called on its row: one that was replaced since the review was started is no accepted one. */
+export const decisionWord = (row: Pick<DesignReviewRow, "decision">): string => (row.decision?.accepted ? "Accepted decision" : "Decision");
+
 /** Where the text of a row comes from, in words. `here`: the review is about the version shown. */
-export function sourceText(row: Pick<DesignReviewRow, "source"> & { item: Pick<ChecklistItem, "review"> }, here = true): string {
+export function sourceText(row: Pick<DesignReviewRow, "source" | "decision"> & { item: Pick<ChecklistItem, "review"> }, here = true): string {
   const { source } = row;
   const type = row.item.review?.from.type;
   if (type === "list") return source ? `Design review list, ${source}` : "Design review list";
@@ -114,7 +117,7 @@ export function sourceText(row: Pick<DesignReviewRow, "source"> & { item: Pick<C
   if (type === "finding") return source ? `A finding of the rule “${source}”` : "A finding of dp";
   if (type === "rule") return source ? `Rule “${source}”` : "A rule of dp";
   // A number can be another decision's in another version, so it is no name there.
-  if (type === "decision") return source ? `Accepted decision “${source}”` : here ? "A decision that is not in this version any more" : `Decision ${row.item.review?.from.id}`;
+  if (type === "decision") return source ? `${decisionWord(row)} “${source}”` : here ? "A decision that is not in this version any more" : `Decision ${row.item.review?.from.id}`;
   return source ?? type ?? "";
 }
 
@@ -170,6 +173,14 @@ export function dpText(c: Pick<DesignReviewCheck, "state" | "findings" | "more">
     case "none":
       return "dp has no check for this.";
   }
+}
+
+/** Which of the findings beside a row say nothing of the part under review itself; null when all do. */
+export function outsideText({ findings, outside }: Pick<DesignReviewCheck, "findings" | "outside">): string | null {
+  const theirs = findings.filter((f) => outside?.includes(f.id));
+  if (!theirs.length) return null;
+  const which = [...theirs.slice(0, 3).map((f) => `“${f.title}”`), ...(theirs.length > 3 ? [`and ${theirs.length - 3} more`] : [])].join(", ");
+  return `${which} ${theirs.length === 1 ? "is" : "are"} about something outside this part, and only ${theirs.length === 1 ? "names" : "name"} what is in it.`;
 }
 
 /** What is special about a rule beside a row; null for one the project has on. `found`: it found something, which cannot be acknowledged while the rule is off. */

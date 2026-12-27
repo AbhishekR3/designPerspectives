@@ -11,6 +11,8 @@ export interface ConfirmOptions {
   title: string;
   message?: string;
   confirmLabel?: string;
+  /** What the way back is called, when "Cancel" does not say it. */
+  cancelLabel?: string;
   /** A destructive action: the confirm button is red. */
   danger?: boolean;
   /** What is confirmed, as lists with a heading each. */
@@ -141,7 +143,7 @@ function DialogView({ req }: { req: Request }) {
       )}
       <div className="modal-actions">
         <button onClick={() => finish(false)} data-autofocus={startOnCancel ? "" : undefined} data-testid="dialog-cancel">
-          Cancel
+          {(req.kind === "confirm" && req.cancelLabel) || "Cancel"}
         </button>
         <button
           className={req.kind === "confirm" && req.danger ? "danger" : "primary"}

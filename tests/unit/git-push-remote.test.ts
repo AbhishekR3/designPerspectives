@@ -155,6 +155,68 @@ describe("what is noted when another address takes the place of one", () => {
     expect(state(dir).known).toBeNull();
   });
 
+  it("another address set with git says at once what it says once it is accepted; one that nobody ever accepted keeps what git knows", async () => {
+    const ssh = standInSsh();
+    const dir = shopRepo();
+    for (const name of ["shop.git", "other.git"]) bareRepo(ssh.root, name);
+    const [first, other] = ["git@example.org:shop.git", "git@example.org:other.git"] as const;
+    git(dir, "remote", "add", "origin", first);
+    git(dir, "push", "-q", "origin", "main");
+    const all = { known: { commits: 0, other: 0 }, lastPush: { at: expect.any(String) } };
+    const nothing = { known: null, lastPush: null };
+    expect(state(dir)).toMatchObject({ ...all, remote: { address: first, accepted: false } });
+    await acceptHere(dir, first);
+    expect(state(dir)).toMatchObject(all);
+
+    git(dir, "remote", "set-url", "origin", other);
+    expect(state(dir)).toMatchObject({ ...nothing, remote: { address: other, accepted: false } });
+    await acceptHere(dir, other);
+    expect(state(dir)).toMatchObject({ ...nothing, remote: { address: other, accepted: true } });
+    pushed(await pushSeen(pushAsk(dir)));
+    expect(state(dir)).toMatchObject(all);
+    // What dp noted of the accepted one says nothing of the next either, and is there again with the address.
+    git(dir, "remote", "set-url", "origin", first);
+    expect(state(dir)).toMatchObject(nothing);
+    git(dir, "remote", "set-url", "origin", other);
+    expect(state(dir)).toMatchObject(all);
+  });
+
+  it("an address that dp does not take, set with git after an accepted one, does not count what was pushed to the accepted one", async () => {
+    const ssh = standInSsh();
+    const dir = shopRepo();
+    bareRepo(ssh.root, "shop.git");
+    git(dir, "remote", "add", "origin", HERE);
+    git(dir, "push", "-q", "origin", "main");
+    await acceptHere(dir, HERE);
+    expect(state(dir).known).toEqual({ commits: 0, other: 0 });
+    for (const address of ["https://ann:hunter2@other.example/x.git", "/srv/elsewhere.git"]) {
+      git(dir, "remote", "set-url", "origin", address);
+      expect(state(dir), address).toMatchObject({ known: null, lastPush: null });
+    }
+    git(dir, "remote", "set-url", "origin", HERE);
+    expect(state(dir)).toMatchObject({ known: { commits: 0, other: 0 }, lastPush: { at: expect.any(String) } });
+  });
+
+  it("what a look finds at an address that git had already is noted too", async () => {
+    const ssh = standInSsh();
+    const dir = shopRepo();
+    const bare = bareRepo(ssh.root, "shop.git");
+    git(dir, "remote", "add", "origin", HERE);
+    git(dir, "push", "-q", "origin", "main");
+    await acceptHere(dir, HERE);
+    put(dir, "architecture/n.md", "x");
+    git(dir, "add", "-A");
+    git(dir, "commit", "-qm", "one");
+    expect(state(dir).known).toEqual({ commits: 1, other: 0 });
+    // By a push that git here knows nothing of.
+    git(dir, "push", "-q", bare, "main");
+    expect(notPushed(await lookAtRemote(pushAsk(dir))).code).toBe("up-to-date");
+    expect(state(dir).known).toEqual({ commits: 0, other: 0 });
+    // Accepting it again keeps that.
+    await acceptHere(dir, HERE);
+    expect(state(dir).known).toEqual({ commits: 0, other: 0 });
+  });
+
   it("a branch may be called like a part of JavaScript, and a record in another form accepts nothing", async () => {
     const ssh = standInSsh();
     const dir = shopRepo();

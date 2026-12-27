@@ -163,8 +163,12 @@ test("history: commits with what they changed, and what is not committed", async
     else await expect(line).toHaveCount(0);
   }
   await expect(page.getByTestId("history-list").locator(".hist-body li")).toHaveCount(parts.reduce((n, p) => n + p.shown + (p.more > 0 ? 1 : 0), 0));
+  // The other projects have no box here, so the page says that more than their models may wait; one project chosen has its box.
+  await expect(page.getByTestId("history-may-wait")).toContainText("Only changes to the models show here.");
   await page.getByTestId("history-filter-onboarding").click();
   await expect(page.getByTestId("uncommitted-payments")).toHaveCount(0);
+  await expect(page.getByTestId("gitcommit-box-onboarding")).toBeVisible();
+  await expect(page.getByTestId("history-may-wait")).toHaveCount(0);
 });
 
 // ---------------------------------------------------------------- the small things on the hub pages

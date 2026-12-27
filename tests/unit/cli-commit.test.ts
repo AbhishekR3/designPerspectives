@@ -64,7 +64,7 @@ describe("dp commit", () => {
     expect(head(dir)).toBe(before);
     const made = dp(dir, "--accept-programs");
     expect(made.status, made.stderr).toBe(COMMIT_EXIT.done);
-    expect(made.stdout).toContain("Accepted for commits made on this computer:\n  hook pre-commit");
+    expect(made.stdout).toContain("Accepted for commits and pushes made on this computer:\n  hook pre-commit");
     expect(made.stdout).toContain("on main: arch(shop): update other files\n");
     expect(made.stdout).toContain("\n1 file in the commit is not as dp asked for: hooked.txt. A hook of this repository put it in or changed it, or it was saved meanwhile.\n");
     // Accepted once: the next commit does not ask.
@@ -77,7 +77,7 @@ describe("dp commit", () => {
     const alone = dp(dir, "--also-elsewhere");
     expect([alone.status, alone.stderr]).toEqual([COMMIT_EXIT.refused, "--also-elsewhere goes with --accept-programs.\n"]);
     const wider = dp(dir, "--accept-programs", "--also-elsewhere");
-    expect(wider.stdout, wider.stderr).toContain("Accepted for every commit from dp, whoever asks for it and on whichever computer:");
+    expect(wider.stdout, wider.stderr).toContain("Accepted for every commit and push from dp, whoever asks for it and on whichever computer:");
     expect(accepted().map((a) => a.elsewhere)).toEqual([true]);
   });
 

@@ -143,17 +143,17 @@ export function askDiscard(message: string): Promise<boolean> {
   return asking;
 }
 
-/** Ask about the dirty forms in `left` (one question for all of them); on Discard they are discarded. True when the move may go on. */
-async function confirmLeaving(left: Leaves): Promise<boolean> {
+/** Ask about the dirty forms in `left` (one question for all of them, with `also`); on Discard they are discarded. True when the move may go on. */
+async function confirmLeaving(left: Leaves, also?: string): Promise<boolean> {
   const first = dirtyIn(left)[0];
   if (!first) return true;
-  if (!(await askDiscard(first.message()))) return false;
+  if (!(await askDiscard(also ? `${first.message()} ${also}` : first.message()))) return false;
   for (const e of dirtyIn(left)) e.discard();
   return true;
 }
 
-/** The own close of what holds the forms of `scope` (a dialog with several forms in it): asks as a move that leaves them does. */
-export const confirmScope = (scope: GuardScope): Promise<boolean> => confirmLeaving([scope]);
+/** The own close of what holds the forms of `scope` (a dialog with several forms in it): asks as a move that leaves them does. `also`: what else is lost. */
+export const confirmScope = (scope: GuardScope, also?: string): Promise<boolean> => confirmLeaving([scope], also);
 
 /**
  * A move the person started to `to` (the parts of the place it changes): `go` runs at once when it leaves nothing

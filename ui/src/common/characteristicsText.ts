@@ -1,4 +1,4 @@
-/** The pure rules of the characteristics page: its rows, how they are sorted and searched, and that a save moves none of them. */
+/** The pure rules of the characteristics page: its rows, how they are sorted and searched, that a save moves none of them, and what a click or a key does to stars. */
 
 import { isStars, tableOrder, type TableRow, type VitalityInput } from "../../../src/shared/characteristics";
 import { decisionNeedsLook } from "../../../src/shared/decisionAlerts";
@@ -151,3 +151,19 @@ export function vitalityInput(from: VitalitySources, partId: string | null): Vit
     today: from.today,
   };
 }
+
+/** What a click on a star sets: that star, or nothing (null) where exactly it is what the part has of its own. */
+export const clickedStars = (own: number | undefined, star: number): number | null => (own === star ? null : star);
+
+/** The whole star an arrow key goes to: the next one above or below, from the last to the first and back. Unrated counts as the first. */
+export function arrowStar(shown: number | undefined, up: boolean): number {
+  const at = Math.min(5, Math.max(1, shown ?? 1));
+  const to = up ? Math.floor(at) + 1 : Math.ceil(at) - 1;
+  return to > 5 ? 1 : to < 1 ? 5 : to;
+}
+
+/**
+ * Whether a number field holds text that is no number. Some browsers drop such text as it is typed: over a marked number that only
+ * empties the field, which must not read as "clear it".
+ */
+export const noNumber = (field: { value: string; badInput: boolean }, inputType: string | undefined): boolean => field.badInput || (field.value === "" && !!inputType?.startsWith("insert"));

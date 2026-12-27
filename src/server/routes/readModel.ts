@@ -32,6 +32,7 @@ export function registerRead(app: Hono, ctx: Ctx): void {
    * says only that there are problems (1), not how many: a person who counts theirs would know how many are about hidden parts.
    */
   app.get("/api/health", (c) => {
+    project.reloadIfChanged();
     const n = project.loadErrors.length;
     const some = ctx.auth.loginRequired && usedRoles(project.root).roles.some((r) => r.cannotSee.length > 0);
     return c.json({ ok: true, version: version(), loadErrors: some ? Math.min(n, 1) : n });
@@ -78,7 +79,8 @@ export function registerHistory(app: Hono, ctx: Ctx): void {
     needStillHidden(model, way, sight);
     const next = model.peek(way);
     if (next?.kind === "apply") {
-      const refused = decide("draft.apply", who(c), "main");
+      // The draft is applied, or its apply undone: what the permission's own hint says of a draft to work on is not so here.
+      const refused = decide("draft.apply", who(c), "main", null, `Someone who holds it can ${way} this apply.`);
       const what = (!sight && next.what) || "the apply of a draft";
       if (refused) throw new HttpError(403, `The ${way === "undo" ? "last change on main" : "change to do again"} is ${what}. ${refused}`);
     }

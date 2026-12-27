@@ -271,7 +271,7 @@ button.link.tree-link .tree-mark {
 .left-stack > .dock {
   margin-top: auto;
 }
-/* Toasts hang below the first row of the top area, in a layer of their own (a page over the diagram covers the top area). */
+/* Toasts hang below the first row of a page or a dialog, in a layer of their own (a page over the diagram covers the top area). */
 .toast-layer {
   position: absolute;
   top: var(--gutter);
@@ -280,6 +280,11 @@ button.link.tree-link .tree-mark {
   height: 38px;
   z-index: var(--z-toast);
   pointer-events: none;
+}
+/* With neither open the top area is in use, however many rows it has: one that stays must not lie over its buttons (Undo, Redo) or its open menus. */
+:root:not(:has(.page, .overlay-page, .modal-backdrop)) .toast-layer {
+  height: max(38px, calc(var(--inset-top, 0px) - var(--gutter) - var(--space-3)));
+  z-index: calc(var(--z-pop-menu) - 1);
 }
 .toasts {
   position: absolute;
@@ -368,6 +373,7 @@ button.link.tree-link .tree-mark {
   margin: 4px 4px;
 }
 .bar.tools {
+  position: relative;
   flex-wrap: wrap;
   justify-content: flex-end;
   max-width: 100%;
@@ -404,7 +410,7 @@ button.link.tree-link .tree-mark {
   pointer-events: none;
 }
 /* A menu of the bar that is open lies above the cards over the canvas (the checklist, BMO, the help card), not above a page. */
-.topbar:has(.pop-menu) {
+.topbar:has(.pop-menu, .user-menu) {
   z-index: calc(var(--z-help) + 1);
 }
 .topbar > * > *,
@@ -774,7 +780,6 @@ button.link.tree-link .tree-mark {
   color: #fbbf24;
 }
 .user-chip-wrap {
-  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -816,15 +821,20 @@ button.link.tree-link .tree-mark {
   white-space: nowrap;
 }
 .user-menu {
-  width: 260px;
+  --menu-w: 260px;
+  width: var(--menu-w);
   padding: 10px 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  right: 0;
+  /* From the left end of the tools bar, where the chip is, or back from its right end when the menu is wider: the bar ends at the right side of the canvas, which cuts off the rest. */
+  left: min(0px, 100% - var(--menu-w));
   top: calc(100% + 6px);
   position: absolute;
   z-index: var(--z-pop-menu);
+  max-height: min(60vh, 420px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
 }
 .user-menu p {
   margin: 0;

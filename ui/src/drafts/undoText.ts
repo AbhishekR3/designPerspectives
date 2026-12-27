@@ -1,6 +1,7 @@
 /** What the app says about undoing the apply of a draft (DRF-01): before, in the Apply dialog, and after an undo or a redo. */
-import type { UndoneApply } from "../../../src/shared/types.js";
+import type { LostApply, UndoneApply } from "../../../src/shared/types.js";
 import { afterUndoCommit } from "../common/commitText.js";
+import { plural } from "../common/plural.js";
 
 /** How many of the files that were left as they are the notice names. */
 const LEFT_NAMED = 3;
@@ -52,12 +53,20 @@ export function historyReport(way: "undo" | "redo", a: UndoneApply): HistoryRepo
   return { text: lines.join("\n"), stays: offersDraft || a.codeLeft.length > 0 || a.draft === "missing" || !!a.note || !!committed, offersDraft };
 }
 
+/** Said once when files changed outside dp ended the undo history with an apply in it. */
+export const lostApplyText = ({ what, before, copy }: LostApply): string =>
+  `Files of the model were changed outside dp, so ${what}${before ? ` and ${plural(before, "apply", "applies")} before it` : ""} cannot be undone here any more.${copy ? `\nA copy of what it took away is in ${copy}. The file apply.json there says how to bring it back by hand.` : ""}`;
+
+/** How long a draft that goes can come back: `APPLIES_KEPT` of core/recovery.ts. */
+const WHILE = "as long as dp keeps running, no file of the model is changed outside dp, and this is one of the last 5 applies.";
+
 /** Said before an apply: what Undo will bring back. `held`: the draft stays, with what is not accepted. */
 export function undoBefore(held: boolean, writesCode: boolean): string {
-  if (held) return "The draft is not deleted. Undo brings back the model, the draft as it was and the comments deleted with it, as long as dp keeps running.";
+  if (held)
+    return "The draft is not deleted. Undo brings back the model, the draft as it was and the comments deleted with it, as long as dp keeps running and no file of the model is changed outside dp.";
   if (writesCode)
-    return "The code edits are written to the code folder and the draft is deleted. Undo brings back the model, the draft, the code files that nobody changed since and the comments deleted with it, as long as dp keeps running.";
-  return "The draft is then deleted. Undo brings back the model, the draft and the comments deleted with it, as long as dp keeps running.";
+    return `The code edits are written to the code folder and the draft is deleted. Undo brings back the model, the draft, the code files that nobody changed since and the comments deleted with it, ${WHILE}`;
+  return `The draft is then deleted. Undo brings back the model, the draft and the comments deleted with it, ${WHILE}`;
 }
 
 /** Said after an apply that keeps no copy of what it took away. `reason` ends a sentence, without its full stop. */

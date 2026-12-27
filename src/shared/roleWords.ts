@@ -23,6 +23,7 @@ import {
   type RoleDef,
   type RoleDiff,
 } from "./permissions.js";
+import { OPEN_PARTLY } from "./hidingWords.js";
 import type { PeopleList } from "./types.js";
 
 /** A person's role in one hub project when they have no access there (the project is hidden and refused, SEC-05). */
@@ -266,17 +267,18 @@ export interface HeldGroups {
 }
 
 /** `held` (such as `AppState.permissions`, project and hub permissions together) in the page's groups, for "What can I do
- *  here?". `hubKnown` false: the list carries no hub permissions to speak of (`hub` is null). */
-export function heldGroups(held: readonly Permission[], hubKnown = true): HeldGroups {
-  const project = PERMISSION_INFO.filter((i) => !isHubPermission(i.name) && held.includes(i.name));
+ *  here?". `hubKnown` false: the list carries no hub permissions to speak of (`hub` is null). `partly`: the role has a
+ *  "Cannot see" list, so `open` does not say that everything can be read. */
+export function heldGroups(held: readonly Permission[], hubKnown = true, partly = false): HeldGroups {
+  const project = PERMISSION_INFO.filter((i) => !isHubPermission(i.name) && held.includes(i.name)).map((i) => (partly && i.name === "open" ? { ...i, text: OPEN_PARTLY } : i));
   const hub = PERMISSION_INFO.filter((i) => isHubPermission(i.name) && held.includes(i.name));
   return { groups: permissionGroups(project), hub: hubKnown ? hub : null };
 }
 
 /** "What can Sam do here?": a person's role in one project and what it lets them do there. */
 export interface WhatCanDo extends HeldGroups {
-  /** The role the person acts with here; null: no access. */
-  role: { id: string; name: string; defaultLens: string } | null;
+  /** The role the person acts with here, with its "Cannot see" list when it has one; null: no access. */
+  role: { id: string; name: string; defaultLens: string; cannotSee?: string[] } | null;
   /** Why the person has no access here, in words (null when they have a role). */
   noAccess: string | null;
 }
@@ -297,9 +299,10 @@ export function whatCanDo(roleId: string, roles: readonly RoleDef[], hub: readon
   else if (!def) noAccess = `The role "${roleId}" is not one this project defines, so it gives no access here.`;
   else if (!def.permissions.includes("open")) noAccess = `The role ${def.name} does not hold \`open\`, so it gives no access here.`;
   const project = noAccess ? [] : effective(def).filter((p) => !ro || p === "open" || p === "bmo.run");
+  const cannotSee = def?.cannotSee ?? [];
   return {
-    ...heldGroups([...project, ...hubHeld], hub !== null),
-    role: def && !noAccess ? { id: def.id, name: def.name, defaultLens: def.defaultLens } : null,
+    ...heldGroups([...project, ...hubHeld], hub !== null, cannotSee.length > 0),
+    role: def && !noAccess ? { id: def.id, name: def.name, defaultLens: def.defaultLens, ...(cannotSee.length ? { cannotSee: [...cannotSee] } : {}) } : null,
     noAccess,
   };
 }

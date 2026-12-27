@@ -4,9 +4,11 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { api } from "../api";
 import { confirmDialog } from "../common/dialogs";
 import { errorMessage, notify } from "../common/notify";
-import { changeEffects, codeChange, CONFIRM_BUTTON, CONFIRM_TEXT, ELSEWHERE_TEXT, NOT_CHOSEN, OWN_FOLDER_BUTTON, saveCodeFolder } from "../common/projectSettingsText";
+import { changeEffects, codeChange, CONFIRM_BUTTON, CONFIRM_TEXT, NOT_CHOSEN, OWN_FOLDER_BUTTON, saveCodeFolder } from "../common/projectSettingsText";
 import { useUnsavedGuard } from "../common/useUnsavedGuard";
 import { Modal } from "../panels/formParts";
+import { codeFolderHint } from "../startChoice";
+import { ONLY_INSIDE_HUB } from "../../../src/shared/codeFolderWords";
 import type { HubProjectSettings } from "../types";
 
 export function ProjectSettingsDialog({ project, onClose, onSaved }: { project: { id: string; name: string }; onClose(): void; onSaved(): void }) {
@@ -137,11 +139,11 @@ export function ProjectSettingsDialog({ project, onClose, onSaved }: { project: 
                 aria-describedby={[err && `${uid}-error`, `${uid}-hint`, settings.problem && `${uid}-problem`, !settings.anywhere && `${uid}-elsewhere`].filter(Boolean).join(" ")}
                 data-testid="project-settings-code"
               />
-              <span id={`${uid}-hint`}>Left empty: the project's own folder. Write it from the hub's folder (such as ../shop-code) or as a full path.</span>
+              <span id={`${uid}-hint`}>{codeFolderHint(settings.anywhere)}</span>
             </label>
             {!settings.anywhere && (
               <p className="small" id={`${uid}-elsewhere`} data-testid="project-settings-elsewhere">
-                {ELSEWHERE_TEXT}
+                {ONLY_INSIDE_HUB}
               </p>
             )}
             {typed !== "" && (

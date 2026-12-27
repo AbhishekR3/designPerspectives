@@ -20,6 +20,8 @@ let keptCompare: (model: string, compare: string | null) => string | null;
 let gitRefs: (state: { git?: { refs: string[] } | null }, recent: { m: string; c?: string }[], onScreen?: (string | null)[]) => string[];
 let fixedComparisons: (model: string) => { value: string; label: string }[];
 let applyNote: (state: State) => string | null;
+let notShown: (what: "open" | "compare with", ref: string, why: string, drafts?: { id: string; title: string }[]) => string;
+let draftTip: (d: { id: string; title: string; description: string; partial?: true }) => string;
 let versionKey: (model: string, compare: string | null) => string;
 let placeOf: (href: string, selection?: string | null) => Place;
 let leaves: (from: Place, to: Place) => string[];
@@ -32,7 +34,7 @@ beforeAll(async () => {
   const versions = "../../ui/src/common/versions.js";
   const registry = "../../ui/src/common/unsavedRegistry.js";
   const navigation = "../../ui/src/hooks/useNavigation.js";
-  ({ keptCompare, gitRefs, fixedComparisons, applyNote } = await import(versions));
+  ({ keptCompare, gitRefs, fixedComparisons, applyNote, notShown, draftTip } = await import(versions));
   ({ versionKey, placeOf, leaves } = await import(registry));
   ({ fromHash } = await import(navigation));
 });
@@ -66,6 +68,33 @@ describe("the comparison that stays", () => {
   });
 });
 
+describe("a version that cannot be shown", () => {
+  const drafts = [
+    { id: "plan", title: "Plan B" },
+    { id: "hidden-0a", title: "A draft with parts you cannot see" },
+  ];
+
+  it("is named by its title when it is a draft that is gone, also where the server does not repeat the ID", () => {
+    expect(notShown("open", "draft:plan", 'No draft "plan".', drafts)).toBe('The draft "Plan B" is gone: it may have been applied or discarded.');
+    expect(notShown("open", "draft:plan", "This draft is not there any more.", drafts)).toBe('The draft "Plan B" is gone: it may have been applied or discarded.');
+    // The one that is missing is the one compared with.
+    expect(notShown("open", "draft:other", 'No draft "plan".', drafts)).toBe('The draft "Plan B" is gone: it may have been applied or discarded.');
+  });
+
+  it("has the ID, once, when the page never knew the draft, and then it may never have been there", () => {
+    expect(notShown("compare with", "draft:nope", 'No draft "nope".', drafts)).toBe('There is no draft "nope": it may have been applied or discarded.');
+    expect(notShown("open", "draft:nope", 'No draft "nope".')).toBe('There is no draft "nope": it may have been applied or discarded.');
+  });
+
+  it("has the server's reason for everything else, with one full stop", () => {
+    expect(notShown("open", "ref:v9", 'No git commit "v9".')).toBe('Could not open git version "v9": No git commit "v9".');
+    expect(notShown("compare with", "ref:v9", "Not a git repository")).toBe('Could not compare with git version "v9": Not a git repository.');
+    expect(notShown("open", "draft:plan", "The model of this draft is gone (workspace.json in its folder).", drafts)).toBe(
+      'Could not open draft "plan": The model of this draft is gone (workspace.json in its folder).',
+    );
+  });
+});
+
 describe("the git names offered", () => {
   it("are the repository's, then those typed before, then those on screen, each once", () => {
     const recent = [
@@ -90,12 +119,25 @@ describe("the comparisons always offered", () => {
 
   it("offers a draft where it started and main as it is now", () => {
     expect(values("draft:a")).toEqual(["", "base", "main"]);
+    // The words of the comparison itself (`src/server/routeContext.ts`): one name for one thing.
+    expect(fixedComparisons("draft:a")[1]!.label).toBe("The main model when the draft was made");
     expect(fixedComparisons("draft:a")[2]!.label).toBe("Main model as it is now");
   });
 
   it("offers a git version the main model, and no base", () => {
     expect(values("ref:v1")).toEqual(["", "main"]);
     expect(fixedComparisons("ref:v1")[1]!.label).toBe("Main model");
+  });
+});
+
+describe("the tooltip of a draft in the list", () => {
+  it("has the title, the description and the folder", () => {
+    expect(draftTip({ id: "sepa", title: "SEPA", description: "Faster" })).toBe("SEPA\nFaster\nDraft in architecture/drafts/sepa/");
+    expect(draftTip({ id: "sepa", title: "SEPA", description: "" })).toBe("SEPA\nDraft in architecture/drafts/sepa/");
+  });
+
+  it("names no folder for a draft with parts that the person cannot see: its ID is a stand-in", () => {
+    expect(draftTip({ id: "hidden-1a2b", title: "A draft with parts you cannot see", description: "", partial: true })).toBe("A draft with parts you cannot see");
   });
 });
 

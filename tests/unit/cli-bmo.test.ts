@@ -866,6 +866,21 @@ describe("dp bmo run: the reviews", () => {
     fs.writeFileSync(path.join(dir, "architecture", "reference", `${slug}.md`), `---\nkind: anti-pattern\ncheck: ${check}\n---\n\n# Note ${slug}\n\n## Signs to look for\n\n- A sign.\n`);
   };
 
+  it("says which options name the part, in the words of the command", async () => {
+    const dir = demoDir({ withSampleDraft: true });
+    const said = async (task: string, ...args: string[]) => {
+      const r = await run(dir, task, ...args);
+      expect(r.status).toBe(1);
+      expect(r.stderr).not.toMatch(/"(element|diagram|refs|changes)"/);
+      return r.stderr;
+    };
+    const one = "exactly one of --element ID (a software system, a container or a component), --diagram KEY or --relationship ID.";
+    expect(await said("antipattern-review")).toContain(`Say which part of the design to look at: ${one}`);
+    expect(await said("check-decisions", "--draft", "tell-customers-when-a-payment-is-held")).toContain("What a draft changes is looked at in the app; --draft ID only says which model is read.");
+    expect(await said("antipattern-review", "--element", "api-application", "--diagram", "landscape")).toContain(`Choose one part of the design: ${one}`);
+    expect(await said("propose-ratings", "--diagram", "landscape")).toContain("Stars are proposed for one element at a time: say which with --element ID");
+  });
+
   it("looks for dp's own list when no reference note is marked for review", async () => {
     const dir = demoDir();
     note(dir, "unmarked", false);

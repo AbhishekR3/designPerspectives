@@ -376,7 +376,7 @@ describe("the programs a repository names", () => {
   it("start after it for a commit made here, and not for one from elsewhere", async () => {
     const { dir, ran } = hostile();
     accept(dir);
-    expect(refused(await commit(dir, {}, { here: false }))).toMatchObject({ code: "programs", reason: expect.stringContaining("only for commits made on the computer that runs dp") });
+    expect(refused(await commit(dir, {}, { here: false }))).toMatchObject({ code: "programs", reason: expect.stringContaining("only for commits and pushes made on the computer that runs dp") });
     expect(ran()).toEqual([]);
     done(await commit(dir));
     expect(ran()).toEqual(["clean", "hook"]); // never the file monitor

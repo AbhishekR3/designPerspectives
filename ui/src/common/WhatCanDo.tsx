@@ -7,7 +7,22 @@
 import { Modal } from "../panels/formParts";
 import type { HeldGroups } from "../../../src/shared/roleWords";
 
-export function HeldList({ held, role, noAccess, who, testId = "what-can-do" }: { held: HeldGroups; role: string | null; noAccess?: string | null; who: string; testId?: string }) {
+export function HeldList({
+  held,
+  role,
+  noAccess,
+  hides,
+  who,
+  testId = "what-can-do",
+}: {
+  held: HeldGroups;
+  role: string | null;
+  noAccess?: string | null;
+  /** What the role does not show, in words (null: it shows everything). */
+  hides?: string | null;
+  who: string;
+  testId?: string;
+}) {
   return (
     <div className="what-can-do" data-testid={testId}>
       {role && (
@@ -15,6 +30,7 @@ export function HeldList({ held, role, noAccess, who, testId = "what-can-do" }: 
           {who === "you" ? "Your role here" : `Role of ${who} here`}: <strong data-testid={`${testId}-role`}>{role}</strong>.
         </p>
       )}
+      {hides && <p data-testid={`${testId}-hides`}>{hides}</p>}
       {noAccess && (
         <p className="warn-note" data-testid={`${testId}-none`}>
           {noAccess}

@@ -5,6 +5,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import { roleCannotSee } from "../../../src/shared/hidingWords";
 import { accessChange, hubChangeLines, whatCanDo, type RoleLabel } from "../../../src/shared/roleWords";
 import { api } from "../api";
 import { confirmDialog } from "../common/dialogs";
@@ -576,7 +577,7 @@ function CanDialog({ hub, list, person, onClose }: { hub: HubInfo; list: PeopleL
         <>
           {(() => {
             const w = whatCanDo(person.access[i].role, got, person.hub, { readOnlyServer: hub.readOnly });
-            return <HeldList held={w} role={w.role?.name ?? null} noAccess={w.noAccess} who={who} />;
+            return <HeldList held={w} role={w.role?.name ?? null} noAccess={w.noAccess} hides={w.role?.cannotSee ? roleCannotSee(w.role.cannotSee) : null} who={who} />;
           })()}
           {!person.hub && <p className="muted small">Hub permissions are shown to people who hold the hub permission hub.admin.</p>}
         </>

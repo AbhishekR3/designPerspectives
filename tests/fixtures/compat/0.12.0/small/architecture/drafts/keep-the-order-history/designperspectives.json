@@ -1,0 +1,109 @@
+{
+  "version": 1,
+  "tagGroups": [],
+  "characteristics": [
+    {
+      "name": "Scalability",
+      "description": "Keeps working as the number of users or requests grows."
+    },
+    {
+      "name": "Elasticity",
+      "description": "Copes with sudden bursts of load."
+    },
+    {
+      "name": "Performance",
+      "description": "Response time and throughput."
+    },
+    {
+      "name": "Availability",
+      "description": "Share of time the system is up and usable."
+    },
+    {
+      "name": "Fault tolerance",
+      "description": "Keeps working when part of it fails."
+    },
+    {
+      "name": "Deployability",
+      "description": "How easy, frequent and low-risk deployments are."
+    },
+    {
+      "name": "Testability",
+      "description": "How completely and easily it can be tested."
+    },
+    {
+      "name": "Maintainability",
+      "description": "How easy it is to change and enhance."
+    },
+    {
+      "name": "Evolvability",
+      "description": "How well it accommodates new requirements over time."
+    },
+    {
+      "name": "Modularity",
+      "description": "How well it is divided into independent parts."
+    },
+    {
+      "name": "Security",
+      "description": "Protection of data and functions from misuse."
+    },
+    {
+      "name": "Simplicity",
+      "description": "How easy it is to understand."
+    },
+    {
+      "name": "Extensibility",
+      "description": "How easily new behaviour is added.",
+      "category": "quality",
+      "measure": "Days to add a new kind of order."
+    }
+  ],
+  "lenses": [
+    {
+      "id": "growth",
+      "name": "Growth",
+      "visibleLevels": [
+        "landscape",
+        "context",
+        "container",
+        "component"
+      ],
+      "defaultOverlay": "@gap:Scalability",
+      "hiddenTagGroups": [],
+      "visibleSections": [
+        "technology",
+        "characteristics",
+        "cost",
+        "details",
+        "notes",
+        "tradeoffs",
+        "usage",
+        "sensitive",
+        "code"
+      ],
+      "showTechnology": true,
+      "showDescriptions": true
+    }
+  ],
+  "rules": {
+    "presets": [
+      "c4-basics",
+      "structure"
+    ],
+    "overrides": {
+      "labels": {
+        "severity": "info"
+      },
+      "structure/bottleneck": {
+        "params": {
+          "dependents": 6
+        }
+      },
+      "structure/no-decision": {
+        "off": true
+      }
+    }
+  },
+  "xUnknownSidecarField": {
+    "kept": true
+  }
+}

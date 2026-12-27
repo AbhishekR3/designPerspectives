@@ -19,6 +19,9 @@ const listed = (names: readonly string[]): string => (names.length < 3 ? names.j
 /** Who gave the answers the item comes from, where that is someone else than who made the draft. Null: nothing to add. */
 export const answeredText = (item: Pick<ReviewItem, "answeredBy">): string | null => (item.answeredBy?.length ? `Answered by ${listed(item.answeredBy)} in the guided import.` : null);
 
+/** Beside a note to BMO: `importFeedback` (src/assistant/importTasks.ts) reads it from the review, which goes when the draft does. */
+export const NOTE_KEPT = "Kept with this draft: BMO gets it with the next import prompt, so write that prompt before you apply or discard the draft.";
+
 /**
  * The items that change nothing in the draft any more (rejected, undone, or deleted by hand): dp refuses to accept them. Told from what
  * the draft changes against its base, by the same rule as `liveItems` in src/import/review.ts. `decisions`: the draft's own.

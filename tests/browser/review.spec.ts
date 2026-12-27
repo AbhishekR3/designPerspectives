@@ -574,6 +574,8 @@ async function expectReadOnly(page: Page, made: { id: string; row: string }, why
   await expect(page.getByRole("heading", { level: 1, name: "Ask BMO about a part" })).toBeVisible();
   await expect(page.getByTestId("review-ask-bmo")).toBeVisible();
   await expect(page.getByTestId("review-start")).toHaveCount(0);
+  // It asks about problems and decisions. Findings and rules are for the rows of a started review.
+  await expect(page.locator(".dreview-part h2")).toHaveText(["Design review list", "Reference notes", "Decisions"]);
 }
 
 test.describe("a read-only server", () => {

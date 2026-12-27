@@ -4,6 +4,7 @@ import { api, ApiError } from "../api";
 import { useCodeOff } from "../common/codeOff";
 import { errorMessage } from "../common/notify";
 import { applyCommitText, applyingText, applyPreviewCommit, commitSays } from "../common/commitText";
+import { plural } from "../common/plural";
 import { Modal } from "../panels/formParts";
 import { BmoSheet } from "../common/BmoSheet";
 import type { AppState, ApplyPreviewResponse, ApplyResponse, CodingPlan, Conflict, InterviewSection, ReviewState } from "../types";
@@ -243,7 +244,7 @@ export function ApplyDialog({
         )}
         {!withCode && preview && preview.code.length > 0 && (
           <p className="muted small" data-testid="apply-code-dropped">
-            The {preview.code.length} planned code edit{preview.code.length === 1 ? "" : "s"} will not be written. They are removed with the draft when it is applied.
+            The {plural(preview.code.length, "planned code edit")} will not be written. {preview.code.length === 1 ? "It is" : "They are"} removed with the draft when it is applied.
           </p>
         )}
         {branch && preview && preview.code.length > 0 && (
@@ -469,7 +470,15 @@ export function PlanDialog({ state, draftId, onClose, onSaved }: { state: AppSta
     <Modal title={`Coding plan: ${draft?.title ?? draftId}`} onClose={onClose} wide>
       <p className="muted small">
         What the code has to do for this draft. Steps with a code path or an import between mapped objects are checked against the code; the rest are checked by hand. Write the code on a branch, check
-        progress here or with <code>dp plan {draftId} --against &lt;branch&gt;</code>, then apply the draft.
+        progress here
+        {/* The ID of a draft that this person sees a part of is a stand-in, which the command does not know. */}
+        {!draft?.partial && (
+          <>
+            {" "}
+            or with <code>dp plan {draftId} --against &lt;branch&gt;</code>
+          </>
+        )}
+        , then apply the draft.
       </p>
       <div className="row plan-controls">
         <label className="field inline">

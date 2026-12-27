@@ -32,8 +32,8 @@ import type { CodePlace } from "./codeFiles.js";
 import { ModelError } from "./modelEdits.js";
 import { emptySidecar, NEW_PROJECT_CHARACTERISTICS, parseSidecar, sidecarData, type Sidecar } from "./designPerspectivesFile.js";
 import { addedErrors, errors } from "./validate.js";
-import { dumpWorkspace, emptyWorkspace, readWorkspace, type Workspace } from "./workspace.js";
-import type { Decision } from "../shared/types.js";
+import { dumpWorkspace, emptyWorkspace, parseWorkspace, UnreadableFile, type Workspace } from "./workspace.js";
+import type { Decision, LostApply } from "../shared/types.js";
 
 export const ARCH_DIR = "architecture";
 export const WORKSPACE_FILE = "workspace.json";
@@ -90,6 +90,8 @@ export interface StepEffect {
   done?(way: StepWay): void;
   /** What the step did beside the model, for the answer of undo and redo; asked for last. */
   report?(way: StepWay): unknown;
+  /** Asks for the folder where a person finds what the step took away (".dp/trash/apply-3"; null: gone by now), without holding the step. Undefined: there never was one. */
+  copyPlace?(): (() => string | null) | undefined;
   /** The stored attachments that the versions and records it holds refer to: no removal may touch them (attachmentRefs.ts). */
   hashes?(): Iterable<string>;
 }
@@ -110,6 +112,23 @@ function stampOf(file: string): string {
     return `${s.mtimeNs}:${s.size}`;
   } catch {
     return "-";
+  }
+}
+
+/** A file of the model. `shown`: what a message calls it, which is never where the project lies on this computer. */
+function readFrom<T>(file: string, shown: string, parse: (text: string) => T): T {
+  let text: string;
+  try {
+    text = fs.readFileSync(file, "utf-8");
+  } catch (e) {
+    const { code } = e as NodeJS.ErrnoException;
+    if (code === "ENOENT") throw e;
+    throw new UnreadableFile(`dp cannot read ${shown}: ${code === "EACCES" || code === "EPERM" ? "the person dp runs as may not open it" : `it does not open (${code})`}.`, { cause: e });
+  }
+  try {
+    return parse(text);
+  } catch (e) {
+    throw new UnreadableFile(`dp cannot read ${shown}: ${(e as Error).message} Put this right in a text editor or with git first.`, { cause: e });
   }
 }
 
@@ -186,8 +205,9 @@ export class FileSnapshot implements ModelSource {
     const now = `${stampOf(this.wsPath)}|${stampOf(this.scPath)}|${decisionsStamp(this.dir)}`;
     if (now === this.stamp) return false;
     if (!fs.existsSync(this.wsPath)) throw new NotFound("This draft has no copy of main as it was when the draft was started (its base folder).");
-    this.workspace = readWorkspace(this.wsPath);
-    this.sidecar = fs.existsSync(this.scPath) ? parseSidecar(fs.readFileSync(this.scPath, "utf-8")) : emptySidecar();
+    const from = "in this draft's copy of main (its base folder)";
+    this.workspace = readFrom(this.wsPath, `${WORKSPACE_FILE} ${from}`, parseWorkspace);
+    this.sidecar = fs.existsSync(this.scPath) ? readFrom(this.scPath, `${SIDECAR_FILE} ${from}`, parseSidecar) : emptySidecar();
     this.decisions = readDecisions(this.dir);
     this.loadErrors = errors(this.workspace, this.sidecar, this.decisions);
     this.stamp = now;
@@ -215,6 +235,8 @@ export class Project implements ModelSource {
   loadErrors: string[] = [];
   undoStack: Step[] = [];
   redoStack: Step[] = [];
+  /** The last apply that could be undone until files changed outside dp ended the history. Null: there was none since this project was opened. */
+  lostApply: (Omit<LostApply, "copy"> & { copy(): string | null }) | null = null;
   /** Called at the end of every write a person makes (an edit that is an undo step, an undo, a redo, an update from main, a partial apply). Only `Drafts.get` sets it, to note who changed a draft (DRF-03). It must not throw. */
   onWrite?: () => void;
   revision = "";
@@ -254,12 +276,15 @@ export class Project implements ModelSource {
       throw new NotFound(isMain ? `No ${path.relative(this.root, this.wsPath) || WORKSPACE_FILE} in ${this.root}` : `The model of this draft is gone (${WORKSPACE_FILE} in its folder).`);
     }
     const stamp = this.fileStamp(); // before the files are read: what another program writes meanwhile is then found by the next look
-    this.workspace = readWorkspace(this.wsPath);
-    this.sidecar = fs.existsSync(this.scPath) ? parseSidecar(fs.readFileSync(this.scPath, "utf-8")) : emptySidecar();
+    this.workspace = readFrom(this.wsPath, path.relative(this.root, this.wsPath), parseWorkspace);
+    this.sidecar = fs.existsSync(this.scPath) ? readFrom(this.scPath, path.relative(this.root, this.scPath), parseSidecar) : emptySidecar();
     this.decisions = readDecisions(this.dir);
     this.loadErrors = errors(this.workspace, this.sidecar, this.decisions);
     this.stamp = stamp;
     this.revision = nextRevision();
+    const applies = this.undoStack.flatMap((s) => (s[3]?.kind === "apply" ? [s[3]] : []));
+    const last = applies.at(-1);
+    if (last) this.lostApply = { what: last.what ?? "the apply of a draft", before: applies.length - 1, copy: last.copyPlace?.() ?? (() => null), at: Date.now() };
     this.undoStack = [];
     this.redoStack = [];
   }

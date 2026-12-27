@@ -128,7 +128,7 @@ import { authorLookupFromFiles, commentItems, MAX_PICKED_THREADS, rolesItem, typ
 import { attachedFiles, localFileName, PICK_DIRECT_ONLY, PICK_NOT_ATTACHED, PICK_NOT_HERE, type AttachmentReader, type PickedFile } from "./packAttachments.js";
 import { checkPaste, pasteExpectedOf, replyProblemText, type PasteCheck } from "./pasteCheck.js";
 import { diagramStickyItems, noteItems, objectStickyItems, objectWords } from "./packNotes.js";
-import { accessPhrase, asLines, changesText, conditionPhrase, diagramText, modelText, objectText, overviewText, parentChain, unlabelledRelationships } from "./modelText.js";
+import { accessPhrase, asLines, changesText, conditionPhrase, diagramText, modelText, objectText, overviewText, ownerWords, parentChain, unlabelledRelationships } from "./modelText.js";
 import { fileGate, searchGate, withoutGlob } from "./fileGate.js";
 import { keyCodeBlockText } from "./keyCodeProposals.js";
 import { noteKey, templateFor, TEMPLATES, type BlockName, type Template, type Variant } from "./prompts.js";
@@ -1632,7 +1632,12 @@ function reviewPart(env: BmoEnv, sel: Selectors, sections: readonly string[]): R
   const given = [sel.element, sel.diagram, sel.refs, sel.changes].filter((x) => x !== undefined).length;
   if (given !== 1) throw new ModelError(`${given ? "Choose one part of the design" : "Say which part of the design to look at"}: ${ONE_PART}. ${PART_BY_PART}`);
 
-  const whole = (id: string): PackItem => modelItem(`object:${id}`, `the details of ${id}`, objectText(ws, sc, id, SECTIONS), [id]);
+  /** The text of an element that has no owner of its own, with whose it counts as: without that line nothing tells "nobody" from "not told". */
+  const owned = (id: string, text: string): string => {
+    const owner = elementSummary(idx, id).owner.trim() ? "" : ownerWords(idx, id);
+    return owner ? `${text.trimEnd()}\nOwner: ${owner}\n` : text;
+  };
+  const whole = (id: string): PackItem => modelItem(`object:${id}`, `the details of ${id}`, owned(id, objectText(ws, sc, id, SECTIONS)), [id]);
   const details = (id: string): PackItem[] => {
     const text = objectText(ws, sc, id, SECTIONS, "details");
     return text ? [modelItem(`object:${id}`, `the details of ${id}`, text, [id])] : [];
@@ -1649,7 +1654,7 @@ function reviewPart(env: BmoEnv, sel: Selectors, sections: readonly string[]): R
 
   const ofElement = (scope: ReviewScope, id: string): ReviewPart => {
     const [, ...inside] = scope.elements;
-    const text = inside.length ? `${objectText(ws, sc, id, sections, "fields")}\n${modelText(ws, sc, { root: id, access: true })}` : askElementText(src, id, sections);
+    const text = inside.length ? `${owned(id, objectText(ws, sc, id, sections, "fields"))}\n${modelText(ws, sc, { root: id, access: true })}` : owned(id, askElementText(src, id, sections));
     // The text of an element with nothing inside it lists its lines without their technology.
     return { scope, subject: [modelItem("subject", "the subject", text, [id])], objects: [...inside.flatMap(details), ...(inside.length ? lineDetails(scope.lines) : scope.lines.map(line))] };
   };
@@ -1661,7 +1666,7 @@ function reviewPart(env: BmoEnv, sel: Selectors, sections: readonly string[]): R
     });
     return {
       scope,
-      subject: refs.map((id) => modelItem(`subject:${id}`, `the selected ${id}`, idx.elements.has(id) ? askElementText(src, id, SECTIONS) : askRelationshipText(src, id, SECTIONS), [id])),
+      subject: refs.map((id) => modelItem(`subject:${id}`, `the selected ${id}`, idx.elements.has(id) ? owned(id, askElementText(src, id, SECTIONS)) : askRelationshipText(src, id, SECTIONS), [id])),
       objects: [...scope.elements, ...new Set(ends)].filter((id) => !mine.has(id) && mine.add(id)).map(whole),
     };
   };
@@ -1684,7 +1689,7 @@ function reviewPart(env: BmoEnv, sel: Selectors, sections: readonly string[]): R
     const scope = diagramScope(idx, d);
     return {
       scope,
-      subject: [modelItem("subject", "the subject", diagramText(d, { sections: ["code"] }, ws))],
+      subject: [modelItem("subject", "the subject", diagramText(d, { sections: ["code"], owners: true }, ws))],
       objects: [...scope.elements.flatMap(details), ...lineDetails(d.edges.filter((e) => !e.derived && !e.ghost).flatMap((e) => e.relationshipIds))],
       people: diagramPeople(d),
       leftOut: flowLeftOut(d),

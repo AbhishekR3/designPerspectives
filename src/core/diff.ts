@@ -20,7 +20,7 @@ import { readFiles, sha1, type CodeSource } from "./codeFiles.js";
 import { diagram as staticDiagram, drawnInMap, findView, homeKey, keyFor, parseKey, titleOf, validRef } from "./diagrams.js";
 import { flowDiagram, listFlows } from "./flows.js";
 import { ImportReader } from "./importReader.js";
-import { attachmentsOf, buildIndex, CODE_KEY, elementSummary, getJson, relationshipSummary, type Index } from "./modelEdits.js";
+import { attachmentsOf, buildIndex, CODE_KEY, elementSummary, getJson, pathsCover, relationshipSummary, type Index } from "./modelEdits.js";
 import type { Sidecar } from "./designPerspectivesFile.js";
 import { canon, comparedRatings, flatten, isLayoutUnit, onlyRatersDiffer, PROJECT_HOLDER, sameUnit, stickyExcerpt, unitLabel, type Unit, type Units } from "./modelUnits.js";
 import type { StoredSticky } from "./stickyData.js";
@@ -357,7 +357,7 @@ export function diffModels(before: Snapshot, after: Snapshot, against: string, c
 
   const all = [...elements, ...relationships, ...flows, ...decisions, ...settings, ...stickies, ...acks];
   const count = (c: string) => all.filter((x) => x.change === c).length;
-  const codeFiles = new Set(codeChanges.flatMap((c) => c.files.map((f) => f.path)));
+  const codeFiles = new Set(codeChanges.flatMap((c) => c.files.filter((f) => !f.mapping || f.edited).map((f) => f.path)));
   return {
     against,
     elements,
@@ -611,8 +611,9 @@ export function diffCode(ia: Index, ib: Index, code: CodePair): CodeChange[] {
   // The files both versions have, read in one batch each (one process at a git version, not one per file). A file it gives no text for is read alone.
   const both = new Set<string>();
   for (const { fa, fb } of mapped) {
-    const before = new Set(fa);
-    for (const f of fb) if (before.has(f)) both.add(f);
+    const [before, after] = [new Set(fa), new Set(fb)];
+    for (const f of fb) if (before.has(f) || code.before.kind(f) === "file") both.add(f);
+    for (const f of fa) if (!after.has(f) && code.after.kind(f) === "file") both.add(f);
   }
   const fill = (src: CodeSource, cache: Map<string, string | null>) => {
     for (const [f, t] of readFiles(src, [...both])) if (t !== null) cache.set(f, sha1(t));
@@ -626,11 +627,18 @@ export function diffCode(ia: Index, ib: Index, code: CodePair): CodeChange[] {
     const sb = new Set(fb);
     for (const f of [...fa, ...fb]) covered.add(f);
     const files: CodeChange["files"] = [];
+    const edited = (f: string): boolean => hash(code.before, hashA, f) !== hash(code.after, hashB, f);
+    /** A file that only one side lists. Where the other has it too and its paths lead there, it is past the most files that are listed. */
+    const oneSided = (f: string, change: "added" | "removed", there: string[]): void => {
+      if (!both.has(f)) files.push({ path: f, change });
+      else if (!pathsCover(there, f)) files.push({ path: f, change, mapping: true, ...(edited(f) ? { edited: true } : {}) });
+      else if (edited(f)) files.push({ path: f, change: "changed" });
+    };
     for (const f of fb) {
-      if (!sa.has(f)) files.push({ path: f, change: "added" });
-      else if (hash(code.before, hashA, f) !== hash(code.after, hashB, f)) files.push({ path: f, change: "changed" });
+      if (!sa.has(f)) oneSided(f, "added", o.a);
+      else if (edited(f)) files.push({ path: f, change: "changed" });
     }
-    for (const f of fa) if (!sb.has(f)) files.push({ path: f, change: "removed" });
+    for (const f of fa) if (!sb.has(f)) oneSided(f, "removed", o.b);
     const key = (e: [string, string]) => `${e[0]}\u0000${e[1]}`;
     const ea = new Map(importsAmong(readA, fa).map((e) => [key(e), e]));
     const eb = new Map(importsAmong(readB, fb).map((e) => [key(e), e]));
@@ -697,11 +705,12 @@ export function compareDiagram(shown: Snapshot, other: Snapshot, key: string, cs
     const ends = importOf(e);
     return ends !== null && lacks.nodes.some((n) => n.id === e.source && !n.ghost) && !isDifference(has, other, ...ends);
   };
-  // On a code diagram, files and imports are compared directly (by path and content).
+  // On a code diagram, files and imports are compared directly (by path and content); its boxes for elements, and its lines to them, as on any diagram.
   if (d?.level === "code" || o?.level === "code") {
+    const files = d?.nodes.filter((n) => n.id.startsWith("file:")) ?? [];
     if (d && o) {
       const before = new Map(o.nodes.map((n) => [n.id, n.contentHash]));
-      for (const n of d.nodes) {
+      for (const n of files) {
         if (!before.has(n.id)) n.change = "added";
         else if (before.get(n.id) !== n.contentHash) n.change = "changed";
       }
@@ -709,14 +718,13 @@ export function compareDiagram(shown: Snapshot, other: Snapshot, key: string, cs
       const oldEnds = new Map(o.edges.map((e) => [e.id, `${e.source}\u0000${e.target}`]));
       for (const e of d.edges) {
         if (!oldEdges.has(e.id)) {
-          if (!unclear(e, o, readShown, readOther)) e.change = "added";
+          if (importOf(e) && !unclear(e, o, readShown, readOther)) e.change = "added";
         } else if (oldEnds.get(e.id) !== `${e.source}\u0000${e.target}`) e.change = "changed"; // a relationship line now ends at another file
       }
     } else if (d) {
-      for (const n of d.nodes) n.change = "added";
-      for (const e of d.edges) e.change = "added";
+      for (const n of files) n.change = "added";
+      for (const e of d.edges) if (importOf(e)) e.change = "added";
     }
-    for (const id of [...changes.keys()]) changes.delete(id);
   }
 
   if (!d) {
@@ -735,7 +743,8 @@ export function compareDiagram(shown: Snapshot, other: Snapshot, key: string, cs
   const otherEdges = new Map((o?.edges ?? []).map((e) => [e.id, e]));
   for (const e of d.edges) {
     if (e.change) continue;
-    const c = edgeChange(e, otherEdges.get(e.id), changes, o !== null);
+    // A line of the model that the other version's code diagram does not show is new only when the model says so: there it had no file, or no code to read.
+    const c = edgeChange(e, otherEdges.get(e.id), changes, o !== null && d.level !== "code");
     if (c) e.change = c;
   }
 

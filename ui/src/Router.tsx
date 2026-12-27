@@ -7,7 +7,7 @@
  * An empty hash opens the home page in a hub and the diagrams of a single project, as before.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import App from "./App";
 import { api, setProject } from "./api";
 import { isExport } from "./exportMode";
@@ -71,8 +71,15 @@ export function Root({ onSignOut }: { onSignOut(): void }) {
     };
   }, []);
 
-  // Hub-wide reference notes exist only in a hub; one project keeps its notes on its own page.
   const rawPage = pageOf(hash);
+  // The same when the home page opens: its cards say from this list whether a project has its code folder.
+  const shownBefore = useRef(rawPage);
+  useEffect(() => {
+    if (isHubMode && rawPage === "home" && shownBefore.current !== "home") void refresh(true);
+    shownBefore.current = rawPage;
+  }, [rawPage, refresh, isHubMode]);
+
+  // Hub-wide reference notes exist only in a hub; one project keeps its notes on its own page.
   const page = rawPage === "reference" && hub && hub.mode !== "hub" ? null : rawPage;
   const h = fromHash();
   const isHub = hub?.mode === "hub";

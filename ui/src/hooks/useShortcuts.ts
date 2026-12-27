@@ -2,7 +2,7 @@ import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction }
 import type { CanvasHandle, ContextTarget } from "../canvas/Canvas";
 import type { NodeActions } from "../canvas/BoxesAndLines";
 import { selectedNodeIds, type AppState, type Diagram, type Pt, type Selection } from "../types";
-import { dialogOpen, isTyping, plainInput, undoBlocked } from "../panels/formParts";
+import { dialogOpen, isTyping, plainInput, savedField, undoBlocked } from "../panels/formParts";
 import { diagramEditable, relationshipToDelete } from "../contextMenus";
 import { unsavedMessages } from "../common/unsavedRegistry";
 
@@ -71,9 +71,10 @@ export function useShortcuts(p: {
     const onKey = (e: KeyboardEvent) => {
       if (undoBlocked()) return;
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
-      // A check box or a choice that saved at once still has the focus and no undo of its own: the key takes that change back. Not in a
-      // form with a Save button: there the last change is not in the model yet, and the key would undo one the person does not see.
-      if (isTyping(e.target) && !((plainInput(e.target) || e.target instanceof HTMLSelectElement) && unsavedMessages().length === 0)) return;
+      // A check box or a choice that saved at once still has the focus and no undo of its own: the key takes that change back, as it does in
+      // a number field that saved on Enter. Not in a form with a Save button: there the last change is not in the model yet, and the key
+      // would undo one the person does not see.
+      if (isTyping(e.target) && !((plainInput(e.target) || savedField(e.target) || e.target instanceof HTMLSelectElement) && unsavedMessages().length === 0)) return;
       if (!state || !diagramEditable(state, diagram)) return;
       const k = e.key.toLowerCase();
       if (k === "z" && !e.shiftKey) doHistory("undo");

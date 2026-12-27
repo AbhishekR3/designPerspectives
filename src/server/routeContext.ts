@@ -236,6 +236,8 @@ export function state(
     styles: Object.fromEntries(Object.entries(sc.styles).map(([k, v]) => [k, styleData(v) as Style])),
     canUndo: steps("undo", editable?.undoStack),
     canRedo: steps("redo", editable?.redoStack),
+    // Not for a person with a rule: it can have been about a part they cannot see.
+    ...(!sight && src === project && can.applyDraft && project.lostApply ? { lostApply: { ...project.lostApply, copy: project.lostApply.copy() } } : {}),
     ...shownCodeRoot(project, access),
     sections: [...SECTIONS],
     readOnly: !can.editThis,
@@ -401,8 +403,8 @@ export interface AppOptions {
 
 /** What of a hub one git repository holds: a push sends all of it. */
 export interface InRepository {
-  /** The projects, the catalog included, in the hub's order. */
-  projects: { id: string; root: string }[];
+  /** The projects, the catalog included, in the hub's order. `name`: as the pages of the hub say it, or the ID where `hub.json` has none. */
+  projects: { id: string; name: string; root: string }[];
   /** The hub's own folder too, with its list of projects. */
   hub: boolean;
 }
@@ -662,7 +664,8 @@ export function createContext(root: string, opts: AppOptions = {}): Ctx {
     if (sight) read(() => project.reloadIfChanged());
     const ref = onDisk(header("x-dp-model") ?? "main");
     const [s, title, code] = read(() => resolve(ref, dots, sight, person));
-    read(() => s.reloadIfChanged());
+    // Signing in needs no model, and a file that dp cannot read is explained to whoever may read it, by the first request after that.
+    if (!open) read(() => s.reloadIfChanged());
     const compared = header("x-dp-compare");
     const against = compared === null ? null : onDisk(compared);
     const [cmp, cmpTitle, cmpCode] = against ? read(() => resolveCompare(ref, against, dots, sight, person)) : [null, null, null];

@@ -1,7 +1,7 @@
 /** Committing the model folder (DRF-07) in words: the panel on the History page, the Apply dialog and the undo notice. Pure. */
 
 import { alsoSaid, doneText } from "../../../src/shared/commitWords.js";
-import type { ApplyPreviewResponse, CommitAnswer, CommitFile, CommitText, GitProgram } from "../../../src/shared/types.js";
+import type { ApplyPreviewResponse, CommitAnswer, CommitFile, CommitText, GitProgram, HistoryList } from "../../../src/shared/types.js";
 
 // What dp says of a commit itself is shared with `dp commit`.
 export { alsoSaid, besideText, committedText, committerText, doneText, missingText, ON_APPLY_IGNORED, unsureText } from "../../../src/shared/commitWords.js";
@@ -11,6 +11,15 @@ export const SUBJECT_MAX = 72;
 
 /** A commit's short name, as `git log --oneline` shows it. */
 const short = (sha: string): string => sha.slice(0, 7);
+
+type Waiting = HistoryList["projects"][number];
+/** Whether the model itself has changes that are not committed. */
+export const modelChanged = ({ uncommitted: u }: Waiting): boolean => !!u && u.added + u.changed + u.removed > 0;
+/** Whether History has a box about committing this project. A first commit is offered wherever it waits. With one project shown (`alone`) there is a box without model changes too: comments or drafts may be waiting. */
+export const hasCommitBox = (p: Waiting, alone: boolean): boolean => modelChanged(p) || (p.git && p.mayCommit && (p.noCommitYet || alone));
+/** Said once below the boxes when a project that the person may commit has none: the boxes, shown for changes to a model, say nothing of the rest. */
+export const MAY_WAIT = "Only changes to the models show here. Choose one project to commit what else may wait there: comments, layout or drafts.";
+export const mayWaitUnseen = (projects: readonly Waiting[]): boolean => projects.some((p) => p.git && p.mayCommit && !hasCommitBox(p, projects.length === 1));
 
 /** What became of the commit made when a draft was applied. A refusal never undoes the apply, so it says so first. "unclear": nobody knows whether dp committed it. */
 export const applyCommitText = (a: CommitAnswer): string =>
@@ -64,8 +73,9 @@ export const programText = (p: GitProgram): string => `${p.kind === "hook" ? "Ho
 
 export const PROGRAMS_INTRO =
   "This repository names programs that git would start on the computer that runs dp. dp commits only after somebody there has accepted them, and asks again when they change.";
-export const PROGRAMS_SCRIPTS = "Scripts inside the project that a hook calls are not covered by this.";
-/** The people an OK for commits made here only leaves out. */
-export const PROGRAMS_OTHERS = "asked for from another computer, or by someone without the permission to run the hub";
+/** One OK holds for both, in whichever dialog it is given. */
+export const PROGRAMS_HOLDS = "One OK holds for commits and pushes. Scripts inside the project that a hook calls are not covered by it.";
+/** What an OK for what is asked for here only leaves out. */
+export const PROGRAMS_OTHERS = "commits and pushes asked for from another computer, or by someone without the permission to run the hub";
 export const PROGRAMS_ELSEWHERE_RISK = "Hooks run files of the project, and people who plan code changes in drafts can change those files.";
 export const PROGRAMS_SOMEONE_ELSE = "Someone with the permission to run the hub must accept them on the computer that runs dp, or with `dp commit --accept-programs` there.";

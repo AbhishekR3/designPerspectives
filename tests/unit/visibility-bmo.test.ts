@@ -583,7 +583,9 @@ describe("the routes a prompt can take", () => {
     setHubPermissions(usersPath(dir), "gina", ["bmo.settings"], projectScopes([{ id: null, root: dir }]));
     const tester = await as("gina");
     expect(await ok(tester.post("/api/bmo/test", { route: "command" }))).toEqual({ route: "command", result: "refused", reason: NEEDS_WHOLE });
-    expect(await ok(tester.get("/api/bmo"))).toMatchObject({ canAdmin: false, settings: null });
+    // The status says that it is not the permission that is missing.
+    expect(await ok(tester.get("/api/bmo"))).toMatchObject({ canAdmin: false, partial: true, settings: null });
+    expect(await ok(ada.get("/api/bmo"))).not.toHaveProperty("partial");
     refused(await tester.put("/api/bmo/settings", { enabled: false }), 403, NEEDS_WHOLE);
     expect(fs.existsSync(ran)).toBe(false);
   });
@@ -683,8 +685,10 @@ describe("in a hub", () => {
     const c = new Client("", {}, createHubApp(dir, { bmoBackend: fakeBackend({}) }).app);
     const [ada, gina] = [await c.as("ada"), await c.as("gina")];
 
-    expect(await ok(ada.get("/api/bmo"))).toMatchObject({ canAdmin: true, settings: { model: "m" } });
-    expect(await ok(gina.get("/api/bmo"))).toMatchObject({ canAdmin: false, settings: null });
+    const whole = await ok(ada.get("/api/bmo"));
+    expect(whole).toMatchObject({ canAdmin: true, settings: { model: "m" } });
+    expect(whole).not.toHaveProperty("partial");
+    expect(await ok(gina.get("/api/bmo"))).toMatchObject({ canAdmin: false, partial: true, settings: null });
     refused(await gina.put("/api/bmo/settings", { enabled: false }), 403, NEEDS_WHOLE);
     expect(await ok(gina.post("/api/bmo/test", { route: "command" }))).toMatchObject({ result: "refused", reason: NEEDS_WHOLE });
     expect((await ok(ada.post("/api/bmo/test", { route: "command" }))).reason).not.toBe(NEEDS_WHOLE);
@@ -699,7 +703,12 @@ describe("in a hub", () => {
 
     // While the roles of a project cannot be read, nobody can tell who has a rule there: it counts as one.
     fs.writeFileSync(path.join(dir, "shop", ".dp", "roles-accepted.json"), "{");
-    expect(await ok(gina.get("/api/bmo"))).toMatchObject({ canAdmin: false, settings: null });
+    // It says nothing about these two people, though, so neither is told that they see a part only.
+    for (const who of [gina, ada]) {
+      const status = await ok(who.get("/api/bmo"));
+      expect(status).toMatchObject({ canAdmin: false, settings: null });
+      expect(status).not.toHaveProperty("partial");
+    }
     refused(await gina.put("/api/bmo/settings", { enabled: false }), 403, NEEDS_WHOLE);
     expect(fs.readFileSync(path.join(dir, ".dp", "bmo.json"), "utf-8")).toBe(settings);
   });
@@ -739,6 +748,7 @@ describe("in a hub, from a project where the person sees everything", () => {
       routeReady: { ok: false, reason: NEEDS_WHOLE },
       canRun: { ok: false, reason: NEEDS_WHOLE },
       canAdmin: false,
+      partial: true,
       settings: null,
     });
     expect((await ada.post("/api/bmo/preview", ask)).status).toBe(200);

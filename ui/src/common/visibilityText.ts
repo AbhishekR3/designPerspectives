@@ -1,6 +1,7 @@
 // Who sees a thing, in words (SEC-08): one of three states, worked out from what the server says and from nothing else. The one place of
 // these sentences, so that the element panel, a comment, BMO's preview and the Roles tab say the same. Pure, tested without a page.
 
+import { NEEDS_WHOLE } from "../../../src/shared/hidingWords.js";
 import type { AppState, RoleDef, SeenBy } from "../../../src/shared/types.js";
 
 /** What the symbol says: the state, and the sentence of its tooltip, which a screen reader hears too. */
@@ -54,3 +55,15 @@ export function listSeen(roles: readonly Pick<RoleDef, "name" | "permissions" | 
   const all = roles.filter((r) => r.permissions.includes("open") && !r.cannotSee.length).map((r) => r.name);
   return { state: "some", words: all.length ? `Only some roles can see this. The roles with no list see it: ${all.join(", ")}` : "Every role that opens this project has a list" };
 }
+
+/** Why a person cannot change `what` ("the BMO settings") with `BmoStatus.canAdmin` false. `partial`, from the same answer: the permission would not help them, as the server says too. */
+export const settingsNeed = (what: string, partial: boolean): string => (partial ? NEEDS_WHOLE : `Changing ${what} needs the bmo.settings permission.`);
+
+/**
+ * What the Shared catalog page says where it lists nothing: the projects that use an element, the shared elements, the data (null: the page's
+ * own words, on how to add some). A person who sees a part only (`SharedUsage.partial`) is never told that there is none.
+ */
+export const catalogNone = (partial: boolean): { projects: string; elements: string; data: string | null } =>
+  partial
+    ? { projects: "No project that you can see", elements: "No shared element that you can see.", data: "No data that you can see." }
+    : { projects: "No project yet", elements: "The catalog is empty. Open it and add the systems, databases and people several projects share.", data: null };

@@ -753,6 +753,8 @@ describe("the home page", () => {
     const usage = await gina.get("/api/catalog/usage");
     expect(usage.status).toBe(200);
     saysNothing(usage.text);
+    expect(usage.json().partial).toBe(true);
+    expect(await ok(ada.get("/api/catalog/usage"))).not.toHaveProperty("partial");
   });
 
   it("the last commit of a card has a fixed text when it touches a part hidden from them in any project, also on the card of another project", async () => {
@@ -849,6 +851,27 @@ describe("the shared catalog", () => {
     expect(await updated(gina)).toEqual(["other"]);
   });
 
+  it("says that it is of the visible parts, and so do its totals on the home page, whether or not anything is left out", async () => {
+    const said = async (who: Client) => [(await ok(who.get("/api/catalog/usage"))).partial, (await ok(who.get("/api/home"))).shared.partial];
+    for (const at of ["shop", "catalog"]) {
+      const p = await hub([at]);
+      const { dir, ada, gina, on } = p;
+      expect([await said(ada), await said(gina)], at).toEqual([
+        [undefined, undefined],
+        [true, true],
+      ]);
+      await linkAll(p);
+      await ok(on(ada, "shop").patch("/api/elements/vault-service", { tags: { Access: "Secret" } }));
+      expect([await said(ada), await said(gina)], at).toEqual([
+        [undefined, undefined],
+        [true, true],
+      ]);
+      // A project that they may not open says nothing of them.
+      setRole(usersPath(dir), "gina", "none", at, projectScopes(servedProjects(dir)));
+      expect(await said(await new Client("", {}, createHubApp(dir).app).as("gina")), at).toEqual([undefined, undefined]);
+    }
+  });
+
   it("nothing is said of data that only a hidden entry lists; of data that nobody lists it is", async () => {
     const p = await hub(["catalog"]);
     const { ada, gina, on } = p;
@@ -872,7 +895,9 @@ describe("the shared catalog", () => {
     fs.writeFileSync(path.join(dir, "catalog", ".dp", "roles-accepted.json"), "{");
     const r = await gina.get("/api/catalog");
     expect(r.status).toBe(403);
-    expect(await ok(gina.get("/api/catalog/usage"))).toMatchObject({ elements: [], missing: [], unknown: [] });
+    const usage = await ok(gina.get("/api/catalog/usage"));
+    expect(usage).toMatchObject({ elements: [], missing: [], unknown: [] });
+    expect(usage).not.toHaveProperty("partial"); // whether this person has a rule there is what nobody can tell
     expect((await on(gina, "other").post("/api/elements/from-catalog", { catalogId: "vault-service" })).status).toBe(422);
   });
 

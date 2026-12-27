@@ -32,7 +32,7 @@ import { Words } from "./PeopleTab";
 import { ProgramsBlock } from "./ProgramsBlock";
 import type { CommitAnswer, CommitState, CommitText } from "../types";
 
-const PROGRAM_WORDS = { intro: PROGRAMS_INTRO, elsewhere: `Also for commits ${PROGRAMS_OTHERS}`, someoneElse: PROGRAMS_SOMEONE_ELSE };
+const PROGRAM_WORDS = { intro: PROGRAMS_INTRO, someoneElse: PROGRAMS_SOMEONE_ELSE };
 
 /** Why the last press of Commit made none. */
 interface Failure {
@@ -276,7 +276,7 @@ export function CommitPanel({ project, name, onCommitted, onClose }: { project: 
           {programs && !programs.accepted && <ProgramsBlock project={project} programs={programs} words={PROGRAM_WORDS} testId="gitcommit" reload={load} onAccepted={acceptedNow} />}
           {programs?.accepted && programs.canAccept && (
             <SavedSwitch
-              label={`Start this repository's programs also for commits ${PROGRAMS_OTHERS}`}
+              label={`Start this repository's programs also for ${PROGRAMS_OTHERS}`}
               hint={PROGRAMS_ELSEWHERE_RISK}
               on={programs.elsewhere}
               save={(elsewhere) => api.acceptPrograms(project, { hash: programs.hash, elsewhere })}

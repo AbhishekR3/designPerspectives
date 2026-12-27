@@ -60,6 +60,8 @@ export function ReviewStart({ state, scope, onScope, onStart, onOpenReference, c
   const asked = !known || pick ? null : scope;
   /** Only BMO can be asked about what is chosen. */
   const bmoOnly = !!pick || !!component;
+  /** Findings and rules are dp's own checks: only the rows of a started review are made of them. */
+  const withChecks = canStart && !bmoOnly;
   /** The scope of the review on the checklist, which the choices are loaded for. */
   const listed = component ? null : asked;
   const [choices, setChoices] = useState<{ of: string; data: DesignReviewChoices } | null>(null);
@@ -96,7 +98,7 @@ export function ReviewStart({ state, scope, onScope, onStart, onOpenReference, c
   const loading = !error && choices?.of !== of;
   const request = data && picked ? reviewRequest({ ...data, scope: scopeTarget(listed) }, picked) : null;
   // Findings and rules are not offered for a part only BMO looks at.
-  const rows = data && request ? rowsOf(data, bmoOnly ? { ...request, findings: [], rules: [] } : request) : 0;
+  const rows = data && request ? rowsOf(data, withChecks ? request : { ...request, findings: [], rules: [] }) : 0;
   const ready = !loading && !error && !bmoOnly && rows > 0 && rows <= REVIEW_ROWS_MAX;
 
   const problems = data && request ? [...(request.list ? data.list.map((r) => `list:${r.key}`) : []), ...request.notes.map((n) => `note:${n}`)] : [];
@@ -314,7 +316,7 @@ export function ReviewStart({ state, scope, onScope, onStart, onOpenReference, c
             )}
           </Part>
 
-          {!bmoOnly && (
+          {withChecks && (
             <>
               <Part
                 title="Open findings"
@@ -400,7 +402,7 @@ export function ReviewStart({ state, scope, onScope, onStart, onOpenReference, c
           {bmo && (
             <p className="muted" data-testid="review-ask-note">
               {canStart && "Start the review keeps the rows on the checklist, for the team to answer. Ask BMO shows its answer here only: nothing is added to the checklist unless you choose it."}
-              {!bmoOnly && (request.findings.length > 0 || request.rules.length > 0) && ` ${NOT_ASKED}`}
+              {withChecks && (request.findings.length > 0 || request.rules.length > 0) && ` ${NOT_ASKED}`}
             </p>
           )}
 

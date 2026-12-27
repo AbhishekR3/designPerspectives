@@ -554,6 +554,75 @@ test.describe("saving a limit", () => {
     await expect(page.getByTestId("toast-info")).toHaveText("The limit “Others with a line to it, from” is not saved. Correct it, or press Escape in its field.");
   });
 
+  test("Ctrl/Cmd+Z after Enter takes the limit back, and leaving the field saves nothing", async ({ page, server }) => {
+    await openRules(page, BOTTLENECK);
+    const limit = page.getByTestId(LIMIT);
+    const own = await limit.inputValue();
+    let sent = 0;
+    page.on("request", (r) => void (r.url().endsWith("/api/rules-settings") && sent++));
+    await limit.press("ControlOrMeta+a");
+    await limit.pressSequentially("7");
+    await limit.press("ControlOrMeta+z");
+    await expect(limit).toHaveValue(own);
+    await limit.press("ControlOrMeta+a");
+    await limit.pressSequentially("7");
+    await limit.press("Enter");
+    await expect(said(page)).toHaveText("Saved: Others with a line to it, from 7.");
+    await limit.press("ControlOrMeta+z");
+    await expect(limit).toHaveValue(own);
+    await limit.press("Tab");
+    await expect(limit).not.toHaveAttribute("data-unsaved", "true");
+    expect(sent).toBe(1);
+    expect(stored(server).overrides?.[BOTTLENECK]).toBeUndefined();
+  });
+
+  test("a limit's field that saved nothing leaves the change of rules before it alone", async ({ page, server }) => {
+    await openRules(page, BOTTLENECK);
+    const limit = page.getByTestId(LIMIT);
+    const own = await limit.inputValue();
+    await page.getByTestId(`rule-on-${BOTTLENECK}`).click();
+    await expect(said(page)).not.toHaveText("");
+    const before = stored(server);
+    let undone = 0;
+    page.on("request", (r) => void (r.url().endsWith("/api/undo") && undone++));
+    const undo = async () => {
+      await limit.press("ControlOrMeta+z");
+      await page.waitForTimeout(300);
+      expect(undone).toBe(0);
+      expect(stored(server)).toEqual(before);
+    };
+    await limit.click();
+    await undo();
+    await limit.press("ControlOrMeta+a");
+    await limit.pressSequentially("7");
+    await limit.press("Escape");
+    await undo();
+    await limit.press("ControlOrMeta+a");
+    await limit.pressSequentially(own);
+    await limit.press("Enter");
+    await undo();
+  });
+
+  test("a key pressed while a limit is being saved is not lost when the save returns", async ({ page }) => {
+    await openRules(page, BOTTLENECK);
+    let go = (): void => undefined;
+    const held = new Promise<void>((r) => (go = r));
+    await page.route("**/api/rules-settings", async (r) => {
+      await held;
+      await r.continue();
+    });
+    const limit = page.getByTestId(LIMIT);
+    await limit.press("ControlOrMeta+a");
+    await limit.pressSequentially("7");
+    await limit.press("Enter");
+    // Selected while the save is on its way: the answer must not take the selection away.
+    await limit.press("ControlOrMeta+a");
+    go();
+    await expect(said(page)).toHaveText("Saved: Others with a line to it, from 7.");
+    await limit.pressSequentially("9");
+    await expect(limit).toHaveValue("9");
+  });
+
   test("what is typed while a limit is being saved is saved after it once the field is left", async ({ page, server }) => {
     await openRules(page, BOTTLENECK);
     const sent: string[] = [];

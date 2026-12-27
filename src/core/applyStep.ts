@@ -185,6 +185,11 @@ export class AppliedDraft implements StepEffect {
     return copy || (this.job.partial && !this.code.size) ? { undo: "all" } : { undo: "model", undoReason: noCopy };
   }
 
+  copyPlace(): (() => string | null) | undefined {
+    const { copy } = this.state;
+    return copy ? () => (copy.there() ? copy.shown : null) : undefined;
+  }
+
   /** What the apply wrote or removed in `architecture/`, relative to the project folder; a draft that went is its folder. */
   written(): string[] {
     const { main } = this.job;
@@ -396,11 +401,11 @@ export class AppliedDraft implements StepEffect {
     return {
       readMe: [
         `dp (designPerspectives) made this folder when the draft "${job.title}" was applied to the main model. It holds what that apply changed or took away.`,
-        "The Undo button of dp brings it back, as long as dp was not stopped since. Later you can do it by hand: stop dp, then copy what you need to the places named here. They are folders of the project.",
+        "The Undo button of dp brings it back, as long as dp was not stopped and no file of the model was changed outside dp since. Later you can do it by hand: stop dp, then copy what you need to the places named here. They are folders of the project.",
         job.partial
           ? `draft/ holds the files of the draft as they were. The draft itself stayed, with the items that were not accepted: copy these files over the ones in ${draft}/.`
           : `draft/, when it is here, is the draft. To have it back, copy the folder draft/ to ${draft}/.`,
-        `main/ holds the main model as it was. To undo the apply, copy these files over the ones in ${arch}/, and delete the files in ${arch}/decisions/ that are not in main/decisions/.`,
+        `main/ holds the main model as it was. To undo the apply, copy these files over the ones in ${arch}/, and delete the files in ${arch}/decisions/ that are not in main/decisions/. This also takes away everything that changed in the model since the apply, by other people too. Copy draft/ alone to have only the draft back.`,
         ...(code.length
           ? [
               `code/ holds source files as they were, each under a number. The list "code" says which file each one is, in the folder ${job.main.codeRoot}. A file with "before": "not there" and "apply": "written" was made by the apply: delete it to undo that. A file with "apply": "not touched…" holds what someone wrote there since: leave it as it is.`,

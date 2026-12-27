@@ -10,7 +10,7 @@ import { CommentStore, commentsPath } from "../../src/core/comments.js";
 import { createDecision, deleteDecision, updateDecision } from "../../src/core/decisions.js";
 import { setPositions, stickiesOf, syncViews } from "../../src/core/diagrams.js";
 import { Drafts, RebaseConflict, registerDraftHooks } from "../../src/core/drafts.js";
-import { createFlow, listFlows, updateFlow } from "../../src/core/flows.js";
+import { createFlow, deleteFlow, listFlows, updateFlow } from "../../src/core/flows.js";
 import {
   buildIndex,
   createElement,
@@ -985,12 +985,26 @@ describe("what removing something changed elsewhere", () => {
     const r = row(s.drafts.rebasePreview(s.id), "el:api");
     expect(optionOf(r, taken).brings).toContain('2 steps of Flow "Checkout"');
     expect(optionOf(r, taken).drops).toEqual([]);
+    // What the other choice leaves out is the same.
+    expect(optionOf(r, remover).drops).toContain('2 steps of Flow "Checkout"');
     const { preview } = update(s, { "el:api": taken });
     expect(steps(s)).toEqual(WHOLE);
     expect(preview.changes!.flows).toHaveLength(remover === "main" ? 1 : 0); // an apply leaves the flow of a main that kept the box alone
     s.draft.undo();
     update(s, { "el:api": remover });
     expect(steps(s)).toEqual(WHOLE.slice(0, 1));
+  });
+
+  it("of a flow that went whole with main's removals, leaving a box removed names no steps", () => {
+    const s = from(
+      sampled,
+      (ws, sc, decs) => {
+        deleteFlow(ws, FLOW);
+        remove("api")(ws, sc, decs);
+      },
+      describeIt("api"),
+    );
+    expect(optionOf(row(s.drafts.rebasePreview(s.id), "el:api"), "main").drops.filter((x) => x.includes("Flow"))).toEqual([]);
   });
 
   it("the steps come back into a flow that either side changed otherwise", () => {

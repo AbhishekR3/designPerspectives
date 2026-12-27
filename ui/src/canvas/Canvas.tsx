@@ -19,6 +19,7 @@ import {
 import { toPng, toSvg } from "html-to-image";
 import { isExport } from "../exportMode";
 import { canvasInsets } from "./coveredEdges";
+import { viewToShow } from "./viewToShow";
 import { isMac } from "./ContextMenu";
 import { autoLine, stageAccent } from "../lineColours";
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
@@ -157,6 +158,8 @@ export type ContextTarget = { type: "node"; id: string } | { type: "edge"; id: s
 
 /** Room kept around the diagram, beyond the floating controls that cover the edges of the canvas. */
 const FIT_PAD = 20;
+/** The largest zoom of fitting the view: one or two boxes do not fill the canvas, and there is room to add the next. */
+const FIT_MAX_ZOOM = 1.25;
 const motion = (ms: number) => (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : ms);
 /**
  * Fit-to-view options: the diagram is fitted into the part of the canvas that the top bars, the Add palette,
@@ -165,7 +168,7 @@ const motion = (ms: number) => (window.matchMedia?.("(prefers-reduced-motion: re
 function fitOptions(canvas: HTMLElement | null, duration: number) {
   const i = canvasInsets(canvas?.closest<HTMLElement>(".canvas-wrap") ?? canvas);
   const px = (v: number): `${number}px` => `${Math.max(FIT_PAD, v + FIT_PAD)}px`;
-  return { padding: { top: px(i.top), bottom: px(i.bottom), left: px(i.left), right: px(i.right) }, duration: motion(duration) };
+  return { padding: { top: px(i.top), bottom: px(i.bottom), left: px(i.left), right: px(i.right) }, maxZoom: FIT_MAX_ZOOM, duration: motion(duration) };
 }
 
 /** Kinds of box that can be part of a selection of several. */
@@ -385,6 +388,28 @@ export function Canvas({
       requestAnimationFrame(() => rf.fitView(fitOptions(wrapper.current, 0)));
     }
   }, [positions, diagram, rf]);
+
+  // Choosing a lens can open or close the dock with its colours: fit into what is free now, unless the person moved the view.
+  const fitLens = useRef(lens.id);
+  useEffect(() => {
+    if (fitLens.current === lens.id) return;
+    fitLens.current = lens.id;
+    if (!touched.current && fitFor.current === diagram.key) requestAnimationFrame(() => rf.fitView(fitOptions(wrapper.current, 200)));
+  }, [lens.id, diagram.key, rf]);
+
+  // A box that a person just added is named on the canvas: bring it into view when it is not (a free spot can be beside the view).
+  const broughtIn = useRef<string | null>(null);
+  useEffect(() => {
+    if (!renameId) broughtIn.current = null;
+    const at = renameId ? positions[renameId] : undefined;
+    const el = wrapper.current;
+    // Once: a box that a filter hides is never named, and the view must not go after it while others are dragged.
+    if (!renameId || !at || !el || broughtIn.current === renameId) return;
+    broughtIn.current = renameId;
+    const next = viewToShow(rf.getViewport(), { ...at, ...sizeOf(renameId) }, { w: el.clientWidth, h: el.clientHeight }, canvasInsets(el.closest<HTMLElement>(".canvas-wrap") ?? el));
+    if (next) void rf.setViewport(next, { duration: motion(200) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when a box is named and has its place, not when a size changes
+  }, [renameId, positions, rf]);
 
   const flow = diagram.flow;
   const step = flow && flowStep !== null ? flow.steps[flowStep] : null;
@@ -912,6 +937,7 @@ export function Canvas({
         rf.fitView(fitOptions(wrapper.current, 200));
       },
       zoom(dir) {
+        touched.current = true;
         if (dir > 0) rf.zoomIn({ duration: motion(150) });
         else rf.zoomOut({ duration: motion(150) });
       },
@@ -1107,7 +1133,14 @@ export function Canvas({
         <MarkerDefs />
         <ZoomVar />
         <Background gap={22} size={1.2} color="#262a30" />
-        <Controls showInteractive={false} position="bottom-right" onFitView={() => rf.fitView(fitOptions(wrapper.current, 200))} />
+        <Controls
+          showInteractive={false}
+          position="bottom-right"
+          // The buttons zoom without an event for `onMove`.
+          onZoomIn={() => void (touched.current = true)}
+          onZoomOut={() => void (touched.current = true)}
+          onFitView={() => rf.fitView(fitOptions(wrapper.current, 200))}
+        />
         {children}
       </ReactFlow>
       {(hiddenByFilter > 0 || hiddenFiles > 0) && (

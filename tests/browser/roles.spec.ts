@@ -255,7 +255,7 @@ test.describe("with sign-in", () => {
 
     // The draft strip: no Apply (a note instead), the coding plan stays, Discard of their own draft.
     await expect(page.getByTestId("draft-apply")).toHaveCount(0);
-    await expect(page.getByTestId("draft-apply-note")).toHaveText("Someone with the draft.apply permission applies drafts.");
+    await expect(page.getByTestId("draft-apply-note")).toHaveText("Your role cannot apply a draft. That needs the permission “Apply a draft to main”.");
     await expect(page.getByTestId("draft-plan")).toBeVisible();
     await expect(page.getByTestId("draft-discard")).toBeVisible();
     expect((await callAs(server, "engineer", "POST", `/drafts/${mine}/apply`, {})).status).toBe(403);

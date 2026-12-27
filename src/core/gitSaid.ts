@@ -23,10 +23,13 @@ const LINE_READ = 4096;
 
 const escaped = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** The last lines of it. `root`: the project's folder as it was opened. */
-export function gitSaid(o: ChildOutcome, place: GitPlace, root: string, mask: Mask): string | undefined {
+/**
+ * The last lines of it. `root`: the project's folder as it was opened. `both`: standard output too, before the rest, for a command where git
+ * itself wrote nothing there (else what stands there is git's answer to dp, and is taken only when there is nothing else).
+ */
+export function gitSaid(o: ChildOutcome, place: GitPlace, root: string, mask: Mask, both = false): string | undefined {
   if (!("stderr" in o)) return undefined;
-  const said = (o.stderr.length ? o.stderr : o.stdout).subarray(-SAID_BYTES);
+  const said = (both || !o.stderr.length ? Buffer.concat([o.stdout.subarray(-SAID_BYTES), Buffer.from("\n"), o.stderr]) : o.stderr).subarray(-SAID_BYTES);
   const from = said.length < SAID_BYTES ? 0 : said.indexOf("\n") + 1 || said.length;
   let text = withoutTerminalCodes(said.subarray(from).toString("utf-8"));
   const home = os.homedir();

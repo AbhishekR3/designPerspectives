@@ -9,9 +9,10 @@ import * as diagrams from "../core/diagrams.js";
 import { ModelError } from "../core/modelEdits.js";
 import { NotFound } from "../core/project.js";
 import { logError } from "../core/logContext.js";
+import { UnreadableFile } from "../core/workspace.js";
 import { createContext, HttpError, isSeen, type AppOptions, type Ctx } from "./routeContext.js";
 import { migrateAllowedRoles } from "../assistant/settings.js";
-import { PARTS_HIDDEN } from "../shared/hidingWords.js";
+import { CANNOT_FILTER, PARTS_HIDDEN } from "../shared/hidingWords.js";
 import { authorize, ruleOf } from "./auth.js";
 import { installProtection } from "./requestProtection.js";
 import { logPerson, requestLog, routeOf, type RequestLogWriter } from "./requestLog.js";
@@ -70,7 +71,8 @@ function seesPart(c: Context): boolean {
  *
  * A person with a rule gets the message of an ordinary error as it is: a change ran on what they see, so it can only name that, and
  * `HiddenPart` names nothing. The two conflicts are worked out on the real models and list what is in them, so such a person gets
- * PARTS_HIDDEN, unless the code that threw one filtered it and says so (`markSeen`).
+ * PARTS_HIDDEN, unless the code that threw one filtered it and says so (`markSeen`). Nor are they told what is wrong in a file of the
+ * model that dp cannot read, as in `readerFor` (routeContext.ts).
  */
 export function onError(app: Hono): void {
   app.onError((err, c) => {
@@ -81,6 +83,7 @@ export function onError(app: Hono): void {
     if (err instanceof NotFound) return c.json({ detail: err.message }, 404);
     if (err instanceof AttachmentError) return c.json({ detail: err.message }, err.status); // 413 for a size, else 422
     if (err instanceof ModelError) return c.json({ detail: err.message }, 422);
+    if (err instanceof UnreadableFile) return c.json({ detail: seesPart(c) ? CANNOT_FILTER : err.message }, 422);
     if (err instanceof HttpError) return c.json({ detail: err.message }, err.status as 400);
     if (err instanceof diagrams.UnknownDiagram) return c.json({ detail: `No diagram ${err.message}` }, 404);
     if (err instanceof HTTPException) return c.json({ detail: err.message || "Bad request." }, err.status);

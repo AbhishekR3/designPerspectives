@@ -82,7 +82,7 @@ export interface AcceptedRemote {
   /** The saved token that may be used there, by its name; null: git's own sign-in only. */
   credential: string | null;
   at: string;
-  /** It took the place of another address, or of none. Not there when git had it already: then all that git knows is of this one. */
+  /** What is known of it. When git had it already, all that git knows is of this one (`ALL_OF_IT`); else it took the place of another address, or of none. */
   after?: After;
 }
 
@@ -95,6 +95,7 @@ interface After {
   /** What dp itself saw there last, by branch: the commit it was on, and when dp pushed there (null: it never did). */
   has: Record<string, SeenBranch>;
 }
+const ALL_OF_IT: After = { since: new Date(0).toISOString(), knew: [], has: {} };
 interface SeenBranch {
   sha: string;
   at: string | null;
@@ -166,7 +167,11 @@ export interface Heard {
 /** What git and dp heard of the remote, where it leads now. */
 export function heardOf(place: GitPlace, origin: Origin): Heard {
   const refs = refsOf(place);
-  const after = isAccepted(place, origin) ? acceptedRemote(place.common)?.after : undefined;
+  const accepted = acceptedRemote(place.common);
+  // Somebody gave the remote another address with git, also one that dp does not take, and nothing says when: all that git knows can be of the accepted one.
+  if (accepted && (origin.kind === "address" ? origin.address.address !== accepted.address : origin.kind === "unusable" && origin.replaceable)) return { refs: [], has: new Map(), since: Infinity };
+  // Where nothing was ever accepted, dp knows of no other address than the one git has, so what git knows counts.
+  const after = isAccepted(place, origin) ? accepted?.after : undefined;
   if (!after) return { refs, has: new Map(), since: -Infinity };
   const knew = after.knew && new Set(after.knew);
   const has = Object.entries(after.has).map(([branch, { sha, at, ref }]) => [branch, { sha: refOf(refs, branch) === ref ? sha : null, at }] as const);
@@ -359,7 +364,7 @@ export async function acceptRemote(root: string, o: AcceptOrder, now: () => Date
     const another = !has(origin) || (was !== undefined && was.address !== address);
     const refs = another ? refsOf(place) : [];
     const at = now().toISOString();
-    const after: After | undefined = another ? { since: at, knew: refs.length > KNEW_MAX ? null : refs.map(digestOf), has: {} } : was?.after;
+    const after: After = another ? { since: at, knew: refs.length > KNEW_MAX ? null : refs.map(digestOf), has: {} } : (was?.after ?? ALL_OF_IT);
     if (!has(origin)) {
       if (isRewritten(place, address)) return refuse("remote", REWRITTEN);
       // Git changes this one file. With the address in another one it would write a second address beside the first, and a push goes to both.
@@ -370,7 +375,7 @@ export async function acceptRemote(root: string, o: AcceptOrder, now: () => Date
       if (isRefused(then)) return then;
       if (!set.ok || !has(originOf(then))) return refuse("failed", "Git did not take the address into the settings of this repository, so nothing was accepted.");
     }
-    writeEntries(RECORD, file, FORM, { ...readEntries(RECORD, file, FORM), [place.common]: { address, credential: o.credential, at, ...(after ? { after } : {}) } });
+    writeEntries(RECORD, file, FORM, { ...readEntries(RECORD, file, FORM), [place.common]: { address, credential: o.credential, at, after } });
     settle([root, ...(o.projectsIn?.(place.common) ?? [])]);
     // A terminal says it itself.
     if (!o.terminal) logLine(`The remote of ${place.top} is accepted (by ${o.who}): ${address}${o.credential === null ? "" : `, with the saved token "${o.credential}"`}`);

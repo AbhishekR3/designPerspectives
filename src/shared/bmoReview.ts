@@ -4,7 +4,7 @@
  */
 
 import { isDesignReviewVerdict, REVIEW_VERDICT_LABEL } from "./types.js";
-import type { BmoReviewRow, BmoReviewVerdict, DecisionVerdict, DesignReviewCheckState, DesignReviewVerdict } from "./types.js";
+import type { BmoReviewRow, BmoReviewVerdict, DecisionVerdict, DesignReviewCheck, DesignReviewCheckState, DesignReviewVerdict, Finding } from "./types.js";
 
 const DECISION_VERDICT_LABEL: Record<DecisionVerdict, string> = { holds: "Holds", "possibly-violated": "Possibly violated", "cannot-tell": "Can't tell" };
 export const bmoVerdictLabel = (v: BmoReviewVerdict): string => (isDesignReviewVerdict(v) ? REVIEW_VERDICT_LABEL[v] : DECISION_VERDICT_LABEL[v]);
@@ -27,6 +27,16 @@ export const reviewRowTitle = ({ from, text }: Pick<BmoReviewRow, "from" | "text
 
 /** The key of a row as a request names it: `list:<key>` or `note:<slug>`; a decision goes by its number alone. */
 export const entryKey = (from: Pick<BmoReviewRow["from"], "type" | "id">): string => (from.type === "decision" ? from.id : `${from.type}:${from.id}`);
+
+/** A finding of dp's in words beside BMO's verdict. */
+export const dpTitle = (dp: Pick<DesignReviewCheck, "outside">, f: Pick<Finding, "id" | "title">): string => `${f.title}${dp.outside?.includes(f.id) ? " (about something outside this part)" : ""}`;
+
+/** What dp says of the part itself, for `disagreement`: a finding about something outside it that only names what is in it says nothing of the part. */
+export function stateOfPart({ state, findings, outside }: Pick<DesignReviewCheck, "state" | "findings" | "outside">): DesignReviewCheckState {
+  if (!outside?.length) return state;
+  const own = findings.filter((f) => !outside.includes(f.id));
+  return own.some((f) => !f.acknowledged) ? "found" : own.length ? "acknowledged" : "none";
+}
 
 /** Where dp's own check and BMO's verdict do not agree, as a sentence; null when they do, or when one of them says nothing. */
 export function disagreement(dp: DesignReviewCheckState, verdict: BmoReviewVerdict): string | null {

@@ -211,6 +211,26 @@ function besideScope(idx: Index, scope: CheckScope): ReadonlySet<string> {
   return beside;
 }
 
+/**
+ * Rules whose finding is about each element it names, though it stands on one: the boxes of a loop, who writes the same data or shares
+ * a database, who can read sensitive data and what they go through, who writes what nobody reads.
+ */
+const OF_ALL_NAMED: ReadonlySet<string> = new Set<RuleId>(["structure/cycle", "runtime/event-loop", "data/shared-database", "data/several-writers", "data/sensitive-readers", "runtime/unread-topic"]);
+
+/**
+ * Whether a finding that belongs to a review of `scope` is about an element outside it, and only names one that is in it: "9 boxes
+ * depend on X", in a review of one of the nine. It is told, but it is no word on the scope itself. What the scope is in is not
+ * outside of it, and neither are the ends of its lines.
+ */
+export function outsideTest(idx: Index, scope: CheckScope): (f: Pick<Finding, "rule" | "target">) => boolean {
+  if (scope.type === "project") return () => false;
+  const parts = scope.type === "parts" ? scope : { within: [scope.id], elements: [], relationships: [] };
+  const ends = parts.relationships.flatMap((id) => idx.relationships.get(id) ?? []).flatMap((r) => [r.sourceId, r.destinationId]);
+  const here = new Set([...parts.within, ...parts.elements, ...ends].filter((id) => idx.elements.has(id)));
+  const around = new Set([...here].flatMap((id) => idx.ancestors(id)));
+  return ({ rule, target: t }) => t.type === "element" && idx.elements.has(t.id) && !OF_ALL_NAMED.has(rule) && !around.has(t.id) && !idx.ancestors(t.id).some((id) => here.has(id));
+}
+
 /** What a decision is about, as far as the model still has it. */
 export interface DecisionPart {
   /** Null: it named something, and all of it is gone. A decision that names nothing is about the whole model. */
@@ -379,6 +399,9 @@ export function reviewChecker({ workspace: ws, index: idx, run, own, inPart = fa
   const about = (t: ObjectTarget): string => (idx ? targetText(ws, idx, t) : t.type === "project" ? "the project" : `"${t.id}"`);
   /** Worked out once for the whole review. */
   const seen: Seen = idx && !problem ? narrowed(ws, idx, { here: ordered, unsure: run.skipped }, scope) : { here: [], unsure: [] };
+  const isOutside = idx && !problem ? outsideTest(idx, scope) : () => false;
+  /** What is about the scope itself comes before what only names something in it. */
+  const nearFirst = (list: readonly Finding[]): Finding[] => [...list.filter((f) => !isOutside(f)), ...list.filter(isOutside)];
 
   const reasonsFor = (rules: ReadonlySet<string>): string[] => [...new Set(run.notChecked.flatMap((n) => (n.rules.some((r) => rules.has(r)) ? [n.reason] : [])))];
 
@@ -414,8 +437,10 @@ export function reviewChecker({ workspace: ws, index: idx, run, own, inPart = fa
       ...(off.length ? [`Switched off in this project, so not checked: ${off.map((r) => `"${ruleDef(r).title}"`).join(", ")}.`] : []),
     ];
     const state = open.length ? "found" : found.length ? "acknowledged" : reasons.length ? "not-checked" : "clear";
-    const shown = [...open, ...found.filter((f) => f.acknowledged)];
-    return { state, findings: shown.slice(0, REVIEW_FINDINGS_MAX), more: Math.max(0, shown.length - REVIEW_FINDINGS_MAX), reasons, rules };
+    const all = [...nearFirst(open), ...nearFirst(found.filter((f) => f.acknowledged))];
+    const findings = all.slice(0, REVIEW_FINDINGS_MAX);
+    const outside = findings.filter(isOutside).map((f) => f.id);
+    return { state, findings, ...(outside.length ? { outside } : {}), more: all.length - findings.length, reasons, rules };
   };
 }
 
@@ -535,7 +560,7 @@ function origin(from: DesignReviewOfRow["from"], { noteOf, decisionOf }: RowFact
       return ofRule(from.id) ?? { source: null, look: "" };
     case "decision": {
       const d = decisionOf(from.id);
-      return d ? { source: d.title, look: decisionLook(d), decision: { id: d.id, title: d.title } } : { source: null, look: "" };
+      return d ? { source: d.title, look: decisionLook(d), decision: { id: d.id, title: d.title, accepted: !d.error && d.status === "accepted" } } : { source: null, look: "" };
     }
     default:
       return { source: null, look: "" }; // a word of a newer dp

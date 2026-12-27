@@ -1,6 +1,6 @@
 /** The drafts list in the sidebar, the strip above the canvas, and the new / rename draft form. */
 import { plural } from "../common/plural";
-import { applyNote, gitRefs } from "../common/versions";
+import { applyNote, draftTip, gitRefs } from "../common/versions";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { promptDialog } from "../common/dialogs";
@@ -10,6 +10,7 @@ import { useChanged, useUnsavedGuard } from "../common/useUnsavedGuard";
 import { Icon } from "../common/icons";
 import { CHANGE_COLORS, CHANGE_LABEL } from "../colourOverlays";
 import { recentLabel, type RecentVersion } from "../preferences";
+import { needsText } from "../pages/importPermissions";
 import type { AppState, DraftInfo } from "../types";
 import { PARTS_HIDDEN } from "../../../src/shared/hidingWords";
 
@@ -81,12 +82,7 @@ function DraftRow({
   const by = [d.author, d.created].filter(Boolean).join(" · ");
   return (
     <li className="draft-row" title={hint ?? undefined} onContextMenu={!hasMenu ? undefined : (e) => (e.preventDefault(), setOpen(true))}>
-      <button
-        className={`link draft-title ${active ? "active" : ""}`}
-        onClick={onOpen}
-        data-testid={`draft-${d.id}`}
-        title={`${d.title}${d.description ? `\n${d.description}` : ""}\nDraft in architecture/drafts/${d.id}/`}
-      >
+      <button className={`link draft-title ${active ? "active" : ""}`} onClick={onOpen} data-testid={`draft-${d.id}`} title={draftTip(d)}>
         {d.title}
       </button>
       {hasMenu && (
@@ -442,7 +438,7 @@ export function VersionStrip({
         )}
         {isDraft && !state.can.applyDraft && state.can.createDraft && (
           <span className="muted small" data-testid="draft-apply-note">
-            Someone with the draft.apply permission applies drafts.
+            Your role cannot apply a draft.{needsText(state, "draft.apply")}
           </span>
         )}
         {isDraft && !inPart && state.can.discardDraft && (

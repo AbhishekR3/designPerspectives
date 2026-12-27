@@ -67,6 +67,34 @@ describe("what is shown of the words", () => {
     expect(answer).toMatchObject({ code: "hook", output: expect.stringContaining("looked at ./src and .git/hooks for ") });
     for (const text of [path.dirname(dir), SECRET]) expect(JSON.stringify(answer)).not.toContain(text);
   });
+
+  it("what the repository's own hook prints with a plain echo is shown when it says no, as clean and as short as the rest", async () => {
+    const ssh = standInSsh();
+    const [dir, bare] = [shopRepo(), bareRepo(ssh.root)];
+    await acceptHere(dir, "git@example.org:shop.git");
+    hook(dir, "pre-push", `printf '\\033[31mthe checks fail\\033[0m in %s for ${SECRET}\\n' "$PWD/src"; echo "see the log" >&2; exit 1`);
+    accept(dir);
+    const answer = no(await push(local(dir)));
+    expect(answer).toMatchObject({ code: "hook", output: expect.stringMatching(/^the checks fail in \.\/src for .*\nsee the log\nerror: failed to push some refs/) });
+    for (const text of [path.dirname(dir), SECRET]) expect(JSON.stringify(answer)).not.toContain(text);
+    expect(answer.output).not.toMatch(CODES);
+
+    hook(dir, "pre-push", `i=0; while [ $i -lt 400 ]; do echo "line $i ${"x".repeat(300)}"; i=$((i+1)); done; echo "the last word"; exit 1`);
+    accept(dir);
+    const { output = "" } = no(await push(local(dir)));
+    expect(output.length).toBeLessThanOrEqual(2048);
+    expect(output.split("\n").length).toBeLessThanOrEqual(20);
+    expect(output).toContain("the last word");
+
+    // The no of the remote comes after git's own answer, which is for dp and not for people.
+    hook(dir, "pre-push", "echo all is well");
+    accept(dir);
+    put(bare, "hooks/pre-receive", "#!/bin/sh\necho not today >&2\nexit 1\n", 0o755);
+    const theirs = no(await push(local(dir)));
+    expect(theirs).toMatchObject({ code: "refused", output: expect.stringContaining("not today") });
+    expect(theirs.output).not.toContain("refs/heads/main:refs/heads/main");
+    expect(theirs.output).not.toContain("[remote rejected]\t");
+  });
 });
 
 describe("a sign-in that somebody wrote into the repository's settings", () => {

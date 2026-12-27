@@ -40,7 +40,7 @@ Everything designPerspectives (dp) does today, feature by feature. For a short i
 dp runs on macOS and Linux only; Windows is not supported. You need Node.js 20.11 or later. The browser UI ships inside the package, so nothing else is needed.
 
 ```bash
-npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.11.0/designperspectives-0.11.0.tgz
+npm install -g https://github.com/AbhishekR3/designPerspectives/releases/download/v0.12.0/designperspectives-0.12.0.tgz
 dp --version
 ```
 
@@ -337,9 +337,10 @@ makes a new folder. The dialog also offers a history and a code folder of the pr
 change and asks before it uses them. An architect (the hub permission `hub.admin`) can remove a project from the home
 page: first it is unlisted from the hub and its files stay; then, in a separate confirmed step, its
 files can be deleted too. What somebody adds or changes inside a listed path between the list and your
-confirmation is deleted with it. Only a folder dp made inside the hub goes whole, and not when the project's **Code folder** is inside it. For any
-other project `architecture/` and `.dp/` are deleted, and the git history dp made for it (see below). A folder that
-you named as **Code folder** is never deleted, and links are never followed. A `hub.json` you write by
+confirmation is deleted with it. Only a folder dp made inside the hub goes whole, with code and other files that you put in it, and not when the
+project's **Code folder** or another git repository is inside it. For any other project `architecture/` and `.dp/` are
+deleted, and the git history dp made for it (see below). A **Code folder** that `hub.json` names is never deleted, and
+links are never followed. A `hub.json` you write by
 hand is trusted: its paths are checked when the hub loads, but only write entries for folders you
 trust (see the [security model](CONTRIBUTING.md#security-model)).
 
@@ -445,7 +446,8 @@ and never pulls.
 
 **What a commit holds:** every file under `architecture/` that differs from the last commit (the model, layout,
 decisions, drafts, comments, checklist, reference notes and attached files), and nothing else. What you have
-staged elsewhere stays staged. Code is never committed, planned code edits included. New files that git ignores
+staged elsewhere stays staged. The files of your code folder are never committed, also not those that an apply writes.
+While a draft exists, its planned code edits are in `architecture/drafts/<id>/`, so a commit holds them. New files that git ignores
 are left out, and so are BMO's hand-off prompts and suggestions under `architecture/import/`. Some files dp leaves
 to git, and names with the reason: one that git already has and keeps in another form (Git LFS, a filter), which
 dp cannot compare (commit it with git); a changed one that git was told to leave as it is (skip-worktree); and a
@@ -517,12 +519,12 @@ that the running server made.)
 **Hooks and settings of the repository.** A commit runs the repository's hooks, as a commit by hand does, and a
 folder that came as an archive or a copy can bring hooks and settings that start programs. So when the repository
 has hooks, or settings of its own that are not plainly harmless, dp lists them under **Programs of this
-repository** and commits only after one OK on the computer that runs dp: a person who may run the hub
+repository** and commits and pushes only after one OK, which counts for both, on the computer that runs dp: a person who may run the hub
 (`hub.admin`) presses **Accept these programs** in a browser on that computer (while `dp serve` answers that
 computer alone, without `--allow-host`), or someone runs `dp commit --accept-programs` there. dp asks again only
 when they change. Scripts inside the project that a hook calls are not covered. So the OK counts only for a
-person with `hub.admin` who asks from that computer (with sign-in off, you); tick **Also for commits asked for from
-another computer, or by someone without the permission to run the hub** (or add `--also-elsewhere`) to allow the
+person with `hub.admin` who asks from that computer (with sign-in off, you); tick **Also for commits and pushes asked for
+from another computer, or by someone without the permission to run the hub** (or add `--also-elsewhere`) to allow the
 others too. git signs with your key only for that same person there
 (and for `dp commit`). While `dp serve` can be reached from other computers, nobody counts as asking from that one.
 
@@ -552,9 +554,10 @@ when you ask, never with force, and it never pulls, fetches, merges or rebases. 
 **Where things stand.** On **History**, each project in git has a line: "No remote is set, so dp does
 not push this history.", or what is not pushed yet "as of the last push or pull", with the last push. dp asks the remote only when
 you press **Push…** or **Test connection**, so the line says what git last knew. After a change of the address it
-says "Nothing was pushed from here yet." until dp or git hears from the new address: a push, **Push…**, **Test connection** or a fetch. Everyone who may open the project
+says "Nothing was pushed from here yet." until dp or git hears from the new address: a push, **Push…**, **Test connection** or a fetch. (An address that was changed with git itself has to be accepted first.) Everyone who may open the project
 sees these counts, unless their role [cannot see everything](#what-a-role-cannot-see); the address is shown to people who may push or accept it. A repository that holds several projects
-has one line. With all projects shown, a repository with nothing to push and nothing waiting has no line.
+has one line. With all projects shown, a repository with nothing to push and nothing waiting has no line: choose its
+project to set a remote there.
 
 **Set the remote.** Press **Set remote…** (or **Change remote…**) and type the **Address**: `https://host/path`,
 `ssh://user@host/path` or `user@host:path`. An address must not hold a password or a token. A local folder is not
@@ -573,8 +576,9 @@ address per repository, in `git-remotes-accepted.json` next to its key file, so 
 **Push.** **Push…** first asks the remote what a push would send. It shows the address and the branch, the number of
 commits, the newest 20, and how many change something outside `architecture/`. A push sends all of them: in a
 repository that also holds code, the code commits go too. Press **Push N commits** (**Push the branch** when the remote has the commits already, on another branch). If something changed after the
-dialog looked, dp says so and looks again. The repository's `pre-push` hook runs. **Test connection** in the remote
-dialog (with `push`, for the accepted address) makes the same look. An answer does not show that a push will be
+dialog looked, dp says so and looks again. The repository's `pre-push` hook runs. You can close the dialog while
+dp pushes: the push goes on, and a notice says how it ended. **Test connection** in the remote
+dialog (with `push`, for the accepted address and the token that is set) makes the same look. An answer does not show that a push will be
 taken: a remote that anyone may read answers without a sign-in.
 
 **From the terminal.** `dp push [PATH]` prints the address, the branch and the commits, then pushes. It asks `[y/N]`
@@ -598,7 +602,7 @@ terminal on the computer that runs dp always works.
 
 | dp says | What to do |
 | ------- | ---------- |
-| The remote has commits this project does not have. | `git pull origin BRANCH` in the project folder, then push again. |
+| The remote has commits this project does not have. | `git pull origin BRANCH` in the project folder, then push again. Git signs in there with its own sign-in, not with dp's saved token. |
 | The remote has every commit of this branch already. | Nothing. |
 | No remote yet, or nobody has accepted the address | Set it, or ask someone with `credentials` or `hub.admin` to accept it. |
 | The remote has several addresses, a separate push address, is a mirror or is not a git server | Push with git. |
@@ -607,6 +611,7 @@ terminal on the computer that runs dp always works.
 | The repository has settings of its own for how git connects | dp hands it no token: any `http.*`, `credential.*`, `url.*`, `protocol.*`, ssh, proxy or push-address setting in it. Use git's own sign-in, or push with git. |
 | The remote asks for a sign-in only after a hook has started | dp hands out a token only before that. Push with git. |
 | The saved token is locked, gone or for another host | Type it again on the Credentials page (with its host). |
+| The remote refused the ssh keys | Load the key in your ssh agent on the computer that runs dp (a key with a passphrase that is not loaded is not offered), or add it at the service. |
 | The remote refused, hides the address or cannot be reached | Check the address, the sign-in, the certificate or ssh's known hosts on the computer that runs dp. |
 | No branch, or no commit yet | Switch to a branch, or commit first. |
 
@@ -716,7 +721,8 @@ whatever permissions the role has. The Roles tab marks the permissions that the 
 
 - Import from code, the figures from the code scan, System Testing and traces.
 - Commit and push.
-- People and roles. So nobody can take their own list away.
+- People and roles. So nobody can take their own list away on that page. The hub permission `hub.admin` stands above the lists: a person who
+  holds it can still get round one, for example by adding the project's folder to the hub again. Give it only to people who may see everything.
 - The BMO settings, the "not a secret" list, and **Dot files dp may read**. In a hub, the BMO settings are closed as soon as the person has such
   a role in one of its projects.
 
@@ -745,6 +751,7 @@ would show again without anyone having decided it. Change the list first.
 - **It is not secrecy.** Whoever has the repository or the project folder reads every file, the drafts and the list itself too. What must stay secret
   belongs in another project, in another repository.
 - With sign-in off nobody has a role, so nothing is hidden.
+- The names of git branches and tags are shown to everyone who can open the project.
 - dp goes by the tags. A new element shows to everyone until somebody tags it, and it shows again when the tag is taken off.
 - dp leaves out parts, not words. A name that somebody wrote in a comment or a description stays readable.
 - When somebody deletes a hidden element, its tag goes with it. What was about it shows again: its decisions, the sticky notes that were on it, its code files. dp says so before the delete.
@@ -833,7 +840,7 @@ unmapped code is off, the checklist's rule about people is on, and a bottleneck 
   goes back. Connections between elements inside boxes show at higher levels as dashed _derived_ lines.
 - The sidebar lists the levels: C1 (landscape, context), C2 (containers), C3 (components, connector
   detail), C4 (code), each indented under its parent. Every software system is listed; one with no
-  containers is marked "(empty)".
+  containers is marked "(empty)". A lens that shows no containers lists its context diagram instead.
 - Moves: a container can move to another software system, and a component to another container. A
   move is refused when the name is already taken there.
 - Readable IDs: the first rename of a new box also renames its ID, so `new-system` becomes `loans`.
@@ -962,7 +969,7 @@ the diagram starts with. Pick it at the top. Five are built in:
 | **Business** | Product owners and others who care about value, cost and why | Landscape, context | Characteristics, cost, details, notes, tradeoffs. No technology | Cost |
 
 - The default is the lens named by the person's role (with sign-in on), else Architect until the model has a container, then
-  Engineer. A role can name any lens. A remembered Overview (the lens of 0.6.0, now removed) opens Architect. Your pick is remembered per project folder.
+  Engineer. A role can name any lens. A remembered Overview (the lens of 0.6.0, now removed) counts as no choice. Your pick is remembered per project folder.
 - You can add your own (visible levels, default overlay, hidden tag groups, what each box
   shows). The default overlay can be a characteristic's current stars or, under **Gap to what is needed**, its gap (`@gap:<name>` in the file).
 - A built-in lens cannot be changed; **Duplicate lens**, beside its name in the side bar, makes a copy that you can change. A project that already has a lens of its own called DevOps, Security
@@ -1059,8 +1066,8 @@ hub, and not against a draft.
   the main model since the draft was made are kept; if both changed the same object, Apply is refused and
   lists the conflicts. The apply dialog can also write the planned code edits ("Also write the planned
   code edits"); it starts unticked when the draft has a branch. **Undo** after an apply brings back the model,
-  the draft, the code files that nobody changed since and the deleted comments, as long as dp keeps running
-  ([more](planned-change.md#undo-an-apply)). Discard deletes the draft.
+  the draft, the code files that nobody changed since and the deleted comments, as long as dp keeps running, for
+  the last 5 applies ([more](planned-change.md#undo-an-apply)). Discard deletes the draft.
 - **Coding plan**: the draft strip → **Coding plan…** lists the work the draft implies (build, remove,
   change, connect, disconnect, flow, file). Paths and imports are checked automatically (where dp cannot tell
   whether an import exists, the step is listed to check by hand). Set the branch
@@ -1191,7 +1198,8 @@ hub, and not against a draft.
     or tick **Only gaps** for the rows that are short, or needed and not rated. It shows 200 rows at first, with **Show all**.
   - **Needed** and **Current** are stars from 1 to 5. Click a star, or type a number in the field under it for quarter steps. The arrow keys,
     Home and End move the stars, and Delete or a second click on the chosen star clears them. A number that is not a step of 0.25 from 1 to 5
-    is refused, never rounded.
+    is refused, never rounded. Ctrl/Cmd+Z after Enter takes the save back.
+  - A characteristic that is no longer in the list says so. Its row can only be cleared.
   - A container with no needed stars of its own shows its system's, marked **from the system**. Current stars are never inherited.
   - **Gap** says it in words: "2 short", "met", "1 over", or why there is none: "Nothing needed" or "Not rated". The gap is the needed stars
     minus the current stars.
@@ -1308,7 +1316,8 @@ wrong, so read its reasons before you use them.
 2. Tick what BMO looks for: dp's list, reference notes, decisions. BMO is not asked about findings and rules, because they are dp's own checks.
 3. Press **Ask BMO about 12 problems** or **Ask BMO about 3 decisions** (the number is what you ticked, at most 20). Look at the request, then send it.
 
-The answer opens in the same window. Nothing goes on the checklist unless you choose it.
+The answer opens in the same window. Nothing goes on the checklist unless you choose it. The answer is not saved, so
+a citation chip, which closes the window, asks first. The same goes for proposed stars.
 
 **Ask about a review you started.** Press **Ask BMO about these rows**, then **Look at the request**. If the review has problems and decisions,
 choose which of them to ask about. BMO looks at one part at a time. So in a review of the whole model you also choose a
@@ -1321,7 +1330,7 @@ then stands on each row, under **What dp found**. Rows marked **Does not apply**
 - **Present**, **Possible** and **Possibly violated** need a reason that cites something BMO was sent, such as a box, a line or a file. Without one
   the row says "No citation dp could check.", and you cannot take the answer over. For a decision, the reason must also cite something of the design.
 - **Not found** and **Holds** are BMO's word. They prove nothing.
-- Where BMO and dp's own check do not agree, the row says so. Neither changes the other.
+- Where BMO and dp's own check do not agree, the row says so. Neither changes the other. A finding of dp's about something outside the part, which only names a box in it, stands last, says that it is about something outside the part, and never makes the two disagree.
 - BMO can also say what it would do, or suggest that a decision is superseded or deprecated. That is advice and changes nothing.
 
 **Use the answer.**
@@ -1377,6 +1386,8 @@ dp bmo run propose-ratings --element payments-service
   code scan are never in it.
 - **Newer versions picked up**: when the window regains focus, the UI reloads if the model changed, for
   example after a git checkout, in another tab or from the CLI.
+- **A model file dp cannot read** (for example with git's conflict lines in it): dp names the file, what is wrong and the line, and changes
+  nothing. Put the file right in a text editor or with git, and reload.
 - **Safer version switching**: a draft or git ref that cannot load keeps the previous version on screen,
   with the error shown.
 - **Read-only**: `dp serve --read-only` allows reading and BMO text tasks only: the model cannot be changed. Your own BMO conversations are still stored under `.dp/` and can be deleted.

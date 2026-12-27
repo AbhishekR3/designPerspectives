@@ -6,6 +6,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
+import { hasCommitBox, MAY_WAIT, mayWaitUnseen, modelChanged } from "../common/commitText";
+import { pageDoes, seenInPart } from "../common/historyText";
 import { errorMessage } from "../common/notify";
 import { listText, showsPushLine } from "../common/pushText";
 import { CHANGE_COLORS } from "../colourOverlays";
@@ -70,19 +72,23 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
 
   // The latest request wins: a reload after a commit must not be overtaken by an older one.
   const asked = useRef(0);
+  // A dialog that was closed can ask for a reload later, when another project is chosen: it is always of the one shown now.
+  const onlyNow = useRef(only);
   const load = useCallback(() => {
     const n = ++asked.current;
-    api.history(isHub ? only : null).then(
+    api.history(isHub ? onlyNow.current : null).then(
       (h) => n === asked.current && (setData(h), setError(null)),
       (e) => n === asked.current && setError(errorMessage(e)),
     );
-  }, [only, isHub]);
+  }, [isHub]);
   useEffect(() => {
+    onlyNow.current = only;
     setData(null);
     load();
-  }, [load]);
+  }, [load, only]);
 
   const states = usePushStates(data, isHub);
+  const mayPush = useMemo(() => new Set([...states].filter(([, x]) => x.state?.can && x.state.refused?.code !== "several").map(([id]) => id)), [states]);
   const remoteState = remote && states.get(remote.project)?.state;
   // The button that opened a dialog can go away with what the dialog did, also a while after it closed: then the heading takes the focus.
   useEffect(() => {
@@ -98,7 +104,9 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
           <h1 ref={heading} tabIndex={-1}>
             History
           </h1>
-          <p className="muted">Commits that changed the model{isHub ? "s" : ""}, and what each one changed. This page reads git, and commits and pushes when you ask it to.</p>
+          <p className="muted">
+            Commits that changed the model{isHub ? "s" : ""}, and what each one changed. {pageDoes(data?.projects ?? [], mayPush)}
+          </p>
         </div>
       </header>
       {isHub && (
@@ -127,10 +135,9 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
             </p>
           )}
           {data.projects.map((p) => {
-            const changed = !!p.uncommitted && p.uncommitted.added + p.uncommitted.changed + p.uncommitted.removed > 0;
-            // A first commit is offered wherever it waits. With one project shown there is a box without model changes too: comments or drafts may be waiting.
+            const changed = modelChanged(p);
             const mayCommit = p.git && p.mayCommit;
-            const commitPart = changed || (!!mayCommit && (p.noCommitYet || data.projects.length === 1));
+            const commitPart = hasCommitBox(p, data.projects.length === 1);
             const load = p.git ? states.get(p.project) : undefined;
             const pushPart =
               !!load &&
@@ -193,6 +200,11 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
               </div>
             );
           })}
+          {mayWaitUnseen(data.projects) && (
+            <p className="muted small" data-testid="history-may-wait">
+              {MAY_WAIT}
+            </p>
+          )}
           {data.commits.length === 0 && data.projects.some((p) => p.git) && <p className="muted">No commits have changed the model yet.</p>}
           <ol className="hist" data-testid="history-list">
             {data.commits.map((c) => (
@@ -206,7 +218,7 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
                     {c.changes.map((ch) => (
                       <span key={ch.project} className="hist-proj">
                         {isHub && <span className="muted small">{name.get(ch.project) ?? ch.project} </span>}
-                        <Summary s={ch.summary} partial={c.partial} />
+                        <Summary s={ch.summary} partial={seenInPart(c, ch.project, data.projects)} />
                       </span>
                     ))}
                   </span>
@@ -230,7 +242,9 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
                             )}
                           </ul>
                         ) : (
-                          <p className="muted small">{c.partial ? "No change in the parts you can see." : "No change to the main model (drafts, layout or other files)."}</p>
+                          <p className="muted small">
+                            {seenInPart(c, ch.project, data.projects) ? "No change in the parts you can see." : "No change to the main model (drafts, layout or other files)."}
+                          </p>
                         )}
                         <a href={projectLink(pr(ch.project), { model: `ref:${c.sha}`, compare: ch.parent ? `ref:${ch.parent}` : undefined })} data-testid={`open-commit-${c.sha.slice(0, 7)}`}>
                           Open this version{ch.parent ? ", compared with the one before" : ""} →
@@ -245,7 +259,7 @@ export function HistoryPage({ hub }: { hub: HubInfo }) {
         </>
       )}
       {committing !== null && <CommitPanel project={pr(committing)} name={isHub ? (name.get(committing) ?? committing) : null} onCommitted={load} onClose={() => setCommitting(null)} />}
-      {pushing !== null && <PushPanel project={pr(pushing)} name={isHub ? (name.get(pushing) ?? pushing) : null} onChanged={load} onClose={() => setPushing(null)} />}
+      {pushing !== null && <PushPanel project={pr(pushing)} name={isHub ? (name.get(pushing) ?? pushing) : null} line={states.get(pushing)?.state} onChanged={load} onClose={() => setPushing(null)} />}
       {remote && remoteState && (
         <RemoteDialog
           project={pr(remote.project)}

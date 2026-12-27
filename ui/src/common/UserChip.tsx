@@ -99,7 +99,7 @@ export function UserChip({
       )}
       {can && permissions && (
         <WhatCanDoDialog title="What can I do here?" onClose={() => setCan(false)}>
-          <HeldList held={heldGroups(permissions)} role={label} who="you" testId="what-can-i-do-list" />
+          <HeldList held={heldGroups(permissions, true, partial)} role={label} hides={partial ? ROLE_HIDES : null} who="you" testId="what-can-i-do-list" />
         </WhatCanDoDialog>
       )}
     </span>
