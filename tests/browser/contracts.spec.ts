@@ -1,5 +1,6 @@
-/** Contracts in the browser (Wave 13): the badge after a file changed, Mark as checked by keyboard in the panel and on the Findings page, the bell, "Consumers to tell" before an apply, and the static export. */
+/** Contracts in the browser (Wave 13): the badge after a file changed, Mark as checked by keyboard in the panel and on the Findings page, the bell, "Consumers to tell" before an apply and an update, drafts, older versions, System Testing, a narrow window, a role that does not see everything, and the static export. */
 
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -10,7 +11,7 @@ import { exportAssetsDir, initProject, Project } from "../../src/core/project.js
 import { exportHtml, writeExport } from "../../src/export/exportHtml.js";
 import type { ContractsResponse, FindingsResponse } from "../../src/shared/types.js";
 import { openSite, watch } from "./exportSite.js";
-import { api, callAs, expect, openDiagram, test, type Server } from "./fixtures.js";
+import { api, callAs, expect, openDiagram, sizeTo, test, type Server } from "./fixtures.js";
 import { makePartner, openAs, PEOPLE } from "./hidingHelpers.js";
 
 test.use({ project: "empty" });
@@ -296,6 +297,149 @@ test.describe("contracts", () => {
     await expect(page.getByTestId("edge-panel")).toContainText("App");
   });
 
+  test("the update dialog names the consumers to tell, and a name closes it and goes to the line", async ({ page, server }) => {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    const draft = (await (await fetch(server.url + "api/drafts", { method: "POST", headers, body: JSON.stringify({ title: "Payments change" }) })).json()) as { id: string };
+    const removed = await fetch(server.url + `api/relationships/${WEB}`, { method: "PATCH", headers: { ...headers, "X-DP-Model": `draft:${draft.id}` }, body: JSON.stringify({ contract: [] }) });
+    expect(removed.ok).toBe(true);
+    await page.reload();
+    await openDiagram(page, DIAGRAM);
+    await page.getByTestId(`draft-${draft.id}`).click();
+    // Main moves, so there is something to update from.
+    const moved = await fetch(server.url + "api/elements/app", { method: "PATCH", headers, body: JSON.stringify({ description: "Changed on main." }) });
+    expect(moved.ok).toBe(true);
+    await lookAgain(page);
+    await page.getByTestId("strip-update").click();
+    const dialog = page.getByTestId("update-dialog");
+    await expect(dialog.getByTestId("consumers-to-tell")).toContainText("Payments: POST /api/payments");
+    await dialog.getByTestId(`tell-${APP}`).press("Enter");
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByTestId("edge-panel")).toContainText("App");
+    await expect(page.getByTestId("sec-rel-contracts").locator(":scope > button.p-section-head")).toBeFocused();
+  });
+
+  test("a mark made in a draft is not on main until the draft is applied", async ({ page, server }) => {
+    const headers = { "Content-Type": "application/json" };
+    const draft = (await (await fetch(server.url + "api/drafts", { method: "POST", headers, body: JSON.stringify({ title: "Looked at" }) })).json()) as { id: string };
+    const inDraft = async (): Promise<string[]> => {
+      const r = await fetch(server.url + "api/contracts", { headers: { "X-DP-Model": `draft:${draft.id}` } });
+      return ((await r.json()) as ContractsResponse).contracts.flatMap((c) => c.items.filter((i) => i.consumer.relationshipId === WEB).map((i) => i.state));
+    };
+    await page.reload();
+    await openDiagram(page, DIAGRAM);
+    await page.getByTestId(`draft-${draft.id}`).click();
+    await expect(page.getByTestId("draft-banner")).toBeVisible();
+    const panel = await section(page);
+    await panel.getByTestId(`contract-mark-${WEB}`).click();
+    await expect(panel.getByTestId(`contract-item-${WEB}`)).toContainText("As checked");
+    expect(await inDraft()).toEqual(["same"]);
+    expect(await stateOf(server, WEB)).toEqual(["unchecked"]);
+    await page.getByTestId("draft-apply").click();
+    await page.getByTestId("apply-confirm").click();
+    await expect(page.getByTestId("draft-banner")).toHaveCount(0);
+    await expect(async () => expect(await stateOf(server, WEB)).toEqual(["same"])).toPass();
+    expect(await stateOf(server, APP)).toEqual(["unchecked"]);
+  });
+
+  test("an older version shows the states of its own files, with nothing to press", async ({ page, server }) => {
+    await markAllByApi(server);
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: server.root, stdio: "ignore" });
+    git("init", "-q", "-b", "main");
+    git("add", "-A");
+    git("commit", "-q", "-m", "checked");
+    answer(server.root, BROKEN);
+    await page.reload();
+    await openDiagram(page, DIAGRAM);
+    await expect(page.getByTestId(`contract-edge-${WEB}`)).toBeVisible();
+    await page.getByTestId("git-ref").selectOption("main");
+    await page.getByTestId("git-open").click();
+    await expect(page.getByTestId("version-strip")).toContainText("read-only");
+    await expect(page.getByTestId(`contract-edge-${WEB}`)).toHaveCount(0);
+    const panel = await section(page);
+    await expect(panel.getByTestId("contract-card")).toContainText("OpenAPI file api/payments.json, response");
+    await expect(panel.getByTestId(`contract-item-${WEB}`)).toContainText("As checked");
+    await expect(panel.getByTestId(`contract-item-${APP}`)).toContainText("As checked");
+    await expect(panel.getByRole("button", { name: /^(Mark|Add a contract|Change the|Remove the)/ })).toHaveCount(0);
+    await expect(panel.locator("form")).toHaveCount(0);
+  });
+
+  test("System Testing mode offers no mark and no change of a contract, in the panel or on the Findings page", async ({ page, server }) => {
+    await markAllByApi(server);
+    answer(server.root, BROKEN);
+    await page.reload();
+    await openDiagram(page, DIAGRAM);
+    let panel = await section(page);
+    await expect(panel.getByTestId(`contract-mark-${WEB}`)).toBeVisible();
+    await page.getByTestId("testing-toggle").click();
+    await expect(page.getByTestId("testing-strip")).toBeVisible();
+    panel = await section(page);
+    await expect(panel.getByTestId(`contract-item-${WEB}`)).toContainText('"total" is gone');
+    await expect(panel.getByRole("button", { name: /^(Mark|Add a contract|Change the|Remove the)/ })).toHaveCount(0);
+    await page.getByTestId("findings-btn").click();
+    await expect(page.locator('li[data-testid^="finding-contract/breaking:"]')).toHaveCount(2);
+    await expect(page.locator('[data-testid^="finding-mark-contract/"]')).toHaveCount(0);
+  });
+
+  test("a notice of the bell opens the folded block that holds its finding", async ({ page, server }) => {
+    // Six that use the operation: more than five findings of one rule are one block.
+    const names = ["Desk", "Kiosk", "Batch", "Till"];
+    new Project(server.root).edit((ws) => {
+      for (const name of names) {
+        createElement(ws, { kind: "container", parentId: "shop", name, description: "A part of it.", technology: "Node.js" });
+        createRelationship(ws, { sourceId: name.toLowerCase(), destinationId: "payments", description: "Pays with", technology: "HTTPS" });
+        setProp(buildIndex(ws).rel(`${name.toLowerCase()}--payments`), ENDPOINTS_KEY, JSON.stringify([{ method: "POST", path: "/api/payments" }]));
+      }
+    });
+    for (const line of [WEB, APP, ...names.map((n) => `${n.toLowerCase()}--payments`)]) {
+      const items = (await contracts(server)).contracts.flatMap((c) => c.items.filter((i) => i.consumer.relationshipId === line));
+      const r = await fetch(server.url + "api/contracts/checked", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ relationshipId: line, items: items.map(({ id, hash }) => ({ id, hash })) }),
+      });
+      expect(r.ok).toBe(true);
+    }
+    answer(server.root, BROKEN);
+    await page.reload();
+    await openDiagram(page, DIAGRAM);
+    await page.getByTestId("findings-btn").click();
+    const fold = page.getByTestId("finding-fold-contract/breaking");
+    await expect(fold).toContainText("(6)");
+    await fold.click();
+    await expect(fold).toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator('li[data-testid^="finding-contract/breaking:"]')).toHaveCount(0);
+    // The page covers the bell, so it is reached by keyboard. The block stays folded only while the page is open.
+    await page.getByTestId("notifications").press("Enter");
+    await page.getByTestId("notifications-panel").locator('[data-testid^="notice-contract:"]').first().press("Enter");
+    await expect(fold).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator('li[data-testid^="finding-contract/breaking:"]:focus')).toHaveCount(1);
+  });
+
+  test("at 1024 pixels the badge opens the section, Mark as checked works and nothing runs off the side", async ({ page, server }) => {
+    await markAllByApi(server);
+    answer(server.root, BROKEN);
+    await sizeTo(page, 1024, 768);
+    await page.reload();
+    await openDiagram(page, DIAGRAM);
+    await page.getByTestId(`contract-edge-${WEB}`).click();
+    const panel = page.getByTestId("sec-rel-contracts");
+    await expect(panel.locator(":scope > button.p-section-head")).toBeFocused();
+    const mark = panel.getByTestId(`contract-mark-${WEB}`);
+    await mark.scrollIntoViewIfNeeded();
+    await expect(mark).toBeInViewport({ ratio: 1 });
+    const overflow = () =>
+      page.evaluate(() => {
+        const el = document.querySelector('[data-testid="sec-rel-contracts"]')!;
+        return { page: document.documentElement.scrollWidth - window.innerWidth, section: el.scrollWidth - el.clientWidth, right: el.getBoundingClientRect().right - window.innerWidth };
+      });
+    const wide = await overflow();
+    expect(wide.page).toBeLessThanOrEqual(0);
+    expect(wide.section).toBeLessThanOrEqual(0);
+    expect(wide.right).toBeLessThanOrEqual(0);
+    await mark.click();
+    await expect(panel.getByTestId(`contract-item-${WEB}`)).toContainText("As checked");
+  });
+
   test("by keyboard: the form asks before Escape throws typed text away, says why it cannot save, and gives the focus back", async ({ page }) => {
     await openDiagram(page, DIAGRAM);
     const panel = await section(page);
@@ -404,6 +548,40 @@ test.describe("contracts, for a role that does not see everything", () => {
     await expect(p.page.locator('[data-testid^="finding-mark-contract/"]')).toHaveCount(2);
     await expect(p.page.locator('[data-testid^="finding-ack-contract/"]')).toHaveCount(0);
     await expect(p.page.getByTestId("visible-only").first()).toBeVisible();
+    await p.context.close();
+  });
+
+  test("the Contract section names only the consumers they see, and their mark counts", async ({ browser, server }) => {
+    shop(server.root);
+    const did = async (who: string, method: string, p: string, body?: unknown) => {
+      const r = await callAs(server, who, method, p, { body });
+      expect(r.status, `${method} ${p}: ${JSON.stringify(r.json)}`).toBe(200);
+      return r.json;
+    };
+    await did("architect", "POST", "/tag-groups", { name: "Audience", values: [{ name: "Internal", color: "#d62728" }] });
+    await did("architect", "POST", "/elements", { kind: "container", parentId: "shop", name: "Ledger", description: "Kept to some." });
+    await did("architect", "PATCH", "/elements/ledger", { tags: { Audience: "Internal" } });
+    new Project(server.root).edit((ws) => {
+      createRelationship(ws, { sourceId: "ledger", destinationId: "payments", description: "Books with", technology: "HTTPS" });
+      setProp(buildIndex(ws).rel("ledger--payments"), ENDPOINTS_KEY, JSON.stringify([{ method: "POST", path: "/api/payments" }]));
+    });
+    await makePartner(server);
+    const statesFor = async (who: string): Promise<string[]> =>
+      ((await did(who, "GET", "/contracts")) as ContractsResponse).contracts.flatMap((c) => c.items.map((i) => `${i.consumer.relationshipId}: ${i.state}`)).sort();
+    expect(await statesFor("architect")).toContain("ledger--payments: unchecked");
+    const p = await openAs(browser, server, "pat");
+    await openDiagram(p.page, DIAGRAM);
+    const panel = await section(p.page);
+    await expect(panel.getByTestId(`contract-item-${WEB}`)).toContainText("Not checked yet");
+    await expect(panel.getByTestId(`contract-item-${APP}`)).toContainText("Not checked yet");
+    await expect(panel.getByTestId(/^contract-item-/)).toHaveCount(2);
+    await panel.getByTestId(`contract-mark-${WEB}`).click();
+    await expect(panel.getByTestId("contract-said")).toHaveText("Marked as checked.");
+    await expect(panel.getByTestId(`contract-item-${WEB}`)).toContainText("As checked");
+    await expect(panel.getByTestId(`contract-item-${WEB}`)).toContainText("Checked by pat");
+    // Names, hidden text and attributes too.
+    expect(await p.page.content()).not.toMatch(/ledger/i);
+    expect(await statesFor("architect")).toEqual(["app--payments: unchecked", "ledger--payments: unchecked", "web--payments: same"]);
     await p.context.close();
   });
 });

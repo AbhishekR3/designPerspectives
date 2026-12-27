@@ -68,6 +68,21 @@ describe("POST /api/contracts/checked", () => {
     expect(marksOn(dir, "web--payments")[0]!.by).toBe("Local Git Name");
   });
 
+  it("is one step of undo, and redo makes the same mark again", async () => {
+    const dir = payShop();
+    const c = client(dir);
+    const file = path.join(dir, "architecture", "workspace.json");
+    const before = fs.readFileSync(file, "utf-8");
+    await ok(mark(c, "web--payments", asked(on(await list(c), "web--payments"))));
+    const marked = fs.readFileSync(file, "utf-8");
+    await ok(c.post("/api/undo", {}));
+    expect(fs.readFileSync(file, "utf-8")).toBe(before);
+    expect(stateOf(await list(c), "web--payments")).toEqual(["unchecked", "unchecked"]);
+    await ok(c.post("/api/redo", {}));
+    expect(fs.readFileSync(file, "utf-8")).toBe(marked);
+    expect(stateOf(await list(c), "web--payments")).toEqual(["same", "same"]);
+  });
+
   it('an operation that is gone is marked with the fingerprint "gone", and its mark goes', async () => {
     const dir = checkedShop();
     change(dir, null);
