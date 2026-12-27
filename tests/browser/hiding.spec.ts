@@ -213,6 +213,8 @@ test.describe("one diagram, two people", () => {
     await expect(p.page.getByTestId("access-link-people")).toHaveCount(0);
     await p.page.evaluate(() => (window.location.hash = "#/home"));
     await expect(p.page.locator('[data-testid^="project-visible-only-"]').first()).toHaveText("visible parts only");
+    await p.page.evaluate(() => (window.location.hash = "#/catalog"));
+    await expect(p.page.getByTestId("catalog-visible-only")).toHaveText("visible parts only");
     await expect(p.page.getByTestId("rail-people")).toHaveCount(0);
     expect(refused).toEqual([]);
     await p.context.close();
