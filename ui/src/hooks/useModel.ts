@@ -431,7 +431,9 @@ export function useModel(p: {
         } catch (e) {
           setError(errorMessage(e));
         }
-        const now = await refresh().catch(() => null);
+        let now = await refresh().catch(() => null);
+        // A step taken right after this one took over the reload: the drafts are asked for apart, for the button of the notice.
+        if (applied && !now && !left.current) now = await api.state().catch(() => null);
         if (applied) tell(dir, applied, had, now);
       } finally {
         endFlight();

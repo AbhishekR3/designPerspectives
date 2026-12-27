@@ -45,6 +45,28 @@ test("undo of an apply says that the draft and the comment are back and offers t
   await expect(page.getByTestId("draft-plan")).toBeFocused();
 });
 
+test("a second undo right after it does not take the button of the notice away", async ({ page, server }) => {
+  await call(server, "PATCH", "/elements/atm", { description: "Main words" });
+  const id = (await call(server, "POST", "/drafts", { title: "Plan" })).id as string;
+  await call(server, "PATCH", "/elements/mainframe-banking-system", { description: "Draft words" }, id);
+  await call(server, "POST", `/drafts/${id}/apply`);
+  await openDiagram(page, "landscape");
+  await expect(page.getByTestId("undo")).toBeEnabled();
+  // The view is slow to come: the second step is taken before the first one's reload is there.
+  await page.route("**/api/state", async (r) => {
+    await new Promise((done) => setTimeout(done, 400));
+    await r.continue();
+  });
+  const undone = page.waitForResponse((r) => r.url().endsWith("/api/undo"));
+  await page.getByTestId("undo").click();
+  await undone;
+  await page.getByTestId("undo").click();
+  await expect(report(page)).toContainText('The apply of "Plan" is undone.');
+  await expect(page.getByTestId("undo")).toBeDisabled(); // both are taken
+  await report(page).getByRole("button", { name: "Open the draft" }).click();
+  await expect(page.getByTestId("draft-banner")).toContainText("Draft: Plan");
+});
+
 test("the notice is a live region that is there before it, and dismissing it gives the focus back", async ({ page, server }) => {
   const id = (await call(server, "POST", "/drafts", { title: "Plan" })).id as string;
   await call(server, "DELETE", "/elements/atm", undefined, id);
