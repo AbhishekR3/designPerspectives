@@ -5018,6 +5018,8 @@ export interface BmoCommandLine {
   chip?: BmoCommandChip;
   /** The line is the heading of those below it. */
   head?: true;
+  /** The line is no result: it says something about them, such as what a search left out. */
+  note?: true;
 }
 
 /**

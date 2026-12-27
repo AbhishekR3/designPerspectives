@@ -479,6 +479,8 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
   const runCommand = async (line: string) => {
     const l = line.trim();
     if (!l || searching) return;
+    // The box is emptied, which switches off the button that was pressed: the focus goes where the next line is typed.
+    input.current?.focus();
     const mine = { era: log.era() };
     setCommand(mine);
     log.add({ role: "you", text: l, computed: true });
@@ -1012,7 +1014,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
               className={boxPreview && !needed ? "primary" : undefined}
               disabled={!text.trim() || waiting}
               aria-disabled={submitOff || undefined}
-              aria-describedby={tooLarge ? overId : refused ? refsOverId : boxPreview && (handoff || needed) ? keysId : undefined}
+              aria-describedby={searching ? keysId : tooLarge ? overId : refused ? refsOverId : boxPreview && (handoff || needed) ? keysId : undefined}
               onKeyDown={noRepeat}
               onClick={() => {
                 if (submitOff) return;
@@ -1030,6 +1032,7 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
             <button
               disabled={!text.trim() || waiting}
               aria-disabled={searching || undefined}
+              aria-describedby={searching ? keysId : undefined}
               onClick={askDp}
               title={blocked ? "Search dp's own help (no LLM is on)" : "Ask an LLM about dp itself; you see the preview first"}
               data-testid="bmo-ask-dp"
@@ -1038,17 +1041,19 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
             </button>
           </div>
           <p id={keysId} className="muted small bmo-chat-keys">
-            {asCommand
-              ? "Enter runs the command here; nothing is sent anywhere · Shift+Enter: new line"
-              : tooLarge
-                ? "Too large to send · editing the message discards this preview · Esc discards it"
-                : needed
-                  ? "Plan the turns in the card above · editing the message discards this preview"
-                  : boxPreview && handoff
-                    ? "Write the files in the card above · editing the message discards this preview · Esc discards it"
-                    : boxPreview
-                      ? "Enter sends · editing the message discards this preview · Esc discards it"
-                      : "Enter previews what will be sent · Shift+Enter: new line"}
+            {searching && text.trim()
+              ? "Waiting for the search to finish · Shift+Enter: new line"
+              : asCommand
+                ? "Enter runs the command here; nothing is sent anywhere · Shift+Enter: new line"
+                : tooLarge
+                  ? "Too large to send · editing the message discards this preview · Esc discards it"
+                  : needed
+                    ? "Plan the turns in the card above · editing the message discards this preview"
+                    : boxPreview && handoff
+                      ? "Write the files in the card above · editing the message discards this preview · Esc discards it"
+                      : boxPreview
+                        ? "Enter sends · editing the message discards this preview · Esc discards it"
+                        : "Enter previews what will be sent · Shift+Enter: new line"}
           </p>
         </div>
       )}

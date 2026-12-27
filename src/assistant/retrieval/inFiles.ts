@@ -127,7 +127,10 @@ function leftText(left: number): string | null {
 
 export async function findInFiles(query: string, s: FileSearch): Promise<FindFiles> {
   const words = queryWords(query);
-  if (!words.length) return { files: [], cut: null, problem: "The files were not searched: no word of this search tells one file from another." };
+  if (!words.length) {
+    const said = /[\p{L}\p{N}]/u.test(query);
+    return { files: [], cut: null, ...(said ? { problem: "The files were not searched: no word of this search tells one file from another." } : {}) };
+  }
   const store = storeOf(s.place);
   const budgetMs = s.budgetMs === undefined ? FIND_BUDGET_MS : s.budgetMs;
   const o: WorkOptions = { budgetMs, ...(s.now ? { now: s.now } : {}), signal: s.signal };
