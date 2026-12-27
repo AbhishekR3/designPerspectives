@@ -123,6 +123,36 @@ describe("an API", () => {
     expect(whole.cannotTell).toEqual(["app--o1"]);
   });
 
+  test("a person who says nothing, and a line at the whole system that is drawn inside it too, are not counted", () => {
+    const systems = [outside("ext"), outside("ext2"), system("other", "o1"), system("third", "t1")];
+    const c = only({
+      people: boxes("ann", "bob"),
+      containers: boxes("web", "api"),
+      systems,
+      lines: [
+        call("web", "api", ["GET /orders"], API),
+        call("ann", "api", []),
+        call("ann", "shop", []),
+        // A person with endpoints is counted as any other.
+        call("bob", "api", ["POST /orders"]),
+        call("bob", "shop", ["POST /orders"]),
+        // The model says where in the shop: at the web page.
+        call("ext", "shop", []),
+        call("ext", "web", []),
+        call("other", "shop", []),
+        call("o1", "web", []),
+        // It says where one part of it leads, and nothing of the other line.
+        call("t1", "shop", []),
+        call("third", "web", []),
+        // With endpoints that name an operation, the line speaks for itself.
+        call("ext2", "shop", ["GET /orders"]),
+        call("ext2", "web", []),
+      ],
+    });
+    expect(uses(c)).toEqual({ "web--api": ["GET /orders"], "bob--api": ["POST /orders"] });
+    expect(c.cannotTell).toEqual(["bob--shop", "ext2--shop", "t1--shop"]);
+  });
+
   test("a line that has the same contract is listed there only", () => {
     const all = indexOf({
       containers: boxes("web", "app", "api"),
@@ -253,6 +283,39 @@ describe("messages and data", () => {
     expect(uses(c)).toEqual({ "job--bus": ["orders"] });
     expect(c.cannotTell).toEqual(["quiet--bus", "bus--far", "o1--shop"]);
   });
+
+  test("a person, and a line at the whole system that is drawn inside it too, are not counted here either", () => {
+    const c = only({
+      people: boxes("ann"),
+      containers: [...boxes("api", "job", "out"), bus("orders")],
+      systems: [outside("mail"), outside("bank"), outside("ledger")],
+      lines: [
+        data("api", "bus", { orders: "C" }, MESSAGE),
+        data("job", "bus", { orders: "R" }),
+        line("ann", "bus"),
+        line("ann", "shop"),
+        line("shop", "mail"),
+        line("out", "mail"),
+        line("bank", "shop"),
+        line("bank", "api"),
+        line("shop", "ledger"),
+      ],
+    });
+    expect(uses(c)).toEqual({ "job--bus": ["orders"] });
+    expect(c.cannotTell).toEqual(["shop--ledger"]);
+  });
+});
+
+test("a line that somebody may not see changes nothing in what they are told dp cannot tell", () => {
+  const seenWithout = (hidden: string, parts: Parts): string[][] => {
+    const idx = buildIndex(model(parts));
+    return [new ImpactIndex(idx, readFile, heldFacts(idx)), new ImpactIndex(idx, readFile, heldFacts(idx), (line) => line === hidden)].map((i) => i.contracts()[0]!.cannotTell);
+  };
+  const lines = [call("web", "api", ["GET /orders"], API), call("ext", "shop", []), call("ext", "secret", [])];
+  expect(seenWithout("ext--secret", { containers: boxes("web", "api", "secret"), systems: [outside("ext")], lines })).toEqual([[], ["ext--shop"]]);
+  const topic = [data("api", "bus", { orders: "C" }, MESSAGE), line("job", "bus"), data("hidden", "bus", { orders: "R" })];
+  const containers = [...boxes("api"), box("job", {}, { components: boxes("hidden") }), queue("bus", "orders")];
+  expect(seenWithout("hidden--bus", { containers, lines: topic })).toEqual([[], ["job--bus"]]);
 });
 
 test("no contract: nothing is asked of the model, and nothing is worked out", () => {

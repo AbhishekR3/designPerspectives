@@ -21,7 +21,8 @@
  * the whole system the container is in (or, when the contract is about a whole system, one that leads to a container of it) and does not
  * say with its endpoints that it is about something else; a line at the holder of the data with no letters, of somebody of whom nothing
  * is known; a direct message to a queue or to something that holds data; and, for an OpenAPI file that cannot be read, every line but
- * the contract's own.
+ * the contract's own. Two lines that say nothing are left out of that: a person's, who uses a screen and no API or topic, and one at the
+ * whole system when another line says which part of it the same two are joined at.
  *
  * `consumersToTell` compares two versions of a model. It names those who use what changed and did not change themselves; the line that
  * was changed is never told, nor a line that is new, nor one whose mark says that it was checked as it is now.
@@ -140,6 +141,8 @@ export class ImpactIndex {
     private readonly operations: ContractFiles["operations"],
     /** What the lines say of data (`RuleContext.held`, or `heldFacts`). */
     private readonly facts: () => AccessFacts,
+    /** Whether a line is hidden from the person this is for: no other line is left out of `cannotTell` because of it, which would tell of it. */
+    private readonly isHidden: (line: string) => boolean = () => false,
   ) {}
 
   /** The container an element is or is in; itself when it is in none. */
@@ -213,14 +216,39 @@ export class ImpactIndex {
     return keys.has(contractKey(ref));
   }
 
+  private isPersons(line: Relationship): boolean {
+    return [line.sourceId, line.destinationId].some((id) => this.idx.kindOf(id) === "person");
+  }
+
+  /** Each whole system with each box and system that a line joins to a part of it. */
+  private readonly joined = once(() => {
+    const out = new Set<string>();
+    const add = (inner: string, other: string): void => {
+      const top = this.idx.top(inner);
+      if (top !== inner) for (const box of [this.boxAt(other), this.idx.top(other)]) if (box !== top) out.add(JSON.stringify([top, box]));
+    };
+    for (const r of this.idx.relationships.values()) {
+      if (this.isHidden(r.id)) continue;
+      add(r.sourceId, r.destinationId);
+      add(r.destinationId, r.sourceId);
+    }
+    return out;
+  });
+
+  /** Whether other lines say which part of a whole system the other end of a line is joined to. */
+  private isSaidInside(top: string, other: string): boolean {
+    return this.joined().has(JSON.stringify([top, this.boxAt(other)]));
+  }
+
   /** The other lines to a service: those to its container, and those that may be, because one end is a whole system. */
   linesTo(service: string, not?: string): { sure: Relationship[]; maybe: Relationship[] } {
     const { to } = this.at();
     const fromOutside = (list: readonly Relationship[] | undefined, box: string): Relationship[] =>
-      (list ?? []).filter((r) => r.id !== not && r.sourceId !== box && this.boxAt(r.sourceId) !== box && !isInside(this.idx, r.sourceId, box));
+      (list ?? []).filter((r) => r.id !== not && r.sourceId !== box && this.boxAt(r.sourceId) !== box && !isInside(this.idx, r.sourceId, box) && !(this.isPersons(r) && !this.endpointsOf(r).length));
     const { idx } = this;
     const top = idx.elements.has(service) ? idx.top(service) : service;
-    const maybe = top !== service ? fromOutside(to.get(top), top) : isWholeSystem(idx, service) ? idx.childrenOf(service).flatMap((c) => fromOutside(to.get(c), service)) : [];
+    const toTop = (): Relationship[] => fromOutside(to.get(top), top).filter((r) => this.endpointsOf(r).length || !this.isSaidInside(top, r.sourceId));
+    const maybe = top !== service ? toTop() : isWholeSystem(idx, service) ? idx.childrenOf(service).flatMap((c) => fromOutside(to.get(c), service)) : [];
     return { sure: fromOutside(to.get(service), service), maybe };
   }
 
@@ -350,7 +378,7 @@ export class ImpactIndex {
     }
     out.producers = [...producers];
     out.restsOn = [...rests];
-    const known = new Set([...producers, ...[...users.values()].map((u) => this.boxAt(u.elementId))]);
+    const known = new Set([...producers, ...[...users].filter(([line]) => !this.isHidden(line)).map(([, u]) => this.boxAt(u.elementId))]);
     const own = users.get(r.id);
     users.delete(r.id);
     for (const [relationshipId, { elementId, data }] of [...(own ? [[r.id, own] as const] : []), ...users]) {
@@ -371,7 +399,9 @@ export class ImpactIndex {
           for (const line of [...(to.get(box) ?? []), ...(from.get(box) ?? [])]) {
             const other = this.boxAt(line.destinationId) === box ? line.sourceId : line.destinationId;
             const said = byLine.get(line.id);
-            const mayRead = !said || (box !== holder && said.some((x) => x.name === item.name && x.uses.some((u) => u.line === line.id && isRead(u))));
+            const mayRead = said
+              ? box !== holder && said.some((x) => x.name === item.name && x.uses.some((u) => u.line === line.id && isRead(u)))
+              : !this.isPersons(line) && (box === holder || !this.isSaidInside(top, other));
             if (mayRead && other !== box && !known.has(this.boxAt(other)) && !isInside(this.idx, other, box)) out.add(line.id);
           }
         }

@@ -162,7 +162,11 @@ export function contractsOf({ index, code, facts, hides, memo }: ContractsInput)
   if (!files) return null;
   return withRealpathMemo(() => {
     const reader = new ContractReader(code, files, memo);
-    return { contracts: new Engine(index, reader, facts).run(), notChecked: files.length && reader.closed !== null ? `Contract files were not checked: ${reader.closed}` : null, hides: hides ?? null };
+    return {
+      contracts: new Engine(index, reader, facts, hides ?? null).run(),
+      notChecked: files.length && reader.closed !== null ? `Contract files were not checked: ${reader.closed}` : null,
+      hides: hides ?? null,
+    };
   });
 }
 
@@ -199,8 +203,9 @@ class Engine {
     private readonly idx: Index,
     private readonly reader: ContractReader,
     facts: () => AccessFacts,
+    hides: Hides | null,
   ) {
-    this.impact = new ImpactIndex(idx, reader.operations, facts);
+    this.impact = new ImpactIndex(idx, reader.operations, facts, hides ? (line) => hides.any([line]) : undefined);
   }
 
   run(): FoundContract[] {
