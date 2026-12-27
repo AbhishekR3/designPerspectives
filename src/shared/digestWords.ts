@@ -85,7 +85,7 @@ export const folderRefused = (folder: string): string =>
 export const cannotRead = (code: string): string => `dp cannot read the folder of the digests (${code}).`;
 
 export const NO_PARTS = "No container or component of the model has a code path, so there is nothing to build a digest of. Map the code first.";
-export const NO_CODE_HERE = "There is no code folder to read here, so dp cannot tell whether it is up to date.";
+export const NO_CODE_HERE = "There is no code folder to read here, so dp cannot tell what is up to date.";
 export const BUILD_RUNS = "dp is building digests already. Wait until that is done, then try again.";
 export const CLOSED_MEANWHILE = "What dp may open changed while the digests were built, so nothing was written. Build them again.";
 export const MODEL_GONE = "The model of this project is not there any more, so nothing was written.";
@@ -99,6 +99,19 @@ export const notCounted = (why: string): string => `The digests do not count as 
 export const RECORD_NOT_WRITTEN = "dp could not write its own record of them in .dp/digests/.";
 /** `code`: what the system said; "" when something else is in the folder's place. */
 export const recordFolder = (folder: string, code: string): string => `${RECORD_NOT_WRITTEN} ${folder} ${code ? `cannot be used (${code}).` : "is a link or a file, not a plain folder."}`;
+
+// ------------------------------------------------------------------ asking for a build, and what it did (the routes and `dp digest`)
+
+export const BAD_IDS = (max: number): string => `"ids" must be a list of 1 to ${count(max)} IDs of containers or components.`;
+export const BAD_LEVEL = '"level" must be "c2" or "c3".';
+export const IDS_OR_LEVEL = 'Give "ids" or "level", not both.';
+export const unknownField = (key: string): string => `"${nameInLine(key)}" is not known here: give "ids", "level" or nothing.`;
+export const ONE_CHOICE = "Give only one of --level, --container and --component.";
+export const notThatKind = (id: string, is: string, wanted: DigestLevel): string =>
+  `"${nameInLine(id)}" is a ${is === "softwareSystem" ? "software system" : is}, not a ${LEVEL_LABEL[wanted].toLowerCase()}.${is === "container" || is === "component" ? ` Name it with --${is}.` : ""}`;
+export const NOTHING_BUILT = "Nothing was built.";
+export const NO_DIGESTS_IN_COPY = "This is a read-only copy that reads no code folder, so it has no digests.";
+export const WHERE = "The digests are in architecture/import/digests/.";
 
 // ------------------------------------------------------------------ inside a digest
 

@@ -74,7 +74,21 @@ import { testCredential } from "./assistant/connectionTest.js";
 import { askLine, confirmYes, readSecret } from "./cliPrompt.js";
 import { buildIndex, ModelError, storedCodePaths } from "./core/modelEdits.js";
 import { reviewRowTitle } from "./shared/bmoReview.js";
-import { BMO_REVIEW_LIMITS, CODE_SEARCH_LIMIT_MAX, CREDENTIAL_PROVIDERS, METRIC_LEVELS, type CodeSearchResult, type ImportChoice, type KeyCodeEntry, type MetricLevel } from "./shared/types.js";
+import { isoDay } from "./shared/decisionAlerts.js";
+import * as digestWords from "./shared/digestWords.js";
+import { buildDigests, digestStates } from "./import/digests.js";
+import { digestBuildText, digestStatusText } from "./import/digestText.js";
+import {
+  BMO_REVIEW_LIMITS,
+  CODE_SEARCH_LIMIT_MAX,
+  CREDENTIAL_PROVIDERS,
+  METRIC_LEVELS,
+  type CodeSearchResult,
+  type DigestLevel,
+  type ImportChoice,
+  type KeyCodeEntry,
+  type MetricLevel,
+} from "./shared/types.js";
 import { directBackend, directFetchOf } from "./assistant/providerBackend.js";
 import {
   buildCases,
@@ -237,6 +251,8 @@ export const CHECKLIST_EXIT = { ok: 0, noModel: 2 } as const;
 export const METRICS_EXIT = { ok: 0, notMeasured: 1, noModel: 2 } as const;
 /** `dp contracts`: `failed` only with `--fail-on`. */
 export const CONTRACTS_EXIT = { ok: 0, failed: 1, noModel: 2 } as const;
+/** `dp digest build` and `status`: `refused` when nothing could be built or an asked part was refused, or dp could not look at all. */
+export const DIGEST_EXIT = { done: 0, refused: 1, noModel: 2 } as const;
 /** `dp commit`'s exit codes: committed, or the setting is set; refused, failed, or nothing to commit; no model (openProject). */
 export const COMMIT_EXIT = { done: 0, refused: 1, noModel: 2 } as const;
 /** Exit codes of `dp push`: pushed, set, or nothing to push; refused, or it did not work; no model. */
@@ -768,6 +784,8 @@ export function program(): Command {
       if (failures.length) process.exitCode = CONTRACTS_EXIT.failed;
     });
 
+  digestCommands(p);
+
   p.command("diff")
     .description("What changed in the model since a git ref (branch, tag or commit), as Markdown or JSON.")
     .argument("[path]", "Project folder containing architecture/.", ".")
@@ -1228,6 +1246,72 @@ export function program(): Command {
   exportCommands(p);
 
   return p;
+}
+
+/** `dp digest`: the descriptions of the code of each container and component of the main model (COD-13). */
+function digestCommands(p: Command): void {
+  const digest = p
+    .command("digest")
+    .description(
+      "Digests: a short description of the code of each container and component of the model on disk, made from the code files by fixed rules, with no LLM and no network. They are files in architecture/import/digests/, meant to be committed.",
+    );
+  const codeRootOption = "Folder holding the source code (default: the one its hub names, else the project folder).";
+  digest
+    .command("build")
+    .description(
+      `Read the code and write the digests into architecture/import/digests/: all of them, or one level, container or component. No LLM and no network. They are meant to be committed. Exit code: ${DIGEST_EXIT.done} built, ${DIGEST_EXIT.refused} nothing could be built or an asked part was refused, ${DIGEST_EXIT.noModel} no model.`,
+    )
+    .argument("[path]", "Project folder containing architecture/.", ".")
+    .addOption(
+      new Option("--level <level>", "Only the containers (c2) or only the components (c3). A container whose code is all in its components is made from theirs, so c2 builds them too.").choices([
+        "c2",
+        "c3",
+      ]),
+    )
+    .option("--container <id>", "Only this container, with the components inside.")
+    .option("--component <id>", "Only this component.")
+    .option("--code-root <folder>", codeRootOption)
+    .action(async (dir: string, o: { level?: DigestLevel; container?: string; component?: string; codeRoot?: string }) => {
+      const refuse = (why: string): void => {
+        console.error(terminalLine(why));
+        process.exitCode = DIGEST_EXIT.refused;
+      };
+      if ([o.level, o.container, o.component].filter((x) => x !== undefined).length > 1) return refuse(digestWords.ONE_CHOICE);
+      const project = openProject(dir, o.codeRoot, false, false, DIGEST_EXIT.refused);
+      try {
+        const index = buildIndex(project.workspace);
+        const named = o.container ?? o.component;
+        const wanted = o.container === undefined ? "c3" : "c2";
+        if (named !== undefined) {
+          if (!index.elements.has(named)) return refuse(digestWords.noSuchPart(named));
+          const is = index.kindOf(named);
+          if (is !== (wanted === "c2" ? "container" : "component")) return refuse(digestWords.notThatKind(named, is, wanted));
+        }
+        const result = await buildDigests(project, { ...(named === undefined ? {} : { ids: [named] }), ...(o.level ? { level: o.level } : {}), today: isoDay() });
+        const nameOf = (id: string): string => (index.elements.has(id) ? `${index.el(id).name} (${id})` : id);
+        process.stdout.write(digestBuildText(result, nameOf));
+        // The exit code, not process.exit: standard output to a pipe drains first.
+        if (result.refused.length || !(result.built.length + result.unchanged.length + result.removed.length)) process.exitCode = DIGEST_EXIT.refused;
+      } catch (e) {
+        if (!(e instanceof ModelError)) throw e;
+        refuse(e.message);
+      }
+    });
+  digest
+    .command("status")
+    .description(
+      `Which digests are up to date with the code, and why not. Writes nothing; no LLM and no network. The digests are files in architecture/import/digests/. Exit code: ${DIGEST_EXIT.done} whatever the states are, ${DIGEST_EXIT.refused} dp could not look, ${DIGEST_EXIT.noModel} no model.`,
+    )
+    .argument("[path]", "Project folder containing architecture/.", ".")
+    .option("--json", "Print the states as JSON. Exit codes stay the same.")
+    .option("--code-root <folder>", codeRootOption)
+    .action(async (dir: string, o: { json?: boolean; codeRoot?: string }) => {
+      const project = openProject(dir, o.codeRoot, false, false, DIGEST_EXIT.refused);
+      const found = await digestStates(project, { budgetMs: null });
+      if (o.json) process.stdout.write(JSON.stringify(found, null, 2) + "\n");
+      else process.stdout.write(digestStatusText(found));
+      if (found.problem !== undefined) process.exitCode = DIGEST_EXIT.refused;
+    });
 }
 
 /** A repeatable option that also takes a comma-separated list: `--with a,b --with c`. */

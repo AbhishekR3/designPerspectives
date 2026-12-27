@@ -711,10 +711,10 @@ export async function digestStates(project: Project, o: LookOptions = {}): Promi
       }
       if (!o.ids && shelf.dir !== null) gone = leftovers(shelf.dir, parts.all.keys()).map(goneOf);
       const look = shelf.source.hasRoot ? await lookAtCode(shelf, o.ids ? involved : null, slices) : null;
-      problem = look && "problem" in look ? look.problem : null;
+      problem = !look ? words.NO_CODE_HERE : "problem" in look ? look.problem : null;
       const files = look && !("problem" in look) ? look : null;
       const rows = new RowsNow(shelf, o.budgetMs === undefined ? LOOK_BUDGET_MS : o.budgetMs, slices);
-      for (const id of involved) standings.set(id, await standingOf(shelf, parts.all.get(id)!, files, problem ?? words.NO_CODE_HERE, rows));
+      for (const id of involved) standings.set(id, await standingOf(shelf, parts.all.get(id)!, files, problem ?? "", rows));
       for (const id of asked) {
         const part = parts.all.get(id)!;
         if (part.inside.length) standings.set(id, together(shelf, part, standings));
@@ -885,7 +885,7 @@ function mapState(shelf: DigestShelf, look: Look | null, standings: readonly Sta
   const text = shelf.dir === null ? null : readText(mapFile(shelf.dir));
   if (text === null) return { state: "none", why: words.MAP_NOT_BUILT };
   if (standings.some((s) => s.state === "changed")) return { state: "changed", why: words.MAP_OLD_DIGESTS };
-  if (!look) return { state: "not-checked", why: words.NO_CODE_HERE };
+  if (!look) return { state: "not-checked", why: "" }; // the answer says why
   if (standings.some((s) => s.why === words.NOT_HERE)) return { state: "not-checked", why: words.MAP_NOT_HERE };
   const mark = markOf(text);
   if (mark?.what !== "map" || mark.hash !== mapMark(mapInput(shelf, look.listed, (id) => shelf.record(id)))) return { state: "changed", why: words.MAP_CHANGED };
@@ -943,6 +943,11 @@ async function build(project: Project, o: BuildOptions): Promise<DigestBuildResu
   if (!chosen.size && !whole) return result;
 
   const listed = await listCode(project, source, rules, parts, null, slices);
+  // A container all of whose code belongs to the parts inside has a digest only through theirs: a build of containers builds those too.
+  for (const id of [...chosen]) {
+    const part = parts.all.get(id)!;
+    if (!ownRecordDue(part, listed)) for (const x of part.inside) chosen.add(x);
+  }
   const elsewhere = [...chosen].filter((id) => {
     const record = before.record(id);
     return record !== null && codeIsElsewhere(before, parts.all.get(id)!, record, listed);
@@ -957,6 +962,8 @@ async function build(project: Project, o: BuildOptions): Promise<DigestBuildResu
   result.notRead = made.notRead;
 
   // The model and the stored digests as they are now: reading the code took a while.
+  if (!fs.existsSync(project.wsPath)) throw new DigestsRefused(words.MODEL_GONE);
+  project.reloadIfChanged();
   const shelf = new DigestShelf(project);
   if (shelf.problem !== null || !shelf.rules) throw new DigestsRefused(shelf.problem ?? NO_CODE_FOLDER);
   shelf.knowOpen(listed.files);

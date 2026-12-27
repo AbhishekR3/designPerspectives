@@ -565,6 +565,8 @@ export const READS: Record<string, (n: Names) => Ask[]> = {
   "GET /api/decisions/:id": (n) => n.decision.map((id) => get(`/api/decisions/${id}`)),
   "GET /api/decisions/:id/markdown": (n) => n.decision.map((id) => get(`/api/decisions/${id}/markdown`)),
   "GET /api/diagrams/:key": (n) => n.diagram.map((key) => get(`/api/diagrams/${q(key)}`)),
+  "GET /api/digests": plain("/api/digests"),
+  "GET /api/digests/:id": (n) => n.element.map((id) => get(`/api/digests/${q(id)}`)),
   "GET /api/drafts/:id/apply-preview": (n) => n.draft.flatMap((id) => [get(`/api/drafts/${id}/apply-preview`), get(`/api/drafts/${id}/apply-preview?code=1`)]),
   "GET /api/drafts/:id/plan": (n) => n.draft.flatMap((id) => [get(`/api/drafts/${id}/plan`), get(`/api/drafts/${id}/plan?against=disk`), get(`/api/drafts/${id}/plan?against=${q("ref:v1")}`)]),
   "POST /api/drafts/:id/rebase-preview": (n) => n.draft.map((id) => post(`/api/drafts/${id}/rebase-preview`)),
