@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { objectExcerpts } from "../../src/assistant/codeExcerpts.js";
 import { CONTEXT_FILE, contextFile, isContextFile, writeContextFile } from "../../src/assistant/contextFile.js";
 import { docItems, type DocOptions } from "../../src/assistant/contextPack.js";
 import { fileGate } from "../../src/assistant/fileGate.js";
@@ -659,6 +660,20 @@ describe("no part of dp takes the file for something else", () => {
     // Changed by hand, or by another version: still no document.
     fs.appendFileSync(path.join(p.root, "AGENTS.md"), "\nThe api\n");
     expect(docs()).toEqual(before);
+  });
+
+  it("BMO's code excerpts leave it out where an object's code is, also when a person asks for it by name", () => {
+    const p = shop();
+    withFiles(p.root, { "src/api/README.md": "# The api\n", "src/api/index.ts": "export const a = 1;\n" });
+    const excerpts = (must: string[] = []) => objectExcerpts(envOf(p).view.code, { mustNotOpen: [], scope: { include: [], exclude: [], otherRepos: [] } }, ["src/api"], { budgetTokens: 5_000, must });
+    const before = excerpts();
+    expect(before.entries.map((e) => e.sent.path)).toEqual(expect.arrayContaining(["src/api/README.md", "src/api/index.ts"]));
+    write(p, path.join(p.root, "src", "api", "AGENTS.md"));
+    const why = { path: "src/api/AGENTS.md", reason: "not opened: dp made it from the model, which is here already" };
+    for (const got of [excerpts(), excerpts(["src/api/AGENTS.md"])]) {
+      expect(got.entries).toEqual(before.entries);
+      expect(got.leftOut).toEqual([...before.leftOut, why]);
+    }
   });
 
   it("the word index leaves it out", () => {

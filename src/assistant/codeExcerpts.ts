@@ -27,8 +27,9 @@ import type { Intake } from "../import/intake.js";
 import { isFactOpen, openOnly, openPaths } from "../import/openOnly.js";
 import type { Evidence, Fact } from "../import/scan.js";
 import { estimateTokens } from "./backend.js";
+import { isContextFile } from "./contextFile.js";
 import { oneRow } from "./modelText.js";
-import { selectFiles } from "./redact.js";
+import { selectFiles, type FileSelector } from "./redact.js";
 
 const posix = path.posix;
 
@@ -123,6 +124,15 @@ const dirOf = (rel: string): string => (posix.dirname(rel) === "." ? "" : posix.
 const depthOf = (rel: string): number => rel.split("/").length;
 const bytesOf = (s: string): number => Buffer.byteLength(s, "utf-8");
 
+/** The gate, without the file that `dp context --write` made: the prompt has the model already, and as code the file would look like a second source that agrees with it. */
+const sourcesOnly = (gate: FileSelector): FileSelector => ({
+  ...gate,
+  read(rel) {
+    const r = gate.read(rel);
+    return "refused" in r || !isContextFile(r.text) ? r : { refused: "dp made it from the model, which is here already" };
+  },
+});
+
 export function factLine(f: Fact): string {
   const at = f.line ? `${f.path}:${f.line}` : f.path;
   return oneRow(`- ${f.id} | ${f.kind} ${JSON.stringify(f.name)} at ${at}${f.detail ? ` (${f.detail})` : ""}${f.system ? ` -> known service ${JSON.stringify(f.system)}` : ""}`);
@@ -152,7 +162,7 @@ export function buildDigest(scanned: Evidence, code: CodeSource, intake: Pick<In
   const level = opts.level;
   const budgetBytes = Math.max(0, Math.floor(opts.budgetTokens * 4));
   const maxFile = opts.maxFileBytes ?? DIGEST_FILE_BYTES;
-  const gate = selectFiles(code, intake, opts.ignore ?? [], opts.own);
+  const gate = sourcesOnly(selectFiles(code, intake, opts.ignore ?? [], opts.own));
   const roots = level === "c3" ? (opts.container?.codePaths ?? []).map(trimSlashes).map((p) => (p === "." ? "" : p)) : [];
   const inScope = (rel: string) => level !== "c3" || roots.some((r) => r === "" || rel === r || rel.startsWith(`${r}/`));
 
@@ -473,7 +483,7 @@ function around(all: readonly string[], from: number, to: number, best: number, 
  * them (`found`). Cut at the budget; what does not fit is listed with the reason. Deterministic for the same code and paths.
  */
 export function objectExcerpts(code: CodeSource, intake: Pick<Intake, "mustNotOpen" | "scope">, paths: string[], opts: ObjectExcerptOptions): ObjectExcerpts {
-  const gate = selectFiles(code, intake, opts.ignore ?? [], opts.own);
+  const gate = sourcesOnly(selectFiles(code, intake, opts.ignore ?? [], opts.own));
   const maxFiles = opts.maxFiles ?? OBJECT_FILES;
   const maxFile = opts.maxFileBytes ?? OBJECT_FILE_BYTES;
   const skip = opts.skip ?? (() => false);

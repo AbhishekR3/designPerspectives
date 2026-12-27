@@ -445,7 +445,7 @@ are counted, not read.
 - **What is in it.** Values that look like secrets are masked, and closed paths and the summaries that BMO wrote are left out. When dp cannot read what is closed, nothing is written.
 - **Whose file it is.** The first line holds a hash of the rest. dp writes over a file only when that fits. It refuses a file that dp did not make or that somebody changed, a link, a folder, a folder with a dot, a name that does not end in `.md`, and another project's model folder. The hash is no signature: whoever writes a file with one that fits lets dp replace that file, no more.
 - **Roles.** The command needs `--as ROLE` as soon as a role has a "Cannot see" list, and a file for a role that sees more than another role must go outside the project and its code folder. **Limit:** a file that was written before the list was made still holds everything, and so does git's history.
-- **It does not come back as a source.** BMO takes no such file as a document, and the word index leaves it out.
+- **It does not come back as a source.** BMO takes no such file as a document or as the code of a part, and the word index leaves it out.
 
 **The guided import** (COD-17). dp's own questions call no LLM and make no outbound call. BMO takes part only when a person asks it, and then as in every other import: a preview that is confirmed, or a prompt written for the person's own agent or chat app.
 
