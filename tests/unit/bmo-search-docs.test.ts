@@ -135,7 +135,7 @@ describe("what a person asked for by name", () => {
     for (const tokens of [8192, 12_000, 20_000]) {
       const settings = windowOf(tokens);
       const { pv } = await searched(env, ON_DIAGRAM, { settings });
-      for (const key of pv.pack.leftOut.flatMap((l) => (l.block === "docs" && l.by && l.key ? [l.key] : []))) {
+      for (const key of pv.pack.leftOut.flatMap((l) => (l.include?.startsWith("doc:") ? [l.include] : []))) {
         offered++;
         const again = await searched(env, ask(QUESTION, { diagram: "containers-shop", include: [key] }), { settings });
         if (again.pv.user) linesAreRight(again.pv, files);

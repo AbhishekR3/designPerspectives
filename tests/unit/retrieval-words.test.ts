@@ -1,4 +1,4 @@
-/** The words of the word index and of a question (Wave 14b): a name is found whole and by its parts in every naming style, words that JavaScript objects have too are plain words, endings, asking words, weak words and pairs, the limit of a question; accents fold as Unicode takes letters apart; and `tokenize` gives what it gave before its trim was made linear. */
+/** The words of the word index and of a question (Wave 14b): a name is found whole and by its parts in every naming style, words that JavaScript objects have too are plain words, endings, plural acronyms (APIs, userIDs) and names that can be read two ways (cacheTTLMs), asking words, weak words and pairs, the limit of a question; accents fold as Unicode takes letters apart; and `tokenize` gives what it gave before its trim was made linear. */
 
 import { describe, expect, it } from "vitest";
 import { formsOf, QUERY_WORDS_MAX, queryWords } from "../../src/assistant/retrieval/query.js";
@@ -81,10 +81,31 @@ describe("the words of code", () => {
   });
 
   it("identifierWords tells a name of one word from one of several", () => {
-    expect(identifierWords("order")).toEqual({ whole: null, parts: ["order"] });
-    expect(identifierWords("the")).toEqual({ whole: null, parts: [] });
-    expect(identifierWords("Order")).toEqual({ whole: null, parts: ["order"] });
-    expect(identifierWords("orderId")).toEqual({ whole: "orderid", parts: ["order", "id"] });
+    expect(identifierWords("order")).toEqual({ whole: null, parts: ["order"], also: [] });
+    expect(identifierWords("the")).toEqual({ whole: null, parts: [], also: [] });
+    expect(identifierWords("Order")).toEqual({ whole: null, parts: ["order"], also: [] });
+    expect(identifierWords("orderId")).toEqual({ whole: "orderid", parts: ["order", "id"], also: [] });
+  });
+
+  it("the index reads the s behind capitals as a plural, and both ways where it can be the end of another word", () => {
+    const table: Record<string, string> = {
+      APIs: "apis ap",
+      IDs: "ids",
+      userIDs: "userids user ids",
+      userIDsMap: "useridsmap user ids map",
+      loadURLs: "loadurls load urls",
+      URLsFor: "urlsfor urls",
+      cacheTTLMs: "cachettlms cache ttlms ttl ms",
+      localLLMs: "localllms local llms ll ms",
+      exportCSVAs: "exportcsvas export csvas csv",
+      // Before another word, As and Is are words of their own.
+      URLAsString: "urlasstring url string",
+      HTMLIsValid: "htmlisvalid html valid",
+      APIsList: "apislist ap list",
+      HTTPStatus: "httpstatus http status",
+      timeoutMs: "timeoutms timeout ms",
+    };
+    for (const [name, words] of Object.entries(table)) expect(wordsOf(name).join(" "), name).toBe(words);
   });
 
   it("nameWords and styleVariants are still given by the code search, and say what they said", () => {
@@ -130,9 +151,26 @@ describe("the words of a question", () => {
   it("leaves out what only asks, stopwords and single letters", () => {
     expect(said("How does the order import work, and where is it done?")).toEqual(["order", "import"]);
     expect(said("What happens after somebody signs in?")).toEqual(["signs"]);
-    expect(queryWords("How does it work?")).toEqual([]);
-    expect(queryWords("")).toEqual([]);
-    expect(queryWords("- ? ! x")).toEqual([]);
+    for (const q of ["What is it?", "of the", "", "- ? ! x"]) expect(queryWords(q), JSON.stringify(q)).toEqual([]);
+  });
+
+  it("words that only ask, but are names in code too, are looked for when a search has no others, and are weak then", () => {
+    expect(kinds("How does it work?")).toEqual({ work: "weak" });
+    expect(kinds("show")).toEqual({ show: "weak" });
+    expect(kinds("make new")).toEqual({ make: "weak", new: "weak", "make new": "pair" });
+    expect(said("make a new order")).toEqual(["order"]);
+    expect(kinds("showAll")).toMatchObject({ show: "word" }); // as part of a name it was meant all along
+  });
+
+  it("the plural of an acronym is looked for as its singular too, when it is typed in capitals", () => {
+    for (const [typed, one] of [
+      ["APIs", "api"],
+      ["IDs", "id"],
+      ["URLs", "url"],
+      ["DNSs", "dns"],
+    ])
+      expect(queryWords(typed!), typed).toEqual([expect.objectContaining({ said: `${one}s`, kind: "word", forms: expect.arrayContaining([`${one}s`, one]) })]);
+    expect(queryWords("ids")[0]!.forms).not.toContain("id");
   });
 
   it("a name typed as code does is looked for whole and by its parts, a word that only asks included", () => {
@@ -203,7 +241,14 @@ describe("the endings of a word", () => {
   });
 
   it("does not cut a word that only ends like one, and leaves short words, digits and other alphabets as they are", () => {
-    expect(formsOf("status")).not.toContain("statu");
+    // In -us and -is it cannot be told: `menus` and `apis` are plurals, `status` is not. The form that no text has finds nothing.
+    for (const [w, one] of [
+      ["menus", "menu"],
+      ["apis", "api"],
+      ["status", "statu"],
+    ])
+      expect(formsOf(w!), w).toEqual(expect.arrayContaining([w, one]));
+    expect(queryWords("status").map((w) => w.said)).toEqual(["status"]);
     expect(formsOf("class")).not.toContain("clas");
     expect(formsOf("thing")).not.toContain("th");
     for (const w of ["id", "v2", "sha256", "注文"]) expect(formsOf(w)).toEqual([w]);
@@ -241,6 +286,31 @@ describe("found in a file", () => {
     };
     expect(await said("web hook")).toEqual({ "a.ts": ["web hook"], "b.ts": ["web"] });
     expect(await said("web hooks")).toEqual({ "a.ts": ["web hooks"], "b.ts": ["web"] });
+  });
+
+  it("the plural of an acronym is one word, and APIs finds what is about one API", async () => {
+    const files = { "a.ts": "const userIDs = 1;\n", "b.ts": "const theAPIs = 1;\n", "c.ts": "const someApi = 1;\n", "d.ts": "const other = 1;\n" };
+    const at = async (q: string): Promise<string[]> => (await rankedIn(files, q)).map((r) => r.at.split(":")[0]!).sort();
+    expect(await at("ids")).toEqual(["a.ts"]);
+    expect(await at("user_ids")).toEqual(["a.ts"]);
+    for (const q of ["APIs", "apis"]) expect(await at(q), q).toEqual(["b.ts", "c.ts"]);
+  });
+
+  it("a name that ends in capitals and an s is found by either reading", async () => {
+    const files = { "a.ts": "const cacheTTLMs = 1;\n", "b.ts": "const localLLMs = 1;\n", "c.ts": "const CACHE_TTL_MS = 1;\n", "d.ts": "exportCSVAs(x);\n" };
+    const at = async (q: string): Promise<string[]> => (await rankedIn(files, q)).map((r) => r.at.split(":")[0]!).sort();
+    for (const q of ["ttl", "cacheTTLMs"]) expect(await at(q), q).toEqual(["a.ts", "c.ts"]);
+    expect(await at("cache_ttl_ms")).toEqual(["a.ts", "b.ts", "c.ts"]); // b.ts by ms, the other reading of its name
+    for (const q of ["llms", "LLMs"]) expect(await at(q), q).toEqual(["b.ts"]);
+    expect(await at("csv")).toEqual(["d.ts"]);
+  });
+
+  it("a search of words that only ask finds them", async () => {
+    const files = { "a.ts": "function show() {}\n", "b.ts": "const makeNew = 1;\n", "c.ts": "const order = 1;\n" };
+    const at = async (q: string): Promise<string[]> => (await rankedIn(files, q)).map((r) => r.at);
+    expect(await at("show")).toEqual(["a.ts:1"]);
+    expect(await at("make new")).toEqual(["b.ts:1"]);
+    expect(await at("show an order")).toEqual(["c.ts:1"]);
   });
 
   it("constructor, __proto__ and toString find the files that hold them, and no others", async () => {

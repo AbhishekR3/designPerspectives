@@ -306,21 +306,22 @@ export const BUSY = Symbol("busy");
  * `BUSY`: there was no place in time. Null: the search was stopped.
  */
 export async function using<T>(store: WordStore, o: WorkOptions, work: (w: Work) => Promise<T>): Promise<T | typeof BUSY | null> {
-  const place = await searches.take(o.budgetMs ?? Infinity);
-  if (!place) return BUSY;
+  // Before the wait: a store that nobody uses can be dropped, and then what this search makes would be lost and counted nowhere.
   store.users++;
-  const w = new Work(store, o);
+  const place = await searches.take(o.budgetMs ?? Infinity);
+  const w = place && new Work(store, o);
   try {
+    if (!w) return BUSY;
     w.check();
     return await work(w);
   } catch (e) {
     if (e instanceof SearchStopped) return null;
     throw e;
   } finally {
-    w.end();
+    w?.end();
     store.users--;
     trimMemory(store);
-    place();
+    place?.();
   }
 }
 

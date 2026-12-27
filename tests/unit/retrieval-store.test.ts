@@ -1,4 +1,4 @@
-/** The word index as it is kept (Wave 14b): only what changed is made again, what one process stored the next one uses, a file that is not this computer's or not as dp writes it is ignored and made again, nothing goes through a link, nothing is written without a key, what a save drops, nothing for a project whose model is gone, memory, and a project that is deleted while its files are read. */
+/** The word index as it is kept (Wave 14b): only what changed is made again, what one process stored the next one uses, a file that is not this computer's or not as dp writes it is ignored and made again, nothing goes through a link, nothing is written without a key, what a save drops, nothing for a project whose model is gone or that changes while the index is written down, memory also after a search that did not end well, and a project that is deleted while its files are read. */
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -17,11 +17,11 @@ import { realLoose } from "../../src/core/util.js";
 import { tmpDir } from "./helpers.js";
 import { diskSearch, everything, findOnDisk, goThrough, memoryCode, openGate, pathsIn, projectDir, write, type Files } from "./retrievalFixture.js";
 
-/** How many bytes the next index to be sealed has, whatever is in it (0: as it is). */
-const fake = vi.hoisted(() => ({ bytes: 0 }));
+/** How many bytes the next index to be sealed has, whatever is in it (0: as it is), and what happens while it is written down. */
+const fake = vi.hoisted(() => ({ bytes: 0, meanwhile: () => {} }));
 vi.mock("../../src/assistant/localKey.js", async (original) => {
   const real = await original<typeof LocalKey>();
-  return { ...real, sealed: (...a: Parameters<typeof real.sealed>) => (fake.bytes ? Buffer.alloc(fake.bytes) : real.sealed(...a)) };
+  return { ...real, sealed: (...a: Parameters<typeof real.sealed>) => (fake.meanwhile(), fake.bytes ? Buffer.alloc(fake.bytes) : real.sealed(...a)) };
 });
 
 let root: string;
@@ -29,6 +29,7 @@ let keys: string;
 beforeEach(() => {
   root = projectDir();
   fake.bytes = 0;
+  fake.meanwhile = () => {};
   keys = path.join(tmpDir(), "dp");
 });
 afterEach(() => vi.restoreAllMocks());
@@ -391,6 +392,44 @@ describe("what a save keeps", () => {
     expect(fs.readdirSync(root)).toEqual([]);
   });
 
+  /** What happens to `root` between the start of a save and the write; `other` is a folder outside it. */
+  const changes: [string, (other: string) => void][] = [
+    ["architecture/ goes, as when another process removes the project", () => fs.rmSync(path.join(root, "architecture"), { recursive: true })],
+    [
+      "architecture/ becomes a link to nothing",
+      (other) => {
+        fs.rmSync(path.join(root, "architecture"), { recursive: true });
+        fs.symlinkSync(path.join(other, "gone"), path.join(root, "architecture"));
+      },
+    ],
+    [".dp/ becomes a link to another folder", (other) => fs.symlinkSync(other, path.join(root, ".dp"))],
+    [
+      ".dp/index/ becomes a link to another folder",
+      (other) => {
+        fs.mkdirSync(path.join(root, ".dp"));
+        fs.symlinkSync(other, path.join(root, ".dp", "index"));
+      },
+    ],
+  ];
+  it.each(changes)("nothing when, while the index is written down, %s", async (_what, change) => {
+    const other = tmpDir();
+    let is: unknown;
+    fake.meanwhile = () => {
+      change(other);
+      is = [everything(root), everything(other)];
+    };
+    const { store, docs, found } = await searched(FILES, { save: true });
+    expect(is).toBeDefined();
+    expect([everything(root), everything(other)]).toEqual(is);
+    expect(found).toHaveLength(3); // the search itself goes on
+    // It is not taken for stored: once the project is as it was, the next save writes it.
+    fake.meanwhile = () => {};
+    for (const name of ["architecture", ".dp"]) fs.rmSync(path.join(root, name), { recursive: true, force: true });
+    fs.mkdirSync(path.join(root, "architecture"));
+    store.save(new Set(docs.map((d) => d.key)));
+    expect(fs.existsSync(stored())).toBe(true);
+  });
+
   it("no index that is larger than what dp reads: the one that is there stays", async () => {
     await searched(FILES, { save: true });
     const was = everything(root);
@@ -417,8 +456,8 @@ describe("in memory", () => {
     const next = process2();
     next.load();
     expect(next.bytes).toBe(was);
-    next.keep(new Set());
-    expect(next.bytes).toBe(0);
+    next.shrink(0);
+    expect([next.bytes, next.words]).toEqual([0, []]);
   });
 
   it("what a search takes is its entries and each of their words once: all of it is the store", async () => {
@@ -431,7 +470,7 @@ describe("in memory", () => {
     expect(again).toBe(first - store.words.reduce((n, w) => n + 60 + 2 * w.length, 0));
   });
 
-  it("every search keeps to the limit, also one without a code folder", async () => {
+  it("every search makes the indexes keep to the limit, also one without a code folder", async () => {
     const text = (name: string, t: string): AttachedFile => ({ hash: name.repeat(8), name: `${name}.txt`, type: "text", size: t.length, read: () => Buffer.from(t) });
     const [a, b] = [text("a", "The wombat.\n"), text("b", "The quokka.\n")];
     const other = projectDir();
@@ -442,19 +481,123 @@ describe("in memory", () => {
     expect(store.words).toEqual(expect.arrayContaining(["wombat", "quokka"]));
     // The limit cannot be reached in a test: each store says that it is that large.
     const size = vi.spyOn(WordStore.prototype, "bytes", "get").mockReturnValue(300 * 1024 * 1024);
+    const shrink = vi.spyOn(store, "shrink");
     await findOnDisk(root, "wombat", { source, attached: [a] });
     size.mockRestore();
     expect(storeOf({ root: other, codeRoot: other })).not.toBe(its);
-    expect([storeOf(place()) === store, store.words]).toEqual([true, ["wombat"]]);
+    expect([storeOf(place()) === store, shrink.mock.calls]).toEqual([true, [[256 * 1024 * 1024]]]);
+  });
+
+  /** The index of twenty files, of which the first three were used last. */
+  async function used() {
+    const files: Files = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`f${10 + i}.ts`, `const word${i}a = other${i}b;\n`]));
+    const last = Object.fromEntries(Object.entries(files).slice(0, 3));
+    const { store } = await searched(files, { store: storeOf(place()) });
+    await searched(last, { store });
+    /** The files whose entries it has. */
+    const has = (): string[] => Object.keys(files).filter((f) => store.get(store.keyOf(f, files[f]!), f, files[f]!));
+    return { store, files, last: Object.keys(last), has };
+  }
+
+  it("of one index what was used longest ago goes first, no more of it than has to", async () => {
+    const { store, files, last, has } = await used();
+    const all = store.bytes;
+    trimMemory(store, all);
+    expect(store.bytes).toBe(all);
+    trimMemory(store, all / 2);
+    expect(store.bytes).toBeLessThanOrEqual(all / 2);
+    expect(store.bytes).toBeGreaterThan(all * 0.4);
+    const kept = has();
+    expect(kept.slice(0, 3)).toEqual(last);
+    expect(kept.slice(3)).toEqual(Object.keys(files).slice(-(kept.length - 3))); // and of the others the last ones
+    expect(store.words.filter((w) => w.startsWith("word"))).toHaveLength(kept.length); // no word without a file
+  });
+
+  it("half of the limit is its own, however much the indexes take that other searches are using; one in use keeps all", async () => {
+    const { store } = await used();
+    const at = tmpDir();
+    const busy = storeOf({ root: at, codeRoot: at });
+    await searched(MORE, { store: busy });
+    const [all, its] = [store.bytes, busy.bytes];
+    const size = vi.spyOn(busy, "bytes", "get").mockReturnValue(10 * all);
+    busy.users = 1;
+    store.users = 1;
+    trimMemory(store, all);
+    expect(store.bytes).toBe(all);
+    store.users = 0;
+    trimMemory(store, all);
+    expect(store.bytes).toBeLessThanOrEqual(all / 2);
+    expect(store.bytes).toBeGreaterThan(all * 0.4);
+    size.mockRestore();
+    expect([storeOf({ root: at, codeRoot: at }) === busy, busy.bytes]).toEqual([true, its]);
+    busy.users = 0;
+    dropIndexOf(at);
+  });
+
+  it("room for more is made by dropping the indexes that no search uses", async () => {
+    write(root, FILES);
+    const other = projectDir();
+    const [store, its] = [storeOf(place()), storeOf({ root: other, codeRoot: other })];
+    vi.spyOn(WordStore.prototype, "bytes", "get").mockImplementation(function (this: WordStore) {
+      return (this === store || this === its ? 300 : 0) * 1024 * 1024;
+    });
+    // While a search uses the other one nothing can be made for this one.
+    its.users++;
+    const search = () => findOnDisk(root, "zebra", { source: memoryCode(FILES), gate: () => openGate() });
+    expect(await search()).toEqual({ files: [], cut: "Searched 0 of 3 files: other searches are using the memory for it. Search again in a moment." });
+    expect(storeOf({ root: other, codeRoot: other })).toBe(its);
+    its.users--;
+    expect(await search()).toMatchObject({ files: [{}, {}], cut: null });
+    expect(storeOf({ root: other, codeRoot: other })).not.toBe(its);
+  });
+
+  it("a search that was stopped, and one that failed, keep to the limit too, and leave an index that is within it as it was", async () => {
+    write(root, FILES);
+    const gone = new AbortController();
+    const ends: [string, () => void, AbortSignal | undefined][] = [
+      ["stopped", () => gone.abort(), gone.signal],
+      [
+        "failed",
+        () => {
+          throw new Error("broken");
+        },
+        undefined,
+      ],
+    ];
+    for (const [what, end, signal] of ends) {
+      const other = projectDir();
+      const [store, its] = [storeOf(place()), storeOf({ root: other, codeRoot: other })];
+      await findOnDisk(root, "zebra", { source: memoryCode({ ...FILES, ...MORE }), gate: () => openGate() });
+      expect(store.words, what).toEqual(expect.arrayContaining(["zebra", "wombat"]));
+      // Together more than they may keep, and not so much that nothing more is made.
+      const size = vi.spyOn(WordStore.prototype, "bytes", "get").mockImplementation(function (this: WordStore) {
+        return (this === store ? 300 : this === its ? 100 : 0) * 1024 * 1024;
+      });
+      // It reads the first file, which is there already, and ends at the next one, which is new.
+      const gate = openGate({ mask: (_p, t) => (end(), t) });
+      const search = findOnDisk(root, "zebra", {
+        source: memoryCode({ "src/a.ts": FILES["src/a.ts"]!, "src/new.ts": "const walrus = 1;\n", "src/next.ts": "const okapi = 1;\n" }),
+        gate: () => gate,
+        signal,
+      });
+      if (what === "failed") await expect(search).rejects.toThrow("broken");
+      else expect(await search).toEqual(NO_FILES);
+      size.mockRestore();
+      expect(storeOf({ root: other, codeRoot: other }), what).not.toBe(its);
+      expect([storeOf(place()) === store, store.users, store.words.includes("zebra"), store.words.includes("wombat")], what).toEqual([true, 0, true, true]);
+      dropIndexOf(root);
+      dropIndexOf(other);
+    }
   });
 
   it("what is let go changes no ranking of what is kept, and is read again when it is asked for", async () => {
     const want = (await searched(FILES)).found;
     const { store } = await searched({ ...MORE, ...FILES }, { store: storeOf(place()) });
-    const { docs } = await goThrough(store, memoryCode(FILES));
-    const before = store.bytes;
-    trimMemory(store, new Set(docs.map((d) => d.key)), 0);
-    expect(store.bytes).toBeLessThan(before);
+    await goThrough(store, memoryCode(FILES));
+    const alone = (await searched(FILES)).store.bytes;
+    expect(store.bytes).toBeGreaterThan(alone);
+    trimMemory(store, alone);
+    expect(store.bytes).toBe(alone);
     expect(store.words).not.toContain("wombat");
     const next = await searched(FILES, { store });
     expect([next.made, next.found]).toEqual([[], want]);
@@ -463,7 +606,7 @@ describe("in memory", () => {
 
   it("nothing is let go within the limit", async () => {
     const { store } = await searched({ ...MORE, ...FILES }, { store: storeOf(place()) });
-    trimMemory(store, new Set());
+    trimMemory(store);
     expect((await searched({ ...MORE, ...FILES }, { store })).made).toEqual([]);
   });
 
@@ -477,7 +620,7 @@ describe("in memory", () => {
     expect(storeOf(a!)).toBe(made[0]); // a is now used later than b and c
     made[1]!.users = 1;
     const each = made[3]!.bytes;
-    trimMemory(made[3]!, new Set(), each * 3 + 10);
+    trimMemory(made[3]!, each * 3 + 10);
     expect([storeOf(a!) === made[0], storeOf(b!) === made[1], storeOf(d!) === made[3], storeOf(c!) === made[2]]).toEqual([true, true, true, false]);
     expect((await searched(FILES, { store: made[3]! })).made).toEqual([]);
     made[1]!.users = 0;

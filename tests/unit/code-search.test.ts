@@ -101,6 +101,18 @@ describe("the words of a name", () => {
     expect(nameWords("->")).toEqual([]);
   });
 
+  it("a name that ends in capitals and an s is split as ever (Wave 14b gave plurals to the word index alone)", () => {
+    const table: Record<string, string> = { cacheTTLMs: "cache ttl ms", APIs: "ap is", userIDs: "user i ds", URLAsString: "url as string", HTMLIsValid: "html is valid", APIsList: "ap is list" };
+    for (const [name, words] of Object.entries(table)) expect(nameWords(name).join(" "), name).toBe(words);
+    const code = folder({ "a.py": "CACHE_TTL_MS = 5\n", "b.ts": "const cacheTtlMs = 5;\n", "c.ts": "const cacheTTLMs = 5;\n", "d.ts": "const cacheTtl = 5;\n" });
+    const files = searchCode(new DiskCode(code), OPEN, "cacheTTLMs").files.map((f) => [f.path, f.match]);
+    expect(files).toEqual([
+      ["c.ts", "whole"],
+      ["a.py", "style"],
+      ["b.ts", "style"],
+    ]);
+  });
+
   it("builds the four naming styles from the words", () => {
     expect(styleVariants(["parse", "order"])).toEqual(["parseOrder", "parse_order", "ParseOrder", "parse-order"]);
     expect(styleVariants(["order"])).toEqual(["order", "order", "Order", "order"]);

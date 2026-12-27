@@ -6,7 +6,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { findQueryOf } from "../../src/assistant/commands.js";
 import { INDEX_BYTES_MAX, INDEX_FILES_MAX } from "../../src/assistant/retrieval/search.js";
-import { dropIndexOf, SEARCH_MAX_BYTES, WordStore } from "../../src/assistant/retrieval/store.js";
+import { dropIndexOf, INDEX_FILE, INDEX_FOLDER, SEARCH_MAX_BYTES, storeOf, WordStore } from "../../src/assistant/retrieval/store.js";
 import { FILES_MAX, type CodeGate, type FileListOptions } from "../../src/core/codeFiles.js";
 import { initProject } from "../../src/core/project.js";
 import { createHubApp } from "../../src/server/hub.js";
@@ -68,9 +68,15 @@ describe("GET /api/find", () => {
     expect((await client(dir).get("/api/find", { q: "payment order validate" })).text).toBe(a.text);
   });
 
-  it("a search with nothing to look for in files, and the checks of the query, are as before", async () => {
-    const c = client(project());
-    expect(await find(c, "how does it work")).toMatchObject({ files: { files: [], cut: null } });
+  it("a search whose words tell nothing says that no file was searched, an empty one says nothing, and the checks of the query are as before", async () => {
+    const dir = project();
+    fs.writeFileSync(path.join(dir, ZEBRA), "def work():\n    pass\n");
+    const c = client(dir);
+    // Words that only ask are looked for when there are no others.
+    expect((await find(c, "how does it work")).files.files.map((f) => [f.path, f.words])).toContainEqual([ZEBRA, ["work"]]);
+    const problem = "The files were not searched: no word of this search tells one file from another.";
+    for (const q of ["of the", "what is it", "x"]) expect((await find(c, q)).files, q).toEqual({ files: [], cut: null, problem });
+    for (const q of ["", "  ", "- ?!"]) expect((await find(c, q)).files, JSON.stringify(q)).toEqual({ files: [], cut: null });
     expect(await find(c, "")).toEqual({ query: "", hits: [], files: { files: [], cut: null } });
     expect((await c.get("/api/find")).status).toBe(422);
     expect((await c.get("/api/find", { q: "a".repeat(501) })).status).toBe(422);
@@ -108,7 +114,11 @@ describe("GET /api/find", () => {
     expect(r.hits.length).toBeGreaterThan(0);
     expect(r.files).toMatchObject({ files: [], cut: null, problem: expect.stringMatching(/^The code was not searched: /) });
     const lines = (await run(c, "find payments")).lines;
-    expect(lines.slice(-2).map((l) => l.text)).toEqual(["In files", r.files.problem]);
+    // A note: said of the results, and none itself.
+    expect(lines.slice(-2)).toEqual([
+      { text: "In files", head: true },
+      { text: r.files.problem, note: true },
+    ]);
   });
 
   it("a viewer who is signed in finds the same, and nobody who is not", async () => {
@@ -272,7 +282,7 @@ describe("a search that is cut says so", () => {
     const gate = openGate({ mask: (_p, text) => ((t += tick), text) });
     const root = tmpDir();
     const search = { ...diskSearch(root), source: files, gate: (): CodeGate => gate, now: () => t };
-    return { root, gate, find: (q: string, more = {}) => findOnDisk(root, q, { ...search, ...more }) };
+    return { root, gate, files, find: (q: string, more = {}) => findOnDisk(root, q, { ...search, ...more }) };
   }
 
   it("by its time: how far it came, and the next search goes on from there until it is done", async () => {
@@ -290,13 +300,16 @@ describe("a search that is cut says so", () => {
 
   it("what is left is counted only while that is quick: it says of at least how many files", async () => {
     let t = 0;
-    const files = memoryCode(new Map(Array.from({ length: 1_000 }, (_, i) => [`src/f${i}.ts`, `zebra ${i}\n`])));
+    const files = memoryCode(new Map(Array.from({ length: 9_000 }, (_, i) => [`src/f${i}.ts`, `zebra ${i}\n`])));
     const gate = openGate({ allows: () => ((t += 1), true), mask: (_p, text) => ((t += 100), text) });
     const root = tmpDir();
     const { cut } = await findOnDisk(root, "zebra", { ...diskSearch(root), source: files, gate: () => gate, now: () => t, budgetMs: 2_000 });
-    const [, searched, total] = /^Searched (\d+) of at least (\d+) files in 2 seconds\. Search again to go on from there\.$/.exec(cut!)!.map(Number);
+    const [searched, total] = /^Searched (\d+) of at least ([\d,]+) files in 2 seconds\. Search again to go on from there\.$/
+      .exec(cut!)!
+      .slice(1)
+      .map((n) => Number(n.replace(",", "")));
     expect(searched).toBeLessThan(total!);
-    expect(total).toBeLessThan(1_000);
+    expect(total).toBeLessThan(9_000);
   });
 
   it("a page's search has 2 seconds unless it is told otherwise", async () => {
@@ -310,15 +323,57 @@ describe("a search that is cut says so", () => {
     const { runLine } = await import("../../src/assistant/commands.js");
     const { Project } = await import("../../src/core/project.js");
     const p = new Project(demoDir());
-    const ctx = { workspace: p.workspace, decisions: p.decisions, comments: [], roles: [], corpus: [], files: { files: [], cut } };
-    const r = runLine("find qqqzzz", ctx);
-    expect([r.found, r.lines.map((l) => l.text)]).toEqual([false, ['Nothing found for "qqqzzz".', "In files", cut]]);
+    const run = (files: FindFiles) => runLine("find qqqzzz", { workspace: p.workspace, decisions: p.decisions, comments: [], roles: [], corpus: [], files });
+    const r = run({ files: [], cut });
+    expect([r.found, r.lines]).toEqual([false, [{ text: 'Nothing found for "qqqzzz".' }, { text: "In files", head: true }, { text: cut, note: true }]]);
+    // Behind a file that was found, which is no note. Both reasons, when there are two.
+    const file = (await findOnDisk(tmpDir(), "zebra", { source: memoryCode({ "a.ts": "zebra\n" }), gate: () => openGate() })).files[0]!;
+    const some = run({ files: [file], cut, problem: "It was not looked at." }).lines.slice(-4);
+    expect(some.map((l) => [l.text, l.note, l.head, l.chip?.label])).toEqual([
+      ["In files", undefined, true, undefined],
+      ["a.ts, line 1 — zebra", undefined, undefined, "a.ts:1"],
+      ["It was not looked at.", true, undefined, undefined],
+      [cut, true, undefined, undefined],
+    ]);
+  });
+
+  it("by the number of pieces that it compares", async () => {
+    const add = WordStore.prototype.add;
+    vi.spyOn(WordStore.prototype, "add").mockImplementation(function (this: WordStore, ...a) {
+      // No text of a test has so many: each entry says that it has 40,000 pieces with nothing in them.
+      return Object.assign(add.apply(this, a), { first: new Uint32Array(40_000), last: new Uint32Array(40_000), length: new Uint32Array(40_000), at: new Uint32Array(40_001) });
+    });
+    const p = many(10, 0);
+    const said = "Searched 3 of 10 files: a search compares at most 150,000 pieces of files, code first.";
+    expect((await p.find("lion", { budgetMs: null })).cut).toBe(said);
+    expect((await p.find("lion", { budgetMs: null })).cut).toBe(said); // no more of them are there the next time
   });
 
   it("by the memory that the words of its files take", async () => {
     vi.spyOn(WordStore.prototype, "cost").mockReturnValue(SEARCH_MAX_BYTES / 3);
     const r = await many(10, 0).find("zebra", { budgetMs: null });
     expect([pathsIn(r).sort(), r.cut]).toEqual([["src/f000.ts", "src/f001.ts", "src/f002.ts"], "Searched 3 of 10 files: a search keeps the words of at most 128 MB in memory, code first."]);
+  });
+
+  it("by what other searches take in memory: no more is made, what is there is found and stays, and nothing is stored", async () => {
+    const p = many(10, 0);
+    fs.mkdirSync(path.join(p.root, "architecture"));
+    const index = (): boolean => fs.existsSync(path.join(p.root, INDEX_FOLDER, INDEX_FILE));
+    const store = storeOf({ root: p.root, codeRoot: p.root });
+    const last = ["src/f006.ts", "src/f007.ts", "src/f008.ts", "src/f009.ts"];
+    await p.find("zebra", { source: { ...p.files, files: () => last }, budgetMs: null });
+    const add = vi.spyOn(WordStore.prototype, "add");
+    const made = (): string[] => add.mock.calls.splice(0).map(([, file]) => file);
+    // Another search is at work on the same project, so it cannot be dropped to make room.
+    store.users++;
+    const size = vi.spyOn(WordStore.prototype, "bytes", "get").mockReturnValue(513 * 1024 * 1024);
+    const full = await p.find("zebra", { budgetMs: null, save: true });
+    expect([pathsIn(full).sort(), full.cut]).toEqual([last, "Searched 4 of 10 files: other searches are using the memory for it. Search again in a moment."]);
+    expect([made(), index()]).toEqual([[], false]);
+    size.mockReturnValue(512 * 1024 * 1024); // that is as much as they may take
+    expect((await p.find("zebra", { budgetMs: null, save: true })).cut).toBeNull();
+    expect([made(), index()]).toEqual([[0, 1, 2, 3, 4, 5].map((i) => `src/f00${i}.ts`), true]);
+    store.users--;
   });
 
   it("a folder that is indexed is never cut by its time, however slow it is to read", async () => {
