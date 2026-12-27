@@ -70,7 +70,7 @@ import { cutOffError, logRun, samplingFor } from "./providerBackend.js";
 import { importUnits, type EarlierPart } from "./importParts.js";
 import { levelSetup } from "./importTasks.js";
 import { planWithSearch } from "./retrieval/forPrompt.js";
-import { parseSelectors, planHashOf, planTask, type BmoEnv, type Destination, type PartSelector, type Planned, type PlanOptions, type Selectors } from "./runTask.js";
+import { parseSelectors, planHashOf, planTask, searchRecord, type BmoEnv, type Destination, type PartSelector, type Planned, type PlanOptions, type Selectors } from "./runTask.js";
 import { DEFAULT_SETTINGS, windowOptionsOf, type BmoSettings } from "./settings.js";
 import { preview, runTask, sizeRefusal, TASK_IDS, type Preview, type TaskId } from "./tasks.js";
 
@@ -993,6 +993,7 @@ function logEval(log: NonNullable<RunOptions["log"]>, dest: Destination, b: Buil
         outcome,
         ...(reply.error ? { error: reply.error } : r && !r.ok ? { error: `The answer had ${r.errors.length} problem${r.errors.length === 1 ? "" : "s"}.` } : {}),
         attachments: p.attachments.map((a) => ({ path: a.path, bytes: a.bytes })),
+        ...searchRecord(b.plan, p),
         prompt: { system: p.system, user: p.user },
         ...(r?.ok && r.output === "text" ? { citations: r.answer.counts } : {}),
       },

@@ -2708,6 +2708,10 @@ export class StalePreview extends BmoError {
   }
 }
 
+/** What a run record says of the search for a prompt: nothing when it holds no found code. */
+export const searchRecord = (plan: Pick<Planned, "found">, p: Pick<ReturnType<typeof preview>, "attachments">): Pick<Parameters<typeof logRun>[1], "search"> =>
+  plan.found ? { search: { k1: K1, b: PIECE_B, found: p.attachments.flatMap((a) => (a.found ? [{ path: a.path, first: a.first ?? 1, lines: a.lines, rank: a.found.rank }] : [])) } } : {};
+
 /** While BMO answered (or dp searched the code for the prompt), the person's role or what it hides changed: the answer is about parts that they may not see now, so it is neither shown nor stored. */
 export class SightChanged extends BmoError {
   constructor(what: "answer" | "search" = "answer") {
@@ -2823,7 +2827,7 @@ export async function runBmo(deps: RunDeps, plan: Planned, confirmHash: string):
           when,
           outcome,
           attachments: p.attachments.map((a) => ({ path: a.path, bytes: a.bytes })),
-          ...(plan.found ? { search: { k1: K1, b: PIECE_B, found: p.attachments.flatMap((a) => (a.found ? [{ path: a.path, first: a.first ?? 1, lines: a.lines, rank: a.found.rank }] : [])) } } : {}),
+          ...searchRecord(plan, p),
           // Where values went unmasked (file, line, key; never a value). The prompt, which holds them, is logged only with keepPrompts, as before.
           ...(masks.sentAsIs.length || masks.notMasked.length ? { unmasked: { sentAsIs: masks.sentAsIs, notMasked: masks.notMasked } } : {}),
           prompt: { system: p.system, user: p.user },
