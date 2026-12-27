@@ -501,7 +501,7 @@ dp export html bank-roles --as partner --out partner-site --yes
 
 The first prints the report and writes nothing; the second writes `partner-site/`. Without `--as`, dp refuses and lists the roles, because this project has one with a "Cannot see" list.
 
-Read **Who it is for** in the report: the role, its list, and how much was left out. Open `partner-site/index.html`: it shows the landscape as Pat sees it.
+Read **Who it is for** in the report: the role, its list, and how much was left out. Open `partner-site/index.html`: the containers of **Internet Banking System**, without the parts that Pat cannot see.
 
 The list decides what dp shows. Someone who has the git repository can still read every file in it.
 

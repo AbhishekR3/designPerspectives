@@ -721,7 +721,8 @@ whatever permissions the role has. The Roles tab marks the permissions that the 
 
 - Import from code, the figures from the code scan, System Testing and traces.
 - Commit and push.
-- People and roles. So nobody can take their own list away.
+- People and roles. So nobody can take their own list away on that page. The hub permission `hub.admin` stands above the lists: a person who
+  holds it can still get round one, for example by adding the project's folder to the hub again. Give it only to people who may see everything.
 - The BMO settings, the "not a secret" list, and **Dot files dp may read**. In a hub, the BMO settings are closed as soon as the person has such
   a role in one of its projects.
 
@@ -750,6 +751,7 @@ would show again without anyone having decided it. Change the list first.
 - **It is not secrecy.** Whoever has the repository or the project folder reads every file, the drafts and the list itself too. What must stay secret
   belongs in another project, in another repository.
 - With sign-in off nobody has a role, so nothing is hidden.
+- The names of git branches and tags are shown to everyone who can open the project.
 - dp goes by the tags. A new element shows to everyone until somebody tags it, and it shows again when the tag is taken off.
 - dp leaves out parts, not words. A name that somebody wrote in a comment or a description stays readable.
 - When somebody deletes a hidden element, its tag goes with it. What was about it shows again: its decisions, the sticky notes that were on it, its code files. dp says so before the delete.
