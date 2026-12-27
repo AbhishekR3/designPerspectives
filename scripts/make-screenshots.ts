@@ -55,6 +55,7 @@ const SHOP: Record<string, string> = {
 
 interface Places {
   bank: string;
+  bankFolder: string;
   shop: string;
 }
 interface Shot {
@@ -64,6 +65,8 @@ interface Shot {
   /** The lens the diagram is shown in. */
   lens?: string;
   open: (at: Places) => string;
+  /** One text of a file of the bank's code that is another one while the picture is taken. */
+  code?: { file: string; from: string; to: string };
   /** What to do on the page before the picture. What it gives back runs after the picture, so that a change to the demo is not on the next one. */
   stage?: (page: Page) => Promise<void | (() => Promise<void>)>;
   /** The part of the window to keep (default: all of it). */
@@ -172,6 +175,19 @@ const SHOTS: Record<string, Shot> = {
       return async () => void (await call(page, "/api/undo", {}));
     },
   },
+  // The file of a message lost a field: the badge on the line of the one who reads it, and what the panel says of it.
+  contract: {
+    size: { width: 1120, height: 620 },
+    prefs: { ...FOLDED, "dp.rightOpen": "1" },
+    lens: "architect",
+    code: { file: "sample_code/payments/events.schema.json", from: '"mainframeReference":', to: '"reference":' },
+    open: (at) => `${at.bank}#/d/components-notification-service`,
+    stage: async (page) => {
+      await closeUp(page, ["event-listener", "channel-router", "template-renderer"], { x: 250, y: 165, width: 330, height: 370 });
+      await page.getByTestId("contract-edge-event-listener--payment-events").click();
+      await settle(page);
+    },
+  },
   history: {
     size: { width: 1000, height: 640 },
     open: (at) => `${at.bank}#/history`,
@@ -231,6 +247,12 @@ async function listen(fetch: Parameters<typeof serve>[0]["fetch"]): Promise<{ ur
 }
 
 async function take(browser: Browser, name: string, shot: Shot, at: Places): Promise<void> {
+  const code = shot.code && { file: path.join(at.bankFolder, shot.code.file), text: "" };
+  if (code) {
+    code.text = fs.readFileSync(code.file, "utf-8");
+    if (!code.text.includes(shot.code!.from)) throw new Error(`${name}: ${shot.code!.from} is not in ${shot.code!.file}`);
+    fs.writeFileSync(code.file, code.text.replace(shot.code!.from, shot.code!.to));
+  }
   const context = await browser.newContext({ viewport: shot.size ?? SIZE, deviceScaleFactor: SCALE, colorScheme: "dark", reducedMotion: "reduce" });
   await context.addInitScript((prefs) => Object.entries(prefs).forEach(([k, v]) => window.localStorage.setItem(k, v)), { ...(shot.prefs ?? {}), ...(shot.lens ? { "dp.lens": shot.lens } : {}) });
   const page = await context.newPage();
@@ -244,6 +266,7 @@ async function take(browser: Browser, name: string, shot: Shot, at: Places): Pro
   await page.screenshot({ path: file, ...(shot.clip ? { clip: shot.clip } : {}) });
   console.log(`${path.relative(process.cwd(), file)}  ${Math.round(fs.statSync(file).size / 1024)} KB`);
   await undo?.();
+  if (code) fs.writeFileSync(code.file, code.text);
   await context.close();
 }
 
@@ -279,7 +302,7 @@ async function main(names: string[]): Promise<void> {
 
     const servers = await Promise.all([listen(createApp(bank, { keys, fetch: noNetwork, bmoBackend: fakeBackend({ ask: ANSWER }) }).fetch), listen(createApp(shop, { keys, fetch: noNetwork }).fetch)]);
     stops.push(...servers.map((s) => s.stop));
-    const at: Places = { bank: servers[0].url, shop: servers[1].url };
+    const at: Places = { bank: servers[0].url, bankFolder: bank, shop: servers[1].url };
     const exe = process.env.DP_E2E_CHROME;
     const browser = await chromium.launch(exe ? { executablePath: exe } : {});
     stops.unshift(() => browser.close());

@@ -4,7 +4,7 @@ Everything designPerspectives (dp) does today, feature by feature. For a short i
 
 `dp help WORDS` and the search in the app's help card (press `?`) find the same text.
 
-**On this page:** [At a glance](#at-a-glance) · [Install](#install) · [Five-minute start](#five-minute-start) · [Bring in an existing codebase](#bring-in-an-existing-codebase) · [BMO](#bmo-the-optional-assistant) · [Commands](#commands) · [Home page, hub and catalog](#home-page-hub-and-shared-catalog) · [Committing the model](#committing-the-model) · [Sign-in and roles](#sign-in-and-roles-optional) · [What a role cannot see](#what-a-role-cannot-see) · [Files](#files) · [Features](#features)
+**On this page:** [At a glance](#at-a-glance) · [Install](#install) · [Five-minute start](#five-minute-start) · [Bring in an existing codebase](#bring-in-an-existing-codebase) · [BMO](#bmo-the-optional-assistant) · [Commands](#commands) · [Home page, hub and catalog](#home-page-hub-and-shared-catalog) · [Committing the model](#committing-the-model) · [Sign-in and roles](#sign-in-and-roles-optional) · [What a role cannot see](#what-a-role-cannot-see) · [Files](#files) · [Features](#features) · [Contracts](#contracts)
 
 ## At a glance
 
@@ -16,7 +16,7 @@ Everything designPerspectives (dp) does today, feature by feature. For a short i
 - **[What a role cannot see](#what-a-role-cannot-see).** With sign-in on, a role can have a list of tags. dp leaves out the parts with such a tag for the people with that role, so a partner can work in your model without seeing all of it.
 - **Characteristics.** Say what each system and container needs, such as Availability or Security, and what it has. dp shows the gap, in one part or in the whole model, and how a draft changes it.
 - **Comments, ideas and questions** on any box, line or diagram, with replies and a resolved state.
-- **Since you looked.** The bell lists what is new to you: replies and threads by others, a draft someone changed or that fell behind main, a decision that needs a look and open questions from BMO. The home page shows an "N new" pill on a project with something new. Which of them you have seen is kept by your browser; the server keeps no record of who read what. `dp check` and `dp diff` count comments as information lines, never as errors.
+- **Since you looked.** The bell lists what is new to you: replies and threads by others, a draft someone changed or that fell behind main, a decision that needs a look, a contract that changed for somebody who uses it, and open questions from BMO. The home page shows an "N new" pill on a project with something new. Which of them you have seen is kept by your browser; the server keeps no record of who read what. `dp check` and `dp diff` count comments as information lines, never as errors.
 - **Images and files** attached to boxes, lines, diagrams, decisions, notes and comments: PNG, JPEG, GIF, WebP, PDF, text and Office files, up to 10 MB each, stored in the project. BMO gets the text of text files only.
 - **Files on your computer.** Reference a file on this computer from a box, a line, a diagram, a comment or a decision: dp keeps only the path. Where dp runs on your computer, one click opens it in its default app, within fixed limits (documents and images only, never programs or scripts). BMO can read one picked text file for one run.
 - **Find by words.** `find` in the BMO chat, or `dp find`, searches the model, the notes, the records and dp's own docs, and then the files: the code, the documents in the code folder and the attached files, best match first, each with the line that fits best. No LLM and nothing sent.
@@ -27,6 +27,7 @@ Everything designPerspectives (dp) does today, feature by feature. For a short i
   check (labels, descriptions, the scan, the import review) tick themselves.
 - **Findings and rules.** dp checks the model against a list of rules and says what needs a look, with the evidence. Your team decides on
   the **Rules** page which rules run and how serious each one is. A rule never stops you from saving.
+- **Contracts.** A line can name the file that says what it carries: an OpenAPI or JSON Schema file from the code, or its example data. dp finds who uses each one, shows a change that can break them on the diagram, in the Findings and in the bell, and keeps saying so until someone marks the change as checked. No LLM is needed. [More](#contracts).
 - **Decisions (architecture decision records, ADRs)** explain why the architecture is the way it is: the choice, the alternatives,
   and when another option would win. One Markdown file per decision, reviewed in drafts like the rest. A decision can link to web pages, code and local files, and a person without edit rights can propose one ([docs/decisions.md](decisions.md), REC-04).
   A decision can name a rule of dp, and dp then says when it finds something against it. No LLM.
@@ -218,7 +219,8 @@ prompt that does not fit before sending it. The size is an estimate that can be 
 | `dp init [PATH]`                      | Create the model without starting the server.                                                                                                                                                                                                                                                                             | `--demo`; `--empty` (default); `--name NAME`; `--hub` create a hub (with `--demo`, the demo hub); `--own-history` make a git repository in the project folder, with no commit (not with `--hub` or `--demo`, and not inside another repository)                                                                                                                                                                                                                     |
 | `dp check [PATH]`                     | Check the model, its drafts and its code mapping. Also `dp validate`. Exit code 0 OK, 1 problems, 2 no model. A warning that someone acknowledged is not printed and is counted in the last line. Which rules run is set in the project (the Rules page); an information line names what is switched off there. One information line counts the comment threads (never a warning or an error).                                                                                                                                                                                                             | `--fail-on warn\|error` what fails the check: problems only (`error`, the default), or warnings that nobody acknowledged too (`warn`); `--strict` the same as `--fail-on warn`; `--preset NAME` run the rules of a preset (`c4-basics`, `structure`, `data`, `microservices`, `event-driven` or `security-basics`) too, for this check only (repeat for more); `--json` print the result as JSON (errors, warnings, infos, comment counts, findings, the acknowledged count, stale acknowledgements and what was not checked); `--code-root DIR`; `--hub` check every project and the catalog                                                                                                                                                                                                                     |
 | `dp checklist [PATH]`                 | List the project's checklist: each item with its state (open, done, skipped or wrong), its answer, and what dp found for the items it checks itself; then the [design reviews](#design-review-by-hand), each row with its verdict and note. The counts at the end leave the rows out. It reads the main model on disk and changes nothing. Exit code 0 whatever the state, 2 no model. | `--json` |
-| `dp diff [PATH]`                      | What changed since a git branch, tag or commit, with the count of new comment threads and replies.                                                                                                                                                                                                                                                                           | `--base REF`; `--head REF`; `--format md\|json`; `--out FILE`; `--exit-code`; `--no-code`; `--code-root DIR`                                                                                                                                                                                                         |
+| `dp contracts [PATH]`                 | List the contracts on the model's relationships: the file, who makes it, who uses it, and whether it changed since somebody checked it. Read-only: mark them as checked in the browser ([Contracts](#contracts)). Exit code 0 OK, 1 `--fail-on` failed, 2 no model or a model that cannot be read. | `--json` (the same answer as JSON; the exit codes stay); `--fail-on breaking\|any` (fail on an open finding, see [Contracts](#contracts)); `--code-root DIR` (the folder with the contract files; default: the one the hub names for the project, else the project folder) |
+| `dp diff [PATH]`                      | What changed since a git branch, tag or commit, with the count of new comment threads and replies, and a section **Consumers to tell** when a change reaches somebody who uses a contract.                                                                                                                                                                                                                                                                           | `--base REF`; `--head REF`; `--format md\|json`; `--out FILE`; `--exit-code`; `--no-code`; `--code-root DIR`                                                                                                                                                                                                         |
 | `dp commit [PATH]`                    | Commit the `architecture/` folder to git, and nothing else ([Committing the model](#committing-the-model)). Exit code 0 committed or set, 1 refused, failed or nothing to commit, 2 no model. | `-m TEXT` (`--message`); `--on-apply on\|off` (set commit on apply, and stop); `--accept-programs`; `--also-elsewhere` (with `--accept-programs`) |
 | `dp metrics [PATH]`                   | How the parts of the model depend on each other: Ca, Ce, instability and cycles for each system, container and component, counted from the model's lines. Exit code 0 OK, 1 a model that cannot be measured (or a wrong option), 2 no model.                                                                                                                                 | `--level system\|container\|component`; `--json`; `--csv`                                                                                                                                                                                                                                                            |
 | `dp export html [PATH]`               | Write a read-only snapshot of one project as a folder that opens in a browser with no server (from a web host or from disk). Without `--yes` it only prints the report of what the export holds and writes nothing. Exit code 0 OK, 1 refused, 2 no model or unreadable version. | `--out DIR` (required); `--model main\|ref:<git ref>`; `--as ROLE` ([below](#for-one-role)); `--with` / `--without` lists; `--date YYYY-MM-DD`; `--allow-secret-looking FIELD`; `--code-root DIR`; `--yes` to write |
@@ -261,6 +263,7 @@ dp check --fail-on warn                # warnings that nobody acknowledged also 
 dp check --preset structure            # with the rules of the preset Structure, for this check only
 dp check --json                        # the same result as JSON, with the findings and the comment counts
 dp checklist                           # what is still open on the checklist
+dp contracts --fail-on breaking        # exit 1 when a contract changed in a way that can break someone who uses it
 dp diff --base origin/main --exit-code # exit code 1 when the model changed
 dp export html --as partner --out site # the report of a snapshot for the role partner; --yes writes it
 dp plan tell-customers-when-a-payment-is-held --check
@@ -809,7 +812,7 @@ changed the stars and on which day), `dp.cost`,
 and on relationships `dp.kind`, `dp.stages` (the steps inside a pipeline or protocol, each with
 optional sample data), `dp.example` and `dp.format` (a sample of the data the relationship carries),
 `dp.endpoints` (HTTP calls it carries; System Testing matches calls to them), `dp.data.access` (which data at either
-end it reads or writes); elements can have `dp.run.url` (the address it runs at; `dp.ui.url`
+end it reads or writes), `dp.contract` (the contracts it names: at most 12, each a kind, a file, a place in the file and a direction) and `dp.contract.seen` (what was marked as checked of them, one mark for each operation, schema or sample: at most 60; see [Contracts](#contracts)); elements can have `dp.run.url` (the address it runs at; `dp.ui.url`
 is still read if it is the only one), `dp.data` (the
 tables, topics or buckets they hold) and `dp.catalog` (the shared catalog element they are a copy of).
 
@@ -942,6 +945,117 @@ unmapped code is off, the checklist's rule about people is on, and a bottleneck 
   one variant has. **Make a variant** copies a flow into a new variant, with its steps, example data and
   positions.
 
+### Contracts
+
+A **contract** is a file that says what travels along a line. dp finds who uses it, and when the file changes in a way that can break them, it says so until somebody marks the change as checked. dp compares files and runs nothing, and no LLM is involved.
+
+| Kind | What it describes | Its file |
+| ---- | ----------------- | -------- |
+| **OpenAPI (JSON)** | The operations of an API: each path and method, with what it takes and answers | A JSON file in the code folder |
+| **JSON Schema (JSON)** | One message, or the data the line writes or reads | A JSON file in the code folder |
+| **Sample (example data)** | An example of what the line carries: its fields and their types | A JSON file in the code folder, or, with no file, the line's own example data |
+
+**Add a contract**
+
+1. Select the line. Its panel has a **Contract** section. It shows in the lenses that list contracts: the built-in ones, all but Business.
+2. Press **Add a contract** and fill in the form:
+   - **Kind**: one of the three kinds.
+   - **File, from the code folder**: the path of a JSON file, typed or picked with **Choose…** (which lists only `.json` files in the code folder). A sample may have no file.
+   - **Direction**: for OpenAPI, requests and responses (the default), or only one of them. For a JSON Schema, which way the data goes, and this is required. For a sample, not said, or one of: "What it answers (response)", "What it takes (request)", "A message it publishes" or "Data it writes".
+   - **Advanced: place in the file**: a JSON pointer. For OpenAPI, one operation, such as `/paths/~1orders/get` (inside a path, write `/` as `~1`); empty means every operation that the line's endpoints name. For a schema, such as `/definitions/Order`; empty means the whole document.
+3. Press **Save**. It stays off until the form is complete (a file name, and a direction for a JSON Schema).
+
+A line holds at most 12 contracts. **Change** and **Remove** are on each one.
+
+**Who uses a contract**
+
+dp works this out from the model: from the endpoints of the lines and from their data letters, never from the way a line points.
+
+- **An API** (an OpenAPI file, or a contract whose direction is a request or a response, or one with no direction on a line that has no data letters). Its users are the line that has the contract, and every other line to the same container whose endpoints ("HTTP calls this carries", in the line's **API endpoints** section) name an operation of it.
+- **Messages and data** (a contract whose direction is a message or data, or a sample with no direction on a line that has data letters). The line that creates or updates the data (**C** or **U**) is a producer. The lines that read it (**R**) are its users. A line that only deletes (**D**) sends nothing, so it does not count as writing. Set the letters in a line's **Data** section ([Data access letters](#model-and-diagrams)).
+- **What the model does not say** is counted, not guessed. The page says "dp cannot tell whether 2 more relationships use it": lines with no endpoints and no data letters, and lines that end at a whole software system. A line from a person that has no API or data is left out of that count, and so is a line to a whole system when another line says which part of that system it is about.
+
+**The states**
+
+| On the page | In `dp contracts` | What it means |
+| ----------- | ----------------- | ------------- |
+| Breaking change | breaking | The file changed, since it was checked, in a way that can break the one who uses it |
+| Changed | changed | The file changed since it was checked, and dp cannot tell whether that breaks the one who uses it |
+| Cannot read | cannot be read | dp cannot use the file: it is not in the code folder, it is not JSON, it is over 1 MB, or it lacks the operation or schema that the contract names |
+| Not looked at | not looked at | dp was not allowed to read the file here (for example, there is no code folder, or the file is one of dp's own folders), or the run stopped on time. It is never shown as checked |
+| Not checked yet | not checked yet | Nobody has marked this use as checked |
+| As checked | as checked | The file is as it was when somebody checked it |
+
+**What counts as breaking**
+
+- **Breaking**, for what the line receives (a response, a message, data): a field is gone, or has another type.
+- **Breaking**, for what the line sends (a request): a new field is required; a field is required now; a field has another type.
+- **Breaking**, in either direction: an operation is gone. A field that changes to another type counts, also when the new type allows more than the old one.
+- **Changed, impact unknown**: every other change. Examples are a new field in a response, a field that a response may leave out now, a new way to sign in, a limit or a list of allowed values, and any change of a sample file, which is an example and no promise.
+- A path parameter can have another name: `/orders/{id}` and `/orders/{orderId}` are the same operation, because nobody who calls it sees the name. When two names change places, they are two operations.
+
+**Marking as checked**
+
+Once you have looked at the file and at the code that uses it, press **Mark as checked** under the use, or **Mark all as checked** for all the uses of one line. The mark is stored on the line that uses the contract:
+
+- which operation, schema or sample it is, and a fingerprint of what the file said (white space, the order of keys and the words of descriptions do not count);
+- the names, types and required flags of its fields, at most 200, never a value;
+- who checked it, and the day. The name is the person who is signed in; with sign-in off, it is the name git has on this computer.
+
+Marking also clears an acknowledgement of the same finding, so one or the other settles a change. A mark is a change of the model. It goes through drafts and undo, and a copy of the model or a static export has none. It needs `edit` on the main model; in a draft it needs the draft rights (`draft.edit` for one's own draft). So the Architect preset can mark on main, and the Engineer preset only in a draft it started. If the file changed since the page loaded, the mark is refused, and the page shows the file as it is now.
+
+**When a contract file moves** or gets another name, change the file of the contract. dp holds the new file against what was checked in the old one, so a break that came with the move is found. It chooses the file with the same content, then the one with the same name. Where two fit equally well it does not choose, and says "Not checked yet".
+
+**Where a change shows**
+
+- **The diagram**: a badge on the line, and on the box that uses it. The badge says "Contract changed in a way that can break the one who uses it", or "Contract changed, impact unknown". Press it to open the line's **Contract** section.
+- **Findings**: one finding per change, such as "What "Payments Service" sends (payment.outcomes) changed in a way that can break "Event Listener"". It has **Mark as checked** and, for a warning or a suggestion, **Acknowledge**; a role with a "Cannot see" list cannot acknowledge these findings. The rules are `contract/breaking`, `contract/changed` and `contract/unreadable` (warnings), and `contract/unchecked` and `contract/live-shape` (suggestions). They are dp's own rules: on in every project until someone switches one off on the [Rules page](#drafts-and-review).
+- **The home page**: the project's card says how many contracts changed in a way that can break a consumer.
+- **The bell**: a change is in **Since you looked** for the owner of the part that uses it (the owner shown in its panel), or for everybody who may open the project when that part has no owner. It stays until the change is marked as checked, acknowledged, or its rule is switched off.
+- **`dp contracts`** and **`dp check`**: see below. `dp check` prints one warning line for each breaking or changed use, and fails on it only with `--fail-on warn`.
+- **Consumers to tell**: a draft's change list, the apply dialog, **Update from main…** and `dp diff` name who should hear of a change to a contract. That is the lines that use what changed and did not change themselves. The line that changed is never told, nor a line that is new. Lines that dp cannot tell about are counted in the same list.
+
+**`dp contracts`**
+
+`dp contracts [PATH]` prints each contract with its file, who makes it, the lines that use it and their states. It changes nothing.
+
+- `--fail-on breaking` fails on an open breaking change (one that nobody acknowledged), and on a contract that was checked and cannot be read now.
+- `--fail-on any` also fails on a changed contract of any kind, and on every contract dp cannot read.
+- Both fail when a contract file could not be looked at, or when dp stopped before it had looked at every contract, so deleting the file does not turn the check green.
+- `--json` prints the same answer as JSON. `--code-root DIR` names the folder with the contract files (by default, the one a hub names for the project, else the project folder).
+- Exit codes: 0 OK, 1 when `--fail-on` fails, 2 when there is no model or the model cannot be read.
+
+```text
+Payments Service: JSON Schema sample_code/payments/events.schema.json (message)
+  On the relationship Event Publisher → Payment Events "Publishes payment outcomes to"
+  Event Listener, payment.outcomes: breaking
+    Breaking: "mainframeReference" is gone from the message.
+    Checked by Tom Becker on 2026-11-13.
+
+2 contracts, 3 uses: 1 breaking, 2 as checked.
+dp cannot tell: 1 relationship may use a contract, counted under each.
+```
+
+The example jobs in `demo/ci-examples/` run `dp contracts --fail-on breaking` on each merge request or pull request. The GitLab example says it has not been run, so check it before you rely on it.
+
+**Live calls**
+
+While System Testing runs ([System Testing mode](#system-testing-mode)), dp compares the names and types of the top-level fields of the last call on a line with that line's example data. A different shape gives a suggestion, "The last call of … does not look like its example data", under the rule `contract/live-shape` (its title on the Rules page is "Live calls look like the example data"). dp keeps no value. The comparison is shown on this computer only, to a person with the `testing` permission who sees the whole model.
+
+**What a role cannot see**
+
+For a role with a "Cannot see" list ([What a role cannot see](#what-a-role-cannot-see)), a contract is left out whole when its line, its file, the element that makes it, or the element that holds its data is hidden. The trade-off: a person who sees only the consumer is not told that a hidden service changed what the consumer reads.
+
+**Limits**
+
+- JSON only. A contract in YAML has to be exported to JSON first. YAML, AsyncAPI and protobuf are not read.
+- A contract file is read from the code folder, and must be 1 MB or less. A `$ref` to another file is not followed, and dp says so.
+- Consumers in other projects of a hub are not counted. Email, chat and webhooks are not sent.
+- At most 12 contracts and 60 checks on one line. In one run dp looks at at most 5,000 uses, for 2 seconds on a page and 60 seconds for `dp contracts` and `dp check`. What the run did not reach is "not looked at", never checked, and "Consumers to tell" says when there can be more.
+- An operation that moves from one contract file to another, while contracts name both files, reads "Not checked yet", also when it changed on the way.
+- A hidden publisher's change is not told to a person who sees only the consumer (see above).
+- "As checked" means the file was as it was when somebody looked. It does not mean that the code still fits it.
+
 ### Modelling A/B tests and feature flags
 
 C4 shows structure, not which path a request takes at run time. dp models a conditional path in these
@@ -974,8 +1088,8 @@ the diagram starts with. Pick it at the top. Five are built in:
 | ---- | --- | ------ | ---------------------- | ------------------ |
 | **Engineer** | The people who write the code | Containers, components, code | All | Nothing |
 | **Architect** | The people who decide the structure | All | All | Nothing |
-| **DevOps** | The people who build, ship and run it | Context, containers, components | Technology, characteristics, details, notes, usage, sensitive information, code | Technology |
-| **Security** | The people who look for weak points | Landscape, context, containers, components | Technology, characteristics, details, notes, tradeoffs, usage, sensitive information | The Security stars, where the project's list of characteristics has Security |
+| **DevOps** | The people who build, ship and run it | Context, containers, components | Technology, characteristics, details, notes, usage, sensitive information, code, contracts | Technology |
+| **Security** | The people who look for weak points | Landscape, context, containers, components | Technology, characteristics, details, notes, tradeoffs, usage, sensitive information, contracts | The Security stars, where the project's list of characteristics has Security |
 | **Business** | Product owners and others who care about value, cost and why | Landscape, context | Characteristics, cost, details, notes, tradeoffs. No technology | Cost |
 
 - The default is the lens named by the person's role (with sign-in on), else Architect until the model has a container, then
@@ -1059,6 +1173,7 @@ hub, and not against a draft.
 - **Changes overlay**: boxes and lines are coloured added / changed / changed inside / removed against
   the main model. Removed objects stay on the diagram as faded, read-only ghosts. The panel lists every
   change; a changed object shows its fields before and after.
+- **Consumers to tell**: when a change of the draft (or the comparison) touches a contract that somebody uses, the change list, the apply dialog, **Update from main…** and `dp diff` name who should hear of it: the lines that use what changed and did not change themselves, with the lines that dp cannot tell about counted. Nothing is shown when nobody should hear. The details are in [Contracts](#contracts).
 - **Compare**: the draft strip compares the draft in one of two ways. **Since it started** shows only what
   the draft changed. **Against main now** also shows what main has changed since the draft started
   (the draft row shows "main +N").
@@ -1130,7 +1245,7 @@ hub, and not against a draft.
   are kept here too.
 - **Findings**: the **Findings** button in the toolbar (`p=findings`) lists what dp's own checks found in the
   version on screen: empty fields, code paths and key code that are gone, code no component maps, decisions about deleted
-  objects, data nobody creates, stored files nothing uses and more. Two kinds come from the model itself: a
+  objects, data nobody creates, stored files nothing uses, contracts that changed since somebody checked them, and more. Two kinds come from the model itself: a
   stage that leads to an element which does not exist, and a part that at least four other containers or
   systems depend on (a suggested risk, not a proven bug). Each finding names its object, shows the evidence
   and says what dp could not see. What was not checked is listed too, so an empty list never means that all is well.
@@ -1146,7 +1261,7 @@ hub, and not against a draft.
   - An acknowledged warning leaves the counts, the **Findings** overlay and `dp check --strict`. When the thing
     is fixed, the acknowledgement stays under "Acknowledgements with no finding" until someone clears it.
 - **Rules**: the **Rules** button on the Findings page (`p=rules`, and `p=rules/<rule>` for one of them) shows every rule
-  dp checks. Your team decides which of them run. A rule never stops you from saving. The page has three parts:
+  dp checks. dp has 66 rules in all, and 35 of them are on in a new project. Your team decides which of them run. A rule never stops you from saving. The page has three parts:
   - **Presets**: rules that are switched on and off together. **C4 basics** is on in every project until someone switches it
     off. It asks for a description on every person, system, container and component, a technology on every container and
     component, a label on every line that says what flows ("Uses" and "Uses 2" do not), and a technology on every line from one
@@ -1169,7 +1284,7 @@ hub, and not against a draft.
   - **dp's own checks**: on in every project until switched off, such as code paths that do not exist or data nobody creates. Two look at
     characteristics: **Not everything about a part is driving** (a part with 8 or more driving characteristics; you can change the number) and
     **Expected impacts name characteristics that exist**.
-    Two of them are always on, because the model is broken until they are fixed.
+    Two of them are always on, because the model is broken until they are fixed. Five look at [contracts](#contracts): a change that can break someone who uses one, a change whose effect dp cannot tell, a contract dp cannot read, a contract nobody has checked yet, and live calls that differ from their example data.
   - **From the checklist**: the checks the checklist makes for its items. Switch one on to have it as a finding too, also in
     `dp check`. The checklist itself stays as it is.
   - Open a rule to read what it means, why it is on or off, how sure dp is and which notes explain it, and to change it:
@@ -1387,7 +1502,7 @@ dp bmo run propose-ratings --element payments-service
   [for which role](#for-one-role) the snapshot is, and it is refused without. The report then has **Who it is for**: the role, its list and how
   much was left out, and the banner of the page names the role. The page
   shows a banner that it is a snapshot, and no control writes. Drafts, sign-in data, `.dp/` and code files are never in it.
-  Its findings are those of the project's own rules; the Rules page is not in it, nor whether a decision is followed, nor BMO.
+  Its findings are those of the project's own rules; the Rules page is not in it, nor whether a decision is followed, nor BMO. Contracts are in it as text (the file, the operation and the direction), with no state and no mark and no name of who checked one. Its Findings page says that contracts were not compared. `--without contracts` leaves them out, with their file names.
   The [characteristics table](#drafts-and-review) is always in, as text, and compared with nothing. It carries who set the stars, and the report
   lists those names. The export has no date unless you give one with `--date` (or export a git commit), and without it the ages in Vitality are not
   counted.
