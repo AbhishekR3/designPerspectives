@@ -434,6 +434,34 @@ test.describe("stars", () => {
     await page.getByTestId("rate-Elasticity-4").click();
     await rating(undefined);
   });
+
+  test("a row whose characteristic is not in the list any more says so and can only be cleared", async ({ page, server }) => {
+    const file = path.join(server.root, "architecture", "designperspectives.json");
+    const settings = JSON.parse(fs.readFileSync(file, "utf-8")) as { characteristics: { name: string }[] };
+    settings.characteristics = settings.characteristics.filter((c) => c.name !== "Deployability");
+    fs.writeFileSync(file, JSON.stringify(settings, null, 2));
+    await page.reload();
+    await openTable(page, PAY);
+    const row = page.getByTestId("char-row-Deployability");
+    await expect(row).toContainText("Not in the project's list of characteristics.");
+    await expect(row.getByRole("radio")).toHaveCount(0);
+    await expect(row.locator("input")).toHaveCount(0);
+    await expect(row.getByRole("button", { name: /^Driving/ })).toHaveCount(0);
+    await expect(page.getByTestId("char-row-Security").getByRole("radio")).toHaveCount(10);
+    await page.getByTestId("char-clear-Deployability").click();
+    await expect(page.getByTestId("char-clear-Deployability")).toHaveCount(0);
+    await expect(row).toContainText("not rated");
+    await expect(page.getByRole("region", { name: "Table of characteristics" })).toBeFocused();
+    expect(storedRow(server, PAY, "Deployability")).toBeUndefined();
+    // In the element panel too.
+    await openDiagram(page, KEY);
+    await node(page, APP).click();
+    const panel = page.getByTestId("characteristics").locator(".char-row", { hasText: "Deployability" });
+    await expect(panel).toContainText("Not in the project's list of characteristics.");
+    await expect(panel.getByRole("radio")).toHaveCount(0);
+    await panel.getByRole("button", { name: "Remove Deployability" }).click();
+    await waitUntil(async () => storedRow(server, APP, "Deployability") === undefined);
+  });
 });
 
 test.describe("needed stars and the gap", () => {

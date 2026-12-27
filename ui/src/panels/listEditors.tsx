@@ -5,7 +5,7 @@ import { api } from "../api";
 import { confirmDeleteRelationship } from "../common/dialogs";
 import { AttachButton, attachmentMarkdown, pastedImages, useUploader } from "../common/Attachments";
 import { Icon } from "../common/icons";
-import { DrivingToggle, RatingDetails } from "../common/RatingParts";
+import { DrivingToggle, NOT_LISTED, RatingDetails } from "../common/RatingParts";
 import { StarsField } from "../common/StarsField";
 import { VisibleOnly } from "../common/Visibility";
 import { formatMoney } from "../colourOverlays";
@@ -583,7 +583,8 @@ export function CharacteristicsEditor({
         const needed = neededFor(name, element.characteristics, system?.characteristics ?? null);
         const inherited = needed?.inherited ? needed.target : undefined;
         const gap = gapOf(r.rating, needed?.target);
-        const save = readOnly ? undefined : (patch: Omit<RatingPatch, "name">) => onRate({ name, ...patch });
+        const send = readOnly ? undefined : (patch: Omit<RatingPatch, "name">) => onRate({ name, ...patch });
+        const save = at.has(name) ? send : undefined;
         const details = `${base}-${i}`;
         const shown = open.has(name);
         return (
@@ -601,12 +602,13 @@ export function CharacteristicsEditor({
               >
                 Details
               </button>
-              {save && own.has(name) && (
-                <button className="icon" aria-label={`Remove ${name}`} title={`Remove ${name}`} onClick={() => void save({ rating: null, target: null, driving: null, note: null })}>
+              {send && own.has(name) && (
+                <button className="icon" aria-label={`Remove ${name}`} title={`Remove ${name}`} onClick={() => void send({ rating: null, target: null, driving: null, note: null })}>
                   ×
                 </button>
               )}
             </div>
+            {!at.has(name) && <span className="muted small">{NOT_LISTED}</span>}
             <div className="char-stars">
               <span aria-hidden="true">Current</span>
               <StarsField kind="current" label={`${name}, current stars`} ids={name} value={r.rating} onSave={save && ((rating) => save({ rating }))} />

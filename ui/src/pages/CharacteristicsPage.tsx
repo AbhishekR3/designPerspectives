@@ -46,7 +46,7 @@ import { Icon } from "../common/icons";
 import { plural } from "../common/plural";
 import { isExport } from "../exportMode";
 import { VitalitySection } from "./VitalitySection";
-import { DrivingToggle, RatingDetails } from "../common/RatingParts";
+import { DrivingToggle, NOT_LISTED, RatingDetails } from "../common/RatingParts";
 import { StarsField } from "../common/StarsField";
 import { VisibleOnly } from "../common/Visibility";
 import type { CharacteristicsApi } from "../hooks/useCharacteristics";
@@ -407,6 +407,8 @@ function Table({ state, table, opening, part, elements, onRate, onPart, onReveal
                   row={r}
                   whole={!part}
                   def={defs.get(r.name)}
+                  // While the table is read again its rows can have the names of the list before.
+                  listed={defs.has(r.name) || !fresh}
                   decisions={decisions}
                   comparing={!!compared}
                   open={open.has(r.key)}
@@ -450,6 +452,8 @@ interface RowProps {
   row: PageRow;
   whole: boolean;
   def: CharacteristicDef | undefined;
+  /** Its name is in the project's list. Else nothing of the row can be set, only cleared. */
+  listed: boolean;
   decisions: ReadonlyMap<string, CharacteristicDecision>;
   comparing: boolean;
   open: boolean;
@@ -462,12 +466,14 @@ interface RowProps {
   onMetric: Props["onMetric"];
 }
 
-function Row({ row, whole, def, decisions, comparing, open, onToggle, onRate, onPart, onReveal, onOpenDecision, hints, onMetric }: RowProps) {
+function Row({ row, whole, def, listed, decisions, comparing, open, onToggle, onRate, onPart, onReveal, onOpenDecision, hints, onMetric }: RowProps) {
   const { name, part } = row;
   const ids = whole ? `${part.id}-${name}` : name;
   const said = (what: string) => `${whole ? `${part.name}: ` : ""}${name}, ${what}`;
-  const save = onRate && ((patch: Omit<RatingPatch, "name">) => onRate(part.id, { name, ...patch }));
+  const send = onRate && ((patch: Omit<RatingPatch, "name">) => onRate(part.id, { name, ...patch }));
+  const save = listed ? send : undefined;
   const inherited = row.targetFrom !== undefined;
+  const own = row.rating !== undefined || (!inherited && row.target !== undefined) || !!row.driving || !!row.note;
   const stored = isStars(row.rating) || (!inherited && isStars(row.target));
   const details = useId();
   const mark = comparing ? changeMark(row) : "";
@@ -512,6 +518,26 @@ function Row({ row, whole, def, decisions, comparing, open, onToggle, onRate, on
               Details
             </button>
           </span>
+          {!listed && (
+            <span className="char-hints">
+              <span className="muted small">{NOT_LISTED}</span>
+              {send && own && (
+                <button
+                  className="tiny"
+                  aria-label={`Clear: ${whole ? `${part.name}, ` : ""}${name}`}
+                  title="Takes the stars, Driving and the reason of this row away"
+                  onClick={(e) => {
+                    // The button goes once there is nothing left to clear: the focus stays at the table.
+                    e.currentTarget.closest<HTMLElement>('[role="region"]')?.focus({ preventScroll: true });
+                    void send({ rating: null, target: null, driving: null, note: null });
+                  }}
+                  data-testid={`char-clear-${ids}`}
+                >
+                  Clear
+                </button>
+              )}
+            </span>
+          )}
           {hints.length > 0 && (
             <span className="char-hints">
               {hints.map((h) => (
