@@ -103,16 +103,18 @@ function withoutGlobs(gate: FileSelector): FileSelector {
 /** The gate of code search and the key-code checks (see the top of this file), or why every file is refused. */
 export function searchGate(env: GateEnv): CodeGate | { problem: string } {
   const files = fileGate(env);
-  if ("problem" in files) return files;
-  return {
-    allows: (rel) => files.gate.refused(rel) === null,
-    closed: (rel) => files.gate.closedBy(rel),
-    mask: (_rel, text) => {
-      const r = redactText(text);
-      return r.failed ? null : r.text;
-    },
-  };
+  return "problem" in files ? files : codeGateOf(files.gate);
 }
+
+/** The rules of a file gate as a `CodeGate`, for a caller that needs what the gate was made from too (`fileGate`). */
+export const codeGateOf = (files: FileSelector): CodeGate => ({
+  allows: (rel) => files.refused(rel) === null,
+  closed: (rel) => files.closedBy(rel),
+  mask: (_rel, text) => {
+    const r = redactText(text);
+    return r.failed ? null : r.text;
+  },
+});
 
 /**
  * The gate of `dp check` for a project: its code folder (or `code`, for a test) and the file gate over it, or why there is
