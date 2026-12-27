@@ -23,7 +23,7 @@ import { logError } from "../../core/logContext.js";
 import { ONE_LINE_BAD, withRealpathMemo } from "../../core/util.js";
 import { NOT_SEARCHED } from "../../shared/foundWords.js";
 import type { BmoPreview } from "../../shared/types.js";
-import { FOUND_PIECES_MAX, type FoundPiece } from "../codeExcerpts.js";
+import { FOUND_PIECES_MAX, linesOf, type FoundPiece } from "../codeExcerpts.js";
 import { searchGate } from "../fileGate.js";
 import { readFound } from "../handoffBackend.js";
 import { planTask, type BmoEnv, type CodeLook, type Found, type Planned, type PlanOptions, type Selectors } from "../runTask.js";
@@ -84,9 +84,23 @@ export async function foundForSplit(env: BmoEnv, sel: Selectors, opts: PlanOptio
 
 /** The plan with pieces that were found before, or null when the prompt has room for none of them: the plan without them is then the one. */
 export function withFound(env: BmoEnv, sel: Selectors, opts: PlanOptions, found: Found): Planned | null {
-  const made = planTask(env, sel, { ...opts, found });
+  let made = planTask(env, sel, { ...opts, found });
+  // A doc section can stand for a piece of it, and then have no room itself: the pieces go in without such sections if more of them do so.
+  if (made.pack?.manifest.leftOut.some((l) => l.block === "docs" && l.by)) {
+    const alone = planTask(env, sel, { ...opts, found: { ...found, alone: true } });
+    if (piecesIn(alone, found) > piecesIn(made, found)) made = alone;
+  }
   return made.pack?.attachments.some((a) => a.found) ? { ...made, found } : null;
 }
+
+/** How many of the pieces a prompt shows some lines of. */
+const piecesIn = (p: Planned, { pieces }: Found): number =>
+  pieces.filter((x) =>
+    p.pack?.attachments.some((a) => {
+      const [first, last] = linesOf(a);
+      return a.path === x.path && first <= x.last && x.first <= last;
+    }),
+  ).length;
 
 /**
  * The plan whose reply is read from the hand-off folder: the prompt that was written, built again with the pieces that were found for it, since

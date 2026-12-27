@@ -60,9 +60,10 @@ function ignoredIn(repo: string, files: readonly string[]): string[] {
   // Which files are in the index is compared here: `check-ignore` would take a name for a pattern there, so that `[id].ts` is not ignored
   // because of an `i.ts`, and would go through the whole index for each file.
   const tracked = new Set(namesIn(gitBytes(repo, ["ls-files", "-z"])));
-  const rest = files.filter((f) => !tracked.has(f));
+  // A name can have its accents apart on the disk, and joined in the pattern that is meant for it. On macOS git joins them in the index too.
+  const known = (f: string): boolean => tracked.has(f) || (process.platform === "darwin" && tracked.has(f.normalize("NFC")));
+  const rest = files.filter((f) => !known(f));
   if (!rest.length) return [];
-  // A name can have its accents apart on the disk, and joined in the pattern that is meant for it.
   const asked = new Set(rest.flatMap((f) => [f, f.normalize("NFC")]));
   let said: Buffer;
   try {

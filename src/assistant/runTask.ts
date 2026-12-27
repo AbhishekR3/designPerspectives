@@ -637,6 +637,8 @@ export interface CodeLook {
 /** What a search found for a prompt, best first. */
 export interface Found {
   pieces: readonly FoundPiece[];
+  /** They go in as they are, in place of the doc sections that show some of the same lines. */
+  alone?: true;
 }
 /** The part of the code block's room that found pieces take beside the files of what the request is about. */
 export const FOUND_SHARE = 0.4;
@@ -996,7 +998,7 @@ function extrasFor(
       /** The lines of a file that a section of the docs shows: they are not missing from the code. */
       let inDocs = (_path: string): [number, number][] => [];
       if (found && docs) {
-        const once = sentOnce(entries, docs);
+        const once = sentOnce(entries, docs, !!o.found?.alone);
         ({ entries } = once);
         docs = { ...docs, items: once.sections, leftOut: once.leftOut };
         inDocs = (path) => once.sections.filter((d) => d.path === path).map((d) => linesOf(d.sent!));
@@ -1053,9 +1055,9 @@ function extrasFor(
 /**
  * The excerpts and the doc sections without the lines that a search found of a doc and a section shows too: a section that holds all of a piece,
  * or the other way round, goes in alone, and of two that overlap the piece goes in without the lines of the section. A section that something was
- * found in comes first of all sections. A note on a cut section names only lines that no piece shows.
+ * found in comes first of all sections. A note on a cut section names only lines that no piece shows. `alone`: the pieces go in, and no such section.
  */
-function sentOnce(entries: readonly ObjectExcerpt[], docs: DocItems): { entries: ObjectExcerpt[]; sections: PackItem[]; leftOut: LeftOut[] } {
+function sentOnce(entries: readonly ObjectExcerpt[], docs: DocItems, alone: boolean): { entries: ObjectExcerpt[]; sections: PackItem[]; leftOut: LeftOut[] } {
   const holds = (a: Sent, b: Sent): boolean => {
     const [[a1, a2], [b1, b2]] = [linesOf(a), linesOf(b)];
     return a.path === b.path && a1 <= b1 && a2 >= b2;
@@ -1065,9 +1067,15 @@ function sentOnce(entries: readonly ObjectExcerpt[], docs: DocItems): { entries:
     return a.path === b.path && a1 <= b2 && b1 <= a2;
   };
   let sections = docs.items;
+  const gone: PackItem[] = [];
   const kept = entries.flatMap((e) => {
     const { found } = e.sent;
     if (!found) return [e];
+    if (alone) {
+      gone.push(...sections.filter((d) => overlap(d.sent!, e.sent)));
+      sections = sections.filter((d) => !gone.includes(d));
+      return [e];
+    }
     if (sections.some((d) => holds(d.sent!, e.sent))) {
       sections = sections.map((d) => (holds(d.sent!, e.sent) && !d.sent!.found ? { ...d, rank: -1, sent: { ...d.sent!, found } } : d));
       return [];
@@ -1084,9 +1092,11 @@ function sentOnce(entries: readonly ObjectExcerpt[], docs: DocItems): { entries:
   const leftOut = docs.leftOut.flatMap((l) => {
     const cut = docs.cuts.find((c) => c.note === l);
     if (!cut) return [l];
+    if (gone.some((d) => d.path === cut.path && linesOf(d.sent!)[1] === cut.lines[0] - 1)) return [];
     const ranges = notIn([cut.lines], shown(cut.path));
     return ranges.length ? [{ ...l, what: `${cut.label}, lines ${ranges.map(([a, b]) => `${a}-${b}`).join(", ")}` }] : [];
   });
+  leftOut.push(...gone.map((d): LeftOut => ({ what: d.what, reason: "budget: only what a search found of it is sent", block: "docs", by: "share", key: d.key })));
   return { entries: kept, sections, leftOut };
 }
 

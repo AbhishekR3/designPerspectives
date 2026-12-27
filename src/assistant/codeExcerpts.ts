@@ -309,8 +309,16 @@ export interface ObjectExcerpt {
   unsent?: { after: number; ranges: [number, number][]; found?: "cap" | "files" };
 }
 
-/** How many of its hidden values some lines of a text show, at most all of them: a key of many lines is one value, and a text can hold the mask itself. */
-const hiddenIn = (lines: readonly string[], all: number): number => Math.min(all, lines.join("\n").split(MASK).length - 1);
+/** How many of its hidden values some lines of a text show, at most all of them, since a text can hold the mask itself. A key of many lines is one value, with a mask on each. */
+function hiddenIn(lines: readonly string[], all: number): number {
+  let count = 0;
+  let open = false;
+  for (const l of lines) {
+    count += l.split(MASK).length - 1 - Number(open && l.trimStart().startsWith(MASK));
+    open = l.trimEnd().endsWith(MASK);
+  }
+  return Math.min(all, count);
+}
 
 /** One excerpt: its lines, the first one's number (absent: 1), the title's note and what a search says of it. `size`: what it takes, `around`: that without its lines. */
 function excerpt(rel: string, lines: readonly string[], note: string, redactions: number, first?: number, found?: Sent["found"]): { entry: ObjectExcerpt; size: number; around: number } {
