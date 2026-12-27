@@ -4,6 +4,7 @@ import { api, ApiError } from "../api";
 import { useCodeOff } from "../common/codeOff";
 import { errorMessage } from "../common/notify";
 import { applyCommitText, applyingText, applyPreviewCommit, commitSays } from "../common/commitText";
+import { plural } from "../common/plural";
 import { Modal } from "../panels/formParts";
 import { BmoSheet } from "../common/BmoSheet";
 import type { AppState, ApplyPreviewResponse, ApplyResponse, CodingPlan, Conflict, InterviewSection, ReviewState } from "../types";
@@ -243,7 +244,7 @@ export function ApplyDialog({
         )}
         {!withCode && preview && preview.code.length > 0 && (
           <p className="muted small" data-testid="apply-code-dropped">
-            The {preview.code.length} planned code edit{preview.code.length === 1 ? "" : "s"} will not be written. They are removed with the draft when it is applied.
+            The {plural(preview.code.length, "planned code edit")} will not be written. {preview.code.length === 1 ? "It is" : "They are"} removed with the draft when it is applied.
           </p>
         )}
         {branch && preview && preview.code.length > 0 && (

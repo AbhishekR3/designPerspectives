@@ -19,6 +19,7 @@ import { canvasInsets } from "./coveredEdges";
 import { estimateLabelSize } from "./labelSize";
 import { NODE_H, NODE_W } from "./layout";
 import { Icon, iconFor } from "../common/icons";
+import { plural } from "../common/plural";
 import {
   defaultLabelT,
   handleBesideLabel,
@@ -503,7 +504,7 @@ export function C4Node({ data, selected, dragging, isConnectable }: NodeProps<C4
           </div>
         )}
         {el.kind === "stage" && el.linkedElementName && <div className="c4-type">→ {el.linkedElementName}</div>}
-        {el.kind === "file" && el.lineCount != null && <div className="c4-type">{el.lineCount} lines</div>}
+        {el.kind === "file" && el.lineCount != null && <div className="c4-type">{plural(el.lineCount, "line")}</div>}
         <div className="c4-type" style={{ fontSize: Math.max(9, fs - 5) }}>
           {typeLabel(el)}
           {techs && <span className="c4-tech"> · {techs}</span>}

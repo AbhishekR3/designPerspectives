@@ -174,6 +174,14 @@ test("New project with its own history: a repository with no commit, and History
   await expect(byId(page, "gitcommit-done")).toContainText("on main.");
   expect(commits(root)).toBe(1);
   expect(git(root, "show", "--format=", "--name-only", "HEAD")).toContain("architecture/workspace.json");
+
+  // The card's last line starts with the commit while the model is empty, and has a dot before it once there is something to count.
+  const foot = byId(page, "project-shop").locator(".p-card-foot");
+  await home(page, hub);
+  await expect(foot).toHaveText(/^Changed (just now|.* ago) by Ann Example$/);
+  await call(hub, "POST", "/elements", { kind: "softwareSystem", name: "Till" }, "shop");
+  await page.reload();
+  await expect(foot).toHaveText(/^1 system · changed (just now|.* ago) by Ann Example$/);
 });
 
 test("in a hub inside a repository the tick cannot be set, and its reason is read with it", async ({ page, hub }) => {
@@ -209,6 +217,7 @@ test("a code folder chosen in New project is what the project reads, and Setting
   const key = await mapCode(hub, "shop");
   await openCode(page, hub, "shop", key);
   await expect(canvas(page)).toContainText("till.js");
+  await expect(canvas(page).getByText("1 line", { exact: true })).toBeVisible(); // the size of the file on its box
   await expect(canvas(page)).not.toContainText("own.js");
 
   // Another folder, written from the hub's folder: what it does is said before Save.
