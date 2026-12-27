@@ -155,6 +155,21 @@ test.describe("with a fake BMO", () => {
     expect(storedRow(server, APP, "Performance")).toMatchObject({ rating: 3.5, target: 4 });
   });
 
+  test("a chip of proposed stars asks before it closes the answer", async ({ page }) => {
+    await go(page, `characteristics/${APP}`);
+    await askRatings(page);
+    const chip = rating(page, "Performance").getByTestId("bmo-cite").first();
+    await chip.click();
+    const dialog = page.getByTestId("dialog");
+    await expect(dialog).toContainText("BMO's answer is not saved anywhere");
+    await dialog.getByRole("button", { name: "Stay" }).click();
+    await expect(chip).toBeFocused();
+    await expect(rating(page, "Performance").getByTestId("bmo-rating-accept")).toBeVisible();
+    await chip.click();
+    await dialog.getByRole("button", { name: "Go" }).click();
+    await expect(page.getByTestId("bmo-sheet")).toHaveCount(0);
+  });
+
   test("in a draft the star is saved to the draft", async ({ page, server }) => {
     const draft = await send(server, "POST", "/drafts", { title: "Stars" });
     await openDiagram(page, "landscape");

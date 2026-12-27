@@ -36,6 +36,14 @@ This file follows [Semantic Versioning](https://semver.org). Every version is `#
 - An apply writes a decision file that dp could not read before and that was repaired. It was skipped without a word (REC-04).
 - `dp credentials restore` took "yes" in a terminal for a no (SEC-07).
 - Security: a carriage return in a value of a decision or a reference note can no longer start a line of its own in the file (REC-04, REC-06).
+- A model file that dp cannot read, for example one with git's conflict lines, is named with the line, in the page and in a terminal. It said "Internal error".
+- A box that you add by hand comes into view, and a small diagram is fitted at 125% at most. Choosing a lens fits the diagram above the dock, unless you moved the view (CAN-05).
+- The tools bar stays in place while a flow plays, and the panel on the right starts at its top for each object (CAN-05).
+- What a draft changes is said more exactly, in the list of changes, in `dp diff` and to BMO: a file that only lost its place in the model, or a box that only left a diagram, is not called removed (DRF-01).
+- The code diagram of a draft marks a component or a connection that was renamed or changed (COD-05).
+- The coding plan of a draft does not tell you to build a system that is not yours.
+- Lasting notices no longer cover Undo and Redo, and the user menu is whole on the pages of a hub (CAN-11).
+- Without an LLM, **Suggest labels** leads to the way that works with your own coding agent (COD-08).
 - Saving the list of characteristics keeps the fields that dp does not know, and a characteristic that a lens starts on can be renamed (MOD-14).
 
 ### Changed
