@@ -29,6 +29,9 @@ import { addSticky } from "../src/core/stickies.js";
 import { acknowledgeFinding } from "../src/core/acknowledgements.js";
 import { changeRules } from "../src/core/rules/settings.js";
 import { findingId } from "../src/core/ackData.js";
+import { DiskCode } from "../src/core/codeFiles.js";
+import { contractsOf, markChecked, markPlan } from "../src/core/contracts.js";
+import { heldFacts } from "../src/core/impact.js";
 import { AttachmentStore, ATTACHMENTS_DIR } from "../src/core/attachments.js";
 import { attachTo } from "../src/core/attachmentRefs.js";
 import { CommentStore } from "../src/core/comments.js";
@@ -1134,11 +1137,32 @@ export function build(files: DemoFiles | null = null): [Workspace, Sidecar] {
     steps: (flows.listFlows(ws).find((f) => f.key === key3)?.steps ?? []).filter((st) => st.relationshipId !== orchFraud && st.relationshipId !== fraudScore),
   });
 
+  // Contracts (Wave 13): what the two lines carry, as files of the sample code. Each was checked by who reads it, through the real
+  // edits, so the fingerprints are worked out and never typed. The mobile app's line has no endpoints: dp cannot tell what it reads.
+  ops.updateRelationship(ws, spaPay, { contract: [{ kind: "openapi", file: "sample_code/payments/openapi.json" }] });
+  ops.updateRelationship(ws, pubEvents, { contract: [{ kind: "jsonschema", file: "sample_code/payments/events.schema.json", direction: "message" }] });
+  checkContracts(ws, [
+    [spaPay, DEMO_SPA_CHECK],
+    [listenEvents, DEMO_LISTENER_CHECK],
+  ]);
+
   syncViews(ws);
   flows.syncFlows(ws);
   const problems = errors(ws, sc);
   if (problems.length) throw new Error(problems.join("\n"));
   return [ws, sc];
+}
+
+/** Mark everything that each line reads of a contract as checked, as it stands in the sample code now. */
+function checkContracts(ws: Workspace, lines: [string, { by: string; date: string }][]): void {
+  const code = { source: new DiskCode(DEMO_DIR), gate: { closed: () => null, allows: () => true, mask: (_rel: string, text: string) => text } };
+  for (const [relationshipId, who] of lines) {
+    const index = ops.buildIndex(ws);
+    const found = contractsOf({ index, code, facts: heldFacts(index) });
+    const items = found?.contracts.flatMap((c) => c.items.filter((i) => i.relationshipId === relationshipId).map(({ id, hash }) => ({ id, hash }))) ?? [];
+    if (!items.length) throw new Error(`contracts: ${relationshipId} reads none`);
+    markChecked(index, markPlan(found, relationshipId, items), who);
+  }
 }
 
 /**
@@ -1345,7 +1369,7 @@ const SAMPLE_DRAFT = { title: "Tell customers when a payment is held", author: "
 
 /**
  * One sample draft (demo/drafts/<id>/), made with the real draft and edit functions on a throw-away copy
- * of the demo: an added container, a changed element, an added relationship and a proposed decision.
+ * of the demo: an added container, a changed element, an added relationship, a proposed decision and a planned code edit.
  * `dp init --demo` copies it, so drafts and the "compare" views have something to show on first run.
  */
 function writeSampleDraft(): void {
@@ -1396,6 +1420,12 @@ function writeSampleDraft(): void {
         { characteristics: CHARACTERISTIC_NAMES },
       );
     });
+    // A planned code edit of a contract (Wave 13): the message loses `type`, which the Notification Service picks its text by.
+    const schema = "sample_code/payments/events.schema.json";
+    const now = fs.readFileSync(path.join(tmp, schema), "utf-8");
+    const next = now.replace(/\n {4}"type": \{[^\n]*/, "").replace('"required": ["type", ', '"required": [');
+    if (next.includes('"type": { "type"') || next.includes('["type",')) throw new Error(`sample draft: ${schema} was not changed as meant`);
+    drafts.codePlan(id).write(schema, next, now);
     // The draft's own file records today's date; the demo needs a fixed one.
     const meta = path.join(drafts.dir, id, DRAFT_FILE);
     const fixed = { ...JSON.parse(fs.readFileSync(meta, "utf-8")), created: SAMPLE_DRAFT.created };
@@ -1464,6 +1494,9 @@ const DEMO_LOOP_ACK = {
   by: "Sam (architect)",
   date: "2026-12-10",
 };
+/** Who checked the demo's two contracts, and when. */
+const DEMO_SPA_CHECK = { by: "Ana Lima", date: "2026-11-13" };
+const DEMO_LISTENER_CHECK = { by: "Tom Becker", date: "2026-11-13" };
 /**
  * The demo's rules. No tag group stands for layers here, so that rule is off. The example code is a web framework's, which calls its classes
  * controllers, so that ending is no hint.
