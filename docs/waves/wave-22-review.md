@@ -5,7 +5,7 @@
 | **Wave**      | 22, Digests for large codebases; COD-13 is rewritten, changes to COD-03, COD-08, COD-09, COD-10, COD-14, SEC-02 and SEC-04 |
 | **Release**   | 0.13.0 (with Waves 14b, 13, 20)                                                                       |
 | **Branch**    | `feat/w22a-digests` (22a) and `feat/w22b-digest-summaries` (22b), in worktrees of their own           |
-| **Merge**     | 22a: PR #110, merge commit `9b6d330e`, December 27, 2026. 22b: PR #111, not merged yet |
+| **Merge**     | 22a: PR #110, merge commit `9b6d330e`, December 27, 2026. 22b: PR #111, merge commit `b7070c01`, December 27, 2026 |
 | **Size**      | planned M to L; built as L: about 7,270 lines added in `src/`, `ui/src/` and `scripts/`, and 7,830 in `tests/` (both parts) |
 | **Real runs** | BMO was available: two hand-offs answered by fresh agents, and `gemma3:1b` on a local Ollama ("How it was checked") |
 
