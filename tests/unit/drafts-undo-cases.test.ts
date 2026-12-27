@@ -95,14 +95,16 @@ describe("who may", () => {
     const [may, mayNot] = [await c.as("architect"), await c.as("engineer")];
     await applyWith(may, s);
     const applied = project(s.dir);
-    expect((await mayNot.post("/api/undo")).status).toBe(403);
+    const needs = "You need `draft.apply` here: the Engineer role does not hold it.";
+    const noUndo = await mayNot.post("/api/undo");
+    expect([noUndo.status, noUndo.json().detail]).toEqual([403, `The last change on main is the apply of draft "Plan". ${needs} Someone who holds it can undo this apply.`]);
     expect(await state(mayNot)).toMatchObject({ canUndo: true, canRedo: false });
     expect(project(s.dir)).toEqual(applied);
     await ok(may.post("/api/undo"));
     const undone = project(s.dir);
     const refused = await mayNot.post("/api/redo");
     expect(refused.status).toBe(403);
-    expect(refused.json().detail).toMatch(/apply of draft "Plan".*`draft\.apply`/);
+    expect(refused.json().detail).toBe(`The change to do again is the apply of draft "Plan". ${needs} Someone who holds it can redo this apply.`);
     expect(await state(mayNot)).toMatchObject({ canRedo: true });
     expect(project(s.dir)).toEqual(undone);
     expect((await ok(may.post("/api/redo"))).applied.draft).toBe("removed");

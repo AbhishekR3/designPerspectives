@@ -78,7 +78,8 @@ export function registerHistory(app: Hono, ctx: Ctx): void {
     needStillHidden(model, way, sight);
     const next = model.peek(way);
     if (next?.kind === "apply") {
-      const refused = decide("draft.apply", who(c), "main");
+      // The draft is applied, or its apply undone: what the permission's own hint says of a draft to work on is not so here.
+      const refused = decide("draft.apply", who(c), "main", null, `Someone who holds it can ${way} this apply.`);
       const what = (!sight && next.what) || "the apply of a draft";
       if (refused) throw new HttpError(403, `The ${way === "undo" ? "last change on main" : "change to do again"} is ${what}. ${refused}`);
     }
