@@ -325,7 +325,7 @@ describe("summaries", () => {
     expect(page.cannotAsk({ state: "current", here: false }, false)).toBe(page.ASK_NOT_HERE);
     for (const state of STATES.filter((s) => s !== "current")) {
       const why = page.cannotAsk({ state, here: false }, false)!;
-      expect(why, state).toBe("A summary is made from a digest that is up to date.");
+      expect(why, state).toBe("A summary is made from a digest that is up to date and was built on this computer.");
       // The server refuses with the same words.
       expect(words.notToSummarise("x", state as Exclude<DigestState, "current">).endsWith(why.slice(1))).toBe(true);
     }

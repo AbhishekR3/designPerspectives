@@ -225,7 +225,7 @@ test("a summary is out of date once its digest was built again, and with its dig
   await openDigest(page, "event-publisher");
   await expect(page.getByTestId("digest-accepted").getByTestId("digest-summary-old")).toHaveText("out of date");
   await expect(page.getByTestId("digest-summarise")).toHaveAttribute("aria-disabled", "true");
-  await expect(page.getByTestId("digest-summarise-hint")).toHaveText("A summary is made from a digest that is up to date.");
+  await expect(page.getByTestId("digest-summarise-hint")).toHaveText("A summary is made from a digest that is up to date and was built on this computer.");
   // A press does nothing, and asks nobody.
   await page.getByTestId("digest-summarise").focus();
   await page.keyboard.press("Enter");
@@ -453,7 +453,7 @@ test.describe("roles", () => {
     page.on("request", (r) => void (isDecision(r) && asked++));
     await send(page);
     await expect(made(page).getByTestId("digest-summary-text")).toHaveText(said("payments-service"));
-    await expect(page.getByTestId("digest-not-kept")).toContainText("The summary was not kept: ");
+    await expect(page.getByTestId("digest-not-kept")).toHaveText("The summary was not kept: You need the permission import here: the Viewer role does not hold it.");
     await expect(made(page)).not.toContainText(words.SUMMARY_KEPT);
     for (const what of ["accept", "discard", "next"] as const) await expect(button(page, what)).toHaveCount(0);
     await expect(page.getByTestId("digest-none-left")).toHaveCount(0);

@@ -11,6 +11,7 @@ import { confirmDialog } from "../common/dialogs";
 import * as text from "../common/digestsText";
 import { Icon } from "../common/icons";
 import { Markdown } from "../common/Markdown";
+import { plainPermissions } from "../common/permissionText";
 import { useDigest, type DigestApi } from "../hooks/useDigest";
 import { Modal } from "../panels/formParts";
 import { LLM_OFF, type AppState, type BmoStatus, type BmoSummaryMade, type DigestResponse, type DigestRow, type DigestState, type DigestSummaryText } from "../types";
@@ -292,7 +293,7 @@ export function SummaryAnswer({
             </p>
           )}
           <p className="warn-note" data-testid="digest-not-kept">
-            {made.notKept}
+            {plainPermissions(made.notKept ?? "")}
           </p>
         </>
       ) : (

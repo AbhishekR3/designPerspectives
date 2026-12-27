@@ -39,6 +39,7 @@ import { ALWAYS_HIDDEN_TEXT, alwaysHidden, choiceAfter, itemText } from "./maske
 import { llmMode } from "./bmoConnect";
 import { ConnectedLlm, ConnectLlm } from "./ConnectLlm";
 import { CopyButton } from "./CopyButton";
+import { plainPermissions } from "./permissionText";
 import { plural } from "./plural";
 import { ANSWER_GOES, countsText, leaveQuestion } from "./bmoReviewText";
 import { blockRows } from "./bmoBlocksText";
@@ -239,7 +240,7 @@ export function BmoSheet({
     : rows?.ratings
       ? `BMO answered: ${plural(rows.ratings.rows.length, "characteristic")}.`
       : summary
-        ? `BMO answered. ${summary.notKept ?? SUMMARY_KEPT}`
+        ? `BMO answered. ${summary.notKept === undefined ? SUMMARY_KEPT : plainPermissions(summary.notKept)}`
         : "";
 
   return (
