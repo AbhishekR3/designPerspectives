@@ -35,6 +35,7 @@ export function modelRun(src: ModelSource, { rules }: { rules?: RulesSettings } 
     hidden: isVisibleModel(src) ? src.hidden : undefined,
     code: { problem: `${LEFT_OUT} nothing was checked against the code.` },
     keyCode: { problem: `${LEFT_OUT} key code was not checked.` },
+    contracts: { problem: "Only the model was looked at here." },
     scan: { problem: `${LEFT_OUT} source files that no component maps were not looked for.` },
     attachments: { problem: `${LEFT_OUT} attached files were not checked.` },
     checklist: { problem: `${LEFT_OUT} the assumptions that decisions cite were not checked.` },

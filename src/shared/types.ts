@@ -1668,7 +1668,7 @@ export interface ContractItem {
   what: string;
   consumer: { elementId: string; name: string; relationshipId: string };
   state: ContractState;
-  /** The fingerprint now; null when it cannot be told. */
+  /** The fingerprint now, to send back with a mark; "gone" for an operation that is not in the file any more, null when it cannot be told. */
   hash: string | null;
   changes: ContractChange[];
   /** The changes, or why dp cannot tell, in words. */
@@ -1688,6 +1688,8 @@ export interface ContractRow {
   items: ContractItem[];
   /** Relationships that may use it, where the model does not say: no endpoints, no data letters, or an end at a whole system. */
   cannotTell: number;
+  /** Why dp cannot use the contract, or a part of it, each with the finding that says so (null when dp may not look, or the rule is off). */
+  problems: { text: string; finding: string | null; acknowledged: boolean }[];
 }
 
 /** `GET /api/contracts`: the contracts of the version shown, in the order of the model's relationships. */

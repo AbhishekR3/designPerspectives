@@ -89,6 +89,8 @@ export interface CheckOptions {
    * says key code was not checked (only when some element has key code).
    */
   keyCode?: FindingsInput["keyCode"];
+  /** Read contract files through this gate; left out: through the one for key code, which is the same. */
+  contracts?: FindingsInput["contracts"];
   /** Presets to run besides those the project has on, for this check only. A rule the team switched off stays off. */
   presets?: readonly PresetId[];
   /** Rules to leave out of this check, as if they were switched off: for a caller that says the same by itself. */
@@ -149,7 +151,7 @@ export function projectErrors(main: Project, drafts = new Drafts(main)): string[
  *
  * The findings that are errors by dp's own table (broken connections) are model problems already, so they have no line of their own.
  *
- * The info lines, in order: presets and rules of the project's settings that this dp does not know; those it switched off or made less serious; key code that moved or was not checked; no role of an accepted roles file holds `attach`; with
+ * The info lines, in order: presets and rules of the project's settings that this dp does not know; those it switched off or made less serious; key code that moved, and key code and contract files that were not checked; no role of an accepted roles file holds `attach`; with
  * `localLinks`, `local:` links whose file is not on this computer; the findings that are only suggestions (a stage that names
  * an element that is gone, bottleneck candidates); what a rule of a preset somebody switched on could not judge; stale acknowledgements; and with `comments` the comment counts, always last.
  */
@@ -180,6 +182,7 @@ export function checkProject(main: Project, opts: CheckOptions = {}): CheckResul
     characteristics: main.sidecar.characteristics,
     code: { source, own: ownFolderTest(main, source), folder: opts.noFolderPath ? undefined : (main.codeRoot ?? undefined) },
     keyCode: opts.keyCode,
+    contracts: opts.contracts ?? opts.keyCode,
     scan: { root: main.root },
     attachments: { store: new AttachmentStore(attachmentsPath(main.root), { readOnly: true }), sources: refSourcesOf(main, drafts, comments), refs: projectRefs },
     checklist: { open: () => new ChecklistStore(checklistPath(main.root), { readOnly: true }) },

@@ -1,7 +1,7 @@
 /**
  * The home page summary (HUB-03): a card per project, what needs a look, what is being watched,
  * the latest decisions, and (in a hub) how the shared catalog is used. Read-only; computed from
- * each project's main model, cached by its revision, its drafts and the files of its code import.
+ * each project's main model, cached by its revision, its drafts, the files of its code import and its contract files.
  *
  * A person whose role in a project has a "Cannot see" list gets that project's card, and every line about it, of what they see there
  * (Wave 19, SEC-04), cached for that rule.
@@ -18,7 +18,8 @@ import { diagram as staticDiagram } from "./diagrams.js";
 import { diskCodeOf, NO_CODE } from "./codeFiles.js";
 import { ownFolderTest } from "./codeView.js";
 import type { Drafts } from "./drafts.js";
-import { computeFindings } from "./findingChecks.js";
+import { contractFilesIn, contractStamp } from "./contracts.js";
+import { computeFindings, type FindingsInput } from "./findingChecks.js";
 import { logFor } from "./git.js";
 import { repositoryOf } from "./gitPlace.js";
 import type { HiddenOf } from "./history.js";
@@ -46,8 +47,8 @@ export interface HomeProject {
   root: string;
   /** The person's role there has a rule: why a project cannot be read is then not said, since the reason can name any part of it. */
   inPart?: boolean;
-  /** `seen`: with `inPart`, what they see of it. */
-  load(): { project: Project; drafts: Drafts; seen?: SeenAtHome | null };
+  /** `seen`: with `inPart`, what they see of it. `contracts`: the code and the gate its contract files are read through, asked for when the checks run; left out: they are not looked at. */
+  load(): { project: Project; drafts: Drafts; seen?: SeenAtHome | null; contracts?: () => NonNullable<FindingsInput["contracts"]> };
 }
 
 /** What a person with a rule sees of a project, as its server knows it. */
@@ -156,7 +157,7 @@ type Checks = Pick<CheckResult, "modelErrors" | "findings" | "notChecked">;
  * `checkProject` for a person with a rule: the problems of main and of each draft as they see them, and the findings of the whole main model
  * without those that tell of something hidden.
  */
-function checksSeen(project: Project, places: SeenPlaces, { sight, person, refSources }: SeenAtHome, drafts: Drafts, draftList: readonly DraftInfo[]): Checks {
+function checksSeen(project: Project, places: SeenPlaces, { sight, person, refSources }: SeenAtHome, drafts: Drafts, draftList: readonly DraftInfo[], contracts: FindingsInput["contracts"]): Checks {
   const modelErrors = [...places.main.loadErrors];
   for (const { id, title } of draftList) {
     const draft = places.draft(drafts.named(id, sight, person));
@@ -174,6 +175,7 @@ function checksSeen(project: Project, places: SeenPlaces, { sight, person, refSo
     characteristics: sidecar.characteristics,
     hidden: places.main.hidden,
     code: { source, own: ownFolderTest(project, source) },
+    contracts,
     scan: { root },
     attachments: { store: new AttachmentStore(attachmentsPath(root), { readOnly: true }), sources: refSources(), refs: (src) => versionRefs(project, src) },
     checklist: { open: () => new ChecklistStore(checklistPath(root), { readOnly: true }) },
@@ -199,6 +201,19 @@ function importStamp(modelDir: string): string {
   return `${stamp(dir)}/${stamp(path.join(dir, REVIEWS_DIR))}`;
 }
 
+/** The contract files that a project's model names, looked up again only when the model changed. */
+const contractFiles = new WeakMap<Project, { revision: Project["revision"]; files: readonly string[] }>();
+
+/** The state of a project's contract files: a change there makes findings, and changes nothing of the model. */
+function contractsStamp(project: Project): string {
+  let known = contractFiles.get(project);
+  if (known?.revision !== project.revision) {
+    const index = indexOrNull(project.workspace);
+    contractFiles.set(project, (known = { revision: project.revision, files: (index && contractFilesIn(index)) ?? [] }));
+  }
+  return contractStamp(known.files, project);
+}
+
 const NO_TEXTS: Texts = { errors: [], findings: { titles: [], keyCodeUnchecked: false }, drafts: [] };
 
 /** A project's card and its decision summaries. One that cannot be made is a card that says so: the other projects of the hub stay readable. */
@@ -213,14 +228,15 @@ export function projectCard(p: HomeProject, hidden: readonly HiddenOf[] = []): C
   }
 }
 
-/** The card, cached until the model, the drafts or the code import of the project change. */
+/** The card, cached until the model, the drafts, the code import or a contract file of the project change. */
 function readCard(p: HomeProject, hidden: readonly HiddenOf[]): CardResult {
   const cannot = (said: string, problem: string): CardResult => ({ card: errorCard(p, said), problem, decisions: [], texts: NO_TEXTS, main: null });
   let project: Project;
   let drafts: Drafts;
   let seen: SeenAtHome | null | undefined;
+  let contracts: ReturnType<HomeProject["load"]>["contracts"];
   try {
-    ({ project, drafts, seen } = p.load());
+    ({ project, drafts, seen, contracts } = p.load());
     project.reloadIfChanged();
   } catch (e) {
     const { message } = e as Error;
@@ -232,7 +248,7 @@ function readCard(p: HomeProject, hidden: readonly HiddenOf[]): CardResult {
   const draftList = drafts.list(seen?.sight, seen?.person);
   // For a person with a rule the title of a draft can change with what is in it.
   const drawn = (d: DraftInfo): string => (seen ? JSON.stringify([d.id, d.behind, d.title]) : `${d.id}:${d.behind}`);
-  const key = `${project.revision}|${draftList.map(drawn).join(",")}|${importStamp(project.dir)}`;
+  const key = `${project.revision}|${draftList.map(drawn).join(",")}|${importStamp(project.dir)}|${contractsStamp(project)}`;
   const cached = seen?.sight ?? project;
   const hit = cardCache.get(cached);
   if (hit?.key === key) return { card: { ...hit.card, lastCommit: shownCommit(project.dir, hidden) }, decisions: summaries(project.root, main), texts: hit.texts, main };
@@ -254,7 +270,7 @@ function readCard(p: HomeProject, hidden: readonly HiddenOf[]): CardResult {
   } catch {
     /* duplicate IDs: reported as an error below */
   }
-  const check: Checks = seen && places ? checksSeen(project, places, seen, drafts, draftList) : checkProject(project);
+  const check: Checks = seen && places ? checksSeen(project, places, seen, drafts, draftList, contracts?.()) : checkProject(project, { contracts: contracts?.() });
   // The same number as the Findings button and the bell. The problems of the model have their own item, so nothing is counted twice.
   const open = check.findings.filter((f) => !f.acknowledged && inTheNumber(f));
   // The item names one: a problem before a warning.

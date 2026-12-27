@@ -16,7 +16,7 @@
 import { MANY_DRIVING } from "./characteristics.js";
 import { KEY_CODE_RULES, type FindingClass, type FindingSeverity } from "./types.js";
 
-export type RuleCategory = "c4" | "structure" | "data" | "security" | "runtime" | "code" | "records" | "checklist";
+export type RuleCategory = "c4" | "structure" | "data" | "security" | "runtime" | "code" | "contracts" | "records" | "checklist";
 
 export const RULE_CATEGORY_LABEL: Readonly<Record<RuleCategory, string>> = {
   c4: "C4 basics",
@@ -25,6 +25,7 @@ export const RULE_CATEGORY_LABEL: Readonly<Record<RuleCategory, string>> = {
   security: "Security",
   runtime: "At run time",
   code: "Code",
+  contracts: "Contracts",
   records: "Decisions and files",
   checklist: "From the checklist",
 };
@@ -301,6 +302,57 @@ export const RULES = {
     class: "computed",
     means: "People can read sensitive data, on their own line or through what they can reach.",
     explain: "Go through the list and ask of each whether they need it. The Data access page shows the way each one takes. As there, a way of more than six lines is not followed.",
+  },
+
+  // ---- contracts (Wave 13): the file that says what a service sends or takes, and what somebody marked as checked.
+  // Target: the relationship of the consumer. Key facts: the contract's kind, file, pointer (always of one operation) and direction, each
+  // "" when it has none; then "" for a contract with a file, else whose example data it is: "own" (this relationship's) or "other"; then
+  // the fingerprint of the contract as it is now, or "gone" for an operation that is not in the file any more.
+  "contract/breaking": {
+    title: "Contracts that did not break since they were checked",
+    category: "contracts",
+    severity: "warning",
+    class: "computed",
+    means: "What a service sends or takes changed since somebody checked it, in a way that can break the one who uses it.",
+    explain:
+      'A field is gone or has another type, something new is required, or the operation is not there any more. Look at the code of the one who uses it, change it where it needs to, then press "Mark as checked". dp compares the fields that were there when it was checked: it does not know which of them the code uses.',
+  },
+  "contract/changed": {
+    title: "Contracts that are as they were when checked",
+    category: "contracts",
+    severity: "warning",
+    class: "computed",
+    means: "What a service sends or takes changed since somebody checked it, and dp cannot tell whether that breaks the one who uses it.",
+    explain: 'A new field, a limit, a list of allowed values: some of it is harmless and some is not, and dp does not guess. Look at the change, then press "Mark as checked".',
+  },
+  // Target: the relationship that has the contract. Key facts: the kind, file, pointer and direction as the contract has them, then the part
+  // that cannot be used: "" for all of it, a pointer, or the endpoint that names nothing in the file.
+  "contract/unreadable": {
+    title: "Contracts dp can read",
+    category: "contracts",
+    severity: "warning",
+    class: "computed",
+    means: "A contract names a file, or something in a file, that dp cannot use.",
+    explain:
+      "The file is not there, is no JSON or is too large, or it does not have what the contract or an endpoint names. dp reads JSON only, so export a contract in YAML to JSON. Until then dp cannot say when it changes.",
+  },
+  // As contract/breaking, without the fingerprint.
+  "contract/unchecked": {
+    title: "Contracts somebody has checked",
+    category: "contracts",
+    severity: "info",
+    class: "computed",
+    means: "Nobody marked a contract as checked for one who uses it, so dp cannot say when it changes for them.",
+    explain: 'Look once at what the service sends or takes and at the code that uses it, then press "Mark as checked". From then on dp says when it changes.',
+  },
+  // Target: the relationship. Key facts: (none).
+  "contract/live-shape": {
+    title: "Live calls look like the example data",
+    category: "contracts",
+    severity: "info",
+    class: "computed",
+    means: "The last call that System Testing saw on a relationship does not have the fields of its example data.",
+    explain: "Only the names and types at the top level are compared, never a value, and one of the request and the answer is enough. Correct the example data, or find out why the call is different.",
   },
 
   // ---- samples. Target: the relationship or the flow. Key facts: "sample" for a relationship's own; "stage" and the stage's ID;

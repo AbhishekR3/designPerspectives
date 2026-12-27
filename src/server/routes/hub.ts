@@ -6,6 +6,7 @@ import type { Context, Hono } from "hono";
 import { confirmationFor, readBackup, RestoreNeedsConfirm, restoreBackup, restorePlan, writeBackup } from "../../core/credentialBackup.js";
 import type { CredentialStore } from "../../core/credentials.js";
 import { testCredential } from "../../assistant/connectionTest.js";
+import { projectCodeGate } from "../../assistant/fileGate.js";
 import { directFetchOf } from "../../assistant/providerBackend.js";
 import { checkSettingsText, readSettingsText, writeSettingsText } from "../../assistant/settings.js";
 import { CODE_OFF_FOR_OTHERS, problemSaid, type CodeProblem } from "../../core/codeFolder.js";
@@ -334,7 +335,8 @@ export function registerHub(app: Hono, hub: HubCtx): void {
         load: () => {
           const x = e.ctx();
           const sight = x.sightFor(who);
-          return { project: x.project, drafts: x.drafts, seen: sight && { sight, person: who.user?.name ?? null, refSources: x.refSources } };
+          const seen = sight && { sight, person: who.user?.name ?? null, refSources: x.refSources };
+          return { project: x.project, drafts: x.drafts, seen, contracts: () => projectCodeGate(x.project) };
         },
       };
     });

@@ -5,9 +5,10 @@
  * src/import/unmappedCode.ts. The rules with their key facts are the table in src/shared/rules.ts.
  *
  * The caller says what may be looked at, and why not where it may not (`FindingsInput`): a git commit has no attachments, the
- * home page opens no code file. A check that could not look says so (`ProducerResult.notRun`, `skipped`), so an acknowledgement
+ * home page opens no code file but those of contracts. A check that could not look says so (`ProducerResult.notRun`, `skipped`), so an acknowledgement
  * of one of its findings is not called stale. A check whose rules a team switched off does not run at all:
  * - no code to read: every rule about code paths and key code, and the code links of decisions;
+ * - contract files: no gate or one with a problem, and a file that is closed or that a look with a limit did not get to;
  * - key code: no gate, or a gate with a problem; for one entry, what was not checked, and what a check that stopped before it did not get to;
  * - a decision, a comment, a reference note or a checklist item that cannot be read: what the others give is still found;
  * - attachments: a file nothing uses that is still in its first day, and a missing file that only something dp cannot read names;
@@ -27,6 +28,10 @@ import { ATTACHMENT_TYPE_INFO, MAX_PROJECT_BYTES, nearCap, type AttachmentStore 
 import type { ChecklistStore } from "./checklist.js";
 import { cleanRel, type CodeGate, type CodeSource } from "./codeFiles.js";
 import { missingPaths } from "./codeMap.js";
+import { CONTRACT_KEY, CONTRACT_SEEN_KEY } from "./contractData.js";
+import { CONTRACT_RULES, contractFindings, liveShapes, MARK_RULES, type LiveShape } from "./contractFindings.js";
+import type { ContractCode } from "./contractReader.js";
+import { contractsOf, type ContractsFound } from "./contracts.js";
 import { decisionsUnlisted, goneSubjects } from "./decisions.js";
 import { closedInModel } from "./dotPaths.js";
 import {
@@ -118,6 +123,13 @@ export interface FindingsInput {
    * finding; the key code of the element it is about is read before the rest, so the budget does not cut the finding a person is answering.
    */
   keyCode?: OrProblem<{ source: CodeSource; gate: CodeGate; budget?: KeyCodeBudget; first?: string }>;
+  /**
+   * The code and the gate contract files are read through: those of key code (`projectCodeGate`), so nothing more is opened for one than for
+   * the other. `problem`: why no file is opened, as a sentence. Left out: none is, and a model with contracts says so.
+   */
+  contracts?: OrProblem<ContractCode>;
+  /** The shapes of the last call that System Testing saw on each relationship; left out: nothing is compared with the example data. */
+  live?: readonly LiveShape[];
   /** The project folder with the scan of the code (`architecture/import/`). */
   scan: OrProblem<{ root: string }>;
   /**
@@ -138,8 +150,10 @@ export interface FindingsInput {
 }
 
 export interface ComputedFindings extends FindingsRun {
-  /** Lines of `dp check` that are no findings: key code that moved, and why key code was not checked. */
+  /** Lines of `dp check` that are no findings: key code that moved, and why key code or a contract file was not checked. */
   notes: string[];
+  /** The contracts of the model that the findings about them were made from (contracts.ts), for the list of contracts and for a mark; null when it has none. */
+  contracts: ContractsFound | null;
 }
 
 const NO_CODE = "There is no code to read, so nothing was checked against it.";
@@ -173,17 +187,26 @@ export function computeFindings(input: FindingsInput): ComputedFindings {
   const review = hasRule(input.hidden) ? { problem: HIDDEN_NOT_CHECKED } : (input.review ?? { problem: "The files of the code import are not looked at here." });
   const hides = hasRule(input.hidden) ? hidesIn(workspace, index, input.hidden) : null;
   const ctx = ruleContext({ workspace, index, decisions, decisionsDir, noDecisions, review, tagGroups: input.tagGroups, state, hides });
-  const results = [...runChecks(ownChecks(input, ctx, notes), state), ...runRules(ctx)];
+  const contracts = contractsIn(input, ctx);
+  const results = [...runChecks(ownChecks(input, ctx, notes, contracts), state), ...runRules(ctx)];
   if (index) results.push(unreadLists(index, workspace));
-  return { ...finish(results, { workspace, index, hidden: input.hidden, realPath: realPathIn(input), settings: input.rules }), notes };
+  return { ...finish(results, { workspace, index, hidden: input.hidden, realPath: realPathIn(input), settings: input.rules }), notes, contracts };
+}
+
+/** The contracts of the version, held against its files and its marks. */
+function contractsIn(input: FindingsInput, { held }: Pick<RuleContext, "held">): ContractsFound | null {
+  const { workspace, index, hidden, contracts: code = { problem: "They are not looked at here." } } = input;
+  if (!index) return null;
+  return contractsOf({ index, code, facts: held, hides: hasRule(hidden) ? hidesIn(workspace, index, hidden, realPathIn(input)) : null });
 }
 
 /** Where a path of the version's code leads (`CodeSource.resolved`); undefined without code. */
 const realPathIn = ({ code }: FindingsInput): RealPath | undefined => ("problem" in code ? undefined : (rel) => code.source.resolved?.(rel));
 
-/** The checks that are not in src/core/rules/, in the order `dp check` prints what they find. `notes`: gets the lines that are no findings. */
-export function ownChecks(input: FindingsInput, { state, access }: RuleContext, notes: string[]): Check[] {
-  const { workspace, index } = input;
+/** The checks that are not in src/core/rules/, in the order `dp check` prints what they find. `notes`: gets the lines that are no findings. `contracts`: `contractsIn`. */
+export function ownChecks(input: FindingsInput, ctx: RuleContext, notes: string[], contracts = contractsIn(input, ctx)): Check[] {
+  const { state, access } = ctx;
+  const { workspace, index, live } = input;
   const { dependents } = state("structure/bottleneck").params;
   return [
     withIndex(index, [...PATH_RULES, ...KEY_RULES], (idx) => {
@@ -200,6 +223,13 @@ export function ownChecks(input: FindingsInput, { state, access }: RuleContext, 
     { rules: FILE_RULES, run: () => storedFiles(input) },
     withIndex(index, CONNECTION_RULES, (idx) => brokenConnections(workspace, idx)),
     withIndex(index, ["structure/bottleneck"], (idx) => bottlenecks(idx, typeof dependents === "number" ? { dependents } : {})),
+    withIndex(index, CONTRACT_RULES, (idx) => {
+      const result = contractFindings(idx, contracts);
+      if (input.contracts) for (const { rules, reason } of result.notRun ?? []) if (rules === CONTRACT_RULES) notes.push(reason);
+      return result;
+    }),
+    // Without calls to compare with nothing is looked for, so nothing that was acknowledged about it is called stale.
+    ...(live ? [withIndex(index, ["contract/live-shape"], (idx) => liveShapes(idx, live))] : []),
   ];
 }
 
@@ -232,6 +262,8 @@ const LISTS: readonly { key: string; what: string; rules: readonly RuleId[] }[] 
       "security/unencrypted-sensitive",
     ] as const,
   })),
+  { key: CONTRACT_KEY, what: "contracts", rules: CONTRACT_RULES },
+  { key: CONTRACT_SEEN_KEY, what: "marks of contracts that were checked", rules: MARK_RULES },
   { key: SENSITIVE_KEY, what: "sensitive items", rules: ["security/unencrypted-sensitive"] },
 ];
 

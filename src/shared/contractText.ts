@@ -3,7 +3,7 @@
  * and DOM imports. What dp stores of a contract is in src/core/contractData.ts.
  */
 
-import { CONTRACT_KINDS, type ContractRef } from "./types.js";
+import { CONTRACT_KINDS, type ContractChange, type ContractRef } from "./types.js";
 
 /** What of a contract, or of a mark, the words need. */
 type Named = Pick<ContractRef, "kind" | "file" | "pointer"> & { direction?: string };
@@ -39,3 +39,39 @@ export function contractText(ref: Named): string {
 
 /** A list of contracts on one line, for a table cell or a changed field; "none" when there is none. */
 export const contractListText = (refs: readonly Named[]): string => refs.map(contractText).join("; ") || "none";
+
+// ------------------------------------------------------------------ what changed
+
+/** Things a sentence lists before it counts the rest. */
+const SHOWN = 10;
+
+/** The first of a list, and how many more there are: "a; b; and 3 more". */
+export const firstOf = (list: readonly string[], most = SHOWN, between = "; "): string => [...list.slice(0, most), ...(list.length > most ? [`and ${list.length - most} more`] : [])].join(between);
+
+/** A part of a contract within a sentence: "response 200", "the request body". */
+const partWords = (part: string): string => (/^response \S/.test(part) ? part : `the ${part || "contract"}`);
+/** A field where it is: `"items[].id" in response 200`. */
+const fieldWords = (part: string, path: string): string => (path === "" ? partWords(part) : `"${path}" in ${partWords(part)}`);
+const typeWords = (type: string | undefined): string => (type ?? "?").replaceAll("|", " or ");
+
+/** One change that breaks a consumer: `"total" is gone from response 200`. */
+export function contractChangeWords({ kind, part, path, before, after }: ContractChange): string {
+  if (kind === "removed-operation") return "the operation is gone";
+  if (kind === "removed-field") return path === "" ? `there is no ${part || "contract"} any more` : `"${path}" is gone from ${partWords(part)}`;
+  if (kind === "type-changed") return `${fieldWords(part, path)} was ${typeWords(before)} and is ${typeWords(after)} now`;
+  return before === undefined && path !== "" ? `${fieldWords(part, path)} is new and required` : `${fieldWords(part, path)} is required now`;
+}
+
+/** The changes in one sentence without its full stop, the first ten of them. */
+export const contractChangesText = (changes: readonly ContractChange[]): string => firstOf(changes.map(contractChangeWords));
+
+/** Fields that are new, gone or of another type (`fieldsApart` in src/core/contractFields.ts), as sentences; "" when there are none. */
+export function fieldsApartText({ added, gone, changed }: { added: readonly string[]; gone: readonly string[]; changed: readonly string[] }): string {
+  // A sample has one part, so its name says nothing.
+  const name = (field: string): string => field.replace(/^sample /, "").trim() || "the whole";
+  const say = (what: string, list: readonly string[]): string[] => (list.length ? [`${what}: ${firstOf(list.map(name))}.`] : []);
+  return [...say("New", added), ...say("Gone", gone), ...say("Of another type", changed)].join(" ");
+}
+
+/** What a contract that refers to another file leaves open. */
+export const REFERS_ELSEWHERE = "It refers to another file, which dp does not follow, so a change there is not seen.";
