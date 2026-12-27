@@ -12,6 +12,7 @@ import {
   isContractKind,
   markProblems,
   marksStoredCanonically,
+  marksToCompare,
   marksText,
   renameMarkLines,
   storedContracts,
@@ -38,7 +39,7 @@ import { inlineJson } from "../../src/core/util.js";
 import { errors } from "../../src/core/validate.js";
 import { dumpWorkspace, emptyWorkspace, parseWorkspace, type Relationship, type Workspace } from "../../src/core/workspace.js";
 import { contractListText, contractText, contractWords, operationWords, pointerPart } from "../../src/shared/contractText.js";
-import { CONTRACT_MARKS_MAX, CONTRACT_POINTER_MAX, CONTRACTS_MAX, type ContractRef } from "../../src/shared/types.js";
+import { CONTRACT_FIELD_PATH_MAX, CONTRACT_FIELDS_MAX, CONTRACT_MARKS_MAX, CONTRACT_POINTER_MAX, CONTRACTS_MAX, type ContractRef } from "../../src/shared/types.js";
 import { client, ok } from "./helpers.js";
 
 const OPENAPI = { kind: "openapi", file: "api/shop.json", pointer: "/paths/~1orders/get", direction: "response" } as const;
@@ -248,6 +249,18 @@ describe("the marks of a line", () => {
     expect(read("x")).toEqual([]);
     expect(read(JSON.parse('[{"kind":"sample","hash":"1:a","date":"2026-12-27","fields":{"__proto__":{"__proto__":"string"}}}]'))).toHaveLength(1);
     expect(({} as Record<string, unknown>).string).toBeUndefined();
+  });
+
+  it("compares only the fingerprint of a mark whose fields are more, or longer, than dp writes them", () => {
+    const compared = (fields: Record<string, string>) => {
+      const [m] = marksToCompare({ properties: { [CONTRACT_SEEN_KEY]: JSON.stringify([{ ...mark(), fields: { message: fields } }]) } });
+      return [m?.hash === mark().hash, m?.fields?.message !== undefined, m?.cut === true];
+    };
+    const all = "array|boolean|file|integer|null|number|object|string!";
+    expect(compared({ "": "object", a: all })).toEqual([true, true, false]);
+    expect(compared({ "": "object", a: "object|".repeat(1000) })).toEqual([true, false, true]);
+    expect(compared({ ["x".repeat(CONTRACT_FIELD_PATH_MAX + 1)]: "string" })).toEqual([true, false, true]);
+    expect(compared(Object.fromEntries(Array.from({ length: CONTRACT_FIELDS_MAX + 1 }, (_, n) => [`f${n}`, "string"])))).toEqual([true, false, true]);
   });
 
   it("have problems in plain words", () => {

@@ -990,7 +990,7 @@ dp works this out from the model: from the endpoints of the lines and from their
 
 - **Breaking**, for what the line receives (a response, a message, data): a field is gone, or can have a type it could not have before, for example a text that can be `null` now.
 - **Breaking**, for what the line sends (a request): a new field is required; a field is required now; a field does not take a type any more that it took before, for example `null`.
-- **Breaking**, in either direction: an operation is gone. When a JSON Schema contract does not say its direction, every change of a type counts, because dp cannot know which side it can break.
+- **Breaking**, in either direction: an operation is gone.
 - **Changed, impact unknown**: every other change. Examples are a type that changed the other way (a request that takes `null` too, a response that is never `null` any more, a whole number where any number could come), a new field in a response, a field that a response may leave out now, a new way to sign in, a limit or a list of allowed values, and any change of a sample file, which is an example and no promise.
 - A path parameter can have another name: `/orders/{id}` and `/orders/{orderId}` are the same operation, because nobody who calls it sees the name. When two names change places, they are two operations.
 

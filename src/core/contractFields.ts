@@ -6,7 +6,7 @@
  * A part ("response 200", "request body", "request query", "message") holds
  * the type of the whole at the path "", then its fields: "items", "items[]", "items[].id". `allOf` and a `$ref` are followed; a schema
  * or nothing (`anyOf` with `{"type": "null"}`, `nullable`) is the schema with "null". Without a `type` it is what the other keywords
- * say (`properties`: an object, `enum`: the types of its values). "?" is a place that is not compared: `oneOf`, `anyOf`, `not`,
+ * say (`properties`: an object, `enum`: the types of its values); with a `type` and an `enum`, the types that both have. "?" is a place that is not compared: `oneOf`, `anyOf`, `not`,
  * `patternProperties`, another file, no type at all, and a definition inside itself, whose fields are listed where it is met first.
  * A field a caller may not send (`readOnly`) is not among those of a request, one that is never sent back (`writeOnly`) not among those
  * of an answer. The fields nearest to the top are listed first, so those are the ones kept when there are too many (`cut`).
@@ -14,11 +14,10 @@
  * `compareShapes` names what breaks somebody who used all of the old contract, by direction:
  * - an answer, a message, data: a field, a body, or a whole answer of the kind 2xx that is gone; a type that can come now and could not before;
  * - a request: a type that is not taken any more; a field that must be sent now and did not have to, unless it is in something new that may be left out.
- * A whole number is a number too. A contract that does not say its direction (the part "schema") can be either, so there every other type
- * breaks (MOD-21). Everything else is no change of its list, which means "impact unknown" and never "not breaking": a type that changed
- * the other way, a field of an answer that may be missing now, a field a request does not take any more, a limit, a value of an `enum`, a
- * sample. Nothing is said where fields were left out (`cut`): of a field that is gone when that is the new side, of one that is new when
- * it is the old side. What is inside a place is looked at when that place did not break itself and could be an object (or a list) before
+ * A whole number is a number too (MOD-21). Everything else is no change of its list, which means "impact unknown" and never "not
+ * breaking": a type that changed the other way, a field of an answer that may be missing now, a field a request does not take any more, a
+ * limit, a value of an `enum`, a sample. Nothing is said where fields were left out (`cut`): of a field that is gone when that is the new
+ * side, of one that is new when it is the old side. What is inside a place is looked at when that place did not break itself and could be an object (or a list) before
  * and still can: what is in an object that cannot come any more is missed by nobody.
  */
 
@@ -167,7 +166,10 @@ function viewOf(doc: ContractDoc, schemas: readonly unknown[]): PlaceView {
   }
   if (isTuple) view.items = [];
   view.properties = [...properties].sort(([a], [b]) => byText(a, b));
-  const known = given.length ? given.reduce(bothTypes) : values.size ? [...values] : isObject ? ["object"] : isList ? ["array"] : [];
+  const said = given.length ? given.reduce(bothTypes) : [];
+  // Of the types it names only those that a value of its `enum` has can come; none in common is a mistake in the schema, and tells nothing.
+  const ofValues = values.size ? bothTypes(said, [...values]) : said;
+  const known = given.length ? (ofValues.length ? ofValues : said) : values.size ? [...values] : isObject ? ["object"] : isList ? ["array"] : [];
   if (isKnown && known.length) view.type = [...new Set([...known, ...(isNullable ? ["null"] : [])])].sort(byText).join("|");
   return view;
 }
@@ -254,16 +256,10 @@ export function asFields(rows: readonly FieldRow[]): ContractFields {
 
 const isRequest = (part: string): boolean => part.startsWith("request ");
 const bare = (type: string): string => type.replace(/!$/, "");
-/** The part of a schema that does not say which way it goes (contractShape.ts). */
-export const EITHER_WAY_PART = "schema";
-
 /** Whether going from the type `a` to `b` breaks somebody: they send what is not taken any more, or get what could not come before. */
 function isBreakingType(part: string, a: string, b: string): boolean {
   const [was, is] = [a.split("|"), b.split("|")];
-  const isNotTaken = (): boolean => was.some((t) => !fits(is, t));
-  const isNewToCome = (): boolean => is.some((t) => !fits(was, t));
-  if (part === EITHER_WAY_PART) return isNotTaken() || isNewToCome();
-  return isRequest(part) ? isNotTaken() : isNewToCome();
+  return isRequest(part) ? was.some((t) => !fits(is, t)) : is.some((t) => !fits(was, t));
 }
 /** An answer that says the call went well. */
 const WENT_WELL = /^response(?: 2\w\w)?(?: \(|$)/;
@@ -280,15 +276,22 @@ export function compareShapes(before: FieldList, after: FieldList): ContractChan
     const has = (Object.hasOwn(after.fields, part) ? after.fields[part] : undefined) ?? {};
     const was = (path: string): string | undefined => (Object.hasOwn(had, path) ? had[path] : undefined);
     const is = (path: string): string | undefined => (Object.hasOwn(has, path) ? has[path] : undefined);
-    /** Whether what a field is in can be compared, did not break itself, and could hold the field before and can now. Of those above it that the lists do not hold nothing is known, and nothing stands against it. */
+    /** Whether what is in the object (or the list) at a place can be compared: the place did not break itself, could be one before and can now. Of a place that the lists do not hold nothing is known, and nothing stands against it. */
+    const canHold = (up: string, holder: "array" | "object"): boolean => {
+      const [a, b] = [was(up), is(up)];
+      if (a === undefined && b === undefined) return true;
+      if (a === undefined || b === undefined || bare(a) === UNKNOWN || bare(b) === UNKNOWN) return false;
+      if (bare(a) === bare(b)) return true;
+      return !isBreakingType(part, bare(a), bare(b)) && [a, b].every((t) => bare(t).split("|").includes(holder));
+    };
+    // Each place once: thousands of fields can be deep in the same ones.
+    const places = { array: new Map<string, boolean>(), object: new Map<string, boolean>() };
     const isComparable = (path: string): boolean =>
       pathsAbove(path).every((up) => {
-        const [a, b] = [was(up), is(up)];
-        if (a === undefined && b === undefined) return true;
-        if (a === undefined || b === undefined || bare(a) === UNKNOWN || bare(b) === UNKNOWN) return false;
-        if (bare(a) === bare(b)) return true;
         const holder = path.startsWith("[]", up.length) ? "array" : "object";
-        return !isBreakingType(part, bare(a), bare(b)) && [a, b].every((t) => bare(t).split("|").includes(holder));
+        let can = places[holder].get(up);
+        if (can === undefined) places[holder].set(up, (can = canHold(up, holder)));
+        return can;
       });
     for (const path of [...new Set([...Object.keys(had), ...Object.keys(has)])].sort(byText)) {
       const [a, b] = [was(path), is(path)];

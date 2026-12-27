@@ -335,6 +335,16 @@ describe("a file made to do harm", () => {
     const path = `a${"[]".repeat(100_000)}["${"\\".repeat(100_000)}`;
     quick(() => compareShapes({ fields: { message: { [path]: "string" } } }, { fields: { message: {} } }));
   });
+
+  test("thousands of fields deep in places whose types changed: each place is looked at once, whatever a mark says of it", () => {
+    const deep = Array.from({ length: 95 }, () => "a");
+    const places = (type: string): [string, string][] => ["", ...deep.map((_, i) => deep.slice(0, i + 1).join("."))].map((p) => [p, type]);
+    const leaves = Array.from({ length: 4_900 }, (_, i): [string, string] => [`${deep.join(".")}.f${i}`, "string"]);
+    const long = Array.from({ length: 1_400 }, () => "object").join("|");
+    const [was, is] = [Object.fromEntries([...places(long), ...leaves]), Object.fromEntries([...places("object"), ...leaves.slice(1)])];
+    const changes = quick(() => compareShapes({ fields: { message: was } }, { fields: { message: is } }));
+    expect(changes).toEqual([{ kind: "removed-field", part: "message", path: `${deep.join(".")}.f0`, before: "string" }]);
+  });
 });
 
 // ------------------------------------------------------------------ an OpenAPI file
@@ -723,15 +733,23 @@ describe("what breaks", () => {
     expect(fieldsApart(a!, b!).changed).toEqual(["request body a"]);
   });
 
-  test("a type that lost one and got another breaks both, and so does any other type where the direction is not said", () => {
+  test("a type that lost one and got another breaks both", () => {
     const [a, b] = [object({ a: { type: ["string", "null"] } }), object({ a: { type: ["string", "integer"] } })];
     expect(between(a, b)).toEqual(["type-changed message a"]);
     expect(inApi(body(a), body(b))).toEqual(["type-changed request body a"]);
-    const either = (x: unknown, y: unknown): string[] => said(compareShapes(schema(x).whole(), schema(y).whole()));
-    for (const [, narrow, wide] of WIDER) {
-      expect(either(object({ a: narrow }), object({ a: wide }))).toEqual(["type-changed schema a"]);
-      expect(either(object({ a: wide }), object({ a: narrow }))).toEqual(["type-changed schema a"]);
-    }
+  });
+
+  test("a type counts only as far as the allowed values have it", () => {
+    const [words, number] = [{ type: ["string", "integer"], enum: ["low", "high"] }, { type: "integer" }];
+    // Only text could come, and whole numbers come now.
+    expect(between(object({ a: words }), object({ a: number }))).toEqual(["type-changed message a"]);
+    // Text was taken, and of both types only the numbers are taken now.
+    expect(inApi(body(object({ a: str })), body(object({ a: { type: ["string", "integer"], enum: [1, 2] } })))).toEqual(["type-changed request body a"]);
+    expect(between(object({ a: words }), object({ a: str }))).toEqual([]);
+    // Whole numbers among the values are whole numbers still, and values that fit no type tell nothing.
+    expect(between(object({ a: number }), object({ a: { ...number, enum: [1, 2] } }))).toEqual([]);
+    expect(between(object({ a: str }), object({ a: { ...str, enum: [1] } }))).toEqual([]);
+    expect(between(object({ a: { ...str, enum: [1] } }), object({ a: { type: "boolean" } }))).toEqual(["type-changed message a"]);
   });
 
   test("what is inside a place whose type changed without harm is still compared", () => {

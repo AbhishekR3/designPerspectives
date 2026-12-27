@@ -293,13 +293,16 @@ export function storedMarks(r: Holder | null | undefined): StoredMark[] {
   return out;
 }
 
-/** The marks on a relationship to compare with, the first CONTRACT_MARKS_MAX of them: of one whose list of fields is longer than dp writes it, only the fingerprint counts. */
+/** The longest text of a type that is compared: twice the longest dp writes, which names each of the eight types once. */
+const TYPE_TEXT_MAX = 110;
+
+/** The marks on a relationship to compare with, the first CONTRACT_MARKS_MAX of them: of one whose list of fields is longer than dp writes it, or its paths or types are, only the fingerprint counts. */
 export function marksToCompare(r: Holder | null | undefined): StoredMark[] {
   return storedMarks(r)
     .slice(0, CONTRACT_MARKS_MAX)
     .map((m) => {
-      const paths = Object.values(m.fields ?? {}).flatMap((part) => Object.keys(part));
-      if (paths.length <= CONTRACT_FIELDS_MAX && paths.every((p) => p.length <= CONTRACT_FIELD_PATH_MAX)) return m;
+      const fields = Object.values(m.fields ?? {}).flatMap((part) => Object.entries(part));
+      if (fields.length <= CONTRACT_FIELDS_MAX && fields.every(([path, type]) => path.length <= CONTRACT_FIELD_PATH_MAX && type.length <= TYPE_TEXT_MAX)) return m;
       const { fields: _, ...rest } = m;
       return { ...rest, cut: true } as StoredMark;
     });

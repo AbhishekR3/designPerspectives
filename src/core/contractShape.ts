@@ -17,7 +17,7 @@
  */
 
 import { byText, ContractDoc, dataText, Forms, METHODS, own, saysSomething, sha256, TOO_LARGE, type Place } from "./contractCanon.js";
-import { asFields, EITHER_WAY_PART, escaped, FieldLister, fieldPath, SAMPLE_PART, SHAPE_FIELDS_MAX, typeOf, type FieldList, type FieldRow, type Listing } from "./contractFields.js";
+import { asFields, escaped, FieldLister, fieldPath, SAMPLE_PART, SHAPE_FIELDS_MAX, typeOf, type FieldList, type FieldRow, type Listing } from "./contractFields.js";
 import { isSamePlace, pointerKey } from "./contractData.js";
 import { isObj, ONE_LINE_BAD, type Obj } from "./util.js";
 import { CONTRACT_FIELD_PATH_MAX, CONTRACT_FIELDS_MAX, type ContractDirection, type ContractFields } from "../shared/types.js";
@@ -127,7 +127,7 @@ export function schemaShape(doc: ContractDoc, pointer = "", direction?: Contract
   const place: Place = isLibrary ? "library" : "schema";
   const form = formOf(forms, forms.add(schema, place));
   if (isProblem(form)) return form;
-  const start = isLibrary ? [] : [{ part: direction ? SCHEMA_PART[direction] : EITHER_WAY_PART, path: "", schemas: [schema], isRequired: false }];
+  const start = isLibrary ? [] : [{ part: direction ? SCHEMA_PART[direction] : "schema", path: "", schemas: [schema], isRequired: false }];
   const lister = new FieldLister(doc);
   return shapeOf(form, (max) => lister.list(start, max));
 }
