@@ -7,6 +7,7 @@ import path from "node:path";
 import { isTestFile } from "../../core/codeReader.js";
 import { isCodeFile, languageOf } from "../../core/fileTypes.js";
 import { BINARY_EXTENSIONS } from "../../import/scan.js";
+import { isContextFile } from "../contextFile.js";
 
 /** `late`: tests, fixtures, samples and generated code: they repeat the words of the code they are about. */
 export type FileClass = "code" | "docs" | "late" | "data";
@@ -59,13 +60,13 @@ const MINIFIED_LINE = 500;
 /** A file with a NUL character among its first this many is binary. */
 const BINARY_PROBE = 8192;
 
-/** Whether the text of a file is worth its words: not too long, not binary, not minified. */
+/** Whether the text of a file is worth its words: not too long, not binary, not minified, and not made by dp from the model (`dp context --write`), which is searched itself. */
 export function indexable(file: string, text: string): boolean {
   const prose = isProse(file);
   const bytes = Buffer.byteLength(text, "utf-8");
   if (bytes > (prose ? PROSE_MAX_BYTES : FILE_MAX_BYTES)) return false;
   if (text.slice(0, BINARY_PROBE).includes("\u0000")) return false;
-  if (prose) return true;
+  if (prose) return !isContextFile(text);
   let lines = 1;
   for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) lines++;
   return text.length <= 2 * MINIFIED_LINE || text.length / lines <= MINIFIED_LINE;

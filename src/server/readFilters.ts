@@ -263,6 +263,7 @@ export const READ_FILTERS: Readonly<Record<string, ReadFilter>> = {
   "GET /api/digests": "whole",
   "GET /api/digests/:id": "whole",
   "POST /api/digests/build": "whole",
+  "POST /api/digests/:id/summary": "whole",
   "GET /api/testing": "whole",
   "PUT /api/testing/breakpoints": "whole",
   "DELETE /api/testing/calls": "whole",

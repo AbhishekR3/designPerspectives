@@ -1,0 +1,45 @@
+{
+  "statements": [
+    {
+      "text": "The Payment Orchestrator runs each payment through validation, a fraud check and submission, and records what came of it.",
+      "cites": [
+        {
+          "kind": "model",
+          "ref": "payment-orchestrator",
+          "quote": "Runs each payment through validation, fraud check and submission, and records the outcome"
+        }
+      ]
+    },
+    {
+      "text": "All of that is one function, runPayment, which stops early when a step says no.",
+      "cites": [
+        {
+          "kind": "file",
+          "ref": "sample_code/payments/orchestrator.ts",
+          "lines": "11-21",
+          "quote": "status: \"rejected\""
+        }
+      ]
+    },
+    {
+      "text": "It takes the first step from the Payment Validator, whose code it imports in one place.",
+      "cites": [
+        {
+          "kind": "fact",
+          "ref": "digest:payment-orchestrator:5",
+          "quote": "imports code 1 time"
+        }
+      ]
+    },
+    {
+      "text": "What it calls there is the function validate, in line 8 of the validator's own file.",
+      "cites": [
+        {
+          "kind": "fact",
+          "ref": "digest:payment-validator:5",
+          "quote": "defines `validate` (function, line 8)"
+        }
+      ]
+    },
+    {
+      "text": "A fraud score of 0.8 or more holds the pa

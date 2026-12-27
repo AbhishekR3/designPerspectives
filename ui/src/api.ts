@@ -115,6 +115,11 @@ import type {
   ChangeSet,
   ChangesResponse,
   ContractsResponse,
+  DigestBuildRequest,
+  DigestBuildResult,
+  DigestResponse,
+  DigestSummaryRequest,
+  DigestsResponse,
   FindingsResponse,
   MetricsResponse,
   ScanMetricsResponse,
@@ -616,6 +621,11 @@ export const api = {
   interviewBuild: (section: string) => request<InterviewBuildResult>("POST", "/import/interview/build", { section }, { main: true }),
   interviewFiles: (card: string) => request<InterviewFilesAnswer>("GET", `/import/interview/files?card=${enc(card)}`, undefined, { main: true }),
   interviewSearch: (card: string, q: string) => request<CodeSearchResult>("GET", `/import/interview/search?card=${enc(card)}&q=${enc(q)}`, undefined, { main: true }),
+  // The digests of the code (COD-13): always about the main model. A look reads files, so the server stops when `signal` says that nobody waits.
+  digests: (signal?: AbortSignal) => request<DigestsResponse>("GET", "/digests", undefined, { main: true, signal }),
+  digest: (id: string, signal?: AbortSignal) => request<DigestResponse>("GET", `/digests/${enc(id)}`, undefined, { main: true, signal }),
+  digestsBuild: (body: DigestBuildRequest) => request<DigestBuildResult>("POST", "/digests/build", body, { main: true }),
+  digestSummary: (id: string, body: DigestSummaryRequest) => request<DigestResponse>("POST", `/digests/${enc(id)}/summary`, body, { main: true }),
   importReview: () => request<ImportReviewResponse>("GET", "/import/review"),
   /** One review item: `key` is `object:<id>`, `relationship:<id>`, ... (the ":" stays as it is in the path). */
   reviewItem: (key: string, body: { action: "verify" | "accept" | "reject" | "pending" | "feedback"; text?: string }) =>

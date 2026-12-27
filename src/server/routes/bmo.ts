@@ -115,6 +115,7 @@ import {
   writeBmoHandoff,
 } from "../../assistant/handoffBackend.js";
 import { HANDOFF_TASKS, importPromptBy } from "../../assistant/importTasks.js";
+import { keepSummary } from "../../assistant/digestKeep.js";
 import { checkPaste, pasteExpectedOf, pasteProblemBack } from "../../assistant/pasteCheck.js";
 import { BMO_HANDOFF_FOLDER, PROMPT_VERSION, templateRef } from "../../assistant/prompts.js";
 import type { Fetch } from "../../core/util.js";
@@ -581,7 +582,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     const g = gate(c, s, problem, !!handoff);
     if (!g.ok) throw new HttpError(g.status, g.reason);
     if (cards) needCardsTask(selectors.task);
-    if (sel().sight && (HANDOFF_TASKS as readonly string[]).includes(selectors.task)) throw new HttpError(403, NEEDS_WHOLE);
+    if (sel().sight && ((HANDOFF_TASKS as readonly string[]).includes(selectors.task) || selectors.task === "digest-summary")) throw new HttpError(403, NEEDS_WHOLE);
     if (selectors.localFile !== undefined) {
       const why = localReadRefusal(c);
       if (why) throw new HttpError(403, why);
@@ -645,6 +646,12 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     return plan;
   };
 
+  /** The plan of the prompt that a reply is read for. */
+  const replyPlan = (c: Context, selectors: Selectors, options: PlanOptions): Promise<Planned> => {
+    const from = env(c);
+    return planWritten(from, selectors, options, { again: rightsAgain(c, from), signal: c.req.raw.signal });
+  };
+
   /** The plan of a request: its selectors, or those of the stored turn it names, then `ready`. `extra`: fields the route reads itself. */
   const prepare = async (c: Context, body: Obj, extra: readonly string[], handoff?: { write: boolean }): Promise<{ asked: Asked; s: BmoSettings; options: PlanOptions; plan: Planned }> => {
     const cards = intoCards(body);
@@ -654,7 +661,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
     // guided import since. The prompt's hash says whether it is the same one.
     const written = !!handoff && !handoff.write;
     const told = written ? readTold(project.root) : null;
-    const plan = written ? planWritten(env(c), asked.selectors, { ...options, ...(told ? { interview: told } : {}) }) : await planSearched(c, asked.selectors, options);
+    const plan = written ? await replyPlan(c, asked.selectors, { ...options, ...(told ? { interview: told } : {}) }) : await planSearched(c, asked.selectors, options);
     if (cards) plan.cards = true;
     return { asked, s, options, plan };
   };
@@ -689,6 +696,18 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       const from = { template: templateRef(plan.template), backend: dest.provider, model: dest.model };
       return putOnCards(ctx, c, { task, ...(level ? { level } : {}), ...(container ? { container } : {}), ...from }, file, warnings, plan.context.redaction?.sentValues());
     };
+
+  /** Keeps the summary of a digest that BMO wrote, when the person may: `import`, besides `bmo.run`. Both are asked again when it is there. */
+  const onSummary =
+    (c: Context): NonNullable<RunDeps["onSummary"]> =>
+    (made) =>
+      keepSummary(project, made, {
+        by: who(c).user?.name ?? ctx.gitName(),
+        readOnly: ctx.readOnly,
+        refused: () => decide("bmo.run", actingNow(ctx, c), "main") ?? decide("import", actingNow(ctx, c), "main"),
+        now: ctx.now(),
+        signal: c.req.raw.signal,
+      });
 
   /** BmoError and a refused build as JSON answers with the right status. */
   const fail = (c: Context, e: unknown): Response => {
@@ -767,7 +786,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       // The answer to a prompt over the run size would be refused when it comes back, so it is not written.
       const tooLarge = sizeRefusal(plan.task, built.estTokens, plan.context);
       if (tooLarge) throw tooLarge;
-      const how = { template: built.template, builtFor: plan.builtFor, found: plan.found, ...(asked.chat ? { tag: tagOf(built.hash, asked.chat.owner) } : {}) };
+      const how = { template: built.template, builtFor: plan.builtFor, found: plan.found, digests: plan.digests, ...(asked.chat ? { tag: tagOf(built.hash, asked.chat.owner) } : {}) };
       // A command that runs now works in the same folder: its prompt and its answer are not written over.
       const manifest = await withCommandLock(project.root, () => Promise.resolve(writeBmoHandoff(project.root, plan.task, built, how)));
       const offer: HandoffOffer = {
@@ -852,7 +871,11 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
       // The manifest's hash is the prompt's (checked just above): the files written are what was previewed.
       const confirmed = planHashOf(plan, built.hash, dest);
       const result = await chats.storing(c, asked, plan, { hash: confirmed, dest }, (onImportPart) =>
-        runBmo({ env: env(c), settings: s, backend, dest, dpDir, who: w.user?.name ?? null, author: w.user?.name, sightNow: sightNow(c), signal: c.req.raw.signal, onImportPart }, plan, confirmed),
+        runBmo(
+          { env: env(c), settings: s, backend, dest, dpDir, who: w.user?.name ?? null, author: w.user?.name, sightNow: sightNow(c), signal: c.req.raw.signal, onImportPart, onSummary: onSummary(c) },
+          plan,
+          confirmed,
+        ),
       );
       // The answer to a part of an import that could not be kept is still wanted: the page shows it in short only. Not when it was
       // not kept for a value in it: the prompt holds that value too.
@@ -902,6 +925,7 @@ export function registerBmo(app: Hono, ctx: Ctx): void {
             sightNow: sightNow(c),
             signal: c.req.raw.signal,
             onImportPart,
+            onSummary: onSummary(c),
             ...(plan.cards ? { onImportFile: onCards(c, asked.selectors, plan, dest) } : {}),
           },
           plan,

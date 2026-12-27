@@ -30,6 +30,7 @@ import {
   type Lens,
 } from "../types";
 import { llmMode } from "./bmoConnect";
+import { PreviewWait } from "./PreviewWait";
 import { isTooLarge } from "./RequestSize";
 import type { KeptReplies } from "./BmoHandoff";
 import { ConnectedLlm, ConnectLlm } from "./ConnectLlm";
@@ -906,9 +907,9 @@ export function BmoChat({ state, diagram, lens, log, seed, onReveal, onOpenFile,
             />
           )}
           {phase.name === "previewing" && phase.key === key && (target || !asCommand) && (
-            <p className="muted small" data-testid="bmo-chat-previewing">
+            <PreviewWait className="muted small" testId="bmo-chat-previewing">
               Building the preview…
-            </p>
+            </PreviewWait>
           )}
           {phase.name === "error" && (phase.key === "" || phase.key === key) && (
             <p className="error-text small" role="alert" data-testid="bmo-chat-error">

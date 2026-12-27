@@ -148,3 +148,8 @@ export async function confirmYes(prompt: string): Promise<boolean> {
   const said = process.stdin.isTTY ? await askLine(prompt) : pipedLine();
   return (said ?? "").trim().toLowerCase() === "yes";
 }
+
+/** Asks on a terminal, and returns true only for a "y" or a "yes". */
+export async function agrees(question: string): Promise<boolean> {
+  return /^y(?:es)?$/i.test((await askLine(`${question} [y/N] `))?.trim() ?? "");
+}

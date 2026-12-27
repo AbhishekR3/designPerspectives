@@ -2,11 +2,11 @@
 
 import { terminalLine } from "../core/util.js";
 import * as words from "../shared/digestWords.js";
-import type { DigestBuildResult, DigestRow, DigestsResponse, DigestState, GoneDigest } from "../shared/types.js";
+import type { DigestBuildResult, DigestResponse, DigestRow, DigestsResponse, DigestSummaryText, GoneDigest } from "../shared/types.js";
 
 const text = (lines: readonly string[]): string => lines.map(terminalLine).join("\n") + "\n";
 
-const goneLines = (gone: readonly GoneDigest[]): string[] => gone.map((g) => `  ${g.id}: ${g.files.join(", ")}${g.summary ? " (with an accepted summary)" : ""}`);
+const goneLines = (gone: readonly GoneDigest[]): string[] => gone.map((g) => `  ${words.goneText(g)}`);
 
 /** `nameOf`: a part in words, by its ID. */
 export function digestBuildText(r: DigestBuildResult, nameOf: (id: string) => string): string {
@@ -25,8 +25,8 @@ export function digestBuildText(r: DigestBuildResult, nameOf: (id: string) => st
       "Refused",
       r.refused.map((x) => `  ${nameOf(x.id)}: ${x.why}`),
     ),
-    ...list("Files of parts that are gone, which dp leaves", goneLines(r.gone)),
-    ...(r.notRead ? [`${words.counted(r.notRead, "code file")} could not be read.`] : []),
+    ...list(`${words.FILES_OF_GONE}, which dp leaves`, goneLines(r.gone)),
+    ...(r.notRead ? [words.filesNotRead(r.notRead)] : []),
     ...r.notes,
     written + r.removed.length ? words.WHERE : words.NOTHING_BUILT,
   ]);
@@ -36,25 +36,30 @@ const whyText = (why: string, said: string | undefined): string => (why && why !
 
 /** `said`: the reason that stands above the list, which no line repeats. */
 function rowLine(r: DigestRow, said: string | undefined): string {
-  const about = r.files === null ? "" : ` (${words.counted(r.files, "file")}, built ${r.built})`;
-  return `${r.level === "c3" ? "  " : ""}${r.name} (${r.id}): ${words.STATE_LABEL[r.state]}${about}${whyText(r.why, said)}`;
+  // One that came with a clone fits its files and can still say what its author liked.
+  const about = r.files === null ? "" : `${r.here ? "" : `, ${words.PROMPT_STATE.notBuiltHere}`} (${words.counted(r.files, "file")}, built ${r.built})`;
+  const more = [...(r.why && r.why !== said ? [r.why] : []), ...(r.summary ? [words.summaryStands(r.summary)] : [])];
+  return `${r.level === "c3" ? "  " : ""}${r.name} (${r.id}): ${words.STATE_LABEL[r.state]}${about}${more.length ? `. ${more.join(" ")}` : ""}`;
 }
 
-const STATES: readonly DigestState[] = ["current", "changed", "none", "closed", "unreadable", "not-checked"];
-
 export function digestStatusText(s: DigestsResponse): string {
-  const of = (level: DigestRow["level"]): number => s.rows.filter((r) => r.level === level).length;
-  const states = STATES.flatMap((state) => {
-    const n = s.rows.filter((r) => r.state === state).length;
-    return n ? [`${words.count(n)} ${words.STATE_LABEL[state]}`] : [];
-  });
   return text([
     ...(s.problem === undefined ? [] : [s.problem]),
     ...s.rows.map((r) => rowLine(r, s.problem)),
     ...(s.rows.length ? [`Map: ${words.STATE_LABEL[s.map.state]}${whyText(s.map.why, s.problem)}`] : s.problem === undefined ? [words.NO_PARTS] : []),
-    ...(s.gone.length ? ["Files of parts that are gone:", ...goneLines(s.gone)] : []),
-    `${words.counted(of("c2"), "container")} and ${words.counted(of("c3"), "component")}${states.length ? `: ${states.join(", ")}` : ""}.${
-      s.noCode ? ` ${words.count(s.noCode)} more without code paths.` : ""
-    }`,
+    ...(s.gone.length ? [`${words.FILES_OF_GONE}:`, ...goneLines(s.gone)] : []),
+    `${words.partsText(s.rows)}.${s.noCode ? ` ${words.count(s.noCode)} more without code paths.` : ""}`,
+  ]);
+}
+
+/** The summary that a person decides about with `dp digest accept` or `discard`: `one`, which is the proposal or, without one, the accepted one. */
+export function summaryText({ name, id, one, proposal, accepted }: Pick<DigestResponse, "name" | "id" | "proposal" | "accepted"> & { one: DigestSummaryText }, what: "accept" | "discard"): string {
+  return text([
+    `Summary of ${name} (${id}):`,
+    `  ${one.text}`,
+    words.writtenBy(proposal?.model ?? null),
+    proposal ? words.askedFor(proposal.by, proposal.at) : `${words.acceptedWords(one.by, one.at)}.`,
+    ...(one.outOfDate ? [words.SUMMARY_OLD] : []),
+    ...(what === "accept" && accepted ? [words.TAKES_PLACE] : []),
   ]);
 }

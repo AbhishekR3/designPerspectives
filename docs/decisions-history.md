@@ -663,6 +663,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-26 | Changed (Wave 17c): git also writes `.git` for a push and the remote's address. |
 | 2026-12-26 | Changed (Wave 14b): files that git ignores are left out of the search that adds code to BMO's prompts by itself (COD-19). A person's own search and the code of a named object still read them. |
 | 2026-12-27 | Added (Wave 13): contract files are never read from a path with a dot name, whatever the lists say (MOD-21). |
+| 2026-12-27 | Added (Wave 22): the digests of the code and the file of `dp context --write` are written as plain files only, never through a link, into a folder with a dot or over a text dp did not write; digests leave out what git ignores. |
 
 ## SEC-03 - A referenced local file opens in the system's default app, with limits
 
@@ -697,6 +698,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-26 | Built (Wave 17c): the permission `push` is granted (Architect only in the presets), no permission name is reserved, and accepting a remote's address takes `credentials` or `hub.admin`. |
 | 2026-12-26 | Built (Wave 19): what a role cannot see is left out on the server, on every read, change, export and BMO prompt. The owner's answers: a line to a hidden element is gone and the box says "connects to parts you cannot see" (the entry said such lines show as "hidden"); what needs the whole project is closed to a role with a list; the person is told that parts are left out, and totals say "visible parts only". Settled in the wave: a role with a list does not get `import`, `import.final`, `testing`, `commit`, `push` and `people.manage`; a tag that a list names cannot be renamed or removed; what main hides now is hidden in older versions and drafts too; changing BMO's settings is closed to a person with a list in any project of the hub; `--as ROLE` on four commands; `GET /api/roles` gives a person with a list only their own. |
 | 2026-12-27 | Changed (Wave 13): a contract is left out whole when its line, its file, its producer or what holds its data is hidden (MOD-21), and a person with a "Cannot see" list cannot acknowledge a finding about a contract. |
+| 2026-12-27 | Changed (Wave 22): the digests of the code are closed to a role with a "Cannot see" list; `dp context --write` takes `--as ROLE`, and its file for a role that sees more than another role must lie outside the project. Fixed: a person whose account or access was taken away while BMO answered still got the answer. |
 
 ## SEC-05 - "No access" to a hub project
 
@@ -935,6 +937,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-23 | Changed (Wave 15b): the entry says what of the guided import reaches BMO (answers, each with what dp asked and what the answer means in dp's own words, without names; notes; the general context; files of the code folder that people named; all masked, the answers at most 30,000 characters) and what does not; masking also reads a key behind another key on the same line and in the marks of Markdown; a text taken from BMO is no typed text; a file on this computer that is named there can be picked for one direct run of a level or a part (`localFile`); the link guard covers the files of an import draft, the handoff folders with the two files beside them, and `.gitignore`. |
 | 2026-12-23 | Changed: a file with Windows line ends is masked like any other (most rules for whole lines did not run on one); a value on the lines under a key with nothing behind it is masked in more forms (under a nested key, in quotes over several lines, after a `\`, in a list); the next variable and the "#" or "-" under an empty `API_KEY=` are no value of it. |
 | 2026-12-24 | Changed (Wave 31): nothing of a design review is evidence for an import or goes into an import prompt. |
+| 2026-12-27 | Changed (Wave 22): when a summary of a digest is kept, and that nobody can cite one (COD-13). Fixed: facts of the stored scan about a path that was closed after the scan could still go into a prompt; each is now held against what is closed at that moment. |
 
 ## COD-04 - Backtracking from a step: data, code, functions and history
 
@@ -998,6 +1001,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-23 | Changed: the choice "my own agent or chat app" of one browser ends when a ready route is saved there, and no longer hides an LLM that somebody connected later: one line says so and leads there and back. The label over an answer names the provider with the model. A person whose role may not run BMO is led to the Roles tab. |
 | 2026-12-24 | Changed (Wave 11): the reviews of COD-18 are asked in one request each, are refused when too large, and need `bmo.run` only. |
 | 2026-12-26 | Changed (Wave 19): a prompt is built for the person's role. For a role with a "Cannot see" list the command backend, an answer read from the hand-off folder, a file of this computer and the facts of the code scan are closed. The preview says who can read each block (SEC-08). |
+| 2026-12-27 | Changed (Wave 22): a 15th task, `digest-summary` (COD-13). An answer is not shown to a person whose account or access to the project was taken away while BMO answered. |
 
 ## COD-09 - BMO chat: questions about named objects, every message previewed
 
@@ -1017,6 +1021,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-24 | Changed (Wave 11): the reviews of COD-18 are neither split into turns nor stored as a conversation. |
 | 2026-12-26 | Changed (Wave 19): a stored turn keeps a hash of what the person's role saw; for a role with a "Cannot see" list, a turn made when they saw something else is neither shown nor sent on. |
 | 2026-12-26 | Changed (Wave 14b): a question that names no object also gets code, found by its words; where the code of the named objects does not all go in, the pieces that fit the question are added (COD-19). |
+| 2026-12-27 | Changed (Wave 22): a question also gets the digests of the code around it, where dp has built some (COD-13). A written prompt keeps which digests it holds (`digests.json`), so its reply is still read when code around the question changed meanwhile. |
 
 ## COD-10 - BMO works without an LLM [planned, not built]
 
@@ -1037,6 +1042,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-23 | Changed (Wave 15b): the import templates are `import-level@4`, `describe-to-model@4`, `suggest-labels@4` and `import-level-part@2`, and `PROMPT_VERSION` is 2.3.0: the schema they print has `keyCode`, the guide for C3 asks for it, and what BMO is not sure of is marked. The entry says how the page names what BMO says, which badges it has and what it shows with no LLM. |
 | 2026-12-24 | Changed (Wave 11): the templates `antipattern-review@1`, `check-decisions@1` and `propose-ratings@1` are new; the other templates and `PROMPT_VERSION` are as they were. The evaluation has seven cases for them and does not score verdicts or stars. |
 | 2026-12-26 | Changed (Wave 14b): an evaluation case is built with the search for code, or without it (`"search": false`), can take the files of another case (`filesOf`), and can expect a line of a file. A cite may span excerpts of one file that follow each other without a gap. |
+| 2026-12-27 | Changed (Wave 22): the templates `digest-summary@1`, `explain-object-digests@1`, `ask-digests@1` and `ask-part-digests@1` are new; a prompt without digests keeps its template, its bytes and its hash. A line of a digest can be cited as a fact only where this computer read it in the code (COD-13). An evaluation case has digests only with `"digests": true`. |
 
 ## COD-11 - BMO can reach everything the UI shows [planned, not built]
 
@@ -1213,6 +1219,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-22 | Changed (Wave 33b): import levels C2 and C3 and label suggestions in parts are built, merged into one draft. |
 | 2026-12-23 | Changed (Wave 15a): a candidate rejected in the guided import is no unit of a part any more. |
 | 2026-12-23 | Changed (Wave 15b): the answers of an import in parts can also go beside the questions of the guided import, instead of into one draft. |
+| 2026-12-27 | Built (Wave 22): the digests of the code and the map, the summaries that BMO writes of them, and digests in BMO's prompts. Changed, settled by the owner: digests go into a prompt beside the code and not instead of it (the code around a part was never sent, so nothing is saved); there is one record per part and no index file; candidates of a scan get none, and the demo ships none; import prompts get none; a role with a "Cannot see" list gets none; an accepted summary has one mark, "accepted", and does not become a description by way of a draft. Proposed summaries are kept in `.dp/`, sealed, not in a git-ignored file of `architecture/`. |
 
 ## MOD-16 - Adding an object needs only its structure; missing fields are warnings
 
@@ -1291,6 +1298,7 @@ The new entries COD-12, COD-13, MOD-16, CAN-12, SEC-08, REC-07, MOD-17, MOD-18, 
 | 2026-12-26 | Changed (Wave 19): `dp context` takes `--as ROLE`, and needs it when a role of the project has a "Cannot see" list. |
 | 2026-12-26 | Changed (Wave 14b): `find` also shows what is in the files of the code folder and in the attached files, after its other results (COD-19); `dp find --json` has them as `files`, and `dp find` stores its index in `.dp/index/`. |
 | 2026-12-26 | Changed (Wave 14b): the entry says that `dp context` does not search the code, so a run can hold pieces that its text does not show (COD-19). |
+| 2026-12-27 | Changed (Wave 22): `dp context --write` writes the model as one file for coding agents, only when somebody asks for it (the open question of import-design.md, section 7, whether it should follow each apply, is answered: no). `dp context --for code` also prints the digests of the code. |
 
 ## COD-15 - A component keeps its key code: files and named things a person pins, checked against the code
 
@@ -1392,7 +1400,7 @@ The review questions of 2026-11-20 (D, N, Q and U numbers) were answered in the 
 | **N9** Wave 14, **N10** the 0.8.0 split                                                                                                                            | history; release groups are in waves/README.md                                                                                                                                                                            |
 | **N11** "needs an LLM" labels                                                                                                                                      | COD-02 (built, Wave 15a)                                                                                                                                                                                                          |
 | **N12**, **N15** context limits and where the window comes from                                                                                                    | COD-08                                                                                                                                                                                                                    |
-| **N13** digests                                                                                                                                                    | COD-13 ([Wave 22](waves/wave-22-digests.md))                                                                                                                                                                              |
+| **N13** digests                                                                                                                                                    | COD-13 ([Wave 22](waves/wave-22-review.md))                                                                                                                                                                               |
 | **N14** the assumption work                                                                                                                                        | REC-05 and REC-04 (Wave 3)                                                                                                                                                                                                |
 | Q-A1: how to open the demo in Structurizr's tools                                                                                                                  | [manual-test-plan.md](manual-test-plan.md#30-structurizr-check-the-steps-behind-mt-draft-167), section 30                                                                                                                 |
 | Unverified facts, what was never run or measured (U1 to U25, later U26 and U27)                                                                                    | [manual-test-plan.md](manual-test-plan.md#29-unverified-facts-what-was-never-run-or-measured), section 29, with a Result column; related gap rows in section 28                                                           |

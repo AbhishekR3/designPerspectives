@@ -8,8 +8,9 @@ import { ATTACHMENT_NAME_MAX } from "../shared/types.js";
 /** Write via a temporary file and rename (no half-written files). `text`: a string is written as UTF-8, bytes as they are.
  *  `mode`: the new file's permissions (set when the temporary file is created, so the content is never readable with wider ones).
  *  The temporary file has a name no one can guess and is created only if nothing is there (O_EXCL), so a link planted
- *  at that name in a folder others can write to (such as /tmp, with `dp export csv --out`) is never written through. */
-export function atomicWrite(file: string, text: string | Uint8Array, mode?: number): void {
+ *  at that name in a folder others can write to (such as /tmp, with `dp export csv --out`) is never written through.
+ *  `before`: called right before the rename, when the new text is on the disk: what it throws leaves the old file as it is. */
+export function atomicWrite(file: string, text: string | Uint8Array, mode?: number, before?: () => void): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`);
   let created = false;
@@ -22,6 +23,7 @@ export function atomicWrite(file: string, text: string | Uint8Array, mode?: numb
     } finally {
       fs.closeSync(fd);
     }
+    before?.();
     fs.renameSync(tmp, file);
   } catch (e) {
     // Only what this call created is removed: a file found at the name is not this call's.
@@ -445,6 +447,12 @@ export const terminalLine = (text: string): string => terminalSafe(joinLines(tex
  */
 // eslint-disable-next-line no-control-regex
 export const ONE_LINE_BAD = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
+
+/**
+ * Characters that no editor shows and a program reads all the same: with them a text could say something to an LLM or an agent alone. The two joiners
+ * (U+200C, U+200D) and the last two variation selectors (U+FE0E, U+FE0F) are not among them, because some scripts and emoji need them.
+ */
+export const UNSEEN = /\u034f|[\ufe00-\ufe0d]|[\u00ad\u180e\u200b\u2060-\u206f\ufeff\ufff9-\ufffb\u{E0000}-\u{E0FFF}]/gu;
 
 /** Longest "who attached it" the server writes (`cleanAttacher`); an entry read back may hold more (modelEdits.ts). */
 export const ATTACHER_MAX = 80;

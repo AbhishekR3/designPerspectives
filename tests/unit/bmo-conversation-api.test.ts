@@ -699,7 +699,7 @@ describe("while an answer is on its way", () => {
     expect(textUnder(dir, ".dp", "bmo", "conversations")).not.toContain("This object takes requests.");
   });
 
-  it("the answer for an account removed meanwhile is not stored", async () => {
+  it.each(["removed", "removed and added again"])("the answer for an account %s meanwhile is not stored, and not shown to somebody with no access", async (what) => {
     const backend = held();
     const { c, dir } = await start(0, { bmoBackend: backend, users: true });
     const eng = await c.as("engineer");
@@ -709,8 +709,17 @@ describe("while an answer is on its way", () => {
     const run = eng.post("/api/bmo/run", { ...body, hash });
     await backend.waiting;
     await ok(arch.delete("/api/people/engineer"));
+    if (what !== "removed") await ok(arch.post("/api/people", { name: "engineer", role: "engineer" }));
     backend.answer();
-    expect((await ok(run)).conversation).toEqual({ stored: false, reason: expect.stringContaining("Your account changed") });
+    if (what === "removed") {
+      const r = await run;
+      expect([r.status, r.json().detail]).toEqual([422, expect.stringContaining("changed while BMO answered")]);
+      expect(r.text).not.toContain("This object takes requests.");
+    } else {
+      const { answer, conversation } = await ok(run);
+      expect(answer.shown.map((s: { text: string }) => s.text)).toEqual(["This object takes requests."]);
+      expect(conversation).toEqual({ stored: false, reason: expect.stringContaining("Your account changed") });
+    }
     expect(textUnder(dir, ".dp", "bmo", "conversations")).not.toContain("This object takes requests.");
   });
 });

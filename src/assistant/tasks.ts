@@ -70,6 +70,7 @@ import {
   TEMPLATES,
   templateRef,
   userText,
+  withDigests,
   type BlockName,
   type Template,
   type Variant,
@@ -249,6 +250,9 @@ export interface PackExtras {
   /** ask: the project's roles (one item). */
   roles?: PackItem[];
   facts?: PackItem[];
+  /** What dp noted of the code (Wave 22, `digestPack.ts`), and the line above it. The template is another one when there is any (`withDigests`). */
+  digests?: PackItem[];
+  digestsHead?: string;
   code?: PackItem[];
   docs?: PackItem[];
   leftOut?: LeftOut[];
@@ -292,6 +296,15 @@ export interface ResolveImportsInput {
   imports: AmbiguousImport[];
   /** How many more imports match several files than are listed. */
   more: number;
+  extras?: PackExtras;
+}
+
+/** digest-summary (Wave 22, COD-13): one part, its digest (in the extras) and its code. */
+export interface DigestSummaryInput {
+  /** `objectText` of the part, with the section on code. */
+  subject: string;
+  /** Its ID (the visibility check). */
+  ids: string[];
   extras?: PackExtras;
 }
 
@@ -429,6 +442,7 @@ export interface TaskInputs {
   "antipattern-review": ReviewInput;
   "check-decisions": ReviewInput;
   "propose-ratings": RatingsInput;
+  "digest-summary": DigestSummaryInput;
 }
 export type TaskId = keyof TaskInputs;
 
@@ -481,6 +495,7 @@ function built(template: Template<any>, system: string, ctx: TaskContext, blocks
   extra("attached-files", x.attachedFiles, ATTACHED_FILES_HEAD, "\n");
   extra("roles", x.roles, "The project's roles and permissions, as dp acts on them:", "\n");
   extra("facts", x.facts, 'Scan facts from dp scan (cite one by its ID, kind "fact"):', "\n");
+  extra("digests", x.digests, x.digestsHead ?? "", "\n\n");
   extra("code", x.code, "File excerpts; values that looked secret are shown as •••", "\n\n");
   extra("docs", x.docs, "Sections of the repository's Markdown documents, numbered with the file's own line numbers:", "\n\n");
   const pack = buildPack({
@@ -807,13 +822,16 @@ const lensText = (l: { name: string; sections: readonly string[] }): string =>
 
 const explainOf = (i: ExplainInput): "object" | "relationship" | "diagram" => i.of ?? (/^Object: /.test(i.subject) ? "object" : /^Relationship: /.test(i.subject) ? "relationship" : "diagram");
 
+/** The template of a prompt, or the same with the digests of the code when it holds some. */
+const withOrWithout = (t: Template, x: PackExtras | undefined): Template => (x?.digests?.length ? withDigests(t) : t);
+
 const explain: Task<ExplainInput> = {
   id: "explain",
   title: "Explain",
   promptVersion: PROMPT_VERSION,
   output: "text",
   maxOutputTokens: 3_000,
-  templateOf: (i) => TEMPLATES[`explain-${explainOf(i)}`],
+  templateOf: (i) => withOrWithout(TEMPLATES[`explain-${explainOf(i)}`], i.extras),
   build(i, ctx) {
     const t = explain.templateOf(i);
     const blocks: PackBlockInput[] = [one("lens", plainItem("lens", "the lens", lensText(i.lens))), one("subject", modelItem("subject", "the subject", i.subject, i.ids ?? []))];
@@ -1019,7 +1037,7 @@ const ask: Task<AskInput> = {
   promptVersion: PROMPT_VERSION,
   output: "text",
   maxOutputTokens: 4_000,
-  templateOf: (i) => (i.combine ? TEMPLATES["ask-combine"] : i.part ? TEMPLATES["ask-part"] : TEMPLATES.ask),
+  templateOf: (i) => (i.combine ? TEMPLATES["ask-combine"] : withOrWithout(i.part ? TEMPLATES["ask-part"] : TEMPLATES.ask, i.extras)),
   build(i, ctx) {
     if (!i.question.trim()) throw new BmoError("refused", "The question is empty.");
     if (i.combine) return buildCombine(i.question, i.combine, ctx);
@@ -1226,6 +1244,31 @@ const proposeRatings: Task<RatingsInput> = {
   },
 };
 
+/**
+ * digest-summary (Wave 22, COD-13): a few sentences about one part. The answer is the usual cited text; what can be shown of it, as one paragraph,
+ * is the summary (`summaryOf`). It is kept as a proposal (`digestKeep.ts`), and a person accepts or discards that.
+ */
+const digestSummary: Task<DigestSummaryInput> = {
+  id: "digest-summary",
+  title: "Summarise a digest",
+  promptVersion: PROMPT_VERSION,
+  output: "text",
+  maxOutputTokens: 2_000,
+  templateOf: () => TEMPLATES["digest-summary"],
+  build(i, ctx) {
+    const t = TEMPLATES["digest-summary"];
+    // The short form of the digest is what the answer cites: without it nothing of the answer could be shown.
+    return built(t, t.system(ctx.variant ?? "direct"), ctx, [one("subject", modelItem("subject", "the subject", i.subject, i.ids))], {
+      ...(i.extras ? { extras: i.extras } : {}),
+      keepFirst: "digests",
+    });
+  },
+  validate: (raw, ctx, i, b) => textValidate(digestSummary)(raw, ctx, i, b),
+};
+
+/** The summary in an answer: its statements that may be shown, as one paragraph; "" when none may. */
+export const summaryOf = (a: Pick<BmoCitedAnswer, "shown">): string => squashSpace(a.shown.map((s) => s.text).join(" "));
+
 /** Every task, by ID. */
 export const TASKS: { [K in TaskId]: Task<TaskInputs[K]> } = {
   "import-level": importLevel,
@@ -1242,6 +1285,7 @@ export const TASKS: { [K in TaskId]: Task<TaskInputs[K]> } = {
   "antipattern-review": antipatternReview,
   "check-decisions": checkDecisions,
   "propose-ratings": proposeRatings,
+  "digest-summary": digestSummary,
 };
 export const TASK_IDS = Object.keys(TASKS) as TaskId[];
 
@@ -1277,6 +1321,7 @@ const NARROW: Record<TaskId, string> = {
   "antipattern-review": "Choose fewer problems, or check a smaller part, such as one container.",
   "check-decisions": "Choose fewer decisions, or check a smaller part, such as one container.",
   "propose-ratings": "Choose a smaller element, such as one container or one component of it.",
+  "digest-summary": "Choose a smaller element, such as one component of it.",
 };
 /**
  * The same for a level of an import; only C3 has a container to choose. `window`: it is known, so the digest is cut to what fits

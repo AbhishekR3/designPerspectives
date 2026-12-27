@@ -28,6 +28,7 @@ import { performance } from "node:perf_hooks";
 import { factLine } from "../assistant/codeExcerpts.js";
 import { codeGateOf, fileGate } from "../assistant/fileGate.js";
 import { codeOf } from "../assistant/localKey.js";
+import { namesClosed } from "../assistant/openNow.js";
 import { redactText, secretIn } from "../assistant/redact.js";
 import { classOf } from "../assistant/retrieval/files.js";
 import { cleanRel, codeFolderNow, diskCodeOf, FILES_MAX, MAX_BYTES, NO_CODE_FOLDER, realCodeRoot, type CodeGate, type CodeSource } from "../core/codeFiles.js";
@@ -45,7 +46,19 @@ import type { Project } from "../core/project.js";
 import { deepEqual, realLoose, withRealpathMemo } from "../core/util.js";
 import type { Workspace } from "../core/workspace.js";
 import * as words from "../shared/digestWords.js";
-import type { DigestBuildResult, DigestChange, DigestLevel, DigestMapState, DigestRow, DigestsResponse, DigestState, GoneDigest, KeyCodeEntry } from "../shared/types.js";
+import type {
+  DigestBuildResult,
+  DigestChange,
+  DigestLevel,
+  DigestMapState,
+  DigestResponse,
+  DigestRow,
+  DigestsResponse,
+  DigestState,
+  DigestSummaryText,
+  GoneDigest,
+  KeyCodeEntry,
+} from "../shared/types.js";
 import {
   canName,
   compareFiles,
@@ -81,6 +94,7 @@ import {
   type PartView,
 } from "./digestFacts.js";
 import { digestFile, leftoverOf, mapFile, openDigestFolder, readBuilt, readRecord, readText, removeFiles, strayNames, textInPlace, writeBuilt, writeIfNew, type Leftover } from "./digestStore.js";
+import { readAccepted, readProposal, sameSummary, summaryHash } from "./digestSummaries.js";
 import type { Intake } from "./intake.js";
 import { cmp, lastName, pathIndex, push, TOP } from "./interviewGround.js";
 import { openOnly, openPaths } from "./openOnly.js";
@@ -221,6 +235,8 @@ interface Rules {
   own: (rel: string) => boolean;
   /** What the project closes, to tell whether it changed meanwhile. */
   closes: string;
+  /** Whether a text that dp did not make itself names a closed path. */
+  inText: (text: string) => boolean;
 }
 
 function rulesOf(project: Project, source: CodeSource): Rules | { problem: string } {
@@ -233,8 +249,15 @@ function rulesOf(project: Project, source: CodeSource): Rules | { problem: strin
     intake,
     places: openPaths(intake, ignore),
     own,
-    closes: JSON.stringify([intake.mustNotOpen, intake.scope.exclude, intake.scope.include, ignored]),
+    closes: recordHash(JSON.stringify([intake.mustNotOpen, intake.scope.exclude, intake.scope.include, ignored])),
+    inText: (text) => withRealpathMemo(() => namesClosed(source, files)(text)),
   };
+}
+
+/** What the project closes at this moment: another text than that of a shelf means that something was closed or opened since. Null: dp cannot tell. */
+export function closesNow(project: Project, source: CodeSource): string | null {
+  const now = rulesOf(project, source);
+  return "problem" in now ? null : now.closes;
 }
 
 const placeOpen = (rules: Rules, source: CodeSource, rel: string): boolean => {
@@ -622,6 +645,11 @@ export class DigestShelf {
     return mine.length > 0 && mine.every(Boolean);
   }
 
+  /** Whether a text that an LLM or a person wrote names a path that dp may not open now. */
+  namesClosed(text: string): boolean {
+    return !this.rules || this.rules.inText(text);
+  }
+
   /** What is told of a part from the model. */
   live(part: Part): LivePart {
     const { rules } = this;
@@ -681,8 +709,11 @@ export function partLines(project: Project, id: string, max?: number, shelf = ne
   const part = shelf.digest(id).state === "ready" ? shelf.parts.all.get(id) : undefined;
   if (!part) return null;
   return digestLines(shelf.view(part), max).flatMap((l) => {
-    const [id2, text] = [masked(l.id), masked(l.text)];
-    return id2 === null || text === null || id2 !== l.id ? [] : [{ id: id2, text }];
+    const text = masked(l.text);
+    if (text === null || masked(l.id) !== l.id) return [];
+    // A value that was hidden in it can reach over the end of the piece: then nothing says where that ends.
+    const code = l.code === undefined || text.startsWith(l.code) ? {} : { from: "model" as const, code: undefined };
+    return [{ ...l, text, ...code }];
   });
 }
 
@@ -748,11 +779,12 @@ function mapInput(shelf: DigestShelf, listed: Listed, recordOf: (id: string) => 
 }
 
 /** The map as Markdown, from the stored digests, the model and the code folder as they are now. Null when dp cannot look at them. */
-export async function mapText(project: Project, shelf = new DigestShelf(project), signal?: AbortSignal): Promise<string | null> {
+export async function mapText(project: Project, shelf = new DigestShelf(project), signal?: AbortSignal, had?: DigestListing): Promise<string | null> {
   if (shelf.problem !== null || !shelf.rules || !shelf.source.hasRoot) return null;
   const slices = new Slices(signal);
   try {
-    const listed = await listCode(project, shelf.source, shelf.rules, shelf.parts, null, slices);
+    // Listing and judging the whole code folder takes about a second for a large one, so the listing of a look that was just made is used.
+    const listed = had?.listed ?? (await listCode(project, shelf.source, shelf.rules, shelf.parts, null, slices));
     shelf.knowOpen(listed.files);
     for (const id of shelf.parts.all.keys()) {
       shelf.own(id);
@@ -773,7 +805,13 @@ const ownRecordDue = (part: Part, listed: Pick<Listed, "owned">): boolean => par
 
 // ------------------------------------------------------------------ which are up to date
 
+/** The listing of the whole code folder that a look made (a look without `ids`), for the map that is made right after it. */
+export interface DigestListing {
+  listed?: Listed;
+}
+
 export interface LookOptions {
+  listing?: DigestListing;
   /** Only these parts (a container with what is inside); default: all, with the map and the files of parts that are gone. */
   ids?: readonly string[];
   /** Milliseconds for reading files; null: as long as it takes. Default `LOOK_BUDGET_MS`. What was not reached is `not-checked`, and the next look goes on from there. */
@@ -781,6 +819,8 @@ export interface LookOptions {
   signal?: AbortSignal | undefined;
   /** The digests that were read before for the same answer. */
   shelf?: DigestShelf;
+  /** Also the summaries that nobody accepted yet (default: yes): false for a person who may neither keep nor accept one. */
+  proposals?: boolean;
 }
 
 /** Where one record stands. */
@@ -812,6 +852,7 @@ export async function digestStates(project: Project, o: LookOptions = {}): Promi
       await shelf.ready(involved, o.signal, slices);
       if (!o.ids && shelf.dir !== null) gone = (await leftovers(shelf.dir, parts, slices)).map(goneOf);
       const look = shelf.source.hasRoot ? await lookAtCode(shelf, involved, o.ids ? involved : null, slices) : null;
+      if (o.listing && !o.ids && look && !("problem" in look)) o.listing.listed = look.listed;
       problem = !look ? words.NO_CODE_HERE : "problem" in look ? look.problem : null;
       const files = look && !("problem" in look) ? look : null;
       const rows = new RowsNow(shelf, o.budgetMs === undefined ? LOOK_BUDGET_MS : o.budgetMs, slices);
@@ -827,7 +868,7 @@ export async function digestStates(project: Project, o: LookOptions = {}): Promi
     problem = e instanceof ModelError ? e.message : words.cannotRead(codeOf(e));
     if (!(e instanceof ModelError)) logError("dp could not look at the digests", e);
   }
-  const rows = asked.map((id) => rowOf(shelf, parts.all.get(id)!, standings.get(id) ?? { state: "not-checked", why: problem ?? words.NOT_REACHED }));
+  const rows = asked.map((id) => rowOf(shelf, parts.all.get(id)!, standings.get(id) ?? { state: "not-checked", why: problem ?? words.NOT_REACHED }, o.proposals ?? true));
   return {
     rows,
     map: map.why || map.state !== "not-checked" ? map : { ...map, why: problem ?? words.MAP_NOT_ASKED },
@@ -855,9 +896,11 @@ async function leftovers(dir: string, parts: Parts, slices: Slices): Promise<Lef
 
 const goneOf = (l: Leftover): GoneDigest => ({ id: l.id, files: [...l.own, ...l.kept].sort(cmp), summary: l.summary });
 
-function rowOf(shelf: DigestShelf, part: Part, { state, why, change }: Standing): DigestRow {
+function rowOf(shelf: DigestShelf, part: Part, { state, why, change }: Standing, proposals: boolean): DigestRow {
   // Nothing of a closed digest is told, not even its numbers.
   const records = state === "closed" || state === "unreadable" ? [] : shelf.records(part.id);
+  const { accepted, proposal } = records.length ? summariesOf(shelf, part.id, proposals) : NO_SUMMARIES;
+  const summary = proposal ?? accepted;
   return {
     id: part.id,
     name: part.name,
@@ -870,8 +913,31 @@ function rowOf(shelf: DigestShelf, part: Part, { state, why, change }: Standing)
     state,
     why,
     ...(change ? { changed: change } : {}),
-    summary: null,
+    summary: summary && {
+      state: summary === proposal ? "proposed" : "accepted",
+      ...(summary.by === null ? {} : { by: summary.by }),
+      at: summary.at,
+      ...(summary.outOfDate ? { outOfDate: true } : {}),
+    },
   };
+}
+
+const NO_SUMMARIES = { accepted: null, proposal: null } as const;
+
+/**
+ * The summaries of a digest that may be shown itself. Ask for its state first (`digestStates` with this shelf): that closes a digest of a file that git
+ * ignores by now, and with it what was written about it. A summary that names a path of its own that is closed by now is not there either.
+ */
+export function summariesOf(shelf: DigestShelf, id: string, proposals = true): Pick<DigestResponse, "accepted" | "proposal"> {
+  const { state, fingerprint } = shelf.digest(id);
+  if (state !== "ready" || shelf.dir === null) return NO_SUMMARIES;
+  const had = readAccepted(shelf.dir, id);
+  const shown = (which: "proposed" | "accepted", s: { text: string; by: string | null; at: string; fingerprint: string }): DigestSummaryText | null =>
+    shelf.namesClosed(s.text) ? null : { text: s.text, by: s.by, at: s.at, outOfDate: s.fingerprint !== fingerprint, hash: summaryHash(which, s, which === "proposed" ? had : null) };
+  const kept = proposals ? readProposal(shelf.project.root, id) : null;
+  // One that was accepted and could not be removed is no proposal any more.
+  const proposal = kept && !(had && sameSummary(kept, had)) ? shown("proposed", kept) : null;
+  return { accepted: had && shown("accepted", had), proposal: proposal && { ...proposal, model: kept!.model } };
 }
 
 interface Look {
@@ -1260,6 +1326,7 @@ function tried(what: () => unknown): string | null {
 const noPart = (idx: ReturnType<typeof buildIndex>, id: string): string => {
   return idx.elements.has(id) && ["container", "component"].includes(idx.kindOf(id)) ? words.NO_CODE_PATHS : words.noSuchPart(id);
 };
+export const whyNoDigest = (project: Project, id: string): string => noPart(buildIndex(project.workspace), id);
 
 /** The records of the parts in `chosen` that have one, from their files. */
 async function makeRecords(

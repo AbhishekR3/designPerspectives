@@ -13,6 +13,13 @@ export const canBuildDraft = (state: Pick<AppState, "can" | "permissions">): boo
   state.can.import && state.can.createDraft && (state.permissions.includes("draft.edit") || state.permissions.includes("draft.edit.any"));
 
 /**
+ * May the person accept or discard the summary of a digest? It takes `edit` on main whatever version is on screen (`STORE_ROUTES` in
+ * src/server/auth.ts), and `can.editThis` speaks of the one on screen: a person who may only edit drafts has it in a draft. A read-only server
+ * leaves `edit` out of the permissions.
+ */
+export const canDecideSummary = (state: Pick<AppState, "permissions">): boolean => state.permissions.includes("edit");
+
+/**
  * What a person would need, in words: the permission's own sentence, not its name. Only where people sign in; without that there
  * are no roles to ask for. Starts with a space, to follow another sentence.
  */

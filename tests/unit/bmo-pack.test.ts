@@ -224,8 +224,20 @@ describe("budget shares", () => {
       roles: 0.05,
     });
     expect(TEMPLATES["ask-combine"].shares).toEqual({ "earlier answers from BMO, not verified": 0.85, "open-questions": 0.1 });
+    // Wave 22: with digests of the code, the same shares but for the 0.05 that the digests take from the code.
+    for (const [id, of] of [
+      ["explain-object-digests", "explain-object"],
+      ["ask-digests", "ask"],
+      ["ask-part-digests", "ask-part"],
+    ] as const) {
+      const { code, digests, ...rest } = TEMPLATES[id].shares;
+      const { code: before, ...same } = TEMPLATES[of].shares;
+      expect(rest, id).toEqual(same);
+      expect([digests, code], id).toEqual([0.05, { "explain-object": 0.3, ask: 0.15, "ask-part": 0.65 }[of]]);
+      expect(code! + digests!, id).toBeCloseTo(before!);
+    }
     // No other template's shares add up to more than the whole budget.
-    for (const t of Object.values(TEMPLATES).filter((x) => x.id !== "ask-part"))
+    for (const t of Object.values(TEMPLATES).filter((x) => x.id !== "ask-part" && x.id !== "ask-part-digests"))
       expect(
         Object.values(t.shares as Record<string, number>).reduce((a, b) => a + b, 0),
         t.id,

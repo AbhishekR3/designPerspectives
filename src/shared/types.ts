@@ -3619,7 +3619,8 @@ export type BmoTaskId =
   | "resolve-imports"
   | "antipattern-review"
   | "check-decisions"
-  | "propose-ratings";
+  | "propose-ratings"
+  | "digest-summary";
 export type BmoTaskOutput = "import-file" | "text" | "decision";
 
 /** `architecture/import/handoff/handoff.json`: which task and prompt the handoff folder is for. */
@@ -3732,10 +3733,12 @@ export interface DigestChange {
   missing: number;
 }
 
-/** A summary that BMO wrote for a digest. */
+/** A summary that BMO wrote for a digest: the one that waits for a person, else the accepted one. */
 export interface DigestSummary {
   state: "proposed" | "accepted";
+  /** Who asked for it, or who the project's files say accepted it. */
   by?: string;
+  /** When: a time (ISO 8601), or the day (YYYY-MM-DD) of an accepted one. */
   at?: string;
   /** It was written for an earlier state of the digest. */
   outOfDate?: boolean;
@@ -3797,7 +3800,34 @@ export interface DigestsResponse {
 /** `GET /api/digests/:id`: the row, and the digest as Markdown, or null where nothing may be shown. */
 export interface DigestResponse extends DigestRow {
   markdown: string | null;
+  /** The summary in the project's files. dp says no more of it than they do: "The project's files say NAME accepted this on DATE". */
+  accepted: DigestSummaryText | null;
+  /** What BMO wrote and nobody accepted yet: on the computer it was asked on, and for a person who may keep or accept one (`import` or `edit`). */
+  proposal: (DigestSummaryText & { model: string | null }) | null;
 }
+
+/** The text of a summary: one paragraph, plain text. */
+export interface DigestSummaryText {
+  text: string;
+  by: string | null;
+  /** As in `DigestSummary`. */
+  at: string;
+  /** It was written for an earlier state of the digest. */
+  outOfDate: boolean;
+  /** What `POST /api/digests/:id/summary` takes, so that a person decides about the text they saw. The same text has another one when it was accepted. */
+  hash: string;
+}
+
+/** `POST /api/digests/:id/summary`: put BMO's summary into the project's files, or remove a summary: the proposal or the accepted one, whichever has this `hash`. The answer is a `DigestResponse`. */
+export interface DigestSummaryRequest {
+  do: "accept" | "discard";
+  hash: string;
+}
+
+/** The most parts that one build can be asked for by their IDs. */
+export const DIGEST_IDS_MAX = 1000;
+/** `POST /api/digests/build`: these parts (a container with what is inside), those of a level, or with neither all of them. */
+export type DigestBuildRequest = { ids: string[] } | { level: DigestLevel } | Record<string, never>;
 
 /** What a build did. */
 export interface DigestBuildResult {
@@ -4981,6 +5011,20 @@ export interface BmoLeftOut {
   include?: string;
 }
 
+/** The summary that BMO wrote for the digest of a part (`digest-summary`, Wave 22), and whether dp keeps it for a person to accept. */
+export interface BmoSummaryMade {
+  /** The part. */
+  id: string;
+  /** The summary as it is kept, or as it would be. */
+  text: string;
+  /** It is kept: what accepting or discarding it takes (`POST /api/digests/:id/summary`). */
+  hash?: string;
+  /** The summary in the project's files that accepting this one would take the place of; null: there is none, or this one is not kept. */
+  accepted: DigestSummaryText | null;
+  /** It is not kept, and why, in a sentence. */
+  notKept?: string;
+}
+
 /** `POST /api/bmo/run`: text goes to the caller only (stored only as a turn of their own conversation, Wave 33); an import file becomes a draft, or suggestions on the cards of the guided import when it was asked for them (Wave 15b); a part of one is kept in the conversation and makes no draft; a decision is written into the selected draft as proposed.
  *  For text, `text` is the shown statements as Markdown (for Copy) and `answer` the checked statements. */
 export type BmoRunResult = BmoRunInfo &
@@ -4997,6 +5041,8 @@ export type BmoRunResult = BmoRunInfo &
         review?: BmoReview;
         /** propose-ratings (Wave 11): one row for each characteristic BMO proposes stars for. A person accepts them one by one. */
         ratings?: BmoRatings;
+        /** digest-summary (Wave 22): what became of the summary. */
+        summary?: BmoSummaryMade;
       }
     | ({ output: "import-file" } & ImportDraftResult)
     | { output: "import-part"; proposal: BmoPartProposal }

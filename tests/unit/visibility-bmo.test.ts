@@ -121,8 +121,10 @@ async function draftOf(ada: Client, title = "Rework the vault"): Promise<string>
 /** The same draft as gina's lists give it: the ID says what it is called. */
 const herDraft = (dir: string, id: string): string => `draft:${standIn(path.join(dir, "architecture"), id)}`;
 
-/** What each task that is no import is asked with; `draft`: in the draft of `draftOf`. */
-const ASKED: Record<Exclude<BmoTaskId, "import-level" | "describe-to-model" | "suggest-labels">, { body: object; draft?: true }[]> = {
+/** The tasks that need the whole project: the imports, and the summary of a digest, which goes into files that everybody has. */
+const WHOLE = ["import-level", "describe-to-model", "suggest-labels", "digest-summary"] as const;
+/** What each other task is asked with; `draft`: in the draft of `draftOf`. */
+const ASKED: Record<Exclude<BmoTaskId, (typeof WHOLE)[number]>, { body: object; draft?: true }[]> = {
   explain: [
     { body: { element: "api", lens: "architect" } },
     { body: { element: "shop", lens: "architect" } },
@@ -154,8 +156,8 @@ const ASKED: Record<Exclude<BmoTaskId, "import-level" | "describe-to-model" | "s
 const ROWS = Object.entries(ASKED).flatMap(([task, list]) => list.map((x): [string, object, boolean] => [task, { task, ...x.body }, !!x.draft]));
 
 describe("what a task sends", () => {
-  it("covers every task that is no import", () => {
-    expect(Object.keys(ASKED).sort()).toEqual(TASK_IDS.filter((t) => t !== "import-level" && t !== "describe-to-model" && t !== "suggest-labels").sort());
+  it("covers every task that does not need the whole project", () => {
+    expect(Object.keys(ASKED).sort()).toEqual(TASK_IDS.filter((t) => !(WHOLE as readonly string[]).includes(t)).sort());
   });
 
   it.each(ROWS)("%s %o", async (task, body, inDraft) => {
@@ -175,17 +177,18 @@ describe("what a task sends", () => {
     expect(same, "a role with no list gets what everybody got").toEqual(all);
   });
 
-  it.each([{ task: "import-level", level: "c1" }, { task: "describe-to-model", text: "A shop with a till." }, { task: "suggest-labels" }])(
-    "the import task $task is refused, for every route",
+  it.each([{ task: "import-level", level: "c1" }, { task: "describe-to-model", text: "A shop with a till." }, { task: "suggest-labels" }, { task: "digest-summary", element: "api" }])(
+    "the task $task needs the whole project, and is refused for every route",
     async (body) => {
       const { gina, backend } = await place();
+      const turns = body.task === "import-level" || body.task === "suggest-labels";
       refused(await gina.post("/api/bmo/preview", body), 403, NEEDS_WHOLE);
       refused(await gina.post("/api/bmo/preview", { ...body, route: "handoff" }), 403, NEEDS_WHOLE);
       refused(await gina.post("/api/bmo/run", { ...body, hash: "0" }), 403, NEEDS_WHOLE);
       refused(
         await gina.post("/api/bmo/conversations", { ...body, ...("level" in body ? { level: "c2" } : {}) }),
-        body.task === "describe-to-model" ? 422 : 403,
-        body.task === "describe-to-model" ? 'Only a question can be split into turns, and an import into parts: "task" must be "ask", "import-level" or "suggest-labels".' : NEEDS_WHOLE,
+        turns ? 403 : 422,
+        !turns ? 'Only a question can be split into turns, and an import into parts: "task" must be "ask", "import-level" or "suggest-labels".' : NEEDS_WHOLE,
       );
       expect(backend.calls).toEqual([]);
     },
@@ -340,7 +343,7 @@ describe("the environment of a run", () => {
     expect(() => planTask({ ...env, sight }, { task: "explain", element: "api" })).toThrow(/not the one that the role sees/);
     expect(() => planTask({ ...seen, sight: null }, { task: "explain", element: "api" })).toThrow(/not the one that the role sees/);
     // The routes say no before that; `dp bmo run --as ROLE` comes here.
-    for (const task of ["import-level", "describe-to-model", "suggest-labels"] as const) expect(() => planTask(seen, { task }), task).toThrow(NEEDS_WHOLE);
+    for (const task of WHOLE) expect(() => planTask(seen, { task }), task).toThrow(NEEDS_WHOLE);
   });
 
   it("the second look takes out a line that names a hidden part, not one with a word that the person can read anyway", async () => {

@@ -85,7 +85,8 @@
             "resolve-imports",
             "antipattern-review",
             "check-decisions",
-            "propose-ratings"
+            "propose-ratings",
+            "digest-summary"
           ],
           "flags": "--task <task>",
           "value": "required"
@@ -372,8 +373,7 @@
     {
       "arguments": [
         {
-          "name": "target",
-          "required": true
+          "name": "target"
         },
         {
           "default": ".",
@@ -403,6 +403,10 @@
         {
           "flags": "--json",
           "value": "none"
+        },
+        {
+          "flags": "--write [file]",
+          "value": "optional"
         }
       ]
     },
@@ -602,6 +606,25 @@
     {
       "arguments": [
         {
+          "name": "id",
+          "required": true
+        },
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp digest accept",
+      "options": [
+        {
+          "flags": "--yes <hash>",
+          "value": "required"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
           "default": ".",
           "name": "path"
         }
@@ -623,6 +646,33 @@
         {
           "choices": ["c2", "c3"],
           "flags": "--level <level>",
+          "value": "required"
+        },
+        {
+          "flags": "--summary",
+          "value": "none"
+        },
+        {
+          "flags": "--yes-send",
+          "value": "none"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
+          "name": "id",
+          "required": true
+        },
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp digest discard",
+      "options": [
+        {
+          "flags": "--yes <hash>",
           "value": "required"
         }
       ]
@@ -1406,7 +1456,9 @@
       "refused": 1
     },
     "context": {
+      "noModel": 2,
       "ok": 0,
+      "refused": 1,
       "unknownTarget": 1
     },
     "contracts": {
@@ -2079,6 +2131,11 @@
       "method": "GET",
       "path": "/api/digests/:id",
       "permission": "open"
+    },
+    {
+      "method": "POST",
+      "path": "/api/digests/:id/summary",
+      "permission": "edit"
     },
     {
       "method": "POST",

@@ -116,6 +116,34 @@ test("a project left while it opens says nothing", async ({ page, hub }) => {
   expect(failed).toEqual([]);
 });
 
+test("the Import page of a project that is left drops its look at the digests, and the next project shows its own", async ({ page, hub }) => {
+  const dropped: string[] = [];
+  page.on("requestfailed", (r) => r.url().endsWith("/api/digests") && dropped.push(r.headers()["x-dp-project"]!));
+  let release = () => undefined as void;
+  let caught = () => undefined as void;
+  const gate = new Promise<void>((r) => (release = r));
+  const arrived = new Promise<void>((r) => (caught = r));
+  await page.route("**/api/digests", async (route) => {
+    const project = route.request().headers()["x-dp-project"]!;
+    if (project === "payments") {
+      caught();
+      await gate;
+    }
+    // Nobody waits any more for one that was dropped.
+    await route.fulfill({ json: { rows: [], map: { state: "none", why: "" }, gone: [], noCode: 0, changed: 0, notChecked: 0, problem: `Said of ${project}.` } }).catch(() => undefined);
+  });
+  await page.goto(`${hub.url}#/d/landscape?pr=payments&p=import`);
+  await arrived;
+  await page.evaluate(() => (window.location.hash = "#/d/landscape?pr=onboarding&p=import"));
+  await expect(page.getByTestId("ws-name")).toHaveText("Customer onboarding");
+  await expect(page.getByTestId("digests-problem")).toHaveText("Said of onboarding.");
+  release();
+  await expect.poll(() => dropped).toContain("payments");
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId("digests-problem")).toHaveText("Said of onboarding.");
+  await expect(page.getByTestId("error")).toHaveCount(0);
+});
+
 test("a change that was not saved is still told on the home page", async ({ page, hub }) => {
   await typeDescription(page, hub.url, "Never kept.");
   await page.route("**/api/elements/**", async (route) => {

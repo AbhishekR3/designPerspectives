@@ -2,7 +2,8 @@
  * Import code (COD-02): a page over the diagram. The way in is the guided import (COD-17, `ImportInterview`), which this page
  * also shows, by its address. Below it, folded, the same steps by hand: scan the code, see what is decided and what is left,
  * answer what the code cannot say, then bring one level at a time into the model as a draft (your own coding agent, an import
- * file, or BMO). Nothing here changes the main model: every way ends as a draft that is reviewed first.
+ * file, or BMO). Nothing here changes the main model: every way ends as a draft that is reviewed first. Above the manual steps
+ * stand the digests of the code (COD-13, `ImportDigests`), which are files beside the model.
  */
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -12,12 +13,15 @@ import { unansweredText } from "../../../src/shared/intakeWords";
 import { leftWords } from "../../../src/shared/interviewWords";
 import { BmoSheet } from "../common/BmoSheet";
 import { Icon } from "../common/icons";
+import { introText, outOfDateText } from "../common/digestsText";
 import { importByAgent } from "../common/importPartsText";
 import { errorMessage, notify } from "../common/notify";
 import { useBmoStatus } from "../hooks/useBmo";
+import { useDigests } from "../hooks/useDigests";
 import { storage } from "../preferences";
 import { CODE_COVERAGE, type Analysis, type ImportDraftResult, type ImportOverview, type LevelAnalysis, type ScanLevel } from "../types";
 import { HandoffPanel, PastePanel, ResultNotice, type HandoffRequest } from "./ImportBringIn";
+import { ImportDigests } from "./ImportDigests";
 import { ImportIntake } from "./ImportIntake";
 import { ImportInterview, type InterviewPageProps } from "./ImportInterview";
 import { ImportParts, SplitByAgent, type ImportPartsHandle } from "./ImportParts";
@@ -88,7 +92,7 @@ export function ImportPage({ route, onClose, ...rest }: Props) {
   return route.view === "interview" ? <ImportInterview {...rest} route={route} /> : <ImportHome {...rest} route={route} onClose={onClose} />;
 }
 
-function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist, onOpenChecklist }: Omit<Props, "route"> & { route: Extract<ImportRoute, { view: "page" }> }) {
+function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist, onOpenChecklist, onOpenFile }: Omit<Props, "route"> & { route: Extract<ImportRoute, { view: "page" }> }) {
   const [overview, setOverview] = useState<ImportOverview | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -97,6 +101,13 @@ function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist
   const canImport = state.can.import;
   const canFinal = canFinalizeImport(state);
   const { status: bmo } = useBmoStatus();
+  // Digests tell of the whole code: the server refuses them, as this whole page, to a role that cannot see parts of the model.
+  // A scan, a closed path and an ignored one change where the digests stand, and no version of the model.
+  const [rules, setRules] = useState(0);
+  const rulesChanged = () => setRules((n) => n + 1);
+  // They are about main, and `version` is of what is shown: with a draft on screen, how far main moved on from each draft tells of a change of main.
+  const main = state.model.ref === "main" ? "" : state.drafts.map((d) => d.behind).join(" ");
+  const digests = useDigests(`${state.version} ${main} ${rules}`, !state.partial);
 
   const load = useCallback(async () => {
     try {
@@ -141,10 +152,11 @@ function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist
     // The same answers can go beside the questions of the guided import instead: no draft, and everyone in the project sees them.
     ...(canImport ? { cards: { into: false, onMade: () => void checklist.reload(), onGoTo: (section: string, page: string) => void go(interviewPath(section, page)) } } : {}),
   };
-  /** Run a route that answers with the overview (scan, ignore, finalize). */
+  /** Run a route that answers with the overview (scan, ignore). */
   const act = async (fn: () => Promise<ImportOverview>): Promise<boolean> => {
     try {
       setOverview(await fn());
+      rulesChanged();
       return true;
     } catch (e) {
       notify.error(errorMessage(e));
@@ -251,6 +263,12 @@ function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist
             </Section>
             <ChecklistBlock checklist={checklist} onOpen={onOpenChecklist} />
 
+            {!state.partial && (
+              <Section id="digests" title="Digests of the code" badge={WITHOUT_LLM_BADGE} intro={introText(state.permissions.includes("bmo.run"))}>
+                <ImportDigests digests={digests} state={state} bmo={bmo} onOpenFile={onOpenFile} />
+              </Section>
+            )}
+
             {/* A native fold: what is in it stays mounted, so an import in parts keeps going while it is closed. */}
             <details
               className="import-advanced"
@@ -296,7 +314,7 @@ function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist
                     badge={NO_LLM_BADGE}
                     intro="Done means decided: in the model, rejected in the guided import, or ignored. Finalizing a level says you are happy with it."
                   >
-                    <Readiness overview={overview} analysis={analysis} canFinalize={canFinal} onOverview={setOverview} />
+                    <Readiness overview={overview} analysis={analysis} canFinalize={canFinal} onOverview={setOverview} digests={outOfDateText(digests.data)} />
                     <Candidates
                       overview={overview}
                       analysis={analysis}
@@ -309,7 +327,16 @@ function ImportHome({ state, route, go, refresh, onClose, onOpenDraft, checklist
                 )}
 
                 <Section id="about" title="About this system" badge={NO_LLM_BADGE} intro="Answers the code cannot give. They go into every prompt, so BMO does not have to guess them.">
-                  <ImportIntake key={JSON.stringify(overview.intake)} intake={overview.intake} storedErrors={overview.intakeErrors} disabled={!canImport} onSaved={() => void load()} />
+                  <ImportIntake
+                    key={JSON.stringify(overview.intake)}
+                    intake={overview.intake}
+                    storedErrors={overview.intakeErrors}
+                    disabled={!canImport}
+                    onSaved={() => {
+                      rulesChanged();
+                      void load();
+                    }}
+                  />
                 </Section>
 
                 <div ref={bring}>
@@ -423,7 +450,20 @@ function ScanResult({ overview, analysis }: { overview: ImportOverview; analysis
 
 // ---------------------------------------------------------------- 2. readiness
 
-function Readiness({ overview, analysis, canFinalize, onOverview }: { overview: ImportOverview; analysis: Analysis; canFinalize: boolean; onOverview(o: ImportOverview): void }) {
+function Readiness({
+  overview,
+  analysis,
+  canFinalize,
+  onOverview,
+  digests,
+}: {
+  overview: ImportOverview;
+  analysis: Analysis;
+  canFinalize: boolean;
+  onOverview(o: ImportOverview): void;
+  /** What to say of digests that are out of date; null when none is. */
+  digests: string | null;
+}) {
   const [refused, setRefused] = useState<{ level: ScanLevel; message: string; unmet: string[] } | null>(null);
   const t = analysis.totals;
   const finalize = async (level: ScanLevel, final: boolean) => {
@@ -506,6 +546,11 @@ function Readiness({ overview, analysis, canFinalize, onOverview }: { overview: 
       {t.intakeUnanswered.length > 0 && (
         <p className="small" data-testid="readiness-unanswered">
           Not answered yet in “About this system”: {unansweredText(t.intakeUnanswered)}.
+        </p>
+      )}
+      {digests !== null && (
+        <p className="small" data-testid="readiness-digests">
+          {digests}
         </p>
       )}
       {analysis.broken.length > 0 && (

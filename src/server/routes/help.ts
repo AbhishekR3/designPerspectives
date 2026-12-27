@@ -21,14 +21,14 @@
 import type { Context, Hono } from "hono";
 import { BmoError } from "../../assistant/backend.js";
 import { findAll, findQueryOf, resolveTarget, runLine, type CommandContext } from "../../assistant/commands.js";
-import { contextOf, CONTEXT_FOR, type ContextFor } from "../../assistant/contextText.js";
+import { contextOf, CONTEXT_FOR, digestsForContext, type ContextFor } from "../../assistant/contextText.js";
 import { searchGate } from "../../assistant/fileGate.js";
 import { loadCorpus, searchHelp, type HelpSection } from "../../assistant/help.js";
 import { authorLookupOf } from "../../assistant/packComments.js";
 import { attachedFilesOf, findInFiles, type FileSearch } from "../../assistant/retrieval/inFiles.js";
 import { defaultSettings, readSettings } from "../../assistant/settings.js";
-import type { BmoEnv } from "../../assistant/runTask.js";
-import { visibilityOf } from "../../assistant/sight.js";
+import { SightChanged, type BmoEnv } from "../../assistant/runTask.js";
+import { shownKey, visibilityOf } from "../../assistant/sight.js";
 import { REFS_UNREADABLE } from "../../core/attachmentRefs.js";
 import { searchCode } from "../../core/codeSearch.js";
 import { mergedList } from "../../core/reference.js";
@@ -36,6 +36,7 @@ import { rolesFor } from "../../core/roles.js";
 import { tokenize } from "../../core/wordIndex.js";
 import { boundedText, helpExcerpt } from "../../shared/helpText.js";
 import { BMO_ASK_LIMITS, type BmoCommandResult, type ContextResponse, type FindFiles, type FindResponse, type HelpSearchResponse } from "../../shared/types.js";
+import { actingAs } from "../auth.js";
 import { HttpError, type Ctx } from "../routeContext.js";
 import { filesOf } from "../seenFiles.js";
 
@@ -160,7 +161,17 @@ export function registerHelp(app: Hono, ctx: Ctx, opts: { hub?: boolean } = {}):
     return c.json({ query: q, hits: findAll(commandContext(), q), files } satisfies FindResponse);
   });
 
-  app.get("/api/context", (c) => {
+  /** What the person sees, asked again after something waited: 409 when it is something else by now. */
+  const seesTheSame = (c: Context, from: BmoEnv): (() => void) => {
+    const saw = shownKey(from.sight ?? null, from);
+    return () => {
+      const w = ctx.who(c);
+      const now = ctx.auth.roleAndRule(w.user?.name, ctx.projectId ?? null, project.root);
+      if (!now || shownKey(ctx.sightFor(w.user ? actingAs(w, now.role) : w), from) !== saw) throw new HttpError(409, new SightChanged("search").message);
+    };
+  };
+
+  app.get("/api/context", async (c) => {
     const target = queryOf(c, "target");
     const f = c.req.query("for") ?? "explain";
     if (!(CONTEXT_FOR as readonly string[]).includes(f)) throw new HttpError(422, `"for" must be one of ${CONTEXT_FOR.join(", ")}.`);
@@ -171,7 +182,12 @@ export function registerHelp(app: Hono, ctx: Ctx, opts: { hub?: boolean } = {}):
     const r = resolveTarget(src.workspace, target, visibilityOf(src));
     if ("none" in r) throw new HttpError(404, `No element, relationship or diagram "${target}" (an ID, an exact name or a diagram key).`);
     if ("ambiguous" in r) throw new HttpError(422, `"${target}" matches more than one object. Say which, by its ID: ${r.ambiguous.map((t) => t.id).join(", ")}.`);
-    const out = asHttp(() => contextOf(env(), r.target, { for: f as ContextFor, code, passBudgetTokens: budget() }));
+    const from = env();
+    const again = seesTheSame(c, from);
+    const digests = await digestsForContext(from, r.target, f as ContextFor, c.req.raw.signal);
+    // Also when there is none: dp may have looked for a while.
+    again();
+    const out = asHttp(() => contextOf(env(), r.target, { for: f as ContextFor, code, passBudgetTokens: budget(), digests }));
     if (format === "json") return c.json(out.response satisfies ContextResponse);
     return c.body(out.markdown, 200, { "Content-Type": "text/markdown; charset=utf-8" });
   });

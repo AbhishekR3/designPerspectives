@@ -509,6 +509,7 @@ const bmoAsks = (n: Names): object[] => [
     { task: "antipattern-review", element, entries: ["list:loop"] },
     { task: "check-decisions", element },
     { task: "propose-ratings", element },
+    { task: "digest-summary", element },
     { task: "ask", text: "What is it?", refs: [element], lens: "architect" },
   ]),
   ...n.line.flatMap((relationship) => [

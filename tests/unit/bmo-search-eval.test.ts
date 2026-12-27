@@ -85,7 +85,8 @@ describe("the shipped pairs", () => {
   afterAll(() => fx.dispose());
   const build = (c: EvalCase, over: Partial<EvalCase> = {}) => buildCases(fx, [{ ...c, ...over }], DEST);
   const withFacts = (c: EvalCase, ...facts: string[]): Partial<EvalCase> => ({ expect: { ...c.expect, facts } });
-  const pairs = cases.filter((c) => c.search === false);
+  // A case with digests asks for them alone, with nothing that a search finds beside them.
+  const pairs = cases.filter((c) => c.search === false && !c.digests);
 
   it("each case without the search has a twin with it that asks the very same thing of the same files", () => {
     expect(pairs.map((c) => c.key).sort()).toEqual(["antipattern-review/long-file", "ask/code-no-object", "ask/long-file", "explain/long-file"].map((k) => k + TWIN));

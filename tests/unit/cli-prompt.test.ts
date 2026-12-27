@@ -2,7 +2,7 @@
 
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { askLine, confirmYes } from "../../src/cliPrompt.js";
+import { agrees, askLine, confirmYes } from "../../src/cliPrompt.js";
 
 describe("confirmYes on a terminal", () => {
   const real = Object.getOwnPropertyDescriptor(process, "stdin")!;
@@ -28,6 +28,19 @@ describe("confirmYes on a terminal", () => {
     const asked = confirmYes("Replace these? Type yes: ");
     keys.write(`${typed}\n`);
     expect(await asked).toBe(answer);
+  });
+
+  it.each([
+    ["y", true],
+    [" Yes ", true],
+    ["yep", false],
+    ["n", false],
+    ["", false],
+  ])("a short question reads %j as %s", async (typed, answer) => {
+    const asked = agrees("Push all of them?");
+    keys.write(`${typed}\n`);
+    expect(await asked).toBe(answer);
+    expect(vi.mocked(process.stderr.write).mock.calls.join("")).toContain("Push all of them? [y/N] ");
   });
 
   it("takes the end of the input for a no", async () => {

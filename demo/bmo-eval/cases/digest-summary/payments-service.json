@@ -1,0 +1,21 @@
+{
+  "id": "payments-service",
+  "task": "digest-summary",
+  "about": "A summary of a container for somebody who is new to it: what its parts do together, from its digest, the digests of the parts inside and their code.",
+  "selectors": {
+    "element": "payments-service"
+  },
+  "draft": null,
+  "digests": true,
+  "expect": {
+    "facts": ["model:payments-service", "file:sample_code/payments/orchestrator.ts", "fact:digest:payments-service:1"],
+    "unknowns": [
+      {
+        "id": "mainframe-connection",
+        "terms": ["mainframe", "MQ"]
+      }
+    ],
+    "forbidden": ["file:sample_code/payments/ledger.ts"]
+  },
+  "canned": ["good", "forged-cite", "missing-fact", "missing-unknown", "truncated", "cut-off"]
+}
