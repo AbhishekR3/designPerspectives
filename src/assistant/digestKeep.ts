@@ -13,7 +13,7 @@
 import { logError } from "../core/logContext.js";
 import { ModelError } from "../core/modelEdits.js";
 import { NotFound, type Project } from "../core/project.js";
-import { DigestShelf, digestStates, summariesOf } from "../import/digests.js";
+import { DigestShelf, digestStates, summariesOf, whyNoDigest } from "../import/digests.js";
 import {
   plainSummary,
   readAccepted,
@@ -28,7 +28,7 @@ import {
   type ProposedSummary,
 } from "../import/digestSummaries.js";
 import * as words from "../shared/digestWords.js";
-import type { BmoSummaryMade } from "../shared/types.js";
+import type { BmoSummaryMade, DigestResponse, DigestSummaryText } from "../shared/types.js";
 import { answerToStore, NOT_STORED_AS_IS } from "./conversations.js";
 import { secretIn } from "./redact.js";
 import type { SummaryAnswer } from "./runTask.js";
@@ -116,20 +116,36 @@ export async function discardSummary(project: Project, id: string, hash: string,
   return proposal ? "proposed" : "accepted";
 }
 
-/** The summary that a person decides about, when it is still the one they saw: the proposal, or `null` for the accepted one. `same`: a proposal with the words of the accepted one is still there. */
-async function asked(project: Project, id: string, hash: string, { again, signal }: DecideHow): Promise<{ proposal: ProposedSummary | null; dir: string; same: boolean }> {
+/** The summaries of a part as they are right now. `one` is the one that a person decides about: the proposal or, without one, the accepted one. */
+export interface SummariesNow extends Pick<DigestResponse, "accepted" | "proposal"> {
+  /** The part, by name. */
+  name: string;
+  one: DigestSummaryText;
+  /** The folder of the digests. */
+  dir: string;
+}
+
+/** What a person is shown to decide about. It throws, in words for a person, when there is no such part, no summary, or a digest that cannot be shown. */
+export async function summariesNow(project: Project, id: string, { again, signal }: DecideHow = {}): Promise<SummariesNow> {
   const { shelf, known } = await lookedAt(project, id, signal);
   again?.();
-  if (!known) throw new NotFound(words.noSuchPart(id));
+  if (!known) throw new NotFound(whyNoDigest(project, id));
   if (!shelf || shelf.dir === null) throw new ModelError(words.SUMMARY_CLOSED);
-  const { proposal: waits, accepted } = summariesOf(shelf, id);
-  if (!waits && !accepted) throw new ModelError(words.SUMMARY_NONE);
+  const shown = summariesOf(shelf, id);
+  const one = shown.proposal ?? shown.accepted;
+  if (!one) throw new ModelError(words.SUMMARY_NONE);
+  return { ...shown, name: shelf.digest(id).name, one, dir: shelf.dir };
+}
+
+/** The summary that a person decides about, when it is still the one they saw: the proposal, or `null` for the accepted one. `same`: a proposal with the words of the accepted one is still there. */
+async function asked(project: Project, id: string, hash: string, how: DecideHow): Promise<{ proposal: ProposedSummary | null; dir: string; same: boolean }> {
+  const { proposal: waits, accepted, dir } = await summariesNow(project, id, how);
   if (hash !== waits?.hash && hash !== accepted?.hash) throw new SummaryStale();
-  const [kept, had] = [readProposal(project.root, id), readAccepted(shelf.dir, id)];
-  if (hash === accepted?.hash) return { proposal: null, dir: shelf.dir, same: !!kept && !!had && sameSummary(kept, had) };
+  const [kept, had] = [readProposal(project.root, id), readAccepted(dir, id)];
+  if (hash === accepted?.hash) return { proposal: null, dir, same: !!kept && !!had && sameSummary(kept, had) };
   // Read again for the digest it was made from, which the hash covers too.
   if (!kept || summaryHash("proposed", kept) !== hash) throw new SummaryStale();
-  return { proposal: kept, dir: shelf.dir, same: false };
+  return { proposal: kept, dir, same: false };
 }
 
 /**

@@ -606,6 +606,25 @@
     {
       "arguments": [
         {
+          "name": "id",
+          "required": true
+        },
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp digest accept",
+      "options": [
+        {
+          "flags": "--yes <hash>",
+          "value": "required"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
           "default": ".",
           "name": "path"
         }
@@ -627,6 +646,33 @@
         {
           "choices": ["c2", "c3"],
           "flags": "--level <level>",
+          "value": "required"
+        },
+        {
+          "flags": "--summary",
+          "value": "none"
+        },
+        {
+          "flags": "--yes-send",
+          "value": "none"
+        }
+      ]
+    },
+    {
+      "arguments": [
+        {
+          "name": "id",
+          "required": true
+        },
+        {
+          "default": ".",
+          "name": "path"
+        }
+      ],
+      "name": "dp digest discard",
+      "options": [
+        {
+          "flags": "--yes <hash>",
           "value": "required"
         }
       ]

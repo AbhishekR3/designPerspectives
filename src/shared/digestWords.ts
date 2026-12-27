@@ -1,7 +1,7 @@
 /** What dp says of digests (COD-13), for the page, for `dp digest` and inside the digests themselves, so that all say the same. Pure. */
 
 import { nameInLine } from "./commitWords.js";
-import type { DigestChange, DigestLevel, DigestRow, DigestState, GoneDigest } from "./types.js";
+import type { DigestChange, DigestLevel, DigestRow, DigestState, DigestSummary, GoneDigest } from "./types.js";
 
 export const count = (n: number): string => n.toLocaleString("en-US");
 /** "1 file", "1,200 files". */
@@ -111,7 +111,7 @@ export const CLOSED_MEANWHILE = "What dp may open changed while the digests were
 export const MODEL_GONE = "The model of this project is not there any more, so nothing was written.";
 export const NOBODY_WAITS = "The build was stopped, and nothing was written.";
 export const noSuchPart = (id: string): string => `The model has no container or component with the ID "${nameInLine(id)}".`;
-export const NO_CODE_PATHS = "It has no code paths, and no part inside it has any: map its code first.";
+export const NO_CODE_PATHS = "This part has no code paths, and no part inside it has any: map its code first.";
 export const TOO_LARGE = "Its digest would be too large to keep: it has too many code paths.";
 export const cannotMake = (code: string): string => `dp cannot write into the folder of the digests (${code}).`;
 export const NOT_DPS = "A file is there that dp did not write, so dp left it as it is. Move it away, then build again.";
@@ -137,7 +137,8 @@ export const notThatKind = (id: string, is: string, wanted: DigestLevel): string
 export const NOTHING_BUILT = "Nothing was built.";
 export const filesNotRead = (n: number): string => `${counted(n, "code file")} could not be read.`;
 export const NO_DIGESTS_IN_COPY = "This is a read-only copy that reads no code folder, so it has no digests.";
-export const WHERE = "The digests are in architecture/import/digests/.";
+const FOLDER = "architecture/import/digests/";
+export const WHERE = `The digests are in ${FOLDER}.`;
 
 // ------------------------------------------------------------------ digests in a prompt
 
@@ -204,6 +205,38 @@ export const SUMMARY_OTHER = "This is not the summary that is there now: it was 
 export const SUMMARY_NONE = "This part has no summary.";
 export const SUMMARY_CLOSED = "The digest of this part cannot be shown now, so its summary can be neither accepted nor discarded. Build the digest again.";
 export const SUMMARY_DO = 'Send "do": "accept" or "discard", with the "hash" of the summary you saw.';
+
+// ------------------------------------------------------------------ summaries on the command line (`dp digest`)
+
+/** Where the summary of a part stands, on its line in the list. */
+export const summaryStands = (s: DigestSummary): string =>
+  `${s.state === "proposed" ? "A summary waits for you" : `Summary: ${acceptedWords(s.by ?? null, s.at ?? "?")}`}${s.outOfDate ? ` (${STATE_LABEL.changed})` : ""}.`;
+
+export const SEND_WHAT = "--yes-send goes with --summary: a build alone sends nothing.";
+export const SUMMARY_OF_ONE = "--summary asks for the summary of one part: say which with --container ID or --component ID.";
+export const NOT_ASKED = "The digest of this part was not built, so no summary was asked for.";
+/** After `SUMMARY_KEPT`. `command`: `dp digest accept`, which shows the summary first. */
+export const lookAndAccept = (command: string): string => `To look at it and accept it: ${command}`;
+
+/** What a person is told of a summary before they decide. `model`: null when dp does not know it, as with a person's own agent. */
+export const writtenBy = (model: string | null): string => (model === null ? "An LLM wrote it; dp does not know which." : `An LLM wrote it: ${nameInLine(model)}.`);
+/** `at`: a time in ISO 8601, in UTC. */
+export const askedFor = (by: string | null, at: string): string => `${by === null ? "Somebody" : nameInLine(by)} asked for it on ${at.replace(/T(\d\d:\d\d).*$/, " $1 UTC")}.`;
+export const SUMMARY_OLD = "It is out of date: it was written for an earlier state of the digest.";
+export const TAKES_PLACE = "Accepted, it takes the place of the summary that is in the project's files now.";
+export const ACCEPT_IT = "Put it into the project's files?";
+export const discardIt = (proposed: boolean): string => (proposed ? "Discard it?" : "Remove it from the project's files?");
+/** The least of a hash that says which summary is meant, and as much as dp prints. */
+export const HASH_LEAST = 12;
+export const HASH_SHORT = `--yes takes at least the first ${HASH_LEAST} characters of the hash of the summary. Without --yes, this command prints the summary and them.`;
+export const notDecided = (what: "accept" | "discard", command: string): string => `Nothing was changed. To ${what} the summary shown: ${command}`;
+/** For the summary in the project's files, when BMO proposed no other. */
+export const nothingToAccept = (s: { by: string | null; at: string }): string => `${acceptedWords(s.by, s.at)}. No other summary of this part waits.`;
+/** `file`: its name in the folder of the digests. */
+export const summaryAccepted = (file: string, by: string | null): string =>
+  `Wrote ${FOLDER}${file}. ${by === null ? "It names nobody, because git has no name for you here." : `It says that ${nameInLine(by)} accepted the summary.`} It is meant to be committed.`;
+export const summaryDiscarded = (which: "proposed" | "accepted", file: string): string =>
+  which === "proposed" ? "Discarded the summary that BMO wrote and nobody had accepted. The project's files are as they were." : `Removed the accepted summary: ${FOLDER}${file}.`;
 
 // ------------------------------------------------------------------ inside a digest
 

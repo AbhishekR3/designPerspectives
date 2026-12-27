@@ -71,13 +71,14 @@ import { systemOpener } from "./server/openLocal.js";
 import { CredentialStore, KeyProblem } from "./core/credentials.js";
 import { confirmationFor, readBackup, restoreBackup, restorePlan, writeBackup } from "./core/credentialBackup.js";
 import { testCredential } from "./assistant/connectionTest.js";
-import { askLine, confirmYes, readSecret } from "./cliPrompt.js";
+import { agrees, confirmYes, readSecret } from "./cliPrompt.js";
 import { buildIndex, ModelError, storedCodePaths } from "./core/modelEdits.js";
 import { reviewRowTitle } from "./shared/bmoReview.js";
 import { isoDay } from "./shared/decisionAlerts.js";
 import * as digestWords from "./shared/digestWords.js";
 import { buildDigests, digestStates } from "./import/digests.js";
-import { digestBuildText, digestStatusText } from "./import/digestText.js";
+import { acceptedFile } from "./import/digestSummaries.js";
+import { digestBuildText, digestStatusText, summaryText } from "./import/digestText.js";
 import {
   BMO_REVIEW_LIMITS,
   CODE_SEARCH_LIMIT_MAX,
@@ -149,7 +150,7 @@ import { envSeenBy, viewIn, visibilityOf } from "./assistant/sight.js";
 import { resolveTarget, runCommand, runHelp, type CommandContext } from "./assistant/commands.js";
 import { contextOf, CONTEXT_FOR, digestsForContext, type ContextFor } from "./assistant/contextText.js";
 import { CONTEXT_FILE, writeContextFile } from "./assistant/contextFile.js";
-import { keepSummary } from "./assistant/digestKeep.js";
+import { acceptSummary, discardSummary, keepSummary, summariesNow, SummaryStale } from "./assistant/digestKeep.js";
 import { loadCorpus } from "./assistant/help.js";
 import { planWithSearch, planWritten } from "./assistant/retrieval/forPrompt.js";
 import { attachedFilesOf, findInFiles } from "./assistant/retrieval/inFiles.js";
@@ -245,6 +246,10 @@ export function shellWord(s: string): string {
   return `'${s.replace(/'/g, `'\\''`)}'`;
 }
 
+/** A command of dp to copy, for the project in `dir` as it was typed; a "." is left out. */
+const dpCommand = (group: string, command: string, about: string, dir: string, ...more: string[]): string =>
+  ["dp", group, command, about, ...(dir === "." ? [] : [dir]), ...more].map(shellWord).join(" ");
+
 /** `dp check`'s exit codes (public surface, scripts/surface.ts). `noModel` comes from openProject, which every command that opens a model shares. */
 export const CHECK_EXIT = { ok: 0, problems: 1, noModel: 2 } as const;
 /** `dp checklist`'s exit codes: printed, whatever the state of the items; no model (openProject). */
@@ -253,7 +258,7 @@ export const CHECKLIST_EXIT = { ok: 0, noModel: 2 } as const;
 export const METRICS_EXIT = { ok: 0, notMeasured: 1, noModel: 2 } as const;
 /** `dp contracts`: `failed` only with `--fail-on`. */
 export const CONTRACTS_EXIT = { ok: 0, failed: 1, noModel: 2 } as const;
-/** `dp digest build` and `status`: `refused` when nothing could be built or an asked part was refused, or dp could not look at all. */
+/** `dp digest`: `refused` when nothing could be built or an asked part was refused, dp could not look at all, a summary was not asked for, or none was accepted or discarded. */
 export const DIGEST_EXIT = { done: 0, refused: 1, noModel: 2 } as const;
 /** `dp commit`'s exit codes: committed, or the setting is set; refused, failed, or nothing to commit; no model (openProject). */
 export const COMMIT_EXIT = { done: 0, refused: 1, noModel: 2 } as const;
@@ -943,7 +948,7 @@ export function program(): Command {
       /** On a terminal the person is asked; elsewhere only --yes says so. */
       const agreed = async (question: string): Promise<boolean> => {
         if (o.yes || !process.stdin.isTTY) return o.yes === true;
-        return /^y(?:es)?$/i.test((await askLine(`${question} [y/N] `))?.trim() ?? "");
+        return agrees(question);
       };
       try {
         if (o.token !== undefined && o.setRemote === undefined) return refuse("--token goes with --set-remote.");
@@ -1255,13 +1260,13 @@ function digestCommands(p: Command): void {
   const digest = p
     .command("digest")
     .description(
-      "Digests: a short description of the code of each container and component of the model on disk, made from the code files by fixed rules, with no LLM and no network. They are files in architecture/import/digests/, meant to be committed.",
+      "Digests: a short description of the code of each container and component of the model on disk, made from the code files by fixed rules, with no LLM and no network. They are files in architecture/import/digests/, meant to be committed. BMO can write a summary of one, which counts for the project once a person accepts it.",
     );
   const codeRootOption = "Folder holding the source code (default: the one its hub names, else the project folder).";
   digest
     .command("build")
     .description(
-      `Read the code and write the digests into architecture/import/digests/: all of them, or one level, container or component. No LLM and no network. They are meant to be committed. Exit code: ${DIGEST_EXIT.done} built, ${DIGEST_EXIT.refused} nothing could be built or an asked part was refused, ${DIGEST_EXIT.noModel} no model.`,
+      `Read the code and write the digests into architecture/import/digests/: all of them, or one level, container or component. They are meant to be committed. The build uses no LLM and no network; only --summary asks BMO, and sends nothing without --yes-send. Exit code: ${DIGEST_EXIT.done} built, ${DIGEST_EXIT.refused} nothing could be built, an asked part was refused, or a summary was wanted and not asked for, ${DIGEST_EXIT.noModel} no model.`,
     )
     .argument("[path]", "Project folder containing architecture/.", ".")
     .addOption(
@@ -1272,13 +1277,20 @@ function digestCommands(p: Command): void {
     )
     .option("--container <id>", "Only this container, with the components inside.")
     .option("--component <id>", "Only this component.")
+    .option(
+      "--summary",
+      "Then ask BMO for a summary of that one container (of its own digest, not of each component inside) or component, as dp bmo run digest-summary does: prints what would be sent.",
+    )
+    .option("--yes-send", "With --summary: send the prompt shown (backend handoff: write it for your own agent or chat app; backend command: run the program shown with it).")
     .option("--code-root <folder>", codeRootOption)
-    .action(async (dir: string, o: { level?: DigestLevel; container?: string; component?: string; codeRoot?: string }) => {
+    .action(async (dir: string, o: { level?: DigestLevel; container?: string; component?: string; summary?: boolean; yesSend?: boolean; codeRoot?: string }) => {
       const refuse = (why: string): void => {
         console.error(terminalLine(why));
         process.exitCode = DIGEST_EXIT.refused;
       };
       if ([o.level, o.container, o.component].filter((x) => x !== undefined).length > 1) return refuse(digestWords.ONE_CHOICE);
+      if (o.yesSend && !o.summary) return refuse(digestWords.SEND_WHAT);
+      if (o.summary && o.container === undefined && o.component === undefined) return refuse(digestWords.SUMMARY_OF_ONE);
       const project = openProject(dir, o.codeRoot, false, false, DIGEST_EXIT.refused);
       try {
         const index = buildIndex(project.workspace);
@@ -1294,6 +1306,10 @@ function digestCommands(p: Command): void {
         process.stdout.write(digestBuildText(result, nameOf));
         // The exit code, not process.exit: standard output to a pipe drains first.
         if (result.refused.length || !(result.built.length + result.unchanged.length + result.removed.length)) process.exitCode = DIGEST_EXIT.refused;
+        if (!o.summary || named === undefined) return;
+        if (![...result.built, ...result.unchanged].includes(named)) return refuse(digestWords.NOT_ASKED);
+        const run = dpCommand("bmo", "run", "digest-summary", dir, "--element", named, ...(o.codeRoot === undefined ? [] : ["--code-root", o.codeRoot]));
+        await askBmo(project, dir, "digest-summary", { element: named, yesSend: o.yesSend }, run);
       } catch (e) {
         if (!(e instanceof ModelError)) throw e;
         refuse(e.message);
@@ -1314,6 +1330,55 @@ function digestCommands(p: Command): void {
       else process.stdout.write(digestStatusText(found));
       if (found.problem !== undefined) process.exitCode = DIGEST_EXIT.refused;
     });
+
+  /** A person decides about the text they saw: here on a terminal, else with the start of its hash, which only the printed command has. */
+  const decide =
+    (what: "accept" | "discard") =>
+    async (id: string, dir: string, o: { yes?: string }): Promise<void> => {
+      const refuse = (why: string): void => {
+        console.error(terminalLine(why));
+        process.exitCode = DIGEST_EXIT.refused;
+      };
+      if (o.yes !== undefined && o.yes.length < digestWords.HASH_LEAST) return refuse(digestWords.HASH_SHORT);
+      const project = openProject(dir, undefined, false, false, DIGEST_EXIT.refused);
+      try {
+        const { name, one, proposal, accepted } = await summariesNow(project, id);
+        if (what === "accept" && !proposal) return refuse(digestWords.nothingToAccept(one));
+        if (o.yes !== undefined && !one.hash.startsWith(o.yes)) throw new SummaryStale();
+        if (o.yes === undefined) {
+          process.stdout.write(summaryText({ id, name, one, proposal, accepted }, what));
+          // Not asked when the text went to a file or another program: then nobody saw it.
+          const yes = process.stdin.isTTY && process.stdout.isTTY && (await agrees(what === "accept" ? digestWords.ACCEPT_IT : digestWords.discardIt(proposal !== null)));
+          if (!yes) return refuse(digestWords.notDecided(what, dpCommand("digest", what, id, dir, "--yes", one.hash.slice(0, digestWords.HASH_LEAST))));
+        }
+        const file = acceptedFile(id);
+        if (what === "accept") {
+          const by = gitUserName(project.dir);
+          await acceptSummary(project, id, one.hash, { by, today: isoDay() });
+          console.log(terminalLine(digestWords.summaryAccepted(file, by)));
+        } else console.log(terminalLine(digestWords.summaryDiscarded(await discardSummary(project, id, one.hash), file)));
+      } catch (e) {
+        if (!(e instanceof ModelError || e instanceof NotFound)) throw e;
+        refuse(e.message);
+      }
+    };
+  const exits = (done: string): string =>
+    `Without --yes it prints the summary, and asks on a terminal; elsewhere it changes nothing and prints the command that does. Exit code: ${DIGEST_EXIT.done} ${done}, ${DIGEST_EXIT.refused} not ${done}, ${DIGEST_EXIT.noModel} no model.`;
+  const yesOption = "The start of the hash of the summary you saw (at least 12 characters), as this command prints it: goes on without asking when that summary is still the one there.";
+  digest
+    .command("accept")
+    .description(`Put the summary that BMO wrote for a container or component into the project's files, with your name (from git) and the day, in place of an earlier one. ${exits("accepted")}`)
+    .argument("<id>", "The ID of the container or component.")
+    .argument("[path]", "Project folder containing architecture/.", ".")
+    .option("--yes <hash>", yesOption)
+    .action(decide("accept"));
+  digest
+    .command("discard")
+    .description(`Remove the summary that BMO wrote for a container or component or, when none waits, the accepted one from the project's files. ${exits("discarded")}`)
+    .argument("<id>", "The ID of the container or component.")
+    .argument("[path]", "Project folder containing architecture/.", ".")
+    .option("--yes <hash>", yesOption)
+    .action(decide("discard"));
 }
 
 /** A repeatable option that also takes a comma-separated list: `--with a,b --with c`. */
@@ -1330,13 +1395,14 @@ const collectOne = (value: string, prev: string[] | undefined): string[] => [...
 const asOption = (what: string): Option =>
   new Option("--as <role>", `The role ${what} is for (its ID or its name): what it cannot see is left out. Needed as soon as a role of the project has a "Cannot see" list.`);
 
-/** What `make` gives, or the reason a role must be named or cannot be used on standard error and exit code `code`. */
-function orRefused<T>(code: number, make: () => T): T {
+/** What `make` gives, or the reason a role must be named or cannot be used on standard error (then `also`) and exit code `code`. */
+function orRefused<T>(code: number, make: () => T, also?: string): T {
   try {
     return make();
   } catch (e) {
     if (!(e instanceof ExportRefused)) throw e;
     console.error(terminalLine(e.message));
+    if (also) console.error(terminalLine(also));
     process.exit(code);
   }
 }
@@ -1484,6 +1550,347 @@ function checkEntries(root: string, entries: readonly string[], given: boolean):
   if (unknown) throw new ModelError(`There is no reference note "${unknown.slice("note:".length)}" among this project's own notes (dp bmo run does not read the notes of a hub).`);
 }
 
+/** The settings of BMO; one that cannot be read ends the command. */
+const settingsOf = (root: string): BmoSettings => {
+  try {
+    return readSettings(root);
+  } catch (e) {
+    if (e instanceof ModelError) {
+      console.error(e.message);
+      process.exit(1);
+    }
+    throw e;
+  }
+};
+
+/** What `dp bmo run` takes (its help says what for). */
+interface AskOptions {
+  level?: string;
+  container?: string;
+  diagram?: string;
+  element?: string;
+  relationship?: string;
+  lens?: string;
+  draft?: string;
+  entries?: string;
+  decisions?: string;
+  textFile?: string;
+  question?: string;
+  codeRoot?: string;
+  showPrompt?: boolean;
+  yesSend?: boolean;
+  readResult?: boolean;
+  as?: string;
+}
+
+/**
+ * Asks BMO one task, for `dp bmo run` and `dp digest build --summary`: plans the prompt and prints what would be sent, and only with `yesSend` sends
+ * it, gives it to the person's program or writes it for their own agent, then prints the answer. What cannot be done ends the command with 1.
+ * `dir`: the project folder as it was typed. `run`: for another command than `dp bmo run`, the one that asks the same, which reads a written
+ * reply and takes a role.
+ */
+async function askBmo(project: Project, dir: string, task: string, o: AskOptions, run?: string): Promise<void> {
+  const err = (m: string) => console.error(m);
+  const die = (m: string): never => {
+    err(m);
+    process.exit(1);
+  };
+  const role = orRefused(1, () => asRole(project.root, o.as), run && `No role can be named here. Ask with ${run} --as ROLE.`);
+  const settings = settingsOf(project.root);
+  const creds = credentialStore(project.root);
+  // The person at the command line is the local owner: every permission, as with sign-in off. With the backend handoff
+  // (and LLM use on) the prompt is written for the person's own agent instead of sent (Wave 25a).
+  const routed = routeFor(settings, creds, project.root);
+  const route = routed.route;
+  const handoff = route === "handoff";
+  // The command backend (Wave 25b): dp runs the configured program with the prompt (the handoff variant) on its standard input.
+  const command = route === "command";
+  // An agent that runs in the project's folder can read every file in it, so its answer is not one for a role that sees a part.
+  if (role?.rule && command) die(`The command backend runs your program in the project's folder, where it can read every file. ${NEEDS_WHOLE}`);
+  if (role?.rule && o.readResult) die(`An answer in ${BMO_HANDOFF_FOLDER}/ can come from an agent that read every file of the project. ${NEEDS_WHOLE}`);
+  if (command) {
+    if ((HANDOFF_TASKS as readonly string[]).includes(task)) die(`The task "${task}" makes an import file: the command backend does not run it; ${importPromptBy(task)}.`);
+    if (o.readResult) die("--read-result reads BMO's handoff, and the BMO backend is command: --yes-send runs the command and reads its answer.");
+  } else if (settings.enabled && settings.backend === "command") {
+    // A command nobody accepted on this machine for this folder (one a cloned or copied folder brought) never runs.
+    die(`BMO cannot run: ${routed.ready.ok ? "the command backend is not ready." : routed.ready.reason} (dp bmo status shows the command.)`);
+  } else if (!handoff) {
+    const can = canRun(settings, creds);
+    if (!can.ok) die(`BMO cannot run: ${can.reason} (dp bmo status shows the settings; dp bmo set changes them).`);
+    if (o.readResult) die("--read-result reads BMO's handoff, and the BMO backend is direct (dp bmo set --backend handoff).");
+  } else if ((HANDOFF_TASKS as readonly string[]).includes(task)) {
+    die(`The task "${task}" makes an import file: with the backend handoff, ${importPromptBy(task)}.`);
+  }
+  if (o.yesSend && o.readResult) die("Give --yes-send or --read-result, not both.");
+  if (o.question !== undefined && task !== "ask" && task !== "help") die('--question is for the tasks "ask" and "help".');
+  if (o.question !== undefined && o.textFile) die("Give --question or --text-file, not both.");
+  const drafts = new Drafts(project, gitUserName(project.dir));
+  const disk = diskCodeOf(project);
+  try {
+    let text: string | undefined;
+    if (o.textFile) {
+      if (fs.statSync(o.textFile).size > 1024 * 1024) die(`${o.textFile} is over 1 MB; at most 60 KB are sent.`);
+      text = fs.readFileSync(o.textFile, "utf-8");
+    }
+    if (o.draft) drafts.info(o.draft); // NotFound for an unknown draft
+    const dots = dotsHere(project);
+    const whole: BmoEnv = o.draft
+      ? { project, drafts, disk, view: { src: drafts.get(o.draft), ref: `draft:${o.draft}`, code: drafts.code(o.draft, dots) } }
+      : { project, drafts, disk, view: { src: project, ref: "main", code: diskCodeOf(project, dots) } };
+    const env = orRefused(1, () => envFor(role, whole));
+    if (o.question !== undefined) text = o.question;
+    const ofPart = task === "antipattern-review" || task === "check-decisions";
+    const parts = [o.element, o.diagram, o.relationship].filter((x) => x !== undefined).length;
+    if (ofPart && parts !== 1)
+      die(
+        `${parts ? "Choose one part of the design" : "Say which part of the design to look at"}: exactly one of --element ID (a software system, a container or a component), --diagram KEY or --relationship ID. What a draft changes is looked at in the app; --draft ID only says which model is read.`,
+      );
+    if (task === "propose-ratings" && (parts !== 1 || o.element === undefined))
+      die("Stars are proposed for one element at a time: say which with --element ID (a software system, a container or a component).");
+    const listed = (v: string): string[] =>
+      v
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean);
+    const entries = o.entries !== undefined ? listed(o.entries) : task === "antipattern-review" ? defaultEntries(project.root) : undefined;
+    if (task === "antipattern-review" && entries) checkEntries(project.root, entries, o.entries !== undefined);
+    // ask refers to objects through "refs" (it takes no "element" or "relationship"), and a review to a line.
+    const refs = [...(task === "ask" ? [o.element] : []), ...(task === "ask" || ofPart ? [o.relationship] : [])].filter((x): x is string => !!x);
+    const selectors = parseSelectors({
+      task,
+      ...(o.level ? { level: o.level } : {}),
+      ...(o.container ? { container: o.container } : {}),
+      ...(text !== undefined ? { text } : {}),
+      ...(o.diagram ? { diagram: o.diagram } : {}),
+      ...(task !== "ask" && o.element ? { element: o.element } : {}),
+      ...(task !== "ask" && !ofPart && o.relationship ? { relationship: o.relationship } : {}),
+      ...(refs.length ? { refs } : {}),
+      ...(entries ? { entries } : {}),
+      ...(o.decisions !== undefined ? { decisions: listed(o.decisions) } : {}),
+      ...(task === "explain" ? { lens: o.lens ?? "architect" } : o.lens ? { lens: o.lens } : {}),
+    });
+    // What Ollama reports counts when no window is typed (only the model's name is sent). One plan is shown and sent.
+    const reported = handoff || command ? null : await reportedWindow(settings);
+    const options = planOptionsOf(settings, { reported, handoff, command });
+    // Making the index can take a while, and the app or another command can change what counts meanwhile.
+    const rules = (s: BmoSettings, key: string, r: AsRole | null): string => JSON.stringify([s, key, r]);
+    const before = rules(settings, dots.key, role);
+    const again = (): void => {
+      const now = rules(
+        settingsOf(project.root),
+        dotsHere(project).key,
+        orRefused(1, () => asRole(project.root, o.as)),
+      );
+      if (now !== before) die("The BMO settings, the roles, or the dot files dp may read, changed while dp searched the code, so nothing was sent. Run the command again.");
+    };
+    const plan = o.readResult ? await planWritten(env, selectors, options) : await planWithSearch(env, selectors, options, { save: true, again });
+    if (plan.look && !o.readResult) again();
+    const handoffAt = bmoHandoffDir(project.root);
+    const dest = handoff ? destinationOf(settings, handoffBackendAt(handoffAt, BMO_HANDOFF_FOLDER)) : destinationOf(settings, null);
+    const pv = previewOf(plan, settings, dest);
+    if (handoff && o.readResult)
+      err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}): dp reads the answer in ${BMO_HANDOFF_FOLDER}/ and checks it against this prompt (dp calls no model).`);
+    else if (handoff) err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}) would be written to ${BMO_HANDOFF_FOLDER}/ for your own agent or chat app (dp calls no model).`);
+    else if (command && dest.command) {
+      err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}) would be given to your own agent program, run by dp in ${BMO_HANDOFF_FOLDER}/:`);
+      err(`  command:  ${dest.command.argv.map(shellWord).join(" ")}`);
+      err(`  timeout:  ${dest.command.timeoutSeconds} s`);
+      err("dp runs this program with the prompt on its standard input; no shell.");
+    } else err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}) would be sent to ${dest.provider} ${dest.model ?? ""} at ${dest.host}.`);
+    if (pv.builtFor !== undefined) err(terminalLine(builtFor(pv.builtFor)));
+    if (pv.pack.leftOut.length) err(`Left out of the prompt: ${pv.pack.leftOut.length} (--show-prompt shows the manifest).`);
+    const bytes = pv.files.reduce((n, f) => n + f.bytes, 0);
+    err(`Files in the prompt: ${pv.files.length}${pv.files.length ? ` (${bytes} bytes)` : ""}.`);
+    for (const f of pv.files)
+      err(
+        `  ${terminalLine(f.path)}  ${f.bytes} bytes, ${lineRange(f) ? `lines ${lineRange(f)}` : `${f.lines} lines`}${f.found ? `, ${terminalLine(foundBy(f)!)}` : ""}${f.redactions ? `, ${f.redactions} value${f.redactions === 1 ? "" : "s"} hidden` : ""}`,
+      );
+    if (pv.search) err(terminalLine(searchText(pv.search)));
+    err(sizeLine(pv));
+    if (dest.keepAliveSeconds !== undefined)
+      err(dest.keepAliveSeconds === 0 ? "The model is unloaded at once after the run." : `The model stays loaded ${dest.keepAliveSeconds} s after the run (keep-alive).`);
+    if (pv.redactions) err(`${pv.redactions} value${pv.redactions === 1 ? " in the text blocks was" : "s in the text blocks were"} hidden before sending.`);
+    for (const m of pv.notMasked) err(terminalLine(`Not masked (the project's "not a secret" list): ${m.name ?? m.file} line ${m.line}${m.key ? `, key ${m.key}` : ""}.`));
+    if (pv.notSecretProblem) err(pv.notSecretProblem);
+    if (o.showPrompt) err(`\n--- system ---\n${terminalSafe(pv.system)}\n--- user ---\n${terminalSafe(pv.user)}\n--- end ---`);
+    err(`Preview hash: ${pv.hash}`);
+    // A prompt over its limit is never written, sent or given to a program, so it is said before --yes-send is asked for.
+    const tooLarge = sizeRefusal(plan.task, pv.estTokens, plan.context);
+    // The turns of a split question and the parts of an import are previewed and confirmed one by one, which only the app does (Wave 33).
+    const split = !pv.split
+      ? ""
+      : plan.task.id === "ask"
+        ? `This question can be split into turns in the app (dp serve): in one turn, ${pv.split.reason}.`
+        : `This can be asked in parts in the app (dp serve): in one request, ${pv.split.reason}.`;
+    if (tooLarge) die(`${tooLarge.message} ${split ? `${split} ` : ""}Nothing was sent.`);
+    if (split) err(split);
+    if (pv.lost) err(`Not in this prompt: ${pv.lost}, left out for size.`);
+    const me = gitUserName(project.dir) ?? null;
+    const runDeps = { env, settings, dpDir: path.join(project.root, ".dp"), who: me, onSummary: (made: SummaryAnswer) => keepSummary(project, made, { by: me }) };
+    let result;
+    if (handoff && o.readResult) {
+      // The answer must belong to the prompt these options build now: the folder's manifest has that prompt's hash.
+      const dir = openBmoHandoffDir(project.root, false);
+      const manifest = dir ? readManifestAt(dir) : null;
+      if (!dir || !manifest) die(`No BMO handoff has been written yet: run the same command with --yes-send first (it writes ${BMO_HANDOFF_FOLDER}/).`);
+      const built = buildPreview(plan.task, plan.inputs, plan.context);
+      if (manifest!.hash !== built.hash) die("The answer was written for another prompt: write the files again (the same command with --yes-send).");
+      if (!readHandoffResultAt(dir!)) die(`There is no result yet. Give ${BMO_HANDOFF_FOLDER}/prompt.md to your agent or chat app and let it write ${BMO_HANDOFF_FOLDER}/result.json.`);
+      const backend = handoffBackendAt(dir!, BMO_HANDOFF_FOLDER);
+      result = await runBmo({ ...runDeps, backend, dest }, plan, planHashOf(plan, built.hash, dest));
+    } else if (handoff) {
+      if (!o.yesSend) die(`${run ? "No prompt" : "Nothing"} was written. Run the same command with --yes-send to write exactly this for your own agent or chat app.`);
+      const built = buildPreview(plan.task, plan.inputs, plan.context);
+      writeBmoHandoff(project.root, plan.task, built, {
+        template: built.template,
+        found: plan.found,
+        digests: plan.digests,
+        ...(plan.builtFor === undefined ? {} : { builtFor: plan.builtFor }),
+      });
+      if (plan.builtFor !== undefined) {
+        err(
+          `Wrote ${BMO_HANDOFF_FOLDER}/ for ${plan.task.id}, template ${built.template}. Give this file to a chat app and read the reply there: an agent in the project's folder can read every file, so dp reads no answer from there for this role.`,
+        );
+        console.log(`${BMO_HANDOFF_FOLDER}/prompt.md`);
+        return;
+      }
+      const wrote = `Wrote ${BMO_HANDOFF_FOLDER}/ for ${plan.task.id}, template ${built.template}.`;
+      if (run) err(`${wrote} The reply is read with: ${terminalLine(run)} --read-result\nGive your agent or chat app this line:`);
+      else err(`${wrote} Give your agent or chat app this line, then run the same command with --read-result:`);
+      console.log(BMO_HANDOFF_INSTRUCTION);
+      return;
+    } else if (command) {
+      if (!o.yesSend) die("Nothing was run. Run the same command with --yes-send to give exactly this to the program shown.");
+      const built = buildPreview(plan.task, plan.inputs, plan.context);
+      // Ctrl+C (or SIGTERM) cancels the run: the program's group is killed (it never gets the terminal's signal itself),
+      // then dp ends as the signal ends it by default. A second signal ends dp at once.
+      const ac = new AbortController();
+      let got: NodeJS.Signals | null = null;
+      const onSignal = (sig: NodeJS.Signals) => {
+        if (got) {
+          process.off("SIGINT", onSignal);
+          process.off("SIGTERM", onSignal);
+          process.kill(process.pid, sig);
+          return;
+        }
+        got = sig;
+        ac.abort();
+      };
+      process.on("SIGINT", onSignal);
+      process.on("SIGTERM", onSignal);
+      try {
+        result = await runBmo(
+          { ...runDeps, backend: commandBackend(settings, { projectDir: project.root, settingsRoot: project.root, task: plan.task, built }), dest, signal: ac.signal },
+          plan,
+          pv.hash,
+        );
+      } catch (e) {
+        if (got) {
+          err(e instanceof Error ? e.message : "The run was cancelled.");
+          process.off("SIGINT", onSignal);
+          process.off("SIGTERM", onSignal);
+          process.kill(process.pid, got);
+          // The signal ends dp; nothing below runs.
+          await new Promise(() => {});
+        }
+        throw e;
+      } finally {
+        process.off("SIGINT", onSignal);
+        process.off("SIGTERM", onSignal);
+      }
+    } else {
+      if (!o.yesSend) die("Nothing was sent. Run the same command with --yes-send to send exactly this.");
+      result = await runBmo({ ...runDeps, backend: directBackend(settings, creds), dest }, plan, pv.hash);
+    }
+    if (result.usage)
+      err(
+        `Used ${result.usage.inputTokens ?? "?"} input and ${result.usage.outputTokens ?? "?"} output tokens${result.estCost ? `, about ${result.estCost.total.toFixed(4)} in the price's currency` : ""}.`,
+      );
+    if (result.output === "text") {
+      // Standard output: the statements shown, each with where its valid cites lead; standard error: the label and the held-back claims.
+      // Everything from the answer (and the model name the provider gives) is printed as one line each, so a
+      // terminal acts on none of it: an answer can carry escape sequences, from the model or from the code it read.
+      const a = result.answer;
+      err(
+        terminalLine(
+          `BMO · ${handoff ? "handoff" : command ? `command/${dest.model ?? "?"}` : `${dest.provider ?? "?"}/${result.model ?? dest.model ?? "?"}`} · ${citedCountText(a.counts)} · not checked by a person`,
+        ),
+      );
+      const mark = (st: (typeof a.shown)[number]): string => {
+        const marks = st.cites.filter((c) => c.ok).map(citeMark);
+        const tail = st.status === "general" ? " (general)" : st.status === "partly-cited" ? " (partly cited)" : "";
+        return `${marks.length ? ` ${marks.join(" ")}` : ""}${tail}`;
+      };
+      // A review is printed row by row, with dp's own word in it; every other answer statement by statement.
+      const rows = result.review ? reviewMarkdown(result.review, a, mark) : result.ratings ? ratingsMarkdown(result.ratings, a, mark) : null;
+      if (rows === null) for (const st of a.shown) process.stdout.write(`${terminalLine(`- ${st.text}${mark(st)}`)}\n`);
+      else if (rows) process.stdout.write(`${rows.split("\n").map(terminalLine).join("\n")}\n`);
+      for (const row of result.review?.rows ?? []) if (row.problem !== undefined) err(terminalLine(`! ${reviewRowTitle(row)}: ${row.problem}`));
+      for (const row of result.ratings?.rows ?? []) if (row.problem !== undefined) err(terminalLine(`! ${row.name}: ${row.problem}`));
+      for (const line of (result.review ?? result.ratings)?.ignored ?? []) err(terminalLine(`! ${line}`));
+      if (a.unknowns.length) process.stdout.write(`\nBMO asks:\n${a.unknowns.map((u) => terminalLine(`- ${u}`)).join("\n")}\n`);
+      if (a.heldBack.length) {
+        err(`${a.heldBack.length} claim${a.heldBack.length === 1 ? "" : "s"} without a valid citation (not shown):`);
+        for (const st of a.heldBack) {
+          const why = st.cites.find((c) => !c.ok)?.problem;
+          err(terminalLine(`  [${st.status === "bad-cite" ? "bad cite" : "no citation"}] ${st.text}${why ? ` (${why})` : ""}`));
+        }
+      }
+      if (result.proposals?.length) {
+        // propose-key-code: the rows dp checked go to standard output, the rest (with why) to standard error; nothing is pinned here.
+        // An unverified row's path and its problem hold the answer's own text.
+        const row = (e: KeyCodeEntry) => `${e.path}${e.name ? `: ${e.name}${e.line ? ` (line ${e.line})` : ""}` : ""}`;
+        const checked = result.proposals.filter((p) => p.verified);
+        const not = result.proposals.filter((p) => !p.verified);
+        if (checked.length) process.stdout.write(`\nKey code to pin (checked by dp against the code that was sent):\n${checked.map((p) => terminalLine(`- ${row(p.entry)}`)).join("\n")}\n`);
+        if (not.length) {
+          err(`${not.length} proposed key code row${not.length === 1 ? "" : "s"} dp could not check (cannot be pinned):`);
+          for (const p of not) err(terminalLine(`  ${row(p.entry)} (${p.problem ?? "not verified"})`));
+        }
+        if (checked.length) err(`Pin a row in the element's Key code section in dp serve.`);
+      }
+      if (result.imports?.length) {
+        // resolve-imports: the same two outputs. The file, the line, the import and the file it means are the code's own text, the reason is the answer's.
+        const row = (r: ImportChoice) => `${r.file}:${r.line} imports "${r.spec}"`;
+        const checked = result.imports.filter((r) => r.verified);
+        const not = result.imports.filter((r) => !r.verified);
+        if (checked.length)
+          process.stdout.write(
+            `\nWhich file each import means (checked by dp against the code that was sent):\n${checked.map((r) => terminalLine(`- ${row(r)}: ${r.target ?? "?"} (${r.why})`)).join("\n")}\n`,
+          );
+        if (not.length) {
+          err(`${not.length} answer${not.length === 1 ? "" : "s"} about an import dp could not check:`);
+          for (const r of not) err(terminalLine(`  ${row(r)} (${r.problem ?? "not verified"})`));
+        }
+        if (checked.length) err("This is only shown: dp draws no line from it and saves nothing.");
+      }
+      if (result.summary) err(terminalLine(result.summary.notKept ?? `${digestWords.SUMMARY_KEPT} ${digestWords.lookAndAccept(dpCommand("digest", "accept", result.summary.id, dir))}`));
+    } else if (result.output === "import-file") {
+      err(`Created a draft from BMO's answer. Review and accept its items in dp serve, then apply it.`);
+      for (const w of result.warnings) err(terminalLine(`! ${w.pointer ? `${w.pointer}: ` : ""}${w.message}`));
+      console.log(result.draftId);
+    } else if (result.output === "decision") {
+      err(`Wrote the proposed decision ${result.decision.id} (${result.decision.file}) into draft ${o.draft}.`);
+      console.log(result.decision.id);
+    }
+  } catch (e) {
+    if (e instanceof BmoInvalid) {
+      err(terminalSafe(e.message));
+      for (const x of e.errors) err(terminalLine(`- ${x.pointer ? `${x.pointer}: ` : ""}${x.message}`));
+      err(`\nTo ask again, give BMO this:\n${terminalSafe(e.pasteBack)}`);
+      process.exit(1);
+    }
+    if (e instanceof BmoError && e.programSaid) {
+      // The command backend: the first line of the program's standard error, masked and cut short (never in an HTTP answer).
+      err(e.message);
+      die(`The program said: ${terminalLine(e.programSaid)}`);
+    }
+    // The text can hold words of the server that answered.
+    if (e instanceof BmoError || e instanceof ModelError || e instanceof NotFound) die(terminalSafe(e.message));
+    throw e;
+  }
+}
+
 /** `dp bmo ...`: BMO's settings (`<path>/.dp/bmo.json`) and one-off runs. On by default; nothing is sent without a connected LLM and `--yes-send`. */
 function bmoCommands(p: Command): void {
   const bmo = p
@@ -1491,18 +1898,6 @@ function bmoCommands(p: Command): void {
     .description(
       "BMO, the assistant that proposes model changes and explains the model. On by default: nothing is sent until an LLM is connected and a preview is confirmed. Exit code: 0 OK, 1 problem, 2 no model.",
     );
-  const settingsOf = (root: string): BmoSettings => {
-    try {
-      return readSettings(root);
-    } catch (e) {
-      if (e instanceof ModelError) {
-        console.error(e.message);
-        process.exit(1);
-      }
-      throw e;
-    }
-  };
-
   bmo
     .command("status")
     .description("Show the BMO settings and whether a run is possible. Never prints a key.")
@@ -1845,330 +2240,7 @@ function bmoCommands(p: Command): void {
     )
     .option("--read-result", `Backend handoff: check the answer in ${BMO_HANDOFF_FOLDER}/result.json, written for the prompt these same options build, and print it as a direct run would.`)
     .addOption(asOption("the prompt"))
-    .action(
-      async (
-        task: string,
-        dir: string,
-        o: {
-          level?: string;
-          container?: string;
-          diagram?: string;
-          element?: string;
-          relationship?: string;
-          lens?: string;
-          draft?: string;
-          entries?: string;
-          decisions?: string;
-          textFile?: string;
-          question?: string;
-          codeRoot?: string;
-          showPrompt?: boolean;
-          yesSend?: boolean;
-          readResult?: boolean;
-          as?: string;
-        },
-      ) => {
-        const err = (m: string) => console.error(m);
-        const die = (m: string): never => {
-          err(m);
-          process.exit(1);
-        };
-        const project = openProject(dir, o.codeRoot);
-        const role = orRefused(1, () => asRole(project.root, o.as));
-        const settings = settingsOf(project.root);
-        const creds = credentialStore(project.root);
-        // The person at the command line is the local owner: every permission, as with sign-in off. With the backend handoff
-        // (and LLM use on) the prompt is written for the person's own agent instead of sent (Wave 25a).
-        const routed = routeFor(settings, creds, project.root);
-        const route = routed.route;
-        const handoff = route === "handoff";
-        // The command backend (Wave 25b): dp runs the configured program with the prompt (the handoff variant) on its standard input.
-        const command = route === "command";
-        // An agent that runs in the project's folder can read every file in it, so its answer is not one for a role that sees a part.
-        if (role?.rule && command) die(`The command backend runs your program in the project's folder, where it can read every file. ${NEEDS_WHOLE}`);
-        if (role?.rule && o.readResult) die(`An answer in ${BMO_HANDOFF_FOLDER}/ can come from an agent that read every file of the project. ${NEEDS_WHOLE}`);
-        if (command) {
-          if ((HANDOFF_TASKS as readonly string[]).includes(task)) die(`The task "${task}" makes an import file: the command backend does not run it; ${importPromptBy(task)}.`);
-          if (o.readResult) die("--read-result reads BMO's handoff, and the BMO backend is command: --yes-send runs the command and reads its answer.");
-        } else if (settings.enabled && settings.backend === "command") {
-          // A command nobody accepted on this machine for this folder (one a cloned or copied folder brought) never runs.
-          die(`BMO cannot run: ${routed.ready.ok ? "the command backend is not ready." : routed.ready.reason} (dp bmo status shows the command.)`);
-        } else if (!handoff) {
-          const can = canRun(settings, creds);
-          if (!can.ok) die(`BMO cannot run: ${can.reason} (dp bmo status shows the settings; dp bmo set changes them).`);
-          if (o.readResult) die("--read-result reads BMO's handoff, and the BMO backend is direct (dp bmo set --backend handoff).");
-        } else if ((HANDOFF_TASKS as readonly string[]).includes(task)) {
-          die(`The task "${task}" makes an import file: with the backend handoff, ${importPromptBy(task)}.`);
-        }
-        if (o.yesSend && o.readResult) die("Give --yes-send or --read-result, not both.");
-        if (o.question !== undefined && task !== "ask" && task !== "help") die('--question is for the tasks "ask" and "help".');
-        if (o.question !== undefined && o.textFile) die("Give --question or --text-file, not both.");
-        const drafts = new Drafts(project, gitUserName(project.dir));
-        const disk = diskCodeOf(project);
-        try {
-          let text: string | undefined;
-          if (o.textFile) {
-            if (fs.statSync(o.textFile).size > 1024 * 1024) die(`${o.textFile} is over 1 MB; at most 60 KB are sent.`);
-            text = fs.readFileSync(o.textFile, "utf-8");
-          }
-          if (o.draft) drafts.info(o.draft); // NotFound for an unknown draft
-          const dots = dotsHere(project);
-          const whole: BmoEnv = o.draft
-            ? { project, drafts, disk, view: { src: drafts.get(o.draft), ref: `draft:${o.draft}`, code: drafts.code(o.draft, dots) } }
-            : { project, drafts, disk, view: { src: project, ref: "main", code: diskCodeOf(project, dots) } };
-          const env = orRefused(1, () => envFor(role, whole));
-          if (o.question !== undefined) text = o.question;
-          const ofPart = task === "antipattern-review" || task === "check-decisions";
-          const parts = [o.element, o.diagram, o.relationship].filter((x) => x !== undefined).length;
-          if (ofPart && parts !== 1)
-            die(
-              `${parts ? "Choose one part of the design" : "Say which part of the design to look at"}: exactly one of --element ID (a software system, a container or a component), --diagram KEY or --relationship ID. What a draft changes is looked at in the app; --draft ID only says which model is read.`,
-            );
-          if (task === "propose-ratings" && (parts !== 1 || o.element === undefined))
-            die("Stars are proposed for one element at a time: say which with --element ID (a software system, a container or a component).");
-          const listed = (v: string): string[] =>
-            v
-              .split(",")
-              .map((x) => x.trim())
-              .filter(Boolean);
-          const entries = o.entries !== undefined ? listed(o.entries) : task === "antipattern-review" ? defaultEntries(project.root) : undefined;
-          if (task === "antipattern-review" && entries) checkEntries(project.root, entries, o.entries !== undefined);
-          // ask refers to objects through "refs" (it takes no "element" or "relationship"), and a review to a line.
-          const refs = [...(task === "ask" ? [o.element] : []), ...(task === "ask" || ofPart ? [o.relationship] : [])].filter((x): x is string => !!x);
-          const selectors = parseSelectors({
-            task,
-            ...(o.level ? { level: o.level } : {}),
-            ...(o.container ? { container: o.container } : {}),
-            ...(text !== undefined ? { text } : {}),
-            ...(o.diagram ? { diagram: o.diagram } : {}),
-            ...(task !== "ask" && o.element ? { element: o.element } : {}),
-            ...(task !== "ask" && !ofPart && o.relationship ? { relationship: o.relationship } : {}),
-            ...(refs.length ? { refs } : {}),
-            ...(entries ? { entries } : {}),
-            ...(o.decisions !== undefined ? { decisions: listed(o.decisions) } : {}),
-            ...(task === "explain" ? { lens: o.lens ?? "architect" } : o.lens ? { lens: o.lens } : {}),
-          });
-          // What Ollama reports counts when no window is typed (only the model's name is sent). One plan is shown and sent.
-          const reported = handoff || command ? null : await reportedWindow(settings);
-          const options = planOptionsOf(settings, { reported, handoff, command });
-          // Making the index can take a while, and the app or another command can change what counts meanwhile.
-          const rules = (s: BmoSettings, key: string, r: AsRole | null): string => JSON.stringify([s, key, r]);
-          const before = rules(settings, dots.key, role);
-          const again = (): void => {
-            const now = rules(
-              settingsOf(project.root),
-              dotsHere(project).key,
-              orRefused(1, () => asRole(project.root, o.as)),
-            );
-            if (now !== before) die("The BMO settings, the roles, or the dot files dp may read, changed while dp searched the code, so nothing was sent. Run the command again.");
-          };
-          const plan = o.readResult ? await planWritten(env, selectors, options) : await planWithSearch(env, selectors, options, { save: true, again });
-          if (plan.look && !o.readResult) again();
-          const handoffAt = bmoHandoffDir(project.root);
-          const dest = handoff ? destinationOf(settings, handoffBackendAt(handoffAt, BMO_HANDOFF_FOLDER)) : destinationOf(settings, null);
-          const pv = previewOf(plan, settings, dest);
-          if (handoff && o.readResult)
-            err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}): dp reads the answer in ${BMO_HANDOFF_FOLDER}/ and checks it against this prompt (dp calls no model).`);
-          else if (handoff)
-            err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}) would be written to ${BMO_HANDOFF_FOLDER}/ for your own agent or chat app (dp calls no model).`);
-          else if (command && dest.command) {
-            err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}) would be given to your own agent program, run by dp in ${BMO_HANDOFF_FOLDER}/:`);
-            err(`  command:  ${dest.command.argv.map(shellWord).join(" ")}`);
-            err(`  timeout:  ${dest.command.timeoutSeconds} s`);
-            err("dp runs this program with the prompt on its standard input; no shell.");
-          } else err(`BMO task ${pv.task} (template ${pv.template}, prompt ${pv.promptVersion}) would be sent to ${dest.provider} ${dest.model ?? ""} at ${dest.host}.`);
-          if (pv.builtFor !== undefined) err(terminalLine(builtFor(pv.builtFor)));
-          if (pv.pack.leftOut.length) err(`Left out of the prompt: ${pv.pack.leftOut.length} (--show-prompt shows the manifest).`);
-          const bytes = pv.files.reduce((n, f) => n + f.bytes, 0);
-          err(`Files in the prompt: ${pv.files.length}${pv.files.length ? ` (${bytes} bytes)` : ""}.`);
-          for (const f of pv.files)
-            err(
-              `  ${terminalLine(f.path)}  ${f.bytes} bytes, ${lineRange(f) ? `lines ${lineRange(f)}` : `${f.lines} lines`}${f.found ? `, ${terminalLine(foundBy(f)!)}` : ""}${f.redactions ? `, ${f.redactions} value${f.redactions === 1 ? "" : "s"} hidden` : ""}`,
-            );
-          if (pv.search) err(terminalLine(searchText(pv.search)));
-          err(sizeLine(pv));
-          if (dest.keepAliveSeconds !== undefined)
-            err(dest.keepAliveSeconds === 0 ? "The model is unloaded at once after the run." : `The model stays loaded ${dest.keepAliveSeconds} s after the run (keep-alive).`);
-          if (pv.redactions) err(`${pv.redactions} value${pv.redactions === 1 ? " in the text blocks was" : "s in the text blocks were"} hidden before sending.`);
-          for (const m of pv.notMasked) err(terminalLine(`Not masked (the project's "not a secret" list): ${m.name ?? m.file} line ${m.line}${m.key ? `, key ${m.key}` : ""}.`));
-          if (pv.notSecretProblem) err(pv.notSecretProblem);
-          if (o.showPrompt) err(`\n--- system ---\n${terminalSafe(pv.system)}\n--- user ---\n${terminalSafe(pv.user)}\n--- end ---`);
-          err(`Preview hash: ${pv.hash}`);
-          // A prompt over its limit is never written, sent or given to a program, so it is said before --yes-send is asked for.
-          const tooLarge = sizeRefusal(plan.task, pv.estTokens, plan.context);
-          // The turns of a split question and the parts of an import are previewed and confirmed one by one, which only the app does (Wave 33).
-          const split = !pv.split
-            ? ""
-            : plan.task.id === "ask"
-              ? `This question can be split into turns in the app (dp serve): in one turn, ${pv.split.reason}.`
-              : `This can be asked in parts in the app (dp serve): in one request, ${pv.split.reason}.`;
-          if (tooLarge) die(`${tooLarge.message} ${split ? `${split} ` : ""}Nothing was sent.`);
-          if (split) err(split);
-          if (pv.lost) err(`Not in this prompt: ${pv.lost}, left out for size.`);
-          const me = gitUserName(project.dir) ?? null;
-          const runDeps = { env, settings, dpDir: path.join(project.root, ".dp"), who: me, onSummary: (made: SummaryAnswer) => keepSummary(project, made, { by: me }) };
-          let result;
-          if (handoff && o.readResult) {
-            // The answer must belong to the prompt these options build now: the folder's manifest has that prompt's hash.
-            const dir = openBmoHandoffDir(project.root, false);
-            const manifest = dir ? readManifestAt(dir) : null;
-            if (!dir || !manifest) die(`No BMO handoff has been written yet: run the same command with --yes-send first (it writes ${BMO_HANDOFF_FOLDER}/).`);
-            const built = buildPreview(plan.task, plan.inputs, plan.context);
-            if (manifest!.hash !== built.hash) die("The answer was written for another prompt: write the files again (the same command with --yes-send).");
-            if (!readHandoffResultAt(dir!)) die(`There is no result yet. Give ${BMO_HANDOFF_FOLDER}/prompt.md to your agent or chat app and let it write ${BMO_HANDOFF_FOLDER}/result.json.`);
-            const backend = handoffBackendAt(dir!, BMO_HANDOFF_FOLDER);
-            result = await runBmo({ ...runDeps, backend, dest }, plan, planHashOf(plan, built.hash, dest));
-          } else if (handoff) {
-            if (!o.yesSend) die("Nothing was written. Run the same command with --yes-send to write exactly this for your own agent or chat app.");
-            const built = buildPreview(plan.task, plan.inputs, plan.context);
-            writeBmoHandoff(project.root, plan.task, built, {
-              template: built.template,
-              found: plan.found,
-              digests: plan.digests,
-              ...(plan.builtFor === undefined ? {} : { builtFor: plan.builtFor }),
-            });
-            if (plan.builtFor !== undefined) {
-              err(
-                `Wrote ${BMO_HANDOFF_FOLDER}/ for ${plan.task.id}, template ${built.template}. Give this file to a chat app and read the reply there: an agent in the project's folder can read every file, so dp reads no answer from there for this role.`,
-              );
-              console.log(`${BMO_HANDOFF_FOLDER}/prompt.md`);
-              return;
-            }
-            err(`Wrote ${BMO_HANDOFF_FOLDER}/ for ${plan.task.id}, template ${built.template}. Give your agent or chat app this line, then run the same command with --read-result:`);
-            console.log(BMO_HANDOFF_INSTRUCTION);
-            return;
-          } else if (command) {
-            if (!o.yesSend) die("Nothing was run. Run the same command with --yes-send to give exactly this to the program shown.");
-            const built = buildPreview(plan.task, plan.inputs, plan.context);
-            // Ctrl+C (or SIGTERM) cancels the run: the program's group is killed (it never gets the terminal's signal itself),
-            // then dp ends as the signal ends it by default. A second signal ends dp at once.
-            const ac = new AbortController();
-            let got: NodeJS.Signals | null = null;
-            const onSignal = (sig: NodeJS.Signals) => {
-              if (got) {
-                process.off("SIGINT", onSignal);
-                process.off("SIGTERM", onSignal);
-                process.kill(process.pid, sig);
-                return;
-              }
-              got = sig;
-              ac.abort();
-            };
-            process.on("SIGINT", onSignal);
-            process.on("SIGTERM", onSignal);
-            try {
-              result = await runBmo(
-                { ...runDeps, backend: commandBackend(settings, { projectDir: project.root, settingsRoot: project.root, task: plan.task, built }), dest, signal: ac.signal },
-                plan,
-                pv.hash,
-              );
-            } catch (e) {
-              if (got) {
-                err(e instanceof Error ? e.message : "The run was cancelled.");
-                process.off("SIGINT", onSignal);
-                process.off("SIGTERM", onSignal);
-                process.kill(process.pid, got);
-                // The signal ends dp; nothing below runs.
-                await new Promise(() => {});
-              }
-              throw e;
-            } finally {
-              process.off("SIGINT", onSignal);
-              process.off("SIGTERM", onSignal);
-            }
-          } else {
-            if (!o.yesSend) die("Nothing was sent. Run the same command with --yes-send to send exactly this.");
-            result = await runBmo({ ...runDeps, backend: directBackend(settings, creds), dest }, plan, pv.hash);
-          }
-          if (result.usage)
-            err(
-              `Used ${result.usage.inputTokens ?? "?"} input and ${result.usage.outputTokens ?? "?"} output tokens${result.estCost ? `, about ${result.estCost.total.toFixed(4)} in the price's currency` : ""}.`,
-            );
-          if (result.output === "text") {
-            // Standard output: the statements shown, each with where its valid cites lead; standard error: the label and the held-back claims.
-            // Everything from the answer (and the model name the provider gives) is printed as one line each, so a
-            // terminal acts on none of it: an answer can carry escape sequences, from the model or from the code it read.
-            const a = result.answer;
-            err(
-              terminalLine(
-                `BMO · ${handoff ? "handoff" : command ? `command/${dest.model ?? "?"}` : `${dest.provider ?? "?"}/${result.model ?? dest.model ?? "?"}`} · ${citedCountText(a.counts)} · not checked by a person`,
-              ),
-            );
-            const mark = (st: (typeof a.shown)[number]): string => {
-              const marks = st.cites.filter((c) => c.ok).map(citeMark);
-              const tail = st.status === "general" ? " (general)" : st.status === "partly-cited" ? " (partly cited)" : "";
-              return `${marks.length ? ` ${marks.join(" ")}` : ""}${tail}`;
-            };
-            // A review is printed row by row, with dp's own word in it; every other answer statement by statement.
-            const rows = result.review ? reviewMarkdown(result.review, a, mark) : result.ratings ? ratingsMarkdown(result.ratings, a, mark) : null;
-            if (rows === null) for (const st of a.shown) process.stdout.write(`${terminalLine(`- ${st.text}${mark(st)}`)}\n`);
-            else if (rows) process.stdout.write(`${rows.split("\n").map(terminalLine).join("\n")}\n`);
-            for (const row of result.review?.rows ?? []) if (row.problem !== undefined) err(terminalLine(`! ${reviewRowTitle(row)}: ${row.problem}`));
-            for (const row of result.ratings?.rows ?? []) if (row.problem !== undefined) err(terminalLine(`! ${row.name}: ${row.problem}`));
-            for (const line of (result.review ?? result.ratings)?.ignored ?? []) err(terminalLine(`! ${line}`));
-            if (a.unknowns.length) process.stdout.write(`\nBMO asks:\n${a.unknowns.map((u) => terminalLine(`- ${u}`)).join("\n")}\n`);
-            if (a.heldBack.length) {
-              err(`${a.heldBack.length} claim${a.heldBack.length === 1 ? "" : "s"} without a valid citation (not shown):`);
-              for (const st of a.heldBack) {
-                const why = st.cites.find((c) => !c.ok)?.problem;
-                err(terminalLine(`  [${st.status === "bad-cite" ? "bad cite" : "no citation"}] ${st.text}${why ? ` (${why})` : ""}`));
-              }
-            }
-            if (result.proposals?.length) {
-              // propose-key-code: the rows dp checked go to standard output, the rest (with why) to standard error; nothing is pinned here.
-              // An unverified row's path and its problem hold the answer's own text.
-              const row = (e: KeyCodeEntry) => `${e.path}${e.name ? `: ${e.name}${e.line ? ` (line ${e.line})` : ""}` : ""}`;
-              const checked = result.proposals.filter((p) => p.verified);
-              const not = result.proposals.filter((p) => !p.verified);
-              if (checked.length) process.stdout.write(`\nKey code to pin (checked by dp against the code that was sent):\n${checked.map((p) => terminalLine(`- ${row(p.entry)}`)).join("\n")}\n`);
-              if (not.length) {
-                err(`${not.length} proposed key code row${not.length === 1 ? "" : "s"} dp could not check (cannot be pinned):`);
-                for (const p of not) err(terminalLine(`  ${row(p.entry)} (${p.problem ?? "not verified"})`));
-              }
-              if (checked.length) err(`Pin a row in the element's Key code section in dp serve.`);
-            }
-            if (result.imports?.length) {
-              // resolve-imports: the same two outputs. The file, the line, the import and the file it means are the code's own text, the reason is the answer's.
-              const row = (r: ImportChoice) => `${r.file}:${r.line} imports "${r.spec}"`;
-              const checked = result.imports.filter((r) => r.verified);
-              const not = result.imports.filter((r) => !r.verified);
-              if (checked.length)
-                process.stdout.write(
-                  `\nWhich file each import means (checked by dp against the code that was sent):\n${checked.map((r) => terminalLine(`- ${row(r)}: ${r.target ?? "?"} (${r.why})`)).join("\n")}\n`,
-                );
-              if (not.length) {
-                err(`${not.length} answer${not.length === 1 ? "" : "s"} about an import dp could not check:`);
-                for (const r of not) err(terminalLine(`  ${row(r)} (${r.problem ?? "not verified"})`));
-              }
-              if (checked.length) err("This is only shown: dp draws no line from it and saves nothing.");
-            }
-            if (result.summary) err(terminalLine(result.summary.notKept ?? digestWords.SUMMARY_KEPT));
-          } else if (result.output === "import-file") {
-            err(`Created a draft from BMO's answer. Review and accept its items in dp serve, then apply it.`);
-            for (const w of result.warnings) err(terminalLine(`! ${w.pointer ? `${w.pointer}: ` : ""}${w.message}`));
-            console.log(result.draftId);
-          } else if (result.output === "decision") {
-            err(`Wrote the proposed decision ${result.decision.id} (${result.decision.file}) into draft ${o.draft}.`);
-            console.log(result.decision.id);
-          }
-        } catch (e) {
-          if (e instanceof BmoInvalid) {
-            err(terminalSafe(e.message));
-            for (const x of e.errors) err(terminalLine(`- ${x.pointer ? `${x.pointer}: ` : ""}${x.message}`));
-            err(`\nTo ask again, give BMO this:\n${terminalSafe(e.pasteBack)}`);
-            process.exit(1);
-          }
-          if (e instanceof BmoError && e.programSaid) {
-            // The command backend: the first line of the program's standard error, masked and cut short (never in an HTTP answer).
-            err(e.message);
-            die(`The program said: ${terminalLine(e.programSaid)}`);
-          }
-          // The text can hold words of the server that answered.
-          if (e instanceof BmoError || e instanceof ModelError || e instanceof NotFound) die(terminalSafe(e.message));
-          throw e;
-        }
-      },
-    );
+    .action((task: string, dir: string, o: AskOptions) => askBmo(openProject(dir, o.codeRoot), dir, task, o));
 
   bmo
     .command("eval")

@@ -102,10 +102,11 @@ describe("the answers", () => {
   it("gives no text where there is no digest, and 404 for what can have none", async () => {
     const c = client();
     expect((await ok(c.get("/api/digests/payments-service"))).markdown).toBeNull();
-    for (const id of ["nope", "internet-banking-system", "atm", "database"]) {
+    // The database is a container, so the answer is not that there is none.
+    for (const [id, why] of [...["nope", "internet-banking-system", "atm"].map((x) => [x, words.noSuchPart(x)]), ["database", words.NO_CODE_PATHS]] as [string, string][]) {
       const r = await c.get(`/api/digests/${id}`);
       expect(r.status, id).toBe(404);
-      expect(r.json().detail).toBe(words.noSuchPart(id));
+      expect(r.json().detail).toBe(why);
     }
   });
 

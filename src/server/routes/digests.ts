@@ -13,7 +13,7 @@
 import type { Context, Hono } from "hono";
 import { acceptSummary, discardSummary, SummaryStale } from "../../assistant/digestKeep.js";
 import { NotFound } from "../../core/project.js";
-import { buildDigests, DigestsBusy, DigestShelf, digestStates, partMarkdown, summariesOf, type BuildOptions } from "../../import/digests.js";
+import { buildDigests, DigestsBusy, DigestShelf, digestStates, partMarkdown, summariesOf, whyNoDigest, type BuildOptions } from "../../import/digests.js";
 import { isoDay } from "../../shared/decisionAlerts.js";
 import * as words from "../../shared/digestWords.js";
 import { NEEDS_WHOLE } from "../../shared/hidingWords.js";
@@ -72,7 +72,7 @@ export function registerDigests(app: Hono, ctx: Ctx): void {
     const shelf = new DigestShelf(project);
     const [row] = (await digestStates(project, { ids: [id], shelf, signal: c.req.raw.signal, proposals: mayDecide(c) })).rows;
     seesWhole(c);
-    if (!row) throw new NotFound(words.noSuchPart(id));
+    if (!row) throw new NotFound(whyNoDigest(project, id));
     return { ...row, markdown: partMarkdown(project, id, shelf), ...summariesOf(shelf, id, mayDecide(c)) };
   };
 

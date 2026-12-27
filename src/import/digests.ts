@@ -1318,6 +1318,7 @@ function tried(what: () => unknown): string | null {
 const noPart = (idx: ReturnType<typeof buildIndex>, id: string): string => {
   return idx.elements.has(id) && ["container", "component"].includes(idx.kindOf(id)) ? words.NO_CODE_PATHS : words.noSuchPart(id);
 };
+export const whyNoDigest = (project: Project, id: string): string => noPart(buildIndex(project.workspace), id);
 
 /** The records of the parts in `chosen` that have one, from their files. */
 async function makeRecords(

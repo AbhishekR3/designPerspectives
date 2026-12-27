@@ -63,8 +63,9 @@ export const summaryHash = (state: "proposed" | "accepted", s: Summary & { at: s
     .digest("hex");
 
 /**
- * A text of BMO's as one paragraph that is nothing but text, wherever it is shown: no line of its own, no tag, no picture and no link, nothing in bold,
+ * A text of BMO's as one paragraph that is nothing but text, wherever it is shown: no line of its own, no tag, no picture, no link behind other words, nothing in bold,
  * nothing at its start that Markdown takes for a heading, a list, a quote or a block of code, and nothing that the person who accepts it cannot see.
+ * A bare web address stays: it is shown as it is.
  */
 export function plainSummary(text: string): string {
   const line = [...text.replace(UNSEEN, "")].map((c) => (ONE_LINE_BAD.test(c) ? " " : c === "<" ? "‹" : c === ">" ? "›" : c)).join("");
@@ -85,7 +86,9 @@ const cleanName = (name: string): string | null => plainSummary(name).slice(0, N
 
 const NOBODY = "?";
 const markName = (id: string): string => `summary-${stemOf(id)}`;
-const fileOf = (dir: string, id: string): string => path.join(dir, `${stemOf(id)}.summary.md`);
+/** The name of the file, in `architecture/import/digests/`. */
+export const acceptedFile = (id: string): string => `${stemOf(id)}.summary.md`;
+const fileOf = (dir: string, id: string): string => path.join(dir, acceptedFile(id));
 /** What stands above the text. The ID is that of the part, so the file of another part put under this name is none of this one. */
 const headLines = (id: string, by: string, at: string, fingerprint: string): string[] => [
   `# Summary of ${span(id)}`,

@@ -2,7 +2,7 @@
 
 import { terminalLine } from "../core/util.js";
 import * as words from "../shared/digestWords.js";
-import type { DigestBuildResult, DigestRow, DigestsResponse, GoneDigest } from "../shared/types.js";
+import type { DigestBuildResult, DigestResponse, DigestRow, DigestsResponse, DigestSummaryText, GoneDigest } from "../shared/types.js";
 
 const text = (lines: readonly string[]): string => lines.map(terminalLine).join("\n") + "\n";
 
@@ -37,7 +37,8 @@ const whyText = (why: string, said: string | undefined): string => (why && why !
 /** `said`: the reason that stands above the list, which no line repeats. */
 function rowLine(r: DigestRow, said: string | undefined): string {
   const about = r.files === null ? "" : ` (${words.counted(r.files, "file")}, built ${r.built})`;
-  return `${r.level === "c3" ? "  " : ""}${r.name} (${r.id}): ${words.STATE_LABEL[r.state]}${about}${whyText(r.why, said)}`;
+  const more = [...(r.why && r.why !== said ? [r.why] : []), ...(r.summary ? [words.summaryStands(r.summary)] : [])];
+  return `${r.level === "c3" ? "  " : ""}${r.name} (${r.id}): ${words.STATE_LABEL[r.state]}${about}${more.length ? `. ${more.join(" ")}` : ""}`;
 }
 
 export function digestStatusText(s: DigestsResponse): string {
@@ -47,5 +48,17 @@ export function digestStatusText(s: DigestsResponse): string {
     ...(s.rows.length ? [`Map: ${words.STATE_LABEL[s.map.state]}${whyText(s.map.why, s.problem)}`] : s.problem === undefined ? [words.NO_PARTS] : []),
     ...(s.gone.length ? [`${words.FILES_OF_GONE}:`, ...goneLines(s.gone)] : []),
     `${words.partsText(s.rows)}.${s.noCode ? ` ${words.count(s.noCode)} more without code paths.` : ""}`,
+  ]);
+}
+
+/** The summary that a person decides about with `dp digest accept` or `discard`: `one`, which is the proposal or, without one, the accepted one. */
+export function summaryText({ name, id, one, proposal, accepted }: Pick<DigestResponse, "name" | "id" | "proposal" | "accepted"> & { one: DigestSummaryText }, what: "accept" | "discard"): string {
+  return text([
+    `Summary of ${name} (${id}):`,
+    `  ${one.text}`,
+    words.writtenBy(proposal?.model ?? null),
+    proposal ? words.askedFor(proposal.by, proposal.at) : `${words.acceptedWords(one.by, one.at)}.`,
+    ...(one.outOfDate ? [words.SUMMARY_OLD] : []),
+    ...(what === "accept" && accepted ? [words.TAKES_PLACE] : []),
   ]);
 }
