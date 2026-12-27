@@ -1,0 +1,247 @@
+/** The order in which pieces of files are found (Wave 14b): the same twice and whatever order the files come in, ties by path and then by place, rarer words and names first, tests lower unless they are asked for, the options of `rank`, and what `enoughFor` lets through; going through the files says how many there are and what cut it, one search at a time. */
+
+import { describe, expect, it } from "vitest";
+import { queryWords } from "../../src/assistant/retrieval/query.js";
+import { bringUpToDate, enoughFor, INDEX_BYTES_MAX, INDEX_FILES_MAX, rank, type UpToDate } from "../../src/assistant/retrieval/search.js";
+import { goThrough, memoryCode, newStore, openGate, randomTexts, rankedIn, type Files } from "./retrievalFixture.js";
+
+const at = async (...a: Parameters<typeof rankedIn>): Promise<string[]> => (await rankedIn(...a)).map((r) => r.at);
+/** A function long enough to be a piece of its own, with `words` in it. */
+const fn = (name: string, words: string): string => `function ${name}() {\n${Array.from({ length: 12 }, (_, i) => `  use(step${i}, value${i}, more${i}, rest${i});\n`).join("")}  // ${words}\n}\n`;
+
+describe("the order", () => {
+  /** Files with words at random, the same for each run. */
+  const files = ((): Files => {
+    const texts = randomTexts(["order ", "import ", "payment ", "stock ", "\n", "\n\n", "function run() {\n", "}\n", "value ", "x1 "], 120, 60);
+    const kinds = ["src/a%.ts", "docs/a%.md", "tests/a%.ts", "data/a%.yaml"];
+    return Object.fromEntries(texts.map((t, i) => [kinds[i % 4]!.replace("%", String(i)), t]));
+  })();
+  const question = "how are order imports and payments stored";
+
+  it("is the same twice, in another process, and whatever order the files come in", async () => {
+    const first = await rankedIn(files, question);
+    expect(first.length).toBeGreaterThan(50);
+    expect(await rankedIn(files, question)).toEqual(first);
+    const backwards = Object.fromEntries(Object.entries(files).reverse());
+    expect(await rankedIn(backwards, question)).toEqual(first);
+  });
+
+  it("does not depend on what else the store holds, or on what was searched before", async () => {
+    const first = await rankedIn(files, question);
+    const store = newStore();
+    await rankedIn({ "old/b.ts": "order order import payment stock\n", "src/a0.ts": "order\n" }, "stock value", {}, store);
+    expect(await rankedIn(files, question, {}, store)).toEqual(first);
+  });
+
+  it("the score counts first, then the path, then the place in the file", async () => {
+    const same = fn("sameName", "zebra");
+    const files = { "b.ts": same, "a.ts": `${same}\n${same}`, "a/z.ts": same };
+    const rows = await rankedIn(files, "zebra");
+    expect(rows.map((r) => r.at)).toEqual(["a.ts:1", "a.ts:17", "a/z.ts:1", "b.ts:1"]);
+    expect(new Set(rows.map((r) => r.score)).size).toBe(1);
+  });
+
+  it("a rare word counts more than a common one, and more of the words more than one of them", async () => {
+    const files: Files = { "rare.ts": "const zebra = 1;\n", "both.ts": "const zebraOrder = 1;\n" };
+    for (let i = 0; i < 20; i++) files[`common${i}.ts`] = `const order${i} = order;\n`;
+    const found = await at(files, "zebra order");
+    expect(found.slice(0, 2)).toEqual(["both.ts:1", "rare.ts:1"]);
+  });
+
+  it("a word in the name of a definition or in the path counts more than one in the text", async () => {
+    const files = { "a.ts": fn("other", "zebra"), "b.ts": fn("zebra", "other"), "c.ts": fn("other", "nothing"), "zebra/d.ts": fn("other", "nothing") };
+    const found = await at(files, "zebra");
+    expect(found).toHaveLength(3);
+    expect(found[found.length - 1]).toBe("a.ts:1");
+    expect(found).toContain("zebra/d.ts:1");
+  });
+
+  it("nothing is found for a question with no words, in no files, or with words that are nowhere", async () => {
+    expect(await at({ "a.ts": "order\n" }, "how does it work")).toEqual([]);
+    expect(await at({}, "order")).toEqual([]);
+    expect(await at({ "a.ts": "order\n" }, "zebra")).toEqual([]);
+  });
+
+  it("the words a piece has are told as the question says them", async () => {
+    const [first] = await rankedIn({ "a.ts": "function parseOrder() {}\n" }, "Where do we Parse Order?");
+    expect(first!.said).toEqual(["parse", "order", "parse order"]);
+  });
+});
+
+describe("tests and samples", () => {
+  const files = { "tests/orders.ts": "zebra order\n", "z/orders.ts": "zebra order\n" };
+  it("count less than the code they are about, though their path comes first", async () => {
+    expect(await at(files, "zebra order")).toEqual(["z/orders.ts:1", "tests/orders.ts:1"]);
+  });
+  it("count the same when the question asks for them", async () => {
+    for (const q of ["zebra order tests", "test zebra order", "zebra order example"]) {
+      const rows = await rankedIn(files, q);
+      expect(
+        rows.map((r) => r.at),
+        q,
+      ).toEqual(["tests/orders.ts:1", "z/orders.ts:1"]);
+      expect(rows[0]!.score, q).toBeGreaterThanOrEqual(rows[1]!.score);
+    }
+  });
+  it("count less even where they say more of the word", async () => {
+    expect(await at({ "tests/a.ts": "zebra\nzebra\nzebra\n", "z.ts": "zebra\n" }, "zebra")).toEqual(["z.ts:1", "tests/a.ts:1"]);
+  });
+});
+
+describe("the options", () => {
+  const files = {
+    "src/a.ts": [1, 2, 3, 4].map((i) => fn(`zebra${"abcd"[i - 1]}`, "zebra")).join("\n"),
+    "src/b.ts": fn("b", "zebra"),
+    "docs/c.md": "zebra\n",
+    "conf/d.yaml": "zebra: 1\n",
+  };
+
+  it("limit and perFile leave out what is lower, and change no order", async () => {
+    const all = await at(files, "zebra");
+    expect(all).toHaveLength(7);
+    expect(await at(files, "zebra", { limit: 3 })).toEqual(all.slice(0, 3));
+    const two = await at(files, "zebra", { perFile: 2 });
+    expect(two).toEqual(all.filter((a) => !a.startsWith("src/a.ts") || all.filter((b) => b.startsWith("src/a.ts")).indexOf(a) < 2));
+    expect(await at(files, "zebra", { perFile: 1, limit: 2 })).toEqual((await at(files, "zebra", { perFile: 1 })).slice(0, 2));
+    expect(await at(files, "zebra", { limit: 0 })).toEqual([]);
+  });
+
+  it("classes: only those compete, and the figures are of them alone", async () => {
+    const only = await rankedIn(files, "zebra", { classes: new Set(["code"]) });
+    expect(only.map((r) => r.at.split(":")[0]).sort()).toEqual(["src/a.ts", "src/a.ts", "src/a.ts", "src/a.ts", "src/b.ts"]);
+    const { "docs/c.md": _doc, "conf/d.yaml": _data, ...code } = files;
+    expect(only).toEqual(await rankedIn(code, "zebra"));
+  });
+
+  it("enough: what a piece must have to count, after the figures are made", async () => {
+    const q = "zebra order";
+    const both = { "a.ts": "zebra\n", "b.ts": "zebra order\n", "c.ts": "order\n" };
+    const some = await rankedIn(both, q, { enough: (found) => found.length >= 2 });
+    expect(some).toEqual((await rankedIn(both, q)).filter((r) => r.at === "b.ts:1"));
+  });
+});
+
+describe("enoughFor: what may be sent without anyone having asked for the file", () => {
+  const enough = async (text: string, question: string): Promise<boolean> => {
+    const words = queryWords(question);
+    return (await at({ "a.ts": text }, question, { enough: enoughFor(words) })).length > 0;
+  };
+  it("a name as it was typed, or two different words that say something", async () => {
+    expect(await enough("function parseOrder() {}\n", "where is parseOrder")).toBe(true);
+    expect(await enough("parse the order\n", "parse and order")).toBe(true);
+    expect(await enough("payment for an order\n", "orders of a payment")).toBe(true);
+  });
+  it("not one word, twice either, nor words of dp or of any code, nor two words that are one pair", async () => {
+    expect(await enough("order order orders\n", "which orders are there")).toBe(false);
+    expect(await enough("the container file and the component\n", "which container file has the component")).toBe(false);
+    expect(await enough("order container\n", "order container")).toBe(false);
+    expect(await enough("const parseorder = 1;\n", "parse order")).toBe(false);
+  });
+});
+
+describe("going through the files", () => {
+  it("counts what the gate allows, and is not cut when it reads all of it", async () => {
+    const files = { "a.ts": "order\n", "b.ts": "order\n", "closed.ts": "order\n", "c.lock": "order\n", "gone.ts": "order\n" };
+    const code = memoryCode(files);
+    const r = await goThrough(newStore(), { ...code, read: (p) => (p === "gone.ts" ? null : code.read(p)) }, openGate({ allows: (p) => p !== "closed.ts" }));
+    expect([r.searched, r.total, r.counted, [...r.cuts]]).toEqual([3, 3, true, []]);
+    expect(r.docs.map((d) => d.id)).toEqual(["a.ts", "b.ts"]);
+  });
+
+  it("a path that is not clean, or leads out of the folder, is never read", async () => {
+    const asked: string[] = [];
+    const paths = ["../a.ts", "/etc/a.ts", "./a.ts", "a/../b.ts", "a\\b.ts", "ok.ts"];
+    const code = { ...memoryCode({}), read: (p: string) => (asked.push(p), "order\n") };
+    const r = await goThrough(newStore(), code, openGate(), {}, paths);
+    expect([asked, r.total]).toEqual([["ok.ts"], 1]);
+  });
+
+  it("stops at the number of files a search reads, code first, and says how many there are", async () => {
+    const files = new Map([["README.md", "order\n"]]);
+    for (let i = 0; i < INDEX_FILES_MAX; i++) files.set(`src/f${i}.ts`, "x\n");
+    const r = await goThrough(newStore(), memoryCode(files));
+    expect([r.searched, r.total, r.counted, [...r.cuts]]).toEqual([INDEX_FILES_MAX, INDEX_FILES_MAX + 1, true, ["files"]]);
+    expect(r.docs.some((d) => d.id === "README.md")).toBe(false);
+    files.delete("README.md");
+    expect([...(await goThrough(newStore(), memoryCode(files))).cuts]).toEqual([]);
+  });
+
+  it("stops at the amount of text a search reads, and says how many there are", async () => {
+    const mb = "x ".repeat(400_000);
+    const files = new Map(Array.from({ length: 90 }, (_, i) => [`f${i}.ts`, mb]));
+    const r = await goThrough(newStore(), memoryCode(files));
+    expect([...r.cuts]).toEqual(["bytes"]);
+    expect(r.searched).toBe(Math.floor(INDEX_BYTES_MAX / mb.length));
+    expect([r.total, r.counted]).toEqual([90, true]);
+  });
+
+  it("goes through one search at a time, and each gets all of its files", async () => {
+    const store = newStore();
+    const files = new Map(Array.from({ length: 300 }, (_, i) => [`f${i}.ts`, `order ${i}\n`]));
+    const gate = openGate();
+    const all = await Promise.all([1, 2, 3].map(() => goThrough(store, memoryCode(files), gate)));
+    for (const r of all) expect([r.searched, r.docs.length, r.cuts.size]).toEqual([300, 300, 0]);
+    expect(gate.masked).toHaveLength(300); // none of them was made twice
+  });
+
+  describe("searches of several projects", () => {
+    /** Goes through `n` files that nobody has read yet and notes each in `log`. The clock runs fast, so that the search gives way to others after each file. */
+    const start = (log: string[], name: string, n: number, budgetMs: number | null = null, hold = 0, store = newStore()): Promise<UpToDate> => {
+      const files = memoryCode(new Map(Array.from({ length: n }, (_, i) => [`f${i}.ts`, `order ${i}\n`])));
+      const gate = openGate({
+        mask: (_p, text) => {
+          log.push(name);
+          for (const end = performance.now() + hold; performance.now() < end;);
+          return text;
+        },
+      });
+      return bringUpToDate(store, files, gate, files.files(), { budgetMs, ...(budgetMs === null ? { now: () => performance.now() * 1_000 } : {}) });
+    };
+
+    it("make their entries one after the other, in the order they came", async () => {
+      const log: string[] = [];
+      const all = await Promise.all(["a", "b", "c"].map((name) => start(log, name, 20)));
+      expect(log.join("")).toBe("a".repeat(20) + "b".repeat(20) + "c".repeat(20));
+      expect(all.map((r) => r.docs.length)).toEqual([20, 20, 20]);
+    });
+
+    it("one whose project is removed while it waits reads nothing more, and gives its turn to the next", async () => {
+      const log: string[] = [];
+      const removed = newStore();
+      const all = [start(log, "a", 20), start(log, "b", 20, null, 0, removed), start(log, "c", 20)];
+      removed.close();
+      const [a, b, c] = await Promise.allSettled(all);
+      expect([a!.status, b!.status, c!.status]).toEqual(["fulfilled", "rejected", "fulfilled"]);
+      expect(log.join("")).toBe("a".repeat(20) + "c".repeat(20));
+    });
+
+    it("one whose time is up before its turn came says so, and the one behind it still gets its turn", async () => {
+      const log: string[] = [];
+      let first = true;
+      const long = start(log, "a", 60, null, 5).finally(() => (first = false));
+      const short = await start(log, "b", 3, 40);
+      expect([short.searched, short.total, [...short.cuts], first]).toEqual([0, 3, ["time"], true]);
+      const last = start(log, "c", 3);
+      expect((await long).docs).toHaveLength(60);
+      expect((await last).docs).toHaveLength(3);
+      expect(log).toEqual([...Array<string>(60).fill("a"), "c", "c", "c"]);
+    });
+  });
+
+  it("a search of someone who is gone stops, and the next one gets its turn", async () => {
+    const files = memoryCode(new Map(Array.from({ length: 50 }, (_, i) => [`f${i}.ts`, `order ${i}\n`])));
+    const store = newStore();
+    const gone = new AbortController();
+    const gate = openGate({
+      mask: (_p, t) => {
+        gone.abort();
+        return t;
+      },
+    });
+    await expect(bringUpToDate(store, files, gate, files.files(), { budgetMs: null, signal: gone.signal })).rejects.toThrow();
+    expect(gate.masked).toHaveLength(1);
+    const next = await goThrough(store, files);
+    expect(next.docs).toHaveLength(50);
+    expect(rank(store, next.docs, queryWords("order"), { limit: 100 })).toHaveLength(50);
+  });
+});

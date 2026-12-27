@@ -127,9 +127,9 @@ describe("--code and --code-root", () => {
   });
 });
 
-describe("the model search is unchanged", () => {
-  it("dp find without --code still prints hits and a --json of {query, hits}", () => {
+describe("the search without --code", () => {
+  it("prints a --json of {query, hits, files}: the model first, then what is in files", () => {
     const dir = project();
-    expect(Object.keys(JSON.parse(dp("find", "payments", "--json", "--path", dir).stdout))).toEqual(["query", "hits"]);
+    expect(Object.keys(JSON.parse(dp("find", "payments", "--json", "--path", dir).stdout))).toEqual(["query", "hits", "files"]);
   });
 });
