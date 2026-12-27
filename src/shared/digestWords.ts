@@ -63,7 +63,7 @@ export function changedText(c: DigestChange): string {
     ...(c.facts ? ["The last code scan says something else about it."] : []),
     ...(c.reader ? ["Another version of dp made it."] : []),
     ...(c.inside ? [`${counted(c.inside, "part")} inside ${c.inside === 1 ? "is" : "are"} out of date.`] : []),
-    ...(c.missing ? [`${counted(c.missing, "part")} inside ${c.missing === 1 ? "has" : "have"} no digest.`] : []),
+    ...(c.missing ? [`${counted(c.missing, "part")} inside ${c.missing === 1 ? "has" : "have"} no digest that dp can read.`] : []),
   ].join(" ");
 }
 
