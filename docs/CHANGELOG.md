@@ -5,32 +5,32 @@ This file follows [Semantic Versioning](https://semver.org). Every version is `#
 ## [0.12.0] - December - 26 - 2026
 
 ### Added
-- **The Characteristics page** (MOD-14): for each part of the system, how good it needs to be, how good it is today, and the gap between the two, in stars. The table is for one part or for the whole model, biggest gap first, with search, sort, CSV and Markdown.
-- Compare any two versions on that page: main, a draft or a git version, also two drafts with each other. ▲ and ▼ mark what changed (MOD-14, DRF-04).
+- **The Characteristics page** (MOD-14): for each part of the system, how good it needs to be, how good it is today, and the gap between the two, in stars. There is a table for one system or container, and one for the whole model with the biggest gap first, search and sort. Each can be saved as CSV or copied as Markdown.
+- Compare any two versions on that page: main, a draft or a git version, also two drafts with each other. ▲ and ▼ mark stars that went up or down (MOD-14, DRF-04).
 - A decision can say which characteristics it should make better or worse, and the table shows it beside the stars (REC-04).
 - Vitality figures under the table: how many parts are rated, how old the ratings and decisions are, and what needs a look. Each figure says how it is worked out, and there is no single score (MOD-14).
 - The gap as a colour overlay, and hints for six characteristics from the coupling figures (MOD-14, COD-12).
 - Two new checks: too many driving characteristics on one part, and an expected impact that dp cannot use (MOD-20).
 - A characteristic can be marked as a quality and can say how it is measured. New projects start with Extensibility too (MOD-14).
-- **BMO reviews one part of a design** (COD-18): whether a common problem is there, whether the accepted decisions are followed, and how many stars it would give. Each answer about a problem or a decision has dp's own result beside it, and its reasons are checked. Nothing goes into the project until you take a row over. This needs an LLM or your own agent.
-- **Is a decision followed?** A decision can name one of dp's rules in its Compliance section. dp then says "Possibly violated" where the model breaks it. No LLM is needed (REC-04, MOD-20).
+- **BMO reviews one part of a design** (COD-18): whether a common problem is there, whether the accepted decisions are followed, and how many stars it would give. dp checks that the reasons point to something real, not that they are right, and shows its own result beside a problem or a decision where it has a check for it. Nothing goes into the model or the checklist until you take a row over. This needs an LLM or your own agent.
+- **Is a decision followed?** An accepted decision can name one of dp's rules in its Compliance section. dp then says "Possibly violated" where the model breaks it. No LLM is needed (REC-04, MOD-20).
 - Accepted decisions can be rows of a design review (REC-05).
 - `dp bmo run` has the tasks `antipattern-review`, `check-decisions` and `propose-ratings`, with `--entries` and `--decisions` (COD-18).
 - **Update a draft from main** (DRF-01): when main moved on while you worked in a draft, dp shows one row for each thing that both changed. You take main's, the draft's or, where dp does not have to guess, both.
-- **Commit from dp** (DRF-07): **Commit…** on the History page and `dp commit` record the model in git, with a message that lists what changed. Only `architecture/` goes in. dp can also commit each time a draft is applied; this is off by default.
-- **Push from dp** (DRF-07): **Push…** on the History page and `dp push` send the commits to the project's remote, once its address was accepted on the computer that runs dp. dp never forces and never pulls.
-- A project can have a git history of its own, in **New project** or with `dp init --own-history` (DRF-07, HUB-01).
-- Each project of a hub can have its own code folder, in **New project** or under **Settings…** on its card (HUB-04).
+- **Commit from dp** (DRF-07): **Commit…** on the History page and `dp commit` record the model in git, with a message that lists what changed. A commit holds all changes in `architecture/`, also other people's, and nothing else. The programs that a repository names, such as hooks, run only after one OK on the computer that runs dp. dp can also commit each time a draft is applied; this is off by default.
+- **Push from dp** (DRF-07): **Push…** on the History page and `dp push` send the commits of the branch to the project's remote, also those that are not about the architecture; dp says how many those are first. Somebody with the permission `credentials` or `hub.admin` accepts the address once. dp never forces and never pulls.
+- A project can have a git history of its own, in **New project** or with `dp init --own-history`, when its folder is not in a git repository already (DRF-07, HUB-01).
+- Each project of a hub can have its own code folder, in **New project** or under **Settings…** on its card. A folder outside the hub is confirmed once on the computer that runs dp, in the browser there or with `dp serve --hub HUB --accept-code-folders` (HUB-04).
 - The permissions `commit` and `push`. The Architect of the presets holds both (SEC-04).
-- A saved git token belongs to one host, and dp gives it to no other. **Test** works for it (SEC-06).
+- A saved git token belongs to one host, and dp gives it to no other. **Test** tries it at the remote it was chosen for (SEC-06).
 - **What a role cannot see** (SEC-04): a role can have a "Cannot see" list of tags. dp leaves the parts with such a tag out of everything it sends to people with that role: diagrams, lists, totals, older versions, drafts, downloads and BMO's prompts. It needs sign-in. It is not secrecy: whoever has the repository can read every file, and dp leaves out parts, not words.
 - `--as ROLE` on `dp export csv`, `dp context` and `dp bmo run`, as on `dp export html`: the output holds what that role sees (SEC-04).
-- A small symbol says who can see a thing: Anyone, Only some or Only you (SEC-08).
+- With sign-in on, a small symbol says who can see a thing: Anyone, Only some or Only you (SEC-08).
 - **Three more lenses are built in:** DevOps, Security and Business (MOD-13).
-- The demo has needed stars, a decision that names a rule, a BMO review with its reply, and an example of two people with different views. Its tour has stops 29 to 34.
+- The demo has needed stars, a decision that names a rule, a BMO review with its reply, and an example of two people with different views. Its tour has six new stops, 29 to 34.
 
 ### Fixed
-- Text that you typed in a text field is saved when the browser's Back leaves the page (CAN-11).
+- Text that you typed in most text fields is saved when the browser's Back leaves the page (CAN-11).
 - When one of main's files cannot be written, dp puts the others back (DRF-01).
 - dp notices when another program writes the model while dp reads it, and no longer writes over that change.
 - An apply writes a decision file that dp could not read before and that was repaired. It was skipped without a word (REC-04).
@@ -39,20 +39,20 @@ This file follows [Semantic Versioning](https://semver.org). Every version is `#
 - Saving the list of characteristics keeps the fields that dp does not know, and a characteristic that a lens starts on can be renamed (MOD-14).
 
 ### Changed
-- **Undoing the apply of a draft brings everything back** (DRF-01): the draft, the code files that nobody changed since and the deleted comments, not only the model. For this dp keeps copies of the last 5 applies in `.dp/trash/`, outside git, for about 30 days. They can hold old code files, so treat the folder like your code. Undo and redo of an apply need the permission `draft.apply` as well as `edit`.
+- **Undoing the apply of a draft brings back more than the model** (DRF-01): the draft, the code files that nobody changed since and the deleted comments, as long as dp keeps running. For this dp keeps copies of the last 5 applies in `.dp/trash/`, outside git, for about 30 days. They can hold old code files, so treat the folder like your code. Undo and redo of an apply need the permission `draft.apply` as well as `edit`.
 - **A "Cannot see" list that you saved before counts from now on.** Until this version dp stored it and hid nothing (SEC-04).
 - While a role has such a list, `dp export html`, `dp export csv`, `dp context` and `dp bmo run` need `--as ROLE`, for everyone. A clone or a CI job runs `dp roles accept` first (SEC-04).
-- A role with such a list can no longer manage people, commit, push, import code or use System Testing. If a project's only manager has one, `dp users` or `dp roles` gets a manager back (SEC-04).
-- **Roles that were saved before have neither `commit` nor `push`.** Somebody who may manage people adds them on the Roles tab. An older dp refuses a role file that names them (SEC-04).
+- A role with such a list can no longer manage people, commit, push, import code, use System Testing or change BMO's settings. If a project's only manager has one, give somebody a role without a list with `dp users role`, or take the list out of `architecture/roles.json` and run `dp roles accept` (SEC-04).
+- **Roles that were saved before have neither `commit` nor `push`.** Somebody who may manage people adds them on the Roles tab. Once a project's roles name them, an older dp cannot use its roles: with sign-in on, nobody can open the project there (SEC-04).
 - A git token that was saved before has to be typed again once, with its host. An older dp cannot use a token with a host, nor a backup that holds one (SEC-06).
 - **Do not mix older versions with 0.12.0 in a project that uses needed stars.** An older dp drops them, and who set them, when you edit ratings there (MOD-14).
-- dp stores who last set the stars of a rating, and the day. It shows this only in the details of the row (MOD-14).
+- dp stores who last set the stars of a rating, and the day. The page shows it only in the details of the row, but it is in the model file, so also in git and in a static export (MOD-14).
 - The change list and `dp diff` show ratings in words (MOD-14).
 - `dp check --strict` and `--fail-on warn` can fail on one of the two new checks. A project can switch each off (MOD-20).
 - An accepted decision whose Compliance section already holds the ID of a rule can now read "Possibly violated" (REC-04).
 - The list of characteristics takes at most 200 entries. A new name is one line of at most 80 characters, and differs from the others by more than capital letters (MOD-14).
 - A command on one project of a hub, such as `dp check`, reads the code folder that `hub.json` names, and says so. `--code-root` overrides it (HUB-04).
-- Removing a project together with its files deletes its git history too, when dp made it and it holds nothing but the model. The dialog says how many commits go, and how many of them were never pushed (HUB-05).
+- Removing a project together with its files also deletes a git history that dp made and that holds nothing but the model. A folder that dp made inside the hub goes whole, as before, with any git history in it. The dialog says how many commits go, and how many of them were never pushed (HUB-05).
 
 ## [0.11.0] - December - 24 - 2026
 
