@@ -12,7 +12,7 @@
  *                                                     ties broken by id ascending. An empty or stopword-only query gives [].
  */
 
-import { STOPWORDS } from "./nameWords.js";
+import { foldAccents, STOPWORDS } from "./nameWords.js";
 
 export interface IndexField {
   name: string;
@@ -55,10 +55,7 @@ function trimJoins(word: string): string {
 }
 
 export function tokenize(text: string): string[] {
-  const folded = text
-    .normalize("NFKD")
-    .replace(/\p{M}+/gu, "")
-    .toLowerCase();
+  const folded = foldAccents(text).toLowerCase();
   const out: string[] = [];
   for (const raw of folded.split(/[^\p{L}\p{N}_-]+/u)) {
     const word = trimJoins(raw);

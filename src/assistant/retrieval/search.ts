@@ -14,30 +14,35 @@
  *
  * **Order**: the score, then the path, then the place in the file. The same files and the same question give the same bytes.
  *
- * **Work.** Making the index of a large folder takes seconds, so it is done in slices that let the server answer others, one search at a
- * time for the whole process. With a budget (a GET) it stops in time and says how far it came, and the next search goes on from there;
- * without one it goes to the end, so that a prompt never depends on how fast the computer was.
+ * **Work.** Making the index of a large folder takes seconds, so it is done in slices that let the server answer others, by one search at a
+ * time for the whole process, and only a few searches run at once. With a budget (a GET) a search makes no more entries when that time is
+ * used up and says how far it came, and the next one goes on from there: going through what is there already takes nothing from the
+ * budget, or a slow disk would never get past it. Without a budget it goes to the end, so that a prompt never depends on how fast the
+ * computer was.
  */
 
 import { cleanRel, readFiles, type CodeGate, type CodeSource } from "../../core/codeFiles.js";
 import { CodeWords } from "../../core/nameWords.js";
 import { withRealpathMemo } from "../../core/util.js";
 import { K1 } from "../../core/wordIndex.js";
-import { chunksOf } from "./chunks.js";
+import { chunksOf, cutLine } from "./chunks.js";
 import { inReadingOrder, type FileClass } from "./files.js";
 import type { QueryWord } from "./query.js";
-import { SearchStopped, trimMemory, type Entry, type WordStore } from "./store.js";
+import { SEARCH_MAX_BYTES, SearchStopped, trimMemory, type Entry, type WordStore } from "./store.js";
 
-/** At most this much of a folder is searched, in reading order (files.ts). */
+/** At most this much of a folder is searched, in reading order (files.ts), and with what its words take in memory at most `SEARCH_MAX_BYTES`. */
 export const INDEX_FILES_MAX = 10_000;
 export const INDEX_BYTES_MAX = 64 * 1024 * 1024;
-/** How long a search that a page asked for may work on the index, and how long it may count what is left after that. */
+/** How long a search that a page asked for may make entries, and how long it may count what is left after that. */
 export const FIND_BUDGET_MS = 2_000;
 const COUNT_MS = 200;
-/** Files judged and read in one go, and how long the server may be held by one slice of work. */
+/** Paths judged, and files read, in one go, and how long the server may be held by one slice of work. */
+const BATCH_PATHS = 2_000;
 const BATCH_FILES = 256;
 const BATCH_BYTES = 4 * 1024 * 1024;
 const SLICE_MS = 15;
+/** Searches at work at one time in the whole process: each holds the texts of a batch. */
+const SEARCHES_AT_ONCE = 4;
 
 /** Something that is searched: a file of the code folder, or an attached file. */
 export interface SearchDoc {
@@ -51,7 +56,8 @@ export interface SearchDoc {
   key: string;
 }
 
-export type IndexCut = "files" | "bytes" | "time";
+/** `list`: the folder has more files than dp lists. `words`: their words take too much memory. */
+export type IndexCut = "list" | "files" | "bytes" | "words" | "time";
 
 export interface UpToDate {
   docs: SearchDoc[];
@@ -63,54 +69,135 @@ export interface UpToDate {
 }
 
 export interface WorkOptions {
-  /** Milliseconds, or null: as long as it takes. */
+  /** Milliseconds for making entries, or null: as long as it takes. */
   budgetMs: number | null;
   now?: () => number;
   /** The one who asked is gone. */
   signal?: AbortSignal | undefined;
 }
 
-// ------------------------------------------------------------------ one at a time
+// ------------------------------------------------------------------ taking turns
 
-let working = false;
-const waiting: (() => void)[] = [];
-
-/** The turn to make index entries, or null when it did not come within `ms`. */
-function turn(ms: number | null): Promise<(() => void) | null> {
-  const done = (): void => {
-    const next = waiting.shift();
-    if (next) next();
-    else working = false;
-  };
-  if (!working) {
-    working = true;
-    return Promise.resolve(done);
+/** So many at a time; the others wait in the order they came. */
+class Places {
+  #free: number;
+  readonly #waiting: (() => void)[] = [];
+  constructor(n: number) {
+    this.#free = n;
   }
-  return new Promise((resolve) => {
-    const mine = (): void => {
-      clearTimeout(timer);
-      resolve(done);
+
+  /** A place, to be given back by calling what comes, or null when there was none within `ms`. */
+  take(ms: number): Promise<(() => void) | null> {
+    let given = false;
+    const back = (): void => {
+      if (given) return;
+      given = true;
+      const next = this.#waiting.shift();
+      if (next) next();
+      else this.#free++;
     };
-    const late = (): void => {
-      waiting.splice(waiting.indexOf(mine), 1);
-      resolve(null);
-    };
-    waiting.push(mine);
-    const timer = ms === null ? undefined : setTimeout(late, Math.max(0, ms));
-  });
+    if (this.#free) {
+      this.#free--;
+      return Promise.resolve(back);
+    }
+    return new Promise((resolve) => {
+      const mine = (): void => {
+        clearTimeout(timer);
+        resolve(back);
+      };
+      const late = (): void => {
+        this.#waiting.splice(this.#waiting.indexOf(mine), 1);
+        resolve(null);
+      };
+      this.#waiting.push(mine);
+      const timer = ms === Infinity ? undefined : setTimeout(late, Math.max(0, ms));
+    });
+  }
 }
 
-const breathe = (): Promise<void> => new Promise((r) => setImmediate(r));
+const searches = new Places(SEARCHES_AT_ONCE);
+const makers = new Places(1);
+
+/** One search at work on a store: its turn to make entries, its time for that, and the memory its files take. */
+export class Work {
+  readonly #now: () => number;
+  /** Milliseconds left for making entries. */
+  #left: number;
+  #turn: (() => void) | null = null;
+  #sliceEnd: number;
+  #bytes = 0;
+  /** The words of the files it went through, marked by their numbers. */
+  #seen = new Uint8Array(0);
+
+  constructor(
+    readonly store: WordStore,
+    private readonly o: WorkOptions,
+  ) {
+    this.#now = o.now ?? (() => performance.now());
+    this.#left = o.budgetMs ?? Infinity;
+    this.#sliceEnd = this.#now() + SLICE_MS;
+  }
+
+  /** Throws when nobody waits for the search any more. */
+  check(): void {
+    this.store.check();
+    if (this.o.signal?.aborted) throw new SearchStopped("The one who asked is gone.");
+  }
+
+  /** The entry of a text, made when the store has none, or null when the time for making some is used up. */
+  async entry(key: string, file: string, text: string, mask: (text: string) => string | null): Promise<Entry | null> {
+    this.check();
+    const had = this.store.get(key, file, text);
+    if (had || this.#left <= 0) return had;
+    const start = this.#now();
+    this.#turn ??= await makers.take(this.#left);
+    this.check();
+    // Someone else may have made it while this one waited.
+    const entry = this.store.get(key, file, text) ?? (this.#turn ? this.store.add(key, file, text, mask) : null);
+    this.#left = this.#turn ? this.#left - (this.#now() - start) : 0;
+    return entry;
+  }
+
+  /** Counts an entry in. False: with it the search would take too much memory. */
+  fits(entry: Entry): boolean {
+    if (this.#seen.length < this.store.words.length) {
+      const more = new Uint8Array(2 * this.store.words.length);
+      more.set(this.#seen);
+      this.#seen = more;
+    }
+    this.#bytes += this.store.cost(entry, this.#seen);
+    return this.#bytes <= SEARCH_MAX_BYTES;
+  }
+
+  /** Lets the server answer others when this slice was long enough. */
+  async breathe(): Promise<void> {
+    if (this.#now() <= this.#sliceEnd) return;
+    await new Promise((r) => setImmediate(r));
+    this.#sliceEnd = this.#now() + SLICE_MS;
+  }
+
+  end(): void {
+    this.#turn?.();
+    this.#turn = null;
+    this.store.rest();
+  }
+}
 
 /**
- * The entries of the files at `paths` that the gate allows, made where they are missing. `paths` are of the version as the person sees it.
- * The caller holds the store (`using`).
+ * The entries of the files at `paths` that the gate allows, made where they are missing. `paths` are of the version as the person sees it;
+ * `more`: there are others that were not listed. The caller holds the store (`using`), and ends the work it gives.
  */
-export async function bringUpToDate(store: WordStore, source: CodeSource, gate: CodeGate, paths: readonly string[], o: WorkOptions): Promise<UpToDate> {
-  const now = o.now ?? (() => performance.now());
-  const start = now();
-  const left = (): number => (o.budgetMs === null ? Infinity : o.budgetMs - (now() - start));
-  const files = inReadingOrder(paths);
+export async function bringUpToDate(store: WordStore, source: CodeSource, gate: CodeGate, paths: readonly string[], o: WorkOptions & { more?: boolean }, work?: Work): Promise<UpToDate> {
+  const mine = work ?? new Work(store, o);
+  try {
+    return await goThrough(mine, source, gate, inReadingOrder(paths), !!o.more, o.now ?? (() => performance.now()));
+  } finally {
+    if (!work) mine.end();
+  }
+}
+
+async function goThrough(work: Work, source: CodeSource, gate: CodeGate, files: { path: string; cls: FileClass }[], more: boolean, now: () => number): Promise<UpToDate> {
+  const { store } = work;
   const allowed = (rel: string): boolean => cleanRel(rel) === rel && gate.allows(rel);
   const docs: SearchDoc[] = [];
   const cuts = new Set<IndexCut>();
@@ -120,67 +207,51 @@ export async function bringUpToDate(store: WordStore, source: CodeSource, gate: 
   let bytes = 0;
   /** Gated, not read yet: a batch ends early when its texts are many bytes. */
   let queue: { path: string; cls: FileClass }[] = [];
-  let done: (() => void) | null = null;
-  let sliceEnd = now() + SLICE_MS;
   store.load();
-  try {
-    while ((queue.length || at < files.length) && !cuts.size) {
-      const texts = withRealpathMemo(() => {
-        // The gate again for what waits: it is asked in the same breath as the file is read.
-        queue = queue.filter((f) => allowed(f.path));
-        while (at < files.length && queue.length < BATCH_FILES && total < INDEX_FILES_MAX) {
-          const f = files[at++]!;
-          if (!allowed(f.path)) continue;
-          total++;
-          queue.push(f);
-        }
-        const got: { path: string; cls: FileClass; text: string | null }[] = [];
-        const room = INDEX_BYTES_MAX - bytes;
-        for (const [path, text] of readFiles(
-          source,
-          queue.map((f) => f.path),
-          Math.min(BATCH_BYTES, room),
-        )) {
-          got.push({ path, cls: queue[got.length]!.cls, text });
-          if (text !== null) bytes += Buffer.byteLength(text, "utf-8");
-        }
-        if (!got.length && queue.length) cuts.add("bytes");
-        return got;
-      });
-      queue = queue.slice(texts.length);
-      if (!texts.length && total >= INDEX_FILES_MAX && at < files.length) cuts.add("files");
-      for (const f of texts) {
-        store.check();
-        if (o.signal?.aborted) throw new SearchStopped("The one who asked is gone.");
-        if (f.text === null) {
-          searched++;
+  while ((queue.length || at < files.length) && !cuts.size) {
+    const texts = withRealpathMemo(() => {
+      // The gate again for what waits: it is asked in the same breath as the file is read.
+      queue = queue.filter((f) => allowed(f.path));
+      for (const end = at + BATCH_PATHS; at < Math.min(end, files.length) && queue.length < BATCH_FILES && total < INDEX_FILES_MAX; at++) {
+        if (!allowed(files[at]!.path)) continue;
+        total++;
+        queue.push(files[at]!);
+      }
+      const got: { path: string; cls: FileClass; text: string | null }[] = [];
+      const read = readFiles(
+        source,
+        queue.map((f) => f.path),
+        Math.min(BATCH_BYTES, INDEX_BYTES_MAX - bytes),
+      );
+      for (const [path, text] of read) {
+        got.push({ path, cls: queue[got.length]!.cls, text });
+        if (text !== null) bytes += Buffer.byteLength(text, "utf-8");
+      }
+      if (!got.length && queue.length) cuts.add("bytes");
+      return got;
+    });
+    queue = queue.slice(texts.length);
+    if (!texts.length && total >= INDEX_FILES_MAX && at < files.length) cuts.add("files");
+    for (const f of texts) {
+      if (f.text !== null) {
+        const key = store.keyOf(f.path, f.text);
+        const entry = await work.entry(key, f.path, f.text, (t) => gate.mask(f.path, t));
+        if (!entry) {
+          cuts.add("time");
           continue;
         }
-        const key = store.keyOf(f.path, f.text);
-        let entry = store.get(key, f.path, f.text);
-        if (!entry && !cuts.has("time")) {
-          done ??= await turn(o.budgetMs === null ? null : left());
-          store.check();
-          // Someone else may have made it while this search waited.
-          entry = store.get(key, f.path, f.text) ?? (done && left() > 0 ? store.add(key, f.path, f.text, (t) => gate.mask(f.path, t)) : null);
+        if (!work.fits(entry)) {
+          cuts.add("words");
+          break;
         }
-        if (entry) {
-          searched++;
-          docs.push({ id: f.path, name: f.path, cls: f.cls, entry, key });
-        }
-        if (!entry || left() <= 0) cuts.add("time");
-        if (now() > sliceEnd) {
-          await breathe();
-          sliceEnd = now() + SLICE_MS;
-        }
+        docs.push({ id: f.path, name: f.path, cls: f.cls, entry, key });
       }
+      searched++;
+      await work.breathe();
     }
-  } finally {
-    done?.();
-    store.rest();
+    work.check();
+    await work.breathe();
   }
-  // The time was up with the last file: nothing is left out.
-  if (!queue.length && at >= files.length && searched === total) cuts.delete("time");
   // What a cut left out is counted, as far as that is quick: "of at least" says that it was not.
   let counted = true;
   if (cuts.size) {
@@ -188,20 +259,32 @@ export async function bringUpToDate(store: WordStore, source: CodeSource, gate: 
     withRealpathMemo(() => {
       while (at < files.length && (counted = now() < end)) if (allowed(files[at++]!.path)) total++;
     });
+    // Every file behind the last one is closed: nothing is left out.
+    if (counted && searched === total) cuts.clear();
   }
-  return { docs, searched, total, counted, cuts };
+  if (more) cuts.add("list");
+  return { docs, searched, total, counted: counted && !more, cuts };
 }
 
-/** Holds the store while `work` uses entries of it. Null: the search was stopped. */
-export async function using<T>(store: WordStore, work: () => Promise<T>): Promise<T | null> {
+/** What a search is told when there was no place for it. */
+export const BUSY = Symbol("busy");
+
+/** Holds the store while `work` uses entries of it, once there is a place for it. `BUSY`: there was none in time. Null: the search was stopped. */
+export async function using<T>(store: WordStore, o: WorkOptions, work: (w: Work) => Promise<T>): Promise<T | typeof BUSY | null> {
+  const place = await searches.take(o.budgetMs ?? Infinity);
+  if (!place) return BUSY;
   store.users++;
+  const w = new Work(store, o);
   try {
-    return await work();
+    w.check();
+    return await work(w);
   } catch (e) {
     if (e instanceof SearchStopped) return null;
     throw e;
   } finally {
+    w.end();
     store.users--;
+    place();
   }
 }
 
@@ -239,6 +322,7 @@ export interface RankOptions {
   limit: number;
 }
 
+/** The words of paths and names, which are asked for at every search. A text of a file is split by another one: what is remembered would keep it in memory. */
 const names = new CodeWords();
 
 /** The pieces that have a word of the question, best first. */
@@ -332,6 +416,13 @@ export interface Piece {
   words: string[];
 }
 
+/** The words of the question behind `found`, as it says them. Two words that were found as one name are named when nothing else was. */
+export function saidOf(found: readonly number[], query: readonly QueryWord[]): string[] {
+  const all = [...found].sort((a, b) => a - b).map((q) => query[q]!);
+  const single = all.filter((w) => w.kind !== "pair");
+  return [...new Set((single.length ? single : all).map((w) => w.said))];
+}
+
 /**
  * The piece `r` of a text as it is now, masked. `same`: the text is the one the index knows. When it changed, the text is cut again, and the
  * piece with the most words of the question is the one.
@@ -341,9 +432,10 @@ export function pieceIn(r: Ranked, masked: string, same: boolean, query: readonl
   const chunks = chunksOf(r.doc.name, masked);
   const byForm = new Map<string, number>();
   for (const [q, w] of query.entries()) for (const f of w.forms) if (!byForm.has(f)) byForm.set(f, q);
+  const splitter = new CodeWords();
   const has = (text: string): Set<number> => {
     const out = new Set<number>();
-    names.each(text, (w) => {
+    splitter.each(cutLine(text), (w) => {
       const q = byForm.get(w);
       if (q !== undefined) out.add(q);
     });
@@ -363,6 +455,5 @@ export function pieceIn(r: Ranked, masked: string, same: boolean, query: readonl
     for (const q of words) all.add(q);
     if (words.size > best.n && text.trim()) best = { line: l, n: words.size };
   }
-  const words = [...all].filter((q) => query[q]!.kind !== "pair").sort((a, b) => a - b);
-  return { first: chunk.first, last: chunk.last, title: chunk.title, line: best.line, text: lines[best.line - 1] ?? "", words: [...new Set(words.map((q) => query[q]!.said))] };
+  return { first: chunk.first, last: chunk.last, title: chunk.title, line: best.line, text: lines[best.line - 1] ?? "", words: saidOf([...all], query) };
 }

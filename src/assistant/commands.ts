@@ -320,12 +320,13 @@ function hitLine(h: BmoFindHit): BmoCommandLine {
 function fileLine(f: FindFile): BmoCommandLine {
   const title = f.title ? ` (${cut(oneLine(f.title), SNIPPET)})` : "";
   const at = f.line === undefined ? title : `, line ${f.line}${title} — ${f.text}`;
+  const name = oneLine(f.name);
   if (f.hash === undefined) {
     const line = f.line ?? 1;
-    return { text: `${f.name}${at}`, chip: { label: `${path.posix.basename(f.name)}:${line}`, target: { to: "file", path: f.name, from: line, to_: line } } };
+    return { text: `${name}${at}`, chip: { label: `${path.posix.basename(name)}:${line}`, target: { to: "file", path: f.name, from: line, to_: line } } };
   }
   const lineIn = f.line === undefined ? {} : { from: f.line, to_: f.line };
-  return { text: `attached file ${f.name}${at}`, chip: { label: f.name, target: { to: "attachment", name: f.name, hash: f.hash, ...lineIn } } };
+  return { text: `attached file ${name}${at}`, chip: { label: name, target: { to: "attachment", name: f.name, hash: f.hash, ...lineIn } } };
 }
 
 /** What was found in files, under a heading of its own; what cut the search or stopped it is said whether or not anything was found. */

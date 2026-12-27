@@ -12,23 +12,24 @@
  * - **Masked.** Words are taken from the text as the file gate masks it, strictly: no "send as it is", no "not a secret" list.
  * - **Sealed** with this computer's key (localKey.ts): an index that came with a folder, or that was made for another project, another code
  *   folder or another version of dp, fails the seal and is made again. The seal hides nothing: the words are there in plain form.
- * - **What is written**: only the files of the code folder itself, never those of a draft or a git version. A save by someone who sees the
- *   whole project drops what is no longer there or closed by now; one by a person with a "Cannot see" list only adds.
+ * - **What is written**: only the files of the code folder itself, never those of a draft or a git version, and only by someone who sees the
+ *   whole project. Each save drops what is no longer there or closed by now; until then its masked words stay in the file.
  * - **In memory** the stores of all projects of the process share one limit; the one used longest ago goes first.
  *
  * Whatever fails here fails quietly: without a key, a folder or a readable file the index is made again in memory.
  */
 
 import crypto from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import { keyDir } from "../../core/credentials.js";
 import { logError } from "../../core/logContext.js";
 import { CodeWords } from "../../core/nameWords.js";
 import { FolderProblem, privateFolder } from "../../core/privateFolder.js";
-import { version } from "../../core/project.js";
+import { ARCH_DIR, version } from "../../core/project.js";
 import { atomicWrite, isObj, realLoose } from "../../core/util.js";
 import { isSealed, keyForWriting, readKey, readPlain, sealed, StoreProblem, type KeyWords } from "../localKey.js";
-import { CHUNKER_VERSION, chunksOf } from "./chunks.js";
+import { CHUNKER_VERSION, chunksOf, cutLine } from "./chunks.js";
 import { indexable } from "./files.js";
 
 /** The levels of the folder below the project, and where it is as a message names it. */
@@ -39,8 +40,9 @@ export const INDEX_FILE = "words.json";
 const FORMAT = 1;
 /** A larger index file is not read: dp never writes one. */
 const FILE_MAX_BYTES = 256 * 1024 * 1024;
-/** What the indexes of all projects may take in memory together, about. */
+/** What the indexes of all projects may take in memory together between searches, about, and what one search may go through. */
 export const MEMORY_MAX_BYTES = 256 * 1024 * 1024;
+export const SEARCH_MAX_BYTES = 128 * 1024 * 1024;
 /** How much more the words of a definition's name or of a heading count: they are added this many times. */
 const NAME_WEIGHT = 2;
 const COUNT_MAX = 0xffff;
@@ -62,6 +64,8 @@ const EMPTY: Entry = { first: new Uint32Array(), last: new Uint32Array(), length
 const bytesOf = (e: Entry): number => 200 + 12 * e.first.length + 4 * e.at.length + 6 * e.terms.length;
 /** What a word takes in the table, about: the text and its place in the map. */
 const wordBytes = (w: string): number => 60 + 2 * w.length;
+/** The word as a text of its own: cut out of a file, it would keep the whole file in memory. */
+const ownText = (w: string): string => Buffer.from(w, "utf-8").toString("utf-8");
 
 const KEY_WORDS: KeyWords = { not: "the word index is not stored", gone: "the word index is then made again" };
 
@@ -138,9 +142,31 @@ export class WordStore {
   add(key: string, file: string, text: string, mask: (text: string) => string | null): Entry {
     const masked = indexable(file, text) ? mask(text) : null;
     const e = masked === null ? EMPTY : this.#entryOf(file, masked);
+    this.#put(key, e);
+    return e;
+  }
+
+  #put(key: string, e: Entry): void {
+    const had = this.#entries.get(key);
+    if (had) this.#bytes -= bytesOf(had);
     this.#entries.set(key, e);
     this.#bytes += bytesOf(e);
-    return e;
+  }
+
+  /** Whether `text` is the one that `key` was made of, also when this computer got its key in between (`prepareToSave`). */
+  isOf(key: string, file: string, text: string): boolean {
+    return key === this.keyOf(file, text) || (this.#oldKey !== null && key === this.#keyWith(this.#oldKey, file, text));
+  }
+
+  /** What an entry takes in memory, with those of its words that are not marked in `seen` yet (by their numbers; it is as long as `words`). They are marked. */
+  cost(e: Entry, seen: Uint8Array): number {
+    let bytes = bytesOf(e);
+    for (const t of e.terms) {
+      if (seen[t]) continue;
+      seen[t] = 1;
+      bytes += wordBytes(this.words[t]!);
+    }
+    return bytes;
   }
 
   #entryOf(file: string, text: string): Entry {
@@ -160,6 +186,7 @@ export class WordStore {
       };
       for (let l = c.first - 1; l < c.last; l++) this.#splitter.each(cutLine(lines[l]!), add(1));
       for (const name of c.names) this.#splitter.each(name, add(NAME_WEIGHT));
+      if (c.inside !== undefined) this.#splitter.each(c.inside, add(1));
       for (const [id, k] of [...count].sort(([a], [b]) => a - b)) {
         terms.push(id);
         counts.push(Math.min(k, COUNT_MAX));
@@ -177,9 +204,10 @@ export class WordStore {
     };
   }
 
-  #idFor(word: string): number {
-    const known = this.#ids.get(word);
+  #idFor(found: string): number {
+    const known = this.#ids.get(found);
     if (known !== undefined) return known;
+    const word = ownText(found);
     const id = this.words.length;
     this.words.push(word);
     this.#ids.set(word, id);
@@ -212,9 +240,7 @@ export class WordStore {
         if (mine[t] === 0xffffffff) mine[t] = this.#idFor(words[t]!);
         pairs[i] = mine[t]!;
       }
-      const own = { ...e, terms: pairs };
-      this.#entries.set(key, own);
-      this.#bytes += bytesOf(own);
+      this.#put(key, { ...e, terms: pairs });
     }
   }
 
@@ -272,20 +298,22 @@ export class WordStore {
   }
 
   /**
-   * Stores the entries `used`: those of the code folder's files that a search just went through. `whole`: they are all of them, so what else
-   * the file holds is dropped. Nothing is written when the file has them already.
+   * Stores the entries `used`: those of all files of the code folder that a search just went through, by someone who sees the whole project.
+   * What else the file holds is dropped: it is gone, or closed by now. Nothing is written when the file has them already.
    */
-  save(used: ReadonlySet<string>, whole: boolean): void {
+  save(used: ReadonlySet<string>): void {
     this.check();
     const saved = this.#saved ?? new Set<string>();
-    const wanted = whole ? used : new Set([...saved, ...used]);
-    const keys = [...wanted].filter((k) => this.#entries.has(k)).sort();
+    const keys = [...used].filter((k) => this.#entries.has(k)).sort();
     if (keys.length === saved.size && keys.every((k) => saved.has(k))) return;
     try {
       const key = readKey(this.keys(), KEY_WORDS);
-      const dir = key && privateFolder(this.place.root, LEVELS, LEVELS.length - 1, true);
-      if (!key || !dir) return;
-      atomicWrite(path.join(dir, INDEX_FILE), sealed(key, this.#purpose(), this.#text(keys)), 0o600);
+      // A project whose model is gone was removed, maybe by another process: its folder gets nothing from dp any more.
+      if (!key || !fs.existsSync(path.join(this.place.root, ARCH_DIR))) return;
+      const bytes = sealed(key, this.#purpose(), this.#text(keys));
+      const dir = bytes.length <= FILE_MAX_BYTES ? privateFolder(this.place.root, LEVELS, LEVELS.length - 1, true) : null;
+      if (!dir) return;
+      atomicWrite(path.join(dir, INDEX_FILE), bytes, 0o600);
       this.#saved = new Set(keys);
     } catch (e) {
       if (!(e instanceof StoreProblem || e instanceof FolderProblem)) logError("The word index could not be stored", e);
@@ -311,10 +339,6 @@ export class WordStore {
     return JSON.stringify({ v: FORMAT, words, files });
   }
 }
-
-/** At most this many characters of a line give words: a longer line is data. */
-const LINE_CHARS = 4_000;
-const cutLine = (line: string): string => (line.length > LINE_CHARS ? line.slice(0, LINE_CHARS) : line);
 
 const numbers = (v: unknown, max: number): v is number[] => Array.isArray(v) && v.every((n) => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= max);
 const U32 = 0xffffffff;

@@ -4993,14 +4993,14 @@ export interface FindFile {
   /** The line with most of the words, and its text (at most 200 characters). */
   line?: number;
   text: string;
-  /** The words of the search that are in the piece or in the file's name, as they were typed. */
+  /** The words of the search that are in the piece or in the file's name, in small letters. */
   words: string[];
 }
 
 /** The files behind a `find`, best first: pieces of the code folder, then attached files. */
 export interface FindFiles {
   files: FindFile[];
-  /** Why not every file was searched, in words; null when all were. */
+  /** Why not every file was gone through, in words; null when all were. Files too large to index, minified and binary ones count as gone through. */
   cut: string | null;
   /** Why the code folder, or the attached files, could not be searched, in words. */
   problem?: string;

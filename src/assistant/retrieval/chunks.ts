@@ -8,7 +8,7 @@
  */
 
 import { definitionsIn } from "../../core/codeReader.js";
-import { sectionsOf } from "../markdownSections.js";
+import { headingTitle, sectionsOf } from "../markdownSections.js";
 import { isMarkdown } from "./files.js";
 
 /** Raised when a change here gives other pieces for the same text: what is stored was cut by the old rule then. */
@@ -22,6 +22,13 @@ const JOIN_LINES = 10;
 const JOIN_BYTES = 400;
 /** Comment lines above a definition that go with it, at most. */
 const COMMENT_LINES = 40;
+/** A name or a heading is kept up to this many characters. */
+const NAME_CHARS = 200;
+const nameCut = (name: string): string => (name.length > NAME_CHARS ? name.slice(0, NAME_CHARS) : name);
+
+/** At most this many characters of a line give words: a longer line is data. */
+const LINE_CHARS = 4_000;
+export const cutLine = (line: string): string => (line.length > LINE_CHARS ? line.slice(0, LINE_CHARS) : line);
 
 export interface Chunk {
   /** Its first and last line in the file, from 1. */
@@ -29,8 +36,10 @@ export interface Chunk {
   last: number;
   /** What it is, for a person: the definitions that start in it, the one it is inside, or its heading; "" when there is none. */
   title: string;
-  /** Those names and headings, whose words count more. */
+  /** The names and headings that start in it, whose words count more. */
   names: string[];
+  /** A piece from the middle of a definition: the name of that. It counts as if it stood there once, so that the piece with its first line comes first. */
+  inside?: string;
 }
 
 /** A line that is a comment, an attribute or a decorator: it belongs to the definition below it. */
@@ -49,7 +58,7 @@ export function chunksOf(file: string, text: string): Chunk[] {
   return isMarkdown(file) ? cut(lines, headings(text)) : code(file, text, lines);
 }
 
-const headings = (text: string): Start[] => sectionsOf(text).map((s) => ({ at: s.start - 1, name: s.start === 1 && !s.lines[0]?.trimStart().startsWith("#") ? null : s.heading }));
+const headings = (text: string): Start[] => sectionsOf(text).map((s) => ({ at: s.start - 1, name: headingTitle(s.lines[0] ?? "") === null ? null : nameCut(s.heading) }));
 
 function code(file: string, text: string, lines: readonly string[]): Chunk[] {
   const definitions = definitionsIn(file, text);
@@ -60,7 +69,7 @@ function code(file: string, text: string, lines: readonly string[]): Chunk[] {
     if (at < before || at >= lines.length) continue; // the second name on a line
     const top = Math.max(before, at - COMMENT_LINES);
     while (at > top && ABOVE.test(lines[at - 1]!)) at--;
-    starts.push({ at, name: d.name });
+    starts.push({ at, name: nameCut(d.name) });
     before = d.line;
   }
   const out = cut(lines, starts);
@@ -73,7 +82,7 @@ function code(file: string, text: string, lines: readonly string[]): Chunk[] {
     while (open.length && open[open.length - 1]!.end < c.first) open.pop();
     if (c.names.length) continue;
     const around = open[open.length - 1];
-    if (around) Object.assign(c, { title: around.name, names: [around.name] });
+    if (around) Object.assign(c, { title: nameCut(around.name), inside: nameCut(around.name) });
   }
   return out;
 }

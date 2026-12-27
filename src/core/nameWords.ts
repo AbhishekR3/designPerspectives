@@ -66,8 +66,12 @@ const PLAIN = /^[a-z]+$/;
 // eslint-disable-next-line no-control-regex
 const ASCII = /^[\u0000-\u007f]*$/;
 
-/** Accents folded and letter case kept, since the case says where a name is split. */
-export const foldAccents = (text: string): string => (ASCII.test(text) ? text : text.normalize("NFKD").replace(/\p{M}+/gu, ""));
+const MARKS = /\p{M}+/gu;
+/**
+ * Text without its accents, the letter case kept, since the case says where a name is split. The marks go before the text is taken apart
+ * and after: normalising puts a run of marks in order, in quadratic time when it is long, and all of them are dropped anyway.
+ */
+export const foldAccents = (text: string): string => (ASCII.test(text) ? text : text.replace(MARKS, "").normalize("NFKD").replace(MARKS, ""));
 
 /** What an identifier gives: its words (none of one letter, no stopword), and the whole of it when it has several. */
 export interface IdentifierWords {

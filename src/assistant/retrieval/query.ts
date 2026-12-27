@@ -69,6 +69,7 @@ export function queryWords(question: string): QueryWord[] {
   const out = new Map<string, QueryWord>();
   const add = (w: QueryWord): void => {
     const had = out.get(w.forms[0]!);
+    if (!had && out.size >= QUERY_WORDS_MAX) return;
     if (!had || (had.kind !== "whole" && w.kind === "whole")) out.set(w.forms[0]!, w);
   };
   // A pair is two words with only a space or a hyphen between them, both worth something.
@@ -84,7 +85,8 @@ export function queryWords(question: string): QueryWord[] {
     for (const p of parts) if (whole !== null || !ASKING.has(p)) add({ said: p, forms: formsOf(p), kind: WEAK.has(p) ? "weak" : "word" });
     if (single !== undefined && !ASKING.has(single)) {
       if (before && /^[ -]$/.test(text.slice(before.end, m.index)) && before.word.length + single.length <= IDENTIFIER_MAX) {
-        add({ said: `${before.word} ${single}`, forms: [before.word + single], kind: "pair" });
+        const first = before.word;
+        add({ said: `${first} ${single}`, forms: formsOf(single).map((f) => first + f), kind: "pair" });
       }
       before = { word: single, end: m.index + typed.length };
     } else before = null;
