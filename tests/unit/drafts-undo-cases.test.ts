@@ -119,6 +119,46 @@ describe("who may", () => {
   });
 });
 
+describe("a file of the model changed outside dp after an apply", () => {
+  it.each(["workspace.json", "decisions/0001-keep-one-store.md"])("%s: undo writes nothing over it, and the state names the apply and its copy to those it may tell", async (file) => {
+    const s = shop();
+    const roles = presetRoles().map((r) => (r.id === "engineer" ? { ...r, permissions: [...presetRoles()[0]!.permissions], cannotSee: ["Internal"] } : r));
+    fs.writeFileSync(rolesPath(s.dir), serializeRoles(roles));
+    acceptRoles(s.dir, null);
+    const c = client(s.dir, { users: ROLE_USERS });
+    const [may, partly, viewer] = [await c.as("architect"), await c.as("engineer"), await c.as("viewer")];
+    await applyWith(may, s);
+    expect(await state(may)).not.toHaveProperty("lostApply");
+    fs.appendFileSync(path.join(s.dir, "architecture", file), "\n");
+    const changed = project(s.dir);
+    expect(await ok(may.post("/api/undo"))).toEqual({ ok: false });
+    expect(project(s.dir)).toEqual(changed);
+
+    const told = await state(may);
+    expect(told).toMatchObject({ canUndo: false, lostApply: { what: 'the apply of draft "Plan"', copy: ".dp/trash/apply-1" } });
+    expect(fs.existsSync(path.join(s.dir, told.lostApply.copy, "draft", "draft.json"))).toBe(true);
+    // Who does not see everything learns nothing of it, nor does who may apply no draft. A draft has a history of its own.
+    for (const other of [partly, viewer]) expect(await state(other)).not.toHaveProperty("lostApply");
+    const { id } = await ok(may.post("/api/drafts", { title: "Next" }));
+    expect(await state(may.at(`draft:${id}`))).not.toHaveProperty("lostApply");
+  });
+
+  it("is about an apply only: an edit that can be undone no more is not told, nor an apply that was undone", async () => {
+    const s = shop();
+    const c = client(s.dir);
+    const touch = () => fs.appendFileSync(path.join(s.dir, "architecture", "workspace.json"), "\n");
+    await ok(c.patch("/api/elements/shop", { description: "Words" }));
+    touch();
+    expect(await state(c)).not.toHaveProperty("lostApply");
+    await applyWith(c, s);
+    await ok(c.post("/api/undo"));
+    touch();
+    const now = await state(c);
+    expect(now.drafts).toMatchObject([{ id: s.id }]);
+    expect(now).not.toHaveProperty("lostApply");
+  });
+});
+
 describe("what comes back through the routes", () => {
   it("answers what happened, and the draft is listed again as it was, planned code included", async () => {
     const s = shop();

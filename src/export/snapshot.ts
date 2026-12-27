@@ -149,6 +149,7 @@ const STATE: Clean<AppState> = {
   sections: "keep",
   canUndo: () => false,
   canRedo: () => false,
+  lostApply: () => undefined,
   readOnly: () => true,
   readOnlyServer: () => true,
   me: () => null,

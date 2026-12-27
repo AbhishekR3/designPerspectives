@@ -3,10 +3,10 @@ import { api, ApiError, madeIn, onComparedMissing, onForbidden, setContext } fro
 import { ratingsSent } from "../common/rateOne";
 import { dialogOpen, typingNow } from "../panels/formParts";
 import { inLens, lensOverlay, pickLens, savedLens } from "./useLens";
-import { addRecent, lensKey, readRecent, recentVersionsKey, storage, type RecentVersion } from "../preferences";
+import { addRecent, lensKey, lostApplyKey, readRecent, recentVersionsKey, storage, type RecentVersion } from "../preferences";
 import { isExport } from "../exportMode";
 import { errorMessage, errorsSoFar, notify, useErrorSlot, type ErrorAction } from "../common/notify";
-import { historyReport } from "../drafts/undoText";
+import { historyReport, lostApplyText } from "../drafts/undoText";
 import { fromHash, hashFor } from "./useNavigation";
 import { mayMove, versionKey, watchUnsaved } from "../common/unsavedRegistry";
 import { notShown, versionLabel } from "../common/versions";
@@ -138,6 +138,16 @@ export function useModel(p: {
     }
   };
 
+  const toldLost = useRef(0);
+  /** Say once that an apply cannot be undone any more. The browser remembers it: the server names it in every state until it is stopped. */
+  const tellLost = (s: AppState) => {
+    const key = lostApplyKey(s.root, s.me?.name);
+    if (!s.lostApply || s.lostApply.at === toldLost.current || storage.get(key) === String(s.lostApply.at)) return;
+    toldLost.current = s.lostApply.at;
+    storage.set(key, String(s.lostApply.at));
+    notify.report(lostApplyText(s.lostApply));
+  };
+
   /** Load diagram `k` under ticket `ep`; shown only if nothing newer was asked for meanwhile. */
   const fetchDiagram = useCallback(async (k: string, ep: number) => {
     const my = ++diagSeq.current;
@@ -197,6 +207,7 @@ export function useModel(p: {
       setChanges(ch);
       committed.current = versionKeyOf(v);
       if (!started.current) start(s, v);
+      tellLost(s);
       if (keyRef.current) await fetchDiagram(keyRef.current, ep);
       return s;
     } catch (e) {

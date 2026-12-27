@@ -1,6 +1,6 @@
 /** The words about undoing the apply of a draft: before it, and after an undo or a redo. */
 import { describe, expect, it } from "vitest";
-import { historyReport, undoBefore, undoModelOnly } from "../../ui/src/drafts/undoText.js";
+import { historyReport, lostApplyText, undoBefore, undoModelOnly } from "../../ui/src/drafts/undoText.js";
 import { APPLIES_KEPT } from "../../src/core/recovery.js";
 import type { UndoneApply } from "../../src/shared/types.js";
 
@@ -57,6 +57,17 @@ describe("after a redo", () => {
     const r = historyReport("redo", applied({ draft: "removed", codeLeft: left(1) }));
     expect(r.text).toContain("1 code file was left as it is:\nsrc/f0.ts: It was changed since.");
     expect(r.stays).toBe(true);
+  });
+});
+
+describe("after a change outside dp", () => {
+  it("says that the apply cannot be undone any more, and where the copy is while there is one", () => {
+    const what = 'the apply of draft "Plan"';
+    const first = 'Files of the model were changed outside dp, so the apply of draft "Plan" cannot be undone here any more.';
+    expect(lostApplyText({ what, copy: null, at: 1 })).toBe(first);
+    expect(lostApplyText({ what, copy: ".dp/trash/apply-3", at: 1 })).toBe(
+      `${first}\nA copy of what it took away is in .dp/trash/apply-3. The file apply.json there says how to bring it back by hand.`,
+    );
   });
 });
 

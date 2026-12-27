@@ -18,6 +18,9 @@ export const linkedFilesKey = (root: string, user: string | null | undefined, di
 export const recentVersionsKey = (root: string, user?: string | null) =>
   `dp.recentVersions:${root || (exportMeta() ? `export:${exportMeta()!.project}` : "")}${user ? `:user:${user.toLowerCase()}` : ""}`;
 
+/** The key of the last apply that this browser was told cannot be undone any more (`LostApply.at`; like `lensKey`: per project and signed-in name). */
+export const lostApplyKey = (root: string, user?: string | null) => `dp.lostApply:${root}${user ? `:user:${user.toLowerCase()}` : ""}`;
+
 /** A model version opened before: the model shown (`m`) and what it was compared with (`c`), if anything. */
 export interface RecentVersion {
   m: string;

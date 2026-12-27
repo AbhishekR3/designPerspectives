@@ -1531,6 +1531,8 @@ export interface AppState {
   sections: Section[];
   canUndo: boolean;
   canRedo: boolean;
+  /** On main, for a person who may apply drafts and sees the whole project: an apply that cannot be undone any more. It stays until dp is stopped, so the page says it once. */
+  lostApply?: LostApply;
   /** `!can.editThis`: true for git versions, a --read-only server, and versions the user's role cannot change. */
   readOnly: boolean;
   /** The server was started with --read-only: nobody can change anything, signed in or not. */
@@ -4064,6 +4066,16 @@ export interface UndoneApply {
   note?: string;
   /** The commit dp made that holds this apply (its short hash): it stays, and what undo or redo wrote is not committed. A commit made with git itself is not known. */
   commit?: string;
+}
+
+/** An apply that was in the undo history when files of the model were changed outside dp (an editor, a git pull), which ends that history (DRF-01). */
+export interface LostApply {
+  /** `the apply of draft "Plan"`. */
+  what: string;
+  /** The folder with what the apply took away (".dp/trash/apply-3"); null: there is none. */
+  copy: string | null;
+  /** When dp found the change (ms): tells one from another. */
+  at: number;
 }
 
 /** `ok` is false when there was nothing to undo or redo. `applied`: the step was the apply of a draft. */
